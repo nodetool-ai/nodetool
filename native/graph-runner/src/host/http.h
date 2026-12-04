@@ -47,6 +47,8 @@ struct HttpFetchPolicy {
   bool (*urlAllowed)(const std::string& url) = isSafePublicHttpsUrl;
   // Checked for every address a connection is made to.
   bool (*addressAllowed)(const sockaddr* address) = isPublicSocketAddress;
+  // Maximum body bytes kept (and permitted on each HTTP hop, including redirects).
+  uint64_t maxBodyBytes = kMaxHttpBodyBytes;
 };
 
 // The Value of a fetch.

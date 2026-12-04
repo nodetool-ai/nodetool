@@ -37,6 +37,7 @@
 #include <vector>
 #include <stop_token>
 #include <thread>
+#include <type_traits>
 
 using namespace nodetool::account;
 using namespace nodetool::account::qt;
@@ -489,6 +490,34 @@ private slots:
     QVERIFY(head.startsWith("post /trpc/x http/1.1"));
     QVERIFY(head.contains("authorization: bearer t1"));
     QVERIFY(head.contains("x-nodetool-protocol: 1"));
+  }
+
+  // A5a-8: QtHttpTransport supports copy construction and copy assignment, with
+  // each copy lazily initializing its own NetHttpTransport.
+  void transportIsCopyable() {
+    static_assert(std::is_copy_constructible_v<QtHttpTransport>);
+    static_assert(std::is_copy_assignable_v<QtHttpTransport>);
+
+    CannedServer server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+    HttpRequest request;
+    request.url = "http://127.0.0.1:" + std::to_string(server.port()) + "/copy";
+    request.timeout = std::chrono::seconds(2);
+
+    QtHttpTransport original;
+    QtHttpTransport copied(original);
+    QtHttpTransport assigned;
+    assigned = original;
+
+    HttpResponse copyResp;
+    HttpResponse assignedResp;
+    std::thread([&] {
+      copyResp = copied.send(request);
+      assignedResp = assigned.send(request);
+    }).join();
+    QCOMPARE(copyResp.status, 200);
+    QCOMPARE(copyResp.body, std::string("ok"));
+    QCOMPARE(assignedResp.status, 200);
+    QCOMPARE(assignedResp.body, std::string("ok"));
   }
 
   // A redirect would take the credential to another URL.

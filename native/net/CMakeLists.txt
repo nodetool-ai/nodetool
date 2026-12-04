@@ -91,7 +91,10 @@ if(BUILD_TESTING)
             ws_upgrade_validation
             ws_throwing_handlers
             ws_protocol_and_utf8_validation
-            ws_close_timeout_and_queue_bounds)
+            ws_close_timeout_and_queue_bounds
+            ws_partial_write_order
+            redirect_body_max_response_bytes
+            queued_deadline_expiry)
         add_test(NAME net_${case} COMMAND tst_net ${case})
         set_tests_properties(net_${case} PROPERTIES TIMEOUT 30)
     endforeach()

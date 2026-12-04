@@ -1,6 +1,7 @@
 // `__host.http`: fetching media refs over https, off unless the embedder sets
 // HostOptions::allowHttpFetch. The policy is in http.h, backed by nodetool_net
-// (`nodetool::net::Client` and `nodetool::net::EgressPolicy`).
+// (`nodetool::net::Client` and `nodetool::net::EgressPolicy`) when libcurl is
+// available (`GR_HAVE_CURL`).
 //
 //   getAsync(url) -> promise of {status, url, contentType, body: Uint8Array}
 //   get(url)      -> the same, synchronously, for calls outside a run
@@ -11,14 +12,26 @@
 // ...". getAsync checks the grant and the first URL at the call, then runs
 // the fetch on the run's network lane (docs/plans/graph-runner-async-host.md,
 // sections 4.7 to 4.9): each fetch owns a local nodetool::net::Client for its
-// transfer, forwards the job's stop_token directly to Client::send(), and
-// shuts down the client before returning.
+// transfer, streams chunks directly into HttpResponse::body via Client::stream()
+// (avoiding a second body buffer copy), forwards the job's stop_token directly,
+// and shuts down the client before returning.
 #include "host/capabilities.h"
 #include "host/http.h"
 #include "kernel/job_inputs.h"
 
+#ifdef GR_HAVE_CURL
 #include <nodetool/net/client.h>
 #include <nodetool/net/egress.h>
+#else
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#endif
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -37,6 +50,8 @@ using nodetool::jobs::JobOutcome;
 using nodetool::jobs::NativeJob;
 
 namespace gr::host {
+
+#ifdef GR_HAVE_CURL
 namespace {
 
 constexpr int kMaxRedirects = 5;
@@ -97,8 +112,9 @@ std::shared_ptr<const nodetool::net::EgressPolicy> makeEgressPolicy(const HttpFe
   return std::make_shared<nodetool::net::EgressPolicy>(std::move(config));
 }
 
-// Fetches `start` on the calling thread through a local nodetool::net::Client.
-// Returns nullopt when `stop` was requested.
+// Fetches `start` on the calling thread through a local nodetool::net::Client,
+// streaming chunks directly into HttpResponse::body so peak memory stays within
+// a single body buffer. Returns nullopt when `stop` was requested.
 std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolicy& policy,
                                   const std::stop_token& stop) {
   if (stop.stop_requested()) {
@@ -111,6 +127,13 @@ std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolic
   if (egress->classify(start).kind == nodetool::net::EgressRoute::Kind::Refused) {
     refuse(start);
   }
+
+  const uint64_t maxBytes = policy.maxBodyBytes;
+
+  // Declared before `client` so `~Client()` always joins the net worker thread
+  // before `response` or `bodyTooLarge` goes out of scope (even on exception).
+  HttpResponse response;
+  bool bodyTooLarge = false;
 
   nodetool::net::ClientOptions options;
   options.maxConcurrent = 1;
@@ -128,9 +151,41 @@ std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolic
   request.maxRedirects = kMaxRedirects;
   request.connectTimeout = kConnectTimeout;
   request.timeout = kRequestTimeout;
-  request.maxResponseBytes = kMaxHttpBodyBytes;
+  request.maxResponseBytes = maxBytes;
 
-  nodetool::Result<nodetool::net::Response> result = client.send(std::move(request), stop).wait(stop);
+  nodetool::net::StreamHandlers handlers;
+  handlers.onHeaders = [&response](const nodetool::net::ResponseHead&) {
+    response.body.clear();
+    return true;
+  };
+  handlers.onData = [&response, &bodyTooLarge, maxBytes, stop](
+                        std::span<const std::byte> chunk,
+                        nodetool::net::StreamControl) -> nodetool::net::SinkAction {
+    if (stop.stop_requested()) {
+      return nodetool::net::SinkAction::Abort;
+    }
+    if (chunk.empty()) {
+      return nodetool::net::SinkAction::Continue;
+    }
+    if (chunk.size() > maxBytes || response.body.size() > maxBytes - chunk.size()) {
+      bodyTooLarge = true;
+      return nodetool::net::SinkAction::Abort;
+    }
+    const std::size_t oldSize = response.body.size();
+    response.body.resize(oldSize + chunk.size());
+    std::memcpy(response.body.data() + oldSize, chunk.data(), chunk.size());
+    return nodetool::net::SinkAction::Continue;
+  };
+
+  nodetool::Result<nodetool::net::ResponseHead> result =
+      client.stream(std::move(request), std::move(handlers), stop).wait(stop);
+  // Join the worker thread before reading `response` or `bodyTooLarge` so early
+  // wakeups from `stop` cannot race with an in-flight stream callback.
+  (void)client.shutdown();
+
+  if (bodyTooLarge) {
+    throw std::runtime_error("Response too large while fetching: " + start);
+  }
   if (!result) {
     const nodetool::Error& err = result.error();
     if (stop.stop_requested() || err.code == nodetool::Errc::Cancelled) {
@@ -149,17 +204,11 @@ std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolic
     throw std::runtime_error("fetch failed: " + err.message);
   }
 
-  const nodetool::net::Response& netResponse = result.value();
-  HttpResponse response;
-  response.status = netResponse.head.status;
-  response.url = netResponse.head.finalUrl;
-  if (const auto contentType = netResponse.head.header("content-type"); contentType.has_value()) {
+  const nodetool::net::ResponseHead& head = result.value();
+  response.status = head.status;
+  response.url = head.finalUrl;
+  if (const auto contentType = head.header("content-type"); contentType.has_value()) {
     response.contentType.assign(contentType->data(), contentType->size());
-  }
-  const auto bytes = netResponse.body.view();
-  response.body.resize(bytes.size());
-  if (!bytes.empty()) {
-    std::memcpy(response.body.data(), bytes.data(), bytes.size());
   }
   return response;
 }
@@ -171,7 +220,9 @@ class HttpGetJob final : public NativeJob {
 public:
   HttpGetJob(std::string url, HttpFetchPolicy policy) : url_(std::move(url)), policy_(policy) {}
 
-  nodetool::jobs::JobCost cost() const override { return {url_.size(), kMaxHttpBodyBytes + kResponseMetadataBytes, 0}; }
+  nodetool::jobs::JobCost cost() const override {
+    return {url_.size(), policy_.maxBodyBytes + kResponseMetadataBytes, 0};
+  }
 
   JobOutcome run(std::stop_token stop) override {
     if (stop.stop_requested()) {
@@ -264,5 +315,114 @@ void installHttp(js::Engine& e, const js::Value& object, const HostOptions& opti
     return run->submit(*network, makeHttpGetJob(std::move(url)), convert, true, std::move(reservation));
   }));
 }
+
+#else  // !GR_HAVE_CURL
+
+namespace {
+
+bool isPrivateIpv4(uint32_t addr) {  // host byte order
+  const uint8_t a = static_cast<uint8_t>(addr >> 24U);
+  const uint8_t b = static_cast<uint8_t>((addr >> 16U) & 0xffU);
+  const uint8_t c = static_cast<uint8_t>((addr >> 8U) & 0xffU);
+  if (a == 0 || a == 10 || a == 127) return true;
+  if (a == 169 && b == 254) return true;
+  if (a == 172 && b >= 16 && b <= 31) return true;
+  if (a == 192 && b == 168) return true;
+  if (a == 192 && b == 0 && (c == 0 || c == 2)) return true;
+  if (a == 100 && b >= 64 && b <= 127) return true;
+  if (a == 198 && (b == 18 || b == 19)) return true;
+  if (a == 198 && b == 51 && c == 100) return true;
+  if (a == 203 && b == 0 && c == 113) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
+bool isBlockedIpv6(const uint8_t* b) {
+  auto zero = [b](int from, int to) {
+    for (int i = from; i < to; ++i) {
+      if (b[i] != 0) return false;
+    }
+    return true;
+  };
+  auto v4At = [b](int i) {
+    return (uint32_t{b[i]} << 24U) | (uint32_t{b[i + 1]} << 16U) | (uint32_t{b[i + 2]} << 8U) | b[i + 3];
+  };
+  if (zero(0, 15) && (b[15] == 0 || b[15] == 1)) return true;
+  if (zero(0, 10) && b[10] == 0xff && b[11] == 0xff) return isPrivateIpv4(v4At(12));
+  if (zero(0, 12)) return isPrivateIpv4(v4At(12));
+  if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b) {
+    if (b[4] == 0x00 && b[5] == 0x01) return true;
+    if (zero(4, 12)) return isPrivateIpv4(v4At(12));
+    return false;
+  }
+  if (b[0] == 0x01 && b[1] == 0x00 && zero(2, 8)) return true;
+  if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x00 && b[3] == 0x00) return true;
+  if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0d && b[3] == 0xb8) return true;
+  if (b[0] == 0x20 && b[1] == 0x02) return isPrivateIpv4(v4At(2));
+  if ((b[0] & 0xfe) == 0xfc) return true;
+  if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true;
+  if (b[0] == 0xfe && (b[1] & 0xc0) == 0xc0) return true;
+  if (b[0] == 0xff) return true;
+  return false;
+}
+
+std::string lowerAscii(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return s;
+}
+
+}  // namespace
+
+bool isBlockedIpLiteral(const std::string& host) {
+  std::string h = lowerAscii(host);
+  if (!h.empty() && h.front() == '[') h.erase(0, 1);
+  if (!h.empty() && h.back() == ']') h.pop_back();
+  const auto zone = h.find('%');
+  if (zone != std::string::npos) h.erase(zone);
+  in_addr v4{};
+  if (inet_pton(AF_INET, h.c_str(), &v4) == 1) return isPrivateIpv4(ntohl(v4.s_addr));
+  in6_addr v6{};
+  if (inet_pton(AF_INET6, h.c_str(), &v6) == 1) return isBlockedIpv6(v6.s6_addr);
+  return false;
+}
+
+bool isPublicSocketAddress(const sockaddr* address) {
+  if (address == nullptr) return false;
+  if (address->sa_family == AF_INET) {
+    const auto* sin = reinterpret_cast<const sockaddr_in*>(address);
+    return !isPrivateIpv4(ntohl(sin->sin_addr.s_addr));
+  }
+  if (address->sa_family == AF_INET6) {
+    const auto* sin6 = reinterpret_cast<const sockaddr_in6*>(address);
+    return !isBlockedIpv6(sin6->sin6_addr.s6_addr);
+  }
+  return false;
+}
+
+bool isSafePublicHttpsUrl(const std::string&) { return false; }
+
+std::unique_ptr<NativeJob> makeHttpGetJob(std::string, HttpFetchPolicy) {
+  return nodetool::jobs::makeJob([](std::stop_token) {
+    return JobOutcome::failure("fetching URLs is unavailable: the native runner was built without libcurl");
+  });
+}
+
+void installHttp(js::Engine& e, const js::Value& object, const HostOptions& options) {
+  const bool allowed = options.allowHttpFetch;
+  auto unavailable = [allowed](js::Engine&, const std::vector<js::Value>&) -> js::Value {
+    if (!allowed) {
+      throw std::runtime_error(
+          "fetching http(s) URLs is turned off in the native runner (HostOptions::allowHttpFetch)");
+    }
+    throw std::runtime_error("fetching URLs is unavailable: the native runner was built without libcurl");
+  };
+  e.set(object, "get", e.function("get", 1, unavailable));
+  e.set(object, "getAsync", e.function("getAsync", 1, unavailable));
+  e.set(object, "bound", e.function("bound", 0, [](js::Engine& en, const std::vector<js::Value>&) {
+    return en.boolean(false);
+  }));
+}
+
+#endif  // GR_HAVE_CURL
 
 }  // namespace gr::host

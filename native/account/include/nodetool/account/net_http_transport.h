@@ -8,9 +8,9 @@
 namespace nodetool::account {
 
 // Thread affinity: thread-safe. Lazily creates and uniquely owns one
-// `nodetool::net::Client` (synchronized with std::call_once) and shuts it
-// down cleanly on destruction. send() blocks on the calling worker thread,
-// never on a UI thread.
+// `nodetool::net::Client` (synchronized with a mutex; failed startup leaves it
+// uninitialized so a later send() can retry) and shuts it down cleanly on
+// destruction. send() blocks on the calling worker thread, never on a UI thread.
 //
 // Redirects are never followed: a redirect would carry a credential to
 // another URL. A 3xx response is returned to the caller as-is.
@@ -26,6 +26,8 @@ public:
   ~NetHttpTransport() override;
   NetHttpTransport(const NetHttpTransport&) = delete;
   NetHttpTransport& operator=(const NetHttpTransport&) = delete;
+  NetHttpTransport(NetHttpTransport&&) noexcept;
+  NetHttpTransport& operator=(NetHttpTransport&&) noexcept;
 
   HttpResponse send(const HttpRequest& request) override;
 

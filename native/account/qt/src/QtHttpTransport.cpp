@@ -2,6 +2,16 @@
 
 namespace nodetool::account::qt {
 
+QtHttpTransport::QtHttpTransport(const QtHttpTransport&) {}
+
+QtHttpTransport& QtHttpTransport::operator=(const QtHttpTransport& other) {
+  if (this == &other) {
+    return *this;
+  }
+  // Each instance owns its own lazily initialized NetHttpTransport.
+  return *this;
+}
+
 HttpResponse QtHttpTransport::send(const HttpRequest& request) {
   return transport_.send(request);
 }

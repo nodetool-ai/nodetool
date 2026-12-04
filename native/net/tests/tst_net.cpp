@@ -13,6 +13,7 @@
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -272,6 +273,7 @@ struct ServerConfig {
     std::string redirectOrigin;
     std::size_t bulkBytes = std::size_t{2} * 1024U * 1024U;
     std::size_t bulkChunkSize = std::size_t{16} * 1024U;
+    bool ipv6 = false;
 };
 
 // Thread-safe loopback HTTP/1.1 test server.
@@ -282,20 +284,40 @@ public:
     using Config = ServerConfig;
 
     explicit LoopbackServer(ServerConfig cfg = {}) : m_config(std::move(cfg)) {
-        m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
-        require(m_listen.valid(), "loopback server: socket failed");
-        int one = 1;
-        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
-        sockaddr_in addr{};
-        addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        require(::bind(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0,
-                "loopback server: bind failed");
-        require(::listen(m_listen.get(), 32) == 0, "loopback server: listen failed");
-        socklen_t len = sizeof(addr);
-        require(::getsockname(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0,
-                "loopback server: getsockname failed");
-        m_port = ntohs(addr.sin_port);
+        if (m_config.ipv6) {
+            m_listen = ScopedFd(::socket(AF_INET6, SOCK_STREAM, 0));
+            require(m_listen.valid(), "loopback server: ipv6 socket failed");
+            int one = 1;
+            ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+#ifdef IPV6_V6ONLY
+            ::setsockopt(m_listen.get(), IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&one), sizeof(one));
+#endif
+            sockaddr_in6 addr{};
+            addr.sin6_family = AF_INET6;
+            addr.sin6_addr = in6addr_loopback;
+            require(::bind(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0,
+                    "loopback server: ipv6 bind failed");
+            require(::listen(m_listen.get(), 32) == 0, "loopback server: ipv6 listen failed");
+            socklen_t len = sizeof(addr);
+            require(::getsockname(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0,
+                    "loopback server: ipv6 getsockname failed");
+            m_port = ntohs(addr.sin6_port);
+        } else {
+            m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
+            require(m_listen.valid(), "loopback server: socket failed");
+            int one = 1;
+            ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+            sockaddr_in addr{};
+            addr.sin_family = AF_INET;
+            addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            require(::bind(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0,
+                    "loopback server: bind failed");
+            require(::listen(m_listen.get(), 32) == 0, "loopback server: listen failed");
+            socklen_t len = sizeof(addr);
+            require(::getsockname(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0,
+                    "loopback server: getsockname failed");
+            m_port = ntohs(addr.sin_port);
+        }
         m_accept = std::jthread([this](std::stop_token) { acceptLoop(); });
     }
 
@@ -443,14 +465,16 @@ private:
             if (pollNativeSocket(m_listen.get(), POLLIN, 20) <= 0) {
                 continue;
             }
-            const NativeSocket clientFd = ::accept(m_listen.get(), nullptr, nullptr);
-            if (clientFd == kInvalidSocket) {
+            ScopedFd client(::accept(m_listen.get(), nullptr, nullptr));
+            if (!client.valid()) {
                 return;
             }
             m_acceptCount.fetch_add(1, std::memory_order_relaxed);
             std::lock_guard lock(m_mutex);
-            m_workers.emplace_back([this, clientFd](std::stop_token) {
-                ScopedFd owned(clientFd);
+            if (m_stop.load()) {
+                return;
+            }
+            m_workers.emplace_back([this, owned = std::move(client)](std::stop_token) mutable {
                 serve(owned.get());
             });
         }
@@ -678,6 +702,17 @@ private:
         if (req.path == "/redirect-loop") {
             return sendFixed(fd, 307, "Temporary Redirect", "text/plain", "", false,
                              "Location: /redirect-loop\r\n");
+        }
+        if (req.path == "/redirect-huge-body") {
+            return sendFixed(fd, 302, "Found", "text/plain", std::string(1024U, 'R'), false,
+                             "Location: /redirect-target\r\nConnection: close\r\n");
+        }
+        if (req.path == "/redirect-small-body") {
+            return sendFixed(fd, 302, "Found", "text/plain", std::string(32U, 'r'), false,
+                             "Location: /exact-64\r\n");
+        }
+        if (req.path == "/exact-64") {
+            return sendFixed(fd, 200, "OK", "text/plain", std::string(64U, 'A'));
         }
         return sendFixed(fd, 200, "OK", "text/plain", "ok:" + req.path, req.method == "HEAD");
     }
@@ -2358,6 +2393,20 @@ public:
         return m_state->receivedCloses;
     }
 
+    std::vector<std::pair<std::uint8_t, std::vector<std::uint8_t>>> waitRecordedFrames(
+        std::size_t minCount, std::chrono::milliseconds timeout) const {
+        std::unique_lock lock(m_state->mutex);
+        (void)m_state->framesCv.wait_for(lock, timeout, [&] {
+            return m_state->recordedFrames.size() >= minCount;
+        });
+        return m_state->recordedFrames;
+    }
+
+    void clearRecordedFrames() const {
+        std::lock_guard lock(m_state->mutex);
+        m_state->recordedFrames.clear();
+    }
+
 private:
 #ifdef MSG_NOSIGNAL
     static constexpr int kSendFlags = MSG_NOSIGNAL;
@@ -2462,6 +2511,8 @@ private:
         std::vector<std::jthread> workers;                                   // guarded by mutex
         std::vector<RecordedRequest> upgrades;                               // guarded by mutex
         std::vector<std::pair<std::uint16_t, std::string>> receivedCloses;   // guarded by mutex
+        std::vector<std::pair<std::uint8_t, std::vector<std::uint8_t>>> recordedFrames;  // guarded by mutex
+        std::condition_variable framesCv;
 
         bool recvExact(NativeSocket fd, std::vector<std::uint8_t>& buf, std::size_t need) const {
             while (buf.size() < need) {
@@ -2582,18 +2633,16 @@ private:
                 if (!state || state->stop.load()) {
                     return;
                 }
-                const NativeSocket clientFd = ::accept(state->listen.get(), nullptr, nullptr);
-                if (clientFd == kInvalidSocket) {
+                ScopedFd client(::accept(state->listen.get(), nullptr, nullptr));
+                if (!client.valid()) {
                     return;
                 }
                 state->acceptCount.fetch_add(1, std::memory_order_relaxed);
                 std::lock_guard lock(state->mutex);
                 if (state->stop.load()) {
-                    closeNativeSocket(clientFd);
                     return;
                 }
-                state->workers.emplace_back([weakWorker = weakState, clientFd](std::stop_token) {
-                    ScopedFd owned(clientFd);
+                state->workers.emplace_back([weakWorker = weakState, owned = std::move(client)](std::stop_token) mutable {
                     if (auto locked = weakWorker.lock()) {
                         locked->serve(owned.get());
                     }
@@ -2878,6 +2927,70 @@ private:
                     if (f->opcode == 0x8U) {
                         recordCloseFromClient(*f);
                         (void)sendWsFrame(fd, true, 0x8U, f->payload.data(), f->payload.size());
+                        return;
+                    }
+                }
+                return;
+            }
+
+            if (req.path == "/ws/ping-1byte") {
+                const std::string payload = "x";
+                if (!sendWsFrame(fd, true, 0x9U, payload.data(), payload.size())) return;
+                auto pong = readWsFrame(fd, buf);
+                if (pong && pong->opcode == 0xAU) {
+                    {
+                        std::lock_guard lock(mutex);
+                        recordedFrames.emplace_back(pong->opcode, pong->payload);
+                    }
+                    framesCv.notify_all();
+                    const std::string ok = "pong-1byte-ok";
+                    (void)sendWsFrame(fd, true, 0x1U, ok.data(), ok.size());
+                }
+                while (auto f = readWsFrame(fd, buf)) {
+                    if (f->opcode == 0x8U) {
+                        recordCloseFromClient(*f);
+                        (void)sendWsFrame(fd, true, 0x8U, f->payload.data(), f->payload.size());
+                        return;
+                    }
+                }
+                return;
+            }
+
+            if (req.path == "/ws/partial-write-ping" || req.path == "/ws/partial-write-close") {
+                int rcvBuf = 4096;
+                (void)::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcvBuf), sizeof(rcvBuf));
+                // Wait for the client's 2-byte "go" trigger frame, then stop reading briefly so
+                // the client's large binary frame fills the loopback socket buffers mid-frame.
+                auto goFrame = readWsFrame(fd, buf);
+                if (!goFrame) {
+                    return;
+                }
+                std::this_thread::sleep_for(100ms);
+                if (req.path == "/ws/partial-write-ping") {
+                    const std::string pingPayload = "p1";
+                    if (!sendWsFrame(fd, true, 0x9U, pingPayload.data(), pingPayload.size())) {
+                        return;
+                    }
+                } else {
+                    if (!sendCloseFrame(fd, 1000U, "peer-close")) {
+                        return;
+                    }
+                }
+                // Now drain all frames sent by the client and record their exact wire order and payloads.
+                while (auto f = readWsFrame(fd, buf)) {
+                    const std::uint8_t op = f->opcode;
+                    if (op == 0x8U) {
+                        recordCloseFromClient(*f);
+                    }
+                    {
+                        std::lock_guard lock(mutex);
+                        recordedFrames.emplace_back(op, f->payload);
+                    }
+                    framesCv.notify_all();
+                    if (op == 0x8U) {
+                        if (req.path == "/ws/partial-write-ping") {
+                            (void)sendWsFrame(fd, true, 0x8U, f->payload.data(), f->payload.size());
+                        }
                         return;
                     }
                 }
@@ -3782,40 +3895,132 @@ void testPinnedExchangeEgressStep2() {
         require(server2.requests().size() == 1, "A1-1: Step 2 leaked to loopback peer");
     }
 
+    // 3) A1R-10: Throwing addressAllowed predicate on Step 2 fails cleanly without sending
+    //    follow-up bytes or terminating the worker thread, and subsequent transfers still work.
+    {
+        LoopbackServer server3;
+        EgressConfig throwCfg;
+        throwCfg.publicMode = PublicEgressMode::AllowAll;
+        throwCfg.allowedSchemes = {"http"};
+        throwCfg.allowLoopback = true;
+        throwCfg.allowPrivateIp = true;
+        throwCfg.urlAllowed = [](std::string_view) { return true; };
+        throwCfg.addressAllowed = [](const sockaddr*) -> bool {
+            throw std::runtime_error("address policy boom");
+        };
+        auto throwPolicy = std::make_shared<EgressPolicy>(std::move(throwCfg));
+
+        Request probe;
+        probe.url = server3.origin() + "/ready";
+        auto res = client
+                       .pinnedExchange(std::move(probe),
+                                       [&](const Response&) -> Result<Request> {
+                                           Request step2;
+                                           step2.method = "POST";
+                                           step2.url = server3.origin() + "/mutate";
+                                           step2.headers = {{"Authorization", "Bearer must-not-send-throw"}};
+                                           step2.body = bytesOf(R"({"secret":"throw"})");
+                                           step2.egress = throwPolicy;
+                                           return step2;
+                                       })
+                       .wait();
+        require(!res.has_value() && res.error().code == Errc::NotGranted,
+                "A1R-10: expected NotGranted when Step 2 addressAllowed throws, got: " +
+                    (res ? std::string("OK") : res.error().message));
+        require(server3.requests().size() == 1 && server3.requests()[0].path == "/ready",
+                "A1R-10: Step 2 bytes reached server despite throwing addressAllowed");
+
+        // Also verify throwing addressAllowed in ordinary Client::send (onOpenSocket) fails cleanly.
+        Request normalThrow;
+        normalThrow.url = server3.origin() + "/echo";
+        normalThrow.egress = throwPolicy;
+        auto normalThrowRes = client.send(std::move(normalThrow)).wait();
+        require(!normalThrowRes.has_value() && normalThrowRes.error().code == Errc::NotGranted,
+                "A1R-10: expected NotGranted when ordinary onOpenSocket addressAllowed throws");
+
+        // Worker thread is still healthy and processes a subsequent request cleanly.
+        Request healthy;
+        healthy.url = server3.origin() + "/ready";
+        auto healthyRes = client.send(std::move(healthy)).wait();
+        require(healthyRes.has_value() && healthyRes.value().head.status == 200,
+                "A1R-10: worker thread unusable after throwing addressAllowed");
+    }
+
     std::cout << "pinned_exchange_egress_step2 ok\n";
 }
 
-// A1-13: Closing a failed candidate socket (e.g. Happy Eyeballs IPv6 attempt to localhost
-// when server listens only on IPv4) must NOT mark the surviving pinned socket lost.
+// A1-13 & A1R-19: Closing a failed candidate socket (e.g. Happy Eyeballs attempt to the first
+// localhost address family when server listens only on the other family) must NOT mark the
+// surviving pinned socket lost.
 void testPinnedExchangeCandidateSocketClose() {
-    LoopbackServer server;
-    Client client;
+    // Inspect whether "localhost" resolves to both IPv4 and IPv6 on this host.
+    bool hasV4 = false;
+    bool hasV6 = false;
+    {
+        addrinfo hints{};
+        hints.ai_socktype = SOCK_STREAM;
+        addrinfo* res = nullptr;
+        if (::getaddrinfo("localhost", nullptr, &hints, &res) == 0 && res != nullptr) {
+            for (addrinfo* cur = res; cur != nullptr; cur = cur->ai_next) {
+                if (cur->ai_family == AF_INET) {
+                    hasV4 = true;
+                } else if (cur->ai_family == AF_INET6) {
+                    hasV6 = true;
+                }
+            }
+            ::freeaddrinfo(res);
+        }
+    }
 
-    // Connecting to http://localhost:<port> on dual-stack hosts tries ::1 (which refuses
-    // and closes via onPinnedCloseSocket) before succeeding on 127.0.0.1.
-    const std::string localhostOrigin = "http://localhost:" + std::to_string(server.port());
-    Request probe;
-    probe.url = localhostOrigin + "/ready";
-    probe.headers = {{"x-nodetool-instance-nonce", "dual-stack"}};
+    // Test both IPv4-only and (when dual-stack) IPv6-only localhost listeners. Whichever family
+    // libcurl's Happy Eyeballs attempts first will fail ECONNREFUSED on the opposite-family
+    // server and deterministically close a losing candidate socket via onPinnedCloseSocket
+    // before Step 2 runs on the surviving socket.
+    const bool dualStack = hasV4 && hasV6;
+    std::uint64_t maxClosedBeforeStep2 = 0;
 
-    auto res = client
-                   .pinnedExchange(std::move(probe),
-                                   [&](const Response& ready) -> Result<Request> {
-                                       require(ready.head.status == 200, "A1-13: probe failed");
-                                       Request step2;
-                                       step2.method = "POST";
-                                       step2.url = localhostOrigin + "/mutate";
-                                       step2.headers = {{"Authorization", "Bearer candidate-ok"}};
-                                       step2.body = bytesOf(R"({"dual":true})");
-                                       return step2;
-                                   })
-                   .wait();
+    auto runCase = [&](bool useIpv6) {
+        ServerConfig cfg;
+        cfg.ipv6 = useIpv6;
+        LoopbackServer server(cfg);
+        Client client;
 
-    require(res.has_value() && res.value().head.status == 200,
-            "A1-13: pinnedExchange failed after candidate socket close: " + (res ? "" : res.error().message));
-    require(server.acceptCount() == 1,
-            "A1-13: expected exactly 1 accepted TCP socket, got " + std::to_string(server.acceptCount()));
-    require(server.requests().size() == 2, "A1-13: expected both Step 1 and Step 2 on surviving socket");
+        const std::string localhostOrigin = "http://localhost:" + std::to_string(server.port());
+        Request probe;
+        probe.url = localhostOrigin + "/ready";
+        probe.headers = {{"x-nodetool-instance-nonce", useIpv6 ? "dual-v6" : "dual-v4"}};
+
+        std::uint64_t closedBeforeStep2 = 0;
+        auto res = client
+                       .pinnedExchange(std::move(probe),
+                                       [&](const Response& ready) -> Result<Request> {
+                                           require(ready.head.status == 200, "A1-13: probe failed");
+                                           closedBeforeStep2 = client.stats().socketsClosed;
+                                           Request step2;
+                                           step2.method = "POST";
+                                           step2.url = localhostOrigin + "/mutate";
+                                           step2.headers = {{"Authorization", "Bearer candidate-ok"}};
+                                           step2.body = bytesOf(R"({"dual":true})");
+                                           return step2;
+                                       })
+                       .wait();
+
+        require(res.has_value() && res.value().head.status == 200,
+                "A1-13: pinnedExchange failed after candidate socket close: " + (res ? "" : res.error().message));
+        require(server.acceptCount() == 1,
+                "A1-13: expected exactly 1 accepted TCP socket, got " + std::to_string(server.acceptCount()));
+        require(server.requests().size() == 2, "A1-13: expected both Step 1 and Step 2 on surviving socket");
+        require(client.stats().socketsClosed >= closedBeforeStep2 + 1,
+                "A1R-19: expected surviving pinned socket to close after Step 2");
+        maxClosedBeforeStep2 = std::max(maxClosedBeforeStep2, closedBeforeStep2);
+    };
+
+    runCase(false);
+    if (dualStack) {
+        runCase(true);
+        require(maxClosedBeforeStep2 >= 1,
+                "A1R-19: expected at least 1 losing candidate socket closed before Step 2 across IPv4/IPv6 localhost");
+    }
     std::cout << "pinned_exchange_candidate_socket_close ok\n";
 }
 
@@ -3938,17 +4143,40 @@ void testWsHostAndProxyPolicy() {
         require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A1-2: shutdown failed");
     }
 
-    // 2) A1-3: When EgressPolicy restricts destination IPs, proxy is disabled for both HTTP and WS
-    //    so SSRF destination-IP checks cannot be bypassed via system proxy.
+    // 2) A1-3 & A1R-18: When EgressPolicy restricts destination IPs, proxy is disabled for both
+    //    HTTP and WS via CURLOPT_PROXY="". Use a policy that EXPLICITLY permits the test proxy's
+    //    127.0.0.1 loopback address while restricting non-loopback destination IPs, proving that
+    //    CURLOPT_PROXY="" genuinely bypasses the proxy rather than relying on onOpenSocket rejecting
+    //    the proxy IP.
     {
         LoopbackServer proxy;
         ScopedEnvVar envHttp("http_proxy", proxy.origin());
         ScopedEnvVar envHttps("https_proxy", proxy.origin());
         ScopedEnvVar envAll("ALL_PROXY", proxy.origin());
 
-        Client client(ClientOptions{.useSystemProxy = true, .egress = EgressPolicy::publicHttps()});
+        EgressConfig proxyPermittingCfg;
+        proxyPermittingCfg.publicMode = PublicEgressMode::AllowAll;
+        proxyPermittingCfg.allowedSchemes = {"http", "https", "ws", "wss"};
+        proxyPermittingCfg.allowLoopback = true;
+        proxyPermittingCfg.allowPrivateIp = false;
+        proxyPermittingCfg.addressAllowed = [](const sockaddr* addr) {
+            return isLoopbackSocketAddress(addr);
+        };
+        auto policy = std::make_shared<EgressPolicy>(std::move(proxyPermittingCfg));
 
-        // HTTP with publicHttps + useSystemProxy=true must NOT contact proxy
+        // Sanity check: the socket callback WOULD allow connecting to the loopback proxy.
+        sockaddr_in proxyAddr{};
+        proxyAddr.sin_family = AF_INET;
+        proxyAddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        proxyAddr.sin_port = htons(proxy.port());
+        const auto checkRoute = policy->classify("https://ssrf-proxy-bypass.invalid/test");
+        require(checkRoute.kind == EgressRoute::Kind::Public, "A1R-18: expected public route");
+        require(policy->isAddressAllowed(checkRoute, reinterpret_cast<const sockaddr*>(&proxyAddr)),
+                "A1R-18: policy must permit test proxy loopback IP to prove CURLOPT_PROXY=\"\" bypass");
+
+        Client client(ClientOptions{.useSystemProxy = true, .egress = policy});
+
+        // HTTP with destination-IP restriction + useSystemProxy=true must NOT contact proxy
         Request httpReq;
         httpReq.url = "https://ssrf-proxy-bypass.invalid/test";
         httpReq.connectTimeout = 1000ms;
@@ -3958,7 +4186,7 @@ void testWsHostAndProxyPolicy() {
         require(proxy.acceptCount() == 0,
                 "A1-3: HTTP bypassed EgressPolicy destination-IP restriction via system proxy");
 
-        // WS with publicHttps + useSystemProxy=true must NOT contact proxy
+        // WS with destination-IP restriction + useSystemProxy=true must NOT contact proxy
         std::mutex mu;
         std::condition_variable cv;
         std::optional<Error> error;
@@ -4529,7 +4757,299 @@ void testWsCloseTimeoutAndQueueBounds() {
         require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A1-22: frame-limit shutdown failed");
     }
 
+    // 5) A1R-12: Dedicated bounded coalescing Pong slot responds to a 1-byte Ping even when
+    //    maxSendQueueBytes is tiny (16 bytes, smaller than 16 B overhead + 1 B payload).
+    {
+        server.clearRecordedFrames();
+        std::mutex mu;
+        std::condition_variable cv;
+        std::string gotMsg;
+        std::optional<Error> error;
+
+        WsRequest req;
+        req.url = server.wsOrigin() + "/ws/ping-1byte";
+        req.maxSendQueueBytes = 16U;
+        req.maxSendQueueFrames = 1U;
+        WsHandlers handlers;
+        handlers.onMessage = [&](WsMessage msg) {
+            {
+                std::lock_guard lock(mu);
+                gotMsg = stringOf(msg.payload);
+            }
+            cv.notify_all();
+        };
+        handlers.onError = [&](Error err) {
+            {
+                std::lock_guard lock(mu);
+                error = std::move(err);
+            }
+            cv.notify_all();
+        };
+
+        auto ws = client.connectWebSocket(std::move(req), std::move(handlers));
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 3s, [&] { return !gotMsg.empty() || error.has_value(); }),
+                    "A1R-12: timed out waiting for server confirmation of 1-byte Pong");
+        }
+        require(!error.has_value() && gotMsg == "pong-1byte-ok",
+                "A1R-12: expected pong-1byte-ok with maxSendQueueBytes=16, got: " +
+                    (error ? error->message : gotMsg));
+        const auto frames = server.waitRecordedFrames(1U, 1000ms);
+        require(!frames.empty() && frames[0].first == 0xAU && frames[0].second.size() == 1U &&
+                    frames[0].second[0] == static_cast<std::uint8_t>('x'),
+                "A1R-12: server did not receive exact 1-byte Pong payload 'x'");
+        require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A1R-12: shutdown failed");
+    }
+
     std::cout << "ws_close_timeout_and_queue_bounds ok\n";
+}
+
+// A1R-11: Partial-write ordering with peer Ping and peer Close: an in-flight partially-written
+// frame MUST finish intact on the wire before any Pong or Close reply is sent, and unstarted
+// queued data frames are dropped on peer Close.
+void testWsPartialWriteOrder() {
+    LoopbackWsServer server;
+    Client client;
+
+    constexpr std::size_t kBigSize = std::size_t{4} * 1024U * 1024U;
+    std::vector<std::byte> bigPayload(kBigSize);
+    for (std::size_t i = 0; i < kBigSize; ++i) {
+        bigPayload[i] = static_cast<std::byte>((i * 31U + 7U) & 0xFFU);
+    }
+
+    auto matchesBigPayload = [&](const std::vector<std::uint8_t>& got) -> bool {
+        if (got.size() != kBigSize) {
+            return false;
+        }
+        for (std::size_t i = 0; i < kBigSize; ++i) {
+            if (got[i] != std::to_integer<std::uint8_t>(bigPayload[i])) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // 1) Server sends Ping while 4 MiB binary frame is partially written -> server must receive
+    //    the complete, uncorrupted 4 MiB binary frame first, followed by Pong("p1").
+    {
+        server.clearRecordedFrames();
+        std::mutex mu;
+        std::condition_variable cv;
+        bool opened = false;
+        std::optional<Error> error;
+
+        WsRequest req;
+        req.url = server.wsOrigin() + "/ws/partial-write-ping";
+        req.maxSendQueueBytes = std::size_t{16} * 1024U * 1024U;
+        WsHandlers handlers;
+        handlers.onOpen = [&](const ResponseHead&) {
+            {
+                std::lock_guard lock(mu);
+                opened = true;
+            }
+            cv.notify_all();
+        };
+        handlers.onError = [&](Error err) {
+            {
+                std::lock_guard lock(mu);
+                error = std::move(err);
+            }
+            cv.notify_all();
+        };
+
+        auto ws = client.connectWebSocket(std::move(req), std::move(handlers));
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 3s, [&] { return opened || error.has_value(); }), "A1R-11: ping open failed");
+        }
+        require(opened && !error.has_value(), "A1R-11: ping connect error");
+        require(ws.sendText("go").has_value(), "A1R-11: send go failed");
+        require(ws.sendBinary(bigPayload).has_value(), "A1R-11: send big binary failed");
+
+        const auto frames = server.waitRecordedFrames(2U, 5000ms);
+        require(frames.size() >= 2U, "A1R-11: expected binary + Pong frames, got " + std::to_string(frames.size()));
+        require(frames[0].first == 0x2U && matchesBigPayload(frames[0].second),
+                "A1R-11: in-flight binary frame was corrupted or reordered around Ping");
+        require(frames[1].first == 0xAU && frames[1].second.size() == 2U && frames[1].second[0] == 'p' &&
+                    frames[1].second[1] == '1',
+                "A1R-11: expected Pong('p1') immediately after in-flight binary frame");
+        ws.close(1000U, "done");
+        require(ws.shutdown(Clock::now() + 3s) == ShutdownStatus::Complete, "A1R-11: ping shutdown failed");
+    }
+
+    // 2) Server sends Close(1000, "peer-close") while 4 MiB binary frame is partially written
+    //    and another frame is queued behind it -> server receives complete 4 MiB binary frame
+    //    then Close(1000), NEVER the dropped trailing frame; client receives onClose(1000).
+    {
+        server.clearRecordedFrames();
+        std::mutex mu;
+        std::condition_variable cv;
+        bool opened = false;
+        bool closed = false;
+        std::uint16_t closedCode = 0;
+        std::string closedReason;
+        std::optional<Error> error;
+
+        WsRequest req;
+        req.url = server.wsOrigin() + "/ws/partial-write-close";
+        req.maxSendQueueBytes = std::size_t{16} * 1024U * 1024U;
+        WsHandlers handlers;
+        handlers.onOpen = [&](const ResponseHead&) {
+            {
+                std::lock_guard lock(mu);
+                opened = true;
+            }
+            cv.notify_all();
+        };
+        handlers.onClose = [&](std::uint16_t code, std::string reason) {
+            {
+                std::lock_guard lock(mu);
+                closed = true;
+                closedCode = code;
+                closedReason = std::move(reason);
+            }
+            cv.notify_all();
+        };
+        handlers.onError = [&](Error err) {
+            {
+                std::lock_guard lock(mu);
+                error = std::move(err);
+            }
+            cv.notify_all();
+        };
+
+        auto ws = client.connectWebSocket(std::move(req), std::move(handlers));
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 3s, [&] { return opened || error.has_value(); }), "A1R-11: close open failed");
+        }
+        require(opened && !error.has_value(), "A1R-11: close connect error");
+        require(ws.sendText("go").has_value(), "A1R-11: send go failed");
+        require(ws.sendBinary(bigPayload).has_value(), "A1R-11: send big binary failed");
+        (void)ws.sendText("must-be-dropped-after-peer-close");
+
+        const auto frames = server.waitRecordedFrames(2U, 5000ms);
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 5s, [&] { return closed || error.has_value(); }),
+                    "A1R-11: client onClose did not fire");
+        }
+        require(!error.has_value() && closed && closedCode == 1000U && closedReason == "peer-close",
+                "A1R-11: unexpected close outcome: " + (error ? error->message : closedReason));
+        require(frames.size() == 2U,
+                "A1R-11: expected exactly 2 frames (binary + Close), got " + std::to_string(frames.size()));
+        require(frames[0].first == 0x2U && matchesBigPayload(frames[0].second),
+                "A1R-11: in-flight binary frame was corrupted or dropped on peer Close");
+        require(frames[1].first == 0x8U && frames[1].second.size() >= 2U &&
+                    ((static_cast<unsigned>(frames[1].second[0]) << 8U) | frames[1].second[1]) == 1000U,
+                "A1R-11: expected Close(1000) frame immediately after in-flight binary frame");
+        require(ws.shutdown(Clock::now() + 3s) == ShutdownStatus::Complete, "A1R-11: close shutdown failed");
+    }
+
+    std::cout << "ws_partial_write_order ok\n";
+}
+
+// A5a-3: Enforce maxResponseBytes on every HTTP hop including discarded 3xx redirect bodies,
+// resetting the per-hop byte counter when each new HTTP status line begins.
+void testRedirectBodyMaxResponseBytes() {
+    LoopbackServer server;
+    Client client;
+
+    // 1) 302 with 1024-byte body exceeds maxResponseBytes=64 -> fails immediately without
+    //    following the redirect to /redirect-target.
+    {
+        Request req;
+        req.url = server.origin() + "/redirect-huge-body";
+        req.maxRedirects = 5;
+        req.maxResponseBytes = 64;
+        auto res = client.send(std::move(req)).wait();
+        require(!res.has_value() && res.error().code == Errc::Corrupt,
+                "A5a-3: expected Corrupt for 302 body exceeding maxResponseBytes, got: " +
+                    (res ? std::string("OK") : res.error().message));
+        const auto reqs = server.requests();
+        require(reqs.size() == 1U && reqs[0].path == "/redirect-huge-body",
+                "A5a-3: redirect was followed despite oversized 302 body");
+    }
+
+    // 2) 302 with 32-byte body redirecting to 200 with 64-byte body succeeds when
+    //    maxResponseBytes=64 because the per-hop counter resets on each hop.
+    {
+        Request req;
+        req.url = server.origin() + "/redirect-small-body";
+        req.maxRedirects = 5;
+        req.maxResponseBytes = 64;
+        auto res = client.send(std::move(req)).wait();
+        require(res.has_value() && res.value().head.status == 200 && res.value().body.size() == 64U,
+                "A5a-3: per-hop counter did not reset after small 302 body: " +
+                    (res ? std::to_string(res.value().body.size()) : res.error().message));
+    }
+
+    std::cout << "redirect_body_max_response_bytes ok\n";
+}
+
+// A5a-2: Request::deadline expires queued transfers before admission without hitting the server
+// and clamps CURLOPT_TIMEOUT_MS on admitted transfers.
+void testQueuedDeadlineExpiry() {
+    LoopbackServer server;
+    Client client(ClientOptions{.maxConcurrent = 6});
+
+    // Occupy all 6 concurrency slots with gated transfers.
+    std::vector<Op<Response>> blockers;
+    std::stop_source blockersStop;
+    blockers.reserve(6U);
+    for (int i = 0; i < 6; ++i) {
+        Request req;
+        req.url = server.origin() + "/gate";
+        req.timeout = 10s;
+        blockers.push_back(client.send(std::move(req), blockersStop.get_token()));
+    }
+    const auto waitStart = Clock::now();
+    while (server.requests().size() < 6U && Clock::now() - waitStart < 3s) {
+        std::this_thread::sleep_for(5ms);
+    }
+    require(server.requests().size() == 6U, "A5a-2: expected 6 active transfers occupying pool");
+
+    // 7th request has a short wall-clock deadline and must expire while queued without ever
+    // hitting the server.
+    Request queued;
+    queued.url = server.origin() + "/echo";
+    queued.timeout = 5s;
+    queued.deadline = Clock::now() + 80ms;
+    const auto t0 = Clock::now();
+    auto res = client.send(std::move(queued)).wait();
+    const double ms = elapsedMs(Clock::now() - t0);
+    require(!res.has_value() && res.error().code == Errc::Timeout,
+            "A5a-2: expected Errc::Timeout for queued request past deadline, got: " +
+                (res ? std::string("OK") : res.error().message));
+    require(ms < 1000.0, "A5a-2: queued deadline expiry took too long: " + std::to_string(ms) + " ms");
+
+    const auto reqs = server.requests();
+    for (const auto& r : reqs) {
+        require(r.path != "/echo", "A5a-2: expired queued request still reached the server");
+    }
+
+    server.releaseGate();
+    for (auto& op : blockers) {
+        auto r = std::move(op).wait();
+        require(r.has_value() && r.value().head.status == 200, "A5a-2: blocker transfer failed");
+    }
+
+    // Admitted transfer with a short deadline clamps CURLOPT_TIMEOUT_MS below request.timeout.
+    {
+        Request slow;
+        slow.url = server.origin() + "/stall";
+        slow.timeout = 10s;
+        slow.deadline = Clock::now() + 120ms;
+        const auto s0 = Clock::now();
+        auto slowRes = client.send(std::move(slow)).wait();
+        const double slowMs = elapsedMs(Clock::now() - s0);
+        require(!slowRes.has_value() && slowRes.error().code == Errc::Timeout,
+                "A5a-2: expected Errc::Timeout when admitted deadline expires");
+        require(slowMs < 1500.0, "A5a-2: admitted deadline clamp took too long: " + std::to_string(slowMs) + " ms");
+    }
+
+    std::cout << "queued_deadline_expiry ok\n";
 }
 
 }  // namespace
@@ -4582,6 +5102,9 @@ int main(int argc, char** argv) {
         run("ws_throwing_handlers", testWsThrowingHandlers);
         run("ws_protocol_and_utf8_validation", testWsProtocolAndUtf8Validation);
         run("ws_close_timeout_and_queue_bounds", testWsCloseTimeoutAndQueueBounds);
+        run("ws_partial_write_order", testWsPartialWriteOrder);
+        run("redirect_body_max_response_bytes", testRedirectBodyMaxResponseBytes);
+        run("queued_deadline_expiry", testQueuedDeadlineExpiry);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << "\n";

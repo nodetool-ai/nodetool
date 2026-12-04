@@ -22,8 +22,11 @@ class QtHttpTransport final : public HttpTransport {
 public:
   QtHttpTransport() = default;
   ~QtHttpTransport() override = default;
-  QtHttpTransport(const QtHttpTransport&) = delete;
-  QtHttpTransport& operator=(const QtHttpTransport&) = delete;
+  // Each copy lazily initializes its own NetHttpTransport.
+  QtHttpTransport(const QtHttpTransport&);
+  QtHttpTransport& operator=(const QtHttpTransport&);
+  QtHttpTransport(QtHttpTransport&&) noexcept = default;
+  QtHttpTransport& operator=(QtHttpTransport&&) noexcept = default;
 
   HttpResponse send(const HttpRequest& request) override;
 

@@ -5,13 +5,16 @@
 #include <nodetool/net/client.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstring>
+#include <exception>
 #include <mutex>
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -20,37 +23,73 @@ namespace {
 
 constexpr std::chrono::milliseconds kMaxConnectTimeout{15000};
 
+bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (std::size_t i = 0; i < a.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(a[i])) !=
+        std::tolower(static_cast<unsigned char>(b[i]))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 } // namespace
 
-// Thread affinity: thread-safe. `initOnce` guards one-time lazy creation of
-// `client`; `nodetool::net::Client::send()` is thread-safe. Destroyed with
-// `NetHttpTransport`, joining the client's worker thread.
+// Thread affinity: thread-safe. `mutex` guards lazy creation of `client`; once
+// created, `client` lives until `~Impl()` and `nodetool::net::Client::send()`
+// is thread-safe. Startup exceptions are caught and leave `client` null so a
+// later `send()` can retry cleanly.
 struct NetHttpTransport::Impl {
-  std::once_flag initOnce;
-  std::unique_ptr<nodetool::net::Client> client;
+  // Calling-thread return value from ensureClient().
+  struct ClientInitResult {
+    nodetool::net::Client* client = nullptr;
+    std::string error;
+  };
 
-  nodetool::net::Client& ensureClient() {
-    std::call_once(initOnce, [this] {
+  std::mutex mutex;
+  std::unique_ptr<nodetool::net::Client> client;  // guarded by mutex during lazy initialization
+
+  ClientInitResult ensureClient() {
+    std::lock_guard lock(mutex);
+    if (client) {
+      return {client.get(), {}};
+    }
+    try {
       nodetool::net::ClientOptions options;
       options.useSystemProxy = true;
       client = std::make_unique<nodetool::net::Client>(std::move(options));
-    });
-    return *client;
+      return {client.get(), {}};
+    } catch (const std::exception& ex) {
+      client.reset();
+      return {nullptr, ex.what()};
+    } catch (...) {
+      client.reset();
+      return {nullptr, "failed to initialize HTTP client"};
+    }
   }
 };
 
 NetHttpTransport::NetHttpTransport() : impl_(std::make_unique<Impl>()) {}
 
 NetHttpTransport::~NetHttpTransport() = default;
+NetHttpTransport::NetHttpTransport(NetHttpTransport&&) noexcept = default;
+NetHttpTransport& NetHttpTransport::operator=(NetHttpTransport&&) noexcept = default;
 
 HttpResponse NetHttpTransport::send(const HttpRequest& request) {
   HttpResponse response;
+  if (!impl_) {
+    return response;
+  }
   if (request.cancel && request.cancel->cancelled()) {
     return response;
   }
   if (request.timeout.count() <= 0) {
     return response;
   }
+  const auto deadline = std::chrono::steady_clock::now() + request.timeout;
   if (!request.requiredOrigin.empty()) {
     // A request that carries a credential goes only to its own origin.
     const std::optional<std::string> origin = httpsOriginOfUrl(request.url);
@@ -59,12 +98,30 @@ HttpResponse NetHttpTransport::send(const HttpRequest& request) {
     }
   }
 
+  const auto init = impl_->ensureClient();
+  if (init.client == nullptr) {
+    return response;
+  }
+  if (std::chrono::steady_clock::now() >= deadline) {
+    return response;
+  }
+
   nodetool::net::Request netRequest;
   netRequest.method = request.method.empty() ? std::string("GET") : request.method;
   netRequest.url = request.url;
+  // Case-insensitive, last-value-wins header replacement (including Authorization / Content-Type).
   netRequest.headers.reserve(request.headers.size());
   for (const auto& [name, value] : request.headers) {
-    netRequest.headers.push_back({name, value});
+    auto it = std::find_if(netRequest.headers.begin(), netRequest.headers.end(),
+                           [&](const nodetool::net::Header& existing) {
+                             return equalsIgnoreCaseAscii(existing.name, name);
+                           });
+    if (it != netRequest.headers.end()) {
+      it->name = name;
+      it->value = value;
+    } else {
+      netRequest.headers.push_back({name, value});
+    }
   }
   if (!request.body.empty()) {
     std::vector<std::byte> bytes(request.body.size());
@@ -74,11 +131,12 @@ HttpResponse NetHttpTransport::send(const HttpRequest& request) {
   // Never follow redirects so credentials cannot reach another origin.
   netRequest.maxRedirects = 0;
   netRequest.timeout = request.timeout;
+  netRequest.deadline = deadline;
   netRequest.connectTimeout = std::min(request.timeout, kMaxConnectTimeout);
 
   const std::stop_token stop = request.cancel ? request.cancel->stopToken() : std::stop_token{};
   nodetool::Result<nodetool::net::Response> result =
-      impl_->ensureClient().send(std::move(netRequest), stop).wait(stop);
+      init.client->send(std::move(netRequest), stop).wait(stop);
   if (request.cancel && request.cancel->cancelled()) {
     return response;
   }

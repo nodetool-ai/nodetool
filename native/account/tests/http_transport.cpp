@@ -7,6 +7,12 @@
 #include "test_support.h"
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
 using SocketFd = SOCKET;
@@ -25,11 +31,13 @@ constexpr SocketFd kInvalidSocket = -1;
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <future>
 #include <memory>
 #include <mutex>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -39,6 +47,26 @@ constexpr SocketFd kInvalidSocket = -1;
 using namespace nodetool::account;
 
 namespace {
+
+// Process-lifetime Winsock initializer on Windows; no-op on POSIX.
+// Thread affinity: main test thread only (constructed before any socket use).
+class WinsockGuard {
+public:
+#ifdef _WIN32
+  WinsockGuard() {
+    WSADATA data{};
+    if (::WSAStartup(MAKEWORD(2, 2), &data) != 0) {
+      throw std::runtime_error("WSAStartup failed");
+    }
+  }
+  ~WinsockGuard() { (void)::WSACleanup(); }
+#else
+  WinsockGuard() = default;
+  ~WinsockGuard() = default;
+#endif
+  WinsockGuard(const WinsockGuard&) = delete;
+  WinsockGuard& operator=(const WinsockGuard&) = delete;
+};
 
 void closeSocket(SocketFd fd) noexcept {
   if (fd == kInvalidSocket) {
@@ -97,9 +125,18 @@ bool pollReadable(SocketFd fd, int timeoutMs) {
 }
 
 bool sendAll(SocketFd fd, const char* data, std::size_t len) {
+#ifdef MSG_NOSIGNAL
+  constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+  constexpr int kSendFlags = 0;
+#endif
   std::size_t sent = 0;
   while (sent < len) {
-    const auto n = ::send(fd, data + sent, len - sent, 0);
+#ifdef _WIN32
+    const auto n = ::send(fd, data + sent, static_cast<int>(len - sent), kSendFlags);
+#else
+    const auto n = ::send(fd, data + sent, len - sent, kSendFlags);
+#endif
     if (n <= 0) {
       return false;
     }
@@ -114,15 +151,17 @@ std::string toLowerAscii(std::string s) {
 }
 
 // Minimal loopback HTTP server on 127.0.0.1 for unit tests.
-// Thread affinity: thread-safe. The server socket runs on `thread_`; `mutex_`
-// guards recorded requests. Destructor requests stop and joins `thread_`.
+// Thread affinity: thread-safe. Worker state lives in a shared_ptr<State> so the
+// std::jthread never captures raw `this`. Destructor requests stop and joins `thread_`.
 class LoopbackHttpServer {
 public:
   explicit LoopbackHttpServer(std::string response, std::chrono::milliseconds drip = {})
-      : response_(std::move(response)), drip_(drip) {
+      : state_(std::make_shared<State>(std::move(response), drip)) {
     std::promise<uint16_t> ready;
     auto future = ready.get_future();
-    thread_ = std::jthread([this, &ready](std::stop_token stop) { run(std::move(stop), ready); });
+    thread_ = std::jthread([state = state_, ready = std::move(ready)](std::stop_token stop) mutable {
+      run(std::move(state), std::move(stop), std::move(ready));
+    });
     port_ = future.get();
   }
 
@@ -141,22 +180,43 @@ public:
   }
 
   std::string lastHead() {
-    const std::lock_guard lock(mutex_);
-    return lastHead_;
+    const std::lock_guard lock(state_->mutex);
+    return state_->lastHead;
   }
 
   std::string lastBody() {
-    const std::lock_guard lock(mutex_);
-    return lastBody_;
+    const std::lock_guard lock(state_->mutex);
+    return state_->lastBody;
   }
 
   int requests() {
-    const std::lock_guard lock(mutex_);
-    return requests_;
+    const std::lock_guard lock(state_->mutex);
+    return state_->requests;
+  }
+
+  bool waitForAccepted(int targetCount, std::chrono::milliseconds timeout) {
+    std::unique_lock lock(state_->mutex);
+    return state_->acceptedCv.wait_for(lock, timeout, [&] { return state_->accepted >= targetCount; });
   }
 
 private:
-  void run(std::stop_token stop, std::promise<uint16_t>& ready) {
+  // Shared between LoopbackHttpServer handle (test thread) and its std::jthread worker
+  // because the worker thread runs asynchronously without capturing raw `this`.
+  // Thread affinity: thread-safe; `mutex` guards recorded fields and `accepted`.
+  struct State {
+    State(std::string resp, std::chrono::milliseconds d) : response(std::move(resp)), drip(d) {}
+
+    const std::string response;
+    const std::chrono::milliseconds drip;
+    std::mutex mutex;
+    std::condition_variable acceptedCv;
+    std::string lastHead;  // guarded by mutex
+    std::string lastBody;  // guarded by mutex
+    int requests = 0;      // guarded by mutex
+    int accepted = 0;      // guarded by mutex
+  };
+
+  static void run(std::shared_ptr<State> state, std::stop_token stop, std::promise<uint16_t> ready) {
     ScopedSocket listener(::socket(AF_INET, SOCK_STREAM, 0));
     if (!listener.valid()) {
       ready.set_value(0);
@@ -186,7 +246,17 @@ private:
       if (!client.valid()) {
         continue;
       }
-      if (response_.empty()) {
+#ifdef SO_NOSIGPIPE
+      int noSigPipe = 1;
+      (void)::setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE,
+                         reinterpret_cast<const char*>(&noSigPipe), sizeof(noSigPipe));
+#endif
+      {
+        const std::lock_guard lock(state->mutex);
+        ++state->accepted;
+      }
+      state->acceptedCv.notify_all();
+      if (state->response.empty()) {
         // Silent server: accept TCP connection and never respond.
         heldOpen.push_back(std::move(client));
         continue;
@@ -225,31 +295,27 @@ private:
         }
       }
       if (headerEnd != std::string::npos) {
-        const std::lock_guard lock(mutex_);
-        lastHead_ = raw.substr(0, headerEnd);
-        lastBody_ = raw.substr(headerEnd + 4);
-        ++requests_;
+        const std::lock_guard lock(state->mutex);
+        state->lastHead = raw.substr(0, headerEnd);
+        state->lastBody = raw.substr(headerEnd + 4);
+        ++state->requests;
       }
-      if (drip_.count() > 0) {
-        for (std::size_t i = 0; i < response_.size() && !stop.stop_requested(); ++i) {
-          if (!sendAll(client.get(), &response_[i], 1)) {
+      if (state->drip.count() > 0) {
+        for (std::size_t i = 0; i < state->response.size() && !stop.stop_requested(); ++i) {
+          if (!sendAll(client.get(), &state->response[i], 1)) {
             break;
           }
-          std::this_thread::sleep_for(drip_);
+          std::this_thread::sleep_for(state->drip);
         }
       } else {
-        (void)sendAll(client.get(), response_.data(), response_.size());
+        (void)sendAll(client.get(), state->response.data(), state->response.size());
       }
     }
   }
 
-  const std::string response_;
-  const std::chrono::milliseconds drip_;
+  // Shared with worker thread so the thread never dereferences raw `this`.
+  std::shared_ptr<State> state_;
   uint16_t port_ = 0;
-  std::mutex mutex_;
-  std::string lastHead_;
-  std::string lastBody_;
-  int requests_ = 0;
   std::jthread thread_;
 };
 
@@ -299,6 +365,35 @@ void getAndPostWithHeadersAndAuth(account_test::TestContext& t) {
   CHECK(postHead.find("authorization: bearer t1") != std::string::npos);
   CHECK(postHead.find("x-nodetool-protocol: 1") != std::string::npos);
   CHECK(postServer.lastBody() == R"({"hello":"world"})");
+}
+
+// A5a-7: Duplicate headers with differing case apply case-insensitive last-value-wins replacement.
+void duplicateHeadersCaseInsensitiveLastWins(account_test::TestContext& t) {
+  LoopbackHttpServer server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+  NetHttpTransport transport;
+
+  HttpRequest req;
+  req.method = "POST";
+  req.url = server.url("/dedup");
+  req.headers = {
+      {"Authorization", "Bearer stale-token"},
+      {"Content-Type", "text/plain"},
+      {"X-Custom", "first"},
+      {"authorization", "Bearer fresh-token"},
+      {"CONTENT-TYPE", "application/json"},
+      {"x-custom", "second"},
+  };
+  req.body = "{}";
+  const HttpResponse resp = transport.send(req);
+  CHECK(resp.status == 200);
+
+  const std::string lowerHead = toLowerAscii(server.lastHead());
+  CHECK(lowerHead.find("bearer stale-token") == std::string::npos);
+  CHECK(lowerHead.find("authorization: bearer fresh-token") != std::string::npos);
+  CHECK(lowerHead.find("content-type: text/plain") == std::string::npos);
+  CHECK(lowerHead.find("content-type: application/json") != std::string::npos);
+  CHECK(lowerHead.find("x-custom: first") == std::string::npos);
+  CHECK(lowerHead.find("x-custom: second") != std::string::npos);
 }
 
 void httpErrorStatusesPreserved(account_test::TestContext& t) {
@@ -363,6 +458,44 @@ void wallClockTimeoutAndUnreachable(account_test::TestContext& t) {
   CHECK(transport.send(closedReq).status == 0);
 }
 
+// A5a-2: When all 6 transport slots are occupied by slow transfers, a 7th request with a
+// short timeout expires in the queue at its wall-clock deadline without ever hitting the server.
+void queuedRequestExpiresAtDeadlineWithoutHittingServer(account_test::TestContext& t) {
+  LoopbackHttpServer silent("");
+  LoopbackHttpServer fast("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+  NetHttpTransport transport;
+
+  auto blockersCancel = std::make_shared<RequestCancel>();
+  constexpr int kPoolSlots = 6;
+  std::vector<std::jthread> blockers;
+  blockers.reserve(kPoolSlots);
+  for (int i = 0; i < kPoolSlots; ++i) {
+    blockers.emplace_back([&transport, url = silent.url("/hold/" + std::to_string(i)), blockersCancel] {
+      HttpRequest req;
+      req.url = url;
+      req.timeout = std::chrono::seconds(10);
+      req.cancel = blockersCancel;
+      (void)transport.send(req);
+    });
+  }
+  CHECK(silent.waitForAccepted(kPoolSlots, std::chrono::seconds(5)));
+
+  HttpRequest seventh;
+  seventh.url = fast.url("/should-not-hit");
+  seventh.timeout = std::chrono::milliseconds(100);
+  const auto t0 = std::chrono::steady_clock::now();
+  const HttpResponse resp = transport.send(seventh);
+  const auto elapsed = std::chrono::steady_clock::now() - t0;
+
+  CHECK(resp.status == 0);
+  CHECK(elapsed >= std::chrono::milliseconds(50));
+  CHECK(elapsed < std::chrono::seconds(1));
+  CHECK(fast.requests() == 0);
+
+  blockersCancel->cancel();
+  blockers.clear();
+}
+
 void truncatedBodyReturnsZero(account_test::TestContext& t) {
   LoopbackHttpServer cut("HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{\"a\":");
   NetHttpTransport transport;
@@ -372,6 +505,7 @@ void truncatedBodyReturnsZero(account_test::TestContext& t) {
   CHECK(transport.send(req).status == 0);
 }
 
+// A5a-12: Wait for connection acceptance and confirm the operation is still pending before cancelling.
 void cancellationPreAndInFlight(account_test::TestContext& t) {
   LoopbackHttpServer server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
   NetHttpTransport transport;
@@ -385,26 +519,37 @@ void cancellationPreAndInFlight(account_test::TestContext& t) {
   CHECK(transport.send(preReq).status == 0);
   CHECK(server.requests() == 0);
 
-  // In-flight request aborts immediately on cancel.
+  // In-flight request aborts promptly on cancel after connection is accepted.
   LoopbackHttpServer silent("");
   auto inFlightCancel = std::make_shared<RequestCancel>();
   HttpRequest silentReq;
   silentReq.url = silent.url("/");
   silentReq.timeout = std::chrono::seconds(30);
   silentReq.cancel = inFlightCancel;
-  std::chrono::steady_clock::time_point cancelledAt;
-  std::thread canceller([inFlightCancel, &cancelledAt] {
-    std::this_thread::sleep_for(std::chrono::milliseconds(150));
-    cancelledAt = std::chrono::steady_clock::now();
-    inFlightCancel->cancel();
+
+  std::atomic<bool> done{false};
+  std::atomic<int64_t> finishedNs{0};
+  HttpResponse resp;
+  std::thread sender([&] {
+    resp = transport.send(silentReq);
+    finishedNs.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+    done.store(true, std::memory_order_release);
   });
-  const HttpResponse resp = transport.send(silentReq);
-  const auto finishedAt = std::chrono::steady_clock::now();
-  canceller.join();
+
+  CHECK(silent.waitForAccepted(1, std::chrono::seconds(5)));
+  CHECK(!done.load(std::memory_order_acquire));
+  const auto cancelledAt = std::chrono::steady_clock::now();
+  inFlightCancel->cancel();
+  sender.join();
+  const auto finishedAt = std::chrono::steady_clock::time_point(
+      std::chrono::steady_clock::duration(finishedNs.load(std::memory_order_acquire)));
+  const auto elapsed = finishedAt - cancelledAt;
   CHECK(resp.status == 0);
-  CHECK(finishedAt - cancelledAt < std::chrono::milliseconds(200));
+  CHECK(elapsed >= std::chrono::milliseconds(0));
+  CHECK(elapsed < std::chrono::milliseconds(50));
 }
 
+// A5a-12: Wait for silent server acceptance and confirm refresh is still pending before stopping.
 void refreshUntilStoppedReturnsQuickly(account_test::TestContext& t) {
   LoopbackHttpServer silent("");
   const std::string origin = "https://127.0.0.1:" + std::to_string(silent.port());
@@ -430,18 +575,24 @@ void refreshUntilStoppedReturnsQuickly(account_test::TestContext& t) {
   CHECK(writeGenerationFile(session.generationPath(), {1, SessionState::SignedIn}));
 
   std::stop_source stop;
+  std::atomic<bool> done{false};
   std::atomic<int64_t> returnedNs{0};
   RefreshOutcome outcome = RefreshOutcome::Refreshed;
   std::thread refresher([&] {
     outcome = session.refresh({}, stop.get_token());
-    returnedNs = std::chrono::steady_clock::now().time_since_epoch().count();
+    returnedNs.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+    done.store(true, std::memory_order_release);
   });
-  std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  CHECK(silent.waitForAccepted(1, std::chrono::seconds(5)));
+  CHECK(!done.load(std::memory_order_acquire));
   const auto stoppedAt = std::chrono::steady_clock::now();
   stop.request_stop();
   refresher.join();
   const auto took =
-      std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(returnedNs.load())) - stoppedAt;
+      std::chrono::steady_clock::time_point(
+          std::chrono::steady_clock::duration(returnedNs.load(std::memory_order_acquire))) -
+      stoppedAt;
+  CHECK(took >= std::chrono::milliseconds(0));
   CHECK(took < std::chrono::milliseconds(20));
   CHECK(outcome == RefreshOutcome::Offline);
   CHECK(readGenerationFile(session.generationPath()).generation == uint64_t{1});
@@ -475,12 +626,15 @@ void concurrentRequestsShareOneTransport(account_test::TestContext& t) {
 
 int main() {
   try {
+    [[maybe_unused]] const WinsockGuard winsock;
     return account_test::runTests({
         {"getAndPostWithHeadersAndAuth", getAndPostWithHeadersAndAuth},
+        {"duplicateHeadersCaseInsensitiveLastWins", duplicateHeadersCaseInsensitiveLastWins},
         {"httpErrorStatusesPreserved", httpErrorStatusesPreserved},
         {"neverFollowsRedirects", neverFollowsRedirects},
         {"enforcesRequiredOrigin", enforcesRequiredOrigin},
         {"wallClockTimeoutAndUnreachable", wallClockTimeoutAndUnreachable},
+        {"queuedRequestExpiresAtDeadlineWithoutHittingServer", queuedRequestExpiresAtDeadlineWithoutHittingServer},
         {"truncatedBodyReturnsZero", truncatedBodyReturnsZero},
         {"cancellationPreAndInFlight", cancellationPreAndInFlight},
         {"refreshUntilStoppedReturnsQuickly", refreshUntilStoppedReturnsQuickly},

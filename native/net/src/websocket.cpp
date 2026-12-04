@@ -50,14 +50,6 @@
 #include <utility>
 #include <vector>
 
-// Only compile native curl_ws_* symbols on libcurl >= 8.13.0 (which provides
-// const curl_ws_frame** and FIN-aware fragment decoding).
-#if defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x080D00
-#define NODETOOL_NET_HAS_NATIVE_CURL_WS 1
-#else
-#define NODETOOL_NET_HAS_NATIVE_CURL_WS 0
-#endif
-
 namespace nodetool::net {
 namespace {
 
@@ -70,6 +62,7 @@ constexpr std::size_t kMaxHandshakeHeaderBytes = 65536U;
 constexpr std::size_t kRecvBufferSize = 65536U;
 constexpr std::size_t kWsFrameOverheadBytes = 16U;
 
+// Stateless deleters; thread-safe.
 struct CurlMultiDeleter {
     void operator()(CURLM* m) const noexcept {
         if (m != nullptr) {
@@ -81,13 +74,6 @@ struct CurlEasyDeleter {
     void operator()(CURL* e) const noexcept {
         if (e != nullptr) {
             curl_easy_cleanup(e);
-        }
-    }
-};
-struct CurlSlistDeleter {
-    void operator()(curl_slist* l) const noexcept {
-        if (l != nullptr) {
-            curl_slist_free_all(l);
         }
     }
 };
@@ -107,7 +93,6 @@ struct CurlStringDeleter {
 };
 using CurlMultiPtr = std::unique_ptr<CURLM, CurlMultiDeleter>;
 using CurlEasyPtr = std::unique_ptr<CURL, CurlEasyDeleter>;
-using CurlSlistPtr = std::unique_ptr<curl_slist, CurlSlistDeleter>;
 using CurlUrlPtr = std::unique_ptr<CURLU, CurlUrlDeleter>;
 using CurlStringPtr = std::unique_ptr<char, CurlStringDeleter>;
 
@@ -135,56 +120,11 @@ std::uint8_t outboundKindToOpcode(OutboundKind kind) noexcept {
     return 0x1U;
 }
 
-#if NODETOOL_NET_HAS_NATIVE_CURL_WS
-unsigned int outboundKindToCurlWsFlags(OutboundKind kind) noexcept {
-    switch (kind) {
-    case OutboundKind::Text:
-        return static_cast<unsigned int>(CURLWS_TEXT);
-    case OutboundKind::Binary:
-        return static_cast<unsigned int>(CURLWS_BINARY);
-    case OutboundKind::Close:
-        return static_cast<unsigned int>(CURLWS_CLOSE);
-    case OutboundKind::Ping:
-        return static_cast<unsigned int>(CURLWS_PING);
-    case OutboundKind::Pong:
-        return static_cast<unsigned int>(CURLWS_PONG);
-    }
-    return static_cast<unsigned int>(CURLWS_TEXT);
-}
-#endif
-
 void ensureCurlGlobalInit() {
     static const CURLcode kInitResult = curl_global_init(CURL_GLOBAL_DEFAULT);
     if (kInitResult != CURLE_OK) {
         throw std::runtime_error("curl_global_init failed");
     }
-}
-
-bool canUseNativeCurlWs() noexcept {
-#if NODETOOL_NET_HAS_NATIVE_CURL_WS
-    const curl_version_info_data* info = curl_version_info(CURLVERSION_NOW);
-    if (info == nullptr || info->protocols == nullptr) {
-        return false;
-    }
-    // Require libcurl >= 8.24.0 (0x081800) for full Sec-WebSocket-Accept verification and
-    // FIN-aware fragment handling; older runtimes use our RFC 6455 engine over CONNECT_ONLY=1.
-    if (info->version_num < 0x081800U) {
-        return false;
-    }
-    bool hasWs = false;
-    bool hasWss = false;
-    for (const char* const* p = info->protocols; *p != nullptr; ++p) {
-        const std::string_view proto(*p);
-        if (proto == "ws") {
-            hasWs = true;
-        } else if (proto == "wss") {
-            hasWss = true;
-        }
-    }
-    return hasWs && hasWss;
-#else
-    return false;
-#endif
 }
 
 bool fillCryptoRandom(std::span<std::uint8_t> out) noexcept {
@@ -220,6 +160,7 @@ bool fillCryptoRandom(std::span<std::uint8_t> out) noexcept {
         return true;
     }
 #endif
+    // Worker-thread only; single-owner RAII guard for a POSIX file descriptor.
     struct ScopedPosixFd {
         int fd = -1;
         explicit ScopedPosixFd(int raw) noexcept : fd(raw) {}
@@ -495,6 +436,7 @@ std::vector<std::byte> encodeClosePayload(std::uint16_t code, std::string_view r
     return out;
 }
 
+// Worker-thread only; decoded RFC 6455 Close frame payload value.
 struct DecodedClose {
     bool valid = false;
     std::uint16_t errorCloseCode = 1002U;
@@ -636,21 +578,6 @@ std::string base64Encode(std::span<const std::uint8_t> data) {
     return out;
 }
 
-bool isValidBase64Accept(std::string_view value) noexcept {
-    if (value.size() != 28U || value.back() != '=') {
-        return false;
-    }
-    for (std::size_t i = 0; i < 27U; ++i) {
-        const unsigned char c = static_cast<unsigned char>(value[i]);
-        const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
-                        c == '+' || c == '/';
-        if (!ok) {
-            return false;
-        }
-    }
-    return true;
-}
-
 std::optional<std::string> randomWsKey() {
     std::array<std::uint8_t, 16> bytes{};
     if (!fillCryptoRandom(bytes)) {
@@ -665,6 +592,7 @@ std::string expectedWsAccept(std::string_view key) {
     return base64Encode(digest);
 }
 
+// Worker-thread only; parsed components of a ws:// or wss:// URL for CONNECT_ONLY=1.
 struct ParsedWsParts {
     bool secure = false;
     std::string connectUrl;     // http:// or https:// equivalent for CONNECT_ONLY=1
@@ -779,6 +707,8 @@ std::optional<std::vector<std::byte>> encodeMaskedClientFrame(OutboundKind kind,
     return out;
 }
 
+// Value type handed off across threads via WsState::sendQueue (guarded by WsState::mutex),
+// then owned exclusively by the WebSocket worker thread once dequeued.
 struct OutboundFrame {
     OutboundKind kind = OutboundKind::Text;
     std::vector<std::byte> data;
@@ -786,64 +716,33 @@ struct OutboundFrame {
     std::size_t countedBytes = 0;
     bool countedFrame = false;
     bool isLocalClose = false;
-    bool wireEncoded = false;  // True in CONNECT_ONLY=1 mode once RFC 6455 masked.
+    bool wireEncoded = false;  // True once RFC 6455 masked into `data`.
 };
 
-// Worker-thread-only handshake header & socket-egress observer.
+// Worker-thread only; socket-egress observer passed to CURLOPT_OPENSOCKETDATA.
 struct HandshakeContext {
     const EgressPolicy* egress = nullptr;
     EgressRoute route;
     bool addressRefused = false;
-    int status = 0;
-    std::string statusText;
-    std::vector<Header> respHeaders;
 };
 
-#if NODETOOL_NET_HAS_NATIVE_CURL_WS
-size_t onWsHeader(char* ptr, size_t size, size_t nmemb, void* user) {
-    const size_t total = size * nmemb;
+curl_socket_t onWsOpenSocket(void* user, curlsocktype, curl_sockaddr* address) noexcept {
     auto* ctx = static_cast<HandshakeContext*>(user);
-    const std::string_view line(ptr, total);
-    if (line.starts_with("HTTP/")) {
-        ctx->respHeaders.clear();
-        ctx->statusText.clear();
-        ctx->status = 0;
-        const std::string trimmed = trimAscii(line);
-        const auto sp1 = trimmed.find(' ');
-        if (sp1 != std::string::npos) {
-            const auto sp2 = trimmed.find(' ', sp1 + 1);
-            const std::string codeStr =
-                trimmed.substr(sp1 + 1, sp2 == std::string::npos ? std::string::npos : sp2 - sp1 - 1);
-            int parsedStatus = 0;
-            const auto res = std::from_chars(codeStr.data(), codeStr.data() + codeStr.size(), parsedStatus);
-            if (res.ec == std::errc{}) {
-                ctx->status = parsedStatus;
-            }
-            if (sp2 != std::string::npos) {
-                ctx->statusText = trimAscii(trimmed.substr(sp2 + 1));
-            }
-        }
-        return total;
-    }
-    if (line == "\r\n" || line == "\n") {
-        return total;
-    }
-    if (const auto colon = line.find(':'); colon != std::string_view::npos) {
-        std::string name = trimAscii(line.substr(0, colon));
-        std::string value = trimAscii(line.substr(colon + 1));
-        if (!name.empty()) {
-            ctx->respHeaders.push_back({std::move(name), std::move(value)});
-        }
-    }
-    return total;
-}
-#endif
-
-curl_socket_t onWsOpenSocket(void* user, curlsocktype, curl_sockaddr* address) {
-    auto* ctx = static_cast<HandshakeContext*>(user);
-    if (ctx->egress != nullptr && !ctx->egress->isAddressAllowed(ctx->route, &address->addr)) {
-        ctx->addressRefused = true;
+    if (ctx == nullptr || address == nullptr) {
         return CURL_SOCKET_BAD;
+    }
+    if (ctx->egress != nullptr) {
+        bool allowed = false;
+        try {
+            allowed = ctx->egress->isAddressAllowed(ctx->route, &address->addr);
+        } catch (...) {
+            ctx->addressRefused = true;
+            return CURL_SOCKET_BAD;
+        }
+        if (!allowed) {
+            ctx->addressRefused = true;
+            return CURL_SOCKET_BAD;
+        }
     }
     return ::socket(address->family, address->socktype, address->protocol);
 }
@@ -877,6 +776,7 @@ void appendCommaTokens(std::string_view value, std::vector<std::string>& out) {
     }
 }
 
+// Worker-thread only; result of validating an HTTP 101 WebSocket Upgrade response.
 struct UpgradeValidationResult {
     bool ok = false;
     Errc errc = Errc::Corrupt;
@@ -884,7 +784,7 @@ struct UpgradeValidationResult {
 };
 
 UpgradeValidationResult validateUpgradeResponse(const ResponseHead& head,
-                                                std::optional<std::string_view> expectedAccept,
+                                                std::string_view expectedAccept,
                                                 const std::vector<std::string>& offeredProtocols) {
     if (head.status != 101) {
         return {
@@ -937,12 +837,8 @@ UpgradeValidationResult validateUpgradeResponse(const ResponseHead& head,
     if (acceptCount != 1 || !acceptVal.has_value()) {
         return {.ok = false, .errc = Errc::Corrupt, .message = "WebSocket handshake missing Sec-WebSocket-Accept"};
     }
-    if (expectedAccept.has_value()) {
-        if (*acceptVal != *expectedAccept) {
-            return {.ok = false, .errc = Errc::Corrupt, .message = "WebSocket handshake Sec-WebSocket-Accept mismatch"};
-        }
-    } else if (!isValidBase64Accept(*acceptVal)) {
-        return {.ok = false, .errc = Errc::Corrupt, .message = "WebSocket handshake invalid Sec-WebSocket-Accept"};
+    if (*acceptVal != expectedAccept) {
+        return {.ok = false, .errc = Errc::Corrupt, .message = "WebSocket handshake Sec-WebSocket-Accept mismatch"};
     }
 
     if (protoCount > 1) {
@@ -1041,6 +937,7 @@ struct WsState {
 
 namespace {
 
+// Thread-safe stop_callback functor; holds weak_ptr to WsState.
 struct WsStopNotifier {
     std::weak_ptr<detail::WsState> state;
     void operator()() const noexcept {
@@ -1057,9 +954,13 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
     // thread before `exited = true`, breaking any self-reference cycles.
     WsHandlers handlers = std::move(state->handlers);
 
+    // Declared before easy and FinishGuard so libcurl pointers (CURLOPT_ERRORBUFFER,
+    // CURLOPT_OPENSOCKETDATA) remain valid throughout curl_multi_remove_handle and
+    // curl_easy_cleanup on normal return or exception.
+    HandshakeContext handshakeCtx;
+    char errorBuf[CURL_ERROR_SIZE] = {};
     std::optional<std::stop_callback<WsStopNotifier>> extStopCb;
     CurlEasyPtr easy;
-    CurlSlistPtr wireHeaders;
     bool attachedToMulti = false;
     bool terminalDelivered = false;
     bool finished = false;
@@ -1150,7 +1051,6 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             attachedToMulti = false;
         }
         easy.reset();
-        wireHeaders.reset();
 
         CurlMultiPtr multiToClose;
         try {
@@ -1177,6 +1077,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
         state->ended.notify_all();
     };
 
+    // Worker-thread only; guarantees finishWorker() runs before errorBuf and handshakeCtx are destroyed.
     struct FinishGuard {
         decltype(finishWorker)& fn;
         explicit FinishGuard(decltype(finishWorker)& f) noexcept : fn(f) {}
@@ -1219,7 +1120,6 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
         std::string targetUrl = req.url;
         std::vector<Header> rawOutgoingHeaders;
         bool allowCleartext = true;
-        HandshakeContext handshakeCtx;
 
         if (req.egress) {
             const EgressRoute route = req.egress->classify(req.url, req.publicOnly);
@@ -1287,14 +1187,13 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             }
         }
 
-        const bool useNativeCurlWs = canUseNativeCurlWs();
-        std::optional<ParsedWsParts> fallbackParts;
-        if (!useNativeCurlWs) {
-            fallbackParts = parseWsParts(targetUrl);
-            if (!fallbackParts) {
-                deliverError(Error{Errc::Invalid, "invalid WebSocket URL: " + targetUrl, targetUrl, false});
-                return;
-            }
+        // Always use our verified RFC 6455 engine over libcurl CONNECT_ONLY=1L so libcurl
+        // handles DNS, TCP, TLS, SNI, ALPN, certs, proxy CONNECT, and opensocket egress while
+        // we guarantee exact SHA-1 Sec-WebSocket-Accept verification and consistent framing.
+        const std::optional<ParsedWsParts> wsParts = parseWsParts(targetUrl);
+        if (!wsParts) {
+            deliverError(Error{Errc::Invalid, "invalid WebSocket URL: " + targetUrl, targetUrl, false});
+            return;
         }
 
         easy.reset(curl_easy_init());
@@ -1303,7 +1202,6 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             return;
         }
 
-        char errorBuf[CURL_ERROR_SIZE] = {};
         CURL* e = easy.get();
         curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
         curl_easy_setopt(e, CURLOPT_ERRORBUFFER, errorBuf);
@@ -1317,7 +1215,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                                 !routeRestrictsDestinationIp(handshakeCtx.egress, handshakeCtx.route);
         if (!allowProxy) {
             curl_easy_setopt(e, CURLOPT_PROXY, "");
-        } else if (!useNativeCurlWs) {
+        } else {
             // Establish an HTTP CONNECT tunnel for cleartext ws:// through an HTTP forward proxy
             // before sending the origin-form GET /path Upgrade request.
             curl_easy_setopt(e, CURLOPT_HTTPPROXYTUNNEL, 1L);
@@ -1330,32 +1228,12 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(connectTimeout.count()));
         }
 
-#if NODETOOL_NET_HAS_NATIVE_CURL_WS
-        if (useNativeCurlWs) {
-            curl_slist* rawList = nullptr;
-            for (const auto& h : outgoingHeaders) {
-                const std::string line = h.value.empty() ? h.name + ";" : h.name + ": " + h.value;
-                rawList = curl_slist_append(rawList, line.c_str());
-            }
-            wireHeaders.reset(rawList);
-            curl_easy_setopt(e, CURLOPT_URL, targetUrl.c_str());
-            curl_easy_setopt(e, CURLOPT_CONNECT_ONLY, 2L);  // Native libcurl WebSocket mode
-            if (wireHeaders) {
-                curl_easy_setopt(e, CURLOPT_HTTPHEADER, wireHeaders.get());
-            }
-            curl_easy_setopt(e, CURLOPT_HEADERFUNCTION, onWsHeader);
-            curl_easy_setopt(e, CURLOPT_HEADERDATA, &handshakeCtx);
-            curl_easy_setopt(e, CURLOPT_PROTOCOLS_STR, allowCleartext ? "ws,wss" : "wss");
-        } else
-#endif
-        {
-            curl_easy_setopt(e, CURLOPT_URL, fallbackParts->connectUrl.c_str());
-            curl_easy_setopt(e, CURLOPT_CONNECT_ONLY, 1L);  // Raw TCP / TLS transport for RFC 6455
-            curl_easy_setopt(e, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
-            curl_easy_setopt(e, CURLOPT_PROTOCOLS_STR, allowCleartext ? "http,https" : "https");
-        }
+        curl_easy_setopt(e, CURLOPT_URL, wsParts->connectUrl.c_str());
+        curl_easy_setopt(e, CURLOPT_CONNECT_ONLY, 1L);  // Raw TCP / TLS transport for RFC 6455
+        curl_easy_setopt(e, CURLOPT_HTTP_VERSION, static_cast<long>(CURL_HTTP_VERSION_1_1));
+        curl_easy_setopt(e, CURLOPT_PROTOCOLS_STR, allowCleartext ? "http,https" : "https");
 
-        // 2. Non-blocking TCP/TLS (+ native WS upgrade if enabled) via curl_multi.
+        // 2. Non-blocking TCP/TLS (+ proxy CONNECT if enabled) via curl_multi.
         if (curl_multi_add_handle(state->multi.get(), e) != CURLM_OK) {
             deliverError(Error{Errc::Internal, "curl_multi_add_handle failed", targetUrl, false});
             return;
@@ -1440,32 +1318,14 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             return;
         }
 
-        // For CONNECT_ONLY=1 mode, perform the non-blocking RFC 6455 HTTP/1.1 Upgrade
-        // handshake over curl_easy_send / curl_easy_recv, keeping trailing bytes for frame parsing.
+        // Perform the non-blocking RFC 6455 HTTP/1.1 Upgrade handshake over
+        // curl_easy_send / curl_easy_recv, keeping trailing bytes for frame parsing.
         std::vector<std::byte> rawRecvBuf;
         std::size_t rawRecvOffset = 0;
         ResponseHead openHead;
         openHead.finalUrl = targetUrl;
         openHead.framed = true;
 
-#if NODETOOL_NET_HAS_NATIVE_CURL_WS
-        if (useNativeCurlWs) {
-            if (handshakeCtx.status == 0) {
-                long code = 0;
-                if (curl_easy_getinfo(e, CURLINFO_RESPONSE_CODE, &code) == CURLE_OK) {
-                    handshakeCtx.status = static_cast<int>(code);
-                }
-            }
-            openHead.status = handshakeCtx.status;
-            openHead.statusText = std::move(handshakeCtx.statusText);
-            openHead.headers = std::move(handshakeCtx.respHeaders);
-            const auto validation = validateUpgradeResponse(openHead, std::nullopt, offeredProtocols);
-            if (!validation.ok) {
-                deliverError(Error{validation.errc, validation.message, targetUrl, validation.errc == Errc::Offline});
-                return;
-            }
-        } else
-#endif
         {
             const auto wsKeyOpt = randomWsKey();
             if (!wsKeyOpt) {
@@ -1475,8 +1335,8 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             const std::string& wsKey = *wsKeyOpt;
             const std::string wantAccept = expectedWsAccept(wsKey);
 
-            std::string upgradeReq = "GET " + fallbackParts->requestTarget + " HTTP/1.1\r\n" +
-                                     "Host: " + fallbackParts->hostHeader + "\r\n" +
+            std::string upgradeReq = "GET " + wsParts->requestTarget + " HTTP/1.1\r\n" +
+                                     "Host: " + wsParts->hostHeader + "\r\n" +
                                      "Upgrade: websocket\r\n" +
                                      "Connection: Upgrade\r\n" +
                                      "Sec-WebSocket-Key: " + wsKey + "\r\n" +
@@ -1640,13 +1500,13 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
 
         // 3. Active full-duplex WebSocket loop.
         std::deque<OutboundFrame> outbound;
+        // Dedicated, bounded, coalescing Pong slot (at most 125 bytes payload, outside
+        // maxSendQueueBytes / maxSendQueueFrames) so incoming Pings are always answered
+        // once any in-flight partial frame finishes.
+        std::optional<std::vector<std::byte>> pendingPongPayload;
         std::vector<std::byte> assemblingBuf;
         bool assemblingData = false;
         WsFrameKind assemblingKind = WsFrameKind::Text;
-#if NODETOOL_NET_HAS_NATIVE_CURL_WS
-        std::vector<std::byte> pingBuf;
-        std::vector<std::byte> closeBuf;
-#endif
         std::array<std::byte, kRecvBufferSize> recvBuf{};
 
         bool localCloseQueued = false;
@@ -1708,6 +1568,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                                          std::optional<Error> errorTerminal) {
             pendingCloseDelivery = std::move(closeTerminal);
             pendingErrorDelivery = std::move(errorTerminal);
+            pendingPongPayload.reset();
             closingAfterReply = true;
             replyCloseDeadline = Clock::now() + kCloseHandshakeTimeout;
             {
@@ -1749,58 +1610,12 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             if (closingAfterReply) {
                 return false;
             }
-            // Coalesce into an already-queued unstarted PONG (RFC 6455 §5.5.3) so a PING
-            // flood against a blocked socket cannot grow the outbound queue unboundedly.
-            for (auto& existing : outbound) {
-                if (existing.kind == OutboundKind::Pong && existing.offset == 0 && !existing.wireEncoded) {
-                    const std::size_t newCost = payload.size() + kWsFrameOverheadBytes;
-                    const std::size_t oldCost = existing.countedBytes;
-                    {
-                        std::lock_guard lock(state->mutex);
-                        if (newCost > oldCost) {
-                            const std::size_t delta = newCost - oldCost;
-                            if (delta > state->request.maxSendQueueBytes ||
-                                state->queuedSendBytes > state->request.maxSendQueueBytes - delta) {
-                                return false;
-                            }
-                            state->queuedSendBytes += delta;
-                        } else {
-                            const std::size_t delta = oldCost - newCost;
-                            state->queuedSendBytes =
-                                state->queuedSendBytes >= delta ? state->queuedSendBytes - delta : 0;
-                        }
-                    }
-                    existing.data = std::move(payload);
-                    existing.countedBytes = newCost;
-                    return true;
-                }
+            // Coalesce into the dedicated 1-slot Pong buffer (RFC 6455 §5.5.3, <= 125 B),
+            // completely outside maxSendQueueBytes / maxSendQueueFrames.
+            if (payload.size() > kMaxControlFramePayload) {
+                payload.resize(kMaxControlFramePayload);
             }
-
-            const std::size_t pongCost = payload.size() + kWsFrameOverheadBytes;
-            {
-                std::lock_guard lock(state->mutex);
-                const std::size_t maxFrames = state->request.maxSendQueueFrames;
-                if ((maxFrames > 0 && state->queuedSendFrames >= maxFrames) ||
-                    pongCost > state->request.maxSendQueueBytes ||
-                    state->queuedSendBytes > state->request.maxSendQueueBytes - pongCost) {
-                    return false;
-                }
-                state->queuedSendBytes += pongCost;
-                ++state->queuedSendFrames;
-            }
-
-            OutboundFrame pong{
-                .kind = OutboundKind::Pong,
-                .data = std::move(payload),
-                .offset = 0,
-                .countedBytes = pongCost,
-                .countedFrame = true,
-            };
-            if (!outbound.empty() && outbound.front().offset > 0) {
-                outbound.insert(outbound.begin() + 1, std::move(pong));
-            } else {
-                outbound.push_front(std::move(pong));
-            }
+            pendingPongPayload = std::move(payload);
             return true;
         };
 
@@ -1896,44 +1711,38 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             // 3a. Flush outbound frames.
             bool wantWrite = false;
             bool fatalSend = false;
-            while (!outbound.empty()) {
-                auto& front = outbound.front();
-                size_t sent = 0;
-                CURLcode rc = CURLE_OK;
-
-#if NODETOOL_NET_HAS_NATIVE_CURL_WS
-                if (useNativeCurlWs) {
-                    const unsigned int wsFlags = outboundKindToCurlWsFlags(front.kind);
-                    const bool isControl = (front.kind == OutboundKind::Ping || front.kind == OutboundKind::Pong ||
-                                            front.kind == OutboundKind::Close);
-                    const std::size_t remaining = front.data.size() - front.offset;
-                    const void* ptr = remaining > 0 ? static_cast<const void*>(front.data.data() + front.offset) : "";
-                    if (isControl || front.data.empty()) {
-                        rc = curl_ws_send(e, ptr, remaining, &sent, 0, wsFlags);
-                    } else {
-                        const curl_off_t fragSize =
-                            (front.offset == 0) ? static_cast<curl_off_t>(front.data.size()) : 0;
-                        rc = curl_ws_send(e, ptr, remaining, &sent, fragSize,
-                                          wsFlags | static_cast<unsigned int>(CURLWS_OFFSET));
-                    }
-                } else
-#endif
-                {
-                    if (!front.wireEncoded) {
-                        auto encoded = encodeMaskedClientFrame(front.kind, front.data);
-                        if (!encoded) {
-                            deliverError(
-                                Error{Errc::Internal, "CSPRNG failed generating WebSocket mask", targetUrl, false});
-                            fatalSend = true;
-                            break;
-                        }
-                        front.data = std::move(*encoded);
-                        front.offset = 0;
-                        front.wireEncoded = true;
-                    }
-                    const std::size_t remaining = front.data.size() - front.offset;
-                    rc = curl_easy_send(e, front.data.data() + front.offset, remaining, &sent);
+            while (!outbound.empty() || (!closingAfterReply && pendingPongPayload.has_value())) {
+                // Promote a pending coalesced Pong ahead of unstarted frames, never
+                // preempting a partially-transmitted frame (outbound.front().offset > 0).
+                if (!closingAfterReply && pendingPongPayload.has_value() &&
+                    (outbound.empty() || outbound.front().offset == 0)) {
+                    OutboundFrame pong{
+                        .kind = OutboundKind::Pong,
+                        .data = std::move(*pendingPongPayload),
+                        .offset = 0,
+                        .countedBytes = 0,
+                        .countedFrame = false,
+                    };
+                    pendingPongPayload.reset();
+                    outbound.push_front(std::move(pong));
                 }
+
+                auto& front = outbound.front();
+                if (!front.wireEncoded) {
+                    auto encoded = encodeMaskedClientFrame(front.kind, front.data);
+                    if (!encoded) {
+                        deliverError(
+                            Error{Errc::Internal, "CSPRNG failed generating WebSocket mask", targetUrl, false});
+                        fatalSend = true;
+                        break;
+                    }
+                    front.data = std::move(*encoded);
+                    front.offset = 0;
+                    front.wireEncoded = true;
+                }
+                size_t sent = 0;
+                const std::size_t remaining = front.data.size() - front.offset;
+                const CURLcode rc = curl_easy_send(e, front.data.data() + front.offset, remaining, &sent);
 
                 if (rc == CURLE_AGAIN) {
                     // Account for any partial progress reported alongside CURLE_AGAIN.
@@ -1998,171 +1807,10 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                 continue;
             }
 
-            // 3b. Drain all available inbound frames.
+            // 3b. Drain all available inbound frames (RFC 6455 over curl_easy_recv).
             bool exitLoop = false;
             bool needImmediateFlush = false;
-
-#if NODETOOL_NET_HAS_NATIVE_CURL_WS
-            if (useNativeCurlWs) {
-                for (;;) {
-                    size_t nread = 0;
-                    const curl_ws_frame* meta = nullptr;
-                    const CURLcode rc = curl_ws_recv(e, recvBuf.data(), recvBuf.size(), &nread, &meta);
-
-                    if (rc == CURLE_AGAIN) {
-                        break;
-                    }
-                    if (rc != CURLE_OK) {
-                        if (localCloseSent || localCloseQueued) {
-                            deliverClose(1006U, "connection closed before peer close frame");
-                        } else {
-                            deliverError(mapCurlError(rc, errorBuf, targetUrl));
-                        }
-                        exitLoop = true;
-                        break;
-                    }
-                    if (meta == nullptr || (nread == 0 && meta->flags == 0 && !assemblingData)) {
-                        if (localCloseSent || localCloseQueued) {
-                            deliverClose(1006U, "connection closed before peer close frame");
-                        } else {
-                            deliverError(
-                                Error{Errc::Offline, "WebSocket connection closed unexpectedly", targetUrl, true});
-                        }
-                        exitLoop = true;
-                        break;
-                    }
-
-                    const auto flags = static_cast<unsigned int>(meta->flags);
-                    if ((flags & static_cast<unsigned int>(CURLWS_CLOSE)) != 0U) {
-                        const std::uint64_t totalClose =
-                            static_cast<std::uint64_t>(closeBuf.size()) + nread +
-                            (meta->bytesleft > 0 ? static_cast<std::uint64_t>(meta->bytesleft) : 0U);
-                        if (totalClose > kMaxControlFramePayload) {
-                            beginQueuedCloseDrain(
-                                1002U, "invalid control frame", std::nullopt,
-                                Error{Errc::Corrupt, "invalid WebSocket control frame", targetUrl, false});
-                            needImmediateFlush = true;
-                            break;
-                        }
-                        if (nread > 0) {
-                            const std::size_t old = closeBuf.size();
-                            closeBuf.resize(old + nread);
-                            std::memcpy(closeBuf.data() + old, recvBuf.data(), nread);
-                        }
-                        if (meta->bytesleft == 0) {
-                            auto decoded = decodeClosePayload(closeBuf);
-                            closeBuf.clear();
-                            if (!decoded.valid) {
-                                beginQueuedCloseDrain(
-                                    decoded.errorCloseCode, decoded.errorMessage, std::nullopt,
-                                    Error{Errc::Corrupt, decoded.errorMessage, targetUrl, false});
-                                needImmediateFlush = true;
-                                break;
-                            }
-                            if (localCloseSent) {
-                                deliverClose(decoded.code, std::move(decoded.reason));
-                                exitLoop = true;
-                            } else {
-                                const std::optional<std::uint16_t> replyCode =
-                                    decoded.code == 1005U ? std::nullopt : std::optional<std::uint16_t>(decoded.code);
-                                beginQueuedCloseDrain(
-                                    replyCode, {}, std::make_pair(decoded.code, std::move(decoded.reason)),
-                                    std::nullopt);
-                                needImmediateFlush = true;
-                            }
-                            break;
-                        }
-                        continue;
-                    }
-
-                    if ((flags & static_cast<unsigned int>(CURLWS_PING)) != 0U) {
-                        const std::uint64_t totalPing =
-                            static_cast<std::uint64_t>(pingBuf.size()) + nread +
-                            (meta->bytesleft > 0 ? static_cast<std::uint64_t>(meta->bytesleft) : 0U);
-                        if (totalPing > kMaxControlFramePayload) {
-                            beginQueuedCloseDrain(
-                                1002U, "invalid control frame", std::nullopt,
-                                Error{Errc::Corrupt, "invalid WebSocket control frame", targetUrl, false});
-                            needImmediateFlush = true;
-                            break;
-                        }
-                        if (nread > 0) {
-                            const std::size_t old = pingBuf.size();
-                            pingBuf.resize(old + nread);
-                            std::memcpy(pingBuf.data() + old, recvBuf.data(), nread);
-                        }
-                        if (meta->bytesleft == 0) {
-                            if (enqueuePongFrame(std::move(pingBuf))) {
-                                needImmediateFlush = true;
-                            }
-                            pingBuf.clear();
-                        }
-                        continue;
-                    }
-
-                    if ((flags & static_cast<unsigned int>(CURLWS_PONG)) != 0U) {
-                        continue;
-                    }
-
-                    if (!assemblingData) {
-                        assemblingKind =
-                            ((flags & static_cast<unsigned int>(CURLWS_BINARY)) != 0U) ? WsFrameKind::Binary
-                                                                                       : WsFrameKind::Text;
-                        assemblingData = true;
-                        assemblingBuf.clear();
-                    }
-
-                    const std::uint64_t nextTotal = static_cast<std::uint64_t>(assemblingBuf.size()) + nread;
-                    const std::uint64_t remainingInFrame =
-                        meta->bytesleft > 0 ? static_cast<std::uint64_t>(meta->bytesleft) : 0;
-                    if (nextTotal > req.maxMessageBytes || nextTotal + remainingInFrame > req.maxMessageBytes) {
-                        beginQueuedCloseDrain(
-                            1009U, "message too big", std::nullopt,
-                            Error{Errc::Corrupt, "WebSocket message exceeds maxMessageBytes", targetUrl, false});
-                        needImmediateFlush = true;
-                        break;
-                    }
-
-                    if (nread > 0) {
-                        const std::size_t old = assemblingBuf.size();
-                        assemblingBuf.resize(old + nread);
-                        std::memcpy(assemblingBuf.data() + old, recvBuf.data(), nread);
-                    }
-
-                    if (meta->bytesleft == 0 && (flags & static_cast<unsigned int>(CURLWS_CONT)) == 0U) {
-                        if (assemblingKind == WsFrameKind::Text && !isValidUtf8(assemblingBuf)) {
-                            assemblingData = false;
-                            assemblingBuf.clear();
-                            beginQueuedCloseDrain(
-                                1007U, "invalid UTF-8", std::nullopt,
-                                Error{Errc::Corrupt, "invalid UTF-8 in WebSocket text message", targetUrl, false});
-                            needImmediateFlush = true;
-                            break;
-                        }
-                        WsMessage msg;
-                        msg.kind = assemblingKind;
-                        msg.payload = Bytes(std::move(assemblingBuf));
-                        assemblingData = false;
-                        assemblingBuf.clear();
-
-                        if (!invokeOnMessage(std::move(msg))) {
-                            exitLoop = true;
-                            break;
-                        }
-
-                        std::lock_guard lock(state->mutex);
-                        if (state->stopping) {
-                            if (!state->stopTokenCancelled || state->shutdownRequested) {
-                                exitLoop = true;
-                            }
-                            break;
-                        }
-                    }
-                }
-            } else
-#endif
             {
-                // CONNECT_ONLY=1 RFC 6455 frame reader over curl_easy_recv.
                 bool peerEof = false;
                 CURLcode recvErr = CURLE_OK;
                 for (;;) {
@@ -2584,6 +2232,7 @@ ShutdownStatus WebSocket::shutdown(std::chrono::steady_clock::time_point deadlin
         return ShutdownStatus::TimedOut;
     }
 
+    // Calling-thread only; clears externalShutdownActive under state.mutex on scope exit.
     struct ExternalShutdownGuard {
         detail::WsState& state;
         explicit ExternalShutdownGuard(detail::WsState& s) noexcept : state(s) {}

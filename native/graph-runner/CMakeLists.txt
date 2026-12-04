@@ -24,12 +24,28 @@ if(NOT TARGET nodetool_kernels)
 endif()
 
 # The shared HTTP / egress client (native/net) behind the http capability
-# (src/host/http.cpp).
-if(NOT TARGET nodetool_net)
-  set(_gr_saved_build_testing "${BUILD_TESTING}")
-  set(BUILD_TESTING OFF)
-  add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
-  set(BUILD_TESTING "${_gr_saved_build_testing}")
+# (src/host/http.cpp). Optional: when libcurl is absent or HTTP is disabled,
+# the runner builds cleanly with the disabled-fetch implementation in http.cpp.
+option(NODETOOL_GRAPH_RUNNER_ENABLE_HTTP "Enable HTTP host capability via nodetool_net" ON)
+set(GR_HTTP_ENABLED OFF)
+if(NODETOOL_GRAPH_RUNNER_ENABLE_HTTP)
+  find_package(CURL QUIET)
+  if(CURL_FOUND)
+    if(NOT TARGET nodetool_net)
+      if(DEFINED BUILD_TESTING)
+        set(_gr_saved_build_testing "${BUILD_TESTING}")
+      endif()
+      set(BUILD_TESTING OFF)
+      add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
+      if(DEFINED _gr_saved_build_testing)
+        set(BUILD_TESTING "${_gr_saved_build_testing}")
+        unset(_gr_saved_build_testing)
+      else()
+        unset(BUILD_TESTING)
+      endif()
+    endif()
+    set(GR_HTTP_ENABLED ON)
+  endif()
 endif()
 
 include(FetchContent)
@@ -189,8 +205,11 @@ include(cmake/host-ocr.cmake)
 include(cmake/webassembly.cmake)
 include(cmake/runtime-assets.cmake)
 
-# nodetool_net backs the http capability (src/host/http.cpp).
-target_link_libraries(gr_kernel PRIVATE nodetool_net)
+# nodetool_net backs the http capability (src/host/http.cpp) when enabled and libcurl is found.
+if(GR_HTTP_ENABLED)
+  target_compile_definitions(gr_kernel PRIVATE GR_HAVE_CURL)
+  target_link_libraries(gr_kernel PRIVATE nodetool_net)
+endif()
 target_link_libraries(gr_kernel PUBLIC nlohmann_json::nlohmann_json gr_host_gpu)
 
 # The library hosts link: one worker thread with a loaded guest. Its public
@@ -256,7 +275,9 @@ if(PROJECT_IS_TOP_LEVEL)
   # (rollout step 5). Fetches reach only a loopback server of the test.
   add_executable(gr_files_async_tests unittests/files_async.cpp)
   target_link_libraries(gr_files_async_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nodetool_jobs_test_support Threads::Threads)
-  target_compile_definitions(gr_files_async_tests PRIVATE GR_HAVE_CURL)
+  if(GR_HTTP_ENABLED)
+    target_compile_definitions(gr_files_async_tests PRIVATE GR_HAVE_CURL)
+  endif()
   add_test(NAME gr_files_async_tests COMMAND gr_files_async_tests)
   set_tests_properties(gr_files_async_tests PROPERTIES TIMEOUT 300)
   # The asynchronous context transport and shared grant rules (rollout
@@ -285,8 +306,10 @@ if(PROJECT_IS_TOP_LEVEL)
   target_link_libraries(gr_host_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nodetool_kernels)
   # The address table fixture shared with packages/runtime-core/src/safe-url.ts.
   target_compile_definitions(gr_host_tests PRIVATE
-    GR_IP_LITERAL_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../../packages/runtime-core/tests/fixtures/ip-literals.json"
-    GR_HAVE_CURL)
+    GR_IP_LITERAL_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../../packages/runtime-core/tests/fixtures/ip-literals.json")
+  if(GR_HTTP_ENABLED)
+    target_compile_definitions(gr_host_tests PRIVATE GR_HAVE_CURL)
+  endif()
   add_test(NAME gr_host_tests COMMAND gr_host_tests)
 
   # Runs the library against a real guest bundle (node guest/build.mjs).

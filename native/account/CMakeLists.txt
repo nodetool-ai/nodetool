@@ -10,6 +10,9 @@ if(PROJECT_IS_TOP_LEVEL AND NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 find_package(Threads REQUIRED)
+if(PROJECT_IS_TOP_LEVEL)
+  include(CTest)
+endif()
 
 # The JSON library the graph runner uses, at the same version. A parent
 # project that already declared it shares its target.
@@ -40,10 +43,17 @@ endif()
 # The shared HTTP client (native/net) behind NetHttpTransport. A parent
 # project may have added it already.
 if(NOT TARGET nodetool_net)
-  set(_account_saved_build_testing "${BUILD_TESTING}")
+  if(DEFINED BUILD_TESTING)
+    set(_account_saved_build_testing "${BUILD_TESTING}")
+  endif()
   set(BUILD_TESTING OFF)
   add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
-  set(BUILD_TESTING "${_account_saved_build_testing}")
+  if(DEFINED _account_saved_build_testing)
+    set(BUILD_TESTING "${_account_saved_build_testing}")
+    unset(_account_saved_build_testing)
+  else()
+    unset(BUILD_TESTING)
+  endif()
 endif()
 
 # The native account service both apps link (technical design, component
@@ -103,9 +113,8 @@ if(WIN32)
   target_link_libraries(nodetool_account PRIVATE ws2_32)
 endif()
 
-# The tests build only when this is the top-level project.
-if(PROJECT_IS_TOP_LEVEL)
-  enable_testing()
+# The tests build only when this is the top-level project and BUILD_TESTING is ON.
+if(PROJECT_IS_TOP_LEVEL AND BUILD_TESTING)
   # Hashing, the files, the lock, the record and the sign-in pieces.
   add_executable(account_unit_tests tests/unit.cpp)
   target_link_libraries(account_unit_tests PRIVATE nodetool_account)

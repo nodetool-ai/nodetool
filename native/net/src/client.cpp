@@ -44,6 +44,32 @@
 namespace nodetool::net {
 namespace {
 
+// Worker-thread only; single-owner RAII guard for a newly created curl_socket_t.
+class ScopedCurlSocket {
+public:
+    explicit ScopedCurlSocket(curl_socket_t fd = CURL_SOCKET_BAD) noexcept : m_fd(fd) {}
+    ~ScopedCurlSocket() { reset(); }
+    ScopedCurlSocket(const ScopedCurlSocket&) = delete;
+    ScopedCurlSocket& operator=(const ScopedCurlSocket&) = delete;
+
+    curl_socket_t get() const noexcept { return m_fd; }
+    curl_socket_t release() noexcept { return std::exchange(m_fd, CURL_SOCKET_BAD); }
+    void reset() noexcept {
+        if (m_fd != CURL_SOCKET_BAD) {
+#ifdef _WIN32
+            (void)::closesocket(m_fd);
+#else
+            (void)::close(m_fd);
+#endif
+            m_fd = CURL_SOCKET_BAD;
+        }
+    }
+
+private:
+    curl_socket_t m_fd = CURL_SOCKET_BAD;
+};
+
+// Stateless deleters; thread-safe.
 struct CurlMultiDeleter {
     void operator()(CURLM* m) const noexcept {
         if (m != nullptr) {
@@ -492,6 +518,8 @@ size_t onHeader(char* ptr, size_t size, size_t nmemb, void* user) {
         t->location.clear();
         t->statusText.clear();
         t->status = 0;
+        t->redirecting = false;
+        t->receivedBytes = 0;
         const std::string trimmed = trimAscii(line);
         const auto sp1 = trimmed.find(' ');
         if (sp1 != std::string::npos) {
@@ -534,17 +562,22 @@ size_t onHeader(char* ptr, size_t size, size_t nmemb, void* user) {
 size_t onWrite(char* ptr, size_t size, size_t nmemb, void* user) {
     const size_t total = size * nmemb;
     auto* t = static_cast<Transfer*>(user);
+    // Enforce maxResponseBytes on every hop, including discarded 3xx redirect bodies.
+    if (total > 0) {
+        if (total > t->request.maxResponseBytes ||
+            t->receivedBytes > t->request.maxResponseBytes - total) {
+            t->tooLarge = true;
+            return 0;
+        }
+    }
     if (t->redirecting) {
+        t->receivedBytes += total;
         return total;
     }
     if (!t->emitHeaders()) {
         return 0;
     }
     if (total == 0) {
-        return 0;
-    }
-    if (t->receivedBytes + total > t->request.maxResponseBytes) {
-        t->tooLarge = true;
         return 0;
     }
     if (t->streaming) {
@@ -595,22 +628,39 @@ size_t onRead(char* ptr, size_t size, size_t nmemb, void* user) {
     return std::min(res.bytes, capacity);
 }
 
-curl_socket_t onOpenSocket(void* user, curlsocktype, curl_sockaddr* address) {
+curl_socket_t onOpenSocket(void* user, curlsocktype, curl_sockaddr* address) noexcept {
     auto* t = static_cast<Transfer*>(user);
+    if (t == nullptr || address == nullptr) {
+        return CURL_SOCKET_BAD;
+    }
     if (t->egress) {
-        if (!t->egress->isAddressAllowed(t->currentRoute, &address->addr)) {
+        bool allowed = false;
+        try {
+            allowed = t->egress->isAddressAllowed(t->currentRoute, &address->addr);
+        } catch (...) {
+            t->addressRefused = true;
+            return CURL_SOCKET_BAD;
+        }
+        if (!allowed) {
             t->addressRefused = true;
             return CURL_SOCKET_BAD;
         }
     }
-    const curl_socket_t fd = ::socket(address->family, address->socktype, address->protocol);
-    if (fd != CURL_SOCKET_BAD && t->pinnedPhase == PinnedPhase::Probe) {
+    ScopedCurlSocket sock(::socket(address->family, address->socktype, address->protocol));
+    if (sock.get() == CURL_SOCKET_BAD) {
+        return CURL_SOCKET_BAD;
+    }
+    if (t->pinnedPhase == PinnedPhase::Probe) {
         sockaddr_storage peer{};
         const std::size_t copyLen = std::min<std::size_t>(address->addrlen, sizeof(sockaddr_storage));
         std::memcpy(&peer, &address->addr, copyLen);
-        t->pinnedSocketState.candidatePeers[fd] = peer;
+        try {
+            t->pinnedSocketState.candidatePeers[sock.get()] = peer;
+        } catch (...) {
+            return CURL_SOCKET_BAD;
+        }
     }
-    return fd;
+    return sock.release();
 }
 
 int onCloseSocket(void* user, curl_socket_t fd) {
@@ -725,7 +775,26 @@ bool startHop(detail::ClientState& state,
     std::string hopOrigin;
 
     if (t.egress) {
-        const EgressRoute route = t.egress->classify(t.currentUrl, t.request.publicOnly);
+        EgressRoute route;
+        try {
+            route = t.egress->classify(t.currentUrl, t.request.publicOnly);
+        } catch (const std::exception& ex) {
+            state.counters.refused.fetch_add(1, std::memory_order_relaxed);
+            t.completeError(
+                Error{Errc::NotGranted,
+                      "Refusing to fetch URL: egress policy threw: " + std::string(ex.what()),
+                      t.currentUrl,
+                      false});
+            return false;
+        } catch (...) {
+            state.counters.refused.fetch_add(1, std::memory_order_relaxed);
+            t.completeError(
+                Error{Errc::NotGranted,
+                      "Refusing to fetch URL: egress policy threw unknown exception",
+                      t.currentUrl,
+                      false});
+            return false;
+        }
         if (route.kind == EgressRoute::Kind::Refused) {
             state.counters.refused.fetch_add(1, std::memory_order_relaxed);
             t.completeError(Error{Errc::NotGranted,
@@ -786,16 +855,28 @@ bool startHop(detail::ClientState& state,
             return false;
         }
         if (t.egress) {
-            const bool peerAllowed =
-                t.pinnedSocketState.hasConnectedPeer &&
-                t.egress->isAddressAllowed(
-                    t.currentRoute, reinterpret_cast<const sockaddr*>(&t.pinnedSocketState.connectedPeer));
+            bool peerAllowed = false;
+            std::string policyError;
+            if (t.pinnedSocketState.hasConnectedPeer) {
+                try {
+                    peerAllowed = t.egress->isAddressAllowed(
+                        t.currentRoute, reinterpret_cast<const sockaddr*>(&t.pinnedSocketState.connectedPeer));
+                } catch (const std::exception& ex) {
+                    policyError = ex.what();
+                    peerAllowed = false;
+                } catch (...) {
+                    policyError = "unknown exception";
+                    peerAllowed = false;
+                }
+            }
             if (!peerAllowed) {
                 state.counters.refused.fetch_add(1, std::memory_order_relaxed);
-                t.completeError(Error{Errc::NotGranted,
-                                      "Refusing pinned follow-up to disallowed peer address for URL: " + t.currentUrl,
-                                      t.currentUrl,
-                                      false});
+                const std::string msg =
+                    policyError.empty()
+                        ? "Refusing pinned follow-up to disallowed peer address for URL: " + t.currentUrl
+                        : "Refusing pinned follow-up: address policy threw (" + policyError +
+                              ") for URL: " + t.currentUrl;
+                t.completeError(Error{Errc::NotGranted, msg, t.currentUrl, false});
                 return false;
             }
         }
@@ -856,6 +937,27 @@ bool startHop(detail::ClientState& state,
     }
     t.wireHeaders.reset(list);
 
+    std::optional<std::chrono::milliseconds> effectiveTimeout;
+    const auto configuredTimeout = t.request.timeout.value_or(state.options.defaultTimeout);
+    if (configuredTimeout.count() > 0) {
+        effectiveTimeout = configuredTimeout;
+    }
+    if (t.request.deadline.has_value()) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= *t.request.deadline) {
+            t.completeError(Error{Errc::Timeout, "request deadline expired", t.currentUrl, true});
+            return false;
+        }
+        const auto remainingMs = std::chrono::duration_cast<std::chrono::milliseconds>(*t.request.deadline - now);
+        const auto clampedRemaining =
+            std::max<std::chrono::milliseconds>(std::chrono::milliseconds{1}, remainingMs);
+        if (effectiveTimeout.has_value()) {
+            effectiveTimeout = std::min(*effectiveTimeout, clampedRemaining);
+        } else {
+            effectiveTimeout = clampedRemaining;
+        }
+    }
+
     t.easy.reset(curl_easy_init());
     if (!t.easy) {
         t.completeError(Error{Errc::Internal, "curl_easy_init failed", t.currentUrl, false});
@@ -870,6 +972,7 @@ bool startHop(detail::ClientState& state,
     t.writePaused = false;
     t.readPaused = false;
     t.addressRefused = false;
+    t.receivedBytes = 0;
     t.errorBuf[0] = '\0';
     if (isPinned) {
         t.headersEmitted = false;
@@ -877,7 +980,6 @@ bool startHop(detail::ClientState& state,
         t.abortedBySink = false;
         t.abortedByBodyReader = false;
         t.tooLarge = false;
-        t.receivedBytes = 0;
         t.bufferedBody.clear();
         t.finalHead = {};
     }
@@ -932,13 +1034,15 @@ bool startHop(detail::ClientState& state,
         curl_easy_setopt(e, CURLOPT_ACCEPT_ENCODING, "");
     }
 
-    const auto connectTimeout = t.request.connectTimeout.value_or(state.options.defaultConnectTimeout);
+    auto connectTimeout = t.request.connectTimeout.value_or(state.options.defaultConnectTimeout);
+    if (effectiveTimeout.has_value() && effectiveTimeout->count() > 0) {
+        if (connectTimeout.count() > 0) {
+            connectTimeout = std::min(connectTimeout, *effectiveTimeout);
+        }
+        curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, static_cast<long>(effectiveTimeout->count()));
+    }
     if (connectTimeout.count() > 0) {
         curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(connectTimeout.count()));
-    }
-    const auto totalTimeout = t.request.timeout.value_or(state.options.defaultTimeout);
-    if (totalTimeout.count() > 0) {
-        curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, static_cast<long>(totalTimeout.count()));
     }
 
     if (t.currentMethod == "HEAD") {
@@ -1009,6 +1113,7 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
     std::unordered_map<std::uint64_t, std::unique_ptr<Transfer>> active;
     std::unordered_map<CURL*, std::uint64_t> easyToId;
     std::unordered_map<std::string, PoolOriginPolicy> pooledPolicies;
+    // Worker-thread only; pairs poll extra fds with their pinned transfer id.
     struct PollFdEntry {
         std::uint64_t transferId = 0;
         curl_socket_t fd = CURL_SOCKET_BAD;
@@ -1210,6 +1315,7 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
         std::deque<std::uint64_t> newResumeSend;
         std::deque<std::pair<std::uint64_t, Error>> newAborts;
         std::vector<std::unique_ptr<Transfer>> cancelledPending;
+        std::vector<std::unique_ptr<Transfer>> timedOutPending;
         std::vector<std::unique_ptr<Transfer>> toStart;
         bool stopNow = false;
 
@@ -1244,6 +1350,25 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
                         }
                     }
                 }
+                // Expire any queued transfers whose monotonic deadline has elapsed before admission.
+                if (state->pendingCount > 0) {
+                    const auto queueNow = std::chrono::steady_clock::now();
+                    for (auto& q : state->pending) {
+                        for (auto it = q.begin(); it != q.end();) {
+                            if ((*it)->isStopRequested()) {
+                                cancelledPending.push_back(std::move(*it));
+                                it = q.erase(it);
+                                --state->pendingCount;
+                            } else if ((*it)->request.deadline.has_value() && queueNow >= *(*it)->request.deadline) {
+                                timedOutPending.push_back(std::move(*it));
+                                it = q.erase(it);
+                                --state->pendingCount;
+                            } else {
+                                ++it;
+                            }
+                        }
+                    }
+                }
                 // Fill available concurrency slots strictly by Priority order.
                 const std::size_t maxSlots = state->options.maxConcurrent;
                 std::size_t projected = active.size();
@@ -1268,12 +1393,16 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             }
         }
 
-        // Complete and destroy cancelled pending transfers outside state->mutex.
+        // Complete and destroy cancelled and expired pending transfers outside state->mutex.
         for (auto& t : cancelledPending) {
             state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
             t->completeError(nodetool::detail::cancelled());
         }
         cancelledPending.clear();
+        for (auto& t : timedOutPending) {
+            t->completeError(Error{Errc::Timeout, "request deadline expired while queued", t->currentUrl, true});
+        }
+        timedOutPending.clear();
 
         // Process cancels of active transfers (before starting new hops or polling).
         for (const auto id : newCancels) {
@@ -1538,15 +1667,37 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
 
         // If slots freed up and pending transfers exist, immediately loop without waiting.
         bool moreWorkReady = false;
+        std::optional<std::chrono::steady_clock::time_point> earliestPendingDeadline;
         {
             std::lock_guard lock(state->mutex);
             moreWorkReady = state->stopping || !state->cancels.empty() || !state->aborts.empty() ||
                             !state->resumeRecv.empty() || !state->resumeSend.empty() ||
                             (state->pendingCount > 0 && active.size() < state->options.maxConcurrent);
+            if (!moreWorkReady && state->pendingCount > 0) {
+                for (const auto& q : state->pending) {
+                    for (const auto& job : q) {
+                        if (job->request.deadline.has_value()) {
+                            if (!earliestPendingDeadline.has_value() ||
+                                *job->request.deadline < *earliestPendingDeadline) {
+                                earliestPendingDeadline = *job->request.deadline;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         int pollTimeoutMs = 100;
         const auto pollNow = std::chrono::steady_clock::now();
+        if (earliestPendingDeadline.has_value()) {
+            if (*earliestPendingDeadline <= pollNow) {
+                moreWorkReady = true;
+            } else {
+                const auto leftMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(*earliestPendingDeadline - pollNow).count();
+                pollTimeoutMs = std::min(pollTimeoutMs, static_cast<int>(std::max<long long>(1, leftMs)));
+            }
+        }
         for (const auto& [id, t] : active) {
             if (!t->pinnedMulti) {
                 continue;
@@ -1625,6 +1776,10 @@ Op<T> enqueueTransfer(const std::shared_ptr<detail::ClientState>& state,
     if (externalStop.stop_requested() || completion.stopToken().stop_requested()) {
         state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
         completion.complete(nodetool::detail::cancelled());
+        return op;
+    }
+    if (request.deadline.has_value() && std::chrono::steady_clock::now() >= *request.deadline) {
+        completion.complete(Error{Errc::Timeout, "request deadline expired", request.url, true});
         return op;
     }
 
@@ -2054,6 +2209,7 @@ ShutdownStatus Client::shutdown(std::chrono::steady_clock::time_point deadline) 
         return ShutdownStatus::TimedOut;
     }
 
+    // Calling-thread only; clears externalShutdownActive under state.mutex on scope exit.
     struct ExternalShutdownGuard {
         detail::ClientState& state;
         explicit ExternalShutdownGuard(detail::ClientState& s) noexcept : state(s) {}
