@@ -78,6 +78,7 @@
 #include "model/generated/TimelineSchema.h"
 
 #include <nodetool/documents/documents.h>
+#include <nodetool/session/session.h>
 
 #include <QElapsedTimer>
 #include <QDeadlineTimer>
@@ -101,6 +102,8 @@ class QThread;
 
 namespace nt::server {
 
+class TimelineHost;
+
 struct SaveTarget {
     QUrl server;
     QString token;
@@ -109,9 +112,12 @@ struct SaveTarget {
     // When set, a save goes only to the server that answers with this
     // instance token (ServerClient::setExpectedInstance).
     QString expectedInstance = {};
-    // The Documents handle that saves. Empty: the controller opens a server handle.
+    // The Documents handle that saves. Empty: uses host->documents() or opens a server handle.
     // Shared because the app's other document users can hold the same handle.
     std::shared_ptr<nodetool::documents::Documents> documents = {};
+    // Optional unified TimelineHost (Local Datastore or Remote ServerSession).
+    // Shared across Documents, MediaStore, Rows, and ResourceChangeClient.
+    std::shared_ptr<TimelineHost> host = {};
 };
 
 struct SaveResult {
@@ -175,6 +181,8 @@ public:
                        QString baseUpdatedAt, QObject* parent = nullptr);
     ~AutosaveController() override;
     const AssetCacheRoot& assetCache() const { return m_cache; }
+    const std::shared_ptr<TimelineHost>& host() const noexcept { return m_host; }
+    const std::shared_ptr<nodetool::session::ServerSession>& session() const noexcept { return m_session; }
 
     // Test seam: scheduled or running fetch workers, across controllers.
     static int liveFetchWorkers();
@@ -256,6 +264,7 @@ private:
     void scheduleSave();
     void debounceExpired();
     void findEarlierCopies();
+    QString fallbackSubdir() const;
     QStringList copyDirs() const;
     SaveResult keepConflictCopy();
     // `deadlineMs` > 0 cancels the wait after that time; the save stays pending.
@@ -292,9 +301,14 @@ private:
     DocumentFn m_document;
     QString m_base;
     std::unique_ptr<ServerClient> m_client;  // reads and copy folder keys only, never a save
+    // Shared with the app/engine host when wired through TimelineHost.
+    std::shared_ptr<TimelineHost> m_host;
+    // Shared across Documents and ResourceChangeClient in remote mode.
+    std::shared_ptr<nodetool::session::ServerSession> m_session;
     std::shared_ptr<nodetool::documents::Documents> m_documents;
     // Ops hold it weakly. Thread-safe post onto this controller's thread.
     std::shared_ptr<nodetool::Receiver> m_receiver;
+    std::unique_ptr<nodetool::Subscription> m_localWatch;
     std::optional<PendingSave> m_pending;
     QTimer m_timer;
     QTimer m_deadline;

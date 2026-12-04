@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QTemporaryDir>
+#include <QWebSocket>
 #include <QWebSocketServer>
 #include <QHostAddress>
 #include <QSemaphore>

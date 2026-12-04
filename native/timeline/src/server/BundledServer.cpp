@@ -1,4 +1,9 @@
 #include "server/BundledServer.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
+
+#include <nodetool/net/client.h>
+#include <nodetool/net/egress.h>
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -10,16 +15,17 @@
 #include <QGuiApplication>
 #include <QHostAddress>
 #include <QLockFile>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
+#include <QMetaObject>
+#include <QPointer>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTcpServer>
 #include <QTimer>
 #include <QWindow>
 
+#include <chrono>
 #include <memory>
+#include <optional>
 
 namespace nt::server {
 namespace {
@@ -62,17 +68,48 @@ int freePort() {
     return probe.serverPort();
 }
 
-bool healthy(QNetworkAccessManager& network, const QUrl& url) {
-    QNetworkRequest request(url.resolved(QUrl(QStringLiteral("/health"))));
-    request.setTransferTimeout(2000);
-    QNetworkReply* reply = network.get(request);
+struct DeleteLater {
+    void operator()(QObject* obj) const noexcept {
+        if (obj) { obj->deleteLater(); }
+    }
+};
+
+// Thread-safe post onto the calling Qt thread; anchor freed via deleteLater().
+class HealthReceiver final : public nodetool::Receiver {
+public:
+    HealthReceiver() : m_anchor(std::make_unique<QObject>().release()) {}
+    ~HealthReceiver() override = default;
+    HealthReceiver(const HealthReceiver&) = delete;
+    HealthReceiver& operator=(const HealthReceiver&) = delete;
+    void post(std::function<void()> fn) override {
+        QMetaObject::invokeMethod(m_anchor.get(), std::move(fn), Qt::QueuedConnection);
+    }
+
+private:
+    std::unique_ptr<QObject, DeleteLater> m_anchor;
+};
+
+bool healthy(nodetool::net::Client& client, const std::shared_ptr<nodetool::Receiver>& receiver, const QUrl& url) {
+    nodetool::net::Request request;
+    request.method = "GET";
+    request.url = url.resolved(QUrl(QStringLiteral("/health"))).toEncoded().toStdString();
+    request.maxRedirects = 0;
+    request.connectTimeout = std::chrono::milliseconds(2000);
+    request.timeout = std::chrono::milliseconds(2000);
+
+    // Shared between the async completion callback and this stack frame; Task
+    // cancels before this frame exits, so waiting is only touched while alive.
+    auto reply = std::make_shared<std::optional<nodetool::Result<nodetool::net::Response>>>();
     QEventLoop wait;
-    QObject::connect(reply, &QNetworkReply::finished, &wait, &QEventLoop::quit);
-    wait.exec();
-    const bool ok = reply->error() == QNetworkReply::NoError &&
-                    reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200;
-    reply->deleteLater();
-    return ok;
+    QPointer<QEventLoop> waiting(&wait);
+    auto task = client.send(std::move(request)).then(receiver, [reply, waiting](nodetool::Result<nodetool::net::Response> r) {
+        reply->emplace(std::move(r));
+        if (waiting) { waiting->quit(); }
+    });
+    if (!reply->has_value()) {
+        wait.exec();
+    }
+    return reply->has_value() && reply->value().has_value() && reply->value().value().head.status == 200;
 }
 
 // True while another app process holds its lock in `dir`, or a window that
@@ -178,6 +215,8 @@ private:
 }  // namespace
 
 QUrl startBundledServer(QString* error) {
+    if (qEnvironmentVariableIntValue("NODETOOL_LOCAL_DATASTORE") != 0) return {};
+    if (const auto host = activeTimelineHost(); host && host->isLocal()) return {};
     if (!qEnvironmentVariableIsEmpty("NODETOOL_SERVER_URL")) return {};
     const QDir backend(backendDir());
     const QString entry = backend.filePath(QStringLiteral("server.mjs"));
@@ -223,7 +262,12 @@ QUrl startBundledServer(QString* error) {
         return {};
     }
 
-    QNetworkAccessManager network;
+    nodetool::net::ClientOptions clientOptions;
+    clientOptions.maxConcurrent = 1;
+    clientOptions.useSystemProxy = false;
+    clientOptions.egress = nodetool::net::EgressPolicy::loopbackOnly({"/health"});
+    nodetool::net::Client network(std::move(clientOptions));
+    auto receiver = std::make_shared<HealthReceiver>();
     QElapsedTimer elapsed;
     elapsed.start();
     while (elapsed.elapsed() < kStartTimeoutMs) {
@@ -234,7 +278,7 @@ QUrl startBundledServer(QString* error) {
             host->deleteLater();
             return {};
         }
-        if (healthy(network, url)) {
+        if (healthy(network, receiver, url)) {
             qputenv("NODETOOL_SERVER_URL", url.toString().toUtf8());
             qputenv(kUrlVariable, url.toString().toUtf8());
             qputenv(kUsersVariable, QFile::encodeName(usersDir));

@@ -12,6 +12,7 @@
 #include <QTemporaryDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QWebSocket>
 #include <QWebSocketServer>
 #include <QtTest>
 class BeatVoicingStateTest : public QObject {

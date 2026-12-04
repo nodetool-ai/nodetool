@@ -14,6 +14,7 @@
 #include <QJsonDocument>
 #include <QTest>
 #include <QSignalSpy>
+#include <QWebSocket>
 #include <QWebSocketServer>
 #include <QTcpServer>
 #include <QTcpSocket>

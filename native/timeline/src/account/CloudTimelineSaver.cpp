@@ -4,8 +4,8 @@
 #include "model/TimelineModel.h"
 #include "nodetool/account/account_session.h"
 #include "nodetool/account/cloud_drafts.h"
+#include "nodetool/account/net_http_transport.h"
 #include "nodetool/account/qt/CloudDocument.h"
-#include "nodetool/account/qt/QtHttpTransport.h"
 #include "server/AutosaveController.h"
 
 #include <QCoreApplication>
@@ -70,7 +70,7 @@ CloudTimelineSaver::CloudTimelineSaver(TimelineModel& model, std::shared_ptr<acc
     services.session = std::move(session);
     services.store = m_options.draftStore
                          ? m_options.draftStore()
-                         : accountlib::makeLocalServerDraftStore(std::make_unique<accountlib::qt::QtHttpTransport>(),
+                         : accountlib::makeLocalServerDraftStore(std::make_unique<accountlib::NetHttpTransport>(),
                                                                  local.toString(QUrl::StripTrailingSlash).toStdString(),
                                                                  std::move(headers));
     if (m_options.transport) {

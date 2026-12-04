@@ -1,42 +1,112 @@
 #include "server/TimelineMediaHost.h"
-#include "server/ServerSource.h"
-#include "server/ServerTimelineMedia.h"
 
-#include <nodetool/media/remote.h>
+#include "server/ServerClient.h"
+#include "server/ServerSource.h"
+#include "server/TimelineHost.h"
+
+#include <QCoreApplication>
+#include <QObject>
 #include <QThread>
+
+#include <utility>
 
 namespace nt::server {
 namespace {
-namespace h = nodetool;
 
-// UI thread only, like the source that holds it.
+constexpr QLatin1StringView kActiveHostObjectName("nt-active-timeline-host");
+
+// UI thread only. Owned by QCoreApplication::instance().
+class ActiveTimelineHostHolder final : public QObject {
+public:
+    ActiveTimelineHostHolder(std::shared_ptr<TimelineHost> host, QObject* parent)
+        : QObject(parent), m_host(std::move(host)) {
+        setObjectName(kActiveHostObjectName);
+    }
+
+    const std::shared_ptr<TimelineHost>& host() const noexcept { return m_host; }
+    void setHost(std::shared_ptr<TimelineHost> host) { m_host = std::move(host); }
+
+private:
+    // Shared with controllers (AutosaveController, MediaHost, QML context).
+    std::shared_ptr<TimelineHost> m_host;
+};
+
+// UI thread only, like the MediaHostSource closure that holds it.
 struct ServerMediaState {
     QString cacheRoot;
     QString key;
-    std::shared_ptr<h::MediaStore> store;
+    // Shared with consumers that outlive this cached handle.
+    std::shared_ptr<TimelineHost> host;
 };
+
+bool matchesSaveTarget(const TimelineHost& host, const SaveTarget& target) {
+    return host.isRemote() && host.baseUrl() == target.server && host.token() == target.token &&
+           host.expectedInstance() == target.expectedInstance;
+}
+
 }  // namespace
 
+void setActiveTimelineHost(std::shared_ptr<TimelineHost> host) {
+    auto* app = QCoreApplication::instance();
+    if (!app) { return; }
+    Q_ASSERT(QThread::isMainThread());
+    if (auto* existing = app->findChild<QObject*>(kActiveHostObjectName, Qt::FindDirectChildrenOnly)) {
+        static_cast<ActiveTimelineHostHolder*>(existing)->setHost(std::move(host));
+        return;
+    }
+    if (!host) { return; }
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to QCoreApplication
+    new ActiveTimelineHostHolder(std::move(host), app);
+}
+
+std::shared_ptr<TimelineHost> activeTimelineHost() {
+    auto* app = QCoreApplication::instance();
+    if (!app) { return {}; }
+    if (auto* existing = app->findChild<QObject*>(kActiveHostObjectName, Qt::FindDirectChildrenOnly)) {
+        return static_cast<ActiveTimelineHostHolder*>(existing)->host();
+    }
+    return {};
+}
+
+void clearActiveTimelineHost() {
+    setActiveTimelineHost({});
+}
+
+MediaHostSource mediaHostFor(std::shared_ptr<TimelineHost> host) {
+    return [host = std::move(host)]() -> std::shared_ptr<nodetool::MediaStore> {
+        return host ? host->media() : std::shared_ptr<nodetool::MediaStore>{};
+    };
+}
+
 MediaHostSource serverMediaHost(QString cacheRoot) {
-    // Copies of the source share one open MediaStore, so the state is shared.
+    // Copies of the source share one cached remote TimelineHost, so state is shared.
     auto state = std::make_shared<ServerMediaState>();
     state->cacheRoot = std::move(cacheRoot);
-    return [state]() -> std::shared_ptr<h::MediaStore> {
+    return [state]() -> std::shared_ptr<nodetool::MediaStore> {
         Q_ASSERT(QThread::isMainThread());
         const auto target = serverSaveTarget();
+        if (auto active = activeTimelineHost()) {
+            if (active->isLocal()) {
+                return active->media();
+            }
+            if (!target || matchesSaveTarget(*active, *target)) {
+                return active->media();
+            }
+        }
         if (!target) { return {}; }
         const auto key = target->server.toString() + u'\n' + target->token + u'\n' + target->expectedInstance;
-        if (state->store && state->key == key) { return state->store; }
-        h::media::remote::Options options;
-        options.baseUrl = target->server.toEncoded().toStdString();
-        options.token = target->token.toStdString();
-        options.accountKey = ServerClient(target->server, target->token).userKey().toStdString();
-        options.cacheRoot = state->cacheRoot.toStdString();
-        auto opened = h::media::remote::open(std::move(options), {.readAssetMedia = true, .readPackageMedia = true});
+        if (state->host && state->key == key) { return state->host->media(); }
+        RemoteHostOptions options;
+        options.baseUrl = target->server;
+        options.token = target->token;
+        options.accountKey = ServerClient(target->server, target->token).userKey();
+        options.expectedInstance = target->expectedInstance;
+        options.cacheRoot = state->cacheRoot;
+        auto opened = TimelineHost::openRemote(std::move(options));
         if (!opened) { return {}; }
         state->key = key;
-        state->store = shareMediaStore(std::move(opened).value());
-        return state->store;
+        state->host = std::move(opened).value();
+        return state->host->media();
     };
 }
 

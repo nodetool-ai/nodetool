@@ -1,22 +1,41 @@
 #include "ResourceChangeClient.h"
 #include "server/ServerClient.h"
 
-#include <QAuthenticator>
-#include <QLoggingCategory>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkProxy>
-#include <QNetworkRequest>
+#include <QLoggingCategory>
+#include <QMetaObject>
+#include <QPointer>
 #include <QRandomGenerator>
 
 #include <algorithm>
 #include <utility>
-#include "nodetool/account/qt/ServerToken.h"
 
 namespace nt::server::sync {
 Q_LOGGING_CATEGORY(resourceChangeLog, "nodetool.timeline.sync.transport", QtInfoMsg)
 
 namespace {
+struct DeleteLater {
+    void operator()(QObject* obj) const noexcept {
+        if (obj) { obj->deleteLater(); }
+    }
+};
+
+// Thread-safe post onto the UI thread; the anchor is deleted via deleteLater().
+class UiReceiver final : public nodetool::Receiver {
+public:
+    UiReceiver() : m_anchor(std::make_unique<QObject>().release()) {}
+    ~UiReceiver() override = default;
+    UiReceiver(const UiReceiver&) = delete;
+    UiReceiver& operator=(const UiReceiver&) = delete;
+    void post(std::function<void()> fn) override {
+        QMetaObject::invokeMethod(m_anchor.get(), std::move(fn), Qt::QueuedConnection);
+    }
+
+private:
+    std::unique_ptr<QObject, DeleteLater> m_anchor;
+};
+
 bool isBinaryModeAcknowledgment(const QByteArray& bytes)
 {
     // set_mode returns exactly {message:"Mode set to text"}. msgpackr with
@@ -25,13 +44,29 @@ bool isBinaryModeAcknowledgment(const QByteArray& bytes)
     static const auto map16 = QByteArray::fromHex("de0001a76d657373616765b04d6f64652073657420746f2074657874");
     return bytes == fixmap || bytes == map16;
 }
+
+bool sameServerOrigin(const QUrl& a, const QUrl& b)
+{
+    const auto normalize = [](const QString& scheme) {
+        if (scheme == u"wss") { return QStringLiteral("https"); }
+        if (scheme == u"ws") { return QStringLiteral("http"); }
+        return scheme;
+    };
+    const QString schemeA = normalize(a.scheme());
+    const QString schemeB = normalize(b.scheme());
+    if (schemeA != schemeB || (schemeA != u"http" && schemeA != u"https") || a.host().isEmpty()) {
+        return false;
+    }
+    const int defaultPort = schemeA == u"https" ? 443 : 80;
+    return a.host().compare(b.host(), Qt::CaseInsensitive) == 0 && a.port(defaultPort) == b.port(defaultPort);
 }
+}  // namespace
 
 ResourceChangeClient::ResourceChangeClient(const QUrl& base, const QString& id,
-                                         const QString& token, const QString& resourceType,
-                                         QObject* parent)
+                                           const QString& token, const QString& resourceType,
+                                           QObject* parent)
     : QObject(parent), m_base(base), m_id(id), m_token(token), m_resourceType(resourceType),
-      m_socket(QString(), QWebSocketProtocol::VersionLatest, this),
+      m_receiver(std::make_shared<UiReceiver>()),
       m_reconnectTimer(this), m_refreshTimer(this), m_modeAckTimer(this),
       m_heartbeatTimer(this), m_heartbeatDeadline(this),
       m_random([] { return QRandomGenerator::global()->generateDouble(); })
@@ -46,83 +81,34 @@ ResourceChangeClient::ResourceChangeClient(const QUrl& base, const QString& id,
     m_heartbeatTimer.setSingleShot(true);
     m_heartbeatDeadline.setSingleShot(true);
     connect(&m_heartbeatTimer, &QTimer::timeout, this, [this] {
-        m_socket.sendTextMessage(R"({"type":"ping"})");
+        (void)m_socket.sendText(R"({"type":"ping"})");
         m_heartbeatDeadline.start(m_heartbeatTimeout);
     });
     connect(&m_heartbeatDeadline, &QTimer::timeout, this, [this] {
         disconnected(1006, QStringLiteral("Heartbeat timeout"));
     });
-    connect(&m_socket, &QWebSocket::binaryMessageReceived, this, [this](const QByteArray& bytes) {
-        receivedInbound();
-        if (isBinaryModeAcknowledgment(bytes)) {
-            modeAcknowledged();
-        }
-    });
     connect(&m_reconnectTimer, &QTimer::timeout, this, &ResourceChangeClient::open);
     connect(&m_refreshTimer, &QTimer::timeout, this, &ResourceChangeClient::refreshNeeded);
-    connect(&m_socket, &QWebSocket::connected, this, [this] {
-        m_backoff = m_backoffBase;
-        m_socket.sendTextMessage(R"({"command":"set_mode","data":{"mode":"text"}})");
-        sendOpenProject();
-        m_modeAcknowledged = false;
-        m_reconnectRefresh = m_everConnected;
-        m_everConnected = true;
-        m_modeAckTimer.start();
-        receivedInbound();
-        setState(State::Connected);
-    });
-    connect(&m_socket, &QWebSocket::disconnected, this, [this] {
-        disconnected(m_socket.closeCode(), m_socket.closeReason());
-    });
-    connect(&m_socket, &QWebSocket::errorOccurred, this, [this](QAbstractSocket::SocketError) {
-        // Qt 6.12 reports a bare 401 as unsupported WWW-Authenticate challenges.
-        // QWebSocket exposes no HTTP response status getter.
-        const auto error = m_socket.errorString();
-        const bool unauthorized = m_handshakeUnauthorized
-            || error == QWebSocket::tr("QWebSocket::processHandshake: Host requires authentication")
-            || error == QWebSocket::tr("QWebSocketPrivate::processHandshake: Unsupported WWW-Authenticate challenge encountered.")
-            || error == QWebSocket::tr("QWebSocketPrivate::processHandshake: Unsupported WWW-Authenticate challenges encountered.");
-        disconnected(unauthorized ? 401 : 1006, unauthorized ? QStringLiteral("HTTP 401 Unauthorized") : error);
-    });
-    connect(&m_socket, &QWebSocket::authenticationRequired, this, [this](QAuthenticator*) {
-        m_handshakeUnauthorized = true;
-    });
-    connect(&m_socket, &QWebSocket::textMessageReceived, this, [this](const QString& text) {
-        receivedInbound();
-        const auto message = QJsonDocument::fromJson(text.toUtf8()).object();
-        if (message["message"] == "Mode set to text") {
-            modeAcknowledged();
-            return;
-        }
-        if (message["type"] == "ping") {
-            m_socket.sendTextMessage(R"({"type":"pong"})");
-            return;
-        }
-        if (message["type"] == "resource_resync") {
-            emit refreshNeeded();
-            return;
-        }
-        const auto resource = message["resource"].toObject();
-        if (message["type"] != "resource_change") {
-            return;
-        }
-        const auto type = message["resource_type"].toString();
-        if (type == m_resourceType && resource["id"] == m_id) {
-            emit changed(message["event"].toString(), resource["updated_at"].toString(),
-                         message["ops"].toArray(), message["ops"].isArray());
-        } else if (type == u"workspacefile") {
-            emit workspaceFilesChanged(resource["id"].toString());
-        } else if (type == u"documentfile") {
-            emit documentFileChanged(resource);
-        }
-    });
-    m_socket.setProxy(QNetworkProxy::NoProxy);
 }
 
 ResourceChangeClient::~ResourceChangeClient()
 {
-    m_socket.disconnect(this);
-    m_socket.abort();
+    m_running = false;
+    abortSocket();
+}
+
+void ResourceChangeClient::setSession(std::shared_ptr<nodetool::session::ServerSession> session)
+{
+    m_session = std::move(session);
+}
+
+void ResourceChangeClient::abortSocket()
+{
+    ++m_socketGeneration;
+    if (m_socket) {
+        (void)m_socket.shutdown();
+        m_socket = {};
+    }
 }
 
 void ResourceChangeClient::setHeartbeatTimings(int intervalMs, int timeoutMs)
@@ -160,6 +146,45 @@ void ResourceChangeClient::scheduleRefresh()
         ? (m_refreshDelay ? m_refreshDelay() : static_cast<int>(m_random() * 3000)) : 0);
 }
 
+void ResourceChangeClient::handleBinaryMessage(const QByteArray& bytes)
+{
+    receivedInbound();
+    if (isBinaryModeAcknowledgment(bytes)) {
+        modeAcknowledged();
+    }
+}
+
+void ResourceChangeClient::handleTextMessage(const QString& text)
+{
+    receivedInbound();
+    const auto message = QJsonDocument::fromJson(text.toUtf8()).object();
+    if (message["message"] == "Mode set to text") {
+        modeAcknowledged();
+        return;
+    }
+    if (message["type"] == "ping") {
+        (void)m_socket.sendText(R"({"type":"pong"})");
+        return;
+    }
+    if (message["type"] == "resource_resync") {
+        emit refreshNeeded();
+        return;
+    }
+    const auto resource = message["resource"].toObject();
+    if (message["type"] != "resource_change") {
+        return;
+    }
+    const auto type = message["resource_type"].toString();
+    if (type == m_resourceType && resource["id"] == m_id) {
+        emit changed(message["event"].toString(), resource["updated_at"].toString(),
+                     message["ops"].toArray(), message["ops"].isArray());
+    } else if (type == u"workspacefile") {
+        emit workspaceFilesChanged(resource["id"].toString());
+    } else if (type == u"documentfile") {
+        emit documentFileChanged(resource);
+    }
+}
+
 QString ResourceChangeClient::openProjectCommandId(const QString& projectId)
 {
     return projectId.isEmpty() || projectId.startsWith(u"personal:") ? QStringLiteral("default") : projectId;
@@ -179,12 +204,13 @@ void ResourceChangeClient::setOpenProject(const QString& projectId)
 
 void ResourceChangeClient::sendOpenProject()
 {
-    if (!m_openProject) {
+    if (!m_openProject || !m_socket) {
         return;
     }
     const QJsonObject command{{"command", "set_open_project"},
                               {"data", QJsonObject{{"project_id", *m_openProject}}}};
-    m_socket.sendTextMessage(QString::fromUtf8(QJsonDocument(command).toJson(QJsonDocument::Compact)));
+    const QByteArray encoded = QJsonDocument(command).toJson(QJsonDocument::Compact);
+    (void)m_socket.sendText(std::string_view(encoded.constData(), static_cast<std::size_t>(encoded.size())));
 }
 
 void ResourceChangeClient::setRandomSource(std::function<double()> source) { m_random = std::move(source); }
@@ -220,18 +246,108 @@ void ResourceChangeClient::open()
     if (!m_running) {
         return;
     }
-    m_handshakeUnauthorized = false;
+    abortSocket();
     auto url = m_base;
-    url.setScheme(url.scheme() == u"https" ? "wss" : "ws");
-    url.setPath("/ws");
+    url.setScheme((url.scheme() == u"https" || url.scheme() == u"wss")
+                      ? QStringLiteral("wss")
+                      : QStringLiteral("ws"));
+    url.setPath(QStringLiteral("/ws"));
     url.setQuery(QString());
     url.setFragment({});
-    QNetworkRequest request(url);
-    request.setRawHeader("X-Nodetool-Client", kClientHeader);
-    nodetool::account::qt::attachServerToken(request, m_base, m_token);
+
+    nodetool::net::WsRequest request;
+    request.url = url.toEncoded().toStdString();
+    request.headers.push_back({"X-Nodetool-Client", kClientHeader});
+    if (!m_token.isEmpty() && sameServerOrigin(url, m_base)) {
+        request.headers.push_back({"Authorization", "Bearer " + m_token.toStdString()});
+    }
+    request.useSystemProxy = false;
+    if (m_session) {
+        const QUrl sessionBase = QUrl::fromEncoded(QByteArray::fromStdString(m_session->baseUrl()));
+        if (sameServerOrigin(url, sessionBase)) {
+            request.egress = m_session->egressPolicy();
+        }
+    }
+
     setState(State::Connecting);
-    if (m_running) {
-        m_socket.open(request);
+    if (!m_running) {
+        return;
+    }
+
+    const quint64 generation = ++m_socketGeneration;
+    const std::weak_ptr<nodetool::Receiver> weakReceiver = m_receiver;
+    const QPointer<ResourceChangeClient> guard(this);
+    nodetool::net::WsHandlers handlers;
+    handlers.onOpen = [weakReceiver, guard, generation](const nodetool::net::ResponseHead&) {
+        if (auto rx = weakReceiver.lock()) {
+            rx->post([guard, generation] {
+                if (!guard || guard->m_socketGeneration != generation || !guard->m_running) {
+                    return;
+                }
+                guard->m_backoff = guard->m_backoffBase;
+                (void)guard->m_socket.sendText(R"({"command":"set_mode","data":{"mode":"text"}})");
+                guard->sendOpenProject();
+                guard->m_modeAcknowledged = false;
+                guard->m_reconnectRefresh = guard->m_everConnected;
+                guard->m_everConnected = true;
+                guard->m_modeAckTimer.start();
+                guard->receivedInbound();
+                guard->setState(State::Connected);
+            });
+        }
+    };
+    handlers.onMessage = [weakReceiver, guard, generation](nodetool::net::WsMessage message) {
+        const bool isBinary = message.kind == nodetool::net::WsFrameKind::Binary;
+        QByteArray payload;
+        if (!message.payload.empty()) {
+            const auto span = message.payload.view();
+            payload = QByteArray(reinterpret_cast<const char*>(span.data()),
+                                 static_cast<qsizetype>(span.size()));
+        }
+        if (auto rx = weakReceiver.lock()) {
+            rx->post([guard, generation, isBinary, payload = std::move(payload)] {
+                if (!guard || guard->m_socketGeneration != generation || !guard->m_running) {
+                    return;
+                }
+                if (isBinary) {
+                    guard->handleBinaryMessage(payload);
+                } else {
+                    guard->handleTextMessage(QString::fromUtf8(payload));
+                }
+            });
+        }
+    };
+    handlers.onClose = [weakReceiver, guard, generation](std::uint16_t code, std::string reason) {
+        QString closeReason = QString::fromStdString(reason);
+        if (auto rx = weakReceiver.lock()) {
+            rx->post([guard, generation, code, closeReason = std::move(closeReason)] {
+                if (!guard || guard->m_socketGeneration != generation) {
+                    return;
+                }
+                guard->disconnected(static_cast<int>(code), closeReason);
+            });
+        }
+    };
+    handlers.onError = [weakReceiver, guard, generation](nodetool::Error err) {
+        const bool unauthorized = err.code == nodetool::Errc::Unauthorized
+            || err.message.find("HTTP 401") != std::string::npos;
+        QString errorText = unauthorized
+            ? QStringLiteral("HTTP 401 Unauthorized")
+            : QString::fromStdString(err.message);
+        if (auto rx = weakReceiver.lock()) {
+            rx->post([guard, generation, unauthorized, errorText = std::move(errorText)] {
+                if (!guard || guard->m_socketGeneration != generation) {
+                    return;
+                }
+                guard->disconnected(unauthorized ? 401 : 1006, errorText);
+            });
+        }
+    };
+
+    if (m_session && m_session->client()) {
+        m_socket = m_session->client()->connectWebSocket(std::move(request), std::move(handlers));
+    } else {
+        m_socket = nodetool::net::WebSocket::connect(std::move(request), std::move(handlers));
     }
 }
 
@@ -246,8 +362,8 @@ void ResourceChangeClient::disconnected(int code, const QString& reason)
     m_heartbeatDeadline.stop();
     if (code == 401 || code == 1008 || code == 1009 || code == 1010
         || code == 4000 || code == 4001 || code == 4003) {
+        abortSocket();
         setState(State::Failed, reason.isEmpty() ? QStringLiteral("WebSocket closed (%1)").arg(code) : reason);
-        m_socket.abort();
         if (code == 401) {
             qCWarning(resourceChangeLog, "ResourceChangeClient: WebSocket authentication failed (HTTP 401)");
         }
@@ -255,8 +371,8 @@ void ResourceChangeClient::disconnected(int code, const QString& reason)
     }
     const auto delay = static_cast<int>(std::min(m_backoff, 30000.0) * (0.5 + m_random() * 0.5));
     m_backoff = std::min(m_backoff * 1.5, 30000.0);
+    abortSocket();
     setState(State::Reconnecting, reason);
-    m_socket.abort();
     if (!m_running) {
         return;
     }
@@ -272,7 +388,7 @@ void ResourceChangeClient::stop()
     m_modeAckTimer.stop();
     m_heartbeatTimer.stop();
     m_heartbeatDeadline.stop();
-    m_socket.abort();
+    abortSocket();
     setState(State::Stopped);
 }
 } // namespace nt::server::sync

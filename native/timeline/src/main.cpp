@@ -44,12 +44,17 @@
 #include "audio/AppAudio.h"
 #include "audio/AudioCli.h"
 #include "audio/AudioMode.h"
+#include "app/startup/LocalDatastoreStartup.h"
 #include "server/FieldAudit.h"
 #include "server/SaveCli.h"
 #include "server/BundledServer.h"
 #include <QCryptographicHash>
+#include <QScopeGuard>
 #include "server/ServerSource.h"
 #include "server/TimelineAssetCacheContext.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineHostContext.h"
+#include "server/TimelineMediaHost.h"
 #include "music/MusicJobs.h"
 #include "server/TimelineList/TimelineSession.h"
 #include "takes/TakeSwitcher.h"
@@ -719,6 +724,8 @@ int main(int argc, char** argv) {
     }
     // --server URL --timeline ID replaces the fixture argument (src/server/ServerSource.h).
     if (const int rc = nt::server::takeServerArgs(argc, argv)) return rc;
+    nt::app::LocalDatastoreConfig localDatastoreConfig;
+    if (const int rc = nt::app::takeLocalDatastoreArgs(argc, argv, localDatastoreConfig)) return rc;
     if (nt::server::listTimelinesRequested()) {
         QCoreApplication app(argc, argv);
         return nt::server::listTimelinesMain();
@@ -766,8 +773,28 @@ int main(int argc, char** argv) {
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
     nt::StillImageSource::prepareImagePlugins();
-    // A window opened from one that runs the bundled server keeps that server running.
-    nt::server::joinBundledServer();
+    // Shared with QML context, AutosaveController, and MediaHost for the window's lifetime.
+    std::shared_ptr<nt::server::TimelineHost> activeHost;
+    const auto hostCleanup = qScopeGuard([&activeHost] {
+        if (activeHost) {
+            (void)activeHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+            nt::server::clearActiveTimelineHost();
+            activeHost.reset();
+        }
+    });
+    if (localDatastoreConfig.enabled) {
+        // Local datastore mode runs directly on nodetool_datastore without BundledServer.
+        const auto openedLocal = nt::app::openLocalDatastoreHost(localDatastoreConfig);
+        if (!openedLocal.host) {
+            std::fprintf(stderr, "error: %s\n", qPrintable(openedLocal.error));
+            return 1;
+        }
+        activeHost = openedLocal.host;
+        nt::server::setActiveTimelineHost(activeHost);
+    } else {
+        // A window opened from one that runs the bundled server keeps that server running.
+        nt::server::joinBundledServer();
+    }
     // NT_QMLPROF=PORT: accept `qmlprofiler --attach localhost -p PORT`.
     if (const int port = qEnvironmentVariableIntValue("NT_QMLPROF"); port > 0) {
         QQmlDebuggingEnabler::enableDebugging(true);
@@ -1204,6 +1231,19 @@ int main(int argc, char** argv) {
         }
     };
     refreshMedia();
+    if (!activeHost) {
+        if (const auto target = nt::server::serverSaveTarget(); target && target->server.isValid()) {
+            nt::server::RemoteHostOptions remoteOpts;
+            remoteOpts.baseUrl = target->server;
+            remoteOpts.token = target->token;
+            remoteOpts.expectedInstance = target->expectedInstance;
+            remoteOpts.cacheRoot = assetCache.path();
+            if (auto openedRemote = nt::server::TimelineHost::openRemote(std::move(remoteOpts))) {
+                activeHost = std::move(openedRemote).value();
+                nt::server::setActiveTimelineHost(activeHost);
+            }
+        }
+    }
     session.attachInitialServer(loaded.timeline->document().updatedAtOr());
     if (!session.autosaveController() && allowLocalSave && QFileInfo(source).isFile()) {
         attachLocal(source);
@@ -1216,6 +1256,9 @@ int main(int argc, char** argv) {
     });
     QQuickView view;
     nt::server::TimelineAssetCacheContext::install(*view.engine(), assetCache);
+    if (activeHost) {
+        nt::server::installTimelineHost(*view.engine(), activeHost);
+    }
     nt::hw::prepareWindow(&view);
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     view.setColor(QColor(18, 18, 20));
@@ -1640,8 +1683,15 @@ int main(int argc, char** argv) {
     const int appRc = app.exec();
     const int rc = nt::app::exitCodeAfterLocalSave(localSaver.get(),
         nt::server::exitCodeAfterQuit(session.autosaveController(), appRc, 5000));
+    if (activeHost) {
+        (void)activeHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+        nt::server::clearActiveTimelineHost();
+        activeHost.reset();
+    }
     // The save above may need the bundled server, so it stops only now.
-    nt::server::stopBundledServer();
+    if (!localDatastoreConfig.enabled) {
+        nt::server::stopBundledServer();
+    }
     if ((bench || parser.isSet(teardownOpt)) && !*completed) {
         std::fprintf(stderr, "error: the window closed before the %s finished; no report\n",
                      "bench");

@@ -3,10 +3,13 @@
 #include "server/ServerTimelineMedia.h"
 #include "server/ServerTimelineProbe.h"
 #include "server/AssetCache.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 #include "server/sync/DocumentApplier.h"
 
 #include <nodetool/core/detail/tsan.h>
 #include <nodetool/documents/server.h>
+#include <nodetool/session/session.h>
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -114,13 +117,29 @@ private:
     QObject* m_anchor;  // owned: deleted through deleteLater in the destructor
 };
 
-std::shared_ptr<docs::Documents> shareDocuments(std::unique_ptr<docs::Documents> documents) {
-    return {documents.release(), [](docs::Documents* raw) {
+std::shared_ptr<docs::Documents> shareDocumentsWithSession(
+    std::unique_ptr<docs::Documents> documents,
+    std::shared_ptr<nodetool::session::ServerSession> ownedSession) {
+    return {documents.release(), [session = std::move(ownedSession)](docs::Documents* raw) mutable {
         std::unique_ptr<docs::Documents> owned(raw);
-        if (!QCoreApplication::instance()) { return; }
-        auto* thread = QThread::create([owned = std::move(owned)]() mutable { // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
-            (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        if (!QCoreApplication::instance()) {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            (void)owned->shutdown(deadline);
             owned.reset();
+            if (session) {
+                (void)session->shutdown(deadline);
+                session.reset();
+            }
+            return;
+        }
+        auto* thread = QThread::create([owned = std::move(owned), session = std::move(session)]() mutable { // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            (void)owned->shutdown(deadline);
+            owned.reset();
+            if (session) {
+                (void)session->shutdown(deadline);
+                session.reset();
+            }
         });
         QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
         thread->moveToThread(QCoreApplication::instance()->thread());
@@ -130,21 +149,46 @@ std::shared_ptr<docs::Documents> shareDocuments(std::unique_ptr<docs::Documents>
     }};
 }
 
-std::shared_ptr<docs::Documents> openServerDocuments(const SaveTarget& target, const ServerClient& client) {
+struct OpenedServerDocuments {
+    std::shared_ptr<nodetool::session::ServerSession> session;
+    std::shared_ptr<docs::Documents> documents;
+};
+
+OpenedServerDocuments openServerDocuments(const SaveTarget& target, const ServerClient& client) {
+    if (!target.server.isValid() || target.server.host().isEmpty()) {
+        return {};
+    }
+    nodetool::session::SessionOptions sessionOpts;
+    sessionOpts.baseUrl = target.server.toEncoded().toStdString();
+    sessionOpts.token = target.token.toStdString();
+    sessionOpts.accountKey = client.userKey().toStdString();
+    sessionOpts.expectedInstance = target.expectedInstance.toStdString();
+    auto createdSession = nodetool::session::ServerSession::create(std::move(sessionOpts));
+    if (!createdSession) {
+        qCWarning(syncLog, "save: no ServerSession for %s: %s", qPrintable(target.server.toString()),
+                  createdSession.error().message.c_str());
+        return {};
+    }
+    auto session = std::move(createdSession).value();
+
     docs::server::ServerOptions options;
-    options.baseUrl = target.server.toString().toStdString();
-    options.token = target.token.toStdString();
-    options.accountKey = client.userKey().toStdString();
-    options.expectedInstance = target.expectedInstance.toStdString();
+    options.baseUrl = session->baseUrl();
+    options.token = session->token();
+    options.accountKey = session->accountKey();
+    options.expectedInstance = session->expectedInstance();
     options.workThreads = 2;
+    options.session = session;
     docs::DocumentGrants grants;
     grants.readDocuments = grants.writeDocuments = {docs::DocumentKind::Timeline};
     auto opened = docs::server::open(std::move(options), std::move(grants));
     if (!opened) {
-        qCWarning(syncLog, "save: no Documents for %s: %s", qPrintable(target.server.toString()), opened.error().message.c_str());
+        qCWarning(syncLog, "save: no Documents for %s: %s", qPrintable(target.server.toString()),
+                  opened.error().message.c_str());
+        (void)session->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
         return {};
     }
-    return shareDocuments(std::move(opened).value());
+    auto sharedDocs = shareDocumentsWithSession(std::move(opened).value(), session);
+    return {std::move(session), std::move(sharedDocs)};
 }
 
 }  // namespace
@@ -185,8 +229,29 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
       m_client(std::make_unique<ServerClient>(m_target.server, m_target.token)),
       m_receiver(std::make_shared<QtReceiver>()) {
     m_client->setExpectedInstance(m_target.expectedInstance);
+    m_host = m_target.host;
+    if (!m_host && !m_target.documents) {
+        if (const auto active = activeTimelineHost()) {
+            const bool matchesLocal = active->isLocal() && m_target.server.isEmpty();
+            const bool matchesRemote = active->isRemote() && active->baseUrl() == m_target.server &&
+                                       active->token() == m_target.token &&
+                                       active->expectedInstance() == m_target.expectedInstance;
+            if (matchesLocal || matchesRemote) {
+                m_host = active;
+            }
+        }
+    }
     m_documents = m_target.documents;
-    if (!m_documents) m_documents = openServerDocuments(m_target, *m_client);
+    if (m_host) {
+        m_session = m_host->session();
+        if (!m_documents) {
+            m_documents = m_host->documents();
+        }
+    } else if (!m_documents) {
+        auto opened = openServerDocuments(m_target, *m_client);
+        m_session = std::move(opened.session);
+        m_documents = std::move(opened.documents);
+    }
     m_ackRoot = m_document();  // the loaded content is what the server holds
     m_committedRoot = m_ackRoot;
     m_mergeBase = sync::mergeDocumentOf(rawOf(m_ackRoot));
@@ -222,6 +287,7 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
 
 AutosaveController::~AutosaveController() {
     if ((m_timer.isActive() || m_deadline.isActive()) && !m_quitDeadline) { flushBeforeQuit(2000); }
+    m_localWatch.reset();
     m_changes.reset();
     // Fetch workers own their inputs and result and delete themselves after
     // finishing. Both workers share one shutdown wait budget.
@@ -261,6 +327,7 @@ int AutosaveController::liveFetchWorkers() { return liveWorkers.load(); }
 void AutosaveController::setExternalSync(bool on) {
     m_externalSync = on;
     if (!on) {
+        m_localWatch.reset();
         m_changes.reset();
     } else {
         startExternalSync();
@@ -268,11 +335,56 @@ void AutosaveController::setExternalSync(bool on) {
 }
 
 void AutosaveController::startExternalSync() {
-    if (!m_externalSync || m_changes || m_deleted) {
+    if (!m_externalSync || m_changes || m_localWatch || m_deleted) {
         return;
     }
-    m_changes = std::make_unique<sync::ResourceChangeClient>(m_syncUrl.isEmpty() ? m_target.server : m_syncUrl,
-        m_target.timelineId, m_target.token);
+    if ((m_host && m_host->isLocal()) || (m_documents && m_documents->backend() == "local")) {
+        if (!m_documents) { return; }
+        const QPointer<AutosaveController> guard(this);
+        m_localWatch = std::make_unique<nodetool::Subscription>(m_documents->watch(
+            docs::DocumentKind::Timeline, m_target.timelineId.toStdString(), m_receiver,
+            [guard](const docs::DocumentEvent& ev) {
+                if (!guard) { return; }
+                if (ev.event == docs::ChangeEvent::Resync) {
+                    guard->refreshExternal();
+                    return;
+                }
+                if (ev.event == docs::ChangeEvent::Deleted) {
+                    guard->externalChanged(QStringLiteral("deleted"), {}, {}, false);
+                    return;
+                }
+                if (!ev.writerInstance.empty() && guard->m_documents &&
+                    ev.writerInstance == guard->m_documents->instanceId()) {
+                    return;
+                }
+                QJsonArray ops;
+                bool hasOps = false;
+                if (!ev.ops.empty()) {
+                    const auto span = ev.ops.view();
+                    const auto parsed = QJsonDocument::fromJson(QByteArray(
+                        reinterpret_cast<const char*>(span.data()), static_cast<qsizetype>(span.size())));
+                    if (parsed.isArray()) {
+                        ops = parsed.array();
+                        hasOps = true;
+                    }
+                }
+                guard->externalChanged(QStringLiteral("updated"),
+                                       QString::fromStdString(ev.revision.updatedAt), ops, hasOps);
+            }));
+        return;
+    }
+    if (m_host && m_host->isRemote()) {
+        m_changes = m_host->createChangeClient(m_target.timelineId, m_syncUrl);
+    } else {
+        m_changes = std::make_unique<sync::ResourceChangeClient>(m_syncUrl.isEmpty() ? m_target.server : m_syncUrl,
+            m_target.timelineId, m_target.token);
+        if (m_session) {
+            m_changes->setSession(m_session);
+        }
+    }
+    if (!m_changes) {
+        return;
+    }
     connect(m_changes.get(), &sync::ResourceChangeClient::changed, this, &AutosaveController::externalChanged);
     connect(m_changes.get(), &sync::ResourceChangeClient::refreshNeeded, this, &AutosaveController::refreshExternal);
     connect(m_changes.get(), &sync::ResourceChangeClient::workspaceFilesChanged, this,
@@ -388,6 +500,11 @@ void AutosaveController::processExternal() {
 
 void AutosaveController::fetchExternal(bool recovery) {
     if (m_fetching || m_deleted) {
+        return;
+    }
+    if ((m_host && m_host->isLocal()) && !m_target.server.isValid()) {
+        m_externalState = QStringLiteral("idle");
+        emit stateChanged();
         return;
     }
     m_fetching = true;
@@ -746,11 +863,20 @@ void AutosaveController::debounceExpired() {
     emit stateChanged();
 }
 
+QString AutosaveController::fallbackSubdir() const {
+    if (m_host && m_host->isLocal()) {
+        const QString user = m_host->userId().isEmpty() ? QStringLiteral("1") : m_host->userId();
+        return QStringLiteral("local/") + safePathPart(user);
+    }
+    return safePathPart(m_client->serverKey()) + u'/' + safePathPart(m_client->userKey());
+}
+
 QStringList AutosaveController::copyDirs() const {
     QStringList dirs;
     if (!m_target.backupDir.isEmpty()) dirs << m_target.backupDir;
+    const QString subdir = fallbackSubdir();
     for (const auto& root : m_fallbackDirs) {
-        dirs << QDir(root).filePath(safePathPart(m_client->serverKey()) + u'/' + safePathPart(m_client->userKey()));
+        dirs << QDir(root).filePath(subdir);
     }
     dirs.removeDuplicates();
     return dirs;
@@ -958,10 +1084,10 @@ QString AutosaveController::writeCopyWithFallbacks(const QString& suffix, const 
     QString path = writeCopy(suffix, doc, &why);
     QStringList failures;
     if (path.isEmpty()) failures << why;
+    const QString subdir = fallbackSubdir();
     for (const QString& fallback : m_fallbackDirs) {
         if (!path.isEmpty()) break;
-        const QString dir = QDir(fallback).filePath(safePathPart(m_client->serverKey()) + u'/' +
-                                                   safePathPart(m_client->userKey()));
+        const QString dir = QDir(fallback).filePath(subdir);
         path = writeCopyIn(dir, suffix, doc, &why);
         if (path.isEmpty()) failures << why;
     }

@@ -13,6 +13,8 @@ nt_sources(server
     src/server/ServerSource.cpp
     src/server/AutosaveController.h
     src/server/AutosaveController.cpp
+    src/server/TimelineHost.h
+    src/server/TimelineHost.cpp
     src/server/TimelineHostContext.h
     src/server/TimelineMediaHost.h
     src/server/TimelineMediaHost.cpp
@@ -42,5 +44,9 @@ function(nt_server_tests)
     nt_qt_test(tst_timelinemedia LIBS nodetool_timeline_player_server Qt6::Test)
     nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
     set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_timeline_host SOURCES src/server/tst_timeline_host.cpp
+        INCLUDES tests
+        LIBS timeline_server Qt6::Qml Qt6::WebSockets Qt6::Test)
+    set_tests_properties(tst_timeline_host PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
 nt_tests(nt_server_tests)

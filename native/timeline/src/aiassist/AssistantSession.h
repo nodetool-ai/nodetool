@@ -1,14 +1,17 @@
 #pragma once
 #include "model/TimelineModel.h"
 #include "server/ServerClient.h"
+#include <nodetool/net/websocket.h>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
 #include <QSet>
 #include <QTimer>
-#include <QWebSocket>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <functional>
+#include <memory>
+// Thread affinity: UI thread only. The owned nodetool::net::WebSocket runs I/O
+// on its own worker thread and hands events back through UiReceiver + QPointer.
 class AssistantSession : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -103,7 +106,8 @@ private:
   bool queryHistory(const QString &procedure, const QJsonObject &input,
                     bool append);
   void resetHistory();
-  void sendFrame(const QJsonObject &frame);
+  void abortSocket();
+  bool sendFrame(const QJsonObject &frame);
   QPointer<TimelineModel> m_timeline;
   QPointer<QObject> m_generator;
   QPointer<QObject> m_generationHost;
@@ -122,7 +126,10 @@ private:
   QString m_planRequestId;
   bool m_generationQueueActive = false;
   bool m_generationDispatching = false;
-  QWebSocket m_socket;
+  // Shared weakly with WebSocket worker callbacks to post safely onto the UI thread.
+  std::shared_ptr<nodetool::Receiver> m_receiver;
+  nodetool::net::WebSocket m_socket;
+  quint64 m_socketGeneration = 0;
   QTimer m_modeTimeout;
   QString m_provider;
   QString m_model;

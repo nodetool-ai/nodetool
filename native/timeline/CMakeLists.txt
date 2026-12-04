@@ -68,6 +68,25 @@ include(../cmake/Immer.cmake)
 # falls back to the repository's fonts in a build tree.
 set(NT_PLAYER_FONTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../packages/timeline/fonts")
 # The player's TimelinePlayer.qml uses NodeTool.UiPrimitives, so add it first.
+# Add nodetool_documents (local + server) and nodetool_rows (local + server)
+# before timeline-player so TimelineHost has both local datastore and shared
+# remote ServerSession backends, and timeline-player reuses nodetool_documents_server.
+if(NOT TARGET nodetool_documents_local)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    set(NODETOOL_DOCUMENTS_BUILD_LOCAL ON CACHE BOOL "" FORCE)
+    set(NODETOOL_DOCUMENTS_BUILD_SERVER ON CACHE BOOL "" FORCE)
+    add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
+if(NOT TARGET nodetool_rows_local)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    set(NODETOOL_ROWS_BUILD_LOCAL ON CACHE BOOL "" FORCE)
+    set(NODETOOL_ROWS_BUILD_SERVER ON CACHE BOOL "" FORCE)
+    add_subdirectory(../rows ${CMAKE_CURRENT_BINARY_DIR}/rows EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
 if(NOT TARGET nodetool_ui_primitives)
     add_subdirectory(../ui_primitives ${CMAKE_CURRENT_BINARY_DIR}/ui_primitives)
 endif()
@@ -264,8 +283,11 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     add_library(timeline_decode STATIC ${NT_decode})
     target_link_libraries(timeline_decode PUBLIC timeline_core nodetool_timeline_decode Qt6::Gui Qt6::GuiPrivate PkgConfig::FFMPEG)
     add_library(timeline_server STATIC ${NT_server})
-    target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server nodetool_account_server_token nodetool_timeline_audio
+    target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server
+        nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
+        nodetool_media_store nodetool_server_session nodetool_net nodetool_account_server_token nodetool_timeline_audio
         Qt6::Network Qt6::WebSockets)
+    target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
     foreach(test IN ITEMS tst_assetcache tst_serverclient tst_autosave)
         nt_qt_test(${test} LIBS timeline_server Qt6::Test)
         set_tests_properties(${test} PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -280,6 +302,50 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
     set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_timelinemedia LIBS nodetool_timeline_player_server Qt6::Test)
+    nt_qt_test(tst_timeline_host SOURCES src/server/tst_timeline_host.cpp
+        INCLUDES tests
+        LIBS timeline_server Qt6::Qml Qt6::WebSockets Qt6::Test)
+    set_tests_properties(tst_timeline_host PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_ai_transport SOURCES src/ai/tst_generationtransport.cpp
+        LIBS timeline_server Qt6::WebSockets Qt6::Test)
+    set_tests_properties(tst_ai_transport PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_ai_workflow SOURCES src/ai/tst_workflowgeneration.cpp
+        LIBS timeline_server Qt6::WebSockets Qt6::Test)
+    set_tests_properties(tst_ai_workflow PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_bundledserver SOURCES src/server/TimelineList/tst_bundledserver.cpp
+        LIBS timeline_server Qt6::Gui Qt6::Test)
+    set_tests_properties(tst_bundledserver PROPERTIES TIMEOUT 120 LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set(_nt_server_model_sources
+        src/model/TimelineModel.h src/model/TimelineModel.cpp
+        src/audio/automation/AutomationRecorder.h src/audio/automation/AutomationRecorder.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
+        src/model/TrackListModel.h src/model/TrackListModel.cpp
+        src/midi/BassSynth.cpp
+        src/midi/BassSynthPresets.cpp
+        src/midi/modal/ModalDsp.cpp
+        src/midi/modal/ModalPresets.cpp
+        src/midi/MultisampleSampler.cpp
+        src/midi/WavetableTables.cpp
+        src/midi/WavetableSynth.cpp
+        src/midi/WavetablePresets.cpp
+        src/audio/vst/VstHostClient.cpp
+        src/audio/vst/VstLiveChannel.cpp
+        src/audio/vst/VstAudioStages.cpp)
+    nt_qt_test(tst_assistantsession
+        SOURCES src/aiassist/tst_assistantsession.cpp
+            src/aiassist/AssistantSession.h src/aiassist/AssistantSession.cpp
+            ${_nt_server_model_sources}
+        INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/../vst-host/source"
+        LIBS timeline_core timeline_server nodetool_timeline_audio Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
+    set_tests_properties(tst_assistantsession PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    nt_qt_test(tst_cloudtimelinesaver
+        SOURCES src/account/tst_cloudtimelinesaver.cpp
+            src/account/CloudTimelineSaver.h src/account/CloudTimelineSaver.cpp
+            ${_nt_server_model_sources}
+        INCLUDES tests "${CMAKE_CURRENT_SOURCE_DIR}/../vst-host/source"
+        LIBS timeline_core timeline_server nodetool_account_qt nodetool_timeline_audio Qt6::Qml Qt6::Gui Qt6::Network Qt6::Test)
+    set_tests_properties(tst_cloudtimelinesaver PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     return()
 endif()
 
@@ -413,7 +479,9 @@ target_link_libraries(nodetool-timeline PRIVATE timeline_audio)
 
 find_package(Qt6 6.12 REQUIRED COMPONENTS Network WebSockets)
 add_library(timeline_server STATIC ${NT_server})
-target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_account_server_token Qt6::Network Qt6::WebSockets
+target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode
+    nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
+    nodetool_media_store nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
     nodetool_timeline_player_server)
 target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
 # QML controllers include server headers, including their WebSocket types.

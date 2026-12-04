@@ -71,7 +71,7 @@ struct CloudTimelineOptions {
     QString accessToken;
     // Authorizes each request for the media of a draft through the account.
     server::RequestAuthorizer authorizer;
-    // Tests only. Unset: the local server's draft store and QtHttpTransport.
+    // Tests only. Unset: the local server's draft store and NetHttpTransport.
     // Test barrier, called only on the serialization worker.
     std::function<void()> beforeSerialize;
     // Idle time after the last edit before the saver captures a snapshot.
