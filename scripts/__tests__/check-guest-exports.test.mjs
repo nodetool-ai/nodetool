@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { checkGuestExport, checkGuestExports } from "../check-guest-exports.mjs";
+import {
+  GUEST_EXPORT_POLICIES,
+  checkGuestExport,
+  checkGuestExports
+} from "../check-guest-exports.mjs";
 
 test("checkGuestExports passes on all real workspace guest-safe subpath exports", async () => {
   const summary = await checkGuestExports();
@@ -17,6 +21,71 @@ test("checkGuestExports passes on all real workspace guest-safe subpath exports"
     )}`
   );
   assert.equal(summary.results.length, 9);
+});
+
+test("production policies forbid node:child_process in runtime/providers and forbid zod in runtime/workspace", () => {
+  const providersPolicy = GUEST_EXPORT_POLICIES.find(
+    (p) => p.specifier === "@nodetool-ai/runtime/providers"
+  );
+  assert.ok(providersPolicy, "missing @nodetool-ai/runtime/providers policy");
+  assert.equal(
+    providersPolicy.allowedNodeBuiltins.includes("node:child_process"),
+    false,
+    "@nodetool-ai/runtime/providers must not allow node:child_process"
+  );
+
+  const workspacePolicy = GUEST_EXPORT_POLICIES.find(
+    (p) => p.specifier === "@nodetool-ai/runtime/workspace"
+  );
+  assert.ok(workspacePolicy, "missing @nodetool-ai/runtime/workspace policy");
+  assert.equal(
+    workspacePolicy.allowZod,
+    false,
+    "@nodetool-ai/runtime/workspace must not allow zod"
+  );
+});
+
+test("production policies reject unapproved dynamic bare builtins and forbidden imports", async () => {
+  const providersPolicy = GUEST_EXPORT_POLICIES.find(
+    (p) => p.specifier === "@nodetool-ai/runtime/providers"
+  );
+  const workspacePolicy = GUEST_EXPORT_POLICIES.find(
+    (p) => p.specifier === "@nodetool-ai/runtime/workspace"
+  );
+  const dir = mkdtempSync(join(tmpdir(), "guest-exports-prod-policy-"));
+  try {
+    writeFileSync(
+      join(dir, "bad-providers.mjs"),
+      'export async function run() { try { await import("child_process"); } catch {} }\n',
+      "utf8"
+    );
+    const badProviders = await checkGuestExport(
+      { ...providersPolicy, specifier: "./bad-providers.mjs" },
+      { resolveDir: dir }
+    );
+    assert.equal(badProviders.ok, false);
+    assert.ok(
+      badProviders.violations.some((v) => /child_process/.test(v)),
+      `Expected child_process violation, got: ${JSON.stringify(badProviders.violations)}`
+    );
+
+    writeFileSync(
+      join(dir, "bad-workspace.mjs"),
+      'import { z } from "zod"; export const s = z.string();\n',
+      "utf8"
+    );
+    const badWorkspace = await checkGuestExport(
+      { ...workspacePolicy, specifier: "./bad-workspace.mjs" },
+      { resolveDir: dir }
+    );
+    assert.equal(badWorkspace.ok, false);
+    assert.ok(
+      badWorkspace.violations.some((v) => /zod/.test(v)),
+      `Expected zod violation, got: ${JSON.stringify(badWorkspace.violations)}`
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 const DISALLOWED_FIXTURES = [
@@ -38,6 +107,11 @@ const DISALLOWED_FIXTURES = [
   {
     name: "unapproved node:* builtin",
     code: 'import { execSync } from "node:child_process"; export const run = execSync;\n',
+    expectedPattern: /unapproved node builtin "node:child_process"/
+  },
+  {
+    name: "bare dynamic node builtin inside try/catch",
+    code: 'export async function run() { try { await import("child_process"); } catch {} }\n',
     expectedPattern: /unapproved node builtin "node:child_process"/
   }
 ];

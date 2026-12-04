@@ -2,7 +2,10 @@
   "name": "@nodetool-ai/config",
   "version": "0.8.20",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/threadpool.ts",
+    "./dist/threadpool.js"
+  ],
   "engines": {
     "node": ">=22.0.0"
   },
@@ -98,6 +101,12 @@
       "types": "./dist/threadpool.d.ts",
       "import": "./dist/threadpool.js",
       "default": "./dist/threadpool.js"
+    },
+    "./writer-lock": {
+      "nodetool-dev": "./src/writer-lock.ts",
+      "types": "./dist/writer-lock.d.ts",
+      "import": "./dist/writer-lock.js",
+      "default": "./dist/writer-lock.js"
     }
   },
   "license": "MIT",

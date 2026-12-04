@@ -27,7 +27,7 @@ export interface FolderLockHandle {
 /**
  * Host-provided filesystem operations required by cross-process folder locks
  * beyond standard file reads/writes (`openExclusive`, `link`, `readlink`, and
- * optional `rmdir` for legacy directory guards).
+ * non-recursive `rmdir` for legacy directory guards).
  */
 export interface FolderLockOps {
   /** Create `path` exclusively (`O_CREAT | O_EXCL`), failing with `EEXIST` if present. */
@@ -36,11 +36,11 @@ export interface FolderLockOps {
   link(existingPath: string, newPath: string): Promise<void>;
   /** Read the target of a symbolic link at `path`. */
   readlink(path: string): Promise<string>;
-  /** Remove an empty directory (used for legacy guard directories). */
-  rmdir?(path: string): Promise<void>;
+  /** Remove an empty directory without recursion (used for legacy guard directories). */
+  rmdir(path: string): Promise<void>;
 }
 
-const folderLockOpsStorage = new AsyncLocalStorage<FolderLockOps>();
+let folderLockOpsStorage: AsyncLocalStorage<FolderLockOps> | null = null;
 let defaultFolderLockOps: FolderLockOps | null = null;
 
 /**
@@ -56,13 +56,14 @@ export function setDefaultFolderLockOps(ops: FolderLockOps | null): void {
  * context, or the process-wide default if installed.
  */
 export function getFolderLockOps(): FolderLockOps | null {
-  return folderLockOpsStorage.getStore() ?? defaultFolderLockOps;
+  return folderLockOpsStorage?.getStore() ?? defaultFolderLockOps;
 }
 
 /**
  * Execute `fn` with `ops` scoped as the active {@link FolderLockOps}.
  */
 export function withFolderLockOps<T>(ops: FolderLockOps, fn: () => T): T {
+  folderLockOpsStorage ??= new AsyncLocalStorage<FolderLockOps>();
   return folderLockOpsStorage.run(ops, fn);
 }
 

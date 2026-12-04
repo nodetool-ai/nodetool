@@ -1149,58 +1149,31 @@ export async function createProgram(): Promise<CommanderCommand> {
     .option("--json", "Output the created workflows as JSON")
     .action(async (bundleFile: string, opts: { json?: boolean }) => {
       try {
-        const { readFileSync } = await import("node:fs");
-        const { randomUUID } = await import("node:crypto");
-        const { extname } = await import("node:path");
-        const { importWorkflowBundle } =
-          await import("@nodetool-ai/workflow-services");
+        const { runImportWorkflowBundle } = await import(
+          "./commands/import-bundle.js"
+        );
+        const imported = await runImportWorkflowBundle(bundleFile, setupDb);
 
-        await setupDb();
-        const storage = new FileStorageAdapter(getDefaultAssetsPath());
-
-        const zip = new Uint8Array(readFileSync(bundleFile));
-        const result = await importWorkflowBundle(zip, {
-          storeAsset: async ({ bytes, fileName, contentType }) => {
-            const id = randomUUID();
-            const key = `${id}${extname(fileName)}`;
-            await storage.store(key, bytes, contentType);
-            return { uri: `asset://${key}`, assetId: id };
-          }
-        });
-
-        const created: CreatedWorkflowRow[] = [];
-        for (const wf of result.workflows) {
-          created.push(
-            await Workflow.create({
-              user_id: "1",
-              name: wf.name,
-              description: wf.description ?? "",
-              tags: wf.tags ?? [],
-              access: "private",
-              graph: wf.graph,
-              run_mode: wf.run_mode ?? "workflow",
-              settings: wf.settings ?? null
-            })
-          );
-        }
-
-        for (const s of result.missing) {
+        for (const s of imported.missing) {
           console.error(
             `  warning: bundle asset ${s} was missing from the archive`
           );
         }
-        for (const m of result.checksumMismatches) {
+        for (const m of imported.checksumMismatches) {
           console.error(`  warning: ${m}`);
         }
         console.error(
-          `  imported ${created.length} workflow(s) and ${result.imported.length} asset(s) into local storage`
+          `  imported ${imported.created.length} workflow(s) and ${imported.importedCount} asset(s) ` +
+            (imported.mode === "server"
+              ? "via running local server"
+              : "into local storage")
         );
 
         if (opts.json) {
-          asJson(created);
+          asJson(imported.created);
         } else {
-          for (const c of created) {
-            console.log(String(c.id));
+          for (const c of imported.created) {
+            console.log(String(c["id"]));
           }
         }
       } catch (e) {

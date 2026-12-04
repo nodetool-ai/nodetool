@@ -55,7 +55,6 @@ import {
   mkdir,
   readFile,
   rename,
-  rm,
   stat,
   unlink
 } from "node:fs/promises";
@@ -556,14 +555,21 @@ class LockFile {
       expected.ino === undefined ||
       (info.ino === expected.ino && info.dev === expected.dev);
     if (info.isDirectory()) {
-      const removeDir = (dir: string) =>
-        this.ops.rmdir ? this.ops.rmdir(dir) : rm(dir, { recursive: true, force: true });
+      const removeEmptyDir = async (dir: string): Promise<void> => {
+        if (typeof this.ops.rmdir !== "function") {
+          log.warn("Preserving legacy folder lock guard directory because FolderLockOps.rmdir is unavailable", {
+            path: dir
+          });
+          return;
+        }
+        await this.ops.rmdir(dir);
+      };
       if (expected.directory && sameFile) {
-        await removeDir(removed).catch(() => undefined);
+        await removeEmptyDir(removed).catch(() => undefined);
         return;
       }
       // An earlier version's live guard. A directory cannot be linked back.
-      await rename(removed, this.guard).catch(() => removeDir(removed).catch(() => undefined));
+      await rename(removed, this.guard).catch(() => removeEmptyDir(removed).catch(() => undefined));
       return;
     }
     if (!expected.directory && sameFile && (await readText(removed)) === expected.text) {

@@ -1,19 +1,25 @@
 /**
  * `server.instance.json`: the file a native app on this machine reads to prove
- * that the server it talks to uses the same data folder. A loopback address
- * proves nothing, because it can be a tunnel or a container.
+ * that the server it talks to uses the same SQLite database folder. A loopback
+ * address proves nothing, because it can be a tunnel or a container.
  *
- * The secret in the file never goes over the wire. `/ready` answers a nonce
- * with an HMAC instead (routes/health.ts).
+ * The secret in the file never goes over the wire. `/ready` and `/trpc/...`
+ * answer a nonce with an HMAC instead (routes/health.ts, server.ts).
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFileSync, unlinkSync } from "node:fs";
 import { mkdir, open, realpath, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { createLogger, getNodetoolDataDir } from "@nodetool-ai/config";
+import {
+  createLogger,
+  getDefaultDbPath,
+  getNodetoolDataDir
+} from "@nodetool-ai/config";
+import { resolveCanonicalDbLocation } from "@nodetool-ai/config/writer-lock";
 import { migrations } from "@nodetool-ai/models";
 import { externalAssetsAvailable } from "./external-assets.js";
+import { getInstanceId } from "./instance-id.js";
 import { isObjectLike } from "./wire-values.js";
 
 const log = createLogger("nodetool.websocket.server-instance");
@@ -23,9 +29,28 @@ export const SERVER_INSTANCE_FILE = "server.instance.json";
 /** 64 hex characters. Its UTF-8 bytes are the HMAC key. */
 const newSecret = (): string => randomBytes(32).toString("hex");
 
+export interface ServerInstanceMetadata {
+  /** Loopback base URL the server bound to (e.g. `http://127.0.0.1:7777`). */
+  baseUrl?: string;
+  /** Bound TCP port. */
+  port?: number;
+  /** Canonical realpath of the opened SQLite database file. */
+  dbPath?: string;
+  /** Stable identifier of this server instance. */
+  instanceId?: string;
+}
+
 export interface ServerInstance {
-  /** Canonical path of the data folder that holds the file. */
+  /** Canonical path of the folder that holds `server.instance.json` (dirname of canonical DB path). */
   readonly dataDir: string;
+  /** Canonical realpath of the SQLite database file, or null when unspecified. */
+  readonly dbPath: string | null;
+  /** Loopback base URL, or null when unspecified. */
+  readonly baseUrl: string | null;
+  /** Bound TCP port, or null when unspecified. */
+  readonly port: number | null;
+  /** Stable server instance ID, or null when unspecified. */
+  readonly instanceId: string | null;
   /** HMAC-SHA256 of the nonce alone, as `ServerIdentity` expects, in hex. */
   instanceProof(nonce: string): string;
   /**
@@ -79,7 +104,8 @@ async function replaceFile(from: string, to: string): Promise<void> {
  * older server left. Only the user can read it.
  */
 export async function writeServerInstance(
-  folder: string
+  folder: string,
+  metadata: ServerInstanceMetadata = {}
 ): Promise<ServerInstance> {
   await mkdir(folder, { recursive: true });
   const dataDir = await realpath(folder);
@@ -89,13 +115,26 @@ export async function writeServerInstance(
     .map((migration) => migration.version)
     .sort()
     .at(-1);
+
+  const canonicalDbPath =
+    metadata.dbPath !== undefined
+      ? (await resolveCanonicalDbLocation(metadata.dbPath)).dbPath
+      : null;
+
+  const payload: Record<string, unknown> = {
+    secret,
+    schema_version: schemaVersion
+  };
+  if (metadata.baseUrl !== undefined) payload["baseUrl"] = metadata.baseUrl;
+  if (metadata.port !== undefined) payload["port"] = metadata.port;
+  if (canonicalDbPath !== null) payload["dbPath"] = canonicalDbPath;
+  if (metadata.instanceId !== undefined) payload["instanceId"] = metadata.instanceId;
+
   const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`;
   try {
     const handle = await open(temporary, "wx", 0o600);
     try {
-      await handle.writeFile(
-        JSON.stringify({ secret, schema_version: schemaVersion })
-      );
+      await handle.writeFile(JSON.stringify(payload));
       await handle.sync();
     } finally {
       await handle.close();
@@ -108,6 +147,10 @@ export async function writeServerInstance(
   const folderKey = hmac(secret, "folder-v1");
   return {
     dataDir,
+    dbPath: canonicalDbPath,
+    baseUrl: metadata.baseUrl ?? null,
+    port: metadata.port ?? null,
+    instanceId: metadata.instanceId ?? null,
     instanceProof: (nonce) => hmac(secret, nonce).toString("hex"),
     folderProof: (nonce) =>
       hmac(folderKey, `${nonce}\n${dataDir}`).toString("hex"),
@@ -122,17 +165,39 @@ export async function writeServerInstance(
   };
 }
 
+export interface StartServerInstanceOptions extends ServerInstanceMetadata {
+  enforceAuth: boolean;
+}
+
 /**
  * The instance of a server in local mode with file storage, or null for any
- * other server. A file from an earlier server then stays, and no server
- * answers for it.
+ * other server. Written into `dirname(canonicalDbPath)` so `DB_PATH` overrides
+ * place `server.instance.json` beside the actual SQLite database.
  */
-export async function startServerInstance(options: {
-  enforceAuth: boolean;
-}): Promise<ServerInstance | null> {
+export async function startServerInstance(
+  options: StartServerInstanceOptions
+): Promise<ServerInstance | null> {
   if (options.enforceAuth || !externalAssetsAvailable()) return null;
   try {
-    return await writeServerInstance(getNodetoolDataDir());
+    const rawDbPath = options.dbPath ?? getDefaultDbPath();
+    const isSpecialSqlite =
+      rawDbPath === ":memory:" || rawDbPath.startsWith("file:");
+    let folder: string;
+    let canonicalDbPath: string | undefined;
+    if (isSpecialSqlite) {
+      folder = getNodetoolDataDir();
+    } else {
+      const location = await resolveCanonicalDbLocation(rawDbPath);
+      folder = location.dbDir;
+      canonicalDbPath = location.dbPath;
+    }
+    const instanceId = options.instanceId ?? getInstanceId() ?? randomUUID();
+    return await writeServerInstance(folder, {
+      baseUrl: options.baseUrl,
+      port: options.port,
+      dbPath: canonicalDbPath,
+      instanceId
+    });
   } catch (error) {
     log.warn("Could not write the server instance file", {
       error: error instanceof Error ? error.message : String(error)

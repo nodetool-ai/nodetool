@@ -14,7 +14,9 @@
 import { IS_NODE, getNodeBuiltinSync } from "./node-import.js";
 
 type PathApi = {
+  dirname: (p: string) => string;
   join: (...parts: string[]) => string;
+  resolve: (...parts: string[]) => string;
 };
 type OsApi = { homedir: () => string };
 type UrlApi = { fileURLToPath: (url: string | URL) => string };
@@ -32,8 +34,12 @@ function notOnNode(name: string): never {
   );
 }
 
+const dirname = (p: string): string =>
+  pathLib ? pathLib.dirname(p) : notOnNode("dirname");
 const join = (...parts: string[]): string =>
   pathLib ? pathLib.join(...parts) : notOnNode("join");
+const resolve = (...parts: string[]): string =>
+  pathLib ? pathLib.resolve(...parts) : notOnNode("resolve");
 const homedir = (): string => (osLib ? osLib.homedir() : notOnNode("homedir"));
 const fileURLToPath = (url: string | URL): string =>
   urlLib ? urlLib.fileURLToPath(url) : notOnNode("fileURLToPath");
@@ -148,6 +154,20 @@ export function getDefaultDbPath(overrides?: PathEnv): string {
     getDatabaseUrlDbPath(env) ??
     join(getNodetoolDataDir(env), "nodetool.sqlite3")
   );
+}
+
+/**
+ * Directory containing the resolved SQLite database file (for `writer.lock`
+ * and `server.instance.json`). Follows `DB_PATH` / `DATABASE_URL` overrides
+ * rather than always returning `getNodetoolDataDir()`.
+ */
+export function getDbDir(overrides?: PathEnv): string {
+  if (!IS_NODE) return notOnNode("getDbDir");
+  const dbPath = getDefaultDbPath(overrides);
+  if (dbPath === ":memory:" || dbPath.startsWith("file:")) {
+    return getNodetoolDataDir(overrides);
+  }
+  return dirname(resolve(dbPath));
 }
 
 /** Default path for the vector store database. Override with VECTORSTORE_DB_PATH. */

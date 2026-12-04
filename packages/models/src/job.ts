@@ -8,7 +8,6 @@ import { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 import { eq, and, desc, lt, inArray, notInArray, like, sql } from "drizzle-orm";
 import { projectScopeCondition } from "./project-scope.js";
 import { isShortResourceId } from "@nodetool-ai/protocol";
-import { z } from "zod";
 import {
   DBModel,
   ModelChangeEvent,
@@ -19,16 +18,38 @@ import { getPortableDb, getDatabase } from "./db-runtime.js";
 import { eraseRunTraceParentForModelDeletion } from "./run-trace.js";
 import { jobs } from "./schema/jobs.js";
 
-const jobCursorSchema = z.object({
-  updated_at: z.string().min(1).max(100).refine((value) => Number.isFinite(Date.parse(value))),
-  id: z.string().min(1).max(256)
-}).strict();
-function jobCursor(value: string): z.infer<typeof jobCursorSchema> {
+interface JobCursor {
+  updated_at: string;
+  id: string;
+}
+
+function jobCursor(value: string): JobCursor {
   try {
     if (value.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(value)) {
       throw new Error("Invalid cursor encoding");
     }
-    return jobCursorSchema.parse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
+    const parsed: unknown = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("Invalid cursor payload");
+    }
+    const record = parsed as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (keys.length !== 2 || !("updated_at" in record) || !("id" in record)) {
+      throw new Error("Unexpected cursor keys");
+    }
+    const { updated_at, id } = record;
+    if (
+      typeof updated_at !== "string" ||
+      updated_at.length < 1 ||
+      updated_at.length > 100 ||
+      !Number.isFinite(Date.parse(updated_at)) ||
+      typeof id !== "string" ||
+      id.length < 1 ||
+      id.length > 256
+    ) {
+      throw new Error("Invalid cursor fields");
+    }
+    return { updated_at, id };
   } catch {
     throw new RangeError("Invalid job cursor");
   }

@@ -139,25 +139,9 @@ export function initTestDb(
   return db;
 }
 
-/**
- * Apply pending SQLite migrations to a database file without initializing the
- * global Drizzle connection. Used by local backend startup before initDb().
- */
-export async function migrateSqliteDb(dbPath: string): Promise<string[]> {
-  ensureDbDirExists(dbPath);
-  const sqlite = new Database(dbPath);
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("busy_timeout = 30000");
-  sqlite.pragma("synchronous = NORMAL");
+import { migrateSqliteDb } from "./migrations.js";
 
-  try {
-    const adapter = new SQLiteMigrationAdapter(sqlite);
-    const runner = new MigrationRunner(adapter);
-    return await runner.migrate();
-  } finally {
-    sqlite.close();
-  }
-}
+export { migrateSqliteDb };
 
 /**
  * Migrate a local SQLite file, then open it. Use this rather than `initDb`

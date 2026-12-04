@@ -3,7 +3,14 @@
   "version": "0.8.20",
   "description": "Processing context, message queue, and output normalization",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/index.ts",
+    "./dist/index.js",
+    "./src/storage-workspace.ts",
+    "./dist/storage-workspace.js",
+    "./src/providers/index.ts",
+    "./dist/providers/index.js"
+  ],
   "engines": {
     "node": ">=22.0.0"
   },

@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -75,9 +77,16 @@ function collectDistModuleGraph(entryRelPath: string): {
 }
 
 describe("runtime subpath exports", () => {
-  it("declares sideEffects: false and subpath exports in package.json", () => {
+  it("declares explicit sideEffects for registration modules and subpath exports in package.json", () => {
     const pkg = JSON.parse(readFileSync(path.join(PKG_DIR, "package.json"), "utf8"));
-    expect(pkg.sideEffects).toBe(false);
+    expect(pkg.sideEffects).toEqual([
+      "./src/index.ts",
+      "./dist/index.js",
+      "./src/storage-workspace.ts",
+      "./dist/storage-workspace.js",
+      "./src/providers/index.ts",
+      "./dist/providers/index.js"
+    ]);
     for (const key of [".", "./providers", "./chat", "./workspace", "./media-ref"]) {
       expect(pkg.exports[key]).toBeDefined();
       expect(pkg.exports[key]["nodetool-dev"]).toMatch(/^\.\/src\/.+\.ts$/);
@@ -87,7 +96,24 @@ describe("runtime subpath exports", () => {
     }
   });
 
-  it("keeps static node:* builtins, zod, provider registry, and heavy executors out of guest subpath exports", () => {
+  it("verifies every declared dist JS and .d.ts export target exists and audits guest subpaths", () => {
+    const pkg = JSON.parse(readFileSync(path.join(PKG_DIR, "package.json"), "utf8"));
+    for (const [subpath, target] of Object.entries(
+      pkg.exports as Record<string, string | Record<string, string>>
+    )) {
+      if (typeof target === "string") {
+        const fullPath = path.resolve(PKG_DIR, target);
+        expect(existsSync(fullPath), `${target} (for ${subpath}) must exist on disk`).toBe(true);
+        continue;
+      }
+      for (const field of ["import", "default", "types"] as const) {
+        const rel = target[field];
+        expect(rel, `exports[${subpath}].${field} must be declared`).toBeTruthy();
+        const fullPath = path.resolve(PKG_DIR, rel);
+        expect(existsSync(fullPath), `${rel} (for ${subpath}.${field}) must exist on disk`).toBe(true);
+      }
+    }
+
     for (const entry of [
       "dist/providers.js",
       "dist/chat.js",
@@ -95,7 +121,7 @@ describe("runtime subpath exports", () => {
       "dist/media-ref.js"
     ]) {
       const fullPath = path.join(PKG_DIR, entry);
-      if (!existsSync(fullPath)) continue;
+      expect(existsSync(fullPath), `${entry} must exist before auditing`).toBe(true);
       const { externals, internals } = collectDistModuleGraph(entry);
       for (const spec of externals) {
         expect(spec.startsWith("node:"), `${entry} must not statically import ${spec}`).toBe(false);
@@ -108,6 +134,52 @@ describe("runtime subpath exports", () => {
           expect(pattern.test(internal), `${entry} must not reach ${internal}`).toBe(false);
         }
       }
+    }
+  });
+
+  it("preserves workspace factory and provider registrations when bundled with esbuild", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "runtime-sideeffects-bundle-"));
+    const outFile = path.join(dir, "bundle.mjs");
+    try {
+      const pkg = JSON.parse(readFileSync(path.join(PKG_DIR, "package.json"), "utf8"));
+      const externalDeps = [
+        ...Object.keys(pkg.dependencies ?? {}),
+        ...Object.keys(pkg.peerDependencies ?? {}),
+        ...Object.keys(pkg.devDependencies ?? {})
+      ].flatMap((dep) => [dep, `${dep}/*`]);
+
+      await build({
+        stdin: {
+          contents: `
+            import { ProcessingContext, listRegisteredProviderIds } from "@nodetool-ai/runtime";
+            export function run(workspaceDir) {
+              const ctx = new ProcessingContext({ workspaceDir });
+              return {
+                hasWorkspace: ctx.workspace !== null,
+                localDir: ctx.workspace?.localDir ?? null,
+                providers: listRegisteredProviderIds()
+              };
+            }
+          `,
+          resolveDir: PKG_DIR,
+          loader: "js"
+        },
+        outfile: outFile,
+        bundle: true,
+        format: "esm",
+        platform: "node",
+        conditions: ["nodetool-dev", "import", "module", "default"],
+        external: externalDeps
+      });
+
+      const mod = await import(pathToFileURL(outFile).href);
+      const result = mod.run(dir);
+      expect(result.hasWorkspace).toBe(true);
+      expect(result.localDir).toBeTruthy();
+      expect(result.providers).toContain("openai");
+      expect(result.providers).toContain("anthropic");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

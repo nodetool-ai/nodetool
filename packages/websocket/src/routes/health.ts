@@ -56,7 +56,11 @@ export const FOLDER_PATH_HEADER = "x-nodetool-folder-path";
  * Lowercase hex only. The instance proof signs the nonce with the bare secret,
  * so a nonce must never equal the label the folder key is derived from.
  */
-const INSTANCE_NONCE = /^[0-9a-f]{32,128}$/;
+export const INSTANCE_NONCE = /^[0-9a-f]{32,128}$/;
+
+export function isValidInstanceNonce(nonce: unknown): nonce is string {
+  return typeof nonce === "string" && INSTANCE_NONCE.test(nonce);
+}
 
 export interface HealthRouteOptions {
   /** The instance of a server in local mode, or null. */
@@ -120,15 +124,14 @@ const healthRoute: FastifyPluginAsync<HealthRouteOptions> = async (app, options)
     const instance = options.serverInstance?.() ?? null;
     if (instance) {
       const nonce = req.headers[INSTANCE_NONCE_HEADER];
-      if (typeof nonce === "string" && INSTANCE_NONCE.test(nonce)) {
+      if (isValidInstanceNonce(nonce)) {
         // On the raw response, because scratch servers set their own proof
         // there and a Fastify header would replace it.
         reply.raw.setHeader(INSTANCE_PROOF_HEADER, instance.instanceProof(nonce));
       }
       const folderNonce = req.headers[FOLDER_NONCE_HEADER];
       if (
-        typeof folderNonce === "string" &&
-        INSTANCE_NONCE.test(folderNonce) &&
+        isValidInstanceNonce(folderNonce) &&
         // The path names the user's folder, so only this machine gets it.
         isLoopbackAddress(req.socket.remoteAddress) &&
         isLocalHostHeader(req.headers.host, [])
@@ -137,7 +140,11 @@ const healthRoute: FastifyPluginAsync<HealthRouteOptions> = async (app, options)
         reply.header(FOLDER_PROOF_HEADER, `v1 ${instance.folderProof(folderNonce)}`);
       }
     }
-    return reply.status(200).send({ status: "ok" });
+    const payload =
+      instance?.dbPath !== null && instance?.dbPath !== undefined
+        ? { status: "ok", db_path: instance.dbPath }
+        : { status: "ok" };
+    return reply.status(200).send(payload);
   });
 
   /**

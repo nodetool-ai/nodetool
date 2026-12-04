@@ -291,7 +291,7 @@ describe("db", () => {
             "SELECT version FROM _nodetool_migrations ORDER BY version DESC LIMIT 1"
           )
           .get()
-      ).toEqual({ version: "20261207_000002" });
+      ).toEqual({ version: "20261209_000001" });
       expect(
         getRawDb()
           .prepare("SELECT name FROM pragma_table_info('nodetool_jobs') WHERE name = 'has_run_trace'")
@@ -300,6 +300,57 @@ describe("db", () => {
       expect(await migrateSqliteDb(path)).toEqual([]);
     }
   );
+
+  it("drops all 31 change_log triggers and table when upgrading from 20261208_000001 and supports rollback", async () => {
+    tempDir = mkdtempSync(join(tmpdir(), "nodetool-drop-change-log-"));
+    const path = join(tempDir, "change-log-upgrade.sqlite");
+    const sqlite = new Database(path);
+    try {
+      const adapter = new SQLiteMigrationAdapter(sqlite);
+      const runner = new MigrationRunner(adapter);
+      // Migrate up to 20261208_000001 so all 31 change_log triggers are installed
+      await runner.migrate({ target: "20261208_000001" });
+      const triggersBefore = sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'change_log%'")
+        .all() as { name: string }[];
+      expect(triggersBefore.length).toBe(31);
+      const tableBefore = sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='change_log'")
+        .get();
+      expect(tableBefore).toEqual({ name: "change_log" });
+
+      // Apply 20261209_000001 (drop_change_log)
+      const applied = await runner.migrate();
+      expect(applied).toContain("20261209_000001");
+
+      const triggersAfter = sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND name LIKE 'change_log%'")
+        .all() as { name: string }[];
+      expect(triggersAfter).toEqual([]);
+      const tableAfter = sqlite
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='change_log'")
+        .get();
+      expect(tableAfter).toBeUndefined();
+
+      // Inserting into timeline_sequences must not fail or attempt to write to change_log
+      const now = new Date().toISOString();
+      sqlite
+        .prepare(
+          `INSERT INTO timeline_sequences
+            (id, user_id, project_id, name, fps, width, height, duration_ms, document, created_at, updated_at)
+           VALUES ('tl_after_drop', 'u1', 'default', 'After Drop', 30, 1920, 1080, 1000, '{}', ?, ?)`
+        )
+        .run(now, now);
+
+      // Rollback 20261209_000001 and then 20261208_000001 without failing on missing 20261208_000001
+      const rolledBack1 = await runner.rollback(1);
+      expect(rolledBack1).toEqual(["20261209_000001"]);
+      const rolledBack2 = await runner.rollback(1);
+      expect(rolledBack2).toEqual(["20261208_000001"]);
+    } finally {
+      sqlite.close();
+    }
+  });
 
   it("does not expose a connection after compatibility migration failure", () => {
     tempDir = mkdtempSync(join(tmpdir(), "nodetool-failed-baseline-"));

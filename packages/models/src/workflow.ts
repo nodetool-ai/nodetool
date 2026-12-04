@@ -929,13 +929,13 @@ function workflowDependents(id: string): DependentTable[] {
   ];
 }
 
-registerDeletedDocumentKind("workflow", {
-  *restore(tx, payload) {
+const workflowDeletedDocumentKind = {
+  *restore(tx: Parameters<Parameters<typeof registerDeletedDocumentKind>[1]["restore"]>[0], payload: Parameters<Parameters<typeof registerDeletedDocumentKind>[1]["restore"]>[1]) {
     const id = String(payload.row["id"]);
     yield insertDocumentRow(tx, workflows, payload.row);
     yield* insertDependents(tx, workflowDependents(id), payload.dependents);
   },
-  async restored(payload) {
+  async restored(payload: Parameters<NonNullable<Parameters<typeof registerDeletedDocumentKind>[1]["restored"]>>[0]) {
     const restored = await Workflow.get<Workflow>(String(payload.row["id"]));
     if (!restored) return;
     ModelObserver.notify(restored, ModelChangeEvent.CREATED);
@@ -943,4 +943,10 @@ registerDeletedDocumentKind("workflow", {
     // gets its file at its next save.
     await restored.writeFile();
   }
-});
+};
+
+export function ensureWorkflowRestoreHandler(): void {
+  registerDeletedDocumentKind("workflow", workflowDeletedDocumentKind);
+}
+
+ensureWorkflowRestoreHandler();

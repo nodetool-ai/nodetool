@@ -10,11 +10,15 @@ import {
   Application,
   Asset,
   ModelObserver,
+  Project,
   Thread,
   TimelineSequence,
   Workflow,
   WorkflowCollaborator,
-  initTestDb
+  getFolderLockOps,
+  initTestDb,
+  setWorkflowFileSync,
+  type FolderLockOps
 } from "@nodetool-ai/models";
 import { createEmptyDocument } from "@nodetool-ai/app-runtime";
 import { DOCUMENT_KINDS } from "../src/document-kinds.js";
@@ -213,5 +217,92 @@ describe("removing an application", () => {
       .prepare("SELECT epoch FROM access_epochs WHERE id = ?")
       .get(`application:${app.id}`) as { epoch: number } | undefined;
     expect(row?.epoch).toBeGreaterThan(0);
+  });
+});
+
+describe("saveDocument FolderLockOps scoping", () => {
+  afterEach(() => {
+    setWorkflowFileSync(null);
+  });
+
+  function makeStubLockOps(): FolderLockOps {
+    return {
+      openExclusive: vi.fn(),
+      link: vi.fn(),
+      readlink: vi.fn(),
+      rmdir: vi.fn()
+    };
+  }
+
+  it("scopes host.folderLockOps during kind.prepare leaving() checks and retains it for deferred phase-3 file sync", async () => {
+    const projectA = await Project.create<Project>({ user_id: ALICE, name: "Project A" });
+    const projectB = await Project.create<Project>({ user_id: ALICE, name: "Project B" });
+    const workflow = await Workflow.create<Workflow>({
+      user_id: ALICE,
+      project_id: projectA.id,
+      name: "Movable",
+      graph: emptyGraph
+    });
+    db.$client
+      .prepare("UPDATE nodetool_workflows SET file_path = ? WHERE id = ?")
+      .run("movable.workflow.json", workflow.id);
+
+    const hostOps = makeStubLockOps();
+    let opsSeenInLeaving: FolderLockOps | null = null;
+    let opsSeenInSaved: FolderLockOps | null = null;
+    let refuseLeave = true;
+
+    setWorkflowFileSync({
+      async saved() {
+        await Promise.resolve();
+        opsSeenInSaved = getFolderLockOps();
+      },
+      async deleted() {},
+      async deleting(_row, remove) {
+        return remove();
+      },
+      async leaving() {
+        await Promise.resolve();
+        opsSeenInLeaving = getFolderLockOps();
+        // Simulate QuickJS: without host folderLockOps scoped, locking fails and move would be erroneously allowed
+        if (opsSeenInLeaving !== hostOps) return null;
+        return refuseLeave ? "Old project file has an invalid edit" : null;
+      }
+    });
+
+    // 1. Move with invalid edit must be refused because hostOps is scoped inside kind.prepare
+    await expect(
+      saveDocument({
+        kind: "workflow",
+        id: workflow.id,
+        userId: ALICE,
+        host: { folderLockOps: hostOps },
+        body: { project_id: projectB.id, graph: emptyGraph }
+      })
+    ).rejects.toMatchObject({
+      name: "DocumentFileMoveError",
+      message: "Old project file has an invalid edit"
+    });
+    expect(opsSeenInLeaving).toBe(hostOps);
+
+    // 2. When move is permitted and phase 3 is deferred via afterReply, hostOps is retained for syncCommittedDocumentFile
+    refuseLeave = false;
+    let deferredWork: (() => Promise<void>) | null = null;
+    const host = { folderLockOps: hostOps };
+    await saveDocument({
+      kind: "workflow",
+      id: workflow.id,
+      userId: ALICE,
+      host,
+      afterReply: (work) => {
+        deferredWork = work;
+      },
+      body: { project_id: projectB.id, graph: emptyGraph }
+    });
+    // Mutating host after saveDocument returned must not strip the captured ops from phase 3
+    (host as { folderLockOps?: FolderLockOps }).folderLockOps = undefined;
+    expect(deferredWork).not.toBeNull();
+    await deferredWork!();
+    expect(opsSeenInSaved).toBe(hostOps);
   });
 });

@@ -118,6 +118,7 @@ import {
   getSecret,
   getRegisteredRunTrace,
   AccessToken,
+  closeDb,
   getWorkerProfile,
   initDb,
   initPostgresDb,
@@ -130,6 +131,11 @@ import {
   setDocumentRetentionDays,
   setStorageAllowanceBytes
 } from "@nodetool-ai/models";
+import {
+  acquireWriterLock,
+  resolveCanonicalDbLocation,
+  type WriterLockHandle
+} from "@nodetool-ai/config/writer-lock";
 import { cleanupBlobs } from "@nodetool-ai/asset-services/blob-store";
 import { startTransferPlacementSweeper } from "@nodetool-ai/project-services/transfer-files";
 import {
@@ -204,7 +210,12 @@ import {
 } from "./triggers/boot.js";
 
 import websocketPlugin from "./plugins/websocket.js";
-import healthRoute, { getVersion } from "./routes/health.js";
+import healthRoute, {
+  INSTANCE_NONCE_HEADER,
+  INSTANCE_PROOF_HEADER,
+  getVersion,
+  isValidInstanceNonce
+} from "./routes/health.js";
 import { startServerInstance, type ServerInstance } from "./lib/server-instance.js";
 import configRoute, { describeMissingAnonKey } from "./routes/config.js";
 import syncCapabilitiesRoute from "./routes/sync-capabilities.js";
@@ -357,12 +368,36 @@ let stopGenerationReconcileWorker: (() => void) | null = null;
 let stopErrorTraceMaintenance: (() => void) | null = null;
 let stopPlacementSweeper: (() => void) | null = null;
 let searchIndexer: SearchIndexerSupervisor | null = null;
+let serverInstance: ServerInstance | null = null;
+let writerLock: WriterLockHandle | null = null;
+const releaseWriterLock = async (): Promise<void> => {
+  const lock = writerLock;
+  writerLock = null;
+  if (lock) await lock.release().catch(() => undefined);
+};
+const removeServerInstance = (): void => {
+  const inst = serverInstance;
+  serverInstance = null;
+  inst?.remove();
+};
+let historyCleanupTimer: ReturnType<typeof setInterval> | null = null;
+let libraryReconcileInitTimer: ReturnType<typeof setTimeout> | null = null;
+let libraryReconcileTimer: ReturnType<typeof setInterval> | null = null;
+let dbReady = false;
+let resolveDbReady!: () => void;
+let rejectDbReady!: (err: unknown) => void;
+const dbReadyPromise = new Promise<void>((res, rej) => {
+  resolveDbReady = res;
+  rejectDbReady = rej;
+});
+dbReadyPromise.catch(() => undefined);
 function startupMs(): string {
   return `${(performance.now() - startupT0).toFixed(0)}ms`;
 }
 
 // ---------------------------------------------------------------------------
-// Database setup
+// Database setup (deferred until HTTP listener + server.instance.json are live
+// so an offline native writer sees `/ready` and releases `writer.lock` first)
 // ---------------------------------------------------------------------------
 
 function maskDatabaseUrl(url: string): string {
@@ -377,7 +412,10 @@ function maskDatabaseUrl(url: string): string {
   }
 }
 
-try {
+async function initializeDatabaseAndServices(
+  boundPort: number,
+  loopbackBaseUrl: string
+): Promise<void> {
   const postgresDatabaseUrl = getPostgresDatabaseUrl();
   if (postgresDatabaseUrl) {
     await initPostgresDb(postgresDatabaseUrl);
@@ -397,22 +435,65 @@ try {
         });
       });
     }
+    serverInstance = await startServerInstance({
+      enforceAuth,
+      baseUrl: loopbackBaseUrl,
+      port: boundPort
+    });
     log.info(`PostgreSQL database ready [${startupMs()}]`, {
       url: maskDatabaseUrl(postgresDatabaseUrl)
     });
   } else {
-    const dbPath = getDefaultDbPath();
-    log.info(`Initializing SQLite database at: ${dbPath}`);
-    mkdirSync(dirname(dbPath), { recursive: true });
-    const appliedMigrations = await migrateSqliteDb(dbPath);
+    const rawDbPath = getDefaultDbPath();
+    const isSpecialSqlite =
+      rawDbPath === ":memory:" || rawDbPath.startsWith("file:");
+    const canonicalLocation = isSpecialSqlite
+      ? null
+      : await resolveCanonicalDbLocation(rawDbPath);
+    const effectiveDbPath = canonicalLocation?.dbPath ?? rawDbPath;
+    const instanceId = getInstanceId() ?? crypto.randomUUID();
+
+    // Deadlock-free single-writer handshake (E-1, E-2, E-3):
+    // 1. Publish server.instance.json while HTTP `/ready` is already listening
+    //    so any offline native writer discovers this server, drains, and
+    //    releases `<dirname(canonicalDbPath)>/writer.lock`.
+    serverInstance = await startServerInstance({
+      enforceAuth,
+      dbPath: canonicalLocation?.dbPath,
+      baseUrl: loopbackBaseUrl,
+      port: boundPort,
+      instanceId
+    });
+
+    // 2. Acquire `<dirname(canonicalDbPath)>/writer.lock` BEFORE migrating or
+    //    opening SQLite.
+    if (canonicalLocation) {
+      const rawTimeout = Number.parseInt(
+        process.env["NODETOOL_WRITER_LOCK_TIMEOUT_MS"] ?? "",
+        10
+      );
+      const timeoutMs =
+        Number.isFinite(rawTimeout) && rawTimeout >= 0 ? rawTimeout : 15_000;
+      writerLock = await acquireWriterLock(canonicalLocation.dbDir, {
+        instanceId,
+        timeoutMs
+      });
+    }
+
+    // 3. Run SQLite migrations and open the database under the held lock.
+    log.info(`Initializing SQLite database at: ${effectiveDbPath}`);
+    if (!isSpecialSqlite) {
+      mkdirSync(dirname(effectiveDbPath), { recursive: true });
+    }
+    const appliedMigrations = await migrateSqliteDb(effectiveDbPath);
     if (appliedMigrations.length > 0) {
       log.info(`SQLite migrations applied [${startupMs()}]`, {
         count: appliedMigrations.length,
         versions: appliedMigrations
       });
     }
-    initDb(dbPath);
-    log.info(`SQLite database ready [${startupMs()}]`, { path: dbPath });
+    initDb(effectiveDbPath);
+    log.info(`SQLite database ready [${startupMs()}]`, { path: effectiveDbPath });
   }
 
   startResourceChangeFeeds();
@@ -555,7 +636,7 @@ try {
       });
   };
   runHistoryCleanup();
-  const historyCleanupTimer = setInterval(
+  historyCleanupTimer = setInterval(
     runHistoryCleanup,
     6 * 60 * 60 * 1000
   );
@@ -585,15 +666,37 @@ try {
           );
         });
     };
-    setTimeout(runLibraryReconcile, 5_000).unref?.();
-    setInterval(runLibraryReconcile, 15 * 60 * 1000).unref?.();
+    libraryReconcileInitTimer = setTimeout(runLibraryReconcile, 5_000);
+    libraryReconcileInitTimer.unref?.();
+    libraryReconcileTimer = setInterval(runLibraryReconcile, 15 * 60 * 1000);
+    libraryReconcileTimer.unref?.();
   }
-} catch (err) {
-  log.error(
-    "Database setup failed",
-    err instanceof Error ? err : new Error(String(err))
-  );
-  process.exit(1);
+
+  // Seed built-in workflows — non-fatal; a seed failure should not prevent startup.
+  try {
+    await runSeeds();
+    log.info(`Seeds applied [${startupMs()}]`);
+  } catch (err) {
+    log.warn(
+      "Seeds failed (non-fatal)",
+      err instanceof Error ? err : new Error(String(err))
+    );
+  }
+
+  // User-defined OpenAI-compatible providers for the local user, so a workflow
+  // run through a headless entrance reaches them without a settings request
+  // first. Each request re-syncs the caller's own catalog.
+  try {
+    const ids = await syncCustomProviderRegistry(LOCAL_USER_ID);
+    if (ids.length > 0) {
+      log.info(`Registered custom providers: ${ids.join(", ")}`);
+    }
+  } catch (err) {
+    log.warn(
+      "Custom provider sync failed (non-fatal)",
+      err instanceof Error ? err : new Error(String(err))
+    );
+  }
 }
 
 // Persistence for every context this process builds. Each entrance used to
@@ -601,32 +704,6 @@ try {
 // asset — the same workflow ran from the editor and threw over HTTP. A
 // context that wires its own still wins.
 setDefaultModelInterfaces(serverModelInterfaces());
-
-// Seed built-in workflows — non-fatal; a seed failure should not prevent startup.
-try {
-  await runSeeds();
-  log.info(`Seeds applied [${startupMs()}]`);
-} catch (err) {
-  log.warn(
-    "Seeds failed (non-fatal)",
-    err instanceof Error ? err : new Error(String(err))
-  );
-}
-
-// User-defined OpenAI-compatible providers for the local user, so a workflow
-// run through a headless entrance reaches them without a settings request
-// first. Each request re-syncs the caller's own catalog.
-try {
-  const ids = await syncCustomProviderRegistry(LOCAL_USER_ID);
-  if (ids.length > 0) {
-    log.info(`Registered custom providers: ${ids.join(", ")}`);
-  }
-} catch (err) {
-  log.warn(
-    "Custom provider sync failed (non-fatal)",
-    err instanceof Error ? err : new Error(String(err))
-  );
-}
 
 const metadataRoots = await pipMetadataRoots;
 
@@ -956,6 +1033,16 @@ app.addHook("onRequest", async (request) => {
     { reqId: request.id, method: request.method, url: request.url },
     "incoming request"
   );
+  if (!dbReady) {
+    const pathname = request.url.split("?")[0] ?? "/";
+    if (
+      pathname !== "/ready" &&
+      pathname !== "/health" &&
+      pathname !== "/api/health"
+    ) {
+      await dbReadyPromise;
+    }
+  }
 });
 
 // A REST handler that throws a 5xx leaves a redacted trace. 4xx errors are
@@ -988,6 +1075,12 @@ app.addHook("onSend", async (request, reply) => {
   // unknown extensions as `application/octet-stream` for `<img>`/`<video>` to
   // sniff. Both `nosniff` and the frame headers would break that contract.
   const path = request.url.split("?")[0] ?? "/";
+  if (serverInstance && path.startsWith("/trpc")) {
+    const nonce = request.headers[INSTANCE_NONCE_HEADER];
+    if (isValidInstanceNonce(nonce)) {
+      reply.header(INSTANCE_PROOF_HEADER, serverInstance.instanceProof(nonce));
+    }
+  }
   if (!path.startsWith("/api/storage/")) {
     reply.header("X-Content-Type-Options", "nosniff");
     reply.header("X-Frame-Options", "SAMEORIGIN");
@@ -1928,7 +2021,6 @@ app.get("/api/server/features", {
   };
 });
 
-let serverInstance: ServerInstance | null = null;
 await app.register(healthRoute, { serverInstance: () => serverInstance });
 await app.register(configRoute);
 await app.register(syncCapabilitiesRoute);
@@ -1970,16 +2062,6 @@ initWorkspaceStorage();
 // A workflow file edited in a project folder is checked against this registry,
 // as `update_workflow` checks a graph.
 setWorkflowFileNodeRegistry(() => registry);
-// Projects from before project folders get folders, document files and their
-// asset bytes moved in. On a local install the user confirms that first
-// (docs/project-folders/migration-ux.md). Every step is idempotent, so a
-// restart mid-way continues where it stopped.
-void startProjectFolderMigration().catch((error: unknown) => {
-  log.warn(
-    "Project folder migration failed",
-    error instanceof Error ? error : new Error(String(error))
-  );
-});
 // The Workspace Explorer has no other way to hear about a file a run wrote:
 // workspace files are not database rows.
 initWorkspaceChangeEvents();
@@ -2215,16 +2297,98 @@ if (tlsEnabled) {
 // Start Fastify server immediately, Python bridge connects in background
 // ---------------------------------------------------------------------------
 
+let stopReaperHandle: (() => void) | null = null;
+let generationRecoveryTimerHandle: ReturnType<typeof setInterval> | null = null;
+let triggerServicesHandle: { stop(): Promise<void> } | null = null;
+const removeInstanceOnExit = () => removeServerInstance();
+
+// Register teardown hook before `app.listen` so both `shutdown()` and
+// programmatic `app.close()` execute the mandatory single-writer close order.
+app.addHook("onClose", async () => {
+  if (historyCleanupTimer) {
+    clearInterval(historyCleanupTimer);
+    historyCleanupTimer = null;
+  }
+  if (libraryReconcileInitTimer) {
+    clearTimeout(libraryReconcileInitTimer);
+    libraryReconcileInitTimer = null;
+  }
+  if (libraryReconcileTimer) {
+    clearInterval(libraryReconcileTimer);
+    libraryReconcileTimer = null;
+  }
+  if (generationRecoveryTimerHandle) {
+    clearInterval(generationRecoveryTimerHandle);
+    generationRecoveryTimerHandle = null;
+  }
+  stopReaperHandle?.();
+  stopReaperHandle = null;
+  stopJobCancelPoller();
+  stopGenerationReconcileWorker?.();
+  stopGenerationReconcileWorker = null;
+  stopErrorTraceMaintenance?.();
+  stopErrorTraceMaintenance = null;
+  stopPlacementSweeper?.();
+  stopPlacementSweeper = null;
+  searchIndexer?.stop();
+  searchIndexer = null;
+  stopResourceChangeFeeds();
+  await triggerServicesHandle?.stop().catch(() => undefined);
+  triggerServicesHandle = null;
+  localBridge.close();
+  workerBridge?.close();
+  // Mandatory single-writer teardown order (E-1):
+  // 1. Close SQLite FIRST while writer.lock is still held.
+  await closeDb().catch(() => undefined);
+  // 2. Release writer.lock SECOND so waiting writers only open SQLite after close.
+  await releaseWriterLock();
+  // 3. Remove server.instance.json LAST.
+  removeServerInstance();
+  process.off("exit", removeInstanceOnExit);
+});
+
 const proto = tlsEnabled ? "https" : "http";
 await app.listen({ port, host });
-log.info(`Server listening on ${proto}://${host}:${port} [${startupMs()}]`);
+const boundAddress = app.server.address();
+const actualPort =
+  boundAddress && typeof boundAddress === "object" ? boundAddress.port : port;
+const loopbackBaseUrl = `${proto}://127.0.0.1:${actualPort}`;
+log.info(`Server listening on ${proto}://${host}:${actualPort} [${startupMs()}]`);
 log.info(
-  `WebSocket endpoint: ${tlsEnabled ? "wss" : "ws"}://${host}:${port}/ws`
+  `WebSocket endpoint: ${tlsEnabled ? "wss" : "ws"}://${host}:${actualPort}/ws`
 );
-// After listen, so a start that fails on a used port keeps the file of the
-// server that holds the port.
-serverInstance = await startServerInstance({ enforceAuth });
-process.on("exit", () => serverInstance?.remove());
+
+process.on("exit", removeInstanceOnExit);
+
+try {
+  await initializeDatabaseAndServices(actualPort, loopbackBaseUrl);
+  dbReady = true;
+  resolveDbReady();
+} catch (err) {
+  rejectDbReady(err);
+  log.error(
+    "Database setup failed",
+    err instanceof Error ? err : new Error(String(err))
+  );
+  await closeDb().catch(() => undefined);
+  await releaseWriterLock();
+  removeServerInstance();
+  process.off("exit", removeInstanceOnExit);
+  await app.close().catch(() => undefined);
+  throw err;
+}
+
+// Projects from before project folders get folders, document files and their
+// asset bytes moved in. On a local install the user confirms that first
+// (docs/project-folders/migration-ux.md). Every step is idempotent, so a
+// restart mid-way continues where it stopped.
+void startProjectFolderMigration().catch((error: unknown) => {
+  log.warn(
+    "Project folder migration failed",
+    error instanceof Error ? error : new Error(String(error))
+  );
+});
+
 // Persist compiled code once startup finishes, including launches later killed.
 flushCompileCache();
 
@@ -2237,6 +2401,7 @@ flushCompileCache();
 // NODETOOL_DISABLE_TRIGGERS=1 to opt this process out.
 
 const triggerServices = startTriggerServices({ registry });
+triggerServicesHandle = triggerServices;
 
 // ---------------------------------------------------------------------------
 // Worker cost guard — reconcile orphaned GPU pods on boot, then reap on a loop
@@ -2271,6 +2436,7 @@ const stopReaper = startReaper(
   },
   WORKER_REAPER_INTERVAL_MS
 );
+stopReaperHandle = stopReaper;
 
 const generationRecoveryWorker = createGenerationRecoveryWorker();
 const generationRecoveryTimer = setInterval(() => {
@@ -2282,6 +2448,7 @@ const generationRecoveryTimer = setInterval(() => {
   });
 }, 30_000);
 generationRecoveryTimer.unref?.();
+generationRecoveryTimerHandle = generationRecoveryTimer;
 void generationRecoveryWorker.runOnce().catch((error: unknown) => {
   log.warn(
     "Durable generation recovery failed at startup",
@@ -2460,5 +2627,10 @@ return app;
 // through @nodetool-ai/server/main, so it must not also run this main block.
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) &&
     /[/\\]server\.(?:ts|js)$/.test(fileURLToPath(import.meta.url))) {
-  await startServer();
+  try {
+    await startServer();
+  } catch (err) {
+    console.error("Server startup failed:", err);
+    process.exit(1);
+  }
 }

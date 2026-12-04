@@ -1,25 +1,45 @@
 #!/usr/bin/env node
 /**
  * Verifies that every guest-safe subpath export bundles cleanly under esbuild
- * `platform: "neutral"` without pulling in forbidden server/Node-only modules
- * (`postgres`, `drizzle-orm/postgres-js`, DB migrations, `@1password/sdk`,
- * `Secret`, `@nodetool-ai/game-runtime`, `zod` where forbidden, or unapproved
- * `node:*` builtins).
+ * without pulling in forbidden server/Node-only modules (`postgres`,
+ * `drizzle-orm/postgres-js`, DB migrations, `@1password/sdk`, `Secret`,
+ * `@nodetool-ai/game-runtime`, `zod` where forbidden, unapproved Node builtins
+ * — including bare builtins such as `"child_process"` — or unapproved externals).
  *
  * Usage:
  *   node scripts/check-guest-exports.mjs
  */
 
+import { builtinModules } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+/** Bare Node builtin module names (without the `node:` prefix). */
+const BARE_NODE_BUILTINS = new Set(
+  builtinModules.map((m) => (m.startsWith("node:") ? m.slice("node:".length) : m))
+);
+
+/**
+ * Normalize a Node builtin specifier (bare `"child_process"` or `"node:child_process"`)
+ * to its canonical `"node:<name>"` form, or return `null` if it is not a Node builtin.
+ */
+export function normalizeNodeBuiltin(specifier) {
+  if (specifier.startsWith("node:")) {
+    return specifier;
+  }
+  if (BARE_NODE_BUILTINS.has(specifier)) {
+    return `node:${specifier}`;
+  }
+  return null;
+}
+
 /**
  * Per-export policy for guest-safe subpath exports (T13, T14, T16).
  *
- * Temporary allowlist entries are marked with `TODO(T15)` / `TODO(T17)` so
+ * Temporary allowlist entries note the exact upstream dependency chain so
  * follow-up tracks can tighten them as remaining `node:*` and `zod` edges are
  * removed.
  */
@@ -44,7 +64,7 @@ export const GUEST_EXPORT_POLICIES = [
     allowedExternals: [
       "better-sqlite3"
     ],
-    // TODO(T15/T17): transitively reaches zod via @nodetool-ai/protocol and @nodetool-ai/app-runtime
+    // Transitively reaches zod via @nodetool-ai/protocol (run-trace, creative, api-schemas/js-scripts)
     allowZod: true
   },
   {
@@ -53,43 +73,33 @@ export const GUEST_EXPORT_POLICIES = [
       "node:async_hooks",
       "node:crypto",
       "node:util",
-      // TODO(T15): move project.ts / asset.ts / workspace.ts filesystem access onto Env
       "node:fs",
       "node:path"
     ],
     allowedExternals: [
       "better-sqlite3"
     ],
-    // TODO(T15/T17): transitively reaches zod via @nodetool-ai/protocol and @nodetool-ai/app-runtime
+    // Transitively reaches zod via @nodetool-ai/protocol (run-trace, creative, api-schemas/js-scripts)
     allowZod: true
   },
   {
     specifier: "@nodetool-ai/runtime/providers",
     allowedNodeBuiltins: [
-      "node:crypto",
-      "node:util",
-      // TODO(T15): remove direct Node builtins from provider helpers / media-loader
-      "node:child_process",
       "node:fs",
-      "node:fs/promises",
       "node:os",
-      "node:path",
-      "node:readline",
-      "node:stream",
-      "node:stream/promises"
+      "node:path"
     ],
     allowedExternals: [
       // Optional codec reached via dynamic import("./media/index.js") in media-loader.ts
       "node-av"
     ],
-    // TODO(T15/T17): transitively reaches zod via @nodetool-ai/protocol
+    // Transitively reaches zod via @nodetool-ai/protocol (run-trace, messages, missing-runtime-package)
     allowZod: true
   },
   {
     specifier: "@nodetool-ai/runtime/chat",
     allowedNodeBuiltins: [
       "node:crypto",
-      // TODO(T15): remove direct Node builtins from chat helpers / media-loader
       "node:fs",
       "node:fs/promises",
       "node:http",
@@ -102,14 +112,13 @@ export const GUEST_EXPORT_POLICIES = [
       // Optional codec reached via dynamic import("./media/index.js") in media-loader.ts
       "node-av"
     ],
-    // TODO(T15/T17): transitively reaches zod via @nodetool-ai/protocol
+    // Publicly re-exports zodToJsonSchema from @nodetool-ai/protocol/zod-schema
     allowZod: true
   },
   {
     specifier: "@nodetool-ai/runtime/workspace",
     allowedNodeBuiltins: [
       "node:crypto",
-      // TODO(T15): runtime-core barrel pulls in Node fs/http helpers
       "node:fs",
       "node:fs/promises",
       "node:http",
@@ -119,14 +128,12 @@ export const GUEST_EXPORT_POLICIES = [
       "node:url"
     ],
     allowedExternals: [],
-    // TODO(T15/T17): transitively reaches zod via @nodetool-ai/runtime-core -> @nodetool-ai/protocol
-    allowZod: true
+    allowZod: false
   },
   {
     specifier: "@nodetool-ai/runtime/media-ref",
     allowedNodeBuiltins: [
       "node:crypto",
-      // TODO(T15): media-ref-bytes / external-media-fetch pull in Node fs/http helpers
       "node:fs",
       "node:fs/promises",
       "node:http",
@@ -136,7 +143,7 @@ export const GUEST_EXPORT_POLICIES = [
       "node:url"
     ],
     allowedExternals: [],
-    // TODO(T15/T17): transitively reaches zod via @nodetool-ai/protocol
+    // Transitively reaches zod via @nodetool-ai/protocol (missing-runtime-package, run-trace) and @nodetool-ai/config/optional-modules
     allowZod: true
   },
   {
@@ -187,12 +194,15 @@ function isZodInputPath(inputPath) {
 }
 
 /**
- * Bundle a single guest-safe export policy with esbuild `platform: "neutral"`
- * and return any violations found.
+ * Bundle a single guest-safe export policy with esbuild (matching the guest
+ * module builder's browser remapping rules) and return any violations found
+ * across live bundled inputs and remaining external imports.
  */
 export async function checkGuestExport(policy, options = {}) {
   const resolveDir = options.resolveDir ?? REPO_ROOT;
-  const allowedNodeBuiltins = new Set(policy.allowedNodeBuiltins ?? []);
+  const allowedNodeBuiltins = new Set(
+    (policy.allowedNodeBuiltins ?? []).map((b) => normalizeNodeBuiltin(b) ?? b)
+  );
   const allowedExternals = new Set(policy.allowedExternals ?? []);
   const allowZod = policy.allowZod === true;
 
@@ -217,8 +227,11 @@ export async function checkGuestExport(policy, options = {}) {
       write: false,
       metafile: true,
       format: "esm",
-      platform: "neutral",
-      mainFields: ["module", "main"],
+      // Matches native/graph-runner/guest/module-build.mjs so package.json
+      // "browser" remappings (e.g. @anthropic-ai/sdk agent-toolset/node -> browser)
+      // apply while every Node builtin and external is still explicitly checked.
+      platform: "browser",
+      mainFields: ["browser", "module", "main"],
       conditions: ["nodetool-dev", "import", "module", "default"],
       logLevel: "silent",
       plugins: [
@@ -228,26 +241,22 @@ export async function checkGuestExport(policy, options = {}) {
             b.onResolve({ filter: /.*/ }, (args) => {
               const p = args.path;
 
-              // Check always-forbidden specifiers first.
+              // Externalize always-forbidden specifiers so post-treeshake audit catches live edges cleanly.
               for (const rule of ALWAYS_FORBIDDEN_SPECIFIERS) {
                 if (rule.test(p)) {
-                  addViolation(`forbidden import "${p}" (${rule.label})`);
                   return { path: p, external: true };
                 }
               }
 
-              // Check zod specifier when disallowed.
+              // Externalize zod when disallowed so esbuild does not fail or mask it, then audit post-treeshake.
               if (!allowZod && isZodSpecifier(p)) {
-                addViolation(`forbidden import "${p}" (zod)`);
                 return { path: p, external: true };
               }
 
-              // Check node:* builtins.
-              if (p.startsWith("node:")) {
-                if (!allowedNodeBuiltins.has(p)) {
-                  addViolation(`unapproved node builtin "${p}"`);
-                }
-                return { path: p, external: true };
+              // Normalize and externalize both `node:*` and bare Node builtins (e.g. "child_process").
+              const normalizedBuiltin = normalizeNodeBuiltin(p);
+              if (normalizedBuiltin !== null) {
+                return { path: normalizedBuiltin, external: true };
               }
 
               // Allow explicitly approved native/optional externals.
@@ -271,23 +280,62 @@ export async function checkGuestExport(policy, options = {}) {
     };
   }
 
-  const inputs = Object.keys(result.metafile?.inputs ?? {});
-  for (const rawInput of inputs) {
-    const normalized = rawInput.replaceAll("\\", "/");
-    for (const rule of ALWAYS_FORBIDDEN_INPUT_PATHS) {
-      if (rule.pattern.test(normalized)) {
-        addViolation(`bundled forbidden module "${normalized}" (${rule.label})`);
+  const outputs = Object.values(result.metafile?.outputs ?? {});
+  const liveInputs = new Set();
+
+  for (const output of outputs) {
+    // 1. Audit every external import surviving into the bundled output.
+    for (const imp of output.imports ?? []) {
+      if (!imp.external) continue;
+      const p = imp.path;
+
+      let matchedForbidden = false;
+      for (const rule of ALWAYS_FORBIDDEN_SPECIFIERS) {
+        if (rule.test(p)) {
+          addViolation(`forbidden import "${p}" (${rule.label})`);
+          matchedForbidden = true;
+        }
+      }
+      if (matchedForbidden) continue;
+
+      if (!allowZod && isZodSpecifier(p)) {
+        addViolation(`forbidden import "${p}" (zod)`);
+        continue;
+      }
+
+      const normalizedBuiltin = normalizeNodeBuiltin(p);
+      if (normalizedBuiltin !== null) {
+        if (!allowedNodeBuiltins.has(normalizedBuiltin)) {
+          addViolation(`unapproved node builtin "${normalizedBuiltin}"`);
+        }
+        continue;
+      }
+
+      if (!allowedExternals.has(p)) {
+        addViolation(`unapproved external import "${p}"`);
       }
     }
-    if (!allowZod && isZodInputPath(normalized)) {
-      addViolation(`bundled forbidden module "${normalized}" (zod)`);
+
+    // 2. Audit every bundled module contributing bytes to the output.
+    for (const [rawInput, info] of Object.entries(output.inputs ?? {})) {
+      if (!info || info.bytesInOutput <= 0) continue;
+      const normalized = rawInput.replaceAll("\\", "/");
+      liveInputs.add(normalized);
+      for (const rule of ALWAYS_FORBIDDEN_INPUT_PATHS) {
+        if (rule.pattern.test(normalized)) {
+          addViolation(`bundled forbidden module "${normalized}" (${rule.label})`);
+        }
+      }
+      if (!allowZod && isZodInputPath(normalized)) {
+        addViolation(`bundled forbidden module "${normalized}" (zod)`);
+      }
     }
   }
 
   return {
     specifier: policy.specifier,
     ok: violations.length === 0,
-    inputCount: inputs.length,
+    inputCount: liveInputs.size,
     violations
   };
 }

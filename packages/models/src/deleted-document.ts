@@ -350,6 +350,23 @@ export function registerDeletedDocumentKind(
   kinds.set(kind, handler);
 }
 
+let builtinRestoreHandlersPromise: Promise<void> | null = null;
+
+/**
+ * Ensures the built-in workflow and timeline restore handlers are registered
+ * even when `@nodetool-ai/models` is bundled with `"sideEffects": false` and
+ * the caller imported only `restoreDeletedDocument`.
+ */
+async function ensureBuiltinRestoreHandlers(kind?: string): Promise<void> {
+  if (kind && kinds.has(kind)) return;
+  if (kinds.has("workflow") && kinds.has("timeline")) return;
+  builtinRestoreHandlersPromise ??= Promise.all([
+    import("./workflow.js").then((mod) => mod.ensureWorkflowRestoreHandler()),
+    import("./timeline-sequence.js").then((mod) => mod.ensureTimelineRestoreHandler())
+  ]).then(() => undefined);
+  await builtinRestoreHandlersPromise;
+}
+
 interface KeptInput {
   kind: string;
   documentId: string;
@@ -596,6 +613,7 @@ export async function restoreDeletedDocument(
   documentId: string,
   now: Date = new Date()
 ): Promise<RestoreDeletedOutcome> {
+  await ensureBuiltinRestoreHandlers(kind);
   const handler = kinds.get(kind);
   const found = handler ? await findOwned(userId, kind, documentId, now) : null;
   if (!handler || !found) return { outcome: "not_found" };

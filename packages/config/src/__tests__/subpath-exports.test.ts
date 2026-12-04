@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 
 const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -55,10 +57,10 @@ function collectDistModuleGraph(entryRelPath: string): {
 }
 
 describe("config subpath exports", () => {
-  it("declares sideEffects: false and subpath exports in package.json", () => {
+  it("declares sideEffects for threadpool only and subpath exports in package.json", () => {
     const pkg = JSON.parse(readFileSync(path.join(PKG_DIR, "package.json"), "utf8"));
-    expect(pkg.sideEffects).toBe(false);
-    for (const key of [".", "./paths", "./types"]) {
+    expect(pkg.sideEffects).toEqual(["./src/threadpool.ts", "./dist/threadpool.js"]);
+    for (const key of [".", "./paths", "./types", "./threadpool"]) {
       expect(pkg.exports[key]).toBeDefined();
       expect(pkg.exports[key]["nodetool-dev"]).toMatch(/^\.\/src\/.+\.ts$/);
       expect(pkg.exports[key].types).toMatch(/^\.\/dist\/.+\.d\.ts$/);
@@ -67,10 +69,20 @@ describe("config subpath exports", () => {
     }
   });
 
-  it("keeps static node:* builtins, zod, and js-yaml out of dist/paths.js and dist/types.js", () => {
+  it("verifies every declared dist JS and .d.ts export target exists and audits guest subpaths", () => {
+    const pkg = JSON.parse(readFileSync(path.join(PKG_DIR, "package.json"), "utf8"));
+    for (const [subpath, target] of Object.entries(pkg.exports as Record<string, Record<string, string>>)) {
+      for (const field of ["import", "default", "types"] as const) {
+        const rel = target[field];
+        expect(rel, `exports[${subpath}].${field} must be declared`).toBeTruthy();
+        const fullPath = path.resolve(PKG_DIR, rel);
+        expect(existsSync(fullPath), `${rel} (for ${subpath}.${field}) must exist on disk`).toBe(true);
+      }
+    }
+
     for (const entry of ["dist/paths.js", "dist/types.js"]) {
       const fullPath = path.join(PKG_DIR, entry);
-      if (!existsSync(fullPath)) continue;
+      expect(existsSync(fullPath), `${entry} must exist before auditing`).toBe(true);
       const { externals } = collectDistModuleGraph(entry);
       for (const spec of externals) {
         expect(spec.startsWith("node:"), `${entry} must not statically import ${spec}`).toBe(false);
@@ -78,6 +90,37 @@ describe("config subpath exports", () => {
       for (const forbidden of FORBIDDEN_SPECIFIERS) {
         expect(externals.has(forbidden), `${entry} must not import ${forbidden}`).toBe(false);
       }
+    }
+  });
+
+  it("retains the startup side effect of import '@nodetool-ai/config/threadpool' under esbuild", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "config-threadpool-bundle-"));
+    const outFile = path.join(dir, "bundle.mjs");
+    const prev = process.env["UV_THREADPOOL_SIZE"];
+    try {
+      await build({
+        stdin: {
+          contents: `import "@nodetool-ai/config/threadpool";\nexport const ran = true;\n`,
+          resolveDir: PKG_DIR,
+          loader: "js"
+        },
+        outfile: outFile,
+        bundle: true,
+        format: "esm",
+        platform: "node",
+        conditions: ["nodetool-dev", "import", "module", "default"]
+      });
+
+      const bundled = readFileSync(outFile, "utf8");
+      expect(bundled).toContain("UV_THREADPOOL_SIZE");
+
+      delete process.env["UV_THREADPOOL_SIZE"];
+      await import(pathToFileURL(outFile).href);
+      expect(process.env["UV_THREADPOOL_SIZE"]).toBe("128");
+    } finally {
+      if (prev === undefined) delete process.env["UV_THREADPOOL_SIZE"];
+      else process.env["UV_THREADPOOL_SIZE"] = prev;
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

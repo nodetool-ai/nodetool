@@ -865,13 +865,13 @@ function timelineDependents(id: string): DependentTable[] {
   ];
 }
 
-registerDeletedDocumentKind("timeline", {
-  *restore(tx, payload) {
+const timelineDeletedDocumentKind = {
+  *restore(tx: Parameters<Parameters<typeof registerDeletedDocumentKind>[1]["restore"]>[0], payload: Parameters<Parameters<typeof registerDeletedDocumentKind>[1]["restore"]>[1]) {
     const id = String(payload.row["id"]);
     yield insertDocumentRow(tx, timelineSequences, payload.row);
     yield* insertDependents(tx, timelineDependents(id), payload.dependents);
   },
-  async restored(payload) {
+  async restored(payload: Parameters<NonNullable<Parameters<typeof registerDeletedDocumentKind>[1]["restored"]>>[0]) {
     const restored = await TimelineSequence.findById(String(payload.row["id"]));
     if (!restored) return;
     ModelObserver.notify(restored, ModelChangeEvent.CREATED);
@@ -879,4 +879,10 @@ registerDeletedDocumentKind("timeline", {
     // gets its file at its next save.
     await restored.syncFile();
   }
-});
+};
+
+export function ensureTimelineRestoreHandler(): void {
+  registerDeletedDocumentKind("timeline", timelineDeletedDocumentKind);
+}
+
+ensureTimelineRestoreHandler();

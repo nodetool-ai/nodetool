@@ -123,9 +123,54 @@ describe("settings module", () => {
 
       const subDir = join(dir, "legacy-guard");
       await mkdir(subDir);
-      await ops.rmdir?.(subDir);
+      await ops.rmdir(subDir);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it("preserves ES class prototype methods and this binding in createNodeSaveHost and createNodeSettingsHost", async () => {
+    class ClassSaveHost {
+      #allowed: boolean;
+      constructor(allowed: boolean) {
+        this.#allowed = allowed;
+      }
+      allowPublic(): boolean {
+        return this.#allowed;
+      }
+    }
+
+    class ClassSettingsHost {
+      #values: Record<string, string>;
+      #cloud = false;
+      constructor(values: Record<string, string>) {
+        this.#values = values;
+      }
+      get cloud(): boolean {
+        return this.#cloud;
+      }
+      setCloud(next: boolean): void {
+        this.#cloud = next;
+      }
+      env(name: string): string | undefined {
+        return this.#values[name];
+      }
+    }
+
+    const rawSaveHost = new ClassSaveHost(true);
+    const saveHost = createNodeSaveHost(rawSaveHost);
+    expect(typeof saveHost.allowPublic).toBe("function");
+    expect(saveHost.allowPublic?.()).toBe(true);
+    expect(saveHost.folderLockOps).toBeDefined();
+
+    const rawSettingsHost = new ClassSettingsHost({ CUSTOM_ENV: "from-class" });
+    const settingsHost = createNodeSettingsHost(rawSettingsHost);
+    expect(typeof settingsHost.env).toBe("function");
+    expect(settingsHost.env("CUSTOM_ENV")).toBe("from-class");
+    expect(settingsHost.cloud).toBe(false);
+    rawSettingsHost.setCloud(true);
+    expect(settingsHost.cloud).toBe(true);
+    expect(typeof settingsHost.secretKeys).toBe("function");
+    expect(typeof settingsHost.clearSecretCache).toBe("function");
   });
 });

@@ -87,4 +87,31 @@ describe("FolderLockOps scoping", () => {
     expect(observedOps).toBe(ops);
     expect(getFolderLockOps()).toBeNull();
   });
+
+  it("does not construct AsyncLocalStorage at module import time", async () => {
+    const constructed = vi.fn();
+    vi.resetModules();
+    vi.doMock("node:async_hooks", () => ({
+      AsyncLocalStorage: class UnavailableAsyncLocalStorage {
+        constructor() {
+          constructed();
+          throw new Error("node:async_hooks.AsyncLocalStorage is unavailable");
+        }
+      }
+    }));
+
+    try {
+      const mod = await import("../src/document-file-sync.js");
+      expect(constructed).not.toHaveBeenCalled();
+      expect(mod.getFolderLockOps()).toBeNull();
+      const fallback = makeStubOps("quickjs-default");
+      mod.setDefaultFolderLockOps(fallback);
+      expect(mod.getFolderLockOps()).toBe(fallback);
+      mod.setDefaultFolderLockOps(null);
+      expect(constructed).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock("node:async_hooks");
+      vi.resetModules();
+    }
+  });
 });

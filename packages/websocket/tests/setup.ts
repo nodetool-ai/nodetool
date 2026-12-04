@@ -2,7 +2,38 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { beforeAll, expect } from "vitest";
+import { beforeAll, expect, vi } from "vitest";
+
+// Tests in this package historically mock `@nodetool-ai/models`, while
+// `@nodetool-ai/document-services` imports from `@nodetool-ai/models/{reads,documents,secret,db-sqlite}`.
+// Project any mocked bindings onto each subpath's REAL export surface (strictly
+// `Object.keys(actual)`) so tests keep working without aliasing subpaths to the
+// full barrel or hiding missing subpath exports.
+function projectSubpathFromBarrel<T extends Record<string, unknown>>(
+  actual: T,
+  barrel: Record<string, unknown>
+): T {
+  const projected: Record<string, unknown> = {};
+  for (const key of Object.keys(actual)) {
+    const value = Object.prototype.hasOwnProperty.call(barrel, key)
+      ? barrel[key]
+      : undefined;
+    projected[key] = value !== undefined ? value : actual[key];
+  }
+  return projected as T;
+}
+
+vi.mock("@nodetool-ai/models/reads", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const barrel = (await import("@nodetool-ai/models")) as Record<string, unknown>;
+  return projectSubpathFromBarrel(actual, barrel);
+});
+
+vi.mock("@nodetool-ai/models/documents", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  const barrel = (await import("@nodetool-ai/models")) as Record<string, unknown>;
+  return projectSubpathFromBarrel(actual, barrel);
+});
 
 if (!process.env.SECRETS_MASTER_KEY) {
   process.env.SECRETS_MASTER_KEY = randomBytes(32).toString("base64");

@@ -27,10 +27,12 @@ import {
   lockDocumentRow,
   projectAccessKey,
   syncCommittedDocumentFile,
+  withFolderLockOps,
   withHeldEffects,
   withSavepoint,
   type DocumentFileLocation,
   type DocumentMutationResult,
+  type FolderLockOps,
   type ModelChangeMeta
 } from "@nodetool-ai/models/documents";
 import type { RefDocumentKind } from "@nodetool-ai/protocol";
@@ -107,6 +109,7 @@ export async function saveDocument<K extends RefDocumentKind>(
   // SAFETY: DOCUMENT_KINDS maps each kind to the DocumentKind of that kind.
   const kind = DOCUMENT_KINDS[request.kind] as DocumentKind<K>;
   const { mutationId, userId } = request;
+  const folderLockOps = request.host?.folderLockOps;
   if (mutationId !== undefined && !documentMutationId.safeParse(mutationId).success) {
     throw new DocumentSaveRefusal(
       ApiErrorCode.INVALID_INPUT,
@@ -124,7 +127,7 @@ export async function saveDocument<K extends RefDocumentKind>(
     mutationId === undefined
       ? null
       : await DocumentMutations.find(request.kind, id, mutationId);
-  if (before) return replay(kind, request, id, before);
+  if (before) return replay(kind, request, id, before, folderLockOps);
   // A workflow save answers the other refusals first, as it always has. The
   // write compares the base of every kind.
   if (
@@ -134,7 +137,9 @@ export async function saveDocument<K extends RefDocumentKind>(
   ) {
     throw conflict(kind, row.updated_at);
   }
-  const plan = await kind.prepare(row, request);
+  const plan = folderLockOps
+    ? await withFolderLockOps(folderLockOps, () => kind.prepare(row, request))
+    : await kind.prepare(row, request);
   const { toAdmit, refs } =
     plan.content === undefined
       ? { toAdmit: [], refs: undefined }
@@ -195,22 +200,30 @@ export async function saveDocument<K extends RefDocumentKind>(
     return { outcome: "written", row: written, snapshot };
   });
 
-  if (result.outcome === "replayed") return replay(kind, request, id, result.stored);
+  if (result.outcome === "replayed") {
+    return replay(kind, request, id, result.stored, folderLockOps);
+  }
   if (result.outcome === "lost") {
     throw result.currentUpdatedAt === null
       ? notFound(kind)
       : conflict(kind, result.currentUpdatedAt);
   }
   const written = result.row;
-  await phase3(request, async () => {
-    await afterCommit(kind, request, id, {
-      updatedAt: written.updated_at,
-      written,
-      previousFile: plan.previousFile ?? null,
-      publish: plan.content !== undefined,
-      refs,
-      prune: result.snapshot !== null
-    });
+  await phase3(request, folderLockOps, async () => {
+    await afterCommit(
+      kind,
+      request,
+      id,
+      {
+        updatedAt: written.updated_at,
+        written,
+        previousFile: plan.previousFile ?? null,
+        publish: plan.content !== undefined,
+        refs,
+        prune: result.snapshot !== null
+      },
+      folderLockOps
+    );
     for (const { instance, event, meta } of held) {
       // The document's own notification was sent after the commit.
       if (instance !== written) ModelObserver.notify(instance, event, meta);
@@ -248,16 +261,23 @@ async function replay<K extends RefDocumentKind>(
   kind: DocumentKind<K>,
   request: SaveDocumentRequest<K>,
   id: string,
-  stored: DocumentMutationResult
+  stored: DocumentMutationResult,
+  folderLockOps?: FolderLockOps
 ): Promise<SaveDocumentResult<K>> {
-  await phase3(request, () =>
-    afterCommit(kind, request, id, {
-      updatedAt: stored.updatedAt,
-      written: null,
-      previousFile: stored.leftFile ?? null,
-      publish: true,
-      prune: true
-    })
+  await phase3(request, folderLockOps, () =>
+    afterCommit(
+      kind,
+      request,
+      id,
+      {
+        updatedAt: stored.updatedAt,
+        written: null,
+        previousFile: stored.leftFile ?? null,
+        publish: true,
+        prune: true
+      },
+      folderLockOps
+    )
   );
   const row = await loadExactly(kind, id);
   if (!row) throw notFound(kind);
@@ -270,13 +290,17 @@ async function replay<K extends RefDocumentKind>(
   };
 }
 
-/** Runs phase 3 now, or hands it to `request.afterReply`. */
+/** Runs phase 3 now, or hands it to `request.afterReply`, retaining `folderLockOps`. */
 async function phase3<K extends RefDocumentKind>(
   request: SaveDocumentRequest<K>,
+  folderLockOps: FolderLockOps | undefined,
   work: () => Promise<void>
 ): Promise<void> {
-  if (request.afterReply) request.afterReply(work);
-  else await work();
+  const scopedWork = folderLockOps
+    ? () => withFolderLockOps(folderLockOps, work)
+    : work;
+  if (request.afterReply) request.afterReply(scopedWork);
+  else await scopedWork();
 }
 
 interface AfterCommit<K extends RefDocumentKind> {
@@ -298,7 +322,8 @@ async function afterCommit<K extends RefDocumentKind>(
   kind: DocumentKind<K>,
   request: SaveDocumentRequest<K>,
   id: string,
-  save: AfterCommit<K>
+  save: AfterCommit<K>,
+  folderLockOps?: FolderLockOps
 ): Promise<void> {
   const attempt = async <T,>(step: string, run: () => T): Promise<void> => {
     try {
@@ -307,13 +332,9 @@ async function afterCommit<K extends RefDocumentKind>(
       request.host?.afterCommitFailed?.(step, id, error);
     }
   };
+  const lockOps = folderLockOps ?? request.host?.folderLockOps;
   await attempt("file", () =>
-    syncCommittedDocumentFile(
-      request.kind,
-      id,
-      save.previousFile,
-      request.host?.folderLockOps
-    )
+    syncCommittedDocumentFile(request.kind, id, save.previousFile, lockOps)
   );
   let stored: DocumentRows[K] | null = null;
   try {

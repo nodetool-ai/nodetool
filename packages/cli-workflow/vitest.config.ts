@@ -109,7 +109,8 @@ const realPackageTests = [
   "src/commands/__tests__/runtime.test.ts",
   "tests/game-command-input-bindings.test.ts",
   "tests/game-command-hud-ui.test.ts",
-  "tests/game-command-saves.test.ts"
+  "tests/game-command-saves.test.ts",
+  "tests/import-bundle.test.ts"
 ];
 
 export default defineConfig({

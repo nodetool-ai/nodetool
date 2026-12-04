@@ -184,6 +184,7 @@ export {
   getNodetoolDataDir,
   type PathEnv,
   getNodetoolCacheDir,
+  getDbDir,
   getDefaultDbPath,
   getPostgresDatabaseUrl,
   getDefaultVectorstoreDbPath,

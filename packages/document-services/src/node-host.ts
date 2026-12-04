@@ -24,13 +24,53 @@ export function createNodeFolderLockOps(): FolderLockOps {
 }
 
 /**
+ * Wrap `target` with fallback properties from `defaults` while preserving
+ * `target`'s prototype chain, live getters, private fields, and `this` binding.
+ */
+function withDefaultProps<T extends object, D extends Record<string, unknown>>(
+  target: T,
+  defaults: D
+): T & D {
+  return new Proxy(target as T & D, {
+    get(obj, prop) {
+      const value = Reflect.get(obj, prop, obj);
+      if (value !== undefined) {
+        return typeof value === "function" ? value.bind(obj) : value;
+      }
+      if (Object.prototype.hasOwnProperty.call(defaults, prop)) {
+        return defaults[prop as keyof D];
+      }
+      return undefined;
+    },
+    has(obj, prop) {
+      return Reflect.has(obj, prop) || Object.prototype.hasOwnProperty.call(defaults, prop);
+    },
+    ownKeys(obj) {
+      return Array.from(new Set([...Reflect.ownKeys(obj), ...Reflect.ownKeys(defaults)]));
+    },
+    getOwnPropertyDescriptor(obj, prop) {
+      const own = Reflect.getOwnPropertyDescriptor(obj, prop);
+      if (own) return own;
+      if (Object.prototype.hasOwnProperty.call(defaults, prop)) {
+        return {
+          value: defaults[prop as keyof D],
+          writable: true,
+          enumerable: true,
+          configurable: true
+        };
+      }
+      return undefined;
+    }
+  });
+}
+
+/**
  * Build a Node {@link SaveHost} wired with `node:fs/promises` folder lock ops.
  */
 export function createNodeSaveHost(overrides: SaveHost = {}): SaveHost {
-  return {
-    folderLockOps: createNodeFolderLockOps(),
-    ...overrides
-  };
+  return withDefaultProps(overrides, {
+    folderLockOps: createNodeFolderLockOps()
+  });
 }
 
 /**
@@ -54,8 +94,5 @@ export function createNodeSettingsHost(
   host: Omit<SettingsHost, "secretKeys" | "clearSecretCache"> &
     Partial<Pick<SettingsHost, "secretKeys" | "clearSecretCache">>
 ): SettingsHost {
-  return Object.defineProperties(
-    { ...createNodeSettingsHooks() } as SettingsHost,
-    Object.getOwnPropertyDescriptors(host)
-  );
+  return withDefaultProps(host, createNodeSettingsHooks());
 }

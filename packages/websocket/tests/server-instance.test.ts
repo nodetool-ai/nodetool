@@ -45,7 +45,14 @@ const instanceFile = (dir = folder): string => path.join(dir, SERVER_INSTANCE_FI
 
 async function readInstanceFile(
   dir = folder
-): Promise<{ secret: string; schema_version: string }> {
+): Promise<{
+  secret: string;
+  schema_version: string;
+  baseUrl?: string;
+  port?: number;
+  dbPath?: string;
+  instanceId?: string;
+}> {
   return JSON.parse(await fs.readFile(instanceFile(dir), "utf8"));
 }
 
@@ -141,6 +148,39 @@ describe("startServerInstance", () => {
     const instance = await startServerInstance({ enforceAuth: false });
     expect(instance?.dataDir).toBe(dataDir);
     expect((await readInstanceFile(dataDir)).secret).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it("writes server.instance.json into dirname(canonicalDbPath) with baseUrl, port, dbPath, and instanceId when DB_PATH overrides data dir", async () => {
+    const customDir = path.join(folder, "custom-db-folder");
+    const customDbPath = path.join(customDir, "override.sqlite3");
+    vi.stubEnv("DB_PATH", customDbPath);
+
+    const instance = await (startServerInstance as (opts: Record<string, unknown>) => Promise<ServerInstance | null>)({
+      enforceAuth: false,
+      port: 7777,
+      baseUrl: "http://127.0.0.1:7777",
+      instanceId: "inst-test-123"
+    });
+    expect(instance).not.toBeNull();
+    const canonicalCustomDir = await fs.realpath(customDir);
+    const canonicalDbPath = path.join(canonicalCustomDir, "override.sqlite3");
+    expect(instance?.dataDir).toBe(canonicalCustomDir);
+    await expect(fs.stat(instanceFile(dataDir))).rejects.toThrow();
+
+    const stored = await readInstanceFile(canonicalCustomDir);
+    expect(stored.secret).toMatch(/^[0-9a-f]{64}$/);
+    expect(stored.baseUrl).toBe("http://127.0.0.1:7777");
+    expect(stored.port).toBe(7777);
+    expect(stored.dbPath).toBe(canonicalDbPath);
+    expect(stored.instanceId).toBe("inst-test-123");
+
+    const server = await serve(instance);
+    const res = await ready(server, { [INSTANCE_NONCE_HEADER]: NONCE });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ status: "ok", db_path: canonicalDbPath });
+    expect(res.headers[INSTANCE_PROOF_HEADER]).toBe(
+      createHmac("sha256", stored.secret).update(NONCE).digest("hex")
+    );
   });
 
   it.each([
