@@ -98,6 +98,11 @@ public:
 
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 
+    // Internal test-only introspection & synchronization helpers (per-instance, no global state).
+    bool isTransitioning() const;
+    std::size_t barrierQueueSize() const;
+    void setLocalJobHookForTesting(std::function<void(std::string_view procedure, std::stop_token abortStop)> hook);
+
 private:
     // Shared with the coordinator thread and in-flight server continuations (independent lifetimes).
     std::shared_ptr<Core> m_core;

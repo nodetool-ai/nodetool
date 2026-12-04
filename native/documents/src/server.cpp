@@ -359,15 +359,17 @@ struct State : std::enable_shared_from_this<State> {
             transferStop);
     }
 
-    // The instance proof and the write share one connection on a Work thread.
+    // The instance proof and the authenticated request share one pinned keep-alive socket on a Work thread.
     void identityWrite(PendingRequest pending) {
         auto self = shared_from_this();
         auto deliver = std::make_shared<Reply>(std::move(pending.reply));
+        const Priority priority = pending.request.priority;
         (void)post(
-            Priority::Interactive,
+            priority,
             [self, pending = std::move(pending), deliver]() mutable {
                 StopLink link(self->stop.get_token(), pending.opStop);
-                auto written = internal::identityWrite(pending.request, self->expectedInstance, 30000, link.source.get_token());
+                auto written = internal::identityRequest(pending.request, self->expectedInstance, 30000,
+                                                         link.source.get_token());
                 if (self->expired()) {
                     fire(deliver, Result<Response>(Error{Errc::SignedOut, "account signed out", {}}));
                     return;
@@ -421,7 +423,7 @@ public:
                 const Json row = data.value().is_object() ? data.value() : Json::object();
                 completion.complete(DocumentEnvelope{kind, id, revisionOf(row), jsonBytes(row)});
             },
-            completion.stopToken());
+            completion.stopToken(), !m_state->expectedInstance.empty());
         return op;
     }
 
@@ -527,8 +529,14 @@ protected:
 private:
     static std::optional<Error> denied(State& state, DocumentKind kind, bool write) {
         std::lock_guard lock(state.mutex);
-        const auto& kinds = write ? state.grants.writeDocuments : state.grants.readDocuments;
-        if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) {
+        const bool ok = write
+                            ? (std::find(state.grants.writeDocuments.begin(), state.grants.writeDocuments.end(), kind) !=
+                               state.grants.writeDocuments.end())
+                            : (std::find(state.grants.readDocuments.begin(), state.grants.readDocuments.end(), kind) !=
+                                   state.grants.readDocuments.end() ||
+                               std::find(state.grants.writeDocuments.begin(), state.grants.writeDocuments.end(), kind) !=
+                                   state.grants.writeDocuments.end());
+        if (!ok) {
             return Error{Errc::NotGranted, "document grant denied", write ? "writeDocuments" : "readDocuments"};
         }
         return {};

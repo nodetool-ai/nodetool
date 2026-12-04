@@ -12,6 +12,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <functional>
@@ -38,6 +39,11 @@ constexpr std::chrono::milliseconds kServerSettleGrace{150};
 constexpr std::chrono::milliseconds kDefaultTransitionTimeout{5000};
 constexpr std::chrono::milliseconds kLockRetryInitial{10};
 constexpr std::chrono::milliseconds kLockRetryMax{50};
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+    const auto u8 = path.u8string();
+    return {reinterpret_cast<const char*>(u8.data()), u8.size()};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+}
 
 template<class T> Op<T> failed(Error error) {
     Completion<T> completion;
@@ -125,43 +131,6 @@ template<class A, class B, class F> void linkOp(Op<A> op, Completion<B> out, F o
     stopGuard->emplace(out.stopToken(), CancelInnerOp{std::move(inner)});
 }
 
-void linkLocalSave(Op<Bytes> callOp, Completion<SaveResult> out) {
-    linkOp(std::move(callOp), std::move(out), [](Result<Bytes> reply, Completion<SaveResult> done) {
-        if (!reply) {
-            done.complete(reply.error());
-            return;
-        }
-        const Json row = Json::parse(textOf(reply.value()), nullptr, false);
-        if (row.is_discarded() || !row.is_object()) {
-            done.complete(Error{Errc::Corrupt, "save reply is not a JSON object", {}});
-            return;
-        }
-        SaveResult result{revisionOf(row), row.value("projectId", std::string()), row.value("replayed", false)};
-        if (result.revision.updatedAt.empty()) {
-            done.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});
-            return;
-        }
-        done.complete(std::move(result));
-    });
-}
-
-void linkLocalLoad(Op<Bytes> callOp, DocumentKind kind, std::string id, Completion<DocumentEnvelope> out) {
-    linkOp(std::move(callOp), std::move(out),
-           [kind, id = std::move(id)](Result<Bytes> reply, Completion<DocumentEnvelope> done) {
-               if (!reply) {
-                   done.complete(reply.error());
-                   return;
-               }
-               const std::string text = textOf(reply.value());
-               const Json row = Json::parse(text, nullptr, false);
-               if (row.is_discarded() || !row.is_object()) {
-                   done.complete(Error{Errc::Corrupt, "load reply is not a JSON object", {}});
-                   return;
-               }
-               done.complete(DocumentEnvelope{kind, id, revisionOf(row), bytesOf(text)});
-           });
-}
-
 Result<std::shared_ptr<Documents>> openLoopbackServer(std::string baseUrl, std::string expectedInstance,
                                                       std::string token, DocumentGrants grants) {
     const auto route = nodetool::net::EgressPolicy::loopbackOnly()->classify(baseUrl);
@@ -202,22 +171,21 @@ Result<WriterLock> acquireWriterLockWithRetry(const std::filesystem::path& dataD
     }
 }
 
-Result<std::shared_ptr<WriteLane>> openLockedWriteLane(const LocalOptions& options,
-                                                       const std::filesystem::path& dataDir,
-                                                       const std::string& ownerId, const std::string& instanceId,
-                                                       std::optional<Clock::time_point> retryDeadline = std::nullopt,
-                                                       std::stop_token stop = {}) {
-    WriterLock lock;
-    if (options.requireSingleWriter) {
-        auto acquired = retryDeadline
-                            ? acquireWriterLockWithRetry(dataDir, instanceId, *retryDeadline, std::move(stop))
-                            : WriterLock::acquire(dataDir, instanceId);
-        if (!acquired) return acquired.error();
-        lock = std::move(acquired).value();
-    }
-    WriteLaneOptions writeOpts{options.writeBytecode, options.writeManifest, options.database,
-                               ownerId,               options.writeHeapBytes, options.projectFolders};
-    return std::shared_ptr<WriteLane>(WriteLane::open(std::move(writeOpts), std::move(lock)));
+Result<std::shared_ptr<WriteLane>> openLockedWriteLane(
+    const LocalOptions& options, const std::filesystem::path& dataDir, const std::filesystem::path& canonicalDb,
+    const std::string& ownerId, const std::string& instanceId,
+    std::optional<Clock::time_point> retryDeadline = std::nullopt, std::stop_token stop = {},
+    std::function<void(std::string_view, std::stop_token)> beforeJobHook = {}) {
+    auto acquired = retryDeadline
+                        ? acquireWriterLockWithRetry(dataDir, instanceId, *retryDeadline, std::move(stop))
+                        : WriterLock::acquire(dataDir, instanceId);
+    if (!acquired) return acquired.error();
+    WriteLaneOptions writeOpts{options.writeBytecode, options.writeManifest, canonicalDb,
+                               ownerId,               options.writeHeapBytes, options.projectFolders,
+                               std::move(beforeJobHook)};
+    auto lane = WriteLane::open(std::move(writeOpts), std::move(acquired).value());
+    if (!lane) return lane.error();
+    return std::shared_ptr<WriteLane>(std::move(lane).value());
 }
 
 // Deferred operations held across a transition barrier or Server -> Local replay.
@@ -311,17 +279,18 @@ void completeCommand(CommandSlot& slot, Result<BackendMode> result) {
 // Callbacks (onModeChanged, Completion::complete) and ServerDocuments methods are NEVER
 // invoked while holding stateMutex.
 struct WriterOwner::Core {
-    Core(LocalOptions opts, std::filesystem::path dir, std::string instId, DocumentGrants initialGrants,
-         BackendMode initialMode, std::shared_ptr<WriteLane> initialWrites,
+    Core(LocalOptions opts, std::filesystem::path dir, std::filesystem::path dbPath, std::string instId,
+         DocumentGrants initialGrants, BackendMode initialMode, std::shared_ptr<WriteLane> initialWrites,
          std::shared_ptr<ServerSlot> initialServer, Error initialRefusal,
          std::function<void(BackendMode)> modeCallback)
-        : options(std::move(opts)), dataDir(std::move(dir)), instanceId(std::move(instId)),
-          modeAtomic(initialMode), mode(initialMode), writes(std::move(initialWrites)),
+        : options(std::move(opts)), dataDir(std::move(dir)), databasePath(std::move(dbPath)),
+          instanceId(std::move(instId)), modeAtomic(initialMode), mode(initialMode), writes(std::move(initialWrites)),
           serverSlot(std::move(initialServer)), refusal(std::move(initialRefusal)),
           grants(std::move(initialGrants)), onModeChanged(std::move(modeCallback)) {}
 
     const LocalOptions options;
     const std::filesystem::path dataDir;
+    const std::filesystem::path databasePath;
     const std::string instanceId;
 
     std::stop_source stopSource;
@@ -338,11 +307,19 @@ struct WriterOwner::Core {
     BackendMode mode = BackendMode::Refused;     // guarded by stateMutex
     std::uint64_t epoch = 0;                     // guarded by stateMutex
     // Shared with in-flight calls and transition drain (independent lifetimes).
-    std::shared_ptr<WriteLane> writes;           // guarded by stateMutex
-    std::shared_ptr<ServerSlot> serverSlot;      // guarded by stateMutex
-    Error refusal;                               // guarded by stateMutex
-    DocumentGrants grants;                       // guarded by stateMutex
-    std::function<void(BackendMode)> onModeChanged;  // guarded by stateMutex
+    std::shared_ptr<WriteLane> writes;                      // guarded by stateMutex
+    std::vector<std::shared_ptr<WriteLane>> retiringWrites; // guarded by stateMutex; tracked until finished & unlocked
+    std::shared_ptr<ServerSlot> serverSlot;                 // guarded by stateMutex
+    Error refusal;                                          // guarded by stateMutex
+    DocumentGrants grants;                                  // guarded by stateMutex
+    std::function<void(BackendMode)> onModeChanged;         // guarded by stateMutex
+
+    struct PendingRetireAction {
+        CommandKind kind = CommandKind::Reprobe;
+        std::string baseUrl;
+        std::string expectedInstance;
+    };
+    std::optional<PendingRetireAction> retiringFollowup;  // guarded by stateMutex
 
     bool transitioning = false;                  // guarded by stateMutex
     bool failoverRequested = false;              // guarded by stateMutex
@@ -357,12 +334,130 @@ struct WriterOwner::Core {
     std::thread coordinator;                     // guarded by stateMutex; joined by shutdown()
     std::thread::id coordinatorId;               // guarded by stateMutex
     bool coordFinished = true;                   // guarded by stateMutex
+    std::function<void(std::string_view, std::stop_token)> localJobHook;  // guarded by stateMutex
 };
 
 namespace {
 
 void submitSave(const std::shared_ptr<WriterOwner::Core>& core, PendingSave pending);
 void submitLoad(const std::shared_ptr<WriterOwner::Core>& core, PendingLoad pending);
+void submitWriteCall(const std::shared_ptr<WriterOwner::Core>& core, PendingWriteCall pending);
+
+bool isDrainRequeueError(const Error& error) noexcept {
+    return error.code == Errc::Cancelled && error.subject == WriteLane::kDrainRequeueSubject;
+}
+
+void linkLocalSave(const std::shared_ptr<WriterOwner::Core>& core, Op<Bytes> callOp, PendingSave pending) {
+    auto out = pending.completion;
+    linkOp(std::move(callOp), std::move(out),
+           [core, pending = std::move(pending)](Result<Bytes> reply, Completion<SaveResult> done) mutable {
+               if (!reply) {
+                   if (!done.stopToken().stop_requested() && isDrainRequeueError(reply.error()) &&
+                       pending.attempt < kMaxFailoverAttempts) {
+                       bool queued = false;
+                       std::optional<PendingSave> resubmitOp;
+                       {
+                           std::lock_guard lock(core->stateMutex);
+                           if (!core->shuttingDown) {
+                               pending.attempt += 1;
+                               if (core->transitioning || !core->retiringWrites.empty()) {
+                                   core->replayQueue.emplace_back(std::move(pending));
+                                   queued = true;
+                               } else {
+                                   resubmitOp.emplace(std::move(pending));
+                               }
+                           }
+                       }
+                       if (queued) return;
+                       if (resubmitOp) {
+                           submitSave(core, std::move(*resubmitOp));
+                           return;
+                       }
+                   }
+                   done.complete(reply.error());
+                   return;
+               }
+               const Json row = Json::parse(textOf(reply.value()), nullptr, false);
+               if (row.is_discarded() || !row.is_object()) {
+                   done.complete(Error{Errc::Corrupt, "save reply is not a JSON object", {}});
+                   return;
+               }
+               SaveResult result{revisionOf(row), row.value("projectId", std::string()), row.value("replayed", false)};
+               if (result.revision.updatedAt.empty()) {
+                   done.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});
+                   return;
+               }
+               done.complete(std::move(result));
+           });
+}
+
+void linkLocalLoad(const std::shared_ptr<WriterOwner::Core>& core, Op<Bytes> callOp, PendingLoad pending) {
+    auto out = pending.completion;
+    linkOp(std::move(callOp), std::move(out),
+           [core, pending = std::move(pending)](Result<Bytes> reply, Completion<DocumentEnvelope> done) mutable {
+               if (!reply) {
+                   if (!done.stopToken().stop_requested() && isDrainRequeueError(reply.error()) &&
+                       pending.attempt < kMaxFailoverAttempts) {
+                       bool queued = false;
+                       std::optional<PendingLoad> resubmitOp;
+                       {
+                           std::lock_guard lock(core->stateMutex);
+                           if (!core->shuttingDown) {
+                               pending.attempt += 1;
+                               if (core->transitioning || !core->retiringWrites.empty()) {
+                                   core->replayQueue.emplace_back(std::move(pending));
+                                   queued = true;
+                               } else {
+                                   resubmitOp.emplace(std::move(pending));
+                               }
+                           }
+                       }
+                       if (queued) return;
+                       if (resubmitOp) {
+                           submitLoad(core, std::move(*resubmitOp));
+                           return;
+                       }
+                   }
+                   done.complete(reply.error());
+                   return;
+               }
+               const std::string text = textOf(reply.value());
+               const Json row = Json::parse(text, nullptr, false);
+               if (row.is_discarded() || !row.is_object()) {
+                   done.complete(Error{Errc::Corrupt, "load reply is not a JSON object", {}});
+                   return;
+               }
+               done.complete(DocumentEnvelope{pending.kind, std::move(pending.id), revisionOf(row), bytesOf(text)});
+           });
+}
+
+void linkLocalWriteCall(const std::shared_ptr<WriterOwner::Core>& core, Op<Bytes> callOp, PendingWriteCall pending) {
+    auto out = pending.completion;
+    linkOp(std::move(callOp), std::move(out),
+           [core, pending = std::move(pending)](Result<Bytes> reply, Completion<Bytes> done) mutable {
+               if (!reply && !done.stopToken().stop_requested() && isDrainRequeueError(reply.error())) {
+                   bool queued = false;
+                   std::optional<PendingWriteCall> resubmitOp;
+                   {
+                       std::lock_guard lock(core->stateMutex);
+                       if (!core->shuttingDown) {
+                           if (core->transitioning || !core->retiringWrites.empty()) {
+                               core->replayQueue.emplace_back(std::move(pending));
+                               queued = true;
+                           } else {
+                               resubmitOp.emplace(std::move(pending));
+                           }
+                       }
+                   }
+                   if (queued) return;
+                   if (resubmitOp) {
+                       submitWriteCall(core, std::move(*resubmitOp));
+                       return;
+                   }
+               }
+               done.complete(std::move(reply));
+           });
+}
 
 void notifyServerOpFinished(const std::shared_ptr<WriterOwner::Core>& core, const std::shared_ptr<ServerSlot>& slot) {
     bool becameZero = false;
@@ -631,7 +726,7 @@ void submitSave(const std::shared_ptr<WriterOwner::Core>& core, PendingSave pend
             return;
         }
         if (localCallOp) {
-            linkLocalSave(std::move(*localCallOp), std::move(pending.completion));
+            linkLocalSave(core, std::move(*localCallOp), std::move(pending));
             return;
         }
         dispatchServerSave(core, std::move(slot), std::move(pending));
@@ -685,7 +780,7 @@ void submitLoad(const std::shared_ptr<WriterOwner::Core>& core, PendingLoad pend
             return;
         }
         if (localCallOp) {
-            linkLocalLoad(std::move(*localCallOp), pending.kind, std::move(pending.id), std::move(pending.completion));
+            linkLocalLoad(core, std::move(*localCallOp), std::move(pending));
             return;
         }
         dispatchServerLoad(core, std::move(slot), std::move(pending));
@@ -764,7 +859,7 @@ void submitWriteCall(const std::shared_ptr<WriterOwner::Core>& core, PendingWrit
             core->barrierQueue.emplace_back(std::move(pending));
             return;
         } else if (core->mode == BackendMode::Local && core->writes) {
-            localCallOp = core->writes->call(std::move(pending.procedure), std::move(pending.input), pending.priority);
+            localCallOp = core->writes->call(pending.procedure, pending.input, pending.priority);
         } else {
             immediateError = core->refusal;
         }
@@ -773,8 +868,7 @@ void submitWriteCall(const std::shared_ptr<WriterOwner::Core>& core, PendingWrit
         pending.completion.complete(std::move(*immediateError));
         return;
     }
-    linkOp(std::move(*localCallOp), std::move(pending.completion),
-           [](Result<Bytes> reply, Completion<Bytes> done) { done.complete(std::move(reply)); });
+    linkLocalWriteCall(core, std::move(*localCallOp), std::move(pending));
 }
 
 // Dispatches a single queued PendingOp directly onto the already-installed backend during
@@ -794,8 +888,8 @@ void dispatchPendingDirect(const std::shared_ptr<WriterOwner::Core>& core, Pendi
                 saveOp->completion.complete(built.error());
                 return;
             }
-            linkLocalSave(writes->call("save", std::move(built).value(), Priority::Interactive),
-                          std::move(saveOp->completion));
+            linkLocalSave(core, writes->call("save", std::move(built).value(), Priority::Interactive),
+                          std::move(*saveOp));
             return;
         }
         if (mode == BackendMode::Server && serverSlot) {
@@ -817,8 +911,7 @@ void dispatchPendingDirect(const std::shared_ptr<WriterOwner::Core>& core, Pendi
         }
         if (mode == BackendMode::Local && writes) {
             const std::string input = Json{{"kind", documentKindName(loadOp->kind)}, {"id", loadOp->id}}.dump();
-            linkLocalLoad(writes->call("load", input, loadOp->priority), loadOp->kind, std::move(loadOp->id),
-                          std::move(loadOp->completion));
+            linkLocalLoad(core, writes->call("load", input, loadOp->priority), std::move(*loadOp));
             return;
         }
         if (mode == BackendMode::Server && serverSlot) {
@@ -873,9 +966,8 @@ void dispatchPendingDirect(const std::shared_ptr<WriterOwner::Core>& core, Pendi
             return;
         }
         if (mode == BackendMode::Local && writes) {
-            linkOp(writes->call(std::move(callOp->procedure), std::move(callOp->input), callOp->priority),
-                   std::move(callOp->completion),
-                   [](Result<Bytes> reply, Completion<Bytes> done) { done.complete(std::move(reply)); });
+            linkLocalWriteCall(core, writes->call(callOp->procedure, callOp->input, callOp->priority),
+                               std::move(*callOp));
             return;
         }
         callOp->completion.complete(refusal);
@@ -967,27 +1059,99 @@ void notifyModeChangeIfNeeded(const std::shared_ptr<WriterOwner::Core>& core, Ba
         std::lock_guard lock(core->stateMutex);
         if (!core->shuttingDown) cb = core->onModeChanged;
     }
-    if (cb) cb(newMode);
+    if (cb) {
+        try {
+            cb(newMode);
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "nodetool::documents::local: onModeChanged threw: %s\n", error.what());
+        } catch (...) {
+            std::fprintf(stderr, "nodetool::documents::local: onModeChanged threw an unknown exception\n");
+        }
+    }
+}
+
+bool reapFinishedRetiringWrites(const std::shared_ptr<WriterOwner::Core>& core) {
+    std::vector<std::shared_ptr<WriteLane>> doneLanes;
+    {
+        std::lock_guard lock(core->stateMutex);
+        for (auto it = core->retiringWrites.begin(); it != core->retiringWrites.end();) {
+            if (!(*it) || ((*it)->isFinished() && !(*it)->holdsWriterLock())) {
+                doneLanes.push_back(std::move(*it));
+                it = core->retiringWrites.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    for (auto& lane : doneLanes) {
+        if (lane) lane->joinIfFinished();
+    }
+    return !doneLanes.empty();
+}
+
+// Moves any active WriteLane into core->retiringWrites atomically (so holdsWriterLock() never
+// flickers false) and waits up to `deadline` for every retiring WriteLane to finish and release
+// writer.lock. Leaves unfinished lanes tracked in core->retiringWrites and registers a wake callback
+// on core->coordCv so the coordinator completes `followup` immediately once the slow write exits.
+DrainStatus retireWriteLanes(const std::shared_ptr<WriterOwner::Core>& core, Clock::time_point deadline,
+                             std::stop_token stop,
+                             std::optional<WriterOwner::Core::PendingRetireAction> followup) {
+    std::vector<std::shared_ptr<WriteLane>> toRetire;
+    {
+        std::lock_guard lock(core->stateMutex);
+        if (core->writes) {
+            core->retiringWrites.push_back(std::exchange(core->writes, nullptr));
+        }
+        toRetire = core->retiringWrites;
+    }
+    if (toRetire.empty()) return DrainStatus::Complete;
+
+    DrainStatus overall = DrainStatus::Complete;
+    for (auto& lane : toRetire) {
+        if (!lane) continue;
+        lane->setOnFinished([weakCore = std::weak_ptr<WriterOwner::Core>(core)] {
+            if (auto c = weakCore.lock()) {
+                c->coordCv.notify_all();
+            }
+        });
+        const DrainStatus status = lane->drainAndShutdown(effectiveDeadline(core, deadline), stop);
+        if (status == DrainStatus::Cancelled || stop.stop_requested()) {
+            overall = DrainStatus::Cancelled;
+            break;
+        }
+        if (status == DrainStatus::TimedOut || !lane->isFinished() || lane->holdsWriterLock()) {
+            overall = DrainStatus::TimedOut;
+        }
+    }
+
+    (void)reapFinishedRetiringWrites(core);
+
+    bool stillRetiring = false;
+    {
+        std::lock_guard lock(core->stateMutex);
+        stillRetiring = !core->retiringWrites.empty();
+        if (stillRetiring && overall == DrainStatus::TimedOut && followup && !core->shuttingDown) {
+            core->retiringFollowup = std::move(followup);
+        } else if (!stillRetiring) {
+            core->retiringFollowup.reset();
+        }
+    }
+    if (overall == DrainStatus::Cancelled || stop.stop_requested()) return DrainStatus::Cancelled;
+    return stillRetiring ? DrainStatus::TimedOut : DrainStatus::Complete;
 }
 
 Result<BackendMode> transitionToRefused(const std::shared_ptr<WriterOwner::Core>& core, Error nextRefusal,
                                         Clock::time_point deadline, std::stop_token stop,
                                         bool returnError = false) {
     BackendMode oldMode = BackendMode::Refused;
-    std::shared_ptr<WriteLane> oldWrites;
     std::shared_ptr<ServerSlot> oldServer;
     {
         std::lock_guard lock(core->stateMutex);
         oldMode = core->mode;
         core->transitioning = true;
-        oldWrites = core->writes;
         oldServer = core->serverSlot;
     }
-    if (oldWrites) {
-        (void)oldWrites->drainAndShutdown(deadline, stop);
-        std::lock_guard lock(core->stateMutex);
-        if (core->writes == oldWrites) core->writes.reset();
-    }
+    (void)retireWriteLanes(core, deadline, stop, std::nullopt);
     if (oldServer) {
         (void)settleAndShutdownServer(core, oldServer, deadline, stop);
         std::lock_guard lock(core->stateMutex);
@@ -1003,6 +1167,7 @@ Result<BackendMode> transitionToRefused(const std::shared_ptr<WriterOwner::Core>
         core->modeAtomic.store(BackendMode::Refused, std::memory_order_release);
         core->refusal = nextRefusal;
         core->failoverRequested = false;
+        core->retiringFollowup.reset();
     }
     drainQueuesAndReleaseBarrier(core);
     notifyModeChangeIfNeeded(core, oldMode, BackendMode::Refused);
@@ -1012,9 +1177,8 @@ Result<BackendMode> transitionToRefused(const std::shared_ptr<WriterOwner::Core>
 
 Result<BackendMode> transitionToServer(const std::shared_ptr<WriterOwner::Core>& core, std::string baseUrl,
                                        std::string expectedInstance, Clock::time_point deadline,
-                                       std::stop_token stop) {
+                                       std::stop_token stop, bool followupIsReprobe = false) {
     BackendMode oldMode = BackendMode::Refused;
-    std::shared_ptr<WriteLane> oldWrites;
     std::shared_ptr<ServerSlot> oldServer;
     bool alreadyActive = false;
     {
@@ -1023,13 +1187,12 @@ Result<BackendMode> transitionToServer(const std::shared_ptr<WriterOwner::Core>&
             return Error{Errc::Cancelled, "Documents is shutting down", {}};
         }
         if (core->mode == BackendMode::Server && core->serverSlot && core->serverSlot->baseUrl == baseUrl &&
-            core->serverSlot->instanceSecret == expectedInstance) {
+            core->serverSlot->instanceSecret == expectedInstance && core->retiringWrites.empty()) {
             core->failoverRequested = false;
             alreadyActive = true;
         } else {
             oldMode = core->mode;
             core->transitioning = true;
-            oldWrites = core->writes;
             oldServer = core->serverSlot;
         }
     }
@@ -1038,22 +1201,21 @@ Result<BackendMode> transitionToServer(const std::shared_ptr<WriterOwner::Core>&
         drainQueuesAndReleaseBarrier(core);
         return BackendMode::Server;
     }
-    if (oldWrites) {
-        const DrainStatus drained = oldWrites->drainAndShutdown(effectiveDeadline(core, deadline), stop);
-        {
-            std::lock_guard lock(core->stateMutex);
-            if (core->writes == oldWrites) core->writes.reset();
-        }
-        if (drained == DrainStatus::Cancelled || stop.stop_requested()) {
-            return transitionToRefused(core, Error{Errc::Cancelled, "Documents is shutting down", {}}, deadline, stop,
-                                       true);
-        }
-        if (drained == DrainStatus::TimedOut) {
-            return transitionToRefused(
-                core, Error{Errc::Timeout, "timed out draining local writer before switching to server", "documents", true},
-                deadline, stop, true);
-        }
+
+    WriterOwner::Core::PendingRetireAction followup =
+        followupIsReprobe ? WriterOwner::Core::PendingRetireAction{CommandKind::Reprobe, {}, {}}
+                          : WriterOwner::Core::PendingRetireAction{CommandKind::SwitchToServer, baseUrl, expectedInstance};
+    const DrainStatus retireStatus = retireWriteLanes(core, deadline, stop, std::move(followup));
+    if (retireStatus == DrainStatus::Cancelled || stop.stop_requested()) {
+        return transitionToRefused(core, Error{Errc::Cancelled, "Documents is shutting down", {}}, deadline, stop, true);
     }
+    if (retireStatus == DrainStatus::TimedOut) {
+        // Keep barrier raised and retiring WriteLane tracked (holdsWriterLock() == true); do NOT
+        // activate Server or drop queued saves while the local writer still holds SQLite & writer.lock.
+        // Coordinator will automatically resume once WriteLane signals onFinished().
+        return Error{Errc::Timeout, "timed out draining local writer before switching to server", "documents", true};
+    }
+
     if (oldServer) {
         const ShutdownStatus serverStopped = settleAndShutdownServer(core, oldServer, deadline, stop);
         {
@@ -1105,6 +1267,7 @@ Result<BackendMode> transitionToServer(const std::shared_ptr<WriterOwner::Core>&
                                   "local server owns this data folder; local SQLite write module is inactive",
                                   "documents"};
             core->failoverRequested = false;
+            core->retiringFollowup.reset();
             if (core->grants.projectId != openedProjectId) {
                 updatedProjectId = core->grants.projectId;
             }
@@ -1127,7 +1290,6 @@ Result<BackendMode> transitionToServer(const std::shared_ptr<WriterOwner::Core>&
 Result<BackendMode> transitionToLocal(const std::shared_ptr<WriterOwner::Core>& core, Clock::time_point deadline,
                                       std::stop_token stop, bool allowLockRetry) {
     BackendMode oldMode = BackendMode::Refused;
-    std::shared_ptr<WriteLane> oldWrites;
     std::shared_ptr<ServerSlot> oldServer;
     bool alreadyActive = false;
     {
@@ -1135,13 +1297,12 @@ Result<BackendMode> transitionToLocal(const std::shared_ptr<WriterOwner::Core>& 
         if (core->shuttingDown || stop.stop_requested()) {
             return Error{Errc::Cancelled, "Documents is shutting down", {}};
         }
-        if (core->mode == BackendMode::Local && core->writes) {
+        if (core->mode == BackendMode::Local && core->writes && core->retiringWrites.empty()) {
             core->failoverRequested = false;
             alreadyActive = true;
         } else {
             oldMode = core->mode;
             core->transitioning = true;
-            oldWrites = core->writes;
             oldServer = core->serverSlot;
         }
     }
@@ -1165,28 +1326,35 @@ Result<BackendMode> transitionToLocal(const std::shared_ptr<WriterOwner::Core>& 
                 deadline, stop, true);
         }
     }
-    if (oldWrites) {
-        (void)oldWrites->drainAndShutdown(deadline, stop);
-        std::lock_guard lock(core->stateMutex);
-        if (core->writes == oldWrites) core->writes.reset();
+
+    const DrainStatus retireStatus =
+        retireWriteLanes(core, deadline, stop, WriterOwner::Core::PendingRetireAction{CommandKind::SwitchToLocal, {}, {}});
+    if (retireStatus == DrainStatus::Cancelled || stop.stop_requested()) {
+        return transitionToRefused(core, Error{Errc::Cancelled, "Documents is shutting down", {}}, deadline, stop, true);
+    }
+    if (retireStatus == DrainStatus::TimedOut) {
+        return Error{Errc::Timeout, "timed out draining previous local writer before reopening local mode", "documents",
+                     true};
     }
 
     DocumentGrants currentGrants;
+    std::function<void(std::string_view, std::stop_token)> jobHook;
     {
         std::lock_guard lock(core->stateMutex);
         if (core->shuttingDown || stop.stop_requested()) {
             return Error{Errc::Cancelled, "Documents is shutting down", {}};
         }
         currentGrants = core->grants;
+        jobHook = core->localJobHook;
     }
 
     if (core->options.writeBytecode.empty()) {
         return transitionToRefused(core, Error{Errc::Unsupported, "local document writes are not configured", "documents"},
                                    deadline, stop, true);
     }
-    if (!hasLocalWriteSchema(core->options.database)) {
+    if (!hasLocalWriteSchema(core->databasePath)) {
         return transitionToRefused(
-            core, Error{Errc::SchemaMismatch, "the database has no document_mutations", "database"},
+            core, Error{Errc::SchemaMismatch, "the database has no compatible document_mutations schema", "database"},
             deadline, stop, true);
     }
 
@@ -1194,8 +1362,8 @@ Result<BackendMode> transitionToLocal(const std::shared_ptr<WriterOwner::Core>& 
     if (allowLockRetry && core->options.lockRetryTimeout > std::chrono::milliseconds::zero()) {
         retryDeadline = std::min(deadline, Clock::now() + core->options.lockRetryTimeout);
     }
-    auto writesRes =
-        openLockedWriteLane(core->options, core->dataDir, currentGrants.ownerId, core->instanceId, retryDeadline, stop);
+    auto writesRes = openLockedWriteLane(core->options, core->dataDir, core->databasePath, currentGrants.ownerId,
+                                         core->instanceId, retryDeadline, stop, std::move(jobHook));
     if (!writesRes) {
         if (writesRes.error().code == Errc::Cancelled || stop.stop_requested()) {
             drainQueuesAndReleaseBarrier(core);
@@ -1259,7 +1427,7 @@ Result<BackendMode> runReprobe(const std::shared_ptr<WriterOwner::Core>& core, P
 
     ReadyProbeResult probe =
         probeLocalDataDir(core->dataDir, core->options.localServerPort, core->options.localServerBaseUrl, probeTimeout,
-                          stop, &probeClient);
+                          stop, &probeClient, core->databasePath);
     // Support explicit switchToServer() targets without server.instance.json while still
     // detecting when that server stops answering /ready.
     if (probe.status == ReadyStatus::NoServer && currentMode == BackendMode::Server && !activeServerUrl.empty() &&
@@ -1268,7 +1436,7 @@ Result<BackendMode> runReprobe(const std::shared_ptr<WriterOwner::Core>& core, P
         ServerInstanceInfo expected;
         expected.dataDir = core->dataDir;
         expected.secret = activeServerSecret;
-        probe = probeReady(activeServerUrl, expected, probeTimeout, stop, &probeClient);
+        probe = probeReady(activeServerUrl, expected, probeTimeout, stop, &probeClient, core->databasePath);
     }
 
     if (stop.stop_requested()) {
@@ -1277,26 +1445,35 @@ Result<BackendMode> runReprobe(const std::shared_ptr<WriterOwner::Core>& core, P
     }
 
     if (probe.status == ReadyStatus::MatchedInstance) {
-        return transitionToServer(core, std::move(probe.baseUrl), std::move(probe.instanceSecret), deadline, stop);
+        return transitionToServer(core, std::move(probe.baseUrl), std::move(probe.instanceSecret), deadline, stop,
+                                  /*followupIsReprobe=*/true);
     }
 
     // No matching server owns the folder.
-    if (currentMode == BackendMode::Local) {
-        {
-            std::lock_guard lock(core->stateMutex);
+    bool activeLocalWithoutRetiring = false;
+    {
+        std::lock_guard lock(core->stateMutex);
+        if (core->mode == BackendMode::Local && core->writes && core->retiringWrites.empty()) {
             core->failoverRequested = false;
+            activeLocalWithoutRetiring = true;
         }
+    }
+    if (activeLocalWithoutRetiring) {
         drainQueuesAndReleaseBarrier(core);
         return BackendMode::Local;
     }
 
-    if (currentMode == BackendMode::Server) {
+    if (currentMode == BackendMode::Server || currentMode == BackendMode::Local) {
         return transitionToLocal(core, deadline, stop, /*allowLockRetry=*/true);
     }
 
     // Currently Refused: attempt recovery to Local if bytecode and schema permit.
-    if (!core->options.writeBytecode.empty() && hasLocalWriteSchema(core->options.database)) {
+    if (!core->options.writeBytecode.empty() && hasLocalWriteSchema(core->databasePath)) {
         return transitionToLocal(core, deadline, stop, /*allowLockRetry=*/retryLockFromRefused);
+    }
+    {
+        std::lock_guard lock(core->stateMutex);
+        core->failoverRequested = false;
     }
     drainQueuesAndReleaseBarrier(core);
     return BackendMode::Refused;
@@ -1312,13 +1489,24 @@ void coordinatorLoop(const std::shared_ptr<WriterOwner::Core>& core) {
         const auto stop = core->stopSource.get_token();
 
         for (;;) {
+            (void)reapFinishedRetiringWrites(core);
+
             std::shared_ptr<CommandSlot> command;
+            std::optional<WriterOwner::Core::PendingRetireAction> followup;
             bool handleFailover = false;
             bool runPeriodicPoll = false;
             {
                 std::unique_lock lock(core->stateMutex);
+                auto hasFinishedRetiring = [&] {
+                    return std::any_of(core->retiringWrites.begin(), core->retiringWrites.end(),
+                                       [](const std::shared_ptr<WriteLane>& lane) {
+                                           return !lane || (lane->isFinished() && !lane->holdsWriterLock());
+                                       });
+                };
                 auto hasWork = [&] {
                     return core->shuttingDown || !core->commands.empty() || core->failoverRequested ||
+                           hasFinishedRetiring() ||
+                           (core->retiringFollowup.has_value() && core->retiringWrites.empty()) ||
                            (polling && Clock::now() >= nextPoll);
                 };
                 if (!hasWork()) {
@@ -1331,10 +1519,17 @@ void coordinatorLoop(const std::shared_ptr<WriterOwner::Core>& core) {
                 if (core->shuttingDown || stop.stop_requested()) {
                     break;
                 }
+                if (hasFinishedRetiring()) {
+                    // Reap and join retired WriteLane outside stateMutex before deciding next action.
+                    continue;
+                }
                 if (!core->commands.empty()) {
                     command = std::move(core->commands.front());
                     core->commands.pop_front();
-                    core->failoverRequested = false;
+                    // E-9: do NOT clear core->failoverRequested here; an expired command must
+                    // never discard a pending server-loss failover.
+                } else if (core->retiringWrites.empty() && core->retiringFollowup.has_value()) {
+                    followup = std::exchange(core->retiringFollowup, std::nullopt);
                 } else if (core->failoverRequested) {
                     handleFailover = true;
                     core->failoverRequested = false;
@@ -1375,6 +1570,23 @@ void coordinatorLoop(const std::shared_ptr<WriterOwner::Core>& core) {
                         break;
                 }
                 completeCommand(*command, std::move(res));
+                continue;
+            }
+
+            if (followup) {
+                const auto execDeadline = Clock::now() + transitionBudget;
+                switch (followup->kind) {
+                    case CommandKind::Reprobe:
+                        (void)runReprobe(core, probeClient, execDeadline, stop);
+                        break;
+                    case CommandKind::SwitchToServer:
+                        (void)transitionToServer(core, std::move(followup->baseUrl), std::move(followup->expectedInstance),
+                                                 execDeadline, stop);
+                        break;
+                    case CommandKind::SwitchToLocal:
+                        (void)transitionToLocal(core, execDeadline, stop, /*allowLockRetry=*/true);
+                        break;
+                }
                 continue;
             }
 
@@ -1487,49 +1699,50 @@ Result<std::shared_ptr<WriterOwner>> WriterOwner::open(LocalOptions options, Doc
     }
     std::error_code fsError;
     if (!std::filesystem::is_regular_file(options.database, fsError)) {
-        return Error{Errc::NotFound, "no NodeTool database at " + options.database.string(), "database"};
+        return Error{Errc::NotFound, "no NodeTool database at " + pathToUtf8(options.database), "database"};
     }
-    const std::filesystem::path dataDir = options.database.parent_path();
+    const std::filesystem::path canonicalDb = canonicalDatabasePath(options.database);
+    const std::filesystem::path dataDir = canonicalDb.parent_path();
     auto modeCallback = std::exchange(options.onModeChanged, {});
 
     // Probe for a live local server BEFORE acquiring writer.lock or touching SQLite.
-    const auto probe =
-        probeLocalDataDir(dataDir, options.localServerPort, options.localServerBaseUrl, options.probeTimeout);
+    const auto probe = probeLocalDataDir(dataDir, options.localServerPort, options.localServerBaseUrl,
+                                         options.probeTimeout, {}, nullptr, canonicalDb);
     if (probe.status == ReadyStatus::MatchedInstance) {
         auto serverDocs = openLoopbackServer(probe.baseUrl, probe.instanceSecret, options.serverToken, grants);
         if (!serverDocs) return serverDocs.error();
         Error serverRefusal{Errc::ServerOwnsFolder,
                             "local server owns this data folder; local SQLite write module is inactive", "documents"};
         auto slot = std::make_shared<ServerSlot>(std::move(serverDocs).value(), 0, probe.baseUrl, probe.instanceSecret);
-        auto core = std::make_shared<Core>(std::move(options), dataDir, std::move(instanceId), std::move(grants),
-                                           BackendMode::Server, nullptr, std::move(slot), std::move(serverRefusal),
-                                           std::move(modeCallback));
+        auto core = std::make_shared<Core>(std::move(options), dataDir, canonicalDb, std::move(instanceId),
+                                           std::move(grants), BackendMode::Server, nullptr, std::move(slot),
+                                           std::move(serverRefusal), std::move(modeCallback));
         startCoordinator(core);
         return std::make_shared<WriterOwner>(std::move(core));
     }
 
     Error refusal{Errc::Unsupported, "local document writes are not configured", "documents"};
     if (options.writeBytecode.empty()) {
-        auto core = std::make_shared<Core>(std::move(options), dataDir, std::move(instanceId), std::move(grants),
-                                           BackendMode::Refused, nullptr, nullptr, std::move(refusal),
-                                           std::move(modeCallback));
+        auto core = std::make_shared<Core>(std::move(options), dataDir, canonicalDb, std::move(instanceId),
+                                           std::move(grants), BackendMode::Refused, nullptr, nullptr,
+                                           std::move(refusal), std::move(modeCallback));
         startCoordinator(core);
         return std::make_shared<WriterOwner>(std::move(core));
     }
-    if (!hasLocalWriteSchema(options.database)) {
-        refusal = Error{Errc::SchemaMismatch, "the database has no document_mutations", "database"};
-        auto core = std::make_shared<Core>(std::move(options), dataDir, std::move(instanceId), std::move(grants),
-                                           BackendMode::Refused, nullptr, nullptr, std::move(refusal),
-                                           std::move(modeCallback));
+    if (!hasLocalWriteSchema(canonicalDb)) {
+        refusal = Error{Errc::SchemaMismatch, "the database has no compatible document_mutations schema", "database"};
+        auto core = std::make_shared<Core>(std::move(options), dataDir, canonicalDb, std::move(instanceId),
+                                           std::move(grants), BackendMode::Refused, nullptr, nullptr,
+                                           std::move(refusal), std::move(modeCallback));
         startCoordinator(core);
         return std::make_shared<WriterOwner>(std::move(core));
     }
 
-    auto writes = openLockedWriteLane(options, dataDir, grants.ownerId, instanceId);
+    auto writes = openLockedWriteLane(options, dataDir, canonicalDb, grants.ownerId, instanceId);
     if (!writes) return writes.error();
-    auto core = std::make_shared<Core>(std::move(options), dataDir, std::move(instanceId), std::move(grants),
-                                       BackendMode::Local, std::move(writes).value(), nullptr, std::move(refusal),
-                                       std::move(modeCallback));
+    auto core = std::make_shared<Core>(std::move(options), dataDir, canonicalDb, std::move(instanceId),
+                                       std::move(grants), BackendMode::Local, std::move(writes).value(), nullptr,
+                                       std::move(refusal), std::move(modeCallback));
     startCoordinator(core);
     return std::make_shared<WriterOwner>(std::move(core));
 }
@@ -1539,9 +1752,9 @@ std::shared_ptr<WriterOwner> WriterOwner::fromExisting(std::shared_ptr<WriteLane
     const BackendMode mode = writes ? BackendMode::Local : BackendMode::Refused;
     LocalOptions opts;
     opts.pollInterval = std::chrono::milliseconds::zero();
-    auto core = std::make_shared<Core>(std::move(opts), std::filesystem::path{}, std::move(instanceId),
-                                       std::move(grants), mode, std::move(writes), nullptr, std::move(refusal),
-                                       std::function<void(BackendMode)>{});
+    auto core = std::make_shared<Core>(std::move(opts), std::filesystem::path{}, std::filesystem::path{},
+                                       std::move(instanceId), std::move(grants), mode, std::move(writes), nullptr,
+                                       std::move(refusal), std::function<void(BackendMode)>{});
     return std::make_shared<WriterOwner>(std::move(core));
 }
 
@@ -1596,11 +1809,17 @@ BackendMode WriterOwner::mode() const noexcept { return m_core->modeAtomic.load(
 
 bool WriterOwner::holdsWriterLock() const {
     std::shared_ptr<WriteLane> writes;
+    std::vector<std::shared_ptr<WriteLane>> retiring;
     {
         std::lock_guard lock(m_core->stateMutex);
         writes = m_core->writes;
+        retiring = m_core->retiringWrites;
     }
-    return writes && writes->holdsWriterLock();
+    if (writes && writes->holdsWriterLock()) return true;
+    for (const auto& lane : retiring) {
+        if (lane && lane->holdsWriterLock()) return true;
+    }
+    return false;
 }
 
 std::uint64_t WriterOwner::transitionEpoch() const noexcept {
@@ -1650,17 +1869,27 @@ Result<void> WriterOwner::switchToLocal(Clock::time_point deadline) {
 }
 
 ShutdownStatus WriterOwner::releaseActive(Clock::time_point deadline, Error nextRefusal) {
-    std::shared_ptr<WriteLane> writes;
+    std::vector<std::shared_ptr<WriteLane>> allWrites;
     std::shared_ptr<ServerSlot> serverSlot;
     {
         std::lock_guard lock(m_core->stateMutex);
-        writes = std::exchange(m_core->writes, nullptr);
+        if (m_core->writes) {
+            m_core->retiringWrites.push_back(std::exchange(m_core->writes, nullptr));
+        }
+        allWrites = m_core->retiringWrites;
         serverSlot = std::exchange(m_core->serverSlot, nullptr);
         m_core->mode = BackendMode::Refused;
         m_core->modeAtomic.store(BackendMode::Refused, std::memory_order_release);
         m_core->refusal = std::move(nextRefusal);
+        m_core->retiringFollowup.reset();
     }
-    const auto writeStatus = writes ? writes->shutdown(deadline) : ShutdownStatus::Complete;
+    ShutdownStatus writeStatus = ShutdownStatus::Complete;
+    for (auto& lane : allWrites) {
+        if (lane && lane->shutdown(deadline) != ShutdownStatus::Complete) {
+            writeStatus = ShutdownStatus::TimedOut;
+        }
+    }
+    (void)reapFinishedRetiringWrites(m_core);
     const auto serverStatus =
         (serverSlot && serverSlot->docs) ? serverSlot->docs->shutdown(deadline) : ShutdownStatus::Complete;
     return (writeStatus == ShutdownStatus::Complete && serverStatus == ShutdownStatus::Complete)
@@ -1670,6 +1899,7 @@ ShutdownStatus WriterOwner::releaseActive(Clock::time_point deadline, Error next
 
 ShutdownStatus WriterOwner::shutdown(Clock::time_point deadline) {
     std::shared_ptr<WriteLane> activeWrites;
+    std::vector<std::shared_ptr<WriteLane>> retiringWrites;
     std::shared_ptr<ServerSlot> activeServer;
     std::deque<PendingOp> droppedOps;
     std::deque<std::shared_ptr<CommandSlot>> droppedCommands;
@@ -1681,7 +1911,9 @@ ShutdownStatus WriterOwner::shutdown(Clock::time_point deadline) {
             m_core->shutdownDeadline = deadline;
         }
         droppedCallback = std::exchange(m_core->onModeChanged, {});
+        m_core->retiringFollowup.reset();
         activeWrites = m_core->writes;
+        retiringWrites = m_core->retiringWrites;
         activeServer = m_core->serverSlot;
         droppedOps = std::exchange(m_core->replayQueue, {});
         while (!m_core->barrierQueue.empty()) {
@@ -1701,6 +1933,9 @@ ShutdownStatus WriterOwner::shutdown(Clock::time_point deadline) {
     for (auto& op : droppedOps) failPending(op, shuttingDownErr);
     for (auto& cmd : droppedCommands) completeCommand(*cmd, shuttingDownErr);
     if (activeWrites) activeWrites->requestAbort();
+    for (auto& lane : retiringWrites) {
+        if (lane) lane->requestAbort();
+    }
     if (activeServer && activeServer->docs) server::requestStop(*activeServer->docs);
 
     std::unique_lock shutdownLock(m_core->shutdownMutex, std::defer_lock);
@@ -1745,6 +1980,28 @@ ShutdownStatus WriterOwner::shutdown(Clock::time_point deadline) {
 
     return (coordEnded && backendStatus == ShutdownStatus::Complete) ? ShutdownStatus::Complete
                                                                      : ShutdownStatus::TimedOut;
+}
+
+bool WriterOwner::isTransitioning() const {
+    std::lock_guard lock(m_core->stateMutex);
+    return m_core->transitioning;
+}
+
+std::size_t WriterOwner::barrierQueueSize() const {
+    std::lock_guard lock(m_core->stateMutex);
+    return m_core->barrierQueue.size();
+}
+
+void WriterOwner::setLocalJobHookForTesting(std::function<void(std::string_view, std::stop_token)> hook) {
+    std::shared_ptr<WriteLane> activeWrites;
+    {
+        std::lock_guard lock(m_core->stateMutex);
+        m_core->localJobHook = hook;
+        activeWrites = m_core->writes;
+    }
+    if (activeWrites) {
+        activeWrites->setBeforeJobHookForTesting(std::move(hook));
+    }
 }
 
 } // namespace nodetool::documents::local::internal

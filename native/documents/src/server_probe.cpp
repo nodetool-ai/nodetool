@@ -11,6 +11,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -19,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -138,7 +140,33 @@ nodetool::net::ClientOptions makeProbeClientOptions(std::chrono::milliseconds ti
     return clientOpts;
 }
 
+std::filesystem::path pathFromUtf8(std::string_view utf8) {
+    std::u8string u8;
+    u8.resize(utf8.size());
+    if (!utf8.empty()) {
+        std::memcpy(u8.data(), utf8.data(), utf8.size());
+    }
+    return std::filesystem::path(std::move(u8));
+}
+
+bool dbPathsMatch(std::string_view reportedUtf8, const std::filesystem::path& expectedCanonical) {
+    if (reportedUtf8.empty() || expectedCanonical.empty()) return true;
+    const auto reportedCanonical = canonicalDatabasePath(pathFromUtf8(reportedUtf8));
+    return reportedCanonical == expectedCanonical;
+}
+
 } // namespace
+
+std::filesystem::path canonicalDatabasePath(const std::filesystem::path& database) {
+    if (database.empty()) return {};
+    std::error_code ec;
+    auto canonical = std::filesystem::weakly_canonical(database, ec);
+    if (!ec && !canonical.empty()) return canonical;
+    ec.clear();
+    auto abs = std::filesystem::absolute(database, ec);
+    if (!ec && !abs.empty()) return abs.lexically_normal();
+    return database.lexically_normal();
+}
 
 // Owns one persistent loopback nodetool::net::Client for repeated /ready probes.
 // Thread affinity: owning coordinator thread only.
@@ -187,9 +215,16 @@ std::optional<ServerInstanceInfo> readServerInstance(const std::filesystem::path
     out.schemaVersion = jsonString(parsed, "schema_version");
     out.baseUrl = jsonString(parsed, "baseUrl");
     if (out.baseUrl.empty()) {
+        out.baseUrl = jsonString(parsed, "base_url");
+    }
+    if (out.baseUrl.empty()) {
         out.baseUrl = jsonString(parsed, "url");
     }
     out.port = jsonPort(parsed, "port");
+    out.dbPath = jsonString(parsed, "dbPath");
+    if (out.dbPath.empty()) {
+        out.dbPath = jsonString(parsed, "db_path");
+    }
     out.instanceId = jsonString(parsed, "instanceId");
     if (out.instanceId.empty()) {
         out.instanceId = jsonString(parsed, "instance_id");
@@ -199,9 +234,15 @@ std::optional<ServerInstanceInfo> readServerInstance(const std::filesystem::path
 
 ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<ServerInstanceInfo>& expected,
                             std::chrono::milliseconds timeout, std::stop_token stop,
-                            ProbeClient* reusableClient) {
+                            ProbeClient* reusableClient, const std::filesystem::path& expectedDatabase) {
     ReadyProbeResult none;
     if (baseUrl.empty() || stop.stop_requested()) return none;
+
+    const std::filesystem::path expectedCanonicalDb = canonicalDatabasePath(expectedDatabase);
+    if (expected && !expected->dbPath.empty() && !expectedCanonicalDb.empty() &&
+        !dbPathsMatch(expected->dbPath, expectedCanonicalDb)) {
+        return none;
+    }
 
     const std::string readyUrl = nodetool::net::resolveRedirectUrl(baseUrl, "/ready");
     if (readyUrl.empty()) return none;
@@ -247,6 +288,34 @@ ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<Server
         const std::string_view actualProof =
             trimAscii(head.header("x-nodetool-instance-proof").value_or(std::string_view{}));
         if (!actualProof.empty() && constantTimeEquals(actualProof, expectedProof)) {
+            std::string readyDbPath;
+            const auto bodyView = response.value().body.view();
+            if (!bodyView.empty()) {
+                const std::string_view bodyText(
+                    reinterpret_cast<const char*>(bodyView.data()), bodyView.size());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 response bytes
+                const auto parsedBody = nlohmann::json::parse(bodyText, nullptr, false);
+                if (!parsedBody.is_discarded() && parsedBody.is_object()) {
+                    readyDbPath = jsonString(parsedBody, "db_path");
+                    if (readyDbPath.empty()) {
+                        readyDbPath = jsonString(parsedBody, "dbPath");
+                    }
+                }
+            }
+            if (!readyDbPath.empty()) {
+                if (!expectedCanonicalDb.empty() && !dbPathsMatch(readyDbPath, expectedCanonicalDb)) {
+                    ReadyProbeResult mismatch;
+                    mismatch.status = ReadyStatus::OtherServer;
+                    mismatch.baseUrl = resolvedOrigin.empty() ? std::string(baseUrl) : resolvedOrigin;
+                    return mismatch;
+                }
+                if (!expected->dbPath.empty() &&
+                    !dbPathsMatch(readyDbPath, canonicalDatabasePath(pathFromUtf8(expected->dbPath)))) {
+                    ReadyProbeResult mismatch;
+                    mismatch.status = ReadyStatus::OtherServer;
+                    mismatch.baseUrl = resolvedOrigin.empty() ? std::string(baseUrl) : resolvedOrigin;
+                    return mismatch;
+                }
+            }
             ReadyProbeResult matched;
             matched.status = ReadyStatus::MatchedInstance;
             matched.baseUrl = resolvedOrigin.empty() ? std::string(baseUrl) : resolvedOrigin;
@@ -264,32 +333,57 @@ ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<Server
 
 ReadyProbeResult probeLocalDataDir(const std::filesystem::path& dataDir, std::uint16_t configuredPort,
                                    std::string_view configuredBaseUrl, std::chrono::milliseconds timeout,
-                                   std::stop_token stop, ProbeClient* reusableClient) {
-    const auto instance = readServerInstance(dataDir);
-    std::string instanceUrl;
-    if (instance && !instance->baseUrl.empty()) {
-        instanceUrl = instance->baseUrl;
-    } else if (instance && instance->port != 0) {
-        instanceUrl = "http://127.0.0.1:" + std::to_string(instance->port);
-    }
+                                   std::stop_token stop, ProbeClient* reusableClient,
+                                   const std::filesystem::path& database) {
+    const std::filesystem::path expectedCanonicalDb = canonicalDatabasePath(database);
+    const std::filesystem::path effectiveDir =
+        !expectedCanonicalDb.parent_path().empty() ? expectedCanonicalDb.parent_path() : dataDir;
 
-    std::string candidateUrl;
-    if (!configuredBaseUrl.empty()) {
-        candidateUrl = std::string(configuredBaseUrl);
-    } else if (configuredPort != 0) {
-        candidateUrl = "http://127.0.0.1:" + std::to_string(configuredPort);
-    } else if (!instanceUrl.empty()) {
-        candidateUrl = instanceUrl;
-    } else {
+    auto instance = readServerInstance(effectiveDir);
+    if (instance && !instance->dbPath.empty() && !expectedCanonicalDb.empty() &&
+        !dbPathsMatch(instance->dbPath, expectedCanonicalDb)) {
+        // server.instance.json belongs to a different SQLite database file; ignore it.
         return {};
     }
 
-    auto result = probeReady(candidateUrl, instance, timeout, stop, reusableClient);
-    if (result.status == ReadyStatus::NoServer && !stop.stop_requested() && !instanceUrl.empty() &&
-        instanceUrl != candidateUrl) {
-        return probeReady(instanceUrl, instance, timeout, std::move(stop), reusableClient);
+    std::vector<std::string> candidates;
+    std::vector<std::string> seenOrigins;
+    auto addCandidate = [&](std::string url) {
+        if (url.empty()) return;
+        std::string key = nodetool::net::originOf(url);
+        if (key.empty()) key = url;
+        if (std::ranges::find(seenOrigins, key) != seenOrigins.end()) return;
+        seenOrigins.push_back(std::move(key));
+        candidates.push_back(std::move(url));
+    };
+
+    if (!configuredBaseUrl.empty()) {
+        addCandidate(std::string(configuredBaseUrl));
+    } else if (configuredPort != 0) {
+        addCandidate("http://127.0.0.1:" + std::to_string(configuredPort));
     }
-    return result;
+    if (instance) {
+        if (!instance->baseUrl.empty()) {
+            addCandidate(instance->baseUrl);
+        }
+        if (instance->port != 0) {
+            addCandidate("http://127.0.0.1:" + std::to_string(instance->port));
+        }
+    }
+    if (candidates.empty()) return {};
+
+    ReadyProbeResult fallback;
+    for (const auto& candidate : candidates) {
+        if (stop.stop_requested()) return {};
+        auto result = probeReady(candidate, instance, timeout, stop, reusableClient, expectedCanonicalDb);
+        if (result.status == ReadyStatus::MatchedInstance) {
+            return result;
+        }
+        if (fallback.status == ReadyStatus::NoServer) {
+            fallback = std::move(result);
+        }
+    }
+    return fallback;
 }
 
 } // namespace nodetool::documents::local::internal

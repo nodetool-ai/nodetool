@@ -1,21 +1,29 @@
 #include "identity_write.h"
 
-#include <nodetool/net/client.h>
 #include <nodetool/net/egress.h>
+
+#include <curl/curl.h>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#else
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cctype>
+#include <charconv>
 #include <chrono>
-#include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <random>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,7 +32,57 @@
 namespace nodetool::documents::server::internal {
 namespace {
 
+using Clock = std::chrono::steady_clock;
+
 constexpr std::uint64_t kMaxResponseBytes = std::uint64_t{64} << 20U;
+
+struct CurlMultiDeleter {
+    void operator()(CURLM* m) const noexcept {
+        if (m != nullptr) curl_multi_cleanup(m);
+    }
+};
+
+struct CurlEasyDeleter {
+    void operator()(CURL* e) const noexcept {
+        if (e != nullptr) curl_easy_cleanup(e);
+    }
+};
+
+struct CurlSlistDeleter {
+    void operator()(curl_slist* l) const noexcept {
+        if (l != nullptr) curl_slist_free_all(l);
+    }
+};
+
+using CurlMultiPtr = std::unique_ptr<CURLM, CurlMultiDeleter>;
+using CurlEasyPtr = std::unique_ptr<CURL, CurlEasyDeleter>;
+using CurlSlistPtr = std::unique_ptr<curl_slist, CurlSlistDeleter>;
+
+// RAII attachment of one CURL easy handle to one CURLM multi handle. Calling thread only.
+class MultiAttachment {
+public:
+    MultiAttachment(CURLM* multi, CURL* easy) noexcept : m_multi(multi), m_easy(easy) {}
+    ~MultiAttachment() {
+        if (m_multi != nullptr && m_easy != nullptr) {
+            (void)curl_multi_remove_handle(m_multi, m_easy);
+        }
+    }
+    MultiAttachment(const MultiAttachment&) = delete;
+    MultiAttachment& operator=(const MultiAttachment&) = delete;
+
+private:
+    CURLM* m_multi = nullptr;
+    CURL* m_easy = nullptr;
+};
+
+void ensureCurlGlobalInit() {
+    static std::once_flag initFlag;
+    static CURLcode initResult = CURLE_OK;
+    std::call_once(initFlag, [] { initResult = curl_global_init(CURL_GLOBAL_DEFAULT); });
+    if (initResult != CURLE_OK) {
+        throw std::runtime_error("curl_global_init failed");
+    }
+}
 
 constexpr std::array<std::uint32_t, 64> kSha256RoundConstants = {
     0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U,
@@ -151,8 +209,34 @@ std::string toLowerAscii(std::string_view s) {
     return out;
 }
 
+std::string_view trimAscii(std::string_view s) noexcept {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) {
+        s.remove_suffix(1);
+    }
+    return s;
+}
+
 bool hasHeaderLineBreak(std::string_view s) noexcept {
     return std::ranges::any_of(s, [](char c) { return c == '\r' || c == '\n' || c == '\0'; });
+}
+
+bool containsCloseToken(std::string_view headerVal) {
+    while (!headerVal.empty()) {
+        const auto comma = headerVal.find(',');
+        const auto token = trimAscii(headerVal.substr(0, comma));
+        if (toLowerAscii(token) == "close") return true;
+        if (comma == std::string_view::npos) break;
+        headerVal.remove_prefix(comma + 1);
+    }
+    return false;
+}
+
+bool isCredentialHeader(std::string_view lowerName) noexcept {
+    return nodetool::net::isAuthHeaderName(lowerName) || lowerName == "authorization" ||
+           lowerName == "proxy-authorization" || lowerName == "cookie";
 }
 
 std::string randomNonceHex() {
@@ -169,48 +253,180 @@ std::string randomNonceHex() {
     return out;
 }
 
-Bytes bytesFromString(std::string_view text) {
-    std::vector<std::byte> out(text.size());
-    if (!text.empty()) {
-        std::memcpy(out.data(), text.data(), text.size());
+// Single-thread transfer accumulator owned by identityRequest on the calling Work thread.
+struct TransferBuffer {
+    int status = 0;
+    std::map<std::string, std::string> lowerHeaders;
+    bool sawContentLength = false;
+    bool sawChunked = false;
+    bool connectionClose = false;
+    bool sizeExceeded = false;
+    std::string body;
+
+    bool isFramed(bool isHead) const noexcept {
+        return isHead || (status >= 100 && status < 200) || status == 204 || status == 304 || sawContentLength ||
+               sawChunked;
     }
-    return Bytes(std::move(out));
+};
+
+// Single-thread socket observer owned by identityRequest (must outlive CURLM).
+struct SocketTracker {
+    bool socketClosed = false;
+    bool newSocketRejected = false;
+};
+
+int onCloseSocket(void* clientp, curl_socket_t item) noexcept {
+    if (clientp != nullptr) {
+        static_cast<SocketTracker*>(clientp)->socketClosed = true;
+    }
+#ifdef _WIN32
+    (void)::closesocket(item);
+#else
+    (void)::close(item);
+#endif
+    return 0;
 }
 
-// Synchronously waits for one nodetool::net::Client::send call.
-// Uses Op::forward + condition_variable instead of Op::wait() because
-// identityWrite runs on a HostLane thread where ThreadRole != Worker.
-Result<nodetool::net::Response> sendSync(nodetool::net::Client& client,
-                                         nodetool::net::Request request,
-                                         std::stop_token stop) {
-    // Thread-safe one-shot handoff between net worker thread and calling Work thread.
-    struct SyncSlot {
-        std::mutex mutex;
-        std::condition_variable cv;
-        std::optional<Result<nodetool::net::Response>> value; // guarded by mutex
-    };
-    auto slot = std::make_shared<SyncSlot>();
-    (void)client.send(std::move(request), std::move(stop))
-        .forward([slot](Result<nodetool::net::Response> result) {
-            {
-                std::lock_guard lock(slot->mutex);
-                slot->value.emplace(std::move(result));
-            }
-            slot->cv.notify_one();
-        });
-    std::unique_lock lock(slot->mutex);
-    slot->cv.wait(lock, [&] { return slot->value.has_value(); });
-    if (!slot->value.has_value()) {
-        return Error{Errc::Internal, "missing network response", {}};
+curl_socket_t rejectNewSocket(void* clientp, curlsocktype /*purpose*/, struct curl_sockaddr* /*address*/) noexcept {
+    if (clientp != nullptr) {
+        static_cast<SocketTracker*>(clientp)->newSocketRejected = true;
     }
-    return std::move(*slot->value);
+    return CURL_SOCKET_BAD;
+}
+
+std::size_t onHeader(char* buffer, std::size_t size, std::size_t nitems, void* userdata) {
+    const std::size_t total = size * nitems;
+    auto* out = static_cast<TransferBuffer*>(userdata);
+    if (out == nullptr) return 0;
+    const std::string_view line = trimAscii(std::string_view(buffer, total));
+    if (line.empty()) return total;
+
+    if (line.starts_with("HTTP/")) {
+        out->status = 0;
+        out->lowerHeaders.clear();
+        out->sawContentLength = false;
+        out->sawChunked = false;
+        out->connectionClose = false;
+        const auto sp1 = line.find(' ');
+        if (sp1 != std::string_view::npos) {
+            const auto rest = trimAscii(line.substr(sp1 + 1));
+            int parsed = 0;
+            const auto rc = std::from_chars(rest.data(), rest.data() + rest.size(), parsed);
+            if (rc.ec == std::errc{}) out->status = parsed;
+        }
+        return total;
+    }
+
+    const auto colon = line.find(':');
+    if (colon != std::string_view::npos) {
+        const std::string name = toLowerAscii(trimAscii(line.substr(0, colon)));
+        const std::string value(trimAscii(line.substr(colon + 1)));
+        if (!name.empty()) {
+            if (const auto it = out->lowerHeaders.find(name); it != out->lowerHeaders.end()) {
+                it->second += ", ";
+                it->second += value;
+            } else {
+                out->lowerHeaders.emplace(name, value);
+            }
+            if (name == "content-length") {
+                out->sawContentLength = true;
+            } else if (name == "transfer-encoding") {
+                if (toLowerAscii(value).find("chunked") != std::string::npos) {
+                    out->sawChunked = true;
+                }
+            } else if (name == "connection") {
+                if (containsCloseToken(value)) {
+                    out->connectionClose = true;
+                }
+            }
+        }
+    }
+    return total;
+}
+
+std::size_t onWrite(char* ptr, std::size_t size, std::size_t nmemb, void* userdata) {
+    const std::size_t total = size * nmemb;
+    auto* out = static_cast<TransferBuffer*>(userdata);
+    if (out == nullptr) return 0;
+    if (out->body.size() + total > kMaxResponseBytes) {
+        out->sizeExceeded = true;
+        return 0;
+    }
+    out->body.append(ptr, total);
+    return total;
+}
+
+Result<void> runSingleTransfer(CURLM* multi, CURL* easy, const TransferBuffer& buf,
+                               const std::stop_token& stop, Clock::time_point deadline) {
+    if (stop.stop_requested()) {
+        return Error{Errc::Cancelled, "server request cancelled", {}};
+    }
+    if (curl_multi_add_handle(multi, easy) != CURLM_OK) {
+        return Error{Errc::Internal, "curl_multi_add_handle failed", {}};
+    }
+    const MultiAttachment attached(multi, easy);
+    const std::stop_callback wakeOnStop(stop, [multi] { (void)curl_multi_wakeup(multi); });
+
+    bool done = false;
+    CURLcode result = CURLE_OK;
+    for (;;) {
+        if (stop.stop_requested()) {
+            return Error{Errc::Cancelled, "server request cancelled", {}};
+        }
+        if (deadline != Clock::time_point::max() && Clock::now() >= deadline) {
+            return Error{Errc::Timeout, "server request timed out", {}, true};
+        }
+
+        int running = 0;
+        const CURLMcode mrc = curl_multi_perform(multi, &running);
+        if (mrc != CURLM_OK) {
+            return Error{Errc::Offline, "curl_multi_perform failed", {}, true};
+        }
+
+        int msgsLeft = 0;
+        while (CURLMsg* msg = curl_multi_info_read(multi, &msgsLeft)) {
+            if (msg->msg == CURLMSG_DONE && msg->easy_handle == easy) {
+                done = true;
+                result = msg->data.result;
+            }
+        }
+        if (done || running == 0) break;
+
+        int pollMs = 50;
+        if (deadline != Clock::time_point::max()) {
+            const auto leftMs = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+            if (leftMs <= 0) {
+                return Error{Errc::Timeout, "server request timed out", {}, true};
+            }
+            pollMs = static_cast<int>(std::min<long long>(50, leftMs));
+        }
+        (void)curl_multi_poll(multi, nullptr, 0, pollMs, nullptr);
+    }
+
+    if (stop.stop_requested()) {
+        return Error{Errc::Cancelled, "server request cancelled", {}};
+    }
+    if (!done) {
+        return Error{Errc::Offline, "server transfer ended unexpectedly", {}, true};
+    }
+    if (result == CURLE_OK) {
+        return {};
+    }
+    if (result == CURLE_OPERATION_TIMEDOUT) {
+        return Error{Errc::Timeout, "server request timed out", {}, true};
+    }
+    if (buf.sizeExceeded) {
+        return Error{Errc::Corrupt, "server response exceeded size limit", {}};
+    }
+    return Error{Errc::Offline, std::string("server request failed: ") + curl_easy_strerror(result), {}, true};
 }
 
 } // namespace
 
 std::string hmacSha256Hex(std::string_view key, std::string_view message) {
     std::array<std::uint8_t, 64> keyBlock{};
-    const auto keySpan = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(key.data()), key.size());
+    const auto keySpan = std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t*>(key.data()), key.size());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): raw key bytes
     if (keySpan.size() > keyBlock.size()) {
         const auto hashed = sha256(keySpan);
         std::memcpy(keyBlock.data(), hashed.data(), hashed.size());
@@ -225,8 +441,8 @@ std::string hmacSha256Hex(std::string_view key, std::string_view message) {
         outerPad[i] = static_cast<std::uint8_t>(keyBlock[i] ^ 0x5cU);
     }
 
-    const auto msgSpan =
-        std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(message.data()), message.size());
+    const auto msgSpan = std::span<const std::uint8_t>(
+        reinterpret_cast<const std::uint8_t*>(message.data()), message.size());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): raw message bytes
     const auto innerDigest = sha256(innerPad, msgSpan);
     const auto mac = sha256(outerPad, innerDigest);
 
@@ -241,8 +457,8 @@ std::string hmacSha256Hex(std::string_view key, std::string_view message) {
     return hex;
 }
 
-Result<Response> identityWrite(const Request& request, const std::string& expectedInstance,
-                               int timeoutMs, std::stop_token stop) {
+Result<Response> identityRequest(const Request& request, const std::string& expectedInstance,
+                                 int timeoutMs, std::stop_token stop) {
     const std::string origin = nodetool::net::originOf(request.url);
     if (origin.empty() || (!origin.starts_with("http://") && !origin.starts_with("https://"))) {
         return Error{Errc::Offline, "unsupported server scheme", {}, true};
@@ -253,7 +469,7 @@ Result<Response> identityWrite(const Request& request, const std::string& expect
         }
     }
     if (stop.stop_requested()) {
-        return Error{Errc::Cancelled, "server write cancelled", {}};
+        return Error{Errc::Cancelled, "server request cancelled", {}};
     }
 
     const std::string readyUrl = nodetool::net::resolveRedirectUrl(request.url, "/ready");
@@ -261,118 +477,184 @@ Result<Response> identityWrite(const Request& request, const std::string& expect
         return Error{Errc::Offline, "unsupported server scheme", {}, true};
     }
 
-    using Clock = std::chrono::steady_clock;
+    ensureCurlGlobalInit();
+
     const auto deadline =
         timeoutMs > 0 ? Clock::now() + std::chrono::milliseconds(timeoutMs) : Clock::time_point::max();
-    auto remainingTimeout = [&]() -> std::optional<std::chrono::milliseconds> {
-        if (timeoutMs <= 0) return std::nullopt;
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
-        return std::max(std::chrono::milliseconds(1), left);
+    auto remainingMs = [&]() -> long {
+        if (timeoutMs <= 0) return 0;
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+        return static_cast<long>(std::max<long long>(1, left));
     };
 
-    // Dedicated single-concurrency Client ensures GET /ready and POST share one
-    // CURLM connection cache without any other request interleaving.
-    nodetool::net::ClientOptions clientOptions;
-    clientOptions.maxConcurrent = 1;
-    clientOptions.useSystemProxy = false;
-    if (timeoutMs > 0) {
-        clientOptions.defaultConnectTimeout = std::chrono::milliseconds(timeoutMs);
-        clientOptions.defaultTimeout = std::chrono::milliseconds(timeoutMs);
+    // SocketTracker MUST outlive `multi`, because curl_multi_cleanup closes any
+    // cached connection via CURLOPT_CLOSESOCKETFUNCTION referencing `tracker`.
+    SocketTracker tracker;
+    CurlMultiPtr multi(curl_multi_init());
+    if (!multi) {
+        return Error{Errc::Internal, "curl_multi_init failed", {}};
     }
-    nodetool::net::Client client(std::move(clientOptions));
 
+    // --- Hop 1: GET /ready with HMAC challenge (NEVER sends auth credentials) ---
     const std::string challenge = randomNonceHex();
-    nodetool::net::Request readyReq;
-    readyReq.method = "GET";
-    readyReq.url = readyUrl;
-    readyReq.priority = Priority::Interactive;
-    readyReq.maxRedirects = 0;
-    readyReq.maxResponseBytes = kMaxResponseBytes;
-    readyReq.timeout = remainingTimeout();
-    for (const auto& [name, value] : request.headers) {
-        const std::string lower = toLowerAscii(name);
-        if (lower == "content-type" || lower == "connection") continue;
-        readyReq.headers.push_back({name, value});
-    }
-    readyReq.headers.push_back({"x-nodetool-instance-nonce", challenge});
-    readyReq.headers.push_back({"Connection", "keep-alive"});
-
-    auto proofRes = sendSync(client, std::move(readyReq), stop);
-    if (!proofRes) {
-        if (proofRes.error().code == Errc::Cancelled) {
-            return Error{Errc::Cancelled, "server write cancelled", {}};
+    TransferBuffer readyBuf;
+    {
+        CurlEasyPtr readyEasy(curl_easy_init());
+        if (!readyEasy) {
+            return Error{Errc::Internal, "curl_easy_init failed", {}};
         }
-        if (proofRes.error().code == Errc::Timeout) {
-            return Error{Errc::Timeout, "server write timed out", {}, true};
+
+        curl_slist* rawHeaders = nullptr;
+        rawHeaders = curl_slist_append(rawHeaders, "Expect:");
+        for (const auto& [name, value] : request.headers) {
+            const std::string lower = toLowerAscii(name);
+            if (isCredentialHeader(lower) || lower == "content-type" || lower == "connection" ||
+                lower == "content-length" || lower == "transfer-encoding" || lower == "expect" || lower == "host") {
+                continue;
+            }
+            const std::string line = value.empty() ? name + ";" : name + ": " + value;
+            rawHeaders = curl_slist_append(rawHeaders, line.c_str());
         }
-        return proofRes.error();
+        const std::string nonceHeader = "x-nodetool-instance-nonce: " + challenge;
+        rawHeaders = curl_slist_append(rawHeaders, nonceHeader.c_str());
+        rawHeaders = curl_slist_append(rawHeaders, "Connection: keep-alive");
+        const CurlSlistPtr readyHeaders(rawHeaders);
+
+        CURL* e = readyEasy.get();
+        curl_easy_setopt(e, CURLOPT_URL, readyUrl.c_str());
+        curl_easy_setopt(e, CURLOPT_HTTPGET, 1L);
+        curl_easy_setopt(e, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(e, CURLOPT_FOLLOWLOCATION, 0L);
+        curl_easy_setopt(e, CURLOPT_PROXY, "");
+        curl_easy_setopt(e, CURLOPT_PROTOCOLS_STR, "http,https");
+        curl_easy_setopt(e, CURLOPT_FORBID_REUSE, 0L);
+        curl_easy_setopt(e, CURLOPT_HTTPHEADER, readyHeaders.get());
+        curl_easy_setopt(e, CURLOPT_HEADERFUNCTION, &onHeader);
+        curl_easy_setopt(e, CURLOPT_HEADERDATA, &readyBuf);
+        curl_easy_setopt(e, CURLOPT_WRITEFUNCTION, &onWrite);
+        curl_easy_setopt(e, CURLOPT_WRITEDATA, &readyBuf);
+        curl_easy_setopt(e, CURLOPT_CLOSESOCKETFUNCTION, &onCloseSocket);
+        curl_easy_setopt(e, CURLOPT_CLOSESOCKETDATA, &tracker);
+        if (timeoutMs > 0) {
+            const long ms = remainingMs();
+            curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, ms);
+            curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, ms);
+        }
+
+        auto readyRes = runSingleTransfer(multi.get(), e, readyBuf, stop, deadline);
+        if (!readyRes) return readyRes.error();
     }
 
-    const auto& proofHead = proofRes.value().head;
-    if (proofHead.status >= 300 && proofHead.status < 400) {
+    if (readyBuf.status >= 300 && readyBuf.status < 400) {
         return Error{Errc::Offline, "refusing an identity redirect", {}, true};
     }
 
-    const std::string expected = hmacSha256Hex(expectedInstance, challenge);
-    const std::string_view actual = proofHead.header("x-nodetool-instance-proof").value_or(std::string_view{});
-    unsigned int difference = static_cast<unsigned int>(actual.size() ^ expected.size());
-    for (std::size_t i = 0; i < expected.size(); ++i) {
-        const unsigned int lhs = static_cast<unsigned char>(expected[i]);
-        const unsigned int rhs = static_cast<unsigned char>(i < actual.size() ? actual[i] : 0);
+    const std::string expectedProof = hmacSha256Hex(expectedInstance, challenge);
+    std::string_view actualProof;
+    if (const auto it = readyBuf.lowerHeaders.find("x-nodetool-instance-proof"); it != readyBuf.lowerHeaders.end()) {
+        actualProof = trimAscii(it->second);
+    }
+    unsigned int difference = static_cast<unsigned int>(actualProof.size() ^ expectedProof.size());
+    for (std::size_t i = 0; i < expectedProof.size(); ++i) {
+        const unsigned int lhs = static_cast<unsigned char>(expectedProof[i]);
+        const unsigned int rhs = static_cast<unsigned char>(i < actualProof.size() ? actualProof[i] : 0);
         difference |= (lhs ^ rhs);
     }
-    if (difference != 0 || proofHead.status < 200 || proofHead.status >= 300) {
-        return Error{Errc::WrongServer, "refusing to write: not the expected server instance", {}};
+    if (difference != 0 || readyBuf.status < 200 || readyBuf.status >= 300) {
+        return Error{Errc::WrongServer, "refusing request: not the expected server instance", {}};
     }
-    if (!proofHead.framed) {
+    if (!readyBuf.isFramed(false)) {
         return Error{Errc::Offline, "identity answer has no HTTP framing", {}, true};
     }
-    if (const auto conn = proofHead.header("connection"); conn && toLowerAscii(*conn) == "close") {
-        return Error{Errc::Offline, "server connection closed before write", {}, true};
-    }
-    if (client.stats().socketsClosed > 0) {
-        return Error{Errc::Offline, "server connection closed before write", {}, true};
+    if (readyBuf.connectionClose || tracker.socketClosed) {
+        return Error{Errc::Offline, "server connection closed before request", {}, true};
     }
     if (stop.stop_requested()) {
-        return Error{Errc::Cancelled, "server write cancelled", {}};
+        return Error{Errc::Cancelled, "server request cancelled", {}};
     }
     if (timeoutMs > 0 && Clock::now() >= deadline) {
-        return Error{Errc::Timeout, "server write timed out", {}, true};
+        return Error{Errc::Timeout, "server request timed out", {}, true};
     }
 
-    nodetool::net::Request postReq;
-    postReq.method = "POST";
-    postReq.url = request.url;
-    postReq.priority = Priority::Interactive;
-    postReq.maxRedirects = 0;
-    postReq.maxResponseBytes = kMaxResponseBytes;
-    postReq.timeout = remainingTimeout();
-    postReq.body = bytesFromString(request.body);
-    for (const auto& [name, value] : request.headers) {
-        const std::string lower = toLowerAscii(name);
-        if (lower == "content-type" || lower == "connection") continue;
-        postReq.headers.push_back({name, value});
-    }
-    postReq.headers.push_back({"Content-Type", "application/json"});
-    postReq.headers.push_back({"Connection", "close"});
+    // --- Hop 2: Authenticated POST/GET/HEAD pinned strictly to the proved keep-alive socket ---
+    TransferBuffer reqBuf;
+    long numConnects = 0;
+    {
+        CurlEasyPtr reqEasy(curl_easy_init());
+        if (!reqEasy) {
+            return Error{Errc::Internal, "curl_easy_init failed", {}};
+        }
 
-    auto postRes = sendSync(client, std::move(postReq), std::move(stop));
-    if (!postRes) {
-        if (postRes.error().code == Errc::Cancelled) {
-            return Error{Errc::Cancelled, "server write cancelled", {}};
+        bool hasContentType = false;
+        curl_slist* rawHeaders = nullptr;
+        rawHeaders = curl_slist_append(rawHeaders, "Expect:");
+        for (const auto& [name, value] : request.headers) {
+            const std::string lower = toLowerAscii(name);
+            if (lower == "connection" || lower == "expect") continue;
+            if (lower == "content-type") hasContentType = true;
+            const std::string line = value.empty() ? name + ";" : name + ": " + value;
+            rawHeaders = curl_slist_append(rawHeaders, line.c_str());
         }
-        if (postRes.error().code == Errc::Timeout) {
-            return Error{Errc::Timeout, "server write timed out", {}, true};
+        if (request.post && !hasContentType) {
+            rawHeaders = curl_slist_append(rawHeaders, "Content-Type: application/json");
         }
-        return postRes.error();
+        rawHeaders = curl_slist_append(rawHeaders, "Connection: close");
+        const CurlSlistPtr reqHeaders(rawHeaders);
+
+        CURL* e = reqEasy.get();
+        curl_easy_setopt(e, CURLOPT_URL, request.url.c_str());
+        curl_easy_setopt(e, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
+        curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(e, CURLOPT_FOLLOWLOCATION, 0L);
+        curl_easy_setopt(e, CURLOPT_PROXY, "");
+        curl_easy_setopt(e, CURLOPT_PROTOCOLS_STR, "http,https");
+        curl_easy_setopt(e, CURLOPT_FRESH_CONNECT, 0L);
+        curl_easy_setopt(e, CURLOPT_FORBID_REUSE, 1L);
+        // Reject any attempt by libcurl to open a replacement socket if the proved keep-alive
+        // socket closed between /ready and this request.
+        curl_easy_setopt(e, CURLOPT_OPENSOCKETFUNCTION, &rejectNewSocket);
+        curl_easy_setopt(e, CURLOPT_OPENSOCKETDATA, &tracker);
+        curl_easy_setopt(e, CURLOPT_HTTPHEADER, reqHeaders.get());
+        curl_easy_setopt(e, CURLOPT_HEADERFUNCTION, &onHeader);
+        curl_easy_setopt(e, CURLOPT_HEADERDATA, &reqBuf);
+        curl_easy_setopt(e, CURLOPT_WRITEFUNCTION, &onWrite);
+        curl_easy_setopt(e, CURLOPT_WRITEDATA, &reqBuf);
+        if (timeoutMs > 0) {
+            const long ms = remainingMs();
+            curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, ms);
+            curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, ms);
+        }
+
+        if (request.post) {
+            curl_easy_setopt(e, CURLOPT_POST, 1L);
+            curl_easy_setopt(e, CURLOPT_POSTFIELDS, request.body.empty() ? "" : request.body.data());
+            curl_easy_setopt(e, CURLOPT_POSTFIELDSIZE_LARGE, static_cast<curl_off_t>(request.body.size()));
+        } else if (request.head) {
+            curl_easy_setopt(e, CURLOPT_NOBODY, 1L);
+        } else {
+            curl_easy_setopt(e, CURLOPT_HTTPGET, 1L);
+        }
+
+        auto hop2Res = runSingleTransfer(multi.get(), e, reqBuf, stop, deadline);
+        if (!hop2Res) {
+            if (tracker.newSocketRejected) {
+                return Error{Errc::Offline, "server connection closed before request", {}, true};
+            }
+            return hop2Res.error();
+        }
+        (void)curl_easy_getinfo(e, CURLINFO_NUM_CONNECTS, &numConnects);
+    }
+
+    if (numConnects > 0 || tracker.newSocketRejected) {
+        return Error{Errc::Offline, "refusing request over newly opened connection", {}, true};
     }
 
     Response response;
-    response.status = postRes.value().head.status;
-    response.headers = postRes.value().head.lowerHeaders();
-    const auto view = postRes.value().body.view();
-    response.body.assign(reinterpret_cast<const char*>(view.data()), view.size());
-    response.framed = postRes.value().head.framed;
+    response.status = reqBuf.status;
+    response.headers = std::move(reqBuf.lowerHeaders);
+    response.body = std::move(reqBuf.body);
+    response.framed = reqBuf.isFramed(request.head);
     return response;
 }
 

@@ -8,6 +8,8 @@
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -19,6 +21,11 @@
 namespace nodetool::documents::local {
 
 namespace {
+
+std::string pathToUtf8(const std::filesystem::path& path) {
+    const auto u8 = path.u8string();
+    return {reinterpret_cast<const char*>(u8.data()), u8.size()};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+}
 
 std::string newInstanceId() {
     std::random_device random;
@@ -47,16 +54,42 @@ ServerProbe probeLocalServer(std::uint16_t port, std::chrono::milliseconds timeo
 
 bool hasLocalWriteSchema(const std::filesystem::path& database) {
     sqlite3* raw = nullptr;
-    const int opened = sqlite3_open_v2(database.string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
+    const std::string utf8Path = pathToUtf8(database);
+    const int opened = sqlite3_open_v2(utf8Path.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
     if (opened != SQLITE_OK) return false;
-    const auto count = [&](const char* sql) {
-        sqlite3_stmt* stmt = nullptr;
-        if (sqlite3_prepare_v2(db.get(), sql, -1, &stmt, nullptr) != SQLITE_OK) return -1;
-        const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
-        return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int(stmt, 0) : -1;
+
+    static constexpr std::array<std::string_view, 9> kRequiredColumns = {
+        "id",
+        "kind",
+        "document_id",
+        "mutation_id",
+        "result_updated_at",
+        "schema_version",
+        "stripped_json",
+        "left_file_json",
+        "created_at",
     };
-    return count("select count(*) from sqlite_master where type = 'table' and name = 'document_mutations'") == 1;
+    std::array<bool, kRequiredColumns.size()> found{};
+
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db.get(), "PRAGMA table_info(document_mutations)", -1, &stmt, nullptr) != SQLITE_OK) {
+        return false;
+    }
+    const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
+    while (sqlite3_step(stmt) == SQLITE_ROW) {
+        const auto* rawName = sqlite3_column_text(stmt, 1);
+        if (rawName == nullptr) continue;
+        const std::string_view colName(
+            reinterpret_cast<const char*>(rawName));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite UTF-8 text
+        for (std::size_t i = 0; i < kRequiredColumns.size(); ++i) {
+            if (colName == kRequiredColumns[i]) {
+                found[i] = true;
+                break;
+            }
+        }
+    }
+    return std::ranges::all_of(found, [](bool present) { return present; });
 }
 
 Result<std::size_t> migrateDatabase(const LocalOptions& options) {
@@ -64,19 +97,21 @@ Result<std::size_t> migrateDatabase(const LocalOptions& options) {
         return Error{Errc::Invalid, "migrateDatabase needs the write module", "writeBytecode"};
     }
     std::error_code error;
-    std::filesystem::create_directories(options.database.parent_path(), error);
-    if (error) return Error{Errc::Internal, "cannot make the data folder: " + error.message(), "database"};
-
-    WriterLock lock;
-    if (options.requireSingleWriter) {
-        auto acquired = WriterLock::acquire(options.database.parent_path(), "migrate");
-        if (!acquired) return acquired.error();
-        lock = std::move(acquired).value();
+    if (!options.database.parent_path().empty()) {
+        std::filesystem::create_directories(options.database.parent_path(), error);
+        if (error) return Error{Errc::Internal, "cannot make the data folder: " + error.message(), "database"};
     }
 
-    auto lane = WriteLane::open({options.writeBytecode, options.writeManifest, options.database, "migrate",
-                                 options.writeHeapBytes, options.projectFolders},
-                                std::move(lock));
+    const std::filesystem::path canonicalDb = internal::canonicalDatabasePath(options.database);
+    const std::filesystem::path lockDir = canonicalDb.parent_path();
+    auto acquired = WriterLock::acquire(lockDir, "migrate");
+    if (!acquired) return acquired.error();
+
+    auto laneRes = WriteLane::open({options.writeBytecode, options.writeManifest, canonicalDb, "migrate",
+                                    options.writeHeapBytes, options.projectFolders},
+                                   std::move(acquired).value());
+    if (!laneRes) return laneRes.error();
+    auto lane = std::move(laneRes).value();
     auto answer = lane->call("migrate", "{}", Priority::Interactive).wait();
     (void)lane->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
     if (!answer) return answer.error();

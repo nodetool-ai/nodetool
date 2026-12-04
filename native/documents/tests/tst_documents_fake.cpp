@@ -1,4 +1,7 @@
+// Regression check for N-4: Qt defines `emit` to empty when <QObject> is included first.
+#define emit
 #include <nodetool/documents/fake.h>
+#undef emit
 
 #include <chrono>
 #include <condition_variable>
@@ -195,14 +198,14 @@ void watch() {
     {
         auto sub = f.docs->watch(DocumentKind::Timeline, "t", receiver,
                                  [&seen](const DocumentEvent& ev) { seen.push_back(ev.revision.updatedAt); });
-        f.rows->emit({DocumentKind::Timeline, "t", ChangeEvent::Updated, {"r1", 1}, "other", {}});
-        f.rows->emit({DocumentKind::Timeline, "other-id", ChangeEvent::Updated, {"r2", 1}, "other", {}});
+        f.rows->publish({DocumentKind::Timeline, "t", ChangeEvent::Updated, {"r1", 1}, "other", {}});
+        f.rows->publish({DocumentKind::Timeline, "other-id", ChangeEvent::Updated, {"r2", 1}, "other", {}});
         require(receiver->waitAndDrainOne(500ms), "matching event delivered");
         require(receiver->drainAll() == 0, "non-matching event ignored");
         require(seen.size() == 1 && seen[0] == "r1", "saw r1");
     }
     // Subscription dropped: subsequent events are silenced.
-    f.rows->emit({DocumentKind::Timeline, "t", ChangeEvent::Updated, {"r3", 1}, "other", {}});
+    f.rows->publish({DocumentKind::Timeline, "t", ChangeEvent::Updated, {"r3", 1}, "other", {}});
     receiver->drainAll();
     require(seen.size() == 1, "unsubscribed event silenced");
 }

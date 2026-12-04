@@ -7,6 +7,7 @@
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -81,23 +82,36 @@ struct TransportState {
 
     std::mutex mutex;
     std::condition_variable watchCv;
+    std::condition_variable watcherDoneCv;
     std::timed_mutex shutdownMutex;
-    bool stopping = false;           // guarded by mutex
-    std::function<bool()> signedOut; // guarded by mutex
-    std::function<void()> expired;   // guarded by mutex
-    std::jthread watcher;            // guarded by mutex / joined under shutdownMutex
+    bool stopping = false;            // guarded by mutex
+    bool watcherRunning = false;      // guarded by mutex
+    std::thread::id watcherId;        // guarded by mutex
+    std::function<bool()> signedOut;  // guarded by mutex
+    std::function<void()> expired;    // guarded by mutex
+    std::thread watcher;              // guarded by mutex / joined or detached under shutdownMutex
 
     void triggerRevoked() {
         std::function<void()> expiredCb;
+        std::function<bool()> droppedSignedOut;
         {
             std::lock_guard lock(mutex);
             if (!revoked.exchange(true, std::memory_order_acq_rel)) {
                 expiredCb = std::exchange(expired, {});
-                signedOut = {};
+                droppedSignedOut = std::exchange(signedOut, {});
             }
         }
+        droppedSignedOut = {};
         sessionStop.request_stop();
-        if (expiredCb) expiredCb();
+        if (expiredCb) {
+            try {
+                expiredCb();
+            } catch (const std::exception& error) {
+                std::fprintf(stderr, "nodetool::documents::server: expired callback threw: %s\n", error.what());
+            } catch (...) {
+                std::fprintf(stderr, "nodetool::documents::server: expired callback threw an unknown exception\n");
+            }
+        }
     }
 
     bool checkRevoked() {
@@ -117,6 +131,21 @@ struct TransportState {
 
 void watchSessionLoop(const std::shared_ptr<TransportState>& state) {
     setThreadRole(ThreadRole::HostLane);
+    struct WatcherExitGuard {
+        explicit WatcherExitGuard(std::shared_ptr<TransportState> s) : state(std::move(s)) {}
+        ~WatcherExitGuard() {
+            {
+                std::lock_guard lock(state->mutex);
+                state->watcherRunning = false;
+            }
+            state->watcherDoneCv.notify_all();
+        }
+        WatcherExitGuard(const WatcherExitGuard&) = delete;
+        WatcherExitGuard& operator=(const WatcherExitGuard&) = delete;
+        std::shared_ptr<TransportState> state;
+    };
+    const WatcherExitGuard exitGuard(state);
+
     for (;;) {
         std::function<bool()> check;
         {
@@ -127,7 +156,15 @@ void watchSessionLoop(const std::shared_ptr<TransportState>& state) {
             if (state->stopping || state->revoked.load(std::memory_order_acquire)) return;
             check = state->signedOut;
         }
-        if (check && check()) {
+        bool isSignedOut = false;
+        if (check) {
+            try {
+                isSignedOut = check();
+            } catch (...) {
+                isSignedOut = false;
+            }
+        }
+        if (isSignedOut) {
             state->triggerRevoked();
             return;
         }
@@ -143,12 +180,14 @@ public:
     ~Network() override { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(500)); }
 
     void send(Request request, Reply reply, std::stop_token stop) override {
+        bool stopping = false;
         {
             std::lock_guard lock(m_state->mutex);
-            if (m_state->stopping) {
-                reply(nodetool::detail::cancelled());
-                return;
-            }
+            stopping = m_state->stopping;
+        }
+        if (stopping) {
+            reply(nodetool::detail::cancelled());
+            return;
         }
         if (m_state->checkRevoked()) {
             reply(Error{Errc::SignedOut, "account signed out", {}});
@@ -212,32 +251,73 @@ public:
         if (m_state->stopping || m_state->revoked.load(std::memory_order_acquire)) return;
         m_state->signedOut = std::move(signedOut);
         m_state->expired = std::move(expired);
-        if (m_state->signedOut && !m_state->watcher.joinable()) {
+        if (m_state->signedOut && !m_state->watcher.joinable() && !m_state->watcherRunning) {
             auto state = m_state;
-            m_state->watcher = std::jthread([state](std::stop_token) { watchSessionLoop(state); });
+            m_state->watcherRunning = true;
+            m_state->watcher = std::thread([state] { watchSessionLoop(state); });
+            m_state->watcherId = m_state->watcher.get_id();
         }
     }
 
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
+        std::function<bool()> droppedSignedOut;
+        std::function<void()> droppedExpired;
+        {
+            std::lock_guard lock(m_state->mutex);
+            m_state->stopping = true;
+            droppedSignedOut = std::exchange(m_state->signedOut, {});
+            droppedExpired = std::exchange(m_state->expired, {});
+        }
+        m_state->watchCv.notify_all();
+        droppedSignedOut = {};
+        droppedExpired = {};
+
         std::unique_lock shutdownLock(m_state->shutdownMutex, std::defer_lock);
         if (deadline == std::chrono::steady_clock::time_point::max()) {
             shutdownLock.lock();
         } else if (!shutdownLock.try_lock_until(deadline)) {
             return ShutdownStatus::TimedOut;
         }
-        std::jthread watcher;
+
+        std::thread watcherToJoin;
+        bool watcherComplete = true;
         {
-            std::lock_guard lock(m_state->mutex);
-            m_state->stopping = true;
-            m_state->signedOut = {};
-            m_state->expired = {};
-            watcher = std::move(m_state->watcher);
+            std::unique_lock lock(m_state->mutex);
+            const bool isWatcherThread = (m_state->watcherId == std::this_thread::get_id());
+            if (m_state->watcher.joinable()) {
+                if (isWatcherThread) {
+                    // Never self-join; the watcher thread holds shared_ptr<TransportState>.
+                    m_state->watcher.detach();
+                    watcherComplete = true;
+                } else {
+                    const bool done = (deadline == std::chrono::steady_clock::time_point::max())
+                                          ? (m_state->watcherDoneCv.wait(lock, [this] { return !m_state->watcherRunning; }),
+                                             true)
+                                          : m_state->watcherDoneCv.wait_until(
+                                                lock, deadline, [this] { return !m_state->watcherRunning; });
+                    if (done) {
+                        watcherToJoin = std::move(m_state->watcher);
+                        watcherComplete = true;
+                    } else {
+                        // Deadline expired while callback is still running; detach with shared_ptr<TransportState>.
+                        m_state->watcher.detach();
+                        watcherComplete = false;
+                    }
+                }
+            } else if (m_state->watcherRunning && !isWatcherThread) {
+                watcherComplete = (deadline == std::chrono::steady_clock::time_point::max())
+                                      ? (m_state->watcherDoneCv.wait(lock, [this] { return !m_state->watcherRunning; }),
+                                         true)
+                                      : m_state->watcherDoneCv.wait_until(
+                                            lock, deadline, [this] { return !m_state->watcherRunning; });
+            }
         }
-        m_state->watchCv.notify_all();
-        if (watcher.joinable()) {
-            watcher.join();
+        if (watcherToJoin.joinable()) {
+            watcherToJoin.join();
         }
-        return m_state->client.shutdown(deadline);
+        const auto clientStatus = m_state->client.shutdown(deadline);
+        return (watcherComplete && clientStatus == ShutdownStatus::Complete) ? ShutdownStatus::Complete
+                                                                             : ShutdownStatus::TimedOut;
     }
 
 private:

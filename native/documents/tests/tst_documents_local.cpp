@@ -12,20 +12,11 @@
 
 #include "identity_write.h"
 #include "server_probe.h"
+#include "test_platform.h"
 #include "writer_owner.h"
 
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
-
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <spawn.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -38,6 +29,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <stop_token>
 #include <string>
@@ -46,11 +38,10 @@
 #include <utility>
 #include <vector>
 
-extern char** environ;
-
 namespace {
 
 namespace fs = std::filesystem;
+namespace tp = nodetool::documents::test_platform;
 using namespace nodetool;
 using namespace nodetool::documents;
 using Clock = std::chrono::steady_clock;
@@ -80,7 +71,7 @@ void writeFile(const fs::path& path, const std::string& content) {
 void writeServerInstanceFile(const fs::path& dir, const Json& payload) {
     const fs::path file = dir / "server.instance.json";
     writeFile(file, payload.dump());
-    (void)::chmod(file.c_str(), 0600);
+    tp::chmodOwnerOnly(file);
 }
 
 bool waitForFile(const fs::path& path, std::chrono::milliseconds timeout) {
@@ -125,36 +116,17 @@ struct Fixture {
     local::LocalOptions options;
 };
 
-int waitChild(pid_t pid) {
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) return -1;
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-
 int runFixtureScript(const fs::path& database, const fs::path& folder, const fs::path& stdoutFile) {
-    posix_spawn_file_actions_t actions{};
-    if (::posix_spawn_file_actions_init(&actions) != 0) return -1;
-    (void)::posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, stdoutFile.c_str(),
-                                             O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    std::vector<std::string> args = {
-        NODETOOL_NODE_EXECUTABLE, NODETOOL_WRITE_FIXTURE_SCRIPT, database.string(), folder.string(), "u1",
-    };
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (auto& arg : args) argv.push_back(arg.data());
-    argv.push_back(nullptr);
-    pid_t pid = -1;
-    const int spawnRc = ::posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), environ);
-    (void)::posix_spawn_file_actions_destroy(&actions);
-    if (spawnRc != 0) return -1;
-    return waitChild(pid);
+    auto child = tp::spawnProcess(
+        {NODETOOL_NODE_EXECUTABLE, NODETOOL_WRITE_FIXTURE_SCRIPT, tp::pathToUtf8(database), tp::pathToUtf8(folder), "u1"},
+        stdoutFile);
+    if (!child) return -1;
+    return child->wait();
 }
 
 Fixture makeFixture(const std::string& tag) {
     Fixture f;
-    f.dir = fs::temp_directory_path() / ("documents-local-" + tag + "-" + std::to_string(::getpid()));
+    f.dir = fs::temp_directory_path() / ("documents-local-" + tag + "-" + std::to_string(tp::currentPid()));
     fs::remove_all(f.dir);
     fs::create_directories(f.dir);
     f.database = f.dir / "nodetool.sqlite3";
@@ -202,7 +174,8 @@ std::string projectFile(const Fixture& f) {
 
 int queryInt(const fs::path& database, const char* sql) {
     sqlite3* raw = nullptr;
-    if (sqlite3_open_v2(database.string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) return -1;
+    const std::string utf8 = tp::pathToUtf8(database);
+    if (sqlite3_open_v2(utf8.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) return -1;
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db.get(), sql, -1, &stmt, nullptr) != SQLITE_OK) return -1;
@@ -212,7 +185,8 @@ int queryInt(const fs::path& database, const char* sql) {
 
 std::string queryText(const fs::path& database, const char* sql) {
     sqlite3* raw = nullptr;
-    if (sqlite3_open_v2(database.string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) return {};
+    const std::string utf8 = tp::pathToUtf8(database);
+    if (sqlite3_open_v2(utf8.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) return {};
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db.get(), sql, -1, &stmt, nullptr) != SQLITE_OK) return {};
@@ -223,259 +197,267 @@ std::string queryText(const fs::path& database, const char* sql) {
 }
 
 // Answers each connection on a loopback port with `reply` until stopped.
-// Thread affinity: the server thread owns the listening socket.
+// Thread-safe: State is shared weakly with the accept thread (no raw `this` capture).
 class FakeServer {
 public:
-    explicit FakeServer(std::string reply, bool hangForever = false)
-        : m_fd(::socket(AF_INET, SOCK_STREAM, 0)) {
-        if (m_fd < 0) return;
-        sockaddr_in address{};
-        address.sin_family = AF_INET;
-        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (::bind(m_fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
-        socklen_t size = sizeof address;
-        if (::getsockname(m_fd, reinterpret_cast<sockaddr*>(&address), &size) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
-        m_port = ntohs(address.sin_port);
-        if (::listen(m_fd, 4) != 0) return;
-        m_thread = std::jthread([fd = m_fd, reply = std::move(reply), hangForever](std::stop_token stop) {
+    // Shared between FakeServer and its accept thread via weak_ptr<State>.
+    struct State {
+        State(std::string replyText, bool hang) : reply(std::move(replyText)), hangForever(hang) {}
+        const std::string reply;
+        const bool hangForever = false;
+        tp::ScopedSocket listen;
+        std::uint16_t port = 0;
+        std::atomic<bool> stop{false};
+
+        static void run(std::weak_ptr<State> weakState) {
             for (;;) {
-                const int client = ::accept(fd, nullptr, nullptr);
-                if (client < 0) return;
-                if (stop.stop_requested()) {
-                    ::close(client);
-                    return;
-                }
+                auto state = weakState.lock();
+                if (!state || state->stop.load(std::memory_order_acquire)) return;
+                const int rc = tp::pollReadable(state->listen.get(), 20);
+                if (rc <= 0) continue;
+                tp::ScopedSocket client(::accept(state->listen.get(), nullptr, nullptr));
+                if (!client.valid()) continue;
+                if (state->stop.load(std::memory_order_acquire)) return;
+                tp::configureSocketNoSigpipe(client.get());
                 std::array<char, 1024> in{};
-                (void)::recv(client, in.data(), in.size(), 0);
-                if (hangForever) {
-                    while (!stop.stop_requested()) {
+                (void)tp::recvChunk(client.get(), in.data(), in.size());
+                if (state->hangForever) {
+                    while (!state->stop.load(std::memory_order_acquire)) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(5));
                     }
                 } else {
-                    (void)::send(client, reply.data(), reply.size(), 0);
+                    (void)tp::sendAll(client.get(), state->reply);
                 }
-                ::close(client);
             }
-        });
+        }
+    };
+
+    explicit FakeServer(std::string reply, bool hangForever = false)
+        : m_state(std::make_shared<State>(std::move(reply), hangForever)) {
+        m_state->listen = tp::ScopedSocket(::socket(AF_INET, SOCK_STREAM, 0));
+        if (!m_state->listen.valid()) return;
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (::bind(m_state->listen.get(), reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
+        socklen_t size = sizeof address;
+        if (::getsockname(m_state->listen.get(), reinterpret_cast<sockaddr*>(&address), &size) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
+        m_state->port = ntohs(address.sin_port);
+        if (::listen(m_state->listen.get(), 4) != 0) return;
+        std::weak_ptr<State> weakState = m_state;
+        m_thread = std::jthread([weakState](std::stop_token) { State::run(weakState); });
     }
     FakeServer(const FakeServer&) = delete;
     FakeServer& operator=(const FakeServer&) = delete;
     ~FakeServer() {
-        m_thread.request_stop();
-        const int wake = ::socket(AF_INET, SOCK_STREAM, 0);
-        if (wake >= 0) {
-            sockaddr_in address{};
-            address.sin_family = AF_INET;
-            address.sin_port = htons(m_port);
-            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            const int rc = ::connect(wake, reinterpret_cast<const sockaddr*>(&address), sizeof address);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
-            (void)rc;
-        }
+        m_state->stop.store(true, std::memory_order_release);
         if (m_thread.joinable()) m_thread.join();
-        if (wake >= 0) ::close(wake);
-        if (m_fd >= 0) ::close(m_fd);
+        m_state->listen.reset();
     }
-    std::uint16_t port() const { return m_port; }
+    std::uint16_t port() const { return m_state->port; }
 
 private:
-    int m_fd;
-    std::uint16_t m_port = 0;
+    // Shared weakly with the accept thread.
+    std::shared_ptr<State> m_state;
     std::jthread m_thread;
 };
 
 // Keep-alive HTTP/1.1 loopback server implementing /ready HMAC proof + tRPC timeline get/update.
-// Thread-safe: m_mutex guards recorded request metadata; server thread owns listening socket.
+// Thread-safe: State is shared weakly with accept and per-client worker threads (no raw `this` capture).
 class KeepAliveTrpcServer {
 public:
-    explicit KeepAliveTrpcServer(std::string secret, bool validProof = true)
-        : m_secret(std::move(secret)), m_validProof(validProof), m_fd(::socket(AF_INET, SOCK_STREAM, 0)) {
-        if (m_fd < 0) return;
+    // Shared between KeepAliveTrpcServer and its worker threads via weak_ptr<State>.
+    struct State {
+        State(std::string secretKey, bool validProofFlag, std::string dbPath)
+            : secret(std::move(secretKey)), validProof(validProofFlag), readyDbPath(std::move(dbPath)) {}
+
+        const std::string secret;
+        const bool validProof = true;
+        const std::string readyDbPath;
+        tp::ScopedSocket listen;
+        std::uint16_t port = 0;
+        std::atomic<bool> stop{false};
+        std::atomic<int> readyCount{0};
+        std::atomic<int> loadCount{0};
+        std::atomic<int> saveCount{0};
+        mutable std::mutex mutex;
+        Json lastSaveBody;                 // guarded by mutex
+        std::vector<std::jthread> workers; // guarded by mutex
+
+        void handleClient(tp::ScopedSocket client) {
+            std::string buf;
+            while (!stop.load(std::memory_order_acquire)) {
+                while (buf.find("\r\n\r\n") == std::string::npos) {
+                    const int rc = tp::pollReadable(client.get(), 20);
+                    if (rc == 0) {
+                        if (stop.load(std::memory_order_acquire)) return;
+                        continue;
+                    }
+                    if (rc < 0) return;
+                    std::array<char, 4096> chunk{};
+                    const auto n = tp::recvChunk(client.get(), chunk.data(), chunk.size());
+                    if (n <= 0) return;
+                    buf.append(chunk.data(), static_cast<std::size_t>(n));
+                }
+                const std::size_t headerEnd = buf.find("\r\n\r\n");
+                const std::string headerBlock = buf.substr(0, headerEnd);
+                buf.erase(0, headerEnd + 4);
+
+                const std::size_t lineEnd = headerBlock.find("\r\n");
+                const std::string reqLine = headerBlock.substr(0, lineEnd);
+                const std::size_t sp1 = reqLine.find(' ');
+                const std::size_t sp2 = reqLine.find(' ', sp1 == std::string::npos ? 0 : sp1 + 1);
+                if (sp1 == std::string::npos || sp2 == std::string::npos) return;
+                const std::string method = reqLine.substr(0, sp1);
+                const std::string target = reqLine.substr(sp1 + 1, sp2 - sp1 - 1);
+
+                std::size_t contentLength = 0;
+                std::string nonce;
+                bool clientClose = false;
+                std::size_t pos = (lineEnd == std::string::npos) ? headerBlock.size() : lineEnd + 2;
+                while (pos < headerBlock.size()) {
+                    const std::size_t next = headerBlock.find("\r\n", pos);
+                    const std::string_view line = std::string_view(headerBlock).substr(
+                        pos, next == std::string::npos ? std::string::npos : next - pos);
+                    if (const std::size_t colon = line.find(':'); colon != std::string_view::npos) {
+                        const std::string name = toLowerAscii(trimAscii(line.substr(0, colon)));
+                        const std::string value = trimAscii(line.substr(colon + 1));
+                        if (name == "content-length") contentLength = static_cast<std::size_t>(std::stoul(value));
+                        else if (name == "x-nodetool-instance-nonce") nonce = value;
+                        else if (name == "connection" && toLowerAscii(value) == "close") clientClose = true;
+                    }
+                    if (next == std::string::npos) break;
+                    pos = next + 2;
+                }
+
+                while (buf.size() < contentLength) {
+                    const int rc = tp::pollReadable(client.get(), 20);
+                    if (rc == 0) {
+                        if (stop.load(std::memory_order_acquire)) return;
+                        continue;
+                    }
+                    if (rc < 0) return;
+                    std::array<char, 4096> chunk{};
+                    const auto n = tp::recvChunk(client.get(), chunk.data(), chunk.size());
+                    if (n <= 0) return;
+                    buf.append(chunk.data(), static_cast<std::size_t>(n));
+                }
+                const std::string reqBody = buf.substr(0, contentLength);
+                buf.erase(0, contentLength);
+
+                std::string respBody;
+                std::string extraHeaders;
+                int status = 200;
+                const std::string path = target.substr(0, target.find('?'));
+                if (method == "GET" && path == "/ready") {
+                    readyCount.fetch_add(1, std::memory_order_relaxed);
+                    if (!nonce.empty() && !secret.empty()) {
+                        const std::string proof = validProof
+                                                      ? server::internal::hmacSha256Hex(secret, nonce)
+                                                      : std::string(64, '0');
+                        extraHeaders += "x-nodetool-instance-proof: " + proof + "\r\n";
+                    }
+                    Json readyPayload{{"status", "ok"}};
+                    if (!readyDbPath.empty()) {
+                        readyPayload["db_path"] = readyDbPath;
+                    }
+                    respBody = readyPayload.dump();
+                } else if (method == "GET" && path == "/trpc/timeline.get") {
+                    loadCount.fetch_add(1, std::memory_order_relaxed);
+                    respBody = R"({"result":{"data":{"id":"tl-1","projectId":"proj-srv","updatedAt":"2026-12-03T12:00:00.000Z","schemaVersion":2,"markers":[]}}})";
+                } else if (method == "POST" && path == "/trpc/timeline.update") {
+                    saveCount.fetch_add(1, std::memory_order_relaxed);
+                    {
+                        std::lock_guard lock(mutex);
+                        lastSaveBody = Json::parse(reqBody, nullptr, false);
+                    }
+                    respBody = R"({"result":{"data":{"id":"tl-1","projectId":"proj-srv","updatedAt":"2026-12-03T12:00:05.000Z","schemaVersion":2,"replayed":false}}})";
+                } else {
+                    status = 404;
+                    respBody = "{}";
+                }
+
+                const std::string connHeader = clientClose ? "Connection: close\r\n" : "Connection: keep-alive\r\n";
+                const std::string response = "HTTP/1.1 " + std::to_string(status) + " OK\r\n" +
+                                             "Content-Type: application/json\r\n" +
+                                             "Content-Length: " + std::to_string(respBody.size()) + "\r\n" +
+                                             extraHeaders + connHeader + "\r\n" + respBody;
+                if (!tp::sendAll(client.get(), response) || clientClose) return;
+            }
+        }
+
+        static void serve(std::weak_ptr<State> weakState) {
+            for (;;) {
+                auto state = weakState.lock();
+                if (!state || state->stop.load(std::memory_order_acquire)) return;
+                const int rc = tp::pollReadable(state->listen.get(), 20);
+                if (rc <= 0) continue;
+                tp::ScopedSocket client(::accept(state->listen.get(), nullptr, nullptr));
+                if (!client.valid()) continue;
+                tp::configureSocketNoSigpipe(client.get());
+                std::lock_guard lock(state->mutex);
+                if (state->stop.load(std::memory_order_acquire)) return;
+                state->workers.emplace_back([weakState, fd = std::move(client)](std::stop_token) mutable {
+                    if (auto live = weakState.lock()) {
+                        live->handleClient(std::move(fd));
+                    }
+                });
+            }
+        }
+    };
+
+    explicit KeepAliveTrpcServer(std::string secret, bool validProof = true, std::string readyDbPath = {})
+        : m_state(std::make_shared<State>(std::move(secret), validProof, std::move(readyDbPath))) {
+        m_state->listen = tp::ScopedSocket(::socket(AF_INET, SOCK_STREAM, 0));
+        if (!m_state->listen.valid()) return;
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (::bind(m_fd, reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
+        if (::bind(m_state->listen.get(), reinterpret_cast<const sockaddr*>(&address), sizeof address) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
         socklen_t size = sizeof address;
-        if (::getsockname(m_fd, reinterpret_cast<sockaddr*>(&address), &size) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
-        m_port = ntohs(address.sin_port);
-        if (::listen(m_fd, 8) != 0) return;
-        m_thread = std::jthread([this](std::stop_token stop) { serve(stop); });
+        if (::getsockname(m_state->listen.get(), reinterpret_cast<sockaddr*>(&address), &size) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
+        m_state->port = ntohs(address.sin_port);
+        if (::listen(m_state->listen.get(), 8) != 0) return;
+        std::weak_ptr<State> weakState = m_state;
+        m_thread = std::jthread([weakState](std::stop_token) { State::serve(weakState); });
     }
 
     KeepAliveTrpcServer(const KeepAliveTrpcServer&) = delete;
     KeepAliveTrpcServer& operator=(const KeepAliveTrpcServer&) = delete;
 
     ~KeepAliveTrpcServer() {
-        m_thread.request_stop();
-        const int wake = ::socket(AF_INET, SOCK_STREAM, 0);
-        if (wake >= 0) {
-            sockaddr_in address{};
-            address.sin_family = AF_INET;
-            address.sin_port = htons(m_port);
-            address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            const int rc = ::connect(wake, reinterpret_cast<const sockaddr*>(&address), sizeof address);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
-            (void)rc;
-        }
+        m_state->stop.store(true, std::memory_order_release);
         if (m_thread.joinable()) m_thread.join();
-        for (auto& worker : m_workers) {
-            worker.request_stop();
+        m_state->listen.reset();
+        std::vector<std::jthread> workers;
+        {
+            std::lock_guard lock(m_state->mutex);
+            workers.swap(m_state->workers);
         }
-        m_workers.clear();
-        if (wake >= 0) ::close(wake);
-        if (m_fd >= 0) ::close(m_fd);
+        for (auto& w : workers) {
+            if (w.joinable()) w.join();
+        }
     }
 
-    std::uint16_t port() const noexcept { return m_port; }
-    int readyCount() const noexcept { return m_readyCount.load(std::memory_order_acquire); }
-    int loadCount() const noexcept { return m_loadCount.load(std::memory_order_acquire); }
-    int saveCount() const noexcept { return m_saveCount.load(std::memory_order_acquire); }
+    std::uint16_t port() const noexcept { return m_state->port; }
+    int readyCount() const noexcept { return m_state->readyCount.load(std::memory_order_acquire); }
+    int loadCount() const noexcept { return m_state->loadCount.load(std::memory_order_acquire); }
+    int saveCount() const noexcept { return m_state->saveCount.load(std::memory_order_acquire); }
     Json lastSaveBody() const {
-        std::lock_guard lock(m_mutex);
-        return m_lastSaveBody;
+        std::lock_guard lock(m_state->mutex);
+        return m_state->lastSaveBody;
     }
 
 private:
-    static bool sendAll(int fd, std::string_view data) {
-        std::size_t sent = 0;
-        while (sent < data.size()) {
-            const ssize_t n = ::send(fd, data.data() + sent, data.size() - sent, 0);
-            if (n <= 0) return false;
-            sent += static_cast<std::size_t>(n);
-        }
-        return true;
-    }
-
-    void handleClient(int client, std::stop_token stop) {
-        std::string buf;
-        while (!stop.stop_requested()) {
-            // Wait for data with short poll so shutdown wakes quickly.
-            while (buf.find("\r\n\r\n") == std::string::npos) {
-                pollfd pfd{client, POLLIN, 0};
-                const int rc = ::poll(&pfd, 1, 50);
-                if (rc == 0) {
-                    if (stop.stop_requested()) return;
-                    continue;
-                }
-                if (rc < 0) return;
-                std::array<char, 4096> chunk{};
-                const ssize_t n = ::recv(client, chunk.data(), chunk.size(), 0);
-                if (n <= 0) return;
-                buf.append(chunk.data(), static_cast<std::size_t>(n));
-            }
-            const std::size_t headerEnd = buf.find("\r\n\r\n");
-            const std::string headerBlock = buf.substr(0, headerEnd);
-            buf.erase(0, headerEnd + 4);
-
-            const std::size_t lineEnd = headerBlock.find("\r\n");
-            const std::string reqLine = headerBlock.substr(0, lineEnd);
-            const std::size_t sp1 = reqLine.find(' ');
-            const std::size_t sp2 = reqLine.find(' ', sp1 == std::string::npos ? 0 : sp1 + 1);
-            if (sp1 == std::string::npos || sp2 == std::string::npos) return;
-            const std::string method = reqLine.substr(0, sp1);
-            const std::string target = reqLine.substr(sp1 + 1, sp2 - sp1 - 1);
-
-            std::size_t contentLength = 0;
-            std::string nonce;
-            bool clientClose = false;
-            std::size_t pos = (lineEnd == std::string::npos) ? headerBlock.size() : lineEnd + 2;
-            while (pos < headerBlock.size()) {
-                const std::size_t next = headerBlock.find("\r\n", pos);
-                const std::string_view line =
-                    std::string_view(headerBlock).substr(pos, next == std::string::npos ? std::string::npos : next - pos);
-                if (const std::size_t colon = line.find(':'); colon != std::string_view::npos) {
-                    const std::string name = toLowerAscii(trimAscii(line.substr(0, colon)));
-                    const std::string value = trimAscii(line.substr(colon + 1));
-                    if (name == "content-length") contentLength = static_cast<std::size_t>(std::stoul(value));
-                    else if (name == "x-nodetool-instance-nonce") nonce = value;
-                    else if (name == "connection" && toLowerAscii(value) == "close") clientClose = true;
-                }
-                if (next == std::string::npos) break;
-                pos = next + 2;
-            }
-
-            while (buf.size() < contentLength) {
-                std::array<char, 4096> chunk{};
-                const ssize_t n = ::recv(client, chunk.data(), chunk.size(), 0);
-                if (n <= 0) return;
-                buf.append(chunk.data(), static_cast<std::size_t>(n));
-            }
-            const std::string reqBody = buf.substr(0, contentLength);
-            buf.erase(0, contentLength);
-
-            std::string respBody;
-            std::string extraHeaders;
-            int status = 200;
-            const std::string path = target.substr(0, target.find('?'));
-            if (method == "GET" && path == "/ready") {
-                m_readyCount.fetch_add(1, std::memory_order_relaxed);
-                if (!nonce.empty() && !m_secret.empty()) {
-                    const std::string proof = m_validProof
-                                                  ? server::internal::hmacSha256Hex(m_secret, nonce)
-                                                  : std::string(64, '0');
-                    extraHeaders += "x-nodetool-instance-proof: " + proof + "\r\n";
-                }
-                respBody = R"({"status":"ok"})";
-            } else if (method == "GET" && path == "/trpc/timeline.get") {
-                m_loadCount.fetch_add(1, std::memory_order_relaxed);
-                respBody = R"({"result":{"data":{"id":"tl-1","projectId":"proj-srv","updatedAt":"2026-12-03T12:00:00.000Z","schemaVersion":2,"markers":[]}}})";
-            } else if (method == "POST" && path == "/trpc/timeline.update") {
-                m_saveCount.fetch_add(1, std::memory_order_relaxed);
-                {
-                    std::lock_guard lock(m_mutex);
-                    m_lastSaveBody = Json::parse(reqBody, nullptr, false);
-                }
-                respBody = R"({"result":{"data":{"id":"tl-1","projectId":"proj-srv","updatedAt":"2026-12-03T12:00:05.000Z","schemaVersion":2,"replayed":false}}})";
-            } else {
-                status = 404;
-                respBody = "{}";
-            }
-
-            const std::string connHeader = clientClose ? "Connection: close\r\n" : "Connection: keep-alive\r\n";
-            const std::string response = "HTTP/1.1 " + std::to_string(status) + " OK\r\n" +
-                                         "Content-Type: application/json\r\n" +
-                                         "Content-Length: " + std::to_string(respBody.size()) + "\r\n" +
-                                         extraHeaders + connHeader + "\r\n" + respBody;
-            if (!sendAll(client, response) || clientClose) return;
-        }
-    }
-
-    void serve(std::stop_token stop) {
-        while (!stop.stop_requested()) {
-            const int client = ::accept(m_fd, nullptr, nullptr);
-            if (client < 0) return;
-            if (stop.stop_requested()) {
-                ::close(client);
-                return;
-            }
-            m_workers.emplace_back([this, client](std::stop_token workerStop) {
-                handleClient(client, workerStop);
-                ::close(client);
-            });
-        }
-    }
-
-    std::string m_secret;
-    bool m_validProof = true;
-    int m_fd = -1;
-    std::uint16_t m_port = 0;
-    std::atomic<int> m_readyCount{0};
-    std::atomic<int> m_loadCount{0};
-    std::atomic<int> m_saveCount{0};
-    mutable std::mutex m_mutex;
-    Json m_lastSaveBody;
-    std::vector<std::jthread> m_workers;
+    // Shared weakly with accept and client worker threads.
+    std::shared_ptr<State> m_state;
     std::jthread m_thread;
 };
 
-int spawnLockHolder(const fs::path& dir, const fs::path& ready, const fs::path& release,
-                    const std::string& instanceId, pid_t& outPid) {
-    std::vector<std::string> args = {
-        NODETOOL_WRITER_LOCK_HELPER, "--hold", dir.string(), ready.string(), release.string(), instanceId,
-    };
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (auto& a : args) argv.push_back(a.data());
-    argv.push_back(nullptr);
-    return ::posix_spawn(&outPid, argv[0], nullptr, nullptr, argv.data(), environ);
+std::optional<tp::ChildProcess> spawnLockHolder(const fs::path& dir, const fs::path& ready, const fs::path& release,
+                                                const std::string& instanceId) {
+    return tp::spawnProcess({NODETOOL_WRITER_LOCK_HELPER, "--hold", tp::pathToUtf8(dir), tp::pathToUtf8(ready),
+                             tp::pathToUtf8(release), instanceId});
 }
 
 void save(const Fixture& f) {
@@ -581,10 +563,52 @@ void probe(const Fixture& f) {
     CHECK(local::probeLocalServer(closed, std::chrono::milliseconds(500)) == local::ServerProbe::NoServer);
 }
 
+template<class T>
+concept HasRequireSingleWriterField = requires(T opts) { opts.requireSingleWriter; };
+
 void schema(const Fixture& f) {
     CHECK(local::hasLocalWriteSchema(f.database));
+    // E-20: non-ASCII UTF-8 path must open cleanly in hasLocalWriteSchema.
+    {
+        const fs::path utf8Dir = f.dir / fs::path(u8"caf\u00e9-utf8");
+        fs::create_directories(utf8Dir);
+        const fs::path utf8Db = utf8Dir / "nodetool.sqlite3";
+        fs::copy_file(f.database, utf8Db, fs::copy_options::overwrite_existing);
+        CHECK(local::hasLocalWriteSchema(utf8Db));
+    }
+    // E-16: pre-left_file_json schema (20261207_000001) must be rejected before enabling local writes.
+    {
+        const fs::path legacyDb = f.dir / "legacy-no-left-file.sqlite3";
+        fs::copy_file(f.database, legacyDb, fs::copy_options::overwrite_existing);
+        sqlite3* db = nullptr;
+        CHECK(sqlite3_open(tp::pathToUtf8(legacyDb).c_str(), &db) == SQLITE_OK);
+        CHECK(sqlite3_exec(db, "drop table document_mutations", nullptr, nullptr, nullptr) == SQLITE_OK);
+        CHECK(sqlite3_exec(db,
+                           "create table document_mutations ("
+                           "id text primary key not null, "
+                           "kind text not null, "
+                           "document_id text not null, "
+                           "mutation_id text not null, "
+                           "result_updated_at text not null, "
+                           "schema_version integer not null, "
+                           "stripped_json text not null, "
+                           "created_at text not null)",
+                           nullptr, nullptr, nullptr) == SQLITE_OK);
+        sqlite3_close(db);
+        CHECK(!local::hasLocalWriteSchema(legacyDb));
+        auto opts = f.options;
+        opts.database = legacyDb;
+        auto opened = local::LocalDocuments::open(opts, grants());
+        CHECK(opened.has_value());
+        if (opened) {
+            CHECK(opened.value()->mode() == local::BackendMode::Refused);
+            CHECK(!opened.value()->holdsWriterLock());
+            auto refused = std::move(opened.value()->save(request(f, "a", f.updatedAt, "x"))).wait();
+            CHECK(!refused && refused.error().code == Errc::SchemaMismatch);
+        }
+    }
     sqlite3* db = nullptr;
-    CHECK(sqlite3_open(f.database.string().c_str(), &db) == SQLITE_OK);
+    CHECK(sqlite3_open(tp::pathToUtf8(f.database).c_str(), &db) == SQLITE_OK);
     CHECK(sqlite3_exec(db, "drop table document_mutations", nullptr, nullptr, nullptr) == SQLITE_OK);
     sqlite3_close(db);
     CHECK(!local::hasLocalWriteSchema(f.database));
@@ -620,7 +644,7 @@ void settings(const Fixture& f) {
     auto again = reopened.value()->writeCaller()("settings.toolRules", "{}", Priority::Interactive).wait();
     CHECK(again && Json::parse(text(again.value()))["alwaysAllow"] == Json::array({"web_fetch"}));
     sqlite3* raw = nullptr;
-    CHECK(sqlite3_open_v2(f.database.string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK);
+    CHECK(sqlite3_open_v2(tp::pathToUtf8(f.database).c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK);
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
     sqlite3_stmt* stmt = nullptr;
     CHECK(sqlite3_prepare_v2(db.get(),
@@ -656,6 +680,16 @@ void create(const Fixture& f) {
 }
 
 void lockContention(const Fixture& f) {
+    // E-6: production single-writer opt-out must not exist on LocalOptions, and WriteLane rejects unlocked WriterLock.
+    CHECK(!HasRequireSingleWriterField<local::LocalOptions>);
+    {
+        local::WriteLaneOptions laneOpts{f.options.writeBytecode, f.options.writeManifest, f.database,
+                                         "u1",                    f.options.writeHeapBytes, f.options.projectFolders};
+        auto unlocked = local::WriteLane::open(std::move(laneOpts), WriterLock{});
+        CHECK(!unlocked.has_value());
+        CHECK(unlocked.error().code == Errc::Invalid);
+    }
+
     // 1. In-process contention: first writer holds writer.lock; second fails cleanly.
     {
         auto first = local::LocalDocuments::open(f.options, grants());
@@ -678,22 +712,27 @@ void lockContention(const Fixture& f) {
         CHECK(!first.value()->holdsWriterLock());
     }
 
-    // 2. Cross-process contention: child holds flock -> LocalDocuments::open refuses without touching SQLite.
+    // 2. Cross-process contention: child holds OS lock -> LocalDocuments::open refuses without touching SQLite.
     {
         const fs::path ready = f.dir / "holder.ready";
         const fs::path release = f.dir / "holder.release";
-        pid_t child = -1;
-        CHECK(spawnLockHolder(f.dir, ready, release, "other-native-app", child) == 0);
+        auto child = spawnLockHolder(f.dir, ready, release, "other-native-app");
+        CHECK(child.has_value());
+        if (!child) return;
         CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
 
         auto blocked = local::LocalDocuments::open(f.options, grants());
         CHECK(!blocked.has_value());
         CHECK(blocked.error().code == Errc::Busy);
         CHECK(blocked.error().subject == "writer_locked");
+        CHECK(blocked.error().retryable);
+        CHECK(blocked.error().message.find("data folder is locked by another writer") != std::string::npos);
+#ifndef _WIN32
         CHECK(blocked.error().message.find("other-native-app") != std::string::npos);
+#endif
 
         writeFile(release, "done");
-        CHECK(waitChild(child) == 0);
+        CHECK(child->wait() == 0);
 
         // Once child releases writer.lock, local open and save succeed cleanly.
         auto after = local::LocalDocuments::open(f.options, grants());
@@ -834,6 +873,115 @@ void serverRoute(const Fixture& f) {
             CHECK(!owner->holdsWriterLock());
         }
     }
+    // 5. E-2: fallback to baseUrl/port in server.instance.json when configured port answers with another instance.
+    {
+        KeepAliveTrpcServer wrongServer{std::string(kInstanceSecret), /*validProof=*/false};
+        KeepAliveTrpcServer realServer{std::string(kInstanceSecret), /*validProof=*/true};
+        const std::string realBaseUrl = "http://127.0.0.1:" + std::to_string(realServer.port());
+        writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                            {"schema_version", "test"},
+                                            {"baseUrl", realBaseUrl},
+                                            {"port", realServer.port()}});
+
+        auto options = f.options;
+        options.localServerPort = wrongServer.port();
+        auto opened = local::LocalDocuments::open(options, grants());
+        CHECK(opened.has_value());
+        if (opened) {
+            CHECK(opened.value()->mode() == local::BackendMode::Server);
+            CHECK(!opened.value()->holdsWriterLock());
+            auto saved = std::move(opened.value()->save(request(f, "a", f.updatedAt, "fallback-edit"))).wait();
+            CHECK(saved.has_value());
+            CHECK(realServer.saveCount() == 1);
+            CHECK(wrongServer.saveCount() == 0);
+            CHECK(opened.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+        }
+    }
+
+    // 6. E-2: baseUrl discovery when localServerBaseUrl is empty and localServerPort == 0.
+    {
+        KeepAliveTrpcServer realServer{std::string(kInstanceSecret), /*validProof=*/true};
+        const std::string realBaseUrl = "http://127.0.0.1:" + std::to_string(realServer.port());
+        writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                            {"schema_version", "test"},
+                                            {"baseUrl", realBaseUrl}});
+        auto options = f.options;
+        options.localServerPort = 0;
+        options.localServerBaseUrl.clear();
+        auto opened = local::LocalDocuments::open(options, grants());
+        CHECK(opened.has_value());
+        if (opened) {
+            CHECK(opened.value()->mode() == local::BackendMode::Server);
+            CHECK(!opened.value()->holdsWriterLock());
+            CHECK(opened.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+        }
+    }
+
+    // 7. E-3: dbPath verification (server.instance.json dbPath mismatch, /ready db_path mismatch, and symlinked DB).
+    {
+        std::error_code ec;
+        const fs::path canonicalDb = fs::weakly_canonical(f.database, ec);
+        const fs::path otherDb = f.dir / "other-folder.sqlite3";
+
+        // 7a. server.instance.json dbPath points to a different SQLite file -> must NOT route to server.
+        {
+            KeepAliveTrpcServer otherServer{std::string(kInstanceSecret), /*validProof=*/true};
+            writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                                {"schema_version", "test"},
+                                                {"port", otherServer.port()},
+                                                {"dbPath", otherDb.string()}});
+            auto options = f.options;
+            options.localServerPort = otherServer.port();
+            auto opened = local::LocalDocuments::open(options, grants());
+            CHECK(opened.has_value());
+            if (opened) {
+                CHECK(opened.value()->mode() == local::BackendMode::Local);
+                CHECK(opened.value()->holdsWriterLock());
+                CHECK(opened.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+            }
+        }
+
+        // 7b. /ready JSON body "db_path" points to a different SQLite file -> must NOT route to server.
+        {
+            KeepAliveTrpcServer otherReadyServer{std::string(kInstanceSecret), /*validProof=*/true, otherDb.string()};
+            writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                                {"schema_version", "test"},
+                                                {"port", otherReadyServer.port()}});
+            auto options = f.options;
+            options.localServerPort = otherReadyServer.port();
+            auto opened = local::LocalDocuments::open(options, grants());
+            CHECK(opened.has_value());
+            if (opened) {
+                CHECK(opened.value()->mode() == local::BackendMode::Local);
+                CHECK(opened.value()->holdsWriterLock());
+                CHECK(opened.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+            }
+        }
+
+        // 7c. Matching canonical dbPath via symlinked DB path resolves server.instance.json from canonical parent dir!
+        {
+            KeepAliveTrpcServer realServer{std::string(kInstanceSecret), /*validProof=*/true, canonicalDb.string()};
+            writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                                {"schema_version", "test"},
+                                                {"port", realServer.port()},
+                                                {"dbPath", canonicalDb.string()}});
+            const fs::path aliasDir = f.dir / "symlink-view";
+            fs::create_directories(aliasDir);
+            const fs::path linkedDb = aliasDir / "linked.sqlite3";
+            fs::create_symlink(f.database, linkedDb, ec);
+            CHECK(!ec);
+            auto options = f.options;
+            options.database = linkedDb;
+            options.localServerPort = 0;
+            auto opened = local::LocalDocuments::open(options, grants());
+            CHECK(opened.has_value());
+            if (opened) {
+                CHECK(opened.value()->mode() == local::BackendMode::Server);
+                CHECK(!opened.value()->holdsWriterLock());
+                CHECK(opened.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+            }
+        }
+    }
 }
 
 void staleInstance(const Fixture& f) {
@@ -873,6 +1021,7 @@ void staleInstance(const Fixture& f) {
 } // namespace
 
 int main(int argc, char** argv) try {
+    const tp::WsaGuard wsa;
     const std::string which = argc > 1 ? argv[1] : "save";
     const Fixture f = makeFixture(which);
     if (which == "save") save(f);

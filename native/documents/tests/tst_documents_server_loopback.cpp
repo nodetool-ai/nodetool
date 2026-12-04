@@ -3,28 +3,20 @@
 #include <nodetool/documents/server.h>
 
 #include "identity_write.h"
+#include "test_platform.h"
 
 #include <nlohmann/json.hpp>
-
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <stop_token>
@@ -36,6 +28,7 @@
 
 using namespace nodetool;
 using namespace nodetool::documents;
+namespace tp = nodetool::documents::test_platform;
 using Json = nlohmann::json;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(#x); } while (false)
 
@@ -189,245 +182,258 @@ Answer route(std::string_view method, std::string_view path, const Json& input) 
     return {404, "{}"};
 }
 
-// RAII socket descriptor for the test loopback server.
-class ScopedFd {
-public:
-    explicit ScopedFd(int fd = -1) noexcept : m_fd(fd) {}
-    ~ScopedFd() { reset(); }
-    ScopedFd(const ScopedFd&) = delete;
-    ScopedFd& operator=(const ScopedFd&) = delete;
-    ScopedFd(ScopedFd&& other) noexcept : m_fd(std::exchange(other.m_fd, -1)) {}
-    ScopedFd& operator=(ScopedFd&& other) noexcept {
-        if (this != &other) {
-            reset();
-            m_fd = std::exchange(other.m_fd, -1);
-        }
-        return *this;
-    }
-    int get() const noexcept { return m_fd; }
-    void reset() noexcept {
-        if (m_fd >= 0) {
-#ifdef _WIN32
-            ::closesocket(m_fd);
-#else
-            ::close(m_fd);
-#endif
-            m_fd = -1;
-        }
-    }
-
-private:
-    int m_fd = -1;
-};
-
 // Thread-safe portable loopback HTTP/1.1 test server.
-// Owns its listening socket, accept thread, and per-connection worker threads;
-// destructor stops accept loop and joins every thread before returning.
+// Worker threads capture weak_ptr<State> (never raw `this`) per native/AGENTS.md rule 12;
+// destructor stops accept loop and joins every thread before releasing State.
 class RouterServer {
 public:
-    explicit RouterServer(std::string instanceSecret = {}) : m_secret(std::move(instanceSecret)) {
-        m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
-        if (m_listen.get() < 0) throw std::runtime_error("LOOPBACK_UNAVAILABLE");
+    // Thread-safe shared state backing RouterServer and its accept/client worker threads.
+    // Shared ownership is required because worker threads lock weak_ptr<State> before accessing
+    // the listening socket, stop flag, or recorded request counters.
+    struct State {
+        State(std::string instanceSecret, bool closeAfterReadyFlag)
+            : secret(std::move(instanceSecret)), closeAfterReady(closeAfterReadyFlag) {}
+
+        const std::string secret;
+        const bool closeAfterReady = false;
+        tp::ScopedSocket listen;
+        std::uint16_t port = 0;
+        std::atomic<bool> stop{false};
+        mutable std::mutex mutex;
+        Json last = Json::object();        // guarded by mutex
+        int posts = 0;                     // guarded by mutex
+        int gets = 0;                      // guarded by mutex
+        int sameConnProofPosts = 0;        // guarded by mutex
+        int sameConnProofGets = 0;         // guarded by mutex
+        int accepted = 0;                  // guarded by mutex
+        bool sawAuthOnReady = false;       // guarded by mutex
+        std::string lastPostAuth;          // guarded by mutex
+        std::vector<std::jthread> workers; // guarded by mutex
+
+        static bool recvSome(tp::SocketHandle fd, std::string& buf, const std::atomic<bool>& stopFlag) {
+            while (!stopFlag.load(std::memory_order_acquire)) {
+                const int rc = tp::pollReadable(fd, 20);
+                if (rc == 0) continue;
+                if (rc < 0) return false;
+                char tmp[8192];
+                const auto n = tp::recvChunk(fd, tmp, sizeof(tmp));
+                if (n <= 0) return false;
+                buf.append(tmp, static_cast<std::size_t>(n));
+                return true;
+            }
+            return false;
+        }
+
+        static void acceptLoop(std::weak_ptr<State> weakState) {
+            for (;;) {
+                auto state = weakState.lock();
+                if (!state || state->stop.load(std::memory_order_acquire)) return;
+                const int rc = tp::pollReadable(state->listen.get(), 20);
+                if (rc <= 0) continue;
+                tp::ScopedSocket client(::accept(state->listen.get(), nullptr, nullptr));
+                if (!client.valid()) continue;
+                tp::configureSocketNoSigpipe(client.get());
+                std::lock_guard lock(state->mutex);
+                if (state->stop.load(std::memory_order_acquire)) return;
+                ++state->accepted;
+                state->workers.emplace_back([weakState, fd = std::move(client)](std::stop_token) mutable {
+                    if (auto live = weakState.lock()) {
+                        live->handleClient(std::move(fd));
+                    }
+                });
+            }
+        }
+
+        void handleClient(tp::ScopedSocket client) {
+            std::string buffer;
+            bool provedOnConnection = false;
+            while (!stop.load(std::memory_order_acquire)) {
+                auto end = buffer.find("\r\n\r\n");
+                while (end == std::string::npos) {
+                    if (!recvSome(client.get(), buffer, stop)) return;
+                    end = buffer.find("\r\n\r\n");
+                }
+                const std::string head = buffer.substr(0, end);
+                const std::size_t lineEnd = head.find("\r\n");
+                const std::string requestLine = trimAscii(head.substr(0, lineEnd));
+                const auto sp1 = requestLine.find(' ');
+                const auto sp2 = sp1 == std::string::npos ? std::string::npos : requestLine.find(' ', sp1 + 1);
+                const std::string method = sp1 == std::string::npos ? std::string{} : requestLine.substr(0, sp1);
+                const std::string target = (sp1 == std::string::npos || sp2 == std::string::npos)
+                                               ? std::string{}
+                                               : requestLine.substr(sp1 + 1, sp2 - sp1 - 1);
+
+                std::size_t contentLength = 0;
+                std::string nonce;
+                std::string authorization;
+                if (lineEnd != std::string::npos) {
+                    std::size_t pos = lineEnd + 2;
+                    while (pos < head.size()) {
+                        const auto next = head.find("\r\n", pos);
+                        const std::string_view line = std::string_view(head).substr(
+                            pos, next == std::string::npos ? std::string::npos : next - pos);
+                        if (const auto colon = line.find(':'); colon != std::string_view::npos) {
+                            const std::string name = toLowerAscii(trimAscii(line.substr(0, colon)));
+                            const std::string val = trimAscii(line.substr(colon + 1));
+                            if (name == "content-length") {
+                                std::size_t parsed = 0;
+                                const auto res = std::from_chars(val.data(), val.data() + val.size(), parsed);
+                                if (res.ec == std::errc{}) contentLength = parsed;
+                            } else if (name == "x-nodetool-instance-nonce") {
+                                nonce = val;
+                            } else if (name == "authorization") {
+                                authorization = val;
+                            }
+                        }
+                        if (next == std::string::npos) break;
+                        pos = next + 2;
+                    }
+                }
+
+                while (buffer.size() < end + 4 + contentLength) {
+                    if (!recvSome(client.get(), buffer, stop)) return;
+                }
+                const std::string body = buffer.substr(end + 4, contentLength);
+                buffer.erase(0, end + 4 + contentLength);
+
+                const std::string path = pathOfTarget(target);
+                if (method == "GET" && path == "/ready") {
+                    if (!authorization.empty()) {
+                        std::lock_guard lock(mutex);
+                        sawAuthOnReady = true;
+                    }
+                    std::string extra;
+                    if (!secret.empty() && !nonce.empty()) {
+                        const std::string proof = server::internal::hmacSha256Hex(secret, nonce);
+                        extra = "x-nodetool-instance-proof: " + proof + "\r\n";
+                        provedOnConnection = true;
+                    }
+                    const std::string payload = R"({"status":"ok"})";
+                    const std::string resp =
+                        "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: application/json\r\n" + extra +
+                        "Content-Length: " + std::to_string(payload.size()) + "\r\n\r\n" + payload;
+                    if (!tp::sendAll(client.get(), resp)) return;
+                    if (closeAfterReady) {
+                        client.reset();
+                        return;
+                    }
+                    continue;
+                }
+
+                Json input = Json::object();
+                if (method == "POST") {
+                    const Json parsed = Json::parse(body, nullptr, false);
+                    if (!parsed.is_discarded() && parsed.is_object()) input = parsed;
+                    std::lock_guard lock(mutex);
+                    last = input;
+                    lastPostAuth = authorization;
+                    ++posts;
+                    if (provedOnConnection) ++sameConnProofPosts;
+                } else {
+                    const std::string rawInput = queryParam(target, "input");
+                    const Json parsed = Json::parse(rawInput, nullptr, false);
+                    if (!parsed.is_discarded() && parsed.is_object()) input = parsed;
+                    std::lock_guard lock(mutex);
+                    last = input;
+                    ++gets;
+                    if (provedOnConnection) ++sameConnProofGets;
+                }
+                const Answer answer = route(method, path, input);
+                const std::string resp =
+                    "HTTP/1.1 " + std::to_string(answer.status) +
+                    " Answer\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " +
+                    std::to_string(answer.body.size()) + "\r\n\r\n" + answer.body;
+                (void)tp::sendAll(client.get(), resp);
+                return;
+            }
+        }
+    };
+
+    explicit RouterServer(std::string instanceSecret = {}, bool closeAfterReady = false)
+        : m_state(std::make_shared<State>(std::move(instanceSecret), closeAfterReady)) {
+        m_state->listen = tp::ScopedSocket(::socket(AF_INET, SOCK_STREAM, 0));
+        if (!m_state->listen.valid()) throw std::runtime_error("LOOPBACK_UNAVAILABLE");
         int one = 1;
-        ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+        (void)::setsockopt(m_state->listen.get(), SOL_SOCKET, SO_REUSEADDR,
+                           reinterpret_cast<const char*>(&one), sizeof(one));
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        if (::bind(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
-            ::listen(m_listen.get(), 32) != 0) {
+        if (::bind(m_state->listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0 ||
+            ::listen(m_state->listen.get(), 32) != 0) {
             throw std::runtime_error("LOOPBACK_UNAVAILABLE");
         }
         socklen_t len = sizeof(addr);
-        if (::getsockname(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
+        if (::getsockname(m_state->listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
             throw std::runtime_error("LOOPBACK_UNAVAILABLE");
         }
-        m_port = ntohs(addr.sin_port);
-        m_accept = std::jthread([this](std::stop_token) { acceptLoop(); });
+        m_state->port = ntohs(addr.sin_port);
+        std::weak_ptr<State> weakState = m_state;
+        m_accept = std::jthread([weakState](std::stop_token) { State::acceptLoop(weakState); });
     }
 
     RouterServer(const RouterServer&) = delete;
     RouterServer& operator=(const RouterServer&) = delete;
 
     ~RouterServer() {
-        m_stop.store(true);
+        m_state->stop.store(true, std::memory_order_release);
         if (m_accept.joinable()) m_accept.join();
-        m_listen.reset();
+        m_state->listen.reset();
         std::vector<std::jthread> workers;
         {
-            std::lock_guard lock(m_mutex);
-            workers.swap(m_workers);
+            std::lock_guard lock(m_state->mutex);
+            workers.swap(m_state->workers);
         }
         for (auto& w : workers) {
             if (w.joinable()) w.join();
         }
     }
 
-    std::string base() const { return "http://127.0.0.1:" + std::to_string(m_port); }
+    std::string base() const { return "http://127.0.0.1:" + std::to_string(m_state->port); }
 
     Json last() const {
-        std::lock_guard lock(m_mutex);
-        return m_last;
+        std::lock_guard lock(m_state->mutex);
+        return m_state->last;
     }
 
     int postCount() const {
-        std::lock_guard lock(m_mutex);
-        return m_posts;
+        std::lock_guard lock(m_state->mutex);
+        return m_state->posts;
+    }
+
+    int getCount() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->gets;
     }
 
     int sameConnProofPosts() const {
-        std::lock_guard lock(m_mutex);
-        return m_sameConnProofPosts;
+        std::lock_guard lock(m_state->mutex);
+        return m_state->sameConnProofPosts;
+    }
+
+    int sameConnProofGets() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->sameConnProofGets;
+    }
+
+    int acceptedCount() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->accepted;
+    }
+
+    bool sawAuthOnReady() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->sawAuthOnReady;
+    }
+
+    std::string lastPostAuth() const {
+        std::lock_guard lock(m_state->mutex);
+        return m_state->lastPostAuth;
     }
 
 private:
-#ifdef MSG_NOSIGNAL
-    static constexpr int kSendFlags = MSG_NOSIGNAL;
-#else
-    static constexpr int kSendFlags = 0;
-#endif
-
-    static bool sendAll(int fd, std::string_view data) {
-        std::size_t off = 0;
-        while (off < data.size()) {
-            const auto n = ::send(fd, data.data() + off, data.size() - off, kSendFlags);
-            if (n <= 0) return false;
-            off += static_cast<std::size_t>(n);
-        }
-        return true;
-    }
-
-    static bool recvSome(int fd, std::string& buf, const std::atomic<bool>& stop) {
-        while (!stop.load()) {
-            pollfd p{fd, POLLIN, 0};
-            const int rc = ::poll(&p, 1, 20);
-            if (rc == 0) continue;
-            if (rc < 0) return false;
-            char tmp[8192];
-            const auto n = ::recv(fd, tmp, sizeof(tmp), 0);
-            if (n <= 0) return false;
-            buf.append(tmp, static_cast<std::size_t>(n));
-            return true;
-        }
-        return false;
-    }
-
-    void acceptLoop() {
-        while (!m_stop.load()) {
-            pollfd p{m_listen.get(), POLLIN, 0};
-            const int rc = ::poll(&p, 1, 20);
-            if (rc <= 0) continue;
-            ScopedFd client(::accept(m_listen.get(), nullptr, nullptr));
-            if (client.get() < 0) continue;
-#ifdef SO_NOSIGPIPE
-            int one = 1;
-            ::setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
-#endif
-            std::lock_guard lock(m_mutex);
-            m_workers.emplace_back([this, fd = std::move(client)](std::stop_token) mutable {
-                handleClient(std::move(fd));
-            });
-        }
-    }
-
-    void handleClient(ScopedFd client) {
-        std::string buffer;
-        bool provedOnConnection = false;
-        while (!m_stop.load()) {
-            auto end = buffer.find("\r\n\r\n");
-            while (end == std::string::npos) {
-                if (!recvSome(client.get(), buffer, m_stop)) return;
-                end = buffer.find("\r\n\r\n");
-            }
-            const std::string head = buffer.substr(0, end);
-            std::size_t lineEnd = head.find("\r\n");
-            const std::string requestLine = trimAscii(head.substr(0, lineEnd));
-            const auto sp1 = requestLine.find(' ');
-            const auto sp2 = sp1 == std::string::npos ? std::string::npos : requestLine.find(' ', sp1 + 1);
-            const std::string method = sp1 == std::string::npos ? std::string{} : requestLine.substr(0, sp1);
-            const std::string target = (sp1 == std::string::npos || sp2 == std::string::npos)
-                                           ? std::string{}
-                                           : requestLine.substr(sp1 + 1, sp2 - sp1 - 1);
-
-            std::size_t contentLength = 0;
-            std::string nonce;
-            if (lineEnd != std::string::npos) {
-                std::size_t pos = lineEnd + 2;
-                while (pos < head.size()) {
-                    const auto next = head.find("\r\n", pos);
-                    const std::string_view line =
-                        std::string_view(head).substr(pos, next == std::string::npos ? std::string::npos : next - pos);
-                    if (const auto colon = line.find(':'); colon != std::string_view::npos) {
-                        const std::string name = toLowerAscii(trimAscii(line.substr(0, colon)));
-                        const std::string val = trimAscii(line.substr(colon + 1));
-                        if (name == "content-length") {
-                            std::size_t parsed = 0;
-                            const auto res = std::from_chars(val.data(), val.data() + val.size(), parsed);
-                            if (res.ec == std::errc{}) contentLength = parsed;
-                        } else if (name == "x-nodetool-instance-nonce") {
-                            nonce = val;
-                        }
-                    }
-                    if (next == std::string::npos) break;
-                    pos = next + 2;
-                }
-            }
-
-            while (buffer.size() < end + 4 + contentLength) {
-                if (!recvSome(client.get(), buffer, m_stop)) return;
-            }
-            const std::string body = buffer.substr(end + 4, contentLength);
-            buffer.erase(0, end + 4 + contentLength);
-
-            const std::string path = pathOfTarget(target);
-            if (method == "GET" && path == "/ready") {
-                std::string extra;
-                if (!m_secret.empty() && !nonce.empty()) {
-                    const std::string proof = server::internal::hmacSha256Hex(m_secret, nonce);
-                    extra = "x-nodetool-instance-proof: " + proof + "\r\n";
-                    provedOnConnection = true;
-                }
-                const std::string payload = R"({"status":"ok"})";
-                const std::string resp =
-                    "HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Type: application/json\r\n" + extra +
-                    "Content-Length: " + std::to_string(payload.size()) + "\r\n\r\n" + payload;
-                if (!sendAll(client.get(), resp)) return;
-                continue;
-            }
-
-            Json input = Json::object();
-            if (method == "POST") {
-                const Json parsed = Json::parse(body, nullptr, false);
-                if (!parsed.is_discarded() && parsed.is_object()) input = parsed;
-                std::lock_guard lock(m_mutex);
-                m_last = input;
-                ++m_posts;
-                if (provedOnConnection) ++m_sameConnProofPosts;
-            } else {
-                const std::string rawInput = queryParam(target, "input");
-                const Json parsed = Json::parse(rawInput, nullptr, false);
-                if (!parsed.is_discarded() && parsed.is_object()) input = parsed;
-                std::lock_guard lock(m_mutex);
-                m_last = input;
-            }
-            const Answer answer = route(method, path, input);
-            const std::string resp =
-                "HTTP/1.1 " + std::to_string(answer.status) +
-                " Answer\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " +
-                std::to_string(answer.body.size()) + "\r\n\r\n" + answer.body;
-            (void)sendAll(client.get(), resp);
-            return;
-        }
-    }
-
-    const std::string m_secret;
-    ScopedFd m_listen;
-    std::uint16_t m_port = 0;
-    std::atomic<bool> m_stop{false};
-    mutable std::mutex m_mutex;
-    Json m_last = Json::object(); // guarded by m_mutex
-    int m_posts = 0;              // guarded by m_mutex
-    int m_sameConnProofPosts = 0; // guarded by m_mutex
-    std::vector<std::jthread> m_workers; // guarded by m_mutex
+    // Shared weakly with accept and per-connection worker threads.
+    std::shared_ptr<State> m_state;
     std::jthread m_accept;
 };
 
@@ -481,11 +487,112 @@ void run(const std::string& name) {
         return;
     }
 
-    const bool useIdentity = (name == "identity" || name == "identity-wrong");
-    RouterServer router(name == "identity" ? std::string(kSecret) : std::string("wrong-secret"));
+    if (name == "transport-reentrant") {
+        // E-10 / N-14: reply invoked after shutdown must NOT hold m_state->mutex (no re-entrant deadlock).
+        auto transport = server::makeTransport(1);
+        CHECK(transport->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) ==
+              ShutdownStatus::Complete);
+        bool reentered = false;
+        transport->send(
+            server::Request{"http://127.0.0.1:1/trpc/timeline.get", {}, Priority::Interactive, false, false, {}},
+            [&](Result<server::Response> res) {
+                CHECK(!res && res.error().code == Errc::Cancelled);
+                // Re-entering transport->watchSession acquires m_state->mutex; deadlocks if held during reply.
+                transport->watchSession([] { return false; }, {});
+                reentered = true;
+            },
+            {});
+        CHECK(reentered);
+        return;
+    }
+
+    if (name == "transport-watcher") {
+        // E-11 / N-15 Subcase A: calling shutdown() from expired() on the watcher thread must not self-join deadlock.
+        {
+            std::shared_ptr<server::Transport> transport = server::makeTransport(1);
+            std::mutex m;
+            std::condition_variable cv;
+            bool finished = false;
+            ShutdownStatus selfStatus = ShutdownStatus::TimedOut;
+            std::weak_ptr<server::Transport> weak = transport;
+            transport->watchSession(
+                [] { return true; },
+                [weak, &m, &cv, &finished, &selfStatus] {
+                    if (auto live = weak.lock()) {
+                        selfStatus = live->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+                    }
+                    {
+                        std::lock_guard lock(m);
+                        finished = true;
+                    }
+                    cv.notify_all();
+                });
+            {
+                std::unique_lock lock(m);
+                CHECK(cv.wait_for(lock, std::chrono::seconds(2), [&] { return finished; }));
+            }
+            CHECK(selfStatus == ShutdownStatus::Complete);
+            CHECK(transport->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+                  ShutdownStatus::Complete);
+        }
+        // E-11 / N-15 Subcase B: blocked signedOut callback must not push shutdown() past deadline.
+        {
+            struct Latch {
+                std::mutex m;
+                std::condition_variable cv;
+                bool entered = false;
+                bool release = false;
+            };
+            auto latch = std::make_shared<Latch>();
+            auto transport = server::makeTransport(1);
+            transport->watchSession(
+                [latch] {
+                    std::unique_lock lock(latch->m);
+                    latch->entered = true;
+                    latch->cv.notify_all();
+                    latch->cv.wait(lock, [&] { return latch->release; });
+                    return false;
+                },
+                {});
+            {
+                std::unique_lock lock(latch->m);
+                CHECK(latch->cv.wait_for(lock, std::chrono::seconds(2), [&] { return latch->entered; }));
+            }
+            // Fallback releaser ensures even a buggy unconditional join eventually exits cleanly in red runs.
+            std::jthread fallback([latch](std::stop_token) {
+                std::unique_lock lock(latch->m);
+                if (!latch->cv.wait_for(lock, std::chrono::milliseconds(600), [&] { return latch->release; })) {
+                    latch->release = true;
+                    latch->cv.notify_all();
+                }
+            });
+            const auto start = std::chrono::steady_clock::now();
+            const auto status = transport->shutdown(start + std::chrono::milliseconds(80));
+            const auto elapsedMs =
+                std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+            {
+                std::lock_guard lock(latch->m);
+                latch->release = true;
+            }
+            latch->cv.notify_all();
+            CHECK(status == ShutdownStatus::TimedOut);
+            CHECK(elapsedMs < 400);
+            CHECK(transport->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) ==
+                  ShutdownStatus::Complete);
+        }
+        return;
+    }
+
+    const bool useIdentity =
+        (name == "identity" || name == "identity-wrong" || name == "identity-close");
+    RouterServer router(name == "identity-wrong" ? std::string("wrong-secret") : std::string(kSecret),
+                        /*closeAfterReady=*/name == "identity-close");
     server::ServerOptions options;
     options.baseUrl = router.base();
-    if (useIdentity) options.expectedInstance = std::string(kSecret);
+    if (useIdentity) {
+        options.expectedInstance = std::string(kSecret);
+        options.token = "secret-bearer-token";
+    }
     DocumentGrants grants;
     grants.ownerId = "u1";
     grants.readDocuments = grants.writeDocuments = {DocumentKind::Timeline};
@@ -559,6 +666,22 @@ void run(const std::string& name) {
         auto deniedSave =
             docs->save({DocumentKind::Workflow, "w1", std::string(kMutation), {"r0", 0}, jsonBytes("{}"), {}}).wait();
         CHECK(!deniedSave && deniedSave.error().code == Errc::NotGranted);
+
+        // E-13: write-only grant must permit load() just like LocalDocuments does.
+        server::ServerOptions woOpts;
+        woOpts.baseUrl = router.base();
+        DocumentGrants woGrants;
+        woGrants.ownerId = "u1";
+        woGrants.readDocuments = {};
+        woGrants.writeDocuments = {DocumentKind::Timeline};
+        auto woOpened = server::open(std::move(woOpts), woGrants);
+        CHECK(woOpened);
+        auto woDocs = std::move(woOpened).value();
+        auto woLoaded = woDocs->load(DocumentKind::Timeline, "t").wait();
+        CHECK(woLoaded.has_value());
+        auto woDenied = woDocs->load(DocumentKind::Workflow, "w1").wait();
+        CHECK(!woDenied && woDenied.error().code == Errc::NotGranted);
+        CHECK(woDocs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
     } else if (name == "identity") {
         // RFC 4231 Test Case 2: HMAC-SHA256("Jefe", "what do ya want for nothing?")
         CHECK(server::internal::hmacSha256Hex("Jefe", "what do ya want for nothing?") ==
@@ -567,10 +690,32 @@ void run(const std::string& name) {
         CHECK(result && result.value().revision.updatedAt == "2026-12-03T10:00:03.000Z");
         CHECK(router.postCount() == 1);
         CHECK(router.sameConnProofPosts() == 1);
+        // E-4: bearer token must NOT be sent on /ready, and MUST be sent on POST after proof.
+        CHECK(!router.sawAuthOnReady());
+        CHECK(router.lastPostAuth() == "Bearer secret-bearer-token");
+        // E-14: load() also verifies instance identity on the same keep-alive connection.
+        auto loaded = docs->load(DocumentKind::Timeline, "t").wait();
+        CHECK(loaded.has_value());
+        CHECK(router.getCount() == 1);
+        CHECK(router.sameConnProofGets() == 1);
+        CHECK(!router.sawAuthOnReady());
     } else if (name == "identity-wrong") {
         auto result = save("t", kMutation, "r0");
         CHECK(!result && result.error().code == Errc::WrongServer);
         CHECK(router.postCount() == 0);
+        CHECK(!router.sawAuthOnReady());
+        // E-14: load() against a wrong-instance server must fail with WrongServer without sending GET /trpc.
+        auto loaded = docs->load(DocumentKind::Timeline, "t").wait();
+        CHECK(!loaded && loaded.error().code == Errc::WrongServer);
+        CHECK(router.getCount() == 0);
+        CHECK(!router.sawAuthOnReady());
+    } else if (name == "identity-close") {
+        // E-4 / N-6: if connection closes between /ready and POST, POST MUST fail without opening a second socket!
+        auto result = save("t", kMutation, "r0");
+        CHECK(!result && result.error().code == Errc::Offline);
+        CHECK(router.acceptedCount() == 1);
+        CHECK(router.postCount() == 0);
+        CHECK(!router.sawAuthOnReady());
     } else {
         throw std::runtime_error("unknown case");
     }
@@ -580,6 +725,7 @@ void run(const std::string& name) {
 } // namespace
 
 int main(int argc, char** argv) {
+    const tp::WsaGuard wsa;
     try {
         CHECK(argc == 2);
         run(argv[1]);

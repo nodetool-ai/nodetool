@@ -18,6 +18,7 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -167,18 +168,27 @@ void WriterLock::release() noexcept {
     const NativeHandle handle = std::exchange(m_handle, kInvalidHandle);
     m_path.clear();
 #ifdef _WIN32
-    LARGE_INTEGER zero{};
-    if (::SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN)) {
-        (void)::SetEndOfFile(handle);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (::GetFileInformationByHandle(handle, &info) &&
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) == 0 &&
+        ::GetFileType(handle) == FILE_TYPE_DISK) {
+        LARGE_INTEGER zero{};
+        if (::SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN)) {
+            (void)::SetEndOfFile(handle);
+        }
     }
     OVERLAPPED overlapped{};
     (void)::UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &overlapped);
     (void)::CloseHandle(handle);
 #else
+    struct stat st{};
+    if (::fstat(handle, &st) == 0 && S_ISREG(st.st_mode)) {
+        int rc = 0;
+        do {
+            rc = ::ftruncate(handle, 0);
+        } while (rc != 0 && errno == EINTR);
+    }
     int rc = 0;
-    do {
-        rc = ::ftruncate(handle, 0);
-    } while (rc != 0 && errno == EINTR);
     do {
         rc = ::flock(handle, LOCK_UN);
     } while (rc != 0 && errno == EINTR);
@@ -200,11 +210,24 @@ Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std
 #ifdef _WIN32
     ScopedHandle handle(::CreateFileW(lockPath.c_str(), GENERIC_READ | GENERIC_WRITE,
                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
-                                      FILE_ATTRIBUTE_NORMAL, nullptr));
+                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
     if (handle.get() == INVALID_HANDLE_VALUE || handle.get() == nullptr) {
         const DWORD err = ::GetLastError();
         return Error{Errc::Internal,
                      "cannot open writer.lock: " + std::error_code(static_cast<int>(err), std::system_category()).message(),
+                     "writer_locked"};
+    }
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!::GetFileInformationByHandle(handle.get(), &info)) {
+        const DWORD err = ::GetLastError();
+        return Error{Errc::Internal,
+                     "failed to inspect writer.lock: " +
+                         std::error_code(static_cast<int>(err), std::system_category()).message(),
+                     "writer_locked"};
+    }
+    if ((info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0 ||
+        ::GetFileType(handle.get()) != FILE_TYPE_DISK) {
+        return Error{Errc::Invalid, "refusing to open writer.lock symlink, reparse point, or non-regular file",
                      "writer_locked"};
     }
     OVERLAPPED overlapped{};
@@ -222,12 +245,25 @@ Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std
     writeLockMetadata(handle.get(), buildLockMetadata(instanceId));
     return WriterLock(handle.release(), std::move(lockPath));
 #else
-    ScopedFd fd(::open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
+    ScopedFd fd(::open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
     if (fd.get() < 0) {
         const int err = errno;
+        if (err == ELOOP) {
+            return Error{Errc::Invalid, "refusing to open writer.lock symlink", "writer_locked"};
+        }
         return Error{Errc::Internal,
                      "cannot open writer.lock: " + std::error_code(err, std::generic_category()).message(),
                      "writer_locked"};
+    }
+    struct stat st{};
+    if (::fstat(fd.get(), &st) != 0) {
+        const int err = errno;
+        return Error{Errc::Internal,
+                     "failed to inspect writer.lock: " + std::error_code(err, std::generic_category()).message(),
+                     "writer_locked"};
+    }
+    if (!S_ISREG(st.st_mode)) {
+        return Error{Errc::Invalid, "writer.lock is not a regular file", "writer_locked"};
     }
     int rc = 0;
     do {

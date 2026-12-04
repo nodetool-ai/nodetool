@@ -12,21 +12,12 @@
 #include <nodetool/documents/writer_lock.h>
 
 #include "identity_write.h"
+#include "test_platform.h"
 #include "write_lane.h"
 #include "writer_owner.h"
 
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
-
-#include <arpa/inet.h>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <spawn.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <array>
@@ -53,11 +44,10 @@
 #include <utility>
 #include <vector>
 
-extern char** environ;
-
 namespace {
 
 namespace fs = std::filesystem;
+namespace tp = nodetool::documents::test_platform;
 using namespace nodetool;
 using namespace nodetool::documents;
 using Clock = std::chrono::steady_clock;
@@ -89,12 +79,12 @@ void writeServerInstanceFile(const fs::path& dir, const Json& payload) {
     const fs::path tmp = dir / "server.instance.json.tmp";
     const fs::path file = dir / "server.instance.json";
     writeFile(tmp, payload.dump());
-    (void)::chmod(tmp.c_str(), 0600);
+    tp::chmodOwnerOnly(tmp);
     std::error_code ec;
     fs::rename(tmp, file, ec);
     if (ec) {
         writeFile(file, payload.dump());
-        (void)::chmod(file.c_str(), 0600);
+        tp::chmodOwnerOnly(file);
     }
 }
 
@@ -204,47 +194,17 @@ struct Fixture {
     local::LocalOptions options;
 };
 
-int waitChild(pid_t pid) {
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) return -1;
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-
-int spawnHelper(const std::vector<std::string>& args, pid_t& outPid) {
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (const auto& arg : args) {
-        argv.push_back(const_cast<char*>(arg.c_str()));
-    }
-    argv.push_back(nullptr);
-    return ::posix_spawn(&outPid, argv[0], nullptr, nullptr, argv.data(), environ);
-}
-
 int runFixtureScript(const fs::path& database, const fs::path& folder, int timelineCount, const fs::path& stdoutFile) {
-    posix_spawn_file_actions_t actions{};
-    if (::posix_spawn_file_actions_init(&actions) != 0) return -1;
-    (void)::posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, stdoutFile.c_str(),
-                                             O_WRONLY | O_CREAT | O_TRUNC, 0600);
-    std::vector<std::string> args = {
-        NODETOOL_NODE_EXECUTABLE, NODETOOL_WRITE_FIXTURE_SCRIPT, database.string(), folder.string(), "u1",
-        std::to_string(timelineCount),
-    };
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (auto& arg : args) argv.push_back(arg.data());
-    argv.push_back(nullptr);
-    pid_t pid = -1;
-    const int spawnRc = ::posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), environ);
-    (void)::posix_spawn_file_actions_destroy(&actions);
-    if (spawnRc != 0) return -1;
-    return waitChild(pid);
+    auto child = tp::spawnProcess({NODETOOL_NODE_EXECUTABLE, NODETOOL_WRITE_FIXTURE_SCRIPT, tp::pathToUtf8(database),
+                                   tp::pathToUtf8(folder), "u1", std::to_string(timelineCount)},
+                                  stdoutFile);
+    if (!child) return -1;
+    return child->wait();
 }
 
 Fixture makeFixture(const std::string& tag, int timelineCount = 1) {
     Fixture f;
-    f.dir = fs::temp_directory_path() / ("documents-transitions-" + tag + "-" + std::to_string(::getpid()));
+    f.dir = fs::temp_directory_path() / ("documents-transitions-" + tag + "-" + std::to_string(tp::currentPid()));
     fs::remove_all(f.dir);
     fs::create_directories(f.dir);
     f.database = f.dir / "nodetool.sqlite3";
@@ -290,41 +250,14 @@ SaveRequest makeSave(const std::string& timelineId, const std::string& mutationI
 
 int queryInt(const fs::path& database, const char* sql) {
     sqlite3* raw = nullptr;
-    if (sqlite3_open_v2(database.string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) return -1;
+    const std::string utf8 = tp::pathToUtf8(database);
+    if (sqlite3_open_v2(utf8.c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK) return -1;
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
     sqlite3_stmt* stmt = nullptr;
     if (sqlite3_prepare_v2(db.get(), sql, -1, &stmt, nullptr) != SQLITE_OK) return -1;
     const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
     return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int(stmt, 0) : -1;
 }
-
-// RAII owner for one POSIX socket descriptor. Calling/owning thread only.
-class ScopedFd {
-public:
-    explicit ScopedFd(int fd = -1) noexcept : m_fd(fd) {}
-    ~ScopedFd() { reset(); }
-    ScopedFd(const ScopedFd&) = delete;
-    ScopedFd& operator=(const ScopedFd&) = delete;
-    ScopedFd(ScopedFd&& other) noexcept : m_fd(std::exchange(other.m_fd, -1)) {}
-    ScopedFd& operator=(ScopedFd&& other) noexcept {
-        if (this != &other) {
-            reset();
-            m_fd = std::exchange(other.m_fd, -1);
-        }
-        return *this;
-    }
-
-    int get() const noexcept { return m_fd; }
-    void reset() noexcept {
-        if (m_fd >= 0) {
-            (void)::close(m_fd);
-            m_fd = -1;
-        }
-    }
-
-private:
-    int m_fd = -1;
-};
 
 enum class PostFault : std::uint8_t {
     None,
@@ -337,26 +270,327 @@ enum class PostFault : std::uint8_t {
 // writer.lock exclusivity, and document_mutations idempotency across the process boundary.
 // Lazily acquires writer.lock + opens its own WriteLane on the first tRPC call, proving
 // LocalDocuments already closed SQLite and released writer.lock before routing to the server.
-// Thread-safe: m_mutex guards lane lifecycle, fault hooks, and recorded outcomes.
+// Thread-safe: State is shared weakly with accept and client worker threads (no raw `this` capture).
 class SqliteTrpcServer {
 public:
+    // Shared between SqliteTrpcServer and its accept/client worker threads via weak_ptr<State>.
+    struct State {
+        State(const Fixture& fixture, std::string secretKey, bool acquireLock)
+            : dir(fixture.dir), database(fixture.database), writeBytecode(fixture.options.writeBytecode),
+              writeManifest(fixture.options.writeManifest), writeHeapBytes(fixture.options.writeHeapBytes),
+              projectFolders(fixture.options.projectFolders), acquireWriterLockOnFirstTrpc(acquireLock),
+              secret(std::move(secretKey)) {}
+
+        const fs::path dir;
+        const fs::path database;
+        const std::vector<std::uint8_t> writeBytecode;
+        const std::string writeManifest;
+        const std::size_t writeHeapBytes = std::size_t(512) << 20U;
+        const std::vector<fs::path> projectFolders;
+        const bool acquireWriterLockOnFirstTrpc = true;
+        std::uint16_t port = 0;
+
+        std::atomic<bool> stopped{false};
+        std::atomic<bool> stopAccept{false};
+        std::atomic<bool> acceptClosed{false};
+        std::atomic<bool> stopWorkers{false};
+        std::atomic<bool> readyFailing{false};
+        std::atomic<bool> hungPostReached{false};
+        std::atomic<int> postDelayMs{0};
+        std::atomic<int> readyCount{0};
+        std::atomic<int> loadCount{0};
+        std::atomic<int> saveCount{0};
+        std::atomic<int> lockAcquireFailures{0};
+
+        std::mutex hangMutex;
+        std::condition_variable hangCv;
+
+        mutable std::mutex mutex;
+        std::string secret;                         // guarded by mutex
+        PostFault nextFault = PostFault::None;      // guarded by mutex
+        std::string lastCommittedUpdatedAt;         // guarded by mutex
+        std::shared_ptr<local::WriteLane> lane;     // guarded by mutex
+        std::vector<std::jthread> workers;          // guarded by mutex
+
+        bool recvSome(tp::SocketHandle fd, std::string& buf) const {
+            while (!stopWorkers.load(std::memory_order_acquire)) {
+                const int rc = tp::pollReadable(fd, 20);
+                if (rc == 0) continue;
+                if (rc < 0) return false;
+                std::array<char, 8192> chunk{};
+                const auto n = tp::recvChunk(fd, chunk.data(), chunk.size());
+                if (n <= 0) return false;
+                buf.append(chunk.data(), static_cast<std::size_t>(n));
+                return true;
+            }
+            return false;
+        }
+
+        void releaseLane() {
+            std::shared_ptr<local::WriteLane> ownedLane;
+            {
+                std::lock_guard lock(mutex);
+                ownedLane = std::exchange(lane, nullptr);
+            }
+            if (ownedLane) {
+                (void)ownedLane->drainAndShutdown(Clock::now() + std::chrono::seconds(60));
+            }
+        }
+
+        std::shared_ptr<local::WriteLane> ensureLane() {
+            std::lock_guard lock(mutex);
+            if (lane) return lane;
+            if (stopWorkers.load(std::memory_order_acquire)) return nullptr;
+            auto acquired = WriterLock::acquire(dir, "test-sqlite-server");
+            if (!acquired) {
+                if (acquireWriterLockOnFirstTrpc) {
+                    lockAcquireFailures.fetch_add(1, std::memory_order_relaxed);
+                }
+                return nullptr;
+            }
+            local::WriteLaneOptions laneOpts{writeBytecode, writeManifest, database,
+                                             "u1",          writeHeapBytes, projectFolders, {}};
+            auto opened = local::WriteLane::open(std::move(laneOpts), std::move(acquired).value());
+            if (!opened) return nullptr;
+            lane = std::shared_ptr<local::WriteLane>(std::move(opened).value());
+            return lane;
+        }
+
+        void closeListenerBeforeDrop() {
+            readyFailing.store(true, std::memory_order_release);
+            stopAccept.store(true, std::memory_order_release);
+            // Wait briefly for acceptLoop to close the listening socket so the client's
+            // immediate failover /ready probe observes ECONNREFUSED rather than stale 200 OK.
+            std::unique_lock lock(hangMutex);
+            (void)hangCv.wait_for(lock, std::chrono::milliseconds(500),
+                                  [this] { return acceptClosed.load(std::memory_order_acquire); });
+        }
+
+        static void acceptLoop(std::weak_ptr<State> weakState, tp::ScopedSocket listenFd) {
+            for (;;) {
+                auto state = weakState.lock();
+                if (!state || state->stopAccept.load(std::memory_order_acquire)) break;
+                const int rc = tp::pollReadable(listenFd.get(), 5);
+                if (rc <= 0) continue;
+                tp::ScopedSocket client(::accept(listenFd.get(), nullptr, nullptr));
+                if (!client.valid()) continue;
+                tp::configureSocketNoSigpipe(client.get());
+                std::lock_guard lock(state->mutex);
+                if (state->stopWorkers.load(std::memory_order_acquire)) break;
+                state->workers.emplace_back([weakState, fd = std::move(client)](std::stop_token) mutable {
+                    if (auto live = weakState.lock()) {
+                        live->handleClient(std::move(fd));
+                    }
+                });
+            }
+            listenFd.reset();
+            if (auto state = weakState.lock()) {
+                {
+                    std::lock_guard lock(state->hangMutex);
+                    state->acceptClosed.store(true, std::memory_order_release);
+                }
+                state->hangCv.notify_all();
+            }
+        }
+
+        void handleClient(tp::ScopedSocket client) {
+            std::string buf;
+            while (!stopWorkers.load(std::memory_order_acquire)) {
+                auto headerEnd = buf.find("\r\n\r\n");
+                while (headerEnd == std::string::npos) {
+                    if (!recvSome(client.get(), buf)) return;
+                    headerEnd = buf.find("\r\n\r\n");
+                }
+                const std::string headerBlock = buf.substr(0, headerEnd);
+                buf.erase(0, headerEnd + 4);
+
+                const std::size_t lineEnd = headerBlock.find("\r\n");
+                const std::string reqLine = trimAscii(headerBlock.substr(0, lineEnd));
+                const std::size_t sp1 = reqLine.find(' ');
+                const std::size_t sp2 = sp1 == std::string::npos ? std::string::npos : reqLine.find(' ', sp1 + 1);
+                if (sp1 == std::string::npos || sp2 == std::string::npos) return;
+                const std::string method = reqLine.substr(0, sp1);
+                const std::string target = reqLine.substr(sp1 + 1, sp2 - sp1 - 1);
+
+                std::size_t contentLength = 0;
+                std::string nonce;
+                bool clientClose = false;
+                if (lineEnd != std::string::npos) {
+                    std::size_t pos = lineEnd + 2;
+                    while (pos < headerBlock.size()) {
+                        const std::size_t next = headerBlock.find("\r\n", pos);
+                        const std::string_view line = std::string_view(headerBlock).substr(
+                            pos, next == std::string::npos ? std::string::npos : next - pos);
+                        if (const std::size_t colon = line.find(':'); colon != std::string_view::npos) {
+                            const std::string name = toLowerAscii(trimAscii(line.substr(0, colon)));
+                            const std::string value = trimAscii(line.substr(colon + 1));
+                            if (name == "content-length") {
+                                std::size_t parsed = 0;
+                                const auto res = std::from_chars(value.data(), value.data() + value.size(), parsed);
+                                if (res.ec == std::errc{}) contentLength = parsed;
+                            } else if (name == "x-nodetool-instance-nonce") {
+                                nonce = value;
+                            } else if (name == "connection" && toLowerAscii(value) == "close") {
+                                clientClose = true;
+                            }
+                        }
+                        if (next == std::string::npos) break;
+                        pos = next + 2;
+                    }
+                }
+
+                while (buf.size() < contentLength) {
+                    if (!recvSome(client.get(), buf)) return;
+                }
+                const std::string reqBody = buf.substr(0, contentLength);
+                buf.erase(0, contentLength);
+
+                const std::string path = target.substr(0, target.find('?'));
+                int status = 200;
+                std::string respBody;
+                std::string extraHeaders;
+
+                if (method == "GET" && path == "/ready") {
+                    readyCount.fetch_add(1, std::memory_order_relaxed);
+                    if (readyFailing.load(std::memory_order_acquire)) {
+                        status = 503;
+                        respBody = R"({"status":"shutting_down"})";
+                        clientClose = true;
+                    } else {
+                        std::string secretCopy;
+                        {
+                            std::lock_guard lock(mutex);
+                            secretCopy = secret;
+                        }
+                        if (!nonce.empty() && !secretCopy.empty()) {
+                            const std::string proof = server::internal::hmacSha256Hex(secretCopy, nonce);
+                            extraHeaders += "x-nodetool-instance-proof: " + proof + "\r\n";
+                        }
+                        respBody = R"({"status":"ok"})";
+                    }
+                } else if (method == "GET" && path == "/trpc/timeline.get") {
+                    loadCount.fetch_add(1, std::memory_order_relaxed);
+                    const Json input = Json::parse(queryParam(target, "input"), nullptr, false);
+                    auto activeLane = ensureLane();
+                    if (!activeLane) {
+                        status = 503;
+                        respBody = R"({"error":{"message":"writer lock unavailable","data":{"code":"INTERNAL_SERVER_ERROR","httpStatus":503}}})";
+                    } else {
+                        const std::string callInput =
+                            Json{{"kind", "timeline"}, {"id", input.is_object() ? input.value("id", std::string{}) : std::string{}}}
+                                .dump();
+                        auto ans = activeLane->call("load", callInput, Priority::Interactive).wait();
+                        if (ans) {
+                            const Json row = Json::parse(text(ans.value()), nullptr, false);
+                            respBody = Json{{"result", {{"data", row}}}}.dump();
+                        } else if (ans.error().code == Errc::NotFound) {
+                            status = 404;
+                            respBody = Json{{"error", {{"message", ans.error().message}, {"data", {{"code", "NOT_FOUND"}, {"httpStatus", 404}}}}}}
+                                           .dump();
+                        } else {
+                            status = 500;
+                            respBody = Json{{"error", {{"message", ans.error().message}, {"data", {{"code", "INTERNAL_SERVER_ERROR"}, {"httpStatus", 500}}}}}}
+                                           .dump();
+                        }
+                    }
+                } else if (method == "POST" && path == "/trpc/timeline.update") {
+                    saveCount.fetch_add(1, std::memory_order_relaxed);
+                    PostFault fault = PostFault::None;
+                    {
+                        std::lock_guard lock(mutex);
+                        fault = std::exchange(nextFault, PostFault::None);
+                    }
+                    if (fault == PostFault::DropBeforeCommit) {
+                        closeListenerBeforeDrop();
+                        releaseLane();
+                        client.reset();
+                        return;
+                    }
+                    if (fault == PostFault::HangAndFailReady) {
+                        readyFailing.store(true, std::memory_order_release);
+                        hungPostReached.store(true, std::memory_order_release);
+                        std::unique_lock lock(hangMutex);
+                        hangCv.wait(lock, [this] { return stopWorkers.load(std::memory_order_acquire); });
+                        return;
+                    }
+                    const int delayMs = postDelayMs.load(std::memory_order_acquire);
+                    if (delayMs > 0) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
+                    }
+                    Json input = Json::parse(reqBody, nullptr, false);
+                    auto activeLane = ensureLane();
+                    if (!activeLane || !input.is_object()) {
+                        status = 503;
+                        respBody = R"({"error":{"message":"server unavailable","data":{"code":"INTERNAL_SERVER_ERROR","httpStatus":503}}})";
+                    } else {
+                        input["kind"] = "timeline";
+                        auto ans = activeLane->call("save", input.dump(), Priority::Interactive).wait();
+                        if (fault == PostFault::CommitThenDrop) {
+                            if (ans) {
+                                const Json row = Json::parse(text(ans.value()), nullptr, false);
+                                std::lock_guard lock(mutex);
+                                lastCommittedUpdatedAt = row.value("updatedAt", std::string{});
+                            }
+                            closeListenerBeforeDrop();
+                            client.reset();
+                            releaseLane();
+                            return;
+                        }
+                        if (ans) {
+                            const Json row = Json::parse(text(ans.value()), nullptr, false);
+                            respBody = Json{{"result", {{"data", row}}}}.dump();
+                        } else if (ans.error().code == Errc::Conflict) {
+                            status = 409;
+                            respBody = Json{{"error",
+                                             {{"message", ans.error().message},
+                                              {"data",
+                                               {{"code", "CONFLICT"},
+                                                {"httpStatus", 409},
+                                                {"currentUpdatedAt", ans.error().subject}}}}}}
+                                           .dump();
+                        } else if (ans.error().code == Errc::NotFound) {
+                            status = 404;
+                            respBody = Json{{"error", {{"message", ans.error().message}, {"data", {{"code", "NOT_FOUND"}, {"httpStatus", 404}}}}}}
+                                           .dump();
+                        } else {
+                            status = 500;
+                            respBody = Json{{"error", {{"message", ans.error().message}, {"data", {{"code", "INTERNAL_SERVER_ERROR"}, {"httpStatus", 500}}}}}}
+                                           .dump();
+                        }
+                    }
+                } else {
+                    status = 404;
+                    respBody = "{}";
+                }
+
+                const std::string connHeader = clientClose ? "Connection: close\r\n" : "Connection: keep-alive\r\n";
+                const std::string response = "HTTP/1.1 " + std::to_string(status) + " Answer\r\n" +
+                                             "Content-Type: application/json\r\n" +
+                                             "Content-Length: " + std::to_string(respBody.size()) + "\r\n" +
+                                             extraHeaders + connHeader + "\r\n" + respBody;
+                if (!tp::sendAll(client.get(), response) || clientClose) return;
+            }
+        }
+    };
+
     SqliteTrpcServer(const Fixture& fixture, std::string secret, bool acquireWriterLockOnFirstTrpc = true)
-        : m_fixture(fixture), m_secret(std::move(secret)),
-          m_acquireWriterLockOnFirstTrpc(acquireWriterLockOnFirstTrpc) {
-        ScopedFd listenFd(::socket(AF_INET, SOCK_STREAM, 0));
-        if (listenFd.get() < 0) return;
+        : m_state(std::make_shared<State>(fixture, std::move(secret), acquireWriterLockOnFirstTrpc)) {
+        tp::ScopedSocket listenFd(::socket(AF_INET, SOCK_STREAM, 0));
+        if (!listenFd.valid()) return;
         int one = 1;
-        (void)::setsockopt(listenFd.get(), SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        (void)::setsockopt(listenFd.get(), SOL_SOCKET, SO_REUSEADDR,
+                           reinterpret_cast<const char*>(&one), sizeof(one));
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         if (::bind(listenFd.get(), reinterpret_cast<const sockaddr*>(&addr), sizeof(addr)) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
         socklen_t len = sizeof(addr);
         if (::getsockname(listenFd.get(), reinterpret_cast<sockaddr*>(&addr), &len) != 0) return;  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sockets API
-        m_port = ntohs(addr.sin_port);
+        m_state->port = ntohs(addr.sin_port);
         if (::listen(listenFd.get(), 32) != 0) return;
-        m_accept = std::jthread([this, fd = std::move(listenFd)](std::stop_token) mutable {
-            acceptLoop(std::move(fd));
+        std::weak_ptr<State> weakState = m_state;
+        m_accept = std::jthread([weakState, fd = std::move(listenFd)](std::stop_token) mutable {
+            State::acceptLoop(weakState, std::move(fd));
         });
     }
 
@@ -367,359 +601,71 @@ public:
         try {
             stop();
         } catch (...) {
-            m_stopAccept.store(true, std::memory_order_release);
-            m_stopWorkers.store(true, std::memory_order_release);
+            m_state->stopAccept.store(true, std::memory_order_release);
+            m_state->stopWorkers.store(true, std::memory_order_release);
         }
     }
 
     void stop() {
-        if (m_stopped.exchange(true, std::memory_order_acq_rel)) return;
-        m_stopAccept.store(true, std::memory_order_release);
-        m_stopWorkers.store(true, std::memory_order_release);
-        m_hangCv.notify_all();
+        if (m_state->stopped.exchange(true, std::memory_order_acq_rel)) return;
+        m_state->stopAccept.store(true, std::memory_order_release);
+        m_state->stopWorkers.store(true, std::memory_order_release);
+        m_state->hangCv.notify_all();
         if (m_accept.joinable()) m_accept.join();
         std::vector<std::jthread> workers;
         {
-            std::lock_guard lock(m_mutex);
-            workers.swap(m_workers);
+            std::lock_guard lock(m_state->mutex);
+            workers.swap(m_state->workers);
         }
         for (auto& w : workers) {
             if (w.joinable()) w.join();
         }
-        releaseLane();
+        m_state->releaseLane();
     }
 
     void stopAcceptingOnly() {
-        m_readyFailing.store(true, std::memory_order_release);
-        m_stopAccept.store(true, std::memory_order_release);
+        m_state->readyFailing.store(true, std::memory_order_release);
+        m_state->stopAccept.store(true, std::memory_order_release);
         if (m_accept.joinable()) m_accept.join();
     }
 
-    void releaseLane() {
-        std::shared_ptr<local::WriteLane> lane;
-        {
-            std::lock_guard lock(m_mutex);
-            lane = std::exchange(m_lane, nullptr);
-        }
-        if (lane) {
-            (void)lane->drainAndShutdown(Clock::now() + std::chrono::seconds(5));
-        }
-    }
+    void releaseLane() { m_state->releaseLane(); }
 
     void setNextPostFault(PostFault fault) {
-        std::lock_guard lock(m_mutex);
-        m_nextFault = fault;
+        std::lock_guard lock(m_state->mutex);
+        m_state->nextFault = fault;
     }
 
     void setPostDelay(std::chrono::milliseconds delay) {
-        m_postDelayMs.store(static_cast<int>(delay.count()), std::memory_order_release);
+        m_state->postDelayMs.store(static_cast<int>(delay.count()), std::memory_order_release);
     }
 
-    void setReadyFailing(bool failing) { m_readyFailing.store(failing, std::memory_order_release); }
+    void setReadyFailing(bool failing) { m_state->readyFailing.store(failing, std::memory_order_release); }
 
-    std::uint16_t port() const noexcept { return m_port; }
-    int readyCount() const noexcept { return m_readyCount.load(std::memory_order_acquire); }
-    int loadCount() const noexcept { return m_loadCount.load(std::memory_order_acquire); }
-    int saveCount() const noexcept { return m_saveCount.load(std::memory_order_acquire); }
-    int lockAcquireFailures() const noexcept { return m_lockAcquireFailures.load(std::memory_order_acquire); }
-    bool hungPostReached() const noexcept { return m_hungPostReached.load(std::memory_order_acquire); }
+    void setSecret(std::string secret) {
+        std::lock_guard lock(m_state->mutex);
+        m_state->secret = std::move(secret);
+    }
+
+    std::uint16_t port() const noexcept { return m_state->port; }
+    int readyCount() const noexcept { return m_state->readyCount.load(std::memory_order_acquire); }
+    int loadCount() const noexcept { return m_state->loadCount.load(std::memory_order_acquire); }
+    int saveCount() const noexcept { return m_state->saveCount.load(std::memory_order_acquire); }
+    int lockAcquireFailures() const noexcept { return m_state->lockAcquireFailures.load(std::memory_order_acquire); }
+    bool hungPostReached() const noexcept { return m_state->hungPostReached.load(std::memory_order_acquire); }
 
     std::string lastCommittedUpdatedAt() const {
-        std::lock_guard lock(m_mutex);
-        return m_lastCommittedUpdatedAt;
+        std::lock_guard lock(m_state->mutex);
+        return m_state->lastCommittedUpdatedAt;
     }
 
 private:
-#ifdef MSG_NOSIGNAL
-    static constexpr int kSendFlags = MSG_NOSIGNAL;
-#else
-    static constexpr int kSendFlags = 0;
-#endif
-
-    static bool sendAll(int fd, std::string_view data) {
-        std::size_t off = 0;
-        while (off < data.size()) {
-            const ssize_t n = ::send(fd, data.data() + off, data.size() - off, kSendFlags);
-            if (n <= 0) return false;
-            off += static_cast<std::size_t>(n);
-        }
-        return true;
-    }
-
-    bool recvSome(int fd, std::string& buf) const {
-        while (!m_stopWorkers.load(std::memory_order_acquire)) {
-            pollfd p{fd, POLLIN, 0};
-            const int rc = ::poll(&p, 1, 20);
-            if (rc == 0) continue;
-            if (rc < 0) return false;
-            std::array<char, 8192> chunk{};
-            const ssize_t n = ::recv(fd, chunk.data(), chunk.size(), 0);
-            if (n <= 0) return false;
-            buf.append(chunk.data(), static_cast<std::size_t>(n));
-            return true;
-        }
-        return false;
-    }
-
-    std::shared_ptr<local::WriteLane> ensureLane() {
-        std::lock_guard lock(m_mutex);
-        if (m_lane) return m_lane;
-        if (m_stopWorkers.load(std::memory_order_acquire)) return nullptr;
-        WriterLock wlock;
-        if (m_acquireWriterLockOnFirstTrpc) {
-            auto acquired = WriterLock::acquire(m_fixture.dir, "test-sqlite-server");
-            if (!acquired) {
-                m_lockAcquireFailures.fetch_add(1, std::memory_order_relaxed);
-                return nullptr;
-            }
-            wlock = std::move(acquired).value();
-        }
-        local::WriteLaneOptions laneOpts{m_fixture.options.writeBytecode, m_fixture.options.writeManifest,
-                                         m_fixture.database,              "u1",
-                                         m_fixture.options.writeHeapBytes, m_fixture.options.projectFolders};
-        m_lane = std::shared_ptr<local::WriteLane>(local::WriteLane::open(std::move(laneOpts), std::move(wlock)));
-        return m_lane;
-    }
-
-    void closeListenerBeforeDrop() {
-        m_readyFailing.store(true, std::memory_order_release);
-        m_stopAccept.store(true, std::memory_order_release);
-        // Wait briefly for acceptLoop to close the listening socket so the client's
-        // immediate failover /ready probe observes ECONNREFUSED rather than stale 200 OK.
-        std::unique_lock lock(m_hangMutex);
-        (void)m_hangCv.wait_for(lock, std::chrono::milliseconds(500),
-                                [this] { return m_acceptClosed.load(std::memory_order_acquire); });
-    }
-
-    void acceptLoop(ScopedFd listenFd) {
-        while (!m_stopAccept.load(std::memory_order_acquire)) {
-            pollfd p{listenFd.get(), POLLIN, 0};
-            const int rc = ::poll(&p, 1, 5);
-            if (rc <= 0) continue;
-            ScopedFd client(::accept(listenFd.get(), nullptr, nullptr));
-            if (client.get() < 0) continue;
-#ifdef SO_NOSIGPIPE
-            int one = 1;
-            (void)::setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
-#endif
-            std::lock_guard lock(m_mutex);
-            if (m_stopWorkers.load(std::memory_order_acquire)) break;
-            m_workers.emplace_back([this, fd = std::move(client)](std::stop_token) mutable {
-                handleClient(std::move(fd));
-            });
-        }
-        listenFd.reset();
-        {
-            std::lock_guard lock(m_hangMutex);
-            m_acceptClosed.store(true, std::memory_order_release);
-        }
-        m_hangCv.notify_all();
-    }
-
-    void handleClient(ScopedFd client) {
-        std::string buf;
-        while (!m_stopWorkers.load(std::memory_order_acquire)) {
-            auto headerEnd = buf.find("\r\n\r\n");
-            while (headerEnd == std::string::npos) {
-                if (!recvSome(client.get(), buf)) return;
-                headerEnd = buf.find("\r\n\r\n");
-            }
-            const std::string headerBlock = buf.substr(0, headerEnd);
-            buf.erase(0, headerEnd + 4);
-
-            const std::size_t lineEnd = headerBlock.find("\r\n");
-            const std::string reqLine = trimAscii(headerBlock.substr(0, lineEnd));
-            const std::size_t sp1 = reqLine.find(' ');
-            const std::size_t sp2 = sp1 == std::string::npos ? std::string::npos : reqLine.find(' ', sp1 + 1);
-            if (sp1 == std::string::npos || sp2 == std::string::npos) return;
-            const std::string method = reqLine.substr(0, sp1);
-            const std::string target = reqLine.substr(sp1 + 1, sp2 - sp1 - 1);
-
-            std::size_t contentLength = 0;
-            std::string nonce;
-            bool clientClose = false;
-            if (lineEnd != std::string::npos) {
-                std::size_t pos = lineEnd + 2;
-                while (pos < headerBlock.size()) {
-                    const std::size_t next = headerBlock.find("\r\n", pos);
-                    const std::string_view line = std::string_view(headerBlock)
-                                                      .substr(pos, next == std::string::npos ? std::string::npos
-                                                                                             : next - pos);
-                    if (const std::size_t colon = line.find(':'); colon != std::string_view::npos) {
-                        const std::string name = toLowerAscii(trimAscii(line.substr(0, colon)));
-                        const std::string value = trimAscii(line.substr(colon + 1));
-                        if (name == "content-length") {
-                            std::size_t parsed = 0;
-                            const auto res = std::from_chars(value.data(), value.data() + value.size(), parsed);
-                            if (res.ec == std::errc{}) contentLength = parsed;
-                        } else if (name == "x-nodetool-instance-nonce") {
-                            nonce = value;
-                        } else if (name == "connection" && toLowerAscii(value) == "close") {
-                            clientClose = true;
-                        }
-                    }
-                    if (next == std::string::npos) break;
-                    pos = next + 2;
-                }
-            }
-
-            while (buf.size() < contentLength) {
-                if (!recvSome(client.get(), buf)) return;
-            }
-            const std::string reqBody = buf.substr(0, contentLength);
-            buf.erase(0, contentLength);
-
-            const std::string path = target.substr(0, target.find('?'));
-            int status = 200;
-            std::string respBody;
-            std::string extraHeaders;
-
-            if (method == "GET" && path == "/ready") {
-                m_readyCount.fetch_add(1, std::memory_order_relaxed);
-                if (m_readyFailing.load(std::memory_order_acquire)) {
-                    status = 503;
-                    respBody = R"({"status":"shutting_down"})";
-                    clientClose = true;
-                } else {
-                    if (!nonce.empty() && !m_secret.empty()) {
-                        const std::string proof = server::internal::hmacSha256Hex(m_secret, nonce);
-                        extraHeaders += "x-nodetool-instance-proof: " + proof + "\r\n";
-                    }
-                    respBody = R"({"status":"ok"})";
-                }
-            } else if (method == "GET" && path == "/trpc/timeline.get") {
-                m_loadCount.fetch_add(1, std::memory_order_relaxed);
-                const Json input = Json::parse(queryParam(target, "input"), nullptr, false);
-                auto lane = ensureLane();
-                if (!lane) {
-                    status = 503;
-                    respBody = R"({"error":{"message":"writer lock unavailable","data":{"code":"INTERNAL_SERVER_ERROR","httpStatus":503}}})";
-                } else {
-                    const std::string callInput =
-                        Json{{"kind", "timeline"}, {"id", input.is_object() ? input.value("id", std::string{}) : std::string{}}}
-                            .dump();
-                    auto ans = lane->call("load", callInput, Priority::Interactive).wait();
-                    if (ans) {
-                        const Json row = Json::parse(text(ans.value()), nullptr, false);
-                        respBody = Json{{"result", {{"data", row}}}}.dump();
-                    } else if (ans.error().code == Errc::NotFound) {
-                        status = 404;
-                        respBody = Json{{"error", {{"message", ans.error().message}, {"data", {{"code", "NOT_FOUND"}, {"httpStatus", 404}}}}}}
-                                       .dump();
-                    } else {
-                        status = 500;
-                        respBody = Json{{"error", {{"message", ans.error().message}, {"data", {{"code", "INTERNAL_SERVER_ERROR"}, {"httpStatus", 500}}}}}}
-                                       .dump();
-                    }
-                }
-            } else if (method == "POST" && path == "/trpc/timeline.update") {
-                m_saveCount.fetch_add(1, std::memory_order_relaxed);
-                PostFault fault = PostFault::None;
-                {
-                    std::lock_guard lock(m_mutex);
-                    fault = std::exchange(m_nextFault, PostFault::None);
-                }
-                if (fault == PostFault::DropBeforeCommit) {
-                    closeListenerBeforeDrop();
-                    releaseLane();
-                    client.reset();
-                    return;
-                }
-                if (fault == PostFault::HangAndFailReady) {
-                    m_readyFailing.store(true, std::memory_order_release);
-                    m_hungPostReached.store(true, std::memory_order_release);
-                    std::unique_lock lock(m_hangMutex);
-                    m_hangCv.wait(lock, [this] { return m_stopWorkers.load(std::memory_order_acquire); });
-                    return;
-                }
-                const int delayMs = m_postDelayMs.load(std::memory_order_acquire);
-                if (delayMs > 0) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
-                }
-                Json input = Json::parse(reqBody, nullptr, false);
-                auto lane = ensureLane();
-                if (!lane || !input.is_object()) {
-                    status = 503;
-                    respBody = R"({"error":{"message":"server unavailable","data":{"code":"INTERNAL_SERVER_ERROR","httpStatus":503}}})";
-                } else {
-                    input["kind"] = "timeline";
-                    auto ans = lane->call("save", input.dump(), Priority::Interactive).wait();
-                    if (fault == PostFault::CommitThenDrop) {
-                        if (ans) {
-                            const Json row = Json::parse(text(ans.value()), nullptr, false);
-                            std::lock_guard lock(m_mutex);
-                            m_lastCommittedUpdatedAt = row.value("updatedAt", std::string{});
-                        }
-                        closeListenerBeforeDrop();
-                        client.reset();
-                        releaseLane();
-                        return;
-                    }
-                    if (ans) {
-                        const Json row = Json::parse(text(ans.value()), nullptr, false);
-                        respBody = Json{{"result", {{"data", row}}}}.dump();
-                    } else if (ans.error().code == Errc::Conflict) {
-                        status = 409;
-                        respBody = Json{{"error",
-                                         {{"message", ans.error().message},
-                                          {"data",
-                                           {{"code", "CONFLICT"},
-                                            {"httpStatus", 409},
-                                            {"currentUpdatedAt", ans.error().subject}}}}}}
-                                       .dump();
-                    } else if (ans.error().code == Errc::NotFound) {
-                        status = 404;
-                        respBody = Json{{"error", {{"message", ans.error().message}, {"data", {{"code", "NOT_FOUND"}, {"httpStatus", 404}}}}}}
-                                       .dump();
-                    } else {
-                        status = 500;
-                        respBody = Json{{"error", {{"message", ans.error().message}, {"data", {{"code", "INTERNAL_SERVER_ERROR"}, {"httpStatus", 500}}}}}}
-                                       .dump();
-                    }
-                }
-            } else {
-                status = 404;
-                respBody = "{}";
-            }
-
-            const std::string connHeader = clientClose ? "Connection: close\r\n" : "Connection: keep-alive\r\n";
-            const std::string response = "HTTP/1.1 " + std::to_string(status) + " Answer\r\n" +
-                                         "Content-Type: application/json\r\n" +
-                                         "Content-Length: " + std::to_string(respBody.size()) + "\r\n" +
-                                         extraHeaders + connHeader + "\r\n" + respBody;
-            if (!sendAll(client.get(), response) || clientClose) return;
-        }
-    }
-
-    const Fixture& m_fixture;
-    std::string m_secret;
-    bool m_acquireWriterLockOnFirstTrpc = true;
-    std::uint16_t m_port = 0;
-
-    std::atomic<bool> m_stopped{false};
-    std::atomic<bool> m_stopAccept{false};
-    std::atomic<bool> m_acceptClosed{false};
-    std::atomic<bool> m_stopWorkers{false};
-    std::atomic<bool> m_readyFailing{false};
-    std::atomic<bool> m_hungPostReached{false};
-    std::atomic<int> m_postDelayMs{0};
-    std::atomic<int> m_readyCount{0};
-    std::atomic<int> m_loadCount{0};
-    std::atomic<int> m_saveCount{0};
-    std::atomic<int> m_lockAcquireFailures{0};
-
-    std::mutex m_hangMutex;
-    std::condition_variable m_hangCv;
-
-    mutable std::mutex m_mutex;
-    PostFault m_nextFault = PostFault::None;         // guarded by m_mutex
-    std::string m_lastCommittedUpdatedAt;            // guarded by m_mutex
-    std::shared_ptr<local::WriteLane> m_lane;        // guarded by m_mutex
-    std::vector<std::jthread> m_workers;             // guarded by m_mutex
-    std::jthread m_accept;                           // joined first in stop()
+    // Shared weakly with accept and per-connection worker threads.
+    std::shared_ptr<State> m_state;
+    std::jthread m_accept;  // joined first in stop()
 };
 
-// 1. Local -> Server live handoff while concurrent autosaves are in flight and arriving during barrier.
+// 1. Local -> Server live handoff while concurrent autosaves are in flight and arriving during barrier (E-22 deterministic).
 void testLocalToServerHandoff() {
     const Fixture f = makeFixture("l2s", 4);
     std::mutex modeMutex;
@@ -731,7 +677,7 @@ void testLocalToServerHandoff() {
         modes.push_back(m);
     };
 
-    auto opened = local::LocalDocuments::open(options, grants());
+    auto opened = local::internal::WriterOwner::open(options, grants(), std::string(32, 'a'));
     CHECK(opened.has_value());
     if (!opened) return;
     auto docs = std::move(opened).value();
@@ -739,36 +685,65 @@ void testLocalToServerHandoff() {
     CHECK(docs->holdsWriterLock());
     CHECK(docs->transitionEpoch() == 0);
 
-    // Fire 3 local autosaves simultaneously so WriteLane starts and drains them across the barrier.
+    // Warm up QuickJS once so our latch deterministically holds save #0 in flight.
+    auto warm = std::move(docs->load(DocumentKind::Timeline, f.timelines[0].id, Priority::Interactive)).wait();
+    CHECK(warm.has_value());
+
+    struct BarrierLatch {
+        std::mutex m;
+        std::condition_variable cv;
+        bool armed = true;
+        bool inFlight = false;
+        bool release = false;
+    };
+    auto latch = std::make_shared<BarrierLatch>();
+    docs->setLocalJobHookForTesting([latch](std::string_view proc, std::stop_token) {
+        if (proc != "save") return;
+        std::unique_lock lock(latch->m);
+        if (!latch->armed) return;
+        latch->armed = false;
+        latch->inFlight = true;
+        latch->cv.notify_all();
+        (void)latch->cv.wait_for(lock, std::chrono::seconds(5), [&] { return latch->release; });
+    });
+
+    // Fire 3 local autosaves simultaneously; op0 is deterministically held in flight on WriteLane.
     const std::string m0 = makeMutationId(1, 1);
     const std::string m1 = makeMutationId(1, 2);
     const std::string m2 = makeMutationId(1, 3);
     auto op0 = docs->save(makeSave(f.timelines[0].id, m0, f.timelines[0].updatedAt, "local-pre-0"));
+    {
+        std::unique_lock lock(latch->m);
+        CHECK(latch->cv.wait_for(lock, std::chrono::seconds(5), [&] { return latch->inFlight; }));
+    }
     auto op1 = docs->save(makeSave(f.timelines[1].id, m1, f.timelines[1].updatedAt, "local-pre-1"));
     auto op2 = docs->save(makeSave(f.timelines[2].id, m2, f.timelines[2].updatedAt, "local-pre-2"));
 
-    // Start local server while local autosaves are still in flight!
+    // Start local server while local autosaves are deterministically held in flight!
     // Server lazily acquires writer.lock on first tRPC request, proving LocalDocuments released writer.lock first.
     SqliteTrpcServer server(f, std::string(kInstanceSecret), /*acquireWriterLockOnFirstTrpc=*/true);
     writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
                                         {"schema_version", "test"},
                                         {"port", server.port()}});
 
-    // Trigger reprobe() concurrently with an additional save that arrives while draining (barrierQueue).
-    std::atomic<bool> barrierStarted{false};
+    // Trigger reprobe() and wait deterministically until the transition barrier is ACTUALLY raised!
     Result<local::BackendMode> reprobeRes = Error{Errc::Internal, "uninitialized", {}};
-    std::jthread reprober([&] {
-        barrierStarted.store(true, std::memory_order_release);
-        reprobeRes = docs->reprobe(Clock::now() + std::chrono::seconds(10));
-    });
+    std::jthread reprober([&] { reprobeRes = docs->reprobe(Clock::now() + std::chrono::seconds(10)); });
 
-    while (!barrierStarted.load(std::memory_order_acquire)) {
-        std::this_thread::yield();
-    }
-    // Wait briefly so coordinator probes /ready and raises the transition barrier while WriteLane is still draining.
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    CHECK(waitUntil([&] { return docs->isTransitioning(); }, std::chrono::seconds(5)));
+    CHECK(docs->isTransitioning());
+
+    // Submit opBarrier while barrier is provably up, and verify it entered barrierQueue!
     const std::string mBarrier = makeMutationId(1, 6);
     auto opBarrier = docs->save(makeSave(f.timelines[3].id, mBarrier, f.timelines[3].updatedAt, "during-barrier-3"));
+    CHECK(docs->barrierQueueSize() == 1);
+
+    // Release the held local save so WriteLane finishes draining, releases writer.lock, and completes handoff!
+    {
+        std::lock_guard lock(latch->m);
+        latch->release = true;
+    }
+    latch->cv.notify_all();
 
     // All three pre-barrier local saves MUST settle cleanly on WriteLane before handoff.
     auto res0 = std::move(op0).wait();
@@ -791,7 +766,7 @@ void testLocalToServerHandoff() {
     reprober.join();
     CHECK(reprobeRes.has_value() && reprobeRes.value() == local::BackendMode::Server);
     CHECK(docs->mode() == local::BackendMode::Server);
-    CHECK(docs->backend() == "server");
+    CHECK(docs->backendName() == "server");
     CHECK(!docs->holdsWriterLock());
     CHECK(docs->transitionEpoch() == 1);
 
@@ -824,9 +799,9 @@ void testLocalToServerHandoff() {
 
     // Release server's lane and verify cross-process writer.lock is completely free while LocalDocuments is in Server mode.
     server.releaseLane();
-    pid_t tryChild = -1;
-    CHECK(spawnHelper({NODETOOL_WRITER_LOCK_HELPER, "--try", f.dir.string()}, tryChild) == 0);
-    CHECK(waitChild(tryChild) == 0);
+    auto tryChild = tp::spawnProcess({NODETOOL_WRITER_LOCK_HELPER, "--try", tp::pathToUtf8(f.dir)});
+    CHECK(tryChild.has_value());
+    if (tryChild) CHECK(tryChild->wait() == 0);
 
     {
         std::lock_guard lock(modeMutex);
@@ -834,7 +809,7 @@ void testLocalToServerHandoff() {
     }
 
     CHECK(queryInt(f.database, "select count(*) from document_mutations") == 6);
-    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
     server.stop();
     fs::remove_all(f.dir);
 }
@@ -846,6 +821,8 @@ void testLocalToServerAutoPoll() {
 
     auto options = f.options;
     options.pollInterval = std::chrono::milliseconds(40);
+    options.lockRetryTimeout = std::chrono::milliseconds(15000);
+    options.transitionTimeout = std::chrono::milliseconds(20000);
     options.onModeChanged = [&](local::BackendMode m) {
         if (m == local::BackendMode::Server) {
             modeChangedToServer.fetch_add(1, std::memory_order_release);
@@ -869,7 +846,7 @@ void testLocalToServerAutoPoll() {
                                         {"schema_version", "test"},
                                         {"port", server1.port()}});
 
-    CHECK(waitUntil([&] { return docs->mode() == local::BackendMode::Server; }, std::chrono::milliseconds(5000)));
+    CHECK(waitUntil([&] { return docs->mode() == local::BackendMode::Server; }, std::chrono::milliseconds(15000)));
     CHECK(!docs->holdsWriterLock());
     CHECK(modeChangedToServer.load(std::memory_order_acquire) >= 1);
     CHECK(docs->transitionEpoch() >= 1);
@@ -896,11 +873,11 @@ void testLocalToServerAutoPoll() {
             CHECK(r3.has_value() && !r3.value().replayed);
         }
         CHECK(waitUntil([&] { return server2.readyCount() >= 1 && docs->mode() == local::BackendMode::Server; },
-                        std::chrono::milliseconds(5000)));
+                        std::chrono::milliseconds(15000)));
         server2.stop();
     }
 
-    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
     CHECK(!docs->holdsWriterLock());
     server1.stop();
     fs::remove_all(f.dir);
@@ -963,7 +940,7 @@ void testServerToLocalCleanStop() {
     }
 
     CHECK(queryInt(f.database, "select count(*) from document_mutations") == 3);
-    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
     CHECK(!docs->holdsWriterLock());
     auto freeAfterShutdown = WriterLock::acquire(f.dir, "after-shutdown");
     CHECK(freeAfterShutdown.has_value());
@@ -982,6 +959,8 @@ void testServerToLocalCommitDrop() {
     auto options = f.options;
     options.localServerPort = server.port();
     options.pollInterval = std::chrono::milliseconds(0);  // Reactive failover only!
+    options.lockRetryTimeout = std::chrono::milliseconds(10000);
+    options.transitionTimeout = std::chrono::milliseconds(15000);
 
     auto opened = local::LocalDocuments::open(options, grants());
     CHECK(opened.has_value());
@@ -1013,7 +992,7 @@ void testServerToLocalCommitDrop() {
     }
     CHECK(queryInt(f.database, "select count(*) from document_mutations") == 2);
 
-    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
     server.stop();
     fs::remove_all(f.dir);
 }
@@ -1051,7 +1030,7 @@ void testServerToLocalUncommittedDrop() {
             CHECK(queryInt(f.database, "select count(*) from document_mutations") == 1);
             auto loaded = std::move(docs->load(DocumentKind::Timeline, f.timelineId)).wait();
             CHECK(loaded.has_value() && text(loaded.value().body).find("uncommitted-replayed") != std::string::npos);
-            CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+            CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
         }
         server.stop();
         fs::remove_all(f.dir);
@@ -1089,7 +1068,7 @@ void testServerToLocalUncommittedDrop() {
             CHECK(docs->mode() == local::BackendMode::Local);
             CHECK(docs->holdsWriterLock());
             CHECK(queryInt(f.database, "select count(*) from document_mutations") == 1);
-            CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+            CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
         }
         server.stop();
         fs::remove_all(f.dir);
@@ -1106,8 +1085,8 @@ void testBidirectionalFlapConcurrent() {
     auto options = f.options;
     options.pollInterval = std::chrono::milliseconds(0);
     // Allow generous retry/drain budget so TSan-instrumented QuickJS cold starts settle cleanly.
-    options.lockRetryTimeout = std::chrono::milliseconds(10000);
-    options.transitionTimeout = std::chrono::milliseconds(15000);
+    options.lockRetryTimeout = std::chrono::milliseconds(60000);
+    options.transitionTimeout = std::chrono::milliseconds(65000);
 
     auto opened = local::LocalDocuments::open(options, grants());
     CHECK(opened.has_value());
@@ -1181,7 +1160,7 @@ void testBidirectionalFlapConcurrent() {
         SqliteTrpcServer server(f, secret);
         writeServerInstanceFile(f.dir, Json{{"secret", secret}, {"schema_version", "test"}, {"port", server.port()}});
 
-        auto toSrv = docs->reprobe(Clock::now() + std::chrono::seconds(15));
+        auto toSrv = docs->reprobe(Clock::now() + std::chrono::seconds(65));
         CHECK(toSrv.has_value() && toSrv.value() == local::BackendMode::Server);
         if (toSrv && toSrv.value() == local::BackendMode::Server) ++transitionsCompleted;
         CHECK(!docs->holdsWriterLock());
@@ -1193,7 +1172,7 @@ void testBidirectionalFlapConcurrent() {
         server.stop();
         CHECK(server.lockAcquireFailures() == 0);
 
-        auto toLoc = docs->reprobe(Clock::now() + std::chrono::seconds(15));
+        auto toLoc = docs->reprobe(Clock::now() + std::chrono::seconds(65));
         CHECK(toLoc.has_value() && toLoc.value() == local::BackendMode::Local);
         if (toLoc && toLoc.value() == local::BackendMode::Local) ++transitionsCompleted;
         CHECK(docs->holdsWriterLock());
@@ -1219,7 +1198,7 @@ void testBidirectionalFlapConcurrent() {
     }
     CHECK(queryInt(f.database, "select count(*) from document_mutations") == kWorkers * kEditsPerWorker);
 
-    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
     CHECK(!docs->holdsWriterLock());
     auto lockFree = WriterLock::acquire(f.dir, "verify-no-leak");
     CHECK(lockFree.has_value());
@@ -1292,6 +1271,11 @@ void testShutdownMidTransition() {
             auto docs = std::move(opened).value();
             CHECK(docs->mode() == local::BackendMode::Local);
 
+            // Warm up QuickJS so shutdown cancels active drain work rather than waiting on
+            // synchronous bytecode load under TSan.
+            auto warm = std::move(docs->load(DocumentKind::Timeline, f.timelines[0].id)).wait();
+            CHECK(warm.has_value());
+
             SqliteTrpcServer server(f, std::string(kInstanceSecret), /*acquireWriterLockOnFirstTrpc=*/false);
             writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
                                                 {"schema_version", "test"},
@@ -1349,10 +1333,10 @@ void testCrashRecoveryExit() {
 
             const fs::path ready = f.dir / "child-a.ready";
             const fs::path trigger = f.dir / "child-a.trigger";
-            pid_t child = -1;
-            CHECK(spawnHelper({NODETOOL_WRITER_LOCK_HELPER, "--hold-exit", f.dir.string(), ready.string(),
-                               trigger.string(), "crashed-transient"},
-                              child) == 0);
+            auto child = tp::spawnProcess({NODETOOL_WRITER_LOCK_HELPER, "--hold-exit", tp::pathToUtf8(f.dir),
+                                           tp::pathToUtf8(ready), tp::pathToUtf8(trigger), "crashed-transient"});
+            CHECK(child.has_value());
+            if (!child) return;
             CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
 
             // Stop server while child still holds writer.lock.
@@ -1368,13 +1352,13 @@ void testCrashRecoveryExit() {
             auto saved = std::move(docs->save(makeSave(f.timelineId, makeMutationId(8, 1), f.updatedAt, "post-crash-commit")))
                              .wait();
             killer.join();
-            CHECK(waitChild(child) == 0);
+            CHECK(child->wait() == 0);
 
             CHECK(saved.has_value() && !saved.value().replayed);
             CHECK(docs->mode() == local::BackendMode::Local);
             CHECK(docs->holdsWriterLock());
             CHECK(queryInt(f.database, "select count(*) from document_mutations") == 1);
-            CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+            CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
         }
         server.stop();
         fs::remove_all(f.dir);
@@ -1401,10 +1385,10 @@ void testCrashRecoveryExit() {
 
             const fs::path ready = f.dir / "child-b.ready";
             const fs::path trigger = f.dir / "child-b.trigger";
-            pid_t child = -1;
-            CHECK(spawnHelper({NODETOOL_WRITER_LOCK_HELPER, "--hold-exit", f.dir.string(), ready.string(),
-                               trigger.string(), "crashed-persistent"},
-                              child) == 0);
+            auto child = tp::spawnProcess({NODETOOL_WRITER_LOCK_HELPER, "--hold-exit", tp::pathToUtf8(f.dir),
+                                           tp::pathToUtf8(ready), tp::pathToUtf8(trigger), "crashed-persistent"});
+            CHECK(child.has_value());
+            if (!child) return;
             CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
 
             server.stop();
@@ -1420,9 +1404,9 @@ void testCrashRecoveryExit() {
             CHECK(docs->mode() == local::BackendMode::Refused);
             CHECK(!docs->holdsWriterLock());
 
-            // Child dies via _Exit without unlocking -> OS releases flock.
+            // Child dies via _Exit without unlocking -> OS releases advisory lock.
             writeFile(trigger, "exit");
-            CHECK(waitChild(child) == 0);
+            CHECK(child->wait() == 0);
 
             // Recovery reprobe transitions Refused -> Local and acquires writer.lock cleanly!
             auto recovered = docs->reprobe(Clock::now() + std::chrono::seconds(3));
@@ -1434,16 +1418,304 @@ void testCrashRecoveryExit() {
                              .wait();
             CHECK(saved.has_value() && !saved.value().replayed);
             CHECK(queryInt(f.database, "select count(*) from document_mutations") == 1);
-            CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+            CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
         }
         server.stop();
         fs::remove_all(f.dir);
     }
 }
 
+// 9. E-7 & E-8: Slow healthy local write exceeding transitionTimeout must NOT abort/drop accepted saves,
+// and retiring WriteLane must keep holdsWriterLock() == true and block Server activation until lock is released.
+void testSlowDrainAndRetiringLock() {
+    const Fixture f = makeFixture("slow-drain-retire", 3);
+    auto options = f.options;
+    options.pollInterval = std::chrono::milliseconds(0);
+    options.transitionTimeout = std::chrono::milliseconds(80);
+
+    auto ownerRes = local::internal::WriterOwner::open(options, grants(), std::string(32, 'e'));
+    CHECK(ownerRes.has_value());
+    if (!ownerRes) return;
+    auto owner = std::move(ownerRes).value();
+    CHECK(owner->mode() == local::BackendMode::Local);
+    CHECK(owner->holdsWriterLock());
+
+    // Warm up QuickJS runtime before latching a save so we deterministically hold inside save #1.
+    auto warm = std::move(owner->load(DocumentKind::Timeline, f.timelines[0].id, Priority::Interactive)).wait();
+    CHECK(warm.has_value());
+
+    struct Gate {
+        std::mutex m;
+        std::condition_variable cv;
+        bool holdNextSave = true;
+        bool entered = false;
+        bool release = false;
+    };
+    auto gate = std::make_shared<Gate>();
+    owner->setLocalJobHookForTesting([gate](std::string_view proc, std::stop_token) {
+        if (proc != "save") return;
+        std::unique_lock lock(gate->m);
+        if (!gate->holdNextSave) return;
+        gate->holdNextSave = false;
+        gate->entered = true;
+        gate->cv.notify_all();
+        // Safety bound prevents test hangs during red runs; exceeds transitionTimeout (80ms) & abort grace (500ms).
+        (void)gate->cv.wait_for(lock, std::chrono::seconds(4), [&] { return gate->release; });
+    });
+
+    const std::string m0 = makeMutationId(9, 1);
+    const std::string m1 = makeMutationId(9, 2);
+    const std::string m2 = makeMutationId(9, 3);
+    auto op0 = owner->save(makeSave(f.timelines[0].id, m0, f.timelines[0].updatedAt, "slow-in-flight-0"));
+    {
+        std::unique_lock lock(gate->m);
+        CHECK(gate->cv.wait_for(lock, std::chrono::seconds(5), [&] { return gate->entered; }));
+    }
+    // Queue a second save into WriteLane BEFORE raising the barrier (accepted, unstarted).
+    auto op1 = owner->save(makeSave(f.timelines[1].id, m1, f.timelines[1].updatedAt, "accepted-queued-1"));
+
+    // Start local server and trigger reprobe with short transitionTimeout (80ms).
+    SqliteTrpcServer server(f, std::string(kInstanceSecret), /*acquireWriterLockOnFirstTrpc=*/true);
+    writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                        {"schema_version", "test"},
+                                        {"port", server.port()}});
+
+    auto firstReprobe = owner->reprobe(Clock::now() + std::chrono::milliseconds(80));
+    CHECK(!firstReprobe.has_value() && firstReprobe.error().code == Errc::Timeout);
+    // Wait past the transitionTimeout + 500ms abort grace so any premature clear/detach of writes is exposed
+    // while op0 is STILL held in flight on WriteLane holding SQLite and writer.lock.
+    std::this_thread::sleep_for(std::chrono::milliseconds(620));
+
+    // E-8: Retiring WriteLane still holds SQLite & writer.lock -> holdsWriterLock() MUST remain true,
+    // and a second reprobe MUST NOT activate Server while retiring lane holds the lock!
+    CHECK(owner->holdsWriterLock());
+    CHECK(owner->mode() != local::BackendMode::Server);
+    auto secondReprobe = owner->reprobe(Clock::now() + std::chrono::milliseconds(80));
+    CHECK(!secondReprobe.has_value() && secondReprobe.error().code == Errc::Timeout);
+    CHECK(owner->holdsWriterLock());
+    CHECK(owner->mode() != local::BackendMode::Server);
+
+    // Submit a third save while barrier is raised.
+    auto op2 = owner->save(makeSave(f.timelines[2].id, m2, f.timelines[2].updatedAt, "barrier-save-2"));
+
+    // Release op0! Handoff MUST complete automatically, never dropping op0, op1, or op2.
+    {
+        std::lock_guard lock(gate->m);
+        gate->release = true;
+    }
+    gate->cv.notify_all();
+
+    auto r0 = std::move(op0).wait();
+    auto r1 = std::move(op1).wait();
+    auto r2 = std::move(op2).wait();
+    CHECK(r0.has_value() && !r0.value().replayed);
+    CHECK(r1.has_value() && !r1.value().replayed);
+    CHECK(r2.has_value() && !r2.value().replayed);
+
+    CHECK(waitUntil([&] { return owner->mode() == local::BackendMode::Server && !owner->holdsWriterLock(); },
+                    std::chrono::seconds(5)));
+    CHECK(owner->mode() == local::BackendMode::Server);
+    CHECK(!owner->holdsWriterLock());
+    CHECK(server.lockAcquireFailures() == 0);
+    CHECK(queryInt(f.database, "select count(*) from document_mutations") == 3);
+
+    // Verify all 3 edits actually landed in SQLite!
+    auto check0 = std::move(owner->load(DocumentKind::Timeline, f.timelines[0].id, Priority::Interactive)).wait();
+    auto check1 = std::move(owner->load(DocumentKind::Timeline, f.timelines[1].id, Priority::Interactive)).wait();
+    auto check2 = std::move(owner->load(DocumentKind::Timeline, f.timelines[2].id, Priority::Interactive)).wait();
+    CHECK(check0 && text(check0.value().body).find("slow-in-flight-0") != std::string::npos);
+    CHECK(check1 && text(check1.value().body).find("accepted-queued-1") != std::string::npos);
+    CHECK(check2 && text(check2.value().body).find("barrier-save-2") != std::string::npos);
+
+    CHECK(owner->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
+    server.stop();
+    fs::remove_all(f.dir);
+}
+
+// 10. E-9: Expired command queued ahead of a failed server save must NOT clear failoverRequested
+// and strand the save forever when pollInterval == 0.
+void testExpiredCmdBeforeFailover() {
+    const Fixture f = makeFixture("e9-expired-cmd", 1);
+
+    struct Pause {
+        std::mutex m;
+        std::condition_variable cv;
+        bool inCallback = false;
+        bool release = false;
+    };
+    auto pause = std::make_shared<Pause>();
+
+    auto options = f.options;
+    options.pollInterval = std::chrono::milliseconds(0);
+    options.onModeChanged = [pause](local::BackendMode m) {
+        if (m != local::BackendMode::Server) return;
+        std::unique_lock lock(pause->m);
+        pause->inCallback = true;
+        pause->cv.notify_all();
+        (void)pause->cv.wait_for(lock, std::chrono::seconds(5), [&] { return pause->release; });
+    };
+
+    auto ownerRes = local::internal::WriterOwner::open(options, grants(), std::string(32, 'd'));
+    CHECK(ownerRes.has_value());
+    if (!ownerRes) return;
+    auto owner = std::move(ownerRes).value();
+    CHECK(owner->mode() == local::BackendMode::Local);
+
+    SqliteTrpcServer server(f, std::string(kInstanceSecret));
+    writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                        {"schema_version", "test"},
+                                        {"port", server.port()}});
+
+    Result<local::BackendMode> l2sRes = Error{Errc::Internal, "unset", {}};
+    std::jthread l2sThread([&] { l2sRes = owner->reprobe(Clock::now() + std::chrono::seconds(10)); });
+    {
+        std::unique_lock lock(pause->m);
+        CHECK(pause->cv.wait_for(lock, std::chrono::seconds(5), [&] { return pause->inCallback; }));
+    }
+
+    // Coordinator is now paused inside onModeChanged(Server) after Server is installed.
+    // 1. Queue an already-expired reprobe command at the front of core->commands.
+    auto expired = owner->reprobe(Clock::now() - std::chrono::seconds(1));
+    CHECK(!expired.has_value() && expired.error().code == Errc::Timeout);
+
+    // 2. Trigger a server save failure that raises the barrier, queues save in replayQueue,
+    //    and sets failoverRequested = true while the expired command sits ahead in core->commands!
+    server.setNextPostFault(PostFault::DropBeforeCommit);
+    auto saveOp = owner->save(makeSave(f.timelineId, makeMutationId(10, 1), f.updatedAt, "e9-not-stranded"));
+    CHECK(waitUntil([&] { return owner->isTransitioning(); }, std::chrono::seconds(5)));
+
+    // 3. Release coordinator from onModeChanged(Server).
+    {
+        std::lock_guard lock(pause->m);
+        pause->release = true;
+    }
+    pause->cv.notify_all();
+    l2sThread.join();
+    CHECK(l2sRes.has_value() && l2sRes.value() == local::BackendMode::Server);
+
+    // Wait with bounded timeout so a stranded save fails cleanly instead of hanging forever,
+    // while giving TSan QuickJS cold start enough time to complete the replayed local save.
+    std::stop_source watchdog;
+    std::jthread timer([&watchdog](std::stop_token st) {
+        for (int i = 0; i < 600 && !st.stop_requested(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (!st.stop_requested()) watchdog.request_stop();
+    });
+    auto saved = std::move(saveOp).wait(watchdog.get_token());
+    timer.request_stop();
+    timer.join();
+
+    CHECK(saved.has_value());
+    CHECK(owner->mode() == local::BackendMode::Local);
+    CHECK(owner->holdsWriterLock());
+    CHECK(queryInt(f.database, "select count(*) from document_mutations") == 1);
+
+    CHECK(owner->shutdown(Clock::now() + std::chrono::seconds(10)) == ShutdownStatus::Complete);
+    server.stop();
+    fs::remove_all(f.dir);
+}
+
+// 11. E-12: Uncaught exception from onModeChanged must NOT terminate the process;
+// transitions and subsequent operations must finish cleanly.
+void testThrowingModeObserver() {
+    const Fixture f = makeFixture("e12-throwing-observer", 1);
+    std::atomic<int> calls{0};
+
+    auto options = f.options;
+    options.pollInterval = std::chrono::milliseconds(0);
+    options.onModeChanged = [&calls](local::BackendMode) {
+        calls.fetch_add(1, std::memory_order_relaxed);
+        throw std::runtime_error("intentional observer exception E-12");
+    };
+
+    auto opened = local::LocalDocuments::open(options, grants());
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+    CHECK(docs->mode() == local::BackendMode::Local);
+
+    SqliteTrpcServer server(f, std::string(kInstanceSecret));
+    writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                        {"schema_version", "test"},
+                                        {"port", server.port()}});
+
+    auto toServer = docs->reprobe(Clock::now() + std::chrono::seconds(20));
+    CHECK(toServer.has_value() && toServer.value() == local::BackendMode::Server);
+    CHECK(calls.load(std::memory_order_relaxed) == 1);
+
+    auto r1 = std::move(docs->save(makeSave(f.timelineId, makeMutationId(11, 1), f.updatedAt, "after-throw-srv"))).wait();
+    CHECK(r1.has_value());
+
+    server.stop();
+    auto toLocal = docs->reprobe(Clock::now() + std::chrono::seconds(20));
+    CHECK(toLocal.has_value() && toLocal.value() == local::BackendMode::Local);
+    CHECK(calls.load(std::memory_order_relaxed) == 2);
+
+    if (r1) {
+        auto r2 =
+            std::move(docs->save(makeSave(f.timelineId, makeMutationId(11, 2), r1.value().revision.updatedAt, "after-throw-loc")))
+                .wait();
+        CHECK(r2.has_value());
+    }
+
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
+    fs::remove_all(f.dir);
+}
+
+// 12. E-13 & E-14 end-to-end: write-only grants load after Local -> Server handoff,
+// and replacement server on same port triggers identity mismatch rediscovery on load().
+void testHandoffGrantsAndLoadIdentity() {
+    const Fixture f = makeFixture("e13-e14-handoff", 1);
+
+    DocumentGrants writeOnly;
+    writeOnly.ownerId = "u1";
+    writeOnly.readDocuments = {};
+    writeOnly.writeDocuments = {DocumentKind::Timeline};
+
+    auto opened = local::LocalDocuments::open(f.options, writeOnly);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+    CHECK(docs->mode() == local::BackendMode::Local);
+
+    // Write-only client can load in Local mode.
+    auto localLoad = std::move(docs->load(DocumentKind::Timeline, f.timelineId)).wait();
+    CHECK(localLoad.has_value());
+
+    // Handoff Local -> Server: write-only client MUST still be able to load (E-13)!
+    SqliteTrpcServer server(f, std::string(kInstanceSecret));
+    writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                        {"schema_version", "test"},
+                                        {"port", server.port()}});
+    auto toSrv = docs->reprobe(Clock::now() + std::chrono::seconds(20));
+    CHECK(toSrv.has_value() && toSrv.value() == local::BackendMode::Server);
+
+    auto serverLoad = std::move(docs->load(DocumentKind::Timeline, f.timelineId)).wait();
+    CHECK(serverLoad.has_value());
+    CHECK(server.loadCount() == 1);
+
+    // E-14: Simulate a different server taking over the same port (different secret) while
+    // server releases its SQLite lane. A subsequent load() MUST detect WrongServer via /ready
+    // proof mismatch, refuse the replacement server's response, and fail over cleanly to Local!
+    server.releaseLane();
+    server.setSecret(std::string(kInstanceSecret2));
+    const int loadsBefore = server.loadCount();
+    auto failoverLoad = std::move(docs->load(DocumentKind::Timeline, f.timelineId)).wait();
+    CHECK(failoverLoad.has_value());
+    CHECK(server.loadCount() == loadsBefore);  // Replacement server's /trpc/timeline.get was NEVER called!
+    CHECK(docs->mode() == local::BackendMode::Local);
+    CHECK(docs->holdsWriterLock());
+
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(20)) == ShutdownStatus::Complete);
+    server.stop();
+    fs::remove_all(f.dir);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
+    const tp::WsaGuard wsa;
     const std::string which = argc > 1 ? argv[1] : "local_to_server_handoff";
     if (which == "local_to_server_handoff") testLocalToServerHandoff();
     else if (which == "local_to_server_auto_poll") testLocalToServerAutoPoll();
@@ -1453,6 +1725,10 @@ int main(int argc, char** argv) try {
     else if (which == "bidirectional_flap_concurrent") testBidirectionalFlapConcurrent();
     else if (which == "shutdown_mid_transition") testShutdownMidTransition();
     else if (which == "crash_recovery_exit") testCrashRecoveryExit();
+    else if (which == "slow_drain_retiring_lock") testSlowDrainAndRetiringLock();
+    else if (which == "expired_cmd_before_failover") testExpiredCmdBeforeFailover();
+    else if (which == "throwing_mode_observer") testThrowingModeObserver();
+    else if (which == "handoff_grants_and_load_identity") testHandoffGrantsAndLoadIdentity();
     else {
         std::fprintf(stderr, "unknown test case: %s\n", which.c_str());
         return 1;

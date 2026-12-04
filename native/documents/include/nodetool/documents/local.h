@@ -29,7 +29,8 @@ enum class ServerProbe : std::uint8_t {
 // GET /ready on 127.0.0.1:`port`, with `timeout` for the connect and the reply.
 ServerProbe probeLocalServer(std::uint16_t port, std::chrono::milliseconds timeout);
 
-// Whether the database has the table local writes need: document_mutations.
+// Whether the database has the table and required columns local writes need
+// (document_mutations including left_file_json).
 bool hasLocalWriteSchema(const std::filesystem::path& database);
 
 // Immutable after open.
@@ -50,8 +51,6 @@ struct LocalOptions {
     std::string serverToken;
     // Timeout for the loopback /ready probe during open() and live transitions.
     std::chrono::milliseconds probeTimeout{500};
-    // Enforce single-writer ownership via `<dataDir>/writer.lock` and loopback server routing.
-    bool requireSingleWriter = true;
     // Automatic background probe interval for live Local <-> Server ownership transitions.
     // Set to 0ms to disable background polling (reprobe() and reactive server-loss failover still run).
     std::chrono::milliseconds pollInterval{1000};

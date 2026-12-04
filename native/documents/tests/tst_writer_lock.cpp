@@ -11,6 +11,8 @@
 //   tst_writer_lock --try <dir>
 #include <nodetool/documents/writer_lock.h>
 
+#include "test_platform.h"
+
 #include <nlohmann/json.hpp>
 
 #include <chrono>
@@ -23,16 +25,10 @@
 #include <thread>
 #include <vector>
 
-#ifndef _WIN32
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
-extern char** environ;
-#endif
-
 namespace {
 
 namespace fs = std::filesystem;
+namespace tp = nodetool::documents::test_platform;
 using namespace nodetool;
 using namespace nodetool::documents;
 using Clock = std::chrono::steady_clock;
@@ -65,27 +61,6 @@ bool waitForFile(const fs::path& path, std::chrono::milliseconds timeout) {
     }
     return false;
 }
-
-#ifndef _WIN32
-int spawnSelf(const std::vector<std::string>& args, pid_t& outPid) {
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (const auto& arg : args) {
-        argv.push_back(const_cast<char*>(arg.c_str()));
-    }
-    argv.push_back(nullptr);
-    return ::posix_spawn(&outPid, argv[0], nullptr, nullptr, argv.data(), environ);
-}
-
-int waitChild(pid_t pid) {
-    int status = 0;
-    while (::waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) return -1;
-    }
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return -1;
-}
-#endif
 
 void testBasic(const fs::path& dir) {
     CHECK(!WriterLock::acquire(fs::path{}).has_value());
@@ -155,7 +130,10 @@ void testContention(const fs::path& dir) {
     CHECK(second.error().code == Errc::Busy);
     CHECK(second.error().subject == "writer_locked");
     CHECK(second.error().retryable);
+    CHECK(second.error().message.find("data folder is locked by another writer") != std::string::npos);
+#ifndef _WIN32
     CHECK(second.error().message.find("holder-1") != std::string::npos);
+#endif
 
     first.value().release();
 
@@ -164,57 +142,110 @@ void testContention(const fs::path& dir) {
 }
 
 void testCrossProcess(const fs::path& dir, const std::string& selfPath) {
-#ifdef _WIN32
-    (void)dir;
-    (void)selfPath;
-#else
     const fs::path ready = dir / "child.ready";
     const fs::path release = dir / "child.release";
-    pid_t child = -1;
-    CHECK(spawnSelf({selfPath, "--hold", dir.string(), ready.string(), release.string(), "child-writer"}, child) == 0);
+    auto child = tp::spawnProcess(
+        {selfPath, "--hold", tp::pathToUtf8(dir), tp::pathToUtf8(ready), tp::pathToUtf8(release), "child-writer"});
+    CHECK(child.has_value());
+    if (!child) return;
     CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
 
     auto blocked = WriterLock::acquire(dir, "parent-writer");
     CHECK(!blocked.has_value());
     CHECK(blocked.error().code == Errc::Busy);
     CHECK(blocked.error().subject == "writer_locked");
+    CHECK(blocked.error().retryable);
+    CHECK(blocked.error().message.find("data folder is locked by another writer") != std::string::npos);
+#ifndef _WIN32
     CHECK(blocked.error().message.find("child-writer") != std::string::npos);
+#endif
 
     writeFile(release, "go");
-    CHECK(waitChild(child) == 0);
+    CHECK(child->wait() == 0);
 
     auto acquired = WriterLock::acquire(dir, "parent-writer");
     CHECK(acquired.has_value());
     if (!acquired) return;
 
     // Reverse: parent holds lock, child --try must fail with exit code 2 (Busy).
-    pid_t tryChild = -1;
-    CHECK(spawnSelf({selfPath, "--try", dir.string()}, tryChild) == 0);
-    CHECK(waitChild(tryChild) == 2);
+    auto tryChild = tp::spawnProcess({selfPath, "--try", tp::pathToUtf8(dir)});
+    CHECK(tryChild.has_value());
+    if (tryChild) CHECK(tryChild->wait() == 2);
 
     acquired.value().release();
 
-    pid_t tryChildOk = -1;
-    CHECK(spawnSelf({selfPath, "--try", dir.string()}, tryChildOk) == 0);
-    CHECK(waitChild(tryChildOk) == 0);
-#endif
+    auto tryChildOk = tp::spawnProcess({selfPath, "--try", tp::pathToUtf8(dir)});
+    CHECK(tryChildOk.has_value());
+    if (tryChildOk) CHECK(tryChildOk->wait() == 0);
 }
 
 void testCrashRecovery(const fs::path& dir, const std::string& selfPath) {
-#ifdef _WIN32
-    (void)dir;
-    (void)selfPath;
-#else
-    const fs::path ready = dir / "crash.ready";
-    pid_t child = -1;
-    CHECK(spawnSelf({selfPath, "--hold-crash", dir.string(), ready.string(), "crashed-writer"}, child) == 0);
-    CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
-    CHECK(waitChild(child) == 0);
+    // 1. Abrupt exit via std::_Exit without unlocking releases OS advisory lock.
+    {
+        const fs::path ready = dir / "crash.ready";
+        auto child = tp::spawnProcess(
+            {selfPath, "--hold-crash", tp::pathToUtf8(dir), tp::pathToUtf8(ready), "crashed-writer"});
+        CHECK(child.has_value());
+        if (!child) return;
+        CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
+        CHECK(child->wait() == 0);
 
-    // Child exited via _exit without unlocking; kernel must have released flock.
-    auto recovered = WriterLock::acquire(dir, "recovered-writer");
-    CHECK(recovered.has_value());
+        auto recovered = WriterLock::acquire(dir, "recovered-writer");
+        CHECK(recovered.has_value());
+    }
+
+    // 2. Hard process termination (SIGKILL on POSIX, TerminateProcess on Windows) releases OS lock.
+    {
+        const fs::path ready = dir / "kill.ready";
+        const fs::path release = dir / "kill.release";
+        auto child = tp::spawnProcess(
+            {selfPath, "--hold", tp::pathToUtf8(dir), tp::pathToUtf8(ready), tp::pathToUtf8(release), "killed-writer"});
+        CHECK(child.has_value());
+        if (!child) return;
+        CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
+        CHECK(child->terminateAndWait());
+
+        auto recovered = WriterLock::acquire(dir, "recovered-after-kill");
+        CHECK(recovered.has_value());
+    }
+}
+
+void testSymlinkRefusal(const fs::path& dir) {
+    const fs::path victim = dir / "victim.txt";
+    const std::string sentinel = "DO-NOT-TRUNCATE-E5\n";
+    writeFile(victim, sentinel);
+
+    const fs::path lockPath = dir / WriterLock::kFileName;
+    std::error_code ec;
+    fs::remove(lockPath, ec);
+    fs::create_symlink(victim, lockPath, ec);
+    if (ec) {
+        // Symlink creation may require privilege on some Windows setups; fail explicitly on POSIX.
+#ifndef _WIN32
+        CHECK(false);
 #endif
+        return;
+    }
+
+    auto refused = WriterLock::acquire(dir, "symlink-attacker");
+    CHECK(!refused.has_value());
+    CHECK(readText(victim) == sentinel);
+
+    fs::remove(lockPath, ec);
+    const fs::path danglingTarget = dir / "dangling-target.txt";
+    fs::create_symlink(danglingTarget, lockPath, ec);
+    CHECK(!ec);
+    auto refusedDangling = WriterLock::acquire(dir, "dangling-attacker");
+    CHECK(!refusedDangling.has_value());
+    CHECK(!fs::exists(danglingTarget));
+    fs::remove(lockPath, ec);
+
+    // A directory at writer.lock must also be refused cleanly.
+    fs::create_directory(lockPath, ec);
+    CHECK(!ec);
+    auto refusedDir = WriterLock::acquire(dir, "dir-attacker");
+    CHECK(!refusedDir.has_value());
+    fs::remove(lockPath, ec);
 }
 
 } // namespace
@@ -260,13 +291,7 @@ int main(int argc, char** argv) try {
         return 0;
     }
 
-    const std::string suffix = mode + "-" + std::to_string(
-#ifdef _WIN32
-                                                static_cast<unsigned long>(::GetCurrentProcessId())
-#else
-                                                static_cast<long>(::getpid())
-#endif
-                                            );
+    const std::string suffix = mode + "-" + std::to_string(tp::currentPid());
     const fs::path dir = fs::temp_directory_path() / ("documents-writer-lock-" + suffix);
     fs::remove_all(dir);
     fs::create_directories(dir);
@@ -276,6 +301,7 @@ int main(int argc, char** argv) try {
     else if (mode == "contention") testContention(dir);
     else if (mode == "cross_process") testCrossProcess(dir, argv[0]);
     else if (mode == "crash_recovery") testCrashRecovery(dir, argv[0]);
+    else if (mode == "symlink_refusal") testSymlinkRefusal(dir);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", mode.c_str());
         return 1;

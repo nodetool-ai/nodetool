@@ -30,6 +30,10 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
+// Resolves the canonical path of a SQLite database file (following symlinks in existing components).
+// Pure and thread-safe.
+std::filesystem::path canonicalDatabasePath(const std::filesystem::path& database);
+
 // Cheap existence check for `<dataDir>/server.instance.json` without parsing or network I/O.
 bool hasServerInstanceFile(const std::filesystem::path& dataDir);
 
@@ -40,6 +44,7 @@ struct ServerInstanceInfo {
     std::string schemaVersion;
     std::string baseUrl;        // optional loopback base URL if present in JSON
     std::uint16_t port = 0;     // optional loopback port if present in JSON
+    std::string dbPath;         // optional canonical SQLite DB path if present in JSON
     std::string instanceId;     // optional instance identifier if present in JSON
 };
 
@@ -70,12 +75,15 @@ std::optional<ServerInstanceInfo> readServerInstance(const std::filesystem::path
 // Cancellable via `stop`. Safe to call from any worker/lane thread.
 ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<ServerInstanceInfo>& expected,
                             std::chrono::milliseconds timeout, std::stop_token stop = {},
-                            ProbeClient* reusableClient = nullptr);
+                            ProbeClient* reusableClient = nullptr,
+                            const std::filesystem::path& expectedDatabase = {});
 
-// Reads `<dataDir>/server.instance.json`, resolves the candidate loopback base URL
+// Reads `<dirname(canonicalDbPath)>/server.instance.json` (falling back to `dataDir`),
+// verifies `dbPath` and `/ready` `db_path` when present, resolves candidate loopback base URLs
 // from configuredBaseUrl / configuredPort / instance JSON, and probes GET /ready.
 ReadyProbeResult probeLocalDataDir(const std::filesystem::path& dataDir, std::uint16_t configuredPort,
                                    std::string_view configuredBaseUrl, std::chrono::milliseconds timeout,
-                                   std::stop_token stop = {}, ProbeClient* reusableClient = nullptr);
+                                   std::stop_token stop = {}, ProbeClient* reusableClient = nullptr,
+                                   const std::filesystem::path& database = {});
 
 } // namespace nodetool::documents::local::internal

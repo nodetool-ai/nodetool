@@ -101,7 +101,7 @@ struct DocumentServer::State {
         return result;
     }
 
-    void emit(DocumentEvent event) {
+    void publish(DocumentEvent event) {
         std::vector<std::shared_ptr<Watch>> listeners;
         {
             std::lock_guard lock(mutex);
@@ -166,7 +166,7 @@ void DocumentServer::moveToProject(DocumentKind kind, const std::string& id, std
     m_state->row(kind, id).projectId = std::move(projectId);
 }
 
-void DocumentServer::emit(DocumentEvent event) { m_state->emit(std::move(event)); }
+void DocumentServer::publish(DocumentEvent event) { m_state->publish(std::move(event)); }
 
 std::size_t DocumentServer::writes(DocumentKind kind, const std::string& id) const {
     std::lock_guard lock(m_state->mutex);

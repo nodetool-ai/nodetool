@@ -31,7 +31,7 @@ public:
     void hold(bool on);
     void moveToProject(DocumentKind kind, const std::string& id, std::string projectId);
     // Delivers a document event to matching watch() subscribers on their receivers.
-    void emit(DocumentEvent event);
+    void publish(DocumentEvent event);
 
     std::size_t writes(DocumentKind kind, const std::string& id) const;
     std::string body(DocumentKind kind, const std::string& id) const;
