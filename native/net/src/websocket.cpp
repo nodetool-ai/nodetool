@@ -1229,7 +1229,17 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             connectTimeout.count() > 0 ? detail::saturatingDeadline(Clock::now(), connectTimeout)
                                        : Clock::time_point::max();
         if (connectTimeout.count() > 0) {
-            curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, detail::curlTimeoutOptionMs(connectTimeout));
+            const long curlConnectTimeoutMs = detail::clampConnectTimeoutOptionMs(connectTimeout);
+            CURLcode connectRc = curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, curlConnectTimeoutMs);
+            if (connectRc == CURLE_BAD_FUNCTION_ARGUMENT &&
+                curlConnectTimeoutMs > static_cast<long>(std::numeric_limits<int>::max())) {
+                connectRc = curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS,
+                                             static_cast<long>(std::numeric_limits<int>::max()));
+            }
+            if (connectRc != CURLE_OK) {
+                deliverError(mapCurlError(connectRc, "failed to set CURLOPT_CONNECTTIMEOUT_MS", targetUrl));
+                return;
+            }
         }
 
         detail::MultiPollFailureTracker pollTracker;
@@ -1809,7 +1819,16 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                 curl_waitfd wfd{sock, static_cast<short>(CURL_WAIT_POLLOUT), 0};
                 std::string pollErr;
                 if (!pollMulti(&wfd, 1U, pollMs, pollErr)) {
-                    deliverPendingTerminal();
+                    // A5R3-9: Preserve any pending protocol error; otherwise report the
+                    // terminal poll failure as Errc::Offline instead of claiming a clean
+                    // peer close when the close reply could not be sent.
+                    if (pendingErrorDelivery.has_value()) {
+                        deliverError(std::move(*pendingErrorDelivery));
+                        pendingErrorDelivery.reset();
+                    } else {
+                        deliverError(Error{Errc::Offline, std::move(pollErr), targetUrl, true});
+                    }
+                    pendingCloseDelivery.reset();
                     break;
                 }
                 continue;

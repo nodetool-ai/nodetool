@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <stdexcept>
 
@@ -39,26 +40,25 @@ public:
     const size_t oldSize = bytes_.size();
     if (size > bytes_.capacity()) {
       const uint64_t want = std::max<uint64_t>(size, ResultConversion::kAdoptMinimum);
-      if (!charge_.resize(want)) return nullptr;
+      if (want > before && !charge_.resize(want)) return nullptr;
+      std::vector<uint8_t> next;
       try {
-        bytes_.reserve(size);
-        bytes_.resize(size);
+        next.reserve(size);
+        next.resize(size);
       } catch (...) {
         (void)charge_.resize(before);
         return nullptr;
       }
-      const uint64_t actual = std::max<uint64_t>(bytes_.capacity(), ResultConversion::kAdoptMinimum);
-      if (actual > charge_.bytes() && !charge_.resize(actual)) {
-        try {
-          bytes_.resize(oldSize);
-          bytes_.shrink_to_fit();
-        } catch (...) {
-          (void)charge_.resize(std::max<uint64_t>(bytes_.capacity(), ResultConversion::kAdoptMinimum));
-          return nullptr;
-        }
-        (void)charge_.resize(std::max<uint64_t>(bytes_.capacity(), ResultConversion::kAdoptMinimum));
+      if (oldSize > 0) {
+        std::memcpy(next.data(), bytes_.data(), oldSize);
+      }
+      const uint64_t actual =
+          std::max<uint64_t>(std::max<uint64_t>(next.size(), next.capacity()), ResultConversion::kAdoptMinimum);
+      if (actual != charge_.bytes() && !charge_.resize(actual)) {
+        (void)charge_.resize(before);
         return nullptr;
       }
+      bytes_.swap(next);
       return bytes_.data();
     }
     try {
@@ -70,11 +70,13 @@ public:
       try {
         bytes_.shrink_to_fit();
       } catch (...) {
-        (void)charge_.resize(std::max<uint64_t>(bytes_.capacity(), ResultConversion::kAdoptMinimum));
+        (void)charge_.resize(
+            std::max<uint64_t>(std::max<uint64_t>(bytes_.size(), bytes_.capacity()), ResultConversion::kAdoptMinimum));
         return bytes_.data();
       }
     }
-    (void)charge_.resize(std::max<uint64_t>(bytes_.capacity(), ResultConversion::kAdoptMinimum));
+    (void)charge_.resize(
+        std::max<uint64_t>(std::max<uint64_t>(bytes_.size(), bytes_.capacity()), ResultConversion::kAdoptMinimum));
     return bytes_.data();
   }
 

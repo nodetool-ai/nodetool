@@ -12,10 +12,12 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ratio>
 #include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace nodetool::net {
@@ -36,21 +38,84 @@ struct ClientOptions;
 namespace detail {
 struct ClientState;
 
-// Adds `delta` to `now` on steady_clock without signed duration overflow,
-// saturating at `steady_clock::time_point::max()`.
+// Adds `delta` to `now` on steady_clock without signed duration overflow or
+// premature sub-millisecond saturation, saturating at `steady_clock::time_point::max()`.
 constexpr std::chrono::steady_clock::time_point saturatingDeadline(
     std::chrono::steady_clock::time_point now,
     std::chrono::milliseconds delta) noexcept {
     using Clock = std::chrono::steady_clock;
+    using Dur = Clock::duration;
+    using Rep = Dur::rep;
+    using URep = std::make_unsigned_t<Rep>;
+    using Ratio = std::ratio_divide<std::chrono::milliseconds::period, Dur::period>;
+    static_assert(std::is_signed_v<Rep>, "steady_clock::rep must be signed");
+    static_assert(Ratio::num > 0 && Ratio::den > 0, "clock ratio must be positive");
+
     if (delta.count() <= 0) {
         return now;
     }
-    const auto maxRemainingMs =
-        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::time_point::max() - now);
-    if (delta >= maxRemainingMs) {
+
+    constexpr Rep kMaxTick = Clock::time_point::max().time_since_epoch().count();
+    const Rep nowTick = now.time_since_epoch().count();
+    if (nowTick >= kMaxTick) {
         return Clock::time_point::max();
     }
-    return now + std::chrono::duration_cast<Clock::duration>(delta);
+
+    // Exact unsigned distance from nowTick to kMaxTick (safe for negative nowTick including min()).
+    URep remainingTicks = 0;
+    if (nowTick >= 0) {
+        remainingTicks = static_cast<URep>(kMaxTick - nowTick);
+    } else {
+        const URep distToZero = static_cast<URep>(-(nowTick + Rep{1})) + URep{1};
+        remainingTicks = static_cast<URep>(kMaxTick) + distToZero;
+    }
+
+    const auto deltaMsU = static_cast<std::uintmax_t>(delta.count());
+    const auto remainingU = static_cast<std::uintmax_t>(remainingTicks);
+    constexpr auto kNum = static_cast<std::uintmax_t>(Ratio::num);
+    constexpr auto kDen = static_cast<std::uintmax_t>(Ratio::den);
+
+    std::uintmax_t deltaTicksU = 0;
+    if constexpr (kDen == 1U) {
+        if (deltaMsU > remainingU / kNum) {
+            return Clock::time_point::max();
+        }
+        deltaTicksU = deltaMsU * kNum;
+    } else {
+        const std::uintmax_t whole = deltaMsU / kDen;
+        const std::uintmax_t rem = deltaMsU % kDen;
+        if (whole > remainingU / kNum) {
+            return Clock::time_point::max();
+        }
+        const std::uintmax_t base = whole * kNum;
+        const std::uintmax_t extra = (rem * kNum) / kDen;
+        if (extra > remainingU - base) {
+            return Clock::time_point::max();
+        }
+        deltaTicksU = base + extra;
+    }
+
+    const URep remainingAfter = remainingTicks - static_cast<URep>(deltaTicksU);
+    if (remainingAfter <= static_cast<URep>(kMaxTick)) {
+        const Rep targetTick = kMaxTick - static_cast<Rep>(remainingAfter);
+        return Clock::time_point{Dur{targetTick}};
+    }
+    const URep negMagMinus1 = remainingAfter - static_cast<URep>(kMaxTick) - URep{1};
+    const Rep targetTick = -static_cast<Rep>(negMagMinus1) - Rep{1};
+    return Clock::time_point{Dur{targetTick}};
+}
+
+// Tightens an optional monotonic deadline with `saturatingDeadline(now, effectiveTimeout)`
+// whenever CURLOPT_TIMEOUT_MS overflows libcurl's `long` range and is disabled (0L).
+constexpr std::chrono::steady_clock::time_point mergeOverflowTimeoutDeadline(
+    std::optional<std::chrono::steady_clock::time_point> existingDeadline,
+    std::chrono::steady_clock::time_point now,
+    std::chrono::milliseconds effectiveTimeout) noexcept {
+    const auto timeoutDeadline = saturatingDeadline(now, effectiveTimeout);
+    if (existingDeadline.has_value() && *existingDeadline < timeoutDeadline) {
+        return *existingDeadline;
+    }
+    return timeoutDeadline;
 }
 
 // Converts a millisecond duration to a libcurl `long` timeout option value.
@@ -70,6 +135,23 @@ constexpr LongT curlTimeoutOptionMs(std::chrono::milliseconds duration) noexcept
     constexpr MsRep kMaxSafe = (kMaxLong < kMaxClockMs) ? kMaxLong : kMaxClockMs;
     if (duration.count() > kMaxSafe) {
         return LongT{0};
+    }
+    return static_cast<LongT>(duration.count());
+}
+
+// Converts a positive millisecond connect timeout to a libcurl `long` value for
+// CURLOPT_CONNECTTIMEOUT_MS. Unlike CURLOPT_TIMEOUT_MS (where 0 disables),
+// libcurl treats CURLOPT_CONNECTTIMEOUT_MS=0 as its 300-second default, so
+// positive durations are clamped to [1, std::numeric_limits<LongT>::max()] ms.
+template <typename LongT = long>
+constexpr LongT clampConnectTimeoutOptionMs(std::chrono::milliseconds duration) noexcept {
+    using MsRep = std::chrono::milliseconds::rep;
+    if (duration.count() <= 0) {
+        return LongT{0};
+    }
+    constexpr MsRep kMaxLong = static_cast<MsRep>(std::numeric_limits<LongT>::max());
+    if (duration.count() >= kMaxLong) {
+        return std::numeric_limits<LongT>::max();
     }
     return static_cast<LongT>(duration.count());
 }
@@ -121,12 +203,21 @@ private:
 struct ClientTestHooks {
     // Optional override for curl_multi_poll status; nullopt delegates to libcurl.
     std::function<std::optional<MultiPollStatus>()> pollHook;
+    // Optional hook invoked on the worker thread right before rebuilding curl_multi
+    // after a terminal poll failure (used to test rebuild counts and shutdown races).
+    std::function<void()> onBeforeMultiRebuild;
     // Optional CURLOPT_RESOLVE entries ("host:port:addr1,addr2") applied to easy handles.
     std::vector<std::string> resolveEntries;
     // When true, the first pinned-probe candidate socket opened by onOpenSocket is placed
     // in listening state so libcurl's connect() fails immediately and falls over to the
     // next candidate after closing the losing socket via onPinnedCloseSocket.
     bool failFirstPinnedCandidateConnect = false;
+    // When > 0, simulates std::bad_alloc inside onPinnedSocket on the N-th (1-based)
+    // non-removal socket registration so curl_multi_socket_action returns non-CURLM_OK.
+    int failPinnedSocketInsertOnCall = 0;
+    // When true, simulates curl_slist_append failure on the second CURLOPT_RESOLVE entry
+    // (or first if only one entry exists) to verify leak-free error handling.
+    bool failResolveAppend = false;
 };
 
 Client makeClientWithTestHooksForTest(ClientOptions options, ClientTestHooks hooks);

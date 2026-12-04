@@ -215,6 +215,20 @@ Error mapCurlError(CURLcode code, std::string_view detailMessage) {
     return Error{Errc::Internal, std::move(message), {}, false};
 }
 
+// Constructs an Error without letting a secondary std::bad_alloc escape recovery paths.
+Error makeSafeError(Errc code, std::string_view message, std::string&& subject, bool retryable) noexcept {
+    Error err;
+    err.code = code;
+    err.retryable = retryable;
+    err.subject = std::move(subject);
+    try {
+        err.message.assign(message.data(), message.size());
+    } catch (...) {
+        err.message.clear();
+    }
+    return err;
+}
+
 // Thread-safe atomic counters shared within Client state.
 struct NetCounters {
     std::atomic<std::uint64_t> requests{0};
@@ -262,6 +276,7 @@ struct ClientState {
     CurlMultiPtr multi;
 
     std::mutex mutex;
+    std::condition_variable queueCv;
     std::condition_variable ended;
     std::timed_mutex shutdownMutex;
     std::array<std::deque<std::unique_ptr<Transfer>>, 3> pending;  // guarded by mutex
@@ -303,6 +318,7 @@ struct ClientState {
 
     // Caller must hold `mutex`.
     void wakeupLocked() noexcept {
+        queueCv.notify_all();
         if (multi) {
             (void)curl_multi_wakeup(multi.get());
         }
@@ -436,6 +452,8 @@ struct Transfer {
     CurlSlistPtr wireHeaders;
     CurlSlistPtr resolveList;
     bool failNextPinnedCandidateConnect = false;
+    int failPinnedSocketInsertOnCall = 0;
+    int pinnedSocketInsertCalls = 0;
     char errorBuf[CURL_ERROR_SIZE] = {};
     int status = 0;
     std::string statusText;
@@ -475,8 +493,12 @@ struct Transfer {
         return opStop.stop_requested() || extStop.stop_requested();
     }
 
-    void completeError(Error err) {
-        std::visit([&](auto& c) { c.complete(std::move(err)); }, completion);
+    void completeError(Error err) noexcept {
+        try {
+            std::visit([&](auto& c) { c.complete(std::move(err)); }, completion);
+        } catch (...) {
+            std::fputs("nodetool_net: completeError failed\n", stderr);
+        }
     }
 
     void completeSuccess() {
@@ -811,6 +833,12 @@ int onPinnedSocket(CURL*, curl_socket_t s, int what, void* userp, void*) noexcep
             if (what == CURL_POLL_OUT || what == CURL_POLL_INOUT) {
                 events |= static_cast<unsigned int>(CURL_WAIT_POLLOUT);
             }
+            if (t->failPinnedSocketInsertOnCall > 0) {
+                ++t->pinnedSocketInsertCalls;
+                if (t->pinnedSocketInsertCalls == t->failPinnedSocketInsertOnCall) {
+                    throw std::bad_alloc();
+                }
+            }
             t->pinnedSockets[s] = static_cast<short>(events);
         }
         return 0;
@@ -1091,6 +1119,8 @@ bool startHop(detail::ClientState& state,
     t.resolveList.reset();
     t.failNextPinnedCandidateConnect =
         (t.pinnedPhase == PinnedPhase::Probe && state.testHooks.failFirstPinnedCandidateConnect);
+    t.failPinnedSocketInsertOnCall = isPinned ? state.testHooks.failPinnedSocketInsertOnCall : 0;
+    t.pinnedSocketInsertCalls = 0;
     t.receivedBytes = 0;
     t.errorBuf[0] = '\0';
     if (isPinned) {
@@ -1109,13 +1139,35 @@ bool startHop(detail::ClientState& state,
     curl_easy_setopt(e, CURLOPT_ERRORBUFFER, t.errorBuf);
     curl_easy_setopt(e, CURLOPT_HTTPHEADER, t.wireHeaders.get());
     if (!state.testHooks.resolveEntries.empty()) {
-        curl_slist* rlist = nullptr;
-        for (const auto& entry : state.testHooks.resolveEntries) {
-            rlist = curl_slist_append(rlist, entry.c_str());
+        CurlSlistPtr rlist;
+        const std::size_t failIndex = state.testHooks.resolveEntries.size() >= 2U ? 1U : 0U;
+        for (std::size_t i = 0; i < state.testHooks.resolveEntries.size(); ++i) {
+            const auto& entry = state.testHooks.resolveEntries[i];
+            curl_slist* next = (state.testHooks.failResolveAppend && i == failIndex)
+                                   ? nullptr
+                                   : curl_slist_append(rlist.get(), entry.c_str());
+            if (next == nullptr) {
+                t.easy.reset();
+                t.completeError(
+                    makeSafeError(Errc::Internal, "curl_slist_append failed for CURLOPT_RESOLVE",
+                                  std::move(t.currentUrl), false));
+                return false;
+            }
+            if (!rlist) {
+                rlist.reset(next);
+            } else {
+                assert(next == rlist.get());
+            }
         }
-        t.resolveList.reset(rlist);
+        t.resolveList = std::move(rlist);
         if (t.resolveList) {
-            curl_easy_setopt(e, CURLOPT_RESOLVE, t.resolveList.get());
+            const CURLcode optRc = curl_easy_setopt(e, CURLOPT_RESOLVE, t.resolveList.get());
+            if (optRc != CURLE_OK) {
+                t.easy.reset();
+                t.resolveList.reset();
+                t.completeError(mapCurlError(optRc, "failed to set CURLOPT_RESOLVE"));
+                return false;
+            }
         }
     }
     curl_easy_setopt(e, CURLOPT_HEADERFUNCTION, onHeader);
@@ -1169,16 +1221,33 @@ bool startHop(detail::ClientState& state,
             connectTimeout = std::min(connectTimeout, *effectiveTimeout);
         }
         const long curlTimeoutMs = detail::curlTimeoutOptionMs(*effectiveTimeout);
-        curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, curlTimeoutMs);
+        const CURLcode timeoutRc = curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, curlTimeoutMs);
+        if (timeoutRc != CURLE_OK) {
+            t.easy.reset();
+            t.completeError(mapCurlError(timeoutRc, "failed to set CURLOPT_TIMEOUT_MS"));
+            return false;
+        }
         // When effectiveTimeout exceeds libcurl's `long` range (e.g. >24.86 days on 32-bit long
-        // Windows), disable CURLOPT_TIMEOUT_MS (0L) and let the worker's 64-bit monotonic
-        // deadline enforce cancellation accurately.
-        if (curlTimeoutMs == 0L && !t.request.deadline.has_value()) {
-            t.request.deadline = detail::saturatingDeadline(std::chrono::steady_clock::now(), *effectiveTimeout);
+        // Windows), disable CURLOPT_TIMEOUT_MS (0L) and tighten the worker's 64-bit monotonic
+        // deadline so even existing time_point::max() or longer deadlines honor effectiveTimeout.
+        if (curlTimeoutMs == 0L) {
+            t.request.deadline = detail::mergeOverflowTimeoutDeadline(
+                t.request.deadline, std::chrono::steady_clock::now(), *effectiveTimeout);
         }
     }
     if (connectTimeout.count() > 0) {
-        curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, detail::curlTimeoutOptionMs(connectTimeout));
+        const long curlConnectTimeoutMs = detail::clampConnectTimeoutOptionMs(connectTimeout);
+        CURLcode connectRc = curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, curlConnectTimeoutMs);
+        if (connectRc == CURLE_BAD_FUNCTION_ARGUMENT &&
+            curlConnectTimeoutMs > static_cast<long>(std::numeric_limits<int>::max())) {
+            connectRc = curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS,
+                                         static_cast<long>(std::numeric_limits<int>::max()));
+        }
+        if (connectRc != CURLE_OK) {
+            t.easy.reset();
+            t.completeError(mapCurlError(connectRc, "failed to set CURLOPT_CONNECTTIMEOUT_MS"));
+            return false;
+        }
     }
 
     if (t.currentMethod == "HEAD") {
@@ -1257,6 +1326,7 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
     std::vector<curl_waitfd> pollExtraFds;
     std::vector<PollFdEntry> pollExtraMeta;
     detail::MultiPollFailureTracker pollTracker;
+    unsigned consecutivePollRebuilds = 0U;
 
     auto removeActive = [&](std::uint64_t id) -> std::unique_ptr<Transfer> {
         const auto it = active.find(id);
@@ -1269,7 +1339,9 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             cleanupPinnedMulti(*transfer);
         } else if (transfer->easy) {
             easyToId.erase(transfer->easy.get());
-            curl_multi_remove_handle(state->multi.get(), transfer->easy.get());
+            if (state->multi) {
+                curl_multi_remove_handle(state->multi.get(), transfer->easy.get());
+            }
             transfer->easy.reset();
         }
         return transfer;
@@ -1328,28 +1400,35 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             if (res != CURLE_OK) {
                 auto owned = std::move(actIt->second);
                 active.erase(actIt);
+                if (owned->callbackError.has_value()) {
+                    Error err = std::move(*owned->callbackError);
+                    owned->callbackError.reset();
+                    cleanupPinnedMulti(*owned);
+                    owned->completeError(std::move(err));
+                    return;
+                }
                 const bool abortedByBodyReader = owned->abortedByBodyReader;
-                const std::optional<Error> callbackError = owned->callbackError;
-                const std::optional<Error> explicitAbortError = owned->explicitAbortError;
                 const bool tooLarge = owned->tooLarge;
                 const bool addressRefused = owned->addressRefused;
-                const std::string errText = owned->errorBuf;
-                const std::string url = owned->currentUrl;
                 cleanupPinnedMulti(*owned);
-                if (callbackError.has_value()) {
-                    owned->completeError(*callbackError);
-                } else if (abortedByBodyReader) {
+                if (abortedByBodyReader) {
                     state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
-                    owned->completeError(explicitAbortError.value_or(nodetool::detail::cancelled()));
+                    if (owned->explicitAbortError.has_value()) {
+                        owned->completeError(std::move(*owned->explicitAbortError));
+                    } else {
+                        owned->completeError(nodetool::detail::cancelled());
+                    }
                 } else if (tooLarge) {
-                    owned->completeError(Error{Errc::Corrupt, "response body exceeds limit", url, false});
+                    owned->completeError(
+                        makeSafeError(Errc::Corrupt, "response body exceeds limit", std::move(owned->currentUrl),
+                                      false));
                 } else if (addressRefused) {
                     state->counters.refused.fetch_add(1, std::memory_order_relaxed);
                     owned->completeError(
-                        Error{Errc::NotGranted, "Refusing to connect to disallowed address for URL: " + url, url,
-                              false});
+                        Error{Errc::NotGranted, "Refusing to connect to disallowed address for URL: " + owned->currentUrl,
+                              owned->currentUrl, false});
                 } else {
-                    owned->completeError(mapCurlError(res, errText));
+                    owned->completeError(mapCurlError(res, owned->errorBuf));
                 }
                 return;
             }
@@ -1430,25 +1509,32 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             return;
         }
 
+        if (owned->callbackError.has_value()) {
+            Error err = std::move(*owned->callbackError);
+            owned->callbackError.reset();
+            cleanupPinnedMulti(*owned);
+            owned->completeError(std::move(err));
+            return;
+        }
         const bool abortedByBodyReader = owned->abortedByBodyReader;
-        const std::optional<Error> callbackError = owned->callbackError;
-        const std::optional<Error> explicitAbortError = owned->explicitAbortError;
         const bool rejected = owned->pinnedSocketState.newSocketRejected;
         const bool tooLarge = owned->tooLarge;
-        const std::string errText = owned->errorBuf;
-        const std::string url = owned->currentUrl;
         cleanupPinnedMulti(*owned);
-        if (callbackError.has_value()) {
-            owned->completeError(*callbackError);
-        } else if (abortedByBodyReader) {
+        if (abortedByBodyReader) {
             state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
-            owned->completeError(explicitAbortError.value_or(nodetool::detail::cancelled()));
+            if (owned->explicitAbortError.has_value()) {
+                owned->completeError(std::move(*owned->explicitAbortError));
+            } else {
+                owned->completeError(nodetool::detail::cancelled());
+            }
         } else if (rejected) {
-            owned->completeError(Error{Errc::Offline, "pinned connection closed before follow-up request", url, true});
+            owned->completeError(makeSafeError(Errc::Offline, "pinned connection closed before follow-up request",
+                                               std::move(owned->currentUrl), true));
         } else if (tooLarge) {
-            owned->completeError(Error{Errc::Corrupt, "response body exceeds limit", url, false});
+            owned->completeError(
+                makeSafeError(Errc::Corrupt, "response body exceeds limit", std::move(owned->currentUrl), false));
         } else {
-            owned->completeError(mapCurlError(res, errText));
+            owned->completeError(mapCurlError(res, owned->errorBuf));
         }
     };
 
@@ -1457,6 +1543,7 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
         std::deque<std::uint64_t> newResumeRecv;
         std::deque<std::uint64_t> newResumeSend;
         std::deque<std::pair<std::uint64_t, Error>> newAborts;
+        std::array<std::deque<std::unique_ptr<Transfer>>, 3> cancelledPendingQueues;
         std::vector<std::unique_ptr<Transfer>> cancelledPending;
         std::vector<std::unique_ptr<Transfer>> timedOutPending;
         std::vector<std::unique_ptr<Transfer>> toStart;
@@ -1471,11 +1558,8 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             newAborts.swap(state->aborts);
 
             if (stopNow) {
-                for (auto& q : state->pending) {
-                    while (!q.empty()) {
-                        cancelledPending.push_back(std::move(q.front()));
-                        q.pop_front();
-                    }
+                for (std::size_t i = 0; i < state->pending.size(); ++i) {
+                    cancelledPendingQueues[i].swap(state->pending[i]);
                 }
                 state->pendingCount = 0;
             } else {
@@ -1537,6 +1621,14 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
         }
 
         // Complete and destroy cancelled and expired pending transfers outside state->mutex.
+        for (auto& q : cancelledPendingQueues) {
+            while (!q.empty()) {
+                auto t = std::move(q.front());
+                q.pop_front();
+                state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
+                t->completeError(nodetool::detail::cancelled());
+            }
+        }
         for (auto& t : cancelledPending) {
             state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
             t->completeError(nodetool::detail::cancelled());
@@ -1768,6 +1860,27 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
         }
 
         // Drive isolated pinned-exchange CURLM instances from poll events and timers.
+        auto failPinnedSocketAction = [&](std::uint64_t id, CURLMcode rc) noexcept {
+            const auto it = active.find(id);
+            if (it == active.end()) {
+                return;
+            }
+            auto node = active.extract(it);
+            auto& owned = node.mapped();
+            Error err;
+            if (owned->callbackError.has_value()) {
+                err = std::move(*owned->callbackError);
+                owned->callbackError.reset();
+            } else {
+                const char* msg = (rc == CURLM_OUT_OF_MEMORY)
+                                      ? "pinned curl_multi_socket_action out of memory"
+                                      : "pinned curl_multi_socket_action failed";
+                err = makeSafeError(Errc::Internal, msg, std::move(owned->currentUrl), false);
+            }
+            cleanupPinnedMulti(*owned);
+            owned->completeError(std::move(err));
+        };
+
         for (std::size_t i = 0; i < pollExtraFds.size(); ++i) {
             const short revents = pollExtraFds[i].revents;
             if (revents == 0) {
@@ -1788,8 +1901,11 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
                 evMask |= static_cast<unsigned int>(CURL_CSELECT_OUT);
             }
             int pinnedRunning = 0;
-            (void)curl_multi_socket_action(actIt->second->pinnedMulti.get(), meta.fd, static_cast<int>(evMask),
-                                           &pinnedRunning);
+            const CURLMcode sockRc = curl_multi_socket_action(
+                actIt->second->pinnedMulti.get(), meta.fd, static_cast<int>(evMask), &pinnedRunning);
+            if (sockRc != CURLM_OK) {
+                failPinnedSocketAction(meta.transferId, sockRc);
+            }
         }
         pollExtraFds.clear();
         pollExtraMeta.clear();
@@ -1810,7 +1926,11 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             if (t.pinnedTimerDeadline.has_value() && now >= *t.pinnedTimerDeadline) {
                 t.pinnedTimerDeadline.reset();
                 int pinnedRunning = 0;
-                (void)curl_multi_socket_action(t.pinnedMulti.get(), CURL_SOCKET_TIMEOUT, 0, &pinnedRunning);
+                const CURLMcode timerRc =
+                    curl_multi_socket_action(t.pinnedMulti.get(), CURL_SOCKET_TIMEOUT, 0, &pinnedRunning);
+                if (timerRc != CURLM_OK) {
+                    failPinnedSocketAction(id, timerRc);
+                }
             }
         }
         for (const auto id : pinnedIds) {
@@ -1914,6 +2034,9 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             pollStatus = classifyCurlMultiPoll(pollRc);
         }
 
+        if (pollStatus == detail::MultiPollStatus::Ok) {
+            consecutivePollRebuilds = 0U;
+        }
         const detail::MultiPollAction pollAction = pollTracker.observe(pollStatus);
         if (pollAction == detail::MultiPollAction::RetryAfterBackoff) {
             pollExtraFds.clear();
@@ -1924,11 +2047,20 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
         } else if (pollAction == detail::MultiPollAction::FailAndRecover) {
             pollExtraFds.clear();
             pollExtraMeta.clear();
-            const std::string pollErrMsg =
-                hookStatus.has_value()
-                    ? std::string("curl_multi_poll failed")
-                    : std::string("curl_multi_poll failed: ") + curl_multi_strerror(pollRc);
-            for (auto& [id, transfer] : active) {
+            char pollErrBuf[160] = {};
+            std::string_view pollErrView = "curl_multi_poll failed";
+            if (!hookStatus.has_value()) {
+                const int written = std::snprintf(pollErrBuf, sizeof(pollErrBuf), "curl_multi_poll failed: %s",
+                                                  curl_multi_strerror(pollRc));
+                if (written > 0) {
+                    pollErrView = std::string_view(
+                        pollErrBuf, std::min<std::size_t>(static_cast<std::size_t>(written), sizeof(pollErrBuf) - 1U));
+                }
+            }
+            // Fail active transfers without growing heap containers or throwing allocations (A5R3-5).
+            while (!active.empty()) {
+                auto node = active.extract(active.begin());
+                auto& transfer = node.mapped();
                 if (transfer->pinnedMulti) {
                     cleanupPinnedMulti(*transfer);
                 } else if (transfer->easy) {
@@ -1937,13 +2069,13 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
                     }
                     transfer->easy.reset();
                 }
-                transfer->completeError(Error{Errc::Offline, pollErrMsg, transfer->currentUrl, true});
+                transfer->completeError(
+                    makeSafeError(Errc::Offline, pollErrView, std::move(transfer->currentUrl), true));
             }
-            active.clear();
             easyToId.clear();
             pooledPolicies.clear();
 
-            // Close the broken multi handle outside state->mutex and rebuild a clean handle.
+            // Close the broken multi handle outside state->mutex.
             CurlMultiPtr oldMulti;
             {
                 std::lock_guard lock(state->mutex);
@@ -1951,33 +2083,75 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             }
             oldMulti.reset();
 
-            CurlMultiPtr rebuilt(curl_multi_init());
+            // A5R3-8: Wait on queueCv when no active work remains before rebuilding CURLM,
+            // so a broken poll environment never busy-spins while idle.
+            bool stoppingBeforeRebuild = false;
+            {
+                std::unique_lock lock(state->mutex);
+                state->queueCv.wait(lock, [&] { return state->stopping || state->pendingCount > 0; });
+                stoppingBeforeRebuild = state->stopping;
+            }
+            if (stoppingBeforeRebuild) {
+                // A5R3-2: Always continue to top of loop so queued pending transfers are cancelled.
+                continue;
+            }
+
+            constexpr unsigned kMaxConsecutivePollRebuilds = 8U;
+            ++consecutivePollRebuilds;
+            if (state->testHooks.onBeforeMultiRebuild) {
+                state->testHooks.onBeforeMultiRebuild();
+            }
+
+            CurlMultiPtr rebuilt;
+            if (consecutivePollRebuilds <= kMaxConsecutivePollRebuilds) {
+                rebuilt.reset(curl_multi_init());
+            }
             if (!rebuilt) {
-                std::vector<std::unique_ptr<Transfer>> failedPending;
+                const bool hitRebuildCap = consecutivePollRebuilds > kMaxConsecutivePollRebuilds;
+                const std::string_view failMsg =
+                    hitRebuildCap ? std::string_view("curl_multi_poll failed repeatedly across rebuilds")
+                                  : std::string_view("failed to rebuild curl_multi after poll failure");
+                const Errc failCode = hitRebuildCap ? Errc::Offline : Errc::Internal;
+                std::array<std::deque<std::unique_ptr<Transfer>>, 3> failedPending;
+                bool wasStopping = false;
                 {
                     std::lock_guard lock(state->mutex);
+                    wasStopping = state->stopping;
                     state->stopping = true;
-                    for (auto& q : state->pending) {
-                        while (!q.empty()) {
-                            failedPending.push_back(std::move(q.front()));
-                            q.pop_front();
-                        }
+                    for (std::size_t i = 0; i < state->pending.size(); ++i) {
+                        failedPending[i].swap(state->pending[i]);
                     }
                     state->pendingCount = 0;
+                    state->wakeupLocked();
                 }
-                for (auto& pendingTransfer : failedPending) {
-                    pendingTransfer->completeError(
-                        Error{Errc::Internal, "failed to rebuild curl_multi after poll failure",
-                              pendingTransfer->currentUrl, false});
+                for (auto& q : failedPending) {
+                    while (!q.empty()) {
+                        auto pendingTransfer = std::move(q.front());
+                        q.pop_front();
+                        if (wasStopping) {
+                            state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
+                            pendingTransfer->completeError(nodetool::detail::cancelled());
+                        } else {
+                            pendingTransfer->completeError(makeSafeError(
+                                failCode, failMsg, std::move(pendingTransfer->currentUrl), hitRebuildCap));
+                        }
+                    }
                 }
                 break;
             }
+
+            bool stoppingAfterRebuild = false;
             {
                 std::lock_guard lock(state->mutex);
-                if (state->stopping) {
-                    break;
+                stoppingAfterRebuild = state->stopping;
+                if (!stoppingAfterRebuild) {
+                    state->multi = std::move(rebuilt);
                 }
-                state->multi = std::move(rebuilt);
+            }
+            if (stoppingAfterRebuild) {
+                rebuilt.reset();
+                // A5R3-2: Never break past the top-of-loop pending-queue cancellation drain.
+                continue;
             }
         }
     }
@@ -1987,7 +2161,9 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
         if (transfer->pinnedMulti) {
             cleanupPinnedMulti(*transfer);
         } else if (transfer->easy) {
-            curl_multi_remove_handle(state->multi.get(), transfer->easy.get());
+            if (state->multi) {
+                curl_multi_remove_handle(state->multi.get(), transfer->easy.get());
+            }
             transfer->easy.reset();
         }
         state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);

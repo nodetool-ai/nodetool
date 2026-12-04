@@ -12,6 +12,7 @@
 #include "nodetool/kernels.h"
 
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <nlohmann/json.hpp>
 #include <poll.h>
@@ -976,12 +977,20 @@ void httpStreamingAndRedirectBodyLimit() {
     std::atomic<int> targetHits{0};
     std::atomic<int> totalHits{0};
 
+    static bool setNonBlocking(int fd) noexcept {
+      const int flags = ::fcntl(fd, F_GETFL, 0);
+      if (flags < 0) return false;
+      const int updated = static_cast<int>(static_cast<unsigned int>(flags) | static_cast<unsigned int>(O_NONBLOCK));
+      return ::fcntl(fd, F_SETFL, updated) == 0;
+    }
+
     void serve(std::stop_token stop) {
       while (!stop.stop_requested()) {
         pollfd p{listener.get(), POLLIN, 0};
         if (::poll(&p, 1, 20) <= 0) continue;
         ScopedSock client(::accept(listener.get(), nullptr, nullptr));
         if (!client.valid()) continue;
+        if (!setNonBlocking(client.get())) continue;
 #ifdef SO_NOSIGPIPE
         const int on = 1;
         (void)::setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
@@ -999,7 +1008,7 @@ void httpStreamingAndRedirectBodyLimit() {
             break;
           }
           const ssize_t n = ::recv(client.get(), buf, sizeof(buf), 0);
-          if (n < 0 && errno == EINTR) continue;
+          if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
           if (n <= 0) break;
           req.append(buf, static_cast<std::size_t>(n));
         }
@@ -1065,7 +1074,7 @@ void httpStreamingAndRedirectBodyLimit() {
             break;
           }
           const ssize_t n = ::send(client.get(), resp.data() + off, resp.size() - off, kFlags);
-          if (n < 0 && errno == EINTR) continue;
+          if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
           if (n <= 0) break;
           off += static_cast<std::size_t>(n);
         }
@@ -1076,6 +1085,7 @@ void httpStreamingAndRedirectBodyLimit() {
   auto state = std::make_shared<ServerState>();
   state->listener = ScopedSock(::socket(AF_INET, SOCK_STREAM, 0));
   CHECK(state->listener.valid());
+  CHECK(ServerState::setNonBlocking(state->listener.get()));
   const int reuse = 1;
   (void)::setsockopt(state->listener.get(), SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
   sockaddr_in addr{};
@@ -1207,8 +1217,16 @@ void httpStreamingAndRedirectBodyLimit() {
     if (resp != nullptr) {
       CHECK(resp->status == 200);
       CHECK(resp->body.size() == kBody144K);
+      CHECK(resp->body.capacity() >= kBody144K);
+      CHECK(resp->body.capacity() <= kCap384K);
+      // A5R3-11: Do not assume libcurl always delivers exact 16 KiB chunks yielding
+      // 384 KiB capacity; reserve to kCap384K if needed so the spare-capacity adoption
+      // and in-capacity growth checks are deterministic across libcurl versions.
+      if (resp->body.capacity() < kCap384K) {
+        resp->body.reserve(kCap384K);
+      }
       const std::size_t retainedCapacity = resp->body.capacity();
-      CHECK(retainedCapacity == kCap384K);
+      CHECK(retainedCapacity >= kCap384K);
 
       auto engine = js::createQuickJsEngine();
       {
@@ -1225,7 +1243,7 @@ void httpStreamingAndRedirectBodyLimit() {
       CHECK(ledger->usage().javaScriptBytes == retainedCapacity);
 
       // Growing within retained capacity (144 KiB -> 160 KiB) must NOT drop the charge
-      // below the still-retained 384 KiB backing buffer.
+      // below the still-retained backing buffer capacity.
       CHECK(engine->toString(engine->evaluateScript(
                 "globalThis.grown = adoptedBody.buffer.transfer(160 * 1024); String(grown.byteLength)",
                 "a5r2-1-grow.js")) == std::to_string(std::size_t{160} * 1024U));
@@ -1244,6 +1262,84 @@ void httpStreamingAndRedirectBodyLimit() {
       CHECK(runner->usage().javaScriptBytes == 0U);
       CHECK(ledger->usage().javaScriptBytes == 0U);
     }
+  }
+
+  // 6b) A5R3-1: Refused ChargedBytes::resize leaves the original QuickJS buffer
+  //     pointer, contents, and ledger charge completely intact.
+  {
+    constexpr std::size_t kInitSize = std::size_t{64} * 1024U;
+    constexpr uint64_t kTightJsCap = uint64_t{96} * 1024U;
+    nodetool::jobs::ProcessLimits procLimits;
+    procLimits.javaScriptBytes = kTightJsCap;
+    nodetool::jobs::RunnerLimits runLimits;
+    runLimits.javaScriptBytes = kTightJsCap;
+
+    auto ledger = std::make_shared<nodetool::jobs::AdmissionLedger>(procLimits);
+    auto runner = ledger->openRunner(runLimits);
+    auto engine = js::createQuickJsEngine();
+
+    std::vector<uint8_t> fixture(kInitSize);
+    for (std::size_t i = 0; i < kInitSize; ++i) {
+      fixture[i] = static_cast<uint8_t>((i * 131U + 17U) & 0xFFU);
+    }
+    fixture.shrink_to_fit();
+    const std::size_t initialCap = fixture.capacity();
+    CHECK(initialCap >= kInitSize);
+    CHECK(initialCap <= kTightJsCap);
+
+    nodetool::jobs::Reservation emptyReservation;
+    gr::ResultConversion conversion(*engine, nullptr, emptyReservation, runner);
+    js::Value adopted = conversion.adoptBytes(std::move(fixture));
+    const std::span<const uint8_t> beforeView = engine->viewBytes(adopted);
+    const uint8_t* const beforePtr = beforeView.data();
+    CHECK(beforePtr != nullptr);
+    CHECK(beforeView.size() == kInitSize);
+    const uint64_t chargeBefore = runner->usage().javaScriptBytes;
+    CHECK(chargeBefore == std::max<uint64_t>(initialCap, gr::ResultConversion::kAdoptMinimum));
+
+    engine->set(engine->global(), "tightBuf", std::move(adopted));
+    // Attempt a transfer larger than kTightJsCap (256 KiB > 96 KiB): QuickJS reports
+    // allocation refusal as an uncatchable JS OOM (surfaced in C++ as js::JsError)
+    // and must keep the original buffer attached, at the same address, with intact bytes.
+    bool refused = false;
+    try {
+      (void)engine->evaluateScript("tightBuf.buffer.transfer(256 * 1024);", "a5r3-1-refused.js");
+    } catch (const js::JsError&) {
+      refused = true;
+    }
+    CHECK(refused);
+
+    // Verify JS still reads the original buffer cleanly through its live pointer.
+    const std::string afterJsRead = engine->toString(engine->evaluateScript(
+        "String(tightBuf.byteLength) + ':' + tightBuf[0] + ':' + tightBuf[tightBuf.length - 1]",
+        "a5r3-1-readback.js"));
+    const std::string expectedRead =
+        std::to_string(kInitSize) + ":" + std::to_string(static_cast<unsigned>(17U)) + ":" +
+        std::to_string(static_cast<unsigned>(((kInitSize - 1U) * 131U + 17U) & 0xFFU));
+    CHECK(afterJsRead == expectedRead);
+
+    js::Value afterVal = engine->get(engine->global(), "tightBuf");
+    CHECK(!engine->isDetached(afterVal));
+    const std::span<const uint8_t> afterView = engine->viewBytes(afterVal);
+    CHECK(afterView.data() == beforePtr);
+    CHECK(afterView.size() == kInitSize);
+    bool bytesIntact = true;
+    for (std::size_t i = 0; i < kInitSize; ++i) {
+      if (afterView[i] != static_cast<uint8_t>((i * 131U + 17U) & 0xFFU)) {
+        bytesIntact = false;
+        break;
+      }
+    }
+    CHECK(bytesIntact);
+    CHECK(runner->usage().javaScriptBytes == chargeBefore);
+    CHECK(ledger->usage().javaScriptBytes == chargeBefore);
+
+    (void)engine->evaluateScript("tightBuf = null;", "a5r3-1-drop.js");
+    adopted = js::Value{};
+    afterVal = js::Value{};
+    engine->collectGarbage();
+    CHECK(runner->usage().javaScriptBytes == 0U);
+    CHECK(ledger->usage().javaScriptBytes == 0U);
   }
 
   // 7) A5R2-4: Allocation failure (std::bad_alloc) inside http.cpp's write sink

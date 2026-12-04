@@ -3298,6 +3298,34 @@ private:
                 return;
             }
 
+            if (req.path == "/ws/close-stalled-reply" || req.path == "/ws/bad-frame-stalled-reply") {
+                int rcvBuf = 4096;
+                (void)::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcvBuf), sizeof(rcvBuf));
+                auto goFrame = readWsFrame(fd, buf);
+                if (!goFrame) {
+                    return;
+                }
+                // Pause briefly so the client's large binary frame fills the loopback send buffer.
+                std::this_thread::sleep_for(100ms);
+                if (req.path == "/ws/close-stalled-reply") {
+                    if (!sendCloseFrame(fd, 1000U, "peer-close")) {
+                        return;
+                    }
+                } else {
+                    // Send a masked server frame (RFC 6455 protocol violation -> pending Errc::Corrupt).
+                    const std::string bad = "bad";
+                    if (!sendRawWsFrame(fd, 0x81U, true, bad.data(), bad.size())) {
+                        return;
+                    }
+                }
+                // Stop reading completely so the client's Close reply blocks on POLLOUT.
+                const auto deadline = Clock::now() + 5s;
+                while (Clock::now() < deadline && !stop.load()) {
+                    std::this_thread::sleep_for(20ms);
+                }
+                return;
+            }
+
             // Default /ws/echo loop.
             std::vector<std::uint8_t> assembled;
             std::uint8_t assembledOpcode = 0;
@@ -5848,16 +5876,18 @@ void testQueuedLongDeadlineNoBusyLoop() {
             std::unique_lock lock(mu);
             require(cv.wait_for(lock, 3s, [&] { return opened || wsErr.has_value(); }),
                     "A5R2-5: WebSocket with milliseconds::max() timed out");
+            require(opened && !wsErr.has_value(),
+                    "A5R2-5: WebSocket with milliseconds::max() failed: " + (wsErr ? wsErr->message : ""));
         }
-        require(opened && !wsErr.has_value(),
-                "A5R2-5: WebSocket with milliseconds::max() failed: " + (wsErr ? wsErr->message : ""));
         require(ws.sendText("max-ms-ok").has_value(), "A5R2-5: sendText failed");
         {
             std::unique_lock lock(mu);
             require(cv.wait_for(lock, 3s, [&] { return !echoed.empty() || wsErr.has_value(); }),
                     "A5R2-5: WebSocket echo timed out");
+            require(!wsErr.has_value(),
+                    "A5R2-5: WebSocket error during echo: " + (wsErr ? wsErr->message : ""));
+            require(echoed == "max-ms-ok", "A5R2-5: WebSocket echo mismatch");
         }
-        require(echoed == "max-ms-ok", "A5R2-5: WebSocket echo mismatch");
         ws.close(1000U, "ok");
         require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A5R2-5: WS shutdown failed");
     }
@@ -5939,6 +5969,481 @@ void testQueuedLongDeadlineNoBusyLoop() {
     std::cout << "queued_long_deadline_no_busyloop ok (cpuMs=" << cpuDeltaMs << ")\n";
 }
 
+// A5R3 closure tests covering A5R3-2, A5R3-3, A5R3-4, A5R3-5, A5R3-6, A5R3-7,
+// A5R3-8, A5R3-9, A5R3-13, and A5R3-14.
+void testA5R3Closure() {
+    // 1) A5R3-14: saturatingDeadline handles negative steady_clock ticks and sub-ms remainders accurately.
+    {
+        const auto minTp = Clock::time_point::min();
+        const auto negOne = Clock::time_point{Clock::duration{-1}};
+        require(nodetool::net::detail::saturatingDeadline(minTp, 1ms) == minTp + 1ms,
+                "A5R3-14: minTp + 1ms must not overflow or saturate");
+        require(nodetool::net::detail::saturatingDeadline(negOne, 1ms) == negOne + 1ms,
+                "A5R3-14: negative tick + 1ms must equal exact sum");
+        require(nodetool::net::detail::saturatingDeadline(minTp, std::chrono::milliseconds::max()) ==
+                    Clock::time_point::max(),
+                "A5R3-14: minTp + milliseconds::max() must saturate at time_point::max()");
+        if constexpr (std::chrono::steady_clock::period::den > 1000) {
+            const auto oneAndHalfMsLeft = Clock::time_point::max() - std::chrono::microseconds{1500};
+            const auto after1ms = nodetool::net::detail::saturatingDeadline(oneAndHalfMsLeft, 1ms);
+            require(after1ms == Clock::time_point::max() - std::chrono::microseconds{500},
+                    "A5R3-14: sub-ms remainder must not saturate prematurely on +1ms");
+            const auto after2ms = nodetool::net::detail::saturatingDeadline(oneAndHalfMsLeft, 2ms);
+            require(after2ms == Clock::time_point::max(),
+                    "A5R3-14: +2ms with 1.5ms remaining must saturate at max()");
+        }
+        const auto exact1msLeft = Clock::time_point::max() - 1ms;
+        require(nodetool::net::detail::saturatingDeadline(exact1msLeft, 1ms) == Clock::time_point::max(),
+                "A5R3-14: exact 1ms remaining + 1ms must equal max()");
+        // Cross from INT64_MIN into positive ticks without signed overflow (10^13 ms = 10^19 ns on ns clock).
+        if constexpr (std::is_same_v<Clock::duration, std::chrono::nanoseconds>) {
+            constexpr std::int64_t kTenTrillionMs = 10'000'000'000'000LL;
+            const auto crossed =
+                nodetool::net::detail::saturatingDeadline(minTp, std::chrono::milliseconds{kTenTrillionMs});
+            require(crossed > Clock::time_point{} && crossed < Clock::time_point::max(),
+                    "A5R3-14: crossing from min() into positive ticks must not saturate or wrap");
+        }
+    }
+
+    // 2) A5R3-6: mergeOverflowTimeoutDeadline tightens time_point::max() and longer deadlines.
+    {
+        const auto now = Clock::now();
+        constexpr auto k30Days = std::chrono::hours(24 * 30);
+        constexpr auto k60Days = std::chrono::hours(24 * 60);
+        constexpr auto k10Days = std::chrono::hours(24 * 10);
+        require(nodetool::net::detail::mergeOverflowTimeoutDeadline(std::nullopt, now, k30Days) == now + k30Days,
+                "A5R3-6: nullopt deadline should adopt 30-day timeout");
+        require(nodetool::net::detail::mergeOverflowTimeoutDeadline(Clock::time_point::max(), now, k30Days) ==
+                    now + k30Days,
+                "A5R3-6: time_point::max() deadline must tighten to 30-day timeout");
+        require(nodetool::net::detail::mergeOverflowTimeoutDeadline(now + k60Days, now, k30Days) == now + k30Days,
+                "A5R3-6: 60-day deadline must tighten to 30-day timeout");
+        require(nodetool::net::detail::mergeOverflowTimeoutDeadline(now + k10Days, now, k30Days) == now + k10Days,
+                "A5R3-6: shorter 10-day deadline must remain preserved");
+    }
+
+    // 3) A5R3-7: clampConnectTimeoutOptionMs clamps positive durations to [1, max] (never 0 / 300s default).
+    {
+        constexpr auto k30Days = std::chrono::hours(24 * 30);
+        require(nodetool::net::detail::clampConnectTimeoutOptionMs<std::int32_t>(0ms) == 0,
+                "A5R3-7: 0ms connectTimeout maps to 0");
+        require(nodetool::net::detail::clampConnectTimeoutOptionMs<std::int32_t>(std::chrono::milliseconds{-5}) == 0,
+                "A5R3-7: negative connectTimeout maps to 0");
+        require(nodetool::net::detail::clampConnectTimeoutOptionMs<std::int32_t>(1ms) == 1,
+                "A5R3-7: 1ms connectTimeout maps to 1");
+        require(nodetool::net::detail::clampConnectTimeoutOptionMs<std::int32_t>(k30Days) ==
+                    std::numeric_limits<std::int32_t>::max(),
+                "A5R3-7: 30-day connectTimeout on 32-bit long must clamp to INT32_MAX, not 0");
+        require(nodetool::net::detail::clampConnectTimeoutOptionMs<std::int64_t>(std::chrono::milliseconds::max()) ==
+                    std::numeric_limits<std::int64_t>::max(),
+                "A5R3-7: milliseconds::max() connectTimeout must clamp to INT64_MAX, not 0");
+
+        LoopbackServer server;
+        Client client;
+        Request req;
+        req.url = server.origin() + "/echo";
+        req.connectTimeout = std::chrono::milliseconds::max();
+        req.timeout = std::chrono::milliseconds::max();
+        req.deadline = Clock::time_point::max();
+        auto res = client.send(std::move(req)).wait();
+        require(res.has_value() && res.value().head.status == 200,
+                "A5R3-7: HTTP send with milliseconds::max() connectTimeout failed: " +
+                    (res ? "" : res.error().message));
+    }
+
+    // 4) A5R3-13: curl_slist_append failure on CURLOPT_RESOLVE fails cleanly with Errc::Internal and zero leaks.
+    {
+        LoopbackServer server;
+        nodetool::net::detail::ClientTestHooks hooks;
+        hooks.resolveEntries = {
+            "resolve-a.test:" + std::to_string(server.port()) + ":127.0.0.1",
+            "resolve-b.test:" + std::to_string(server.port()) + ":127.0.0.1",
+        };
+        hooks.failResolveAppend = true;
+        Client client = nodetool::net::detail::makeClientWithTestHooksForTest(ClientOptions{}, std::move(hooks));
+        Request req;
+        req.url = "http://resolve-a.test:" + std::to_string(server.port()) + "/echo";
+        auto res = client.send(std::move(req)).wait();
+        require(!res.has_value() && res.error().code == Errc::Internal,
+                "A5R3-13: expected Errc::Internal when CURLOPT_RESOLVE curl_slist_append fails");
+    }
+
+    // 5) A5R3-3: Pinned exchange completion after bodyReader std::bad_alloc in BOTH Step 1 and Step 2.
+    {
+        LoopbackServer server;
+        Client client;
+        // 5a) Step 1 (Probe) bodyReader throws std::bad_alloc.
+        {
+            Request probe;
+            probe.method = "POST";
+            probe.url = server.origin() + "/echo";
+            probe.contentLength = 16U;
+            probe.bodyReader = [](std::span<std::byte>, StreamControl) -> BodyReadResult {
+                throw std::bad_alloc();
+            };
+            bool step2Called = false;
+            auto res = client.pinnedExchange(
+                                 std::move(probe),
+                                 [&](const Response&) -> Result<Request> {
+                                     step2Called = true;
+                                     return Error{Errc::Internal, "unexpected", {}, false};
+                                 })
+                           .wait();
+            require(!res.has_value() && res.error().code == Errc::Internal,
+                    "A5R3-3: pinned Step 1 bad_alloc must fail with Errc::Internal");
+            require(!step2Called, "A5R3-3: Step 2 builder must not run after Step 1 bad_alloc");
+        }
+        // 5b) Step 2 (FollowUp) bodyReader throws std::bad_alloc.
+        {
+            Request probe;
+            probe.url = server.origin() + "/echo";
+            auto res = client.pinnedExchange(
+                                 std::move(probe),
+                                 [&](const Response&) -> Result<Request> {
+                                     Request step2;
+                                     step2.method = "POST";
+                                     step2.url = server.origin() + "/echo";
+                                     step2.contentLength = 16U;
+                                     step2.bodyReader = [](std::span<std::byte>, StreamControl) -> BodyReadResult {
+                                         throw std::bad_alloc();
+                                     };
+                                     return step2;
+                                 })
+                           .wait();
+            require(!res.has_value() && res.error().code == Errc::Internal,
+                    "A5R3-3: pinned Step 2 bad_alloc must fail with Errc::Internal");
+        }
+        // Verify client remains healthy afterwards.
+        Request after;
+        after.url = server.origin() + "/echo";
+        auto afterRes = client.send(std::move(after)).wait();
+        require(afterRes.has_value() && afterRes.value().head.status == 200,
+                "A5R3-3: client unhealthy after pinned bad_alloc");
+    }
+
+    // 6) A5R3-4: Failed onPinnedSocket insertion causes curl_multi_socket_action error;
+    //    both timer-action (call 1) and socket-action (call 2) paths fail promptly instead of hanging.
+    for (int failOnCall : {1, 2}) {
+        LoopbackServer server;
+        nodetool::net::detail::ClientTestHooks hooks;
+        hooks.failPinnedSocketInsertOnCall = failOnCall;
+        Client client = nodetool::net::detail::makeClientWithTestHooksForTest(ClientOptions{}, std::move(hooks));
+        Request probe;
+        probe.url = server.origin() + "/echo";
+        const auto start = Clock::now();
+        auto res = client.pinnedExchange(
+                             std::move(probe),
+                             [&](const Response&) -> Result<Request> {
+                                 Request step2;
+                                 step2.url = server.origin() + "/echo";
+                                 return step2;
+                             })
+                       .wait();
+        const double tookMs = elapsedMs(Clock::now() - start);
+        require(!res.has_value() && res.error().code == Errc::Internal,
+                "A5R3-4 (call=" + std::to_string(failOnCall) + "): expected Errc::Internal");
+        require(tookMs < 2000.0,
+                "A5R3-4 (call=" + std::to_string(failOnCall) + "): pinned transfer hung (" + std::to_string(tookMs) +
+                    " ms)");
+    }
+
+    // 7) A5R3-2 & A5R3-5: Shutdown racing with curl_multi rebuild after terminal poll failure
+    //    must drain and cancel every queued operation (never strand Op::wait()).
+    {
+        LoopbackServer server;
+        auto mode = std::make_shared<std::atomic<int>>(0);
+        auto inRebuildMu = std::make_shared<std::mutex>();
+        auto inRebuildCv = std::make_shared<std::condition_variable>();
+        auto enteredRebuild = std::make_shared<bool>(false);
+        auto releaseRebuild = std::make_shared<bool>(false);
+
+        nodetool::net::detail::ClientTestHooks hooks;
+        hooks.pollHook = [mode]() -> std::optional<nodetool::net::detail::MultiPollStatus> {
+            if (mode->load(std::memory_order_acquire) == 1) {
+                return nodetool::net::detail::MultiPollStatus::TerminalError;
+            }
+            return std::nullopt;
+        };
+        hooks.onBeforeMultiRebuild = [inRebuildMu, inRebuildCv, enteredRebuild, releaseRebuild]() {
+            std::unique_lock lock(*inRebuildMu);
+            *enteredRebuild = true;
+            inRebuildCv->notify_all();
+            (void)inRebuildCv->wait_for(lock, 3s, [&] { return *releaseRebuild; });
+        };
+
+        Client client =
+            nodetool::net::detail::makeClientWithTestHooksForTest(ClientOptions{.maxConcurrent = 1}, std::move(hooks));
+
+        Request activeReq;
+        activeReq.url = server.origin() + "/gate";
+        auto activeOp = client.send(std::move(activeReq));
+        require(server.waitGateEntered(3000ms), "A5R3-2: active transfer never entered gate");
+
+        // Queue two pending transfers behind the active slot.
+        Request q1;
+        q1.url = server.origin() + "/echo";
+        auto q1Op = client.send(std::move(q1));
+        Request q2;
+        q2.url = server.origin() + "/echo";
+        auto q2Op = client.send(std::move(q2));
+
+        // Trigger terminal poll failure so active fails and worker enters multi rebuild with pending queued.
+        mode->store(1, std::memory_order_release);
+        {
+            std::unique_lock lock(*inRebuildMu);
+            require(inRebuildCv->wait_for(lock, 3s, [&] { return *enteredRebuild; }),
+                    "A5R3-2: worker did not enter multi rebuild");
+        }
+
+        // Start shutdown from another thread while worker is paused inside rebuild.
+        std::atomic<bool> shutdownStarted{false};
+        std::atomic<ShutdownStatus> shutdownStatus{ShutdownStatus::TimedOut};
+        std::jthread shutdownThread([&] {
+            shutdownStarted.store(true, std::memory_order_release);
+            shutdownStatus.store(client.shutdown(Clock::now() + 3s), std::memory_order_release);
+        });
+        while (!shutdownStarted.load(std::memory_order_acquire)) {
+            std::this_thread::yield();
+        }
+        // Give shutdown() a brief moment to set state->stopping before releasing the rebuild hook.
+        std::this_thread::sleep_for(30ms);
+        {
+            std::lock_guard lock(*inRebuildMu);
+            *releaseRebuild = true;
+        }
+        inRebuildCv->notify_all();
+
+        server.releaseGate();
+        auto activeRes = std::move(activeOp).wait();
+        auto q1Res = std::move(q1Op).wait();
+        auto q2Res = std::move(q2Op).wait();
+        shutdownThread.join();
+
+        require(!activeRes.has_value() && activeRes.error().code == Errc::Offline,
+                "A5R3-2: active transfer should fail with Offline on terminal poll error");
+        require(!q1Res.has_value() && q1Res.error().code == Errc::Cancelled,
+                "A5R3-2: queued transfer #1 must fail with Cancelled during rebuild shutdown race");
+        require(!q2Res.has_value() && q2Res.error().code == Errc::Cancelled,
+                "A5R3-2: queued transfer #2 must fail with Cancelled during rebuild shutdown race");
+        require(shutdownStatus.load(std::memory_order_acquire) == ShutdownStatus::Complete,
+                "A5R3-2: client.shutdown() did not complete");
+    }
+
+    // 8) A5R3-8: Idle terminal poll error waits on queueCv without rebuilding; repeated broken
+    //    poll failures across queued work bound consecutive rebuilds without busy-spinning.
+    {
+        auto pollCalls = std::make_shared<std::atomic<int>>(0);
+        auto rebuildCalls = std::make_shared<std::atomic<int>>(0);
+        nodetool::net::detail::ClientTestHooks hooks;
+        hooks.pollHook = [pollCalls]() -> std::optional<nodetool::net::detail::MultiPollStatus> {
+            pollCalls->fetch_add(1, std::memory_order_relaxed);
+            return nodetool::net::detail::MultiPollStatus::TerminalError;
+        };
+        hooks.onBeforeMultiRebuild = [rebuildCalls]() {
+            rebuildCalls->fetch_add(1, std::memory_order_relaxed);
+        };
+
+        Client idleClient = nodetool::net::detail::makeClientWithTestHooksForTest(ClientOptions{}, std::move(hooks));
+        std::this_thread::sleep_for(150ms);
+        require(pollCalls->load(std::memory_order_relaxed) == 1,
+                "A5R3-8: idle worker must not spin calling curl_multi_poll after terminal error (calls=" +
+                    std::to_string(pollCalls->load()) + ")");
+        require(rebuildCalls->load(std::memory_order_relaxed) == 0,
+                "A5R3-8: idle worker must not rebuild curl_multi with zero work (rebuilds=" +
+                    std::to_string(rebuildCalls->load()) + ")");
+        require(idleClient.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete,
+                "A5R3-8: idle client shutdown failed");
+        require(rebuildCalls->load(std::memory_order_relaxed) == 0,
+                "A5R3-8: shutdown from idle wait must not rebuild curl_multi");
+    }
+    {
+        LoopbackServer server;
+        auto rebuildCalls = std::make_shared<std::atomic<int>>(0);
+        nodetool::net::detail::ClientTestHooks hooks;
+        hooks.pollHook = []() -> std::optional<nodetool::net::detail::MultiPollStatus> {
+            return nodetool::net::detail::MultiPollStatus::TerminalError;
+        };
+        hooks.onBeforeMultiRebuild = [rebuildCalls]() {
+            rebuildCalls->fetch_add(1, std::memory_order_relaxed);
+        };
+        Client brokenClient =
+            nodetool::net::detail::makeClientWithTestHooksForTest(ClientOptions{.maxConcurrent = 1}, std::move(hooks));
+        std::vector<Op<Response>> ops;
+        ops.reserve(12U);
+        for (int i = 0; i < 12; ++i) {
+            Request r;
+            r.url = server.origin() + "/stall";
+            ops.push_back(brokenClient.send(std::move(r)));
+        }
+        for (auto& op : ops) {
+            auto r = std::move(op).wait();
+            require(!r.has_value() && (r.error().code == Errc::Offline || r.error().code == Errc::Cancelled),
+                    "A5R3-8: broken poll client must fail queued ops promptly");
+        }
+        require(rebuildCalls->load(std::memory_order_relaxed) <= 9,
+                "A5R3-8: consecutive rebuilds were not bounded (" + std::to_string(rebuildCalls->load()) + ")");
+        require(brokenClient.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete,
+                "A5R3-8: broken client shutdown failed");
+    }
+
+    // 9) A5R3-9: Terminal poll failure while Close reply is blocked on POLLOUT reports
+    //    Errc::Offline for peer Close (not clean onClose), while preserving any pending protocol error.
+    {
+        LoopbackWsServer wsServer;
+        constexpr std::size_t kBigSize = std::size_t{4} * 1024U * 1024U;
+        std::vector<std::byte> bigPayload(kBigSize, std::byte{0x5AU});
+
+        // 9a) Valid peer Close blocked on POLLOUT -> terminal poll failure must deliver Errc::Offline.
+        {
+            auto injectTerminal = std::make_shared<std::atomic<bool>>(false);
+            std::mutex mu;
+            std::condition_variable cv;
+            bool opened = false;
+            bool closed = false;
+            std::optional<Error> gotErr;
+
+            WsRequest req;
+            req.url = wsServer.wsOrigin() + "/ws/close-stalled-reply";
+            req.maxSendQueueBytes = std::size_t{16} * 1024U * 1024U;
+            WsHandlers handlers;
+            handlers.onOpen = [&](const ResponseHead&) {
+                {
+                    std::lock_guard lock(mu);
+                    opened = true;
+                }
+                cv.notify_all();
+            };
+            handlers.onClose = [&](std::uint16_t, std::string) {
+                {
+                    std::lock_guard lock(mu);
+                    closed = true;
+                }
+                cv.notify_all();
+            };
+            handlers.onError = [&](Error err) {
+                {
+                    std::lock_guard lock(mu);
+                    gotErr = std::move(err);
+                }
+                cv.notify_all();
+            };
+
+            auto ws = nodetool::net::detail::connectWebSocketWithPollHookForTest(
+                std::move(req), std::move(handlers),
+                [injectTerminal]() -> std::optional<nodetool::net::detail::MultiPollStatus> {
+                    if (injectTerminal->load(std::memory_order_acquire)) {
+                        return nodetool::net::detail::MultiPollStatus::TerminalError;
+                    }
+                    return std::nullopt;
+                });
+
+            {
+                std::unique_lock lock(mu);
+                require(cv.wait_for(lock, 3s, [&] { return opened || gotErr.has_value(); }),
+                        "A5R3-9a: WS open timed out");
+                require(opened && !gotErr.has_value(), "A5R3-9a: WS open failed");
+            }
+            require(ws.sendText("go").has_value(), "A5R3-9a: send go failed");
+            require(ws.sendBinary(bigPayload).has_value(), "A5R3-9a: send big binary failed");
+
+            // Wait until peer Close triggers beginQueuedCloseDrain (marking state->closed = true).
+            const auto waitDrainDeadline = Clock::now() + 3s;
+            while (Clock::now() < waitDrainDeadline) {
+                if (!ws.sendText("probe").has_value()) {
+                    break;
+                }
+                std::this_thread::sleep_for(10ms);
+            }
+            injectTerminal->store(true, std::memory_order_release);
+
+            {
+                std::unique_lock lock(mu);
+                require(cv.wait_for(lock, 3s, [&] { return closed || gotErr.has_value(); }),
+                        "A5R3-9a: timed out waiting for terminal callback");
+                require(!closed, "A5R3-9a: must NOT deliver clean peer onClose when poll failed before Close reply");
+                require(gotErr.has_value() && gotErr->code == Errc::Offline,
+                        "A5R3-9a: expected Errc::Offline on terminal poll failure during Close reply");
+            }
+            require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A5R3-9a: WS shutdown failed");
+        }
+
+        // 9b) Malformed peer frame (pending protocol error) blocked on POLLOUT -> preserves Errc::Corrupt.
+        {
+            auto injectTerminal = std::make_shared<std::atomic<bool>>(false);
+            std::mutex mu;
+            std::condition_variable cv;
+            bool opened = false;
+            bool closed = false;
+            std::optional<Error> gotErr;
+
+            WsRequest req;
+            req.url = wsServer.wsOrigin() + "/ws/bad-frame-stalled-reply";
+            req.maxSendQueueBytes = std::size_t{16} * 1024U * 1024U;
+            WsHandlers handlers;
+            handlers.onOpen = [&](const ResponseHead&) {
+                {
+                    std::lock_guard lock(mu);
+                    opened = true;
+                }
+                cv.notify_all();
+            };
+            handlers.onClose = [&](std::uint16_t, std::string) {
+                {
+                    std::lock_guard lock(mu);
+                    closed = true;
+                }
+                cv.notify_all();
+            };
+            handlers.onError = [&](Error err) {
+                {
+                    std::lock_guard lock(mu);
+                    gotErr = std::move(err);
+                }
+                cv.notify_all();
+            };
+
+            auto ws = nodetool::net::detail::connectWebSocketWithPollHookForTest(
+                std::move(req), std::move(handlers),
+                [injectTerminal]() -> std::optional<nodetool::net::detail::MultiPollStatus> {
+                    if (injectTerminal->load(std::memory_order_acquire)) {
+                        return nodetool::net::detail::MultiPollStatus::TerminalError;
+                    }
+                    return std::nullopt;
+                });
+
+            {
+                std::unique_lock lock(mu);
+                require(cv.wait_for(lock, 3s, [&] { return opened || gotErr.has_value(); }),
+                        "A5R3-9b: WS open timed out");
+                require(opened && !gotErr.has_value(), "A5R3-9b: WS open failed");
+            }
+            require(ws.sendText("go").has_value(), "A5R3-9b: send go failed");
+            require(ws.sendBinary(bigPayload).has_value(), "A5R3-9b: send big binary failed");
+
+            const auto waitDrainDeadline = Clock::now() + 3s;
+            while (Clock::now() < waitDrainDeadline) {
+                if (!ws.sendText("probe").has_value()) {
+                    break;
+                }
+                std::this_thread::sleep_for(10ms);
+            }
+            injectTerminal->store(true, std::memory_order_release);
+
+            {
+                std::unique_lock lock(mu);
+                require(cv.wait_for(lock, 3s, [&] { return closed || gotErr.has_value(); }),
+                        "A5R3-9b: timed out waiting for terminal callback");
+                require(!closed, "A5R3-9b: must NOT deliver onClose on protocol error");
+                require(gotErr.has_value() && gotErr->code == Errc::Corrupt,
+                        "A5R3-9b: expected pending protocol error Errc::Corrupt to be preserved");
+            }
+            require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A5R3-9b: WS shutdown failed");
+        }
+    }
+
+    std::cout << "a5r3_closure ok\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -5994,6 +6499,7 @@ int main(int argc, char** argv) {
         run("redirect_body_max_response_bytes", testRedirectBodyMaxResponseBytes);
         run("queued_deadline_expiry", testQueuedDeadlineExpiry);
         run("queued_long_deadline_no_busyloop", testQueuedLongDeadlineNoBusyLoop);
+        run("a5r3_closure", testA5R3Closure);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << "\n";
