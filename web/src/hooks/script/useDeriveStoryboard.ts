@@ -16,7 +16,10 @@ import type { Screenplay } from "@nodetool-ai/protocol";
 
 import { trpcClient } from "../../trpc/client";
 import { useScriptStore } from "../../stores/script/ScriptStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import {
+  blankStoryboardFields,
+  useStoryboardStore
+} from "../../stores/storyboard/StoryboardStore";
 import {
   creationProjectId,
   useWorkspaceTabsStore
@@ -89,21 +92,12 @@ export const useDeriveStoryboard = (): UseDeriveStoryboardResult => {
           script_id: scriptId
         };
         const board: StoryboardBoard = {
+          ...blankStoryboardFields(),
           id: boardId,
           screenplay,
           shots,
           title: name,
-          brief: "",
-          style: "",
           entityIds: setupContext.entityIds,
-          aspectRatio: "16:9",
-          setupStage: "done",
-          genre: "",
-          directorModel: null,
-          imageModel: null,
-          videoModel: null,
-          activeShotId: null,
-          timelineId: null,
           updatedAt: Date.now()
         };
         if (script.creativeContext) {

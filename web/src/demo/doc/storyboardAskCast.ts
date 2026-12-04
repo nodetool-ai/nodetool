@@ -11,6 +11,7 @@
  */
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
 
+import { blankStoryboardFields } from "../../stores/storyboard/StoryboardStore";
 import { PROVIDER_IDS } from "../../stores/ApiTypes";
 import {
   assistantStart,
@@ -72,20 +73,9 @@ const screenplay: Screenplay = {
 };
 
 const EMPTY_BOARD: StoryboardCastDoc = {
-  screenplay: null,
-  shots: [],
+  ...blankStoryboardFields(),
   title: "SCRAPHEART — Social Cutdown",
-  brief: "A teaser I can cut in a day.",
-  style: "",
-  entityIds: [],
-  aspectRatio: "16:9",
-  setupStage: "done",
-  genre: "",
-  directorModel: null,
-  imageModel: null,
-  videoModel: null,
-  activeShotId: null,
-  timelineId: null
+  brief: "A teaser I can cut in a day."
 };
 
 const QUESTION = [
