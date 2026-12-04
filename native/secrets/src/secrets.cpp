@@ -120,7 +120,7 @@ public:
             for (auto& job : cancelled) {
                 if (job.cancel) job.cancel();
             }
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
             bool exited = false;
             {
                 std::unique_lock lock(m_state->mutex);

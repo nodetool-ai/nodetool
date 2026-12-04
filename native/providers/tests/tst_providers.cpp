@@ -928,6 +928,118 @@ void testFetchAbandonedBody() {
     std::cout << "fetch_abandoned_body ok\n";
 }
 
+// FA-3 / F1: Calling Response.clone() (which tees the body) and dropping both
+// responses unread must still run onAbandon when the last tee branch is GC'd,
+// cancelling the underlying net::Client transfer and clearing active transfers.
+void testFetchAbandonedClone() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    server.releaseBulk();
+
+    net::EgressConfig cfg;
+    cfg.publicMode = net::PublicEgressMode::AllowAll;
+    cfg.allowedSchemes = {"http"};
+    cfg.allowLoopback = true;
+    auto policy = std::make_shared<net::EgressPolicy>(std::move(cfg));
+
+    net::ClientOptions opts;
+    opts.maxConcurrent = 4;
+    opts.egress = policy;
+    net::Client client(std::move(opts));
+
+    std::mutex evMutex;
+    std::condition_variable evCv;
+    std::deque<web::FetchEvent> events;
+    web::FetchBridge bridge(client, [&](web::FetchEvent ev) {
+        {
+            std::lock_guard lock(evMutex);
+            events.push_back(std::move(ev));
+        }
+        evCv.notify_all();
+    });
+
+    JSRuntime* rt = JS_NewRuntime();
+    require(rt != nullptr, "JS_NewRuntime failed");
+    JSContext* ctx = JS_NewContext(rt);
+    require(ctx != nullptr, "JS_NewContext failed");
+
+    auto cleanup = [&] {
+        bridge.clearAll(rt);
+        JS_FreeContext(ctx);
+        JS_FreeRuntime(rt);
+    };
+
+    try {
+        web::installAbort(ctx);
+        web::installStreams(ctx);
+        web::installUrl(ctx);
+        bridge.install(ctx);
+
+        auto pumpOnce = [&](std::chrono::milliseconds waitTime) {
+            std::deque<web::FetchEvent> batch;
+            {
+                std::unique_lock lock(evMutex);
+                evCv.wait_for(lock, waitTime, [&] { return !events.empty(); });
+                batch.swap(events);
+            }
+            for (auto& ev : batch) {
+                bridge.handleFetchEvent(ctx, std::move(ev));
+            }
+            JSContext* jobCtx = nullptr;
+            while (JS_ExecutePendingJob(rt, &jobCtx) > 0) {}
+        };
+
+        const std::string script =
+            "globalThis.__status = 0;\n"
+            "globalThis.__r = null;\n"
+            "globalThis.__c = null;\n"
+            "(async () => {\n"
+            "  const r = await fetch('" + server.origin() + "/bulk');\n"
+            "  const c = r.clone();\n"
+            "  globalThis.__status = r.status;\n"
+            "  globalThis.__r = r;\n"
+            "  globalThis.__c = c;\n"
+            "})();\n";
+        JSValue evalRes = JS_Eval(ctx, script.c_str(), script.size(), "<abandoned-clone>", JS_EVAL_TYPE_GLOBAL);  // NOLINT(bugprone-signed-bitwise): QuickJS JS_EVAL_TYPE_GLOBAL macro
+        require(!JS_IsException(evalRes), "abandoned clone fetch script threw");
+        JS_FreeValue(ctx, evalRes);
+
+        const auto pauseDeadline = Clock::now() + 5s;
+        int status = 0;
+        while (Clock::now() < pauseDeadline) {
+            pumpOnce(10ms);
+            JSValue g = JS_GetGlobalObject(ctx);
+            JSValue st = JS_GetPropertyStr(ctx, g, "__status");
+            JS_ToInt32(ctx, &status, st);
+            JS_FreeValue(ctx, st);
+            JS_FreeValue(ctx, g);
+            if (status == 200 && client.stats().pausedCount > 0) break;
+        }
+        require(status == 200, "abandoned clone fetch never observed status 200");
+        require(client.stats().pausedCount > 0, "abandoned clone fetch never paused at 256 KiB high-water");
+        require(bridge.hasActiveTransfers(), "expected active transfer before drop/GC");
+
+        const char* dropScript = "globalThis.__r = null; globalThis.__c = null;";
+        JSValue dropRes = JS_Eval(ctx, dropScript, std::strlen(dropScript), "<drop-clone>", JS_EVAL_TYPE_GLOBAL);  // NOLINT(bugprone-signed-bitwise): QuickJS JS_EVAL_TYPE_GLOBAL macro
+        require(!JS_IsException(dropRes), "drop clone script threw");
+        JS_FreeValue(ctx, dropRes);
+        JS_RunGC(rt);
+
+        const auto endDeadline = Clock::now() + 5s;
+        while (Clock::now() < endDeadline && bridge.hasActiveTransfers()) {
+            pumpOnce(10ms);
+        }
+        require(!bridge.hasActiveTransfers(),
+                "FA-3/F1: abandoned cloned fetch transfer remained leaked after GC");
+        require(client.stats().cancelled >= 1,
+                "FA-3/F1: net::Client transfer was not cancelled on cloned stream abandon");
+    } catch (...) {
+        cleanup();
+        throw;
+    }
+    cleanup();
+    std::cout << "fetch_abandoned_clone ok\n";
+}
+
 int main(int argc, char** argv) try {
     const std::string which = argc > 1 ? argv[1] : "all";
     const std::map<std::string, void (*)()> cases{
@@ -943,7 +1055,8 @@ int main(int argc, char** argv) try {
         {"stats_any_thread", testStatsAnyThread}, {"concurrent_hosts", testConcurrentHosts},
         {"net_cancel_queued", testNetCancelQueued}, {"check_key", testCheckKey},
         {"web_fetch_backpressure", testWebFetchBackpressure},
-        {"fetch_abandoned_body", testFetchAbandonedBody}};
+        {"fetch_abandoned_body", testFetchAbandonedBody},
+        {"fetch_abandoned_clone", testFetchAbandonedClone}};
     try {
         if (which == "all") {
             for (const auto& [name, fn] : cases) if (name != "bench") fn();

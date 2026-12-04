@@ -1,6 +1,7 @@
 #include "web_streams.h"
 #include "qjs_util.h"
 
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -37,6 +38,7 @@ struct QueuedChunk {
 // all reference the same underlying stream state; readers/controllers may
 // outlive the original JS reference to ReadableStream or vice versa.
 struct StreamCore {
+  JSRuntime* rt = nullptr;
   StreamState state = StreamState::Readable;
   std::deque<QueuedChunk> queue;
   std::deque<ReadReq> pendingReads;
@@ -61,6 +63,22 @@ struct StreamCore {
   bool pulling = false;
   bool pullAgain = false;
   bool freed = false;
+
+  StreamCore() = default;
+  StreamCore(const StreamCore&) = delete;
+  StreamCore& operator=(const StreamCore&) = delete;
+  StreamCore(StreamCore&&) = delete;
+  StreamCore& operator=(StreamCore&&) = delete;
+
+  ~StreamCore() noexcept {
+    if (rt) {
+      try {
+        freeJsValues(rt);
+      } catch (...) {
+        std::fputs("nodetool_providers: StreamCore cleanup threw\n", stderr);
+      }
+    }
+  }
 
   void freeJsValues(JSRuntime* rt) {
     if (freed) return;
@@ -350,6 +368,7 @@ JSValue coreCancel(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSVa
 
 std::shared_ptr<StreamCore> createCore(JSContext* ctx) {
   auto core = std::make_shared<StreamCore>();
+  core->rt = JS_GetRuntime(ctx);
   PromiseCap closed = PromiseCap::create(ctx);
   // Silence unhandled-rejection if closedPromise rejects and nobody awaits it.
   ScopedValue noop(ctx, JS_NewCFunction(ctx, [](JSContext*, JSValueConst, int, JSValueConst*) -> JSValue {
@@ -710,6 +729,9 @@ void readAllFinalizer(JSRuntime* rt, JSValue val) {
   if (owned) {
     JS_FreeValueRT(rt, owned->resolve);
     JS_FreeValueRT(rt, owned->reject);
+    if (owned->core && owned->core.use_count() == 1) {
+      owned->core->freeJsValues(rt);
+    }
   }
 }
 
