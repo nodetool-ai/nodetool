@@ -25,6 +25,9 @@ inline constexpr std::size_t kDefaultWsMaxMessageBytes = std::size_t{16} << 20U;
 // Default maximum queued outbound WebSocket payload bytes before back-pressure (16 MiB).
 inline constexpr std::size_t kDefaultWsMaxSendQueueBytes = std::size_t{16} << 20U;
 
+// Default maximum queued outbound WebSocket frames before back-pressure.
+inline constexpr std::size_t kDefaultWsMaxSendQueueFrames = 4096U;
+
 // WebSocket data frame kind.
 enum class WsFrameKind : std::uint8_t {
     Text,
@@ -42,12 +45,13 @@ struct WsRequest {
     std::string url;  // Must use ws:// or wss://
     std::vector<Header> headers;
     std::vector<std::string> protocols;  // Optional Sec-WebSocket-Protocol subprotocols
-    bool publicOnly = false;             // Skip EgressPolicy OriginRules (never inject secrets)
-    bool useSystemProxy = false;         // Loopback is always direct regardless
+    bool publicOnly = false;               // Skip EgressPolicy OriginRules (never inject secrets)
+    std::optional<bool> useSystemProxy;    // nullopt inherits ClientOptions::useSystemProxy; loopback is always direct
     std::optional<std::chrono::milliseconds> connectTimeout;
     std::optional<std::chrono::milliseconds> pingInterval;
     std::size_t maxMessageBytes = kDefaultWsMaxMessageBytes;
     std::size_t maxSendQueueBytes = kDefaultWsMaxSendQueueBytes;
+    std::size_t maxSendQueueFrames = kDefaultWsMaxSendQueueFrames;
     std::shared_ptr<const EgressPolicy> egress;  // Optional egress policy override
 };
 

@@ -6,7 +6,14 @@
 #include <curl/curl.h>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #else
 #include <sys/socket.h>
 #include <unistd.h>
@@ -130,6 +137,16 @@ bool isLoopbackUrl(std::string_view url) {
         host = authority.substr(0, colon);
     }
     return isLoopbackIpLiteral(host);
+}
+
+bool routeRestrictsDestinationIp(const EgressPolicy* egress, const EgressRoute& route) noexcept {
+    if (egress == nullptr) {
+        return false;
+    }
+    if (route.kind == EgressRoute::Kind::Public && static_cast<bool>(egress->config().addressAllowed)) {
+        return true;
+    }
+    return !route.allowLoopback || !route.allowPrivateIp;
 }
 
 Error mapCurlError(CURLcode code, std::string_view detailMessage) {
@@ -310,7 +327,12 @@ enum class PinnedPhase : std::uint8_t {
 // always observe a live PinnedSocketState.
 struct PinnedSocketState {
     NetCounters* counters = nullptr;
-    bool socketClosed = false;
+    // Candidate sockets opened during Step 1 mapped to their target peer address.
+    std::unordered_map<curl_socket_t, sockaddr_storage> candidatePeers;
+    curl_socket_t activeSocket = CURL_SOCKET_BAD;
+    bool hasConnectedPeer = false;
+    sockaddr_storage connectedPeer{};
+    bool activeSocketClosed = false;
     bool newSocketRejected = false;
 };
 
@@ -581,7 +603,14 @@ curl_socket_t onOpenSocket(void* user, curlsocktype, curl_sockaddr* address) {
             return CURL_SOCKET_BAD;
         }
     }
-    return ::socket(address->family, address->socktype, address->protocol);
+    const curl_socket_t fd = ::socket(address->family, address->socktype, address->protocol);
+    if (fd != CURL_SOCKET_BAD && t->pinnedPhase == PinnedPhase::Probe) {
+        sockaddr_storage peer{};
+        const std::size_t copyLen = std::min<std::size_t>(address->addrlen, sizeof(sockaddr_storage));
+        std::memcpy(&peer, &address->addr, copyLen);
+        t->pinnedSocketState.candidatePeers[fd] = peer;
+    }
+    return fd;
 }
 
 int onCloseSocket(void* user, curl_socket_t fd) {
@@ -602,7 +631,10 @@ curl_socket_t onPinnedRejectNewSocket(void* user, curlsocktype, curl_sockaddr*) 
 
 int onPinnedCloseSocket(void* user, curl_socket_t fd) noexcept {
     if (auto* sockState = static_cast<PinnedSocketState*>(user); sockState != nullptr) {
-        sockState->socketClosed = true;
+        sockState->candidatePeers.erase(fd);
+        if (sockState->activeSocket != CURL_SOCKET_BAD && fd == sockState->activeSocket) {
+            sockState->activeSocketClosed = true;
+        }
         if (sockState->counters != nullptr) {
             sockState->counters->socketsClosed.fetch_add(1, std::memory_order_relaxed);
         }
@@ -681,7 +713,7 @@ bool startHop(detail::ClientState& state,
     if (isPinned) {
         t.request.maxRedirects = 0;
     }
-    if (t.pinnedPhase == PinnedPhase::FollowUp && t.pinnedSocketState.socketClosed) {
+    if (t.pinnedPhase == PinnedPhase::FollowUp && t.pinnedSocketState.activeSocketClosed) {
         t.completeError(
             Error{Errc::Offline, "pinned connection closed before follow-up request", t.currentUrl, true});
         return false;
@@ -752,6 +784,20 @@ bool startHop(detail::ClientState& state,
             t.completeError(Error{
                 Errc::Offline, "pinned follow-up origin does not match probe origin", t.currentUrl, false});
             return false;
+        }
+        if (t.egress) {
+            const bool peerAllowed =
+                t.pinnedSocketState.hasConnectedPeer &&
+                t.egress->isAddressAllowed(
+                    t.currentRoute, reinterpret_cast<const sockaddr*>(&t.pinnedSocketState.connectedPeer));
+            if (!peerAllowed) {
+                state.counters.refused.fetch_add(1, std::memory_order_relaxed);
+                t.completeError(Error{Errc::NotGranted,
+                                      "Refusing pinned follow-up to disallowed peer address for URL: " + t.currentUrl,
+                                      t.currentUrl,
+                                      false});
+                return false;
+            }
         }
     }
 
@@ -877,7 +923,9 @@ bool startHop(detail::ClientState& state,
         }
     }
 
-    if (!state.options.useSystemProxy || isLoopbackUrl(t.currentUrl)) {
+    const bool allowProxy = state.options.useSystemProxy && !isLoopbackUrl(t.currentUrl) &&
+                            !routeRestrictsDestinationIp(t.egress.get(), t.currentRoute);
+    if (!allowProxy) {
         curl_easy_setopt(e, CURLOPT_PROXY, "");
     }
     if (!hasAcceptEncoding) {
@@ -991,6 +1039,36 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             return;
         }
         Transfer& t = *actIt->second;
+
+        // Capture the surviving probe socket and its peer address BEFORE removing the easy
+        // handle from pinnedMulti (after removal CURLINFO_ACTIVESOCKET cannot query the cache).
+        if (t.pinnedPhase == PinnedPhase::Probe && res == CURLE_OK) {
+            curl_socket_t activeSock = CURL_SOCKET_BAD;
+            if (curl_easy_getinfo(e, CURLINFO_ACTIVESOCKET, &activeSock) == CURLE_OK &&
+                activeSock != CURL_SOCKET_BAD) {
+                t.pinnedSocketState.activeSocket = activeSock;
+                if (const auto peerIt = t.pinnedSocketState.candidatePeers.find(activeSock);
+                    peerIt != t.pinnedSocketState.candidatePeers.end()) {
+                    t.pinnedSocketState.connectedPeer = peerIt->second;
+                    t.pinnedSocketState.hasConnectedPeer = true;
+                } else {
+                    sockaddr_storage peer{};
+                    socklen_t peerLen = sizeof(peer);
+                    if (::getpeername(activeSock, reinterpret_cast<sockaddr*>(&peer), &peerLen) == 0) {
+                        t.pinnedSocketState.connectedPeer = peer;
+                        t.pinnedSocketState.hasConnectedPeer = true;
+                    }
+                }
+            } else if (t.pinnedSocketState.candidatePeers.size() == 1U) {
+                const auto& [fd, peer] = *t.pinnedSocketState.candidatePeers.begin();
+                t.pinnedSocketState.activeSocket = fd;
+                t.pinnedSocketState.connectedPeer = peer;
+                t.pinnedSocketState.hasConnectedPeer = true;
+            } else if (t.pinnedSocketState.candidatePeers.empty()) {
+                t.pinnedSocketState.activeSocketClosed = true;
+            }
+        }
+
         if (t.pinnedMulti) {
             (void)curl_multi_remove_handle(t.pinnedMulti.get(), e);
         }
@@ -1008,12 +1086,17 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             if (res != CURLE_OK) {
                 auto owned = std::move(actIt->second);
                 active.erase(actIt);
+                const bool abortedByBodyReader = owned->abortedByBodyReader;
+                const std::optional<Error> explicitAbortError = owned->explicitAbortError;
                 const bool tooLarge = owned->tooLarge;
                 const bool addressRefused = owned->addressRefused;
                 const std::string errText = owned->errorBuf;
                 const std::string url = owned->currentUrl;
                 cleanupPinnedMulti(*owned);
-                if (tooLarge) {
+                if (abortedByBodyReader) {
+                    state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
+                    owned->completeError(explicitAbortError.value_or(nodetool::detail::cancelled()));
+                } else if (tooLarge) {
                     owned->completeError(Error{Errc::Corrupt, "response body exceeds limit", url, false});
                 } else if (addressRefused) {
                     state->counters.refused.fetch_add(1, std::memory_order_relaxed);
@@ -1102,12 +1185,17 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             return;
         }
 
+        const bool abortedByBodyReader = owned->abortedByBodyReader;
+        const std::optional<Error> explicitAbortError = owned->explicitAbortError;
         const bool rejected = owned->pinnedSocketState.newSocketRejected;
         const bool tooLarge = owned->tooLarge;
         const std::string errText = owned->errorBuf;
         const std::string url = owned->currentUrl;
         cleanupPinnedMulti(*owned);
-        if (rejected) {
+        if (abortedByBodyReader) {
+            state->counters.cancelled.fetch_add(1, std::memory_order_relaxed);
+            owned->completeError(explicitAbortError.value_or(nodetool::detail::cancelled()));
+        } else if (rejected) {
             owned->completeError(Error{Errc::Offline, "pinned connection closed before follow-up request", url, true});
         } else if (tooLarge) {
             owned->completeError(Error{Errc::Corrupt, "response body exceeds limit", url, false});
@@ -1862,7 +1950,9 @@ WebSocket Client::connectWebSocket(WsRequest request, WsHandlers handlers, std::
     if (!request.connectTimeout.has_value()) {
         request.connectTimeout = m_state->options.defaultConnectTimeout;
     }
-    request.useSystemProxy = request.useSystemProxy || m_state->options.useSystemProxy;
+    if (!request.useSystemProxy.has_value()) {
+        request.useSystemProxy = m_state->options.useSystemProxy;
+    }
     return WebSocket::connect(std::move(request), std::move(handlers), std::move(stop));
 }
 

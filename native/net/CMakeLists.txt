@@ -31,7 +31,8 @@ target_link_libraries(nodetool_net
     PRIVATE CURL::libcurl Threads::Threads)
 
 if(WIN32)
-    target_link_libraries(nodetool_net PRIVATE ws2_32)
+    target_compile_definitions(nodetool_net PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(nodetool_net PRIVATE ws2_32 bcrypt)
 endif()
 
 if(MSVC)
@@ -82,12 +83,24 @@ if(BUILD_TESTING)
             ws_egress_and_auth
             ws_close_and_disconnect
             ws_cancel_stop_token
-            ws_self_drop_and_callback_close)
+            ws_self_drop_and_callback_close
+            pinned_exchange_egress_step2
+            pinned_exchange_candidate_socket_close
+            pinned_exchange_body_reader_abort
+            ws_host_and_proxy_policy
+            ws_upgrade_validation
+            ws_throwing_handlers
+            ws_protocol_and_utf8_validation
+            ws_close_timeout_and_queue_bounds)
         add_test(NAME net_${case} COMMAND tst_net ${case})
         set_tests_properties(net_${case} PROPERTIES TIMEOUT 30)
     endforeach()
     if(CMAKE_CXX_FLAGS MATCHES "fsanitize=thread")
-        set_tests_properties(net_self_drop_shutdown net_ws_self_drop_and_callback_close PROPERTIES
+        set_tests_properties(
+            net_self_drop_shutdown
+            net_ws_self_drop_and_callback_close
+            net_ws_throwing_handlers
+            PROPERTIES
             ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=0")
     endif()
 endif()
