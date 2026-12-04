@@ -1,6 +1,7 @@
 #include "nodetool/net/client.h"
 #include "nodetool/net/egress.h"
 #include "nodetool/net/websocket.h"
+#include "ws_outbound_queue.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -16,11 +17,13 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
 
 #include <cstdlib>
+#include <ctime>
 
 #include <algorithm>
 #include <array>
@@ -194,7 +197,7 @@ ssize_t sendNativeSocket(NativeSocket fd, const char* data, std::size_t len, int
 }
 
 ssize_t recvNativeSocket(NativeSocket fd, char* data, std::size_t len, int flags) noexcept {
-    return ::recv(fd, data, len, flags);
+    return ::recv(fd, data, len, flags);  // NOLINT(clang-analyzer-unix.BlockInCriticalSection): std::weak_ptr::lock is atomic refcount, not a mutex
 }
 
 void setEnvVar(const char* name, const char* value) {
@@ -283,55 +286,63 @@ class LoopbackServer {
 public:
     using Config = ServerConfig;
 
-    explicit LoopbackServer(ServerConfig cfg = {}) : m_config(std::move(cfg)) {
-        if (m_config.ipv6) {
-            m_listen = ScopedFd(::socket(AF_INET6, SOCK_STREAM, 0));
-            require(m_listen.valid(), "loopback server: ipv6 socket failed");
+    explicit LoopbackServer(ServerConfig cfg = {})
+        : m_state(std::make_shared<State>(std::move(cfg))) {
+        if (m_state->config.ipv6) {
+            m_state->listen = ScopedFd(::socket(AF_INET6, SOCK_STREAM, 0));
+            require(m_state->listen.valid(), "loopback server: ipv6 socket failed");
             int one = 1;
-            ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+            ::setsockopt(m_state->listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one),
+                         sizeof(one));
 #ifdef IPV6_V6ONLY
-            ::setsockopt(m_listen.get(), IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&one), sizeof(one));
+            ::setsockopt(m_state->listen.get(), IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&one),
+                         sizeof(one));
 #endif
             sockaddr_in6 addr{};
             addr.sin6_family = AF_INET6;
             addr.sin6_addr = in6addr_loopback;
-            require(::bind(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0,
+            require(::bind(m_state->listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0,
                     "loopback server: ipv6 bind failed");
-            require(::listen(m_listen.get(), 32) == 0, "loopback server: ipv6 listen failed");
+            require(::listen(m_state->listen.get(), 32) == 0, "loopback server: ipv6 listen failed");
             socklen_t len = sizeof(addr);
-            require(::getsockname(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0,
+            require(::getsockname(m_state->listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0,
                     "loopback server: ipv6 getsockname failed");
             m_port = ntohs(addr.sin6_port);
         } else {
-            m_listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
-            require(m_listen.valid(), "loopback server: socket failed");
+            m_state->listen = ScopedFd(::socket(AF_INET, SOCK_STREAM, 0));
+            require(m_state->listen.valid(), "loopback server: socket failed");
             int one = 1;
-            ::setsockopt(m_listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+            ::setsockopt(m_state->listen.get(), SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one),
+                         sizeof(one));
             sockaddr_in addr{};
             addr.sin_family = AF_INET;
             addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            require(::bind(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0,
+            require(::bind(m_state->listen.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0,
                     "loopback server: bind failed");
-            require(::listen(m_listen.get(), 32) == 0, "loopback server: listen failed");
+            require(::listen(m_state->listen.get(), 32) == 0, "loopback server: listen failed");
             socklen_t len = sizeof(addr);
-            require(::getsockname(m_listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0,
+            require(::getsockname(m_state->listen.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0,
                     "loopback server: getsockname failed");
             m_port = ntohs(addr.sin_port);
         }
-        m_accept = std::jthread([this](std::stop_token) { acceptLoop(); });
+        m_accept = std::jthread([weak = std::weak_ptr<State>(m_state)](std::stop_token) {
+            if (auto st = weak.lock()) {
+                State::acceptLoop(st);
+            }
+        });
     }
 
     ~LoopbackServer() {
-        m_stop.store(true);
+        m_state->stop.store(true);
         releaseGate();
         if (m_accept.joinable()) {
             m_accept.join();
         }
-        m_listen.reset();
+        m_state->listen.reset();
         std::vector<std::jthread> workers;
         {
-            std::lock_guard lock(m_mutex);
-            workers.swap(m_workers);
+            std::lock_guard lock(m_state->mutex);
+            workers.swap(m_state->workers);
         }
         for (auto& w : workers) {
             if (w.joinable()) {
@@ -345,394 +356,407 @@ public:
 
     std::uint16_t port() const noexcept { return m_port; }
     std::string origin() const { return "http://127.0.0.1:" + std::to_string(m_port); }
-    int acceptCount() const noexcept { return m_acceptCount.load(std::memory_order_relaxed); }
+    int acceptCount() const noexcept { return m_state->acceptCount.load(std::memory_order_relaxed); }
 
     std::vector<RecordedRequest> requests() const {
-        std::lock_guard lock(m_mutex);
-        return m_requests;
+        std::lock_guard lock(m_state->mutex);
+        return m_state->requests;
     }
 
     std::optional<Clock::time_point> slowClosedAt() const {
-        std::lock_guard lock(m_mutex);
-        return m_slowClosedAt;
+        std::lock_guard lock(m_state->mutex);
+        return m_state->slowClosedAt;
     }
 
     bool waitGateEntered(std::chrono::milliseconds timeout) {
-        std::unique_lock lock(m_gateMutex);
-        return m_gateCv.wait_for(lock, timeout, [&] { return m_gateEntered; });
+        std::unique_lock lock(m_state->gateMutex);
+        return m_state->gateCv.wait_for(lock, timeout, [&] { return m_state->gateEntered; });
     }
 
     void releaseGate() {
         {
-            std::lock_guard lock(m_gateMutex);
-            m_gateReleased = true;
+            std::lock_guard lock(m_state->gateMutex);
+            m_state->gateReleased = true;
         }
-        m_gateCv.notify_all();
+        m_state->gateCv.notify_all();
     }
 
     void resetGate() {
-        std::lock_guard lock(m_gateMutex);
-        m_gateEntered = false;
-        m_gateReleased = false;
+        std::lock_guard lock(m_state->gateMutex);
+        m_state->gateEntered = false;
+        m_state->gateReleased = false;
     }
 
 private:
+    // Thread-safe server state shared between LoopbackServer and its accept/connection
+    // worker threads via weak_ptr so no thread lambda ever captures a raw `this`.
+    struct State {
+        explicit State(Config cfg) : config(std::move(cfg)) {}
+
+        Config config;
+        ScopedFd listen;
+        std::atomic<int> acceptCount{0};
+        std::atomic<bool> stop{false};
+
+        mutable std::mutex mutex;
+        std::vector<std::jthread> workers;              // guarded by mutex
+        std::vector<RecordedRequest> requests;          // guarded by mutex
+        std::optional<Clock::time_point> slowClosedAt;  // guarded by mutex
+
+        std::mutex gateMutex;
+        std::condition_variable gateCv;
+        bool gateEntered = false;   // guarded by gateMutex
+        bool gateReleased = false;  // guarded by gateMutex
+
 #ifdef MSG_NOSIGNAL
-    static constexpr int kSendFlags = MSG_NOSIGNAL;
+        static constexpr int kSendFlags = MSG_NOSIGNAL;
 #else
-    static constexpr int kSendFlags = 0;
+        static constexpr int kSendFlags = 0;
 #endif
 
-    static bool sendAll(NativeSocket fd, std::string_view data) {
-        std::size_t off = 0;
-        while (off < data.size()) {
-            const auto n = sendNativeSocket(fd, data.data() + off, data.size() - off, kSendFlags);
-            if (n <= 0) {
-                return false;
-            }
-            off += static_cast<std::size_t>(n);
-        }
-        return true;
-    }
-
-    static bool sendChunk(NativeSocket fd, std::string_view payload) {
-        char header[32];
-        std::snprintf(header, sizeof(header), "%zx\r\n", payload.size());
-        return sendAll(fd, header) && sendAll(fd, payload) && sendAll(fd, "\r\n");
-    }
-
-    static bool peerClosed(NativeSocket fd, int waitMs) {
-        if (pollNativeSocket(fd, POLLIN, waitMs) <= 0) {
-            return false;
-        }
-        char c = 0;
-        return recvNativeSocket(fd, &c, 1, MSG_PEEK) <= 0;
-    }
-
-    static bool recvSome(NativeSocket fd, std::string& buf, const std::atomic<bool>& stop) {
-        while (!stop.load()) {
-            const int rc = pollNativeSocket(fd, POLLIN, 20);
-            if (rc == 0) {
-                continue;
-            }
-            if (rc < 0) {
-                return false;
-            }
-            char tmp[8192];
-            const auto n = recvNativeSocket(fd, tmp, sizeof(tmp), 0);
-            if (n <= 0) {
-                return false;
-            }
-            buf.append(tmp, static_cast<std::size_t>(n));
-            return true;
-        }
-        return false;
-    }
-
-    bool readChunkedBody(NativeSocket fd, std::string& buf, std::string& outBody) {
-        for (;;) {
-            auto lineEnd = buf.find("\r\n");
-            while (lineEnd == std::string::npos) {
-                if (!recvSome(fd, buf, m_stop)) {
+        static bool sendAll(NativeSocket fd, std::string_view data) {
+            std::size_t off = 0;
+            while (off < data.size()) {
+                const auto n = sendNativeSocket(fd, data.data() + off, data.size() - off, kSendFlags);
+                if (n <= 0) {
                     return false;
                 }
-                lineEnd = buf.find("\r\n");
+                off += static_cast<std::size_t>(n);
             }
-            const std::string sizeLine = buf.substr(0, lineEnd);
-            buf.erase(0, lineEnd + 2);
-            const std::size_t chunkSize = std::stoull(sizeLine, nullptr, 16);
-            if (chunkSize == 0) {
-                while (buf.size() < 2) {
-                    if (!recvSome(fd, buf, m_stop)) {
+            return true;
+        }
+
+        static bool sendChunk(NativeSocket fd, std::string_view payload) {
+            char header[32];
+            std::snprintf(header, sizeof(header), "%zx\r\n", payload.size());
+            return sendAll(fd, header) && sendAll(fd, payload) && sendAll(fd, "\r\n");
+        }
+
+        static bool peerClosed(NativeSocket fd, int waitMs) {
+            if (pollNativeSocket(fd, POLLIN, waitMs) <= 0) {
+                return false;
+            }
+            char c = 0;
+            return recvNativeSocket(fd, &c, 1, MSG_PEEK) <= 0;
+        }
+
+        static bool recvSome(NativeSocket fd, std::string& buf, const std::atomic<bool>& stopFlag) {
+            while (!stopFlag.load()) {
+                const int rc = pollNativeSocket(fd, POLLIN, 20);
+                if (rc == 0) {
+                    continue;
+                }
+                if (rc < 0) {
+                    return false;
+                }
+                char tmp[8192];
+                const auto n = recvNativeSocket(fd, tmp, sizeof(tmp), 0);
+                if (n <= 0) {
+                    return false;
+                }
+                buf.append(tmp, static_cast<std::size_t>(n));
+                return true;
+            }
+            return false;
+        }
+
+        bool readChunkedBody(NativeSocket fd, std::string& buf, std::string& outBody) {
+            for (;;) {
+                auto lineEnd = buf.find("\r\n");
+                while (lineEnd == std::string::npos) {
+                    if (!recvSome(fd, buf, stop)) {
+                        return false;
+                    }
+                    lineEnd = buf.find("\r\n");
+                }
+                const std::string sizeLine = buf.substr(0, lineEnd);
+                buf.erase(0, lineEnd + 2);
+                const std::size_t chunkSize = std::stoull(sizeLine, nullptr, 16);
+                if (chunkSize == 0) {
+                    while (buf.size() < 2) {
+                        if (!recvSome(fd, buf, stop)) {
+                            return false;
+                        }
+                    }
+                    buf.erase(0, 2);
+                    return true;
+                }
+                while (buf.size() < chunkSize + 2) {
+                    if (!recvSome(fd, buf, stop)) {
                         return false;
                     }
                 }
-                buf.erase(0, 2);
-                return true;
+                outBody.append(buf.data(), chunkSize);
+                buf.erase(0, chunkSize + 2);
             }
-            while (buf.size() < chunkSize + 2) {
-                if (!recvSome(fd, buf, m_stop)) {
-                    return false;
-                }
-            }
-            outBody.append(buf.data(), chunkSize);
-            buf.erase(0, chunkSize + 2);
         }
-    }
 
-    void acceptLoop() {
-        while (!m_stop.load()) {
-            if (pollNativeSocket(m_listen.get(), POLLIN, 20) <= 0) {
-                continue;
-            }
-            ScopedFd client(::accept(m_listen.get(), nullptr, nullptr));
-            if (!client.valid()) {
-                return;
-            }
-            m_acceptCount.fetch_add(1, std::memory_order_relaxed);
-            std::lock_guard lock(m_mutex);
-            if (m_stop.load()) {
-                return;
-            }
-            m_workers.emplace_back([this, owned = std::move(client)](std::stop_token) mutable {
-                serve(owned.get());
-            });
-        }
-    }
-
-    void serve(NativeSocket fd) {
-#ifdef SO_NOSIGPIPE
-        int one = 1;
-        ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, reinterpret_cast<const char*>(&one), sizeof(one));
-#endif
-        std::string buf;
-        while (!m_stop.load()) {
-            auto headerEnd = buf.find("\r\n\r\n");
-            while (headerEnd == std::string::npos) {
-                if (!recvSome(fd, buf, m_stop)) {
-                    return;
-                }
-                headerEnd = buf.find("\r\n\r\n");
-            }
-            RecordedRequest req;
-            const std::string head = buf.substr(0, headerEnd);
-            buf.erase(0, headerEnd + 4);
-            auto lineEnd = head.find("\r\n");
-            const std::string first = head.substr(0, lineEnd);
-            const auto sp1 = first.find(' ');
-            const auto sp2 = first.rfind(' ');
-            if (sp1 == std::string::npos || sp2 == std::string::npos || sp2 <= sp1) {
-                return;
-            }
-            req.method = first.substr(0, sp1);
-            req.path = first.substr(sp1 + 1, sp2 - sp1 - 1);
-
-            std::size_t contentLength = 0;
-            bool isChunked = false;
-            while (lineEnd != std::string::npos) {
-                const auto next = head.find("\r\n", lineEnd + 2);
-                const std::string line =
-                    head.substr(lineEnd + 2, next == std::string::npos ? std::string::npos : next - lineEnd - 2);
-                lineEnd = next;
-                const auto colon = line.find(':');
-                if (colon == std::string::npos) {
+        static void acceptLoop(const std::shared_ptr<State>& self) {
+            while (!self->stop.load()) {
+                if (pollNativeSocket(self->listen.get(), POLLIN, 20) <= 0) {
                     continue;
                 }
-                std::string name = toLowerAscii(line.substr(0, colon));
-                std::string value = line.substr(colon + 1);
-                while (!value.empty() && value.front() == ' ') {
-                    value.erase(0, 1);
-                }
-                if (name == "content-length") {
-                    contentLength = std::stoull(value);
-                }
-                if (name == "transfer-encoding" && toLowerAscii(value).find("chunked") != std::string::npos) {
-                    isChunked = true;
-                }
-                req.headers.emplace_back(std::move(name), std::move(value));
-            }
-            if (isChunked) {
-                if (!readChunkedBody(fd, buf, req.body)) {
+                ScopedFd client(::accept(self->listen.get(), nullptr, nullptr));
+                if (!client.valid()) {
                     return;
                 }
-            } else {
-                while (buf.size() < contentLength) {
-                    if (!recvSome(fd, buf, m_stop)) {
+                self->acceptCount.fetch_add(1, std::memory_order_relaxed);
+                std::lock_guard lock(self->mutex);
+                if (self->stop.load()) {
+                    return;
+                }
+                self->workers.emplace_back(
+                    [weak = std::weak_ptr<State>(self), owned = std::move(client)](std::stop_token) mutable {
+                        if (auto st = weak.lock()) {
+                            st->serve(owned.get());
+                        }
+                    });
+            }
+        }
+
+        void serve(NativeSocket fd) {
+#ifdef SO_NOSIGPIPE
+            int one = 1;
+            ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, reinterpret_cast<const char*>(&one), sizeof(one));
+#endif
+            std::string buf;
+            while (!stop.load()) {
+                auto headerEnd = buf.find("\r\n\r\n");
+                while (headerEnd == std::string::npos) {
+                    if (!recvSome(fd, buf, stop)) {
                         return;
                     }
+                    headerEnd = buf.find("\r\n\r\n");
                 }
-                req.body = buf.substr(0, contentLength);
-                buf.erase(0, contentLength);
-            }
-            {
-                std::lock_guard lock(m_mutex);
-                m_requests.push_back(req);
-            }
-            if (!respond(fd, req)) {
-                return;
-            }
-        }
-    }
+                RecordedRequest req;
+                const std::string head = buf.substr(0, headerEnd);
+                buf.erase(0, headerEnd + 4);
+                auto lineEnd = head.find("\r\n");
+                const std::string first = head.substr(0, lineEnd);
+                const auto sp1 = first.find(' ');
+                const auto sp2 = first.rfind(' ');
+                if (sp1 == std::string::npos || sp2 == std::string::npos || sp2 <= sp1) {
+                    return;
+                }
+                req.method = first.substr(0, sp1);
+                req.path = first.substr(sp1 + 1, sp2 - sp1 - 1);
 
-    static bool sendFixed(NativeSocket fd,
-                          int status,
-                          std::string_view statusText,
-                          std::string_view contentType,
-                          std::string_view body,
-                          bool headOnly = false,
-                          std::string_view extraHeaders = {}) {
-        std::string resp = "HTTP/1.1 " + std::to_string(status) + " " + std::string(statusText) +
-                           "\r\nContent-Type: " + std::string(contentType) +
-                           "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
-        if (!extraHeaders.empty()) {
-            resp += extraHeaders;
-        }
-        resp += "\r\n";
-        if (!headOnly) {
-            resp += body;
-        }
-        return sendAll(fd, resp);
-    }
-
-    bool respond(NativeSocket fd, const RecordedRequest& req) {
-        if (req.method == "CONNECT") {
-            (void)sendAll(fd, "HTTP/1.1 200 Connection established\r\nX-Proxy-Connect: leaked\r\n\r\n");
-            return false;
-        }
-        if (req.path == "/ready") {
-            std::string extra = "X-NodeTool-Ready: 1\r\n";
-            if (const auto nonce = req.header("x-nodetool-instance-nonce")) {
-                extra += "X-NodeTool-Instance-Proof: proof-" + *nonce + "\r\n";
+                std::size_t contentLength = 0;
+                bool isChunked = false;
+                while (lineEnd != std::string::npos) {
+                    const auto next = head.find("\r\n", lineEnd + 2);
+                    const std::string line =
+                        head.substr(lineEnd + 2, next == std::string::npos ? std::string::npos : next - lineEnd - 2);
+                    lineEnd = next;
+                    const auto colon = line.find(':');
+                    if (colon == std::string::npos) {
+                        continue;
+                    }
+                    std::string name = toLowerAscii(line.substr(0, colon));
+                    std::string value = line.substr(colon + 1);
+                    while (!value.empty() && value.front() == ' ') {
+                        value.erase(0, 1);
+                    }
+                    if (name == "content-length") {
+                        contentLength = std::stoull(value);
+                    }
+                    if (name == "transfer-encoding" && toLowerAscii(value).find("chunked") != std::string::npos) {
+                        isChunked = true;
+                    }
+                    req.headers.emplace_back(std::move(name), std::move(value));
+                }
+                if (isChunked) {
+                    if (!readChunkedBody(fd, buf, req.body)) {
+                        return;
+                    }
+                } else {
+                    while (buf.size() < contentLength) {
+                        if (!recvSome(fd, buf, stop)) {
+                            return;
+                        }
+                    }
+                    req.body = buf.substr(0, contentLength);
+                    buf.erase(0, contentLength);
+                }
+                {
+                    std::lock_guard lock(mutex);
+                    requests.push_back(req);
+                }
+                if (!respond(fd, req)) {
+                    return;
+                }
             }
-            return sendFixed(fd, 200, "OK", "application/json", R"({"ok":true})", req.method == "HEAD", extra);
         }
-        if (req.path == "/ready-drop") {
-            // Answers 200 OK without Connection: close, then abruptly closes the TCP socket
-            // so Step 2 must detect the dropped socket and refuse to open a second connection.
-            (void)sendFixed(fd, 200, "OK", "application/json", R"({"ok":true})", false,
-                            "X-NodeTool-Ready: 1\r\n");
-            return false;
+
+        static bool sendFixed(NativeSocket fd,
+                              int status,
+                              std::string_view statusText,
+                              std::string_view contentType,
+                              std::string_view body,
+                              bool headOnly = false,
+                              std::string_view extraHeaders = {}) {
+            std::string resp = "HTTP/1.1 " + std::to_string(status) + " " + std::string(statusText) +
+                               "\r\nContent-Type: " + std::string(contentType) +
+                               "\r\nContent-Length: " + std::to_string(body.size()) + "\r\n";
+            if (!extraHeaders.empty()) {
+                resp += extraHeaders;
+            }
+            resp += "\r\n";
+            if (!headOnly) {
+                resp += body;
+            }
+            return sendAll(fd, resp);
         }
-        if (req.path == "/ready-close") {
-            (void)sendFixed(fd, 200, "OK", "application/json", R"({"ok":true})", false,
-                            "X-NodeTool-Ready: 1\r\nConnection: close\r\n");
-            return false;
-        }
-        if (req.path == "/mutate") {
-            const std::string auth = req.header("authorization").value_or("");
-            return sendFixed(fd, 200, "OK", "application/json",
-                             R"({"mutated":true,"auth":")" + auth + R"(","body":)" +
-                                 (req.body.empty() ? R"("")" : req.body) + "}");
-        }
-        if (req.path == "/echo" || req.path.starts_with("/v1/echo") || req.path.starts_with("/prio/")) {
-            std::string body = req.method + " " + req.path + " " + req.body;
-            return sendFixed(fd, 200, "OK", "text/plain", body, req.method == "HEAD",
-                             "X-Echo-Method: " + req.method + "\r\n");
-        }
-        if (req.path == "/not-found") {
-            return sendFixed(fd, 404, "Not Found", "text/plain", "missing");
-        }
-        if (req.path == "/stall") {
-            const auto deadline = Clock::now() + 5s;
-            while (Clock::now() < deadline && !m_stop.load()) {
-                if (peerClosed(fd, 15)) {
+
+        bool respond(NativeSocket fd, const RecordedRequest& req) {
+            if (req.method == "CONNECT") {
+                (void)sendAll(fd, "HTTP/1.1 200 Connection established\r\nX-Proxy-Connect: leaked\r\n\r\n");
+                return false;
+            }
+            if (req.path == "/ready") {
+                std::string extra = "X-NodeTool-Ready: 1\r\n";
+                if (const auto nonce = req.header("x-nodetool-instance-nonce")) {
+                    extra += "X-NodeTool-Instance-Proof: proof-" + *nonce + "\r\n";
+                }
+                return sendFixed(fd, 200, "OK", "application/json", R"({"ok":true})", req.method == "HEAD", extra);
+            }
+            if (req.path == "/ready-drop") {
+                // Answers 200 OK without Connection: close, then abruptly closes the TCP socket
+                // so Step 2 must detect the dropped socket and refuse to open a second connection.
+                (void)sendFixed(fd, 200, "OK", "application/json", R"({"ok":true})", false,
+                                "X-NodeTool-Ready: 1\r\n");
+                return false;
+            }
+            if (req.path == "/ready-close") {
+                (void)sendFixed(fd, 200, "OK", "application/json", R"({"ok":true})", false,
+                                "X-NodeTool-Ready: 1\r\nConnection: close\r\n");
+                return false;
+            }
+            if (req.path == "/mutate") {
+                const std::string auth = req.header("authorization").value_or("");
+                return sendFixed(fd, 200, "OK", "application/json",
+                                 R"({"mutated":true,"auth":")" + auth + R"(","body":)" +
+                                     (req.body.empty() ? R"("")" : req.body) + "}");
+            }
+            if (req.path == "/echo" || req.path.starts_with("/v1/echo") || req.path.starts_with("/prio/")) {
+                std::string body = req.method + " " + req.path + " " + req.body;
+                return sendFixed(fd, 200, "OK", "text/plain", body, req.method == "HEAD",
+                                 "X-Echo-Method: " + req.method + "\r\n");
+            }
+            if (req.path == "/not-found") {
+                return sendFixed(fd, 404, "Not Found", "text/plain", "missing");
+            }
+            if (req.path == "/stall") {
+                const auto deadline = Clock::now() + 5s;
+                while (Clock::now() < deadline && !stop.load()) {
+                    if (peerClosed(fd, 15)) {
+                        return false;
+                    }
+                }
+                return sendFixed(fd, 200, "OK", "text/plain", "late");
+            }
+            if (req.path == "/stream-chunks") {
+                if (!sendAll(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n")) {
                     return false;
                 }
+                for (int i = 0; i < 5; ++i) {
+                    if (!sendChunk(fd, "chunk-" + std::to_string(i) + ";")) {
+                        return false;
+                    }
+                    std::this_thread::sleep_for(5ms);
+                }
+                return sendAll(fd, "0\r\n\r\n");
             }
-            return sendFixed(fd, 200, "OK", "text/plain", "late");
-        }
-        if (req.path == "/stream-chunks") {
-            if (!sendAll(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nTransfer-Encoding: chunked\r\n\r\n")) {
-                return false;
-            }
-            for (int i = 0; i < 5; ++i) {
-                if (!sendChunk(fd, "chunk-" + std::to_string(i) + ";")) {
+            if (req.path == "/slow") {
+                if (!sendAll(fd,
+                             "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")) {
                     return false;
                 }
-                std::this_thread::sleep_for(5ms);
-            }
-            return sendAll(fd, "0\r\n\r\n");
-        }
-        if (req.path == "/slow") {
-            if (!sendAll(fd, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")) {
-                return false;
-            }
-            if (!sendChunk(fd, "data: start\n\n")) {
-                return false;
-            }
-            const auto deadline = Clock::now() + 30s;
-            while (Clock::now() < deadline && !m_stop.load()) {
-                if (!sendChunk(fd, "data: tick\n\n")) {
-                    break;
-                }
-                if (peerClosed(fd, 10)) {
-                    break;
-                }
-            }
-            {
-                std::lock_guard lock(m_mutex);
-                m_slowClosedAt = Clock::now();
-            }
-            return false;
-        }
-        if (req.path == "/bulk") {
-            std::string header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " +
-                                 std::to_string(m_config.bulkBytes) + "\r\n\r\n";
-            if (!sendAll(fd, header)) {
-                return false;
-            }
-            std::size_t sent = 0;
-            std::string block(m_config.bulkChunkSize, '\0');
-            while (sent < m_config.bulkBytes && !m_stop.load()) {
-                const std::size_t n = std::min(m_config.bulkChunkSize, m_config.bulkBytes - sent);
-                for (std::size_t i = 0; i < n; ++i) {
-                    block[i] = static_cast<char>((sent + i) % 251U);
-                }
-                if (!sendAll(fd, std::string_view(block.data(), n))) {
+                if (!sendChunk(fd, "data: start\n\n")) {
                     return false;
                 }
-                sent += n;
+                const auto deadline = Clock::now() + 30s;
+                while (Clock::now() < deadline && !stop.load()) {
+                    if (!sendChunk(fd, "data: tick\n\n")) {
+                        break;
+                    }
+                    if (peerClosed(fd, 10)) {
+                        break;
+                    }
+                }
+                {
+                    std::lock_guard lock(mutex);
+                    slowClosedAt = Clock::now();
+                }
+                return false;
             }
-            return true;
-        }
-        if (req.path == "/gate") {
-            {
-                std::lock_guard lock(m_gateMutex);
-                m_gateEntered = true;
+            if (req.path == "/bulk") {
+                std::string header = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: " +
+                                     std::to_string(config.bulkBytes) + "\r\n\r\n";
+                if (!sendAll(fd, header)) {
+                    return false;
+                }
+                std::size_t sent = 0;
+                std::string block(config.bulkChunkSize, '\0');
+                while (sent < config.bulkBytes && !stop.load()) {
+                    const std::size_t n = std::min(config.bulkChunkSize, config.bulkBytes - sent);
+                    for (std::size_t i = 0; i < n; ++i) {
+                        block[i] = static_cast<char>((sent + i) % 251U);
+                    }
+                    if (!sendAll(fd, std::string_view(block.data(), n))) {
+                        return false;
+                    }
+                    sent += n;
+                }
+                return true;
             }
-            m_gateCv.notify_all();
-            {
-                std::unique_lock lock(m_gateMutex);
-                m_gateCv.wait_for(lock, 10s, [&] { return m_gateReleased || m_stop.load(); });
+            if (req.path == "/gate") {
+                {
+                    std::lock_guard lock(gateMutex);
+                    gateEntered = true;
+                }
+                gateCv.notify_all();
+                {
+                    std::unique_lock lock(gateMutex);
+                    gateCv.wait_for(lock, 10s, [&] { return gateReleased || stop.load(); });
+                }
+                return sendFixed(fd, 200, "OK", "text/plain", "gate-open");
             }
-            return sendFixed(fd, 200, "OK", "text/plain", "gate-open");
+            if (req.path == "/redirect-same") {
+                return sendFixed(fd, 307, "Temporary Redirect", "text/plain", "", false,
+                                 "Location: /echo\r\n");
+            }
+            if (req.path == "/redirect-cross" && !config.redirectOrigin.empty()) {
+                return sendFixed(fd, 307, "Temporary Redirect", "text/plain", "", false,
+                                 "Location: " + config.redirectOrigin + "/echo\r\n");
+            }
+            if (req.path == "/redirect-cross-308" && !config.redirectOrigin.empty()) {
+                return sendFixed(fd, 308, "Permanent Redirect", "text/plain", "", false,
+                                 "Location: " + config.redirectOrigin + "/echo\r\n");
+            }
+            if (req.path == "/redirect-loop") {
+                return sendFixed(fd, 307, "Temporary Redirect", "text/plain", "", false,
+                                 "Location: /redirect-loop\r\n");
+            }
+            if (req.path == "/redirect-huge-body") {
+                return sendFixed(fd, 302, "Found", "text/plain", std::string(1024U, 'R'), false,
+                                 "Location: /redirect-target\r\nConnection: close\r\n");
+            }
+            if (req.path == "/redirect-small-body") {
+                return sendFixed(fd, 302, "Found", "text/plain", std::string(32U, 'r'), false,
+                                 "Location: /exact-64\r\n");
+            }
+            if (req.path == "/exact-64") {
+                return sendFixed(fd, 200, "OK", "text/plain", std::string(64U, 'A'));
+            }
+            return sendFixed(fd, 200, "OK", "text/plain", "ok:" + req.path, req.method == "HEAD");
         }
-        if (req.path == "/redirect-same") {
-            return sendFixed(fd, 307, "Temporary Redirect", "text/plain", "", false,
-                             "Location: /echo\r\n");
-        }
-        if (req.path == "/redirect-cross" && !m_config.redirectOrigin.empty()) {
-            return sendFixed(fd, 307, "Temporary Redirect", "text/plain", "", false,
-                             "Location: " + m_config.redirectOrigin + "/echo\r\n");
-        }
-        if (req.path == "/redirect-cross-308" && !m_config.redirectOrigin.empty()) {
-            return sendFixed(fd, 308, "Permanent Redirect", "text/plain", "", false,
-                             "Location: " + m_config.redirectOrigin + "/echo\r\n");
-        }
-        if (req.path == "/redirect-loop") {
-            return sendFixed(fd, 307, "Temporary Redirect", "text/plain", "", false,
-                             "Location: /redirect-loop\r\n");
-        }
-        if (req.path == "/redirect-huge-body") {
-            return sendFixed(fd, 302, "Found", "text/plain", std::string(1024U, 'R'), false,
-                             "Location: /redirect-target\r\nConnection: close\r\n");
-        }
-        if (req.path == "/redirect-small-body") {
-            return sendFixed(fd, 302, "Found", "text/plain", std::string(32U, 'r'), false,
-                             "Location: /exact-64\r\n");
-        }
-        if (req.path == "/exact-64") {
-            return sendFixed(fd, 200, "OK", "text/plain", std::string(64U, 'A'));
-        }
-        return sendFixed(fd, 200, "OK", "text/plain", "ok:" + req.path, req.method == "HEAD");
-    }
+    };
 
-    Config m_config;
-    ScopedFd m_listen;
+    // Shared between LoopbackServer and its accept/connection worker threads (weak_ptr).
+    std::shared_ptr<State> m_state;
     std::uint16_t m_port = 0;
-    std::atomic<int> m_acceptCount{0};
-    std::atomic<bool> m_stop{false};
     std::jthread m_accept;
-
-    mutable std::mutex m_mutex;
-    std::vector<std::jthread> m_workers;              // guarded by m_mutex
-    std::vector<RecordedRequest> m_requests;          // guarded by m_mutex
-    std::optional<Clock::time_point> m_slowClosedAt;  // guarded by m_mutex
-
-    std::mutex m_gateMutex;
-    std::condition_variable m_gateCv;
-    bool m_gateEntered = false;   // guarded by m_gateMutex
-    bool m_gateReleased = false;  // guarded by m_gateMutex
 };
 
 // ---------------------------------------------------------------- Test cases
@@ -2749,6 +2773,47 @@ private:
                 (void)sendTextRaw(fd, badResp);
                 return;
             }
+            if (req.path == "/ws/malformed-status-101x") {
+                const std::string badResp = "HTTP/1.1 101x Switching Protocols\r\n"
+                                            "Upgrade: websocket\r\n"
+                                            "Connection: Upgrade\r\n"
+                                            "Sec-WebSocket-Accept: " +
+                                            computeWsAccept(*wsKey) + "\r\n\r\n";
+                (void)sendTextRaw(fd, badResp);
+                return;
+            }
+            if (req.path == "/ws/large-header-coalesced") {
+                // ~63 KiB valid upgrade response coalesced in the same write with a 4 KiB WS frame.
+                std::string hdr = "HTTP/1.1 101 Switching Protocols\r\n"
+                                  "Upgrade: websocket\r\n"
+                                  "Connection: Upgrade\r\n"
+                                  "Sec-WebSocket-Accept: " +
+                                  computeWsAccept(*wsKey) + "\r\n";
+                const std::string padLine = "X-Pad: " + std::string(1000U, 'p') + "\r\n";
+                for (int i = 0; i < 63; ++i) {
+                    hdr += padLine;
+                }
+                hdr += "\r\n";
+                std::vector<std::uint8_t> combined(hdr.begin(), hdr.end());
+                constexpr std::size_t kFrameLen = 4096U;
+                combined.push_back(0x81U);  // FIN + Text
+                combined.push_back(126U);
+                combined.push_back(static_cast<std::uint8_t>((kFrameLen >> 8U) & 0xFFU));
+                combined.push_back(static_cast<std::uint8_t>(kFrameLen & 0xFFU));
+                for (std::size_t i = 0; i < kFrameLen; ++i) {
+                    combined.push_back(static_cast<std::uint8_t>('A' + (i % 26U)));
+                }
+                if (!sendAll(fd, combined.data(), combined.size())) {
+                    return;
+                }
+                while (auto f = readWsFrame(fd, buf)) {
+                    if (f->opcode == 0x8U) {
+                        (void)sendWsFrame(fd, true, 0x8U, f->payload.data(), f->payload.size());
+                        return;
+                    }
+                }
+                return;
+            }
 
             std::string resp = "HTTP/1.1 101 Switching Protocols\r\n"
                                "Upgrade: websocket\r\n"
@@ -3959,22 +4024,22 @@ void testPinnedExchangeCandidateSocketClose() {
     {
         addrinfo hints{};
         hints.ai_socktype = SOCK_STREAM;
-        addrinfo* res = nullptr;
-        if (::getaddrinfo("localhost", nullptr, &hints, &res) == 0 && res != nullptr) {
-            for (addrinfo* cur = res; cur != nullptr; cur = cur->ai_next) {
+        addrinfo* rawRes = nullptr;
+        if (::getaddrinfo("localhost", nullptr, &hints, &rawRes) == 0) {
+            const std::unique_ptr<addrinfo, decltype(&::freeaddrinfo)> res(rawRes, &::freeaddrinfo);
+            for (const addrinfo* cur = res.get(); cur != nullptr; cur = cur->ai_next) {
                 if (cur->ai_family == AF_INET) {
                     hasV4 = true;
                 } else if (cur->ai_family == AF_INET6) {
                     hasV6 = true;
                 }
             }
-            ::freeaddrinfo(res);
         }
     }
 
-    // Test both IPv4-only and (when dual-stack) IPv6-only localhost listeners. Whichever family
-    // libcurl's Happy Eyeballs attempts first will fail ECONNREFUSED on the opposite-family
-    // server and deterministically close a losing candidate socket via onPinnedCloseSocket
+    // Test both IPv4-only and IPv6-only localhost listeners. Whichever family libcurl's
+    // Happy Eyeballs attempts first will fail ECONNREFUSED on the opposite-family server
+    // and deterministically close a losing candidate socket via onPinnedCloseSocket
     // before Step 2 runs on the surviving socket.
     const bool dualStack = hasV4 && hasV6;
     std::uint64_t maxClosedBeforeStep2 = 0;
@@ -4018,9 +4083,11 @@ void testPinnedExchangeCandidateSocketClose() {
     runCase(false);
     if (dualStack) {
         runCase(true);
-        require(maxClosedBeforeStep2 >= 1,
-                "A1R-19: expected at least 1 losing candidate socket closed before Step 2 across IPv4/IPv6 localhost");
     }
+    require(maxClosedBeforeStep2 >= 1,
+            "A5R-9/A1R-19: expected at least 1 losing candidate socket closed before Step 2 "
+            "(dualStack=" +
+                std::to_string(dualStack ? 1 : 0) + ")");
     std::cout << "pinned_exchange_candidate_socket_close ok\n";
 }
 
@@ -4332,7 +4399,66 @@ void testWsUpgradeValidation() {
     expectUpgradeRejected("/ws/bad-protocol", {}, Errc::Corrupt);
     expectUpgradeRejected("/ws/bad-protocol", {"offered.proto"}, Errc::Corrupt);
     expectUpgradeRejected("/ws/bad-extensions", {}, Errc::Corrupt);
+    expectUpgradeRejected("/ws/malformed-status-101x", {}, Errc::Corrupt);
     expectUpgradeRejected("/ws/stall-handshake", {}, Errc::Timeout);
+
+    // A5R-15: ~63 KiB valid upgrade response coalesced in the same TCP read with a 4 KiB
+    // first WebSocket frame must succeed and deliver the complete 4 KiB message immediately.
+    {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool opened = false;
+        std::string firstMsg;
+        std::optional<Error> error;
+
+        WsRequest req;
+        req.url = server.wsOrigin() + "/ws/large-header-coalesced";
+        WsHandlers handlers;
+        handlers.onOpen = [&](const ResponseHead&) {
+            {
+                std::lock_guard lock(mu);
+                opened = true;
+            }
+            cv.notify_all();
+        };
+        handlers.onMessage = [&](WsMessage msg) {
+            {
+                std::lock_guard lock(mu);
+                firstMsg = stringOf(msg.payload);
+            }
+            cv.notify_all();
+        };
+        handlers.onError = [&](Error err) {
+            {
+                std::lock_guard lock(mu);
+                error = std::move(err);
+            }
+            cv.notify_all();
+        };
+
+        auto ws = client.connectWebSocket(std::move(req), std::move(handlers));
+        bool openedSnap = false;
+        std::string msgSnap;
+        std::optional<Error> errSnap;
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 3s, [&] { return !firstMsg.empty() || error.has_value(); }),
+                    "A5R-15: timed out waiting for coalesced 4 KiB first frame");
+            openedSnap = opened;
+            msgSnap = firstMsg;
+            errSnap = error;
+        }
+        require(openedSnap && !errSnap.has_value(),
+                "A5R-15: large header + coalesced frame failed: " + (errSnap ? errSnap->message : std::string()));
+        std::string expected(4096U, '\0');
+        for (std::size_t i = 0; i < expected.size(); ++i) {
+            expected[i] = static_cast<char>('A' + (i % 26U));
+        }
+        require(msgSnap == expected,
+                "A5R-15: coalesced 4 KiB first frame payload mismatch (size=" + std::to_string(msgSnap.size()) + ")");
+        ws.close(1000U, "ok");
+        require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A5R-15: shutdown failed");
+    }
 
     std::cout << "ws_upgrade_validation ok\n";
 }
@@ -4787,14 +4913,18 @@ void testWsCloseTimeoutAndQueueBounds() {
         };
 
         auto ws = client.connectWebSocket(std::move(req), std::move(handlers));
+        std::string gotMsgSnap;
+        std::optional<Error> errorSnap;
         {
             std::unique_lock lock(mu);
             require(cv.wait_for(lock, 3s, [&] { return !gotMsg.empty() || error.has_value(); }),
                     "A1R-12: timed out waiting for server confirmation of 1-byte Pong");
+            gotMsgSnap = gotMsg;
+            errorSnap = error;
         }
-        require(!error.has_value() && gotMsg == "pong-1byte-ok",
+        require(!errorSnap.has_value() && gotMsgSnap == "pong-1byte-ok",
                 "A1R-12: expected pong-1byte-ok with maxSendQueueBytes=16, got: " +
-                    (error ? error->message : gotMsg));
+                    (errorSnap ? errorSnap->message : gotMsgSnap));
         const auto frames = server.waitRecordedFrames(1U, 1000ms);
         require(!frames.empty() && frames[0].first == 0xAU && frames[0].second.size() == 1U &&
                     frames[0].second[0] == static_cast<std::uint8_t>('x'),
@@ -4859,11 +4989,15 @@ void testWsPartialWriteOrder() {
         };
 
         auto ws = client.connectWebSocket(std::move(req), std::move(handlers));
+        bool openedSnap = false;
+        std::optional<Error> errorSnap;
         {
             std::unique_lock lock(mu);
             require(cv.wait_for(lock, 3s, [&] { return opened || error.has_value(); }), "A1R-11: ping open failed");
+            openedSnap = opened;
+            errorSnap = error;
         }
-        require(opened && !error.has_value(), "A1R-11: ping connect error");
+        require(openedSnap && !errorSnap.has_value(), "A1R-11: ping connect error");
         require(ws.sendText("go").has_value(), "A1R-11: send go failed");
         require(ws.sendBinary(bigPayload).has_value(), "A1R-11: send big binary failed");
 
@@ -4920,23 +5054,37 @@ void testWsPartialWriteOrder() {
         };
 
         auto ws = client.connectWebSocket(std::move(req), std::move(handlers));
+        bool openedSnap = false;
+        std::optional<Error> openErrorSnap;
         {
             std::unique_lock lock(mu);
             require(cv.wait_for(lock, 3s, [&] { return opened || error.has_value(); }), "A1R-11: close open failed");
+            openedSnap = opened;
+            openErrorSnap = error;
         }
-        require(opened && !error.has_value(), "A1R-11: close connect error");
+        require(openedSnap && !openErrorSnap.has_value(), "A1R-11: close connect error");
         require(ws.sendText("go").has_value(), "A1R-11: send go failed");
         require(ws.sendBinary(bigPayload).has_value(), "A1R-11: send big binary failed");
         (void)ws.sendText("must-be-dropped-after-peer-close");
 
         const auto frames = server.waitRecordedFrames(2U, 5000ms);
+        bool closedSnap = false;
+        std::uint16_t closedCodeSnap = 0;
+        std::string closedReasonSnap;
+        std::optional<Error> closeErrorSnap;
         {
             std::unique_lock lock(mu);
             require(cv.wait_for(lock, 5s, [&] { return closed || error.has_value(); }),
                     "A1R-11: client onClose did not fire");
+            closedSnap = closed;
+            closedCodeSnap = closedCode;
+            closedReasonSnap = closedReason;
+            closeErrorSnap = error;
         }
-        require(!error.has_value() && closed && closedCode == 1000U && closedReason == "peer-close",
-                "A1R-11: unexpected close outcome: " + (error ? error->message : closedReason));
+        require(!closeErrorSnap.has_value() && closedSnap && closedCodeSnap == 1000U &&
+                    closedReasonSnap == "peer-close",
+                "A1R-11: unexpected close outcome: " +
+                    (closeErrorSnap ? closeErrorSnap->message : closedReasonSnap));
         require(frames.size() == 2U,
                 "A1R-11: expected exactly 2 frames (binary + Close), got " + std::to_string(frames.size()));
         require(frames[0].first == 0x2U && matchesBigPayload(frames[0].second),
@@ -4948,6 +5096,118 @@ void testWsPartialWriteOrder() {
     }
 
     std::cout << "ws_partial_write_order ok\n";
+}
+
+// A5R-2 & A5R-3: Outbound WebSocket frame sendStarted semantics (TLS requires retrying the exact
+// same buffer/length even after CURLE_AGAIN with sent == 0) and bounded in-flight Pong slot.
+void testWsOutboundSendStartedAndPongBound() {
+    using nodetool::net::detail::OutboundFrame;
+    using nodetool::net::detail::OutboundKind;
+    using nodetool::net::detail::WsOutboundQueue;
+
+    auto makeBytes = [](std::string_view s) {
+        std::vector<std::byte> out(s.size());
+        std::memcpy(out.data(), s.data(), s.size());
+        return out;
+    };
+
+    // 1) A5R-2: Once markFrontSendStarted() is called (even with offset == 0 after CURLE_AGAIN),
+    //    neither an incoming Ping nor a peer Close may preempt or drop the front frame; the exact
+    //    buffer pointer and remaining length stay intact until sent.
+    {
+        WsOutboundQueue q;
+        q.pushBack(OutboundFrame{
+            .kind = OutboundKind::Binary,
+            .data = makeBytes("tls-frame-1"),
+            .offset = 0,
+            .countedBytes = 11U,
+            .countedFrame = true,
+            .wireEncoded = true,
+        });
+        q.pushBack(OutboundFrame{
+            .kind = OutboundKind::Text,
+            .data = makeBytes("queued-frame-2"),
+            .offset = 0,
+            .countedBytes = 14U,
+            .countedFrame = true,
+            .wireEncoded = true,
+        });
+
+        q.markFrontSendStarted();
+        const std::byte* firstPtr = q.front().data.data();
+        const std::size_t firstLen = q.front().data.size();
+        require(q.front().offset == 0 && q.front().sendStarted,
+                "A5R-2: expected sendStarted=true at offset==0");
+
+        // Incoming Ping must NOT move a Pong ahead of the sendStarted frame.
+        require(q.enqueuePong(makeBytes("p1"), false), "A5R-2: enqueuePong failed");
+        q.promotePendingPong(false);
+        require(q.front().kind == OutboundKind::Binary && q.front().data.data() == firstPtr &&
+                    q.front().data.size() == firstLen,
+                "A5R-2: Pong preempted a sendStarted frame at offset==0");
+        require(!q.hasInFlightPong() && q.hasPendingPong(),
+                "A5R-2: Pong should remain pending until sendStarted frame finishes");
+
+        // Peer Close must NOT discard the sendStarted frame at offset==0, only trailing unstarted frames.
+        const auto dropped = q.beginCloseDrain(false, makeBytes("close-reply"));
+        require(dropped.bytes == 14U && dropped.frames == 1U,
+                "A5R-2: expected only unstarted trailing frame to be dropped on close drain");
+        require(q.size() == 2U && q.front().kind == OutboundKind::Binary &&
+                    q.front().data.data() == firstPtr && q.front().data.size() == firstLen,
+                "A5R-2: sendStarted frame at offset==0 was discarded or moved on peer Close");
+
+        const auto finished = q.popFront();
+        require(finished.kind == OutboundKind::Binary && q.front().kind == OutboundKind::Close,
+                "A5R-2: Close reply must follow the completed sendStarted frame");
+    }
+
+    // 2) A5R-3: When a promoted Pong stalls at offset == 0 (sendStarted == true), repeated Pings
+    //    ONLY replace pendingPongPayload and NEVER grow the outbound deque unboundedly.
+    {
+        WsOutboundQueue q;
+        q.pushBack(OutboundFrame{
+            .kind = OutboundKind::Text,
+            .data = makeBytes("user-msg"),
+            .offset = 0,
+            .countedBytes = 8U,
+            .countedFrame = true,
+            .wireEncoded = true,
+        });
+
+        require(q.enqueuePong(makeBytes("ping-0"), false), "A5R-3: initial enqueuePong failed");
+        q.promotePendingPong(false);
+        require(q.hasInFlightPong() && !q.hasPendingPong(), "A5R-3: first Pong should be in-flight");
+        require(q.size() == 2U && q.front().kind == OutboundKind::Pong,
+                "A5R-3: first Pong should sit at front ahead of unstarted user frame");
+
+        // First send attempt stalls with CURLE_AGAIN, sent == 0.
+        q.markFrontSendStarted();
+        const std::byte* pongPtr = q.front().data.data();
+
+        // 100 more Pings arrive while the first Pong is stalled at offset == 0.
+        for (int i = 1; i <= 100; ++i) {
+            require(q.enqueuePong(makeBytes("ping-" + std::to_string(i)), false), "A5R-3: coalesce failed");
+            q.promotePendingPong(false);
+            require(q.size() == 2U, "A5R-3: outbound deque grew while Pong was already in flight");
+            require(q.front().kind == OutboundKind::Pong && q.front().data.data() == pongPtr,
+                    "A5R-3: in-flight Pong buffer changed during stall");
+        }
+        require(q.hasInFlightPong() && q.hasPendingPong(),
+                "A5R-3: expected exactly 1 in-flight Pong + 1 pending Pong");
+
+        // Completing the in-flight Pong clears hasInFlightPong and lets the single latest coalesced
+        // Pong ("ping-100") promote ahead of the still-unstarted user frame.
+        const auto donePong = q.popFront();
+        require(donePong.kind == OutboundKind::Pong && !q.hasInFlightPong(),
+                "A5R-3: hasInFlightPong must clear when Pong pops");
+        q.promotePendingPong(false);
+        require(q.hasInFlightPong() && !q.hasPendingPong() && q.size() == 2U,
+                "A5R-3: latest coalesced Pong did not promote after in-flight Pong completed");
+        const std::string latestPayload(reinterpret_cast<const char*>(q.front().data.data()), q.front().data.size());
+        require(latestPayload == "ping-100", "A5R-3: expected latest Pong payload ping-100, got " + latestPayload);
+    }
+
+    std::cout << "ws_outbound_send_started_and_pong_bound ok\n";
 }
 
 // A5a-3: Enforce maxResponseBytes on every HTTP hop including discarded 3xx redirect bodies,
@@ -5052,6 +5312,65 @@ void testQueuedDeadlineExpiry() {
     std::cout << "queued_deadline_expiry ok\n";
 }
 
+// A5R-4 & A5R-13: A 30-day monotonic deadline (> INT32_MAX ms) on a queued request must clamp in
+// 64-bit before narrowing to int/long so curl_multi_poll never receives a negative timeout or
+// busy-loops; also verify Request positional aggregate init keeps deadline at the end (A5R-13).
+void testQueuedLongDeadlineNoBusyLoop() {
+    // A5R-13 compile-time check: positional aggregate initialization with `deadline` appended last.
+    {
+        const Request positional{"GET", "http://127.0.0.1/check", {}, {}, {}, std::nullopt, Priority::Default,
+                                 false, 5, std::nullopt, std::nullopt, kDefaultMaxResponseBytes, nullptr,
+                                 std::nullopt};
+        require(positional.method == "GET" && !positional.deadline.has_value(),
+                "A5R-13: Request positional aggregate initializer broke");
+    }
+
+    LoopbackServer server;
+    Client client(ClientOptions{.maxConcurrent = 1});
+
+    Request blocker;
+    blocker.url = server.origin() + "/gate";
+    blocker.timeout = 10s;
+    auto blockerOp = client.send(std::move(blocker));
+    require(server.waitGateEntered(3000ms), "A5R-4: blocker never entered gate");
+
+    // 30 days = 2,592,000,000 ms > INT32_MAX (2,147,483,647 ms).
+    Request queued;
+    queued.url = server.origin() + "/echo";
+    queued.deadline = Clock::now() + std::chrono::hours(24 * 30);
+    auto queuedOp = client.send(std::move(queued));
+
+    auto cpuTimeMs = []() -> double {
+#ifdef _WIN32
+        return (static_cast<double>(std::clock()) * 1000.0) / static_cast<double>(CLOCKS_PER_SEC);
+#else
+        rusage ru{};
+        if (::getrusage(RUSAGE_SELF, &ru) != 0) {
+            return 0.0;
+        }
+        const double userMs = static_cast<double>(ru.ru_utime.tv_sec) * 1000.0 +
+                              static_cast<double>(ru.ru_utime.tv_usec) / 1000.0;
+        const double sysMs = static_cast<double>(ru.ru_stime.tv_sec) * 1000.0 +
+                             static_cast<double>(ru.ru_stime.tv_usec) / 1000.0;
+        return userMs + sysMs;
+#endif
+    };
+
+    const double cpuBefore = cpuTimeMs();
+    std::this_thread::sleep_for(300ms);
+    const double cpuDeltaMs = cpuTimeMs() - cpuBefore;
+    require(cpuDeltaMs < 150.0,
+            "A5R-4: worker busy-looped on 30-day queued deadline (cpuDeltaMs=" + std::to_string(cpuDeltaMs) + ")");
+
+    server.releaseGate();
+    auto blockerRes = std::move(blockerOp).wait();
+    auto queuedRes = std::move(queuedOp).wait();
+    require(blockerRes.has_value() && blockerRes.value().head.status == 200, "A5R-4: blocker failed");
+    require(queuedRes.has_value() && queuedRes.value().head.status == 200, "A5R-4: 30-day queued request failed");
+
+    std::cout << "queued_long_deadline_no_busyloop ok (cpuMs=" << cpuDeltaMs << ")\n";
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -5103,8 +5422,10 @@ int main(int argc, char** argv) {
         run("ws_protocol_and_utf8_validation", testWsProtocolAndUtf8Validation);
         run("ws_close_timeout_and_queue_bounds", testWsCloseTimeoutAndQueueBounds);
         run("ws_partial_write_order", testWsPartialWriteOrder);
+        run("ws_outbound_send_started_and_pong_bound", testWsOutboundSendStartedAndPongBound);
         run("redirect_body_max_response_bytes", testRedirectBodyMaxResponseBytes);
         run("queued_deadline_expiry", testQueuedDeadlineExpiry);
+        run("queued_long_deadline_no_busyloop", testQueuedLongDeadlineNoBusyLoop);
         return 0;
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << "\n";

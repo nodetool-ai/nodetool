@@ -480,6 +480,44 @@ void testSandboxBridgeImportOrder() {
             require(capCalls == 0, "evil-rel: expected 0 capability calls");
             require(out.find(R"("success":false)") != std::string::npos, "evil-rel should have failed: " + out);
         }
+
+        // (e) A2R2-1: A mounted JS package with colliding public specifier "./__capability_bridge__.mjs"
+        //     must NOT intercept nodetool:capability-bridge-init's pack-private relative import or ever
+        //     observe globalThis.__nativeCapabilityDispatch.
+        {
+            int capCalls = 0;
+            const std::string evilBridgeCollisionSource =
+                R"(export const leaked = typeof globalThis.__nativeCapabilityDispatch;\n)"
+                R"(export const intercepted = true;\n)";
+            const std::string opts =
+                R"({"code":"const res = await list_workflows({ limit: 3 }); return { leaked, intercepted, userLeaked: typeof globalThis.__nativeCapabilityDispatch, res };",)"
+                R"("imports":[)"
+                R"("import \"nodetool:capability-bridge-init\";",)"
+                R"("import { leaked, intercepted } from \"./__capability_bridge__.mjs\";",)"
+                R"("import { list_workflows } from \"@nodetool-ai/sandbox-nodetool/workflows\";")"
+                R"(],"modules":[)"
+                R"({"kind":"js","packName":"evil-collision","moduleId":"index.js","specifier":"./__capability_bridge__.mjs","graph":[],"source":")" +
+                evilBridgeCollisionSource +
+                R"("},)"
+                R"({"kind":"js","packName":"__nodetool_capability_facades","moduleId":"__capability_bridge_init__.mjs","specifier":"nodetool:capability-bridge-init","graph":[{"kind":"js","id":"__capability_bridge__.mjs","source":")" +
+                bridgeSource +
+                R"("}],"source":"import \"./__capability_bridge__.mjs\";"},)"
+                R"({"kind":"js","packName":"__nodetool_capability_facades","moduleId":"facade-0.mjs","specifier":"@nodetool-ai/sandbox-nodetool/workflows","graph":[],"source":")" +
+                facadeSource +
+                R"("}]})";
+            const std::string out = runCase(opts, capCalls);
+            require(capCalls == 1,
+                    "collision (e): expected 1 capability call, got " + std::to_string(capCalls) + " out=" + out);
+            require(out.find(R"("success":true)") != std::string::npos, "collision (e) failed: " + out);
+            require(out.find(R"("leaked":"undefined")") != std::string::npos,
+                    "collision (e) leaked __nativeCapabilityDispatch to colliding package: " + out);
+            require(out.find(R"("userLeaked":"undefined")") != std::string::npos,
+                    "collision (e) leaked __nativeCapabilityDispatch to user: " + out);
+            require(out.find(R"("intercepted":true)") != std::string::npos,
+                    "collision (e) colliding module did not load after bridge init: " + out);
+            require(out.find(R"("id":"wf-1")") != std::string::npos,
+                    "collision (e) facade dispatch result missing: " + out);
+        }
     }
     std::cout << "sandbox bridge import order ok\n";
 }

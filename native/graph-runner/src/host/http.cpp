@@ -37,6 +37,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -112,6 +113,33 @@ std::shared_ptr<const nodetool::net::EgressPolicy> makeEgressPolicy(const HttpFe
   return std::make_shared<nodetool::net::EgressPolicy>(std::move(config));
 }
 
+// Grows `body` up to `maxBytes` while keeping every intermediate capacity
+// below `capLimit` at most `capLimit / 2`, so the temporary peak live
+// allocation during reallocation (`oldCap + newCap`) never exceeds
+// `maxBytes + maxBytes / 2` (matching HttpGetJob::cost()'s output + workspace).
+void reserveBounded(std::vector<uint8_t>& body, std::size_t needed, uint64_t maxBytes) {
+  if (needed <= body.capacity()) {
+    return;
+  }
+  const std::size_t capLimit =
+      static_cast<std::size_t>(std::min<uint64_t>(maxBytes, std::numeric_limits<std::size_t>::max()));
+  const std::size_t halfLimit = capLimit / 2U;
+  const std::size_t currentCap = body.capacity();
+  constexpr std::size_t kInitialReserve = 4096U;
+  std::size_t nextCap = 0;
+  if (currentCap == 0) {
+    nextCap = std::max(needed, kInitialReserve);
+  } else if (currentCap > halfLimit / 2U) {
+    nextCap = capLimit;
+  } else {
+    nextCap = std::max(needed, currentCap * 2U);
+  }
+  if (nextCap > halfLimit) {
+    nextCap = capLimit;
+  }
+  body.reserve(nextCap);
+}
+
 // Fetches `start` on the calling thread through a local nodetool::net::Client,
 // streaming chunks directly into HttpResponse::body so peak memory stays within
 // a single body buffer. Returns nullopt when `stop` was requested.
@@ -172,7 +200,9 @@ std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolic
       return nodetool::net::SinkAction::Abort;
     }
     const std::size_t oldSize = response.body.size();
-    response.body.resize(oldSize + chunk.size());
+    const std::size_t newSize = oldSize + chunk.size();
+    reserveBounded(response.body, newSize, maxBytes);
+    response.body.resize(newSize);
     std::memcpy(response.body.data() + oldSize, chunk.data(), chunk.size());
     return nodetool::net::SinkAction::Continue;
   };
@@ -221,7 +251,11 @@ public:
   HttpGetJob(std::string url, HttpFetchPolicy policy) : url_(std::move(url)), policy_(policy) {}
 
   nodetool::jobs::JobCost cost() const override {
-    return {url_.size(), policy_.maxBodyBytes + kResponseMetadataBytes, 0};
+    const uint64_t outputBytes = nodetool::jobs::checkedAdd(policy_.maxBodyBytes, kResponseMetadataBytes);
+    const uint64_t workspaceBytes = policy_.maxBodyBytes / 2U;
+    const nodetool::jobs::JobCost jobCost{url_.size(), outputBytes, workspaceBytes};
+    (void)jobCost.total();
+    return jobCost;
   }
 
   JobOutcome run(std::stop_token stop) override {

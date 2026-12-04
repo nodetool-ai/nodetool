@@ -5,7 +5,6 @@
 #include <nodetool/net/client.h>
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstring>
@@ -23,13 +22,16 @@ namespace {
 
 constexpr std::chrono::milliseconds kMaxConnectTimeout{15000};
 
+constexpr char toLowerAsciiChar(char c) noexcept {
+  return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
 bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept {
   if (a.size() != b.size()) {
     return false;
   }
   for (std::size_t i = 0; i < a.size(); ++i) {
-    if (std::tolower(static_cast<unsigned char>(a[i])) !=
-        std::tolower(static_cast<unsigned char>(b[i]))) {
+    if (toLowerAsciiChar(a[i]) != toLowerAsciiChar(b[i])) {
       return false;
     }
   }

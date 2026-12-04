@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -95,15 +96,29 @@ using CurlMultiPtr = std::unique_ptr<CURLM, CurlMultiDeleter>;
 using CurlEasyPtr = std::unique_ptr<CURL, CurlEasyDeleter>;
 using CurlSlistPtr = std::unique_ptr<curl_slist, CurlSlistDeleter>;
 
-// Process-wide libcurl one-time initialization. C++ guarantees thread-safe
-// initialization of the immutable const result; libcurl global state is
-// intentionally retained for process lifetime because curl_global_cleanup()
-// is unsafe while independent Clients or other threads may still exist.
+// Process-wide libcurl one-time initialization. Throwing on failure leaves
+// `initFlag` unset per std::call_once semantics so later Client constructions
+// can retry cleanly; libcurl global state is intentionally retained for process
+// lifetime because curl_global_cleanup() is unsafe while Clients may still exist.
 void ensureCurlGlobalInit() {
-    static const CURLcode kInitResult = curl_global_init(CURL_GLOBAL_DEFAULT);
-    if (kInitResult != CURLE_OK) {
-        throw std::runtime_error("curl_global_init failed");
-    }
+    static std::once_flag initFlag;
+    std::call_once(initFlag, [] {
+        if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
+            throw std::runtime_error("curl_global_init failed");
+        }
+    });
+}
+
+using MsRep = std::chrono::milliseconds::rep;
+
+int clampPollTimeoutMs(MsRep remainingMs, int maxTimeoutMs) noexcept {
+    const MsRep hi = static_cast<MsRep>(std::max(0, maxTimeoutMs));
+    return static_cast<int>(std::clamp<MsRep>(remainingMs, MsRep{0}, hi));
+}
+
+long clampCurlTimeoutMs(std::chrono::milliseconds duration) noexcept {
+    constexpr MsRep kMaxLong = static_cast<MsRep>(std::numeric_limits<long>::max());
+    return static_cast<long>(std::clamp<MsRep>(duration.count(), MsRep{1}, kMaxLong));
 }
 
 std::string toLowerAscii(std::string_view s) {
@@ -1039,10 +1054,10 @@ bool startHop(detail::ClientState& state,
         if (connectTimeout.count() > 0) {
             connectTimeout = std::min(connectTimeout, *effectiveTimeout);
         }
-        curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, static_cast<long>(effectiveTimeout->count()));
+        curl_easy_setopt(e, CURLOPT_TIMEOUT_MS, clampCurlTimeoutMs(*effectiveTimeout));
     }
     if (connectTimeout.count() > 0) {
-        curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(connectTimeout.count()));
+        curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, clampCurlTimeoutMs(connectTimeout));
     }
 
     if (t.currentMethod == "HEAD") {
@@ -1490,6 +1505,21 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             }
         }
 
+        // Enforce exact monotonic wall-clock deadlines on active transfers as well
+        // (covers waits exceeding 32-bit long CURLOPT_TIMEOUT_MS max on Windows).
+        std::vector<std::uint64_t> timedOutActive;
+        const auto activeNow = std::chrono::steady_clock::now();
+        for (const auto& [id, t] : active) {
+            if (t->request.deadline.has_value() && activeNow >= *t->request.deadline) {
+                timedOutActive.push_back(id);
+            }
+        }
+        for (const auto id : timedOutActive) {
+            if (auto t = removeActive(id)) {
+                t->completeError(Error{Errc::Timeout, "request deadline expired", t->currentUrl, true});
+            }
+        }
+
         int running = 0;
         (void)curl_multi_perform(state->multi.get(), &running);
 
@@ -1693,12 +1723,21 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             if (*earliestPendingDeadline <= pollNow) {
                 moreWorkReady = true;
             } else {
-                const auto leftMs =
+                const MsRep leftMs =
                     std::chrono::duration_cast<std::chrono::milliseconds>(*earliestPendingDeadline - pollNow).count();
-                pollTimeoutMs = std::min(pollTimeoutMs, static_cast<int>(std::max<long long>(1, leftMs)));
+                pollTimeoutMs = clampPollTimeoutMs(std::max<MsRep>(1, leftMs), pollTimeoutMs);
             }
         }
         for (const auto& [id, t] : active) {
+            if (t->request.deadline.has_value()) {
+                if (*t->request.deadline <= pollNow) {
+                    moreWorkReady = true;
+                    break;
+                }
+                const MsRep leftMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(*t->request.deadline - pollNow).count();
+                pollTimeoutMs = clampPollTimeoutMs(std::max<MsRep>(1, leftMs), pollTimeoutMs);
+            }
             if (!t->pinnedMulti) {
                 continue;
             }
@@ -1707,10 +1746,9 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
                     moreWorkReady = true;
                     break;
                 }
-                const auto leftMs = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                        *t->pinnedTimerDeadline - pollNow)
-                                        .count();
-                pollTimeoutMs = std::min(pollTimeoutMs, static_cast<int>(std::max<long long>(1, leftMs)));
+                const MsRep leftMs =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(*t->pinnedTimerDeadline - pollNow).count();
+                pollTimeoutMs = clampPollTimeoutMs(std::max<MsRep>(1, leftMs), pollTimeoutMs);
             }
             for (const auto& [fd, events] : t->pinnedSockets) {
                 pollExtraFds.push_back(curl_waitfd{fd, events, 0});
@@ -1724,11 +1762,14 @@ void runWorkerLoop(std::shared_ptr<detail::ClientState> state) {
             continue;
         }
 
-        (void)curl_multi_poll(state->multi.get(),
-                              pollExtraFds.empty() ? nullptr : pollExtraFds.data(),
-                              static_cast<unsigned int>(pollExtraFds.size()),
-                              pollTimeoutMs,
-                              nullptr);
+        const CURLMcode pollRc = curl_multi_poll(state->multi.get(),
+                                                 pollExtraFds.empty() ? nullptr : pollExtraFds.data(),
+                                                 static_cast<unsigned int>(pollExtraFds.size()),
+                                                 pollTimeoutMs,
+                                                 nullptr);
+        if (pollRc != CURLM_OK) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        }
     }
 
     // Shutdown cleanup: remove all active handles on the worker thread and cancel them.

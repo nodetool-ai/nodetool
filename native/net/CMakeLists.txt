@@ -43,6 +43,7 @@ endif()
 
 if(BUILD_TESTING)
     add_executable(tst_net tests/tst_net.cpp)
+    target_include_directories(tst_net PRIVATE src)
     target_link_libraries(tst_net PRIVATE nodetool_net)
     if(WIN32)
         target_link_libraries(tst_net PRIVATE ws2_32)
@@ -93,8 +94,10 @@ if(BUILD_TESTING)
             ws_protocol_and_utf8_validation
             ws_close_timeout_and_queue_bounds
             ws_partial_write_order
+            ws_outbound_send_started_and_pong_bound
             redirect_body_max_response_bytes
-            queued_deadline_expiry)
+            queued_deadline_expiry
+            queued_long_deadline_no_busyloop)
         add_test(NAME net_${case} COMMAND tst_net ${case})
         set_tests_properties(net_${case} PROPERTIES TIMEOUT 30)
     endforeach()
@@ -103,6 +106,7 @@ if(BUILD_TESTING)
             net_self_drop_shutdown
             net_ws_self_drop_and_callback_close
             net_ws_throwing_handlers
+            net_ws_partial_write_order
             PROPERTIES
             ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=0")
     endif()

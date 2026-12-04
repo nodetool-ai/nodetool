@@ -13,6 +13,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <nlohmann/json.hpp>
+#include <poll.h>
 #include <sys/socket.h>
 
 #include <cstdio>
@@ -21,8 +22,10 @@
 #include <atomic>
 #include <barrier>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <optional>
+#include <stop_token>
 #include <thread>
 #include <functional>
 #include <string>
@@ -921,6 +924,225 @@ void httpAddressTableMatchesTheSharedFixture() {
   CHECK(listed > 100);
 }
 
+#ifdef GR_HAVE_CURL
+// A5a-1 & A5a-3: Streaming fetch populates HttpResponse::body directly and
+// enforces maxBodyBytes on every hop, including discarded 3xx redirect bodies.
+void httpStreamingAndRedirectBodyLimit() {
+  // Single-owner RAII wrapper for a POSIX socket descriptor.
+  // Thread affinity: one owning thread until moved.
+  class ScopedSock {
+  public:
+    explicit ScopedSock(int fd = -1) noexcept : fd_(fd) {}
+    ~ScopedSock() { reset(); }
+    ScopedSock(const ScopedSock&) = delete;
+    ScopedSock& operator=(const ScopedSock&) = delete;
+    ScopedSock(ScopedSock&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+    ScopedSock& operator=(ScopedSock&& other) noexcept {
+      if (this != &other) {
+        reset();
+        fd_ = std::exchange(other.fd_, -1);
+      }
+      return *this;
+    }
+    int get() const noexcept { return fd_; }
+    bool valid() const noexcept { return fd_ >= 0; }
+    void reset() noexcept {
+      if (fd_ >= 0) {
+        (void)::close(fd_);
+        fd_ = -1;
+      }
+    }
+
+  private:
+    int fd_ = -1;
+  };
+
+  // Shared between test thread and loopback server thread.
+  // Thread affinity: thread-safe (atomics and mutex-guarded path log).
+  struct ServerState {
+    ScopedSock listener;
+    std::atomic<bool> stop{false};
+    std::atomic<int> targetHits{0};
+    std::atomic<int> totalHits{0};
+
+    void serve() {
+      while (!stop.load()) {
+        pollfd p{listener.get(), POLLIN, 0};
+        if (::poll(&p, 1, 20) <= 0) continue;
+        ScopedSock client(::accept(listener.get(), nullptr, nullptr));
+        if (!client.valid()) continue;
+#ifdef SO_NOSIGPIPE
+        const int on = 1;
+        (void)::setsockopt(client.get(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#endif
+        std::string req;
+        char buf[1024];
+        while (req.find("\r\n\r\n") == std::string::npos) {
+          const ssize_t n = ::recv(client.get(), buf, sizeof(buf), 0);
+          if (n <= 0) break;
+          req.append(buf, static_cast<std::size_t>(n));
+        }
+        const auto sp1 = req.find(' ');
+        const auto sp2 = sp1 == std::string::npos ? std::string::npos : req.find(' ', sp1 + 1);
+        const std::string path =
+            (sp1 != std::string::npos && sp2 != std::string::npos) ? req.substr(sp1 + 1, sp2 - sp1 - 1) : "";
+        totalHits.fetch_add(1, std::memory_order_relaxed);
+        std::string resp;
+        if (path == "/redirect-big") {
+          resp = "HTTP/1.1 302 Found\r\nLocation: /target\r\nContent-Length: 1024\r\nConnection: close\r\n\r\n" +
+                 std::string(1024, 'R');
+        } else if (path == "/redirect-small") {
+          resp = "HTTP/1.1 302 Found\r\nLocation: /ok64\r\nContent-Length: 32\r\nConnection: close\r\n\r\n" +
+                 std::string(32, 'r');
+        } else if (path == "/ok64") {
+          resp = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 64\r\nConnection: close\r\n\r\n" +
+                 std::string(64, 'A');
+        } else if (path == "/target") {
+          targetHits.fetch_add(1, std::memory_order_relaxed);
+          resp = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok";
+        } else if (path == "/chunked-384k") {
+          resp = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                 "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+          constexpr std::size_t kChunk = std::size_t{16} * 1024U;
+          const std::string chunkBody(kChunk, 'B');
+          for (int i = 0; i < 24; ++i) {
+            resp += "4000\r\n";
+            resp += chunkBody;
+            resp += "\r\n";
+          }
+          resp += "0\r\n\r\n";
+        } else {
+          resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        }
+#ifdef MSG_NOSIGNAL
+        constexpr int kFlags = MSG_NOSIGNAL;
+#else
+        constexpr int kFlags = 0;
+#endif
+        std::size_t off = 0;
+        while (off < resp.size()) {
+          const ssize_t n = ::send(client.get(), resp.data() + off, resp.size() - off, kFlags);
+          if (n <= 0) break;
+          off += static_cast<std::size_t>(n);
+        }
+      }
+    }
+  };
+
+  auto state = std::make_shared<ServerState>();
+  state->listener = ScopedSock(::socket(AF_INET, SOCK_STREAM, 0));
+  CHECK(state->listener.valid());
+  const int reuse = 1;
+  (void)::setsockopt(state->listener.get(), SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse));
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  CHECK(::bind(state->listener.get(), reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+  CHECK(::listen(state->listener.get(), 8) == 0);
+  socklen_t len = sizeof(addr);
+  CHECK(::getsockname(state->listener.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0);
+  const std::string origin = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port));
+
+  std::jthread serverThread([state](std::stop_token) { state->serve(); });
+
+  const auto allowLoopbackUrl = [](const std::string& url) { return url.rfind("http://127.0.0.1:", 0) == 0; };
+  const auto allowLoopbackAddr = [](const sockaddr* a) {
+    return a != nullptr && a->sa_family == AF_INET &&
+           ntohl(reinterpret_cast<const sockaddr_in*>(a)->sin_addr.s_addr) == INADDR_LOOPBACK;
+  };
+  const gr::host::HttpFetchPolicy policy{"http", allowLoopbackUrl, allowLoopbackAddr, 64};
+
+  // 1) 302 with a 1024-byte body > 64 fails immediately without following /target.
+  {
+    auto job = gr::host::makeHttpGetJob(origin + "/redirect-big", policy);
+    bool threwTooLarge = false;
+    try {
+      const auto outcome = job->run(std::stop_token{});
+      CHECK(outcome.kind == nodetool::jobs::JobOutcome::Kind::Error);
+      threwTooLarge = outcome.error.find("Response too large") != std::string::npos;
+    } catch (const std::exception& ex) {
+      threwTooLarge = std::string(ex.what()).find("Response too large") != std::string::npos;
+    }
+    CHECK(threwTooLarge);
+    CHECK(state->targetHits.load() == 0);
+    CHECK(state->totalHits.load() == 1);
+  }
+
+  // 2) 302 with 32-byte body redirecting to 200 with 64-byte body succeeds (per-hop reset + streaming).
+  {
+    auto job = gr::host::makeHttpGetJob(origin + "/redirect-small", policy);
+    const auto outcome = job->run(std::stop_token{});
+    CHECK(outcome.kind == nodetool::jobs::JobOutcome::Kind::Value);
+    auto* resp = dynamic_cast<gr::host::HttpResponse*>(outcome.payload.get());
+    CHECK(resp != nullptr);
+    if (resp != nullptr) {
+      CHECK(resp->status == 200);
+      CHECK(resp->contentType == "text/plain");
+      CHECK(resp->body.size() == 64U);
+      CHECK(std::string(resp->body.begin(), resp->body.end()) == std::string(64U, 'A'));
+    }
+  }
+
+  // 3) A5R-1: Chunked responses grow without unbounded geometric over-allocation
+  //    and stay within JobCost's declared outputBytes + workspaceBytes.
+  //    (Uses 384 KiB — exact non-power-of-two ratio of 384 MiB where vector::resize
+  //    doubling would allocate 512 KiB and peak at 768 KiB.)
+  {
+    constexpr uint64_t kCap384K = uint64_t{384} * 1024U;
+    const gr::host::HttpFetchPolicy policy384{"http", allowLoopbackUrl, allowLoopbackAddr, kCap384K};
+    auto job = gr::host::makeHttpGetJob(origin + "/chunked-384k", policy384);
+    const nodetool::jobs::JobCost cost = job->cost();
+    CHECK(cost.outputBytes == kCap384K + (uint64_t{256} * 1024U));
+    CHECK(cost.workspaceBytes == kCap384K / 2U);
+    CHECK(cost.outputBytes + cost.workspaceBytes >= kCap384K + (kCap384K / 2U));
+
+    const auto outcome = job->run(std::stop_token{});
+    CHECK(outcome.kind == nodetool::jobs::JobOutcome::Kind::Value);
+    auto* resp = dynamic_cast<gr::host::HttpResponse*>(outcome.payload.get());
+    CHECK(resp != nullptr);
+    if (resp != nullptr) {
+      CHECK(resp->status == 200);
+      CHECK(resp->body.size() == kCap384K);
+      CHECK(resp->body.capacity() <= kCap384K);
+      CHECK(resp->body.front() == static_cast<uint8_t>('B'));
+      CHECK(resp->body.back() == static_cast<uint8_t>('B'));
+    }
+  }
+
+  // 4) A5R-1: Default 512 MiB fetch cost accounts for workspace scratch while
+  //    still fitting inside the default 1 GiB per-run admission budget.
+  {
+    auto defaultJob = gr::host::makeHttpGetJob("https://example.com/media.bin");
+    const nodetool::jobs::JobCost defaultCost = defaultJob->cost();
+    CHECK(defaultCost.outputBytes == gr::host::kMaxHttpBodyBytes + (uint64_t{256} * 1024U));
+    CHECK(defaultCost.workspaceBytes == gr::host::kMaxHttpBodyBytes / 2U);
+    CHECK(defaultCost.total() <= nodetool::jobs::kGiB);
+  }
+
+  // 5) A5R-5: uint64_t overflow in policy.maxBodyBytes + metadata/workspace is rejected.
+  {
+    for (const uint64_t badMax : {
+             std::numeric_limits<uint64_t>::max(),
+             std::numeric_limits<uint64_t>::max() - uint64_t{1024},
+             std::numeric_limits<uint64_t>::max() - (uint64_t{256} * 1024U),
+         }) {
+      const gr::host::HttpFetchPolicy badPolicy{"http", allowLoopbackUrl, allowLoopbackAddr, badMax};
+      auto badJob = gr::host::makeHttpGetJob(origin + "/ok64", badPolicy);
+      bool threwAdmission = false;
+      try {
+        (void)badJob->cost();
+      } catch (const nodetool::jobs::AdmissionError&) {
+        threwAdmission = true;
+      }
+      CHECK(threwAdmission);
+    }
+  }
+
+  state->stop.store(true);
+  serverThread.join();
+}
+#endif
+
 }  // namespace
 
 // --- kernels ----------------------------------------------------------------
@@ -1220,6 +1442,9 @@ int main() {
       {"httpIsOffByDefault", httpIsOffByDefault},
       {"httpPolicyMatchesSafeFetch", httpPolicyMatchesSafeFetch},
       {"httpAddressTableMatchesTheSharedFixture", httpAddressTableMatchesTheSharedFixture},
+#ifdef GR_HAVE_CURL
+      {"httpStreamingAndRedirectBodyLimit", httpStreamingAndRedirectBodyLimit},
+#endif
       {"kernelsMatchTheCFunctions", kernelsMatchTheCFunctions},
       {"kernelsRefuseBadArguments", kernelsRefuseBadArguments},
       {"streamingKernelsMatchTheCFunctions", streamingKernelsMatchTheCFunctions},

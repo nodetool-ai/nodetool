@@ -8,7 +8,9 @@ QtHttpTransport& QtHttpTransport::operator=(const QtHttpTransport& other) {
   if (this == &other) {
     return *this;
   }
-  // Each instance owns its own lazily initialized NetHttpTransport.
+  // Restore a fresh lazily initialized NetHttpTransport even if `*this` was
+  // previously moved-from (leaving its underlying impl_ null).
+  transport_ = NetHttpTransport{};
   return *this;
 }
 

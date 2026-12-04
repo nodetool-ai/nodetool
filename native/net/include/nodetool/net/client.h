@@ -80,10 +80,10 @@ struct Request {
     int maxRedirects = 5;                       // 0 disables redirect following and returns 3xx
     std::optional<std::chrono::milliseconds> connectTimeout;
     std::optional<std::chrono::milliseconds> timeout;
-    // Optional monotonic wall-clock deadline enforced across both queueing and transfer.
-    std::optional<std::chrono::steady_clock::time_point> deadline;
     std::uint64_t maxResponseBytes = kDefaultMaxResponseBytes;
     std::shared_ptr<const EgressPolicy> egress; // Optional per-request policy override
+    // Optional monotonic wall-clock deadline enforced across both queueing and transfer.
+    std::optional<std::chrono::steady_clock::time_point> deadline;
 };
 
 // Immutable HTTP response head.

@@ -1,4 +1,5 @@
 #include "nodetool/net/websocket.h"
+#include "ws_outbound_queue.h"
 
 #include "nodetool/core/detail/thread_role.h"
 
@@ -54,13 +55,27 @@ namespace nodetool::net {
 namespace {
 
 using Clock = std::chrono::steady_clock;
+using MsRep = std::chrono::milliseconds::rep;
+using detail::OutboundFrame;
+using detail::OutboundKind;
+using detail::WsOutboundQueue;
 
 constexpr std::chrono::milliseconds kDefaultConnectTimeout{15000};
 constexpr std::chrono::milliseconds kCloseHandshakeTimeout{2000};
-constexpr std::size_t kMaxControlFramePayload = 125U;
+constexpr std::size_t kMaxControlFramePayload = detail::kMaxWsControlPayload;
 constexpr std::size_t kMaxHandshakeHeaderBytes = 65536U;
 constexpr std::size_t kRecvBufferSize = 65536U;
 constexpr std::size_t kWsFrameOverheadBytes = 16U;
+
+int clampPollTimeoutMs(MsRep remainingMs, int maxTimeoutMs) noexcept {
+    const MsRep hi = static_cast<MsRep>(std::max(0, maxTimeoutMs));
+    return static_cast<int>(std::clamp<MsRep>(remainingMs, MsRep{0}, hi));
+}
+
+long clampCurlTimeoutMs(std::chrono::milliseconds duration) noexcept {
+    constexpr MsRep kMaxLong = static_cast<MsRep>(std::numeric_limits<long>::max());
+    return static_cast<long>(std::clamp<MsRep>(duration.count(), MsRep{1}, kMaxLong));
+}
 
 // Stateless deleters; thread-safe.
 struct CurlMultiDeleter {
@@ -96,14 +111,6 @@ using CurlEasyPtr = std::unique_ptr<CURL, CurlEasyDeleter>;
 using CurlUrlPtr = std::unique_ptr<CURLU, CurlUrlDeleter>;
 using CurlStringPtr = std::unique_ptr<char, CurlStringDeleter>;
 
-enum class OutboundKind : std::uint8_t {
-    Text,
-    Binary,
-    Close,
-    Ping,
-    Pong,
-};
-
 std::uint8_t outboundKindToOpcode(OutboundKind kind) noexcept {
     switch (kind) {
     case OutboundKind::Text:
@@ -121,10 +128,12 @@ std::uint8_t outboundKindToOpcode(OutboundKind kind) noexcept {
 }
 
 void ensureCurlGlobalInit() {
-    static const CURLcode kInitResult = curl_global_init(CURL_GLOBAL_DEFAULT);
-    if (kInitResult != CURLE_OK) {
-        throw std::runtime_error("curl_global_init failed");
-    }
+    static std::once_flag initFlag;
+    std::call_once(initFlag, [] {
+        if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
+            throw std::runtime_error("curl_global_init failed");
+        }
+    });
 }
 
 bool fillCryptoRandom(std::span<std::uint8_t> out) noexcept {
@@ -707,18 +716,6 @@ std::optional<std::vector<std::byte>> encodeMaskedClientFrame(OutboundKind kind,
     return out;
 }
 
-// Value type handed off across threads via WsState::sendQueue (guarded by WsState::mutex),
-// then owned exclusively by the WebSocket worker thread once dequeued.
-struct OutboundFrame {
-    OutboundKind kind = OutboundKind::Text;
-    std::vector<std::byte> data;
-    std::size_t offset = 0;
-    std::size_t countedBytes = 0;
-    bool countedFrame = false;
-    bool isLocalClose = false;
-    bool wireEncoded = false;  // True once RFC 6455 masked into `data`.
-};
-
 // Worker-thread only; socket-egress observer passed to CURLOPT_OPENSOCKETDATA.
 struct HandshakeContext {
     const EgressPolicy* egress = nullptr;
@@ -1225,7 +1222,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
         const Clock::time_point handshakeDeadline =
             connectTimeout.count() > 0 ? Clock::now() + connectTimeout : Clock::time_point::max();
         if (connectTimeout.count() > 0) {
-            curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, static_cast<long>(connectTimeout.count()));
+            curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, clampCurlTimeoutMs(connectTimeout));
         }
 
         curl_easy_setopt(e, CURLOPT_URL, wsParts->connectUrl.c_str());
@@ -1289,11 +1286,13 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
 
             int pollMs = 50;
             if (handshakeDeadline != Clock::time_point::max()) {
-                const auto left =
+                const MsRep left =
                     std::chrono::duration_cast<std::chrono::milliseconds>(handshakeDeadline - Clock::now()).count();
-                pollMs = std::min(pollMs, static_cast<int>(std::max<long long>(1, left)));
+                pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
             }
-            (void)curl_multi_poll(state->multi.get(), nullptr, 0, pollMs, nullptr);
+            if (curl_multi_poll(state->multi.get(), nullptr, 0, pollMs, nullptr) != CURLM_OK) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            }
         }
 
         if (!connectDone) {
@@ -1412,16 +1411,22 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                             return;
                         }
                         const std::size_t old = rawRecvBuf.size();
-                        if (old + nread > kMaxHandshakeHeaderBytes && headerEnd == std::string::npos) {
-                            deliverError(Error{Errc::Corrupt, "WebSocket handshake headers too large", targetUrl, false});
-                            return;
-                        }
                         rawRecvBuf.resize(old + nread);
                         std::memcpy(rawRecvBuf.data() + old, tmpBuf.data(), nread);
                         const std::string_view view(reinterpret_cast<const char*>(rawRecvBuf.data()), rawRecvBuf.size());
                         headerEnd = view.find("\r\n\r\n");
                         if (headerEnd != std::string::npos) {
+                            if (headerEnd + 4U > kMaxHandshakeHeaderBytes) {
+                                deliverError(
+                                    Error{Errc::Corrupt, "WebSocket handshake headers too large", targetUrl, false});
+                                return;
+                            }
                             break;
+                        }
+                        if (rawRecvBuf.size() > kMaxHandshakeHeaderBytes) {
+                            deliverError(
+                                Error{Errc::Corrupt, "WebSocket handshake headers too large", targetUrl, false});
+                            return;
                         }
                     }
                 }
@@ -1432,16 +1437,18 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
 
                 int pollMs = 50;
                 if (handshakeDeadline != Clock::time_point::max()) {
-                    const auto left =
+                    const MsRep left =
                         std::chrono::duration_cast<std::chrono::milliseconds>(handshakeDeadline - Clock::now()).count();
-                    pollMs = std::min(pollMs, static_cast<int>(std::max<long long>(1, left)));
+                    pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
                 }
                 curl_waitfd wfd{
                     sock,
                     static_cast<short>(CURL_WAIT_POLLIN | (wantWrite ? CURL_WAIT_POLLOUT : 0)),
                     0,
                 };
-                (void)curl_multi_poll(state->multi.get(), &wfd, 1U, pollMs, nullptr);
+                if (curl_multi_poll(state->multi.get(), &wfd, 1U, pollMs, nullptr) != CURLM_OK) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                }
             }
 
             const std::string headerBlock(reinterpret_cast<const char*>(rawRecvBuf.data()), headerEnd);
@@ -1453,17 +1460,32 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                 deliverError(Error{Errc::Corrupt, "invalid WebSocket handshake response", targetUrl, false});
                 return;
             }
-            if (const auto sp1 = statusLine.find(' '); sp1 != std::string::npos) {
-                const auto sp2 = statusLine.find(' ', sp1 + 1);
-                const std::string codeStr =
-                    statusLine.substr(sp1 + 1, sp2 == std::string::npos ? std::string::npos : sp2 - sp1 - 1);
-                int parsed = 0;
-                if (std::from_chars(codeStr.data(), codeStr.data() + codeStr.size(), parsed).ec == std::errc{}) {
-                    openHead.status = parsed;
-                }
-                if (sp2 != std::string::npos) {
-                    openHead.statusText = trimAscii(statusLine.substr(sp2 + 1));
-                }
+            const auto sp1 = statusLine.find(' ');
+            if (sp1 == std::string::npos) {
+                deliverError(Error{Errc::Corrupt, "invalid WebSocket handshake status line", targetUrl, false});
+                return;
+            }
+            const auto sp2 = statusLine.find(' ', sp1 + 1);
+            const std::string_view statusToken =
+                std::string_view(statusLine)
+                    .substr(sp1 + 1, sp2 == std::string::npos ? std::string_view::npos : sp2 - sp1 - 1);
+            const bool validThreeDigitStatus =
+                statusToken.size() == 3U &&
+                std::ranges::all_of(statusToken, [](unsigned char c) { return c >= '0' && c <= '9'; });
+            if (!validThreeDigitStatus) {
+                deliverError(Error{Errc::Corrupt, "invalid WebSocket handshake status code", targetUrl, false});
+                return;
+            }
+            int parsed = 0;
+            const auto parseRes =
+                std::from_chars(statusToken.data(), statusToken.data() + statusToken.size(), parsed);
+            if (parseRes.ec != std::errc{} || parseRes.ptr != statusToken.data() + statusToken.size()) {
+                deliverError(Error{Errc::Corrupt, "invalid WebSocket handshake status code", targetUrl, false});
+                return;
+            }
+            openHead.status = parsed;
+            if (sp2 != std::string::npos) {
+                openHead.statusText = trimAscii(statusLine.substr(sp2 + 1));
             }
             while (lineEnd != std::string::npos) {
                 const auto next = headerBlock.find("\r\n", lineEnd + 2);
@@ -1499,11 +1521,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
         }
 
         // 3. Active full-duplex WebSocket loop.
-        std::deque<OutboundFrame> outbound;
-        // Dedicated, bounded, coalescing Pong slot (at most 125 bytes payload, outside
-        // maxSendQueueBytes / maxSendQueueFrames) so incoming Pings are always answered
-        // once any in-flight partial frame finishes.
-        std::optional<std::vector<std::byte>> pendingPongPayload;
+        WsOutboundQueue outbound;
         std::vector<std::byte> assemblingBuf;
         bool assemblingData = false;
         WsFrameKind assemblingKind = WsFrameKind::Text;
@@ -1560,15 +1578,14 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             }
         };
 
-        // Enqueues a Close frame behind any partially-transmitted outbound frame so we never
-        // bypass the outbound queue or corrupt an in-progress frame payload on the wire.
+        // Enqueues a Close frame behind any frame whose send has already started so we never
+        // bypass the outbound queue, corrupt an in-progress frame, or violate TLS retry buffer stability.
         auto beginQueuedCloseDrain = [&](std::optional<std::uint16_t> closeCode,
                                          std::string_view closeReason,
                                          std::optional<std::pair<std::uint16_t, std::string>> closeTerminal,
                                          std::optional<Error> errorTerminal) {
             pendingCloseDelivery = std::move(closeTerminal);
             pendingErrorDelivery = std::move(errorTerminal);
-            pendingPongPayload.reset();
             closingAfterReply = true;
             replyCloseDeadline = Clock::now() + kCloseHandshakeTimeout;
             {
@@ -1576,47 +1593,17 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                 state->closed = true;
             }
 
-            const std::size_t keepCount = (!outbound.empty() && outbound.front().offset > 0) ? 1U : 0U;
-            std::size_t droppedBytes = 0;
-            std::size_t droppedFrames = 0;
-            while (outbound.size() > keepCount) {
-                droppedBytes += outbound.back().countedBytes;
-                if (outbound.back().countedFrame) {
-                    ++droppedFrames;
-                }
-                outbound.pop_back();
-            }
-            releaseQueueAccounting(droppedBytes, droppedFrames);
-
+            std::optional<std::vector<std::byte>> closePayload;
             if (!localCloseSent) {
-                const bool inFlightIsClose =
-                    (keepCount == 1U && outbound.front().kind == OutboundKind::Close);
-                if (!inFlightIsClose) {
-                    OutboundFrame closeFrame{
-                        .kind = OutboundKind::Close,
-                        .data = closeCode.has_value() ? encodeClosePayload(*closeCode, closeReason)
-                                                      : std::vector<std::byte>{},
-                        .offset = 0,
-                        .countedBytes = 0,
-                        .countedFrame = false,
-                        .isLocalClose = false,
-                    };
-                    outbound.push_back(std::move(closeFrame));
-                }
+                closePayload = closeCode.has_value() ? encodeClosePayload(*closeCode, closeReason)
+                                                     : std::vector<std::byte>{};
             }
+            const auto dropped = outbound.beginCloseDrain(localCloseSent, std::move(closePayload));
+            releaseQueueAccounting(dropped.bytes, dropped.frames);
         };
 
         auto enqueuePongFrame = [&](std::vector<std::byte> payload) -> bool {
-            if (closingAfterReply) {
-                return false;
-            }
-            // Coalesce into the dedicated 1-slot Pong buffer (RFC 6455 §5.5.3, <= 125 B),
-            // completely outside maxSendQueueBytes / maxSendQueueFrames.
-            if (payload.size() > kMaxControlFramePayload) {
-                payload.resize(kMaxControlFramePayload);
-            }
-            pendingPongPayload = std::move(payload);
-            return true;
+            return outbound.enqueuePong(std::move(payload), closingAfterReply);
         };
 
         auto invokeOnMessage = [&](WsMessage msg) noexcept -> bool {
@@ -1654,7 +1641,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                 }
                 if (!closingAfterReply) {
                     while (!state->sendQueue.empty()) {
-                        outbound.push_back(std::move(state->sendQueue.front()));
+                        outbound.pushBack(std::move(state->sendQueue.front()));
                         state->sendQueue.pop_front();
                     }
                 }
@@ -1670,7 +1657,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             if (!closingAfterReply && closeReq && !localCloseQueued) {
                 localCloseQueued = true;
                 localCloseDeadline = closeReqAt + kCloseHandshakeTimeout;
-                outbound.push_back(OutboundFrame{
+                outbound.pushBack(OutboundFrame{
                     .kind = OutboundKind::Close,
                     .data = encodeClosePayload(localCloseCode, localCloseReason),
                     .offset = 0,
@@ -1681,10 +1668,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             }
 
             if (!closingAfterReply && pingEnabled && !localCloseQueued && Clock::now() >= nextPingAt) {
-                const bool pingAlreadyQueued = std::ranges::any_of(outbound, [](const OutboundFrame& f) {
-                    return f.kind == OutboundKind::Ping;
-                });
-                if (!pingAlreadyQueued) {
+                if (!outbound.hasQueuedPing()) {
                     bool allowed = false;
                     {
                         std::lock_guard lock(state->mutex);
@@ -1698,7 +1682,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                         }
                     }
                     if (allowed) {
-                        outbound.push_back(OutboundFrame{
+                        outbound.pushBack(OutboundFrame{
                             .kind = OutboundKind::Ping,
                             .countedBytes = kWsFrameOverheadBytes,
                             .countedFrame = true,
@@ -1711,21 +1695,8 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             // 3a. Flush outbound frames.
             bool wantWrite = false;
             bool fatalSend = false;
-            while (!outbound.empty() || (!closingAfterReply && pendingPongPayload.has_value())) {
-                // Promote a pending coalesced Pong ahead of unstarted frames, never
-                // preempting a partially-transmitted frame (outbound.front().offset > 0).
-                if (!closingAfterReply && pendingPongPayload.has_value() &&
-                    (outbound.empty() || outbound.front().offset == 0)) {
-                    OutboundFrame pong{
-                        .kind = OutboundKind::Pong,
-                        .data = std::move(*pendingPongPayload),
-                        .offset = 0,
-                        .countedBytes = 0,
-                        .countedFrame = false,
-                    };
-                    pendingPongPayload.reset();
-                    outbound.push_front(std::move(pong));
-                }
+            while (outbound.hasWork(closingAfterReply)) {
+                outbound.promotePendingPong(closingAfterReply);
 
                 auto& front = outbound.front();
                 if (!front.wireEncoded) {
@@ -1740,6 +1711,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                     front.offset = 0;
                     front.wireEncoded = true;
                 }
+                outbound.markFrontSendStarted();
                 size_t sent = 0;
                 const std::size_t remaining = front.data.size() - front.offset;
                 const CURLcode rc = curl_easy_send(e, front.data.data() + front.offset, remaining, &sent);
@@ -1749,12 +1721,9 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                     if (sent > 0) {
                         front.offset += sent;
                         if (front.offset >= front.data.size()) {
-                            const std::size_t counted = front.countedBytes;
-                            const bool countedFrame = front.countedFrame;
-                            const bool wasClose = front.isLocalClose;
-                            outbound.pop_front();
-                            releaseQueueAccounting(counted, countedFrame ? 1U : 0U);
-                            if (wasClose) {
+                            const OutboundFrame done = outbound.popFront();
+                            releaseQueueAccounting(done.countedBytes, done.countedFrame ? 1U : 0U);
+                            if (done.isLocalClose) {
                                 localCloseSent = true;
                             }
                         }
@@ -1776,12 +1745,9 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
 
                 front.offset += sent;
                 if (front.offset >= front.data.size()) {
-                    const std::size_t counted = front.countedBytes;
-                    const bool countedFrame = front.countedFrame;
-                    const bool wasClose = front.isLocalClose;
-                    outbound.pop_front();
-                    releaseQueueAccounting(counted, countedFrame ? 1U : 0U);
-                    if (wasClose) {
+                    const OutboundFrame done = outbound.popFront();
+                    releaseQueueAccounting(done.countedBytes, done.countedFrame ? 1U : 0U);
+                    if (done.isLocalClose) {
                         localCloseSent = true;
                     }
                 } else if (sent == 0) {
@@ -1799,11 +1765,13 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                     break;
                 }
                 int pollMs = 50;
-                const auto left =
+                const MsRep left =
                     std::chrono::duration_cast<std::chrono::milliseconds>(replyCloseDeadline - Clock::now()).count();
-                pollMs = std::min(pollMs, static_cast<int>(std::max<long long>(1, left)));
+                pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
                 curl_waitfd wfd{sock, static_cast<short>(CURL_WAIT_POLLOUT), 0};
-                (void)curl_multi_poll(state->multi.get(), &wfd, 1U, pollMs, nullptr);
+                if (curl_multi_poll(state->multi.get(), &wfd, 1U, pollMs, nullptr) != CURLM_OK) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                }
                 continue;
             }
 
@@ -2074,13 +2042,13 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
             int pollMs = 100;
             const auto now = Clock::now();
             if (pingEnabled && !localCloseQueued) {
-                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(nextPingAt - now).count();
-                pollMs = std::min(pollMs, static_cast<int>(std::max<long long>(1, left)));
+                const MsRep left = std::chrono::duration_cast<std::chrono::milliseconds>(nextPingAt - now).count();
+                pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
             }
             if (localCloseQueued) {
-                const auto left =
+                const MsRep left =
                     std::chrono::duration_cast<std::chrono::milliseconds>(localCloseDeadline - now).count();
-                pollMs = std::min(pollMs, static_cast<int>(std::max<long long>(1, left)));
+                pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
             }
 
             curl_waitfd wfd{
@@ -2088,7 +2056,9 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                 static_cast<short>(CURL_WAIT_POLLIN | (wantWrite ? CURL_WAIT_POLLOUT : 0)),
                 0,
             };
-            (void)curl_multi_poll(state->multi.get(), &wfd, 1U, pollMs, nullptr);
+            if (curl_multi_poll(state->multi.get(), &wfd, 1U, pollMs, nullptr) != CURLM_OK) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            }
         }
     } catch (const std::exception& ex) {
         deliverExceptionError("WebSocket worker exception: ", ex.what(), state->request.url);

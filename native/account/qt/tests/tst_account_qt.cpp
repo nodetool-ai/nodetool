@@ -518,6 +518,16 @@ private slots:
     QCOMPARE(copyResp.body, std::string("ok"));
     QCOMPARE(assignedResp.status, 200);
     QCOMPARE(assignedResp.body, std::string("ok"));
+
+    // A5R-7: Copy-assigning into a moved-from QtHttpTransport restores a live
+    // NetHttpTransport instead of leaving its moved-from impl null.
+    QtHttpTransport movedFrom;
+    QtHttpTransport movedInto(std::move(movedFrom));
+    movedFrom = movedInto;  // NOLINT(bugprone-use-after-move): intentionally testing copy-assign recovery of moved-from object
+    HttpResponse restoredResp;
+    std::thread([&] { restoredResp = movedFrom.send(request); }).join();
+    QCOMPARE(restoredResp.status, 200);
+    QCOMPARE(restoredResp.body, std::string("ok"));
   }
 
   // A redirect would take the credential to another URL.
