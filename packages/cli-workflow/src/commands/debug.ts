@@ -76,16 +76,21 @@ export function registerDebugCommands(program: Command): void {
       )
   ).action(async (ref: string, opts: DebugCliOptions) => {
     const { setupLocalDb, closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
-    let localDbOpened = false;
+    let localDbAttempted = false;
+    let localDbReleased = false;
     let localDbReleasePromise: Promise<void> | null = null;
     const releaseLocalDb = async (): Promise<void> => {
-      if (!localDbOpened) return;
-      localDbReleasePromise ??= closeLocalDb().finally(() => {
-        localDbReleasePromise = null;
-      });
+      if (!localDbAttempted || localDbReleased) return;
+      localDbReleasePromise ??= closeLocalDb()
+        .then(() => {
+          localDbReleased = true;
+        })
+        .finally(() => {
+          localDbReleasePromise = null;
+        });
       await localDbReleasePromise;
-      localDbOpened = false;
     };
+    let watchSigintHandler: (() => void) | null = null;
     let exitCode: number | null = null;
     try {
       const { Workflow } = await import("@nodetool-ai/models");
@@ -93,9 +98,10 @@ export function registerDebugCommands(program: Command): void {
       const { runDebug, runWatchLoop, snapshotDebugReport } =
         await import("@nodetool-ai/cli-execution/debug/index");
 
-      // Acquire writer.lock, migrate, and open local SQLite (`A1R5-2`).
+      // Mark DB setup attempted BEFORE awaiting so failed setup cleanup
+      // still runs through `closeLocalDb()` before exiting (`A1R5-2`, `A1R7-6`).
+      localDbAttempted = true;
       await setupLocalDb({ unlockSecrets: false });
-      localDbOpened = true;
       try {
         await initMasterKey();
       } catch {
@@ -166,23 +172,47 @@ export function registerDebugCommands(program: Command): void {
             );
             exitCode = 1;
           } else {
+            // Keep an idempotent SIGINT listener installed through both active
+            // watch-run draining AND `closeLocalDb()` in `finally` (`A1R7-16`).
+            const stopWatch = new Promise<void>((resolve) => {
+              let stoppedWatch = false;
+              watchSigintHandler = () => {
+                if (stoppedWatch) return;
+                stoppedWatch = true;
+                console.error("\nStopped watching.");
+                resolve();
+              };
+              process.on("SIGINT", watchSigintHandler);
+            });
             await runWatchLoop({
               file: watchPath,
               first: report,
               run: runOnce,
               snapshot: snapshotDebugReport,
-              log: (line) => console.error(line)
+              log: (line) => console.error(line),
+              stop: stopWatch
             });
             exitCode = 0;
           }
         }
       }
     } catch (e) {
-      await releaseLocalDb();
-      const exit = await installMissingPacksAndReexec(e, { command: "debug", installMissing: opts.installMissing });
-      exitCode = exit !== null ? exit : printCommandError(e, opts.json);
+      if (commandMissingRuntime(e) || commandMissingPack(e)) {
+        await releaseLocalDb();
+        const exit = await installMissingPacksAndReexec(e, { command: "debug", installMissing: opts.installMissing });
+        exitCode = exit !== null ? exit : printCommandError(e, opts.json);
+      } else {
+        exitCode = printCommandError(e, opts.json);
+      }
     } finally {
-      await releaseLocalDb();
+      try {
+        await releaseLocalDb();
+      } finally {
+        if (watchSigintHandler) {
+          process.off("SIGINT", watchSigintHandler);
+          watchSigintHandler = null;
+        }
+      }
     }
     process.exit(exitCode ?? 1);
   });

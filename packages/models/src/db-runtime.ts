@@ -41,6 +41,12 @@ export type DatabaseConnection =
       schema: typeof pgSchema;
     };
 
+export interface PendingSqliteInitReservation {
+  readonly targetPath: string;
+  promise: Promise<void>;
+  aborted: boolean;
+}
+
 /**
  * Shared singleton connection state mutated by `db-sqlite.ts`,
  * `db-postgres.ts`, and `db.ts`. Internal to `@nodetool-ai/models`.
@@ -48,6 +54,8 @@ export type DatabaseConnection =
 export interface DbRuntimeState {
   connection: DatabaseConnection | null;
   sqlite: Database.Database | null;
+  activeSqlitePath: string | null;
+  pendingSqliteInit: PendingSqliteInitReservation | null;
   pgClient: Sql | null;
   closeTestConnection: (() => Promise<void>) | null;
   executeTestRaw: ((statement: string) => Promise<{ rows: unknown[] }>) | null;
@@ -57,6 +65,8 @@ export interface DbRuntimeState {
 export const dbState: DbRuntimeState = {
   connection: null,
   sqlite: null,
+  activeSqlitePath: null,
+  pendingSqliteInit: null,
   pgClient: null,
   closeTestConnection: null,
   executeTestRaw: null,
@@ -69,6 +79,11 @@ export function setTestDatabaseConnection(
   close: () => Promise<void>,
   executeRawFn: (statement: string) => Promise<{ rows: unknown[] }>
 ): void {
+  if (dbState.pendingSqliteInit) {
+    throw new Error(
+      `A SQLite database ("${dbState.pendingSqliteInit.targetPath}") is currently initializing. Call closeDb() before installing a test connection.`
+    );
+  }
   if (dbState.connection) {
     throw new Error("Call closeDb() before installing a test connection.");
   }
@@ -381,10 +396,10 @@ export async function pingDb(): Promise<void> {
 }
 
 /**
- * Close the database connection and reset state.
- * For PostgreSQL, returns a Promise that resolves once the connection pool is drained.
+ * Close only the active database connection without awaiting `pendingSqliteInit`.
+ * Used internally by `initMigratedDb()` when its own reservation is cancelled.
  */
-export async function closeDb(): Promise<void> {
+export async function closeActiveConnectionOnly(): Promise<void> {
   if (dbState.sqlite) {
     try {
       dbState.sqlite.close();
@@ -393,6 +408,7 @@ export async function closeDb(): Promise<void> {
     }
     dbState.sqlite = null;
   }
+  dbState.activeSqlitePath = null;
   if (dbState.pgClient) {
     try {
       await dbState.pgClient.end();
@@ -408,4 +424,25 @@ export async function closeDb(): Promise<void> {
   if (closeTestConnection) {
     await closeTestConnection();
   }
+}
+
+/**
+ * Close the database connection and reset state, cancelling and awaiting any
+ * in-flight SQLite initialization reservation (`A1R6-6`, `A1R7-10`).
+ * For PostgreSQL, returns a Promise that resolves once the connection pool is drained.
+ */
+export async function closeDb(): Promise<void> {
+  while (dbState.pendingSqliteInit) {
+    const pending = dbState.pendingSqliteInit;
+    pending.aborted = true;
+    try {
+      await pending.promise;
+    } catch {
+      // Ignore errors from the cancelled initialization.
+    }
+    if (dbState.pendingSqliteInit === pending) {
+      dbState.pendingSqliteInit = null;
+    }
+  }
+  await closeActiveConnectionOnly();
 }

@@ -38,14 +38,14 @@ export function createSqliteRepository(
   async function list(kind: ResourceKind, userId: string): Promise<ResourceDocument[]> {
     const table = tables[kind];
     beforeDriverOp?.();
-    const rows = await db.select().from(table).where(eq(table.user_id, userId));
+    const rows = db.select().from(table).where(eq(table.user_id, userId)).all();
     return rows;
   }
   async function get(kind: ResourceKind, userId: string, id: string): Promise<ResourceDocument | null> {
     const table = tables[kind];
     if (!/^[0-9a-f]{12}$/.test(id)) {
       beforeDriverOp?.();
-      const rows = await db.select().from(table).where(and(eq(table.user_id, userId), eq(table.id, id))).limit(1);
+      const rows = db.select().from(table).where(and(eq(table.user_id, userId), eq(table.id, id))).limit(1).all();
       return rows[0] ?? null;
     }
     return resolveResourceId(await list(kind, userId), id);
@@ -72,7 +72,7 @@ export function createSqliteRepository(
       const updates = sql.join(values.filter(({ name }) => name !== "id" && name !== "created_at").map(({ name }) => sql`${sql.identifier(name)} = excluded.${sql.identifier(name)}`), sql`, `);
       const tableName = getTableConfig(table).name;
       beforeDriverOp?.();
-      await db.run(sql`INSERT INTO ${sql.identifier(tableName)} (${names}) VALUES (${parameters}) ON CONFLICT(id) DO UPDATE SET ${updates} WHERE ${sql.identifier(tableName)}.user_id = ${userId}`);
+      db.run(sql`INSERT INTO ${sql.identifier(tableName)} (${names}) VALUES (${parameters}) ON CONFLICT(id) DO UPDATE SET ${updates} WHERE ${sql.identifier(tableName)}.user_id = ${userId}`);
       const saved = await get(kind, userId, id);
       if (!saved) { throw new Error("Resource ID is already owned by another user"); }
       return saved;
@@ -82,7 +82,7 @@ export function createSqliteRepository(
       if (!existing) { return false; }
       const table = tables[kind];
       beforeDriverOp?.();
-      await db.delete(table).where(and(eq(table.id, existing.id), eq(table.user_id, userId)));
+      db.delete(table).where(and(eq(table.id, existing.id), eq(table.user_id, userId))).run();
       return true;
     },
     close() { client.close(); }

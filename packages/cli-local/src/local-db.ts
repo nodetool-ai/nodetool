@@ -40,6 +40,12 @@ export interface SetupLocalDbOptions {
   onUnexpectedLockLossExit?: (code: number) => void;
 }
 
+interface PendingLocalSetup {
+  cancelled: boolean;
+  cancelReason: string | null;
+  readonly bodyDone: Promise<void>;
+}
+
 let dbOpenReady: Promise<void> | null = null;
 let ready: Promise<void> | null = null;
 let heldWriterLock: WriterLockHandle | null = null;
@@ -51,6 +57,8 @@ let activeMigrationConn: CloseableSqliteHandle | null = null;
 let exitHookRegistered = false;
 let activeOnUnexpectedLockLossExit: ((code: number) => void) | null = null;
 let activeTeardownPromise: Promise<void> | null = null;
+let pendingSetup: PendingLocalSetup | null = null;
+let forceTerminateRequested = false;
 
 function isEsrchError(err: unknown): boolean {
   return (err as NodeJS.ErrnoException | null)?.code === "ESRCH";
@@ -82,37 +90,56 @@ function abortActiveLocalMigration(reason: string): void {
 }
 
 /**
- * Shared single-writer teardown across `onLost` and `closeLocalDb()` (`A1R6-4`).
+ * Shared single-writer teardown across `onLost`, failed `setupLocalDb()`, and
+ * `closeLocalDb()` (`A1R6-4`, `A1R7-6`, `A1R7-8`).
  *
- * Always closes SQLite first, then terminates/releases the `writer.lock` helper.
- * Never swallows non-`ESRCH` helper termination errors (e.g. `EPERM`) and keeps
- * the helper handle retained until confirmed exit so callers cannot exit early
- * while a stopped/unterminated helper still holds `writer.lock`.
+ * Cancels any in-flight `setupLocalDb()` and awaits its pending acquisition /
+ * body exit so late-acquired locks are always captured and released before
+ * teardown resolves. Always closes SQLite first, then terminates/releases the
+ * `writer.lock` helper. Never swallows non-`ESRCH` helper termination errors
+ * (e.g. `EPERM`) and keeps the helper handle retained until confirmed exit so
+ * callers cannot exit early while a stopped/unterminated helper still holds
+ * `writer.lock`.
  */
 async function teardownLocalDb(options: {
   readonly reason: string;
   readonly forceTerminate: boolean;
   readonly control?: WriterLockLossControl;
+  readonly fromSetupFailure?: boolean;
 }): Promise<void> {
   abortActiveLocalMigration(options.reason);
   if (options.control) {
     lostWriterLockControl = options.control;
   }
+  if (options.forceTerminate) {
+    forceTerminateRequested = true;
+  }
+  if (!options.fromSetupFailure && pendingSetup) {
+    pendingSetup.cancelled = true;
+    pendingSetup.cancelReason = options.reason;
+  }
 
   if (activeTeardownPromise) {
-    if (options.forceTerminate) {
-      const ctrl = options.control ?? lostWriterLockControl;
-      if (ctrl && typeof ctrl.terminateLostHelper === "function") {
-        void ctrl.terminateLostHelper().catch(() => undefined);
-      }
-    }
     await activeTeardownPromise;
-    if (!localDbOpened && !heldWriterLock && !lostWriterLockControl) {
+    const hasPendingSetupToJoin = !options.fromSetupFailure && pendingSetup !== null;
+    if (
+      !localDbOpened &&
+      !heldWriterLock &&
+      !lostWriterLockControl &&
+      !hasPendingSetupToJoin
+    ) {
       return;
     }
   }
 
   const run = (async () => {
+    if (!options.fromSetupFailure && pendingSetup) {
+      const setupToJoin = pendingSetup;
+      setupToJoin.cancelled = true;
+      setupToJoin.cancelReason = options.reason;
+      await setupToJoin.bodyDone;
+    }
+
     const shouldCloseDb = localDbOpened;
     localDbOpened = false;
     dbOpenReady = null;
@@ -124,7 +151,9 @@ async function teardownLocalDb(options: {
 
     const control = lostWriterLockControl;
     const lock = heldWriterLock;
-    if (options.forceTerminate || control !== null) {
+    const shouldForce =
+      options.forceTerminate || forceTerminateRequested || control !== null;
+    if (shouldForce) {
       try {
         if (control && typeof control.terminateLostHelper === "function") {
           await control.terminateLostHelper();
@@ -144,6 +173,7 @@ async function teardownLocalDb(options: {
       if (heldWriterLock === lock) {
         heldWriterLock = null;
       }
+      forceTerminateRequested = false;
     } else if (lock) {
       try {
         await lock.release();
@@ -202,130 +232,164 @@ async function handleUnexpectedLocalWriterLockLoss(
 }
 
 function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
+  if (activeTeardownPromise !== null) {
+    return Promise.reject(
+      new Error("Local database is closing; wait for closeLocalDb() to finish before calling setupLocalDb().")
+    );
+  }
   if (options.onUnexpectedLockLossExit !== undefined) {
     activeOnUnexpectedLockLossExit = options.onUnexpectedLockLossExit;
   }
   dbOpenReady ??= (async () => {
     localWriterLockLost = false;
-    const rawDbPath = getDefaultDbPath();
-    const targetSpec = classifySqliteTarget(rawDbPath);
+    let resolveBodyDone!: () => void;
+    const bodyDone = new Promise<void>((res) => {
+      resolveBodyDone = res;
+    });
+    const setup: PendingLocalSetup = {
+      cancelled: false,
+      cancelReason: null,
+      bodyDone
+    };
+    pendingSetup = setup;
 
-    let acquiredLock: WriterLockHandle | null = null;
-    let effectiveDbPath = targetSpec.transient ? targetSpec.sqlitePath : targetSpec.rawDiskPath;
-
-    if (!targetSpec.transient) {
-      const location = await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
-      effectiveDbPath = location.dbPath;
-      const lockAttempt = await tryAcquireWriterLockDetailed(location.dbDir, {
-        instanceId: `cli-local:${process.pid}`,
-        appName: "nodetool-cli",
-        ...(options.rpcTimeoutMs !== undefined
-          ? { rpcTimeoutMs: options.rpcTimeoutMs }
-          : {}),
-        onLost: handleUnexpectedLocalWriterLockLoss
-      });
-      if (lockAttempt.status === "busy") {
-        throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
-      }
-      acquiredLock = lockAttempt.handle;
-      heldWriterLock = acquiredLock;
-    }
-
-    let dbInitialized = false;
-    const isLockLost = (): boolean =>
-      localWriterLockLost ||
-      (acquiredLock !== null &&
-        (acquiredLock.isLost ||
-          (typeof acquiredLock.isAliveSync === "function" && !acquiredLock.isAliveSync())));
-    const assertLockHealthySync = (stage: string): void => {
-      if (isLockLost()) {
-        throw new Error(`Writer lock lost ${stage}`);
+    const assertNotCancelled = (stage: string): void => {
+      if (setup.cancelled) {
+        throw new Error(
+          `Local database setup cancelled ${stage}: ${setup.cancelReason ?? "closed"}`
+        );
       }
     };
-    const assertLockHealthyAsync = async (stage: string): Promise<void> => {
-      assertLockHealthySync(stage);
-      if (acquiredLock !== null && typeof acquiredLock.verifyAlive === "function") {
-        const alive = await acquiredLock.verifyAlive();
-        if (!alive) {
-          localWriterLockLost = true;
-          throw new Error(`Writer lock lost ${stage}`);
-        }
-      }
-      assertLockHealthySync(stage);
-    };
+
     try {
-      await assertLockHealthyAsync("before opening database");
-      assertLockHealthySync("before opening database");
-      if (targetSpec.transient) {
-        // For transient (`:memory:` or `""`) SQLite targets, open the retained
-        // connection first and run migrations directly on it so post-baseline
-        // migrations are NOT discarded when a temporary migration handle closes.
-        initDb(effectiveDbPath);
-        dbInitialized = true;
-        localDbOpened = true;
-        const runner = new MigrationRunner(new SQLiteMigrationAdapter(getRawDb()));
-        await runner.migrate();
-      } else {
-        // initDb applies only the baseline schema. Run guarded migrations first
-        // so losing writer.lock mid-migration aborts and closes the handle
-        // immediately (`A1R4-3`).
-        const migrationAbort = new AbortController();
-        activeMigrationAbort = migrationAbort;
-        try {
-          await runGuardedSqliteMigration(effectiveDbPath, {
-            signal: migrationAbort.signal,
-            lockHandle: acquiredLock,
-            assertLockAlive: () => {
-              if (isLockLost()) {
-                throw new Error("Writer lock lost during local migration");
-              }
-            },
-            onOpenConnection: (conn) => {
-              activeMigrationConn = conn;
-            }
+      try {
+        const rawDbPath = getDefaultDbPath();
+        const targetSpec = classifySqliteTarget(rawDbPath);
+
+        let acquiredLock: WriterLockHandle | null = null;
+        let effectiveDbPath = targetSpec.transient ? targetSpec.sqlitePath : targetSpec.rawDiskPath;
+
+        if (!targetSpec.transient) {
+          const location = await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
+          assertNotCancelled("before acquiring writer.lock");
+          effectiveDbPath = location.dbPath;
+          const lockAttempt = await tryAcquireWriterLockDetailed(location.dbDir, {
+            instanceId: `cli-local:${process.pid}`,
+            appName: "nodetool-cli",
+            ...(options.rpcTimeoutMs !== undefined
+              ? { rpcTimeoutMs: options.rpcTimeoutMs }
+              : {}),
+            onLost: handleUnexpectedLocalWriterLockLoss
           });
-        } finally {
-          if (activeMigrationAbort === migrationAbort) {
-            activeMigrationAbort = null;
+          if (lockAttempt.status === "busy") {
+            throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
           }
-          activeMigrationConn = null;
+          acquiredLock = lockAttempt.handle;
+          heldWriterLock = acquiredLock;
+          assertNotCancelled("after acquiring writer.lock");
         }
+
+        const isLockLost = (): boolean =>
+          localWriterLockLost ||
+          (acquiredLock !== null &&
+            (acquiredLock.isLost ||
+              (typeof acquiredLock.isAliveSync === "function" && !acquiredLock.isAliveSync())));
+        const assertLockHealthySync = (stage: string): void => {
+          assertNotCancelled(stage);
+          if (isLockLost()) {
+            throw new Error(`Writer lock lost ${stage}`);
+          }
+        };
+        const assertLockHealthyAsync = async (stage: string): Promise<void> => {
+          assertLockHealthySync(stage);
+          if (acquiredLock !== null && typeof acquiredLock.verifyAlive === "function") {
+            const alive = await acquiredLock.verifyAlive();
+            if (!alive) {
+              localWriterLockLost = true;
+              throw new Error(`Writer lock lost ${stage}`);
+            }
+          }
+          assertLockHealthySync(stage);
+        };
+
         await assertLockHealthyAsync("before opening database");
-        // Synchronous ownership check IMMEDIATELY before retained `initDb` with
-        // zero awaits in between (`A1R5-1`).
         assertLockHealthySync("before opening database");
-        initDb(effectiveDbPath);
-        dbInitialized = true;
-        localDbOpened = true;
-        await assertLockHealthyAsync("while opening database");
-      }
-      heldWriterLock = acquiredLock;
-      if (acquiredLock) {
-        registerExitCleanup();
+        if (targetSpec.transient) {
+          // For transient (`:memory:` or `""`) SQLite targets, open the retained
+          // connection first and run migrations directly on it so post-baseline
+          // migrations are NOT discarded when a temporary migration handle closes.
+          initDb(effectiveDbPath);
+          localDbOpened = true;
+          const runner = new MigrationRunner(new SQLiteMigrationAdapter(getRawDb()));
+          await runner.migrate();
+          assertNotCancelled("after migrating transient database");
+        } else {
+          // initDb applies only the baseline schema. Run guarded migrations first
+          // so losing writer.lock mid-migration aborts and closes the handle
+          // immediately (`A1R4-3`).
+          const migrationAbort = new AbortController();
+          activeMigrationAbort = migrationAbort;
+          try {
+            await runGuardedSqliteMigration(effectiveDbPath, {
+              signal: migrationAbort.signal,
+              lockHandle: acquiredLock,
+              assertLockAlive: () => {
+                if (setup.cancelled) {
+                  throw new Error(
+                    `Local database setup cancelled during migration: ${setup.cancelReason ?? "closed"}`
+                  );
+                }
+                if (isLockLost()) {
+                  throw new Error("Writer lock lost during local migration");
+                }
+              },
+              onOpenConnection: (conn) => {
+                activeMigrationConn = conn;
+              }
+            });
+          } finally {
+            if (activeMigrationAbort === migrationAbort) {
+              activeMigrationAbort = null;
+            }
+            activeMigrationConn = null;
+          }
+          await assertLockHealthyAsync("before opening database");
+          // Synchronous ownership + cancellation check IMMEDIATELY before retained
+          // `initDb` with zero awaits in between (`A1R5-1`, `A1R7-8`).
+          assertLockHealthySync("before opening database");
+          initDb(effectiveDbPath);
+          localDbOpened = true;
+          await assertLockHealthyAsync("while opening database");
+        }
+        heldWriterLock = acquiredLock;
+        if (acquiredLock) {
+          registerExitCleanup();
+        }
+      } finally {
+        resolveBodyDone();
       }
     } catch (err) {
       abortActiveLocalMigration("local database open failed");
-      if (activeTeardownPromise) {
-        await activeTeardownPromise.catch(() => undefined);
-      } else {
-        if (dbInitialized || localDbOpened) {
-          localDbOpened = false;
-          await closeDb().catch(() => undefined);
-        }
-        if (acquiredLock) {
-          try {
-            await acquiredLock.release();
-            if (heldWriterLock === acquiredLock) {
-              heldWriterLock = null;
-            }
-          } catch (releaseErr) {
-            if (isEsrchError(releaseErr) && heldWriterLock === acquiredLock) {
-              heldWriterLock = null;
-            }
-          }
-        }
+      try {
+        await teardownLocalDb({
+          reason: "local database open failed",
+          forceTerminate: localWriterLockLost || lostWriterLockControl !== null,
+          fromSetupFailure: true
+        });
+      } catch (teardownErr) {
+        const setupMsg = err instanceof Error ? err.message : String(err);
+        const teardownMsg =
+          teardownErr instanceof Error ? teardownErr.message : String(teardownErr);
+        throw new AggregateError(
+          [err, teardownErr],
+          `${setupMsg}; additionally failed to release writer.lock: ${teardownMsg}`
+        );
       }
       throw err;
+    } finally {
+      if (pendingSetup === setup) {
+        pendingSetup = null;
+      }
     }
   })().catch((err) => {
     dbOpenReady = null;

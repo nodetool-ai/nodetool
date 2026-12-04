@@ -37,15 +37,6 @@ export interface WatchLoopInit<T> {
 
 const defaultWatcher: FileWatcher = (path, onChange) => watch(path, onChange);
 
-function sigintStop(log: (line: string) => void): Promise<void> {
-  return new Promise<void>((resolve) => {
-    process.once("SIGINT", () => {
-      log("\nStopped watching.");
-      resolve();
-    });
-  });
-}
-
 /** Watch `file`, re-running and diffing until the stop signal resolves. */
 export async function runWatchLoop<T>(init: WatchLoopInit<T>): Promise<void> {
   const log = init.log;
@@ -110,18 +101,41 @@ export async function runWatchLoop<T>(init: WatchLoopInit<T>): Promise<void> {
     }, debounceMs);
   });
 
-  await (init.stop ?? sigintStop(log));
-  // Discard queued reruns and wait for the currently active `run()` promise to
-  // settle BEFORE resolving so callers (e.g. `closeLocalDb()`) never close the
-  // database underneath an in-flight watch pass (`A1R6-15`).
-  stopped = true;
-  pending = false;
-  if (timer) {
-    clearTimeout(timer);
-    timer = null;
-  }
-  watcher.close();
-  if (activeRun) {
-    await activeRun;
+  // Keep an idempotent SIGINT listener installed until any active run finishes
+  // draining so a second Ctrl-C cannot terminate the CLI mid-drain (`A1R7-16`).
+  let defaultSigintHandler: (() => void) | null = null;
+  const stopSignal =
+    init.stop ??
+    new Promise<void>((resolve) => {
+      let triggered = false;
+      defaultSigintHandler = () => {
+        if (triggered) return;
+        triggered = true;
+        log("\nStopped watching.");
+        resolve();
+      };
+      process.on("SIGINT", defaultSigintHandler);
+    });
+
+  try {
+    await stopSignal;
+    // Discard queued reruns and wait for the currently active `run()` promise to
+    // settle BEFORE resolving so callers (e.g. `closeLocalDb()`) never close the
+    // database underneath an in-flight watch pass (`A1R6-15`).
+    stopped = true;
+    pending = false;
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    watcher.close();
+    if (activeRun) {
+      await activeRun;
+    }
+  } finally {
+    if (defaultSigintHandler) {
+      process.off("SIGINT", defaultSigintHandler);
+      defaultSigintHandler = null;
+    }
   }
 }

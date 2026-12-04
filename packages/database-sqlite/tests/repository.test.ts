@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSqliteRepository } from "../src/index.js";
 
 describe("SQLite repository", () => {
@@ -162,6 +162,101 @@ describe("SQLite repository", () => {
     } finally {
       repository.close();
       rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("executes SQLite driver statements synchronously after beforeDriverOp with zero intervening microtasks for list, get, put, and delete (A1R7-11)", async () => {
+    const events: string[] = [];
+    let tracing = false;
+
+    const origPrepare = Database.prototype.prepare;
+    const prepareSpy = vi.spyOn(Database.prototype, "prepare").mockImplementation(function (
+      this: Database.Database,
+      source: string
+    ) {
+      const stmt = origPrepare.call(this, source);
+      if (!tracing) {
+        return stmt;
+      }
+      const origAll = stmt.all.bind(stmt);
+      const origRun = stmt.run.bind(stmt);
+      const origGet = stmt.get.bind(stmt);
+      stmt.all = ((...args: unknown[]) => {
+        events.push("sql:all");
+        return origAll(...args);
+      }) as typeof stmt.all;
+      stmt.run = ((...args: unknown[]) => {
+        events.push("sql:run");
+        return origRun(...args);
+      }) as typeof stmt.run;
+      stmt.get = ((...args: unknown[]) => {
+        events.push("sql:get");
+        return origGet(...args);
+      }) as typeof stmt.get;
+      return stmt;
+    });
+
+    const repository = createSqliteRepository(":memory:", {
+      beforeDriverOp: () => {
+        if (!tracing) return;
+        events.push("guard");
+        queueMicrotask(() => {
+          events.push("microtask");
+        });
+      }
+    });
+
+    const assertNoMicrotaskBetweenGuardAndSql = (opEvents: string[]) => {
+      let guardCount = 0;
+      for (let i = 0; i < opEvents.length; i += 1) {
+        if (opEvents[i] === "guard") {
+          guardCount += 1;
+          expect(opEvents[i + 1]).toMatch(/^sql:(all|run|get)$/);
+        }
+      }
+      expect(guardCount).toBeGreaterThan(0);
+    };
+
+    try {
+      tracing = true;
+
+      // 1. put() (create)
+      events.length = 0;
+      const created = await repository.put("secrets", "alice", {
+        key: "TRACE_KEY",
+        encrypted_value: "v1"
+      });
+      await Promise.resolve();
+      assertNoMicrotaskBetweenGuardAndSql(events);
+      expect(events.filter((e) => e.startsWith("sql:"))).toEqual(["sql:run", "sql:all"]);
+
+      // 2. list()
+      events.length = 0;
+      const listed = await repository.list("secrets", "alice");
+      await Promise.resolve();
+      expect(listed).toHaveLength(1);
+      assertNoMicrotaskBetweenGuardAndSql(events);
+      expect(events).toEqual(["guard", "sql:all", "microtask"]);
+
+      // 3. get() (full id)
+      events.length = 0;
+      const fetched = await repository.get("secrets", "alice", created.id);
+      await Promise.resolve();
+      expect(fetched?.id).toBe(created.id);
+      assertNoMicrotaskBetweenGuardAndSql(events);
+      expect(events).toEqual(["guard", "sql:all", "microtask"]);
+
+      // 4. delete()
+      events.length = 0;
+      const deleted = await repository.delete("secrets", "alice", created.id);
+      await Promise.resolve();
+      expect(deleted).toBe(true);
+      assertNoMicrotaskBetweenGuardAndSql(events);
+      expect(events.filter((e) => e.startsWith("sql:"))).toEqual(["sql:all", "sql:run"]);
+    } finally {
+      tracing = false;
+      prepareSpy.mockRestore();
+      repository.close();
     }
   });
 });

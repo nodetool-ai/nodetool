@@ -47,14 +47,25 @@ export type {
  * nothing. The connection runs under `query_only`.
  */
 export function initReadOnlyDb(dbPath: string): BetterSQLite3Database<typeof schema> {
+  if (dbState.pendingSqliteInit) {
+    throw new Error(
+      `A SQLite database ("${dbState.pendingSqliteInit.targetPath}") is currently initializing. Call closeDb() before opening "${dbPath}".`
+    );
+  }
   if (dbState.connection) {
     throw new Error("Call closeDb() before opening another connection.");
   }
   dbState.allowLegacyProjectWritesForTests = false;
   const sqlite = new Database(dbPath, { fileMustExist: true, timeout: 5000 });
-  // A host that opened the file query_only refuses a second PRAGMA set.
-  if (!sqlite.pragma("query_only", { simple: true })) sqlite.pragma("query_only = ON");
+  try {
+    // A host that opened the file query_only refuses a second PRAGMA set.
+    if (!sqlite.pragma("query_only", { simple: true })) sqlite.pragma("query_only = ON");
+  } catch (error) {
+    sqlite.close();
+    throw error;
+  }
   dbState.sqlite = sqlite;
+  dbState.activeSqlitePath = dbPath;
   const db = drizzleSqlite(sqlite, { schema });
   dbState.connection = { dialect: "sqlite", db, schema };
   return db;
@@ -66,14 +77,25 @@ export function initReadOnlyDb(dbPath: string): BetterSQLite3Database<typeof sch
  * the file at open.
  */
 export function initWritableDb(dbPath: string): BetterSQLite3Database<typeof schema> {
+  if (dbState.pendingSqliteInit) {
+    throw new Error(
+      `A SQLite database ("${dbState.pendingSqliteInit.targetPath}") is currently initializing. Call closeDb() before opening "${dbPath}".`
+    );
+  }
   if (dbState.connection) {
     throw new Error("Call closeDb() before opening another connection.");
   }
   dbState.allowLegacyProjectWritesForTests = false;
   const sqlite = new Database(dbPath, { fileMustExist: true, timeout: 30000 });
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("synchronous = NORMAL");
+  try {
+    sqlite.pragma("journal_mode = WAL");
+    sqlite.pragma("synchronous = NORMAL");
+  } catch (error) {
+    sqlite.close();
+    throw error;
+  }
   dbState.sqlite = sqlite;
+  dbState.activeSqlitePath = dbPath;
   const db = drizzleSqlite(sqlite, { schema });
   dbState.connection = { dialect: "sqlite", db, schema };
   return db;

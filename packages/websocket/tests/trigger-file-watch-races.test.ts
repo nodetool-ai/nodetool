@@ -155,4 +155,84 @@ describe("file-watch listener races", () => {
     expect(row?.enabled).toBe(0);
     expect(row?.consecutive_failures).toBe(4);
   });
+
+  it("closes all watchers first and skips catch-up directory scans and DB writes once persistCursors becomes false (A1R7-5)", async () => {
+    const dir1 = path.join(tmpDir, "watch-1");
+    const dir2 = path.join(tmpDir, "watch-2");
+    fs.mkdirSync(dir1, { recursive: true });
+    fs.mkdirSync(dir2, { recursive: true });
+    fs.writeFileSync(path.join(dir1, "a.txt"), "1");
+    fs.writeFileSync(path.join(dir2, "b.txt"), "2");
+
+    const reg1 = await TriggerRegistration.create<TriggerRegistration>({
+      user_id: "user-1",
+      workflow_id: "wf-1",
+      node_id: "n1",
+      kind: "file_watch",
+      config_json: { path: dir1, patterns: ["*"], debounce_seconds: 0, catch_up: true },
+      enabled: 1
+    });
+    const reg2 = await TriggerRegistration.create<TriggerRegistration>({
+      user_id: "user-1",
+      workflow_id: "wf-2",
+      node_id: "n2",
+      kind: "file_watch",
+      config_json: { path: dir2, patterns: ["*"], debounce_seconds: 0, catch_up: true },
+      enabled: 1
+    });
+
+    const watchers: FakeWatcher[] = [];
+    const wakeupService = new TriggerWakeupService();
+    await runFileWatchSweepOnce(state, {
+      wakeupService,
+      watch: () => {
+        const w = new FakeWatcher();
+        watchers.push(w);
+        return w as unknown as fs.FSWatcher;
+      }
+    });
+    expect(watchers).toHaveLength(2);
+
+    // Case 1: Live persistCursors flips false mid-teardown while reg1 cursor write runs.
+    // Both watchers MUST already be closed before reg1's DB write begins, and reg2 MUST
+    // NOT scan or call TriggerRegistration.updateColumns().
+    let allowPersist = true;
+    let bothClosedBeforeFirstWrite = false;
+    const origUpdate = TriggerRegistration.updateColumns.bind(TriggerRegistration);
+    const updateSpy = vi
+      .spyOn(TriggerRegistration, "updateColumns")
+      .mockImplementation(async (id, fields) => {
+        bothClosedBeforeFirstWrite =
+          watchers[0]!.close.mock.calls.length === 1 &&
+          watchers[1]!.close.mock.calls.length === 1;
+        // Simulate writer.lock loss revoking cursor persistence before reg2!
+        allowPersist = false;
+        return origUpdate(id, fields);
+      });
+
+    await stopFileWatch(state, { persistCursors: () => allowPersist });
+    expect(bothClosedBeforeFirstWrite).toBe(true);
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    expect(updateSpy.mock.calls[0]?.[0]).toBe(reg1.id);
+    const row2 = await TriggerRegistration.get<TriggerRegistration>(reg2.id);
+    expect(row2?.cursor).toBeNull();
+    updateSpy.mockRestore();
+
+    // Case 2: persistCursors starts false -> watchers close, zero DB cursor writes occur.
+    watchers.length = 0;
+    await runFileWatchSweepOnce(state, {
+      wakeupService,
+      watch: () => {
+        const w = new FakeWatcher();
+        watchers.push(w);
+        return w as unknown as fs.FSWatcher;
+      }
+    });
+    expect(watchers).toHaveLength(2);
+    const updateSpy2 = vi.spyOn(TriggerRegistration, "updateColumns");
+    await stopFileWatch(state, { persistCursors: () => false });
+    expect(watchers[0]!.close).toHaveBeenCalledTimes(1);
+    expect(watchers[1]!.close).toHaveBeenCalledTimes(1);
+    expect(updateSpy2).not.toHaveBeenCalled();
+  });
 });

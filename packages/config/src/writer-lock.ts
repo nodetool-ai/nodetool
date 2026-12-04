@@ -921,7 +921,7 @@ try {
               try {
                 if ($doc.RootElement.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
                   foreach ($prop in $doc.RootElement.EnumerateObject()) {
-                    if ($prop.Name -ceq 'secret') {
+                    if ($prop.NameEquals('secret')) {
                       if ($prop.Value.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
                         $secretVal = $prop.Value.GetString()
                       } else {
@@ -934,14 +934,54 @@ try {
                 $doc.Dispose()
               }
             } else {
-              Add-Type -AssemblyName System.Web.Extensions -ErrorAction Stop
-              $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-              $obj = $ser.DeserializeObject($raw)
-              if ($obj -is [System.Collections.Generic.IDictionary[string, object]] -and $obj.ContainsKey('secret')) {
-                $candidate = $obj['secret']
-                if ($candidate -is [string]) {
-                  $secretVal = $candidate
+              Add-Type -AssemblyName System.Runtime.Serialization -ErrorAction Stop
+              $rawBytes = [System.Text.Encoding]::UTF8.GetBytes($raw)
+              $reader = [System.Runtime.Serialization.Json.JsonReaderWriterFactory]::CreateJsonReader(
+                $rawBytes,
+                [System.Xml.XmlDictionaryReaderQuotas]::Max
+              )
+              try {
+                if (
+                  $reader.Read() -and
+                  $reader.NodeType -eq [System.Xml.XmlNodeType]::Element -and
+                  [string]::Equals($reader.GetAttribute('type'), 'object', [System.StringComparison]::Ordinal)
+                ) {
+                  $candidateSecret = $null
+                  if (-not $reader.IsEmptyElement) {
+                    $hasNode = $reader.Read()
+                    while (
+                      $hasNode -and
+                      -not ($reader.Depth -eq 0 -and $reader.NodeType -eq [System.Xml.XmlNodeType]::EndElement)
+                    ) {
+                      if ($reader.Depth -eq 1 -and $reader.NodeType -eq [System.Xml.XmlNodeType]::Element) {
+                        $propName = $reader.LocalName
+                        if (
+                          [string]::Equals($reader.NamespaceURI, 'item', [System.StringComparison]::Ordinal) -and
+                          [string]::Equals($reader.LocalName, 'item', [System.StringComparison]::Ordinal)
+                        ) {
+                          $propName = $reader.GetAttribute('item')
+                        }
+                        if ([string]::Equals($propName, 'secret', [System.StringComparison]::Ordinal)) {
+                          if ([string]::Equals($reader.GetAttribute('type'), 'string', [System.StringComparison]::Ordinal)) {
+                            $candidateSecret = $reader.ReadElementContentAsString()
+                          } else {
+                            $candidateSecret = $null
+                            $reader.Skip()
+                          }
+                        } else {
+                          $reader.Skip()
+                        }
+                        $hasNode = (-not $reader.EOF)
+                      } else {
+                        $hasNode = $reader.Read()
+                      }
+                    }
+                  }
+                  while ($reader.Read()) {}
+                  $secretVal = $candidateSecret
                 }
+              } finally {
+                $reader.Dispose()
               }
             }
           } catch {}

@@ -96,9 +96,21 @@ interface StartFileWatchOptions extends RunFileWatchSweepOptions {
   intervalMs?: number;
 }
 
+export interface StopFileWatchOptions {
+  /**
+   * Live predicate (or boolean) controlling whether catch-up cursors may be
+   * scanned and persisted to SQLite. Checked before each directory scan and
+   * before each `TriggerRegistration.updateColumns()` write so mid-teardown
+   * `writer.lock` loss immediately skips remaining scans and DB writes
+   * (`A1R7-5`). Defaults to `true`.
+   */
+  readonly persistCursors?: boolean | (() => boolean);
+}
+
 /** Cancels a running `startFileWatch` timer and closes every open watcher,
- * persisting catch-up snapshots along the way — see `stopFileWatch`. */
-export type FileWatchHandle = () => Promise<void>;
+ * persisting catch-up snapshots only while `persistCursors` permits it —
+ * see `stopFileWatch`. */
+export type FileWatchHandle = (options?: StopFileWatchOptions) => Promise<void>;
 
 interface WatchedRegistration {
   watcher: fs.FSWatcher;
@@ -550,6 +562,13 @@ export async function runFileWatchSweepOnce(
   }
 }
 
+function shouldPersistCursors(options?: StopFileWatchOptions): boolean {
+  if (options?.persistCursors === undefined) return true;
+  return typeof options.persistCursors === "function"
+    ? options.persistCursors()
+    : options.persistCursors;
+}
+
 /**
  * Capture a `{path -> mtime}` snapshot for a catch-up-enabled registration
  * and persist it into `cursor` so the next start can diff against it. Caps
@@ -559,15 +578,19 @@ export async function runFileWatchSweepOnce(
  * block anything.
  */
 async function captureCatchUpSnapshot(
-  entry: WatchedRegistration
+  entry: WatchedRegistration,
+  options?: StopFileWatchOptions
 ): Promise<void> {
-  if (!entry.catchUp) return;
+  if (!entry.catchUp || !shouldPersistCursors(options)) return;
 
   const { snapshot, truncated } = scanDirectorySnapshot(
     entry.watchPath,
     entry.recursive,
     entry.filter
   );
+
+  // Re-check live ownership right before touching SQLite (`A1R7-5`).
+  if (!shouldPersistCursors(options)) return;
 
   const fields: Parameters<typeof TriggerRegistration.updateColumns>[1] = {
     cursor: JSON.stringify(snapshot)
@@ -587,14 +610,24 @@ async function captureCatchUpSnapshot(
   }
 }
 
-/** Close every watcher tracked by `state`, persisting a catch-up snapshot
- * for each catch-up-enabled registration, and clear the state. */
-export async function stopFileWatch(state: FileWatchState): Promise<void> {
-  for (const entry of state.values()) {
-    entry.watcher.close();
-    await captureCatchUpSnapshot(entry);
-  }
+/** Close every watcher tracked by `state` FIRST, then persist catch-up
+ * snapshots for catch-up-enabled registrations only while `persistCursors`
+ * remains true, and clear the state (`A1R7-5`). */
+export async function stopFileWatch(
+  state: FileWatchState,
+  options?: StopFileWatchOptions
+): Promise<void> {
+  const entries = [...state.values()];
   state.clear();
+  for (const entry of entries) {
+    entry.watcher.close();
+  }
+  for (const entry of entries) {
+    if (!shouldPersistCursors(options)) {
+      break;
+    }
+    await captureCatchUpSnapshot(entry, options);
+  }
 }
 
 /**
@@ -609,9 +642,10 @@ export function startFileWatch(opts: StartFileWatchOptions): FileWatchHandle {
   const state = createFileWatchState();
 
   let sweepPromise: Promise<void> | null = null;
+  let stopping = false;
 
   const sweep = (): void => {
-    if (sweepPromise) return;
+    if (stopping || sweepPromise) return;
 
     sweepPromise = runFileWatchSweepOnce(state, opts)
       .catch((err) => {
@@ -631,12 +665,30 @@ export function startFileWatch(opts: StartFileWatchOptions): FileWatchHandle {
     timer.unref();
   }
 
-  return async () => {
+  return async (stopOptions?: StopFileWatchOptions) => {
+    stopping = true;
     clearInterval(timer);
-    // A sweep that was already running can attach watchers after this call
-    // begins. Wait for it before closing the state so the returned promise
-    // means that teardown is complete.
+    // Close already-attached watchers FIRST before awaiting any in-flight
+    // sweep or snapshot work (`A1R7-5`).
+    const alreadyAttached = [...state.values()];
+    state.clear();
+    for (const entry of alreadyAttached) {
+      entry.watcher.close();
+    }
+    // A sweep that was already running can attach additional watchers after
+    // this call begins. Wait for it and close any newly attached watchers.
     await sweepPromise;
-    await stopFileWatch(state);
+    const lateAttached = [...state.values()];
+    state.clear();
+    for (const entry of lateAttached) {
+      entry.watcher.close();
+    }
+    const allEntries = [...alreadyAttached, ...lateAttached];
+    for (const entry of allEntries) {
+      if (!shouldPersistCursors(stopOptions)) {
+        break;
+      }
+      await captureCatchUpSnapshot(entry, stopOptions);
+    }
   };
 }

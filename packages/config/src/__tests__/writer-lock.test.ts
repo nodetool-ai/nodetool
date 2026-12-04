@@ -1534,20 +1534,26 @@ describe("writer.lock OS advisory lock", () => {
       const instancePath = join(dir, SERVER_INSTANCE_FILE);
 
       // Verify PowerShell script reads directly without File::Exists (A1R6-11),
-      // avoids ConvertFrom-Json case folding (A1R6-13), checks exact-case 'secret'
-      // + string type, and compares UTF-8 bytes in constant time (-bxor).
+      // uses strict JSON readers (JsonDocument + JsonReaderWriterFactory) with
+      // exact ordinal property-name matching (A1R7-15), avoids ConvertFrom-Json,
+      // JavaScriptSerializer, and culture-sensitive -ceq, and compares UTF-8 bytes
+      // in constant time (-bxor).
       const psSpec = buildWindowsLockSpawnSpec(join(dir, SERVER_INSTANCE_LOCK_FILE), '{"pid":1}\n');
       const psEncoded = psSpec.args[psSpec.args.indexOf("-EncodedCommand") + 1]!;
       const psScript = Buffer.from(psEncoded, "base64").toString("utf16le");
       const removeSection = psScript.slice(psScript.indexOf('$cmd -eq "REMOVE_DISCOVERY"'));
       expect(removeSection).not.toContain("[System.IO.File]::Exists($target)");
       expect(removeSection).not.toContain("ConvertFrom-Json");
+      expect(removeSection).not.toContain("JavaScriptSerializer");
+      expect(removeSection).not.toContain("-ceq");
       expect(removeSection).toContain("[System.IO.File]::ReadAllText($target");
       expect(removeSection).toContain("[System.IO.FileNotFoundException]");
       expect(removeSection).toContain("[System.IO.DirectoryNotFoundException]");
       expect(removeSection).toContain("[System.Text.Json.JsonDocument]::Parse($raw)");
       expect(removeSection).toContain("[System.Text.Json.JsonValueKind]::String");
-      expect(removeSection).toContain("$prop.Name -ceq 'secret'");
+      expect(removeSection).toContain("$prop.NameEquals('secret')");
+      expect(removeSection).toContain("[System.Runtime.Serialization.Json.JsonReaderWriterFactory]::CreateJsonReader(");
+      expect(removeSection).toContain("[System.StringComparison]::Ordinal");
       expect(removeSection).toContain("-bxor");
 
       held = await tryAcquireWriterLock(dir, {
@@ -1565,6 +1571,16 @@ describe("writer.lock OS advisory lock", () => {
       // 2. Uppercase "SECRET" key must NOT match exact-case "secret"
       const hexSecret = "a".repeat(64);
       writeFileSync(instancePath, JSON.stringify({ SECRET: hexSecret }), { mode: 0o600 });
+      await held!.removeDiscovery(hexSecret);
+      expect(existsSync(instancePath)).toBe(true);
+
+      // 2b. Embedded NUL in key name ("secret\u0000") must NOT match exact ordinal "secret" (A1R7-15)
+      writeFileSync(instancePath, `{"secret\\u0000":"${hexSecret}"}\n`, { mode: 0o600 });
+      await held!.removeDiscovery(hexSecret);
+      expect(existsSync(instancePath)).toBe(true);
+
+      // 2c. Malformed JSON with unquoted property name must NOT match (A1R7-15)
+      writeFileSync(instancePath, `{secret:"${hexSecret}"}\n`, { mode: 0o600 });
       await held!.removeDiscovery(hexSecret);
       expect(existsSync(instancePath)).toBe(true);
 
@@ -1717,6 +1733,11 @@ describe("writer.lock OS advisory lock", () => {
       held = lockRes.handle;
 
       const helperPid = held.helperPid!;
+      // Suspend the helper before the first terminateLostHelper() attempt so closing
+      // stdin inside releaseChild() cannot let the helper exit on EOF before the
+      // contention assertion runs (A1R7-17).
+      process.kill(helperPid, "SIGSTOP");
+
       const origKill = ChildProcess.prototype.kill;
       let blockedOnce = false;
       const killSpy = vi.spyOn(ChildProcess.prototype, "kill").mockImplementation(function (
@@ -1734,10 +1755,11 @@ describe("writer.lock OS advisory lock", () => {
         // First attempt rejects with EPERM; handle MUST NOT permanently cache the rejected promise
         await expect(held.terminateLostHelper()).rejects.toThrow(/operation not permitted/i);
 
-        // Helper is still alive, so in-process lock map must NOT have been prematurely cleared
+        // Helper is still suspended & alive, so in-process and OS locks remain held
         expect(await tryAcquireWriterLock(dir, "premature-contender")).toBeNull();
 
-        // Retry succeeds, sends SIGKILL, awaits confirmed exit, and releases the lock
+        // Retry succeeds, sends SIGKILL (which terminates a SIGSTOP'd process),
+        // awaits confirmed exit, and releases the lock
         await held.terminateLostHelper();
         held = null;
 
@@ -1750,6 +1772,16 @@ describe("writer.lock OS advisory lock", () => {
         await successor.release();
       } finally {
         killSpy.mockRestore();
+        try {
+          process.kill(helperPid, "SIGCONT");
+        } catch {
+          // Helper already exited after SIGKILL
+        }
+        try {
+          process.kill(helperPid, "SIGKILL");
+        } catch {
+          // Helper already exited
+        }
       }
     }
   );

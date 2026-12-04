@@ -1,11 +1,23 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
-import { closeDb, getRawDb, initDb, initMigratedDb, migrateSqliteDb } from "../src/db.js";
+import {
+  closeDb,
+  getRawDb,
+  initDb,
+  initMigratedDb,
+  migrateSqliteDb,
+  normalizeSqliteTargetPath
+} from "../src/db.js";
+import {
+  closeDb as closeSqliteEntryDb,
+  initReadOnlyDb as initReadOnlyEntryDb,
+  initWritableDb as initWritableEntryDb
+} from "../src/db-sqlite.js";
 import {
   AbortableSQLiteMigrationAdapter,
   MigrationRunner,
@@ -438,4 +450,136 @@ describe("initMigratedDb", () => {
       expect(() => initDb(canonicalOther)).not.toThrow();
     }
   );
+
+  it("passes the reserved canonical path to migration and open across a mid-init chdir while preserving transient targets (A1R7-9)", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-chdir-canonical-")));
+    dirs.push(root);
+    const dirA = join(root, "dirA");
+    const dirB = join(root, "dirB");
+    mkdirSync(dirA, { recursive: true });
+    mkdirSync(dirB, { recursive: true });
+
+    const origCwd = process.cwd();
+    process.chdir(dirA);
+    try {
+      // Reserve relative "ledger.db" while cwd is dirA, then immediately chdir to dirB
+      // before async migration/open completes.
+      const pending = initMigratedDb("ledger.db");
+      process.chdir(dirB);
+      await pending;
+
+      const expectedCanonical = join(dirA, "ledger.db");
+      expect(getRawDb().name).toBe(expectedCanonical);
+      expect(existsSync(expectedCanonical)).toBe(true);
+      expect(hasFavorite(expectedCanonical)).toBe(true);
+      expect(existsSync(join(dirB, "ledger.db"))).toBe(false);
+
+      // Attempting to open dirB/ledger.db via relative "ledger.db" MUST reject as a different DB.
+      expect(() => initDb("ledger.db")).toThrow(/already open/i);
+      // Opening the canonical dirA/ledger.db succeeds as the same active DB.
+      expect(() => initDb(expectedCanonical)).not.toThrow();
+    } finally {
+      process.chdir(origCwd);
+    }
+
+    // Preserve "" and ":memory:" verbatim.
+    await closeDb();
+    await initMigratedDb("");
+    expect(getRawDb().name).toBe("");
+    await closeDb();
+    await initMigratedDb(":memory:");
+    expect(getRawDb().name).toBe(":memory:");
+  });
+
+  it("enforces shared pending-init reservation across db-sqlite entry points (initReadOnlyDb, initWritableDb, closeDb) (A1R7-10)", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-shared-reservation-")));
+    dirs.push(root);
+    const dbA = join(root, "a.sqlite3");
+    const dbB = join(root, "b.sqlite3");
+
+    // Pre-create dbB so initReadOnlyDb / initWritableDb would succeed if unguarded.
+    const seed = new Database(dbB);
+    seed.exec("CREATE TABLE probe (id INTEGER PRIMARY KEY)");
+    seed.close();
+
+    // Start async initMigratedDb(dbA) and race db-sqlite openers synchronously.
+    const pendingA = initMigratedDb(dbA);
+    expect(() => initReadOnlyEntryDb(dbB)).toThrow(/currently initializing/i);
+    expect(() => initWritableEntryDb(dbB)).toThrow(/currently initializing/i);
+
+    // Calling closeDb() from db-sqlite MUST cancel & await the pending initMigratedDb(dbA).
+    const closePromise = closeSqliteEntryDb();
+    await expect(pendingA).rejects.toThrow(/cancelled by closeDb/i);
+    await closePromise;
+
+    // After db-sqlite's closeDb() settles, no connection is installed and dbB can be opened cleanly.
+    initReadOnlyEntryDb(dbB);
+    expect(getRawDb().name).toBe(dbB);
+    await closeSqliteEntryDb();
+
+    initWritableEntryDb(dbB);
+    expect(getRawDb().name).toBe(dbB);
+  });
+
+  it("resolves Windows drive-relative paths against that drive's cwd instead of process.cwd() (A1R7-14)", () => {
+    const enoent = (): never => {
+      const err = new Error("ENOENT") as NodeJS.ErrnoException;
+      err.code = "ENOENT";
+      throw err;
+    };
+    const resolveCalls: string[] = [];
+    const fakeWin32Api = {
+      dirname: win32.dirname,
+      isAbsolute: win32.isAbsolute,
+      join: win32.join,
+      parse: win32.parse,
+      resolve: (...segments: string[]) => {
+        resolveCalls.push(segments.join("|"));
+        if (segments.length === 1 && segments[0] === "C:.") {
+          return "C:\\drive-c\\work";
+        }
+        if (segments.length === 1 && segments[0] === "E:.") {
+          return "E:\\drive-e\\base";
+        }
+        return win32.resolve(...segments);
+      }
+    };
+
+    const resolvedNew = normalizeSqliteTargetPath("C:sub\\ledger.db", {
+      platform: "win32",
+      pathApi: fakeWin32Api,
+      cwd: () => "D:\\other-drive\\cwd",
+      realpath: enoent,
+      lstat: enoent
+    });
+    expect(resolvedNew).toBe("C:\\drive-c\\work\\sub\\ledger.db");
+    expect(resolvedNew).not.toContain("other-drive");
+    expect(resolvedNew).not.toContain("C:sub");
+    expect(resolveCalls).toContain("C:.");
+
+    const resolvedParent = normalizeSqliteTargetPath("C:..\\sibling\\ledger.db", {
+      platform: "win32",
+      pathApi: fakeWin32Api,
+      cwd: () => "D:\\other-drive\\cwd",
+      realpath: enoent,
+      lstat: enoent
+    });
+    expect(resolvedParent).toBe("C:\\drive-c\\sibling\\ledger.db");
+
+    // Drive-relative symlink target also resolves against its target drive's cwd.
+    const resolvedViaLink = normalizeSqliteTargetPath("C:alias\\ledger.db", {
+      platform: "win32",
+      pathApi: fakeWin32Api,
+      cwd: () => "D:\\other-drive\\cwd",
+      realpath: enoent,
+      lstat: (p) => {
+        if (p === "C:\\drive-c\\work\\alias") {
+          return { isSymbolicLink: () => true };
+        }
+        return enoent();
+      },
+      readlink: () => "E:linked"
+    });
+    expect(resolvedViaLink).toBe("E:\\drive-e\\base\\linked\\ledger.db");
+  });
 });

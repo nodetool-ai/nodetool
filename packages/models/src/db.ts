@@ -7,7 +7,7 @@
 
 import Database from "better-sqlite3";
 import { lstatSync, mkdirSync, readlinkSync, realpathSync, type Stats } from "node:fs";
-import { dirname, isAbsolute, join, parse, resolve } from "node:path";
+import path, { dirname } from "node:path";
 import {
   drizzle as drizzleSqlite,
   type BetterSQLite3Database
@@ -23,17 +23,20 @@ import {
   applySqliteBaseline,
   SQLITE_BASELINE_VERSION
 } from "./migrations/sqlite-baseline.js";
-import { dbState } from "./db-runtime.js";
+import {
+  closeActiveConnectionOnly,
+  dbState,
+  type PendingSqliteInitReservation
+} from "./db-runtime.js";
 
 export {
   TABLE_COLUMNS,
   getCreateSchemaSql
 } from "./migrations/sqlite-baseline.js";
 
-import { closeDb as closeRuntimeDb } from "./db-sqlite.js";
-
 export {
   allowLegacyProjectWritesForTests,
+  closeDb,
   executeRaw,
   forUpdate,
   getDatabase,
@@ -82,14 +85,7 @@ function ensureDbDirExists(dbPath: string): void {
 
 const activeSqliteDbPaths = new WeakMap<Database.Database, string>();
 const MAX_SYMLINK_HOPS = 40;
-
-interface PendingSqliteInitReservation {
-  readonly targetPath: string;
-  promise: Promise<void>;
-  aborted: boolean;
-}
-
-let pendingSqliteInit: PendingSqliteInitReservation | null = null;
+const WINDOWS_DRIVE_RELATIVE_RE = /^[A-Za-z]:(?![\\/])/;
 
 function isFsErrnoCode(err: unknown, ...codes: string[]): boolean {
   const code = (err as NodeJS.ErrnoException | null)?.code;
@@ -102,52 +98,85 @@ function realpathNativeSync(targetPath: string): string {
     : realpathSync(targetPath);
 }
 
-function splitPathSegments(relativePart: string): string[] {
-  const raw =
-    process.platform === "win32"
-      ? relativePart.split(/[\\/]+/)
-      : relativePart.split(/\/+/);
+function splitPathSegments(relativePart: string, isWin32: boolean): string[] {
+  const raw = isWin32
+    ? relativePart.split(/[\\/]+/)
+    : relativePart.split(/\/+/);
   return raw.filter((segment) => segment.length > 0);
+}
+
+export interface NormalizeSqlitePathDeps {
+  readonly platform?: NodeJS.Platform;
+  readonly pathApi?: Pick<
+    typeof path,
+    "dirname" | "isAbsolute" | "join" | "parse" | "resolve"
+  >;
+  readonly cwd?: () => string;
+  readonly realpath?: (targetPath: string) => string;
+  readonly lstat?: (targetPath: string) => Pick<Stats, "isSymbolicLink">;
+  readonly readlink?: (targetPath: string) => string;
 }
 
 /**
  * Compute canonical SQLite file identity in filesystem order without
- * pre-collapsing `symlink/..` lexically (`A1R6-7`), while preserving
- * transient `:memory:` and `""` targets verbatim.
+ * pre-collapsing `symlink/..` lexically (`A1R6-7`), resolving Windows
+ * drive-relative paths (`C:sub\ledger.db`) against that drive's cwd
+ * (`A1R7-14`), while preserving transient `:memory:` and `""` targets verbatim.
  */
-function normalizeSqliteTargetPath(dbPath: string): string {
+export function normalizeSqliteTargetPath(
+  dbPath: string,
+  deps?: NormalizeSqlitePathDeps
+): string {
   if (dbPath === ":memory:" || dbPath === "") {
     return dbPath;
   }
 
+  const platform = deps?.platform ?? process.platform;
+  const isWin32 = platform === "win32";
+  const pathApi = deps?.pathApi ?? (isWin32 ? path.win32 : path);
+  const getCwd = deps?.cwd ?? (() => process.cwd());
+  const realpathFn = deps?.realpath ?? realpathNativeSync;
+  const lstatFn = deps?.lstat ?? lstatSync;
+  const readlinkFn = deps?.readlink ?? readlinkSync;
+
   try {
-    return realpathNativeSync(dbPath);
+    return realpathFn(dbPath);
   } catch (err) {
     if (!isFsErrnoCode(err, "ENOENT", "ENOTDIR")) {
       throw err;
     }
   }
 
+  const resolveDriveBase = (drivePrefix: string): string => {
+    const driveCwd = pathApi.resolve(`${drivePrefix}.`);
+    try {
+      return realpathFn(driveCwd);
+    } catch {
+      return driveCwd;
+    }
+  };
+
   let resolved: string;
   const queue: string[] = [];
-  if (isAbsolute(dbPath)) {
-    const parsed = parse(dbPath);
-    if (
-      process.platform === "win32" &&
-      (parsed.root === "\\" || parsed.root === "/")
-    ) {
-      resolved = parse(resolve(dbPath)).root;
+  if (pathApi.isAbsolute(dbPath)) {
+    const parsed = pathApi.parse(dbPath);
+    if (isWin32 && (parsed.root === "\\" || parsed.root === "/")) {
+      resolved = pathApi.parse(pathApi.resolve(dbPath)).root;
     } else {
       resolved = parsed.root;
     }
-    queue.push(...splitPathSegments(dbPath.slice(parsed.root.length)));
+    queue.push(...splitPathSegments(dbPath.slice(parsed.root.length), isWin32));
+  } else if (isWin32 && WINDOWS_DRIVE_RELATIVE_RE.test(dbPath)) {
+    resolved = resolveDriveBase(dbPath.slice(0, 2));
+    queue.push(...splitPathSegments(dbPath.slice(2), isWin32));
   } else {
+    const cwd = getCwd();
     try {
-      resolved = realpathNativeSync(process.cwd());
+      resolved = realpathFn(cwd);
     } catch {
-      resolved = process.cwd();
+      resolved = cwd;
     }
-    queue.push(...splitPathSegments(dbPath));
+    queue.push(...splitPathSegments(dbPath, isWin32));
   }
 
   let hops = 0;
@@ -155,14 +184,14 @@ function normalizeSqliteTargetPath(dbPath: string): string {
     const segment = queue.shift()!;
     if (segment === "." || segment === "") continue;
     if (segment === "..") {
-      resolved = dirname(resolved);
+      resolved = pathApi.dirname(resolved);
       continue;
     }
 
-    const next = join(resolved, segment);
-    let st: Stats | null = null;
+    const next = pathApi.join(resolved, segment);
+    let st: Pick<Stats, "isSymbolicLink"> | null = null;
     try {
-      st = lstatSync(next);
+      st = lstatFn(next);
     } catch (err) {
       if (isFsErrnoCode(err, "ENOENT", "ENOTDIR")) {
         resolved = next;
@@ -180,26 +209,28 @@ function normalizeSqliteTargetPath(dbPath: string): string {
         loopErr.code = "ELOOP";
         throw loopErr;
       }
-      const linkTarget = readlinkSync(next);
-      if (isAbsolute(linkTarget)) {
-        const linkParsed = parse(linkTarget);
-        if (
-          process.platform === "win32" &&
-          (linkParsed.root === "\\" || linkParsed.root === "/")
-        ) {
-          resolved = parse(resolved).root;
+      const linkTarget = readlinkFn(next);
+      if (pathApi.isAbsolute(linkTarget)) {
+        const linkParsed = pathApi.parse(linkTarget);
+        if (isWin32 && (linkParsed.root === "\\" || linkParsed.root === "/")) {
+          resolved = pathApi.parse(resolved).root;
         } else {
           resolved = linkParsed.root;
         }
-        queue.unshift(...splitPathSegments(linkTarget.slice(linkParsed.root.length)));
+        queue.unshift(
+          ...splitPathSegments(linkTarget.slice(linkParsed.root.length), isWin32)
+        );
+      } else if (isWin32 && WINDOWS_DRIVE_RELATIVE_RE.test(linkTarget)) {
+        resolved = resolveDriveBase(linkTarget.slice(0, 2));
+        queue.unshift(...splitPathSegments(linkTarget.slice(2), isWin32));
       } else {
-        queue.unshift(...splitPathSegments(linkTarget));
+        queue.unshift(...splitPathSegments(linkTarget, isWin32));
       }
       continue;
     }
 
     try {
-      resolved = realpathNativeSync(next);
+      resolved = realpathFn(next);
     } catch {
       resolved = next;
     }
@@ -216,6 +247,9 @@ function getActiveSqliteDbPath(): string | null {
   if (recorded !== undefined) {
     return recorded;
   }
+  if (dbState.activeSqlitePath !== null) {
+    return normalizeSqliteTargetPath(dbState.activeSqlitePath);
+  }
   return normalizeSqliteTargetPath(dbState.sqlite.name);
 }
 
@@ -229,15 +263,16 @@ function assertCompatibleActiveSqliteTarget(
       "A PostgreSQL connection is already active. Call closeDb() before switching to SQLite."
     );
   }
-  if (pendingSqliteInit !== null && pendingSqliteInit !== ownerReservation) {
-    if (pendingSqliteInit.targetPath !== normalizedRequested) {
+  const pending = dbState.pendingSqliteInit;
+  if (pending !== null && pending !== ownerReservation) {
+    if (pending.targetPath !== normalizedRequested) {
       throw new Error(
-        `A SQLite database ("${pendingSqliteInit.targetPath}") is currently initializing. Call closeDb() before opening "${requestedPath}".`
+        `A SQLite database ("${pending.targetPath}") is currently initializing. Call closeDb() before opening "${requestedPath}".`
       );
     }
     if (ownerReservation === undefined) {
       throw new Error(
-        `SQLite database ("${pendingSqliteInit.targetPath}") is currently initializing asynchronously via initMigratedDb(). Await it or call closeDb() first.`
+        `SQLite database ("${pending.targetPath}") is currently initializing asynchronously via initMigratedDb(). Await it or call closeDb() first.`
       );
     }
   }
@@ -253,15 +288,19 @@ function assertCompatibleActiveSqliteTarget(
 }
 
 function openSqliteDbInternal(
-  dbPath: string,
+  requestedPath: string,
   normalizedRequested: string,
   ownerReservation?: PendingSqliteInitReservation
 ): BetterSQLite3Database<typeof schema> {
-  assertCompatibleActiveSqliteTarget(dbPath, normalizedRequested, ownerReservation);
+  assertCompatibleActiveSqliteTarget(
+    requestedPath,
+    normalizedRequested,
+    ownerReservation
+  );
   dbState.allowLegacyProjectWritesForTests = false;
   if (dbState.connection?.dialect === "sqlite") return dbState.connection.db;
   ensureDbDirExists(normalizedRequested);
-  const sqlite = new Database(dbPath);
+  const sqlite = new Database(normalizedRequested);
   sqlite.pragma("journal_mode = WAL");
   sqlite.pragma("busy_timeout = 30000");
   sqlite.pragma("synchronous = NORMAL");
@@ -271,32 +310,17 @@ function openSqliteDbInternal(
     sqlite.close();
     throw error;
   }
-  activeSqliteDbPaths.set(sqlite, normalizeSqliteTargetPath(dbPath));
+  const canonicalOpenPath =
+    normalizedRequested === ":memory:" || normalizedRequested === ""
+      ? normalizedRequested
+      : normalizeSqliteTargetPath(normalizedRequested);
+  activeSqliteDbPaths.set(sqlite, canonicalOpenPath);
+  dbState.activeSqlitePath = canonicalOpenPath;
   dbState.sqlite = sqlite;
   const db = drizzleSqlite(sqlite, { schema });
   dbState.connection = { dialect: "sqlite", db, schema };
 
   return db;
-}
-
-/**
- * Close the active database connection and coordinate release of any in-flight
- * `initMigratedDb()` target reservation (`A1R6-6`).
- */
-export async function closeDb(): Promise<void> {
-  const pending = pendingSqliteInit;
-  if (pending) {
-    pending.aborted = true;
-    try {
-      await pending.promise;
-    } catch {
-      // Ignore errors from the cancelled initialization.
-    }
-    if (pendingSqliteInit === pending) {
-      pendingSqliteInit = null;
-    }
-  }
-  await closeRuntimeDb();
 }
 
 /**
@@ -315,9 +339,9 @@ export function initDb(dbPath: string): BetterSQLite3Database<typeof schema> {
 export function initTestDb(
   options: { strictProjects?: boolean } = {}
 ): BetterSQLite3Database<typeof schema> {
-  if (pendingSqliteInit) {
-    pendingSqliteInit.aborted = true;
-    pendingSqliteInit = null;
+  if (dbState.pendingSqliteInit) {
+    dbState.pendingSqliteInit.aborted = true;
+    dbState.pendingSqliteInit = null;
   }
   dbState.allowLegacyProjectWritesForTests = options.strictProjects !== true;
   if (dbState.sqlite) {
@@ -336,6 +360,7 @@ export function initTestDb(
     throw error;
   }
   activeSqliteDbPaths.set(sqlite, ":memory:");
+  dbState.activeSqlitePath = ":memory:";
   dbState.sqlite = sqlite;
   const db = drizzleSqlite(sqlite, { schema });
   dbState.connection = { dialect: "sqlite", db, schema };
@@ -356,18 +381,22 @@ export { migrateSqliteDb };
  * first and runs migrations directly on it so post-baseline migrations are not
  * discarded when a temporary handle closes (`A1R4-4`).
  *
- * Reserves the canonical target synchronously before awaiting migration and
- * rejects if a different database target is active or initializing until
- * `closeDb()` completes (`A1R5-3`, `A1R6-6`, `A1R6-7`).
+ * Reserves the canonical target synchronously in shared `dbState` before
+ * awaiting migration, passes that canonical target to both migration and the
+ * retained open (`A1R7-9`, `A1R7-10`), and rejects if a different database
+ * target is active or initializing until `closeDb()` completes.
  */
 export async function initMigratedDb(dbPath: string): Promise<void> {
   const normalizedTarget = normalizeSqliteTargetPath(dbPath);
-  if (pendingSqliteInit !== null) {
-    if (pendingSqliteInit.targetPath === normalizedTarget && !pendingSqliteInit.aborted) {
-      return pendingSqliteInit.promise;
+  if (dbState.pendingSqliteInit !== null) {
+    if (
+      dbState.pendingSqliteInit.targetPath === normalizedTarget &&
+      !dbState.pendingSqliteInit.aborted
+    ) {
+      return dbState.pendingSqliteInit.promise;
     }
     throw new Error(
-      `A SQLite database ("${pendingSqliteInit.targetPath}") is currently initializing. Call closeDb() before opening "${dbPath}".`
+      `A SQLite database ("${dbState.pendingSqliteInit.targetPath}") is currently initializing. Call closeDb() before opening "${dbPath}".`
     );
   }
   assertCompatibleActiveSqliteTarget(dbPath, normalizedTarget);
@@ -377,28 +406,32 @@ export async function initMigratedDb(dbPath: string): Promise<void> {
     promise: Promise.resolve(),
     aborted: false
   };
-  pendingSqliteInit = reservation;
+  dbState.pendingSqliteInit = reservation;
 
   const run = (async () => {
     try {
-      if (dbPath === ":memory:" || dbPath === "") {
-        openSqliteDbInternal(dbPath, normalizedTarget, reservation);
+      if (normalizedTarget === ":memory:" || normalizedTarget === "") {
+        openSqliteDbInternal(normalizedTarget, normalizedTarget, reservation);
         const runner = new MigrationRunner(new SQLiteMigrationAdapter(dbState.sqlite!));
         await runner.migrate();
         if (reservation.aborted) {
-          await closeRuntimeDb();
-          throw new Error(`SQLite database initialization for "${dbPath}" was cancelled by closeDb().`);
+          await closeActiveConnectionOnly();
+          throw new Error(
+            `SQLite database initialization for "${dbPath}" was cancelled by closeDb().`
+          );
         }
         return;
       }
-      await migrateSqliteDb(dbPath);
+      await migrateSqliteDb(normalizedTarget);
       if (reservation.aborted) {
-        throw new Error(`SQLite database initialization for "${dbPath}" was cancelled by closeDb().`);
+        throw new Error(
+          `SQLite database initialization for "${dbPath}" was cancelled by closeDb().`
+        );
       }
-      openSqliteDbInternal(dbPath, normalizedTarget, reservation);
+      openSqliteDbInternal(normalizedTarget, normalizedTarget, reservation);
     } finally {
-      if (pendingSqliteInit === reservation) {
-        pendingSqliteInit = null;
+      if (dbState.pendingSqliteInit === reservation) {
+        dbState.pendingSqliteInit = null;
       }
     }
   })();

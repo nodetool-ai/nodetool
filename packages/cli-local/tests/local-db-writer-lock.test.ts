@@ -350,4 +350,170 @@ describe("local-db writer.lock protection (FD-5)", () => {
     },
     30_000
   );
+
+  it(
+    "preserves both migration failure and writer.lock release EPERM via shared teardown and retains lock handle for retry (A1R7-6)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-a1r7-6-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "setup-fail.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const modelsMod = await import("@nodetool-ai/models");
+
+      let releaseCalls = 0;
+      let blockRelease = true;
+      const fakeHandle: WriterLockHandle = {
+        lockPath: join(dbDir, "writer.lock"),
+        isLost: false,
+        isAliveSync: () => true,
+        verifyAlive: async () => true,
+        ping: async () => true,
+        publishDiscovery: async () => undefined,
+        removeDiscovery: async () => undefined,
+        terminateLostHelper: async () => {
+          releaseCalls += 1;
+          if (blockRelease) {
+            throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+          }
+        },
+        release: async () => {
+          releaseCalls += 1;
+          if (blockRelease) {
+            throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+          }
+        }
+      };
+
+      vi.spyOn(lockMod, "tryAcquireWriterLockDetailed").mockResolvedValueOnce({
+        status: "locked",
+        handle: fakeHandle
+      });
+      vi.spyOn(modelsMod, "runGuardedSqliteMigration").mockRejectedValueOnce(
+        new Error("migration syntax exploded")
+      );
+
+      const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+
+      let caught: unknown;
+      try {
+        await setupLocalDb({ unlockSecrets: false });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(AggregateError);
+      const agg = caught as AggregateError;
+      expect(agg.message).toMatch(/migration syntax exploded/i);
+      expect(agg.message).toMatch(/operation not permitted/i);
+      expect(agg.errors).toHaveLength(2);
+      expect(releaseCalls).toBe(1);
+
+      // Handle is STILL retained in local-db state so closeLocalDb() retries and still propagates EPERM
+      await expect(closeLocalDb()).rejects.toThrow(/operation not permitted/i);
+      expect(releaseCalls).toBe(2);
+
+      // Once unblocked, retry succeeds cleanly
+      blockRelease = false;
+      await closeLocalDb();
+      expect(releaseCalls).toBe(3);
+
+      // Subsequent closeLocalDb() is a no-op because handle was cleared after confirmed exit
+      await closeLocalDb();
+      expect(releaseCalls).toBe(3);
+    }
+  );
+
+  it(
+    "cancels in-flight setupLocalDb on closeLocalDb, joins pending lock acquisition, forbids SQLite open, and releases late handle before either resolves (A1R7-8)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-a1r7-8-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "late-acquire.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const modelsMod = await import("@nodetool-ai/models");
+
+      const events: string[] = [];
+      let resolveAcquire!: (res: { status: "locked"; handle: WriterLockHandle }) => void;
+      let acquireStartedResolve!: () => void;
+      const acquireStarted = new Promise<void>((res) => {
+        acquireStartedResolve = res;
+      });
+
+      const lateHandle: WriterLockHandle = {
+        lockPath: join(dbDir, "writer.lock"),
+        isLost: false,
+        isAliveSync: () => true,
+        verifyAlive: async () => true,
+        ping: async () => true,
+        publishDiscovery: async () => undefined,
+        removeDiscovery: async () => undefined,
+        terminateLostHelper: async () => {
+          events.push("handle.terminate");
+        },
+        release: async () => {
+          events.push("handle.release:start");
+          await new Promise((r) => setTimeout(r, 20));
+          events.push("handle.release:done");
+        }
+      };
+
+      vi.spyOn(lockMod, "tryAcquireWriterLockDetailed").mockImplementationOnce(() => {
+        events.push("acquire:start");
+        acquireStartedResolve();
+        return new Promise((res) => {
+          resolveAcquire = res;
+        });
+      });
+      const migrateSpy = vi.spyOn(modelsMod, "runGuardedSqliteMigration");
+      const initDbSpy = vi.spyOn(modelsMod, "initDb");
+
+      const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+
+      // Start setupLocalDb() — pauses inside tryAcquireWriterLockDetailed()
+      const setupPromise = setupLocalDb({ unlockSecrets: false }).then(
+        () => {
+          events.push("setup:resolved");
+        },
+        (err) => {
+          events.push("setup:rejected");
+          throw err;
+        }
+      );
+      await acquireStarted;
+
+      // Call closeLocalDb() while acquisition is still pending
+      let closeResolved = false;
+      const closePromise = closeLocalDb().then(() => {
+        closeResolved = true;
+        events.push("close:resolved");
+      });
+
+      await new Promise((r) => setTimeout(r, 20));
+      // Teardown MUST NOT resolve while acquisition is still pending
+      expect(closeResolved).toBe(false);
+
+      // Now acquisition completes with a late lock handle
+      events.push("acquire:resolve");
+      resolveAcquire({ status: "locked", handle: lateHandle });
+
+      await expect(setupPromise).rejects.toThrow(/cancelled/i);
+      await closePromise;
+
+      expect(migrateSpy).not.toHaveBeenCalled();
+      expect(initDbSpy).not.toHaveBeenCalled();
+      expect(events.indexOf("handle.release:done")).toBeGreaterThan(-1);
+      expect(events.indexOf("handle.release:done")).toBeLessThan(events.indexOf("close:resolved"));
+      expect(events.indexOf("handle.release:done")).toBeLessThan(events.indexOf("setup:rejected"));
+    }
+  );
 });

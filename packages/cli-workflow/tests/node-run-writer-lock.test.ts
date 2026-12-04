@@ -237,4 +237,84 @@ describe("nodetool node run writer.lock enforcement (A1R4-4)", () => {
     expect(afterLock).not.toBeNull();
     await afterLock?.release();
   }, 30_000);
+
+  it("propagates closeLocalDb() EPERM and gates process.exit() in both `node run` and `validate` (A1R7-7)", async () => {
+    const localDbMod = await import("@nodetool-ai/cli-local/local-db");
+    vi.spyOn(localDbMod, "setupLocalDb").mockResolvedValue(undefined);
+    const eperm = Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+    const closeSpy = vi.spyOn(localDbMod, "closeLocalDb").mockRejectedValue(eperm);
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation((() => undefined) as never);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    // 1. `node run` must NOT swallow EPERM or call process.exit()
+    mockRunSingleNode.mockResolvedValueOnce({
+      ok: true,
+      title: "Join",
+      durationMs: 1,
+      chunks: []
+    });
+    const { registerNodeCommands } = await import("../src/commands/node.js");
+    const nodeProgram = new Command();
+    nodeProgram.exitOverride();
+    registerNodeCommands(nodeProgram);
+    await expect(
+      nodeProgram.parseAsync(["node", "nodetool", "node", "run", "nodetool.text.Join", "--props", "{}"])
+    ).rejects.toThrow(/operation not permitted/i);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(exitSpy).not.toHaveBeenCalled();
+
+    // 2. `validate` (with DB lookup) must NOT swallow EPERM or call process.exit()
+    closeSpy.mockClear();
+    const validateExecMod = await import("@nodetool-ai/cli-execution/validate/index");
+    vi.spyOn(validateExecMod, "runValidate").mockImplementationOnce(async (ref, hooks) => {
+      await hooks?.loadFromDb?.(ref);
+      return {
+        target: { kind: "db", ref },
+        report: {
+          ok: true,
+          issues: [],
+          counts: { errors: 0, warnings: 0, info: 0 }
+        }
+      } as Awaited<ReturnType<typeof validateExecMod.runValidate>>;
+    });
+    const modelsMod = await import("@nodetool-ai/models");
+    vi.spyOn(modelsMod.Workflow, "get").mockResolvedValueOnce(null);
+
+    const { registerValidateCommand } = await import("../src/commands/validate.js");
+    const validateProgram = new Command();
+    validateProgram.exitOverride();
+    registerValidateCommand(validateProgram);
+    await expect(
+      validateProgram.parseAsync(["node", "nodetool", "validate", "wf-db-id"])
+    ).rejects.toThrow(/operation not permitted/i);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(exitSpy).not.toHaveBeenCalled();
+
+    // 3. When closeLocalDb() succeeds, process.exit(0) IS called strictly AFTER cleanup
+    const order: string[] = [];
+    closeSpy.mockReset();
+    closeSpy.mockImplementation(async () => {
+      order.push("closeLocalDb");
+    });
+    exitSpy.mockImplementation(((code?: number) => {
+      order.push(`exit:${code}`);
+    }) as never);
+    vi.spyOn(validateExecMod, "runValidate").mockImplementationOnce(async (ref, hooks) => {
+      await hooks?.loadFromDb?.(ref);
+      return {
+        target: { kind: "db", ref },
+        report: {
+          ok: true,
+          issues: [],
+          counts: { errors: 0, warnings: 0, info: 0 }
+        }
+      } as Awaited<ReturnType<typeof validateExecMod.runValidate>>;
+    });
+    vi.spyOn(modelsMod.Workflow, "get").mockResolvedValueOnce(null);
+
+    await validateProgram.parseAsync(["node", "nodetool", "validate", "wf-db-id"]);
+    expect(order).toEqual(["closeLocalDb", "exit:0"]);
+  });
 });

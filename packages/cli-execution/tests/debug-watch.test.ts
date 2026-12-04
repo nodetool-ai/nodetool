@@ -89,4 +89,61 @@ describe("runWatchLoop", () => {
       "closeLocalDb"
     ]);
   });
+
+  it("keeps an idempotent SIGINT handler installed through active run draining so a second Ctrl-C is absorbed (A1R7-16)", async () => {
+    let triggerChange: (() => void) | null = null;
+    let resolveActiveRun!: () => void;
+    let activeRunStartedResolve!: () => void;
+    const activeRunStarted = new Promise<void>((res) => {
+      activeRunStartedResolve = res;
+    });
+
+    const logs: string[] = [];
+    const baselineListeners = process.listenerCount("SIGINT");
+
+    const loopPromise = runWatchLoop({
+      file: "/tmp/workflow.json",
+      first: { ok: true },
+      debounceMs: 5,
+      watchFile: (_path, onChange) => {
+        triggerChange = onChange;
+        return { close: () => undefined };
+      },
+      run: async () => {
+        activeRunStartedResolve();
+        await new Promise<void>((res) => {
+          resolveActiveRun = res;
+        });
+        return { ok: true };
+      },
+      snapshot: (r) => ({
+        ok: r.ok,
+        status: r.ok ? "completed" : "failed",
+        issues: [],
+        tokens: null,
+        cost: null
+      }),
+      log: (line) => logs.push(line)
+    });
+
+    expect(process.listenerCount("SIGINT")).toBe(baselineListeners + 1);
+    triggerChange!();
+    await activeRunStarted;
+
+    // First SIGINT stops watching, but listener MUST remain installed while active run drains
+    process.emit("SIGINT");
+    await new Promise((r) => setTimeout(r, 15));
+    expect(process.listenerCount("SIGINT")).toBe(baselineListeners + 1);
+
+    // Second SIGINT while draining is absorbed idempotently without duplicate stop logs
+    process.emit("SIGINT");
+    await new Promise((r) => setTimeout(r, 15));
+    expect(process.listenerCount("SIGINT")).toBe(baselineListeners + 1);
+    expect(logs.filter((l) => l.includes("Stopped watching"))).toHaveLength(1);
+
+    // Once active run finishes, loop resolves and removes its SIGINT handler
+    resolveActiveRun();
+    await loopPromise;
+    expect(process.listenerCount("SIGINT")).toBe(baselineListeners);
+  });
 });

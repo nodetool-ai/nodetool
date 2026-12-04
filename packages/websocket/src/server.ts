@@ -313,6 +313,7 @@ export type ServerTeardownState =
   | "tearing_down"
   | "awaiting_indexer_exit"
   | "awaiting_discovery_cleanup"
+  | "awaiting_writer_lock_release"
   | "completed";
 
 export interface StopBackgroundWorkOptions {
@@ -321,6 +322,12 @@ export interface StopBackgroundWorkOptions {
    * without persisting catch-up cursors to SQLite (`A1R6-1`).
    */
   readonly persistCursors: boolean;
+  /**
+   * Live predicate reflecting current ownership/cursor-persistence state so
+   * lock loss arriving mid-teardown immediately revokes cursor persistence
+   * even when normal teardown started with `persistCursors: true` (`A1R7-5`).
+   */
+  readonly shouldPersistCursors: () => boolean;
 }
 
 export interface ServerTeardownCoordinatorDeps {
@@ -388,6 +395,7 @@ export function createServerTeardownCoordinator(
   let pendingExitCode: number | null = null;
   let exitRequested = false;
   let backgroundWorkPromise: Promise<void> | null = null;
+  let cursorPersistenceRevoked = false;
   let parentDbClosePromise: Promise<void> | null = null;
   let indexerStopped = false;
   let activeIndexerStopPromise: Promise<void> | null = null;
@@ -435,7 +443,10 @@ export function createServerTeardownCoordinator(
         !deps.isSearchIndexerRunning()
       ) {
         void run().catch(() => undefined);
-      } else if (state === "awaiting_discovery_cleanup") {
+      } else if (
+        state === "awaiting_discovery_cleanup" ||
+        state === "awaiting_writer_lock_release"
+      ) {
         void run().catch(() => undefined);
       }
     }, retryIntervalMs);
@@ -512,9 +523,18 @@ export function createServerTeardownCoordinator(
   };
 
   const initiateBackgroundWorkOnce = (persistCursors: boolean): Promise<void> => {
+    if (!persistCursors) {
+      cursorPersistenceRevoked = true;
+    }
     if (!backgroundWorkPromise) {
+      const shouldPersist = (): boolean => !cursorPersistenceRevoked;
       backgroundWorkPromise = Promise.resolve()
-        .then(() => deps.stopBackgroundWork?.({ persistCursors }))
+        .then(() =>
+          deps.stopBackgroundWork?.({
+            persistCursors: shouldPersist(),
+            shouldPersistCursors: shouldPersist
+          })
+        )
         .catch((err) => {
           deps.onError?.("stopBackgroundWork", err);
         });
@@ -532,6 +552,9 @@ export function createServerTeardownCoordinator(
     }
 
     const isLockLost = options.lockLost === true;
+    if (isLockLost) {
+      cursorPersistenceRevoked = true;
+    }
     deps.markShuttingDown();
 
     // A1R6-1: On `writer.lock` loss, initiate `closeParentDb()` AND
@@ -609,8 +632,18 @@ export function createServerTeardownCoordinator(
         throw err;
       }
 
+      // A1R7-1: Retain keepalive and refuse to mark teardown complete or permit
+      // exit if releasing/terminating the `writer.lock` helper fails (e.g. EPERM).
+      try {
+        await deps.releaseWriterLock();
+      } catch (err) {
+        deps.onError?.("releaseWriterLock", err);
+        state = "awaiting_writer_lock_release";
+        ensureKeepAlive();
+        throw err;
+      }
+
       clearHoldResources();
-      await deps.releaseWriterLock();
       deps.onComplete?.();
       state = "completed";
       resolveCompleted();
@@ -719,12 +752,12 @@ const startupT0 = performance.now();
  * close it (docs/media-generation-tracking-design.md § 6.3).
  */
 const PROCESS_STARTED_AT = new Date().toISOString();
-let stopGenerationReconcileWorker: (() => void) | null = null;
-let stopErrorTraceMaintenance: (() => void) | null = null;
-let stopPlacementSweeper: (() => void) | null = null;
+const registeredStartupDisposers = new Set<() => void>();
 let searchIndexer: SearchIndexerSupervisor | null = null;
 let searchIndexerStopPromise: Promise<void> | null = null;
 let closeDbPromise: Promise<void> | null = null;
+let pendingPostgresOpen: Promise<void> | null = null;
+let pendingWriterLockAcquire: Promise<WriterLockHandle | null> | null = null;
 let resolvedSqliteDbPath: string | null = null;
 let sqliteIsTransient = false;
 let activeMigrationAbort: AbortController | null = null;
@@ -735,17 +768,77 @@ let lostWriterLockControl: WriterLockLossControl | null = null;
 let writerLockLost = false;
 let dbOpened = false;
 let shuttingDown = false;
+const isEsrchError = (err: unknown): boolean =>
+  (err as NodeJS.ErrnoException | null)?.code === "ESRCH";
+const isTeardownActive = (): boolean =>
+  shuttingDown || writerLockLost || teardown.getState() !== "idle";
+const registerStartupStopHandle = (stop: () => void, label: string): (() => void) => {
+  if (isTeardownActive()) {
+    try {
+      stop();
+    } catch {
+      // ignore disposal errors on late registration
+    }
+    throw new Error(`Server shutting down while registering ${label}`);
+  }
+  registeredStartupDisposers.add(stop);
+  return stop;
+};
+const registerStartupTimer = <
+  T extends ReturnType<typeof setTimeout> | ReturnType<typeof setInterval>
+>(
+  timer: T,
+  clearFn: (handle: T) => void,
+  label: string
+): T => {
+  if (isTeardownActive()) {
+    clearFn(timer);
+    throw new Error(`Server shutting down while registering ${label}`);
+  }
+  registeredStartupDisposers.add(() => clearFn(timer));
+  return timer;
+};
 const releaseWriterLock = async (): Promise<void> => {
+  // A1R7-3: Await any in-flight startup writer-lock acquisition so a
+  // late-arriving handle is captured and released before teardown completes.
+  if (pendingWriterLockAcquire) {
+    const lateHandle = await pendingWriterLockAcquire.catch(() => null);
+    if (lateHandle && !writerLock) {
+      writerLock = lateHandle;
+    }
+  }
+  // A1R7-1: Retain `lostWriterLockControl` and `writerLock` until confirmed
+  // helper exit or `ESRCH`; propagate non-`ESRCH` errors (e.g. `EPERM`) so the
+  // coordinator retries under its keepalive instead of marking complete early.
   const control = lostWriterLockControl;
-  lostWriterLockControl = null;
   const lock = writerLock;
-  writerLock = null;
   if (control) {
-    await control.terminateLostHelper().catch(() => undefined);
+    try {
+      await control.terminateLostHelper();
+    } catch (err) {
+      if (!isEsrchError(err)) {
+        throw err;
+      }
+    }
+    if (lostWriterLockControl === control) {
+      lostWriterLockControl = null;
+    }
+    if (writerLock === lock) {
+      writerLock = null;
+    }
     return;
   }
   if (lock) {
-    await lock.release().catch(() => undefined);
+    try {
+      await lock.release();
+    } catch (err) {
+      if (!isEsrchError(err)) {
+        throw err;
+      }
+    }
+    if (writerLock === lock) {
+      writerLock = null;
+    }
   }
 };
 const assertWriterLockHealthy = (stage: string): void => {
@@ -789,6 +882,25 @@ const abortActiveMigration = (reason: string): void => {
 };
 const closeParentDb = (): Promise<void> => {
   if (closeDbPromise) return closeDbPromise;
+  // A1R7-3: If a PostgreSQL connection open is still in flight, await it and
+  // close the resulting pool before teardown finishes.
+  if (pendingPostgresOpen) {
+    const pending = pendingPostgresOpen;
+    const closing = pending
+      .catch(() => undefined)
+      .then(() => {
+        if (!dbOpened) return undefined;
+        dbOpened = false;
+        return closeDb().catch(() => undefined);
+      })
+      .finally(() => {
+        if (closeDbPromise === closing) {
+          closeDbPromise = null;
+        }
+      });
+    closeDbPromise = closing;
+    return closing;
+  }
   if (!dbOpened) return Promise.resolve();
   dbOpened = false;
   const closing = closeDb()
@@ -821,33 +933,73 @@ const stopSearchIndexer = (): Promise<void> => {
     return Promise.resolve();
   }
   indexer.cancelPendingRestart?.();
-  // Keep `searchIndexer` intact until termination succeeds and propagate
-  // failures (e.g. EPERM) so callers refuse to release discovery or writer.lock
-  // while the indexer child still holds SQLite open (`A1R4-5`).
-  const stopping = Promise.resolve()
-    .then(() => indexer.stop())
-    .then(
-      () => {
-        if (searchIndexer === indexer) {
-          searchIndexer = null;
-        }
-        if (searchIndexerStopPromise === stopping) {
-          searchIndexerStopPromise = null;
-        }
-      },
-      (err) => {
-        if (searchIndexerStopPromise === stopping) {
-          searchIndexerStopPromise = null;
-        }
-        throw err;
+  // Invoke `indexer.stop()` synchronously (no leading microtask defer) and
+  // cache the returned promise so normal shutdown and lock loss converge on
+  // the immediate stop while keeping `searchIndexer` intact until termination
+  // succeeds (`A1R4-5`, `A1R7-4`).
+  let rawStop: Promise<void>;
+  try {
+    rawStop = Promise.resolve(indexer.stop());
+  } catch (err) {
+    rawStop = Promise.reject(err);
+  }
+  const stopping = rawStop.then(
+    () => {
+      if (searchIndexer === indexer) {
+        searchIndexer = null;
       }
-    );
+      if (searchIndexerStopPromise === stopping) {
+        searchIndexerStopPromise = null;
+      }
+    },
+    (err) => {
+      if (searchIndexerStopPromise === stopping) {
+        searchIndexerStopPromise = null;
+      }
+      throw err;
+    }
+  );
   searchIndexerStopPromise = stopping;
   return stopping;
 };
-let stopReaperHandle: (() => void) | null = null;
-let generationRecoveryTimerHandle: ReturnType<typeof setInterval> | null = null;
-let triggerServicesHandle: { stop(): Promise<void> } | null = null;
+let redirectServerHandle: ReturnType<typeof createHttpServer> | null = null;
+const closeRedirectServer = async (): Promise<void> => {
+  const server = redirectServerHandle;
+  redirectServerHandle = null;
+  if (!server) return;
+  await new Promise<void>((resolveClose) => {
+    try {
+      server.close(() => resolveClose());
+      server.closeAllConnections?.();
+    } catch {
+      resolveClose();
+    }
+  });
+};
+const registerRedirectServer = (server: ReturnType<typeof createHttpServer>): void => {
+  if (isTeardownActive()) {
+    try {
+      server.close();
+      server.closeAllConnections?.();
+    } catch {
+      // ignore close errors during late registration
+    }
+    throw new Error("Server shutting down while registering HTTP redirect server");
+  }
+  redirectServerHandle = server;
+};
+let triggerServicesHandle: {
+  stop(options?: { readonly persistCursors?: boolean | (() => boolean) }): Promise<void>;
+} | null = null;
+const registerTriggerServices = async (services: {
+  stop(options?: { readonly persistCursors?: boolean | (() => boolean) }): Promise<void>;
+}): Promise<void> => {
+  if (isTeardownActive()) {
+    await services.stop({ persistCursors: false }).catch(() => undefined);
+    throw new Error("Server shutting down while registering trigger services");
+  }
+  triggerServicesHandle = services;
+};
 let localBridgeRef: { close(): void } | null = null;
 let workerBridgeRef: { close(): void } | null = null;
 let appRef: FastifyInstance | null = null;
@@ -855,42 +1007,41 @@ let removeSignalHandlers: (() => void) | null = null;
 const removeInstanceOnExit = () => discovery.removeSync();
 
 const stopBackgroundWorkOnce = async (
-  _bgOptions?: StopBackgroundWorkOptions
+  bgOptions?: StopBackgroundWorkOptions
 ): Promise<void> => {
-  if (historyCleanupTimer) {
-    clearInterval(historyCleanupTimer);
-    historyCleanupTimer = null;
+  for (const dispose of [...registeredStartupDisposers]) {
+    registeredStartupDisposers.delete(dispose);
+    try {
+      dispose();
+    } catch {
+      // ignore individual disposer errors during shutdown
+    }
   }
-  if (libraryReconcileInitTimer) {
-    clearTimeout(libraryReconcileInitTimer);
-    libraryReconcileInitTimer = null;
-  }
-  if (libraryReconcileTimer) {
-    clearInterval(libraryReconcileTimer);
-    libraryReconcileTimer = null;
-  }
-  if (generationRecoveryTimerHandle) {
-    clearInterval(generationRecoveryTimerHandle);
-    generationRecoveryTimerHandle = null;
-  }
-  stopReaperHandle?.();
-  stopReaperHandle = null;
-  stopJobCancelPoller();
-  stopGenerationReconcileWorker?.();
-  stopGenerationReconcileWorker = null;
-  stopErrorTraceMaintenance?.();
-  stopErrorTraceMaintenance = null;
-  stopPlacementSweeper?.();
-  stopPlacementSweeper = null;
+  await closeRedirectServer();
   abortActiveMigration("server close");
   stopResourceChangeFeeds();
   const triggers = triggerServicesHandle;
   triggerServicesHandle = null;
   if (triggers) {
-    // On lock loss (`persistCursors === false`), `closeParentDb()` has already
-    // closed SQLite synchronously on tick 0 so `triggers.stop()` closes file
-    // watchers without persisting cursors (`A1R6-1`).
-    await triggers.stop().catch(() => undefined);
+    // Pass live persistence getter so both immediate lock loss and mid-teardown
+    // lock loss skip catch-up scans and DB cursor writes (`A1R6-1`, `A1R7-5`).
+    const canPersistTriggerCursors = (): boolean => {
+      if (bgOptions && !bgOptions.shouldPersistCursors()) {
+        return false;
+      }
+      if (!dbOpened || writerLockLost) {
+        return false;
+      }
+      if (
+        writerLock !== null &&
+        (writerLock.isLost ||
+          (typeof writerLock.isAliveSync === "function" && !writerLock.isAliveSync()))
+      ) {
+        return false;
+      }
+      return true;
+    };
+    await triggers.stop({ persistCursors: canPersistTriggerCursors }).catch(() => undefined);
   }
   localBridgeRef?.close();
   workerBridgeRef?.close();
@@ -960,7 +1111,8 @@ async function shutdown(signal: string): Promise<void> {
   const currentState = teardown.getState();
   if (
     currentState === "awaiting_indexer_exit" ||
-    currentState === "awaiting_discovery_cleanup"
+    currentState === "awaiting_discovery_cleanup" ||
+    currentState === "awaiting_writer_lock_release"
   ) {
     log.info(
       `${signal} received again while awaiting teardown recovery (${currentState}) — retrying teardown`
@@ -969,7 +1121,7 @@ async function shutdown(signal: string): Promise<void> {
       await teardown.run({ exitCode: 1 });
     } catch {
       // Still blocked (e.g. EPERM / EACCES): stay alive holding discovery and
-      // writer.lock until recovery completes (`A1R5-5`, `A1R6-10`).
+      // writer.lock until recovery completes (`A1R5-5`, `A1R6-10`, `A1R7-1`).
     }
     return;
   }
@@ -1033,7 +1185,8 @@ async function shutdown(signal: string): Promise<void> {
   }
   if (
     stateAfterClose === "awaiting_indexer_exit" ||
-    stateAfterClose === "awaiting_discovery_cleanup"
+    stateAfterClose === "awaiting_discovery_cleanup" ||
+    stateAfterClose === "awaiting_writer_lock_release"
   ) {
     teardown.setPendingExitCode(1);
     return;
@@ -1108,10 +1261,10 @@ const handleUnexpectedWriterLockLoss = (
     try {
       await teardown.run({ lockLost: true });
     } catch (err) {
-      // Indexer stop or discovery cleanup failed (e.g. EPERM / EACCES): keep
+      // Indexer stop, discovery cleanup, or lock release failed (e.g. EPERM / EACCES): keep
       // pending exit code 1 armed ONLY for when recovery completes, and
       // propagate rejection so writer-lock.ts keeps any live helper holding
-      // writer.lock (`A1R5-5`, `A1R6-10`).
+      // writer.lock (`A1R5-5`, `A1R6-10`, `A1R7-1`).
       if (!alreadyShuttingDown) {
         teardown.setPendingExitCode(1);
       }
@@ -1129,9 +1282,6 @@ const handleUnexpectedWriterLockLoss = (
     }
   })();
 };
-let historyCleanupTimer: ReturnType<typeof setInterval> | null = null;
-let libraryReconcileInitTimer: ReturnType<typeof setTimeout> | null = null;
-let libraryReconcileTimer: ReturnType<typeof setInterval> | null = null;
 let dbReady = false;
 let resolveDbReady!: () => void;
 let rejectDbReady!: (err: unknown) => void;
@@ -1167,8 +1317,19 @@ async function initializeDatabaseAndServices(
 ): Promise<void> {
   const postgresDatabaseUrl = getPostgresDatabaseUrl();
   if (postgresDatabaseUrl) {
-    await initPostgresDb(postgresDatabaseUrl);
-    dbOpened = true;
+    assertWriterLockHealthy("before opening PostgreSQL database");
+    const pgOpen = initPostgresDb(postgresDatabaseUrl).then(() => {
+      dbOpened = true;
+    });
+    pendingPostgresOpen = pgOpen;
+    try {
+      await pgOpen;
+    } finally {
+      if (pendingPostgresOpen === pgOpen) {
+        pendingPostgresOpen = null;
+      }
+    }
+    assertWriterLockHealthy("after opening PostgreSQL database");
     if (getInstanceId()) {
       const channel = await openResourceChangeChannelWithFallback(
         postgresDatabaseUrl,
@@ -1176,6 +1337,10 @@ async function initializeDatabaseAndServices(
         (message) => resourceChangeBus.receive(message),
         () => resourceChangeBus.resync()
       );
+      if (shuttingDown) {
+        await channel.stopListening().catch(() => undefined);
+        throw new Error("Server shutting down after opening resource change channel");
+      }
       resourceChangeBus.setTransport(channel);
       onDrain(() => {
         void channel.stopListening().catch((error: unknown) => {
@@ -1202,28 +1367,53 @@ async function initializeDatabaseAndServices(
       url: maskDatabaseUrl(postgresDatabaseUrl)
     });
   } else {
+    assertWriterLockHealthy("before resolving SQLite path");
     const rawDbPath = getDefaultDbPath();
     const targetSpec = classifySqliteTarget(rawDbPath);
     const canonicalLocation = targetSpec.transient
       ? null
       : await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
+    assertWriterLockHealthy("before acquiring writer.lock");
     const effectiveDbPath = targetSpec.transient
       ? targetSpec.sqlitePath
       : canonicalLocation!.dbPath;
     const instanceId = getInstanceId() ?? crypto.randomUUID();
 
     // 1. Acquire `<dbDir>/writer.lock` immediately (non-blocking) BEFORE
-    // touching SQLite or publishing `server.instance.json`.
+    // touching SQLite or publishing `server.instance.json`. Register the
+    // pending promise BEFORE awaiting so startup teardown awaits & releases
+    // any late-arriving handle (`A1R7-3`).
     let acquiredWriterLock: WriterLockHandle | null = null;
     if (canonicalLocation) {
-      const lockAttempt = await tryAcquireWriterLockDetailed(canonicalLocation.dbDir, {
+      assertWriterLockHealthy("before acquiring writer.lock");
+      const rawLockAttempt = tryAcquireWriterLockDetailed(canonicalLocation.dbDir, {
         instanceId,
         appName: "nodetool-server",
         onLost: handleUnexpectedWriterLockLoss
       });
+      const trackedAcquire = rawLockAttempt.then(
+        (attempt) => {
+          if (attempt.status === "locked") {
+            writerLock ??= attempt.handle;
+            return attempt.handle;
+          }
+          return null;
+        },
+        () => null
+      );
+      pendingWriterLockAcquire = trackedAcquire;
+      let lockAttempt: Awaited<typeof rawLockAttempt>;
+      try {
+        lockAttempt = await rawLockAttempt;
+      } finally {
+        if (pendingWriterLockAcquire === trackedAcquire) {
+          pendingWriterLockAcquire = null;
+        }
+      }
       if (lockAttempt.status === "busy") {
         throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
       }
+      assertWriterLockHealthy("after acquiring writer.lock");
       acquiredWriterLock = lockAttempt.handle;
       writerLock = acquiredWriterLock;
     }
@@ -1372,6 +1562,10 @@ async function initializeDatabaseAndServices(
     }
   }
 
+  // A1R7-13: Check shutdown/lock health synchronously after master-key and
+  // settings awaits BEFORE starting any sweeps, maintenance workers, or timers.
+  assertWriterLockHealthy("before starting maintenance workers");
+
   // Bookkeeping for media generations: close the rows a restart orphaned, and
   // keep refining estimates into billed amounts while the server runs.
   void sweepInterruptedGenerations(PROCESS_STARTED_AT).catch((err: unknown) => {
@@ -1386,13 +1580,24 @@ async function initializeDatabaseAndServices(
       error: err instanceof Error ? err.message : String(err)
     });
   });
-  stopGenerationReconcileWorker = startGenerationReconcileWorker({
-    resolveSecret: (key, userId) => getSecret(key, userId)
-  });
-  stopErrorTraceMaintenance = startErrorTraceMaintenance();
+  registerStartupStopHandle(
+    startGenerationReconcileWorker({
+      resolveSecret: (key, userId) => getSecret(key, userId)
+    }),
+    "generation reconcile worker"
+  );
+  registerStartupStopHandle(
+    startErrorTraceMaintenance(),
+    "error trace maintenance"
+  );
   // Files a transfer commit recorded and no placement wrote, after a crash
   // (WP2.4). Only a production server takes transfers.
-  if (isProduction) stopPlacementSweeper = startTransferPlacementSweeper(getAssetAdapter());
+  if (isProduction) {
+    registerStartupStopHandle(
+      startTransferPlacementSweeper(getAssetAdapter()),
+      "transfer placement sweeper"
+    );
+  }
   // A production server keeps a deleted workflow, timeline or project for 30
   // days so its owner can restore it (PRD D4). A desktop server deletes at once.
   if (isProduction) setDocumentRetentionDays(DELETED_DOCUMENT_RETENTION_DAYS);
@@ -1454,12 +1659,14 @@ async function initializeDatabaseAndServices(
         );
       });
   };
+  assertWriterLockHealthy("before starting history cleanup");
   runHistoryCleanup();
-  historyCleanupTimer = setInterval(
+  const historyTimer = setInterval(
     runHistoryCleanup,
     6 * 60 * 60 * 1000
   );
-  historyCleanupTimer.unref?.();
+  historyTimer.unref?.();
+  registerStartupTimer(historyTimer, clearInterval, "history cleanup timer");
 
   // Backfill, repair and content extraction for the library index run in
   // the indexer process (D13). Searches never wait for it: they read the
@@ -1477,6 +1684,7 @@ async function initializeDatabaseAndServices(
   }
   installLibraryQueryEmbedder(searchIndexer);
   if (indexerMode === "off") {
+    assertWriterLockHealthy("before starting library reconcile timers");
     // No indexer: keep metadata current here. File content is not indexed.
     const runLibraryReconcile = (): void => {
       void reconcileLibraryIndex()
@@ -1492,12 +1700,23 @@ async function initializeDatabaseAndServices(
           );
         });
     };
-    libraryReconcileInitTimer = setTimeout(runLibraryReconcile, 5_000);
-    libraryReconcileInitTimer.unref?.();
-    libraryReconcileTimer = setInterval(runLibraryReconcile, 15 * 60 * 1000);
-    libraryReconcileTimer.unref?.();
+    const reconcileInitTimer = setTimeout(runLibraryReconcile, 5_000);
+    reconcileInitTimer.unref?.();
+    registerStartupTimer(
+      reconcileInitTimer,
+      clearTimeout,
+      "library reconcile init timer"
+    );
+    const reconcileTimer = setInterval(runLibraryReconcile, 15 * 60 * 1000);
+    reconcileTimer.unref?.();
+    registerStartupTimer(
+      reconcileTimer,
+      clearInterval,
+      "library reconcile timer"
+    );
   }
 
+  assertWriterLockHealthy("before running seeds");
   // Seed built-in workflows — non-fatal; a seed failure should not prevent startup.
   try {
     await runSeeds();
@@ -1508,6 +1727,8 @@ async function initializeDatabaseAndServices(
       err instanceof Error ? err : new Error(String(err))
     );
   }
+
+  assertWriterLockHealthy("before syncing custom providers");
 
   // User-defined OpenAI-compatible providers for the local user, so a workflow
   // run through a headless entrance reaches them without a settings request
@@ -2821,11 +3042,6 @@ await app.register(websocketPlugin, {
   }
 });
 
-// One poller for the whole process, not one per connection: it re-reads this
-// instance's own running runs so a cancel written on another instance lands
-// here. The registry it consults is process-wide.
-const stopJobCancelPoller = startJobCancelPoller();
-
 app.get("/api/server/features", {
   schema: {
     response: {
@@ -3094,33 +3310,6 @@ app.setNotFoundHandler((req, reply) => {
 });
 
 // ---------------------------------------------------------------------------
-// HTTP → HTTPS redirect server (when TLS is active)
-// ---------------------------------------------------------------------------
-
-if (tlsEnabled) {
-  const redirectPort = Number(process.env["REDIRECT_PORT"] ?? 80);
-  const redirectServer = createHttpServer((req, res) => {
-    const reqHost = req.headers.host?.split(":")[0] ?? "localhost";
-    const location = `https://${reqHost}:${port}${req.url ?? "/"}`;
-    res.statusCode = 301;
-    res.setHeader("Location", location);
-    res.end();
-  });
-  redirectServer.on("error", (err: NodeJS.ErrnoException) => {
-    if (err.code === "EACCES") {
-      log.warn(
-        `HTTP redirect server skipped — port ${redirectPort} requires elevated privileges`
-      );
-    } else {
-      log.error("HTTP redirect server error", err);
-    }
-  });
-  redirectServer.listen(redirectPort, "0.0.0.0", () => {
-    log.info(`HTTP → HTTPS redirect server listening on :${redirectPort}`);
-  });
-}
-
-// ---------------------------------------------------------------------------
 // Start Fastify server immediately, Python bridge connects in background
 // ---------------------------------------------------------------------------
 
@@ -3150,13 +3339,19 @@ const proto = tlsEnabled ? "https" : "http";
 // coordinator (`A1R6-3`).
 installSignalHandlers();
 
-// Wrap ALL startup initialization through `return app` (including `app.listen`,
-// `initializeDatabaseAndServices`, triggers, and final settings queries) in the
-// teardown coordinator, awaiting `teardown.completed` BEFORE rethrowing startup
-// failure so top-level `await startServer()` never exits early and drops
-// `writer.lock` while a search-indexer child or discovery cleanup is still live
-// (`A1R6-2`).
+// Wrap ALL startup initialization through `return app` (including job-cancel
+// poller, `app.listen`, TLS redirect listener, `initializeDatabaseAndServices`,
+// triggers, and final settings queries) in the teardown coordinator, awaiting
+// `teardown.completed` BEFORE rethrowing startup failure so top-level
+// `await startServer()` never exits early or leaks background listeners while
+// a child writer or redirect server is still live (`A1R6-2`, `A1R7-12`).
 try {
+  // One poller for the whole process, not one per connection: it re-reads this
+  // instance's own running runs so a cancel written on another instance lands
+  // here. The registry it consults is process-wide.
+  assertWriterLockHealthy("before starting job cancel poller");
+  registerStartupStopHandle(startJobCancelPoller(), "job cancel poller");
+
   await app.listen({ port, host });
   const boundAddress = app.server.address();
   const actualPort =
@@ -3166,6 +3361,33 @@ try {
   log.info(
     `WebSocket endpoint: ${tlsEnabled ? "wss" : "ws"}://${host}:${actualPort}/ws`
   );
+
+  // HTTP → HTTPS redirect server (when TLS is active), created inside the
+  // teardown-protected startup block after the main listener binds (`A1R7-12`).
+  if (tlsEnabled) {
+    assertWriterLockHealthy("before starting HTTP redirect server");
+    const redirectPort = Number(process.env["REDIRECT_PORT"] ?? 80);
+    const redirectServer = createHttpServer((req, res) => {
+      const reqHost = req.headers.host?.split(":")[0] ?? "localhost";
+      const location = `https://${reqHost}:${actualPort}${req.url ?? "/"}`;
+      res.statusCode = 301;
+      res.setHeader("Location", location);
+      res.end();
+    });
+    redirectServer.on("error", (err: NodeJS.ErrnoException) => {
+      if (err.code === "EACCES") {
+        log.warn(
+          `HTTP redirect server skipped — port ${redirectPort} requires elevated privileges`
+        );
+      } else {
+        log.error("HTTP redirect server error", err);
+      }
+    });
+    registerRedirectServer(redirectServer);
+    redirectServer.listen(redirectPort, "0.0.0.0", () => {
+      log.info(`HTTP → HTTPS redirect server listening on :${redirectPort}`);
+    });
+  }
 
   process.on("exit", removeInstanceOnExit);
 
@@ -3199,8 +3421,9 @@ try {
   // `trigger_inputs` row a previous process life stored is dispatched now. Set
   // NODETOOL_DISABLE_TRIGGERS=1 to opt this process out.
 
+  assertWriterLockHealthy("before starting trigger services");
   const triggerServices = startTriggerServices({ registry });
-  triggerServicesHandle = triggerServices;
+  await registerTriggerServices(triggerServices);
 
   // ---------------------------------------------------------------------------
   // Worker cost guard — reconcile orphaned GPU pods on boot, then reap on a loop
@@ -3227,16 +3450,20 @@ try {
       );
     });
 
-  const stopReaper = startReaper(
-    {
-      manager: workerManager,
-      getProfile: (name) => getWorkerProfile(name),
-      now: () => Date.now()
-    },
-    WORKER_REAPER_INTERVAL_MS
+  assertWriterLockHealthy("before starting worker reaper");
+  registerStartupStopHandle(
+    startReaper(
+      {
+        manager: workerManager,
+        getProfile: (name) => getWorkerProfile(name),
+        now: () => Date.now()
+      },
+      WORKER_REAPER_INTERVAL_MS
+    ),
+    "worker reaper"
   );
-  stopReaperHandle = stopReaper;
 
+  assertWriterLockHealthy("before starting generation recovery timer");
   const generationRecoveryWorker = createGenerationRecoveryWorker();
   const generationRecoveryTimer = setInterval(() => {
     void generationRecoveryWorker.runOnce().catch((error: unknown) => {
@@ -3247,7 +3474,11 @@ try {
     });
   }, 30_000);
   generationRecoveryTimer.unref?.();
-  generationRecoveryTimerHandle = generationRecoveryTimer;
+  registerStartupTimer(
+    generationRecoveryTimer,
+    clearInterval,
+    "generation recovery timer"
+  );
   void generationRecoveryWorker.runOnce().catch((error: unknown) => {
     log.warn(
       "Durable generation recovery failed at startup",
@@ -3359,10 +3590,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (
       pendingTeardown &&
       (pendingTeardown.state === "awaiting_indexer_exit" ||
-        pendingTeardown.state === "awaiting_discovery_cleanup")
+        pendingTeardown.state === "awaiting_discovery_cleanup" ||
+        pendingTeardown.state === "awaiting_writer_lock_release")
     ) {
-      // Wait for confirmed search-indexer child exit / discovery cleanup before
-      // exiting so the OS keeps writer.lock held while writers are still open (`A1R5-5`, `A1R6-10`).
+      // Wait for confirmed search-indexer child exit, discovery cleanup, and
+      // writer.lock release before exiting (`A1R5-5`, `A1R6-10`, `A1R7-1`).
       await pendingTeardown.completed;
     }
     process.exit(1);
