@@ -117,7 +117,7 @@ protected:
     std::function<Op<SaveResult>(SaveRequest)> saver() const override;
 
 private:
-    // Shared with saver(), writeCaller(), and watch filters, whose callbacks can outlive this facade.
+    // Shared with saver(), writeCaller(), and in-flight op guards; watch() callbacks hold only weak_ptr<Shared>.
     std::shared_ptr<Shared> m_shared;
     // Shared with codec jobs, which can outlive this facade.
     std::shared_ptr<Lane> m_work;

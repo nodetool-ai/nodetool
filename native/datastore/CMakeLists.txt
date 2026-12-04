@@ -16,6 +16,7 @@ if(NOT TARGET nodetool_core)
     set(BUILD_TESTING "${_datastore_saved_build_testing}")
 endif()
 if(NOT TARGET nodetool_graph_runner)
+    set(NODETOOL_GRAPH_RUNNER_ENABLE_HTTP OFF CACHE BOOL "" FORCE)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../graph-runner
         ${CMAKE_CURRENT_BINARY_DIR}/graph-runner EXCLUDE_FROM_ALL)
 endif()
@@ -112,7 +113,7 @@ if(BUILD_TESTING AND NOT TARGET tst_datastore)
     foreach(case IN ITEMS
             writer_lock_basic writer_lock_contention writer_lock_crash writer_lock_symlink
             change_bus_basic change_bus_concurrent
-            datastore_open datastore_schema)
+            datastore_open datastore_schema datastore_cancel)
         add_test(NAME datastore_${case} COMMAND tst_datastore ${case})
         set_tests_properties(datastore_${case} PROPERTIES TIMEOUT 120)
     endforeach()

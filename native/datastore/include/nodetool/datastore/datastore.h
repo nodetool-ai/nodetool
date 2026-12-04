@@ -36,18 +36,25 @@ struct WriteLaneOptions {
     std::string userId;
     std::size_t heapBytes = std::size_t(512) << 20U;
     std::vector<std::filesystem::path> folders;
+    // Optional in-process ChangeBus and Datastore instanceId for commit-path publication.
+    std::weak_ptr<ChangeBus> changeBus;
+    std::string instanceId;
 };
 
 // Serial local Write lane: one thread that owns the QuickJS write module and runs
 // one call at a time in priority order. Loads lazily on the first call.
-// The lane thread owns WriterLock until the QuickJS ModuleRuntime (and its SQLite
-// handle) is destroyed on shutdown.
+// The lane thread holds a shared reference to WriterLock until the QuickJS
+// ModuleRuntime (and its SQLite handle) is destroyed on shutdown.
 // Thread-safe: m_state->mutex guards the queue, flags, and thread handoff.
-// The lane thread alone touches the QuickJS ModuleRuntime and WriterLock::release().
+// The lane thread alone touches the QuickJS ModuleRuntime and drops its WriterLock reference.
 class WriteLane {
 public:
-    // Requires a held WriterLock; returns Errc::Invalid if `lock` is not locked.
+    // Requires a held WriterLock from the same directory as `options.database`;
+    // returns Errc::Invalid if `lock` is unlocked or points to a different directory.
     static Result<std::unique_ptr<WriteLane>> open(WriteLaneOptions options, WriterLock lock);
+    // Overload sharing one WriterLock across WriteLane and ReadLane worker threads
+    // so writer.lock is released strictly after every SQLite handle has closed.
+    static Result<std::unique_ptr<WriteLane>> open(WriteLaneOptions options, std::shared_ptr<WriterLock> lock);
     ~WriteLane();
     WriteLane(const WriteLane&) = delete;
     WriteLane& operator=(const WriteLane&) = delete;
@@ -79,11 +86,13 @@ struct ReadLaneOptions {
 // Serial local Read lane: one thread that owns the QuickJS read module under SQLite
 // query_only and runs one call at a time in priority order. Loads eagerly on its
 // background thread upon open.
+// When supplied with a shared WriterLock, the lane thread retains it until the
+// QuickJS ModuleRuntime (and its SQLite handle) is destroyed on shutdown.
 // Thread-safe: m_state->mutex guards the queue, flags, and thread handoff.
 // The lane thread alone touches the QuickJS ModuleRuntime.
 class ReadLane {
 public:
-    static std::unique_ptr<ReadLane> open(ReadLaneOptions options);
+    static std::unique_ptr<ReadLane> open(ReadLaneOptions options, std::shared_ptr<WriterLock> writerLock = nullptr);
     ~ReadLane();
     ReadLane(const ReadLane&) = delete;
     ReadLane& operator=(const ReadLane&) = delete;
@@ -92,6 +101,7 @@ public:
                    std::string userIdOverride = {});
     Op<LaneStats> started();
     bool hasProcedure(std::string_view procedure) const;
+    bool holdsWriterLock() const noexcept;
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 
     struct State;

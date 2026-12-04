@@ -68,7 +68,7 @@ public:
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override;
 
 private:
-    // Shared with watch() callbacks, which may outlive this facade while queued on Receiver.
+    // Shared with in-flight op guards until completion; watch() callbacks hold only weak_ptr<Shared>.
     std::shared_ptr<Shared> m_shared;
 };
 

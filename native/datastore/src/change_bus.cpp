@@ -10,8 +10,9 @@ namespace nodetool::datastore {
 
 namespace {
 
-// Immutable callback record except for `alive`, which is atomically cleared on unsubscribe.
-// Delivery invokes `onEvent` on `receiver`'s callback thread.
+// Thread-safe callback record: every field is immutable after construction except
+// `alive`, which is an atomic flag cleared on unsubscribe. Delivery invokes `onEvent`
+// strictly on `receiver`'s callback thread.
 struct SubscriberEntry {
     SubscriberEntry(std::uint64_t entryId, std::weak_ptr<Receiver> rx, std::function<void(ChangeEvent)> callback)
         : id(entryId), receiver(std::move(rx)), onEvent(std::move(callback)) {}
@@ -26,13 +27,15 @@ struct SubscriberEntry {
 
 // Thread-safe: `mutex` guards `nextId` and `entries`.
 struct ChangeBus::State {
+    // Guarded by ChangeBus::State::mutex.
     struct Slot {
         std::uint64_t id = 0;
         std::weak_ptr<SubscriberEntry> entry;
     };
 
-    // Owned by one Subscription handle. Destruction atomically silences delivery and
-    // removes the slot from ChangeBus::State outside of callback destruction.
+    // One owning thread (the Subscription's receiver callback thread). Destruction
+    // atomically silences delivery and removes the slot from ChangeBus::State under
+    // State::mutex, dropping SubscriberEntry outside the lock.
     class SubscriptionLifetime {
     public:
         SubscriptionLifetime(std::shared_ptr<SubscriberEntry> entry, std::weak_ptr<State> busState)
@@ -83,6 +86,7 @@ Subscription ChangeBus::subscribe(std::shared_ptr<Receiver> receiver, std::funct
 }
 
 void ChangeBus::publish(ChangeEvent event) {
+    // Calling thread only; holds transient strong refs while posting outside m_state->mutex.
     struct Target {
         // Strong references keep receiver and entry alive only while posting outside m_state->mutex.
         std::shared_ptr<Receiver> receiver;

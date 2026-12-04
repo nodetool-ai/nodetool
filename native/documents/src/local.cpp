@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -50,12 +51,6 @@ Revision revisionOf(const Json& row) {
     return revision;
 }
 
-std::string projectIdOf(const Json& row) {
-    if (row.contains("projectId") && row["projectId"].is_string()) return row["projectId"].get<std::string>();
-    if (row.contains("project_id") && row["project_id"].is_string()) return row["project_id"].get<std::string>();
-    return {};
-}
-
 bool granted(const std::vector<DocumentKind>& kinds, DocumentKind kind) {
     return std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
 }
@@ -91,8 +86,8 @@ Result<std::string> buildLocalSaveInput(const SaveRequest& request) {
     return input.dump();
 }
 
-// Non-allocating stop callback functor that cancels an inner operation without
-// touching its own storage after cancel() unwinds.
+// Thread-safe stop callback functor that cancels an inner operation without
+// touching its own storage after inner.lock() unwinds.
 struct CancelInnerOp {
     std::weak_ptr<nodetool::detail::TaskState> inner;
     void operator()() const {
@@ -131,7 +126,8 @@ Result<std::size_t> migrateDatabase(const LocalOptions& options) {
 }
 
 // Thread-safe state shared between LocalDocuments, saver(), writeCaller(), and
-// watch callbacks, whose operations can outlive this facade.
+// in-flight op guards. Watch callbacks capture only std::weak_ptr<Shared> so an
+// undropped Subscription never keeps Datastore or writer.lock alive.
 struct LocalDocuments::Shared {
     Shared(std::shared_ptr<datastore::Datastore> datastorePtr, bool ownsStoreFlag, DocumentGrants initialGrants)
         : store(std::move(datastorePtr)), ownsStore(ownsStoreFlag), grants(std::move(initialGrants)) {}
@@ -141,12 +137,47 @@ struct LocalDocuments::Shared {
     const bool ownsStore = false;
 
     mutable std::mutex mutex;
+    std::condition_variable opsDone;
     DocumentGrants grants;      // guarded by mutex
     bool shuttingDown = false;  // guarded by mutex
+    std::size_t activeOps = 0;  // guarded by mutex
     std::stop_source stop;      // thread-safe: silences watch delivery on shutdown
+    std::stop_source opsStop;   // thread-safe: cancels this facade's in-flight ops on shutdown
 };
 
 namespace {
+
+// Thread-safe RAII token tracking one in-flight operation on a LocalDocuments facade.
+// Constructed while holding shared->mutex after incrementing activeOps; destruction
+// decrements activeOps under shared->mutex and notifies opsDone when zero.
+class ActiveOpGuard {
+public:
+    explicit ActiveOpGuard(std::shared_ptr<LocalDocuments::Shared> shared) : m_shared(std::move(shared)) {}
+    ~ActiveOpGuard() {
+        if (!m_shared) return;
+        bool notify = false;
+        {
+            std::lock_guard lock(m_shared->mutex);
+            if (m_shared->activeOps > 0) {
+                --m_shared->activeOps;
+            }
+            notify = (m_shared->activeOps == 0);
+        }
+        if (notify) m_shared->opsDone.notify_all();
+    }
+    ActiveOpGuard(const ActiveOpGuard&) = delete;
+    ActiveOpGuard& operator=(const ActiveOpGuard&) = delete;
+
+private:
+    // Keeps Shared alive until the operation's forward callback finishes tearing down.
+    std::shared_ptr<LocalDocuments::Shared> m_shared;
+};
+
+std::shared_ptr<ActiveOpGuard> beginActiveOpLocked(const std::shared_ptr<LocalDocuments::Shared>& shared) {
+    ++shared->activeOps;
+    // Shared only with std::function forward lambdas (which require copyability).
+    return std::make_shared<ActiveOpGuard>(shared);
+}
 
 Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared, SaveRequest request) {
     if (!detail::mutationIdValid(request.mutationId) || request.base.updatedAt.empty()) {
@@ -159,6 +190,7 @@ Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared,
     if (!inputJson) return failed<SaveResult>(inputJson.error());
 
     std::string ownerId;
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(shared->mutex);
         if (shared->shuttingDown) {
@@ -168,18 +200,15 @@ Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared,
             return failed<SaveResult>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
         }
         ownerId = shared->grants.ownerId;
+        guard = beginActiveOpLocked(shared);
     }
 
     Completion<SaveResult> out;
     auto op = out.operation();
     auto callOp = shared->store->callWriteAs(std::move(ownerId), "save", std::move(inputJson).value(),
-                                             Priority::Interactive);
-    const DocumentKind docKind = request.kind;
-    std::string docId = request.id;
-    std::string writerInstance = request.editingInstance;
+                                             Priority::Interactive, shared->opsStop.get_token());
     linkOp(std::move(callOp), std::move(out),
-           [shared, docKind, docId = std::move(docId),
-            writerInstance = std::move(writerInstance)](Result<Bytes> reply, Completion<SaveResult> done) mutable {
+           [guard = std::move(guard)](Result<Bytes> reply, Completion<SaveResult> done) mutable {
                if (!reply) {
                    done.complete(reply.error());
                    return;
@@ -193,17 +222,6 @@ Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared,
                if (result.revision.updatedAt.empty()) {
                    done.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});
                    return;
-               }
-               if (!result.replayed) {
-                   shared->store->changes().publish(datastore::ChangeEvent{
-                       std::string(saveKindName(docKind)),
-                       docId,
-                       result.projectId,
-                       "updated",
-                       result.revision.updatedAt,
-                       writerInstance,
-                       result.revision.schemaVersion,
-                   });
                }
                done.complete(std::move(result));
            });
@@ -260,14 +278,24 @@ LocalDocuments::~LocalDocuments() { (void)shutdown(std::chrono::steady_clock::no
 std::function<Op<Bytes>(std::string, std::string, Priority)> LocalDocuments::writeCaller() const {
     return [shared = m_shared](std::string procedure, std::string input, Priority priority) {
         std::string ownerId;
+        std::shared_ptr<ActiveOpGuard> guard;
         {
             std::lock_guard lock(shared->mutex);
             if (shared->shuttingDown) {
                 return failed<Bytes>(Error{Errc::Cancelled, "Documents is shutting down", {}});
             }
             ownerId = shared->grants.ownerId;
+            guard = beginActiveOpLocked(shared);
         }
-        return shared->store->callWriteAs(std::move(ownerId), std::move(procedure), std::move(input), priority);
+        Completion<Bytes> out;
+        auto op = out.operation();
+        auto callOp = shared->store->callWriteAs(std::move(ownerId), std::move(procedure), std::move(input), priority,
+                                                 shared->opsStop.get_token());
+        linkOp(std::move(callOp), std::move(out),
+               [guard = std::move(guard)](Result<Bytes> reply, Completion<Bytes> done) mutable {
+                   done.complete(std::move(reply));
+               });
+        return op;
     };
 }
 
@@ -275,6 +303,7 @@ const std::shared_ptr<datastore::Datastore>& LocalDocuments::datastore() const n
 
 Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Priority p) {
     std::string ownerId;
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) {
@@ -284,14 +313,16 @@ Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Pri
             return failed<DocumentEnvelope>(Error{Errc::NotGranted, "document grant denied", "readDocuments"});
         }
         ownerId = m_shared->grants.ownerId;
+        guard = beginActiveOpLocked(m_shared);
     }
 
     const std::string input = Json{{"kind", documentKindName(kind)}, {"id", id}}.dump();
     Completion<DocumentEnvelope> out;
     auto op = out.operation();
-    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "load", input, p);
+    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "load", input, p, m_shared->opsStop.get_token());
     linkOp(std::move(callOp), std::move(out),
-           [kind, id = std::move(id)](Result<Bytes> reply, Completion<DocumentEnvelope> done) mutable {
+           [guard = std::move(guard), kind, id = std::move(id)](Result<Bytes> reply,
+                                                                Completion<DocumentEnvelope> done) mutable {
                if (!reply) {
                    done.complete(reply.error());
                    return;
@@ -310,6 +341,7 @@ Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Pri
 Op<DocumentEnvelope> LocalDocuments::create(DocumentKind kind, Bytes input) {
     std::string ownerId;
     std::string defaultProjectId;
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) {
@@ -318,11 +350,12 @@ Op<DocumentEnvelope> LocalDocuments::create(DocumentKind kind, Bytes input) {
         if (!granted(m_shared->grants.writeDocuments, kind)) {
             return failed<DocumentEnvelope>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
         }
+        if (!m_shared->store->hasWriteProcedure("create")) {
+            return failed<DocumentEnvelope>(Error{Errc::Unsupported, "create is not in the local backend yet", {}});
+        }
         ownerId = m_shared->grants.ownerId;
         defaultProjectId = m_shared->grants.projectId;
-    }
-    if (!m_shared->store->hasWriteProcedure("create")) {
-        return failed<DocumentEnvelope>(Error{Errc::Unsupported, "create is not in the local backend yet", {}});
+        guard = beginActiveOpLocked(m_shared);
     }
 
     const Json body = Json::parse(textOf(input), nullptr, false);
@@ -337,10 +370,10 @@ Op<DocumentEnvelope> LocalDocuments::create(DocumentKind kind, Bytes input) {
 
     Completion<DocumentEnvelope> out;
     auto op = out.operation();
-    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "create", payload.dump(), Priority::Interactive);
+    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "create", payload.dump(), Priority::Interactive,
+                                               m_shared->opsStop.get_token());
     linkOp(std::move(callOp), std::move(out),
-           [shared = m_shared, kind, defaultProjectId = std::move(defaultProjectId)](
-               Result<Bytes> reply, Completion<DocumentEnvelope> done) mutable {
+           [guard = std::move(guard), kind](Result<Bytes> reply, Completion<DocumentEnvelope> done) mutable {
                if (!reply) {
                    done.complete(reply.error());
                    return;
@@ -353,17 +386,6 @@ Op<DocumentEnvelope> LocalDocuments::create(DocumentKind kind, Bytes input) {
                }
                const std::string createdId = row["id"].get<std::string>();
                const Revision rev = revisionOf(row);
-               std::string projId = projectIdOf(row);
-               if (projId.empty()) projId = std::move(defaultProjectId);
-               shared->store->changes().publish(datastore::ChangeEvent{
-                   std::string(saveKindName(kind)),
-                   createdId,
-                   std::move(projId),
-                   "created",
-                   rev.updatedAt.empty() ? std::nullopt : std::optional<std::string>(rev.updatedAt),
-                   std::string(shared->store->instanceId()),
-                   rev.schemaVersion,
-               });
                done.complete(DocumentEnvelope{kind, createdId, rev, bytesOf(text)});
            });
     return op;
@@ -373,7 +395,7 @@ Op<SaveResult> LocalDocuments::save(SaveRequest request) { return submitSave(m_s
 
 Op<void> LocalDocuments::remove(DocumentKind kind, std::string id) {
     std::string ownerId;
-    std::string projectId;
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) {
@@ -382,33 +404,24 @@ Op<void> LocalDocuments::remove(DocumentKind kind, std::string id) {
         if (!granted(m_shared->grants.writeDocuments, kind)) {
             return failed<void>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
         }
+        if (!m_shared->store->hasWriteProcedure("remove")) {
+            return failed<void>(Error{Errc::Unsupported, "remove is not in the local backend yet", {}});
+        }
         ownerId = m_shared->grants.ownerId;
-        projectId = m_shared->grants.projectId;
-    }
-    if (!m_shared->store->hasWriteProcedure("remove")) {
-        return failed<void>(Error{Errc::Unsupported, "remove is not in the local backend yet", {}});
+        guard = beginActiveOpLocked(m_shared);
     }
 
     const std::string payload = Json{{"kind", saveKindName(kind)}, {"id", id}}.dump();
     Completion<void> out;
     auto op = out.operation();
-    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "remove", payload, Priority::Interactive);
+    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "remove", payload, Priority::Interactive,
+                                               m_shared->opsStop.get_token());
     linkOp(std::move(callOp), std::move(out),
-           [shared = m_shared, kind, id = std::move(id),
-            projectId = std::move(projectId)](Result<Bytes> reply, Completion<void> done) mutable {
+           [guard = std::move(guard)](Result<Bytes> reply, Completion<void> done) mutable {
                if (!reply) {
                    done.complete(reply.error());
                    return;
                }
-               shared->store->changes().publish(datastore::ChangeEvent{
-                   std::string(saveKindName(kind)),
-                   id,
-                   std::move(projectId),
-                   "deleted",
-                   std::nullopt,
-                   std::string(shared->store->instanceId()),
-                   0,
-               });
                done.complete(Result<void>{});
            });
     return op;
@@ -416,30 +429,47 @@ Op<void> LocalDocuments::remove(DocumentKind kind, std::string id) {
 
 Subscription LocalDocuments::watch(WatchFilter filter, std::shared_ptr<Receiver> on, WatchCallback fn) {
     if (!on || !fn) return {};
+    std::weak_ptr<Shared> weakShared = m_shared;
     return m_shared->store->changes().subscribe(
-        std::move(on), [shared = m_shared, filter = std::move(filter), fn = std::move(fn)](datastore::ChangeEvent ev) {
-            if (shared->stop.stop_requested()) return;
+        std::move(on), [weakShared = std::move(weakShared), filter = std::move(filter),
+                        fn = std::move(fn)](datastore::ChangeEvent ev) {
+            auto shared = weakShared.lock();
+            if (!shared || shared->stop.stop_requested()) return;
             const auto docKind = documentKindFromChangeKind(ev.kind);
             if (!docKind.has_value()) return;
+            const auto mapped = changeEventFromString(ev.change);
+            if (!mapped.has_value()) return;
+            const bool isIdFreeResync = (*mapped == ChangeEvent::Resync && ev.id.empty());
+
             if (filter.kind.has_value() && *filter.kind != *docKind) return;
-            if (!filter.documentId.empty() && !ev.id.empty() && filter.documentId != ev.id) return;
-            if (!filter.projectId.empty() && !ev.projectId.empty() && filter.projectId != ev.projectId) return;
+            if (!filter.documentId.empty() && !isIdFreeResync && filter.documentId != ev.id) return;
+            if (!filter.projectId.empty()) {
+                if (isIdFreeResync) {
+                    if (!ev.projectId.empty() && filter.projectId != ev.projectId) return;
+                } else {
+                    if (filter.projectId != ev.projectId) return;
+                }
+            }
 
             {
                 std::lock_guard lock(shared->mutex);
                 if (shared->shuttingDown) return;
+                // Owner isolation: never deliver another owner's metadata or unlabeled ID-bearing events.
+                if (!(isIdFreeResync && ev.ownerId.empty())) {
+                    if (ev.ownerId.empty() || ev.ownerId != shared->grants.ownerId) return;
+                }
                 if (!granted(shared->grants.readDocuments, *docKind) &&
                     !granted(shared->grants.writeDocuments, *docKind)) {
                     return;
                 }
-                if (!shared->grants.projectId.empty() && !ev.projectId.empty() &&
-                    shared->grants.projectId != ev.projectId) {
-                    return;
+                if (!shared->grants.projectId.empty()) {
+                    if (isIdFreeResync) {
+                        if (!ev.projectId.empty() && shared->grants.projectId != ev.projectId) return;
+                    } else {
+                        if (shared->grants.projectId != ev.projectId) return;
+                    }
                 }
             }
-
-            const auto mapped = changeEventFromString(ev.change);
-            if (!mapped.has_value()) return;
 
             DocumentEvent docEvent;
             docEvent.kind = *docKind;
@@ -481,10 +511,19 @@ ShutdownStatus LocalDocuments::shutdown(std::chrono::steady_clock::time_point de
         m_shared->shuttingDown = true;
     }
     m_shared->stop.request_stop();
+    m_shared->opsStop.request_stop();
+    bool opsFinished = false;
+    {
+        std::unique_lock lock(m_shared->mutex);
+        opsFinished = m_shared->opsDone.wait_until(lock, deadline, [this] { return m_shared->activeOps == 0; });
+    }
     const auto storeStatus =
         m_shared->ownsStore && m_shared->store ? m_shared->store->shutdown(deadline) : ShutdownStatus::Complete;
     const auto workStatus = m_ownsWork ? m_work->shutdown(deadline) : ShutdownStatus::Complete;
-    return storeStatus == ShutdownStatus::Complete ? workStatus : storeStatus;
+    if (!opsFinished || storeStatus != ShutdownStatus::Complete || workStatus != ShutdownStatus::Complete) {
+        return ShutdownStatus::TimedOut;
+    }
+    return ShutdownStatus::Complete;
 }
 
 std::function<Op<SaveResult>(SaveRequest)> LocalDocuments::saver() const {

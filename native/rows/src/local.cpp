@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -84,6 +85,8 @@ std::optional<ChangeEvent> changeEventFromString(std::string_view change) noexce
     return std::nullopt;
 }
 
+// Thread-safe stop callback functor that cancels an inner operation without
+// touching its own storage after inner.lock() unwinds.
 struct CancelInnerOp {
     std::weak_ptr<nodetool::detail::TaskState> inner;
     void operator()() const {
@@ -105,20 +108,71 @@ template<class A, class B, class F> void linkOp(Op<A> op, Completion<B> out, F m
 
 } // namespace
 
-// Thread-safe state shared between LocalRows and watch() callbacks that may outlive the facade.
+// Thread-safe state shared between LocalRows and in-flight op guards.
+// Watch callbacks capture only std::weak_ptr<Shared> so an undropped Subscription
+// never keeps Datastore or writer.lock alive.
 struct LocalRows::Shared {
     Shared(std::shared_ptr<datastore::Datastore> datastorePtr, bool ownsStoreFlag, RowGrants initialGrants)
         : store(std::move(datastorePtr)), ownsStore(ownsStoreFlag), grants(std::move(initialGrants)) {}
 
-    // Shared with the app (when borrowed) and with watch() closures.
+    // Shared with the app (when borrowed) and with in-flight op guards.
     const std::shared_ptr<datastore::Datastore> store;
     const bool ownsStore = false;
 
     mutable std::mutex mutex;
+    std::condition_variable opsDone;
     RowGrants grants;           // guarded by mutex
     bool shuttingDown = false;  // guarded by mutex
+    std::size_t activeOps = 0;  // guarded by mutex
     std::stop_source stop;      // thread-safe: silences watch delivery on shutdown
+    std::stop_source opsStop;   // thread-safe: cancels this facade's in-flight ops on shutdown
 };
+
+namespace {
+
+// Thread-safe RAII token tracking one in-flight operation on a LocalRows facade.
+// Constructed while holding shared->mutex after incrementing activeOps; destruction
+// decrements activeOps under shared->mutex and notifies opsDone when zero.
+class ActiveOpGuard {
+public:
+    explicit ActiveOpGuard(std::shared_ptr<LocalRows::Shared> shared) : m_shared(std::move(shared)) {}
+    ~ActiveOpGuard() {
+        if (!m_shared) return;
+        bool notify = false;
+        {
+            std::lock_guard lock(m_shared->mutex);
+            if (m_shared->activeOps > 0) {
+                --m_shared->activeOps;
+            }
+            notify = (m_shared->activeOps == 0);
+        }
+        if (notify) m_shared->opsDone.notify_all();
+    }
+    ActiveOpGuard(const ActiveOpGuard&) = delete;
+    ActiveOpGuard& operator=(const ActiveOpGuard&) = delete;
+
+private:
+    // Keeps Shared alive until the operation's forward callback finishes tearing down.
+    std::shared_ptr<LocalRows::Shared> m_shared;
+};
+
+std::shared_ptr<ActiveOpGuard> beginActiveOpLocked(const std::shared_ptr<LocalRows::Shared>& shared) {
+    ++shared->activeOps;
+    // Shared only with std::function forward lambdas (which require copyability).
+    return std::make_shared<ActiveOpGuard>(shared);
+}
+
+Op<Bytes> trackBytesOp(Op<Bytes> callOp, std::shared_ptr<ActiveOpGuard> guard) {
+    Completion<Bytes> out;
+    auto op = out.operation();
+    linkOp(std::move(callOp), std::move(out),
+           [guard = std::move(guard)](Result<Bytes> reply, Completion<Bytes> done) mutable {
+               done.complete(std::move(reply));
+           });
+    return op;
+}
+
+} // namespace
 
 Result<std::unique_ptr<LocalRows>> LocalRows::open(std::shared_ptr<datastore::Datastore> store, RowGrants grants) {
     if (!store) {
@@ -160,53 +214,68 @@ Op<ReadStats> LocalRows::started() { return m_shared->store->readStarted(); }
 
 Op<Bytes> LocalRows::get(Kind kind, std::string_view id, Priority priority) {
     std::string ownerId;
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) return failed<Bytes>(Error{Errc::Cancelled, "Rows is shutting down", {}});
         if (!granted(m_shared->grants.readRows, kind)) return notGranted<Bytes>("readRows");
         ownerId = m_shared->grants.ownerId;
+        guard = beginActiveOpLocked(m_shared);
     }
-    return m_shared->store->callReadAs(std::move(ownerId), std::string(kindProcedurePrefix(kind)) + ".get",
-                                       "{\"id\":" + quote(id) + "}", priority);
+    return trackBytesOp(m_shared->store->callReadAs(std::move(ownerId), std::string(kindProcedurePrefix(kind)) + ".get",
+                                                    "{\"id\":" + quote(id) + "}", priority,
+                                                    m_shared->opsStop.get_token()),
+                        std::move(guard));
 }
 
 Op<Bytes> LocalRows::getMany(Kind kind, std::span<const std::string> ids, Priority priority) {
     std::string ownerId;
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) return failed<Bytes>(Error{Errc::Cancelled, "Rows is shutting down", {}});
         if (!granted(m_shared->grants.readRows, kind)) return notGranted<Bytes>("readRows");
         ownerId = m_shared->grants.ownerId;
+        guard = beginActiveOpLocked(m_shared);
     }
     std::string input = "{\"ids\":[";
     for (std::size_t i = 0; i < ids.size(); ++i) input += (i ? "," : "") + quote(ids[i]);
-    return m_shared->store->callReadAs(std::move(ownerId), std::string(kindProcedurePrefix(kind)) + ".getMany",
-                                       input + "]}", priority);
+    return trackBytesOp(m_shared->store->callReadAs(std::move(ownerId),
+                                                    std::string(kindProcedurePrefix(kind)) + ".getMany", input + "]}",
+                                                    priority, m_shared->opsStop.get_token()),
+                        std::move(guard));
 }
 
 Op<Bytes> LocalRows::list(Kind kind, std::string query, Priority priority) {
     std::string ownerId;
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) return failed<Bytes>(Error{Errc::Cancelled, "Rows is shutting down", {}});
         if (!granted(m_shared->grants.readRows, kind)) return notGranted<Bytes>("readRows");
         ownerId = m_shared->grants.ownerId;
+        guard = beginActiveOpLocked(m_shared);
     }
-    return m_shared->store->callReadAs(std::move(ownerId), std::string(kindProcedurePrefix(kind)) + ".list",
-                                       "{\"query\":" + (query.empty() ? "{}" : query) + "}", priority);
+    return trackBytesOp(m_shared->store->callReadAs(std::move(ownerId),
+                                                    std::string(kindProcedurePrefix(kind)) + ".list",
+                                                    "{\"query\":" + (query.empty() ? "{}" : query) + "}", priority,
+                                                    m_shared->opsStop.get_token()),
+                        std::move(guard));
 }
 
 Op<RowPage> LocalRows::listPage(Kind kind, ListOptions options, Priority priority) {
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) return failed<RowPage>(Error{Errc::Cancelled, "Rows is shutting down", {}});
         if (!granted(m_shared->grants.readRows, kind)) return notGranted<RowPage>("readRows");
+        guard = beginActiveOpLocked(m_shared);
     }
     Completion<RowPage> out;
     auto op = out.operation();
     const auto cursorKey = listNextCursorKey(kind);
     linkOp(list(kind, serializeListOptions(kind, options), priority), out,
-           [cursorKey](Result<Bytes> reply, Completion<RowPage> done) {
+           [guard = std::move(guard), cursorKey](Result<Bytes> reply, Completion<RowPage> done) mutable {
                if (!reply) {
                    done.complete(reply.error());
                    return;
@@ -234,37 +303,50 @@ Op<RowPage> LocalRows::listPage(Kind kind, ListOptions options, Priority priorit
 
 Op<Bytes> LocalRows::loadDocument(DocumentKind kind, std::string_view id, Priority priority) {
     std::string ownerId;
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) return failed<Bytes>(Error{Errc::Cancelled, "Rows is shutting down", {}});
         if (!granted(m_shared->grants.readDocuments, kind)) return notGranted<Bytes>("readDocuments");
         ownerId = m_shared->grants.ownerId;
+        guard = beginActiveOpLocked(m_shared);
     }
-    return m_shared->store->callReadAs(std::move(ownerId), "documents.load",
-                                       "{\"kind\":" + quote(documentKindName(kind)) + ",\"id\":" + quote(id) + "}",
-                                       priority);
+    return trackBytesOp(m_shared->store->callReadAs(std::move(ownerId), "documents.load",
+                                                    "{\"kind\":" + quote(documentKindName(kind)) +
+                                                        ",\"id\":" + quote(id) + "}",
+                                                    priority, m_shared->opsStop.get_token()),
+                        std::move(guard));
 }
 
 Subscription LocalRows::watch(Kind kind, std::shared_ptr<Receiver> on, WatchCallback fn) {
     if (!on || !fn) return {};
+    std::weak_ptr<Shared> weakShared = m_shared;
     return m_shared->store->changes().subscribe(
-        std::move(on), [shared = m_shared, kind, fn = std::move(fn)](datastore::ChangeEvent ev) {
-            if (shared->stop.stop_requested()) return;
+        std::move(on), [weakShared = std::move(weakShared), kind, fn = std::move(fn)](datastore::ChangeEvent ev) {
+            auto shared = weakShared.lock();
+            if (!shared || shared->stop.stop_requested()) return;
             const auto mappedKind = rowKindFromChangeKind(ev.kind);
             if (!mappedKind.has_value() || *mappedKind != kind) return;
+            const auto mappedChange = changeEventFromString(ev.change);
+            if (!mappedChange.has_value()) return;
+            const bool isIdFreeResync = (*mappedChange == ChangeEvent::Resync && ev.id.empty());
 
             {
                 std::lock_guard lock(shared->mutex);
                 if (shared->shuttingDown) return;
+                // Owner isolation: never deliver another owner's metadata or unlabeled ID-bearing events.
+                if (!(isIdFreeResync && ev.ownerId.empty())) {
+                    if (ev.ownerId.empty() || ev.ownerId != shared->grants.ownerId) return;
+                }
                 if (!granted(shared->grants.readRows, kind)) return;
-                if (!shared->grants.projectId.empty() && !ev.projectId.empty() &&
-                    shared->grants.projectId != ev.projectId) {
-                    return;
+                if (kind != Kind::Setting && !shared->grants.projectId.empty()) {
+                    if (isIdFreeResync) {
+                        if (!ev.projectId.empty() && shared->grants.projectId != ev.projectId) return;
+                    } else {
+                        if (shared->grants.projectId != ev.projectId) return;
+                    }
                 }
             }
-
-            const auto mappedChange = changeEventFromString(ev.change);
-            if (!mappedChange.has_value()) return;
 
             RowEvent rowEvent;
             rowEvent.kind = kind;
@@ -297,8 +379,16 @@ ShutdownStatus LocalRows::shutdown(Clock::time_point deadline) {
         m_shared->shuttingDown = true;
     }
     m_shared->stop.request_stop();
-    if (m_shared->ownsStore && m_shared->store) {
-        return m_shared->store->shutdown(deadline);
+    m_shared->opsStop.request_stop();
+    bool opsFinished = false;
+    {
+        std::unique_lock lock(m_shared->mutex);
+        opsFinished = m_shared->opsDone.wait_until(lock, deadline, [this] { return m_shared->activeOps == 0; });
+    }
+    const auto storeStatus =
+        m_shared->ownsStore && m_shared->store ? m_shared->store->shutdown(deadline) : ShutdownStatus::Complete;
+    if (!opsFinished || storeStatus != ShutdownStatus::Complete) {
+        return ShutdownStatus::TimedOut;
     }
     return ShutdownStatus::Complete;
 }

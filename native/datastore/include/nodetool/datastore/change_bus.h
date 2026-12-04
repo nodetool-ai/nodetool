@@ -19,6 +19,7 @@ struct ChangeEvent {
     std::optional<std::string> revision; // updatedAt revision string, empty on delete
     std::string writerInstanceId;        // Datastore instanceId that produced the mutation
     int schemaVersion = 0;               // optional document schema version
+    std::string ownerId;                 // authorized owner (userId) that produced the mutation
 };
 
 // Thread-safe in-process change notification bus owned by Datastore.

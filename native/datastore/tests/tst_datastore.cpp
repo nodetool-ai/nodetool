@@ -20,6 +20,7 @@
 #include <mutex>
 #include <optional>
 #include <queue>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <utility>
@@ -50,9 +51,10 @@ using Json = nlohmann::json;
 #if defined(__has_feature)
 #if __has_feature(thread_sanitizer) || __has_feature(address_sanitizer)
 constexpr int kSlow = 10;
+#else
+constexpr int kSlow = 1;
 #endif
-#endif
-#if !defined(__has_feature) || !(__has_feature(thread_sanitizer) || __has_feature(address_sanitizer))
+#else
 constexpr int kSlow = 1;
 #endif
 
@@ -196,20 +198,55 @@ private:
 #endif
 };
 
+#ifdef _WIN32
+std::wstring utf8ToWide(std::string_view text) {
+    if (text.empty()) return {};
+    const int needed = ::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (needed <= 0) return {};
+    std::wstring out(static_cast<std::size_t>(needed), L'\0');
+    (void)::MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), needed);
+    return out;
+}
+
+std::wstring quoteWindowsArg(const std::wstring& arg) {
+    if (!arg.empty() && arg.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
+        return arg;
+    }
+    std::wstring quoted = L"\"";
+    std::size_t backslashes = 0;
+    for (const wchar_t ch : arg) {
+        if (ch == L'\\') {
+            ++backslashes;
+        } else if (ch == L'"') {
+            quoted.append(backslashes * 2 + 1, L'\\');
+            quoted.push_back(L'"');
+            backslashes = 0;
+        } else {
+            quoted.append(backslashes, L'\\');
+            quoted.push_back(ch);
+            backslashes = 0;
+        }
+    }
+    quoted.append(backslashes * 2, L'\\');
+    quoted.push_back(L'"');
+    return quoted;
+}
+#endif
+
 std::optional<ChildProcess> spawnProcess(const std::vector<std::string>& args) {
     if (args.empty()) return std::nullopt;
 #ifdef _WIN32
-    std::string cmdLine;
+    std::wstring cmdLine;
     for (std::size_t i = 0; i < args.size(); ++i) {
-        if (i > 0) cmdLine.push_back(' ');
-        cmdLine += "\"" + args[i] + "\"";
+        if (i > 0) cmdLine.push_back(L' ');
+        cmdLine += quoteWindowsArg(utf8ToWide(args[i]));
     }
-    STARTUPINFOA si{};
+    STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
-    std::vector<char> mutableCmd(cmdLine.begin(), cmdLine.end());
-    mutableCmd.push_back('\0');
-    if (!::CreateProcessA(nullptr, mutableCmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si,
+    std::vector<wchar_t> mutableCmd(cmdLine.begin(), cmdLine.end());
+    mutableCmd.push_back(L'\0');
+    if (!::CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si,
                           &pi)) {
         return std::nullopt;
     }
@@ -285,14 +322,12 @@ void testWriterLockBasic(const fs::path& dir) {
         CHECK(static_cast<bool>(lock));
         CHECK(lock.path() == dir / WriterLock::kFileName);
 
-#ifndef _WIN32
         const auto meta = Json::parse(readText(lock.path()), nullptr, false);
         CHECK(meta.is_object());
         CHECK(meta.value("instanceId", std::string{}) == "inst-basic");
         CHECK(meta.value("appName", std::string{}) == "nodetool-chat");
         CHECK(meta.contains("pid") && meta["pid"].is_number_integer());
         CHECK(meta.contains("acquiredAtMs") && meta["acquiredAtMs"].is_number_integer());
-#endif
 
         lock.release();
         CHECK(!lock.isLocked());
@@ -334,22 +369,18 @@ void testWriterLockContention(const fs::path& dir, const std::string& selfPath) 
         CHECK(!second.error().retryable);
         CHECK(second.error().message.find("Database is already open in another app") != std::string::npos);
         CHECK(second.error().message.find("Close the other app and try again.") != std::string::npos);
-#ifndef _WIN32
         const std::string expected = "Database is already open in another app (nodetool-chat, PID " +
                                      std::to_string(currentPid()) + "). Close the other app and try again.";
         CHECK(second.error().message == expected);
-#endif
         first.value().release();
 
         auto noApp = WriterLock::acquire(dir, "holder-no-app");
         CHECK(noApp.has_value());
         auto blocked = WriterLock::acquire(dir, "holder-3");
         CHECK(!blocked.has_value() && blocked.error().code == Errc::Busy);
-#ifndef _WIN32
         const std::string expectedPidOnly = "Database is already open in another app (PID " +
                                             std::to_string(currentPid()) + "). Close the other app and try again.";
         CHECK(blocked.error().message == expectedPidOnly);
-#endif
     }
 
     // 2. Cross-process contention.
@@ -366,9 +397,7 @@ void testWriterLockContention(const fs::path& dir, const std::string& selfPath) 
     CHECK(blocked.error().code == Errc::Busy);
     CHECK(blocked.error().subject == "writer_locked");
     CHECK(!blocked.error().retryable);
-#ifndef _WIN32
     CHECK(blocked.error().message.find("nodetool-timeline, PID ") != std::string::npos);
-#endif
 
     writeFile(release, "go");
     CHECK(child->wait() == 0);
@@ -460,23 +489,24 @@ void testChangeBusBasic() {
         auto sub2 = bus.subscribe(rx2, [&seen2](ChangeEvent ev) { seen2.push_back(std::move(ev)); });
         CHECK(bus.subscriberCount() == 2);
 
-        bus.publish(ChangeEvent{"timeline", "tl-1", "proj-1", "updated", "2026-12-04T00:00:01Z", "inst-a", 1});
+        bus.publish(ChangeEvent{"timeline", "tl-1", "proj-1", "updated", "2026-12-04T00:00:01Z", "inst-a", 1, "u1"});
         CHECK(rx1->waitAndDrainOne(std::chrono::milliseconds(500)));
         CHECK(rx2->waitAndDrainOne(std::chrono::milliseconds(500)));
-        CHECK(seen1.size() == 1 && seen1[0].id == "tl-1" && seen1[0].revision == "2026-12-04T00:00:01Z");
+        CHECK(seen1.size() == 1 && seen1[0].id == "tl-1" && seen1[0].revision == "2026-12-04T00:00:01Z" &&
+              seen1[0].ownerId == "u1");
         CHECK(seen2.size() == 1 && seen2[0].id == "tl-1" && seen2[0].writerInstanceId == "inst-a");
 
         // Dropping sub1 stops delivery to rx1 while rx2 keeps receiving.
         sub1 = Subscription{};
         CHECK(bus.subscriberCount() == 1);
-        bus.publish(ChangeEvent{"workflow", "wf-1", "proj-1", "created", "2026-12-04T00:00:02Z", "inst-a", 0});
+        bus.publish(ChangeEvent{"workflow", "wf-1", "proj-1", "created", "2026-12-04T00:00:02Z", "inst-a", 0, "u1"});
         CHECK(rx1->drainAll() == 0);
         CHECK(rx2->waitAndDrainOne(std::chrono::milliseconds(500)));
         CHECK(seen1.size() == 1);
         CHECK(seen2.size() == 2 && seen2[1].kind == "workflow" && seen2[1].change == "created");
 
         // Publish while sub2 is alive, then drop sub2 BEFORE draining rx2: queued thunk must be silenced.
-        bus.publish(ChangeEvent{"timeline", "tl-2", "proj-1", "deleted", std::nullopt, "inst-a", 0});
+        bus.publish(ChangeEvent{"timeline", "tl-2", "proj-1", "deleted", std::nullopt, "inst-a", 0, "u1"});
         sub2 = Subscription{};
         (void)rx2->drainAll();
         CHECK(seen2.size() == 2);
@@ -490,7 +520,7 @@ void testChangeBusBasic() {
         CHECK(bus.subscriberCount() == 1);
         ephemeralRx.reset();
         CHECK(bus.subscriberCount() == 0);
-        bus.publish(ChangeEvent{"asset", "a-1", "proj-1", "created", std::nullopt, "inst-a", 0});
+        bus.publish(ChangeEvent{"asset", "a-1", "proj-1", "created", std::nullopt, "inst-a", 0, "u1"});
         CHECK(hits == 0);
     }
 
@@ -503,8 +533,8 @@ void testChangeBusBasic() {
             ++hits;
             selfSub = Subscription{};
         });
-        bus.publish(ChangeEvent{"setting", "s-1", {}, "updated", std::nullopt, "inst-a", 0});
-        bus.publish(ChangeEvent{"setting", "s-2", {}, "updated", std::nullopt, "inst-a", 0});
+        bus.publish(ChangeEvent{"setting", "s-1", {}, "updated", std::nullopt, "inst-a", 0, "u1"});
+        bus.publish(ChangeEvent{"setting", "s-2", {}, "updated", std::nullopt, "inst-a", 0, "u1"});
         (void)rx->drainAll();
         CHECK(hits == 1);
     }
@@ -512,57 +542,76 @@ void testChangeBusBasic() {
 
 void testChangeBusConcurrent() {
     ChangeBus bus;
-    auto rx = std::make_shared<ManualReceiver>();
+    std::mutex readyMutex;
+    std::condition_variable readyCv;
+    std::shared_ptr<ManualReceiver> rxForWake;
+    bool receiverReady = false;
     std::atomic<bool> stop{false};
     std::atomic<std::size_t> delivered{0};
+    std::atomic<std::size_t> steadyDelivered{0};
+    std::atomic<bool> wrongThread{false};
 
-    // Dedicated receiver thread draining posted callbacks.
+    // Single dispatch thread owns ManualReceiver construction, subscription lifecycle,
+    // and callback draining (matching Receiver/Subscription thread affinity).
     std::thread receiverThread([&] {
+        auto rx = std::make_shared<ManualReceiver>();
+        auto steadySub = bus.subscribe(rx, [&steadyDelivered, &wrongThread, rx](ChangeEvent) {
+            if (!rx->isCurrentThread()) wrongThread.store(true, std::memory_order_relaxed);
+            steadyDelivered.fetch_add(1, std::memory_order_relaxed);
+        });
+        {
+            std::lock_guard lock(readyMutex);
+            rxForWake = rx;
+            receiverReady = true;
+        }
+        readyCv.notify_all();
+
+        std::size_t churnIter = 0;
         while (!stop.load(std::memory_order_acquire)) {
-            (void)rx->waitAndDrainOne(std::chrono::milliseconds(5));
+            if (churnIter < 300) {
+                auto sub = bus.subscribe(rx, [&delivered, &wrongThread, rx](ChangeEvent) {
+                    if (!rx->isCurrentThread()) wrongThread.store(true, std::memory_order_relaxed);
+                    delivered.fetch_add(1, std::memory_order_relaxed);
+                });
+                (void)rx->waitAndDrainOne(std::chrono::milliseconds(1));
+                ++churnIter;
+            } else {
+                (void)rx->waitAndDrainOne(std::chrono::milliseconds(5));
+            }
         }
         (void)rx->drainAll();
+        steadySub = Subscription{};
     });
 
-    // Multiple publisher threads hammering publish().
+    {
+        std::unique_lock lock(readyMutex);
+        readyCv.wait(lock, [&] { return receiverReady; });
+    }
+
+    // Multiple publisher threads hammering publish() concurrently with dispatch thread.
     std::vector<std::thread> publishers;
     for (int t = 0; t < 4; ++t) {
         publishers.emplace_back([&, t] {
             for (int i = 0; i < 200; ++i) {
                 bus.publish(ChangeEvent{"timeline", "doc-" + std::to_string(t) + "-" + std::to_string(i), "p1",
-                                        "updated", "rev-" + std::to_string(i), "inst-tsan", 1});
+                                        "updated", "rev-" + std::to_string(i), "inst-tsan", 1, "u1"});
             }
         });
     }
-
-    // Concurrent subscribe + unsubscribe churn across threads.
-    std::vector<std::thread> churners;
-    for (int t = 0; t < 3; ++t) {
-        churners.emplace_back([&] {
-            for (int i = 0; i < 150; ++i) {
-                auto sub = bus.subscribe(rx, [&delivered](ChangeEvent) {
-                    delivered.fetch_add(1, std::memory_order_relaxed);
-                });
-                if ((i % 7) == 0) std::this_thread::yield();
-            }
-        });
-    }
-
-    // Long-lived subscriber that stays alive through the entire storm.
-    std::atomic<std::size_t> steadyDelivered{0};
-    auto steadySub = bus.subscribe(rx, [&steadyDelivered](ChangeEvent) {
-        steadyDelivered.fetch_add(1, std::memory_order_relaxed);
-    });
 
     for (auto& th : publishers) th.join();
-    for (auto& th : churners) th.join();
     // Publish one final event after all publishers join to guarantee steadySub saw traffic.
-    bus.publish(ChangeEvent{"timeline", "final", "p1", "updated", "rev-final", "inst-tsan", 1});
+    bus.publish(ChangeEvent{"timeline", "final", "p1", "updated", "rev-final", "inst-tsan", 1, "u1"});
 
     stop.store(true, std::memory_order_release);
-    rx->post([] {});  // wake receiver thread
+    {
+        std::lock_guard lock(readyMutex);
+        if (rxForWake) rxForWake->post([] {});
+        rxForWake.reset();
+    }
     receiverThread.join();
 
+    CHECK(!wrongThread.load(std::memory_order_acquire));
     CHECK(steadyDelivered.load(std::memory_order_acquire) >= 1);
 }
 
@@ -614,7 +663,12 @@ void testDatastoreOpen(const fs::path& dir) {
     CHECK(!store->hasWriteProcedure("nonexistent.proc"));
     CHECK(store->hasReadProcedure("projects.list"));
 
-    // WriteLane call via callWrite(Bytes) and writeCaller().
+    // WriteLane call via callWrite(Bytes) and writeCaller() publishes ChangeEvent on commit (A3-12).
+    auto settingRx = std::make_shared<ManualReceiver>();
+    std::vector<ChangeEvent> settingEvents;
+    auto settingSub = store->changes().subscribe(
+        settingRx, [&settingEvents](ChangeEvent ev) { settingEvents.push_back(std::move(ev)); });
+
     auto setRule = store->callWrite("settings.setToolRule",
                                     bytesOf(R"({"name":"web_fetch","rule":"always_allow"})"), Priority::Interactive)
                        .wait();
@@ -622,6 +676,15 @@ void testDatastoreOpen(const fs::path& dir) {
     if (setRule) {
         CHECK(Json::parse(textOf(setRule.value()))["alwaysAllow"] == Json::array({"web_fetch"}));
     }
+    CHECK(settingRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
+    CHECK(settingEvents.size() == 1);
+    if (settingEvents.size() == 1) {
+        CHECK(settingEvents[0].kind == "setting");
+        CHECK(settingEvents[0].change == "updated");
+        CHECK(settingEvents[0].ownerId == "u1");
+        CHECK(settingEvents[0].writerInstanceId == store->instanceId());
+    }
+    settingSub = Subscription{};
 
     auto caller = store->writeCaller();
     auto rules = caller("settings.toolRules", "{}", Priority::Interactive).wait();
@@ -653,9 +716,7 @@ void testDatastoreOpen(const fs::path& dir) {
     CHECK(!second.error().retryable);
     CHECK(second.error().message.find("Database is already open in another app") != std::string::npos);
     CHECK(second.error().message.find("Close the other app and try again.") != std::string::npos);
-#ifndef _WIN32
     CHECK(second.error().message.find("nodetool-datastore-test, PID ") != std::string::npos);
-#endif
 
     // Clean shutdown closes SQLite and releases writer.lock.
     CHECK(store->shutdown(Clock::now() + std::chrono::seconds(static_cast<long long>(5) * kSlow)) ==
@@ -665,6 +726,80 @@ void testDatastoreOpen(const fs::path& dir) {
     // Post-shutdown calls fail with Cancelled.
     auto afterStop = caller("settings.toolRules", "{}", Priority::Interactive).wait();
     CHECK(!afterStop.has_value() && afterStop.error().code == Errc::Cancelled);
+
+    // A3-9: Read-only Datastore (no WriteLane) retains writer.lock for the full lifetime of ReadLane.
+    {
+        DatastoreOptions readOnlyOpts;
+        readOnlyOpts.database = dbPath;
+        readOnlyOpts.readModuleDir = NODETOOL_DATASTORE_MODULE_DIR;
+        readOnlyOpts.userId = "u1";
+        readOnlyOpts.appName = "nodetool-readonly-test";
+
+        auto readOnly = Datastore::open(readOnlyOpts);
+        CHECK(readOnly.has_value());
+        if (readOnly) {
+            CHECK(readOnly.value()->holdsWriterLock());
+            auto blockedWriter = Datastore::open(opts);
+            CHECK(!blockedWriter.has_value() && blockedWriter.error().code == Errc::Busy);
+            CHECK(blockedWriter.error().message.find("nodetool-readonly-test, PID ") != std::string::npos);
+            auto listed = readOnly.value()->callRead("projects.list", R"({"query":{}})").wait();
+            CHECK(listed.has_value());
+            CHECK(readOnly.value()->shutdown(Clock::now() + std::chrono::seconds(static_cast<long long>(5) * kSlow)) ==
+                  ShutdownStatus::Complete);
+            CHECK(!readOnly.value()->holdsWriterLock());
+        }
+    }
+
+    // A3-3: Shared WriterLock stays held until BOTH WriteLane and ReadLane close their SQLite handles.
+    {
+        auto sharedLockRes = WriterLock::acquire(dir, "shared-lanes", "nodetool-shared-lanes");
+        CHECK(sharedLockRes.has_value());
+        if (sharedLockRes) {
+            auto sharedLock = std::make_shared<WriterLock>(std::move(sharedLockRes).value());
+            const std::string writeBin = readText(fs::path(NODETOOL_DATASTORE_MODULE_DIR) / "documents.bin");
+            const std::string writeManifest =
+                readText(fs::path(NODETOOL_DATASTORE_MODULE_DIR) / "documents.manifest.json");
+            const std::string readBin = readText(fs::path(NODETOOL_DATASTORE_MODULE_DIR) / "reads.bin");
+            const std::string readManifest = readText(fs::path(NODETOOL_DATASTORE_MODULE_DIR) / "reads.manifest.json");
+
+            WriteLaneOptions wOpts;
+            wOpts.bytecode.assign(writeBin.begin(), writeBin.end());
+            wOpts.manifest = writeManifest;
+            wOpts.database = dbPath;
+            wOpts.userId = "u1";
+            wOpts.folders = {projectsDir};
+            auto wLaneRes = WriteLane::open(std::move(wOpts), sharedLock);
+            CHECK(wLaneRes.has_value());
+
+            ReadLaneOptions rOpts;
+            rOpts.bytecode.assign(readBin.begin(), readBin.end());
+            rOpts.manifest = readManifest;
+            rOpts.database = dbPath;
+            rOpts.userId = "u1";
+            auto rLane = ReadLane::open(std::move(rOpts), sharedLock);
+            sharedLock.reset();  // Only WriteLane and ReadLane worker threads hold writer.lock now.
+
+            if (wLaneRes && rLane) {
+                CHECK(wLaneRes.value()->holdsWriterLock());
+                CHECK(rLane->holdsWriterLock());
+                // Shut down WriteLane first; writer.lock MUST remain held until ReadLane also closes.
+                CHECK(wLaneRes.value()->shutdown(Clock::now() +
+                                                 std::chrono::seconds(static_cast<long long>(5) * kSlow)) ==
+                      ShutdownStatus::Complete);
+                wLaneRes.value().reset();
+                CHECK(rLane->holdsWriterLock());
+                auto stillBusy = WriterLock::acquire(dir, "contender");
+                CHECK(!stillBusy.has_value() && stillBusy.error().code == Errc::Busy);
+                auto readStillWorks = rLane->call("projects.list", R"({"query":{}})").wait();
+                CHECK(readStillWorks.has_value());
+                // Closing the last SQLite lane releases writer.lock.
+                CHECK(rLane->shutdown(Clock::now() + std::chrono::seconds(static_cast<long long>(5) * kSlow)) ==
+                      ShutdownStatus::Complete);
+                CHECK(!rLane->holdsWriterLock());
+                CHECK(WriterLock::acquire(dir, "after-last-lane").has_value());
+            }
+        }
+    }
 
     // Reopening succeeds and persists the written tool rule.
     auto reopened = Datastore::open(opts);
@@ -689,6 +824,23 @@ void testDatastoreSchema(const fs::path& dir) {
         laneOpts.userId = "u1";
         auto unlocked = WriteLane::open(std::move(laneOpts), WriterLock{});
         CHECK(!unlocked.has_value() && unlocked.error().code == Errc::Invalid);
+    }
+
+    // A3-10: WriteLane rejects a held WriterLock from folder A when the database is in folder B.
+    {
+        const fs::path folderA = dir / "lock-folder-a";
+        const fs::path folderB = dir / "db-folder-b";
+        fs::create_directories(folderA);
+        fs::create_directories(folderB);
+        auto lockA = WriterLock::acquire(folderA, "mismatch-test");
+        CHECK(lockA.has_value());
+        if (lockA) {
+            WriteLaneOptions laneOpts;
+            laneOpts.database = folderB / "nodetool.sqlite3";
+            laneOpts.userId = "u1";
+            auto mismatched = WriteLane::open(std::move(laneOpts), std::move(lockA).value());
+            CHECK(!mismatched.has_value() && mismatched.error().code == Errc::Invalid);
+        }
     }
 
     // Create a DB via migrate, verify UTF-8 path check, then drop left_file_json.
@@ -719,6 +871,103 @@ void testDatastoreSchema(const fs::path& dir) {
         auto refused = opened.value()->callWrite("settings.toolRules", "{}").wait();
         CHECK(!refused.has_value() && refused.error().code == Errc::SchemaMismatch);
     }
+}
+
+// Regression tests for A3-1 (CancelWithOuter UAF) and A3-2 (pre-stopped stop_token).
+void testDatastoreCancel(const fs::path& dir) {
+    const fs::path dbPath = dir / "nodetool.sqlite3";
+    const fs::path projectsDir = dir / "projects";
+    fs::create_directories(projectsDir);
+
+    DatastoreOptions opts;
+    opts.dataDir = dir;
+    opts.database = dbPath;
+    opts.writeModuleDir = NODETOOL_DATASTORE_MODULE_DIR;
+    opts.readModuleDir = NODETOOL_DATASTORE_MODULE_DIR;
+    opts.userId = "u1";
+    opts.projectFolders = {projectsDir};
+    opts.appName = "nodetool-cancel-test";
+
+    CHECK(Datastore::migrateDatabase(opts).has_value());
+    auto opened = Datastore::open(opts);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto store = std::move(opened).value();
+
+    // Warm up both lanes so subsequent calls hit running workers immediately.
+    CHECK(store->callWrite("settings.toolRules", "{}").wait().has_value());
+    CHECK(store->callRead("projects.list", R"({"query":{}})").wait().has_value());
+
+    // A3-2: Pre-stopped std::stop_token returns Cancelled without enqueueing or mutating SQLite.
+    {
+        std::stop_source preStopped;
+        preStopped.request_stop();
+        auto writeRes = store->callWrite("settings.setToolRule",
+                                         R"({"name":"never_commit","rule":"always_allow"})", Priority::Interactive,
+                                         preStopped.get_token())
+                            .wait();
+        CHECK(!writeRes.has_value() && writeRes.error().code == Errc::Cancelled);
+
+        auto readRes = store->callRead("projects.list", R"({"query":{}})", Priority::Interactive,
+                                       preStopped.get_token())
+                           .wait();
+        CHECK(!readRes.has_value() && readRes.error().code == Errc::Cancelled);
+
+        // Drain the WriteLane with a subsequent read and verify zero DB mutation occurred.
+        auto rules = store->callWrite("settings.toolRules", "{}").wait();
+        CHECK(rules.has_value());
+        if (rules) {
+            CHECK(Json::parse(textOf(rules.value()))["alwaysAllow"].empty());
+        }
+    }
+
+    // A3-1: Synchronous cancellation of a pending op via external std::stop_source
+    // must never trigger a use-after-free in CancelWithOuter::operator().
+    {
+        sqlite3* extLock = nullptr;
+        CHECK(sqlite3_open(pathToUtf8(dbPath).c_str(), &extLock) == SQLITE_OK);
+        CHECK(sqlite3_exec(extLock, "begin immediate;", nullptr, nullptr, nullptr) == SQLITE_OK);
+
+        // Block WriteLane on the SQLite write lock so the next op sits pending in the queue.
+        auto blocker = store->callWrite("settings.setToolRule",
+                                        R"({"name":"blocker_rule","rule":"always_allow"})", Priority::Interactive);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50 * kSlow));
+
+        std::stop_source syncStop;
+        auto pending = store->callWrite("settings.setToolRule",
+                                        R"({"name":"cancelled_rule","rule":"always_allow"})", Priority::Interactive,
+                                        syncStop.get_token());
+        // Synchronously cancel the pending op on the calling thread.
+        syncStop.request_stop();
+        auto pendingRes = std::move(pending).wait();
+        CHECK(!pendingRes.has_value() && pendingRes.error().code == Errc::Cancelled);
+
+        CHECK(sqlite3_exec(extLock, "rollback;", nullptr, nullptr, nullptr) == SQLITE_OK);
+        sqlite3_close(extLock);
+
+        auto blockerRes = std::move(blocker).wait();
+        CHECK(blockerRes.has_value());
+
+        // Verify cancelled_rule never committed while blocker_rule did.
+        auto rules = store->callWrite("settings.toolRules", "{}").wait();
+        CHECK(rules.has_value());
+        if (rules) {
+            CHECK(Json::parse(textOf(rules.value()))["alwaysAllow"] == Json::array({"blocker_rule"}));
+        }
+    }
+
+    // A3-1 TSan stress: rapid concurrent cancellations across threads on ReadLane.
+    for (int i = 0; i < 40; ++i) {
+        std::stop_source stopSrc;
+        auto op = store->callRead("projects.list", R"({"query":{}})", Priority::Default, stopSrc.get_token());
+        std::thread canceller([&stopSrc] { stopSrc.request_stop(); });
+        auto res = std::move(op).wait();
+        canceller.join();
+        CHECK(res.has_value() || res.error().code == Errc::Cancelled);
+    }
+
+    CHECK(store->shutdown(Clock::now() + std::chrono::seconds(static_cast<long long>(5) * kSlow)) ==
+          ShutdownStatus::Complete);
 }
 
 } // namespace
@@ -768,6 +1017,7 @@ int main(int argc, char** argv) try {
     else if (mode == "change_bus_concurrent") testChangeBusConcurrent();
     else if (mode == "datastore_open") testDatastoreOpen(dir);
     else if (mode == "datastore_schema") testDatastoreSchema(dir);
+    else if (mode == "datastore_cancel") testDatastoreCancel(dir);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", mode.c_str());
         ++failures;

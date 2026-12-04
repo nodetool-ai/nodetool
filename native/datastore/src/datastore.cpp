@@ -13,6 +13,7 @@
 #include <cstring>
 #include <deque>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <mutex>
 #include <optional>
@@ -109,6 +110,9 @@ std::optional<std::unordered_set<std::string>> parseManifestProcedures(std::stri
     }
 }
 
+// Thread-safe stop callback functor invoked on whichever thread requests stop on `out`.
+// Does not touch `this` after `inner.lock()`, so synchronous destruction of StopGuards
+// during `cancel(false)` cannot access freed storage.
 struct CancelTaskState {
     std::weak_ptr<nodetool::detail::TaskState> inner;
     void operator()() const {
@@ -116,12 +120,14 @@ struct CancelTaskState {
     }
 };
 
+// Thread-safe stop callback functor invoked on whichever thread requests stop on `externalStop`.
+// Copies `out` to a stack local before calling cancel() because cancel() synchronously triggers
+// `opStop` -> `inner->cancel(false)` -> forward lambda drop -> destruction of StopGuards and `*this`.
 struct CancelWithOuter {
-    std::weak_ptr<nodetool::detail::TaskState> inner;
     Completion<Bytes> out;
     void operator()() const {
-        out.cancel();
-        if (auto state = inner.lock()) state->cancel(false);
+        const Completion<Bytes> target = out;
+        target.cancel();
     }
 };
 
@@ -130,6 +136,9 @@ Op<Bytes> attachExternalStop(Op<Bytes> innerOp, std::stop_token externalStop) {
     if (externalStop.stop_requested()) {
         return failed<Bytes>(nodetool::detail::cancelled());
     }
+    // Lifetime: shared between this stack frame and `innerOp`'s forward lambda.
+    // Both stop callbacks are emplaced on the calling thread before returning;
+    // destruction happens when the last reference drops on completion or cancellation.
     struct StopGuards {
         std::optional<std::stop_callback<CancelTaskState>> opStop;
         std::optional<std::stop_callback<CancelWithOuter>> extStop;
@@ -142,8 +151,8 @@ Op<Bytes> attachExternalStop(Op<Bytes> innerOp, std::stop_token externalStop) {
     auto inner = std::move(innerOp).forward([out, guards](Result<Bytes> value) mutable {
         out.complete(std::move(value));
     });
-    guards->opStop.emplace(out.stopToken(), CancelTaskState{inner});
-    guards->extStop.emplace(externalStop, CancelWithOuter{std::move(inner), out});
+    guards->opStop.emplace(out.stopToken(), CancelTaskState{std::move(inner)});
+    guards->extStop.emplace(externalStop, CancelWithOuter{out});
     return op;
 }
 
@@ -158,10 +167,195 @@ Result<std::filesystem::path> resolveDatabasePath(const DatastoreOptions& option
     return db;
 }
 
+// Value type owned by the calling thread during Datastore::open / migrateDatabase.
 struct LoadedBundle {
     std::vector<std::uint8_t> bytecode;
     std::string manifest;
 };
+
+std::string stringField(const Json& obj, std::string_view key) {
+    if (!obj.is_object()) return {};
+    const auto it = obj.find(key);
+    if (it != obj.end() && it->is_string()) return it->get<std::string>();
+    return {};
+}
+
+std::string firstStringField(const Json& obj, std::initializer_list<std::string_view> keys) {
+    if (!obj.is_object()) return {};
+    for (const auto key : keys) {
+        if (auto value = stringField(obj, key); !value.empty()) return value;
+    }
+    if (const auto rowIt = obj.find("row"); rowIt != obj.end() && rowIt->is_object()) {
+        for (const auto key : keys) {
+            if (auto value = stringField(*rowIt, key); !value.empty()) return value;
+        }
+    }
+    return {};
+}
+
+int firstIntField(const Json& obj, std::initializer_list<std::string_view> keys) {
+    if (!obj.is_object()) return 0;
+    for (const auto key : keys) {
+        if (const auto it = obj.find(key); it != obj.end() && it->is_number_integer()) {
+            return it->get<int>();
+        }
+    }
+    if (const auto rowIt = obj.find("row"); rowIt != obj.end() && rowIt->is_object()) {
+        for (const auto key : keys) {
+            if (const auto it = rowIt->find(key); it != rowIt->end() && it->is_number_integer()) {
+                return it->get<int>();
+            }
+        }
+    }
+    return 0;
+}
+
+std::string_view procedureKindPrefix(std::string_view procedure, std::string_view suffix) {
+    if (!procedure.ends_with(suffix)) return {};
+    const std::string_view prefix = procedure.substr(0, procedure.size() - suffix.size());
+    if (prefix.empty() || prefix == "documents") return {};
+    return prefix;
+}
+
+bool isRemoveProcedure(std::string_view procedure) noexcept {
+    return procedure == "remove" || procedure == "delete" || procedure.ends_with(".remove") ||
+           procedure.ends_with(".delete");
+}
+
+std::string_view normalizeLoadKind(std::string_view kind) noexcept {
+    if (kind == "workflow" || kind == "script" || kind == "storyboard" || kind == "image_document" ||
+        kind == "timeline") {
+        return kind;
+    }
+    if (kind == "sketch") return "image_document";
+    return {};
+}
+
+std::string lookupProjectIdBeforeRemove(gr::ModuleRuntime& runtime, const std::string& callerUser,
+                                        std::string_view procedure, const std::string& requestInput) {
+    const Json input = Json::parse(requestInput, nullptr, false);
+    if (!input.is_object()) return {};
+    std::string kind = stringField(input, "kind");
+    if (kind.empty()) {
+        kind = std::string(procedureKindPrefix(procedure, ".remove"));
+        if (kind.empty()) kind = std::string(procedureKindPrefix(procedure, ".delete"));
+    }
+    const std::string_view loadKind = normalizeLoadKind(kind);
+    const std::string id = stringField(input, "id");
+    if (loadKind.empty() || id.empty()) return {};
+
+    std::string foundProjectId;
+    const auto onLoadEnd = [&foundProjectId](gr::ModuleEnd end) {
+        if (!end.ok) return;
+        const Json row = Json::parse(end.json, nullptr, false);
+        foundProjectId = firstStringField(row, {"projectId", "project_id"});
+    };
+    const std::string loadInput = Json{{"kind", loadKind}, {"id", id}}.dump();
+    const auto idCall = runtime.start("load", {callerUser, {}}, loadInput, {}, onLoadEnd);
+    if (idCall != 0) {
+        runtime.pump();
+    }
+    return foundProjectId;
+}
+
+std::vector<ChangeEvent> buildCommittedChangeEvents(std::string_view procedure, const std::string& callerUser,
+                                                    const std::string& instanceId, const std::string& requestInput,
+                                                    const std::string& outputJson,
+                                                    const std::string& preDeleteProjectId) {
+    if (procedure == "settings.setToolRule") {
+        return {ChangeEvent{"setting", "tool_permissions.always_allow", {}, "updated", std::nullopt, instanceId, 0,
+                            callerUser}};
+    }
+    if (procedure == "settings.update") {
+        const Json input = Json::parse(requestInput, nullptr, false);
+        if (input.is_object()) {
+            if (const auto it = input.find("settings"); it != input.end() && it->is_object()) {
+                std::vector<ChangeEvent> events;
+                events.reserve(it->size());
+                for (const auto& [key, _] : it->items()) {
+                    events.push_back(ChangeEvent{"setting", key, {}, "updated", std::nullopt, instanceId, 0,
+                                                 callerUser});
+                }
+                return events;
+            }
+        }
+        return {ChangeEvent{"setting", {}, {}, "resync", std::nullopt, instanceId, 0, callerUser}};
+    }
+
+    const bool isSave = (procedure == "save" || procedure.ends_with(".save"));
+    const bool isCreate = (procedure == "create" || procedure.ends_with(".create"));
+    const bool isRemove = isRemoveProcedure(procedure);
+    if (!isSave && !isCreate && !isRemove) return {};
+
+    const Json input = Json::parse(requestInput, nullptr, false);
+    const Json output = Json::parse(outputJson, nullptr, false);
+    std::string writerInstance = stringField(input, "editingInstance");
+    if (writerInstance.empty()) writerInstance = instanceId;
+
+    if (isSave) {
+        if (!output.is_object()) return {};
+        if (output.value("replayed", false)) return {};
+        std::string kind = stringField(input, "kind");
+        if (kind.empty()) kind = stringField(output, "kind");
+        if (kind.empty()) kind = std::string(procedureKindPrefix(procedure, ".save"));
+        if (kind.empty()) return {};
+
+        std::string id = stringField(input, "id");
+        if (id.empty()) id = firstStringField(output, {"id"});
+        std::string projectId = firstStringField(output, {"projectId", "project_id"});
+        if (kind == "project" && projectId.empty() && !id.empty()) projectId = id;
+        if (projectId.empty() && kind != "setting") {
+            return {ChangeEvent{std::move(kind), {}, {}, "resync", std::nullopt, std::move(writerInstance), 0,
+                                callerUser}};
+        }
+        const std::string updatedAt = firstStringField(output, {"updatedAt", "updated_at"});
+        const int schemaVersion = firstIntField(output, {"schemaVersion", "schema_version"});
+        return {ChangeEvent{std::move(kind), std::move(id), std::move(projectId), "updated",
+                            updatedAt.empty() ? std::nullopt : std::optional<std::string>(updatedAt),
+                            std::move(writerInstance), schemaVersion, callerUser}};
+    }
+
+    if (isCreate) {
+        if (!output.is_object()) return {};
+        std::string kind = stringField(input, "kind");
+        if (kind.empty()) kind = stringField(output, "kind");
+        if (kind.empty()) kind = std::string(procedureKindPrefix(procedure, ".create"));
+        if (kind.empty()) return {};
+
+        std::string id = firstStringField(output, {"id"});
+        std::string projectId = firstStringField(output, {"projectId", "project_id"});
+        if (projectId.empty()) projectId = firstStringField(input, {"projectId", "project_id"});
+        if (kind == "project" && projectId.empty() && !id.empty()) projectId = id;
+        if (projectId.empty() && kind != "setting") {
+            return {ChangeEvent{std::move(kind), {}, {}, "resync", std::nullopt, std::move(writerInstance), 0,
+                                callerUser}};
+        }
+        const std::string updatedAt = firstStringField(output, {"updatedAt", "updated_at"});
+        const int schemaVersion = firstIntField(output, {"schemaVersion", "schema_version"});
+        return {ChangeEvent{std::move(kind), std::move(id), std::move(projectId), "created",
+                            updatedAt.empty() ? std::nullopt : std::optional<std::string>(updatedAt),
+                            std::move(writerInstance), schemaVersion, callerUser}};
+    }
+
+    // Remove / delete mutation.
+    std::string kind = stringField(input, "kind");
+    if (kind.empty()) kind = stringField(output, "kind");
+    if (kind.empty()) kind = std::string(procedureKindPrefix(procedure, ".remove"));
+    if (kind.empty()) kind = std::string(procedureKindPrefix(procedure, ".delete"));
+    if (kind.empty()) return {};
+
+    std::string id = stringField(input, "id");
+    if (id.empty()) id = firstStringField(output, {"id"});
+    std::string projectId = firstStringField(output, {"projectId", "project_id"});
+    if (projectId.empty()) projectId = preDeleteProjectId;
+    if (kind == "project" && projectId.empty() && !id.empty()) projectId = id;
+    if (projectId.empty() && kind != "setting") {
+        return {ChangeEvent{std::move(kind), {}, {}, "resync", std::nullopt, std::move(writerInstance), 0,
+                            callerUser}};
+    }
+    return {ChangeEvent{std::move(kind), std::move(id), std::move(projectId), "deleted", std::nullopt,
+                        std::move(writerInstance), 0, callerUser}};
+}
 
 Result<std::optional<LoadedBundle>> loadBundle(const std::vector<std::uint8_t>& inlineBytecode,
                                                const std::string& inlineManifest,
@@ -236,6 +430,7 @@ bool hasLocalWriteSchema(const std::filesystem::path& database) {
 // Thread-safe: mutex guards every mutable field except options/knownProcedures
 // (immutable after open) and holdsLock (atomic).
 struct WriteLane::State {
+    // Value handed off across threads via WriteLane::State::queues under mutex.
     struct Job {
         std::string procedure;
         std::string input;
@@ -245,8 +440,10 @@ struct WriteLane::State {
 
     WriteLaneOptions options;
     std::optional<std::unordered_set<std::string>> knownProcedures;
-    // Owned exclusively by the lane thread after spawn; released strictly after runtime.reset().
-    WriterLock writerLock;
+    // Shared across WriteLane and ReadLane worker threads so writer.lock is released
+    // strictly after every SQLite handle closes; this thread drops its copy strictly
+    // after runtime.reset().
+    std::shared_ptr<WriterLock> writerLock;
     std::atomic<bool> holdsLock{false};
     std::mutex mutex;
     std::condition_variable changed;
@@ -279,10 +476,22 @@ struct WriteLane::State {
 
 void WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
     if (job.completion.stopToken().stop_requested()) return;
+    const std::string& callerUser = job.userId.empty() ? options.userId : job.userId;
+    const std::string requestInput = job.input;
+    std::string preDeleteProjectId;
+    if (isRemoveProcedure(job.procedure) && knownProcedures && knownProcedures->contains("load")) {
+        preDeleteProjectId = lookupProjectIdBeforeRemove(runtime, callerUser, job.procedure, requestInput);
+    }
     bool ended = false;
-    const auto onEnd = [&ended, &job](gr::ModuleEnd end) {
+    const auto onEnd = [this, &ended, &job, &callerUser, &requestInput, &preDeleteProjectId](gr::ModuleEnd end) {
         ended = true;
         if (end.ok) {
+            if (auto bus = options.changeBus.lock()) {
+                for (auto& event : buildCommittedChangeEvents(job.procedure, callerUser, options.instanceId,
+                                                              requestInput, end.json, preDeleteProjectId)) {
+                    bus->publish(std::move(event));
+                }
+            }
             job.completion.complete(bytesOf(end.json));
             return;
         }
@@ -295,7 +504,6 @@ void WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
         }
         job.completion.complete(Error{errcOf(end.code), end.message, std::move(subject)});
     };
-    const std::string& callerUser = job.userId.empty() ? options.userId : job.userId;
     const auto id = runtime.start(job.procedure, {callerUser, {}}, std::move(job.input), {}, onEnd);
     if (id == 0) {
         job.completion.complete(Error{Errc::Busy, "the write instance refused the call", {}});
@@ -371,9 +579,9 @@ void WriteLane::State::run() {
     for (auto& queue : left) {
         for (auto& job : queue) job.completion.complete(cancelled);
     }
-    // Close SQLite strictly before releasing writer.lock.
+    // Close SQLite strictly before dropping our shared reference to writer.lock.
     runtime.reset();
-    writerLock.release();
+    writerLock.reset();
     holdsLock.store(false, std::memory_order_release);
     {
         std::lock_guard lock(mutex);
@@ -387,6 +595,23 @@ WriteLane::WriteLane(std::shared_ptr<State> state) : m_state(std::move(state)) {
 Result<std::unique_ptr<WriteLane>> WriteLane::open(WriteLaneOptions options, WriterLock lock) {
     if (!lock.isLocked()) {
         return Error{Errc::Invalid, "WriteLane requires a held WriterLock", "writer_locked"};
+    }
+    // Shared with WriteLane::open(std::shared_ptr<WriterLock>) to keep one lock lifecycle path.
+    auto sharedLock = std::make_shared<WriterLock>(std::move(lock));
+    return open(std::move(options), std::move(sharedLock));
+}
+
+Result<std::unique_ptr<WriteLane>> WriteLane::open(WriteLaneOptions options, std::shared_ptr<WriterLock> lock) {
+    if (!lock || !lock->isLocked()) {
+        return Error{Errc::Invalid, "WriteLane requires a held WriterLock", "writer_locked"};
+    }
+    if (options.database.empty()) {
+        return Error{Errc::Invalid, "WriteLane requires a non-empty database path", "database"};
+    }
+    const auto lockDir = canonicalDatabasePath(lock->path()).parent_path();
+    const auto dbDir = canonicalDatabasePath(options.database).parent_path();
+    if (lockDir.empty() || dbDir.empty() || lockDir != dbDir) {
+        return Error{Errc::Invalid, "WriterLock folder does not match WriteLane database folder", "writer_locked"};
     }
     auto state = std::make_shared<State>();
     state->knownProcedures = parseManifestProcedures(options.manifest);
@@ -474,8 +699,9 @@ ShutdownStatus WriteLane::shutdown(Clock::time_point deadline) {
 // ============================================================================
 
 // Thread-safe: mutex guards every mutable field except options/knownProcedures
-// (immutable after open).
+// (immutable after open) and holdsLock (atomic).
 struct ReadLane::State {
+    // Value handed off across threads via ReadLane::State::queues under mutex.
     struct Job {
         std::string procedure;
         std::string input;
@@ -485,6 +711,11 @@ struct ReadLane::State {
 
     ReadLaneOptions options;
     std::optional<std::unordered_set<std::string>> knownProcedures;
+    // Shared across WriteLane and ReadLane worker threads so writer.lock is released
+    // strictly after every SQLite handle closes; this thread drops its copy strictly
+    // after runtime.reset().
+    std::shared_ptr<WriterLock> writerLock;
+    std::atomic<bool> holdsLock{false};
     std::mutex mutex;
     std::condition_variable changed;
     std::array<std::deque<Job>, 3> queues;            // by Priority; guarded by mutex
@@ -596,7 +827,10 @@ void ReadLane::State::run() {
     for (auto& queue : left) {
         for (auto& job : queue) job.completion.complete(cancelled);
     }
+    // Close SQLite strictly before dropping our shared reference to writer.lock.
     runtime.reset();
+    writerLock.reset();
+    holdsLock.store(false, std::memory_order_release);
     {
         std::lock_guard lock(mutex);
         finished = true;
@@ -606,10 +840,12 @@ void ReadLane::State::run() {
 
 ReadLane::ReadLane(std::shared_ptr<State> state) : m_state(std::move(state)) {}
 
-std::unique_ptr<ReadLane> ReadLane::open(ReadLaneOptions options) {
+std::unique_ptr<ReadLane> ReadLane::open(ReadLaneOptions options, std::shared_ptr<WriterLock> writerLock) {
     auto state = std::make_shared<State>();
     state->knownProcedures = parseManifestProcedures(options.manifest);
     state->options = std::move(options);
+    state->holdsLock.store(writerLock && writerLock->isLocked(), std::memory_order_release);
+    state->writerLock = std::move(writerLock);
     {
         std::lock_guard lock(state->mutex);
         state->thread = std::thread([state] { gr::runOnModuleStack([&state] { state->run(); }); });
@@ -661,6 +897,8 @@ bool ReadLane::hasProcedure(std::string_view procedure) const {
     return m_state->knownProcedures && m_state->knownProcedures->contains(std::string(procedure));
 }
 
+bool ReadLane::holdsWriterLock() const noexcept { return m_state->holdsLock.load(std::memory_order_acquire); }
+
 ShutdownStatus ReadLane::shutdown(Clock::time_point deadline) {
     std::thread toJoin;
     bool ended = false;
@@ -692,17 +930,20 @@ ShutdownStatus ReadLane::shutdown(Clock::time_point deadline) {
 // outlive the Datastore facade.
 struct Datastore::Shared {
     Shared(std::unique_ptr<WriteLane> writeLane, Error writeErr, std::unique_ptr<ReadLane> readLane, Error readErr,
-           std::string instId, std::filesystem::path dbPath)
+           std::shared_ptr<ChangeBus> changeBus, std::string instId, std::filesystem::path dbPath)
         : writes(std::move(writeLane)), writeRefusal(std::move(writeErr)), reads(std::move(readLane)),
-          readRefusal(std::move(readErr)), instanceId(std::move(instId)), databasePath(std::move(dbPath)) {}
+          readRefusal(std::move(readErr)), changes(std::move(changeBus)), instanceId(std::move(instId)),
+          databasePath(std::move(dbPath)) {}
 
     std::unique_ptr<WriteLane> writes;
     const Error writeRefusal;
     std::unique_ptr<ReadLane> reads;
     const Error readRefusal;
+    // Shared weakly with WriteLane so commit-path publication after a timed-out shutdown
+    // never accesses a destroyed ChangeBus.
+    const std::shared_ptr<ChangeBus> changes;
     const std::string instanceId;
     const std::filesystem::path databasePath;
-    ChangeBus changes;
 
     mutable std::mutex mutex;
     bool shuttingDown = false;  // guarded by mutex
@@ -723,8 +964,11 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options) {
     const std::filesystem::path lockDir = canonicalDb.parent_path();
 
     // Acquire `<dbDir>/writer.lock` non-blocking BEFORE touching SQLite.
+    // Shared across WriteLane and ReadLane worker threads so writer.lock stays held
+    // until every SQLite handle (including a read-only ReadLane or a detached lane) closes.
     auto acquired = WriterLock::acquire(lockDir, instanceId, options.appName);
     if (!acquired) return acquired.error();
+    auto sharedLock = std::make_shared<WriterLock>(std::move(acquired).value());
 
     auto writeBundle = loadBundle(options.writeBytecode, options.writeManifest, options.writeModuleDir, "documents.bin",
                                   "documents.manifest.json");
@@ -733,6 +977,8 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options) {
     auto readBundle = loadBundle(options.readBytecode, options.readManifest, options.readModuleDir, "reads.bin",
                                  "reads.manifest.json");
     if (!readBundle) return readBundle.error();
+
+    auto changeBus = std::make_shared<ChangeBus>();
 
     Error writeRefusal{Errc::Unsupported, "local document writes are not configured", "documents"};
     std::unique_ptr<WriteLane> writeLane;
@@ -744,8 +990,8 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options) {
             auto bundle = std::move(*maybeWrite);
             WriteLaneOptions laneOpts{std::move(bundle.bytecode), std::move(bundle.manifest), canonicalDb,
                                       options.userId,             options.writeHeapBytes,
-                                      std::move(options.projectFolders)};
-            auto opened = WriteLane::open(std::move(laneOpts), std::move(acquired).value());
+                                      std::move(options.projectFolders), changeBus,           instanceId};
+            auto opened = WriteLane::open(std::move(laneOpts), sharedLock);
             if (!opened) return opened.error();
             writeLane = std::move(opened).value();
         }
@@ -757,11 +1003,11 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options) {
         auto bundle = std::move(*maybeRead);
         ReadLaneOptions laneOpts{std::move(bundle.bytecode), std::move(bundle.manifest), canonicalDb, options.userId,
                                  options.readHeapBytes};
-        readLane = ReadLane::open(std::move(laneOpts));
+        readLane = ReadLane::open(std::move(laneOpts), sharedLock);
     }
 
     auto shared = std::make_shared<Shared>(std::move(writeLane), std::move(writeRefusal), std::move(readLane),
-                                           std::move(readRefusal), instanceId, canonicalDb);
+                                           std::move(readRefusal), std::move(changeBus), instanceId, canonicalDb);
     return std::make_shared<Datastore>(std::move(shared));
 }
 
@@ -790,9 +1036,14 @@ Result<std::size_t> Datastore::migrateDatabaseApplied(const DatastoreOptions& op
     if (!acquired) return acquired.error();
 
     auto bundle = std::move(*maybeWrite);
-    auto laneRes = WriteLane::open({std::move(bundle.bytecode), std::move(bundle.manifest), canonicalDb, "migrate",
-                                    options.writeHeapBytes, options.projectFolders},
-                                   std::move(acquired).value());
+    WriteLaneOptions migrateOpts;
+    migrateOpts.bytecode = std::move(bundle.bytecode);
+    migrateOpts.manifest = std::move(bundle.manifest);
+    migrateOpts.database = canonicalDb;
+    migrateOpts.userId = "migrate";
+    migrateOpts.heapBytes = options.writeHeapBytes;
+    migrateOpts.folders = options.projectFolders;
+    auto laneRes = WriteLane::open(std::move(migrateOpts), std::move(acquired).value());
     if (!laneRes) return laneRes.error();
     auto lane = std::move(laneRes).value();
     auto answer = lane->call("migrate", "{}", Priority::Interactive).wait();
@@ -827,6 +1078,9 @@ Op<Bytes> Datastore::callWrite(std::string procedure, std::string paramsJson, Pr
 
 Op<Bytes> Datastore::callWriteAs(std::string userId, std::string procedure, std::string paramsJson, Priority priority,
                                  std::stop_token stop) {
+    if (stop.stop_requested()) {
+        return failed<Bytes>(nodetool::detail::cancelled());
+    }
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) {
@@ -849,6 +1103,9 @@ Op<Bytes> Datastore::callRead(std::string procedure, std::string paramsJson, Pri
 
 Op<Bytes> Datastore::callReadAs(std::string userId, std::string procedure, std::string paramsJson, Priority priority,
                                 std::stop_token stop) {
+    if (stop.stop_requested()) {
+        return failed<Bytes>(nodetool::detail::cancelled());
+    }
     {
         std::lock_guard lock(m_shared->mutex);
         if (m_shared->shuttingDown) {
@@ -892,12 +1149,15 @@ bool Datastore::hasReadProcedure(std::string_view procedure) const {
     return m_shared->reads && m_shared->reads->hasProcedure(procedure);
 }
 
-ChangeBus& Datastore::changes() noexcept { return m_shared->changes; }
-const ChangeBus& Datastore::changes() const noexcept { return m_shared->changes; }
+ChangeBus& Datastore::changes() noexcept { return *m_shared->changes; }
+const ChangeBus& Datastore::changes() const noexcept { return *m_shared->changes; }
 
 std::string_view Datastore::instanceId() const noexcept { return m_shared->instanceId; }
 const std::filesystem::path& Datastore::databasePath() const noexcept { return m_shared->databasePath; }
-bool Datastore::holdsWriterLock() const noexcept { return m_shared->writes && m_shared->writes->holdsWriterLock(); }
+bool Datastore::holdsWriterLock() const noexcept {
+    return (m_shared->writes && m_shared->writes->holdsWriterLock()) ||
+           (m_shared->reads && m_shared->reads->holdsWriterLock());
+}
 
 ShutdownStatus Datastore::shutdown(Clock::time_point deadline) {
     {

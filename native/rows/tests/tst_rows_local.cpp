@@ -30,6 +30,7 @@
 #include <memory>
 #include <mutex>
 #include <queue>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <vector>
@@ -46,9 +47,10 @@ using Clock = std::chrono::steady_clock;
 #if defined(__has_feature)
 #if __has_feature(thread_sanitizer) || __has_feature(address_sanitizer)
 constexpr int kSlow = 10;
+#else
+constexpr int kSlow = 1;
 #endif
-#endif
-#if !defined(__has_feature) || !(__has_feature(thread_sanitizer) || __has_feature(address_sanitizer))
+#else
 constexpr int kSlow = 1;
 #endif
 
@@ -284,7 +286,16 @@ void grants(const Fixture& f) {
     CHECK(stats.has_value());
     rows->setProject("p1");
     CHECK(rows->grants().projectId == "p1");
+
+    // A3-9: Standalone LocalRows retains writer.lock while open so a second writer fails with Busy,
+    // and releases writer.lock cleanly on shutdown.
+    CHECK(rows->datastore()->holdsWriterLock());
+    auto contended = datastore::WriterLock::acquire(f.dir, "second-writer", "nodetool-other");
+    CHECK(!contended.has_value() && contended.error().code == Errc::Busy);
+
     CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
+    CHECK(!rows->datastore()->holdsWriterLock());
+    CHECK(datastore::WriterLock::acquire(f.dir, "after-shutdown").has_value());
 }
 
 // Thread-safe queue receiver driven from the test thread.
@@ -337,13 +348,14 @@ void watchLocal(const Fixture& f) {
     dsOpts.readManifest = f.manifest;
     dsOpts.userId = "u1";
 
-    auto storeRes = datastore::Datastore::open(std::move(dsOpts));
+    auto storeRes = datastore::Datastore::open(dsOpts);
     CHECK(storeRes.has_value());
     if (!storeRes) return;
     auto store = std::move(storeRes).value();
 
     RowGrants g;
     g.ownerId = "u1";
+    g.projectId = "p1";
     g.readRows = {Kind::Asset, Kind::Timeline, Kind::ImageDocument};
     auto rowsRes = local::open(store, g);
     CHECK(rowsRes.has_value());
@@ -351,12 +363,22 @@ void watchLocal(const Fixture& f) {
     auto rows = std::move(rowsRes).value();
     CHECK(rows->instanceId() == store->instanceId());
 
+    // A3-4: Second owner on the same Datastore must never receive owner u1's metadata.
+    RowGrants gOwnerB = g;
+    gOwnerB.ownerId = "u2";
+    auto rowsBRes = local::open(store, gOwnerB);
+    CHECK(rowsBRes.has_value());
+    if (!rowsBRes) return;
+    auto rowsOwnerB = std::move(rowsBRes).value();
+
     auto assetRx = std::make_shared<ManualReceiver>();
     auto sketchRx = std::make_shared<ManualReceiver>();
     auto ungrantedRx = std::make_shared<ManualReceiver>();
+    auto ownerBRx = std::make_shared<ManualReceiver>();
     std::vector<RowEvent> assetEvents;
     std::vector<RowEvent> sketchEvents;
     std::vector<RowEvent> ungrantedEvents;
+    std::vector<RowEvent> ownerBEvents;
 
     {
         auto subAsset = rows->watch(Kind::Asset, assetRx,
@@ -365,32 +387,50 @@ void watchLocal(const Fixture& f) {
                                      [&sketchEvents](const RowEvent& ev) { sketchEvents.push_back(ev); });
         auto subUngranted = rows->watch(Kind::Workflow, ungrantedRx,
                                         [&ungrantedEvents](const RowEvent& ev) { ungrantedEvents.push_back(ev); });
+        auto subOwnerB = rowsOwnerB->watch(Kind::Asset, ownerBRx,
+                                           [&ownerBEvents](const RowEvent& ev) { ownerBEvents.push_back(ev); });
 
         store->changes().publish(
-            datastore::ChangeEvent{"asset", "a-1", "p1", "created", "2026-12-04T00:00:01Z", "inst-x", 0});
+            datastore::ChangeEvent{"asset", "a-1", "p1", "created", "2026-12-04T00:00:01Z", "inst-x", 0, "u1"});
         store->changes().publish(
-            datastore::ChangeEvent{"sketch", "sk-1", "p1", "updated", "2026-12-04T00:00:02Z", "inst-x", 2});
+            datastore::ChangeEvent{"sketch", "sk-1", "p1", "updated", "2026-12-04T00:00:02Z", "inst-x", 2, "u1"});
         store->changes().publish(
-            datastore::ChangeEvent{"asset", "a-1", "p1", "deleted", std::nullopt, "inst-x", 0});
+            datastore::ChangeEvent{"asset", "a-1", "p1", "deleted", std::nullopt, "inst-x", 0, "u1"});
+        // A3-5: ID-bearing event with empty projectId MUST NOT pass a non-empty grants.projectId filter.
+        store->changes().publish(
+            datastore::ChangeEvent{"asset", "a-noproj", {}, "deleted", std::nullopt, "inst-x", 0, "u1"});
+        // A3-5: ID-free Resync with empty projectId DOES pass the projectId filter.
+        store->changes().publish(
+            datastore::ChangeEvent{"asset", {}, {}, "resync", std::nullopt, "inst-x", 0, "u1"});
+        // A3-4: Another owner's event and unlabeled ID-bearing event must be isolated from u1.
+        store->changes().publish(
+            datastore::ChangeEvent{"asset", "a-u2", "p1", "created", "2026-12-04T00:00:04Z", "inst-x", 0, "u2"});
+        store->changes().publish(
+            datastore::ChangeEvent{"asset", "a-noowner", "p1", "created", "2026-12-04T00:00:05Z", "inst-x", 0, {}});
         // Ungranted kind must be filtered out.
         store->changes().publish(
-            datastore::ChangeEvent{"workflow", "wf-1", "p1", "created", "2026-12-04T00:00:03Z", "inst-x", 0});
+            datastore::ChangeEvent{"workflow", "wf-1", "p1", "created", "2026-12-04T00:00:03Z", "inst-x", 0, "u1"});
 
+        CHECK(assetRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
         CHECK(assetRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
         CHECK(assetRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
         CHECK(sketchRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
+        CHECK(ownerBRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
         (void)assetRx->drainAll();
         (void)sketchRx->drainAll();
         (void)ungrantedRx->drainAll();
+        (void)ownerBRx->drainAll();
 
-        CHECK(assetEvents.size() == 2);
-        if (assetEvents.size() == 2) {
+        CHECK(assetEvents.size() == 3);
+        if (assetEvents.size() == 3) {
             CHECK(assetEvents[0].kind == Kind::Asset && assetEvents[0].id == "a-1" &&
                   assetEvents[0].event == ChangeEvent::Created &&
                   assetEvents[0].revision.updatedAt == "2026-12-04T00:00:01Z" &&
                   assetEvents[0].writerInstance == "inst-x");
             CHECK(assetEvents[1].kind == Kind::Asset && assetEvents[1].id == "a-1" &&
                   assetEvents[1].event == ChangeEvent::Deleted && assetEvents[1].revision.updatedAt.empty());
+            CHECK(assetEvents[2].kind == Kind::Asset && assetEvents[2].id.empty() &&
+                  assetEvents[2].event == ChangeEvent::Resync);
         }
         CHECK(sketchEvents.size() == 1);
         if (sketchEvents.size() == 1) {
@@ -398,15 +438,36 @@ void watchLocal(const Fixture& f) {
                   sketchEvents[0].event == ChangeEvent::Updated && sketchEvents[0].revision.schemaVersion == 2);
         }
         CHECK(ungrantedEvents.empty());
+        CHECK(ownerBEvents.size() == 1 && ownerBEvents[0].id == "a-u2");
     }
 
     // After Subscription drop, subsequent events are silenced.
-    store->changes().publish(datastore::ChangeEvent{"asset", "a-2", "p1", "created", std::nullopt, "inst-x", 0});
+    store->changes().publish(datastore::ChangeEvent{"asset", "a-2", "p1", "created", std::nullopt, "inst-x", 0, "u1"});
     (void)assetRx->drainAll();
-    CHECK(assetEvents.size() == 2);
+    CHECK(assetEvents.size() == 3);
 
-    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
-    CHECK(store->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
+    // A3-8: An un-dropped LocalRows::watch Subscription must NOT keep Datastore or writer.lock alive.
+    {
+        auto leakRowsRes = local::open(store, g);
+        CHECK(leakRowsRes.has_value());
+        Subscription danglingSub;
+        if (leakRowsRes) {
+            danglingSub = leakRowsRes.value()->watch(Kind::Asset, assetRx, [](const RowEvent&) {});
+        }
+        leakRowsRes.value().reset();
+        rowsOwnerB.reset();
+        rows.reset();
+        store.reset();  // Last shared_ptr<Datastore> drops while danglingSub is still alive!
+
+        auto freshStore = datastore::Datastore::open(dsOpts);
+        CHECK(freshStore.has_value());
+        if (freshStore) {
+            CHECK(freshStore.value()->holdsWriterLock());
+            CHECK(freshStore.value()->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) ==
+                  ShutdownStatus::Complete);
+        }
+        danglingSub = Subscription{};
+    }
 }
 
 void crossDomain(const Fixture& f) {
@@ -447,7 +508,7 @@ void crossDomain(const Fixture& f) {
 
     RowGrants rowGrants;
     rowGrants.ownerId = "u1";
-    rowGrants.readRows = {Kind::Timeline};
+    rowGrants.readRows = {Kind::Timeline, Kind::Setting, Kind::Project};
     rowGrants.readDocuments = {DocumentKind::Timeline};
     auto rowsRes = local::open(store, rowGrants);
     CHECK(rowsRes.has_value());
@@ -455,8 +516,12 @@ void crossDomain(const Fixture& f) {
     auto rows = std::move(rowsRes).value();
 
     auto rx = std::make_shared<ManualReceiver>();
+    auto settingRx = std::make_shared<ManualReceiver>();
     std::vector<RowEvent> received;
+    std::vector<RowEvent> settingReceived;
     auto sub = rows->watch(Kind::Timeline, rx, [&received](const RowEvent& ev) { received.push_back(ev); });
+    auto settingSub =
+        rows->watch(Kind::Setting, settingRx, [&settingReceived](const RowEvent& ev) { settingReceived.push_back(ev); });
 
     const std::string payload =
         nlohmann::json{{"document",
@@ -491,19 +556,132 @@ void crossDomain(const Fixture& f) {
         CHECK(received[0].writerInstance == store->instanceId());
     }
 
+    // A3-6: Cancelled-after-commit save + replayed retry delivers RowEvent to LocalRows::watch EXACTLY ONCE.
+    {
+        struct CancelGate {
+            std::stop_source stop;
+            std::mutex mu;
+            std::condition_variable cv;
+            bool callerReturned = false;
+        };
+        auto cancelGate = std::make_shared<CancelGate>();
+        class InlineReceiver final : public Receiver {
+        public:
+            void post(std::function<void()> fn) override { fn(); }
+            std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+        };
+        auto inlineRx = std::make_shared<InlineReceiver>();
+        auto triggerSub = store->changes().subscribe(
+            inlineRx, [cancelGate](const datastore::ChangeEvent&) {
+                cancelGate->stop.request_stop();
+                std::unique_lock lock(cancelGate->mu);
+                cancelGate->cv.wait_for(lock, std::chrono::seconds(2), [&] { return cancelGate->callerReturned; });
+            });
+
+        const std::string payload2 =
+            nlohmann::json{{"document",
+                            {{"tracks", nlohmann::json::array()},
+                             {"clips", nlohmann::json::array()},
+                             {"markers", nlohmann::json::array({{{"id", "m2"}, {"timeMs", 0}, {"label", "cancel-replay"}}})}}}}
+                .dump();
+        std::vector<std::byte> payload2Bytes(payload2.size());
+        for (std::size_t i = 0; i < payload2.size(); ++i) payload2Bytes[i] = static_cast<std::byte>(payload2[i]);
+        const Bytes body2(std::move(payload2Bytes));
+
+        documents::SaveRequest req2{documents::DocumentKind::Timeline, timelineId, std::string(32, 'd'),
+                                    saved.value().revision, body2, {}};
+        auto cancelled = std::move(docs->save(req2)).wait(cancelGate->stop.get_token());
+        {
+            std::lock_guard lock(cancelGate->mu);
+            cancelGate->callerReturned = true;
+        }
+        cancelGate->cv.notify_all();
+        triggerSub = Subscription{};
+        CHECK(!cancelled.has_value() && cancelled.error().code == Errc::Cancelled);
+
+        auto replayed = std::move(docs->save(req2)).wait();
+        CHECK(replayed.has_value() && replayed.value().replayed);
+        CHECK(rx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
+        (void)rx->drainAll();
+        CHECK(received.size() == 2);
+        if (received.size() == 2 && replayed) {
+            CHECK(received[1].revision.updatedAt == replayed.value().revision.updatedAt);
+        }
+    }
+
+    // A3-12: settings::module(datastore.writeCaller())->setToolRule(...) path notifies LocalRows::watch(Kind::Setting).
+    {
+        (void)settingRx->drainAll();
+        auto setRule = store->writeCaller()("settings.setToolRule", R"({"name":"web_fetch","rule":"always_allow"})",
+                                            Priority::Interactive)
+                           .wait();
+        CHECK(setRule.has_value());
+        CHECK(settingRx->waitAndDrainOne(std::chrono::milliseconds(500 * kSlow)));
+        (void)settingRx->drainAll();
+        CHECK(settingReceived.size() == 1);
+        if (settingReceived.size() == 1) {
+            CHECK(settingReceived[0].kind == Kind::Setting);
+            CHECK(settingReceived[0].event == ChangeEvent::Updated);
+            CHECK(settingReceived[0].writerInstance == store->instanceId());
+        }
+    }
+
     // And LocalRows reads the committed edit from the same shared SQLite DB.
     auto fetched = std::move(rows->loadDocument(DocumentKind::Timeline, timelineId)).wait();
     CHECK(fetched.has_value());
     if (fetched) {
-        CHECK(text(fetched.value()).find("cross-domain-edit") != std::string::npos);
+        CHECK(text(fetched.value()).find("cancel-replay") != std::string::npos);
     }
 
+    settingSub = Subscription{};
     sub = Subscription{};
     CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
     CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
     CHECK(store->holdsWriterLock());  // borrowed facades never shut down shared Datastore
     CHECK(store->shutdown(Clock::now() + std::chrono::seconds(5 * kSlow)) == ShutdownStatus::Complete);
     CHECK(!store->holdsWriterLock());
+
+    // A3-7: Borrowing LocalRows::shutdown cancels its own queued read without affecting another LocalRows facade.
+    {
+        datastore::DatastoreOptions readOnlyOpts;
+        readOnlyOpts.database = f.database;
+        readOnlyOpts.readModuleDir = NODETOOL_ROWS_MODULE_DIR;
+        readOnlyOpts.userId = "u1";
+        readOnlyOpts.appName = "nodetool-cross-domain-borrow";
+        auto roStoreRes = datastore::Datastore::open(std::move(readOnlyOpts));
+        CHECK(roStoreRes.has_value());
+        if (roStoreRes) {
+            auto roStore = std::move(roStoreRes).value();
+            RowGrants assetGrants;
+            assetGrants.ownerId = "u1";
+            assetGrants.readRows = {Kind::Asset};
+            auto rowsARes = local::open(roStore, assetGrants);
+            auto rowsBRes = local::open(roStore, assetGrants);
+            CHECK(rowsARes.has_value() && rowsBRes.has_value());
+            if (rowsARes && rowsBRes) {
+                auto rowsA = std::move(rowsARes).value();
+                auto rowsB = std::move(rowsBRes).value();
+                CHECK(std::move(rowsA->started()).wait().has_value());
+
+                sqlite3* dbLock = lockDatabase(f);
+                auto blockedA = rowsA->list(Kind::Asset, R"({"project_id":"personal:u1"})");
+                std::this_thread::sleep_for(std::chrono::milliseconds(100 * kSlow));
+
+                auto queuedB = rowsB->list(Kind::Asset, R"({"project_id":"personal:u1"})");
+                CHECK(rowsB->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
+                auto resB = std::move(queuedB).wait();
+                CHECK(!resB.has_value() && resB.error().code == Errc::Cancelled);
+
+                CHECK(sqlite3_exec(dbLock, "rollback;", nullptr, nullptr, nullptr) == SQLITE_OK);
+                sqlite3_close(dbLock);
+
+                auto resA = std::move(blockedA).wait();
+                CHECK(resA.has_value());
+                CHECK(rowsA->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
+            }
+            CHECK(roStore->shutdown(Clock::now() + std::chrono::seconds(5 * kSlow)) == ShutdownStatus::Complete);
+        }
+    }
 }
 
 } // namespace

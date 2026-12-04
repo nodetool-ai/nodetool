@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
@@ -24,6 +25,7 @@
 #include <mutex>
 #include <optional>
 #include <queue>
+#include <stop_token>
 #include <string>
 #include <thread>
 #include <utility>
@@ -326,8 +328,13 @@ void lockContention(const Fixture& f) {
     // Production single-writer opt-out must not exist on LocalOptions, and WriteLane rejects unlocked WriterLock.
     CHECK(!HasRequireSingleWriterField<local::LocalOptions>);
     {
-        datastore::WriteLaneOptions laneOpts{f.options.writeBytecode, f.options.writeManifest, f.database,
-                                             "u1",                    f.options.writeHeapBytes, f.options.projectFolders};
+        datastore::WriteLaneOptions laneOpts;
+        laneOpts.bytecode = f.options.writeBytecode;
+        laneOpts.manifest = f.options.writeManifest;
+        laneOpts.database = f.database;
+        laneOpts.userId = "u1";
+        laneOpts.heapBytes = f.options.writeHeapBytes;
+        laneOpts.folders = f.options.projectFolders;
         auto unlocked = datastore::WriteLane::open(std::move(laneOpts), WriterLock{});
         CHECK(!unlocked.has_value());
         CHECK(unlocked.error().code == Errc::Invalid);
@@ -495,10 +502,35 @@ void watchLocal(const Fixture& f) {
     dsOpts.projectFolders = f.options.projectFolders;
     dsOpts.appName = "nodetool-watch-test";
 
-    auto storeRes = datastore::Datastore::open(std::move(dsOpts));
+    auto storeRes = datastore::Datastore::open(dsOpts);
     CHECK(storeRes.has_value());
     if (!storeRes) return;
     auto store = std::move(storeRes).value();
+
+    // A3-16 (A1-7): Passing a caller-owned Lane must NOT shut it down when LocalDocuments is destroyed.
+    {
+        auto callerLane = std::make_shared<Lane>(1);
+        auto scopedDocs = local::open(store, local::LocalDocumentsOptions{grants(), callerLane});
+        CHECK(scopedDocs.has_value());
+        scopedDocs.value().reset();
+
+        std::mutex jobMutex;
+        std::condition_variable jobCv;
+        bool jobRan = false;
+        auto posted = callerLane->post(Priority::Interactive, [&](std::stop_token) {
+            {
+                std::lock_guard lock(jobMutex);
+                jobRan = true;
+            }
+            jobCv.notify_all();
+        });
+        CHECK(posted.has_value());
+        {
+            std::unique_lock lock(jobMutex);
+            CHECK(jobCv.wait_for(lock, std::chrono::seconds(2), [&] { return jobRan; }));
+        }
+        CHECK(callerLane->shutdown(Clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+    }
 
     auto docsRes = local::open(store, local::LocalDocumentsOptions{grants(), nullptr});
     CHECK(docsRes.has_value());
@@ -506,12 +538,22 @@ void watchLocal(const Fixture& f) {
     auto docs = std::move(docsRes).value();
     CHECK(docs->instanceId() == store->instanceId());
 
+    // Second facade for another owner on the same Datastore (A3-4 cross-owner isolation).
+    DocumentGrants ownerBGrants = grants();
+    ownerBGrants.ownerId = "u2";
+    auto docsBRes = local::open(store, local::LocalDocumentsOptions{ownerBGrants, nullptr});
+    CHECK(docsBRes.has_value());
+    if (!docsBRes) return;
+    auto docsOwnerB = std::move(docsBRes).value();
+
     auto rx = std::make_shared<ManualReceiver>();
     auto filteredRx = std::make_shared<ManualReceiver>();
     auto ungrantedRx = std::make_shared<ManualReceiver>();
+    auto ownerBRx = std::make_shared<ManualReceiver>();
     std::vector<DocumentEvent> events;
     std::vector<DocumentEvent> filteredEvents;
     std::vector<DocumentEvent> ungrantedEvents;
+    std::vector<DocumentEvent> ownerBEvents;
 
     std::string r1;
     {
@@ -521,15 +563,21 @@ void watchLocal(const Fixture& f) {
                                        [&filteredEvents](const DocumentEvent& ev) { filteredEvents.push_back(ev); });
         auto ungrantedSub = docs->watch(DocumentKind::Workflow, {}, ungrantedRx,
                                         [&ungrantedEvents](const DocumentEvent& ev) { ungrantedEvents.push_back(ev); });
+        auto ownerBSub = docsOwnerB->watch(DocumentKind::Timeline, {}, ownerBRx,
+                                           [&ownerBEvents](const DocumentEvent& ev) { ownerBEvents.push_back(ev); });
 
-        // 1. Real save() commits and publishes Updated onto Datastore::changes().
+        // 1. Real save() commits on WriteLane and publishes Updated ONCE onto Datastore::changes().
+        // Even if the facade's selected project is changed, WriteLane publishes the row's actual projectId.
+        docs->setProject("unrelated-selected-project");
         auto saved = std::move(docs->save(request(f, "a", f.updatedAt, "watch-edit-1"))).wait();
+        docs->setProject({});
         CHECK(saved.has_value());
         if (!saved) return;
         r1 = saved.value().revision.updatedAt;
 
         CHECK(rx->waitAndDrainOne(std::chrono::milliseconds(500)));
         CHECK(filteredRx->waitAndDrainOne(std::chrono::milliseconds(500)));
+        (void)ownerBRx->drainAll();
         CHECK(events.size() == 1);
         if (events.size() == 1) {
             CHECK(events[0].kind == DocumentKind::Timeline);
@@ -539,50 +587,194 @@ void watchLocal(const Fixture& f) {
             CHECK(events[0].writerInstance == store->instanceId());
         }
         CHECK(filteredEvents.size() == 1 && filteredEvents[0].id == f.timelineId);
+        // A3-4: Owner B must NEVER receive owner A's document event.
+        CHECK(ownerBEvents.empty());
 
         // 2. Replayed save does not emit a duplicate change event.
         auto replayed = std::move(docs->save(request(f, "a", f.updatedAt, "watch-edit-1"))).wait();
         CHECK(replayed && replayed.value().replayed);
         CHECK(rx->drainAll() == 0);
+        CHECK(filteredRx->drainAll() == 0);
 
-        // 3. Created & Deleted events on Datastore::changes() deliver Created/Deleted and respect filters + grants.
+        // 3. Created & Deleted events on Datastore::changes() deliver Created/Deleted and respect owner, project, grants.
         store->changes().publish(
-            datastore::ChangeEvent{"timeline", f.timelineId, f.projectId, "created", "2026-12-04T00:00:01Z", "other", 1});
+            datastore::ChangeEvent{"timeline", f.timelineId, f.projectId, "created", "2026-12-04T00:00:01Z", "other", 1,
+                                   "u1"});
         store->changes().publish(
-            datastore::ChangeEvent{"timeline", f.timelineId, f.projectId, "deleted", std::nullopt, "other", 0});
+            datastore::ChangeEvent{"timeline", f.timelineId, f.projectId, "deleted", std::nullopt, "other", 0, "u1"});
         // Different project must be ignored by filteredSub.
         store->changes().publish(
-            datastore::ChangeEvent{"timeline", "other-tl", "other-proj", "created", "2026-12-04T00:00:02Z", "other", 1});
+            datastore::ChangeEvent{"timeline", "other-tl", "other-proj", "created", "2026-12-04T00:00:02Z", "other", 1,
+                                   "u1"});
+        // A3-5: ID-bearing event with empty projectId must NEVER pass a non-empty projectId filter.
+        store->changes().publish(
+            datastore::ChangeEvent{"timeline", "unscoped-tl", {}, "deleted", std::nullopt, "other", 0, "u1"});
+        // A3-5: ID-free Resync with empty projectId DOES pass the projectId filter (without leaking IDs).
+        store->changes().publish(
+            datastore::ChangeEvent{"timeline", {}, {}, "resync", std::nullopt, "other", 0, "u1"});
+        // A3-4: Another owner's event and an unlabeled ID-bearing event must NEVER reach owner A.
+        store->changes().publish(
+            datastore::ChangeEvent{"timeline", f.timelineId, f.projectId, "updated", "2026-12-04T00:00:04Z", "other", 1,
+                                   "u2"});
+        store->changes().publish(
+            datastore::ChangeEvent{"timeline", f.timelineId, f.projectId, "updated", "2026-12-04T00:00:05Z", "other", 1,
+                                   {}});
         // Ungranted kind must be ignored by ungrantedSub.
         store->changes().publish(
-            datastore::ChangeEvent{"workflow", "wf-1", f.projectId, "created", "2026-12-04T00:00:03Z", "other", 1});
+            datastore::ChangeEvent{"workflow", "wf-1", f.projectId, "created", "2026-12-04T00:00:03Z", "other", 1,
+                                   "u1"});
 
         CHECK(rx->waitAndDrainOne(std::chrono::milliseconds(500)));
         CHECK(rx->waitAndDrainOne(std::chrono::milliseconds(500)));
         (void)rx->drainAll();
         (void)filteredRx->drainAll();
         (void)ungrantedRx->drainAll();
+        (void)ownerBRx->drainAll();
 
-        CHECK(events.size() == 3);
-        if (events.size() == 3) {
+        // rx watches (Timeline, f.timelineId): sees initial save, created, deleted, and ID-free resync (4 total).
+        CHECK(events.size() == 4);
+        if (events.size() == 4) {
             CHECK(events[1].event == ChangeEvent::Created && events[1].revision.updatedAt == "2026-12-04T00:00:01Z");
             CHECK(events[2].event == ChangeEvent::Deleted && events[2].revision.updatedAt.empty());
+            CHECK(events[3].event == ChangeEvent::Resync && events[3].id.empty());
         }
-        CHECK(filteredEvents.size() == 3);
+        // filteredSub watches (Timeline, projectId = f.projectId): sees save, created, deleted, resync (4 total),
+        // rejecting "other-proj", empty-projectId ID-bearing "unscoped-tl", owner "u2", and unlabeled events!
+        CHECK(filteredEvents.size() == 4);
+        if (filteredEvents.size() == 4) {
+            CHECK(filteredEvents[3].event == ChangeEvent::Resync && filteredEvents[3].id.empty());
+        }
         CHECK(ungrantedEvents.empty());
+        // Owner B only saw the one "u2" event (never any "u1" or unlabeled ID-bearing events).
+        CHECK(ownerBEvents.size() == 1 && ownerBEvents[0].revision.updatedAt == "2026-12-04T00:00:04Z");
+
+        // 4. A3-6: Cancelled-after-commit save + replayed retry still delivers DocumentEvent EXACTLY ONCE.
+        const std::size_t eventsBeforeCancelSave = events.size();
+        // Inline Receiver triggers cancellation during WriteLane's ChangeBus::publish (after DB commit,
+        // before job.completion delivers the reply to the caller) and holds WriteLane until wait() returns
+        // Errc::Cancelled so the test never races job.completion.complete().
+        struct CancelGate {
+            std::stop_source stop;
+            std::mutex mu;
+            std::condition_variable cv;
+            bool callerReturned = false;
+        };
+        auto cancelGate = std::make_shared<CancelGate>();
+        class InlineReceiver final : public Receiver {
+        public:
+            void post(std::function<void()> fn) override { fn(); }
+            std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+        };
+        auto inlineRx = std::make_shared<InlineReceiver>();
+        auto cancelTriggerSub = store->changes().subscribe(
+            inlineRx, [cancelGate](const datastore::ChangeEvent&) {
+                cancelGate->stop.request_stop();
+                std::unique_lock lock(cancelGate->mu);
+                cancelGate->cv.wait_for(lock, std::chrono::seconds(2), [&] { return cancelGate->callerReturned; });
+            });
+
+        auto cancelledSave = std::move(docs->save(request(f, "e", r1, "cancel-after-commit")))
+                                 .wait(cancelGate->stop.get_token());
+        {
+            std::lock_guard lock(cancelGate->mu);
+            cancelGate->callerReturned = true;
+        }
+        cancelGate->cv.notify_all();
+        cancelTriggerSub = Subscription{};
+        CHECK(!cancelledSave.has_value() && cancelledSave.error().code == Errc::Cancelled);
+
+        // Retry the exact same mutationId: must replay from document_mutations without emitting a second event.
+        auto retrySave = std::move(docs->save(request(f, "e", r1, "cancel-after-commit"))).wait();
+        CHECK(retrySave.has_value() && retrySave.value().replayed);
+        if (retrySave) {
+            r1 = retrySave.value().revision.updatedAt;
+        }
+        CHECK(rx->waitAndDrainOne(std::chrono::milliseconds(500)));
+        (void)rx->drainAll();
+        CHECK(events.size() == eventsBeforeCancelSave + 1);
+        if (events.size() == eventsBeforeCancelSave + 1 && retrySave) {
+            CHECK(events.back().event == ChangeEvent::Updated);
+            CHECK(events.back().revision.updatedAt == r1);
+        }
     }
 
-    // 4. After Subscription is destroyed, subsequent saves produce no callbacks.
+    // 5. After Subscription is destroyed, subsequent saves produce no callbacks.
+    const std::size_t eventsAfterUnsub = events.size();
     auto saved2 = std::move(docs->save(request(f, "b", r1, "watch-edit-2"))).wait();
     CHECK(saved2.has_value());
+    if (saved2) r1 = saved2.value().revision.updatedAt;
     (void)rx->drainAll();
-    CHECK(events.size() == 3);
+    CHECK(events.size() == eventsAfterUnsub);
 
-    // 5. Shutting down borrowed LocalDocuments does NOT shut down the shared Datastore.
+    // 6. A3-7: Shutting down a borrowing LocalDocuments cancels its own queued save behind a slow write
+    // without committing it, while another facade on the same Datastore continues working.
+    {
+        auto docsSlowRes = local::open(store, local::LocalDocumentsOptions{grants(), nullptr});
+        CHECK(docsSlowRes.has_value());
+        if (docsSlowRes) {
+            auto docsSlow = std::move(docsSlowRes).value();
+            sqlite3* extLock = nullptr;
+            CHECK(sqlite3_open(tp::pathToUtf8(f.database).c_str(), &extLock) == SQLITE_OK);
+            CHECK(sqlite3_exec(extLock, "begin immediate;", nullptr, nullptr, nullptr) == SQLITE_OK);
+
+            // Start a slow write on `docs` that blocks on the SQLite write lock.
+            auto slowWrite = docs->save(request(f, "f", r1, "slow-write-keeps-working"));
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+            // Queue a save on `docsSlow` behind the slow write, then shut down `docsSlow`.
+            auto queuedSave = docsSlow->save(request(f, "9", r1, "must-not-commit"));
+            CHECK(docsSlow->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+            auto queuedRes = std::move(queuedSave).wait();
+            CHECK(!queuedRes.has_value() && queuedRes.error().code == Errc::Cancelled);
+
+            // Release the SQLite lock: `docs`'s slow write must succeed and `docsSlow`'s save must NOT commit.
+            CHECK(sqlite3_exec(extLock, "rollback;", nullptr, nullptr, nullptr) == SQLITE_OK);
+            sqlite3_close(extLock);
+
+            auto slowRes = std::move(slowWrite).wait();
+            CHECK(slowRes.has_value());
+            if (slowRes) r1 = slowRes.value().revision.updatedAt;
+
+            auto afterLoad = std::move(docs->load(DocumentKind::Timeline, f.timelineId)).wait();
+            CHECK(afterLoad.has_value());
+            if (afterLoad) {
+                const std::string docText = text(afterLoad.value().body);
+                CHECK(docText.find("slow-write-keeps-working") != std::string::npos);
+                CHECK(docText.find("must-not-commit") == std::string::npos);
+            }
+        }
+    }
+
+    // 7. Shutting down borrowed LocalDocuments does NOT shut down the shared Datastore.
+    CHECK(docsOwnerB->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
     CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
     CHECK(store->holdsWriterLock());
-    CHECK(store->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
-    CHECK(!store->holdsWriterLock());
+
+    // 8. A3-8: An un-dropped watch Subscription must NOT keep Datastore or writer.lock alive
+    // after both the borrowing LocalDocuments and the last shared_ptr<Datastore> are destroyed.
+    {
+        auto leakDocsRes = local::open(store, local::LocalDocumentsOptions{grants(), nullptr});
+        CHECK(leakDocsRes.has_value());
+        Subscription danglingSub;
+        if (leakDocsRes) {
+            danglingSub = leakDocsRes.value()->watch(DocumentKind::Timeline, f.timelineId, rx,
+                                                     [](const DocumentEvent&) {});
+        }
+        leakDocsRes.value().reset();
+        docsOwnerB.reset();
+        docs.reset();
+        store.reset();  // Last shared_ptr<Datastore> drops while danglingSub is still alive!
+
+        // A fresh Datastore::open must succeed immediately (not Errc::Busy).
+        auto freshStore = datastore::Datastore::open(dsOpts);
+        CHECK(freshStore.has_value());
+        if (freshStore) {
+            CHECK(freshStore.value()->holdsWriterLock());
+            CHECK(freshStore.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+        }
+        // Dropping danglingSub after Datastore destruction must be safe.
+        danglingSub = Subscription{};
+    }
 }
 
 } // namespace
