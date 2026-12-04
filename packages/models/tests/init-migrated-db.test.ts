@@ -582,4 +582,130 @@ describe("initMigratedDb", () => {
     });
     expect(resolvedViaLink).toBe("E:\\drive-e\\base\\linked\\ledger.db");
   });
+
+  it("retains sqlite connection and rethrows when native sqlite.close() fails on a live iterator (A1R8-1)", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-close-busy-")));
+    dirs.push(root);
+    const dbA = join(root, "a.sqlite3");
+    const dbB = join(root, "b.sqlite3");
+
+    initDb(dbA);
+    const raw = getRawDb();
+    raw.exec("CREATE TABLE probe (id INTEGER PRIMARY KEY); INSERT INTO probe VALUES (1), (2);");
+    const iter = raw.prepare("SELECT id FROM probe").iterate();
+    expect(iter.next().value).toEqual({ id: 1 });
+
+    try {
+      // Native better-sqlite3 throws when closing while a statement iterator is active;
+      // closeDb() MUST rethrow and retain dbState.sqlite/connection/activeSqlitePath!
+      await expect(closeDb()).rejects.toThrow(/busy|unfinalized|unable to close|cannot close/i);
+      expect(getRawDb()).toBe(raw);
+      expect(raw.open).toBe(true);
+      expect(() => initDb(dbB)).toThrow(/already open/i);
+    } finally {
+      iter.return?.();
+    }
+
+    // Once iterator is finalized, retry closeDb() succeeds and clears state cleanly.
+    await closeDb();
+    expect(raw.open).toBe(false);
+    expect(() => getRawDb()).toThrow(/not initialized/i);
+    expect(() => initDb(dbB)).not.toThrow();
+  });
+
+  it("canonicalizes initReadOnlyDb and initWritableDb targets once so chdir() cannot return the wrong DB handle (A1R8-4)", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-lean-chdir-")));
+    dirs.push(root);
+    const dirA = join(root, "dirA");
+    const dirB = join(root, "dirB");
+    mkdirSync(dirA, { recursive: true });
+    mkdirSync(dirB, { recursive: true });
+    const dbA = join(dirA, "ledger.db");
+    const dbB = join(dirB, "ledger.db");
+
+    for (const p of [dbA, dbB]) {
+      const seed = new Database(p);
+      seed.exec("CREATE TABLE marker (origin TEXT)");
+      seed.prepare("INSERT INTO marker VALUES (?)").run(p);
+      seed.close();
+    }
+
+    const origCwd = process.cwd();
+    try {
+      // 1. initReadOnlyDb("ledger.db") in dirA, then chdir(dirB)
+      process.chdir(dirA);
+      initReadOnlyEntryDb("ledger.db");
+      expect(getRawDb().name).toBe(dbA);
+
+      process.chdir(dirB);
+      expect(() => initDb("ledger.db")).toThrow(/already open/i);
+      await expect(initMigratedDb("ledger.db")).rejects.toThrow(/already open/i);
+      // Opening canonical dirA/ledger.db matches active handle
+      expect(() => initDb(dbA)).not.toThrow();
+      await closeSqliteEntryDb();
+
+      // 2. initWritableDb("ledger.db") in dirA, then chdir(dirB)
+      process.chdir(dirA);
+      initWritableEntryDb("ledger.db");
+      expect(getRawDb().name).toBe(dbA);
+
+      process.chdir(dirB);
+      expect(() => initDb("ledger.db")).toThrow(/already open/i);
+      await expect(initMigratedDb("ledger.db")).rejects.toThrow(/already open/i);
+      expect(() => initDb(dbA)).not.toThrow();
+      await closeSqliteEntryDb();
+    } finally {
+      process.chdir(origCwd);
+    }
+  });
+
+  it("rejects ENOTDIR traversal through an existing regular file instead of migrating an unrelated DB (A1R8-5)", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-enotdir-models-")));
+    dirs.push(root);
+    const regularFile = join(root, "package.json");
+    const origCwd = process.cwd();
+    // Create a real regular file `package.json` inside `root`
+    const seed = new Database(regularFile);
+    seed.close();
+
+    process.chdir(root);
+    try {
+      const badPath = "package.json/x/../../ledger.db";
+      let syncErr: NodeJS.ErrnoException | null = null;
+      try {
+        normalizeSqliteTargetPath(badPath);
+      } catch (err) {
+        syncErr = err as NodeJS.ErrnoException;
+      }
+      expect(syncErr?.code).toBe("ENOTDIR");
+
+      await expect(initMigratedDb(badPath)).rejects.toMatchObject({ code: "ENOTDIR" });
+      expect(existsSync(join(root, "ledger.db"))).toBe(false);
+
+      // Also verify the component-walk lstat check directly when realpath returns ENOENT
+      const enoent = (): never => {
+        const err = new Error("ENOENT") as NodeJS.ErrnoException;
+        err.code = "ENOENT";
+        throw err;
+      };
+      let walkErr: NodeJS.ErrnoException | null = null;
+      try {
+        normalizeSqliteTargetPath(badPath, {
+          cwd: () => root,
+          realpath: enoent,
+          lstat: (p) => {
+            if (p === regularFile) {
+              return { isSymbolicLink: () => false, isDirectory: () => false };
+            }
+            return enoent();
+          }
+        });
+      } catch (err) {
+        walkErr = err as NodeJS.ErrnoException;
+      }
+      expect(walkErr?.code).toBe("ENOTDIR");
+    } finally {
+      process.chdir(origCwd);
+    }
+  });
 });

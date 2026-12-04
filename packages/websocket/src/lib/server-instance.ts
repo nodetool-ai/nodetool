@@ -673,6 +673,7 @@ export function createServerDiscoveryController(
 
         let acquiredLock: WriterLockHandle | null = null;
         let attemptLost = false;
+        let propagatedReleaseError: unknown = null;
         const isLockAlive = (lock: WriterLockHandle | null): boolean =>
           lock !== null &&
           !lock.isLost &&
@@ -683,6 +684,31 @@ export function createServerDiscoveryController(
           !discoveryLockLost &&
           isLockAlive(acquiredLock) &&
           (canPublish === undefined || canPublish());
+        const releaseOrScheduleAndThrow = async (
+          lock: WriterLockHandle,
+          priorError?: unknown
+        ): Promise<void> => {
+          try {
+            await releaseLockOrRetain(lock);
+          } catch (releaseErr) {
+            if (!closed) {
+              schedulePendingRetry();
+            }
+            if (priorError !== undefined) {
+              const priorMsg =
+                priorError instanceof Error ? priorError.message : String(priorError);
+              const relMsg =
+                releaseErr instanceof Error ? releaseErr.message : String(releaseErr);
+              propagatedReleaseError = new AggregateError(
+                [priorError, releaseErr],
+                `${priorMsg}; additionally failed to release server.instance.lock: ${relMsg}`
+              );
+            } else {
+              propagatedReleaseError = releaseErr;
+            }
+            throw propagatedReleaseError;
+          }
+        };
 
         try {
           const location = await resolveServerInstanceLocation(options);
@@ -731,7 +757,7 @@ export function createServerDiscoveryController(
           if (!isOwnershipValid()) {
             const lockToRelease = acquiredLock;
             acquiredLock = null;
-            await releaseLockOrRetain(lockToRelease);
+            await releaseOrScheduleAndThrow(lockToRelease);
             return null;
           }
 
@@ -765,7 +791,7 @@ export function createServerDiscoveryController(
           if (!isOwnershipValid()) {
             const lockToRelease = acquiredLock;
             acquiredLock = null;
-            await releaseLockOrRetain(lockToRelease);
+            await releaseOrScheduleAndThrow(lockToRelease);
             return null;
           }
 
@@ -776,9 +802,10 @@ export function createServerDiscoveryController(
             await acquiredLock.publishDiscovery(prepared.payloadJson, { attemptId });
           } catch (publishErr) {
             if (isRpcTimeoutError(publishErr)) {
-              // A1R4-8, A1R5-9, A1R7-2: Enqueue pending cleanup, release the
-              // timed-out helper FIRST (retaining its handle if release fails
-              // instead of forgetting it), and only reconcile after confirmed release!
+              // A1R4-8, A1R5-9, A1R7-2, A1R8-7: Enqueue pending cleanup, release the
+              // timed-out helper FIRST (retaining its handle, scheduling retry, and
+              // propagating combined error if release fails), and only reconcile after
+              // confirmed release!
               enqueuePendingCleanup({
                 dataDir: location.dataDir,
                 secret: prepared.secret,
@@ -787,21 +814,14 @@ export function createServerDiscoveryController(
               });
               const lockToRelease = acquiredLock;
               acquiredLock = null;
-              try {
-                await releaseLockOrRetain(lockToRelease);
-              } catch {
-                if (!closed) {
-                  schedulePendingRetry();
-                }
-                return null;
-              }
+              await releaseOrScheduleAndThrow(lockToRelease, publishErr);
               await drainPendingCleanups({ propagateError: false });
               return null;
             }
             if (!isOwnershipValid()) {
               const lockToRelease = acquiredLock;
               acquiredLock = null;
-              await releaseLockOrRetain(lockToRelease);
+              await releaseOrScheduleAndThrow(lockToRelease, publishErr);
               return null;
             }
             throw publishErr;
@@ -833,17 +853,10 @@ export function createServerDiscoveryController(
             }
             const lockToRelease = acquiredLock;
             acquiredLock = null;
-            try {
-              await releaseLockOrRetain(lockToRelease);
-            } catch (releaseErr) {
-              if (!closed) {
-                schedulePendingRetry();
-              }
-              if (nonTimeoutRemoveError !== null) {
-                throw nonTimeoutRemoveError;
-              }
-              throw releaseErr;
-            }
+            await releaseOrScheduleAndThrow(
+              lockToRelease,
+              nonTimeoutRemoveError ?? undefined
+            );
             if (needsPendingCleanup) {
               await drainPendingCleanups({ propagateError: false });
             }
@@ -860,10 +873,16 @@ export function createServerDiscoveryController(
           publishedDiscovery = true;
           return prepared.instance;
         } catch (error) {
+          if (propagatedReleaseError !== null && error === propagatedReleaseError) {
+            throw error;
+          }
           if (acquiredLock) {
             const lockToRelease = acquiredLock;
             acquiredLock = null;
-            await releaseLockOrRetain(lockToRelease).catch(() => undefined);
+            // A1R8-7: Propagate release errors (preserving the original error)
+            // and schedule a retry timer whenever a failed publish retains an
+            // unreleased discovery lock handle.
+            await releaseOrScheduleAndThrow(lockToRelease, error);
           }
           if (error instanceof ReservedDbPathError) {
             throw error;

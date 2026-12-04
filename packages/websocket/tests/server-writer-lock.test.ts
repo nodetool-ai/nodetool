@@ -72,6 +72,21 @@ let superviseSearchIndexerHook:
       options?: import("../src/search-indexer.js").SuperviseSearchIndexerOptions
     ) => import("../src/search-indexer.js").SearchIndexerSupervisor)
   | null = null;
+let openResourceChangeChannelHook:
+  | ((
+      actual: typeof import("@nodetool-ai/models").openResourceChangeChannelWithFallback,
+      ...args: Parameters<typeof import("@nodetool-ai/models").openResourceChangeChannelWithFallback>
+    ) => ReturnType<typeof import("@nodetool-ai/models").openResourceChangeChannelWithFallback>)
+  | null = null;
+let startResourceChangeFeedsHook:
+  | ((actual: typeof import("../src/lib/resource-change-bus.js").startResourceChangeFeeds) => void)
+  | null = null;
+let startTriggerServicesHook:
+  | ((
+      actual: typeof import("../src/triggers/boot.js").startTriggerServices,
+      ...args: Parameters<typeof import("../src/triggers/boot.js").startTriggerServices>
+    ) => ReturnType<typeof import("../src/triggers/boot.js").startTriggerServices>)
+  | null = null;
 
 vi.mock("@nodetool-ai/config/writer-lock", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@nodetool-ai/config/writer-lock")>();
@@ -107,6 +122,12 @@ vi.mock("@nodetool-ai/models", async (importOriginal) => {
       initPostgresDbHook
         ? initPostgresDbHook(actual.initPostgresDb, url)
         : actual.initPostgresDb(url),
+    openResourceChangeChannelWithFallback: (
+      ...args: Parameters<typeof actual.openResourceChangeChannelWithFallback>
+    ) =>
+      openResourceChangeChannelHook
+        ? openResourceChangeChannelHook(actual.openResourceChangeChannelWithFallback, ...args)
+        : actual.openResourceChangeChannelWithFallback(...args),
     runSeeds: () =>
       runSeedsHook
         ? runSeedsHook(actual.runSeeds)
@@ -184,6 +205,30 @@ vi.mock("../src/search-indexer.js", async (importOriginal) => {
       superviseSearchIndexerHook
         ? superviseSearchIndexerHook(actual.superviseSearchIndexer, options)
         : actual.superviseSearchIndexer(options)
+  };
+});
+
+vi.mock("../src/lib/resource-change-bus.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/lib/resource-change-bus.js")>();
+  return {
+    ...actual,
+    startResourceChangeFeeds: () =>
+      startResourceChangeFeedsHook
+        ? startResourceChangeFeedsHook(actual.startResourceChangeFeeds)
+        : actual.startResourceChangeFeeds()
+  };
+});
+
+vi.mock("../src/triggers/boot.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/triggers/boot.js")>();
+  return {
+    ...actual,
+    startTriggerServices: (
+      ...args: Parameters<typeof actual.startTriggerServices>
+    ) =>
+      startTriggerServicesHook
+        ? startTriggerServicesHook(actual.startTriggerServices, ...args)
+        : actual.startTriggerServices(...args)
   };
 });
 
@@ -344,6 +389,9 @@ describe("production server single-writer lock", () => {
     runSeedsHook = null;
     getSettingHook = null;
     superviseSearchIndexerHook = null;
+    openResourceChangeChannelHook = null;
+    startResourceChangeFeedsHook = null;
+    startTriggerServicesHook = null;
     if (holder) {
       await holder.kill().catch(() => undefined);
       holder = null;
@@ -3222,5 +3270,478 @@ conn.close()`,
       expect(maintenanceWorkerStarts).toBe(0);
     },
     20_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "blocks discovery cleanup and writer.lock release while a live SQLite iterator prevents sqlite.close(), then retries until native close succeeds (A1R8-1)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-server-a1r8-1-")));
+      const customDbDir = join(tempDir, "db");
+      const xdgDir = join(tempDir, "xdg-data");
+      const dbPath = join(customDbDir, "busy-close.sqlite3");
+      mkdirSync(customDbDir, { recursive: true });
+      mkdirSync(xdgDir, { recursive: true });
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "off");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      const { startServer, createServerTeardownCoordinator } = await import("../src/server.js");
+      app = await startServer({ packSource: EMPTY_PACK_SOURCE });
+
+      const raw = getRawDb();
+      raw.exec("CREATE TABLE busy_server_probe (id INTEGER PRIMARY KEY); INSERT INTO busy_server_probe VALUES (1), (2);");
+      const iter = raw.prepare("SELECT id FROM busy_server_probe").iterate();
+      expect(iter.next().value).toEqual({ id: 1 });
+
+      try {
+        // Closing server while iterator is open MUST reject, keep SQLite open/retained,
+        // and keep writer.lock held!
+        await expect(app.close()).rejects.toThrow(/busy|unfinalized|unable to close|cannot close/i);
+        expect(raw.open).toBe(true);
+        expect(await tryAcquireWriterLock(customDbDir, "contender-while-sqlite-busy")).toBeNull();
+      } finally {
+        iter.return?.();
+      }
+
+      // Once iterator finishes, teardown keepalive retries closeParentDb() ->
+      // closes SQLite cleanly and releases writer.lock!
+      await vi.waitFor(
+        async () => {
+          expect(raw.open).toBe(false);
+          const probe = await tryAcquireWriterLock(customDbDir, "after-native-close");
+          expect(probe).not.toBeNull();
+          await probe?.release();
+        },
+        { timeout: 5_000 }
+      );
+      app = null;
+
+      // Also verify coordinator enters awaiting_db_close and blocks discovery + writer.lock
+      // release until closeParentDb() succeeds on retry.
+      let blockDbClose = true;
+      let dbCloseAttempts = 0;
+      let discoveryClosed = false;
+      let lockReleased = false;
+      const coord = createServerTeardownCoordinator({
+        retryIntervalMs: 25,
+        markShuttingDown: () => undefined,
+        closeParentDb: async () => {
+          dbCloseAttempts += 1;
+          if (blockDbClose) {
+            throw new Error("unable to close due to unfinalized statements");
+          }
+        },
+        stopSearchIndexer: async () => undefined,
+        closeDiscovery: async () => {
+          discoveryClosed = true;
+        },
+        releaseWriterLock: async () => {
+          lockReleased = true;
+        }
+      });
+
+      await expect(coord.run()).rejects.toThrow(/unfinalized statements/i);
+      expect(coord.state).toBe("awaiting_db_close");
+      expect(discoveryClosed).toBe(false);
+      expect(lockReleased).toBe(false);
+
+      blockDbClose = false;
+      await coord.completed;
+      expect(dbCloseAttempts).toBeGreaterThanOrEqual(2);
+      expect(discoveryClosed).toBe(true);
+      expect(lockReleased).toBe(true);
+      expect(coord.state).toBe("completed");
+    },
+    20_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "propagates combined error and schedules retry when discovery publish fails preparation or times out and release throws EPERM (A1R8-7)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-discovery-a1r8-7-")));
+      const xdgDir = join(tempDir, "xdg-data");
+      const dataDir = join(xdgDir, "nodetool");
+      mkdirSync(dataDir, { recursive: true });
+      const instancePath = join(dataDir, SERVER_INSTANCE_FILE);
+
+      setEnv("DB_PATH", undefined);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+
+      // Part A: Preparation failure (beforeRename throws) + release() rejects with EPERM
+      let blockReleaseA = true;
+      let releaseCallsA = 0;
+      wrapAcquiredLockHandle = (handle) => {
+        if (!handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) return handle;
+        const origRelease = handle.release.bind(handle);
+        return {
+          ...handle,
+          get isLost() {
+            return handle.isLost;
+          },
+          async release() {
+            releaseCallsA += 1;
+            if (blockReleaseA) {
+              throw Object.assign(new Error("prep release EPERM"), { code: "EPERM" });
+            }
+            await origRelease();
+          }
+        };
+      };
+
+      const controllerA = createServerDiscoveryController({
+        reconcileRetryIntervalMs: 30,
+        beforeRename: async () => {
+          throw new Error("preparation exploded");
+        }
+      });
+      try {
+        let caughtA: unknown;
+        try {
+          await controllerA.publish({
+            enforceAuth: false,
+            dbPath: null,
+            baseUrl: "http://127.0.0.1:7895",
+            port: 7895,
+            instanceId: "a1r8-7-prep"
+          });
+        } catch (err) {
+          caughtA = err;
+        }
+        expect(caughtA).toBeInstanceOf(AggregateError);
+        const aggA = caughtA as AggregateError;
+        expect(aggA.message).toMatch(/preparation exploded/i);
+        expect(aggA.message).toMatch(/prep release EPERM/i);
+        expect(releaseCallsA).toBe(1);
+
+        // Retry timer MUST automatically retry releasing the retained handle once EPERM clears!
+        blockReleaseA = false;
+        await vi.waitFor(
+          async () => {
+            expect(releaseCallsA).toBeGreaterThanOrEqual(2);
+            const probe = await tryAcquireWriterLock(dataDir, {
+              lockFileName: SERVER_INSTANCE_LOCK_FILE,
+              instanceId: "probe-after-prep-retry"
+            });
+            expect(probe).not.toBeNull();
+            await probe?.release();
+          },
+          { timeout: 3_000 }
+        );
+      } finally {
+        blockReleaseA = false;
+        await controllerA.close().catch(() => undefined);
+      }
+
+      // Part B: publishDiscovery RPC timeout + release() rejects with EPERM
+      let blockReleaseB = true;
+      let releaseCallsB = 0;
+      let acquireIdxB = 0;
+      wrapAcquiredLockHandle = (handle) => {
+        if (!handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) return handle;
+        acquireIdxB += 1;
+        const idx = acquireIdxB;
+        const origRelease = handle.release.bind(handle);
+        if (idx === 1) {
+          return {
+            ...handle,
+            get isLost() {
+              return handle.isLost;
+            },
+            async publishDiscovery(payloadJson: string) {
+              writeFileSync(instancePath, payloadJson, { mode: 0o600 });
+              throw new WriterLockRpcTimeoutError(SERVER_INSTANCE_LOCK_FILE, 55);
+            },
+            async release() {
+              releaseCallsB += 1;
+              if (blockReleaseB) {
+                throw Object.assign(new Error("timeout release EPERM"), { code: "EPERM" });
+              }
+              await origRelease();
+            }
+          };
+        }
+        return handle;
+      };
+
+      const controllerB = createServerDiscoveryController({
+        reconcileLockTimeoutMs: 500,
+        reconcileRetryIntervalMs: 30
+      });
+      try {
+        let caughtB: unknown;
+        try {
+          await controllerB.publish({
+            enforceAuth: false,
+            dbPath: null,
+            baseUrl: "http://127.0.0.1:7896",
+            port: 7896,
+            instanceId: "a1r8-7-timeout"
+          });
+        } catch (err) {
+          caughtB = err;
+        }
+        expect(caughtB).toBeInstanceOf(AggregateError);
+        const aggB = caughtB as AggregateError;
+        expect(aggB.message).toMatch(/timed out/i);
+        expect(aggB.message).toMatch(/timeout release EPERM/i);
+        expect(releaseCallsB).toBe(1);
+        expect(existsSync(instancePath)).toBe(true);
+
+        // Once EPERM clears, the scheduled retry timer releases the retained handle
+        // AND reconciles the orphaned discovery file!
+        blockReleaseB = false;
+        await vi.waitFor(
+          () => {
+            expect(releaseCallsB).toBeGreaterThanOrEqual(2);
+            expect(existsSync(instancePath)).toBe(false);
+          },
+          { timeout: 3_000 }
+        );
+      } finally {
+        blockReleaseB = false;
+        await controllerB.close().catch(() => undefined);
+      }
+    },
+    20_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "awaits pending PostgreSQL ResourceChangeChannel open and calls full channel.close() BEFORE closing the main pool on shutdown (A1R8-12)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-pg-channel-a1r8-12-")));
+      const xdgDir = join(tempDir, "xdg-data");
+      mkdirSync(xdgDir, { recursive: true });
+
+      setEnv("DB_PATH", undefined);
+      setEnv("DATABASE_URL", "postgres://user:pass@127.0.0.1:5432/nodetool");
+      setEnv("NODETOOL_INSTANCE_ID", "pg-inst-a1r8-12");
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "off");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      const events: string[] = [];
+      let channelOpenEnteredResolve!: () => void;
+      const channelOpenEntered = new Promise<void>((res) => {
+        channelOpenEnteredResolve = res;
+      });
+      let resolveChannelOpen!: (ch: {
+        publish: (message: string) => Promise<void>;
+        stopListening: () => Promise<void>;
+        close: () => Promise<void>;
+      }) => void;
+
+      initPostgresDbHook = async () => {
+        events.push("initPostgresDb:done");
+      };
+      openResourceChangeChannelHook = () => {
+        events.push("channelOpen:start");
+        channelOpenEnteredResolve();
+        return new Promise((res) => {
+          resolveChannelOpen = res;
+        });
+      };
+      closeDbHook = async () => {
+        events.push("closeDb");
+      };
+
+      let exitObservedResolve!: () => void;
+      const exitObserved = new Promise<void>((res) => {
+        exitObservedResolve = res;
+      });
+
+      const { startServer } = await import("../src/server.js");
+      const startPromise = startServer({
+        packSource: EMPTY_PACK_SOURCE,
+        requestExit: () => {
+          exitObservedResolve();
+        }
+      });
+      startPromise.catch(() => undefined);
+
+      await channelOpenEntered;
+      // Trigger SIGTERM while dedicated PG LISTEN channel is still opening
+      process.emit("SIGTERM");
+      await new Promise((r) => setTimeout(r, 30));
+
+      // Main PG pool MUST NOT close before pending channel open resolves and closes!
+      expect(events).not.toContain("closeDb");
+
+      let closeCalls = 0;
+      let stopListeningCalls = 0;
+      resolveChannelOpen({
+        publish: async () => undefined,
+        stopListening: async () => {
+          stopListeningCalls += 1;
+          events.push("channel.stopListening");
+        },
+        close: async () => {
+          closeCalls += 1;
+          events.push("channel.close");
+        }
+      });
+
+      await Promise.race([
+        exitObserved,
+        new Promise<void>((_, rej) =>
+          setTimeout(() => rej(new Error("Timed out waiting for PG channel shutdown")), 5_000)
+        )
+      ]);
+      await expect(startPromise).rejects.toThrow(/shutting down/i);
+
+      expect(closeCalls).toBeGreaterThanOrEqual(1);
+      expect(stopListeningCalls).toBe(0);
+      expect(events.indexOf("channel.close")).toBeGreaterThan(-1);
+      expect(events.indexOf("closeDb")).toBeGreaterThan(-1);
+      expect(events.indexOf("channel.close")).toBeLessThan(events.indexOf("closeDb"));
+    },
+    20_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "aborts cleanly before startResourceChangeFeeds() on PG discovery shutdown AND before workerManager.reconcile() on trigger-registration lock loss (A1R8-13)",
+    async () => {
+      // Part A: Shutdown during PostgreSQL discovery publication MUST NOT reinstall
+      // resource-change observers via startResourceChangeFeeds().
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-a1r8-13-")));
+      const xdgDir = join(tempDir, "xdg-data");
+      mkdirSync(xdgDir, { recursive: true });
+
+      setEnv("DB_PATH", undefined);
+      setEnv("DATABASE_URL", "postgres://user:pass@127.0.0.1:5432/nodetool");
+      setEnv("NODETOOL_INSTANCE_ID", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "off");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      let discoveryEnteredResolve!: () => void;
+      const discoveryEntered = new Promise<void>((res) => {
+        discoveryEnteredResolve = res;
+      });
+      let resumeDiscovery!: () => void;
+      let feedsStartedCount = 0;
+
+      initPostgresDbHook = async () => undefined;
+      closeDbHook = async () => undefined;
+      startResourceChangeFeedsHook = () => {
+        feedsStartedCount += 1;
+      };
+      tryAcquireWriterLockHook = async (actual, ...args) => {
+        const opts = args[1];
+        if (typeof opts === "object" && opts?.lockFileName === SERVER_INSTANCE_LOCK_FILE) {
+          discoveryEnteredResolve();
+          await new Promise<void>((res) => {
+            resumeDiscovery = res;
+          });
+        }
+        return actual(...args);
+      };
+
+      const { startServer } = await import("../src/server.js");
+      let exitResolvedA!: () => void;
+      const exitPromiseA = new Promise<void>((res) => {
+        exitResolvedA = res;
+      });
+      const startPromiseA = startServer({
+        packSource: EMPTY_PACK_SOURCE,
+        requestExit: () => exitResolvedA()
+      });
+      startPromiseA.catch(() => undefined);
+
+      await discoveryEntered;
+      process.emit("SIGTERM");
+      await new Promise((r) => setTimeout(r, 20));
+      resumeDiscovery();
+
+      await expect(startPromiseA).rejects.toThrow(/shutting down/i);
+      await exitPromiseA;
+      expect(feedsStartedCount).toBe(0);
+
+      // Reset hooks for Part B
+      initPostgresDbHook = null;
+      closeDbHook = null;
+      startResourceChangeFeedsHook = null;
+      tryAcquireWriterLockHook = null;
+
+      // Part B: Writer lock loss during `await registerTriggerServices()` MUST abort
+      // cleanly BEFORE `workerManager.reconcile()` runs against a closing DB!
+      const customDbDir = join(tempDir, "db-b");
+      mkdirSync(customDbDir, { recursive: true });
+      const dbPath = join(customDbDir, "reconcile-guard.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "0");
+
+      const { WorkerManager } = await import("@nodetool-ai/compute");
+      const reconcileSpy = vi.spyOn(WorkerManager.prototype, "reconcile");
+      let triggerOnLost: ((reason: string) => void) | null = null;
+      let lockAliveFlag = true;
+
+      tryAcquireWriterLockHook = async (actual, ...args) => {
+        const opts = args[1];
+        if (typeof opts === "object" && !opts?.lockFileName && opts?.onLost) {
+          triggerOnLost = (reason: string) => {
+            lockAliveFlag = false;
+            void opts.onLost!(reason);
+          };
+        }
+        return actual(...args);
+      };
+      wrapAcquiredLockHandle = (handle) => {
+        if (handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE)) return handle;
+        return {
+          ...handle,
+          get isLost() {
+            return !lockAliveFlag || handle.isLost;
+          },
+          isAliveSync: () => lockAliveFlag && (handle.isAliveSync?.() ?? true)
+        };
+      };
+      startTriggerServicesHook = () => {
+        // Lose writer.lock on the microtask while `await registerTriggerServices(...)`
+        // yields so `registerTriggerServices` succeeds and the guard immediately before
+        // `workerManager.reconcile()` is directly exercised (`A1R8-13`).
+        queueMicrotask(() => {
+          triggerOnLost?.("simulated lock loss during trigger registration");
+        });
+        return {
+          stop: async () => undefined
+        } as unknown as ReturnType<typeof import("../src/triggers/boot.js").startTriggerServices>;
+      };
+
+      try {
+        await expect(
+          startServer({
+            packSource: EMPTY_PACK_SOURCE,
+            requestExit: () => undefined
+          })
+        ).rejects.toThrow(/before starting worker reconcile/i);
+        expect(reconcileSpy).not.toHaveBeenCalled();
+      } finally {
+        reconcileSpy.mockRestore();
+      }
+    },
+    25_000
   );
 });

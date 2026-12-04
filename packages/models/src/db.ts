@@ -6,8 +6,8 @@
  */
 
 import Database from "better-sqlite3";
-import { lstatSync, mkdirSync, readlinkSync, realpathSync, type Stats } from "node:fs";
-import path, { dirname } from "node:path";
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import {
   drizzle as drizzleSqlite,
   type BetterSQLite3Database
@@ -28,6 +28,7 @@ import {
   dbState,
   type PendingSqliteInitReservation
 } from "./db-runtime.js";
+import { normalizeSqliteTargetPath } from "./db-sqlite.js";
 
 export {
   TABLE_COLUMNS,
@@ -48,6 +49,7 @@ export {
   inTransaction,
   initReadOnlyDb,
   initWritableDb,
+  normalizeSqliteTargetPath,
   openSqliteFile,
   pingDb,
   portableDbOf,
@@ -61,7 +63,8 @@ export type {
   DbDialect,
   DbTransaction,
   HeldNotification,
-  NodetoolDatabase
+  NodetoolDatabase,
+  NormalizeSqlitePathDeps
 } from "./db-sqlite.js";
 
 export {
@@ -84,160 +87,6 @@ function ensureDbDirExists(dbPath: string): void {
 }
 
 const activeSqliteDbPaths = new WeakMap<Database.Database, string>();
-const MAX_SYMLINK_HOPS = 40;
-const WINDOWS_DRIVE_RELATIVE_RE = /^[A-Za-z]:(?![\\/])/;
-
-function isFsErrnoCode(err: unknown, ...codes: string[]): boolean {
-  const code = (err as NodeJS.ErrnoException | null)?.code;
-  return typeof code === "string" && codes.includes(code);
-}
-
-function realpathNativeSync(targetPath: string): string {
-  return typeof realpathSync.native === "function"
-    ? realpathSync.native(targetPath)
-    : realpathSync(targetPath);
-}
-
-function splitPathSegments(relativePart: string, isWin32: boolean): string[] {
-  const raw = isWin32
-    ? relativePart.split(/[\\/]+/)
-    : relativePart.split(/\/+/);
-  return raw.filter((segment) => segment.length > 0);
-}
-
-export interface NormalizeSqlitePathDeps {
-  readonly platform?: NodeJS.Platform;
-  readonly pathApi?: Pick<
-    typeof path,
-    "dirname" | "isAbsolute" | "join" | "parse" | "resolve"
-  >;
-  readonly cwd?: () => string;
-  readonly realpath?: (targetPath: string) => string;
-  readonly lstat?: (targetPath: string) => Pick<Stats, "isSymbolicLink">;
-  readonly readlink?: (targetPath: string) => string;
-}
-
-/**
- * Compute canonical SQLite file identity in filesystem order without
- * pre-collapsing `symlink/..` lexically (`A1R6-7`), resolving Windows
- * drive-relative paths (`C:sub\ledger.db`) against that drive's cwd
- * (`A1R7-14`), while preserving transient `:memory:` and `""` targets verbatim.
- */
-export function normalizeSqliteTargetPath(
-  dbPath: string,
-  deps?: NormalizeSqlitePathDeps
-): string {
-  if (dbPath === ":memory:" || dbPath === "") {
-    return dbPath;
-  }
-
-  const platform = deps?.platform ?? process.platform;
-  const isWin32 = platform === "win32";
-  const pathApi = deps?.pathApi ?? (isWin32 ? path.win32 : path);
-  const getCwd = deps?.cwd ?? (() => process.cwd());
-  const realpathFn = deps?.realpath ?? realpathNativeSync;
-  const lstatFn = deps?.lstat ?? lstatSync;
-  const readlinkFn = deps?.readlink ?? readlinkSync;
-
-  try {
-    return realpathFn(dbPath);
-  } catch (err) {
-    if (!isFsErrnoCode(err, "ENOENT", "ENOTDIR")) {
-      throw err;
-    }
-  }
-
-  const resolveDriveBase = (drivePrefix: string): string => {
-    const driveCwd = pathApi.resolve(`${drivePrefix}.`);
-    try {
-      return realpathFn(driveCwd);
-    } catch {
-      return driveCwd;
-    }
-  };
-
-  let resolved: string;
-  const queue: string[] = [];
-  if (pathApi.isAbsolute(dbPath)) {
-    const parsed = pathApi.parse(dbPath);
-    if (isWin32 && (parsed.root === "\\" || parsed.root === "/")) {
-      resolved = pathApi.parse(pathApi.resolve(dbPath)).root;
-    } else {
-      resolved = parsed.root;
-    }
-    queue.push(...splitPathSegments(dbPath.slice(parsed.root.length), isWin32));
-  } else if (isWin32 && WINDOWS_DRIVE_RELATIVE_RE.test(dbPath)) {
-    resolved = resolveDriveBase(dbPath.slice(0, 2));
-    queue.push(...splitPathSegments(dbPath.slice(2), isWin32));
-  } else {
-    const cwd = getCwd();
-    try {
-      resolved = realpathFn(cwd);
-    } catch {
-      resolved = cwd;
-    }
-    queue.push(...splitPathSegments(dbPath, isWin32));
-  }
-
-  let hops = 0;
-  while (queue.length > 0) {
-    const segment = queue.shift()!;
-    if (segment === "." || segment === "") continue;
-    if (segment === "..") {
-      resolved = pathApi.dirname(resolved);
-      continue;
-    }
-
-    const next = pathApi.join(resolved, segment);
-    let st: Pick<Stats, "isSymbolicLink"> | null = null;
-    try {
-      st = lstatFn(next);
-    } catch (err) {
-      if (isFsErrnoCode(err, "ENOENT", "ENOTDIR")) {
-        resolved = next;
-        continue;
-      }
-      throw err;
-    }
-
-    if (st.isSymbolicLink()) {
-      hops += 1;
-      if (hops > MAX_SYMLINK_HOPS) {
-        const loopErr = new Error(
-          `Too many levels of symbolic links while resolving "${dbPath}".`
-        ) as NodeJS.ErrnoException;
-        loopErr.code = "ELOOP";
-        throw loopErr;
-      }
-      const linkTarget = readlinkFn(next);
-      if (pathApi.isAbsolute(linkTarget)) {
-        const linkParsed = pathApi.parse(linkTarget);
-        if (isWin32 && (linkParsed.root === "\\" || linkParsed.root === "/")) {
-          resolved = pathApi.parse(resolved).root;
-        } else {
-          resolved = linkParsed.root;
-        }
-        queue.unshift(
-          ...splitPathSegments(linkTarget.slice(linkParsed.root.length), isWin32)
-        );
-      } else if (isWin32 && WINDOWS_DRIVE_RELATIVE_RE.test(linkTarget)) {
-        resolved = resolveDriveBase(linkTarget.slice(0, 2));
-        queue.unshift(...splitPathSegments(linkTarget.slice(2), isWin32));
-      } else {
-        queue.unshift(...splitPathSegments(linkTarget, isWin32));
-      }
-      continue;
-    }
-
-    try {
-      resolved = realpathFn(next);
-    } catch {
-      resolved = next;
-    }
-  }
-
-  return resolved;
-}
 
 function getActiveSqliteDbPath(): string | null {
   if (dbState.connection?.dialect !== "sqlite" || !dbState.sqlite) {
@@ -248,7 +97,7 @@ function getActiveSqliteDbPath(): string | null {
     return recorded;
   }
   if (dbState.activeSqlitePath !== null) {
-    return normalizeSqliteTargetPath(dbState.activeSqlitePath);
+    return dbState.activeSqlitePath;
   }
   return normalizeSqliteTargetPath(dbState.sqlite.name);
 }

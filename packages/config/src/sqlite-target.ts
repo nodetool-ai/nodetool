@@ -9,16 +9,46 @@ import { getNodeBuiltinSync } from "./node-import.js";
 
 type PathApi = {
   basename: (p: string) => string;
+  dirname: (p: string) => string;
   isAbsolute: (p: string) => boolean;
+  join: (...parts: string[]) => string;
+  parse: (p: string) => { root: string };
   resolve: (...parts: string[]) => string;
   sep: string;
+  win32?: PathApi;
 };
+type LstatResult = {
+  isSymbolicLink: () => boolean;
+  isDirectory?: () => boolean;
+};
+type RealpathFn = ((p: string) => string) & { native?: (p: string) => string };
 type FsApi = {
   existsSync: (p: string) => boolean;
+  lstatSync: (p: string) => LstatResult;
+  readlinkSync: (p: string) => string;
+  realpathSync: RealpathFn;
 };
 
 const pathLib = getNodeBuiltinSync<PathApi>("node:path");
 const fsLib = getNodeBuiltinSync<FsApi>("node:fs");
+
+const MAX_SYMLINK_HOPS = 40;
+const WINDOWS_DRIVE_RELATIVE_RE = /^[A-Za-z]:(?![\\/])/;
+
+export interface ClassifySqliteTargetDeps {
+  readonly platform?: NodeJS.Platform;
+  readonly pathApi?: Pick<PathApi, "basename" | "isAbsolute" | "resolve" | "sep">;
+  readonly cwd?: () => string;
+}
+
+export interface ResolveSqlitePathDeps {
+  readonly platform?: NodeJS.Platform;
+  readonly pathApi?: Pick<PathApi, "dirname" | "isAbsolute" | "join" | "parse" | "resolve">;
+  readonly cwd?: () => string;
+  readonly realpath?: (targetPath: string) => string;
+  readonly lstat?: (targetPath: string) => LstatResult;
+  readonly readlink?: (targetPath: string) => string;
+}
 
 export const WRITER_LOCK_FILE = "writer.lock";
 export const SERVER_INSTANCE_FILE = "server.instance.json";
@@ -79,10 +109,35 @@ export function assertNoEmbeddedNul(rawDbPath: string): void {
   }
 }
 
-function hasParentSegment(value: string): boolean {
+function isErrnoCode(err: unknown, ...codes: string[]): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return typeof code === "string" && codes.includes(code);
+}
+
+function hasParentSegment(
+  value: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
   const segments =
-    process.platform === "win32" ? value.split(/[\\/]/) : value.split("/");
+    platform === "win32" ? value.split(/[\\/]/) : value.split("/");
   return segments.includes("..");
+}
+
+function splitPathSegments(value: string, isWin32: boolean): string[] {
+  const parts = isWin32 ? value.split(/[\\/]+/) : value.split(/\/+/);
+  return parts.filter((segment) => segment.length > 0);
+}
+
+function hasTrailingSeparator(value: string, isWin32: boolean): boolean {
+  return isWin32 ? /[\\/]+$/.test(value) : /\/+$/.test(value);
+}
+
+function createNotDirError(componentPath: string, originalPath: string): NodeJS.ErrnoException {
+  const err = new Error(
+    `ENOTDIR: not a directory, path traversal through "${componentPath}" while resolving "${originalPath}".`
+  ) as NodeJS.ErrnoException;
+  err.code = "ENOTDIR";
+  return err;
 }
 
 function anchorRelativePathUncollapsed(
@@ -160,26 +215,207 @@ export function validateSqliteDbPath(rawDbPath: string): void {
  * relative) so downstream symlink resolution expands `symlink/..` in POSIX
  * order instead of collapsing `..` lexically first (`A1R4-6`).
  */
-export function classifySqliteTarget(rawDbPath: string): SqliteTarget {
+export function classifySqliteTarget(
+  rawDbPath: string,
+  deps?: ClassifySqliteTargetDeps
+): SqliteTarget {
   validateSqliteDbPath(rawDbPath);
 
   if (rawDbPath === "" || rawDbPath === ":memory:") {
     return { transient: true, sqlitePath: rawDbPath };
   }
 
-  if (!pathLib) {
+  const platform = deps?.platform ?? process.platform;
+  const isWin32 = platform === "win32";
+  const resolvedPathApi =
+    deps?.pathApi ?? (isWin32 && pathLib?.win32 ? pathLib.win32 : pathLib);
+  if (!resolvedPathApi) {
     throw new Error(
       "classifySqliteTarget() requires a Node runtime for disk-backed paths"
     );
   }
-  if (hasParentSegment(rawDbPath)) {
-    const isAbs =
-      pathLib.isAbsolute(rawDbPath) ||
-      (process.platform === "win32" && /^[A-Za-z]:/.test(rawDbPath));
-    const anchored = isAbs
+  const getCwd = deps?.cwd ?? (() => process.cwd());
+
+  if (hasParentSegment(rawDbPath, platform)) {
+    if (isWin32 && WINDOWS_DRIVE_RELATIVE_RE.test(rawDbPath)) {
+      const driveBase = resolvedPathApi.resolve(`${rawDbPath.slice(0, 2)}.`);
+      const anchored = anchorRelativePathUncollapsed(
+        driveBase,
+        rawDbPath.slice(2),
+        resolvedPathApi.sep,
+        platform
+      );
+      return { transient: false, rawDiskPath: anchored };
+    }
+    const anchored = resolvedPathApi.isAbsolute(rawDbPath)
       ? rawDbPath
-      : anchorRelativePathUncollapsed(process.cwd(), rawDbPath, pathLib.sep);
+      : anchorRelativePathUncollapsed(
+          getCwd(),
+          rawDbPath,
+          resolvedPathApi.sep,
+          platform
+        );
     return { transient: false, rawDiskPath: anchored };
   }
-  return { transient: false, rawDiskPath: pathLib.resolve(rawDbPath) };
+  if (isWin32 && WINDOWS_DRIVE_RELATIVE_RE.test(rawDbPath)) {
+    const driveBase = resolvedPathApi.resolve(`${rawDbPath.slice(0, 2)}.`);
+    return {
+      transient: false,
+      rawDiskPath: resolvedPathApi.resolve(driveBase, rawDbPath.slice(2))
+    };
+  }
+  return { transient: false, rawDiskPath: resolvedPathApi.resolve(rawDbPath) };
+}
+
+/**
+ * Resolve a path (existing, dangling, or non-existing) to its canonical target
+ * in filesystem order:
+ * - For existing targets, delegates to native `realpathSync.native` (propagating
+ *   `ENOTDIR` instead of collapsing invalid traversal through regular files,
+ *   `A1R8-5`).
+ * - For dangling or non-existing targets, walks component-by-component from
+ *   left to right, expanding symlinks as encountered BEFORE collapsing `..`,
+ *   resolving Windows drive-relative paths (`C:sub\..\ledger.db`) and
+ *   drive-relative symlink targets against that drive's cwd (`A1R8-8`), and
+ *   rejecting `ENOTDIR` traversal through any existing non-directory BEFORE
+ *   processing subsequent segments (`A1R8-5`).
+ */
+export function resolvePathFollowingSymlinks(
+  targetPath: string,
+  deps?: ResolveSqlitePathDeps
+): string {
+  const platform = deps?.platform ?? process.platform;
+  const isWin32 = platform === "win32";
+  const pathApi =
+    deps?.pathApi ?? (isWin32 && pathLib?.win32 ? pathLib.win32 : pathLib);
+  if (!pathApi) {
+    throw new Error(
+      "resolvePathFollowingSymlinks() requires a Node runtime for disk-backed paths"
+    );
+  }
+  const getCwd = deps?.cwd ?? (() => process.cwd());
+  const realpathFn =
+    deps?.realpath ??
+    (fsLib
+      ? (p: string) =>
+          typeof fsLib.realpathSync.native === "function"
+            ? fsLib.realpathSync.native(p)
+            : fsLib.realpathSync(p)
+      : null);
+  const lstatFn = deps?.lstat ?? fsLib?.lstatSync ?? null;
+  const readlinkFn = deps?.readlink ?? fsLib?.readlinkSync ?? null;
+  if (!realpathFn || !lstatFn || !readlinkFn) {
+    throw new Error(
+      "resolvePathFollowingSymlinks() requires a Node runtime for disk-backed paths"
+    );
+  }
+
+  try {
+    return realpathFn(targetPath);
+  } catch (err) {
+    if (!isErrnoCode(err, "ENOENT")) {
+      throw err;
+    }
+  }
+
+  const resolveDriveBase = (drivePrefix: string): string => {
+    const driveCwd = pathApi.resolve(`${drivePrefix}.`);
+    try {
+      return realpathFn(driveCwd);
+    } catch {
+      return driveCwd;
+    }
+  };
+
+  let resolved: string;
+  const queue: string[] = [];
+  if (pathApi.isAbsolute(targetPath)) {
+    const parsed = pathApi.parse(targetPath);
+    if (isWin32 && (parsed.root === "\\" || parsed.root === "/")) {
+      resolved = pathApi.parse(pathApi.resolve(targetPath)).root;
+    } else {
+      resolved = parsed.root;
+    }
+    queue.push(...splitPathSegments(targetPath.slice(parsed.root.length), isWin32));
+  } else if (isWin32 && WINDOWS_DRIVE_RELATIVE_RE.test(targetPath)) {
+    resolved = resolveDriveBase(targetPath.slice(0, 2));
+    queue.push(...splitPathSegments(targetPath.slice(2), isWin32));
+  } else {
+    const cwd = getCwd();
+    try {
+      resolved = realpathFn(cwd);
+    } catch {
+      resolved = cwd;
+    }
+    queue.push(...splitPathSegments(targetPath, isWin32));
+  }
+
+  const trailingSep = hasTrailingSeparator(targetPath, isWin32);
+  let hops = 0;
+  while (queue.length > 0) {
+    const segment = queue.shift()!;
+    if (segment === "." || segment === "") continue;
+    if (segment === "..") {
+      resolved = pathApi.dirname(resolved);
+      continue;
+    }
+
+    const next = pathApi.join(resolved, segment);
+    let st: LstatResult | null = null;
+    try {
+      st = lstatFn(next);
+    } catch (err) {
+      if (isErrnoCode(err, "ENOENT")) {
+        resolved = next;
+        continue;
+      }
+      throw err;
+    }
+
+    if (st.isSymbolicLink()) {
+      hops += 1;
+      if (hops > MAX_SYMLINK_HOPS) {
+        const loopErr = new Error(
+          `Too many levels of symbolic links while resolving "${targetPath}".`
+        ) as NodeJS.ErrnoException;
+        loopErr.code = "ELOOP";
+        throw loopErr;
+      }
+      const linkTarget = readlinkFn(next);
+      assertNoEmbeddedNul(linkTarget);
+      if (pathApi.isAbsolute(linkTarget)) {
+        const linkParsed = pathApi.parse(linkTarget);
+        if (isWin32 && (linkParsed.root === "\\" || linkParsed.root === "/")) {
+          resolved = pathApi.parse(resolved).root;
+        } else {
+          resolved = linkParsed.root;
+        }
+        queue.unshift(
+          ...splitPathSegments(linkTarget.slice(linkParsed.root.length), isWin32)
+        );
+      } else if (isWin32 && WINDOWS_DRIVE_RELATIVE_RE.test(linkTarget)) {
+        resolved = resolveDriveBase(linkTarget.slice(0, 2));
+        queue.unshift(...splitPathSegments(linkTarget.slice(2), isWin32));
+      } else {
+        queue.unshift(...splitPathSegments(linkTarget, isWin32));
+      }
+      continue;
+    }
+
+    if (
+      (queue.length > 0 || trailingSep) &&
+      typeof st.isDirectory === "function" &&
+      !st.isDirectory()
+    ) {
+      throw createNotDirError(next, targetPath);
+    }
+
+    try {
+      resolved = realpathFn(next);
+    } catch {
+      resolved = next;
+    }
+  }
+
+  return resolved;
 }

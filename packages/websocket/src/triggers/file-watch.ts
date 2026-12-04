@@ -78,6 +78,8 @@ interface RunFileWatchSweepOptions {
   notify?: (event: FileWatchNotifyEvent) => void;
   /** Injectable clock for deterministic tests. Defaults to `Date.now`. */
   now?: () => number;
+  /** Live cancellation predicate checked across every async boundary (`A1R8-6`). */
+  readonly isCancelled?: () => boolean;
   /** Injectable watcher boundary for deterministic tests. */
   watch?: (
     watchPath: string,
@@ -207,6 +209,7 @@ async function deliverFileWatchEvent(
   opts: RunFileWatchSweepOptions,
   inputId: string
 ): Promise<void> {
+  if (opts.isCancelled?.()) return;
   const nowMs = (opts.now ?? Date.now)();
   const payload = {
     event: eventType,
@@ -224,6 +227,7 @@ async function deliverFileWatchEvent(
       payload
     });
   } catch (err) {
+    if (opts.isCancelled?.()) return;
     const error = err instanceof Error ? err : new Error(String(err));
     // Column writes, not `save()`: this object was read when the watcher
     // attached, and upserting it would undo a Stop or reset the failure count
@@ -238,6 +242,7 @@ async function deliverFileWatchEvent(
     return;
   }
 
+  if (opts.isCancelled?.()) return;
   await TriggerRegistration.updateColumns(registration.id, {
     last_fired_at: new Date(nowMs).toISOString(),
     last_error: null
@@ -432,6 +437,9 @@ async function runCatchUpEvents(
   filter: FileWatchFilter,
   opts: RunFileWatchSweepOptions
 ): Promise<void> {
+  const cancelled = (): boolean => opts.isCancelled?.() === true;
+  if (cancelled()) return;
+
   const cursorRaw = registration.cursor;
   if (!cursorRaw) return;
 
@@ -444,14 +452,17 @@ async function runCatchUpEvents(
     return;
   }
 
+  if (cancelled()) return;
   const { snapshot: current } = scanDirectorySnapshot(
     watchPath,
     recursive,
     filter
   );
+  if (cancelled()) return;
   const changes = diffSnapshots(previous, current);
 
   for (const change of changes) {
+    if (cancelled()) return;
     if (!isWatchedFileEvent(change.event, filter.events)) continue;
     const inputId = `${registration.id}:catchup:${change.event}:${change.path}:${change.mtimeMs}`;
     await deliverFileWatchEvent(
@@ -462,8 +473,10 @@ async function runCatchUpEvents(
       opts,
       inputId
     );
+    if (cancelled()) return;
   }
 
+  if (cancelled()) return;
   // Consume the cursor: the live watcher takes over from here, and leaving
   // the stale snapshot in place would replay the same diff on every future
   // restart until the next clean stop overwrites it.
@@ -480,9 +493,13 @@ export async function runFileWatchSweepOnce(
   state: FileWatchState,
   opts: RunFileWatchSweepOptions
 ): Promise<void> {
+  const cancelled = (): boolean => opts.isCancelled?.() === true;
+  if (cancelled()) return;
+
   const registrations = await TriggerRegistration.findEnabledByKind(
     "file_watch"
   );
+  if (cancelled()) return;
   const enabledIds = new Set(registrations.map((r) => r.id));
 
   for (const [id, entry] of [...state.entries()]) {
@@ -493,6 +510,8 @@ export async function runFileWatchSweepOnce(
   }
 
   for (const registration of registrations) {
+    if (cancelled()) return;
+
     const snapshot = configSnapshotKey(registration.config_json);
     const existing = state.get(registration.id);
     if (existing && existing.configSnapshot === snapshot) continue;
@@ -506,9 +525,11 @@ export async function runFileWatchSweepOnce(
     const watchPath = resolveWatchPath(config);
 
     if (!fs.existsSync(watchPath)) {
+      if (cancelled()) return;
       await TriggerRegistration.updateColumns(registration.id, {
         last_error: `Watch path does not exist: ${watchPath}`
       });
+      if (cancelled()) return;
       continue;
     }
 
@@ -519,9 +540,12 @@ export async function runFileWatchSweepOnce(
     const catchUp = readBool(config, "catch_up", false);
 
     if (catchUp) {
+      if (cancelled()) return;
       await runCatchUpEvents(registration, watchPath, recursive, filter, opts);
+      if (cancelled()) return;
     }
 
+    if (cancelled()) return;
     let watcher: fs.FSWatcher;
     try {
       watcher = attachWatcher(
@@ -533,6 +557,7 @@ export async function runFileWatchSweepOnce(
         opts
       );
     } catch (err) {
+      if (cancelled()) return;
       const error = err instanceof Error ? err : new Error(String(err));
       await TriggerRegistration.updateColumns(registration.id, {
         last_error: `Failed to watch path: ${watchPath} (${error.message})`
@@ -541,15 +566,18 @@ export async function runFileWatchSweepOnce(
         `File-watch registration ${registration.id} failed to attach a watcher`,
         error
       );
+      if (cancelled()) return;
       continue;
     }
 
-    if (registration.last_error) {
-      await TriggerRegistration.updateColumns(registration.id, {
-        last_error: null
-      });
+    if (cancelled()) {
+      watcher.close();
+      return;
     }
 
+    // A1R8-6: Register the newly attached watcher in `state` BEFORE any
+    // subsequent `await` (such as clearing `last_error`) so `stop()` is
+    // guaranteed to close it even if a DB write rejects or races with stop.
     state.set(registration.id, {
       watcher,
       configSnapshot: snapshot,
@@ -559,6 +587,14 @@ export async function runFileWatchSweepOnce(
       filter,
       catchUp
     });
+
+    if (registration.last_error) {
+      if (cancelled()) return;
+      await TriggerRegistration.updateColumns(registration.id, {
+        last_error: null
+      });
+      if (cancelled()) return;
+    }
   }
 }
 
@@ -644,10 +680,15 @@ export function startFileWatch(opts: StartFileWatchOptions): FileWatchHandle {
   let sweepPromise: Promise<void> | null = null;
   let stopping = false;
 
+  const sweepOpts: RunFileWatchSweepOptions = {
+    ...opts,
+    isCancelled: () => stopping || opts.isCancelled?.() === true
+  };
+
   const sweep = (): void => {
     if (stopping || sweepPromise) return;
 
-    sweepPromise = runFileWatchSweepOnce(state, opts)
+    sweepPromise = runFileWatchSweepOnce(state, sweepOpts)
       .catch((err) => {
         log.warn(
           "File-watch sweep failed",

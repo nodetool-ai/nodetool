@@ -425,7 +425,7 @@ describe("db", () => {
     }
   });
 
-  it("swallows close errors when shutting down the active connection", async () => {
+  it("retains the active connection and rethrows when sqlite close fails, then clears on retry (A1R8-1)", async () => {
     initTestDb();
     const rawDb = getRawDb();
     const originalClose = rawDb.close.bind(rawDb);
@@ -434,14 +434,17 @@ describe("db", () => {
     };
 
     try {
-      await expect(closeDb()).resolves.toBeUndefined();
-      expect(() => getPortableDb()).toThrow(/not initialized/i);
-      expect(() => getRawDb()).toThrow(/not initialized/i);
+      await expect(closeDb()).rejects.toThrow("close failed");
+      expect(getRawDb()).toBe(rawDb);
+      expect(() => getPortableDb()).not.toThrow();
     } finally {
       (rawDb as Database.Database & { close: () => void }).close =
         originalClose;
-      originalClose();
     }
+
+    await expect(closeDb()).resolves.toBeUndefined();
+    expect(() => getPortableDb()).toThrow(/not initialized/i);
+    expect(() => getRawDb()).toThrow(/not initialized/i);
   });
 });
 

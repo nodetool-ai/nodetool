@@ -311,6 +311,7 @@ import { loadBundledPackSource, setDefaultPackSource, type PackSource } from "./
 export type ServerTeardownState =
   | "idle"
   | "tearing_down"
+  | "awaiting_db_close"
   | "awaiting_indexer_exit"
   | "awaiting_discovery_cleanup"
   | "awaiting_writer_lock_release"
@@ -396,7 +397,8 @@ export function createServerTeardownCoordinator(
   let exitRequested = false;
   let backgroundWorkPromise: Promise<void> | null = null;
   let cursorPersistenceRevoked = false;
-  let parentDbClosePromise: Promise<void> | null = null;
+  let parentDbClosed = false;
+  let activeParentDbClosePromise: Promise<void> | null = null;
   let indexerStopped = false;
   let activeIndexerStopPromise: Promise<void> | null = null;
   let indexerExitUnsub: (() => void) | null = null;
@@ -444,6 +446,7 @@ export function createServerTeardownCoordinator(
       ) {
         void run().catch(() => undefined);
       } else if (
+        state === "awaiting_db_close" ||
         state === "awaiting_discovery_cleanup" ||
         state === "awaiting_writer_lock_release"
       ) {
@@ -477,17 +480,35 @@ export function createServerTeardownCoordinator(
   };
 
   const initiateParentDbCloseSync = (): Promise<void> => {
-    if (!parentDbClosePromise) {
+    if (parentDbClosed) {
+      return Promise.resolve();
+    }
+    if (!activeParentDbClosePromise) {
       let closing: Promise<void>;
       try {
         closing = Promise.resolve(deps.closeParentDb());
       } catch (err) {
         closing = Promise.reject(err);
       }
-      closing.catch(() => undefined);
-      parentDbClosePromise = closing;
+      let tracked!: Promise<void>;
+      tracked = closing.then(
+        () => {
+          parentDbClosed = true;
+          if (activeParentDbClosePromise === tracked) {
+            activeParentDbClosePromise = null;
+          }
+        },
+        (err) => {
+          if (activeParentDbClosePromise === tracked) {
+            activeParentDbClosePromise = null;
+          }
+          throw err;
+        }
+      );
+      tracked.catch(() => undefined);
+      activeParentDbClosePromise = tracked;
     }
-    return parentDbClosePromise;
+    return activeParentDbClosePromise;
   };
 
   const initiateSearchIndexerStopSync = (): Promise<void> => {
@@ -600,8 +621,27 @@ export function createServerTeardownCoordinator(
         indexerStopError = err;
         deps.onError?.("stopSearchIndexer", err);
       }
-      await dbClosePromise;
+      let dbCloseError: unknown = null;
+      try {
+        await dbClosePromise;
+      } catch (err) {
+        dbCloseError = err;
+        deps.onError?.("closeParentDb", err);
+      }
       await bgPromise;
+
+      // A1R8-1: Block discovery cleanup and `writer.lock` release if native
+      // SQLite close failed (e.g. a live statement iterator keeps the handle
+      // writable). Stay in `awaiting_db_close` and retry via keepalive until
+      // `closeParentDb()` succeeds!
+      if (dbCloseError !== null) {
+        state = "awaiting_db_close";
+        ensureKeepAlive();
+        if (indexerStopError !== null) {
+          armIndexerExitRecovery();
+        }
+        throw dbCloseError;
+      }
 
       if (indexerStopError !== null) {
         state = "awaiting_indexer_exit";
@@ -753,10 +793,15 @@ const startupT0 = performance.now();
  */
 const PROCESS_STARTED_AT = new Date().toISOString();
 const registeredStartupDisposers = new Set<() => void>();
+type OpenedResourceChangeChannel = Awaited<
+  ReturnType<typeof openResourceChangeChannelWithFallback>
+>;
 let searchIndexer: SearchIndexerSupervisor | null = null;
 let searchIndexerStopPromise: Promise<void> | null = null;
 let closeDbPromise: Promise<void> | null = null;
 let pendingPostgresOpen: Promise<void> | null = null;
+let pendingResourceChangeChannelOpen: Promise<OpenedResourceChangeChannel | null> | null = null;
+let openedResourceChangeChannel: OpenedResourceChangeChannel | null = null;
 let pendingWriterLockAcquire: Promise<WriterLockHandle | null> | null = null;
 let resolvedSqliteDbPath: string | null = null;
 let sqliteIsTransient = false;
@@ -770,8 +815,15 @@ let dbOpened = false;
 let shuttingDown = false;
 const isEsrchError = (err: unknown): boolean =>
   (err as NodeJS.ErrnoException | null)?.code === "ESRCH";
+const isWriterLockHandleLost = (): boolean =>
+  writerLock !== null &&
+  (writerLock.isLost ||
+    (typeof writerLock.isAliveSync === "function" && !writerLock.isAliveSync()));
 const isTeardownActive = (): boolean =>
-  shuttingDown || writerLockLost || teardown.getState() !== "idle";
+  shuttingDown ||
+  writerLockLost ||
+  isWriterLockHandleLost() ||
+  teardown.getState() !== "idle";
 const registerStartupStopHandle = (stop: () => void, label: string): (() => void) => {
   if (isTeardownActive()) {
     try {
@@ -842,14 +894,10 @@ const releaseWriterLock = async (): Promise<void> => {
   }
 };
 const assertWriterLockHealthy = (stage: string): void => {
-  const handleLost =
-    writerLock !== null &&
-    (writerLock.isLost ||
-      (typeof writerLock.isAliveSync === "function" && !writerLock.isAliveSync()));
-  if (handleLost || writerLockLost) {
+  if (isWriterLockHandleLost() || writerLockLost) {
     throw new Error(`Writer lock lost ${stage}`);
   }
-  if (shuttingDown) {
+  if (shuttingDown || teardown.getState() !== "idle") {
     throw new Error(`Server shutting down ${stage}`);
   }
 };
@@ -880,18 +928,58 @@ const abortActiveMigration = (reason: string): void => {
     }
   }
 };
+const closeResourceChangeChannelIfAny = async (): Promise<void> => {
+  // A1R8-12: Await any in-flight PostgreSQL ResourceChangeChannel open and run
+  // full `channel.close()` (clearing its 1-minute outbox timer and draining
+  // LISTEN/outbox work) BEFORE closing the main PostgreSQL pool.
+  if (pendingResourceChangeChannelOpen) {
+    const pending = pendingResourceChangeChannelOpen;
+    const lateChannel = await pending.catch(() => null);
+    if (lateChannel) {
+      if (openedResourceChangeChannel === lateChannel) {
+        openedResourceChangeChannel = null;
+      }
+      await lateChannel.close().catch(() => undefined);
+    }
+  }
+  await resourceChangeBus.close().catch(() => undefined);
+  const activeChannel = openedResourceChangeChannel;
+  openedResourceChangeChannel = null;
+  if (activeChannel) {
+    await activeChannel.close().catch(() => undefined);
+  }
+};
 const closeParentDb = (): Promise<void> => {
   if (closeDbPromise) return closeDbPromise;
-  // A1R7-3: If a PostgreSQL connection open is still in flight, await it and
-  // close the resulting pool before teardown finishes.
-  if (pendingPostgresOpen) {
-    const pending = pendingPostgresOpen;
-    const closing = pending
-      .catch(() => undefined)
+  // A1R7-3, A1R8-1, A1R8-12: Await any in-flight PostgreSQL connection or
+  // ResourceChangeChannel open, close the channel cleanly BEFORE closing the
+  // main DB pool, and keep `dbOpened = true` while propagating any SQLite
+  // `closeDb()` error so teardown retries before releasing `writer.lock`.
+  if (
+    !dbOpened &&
+    !pendingPostgresOpen &&
+    !pendingResourceChangeChannelOpen &&
+    !openedResourceChangeChannel
+  ) {
+    return Promise.resolve();
+  }
+  // Synchronous tick-0 close path for SQLite (no PG open or PG resource-change
+  // channel) so unexpected `writer.lock` loss closes SQLite immediately without
+  // yielding a microtask first (`A1R6-1`, `A1R8-1`).
+  if (
+    !pendingPostgresOpen &&
+    !pendingResourceChangeChannelOpen &&
+    !openedResourceChangeChannel
+  ) {
+    let rawClose: Promise<void>;
+    try {
+      rawClose = closeDb();
+    } catch (err) {
+      rawClose = Promise.reject(err);
+    }
+    const closing = rawClose
       .then(() => {
-        if (!dbOpened) return undefined;
         dbOpened = false;
-        return closeDb().catch(() => undefined);
       })
       .finally(() => {
         if (closeDbPromise === closing) {
@@ -901,15 +989,19 @@ const closeParentDb = (): Promise<void> => {
     closeDbPromise = closing;
     return closing;
   }
-  if (!dbOpened) return Promise.resolve();
-  dbOpened = false;
-  const closing = closeDb()
-    .catch(() => undefined)
-    .finally(() => {
-      if (closeDbPromise === closing) {
-        closeDbPromise = null;
-      }
-    });
+  const closing = (async () => {
+    if (pendingPostgresOpen) {
+      await pendingPostgresOpen.catch(() => undefined);
+    }
+    await closeResourceChangeChannelIfAny();
+    if (!dbOpened) return;
+    await closeDb();
+    dbOpened = false;
+  })().finally(() => {
+    if (closeDbPromise === closing) {
+      closeDbPromise = null;
+    }
+  });
   closeDbPromise = closing;
   return closing;
 };
@@ -1110,6 +1202,7 @@ let shutdownInProgress = false;
 async function shutdown(signal: string): Promise<void> {
   const currentState = teardown.getState();
   if (
+    currentState === "awaiting_db_close" ||
     currentState === "awaiting_indexer_exit" ||
     currentState === "awaiting_discovery_cleanup" ||
     currentState === "awaiting_writer_lock_release"
@@ -1184,6 +1277,7 @@ async function shutdown(signal: string): Promise<void> {
     return;
   }
   if (
+    stateAfterClose === "awaiting_db_close" ||
     stateAfterClose === "awaiting_indexer_exit" ||
     stateAfterClose === "awaiting_discovery_cleanup" ||
     stateAfterClose === "awaiting_writer_lock_release"
@@ -1331,14 +1425,36 @@ async function initializeDatabaseAndServices(
     }
     assertWriterLockHealthy("after opening PostgreSQL database");
     if (getInstanceId()) {
-      const channel = await openResourceChangeChannelWithFallback(
+      assertWriterLockHealthy("before opening resource change channel");
+      const rawChannelOpen = openResourceChangeChannelWithFallback(
         postgresDatabaseUrl,
         process.env["DIRECT_URL"],
         (message) => resourceChangeBus.receive(message),
         () => resourceChangeBus.resync()
       );
-      if (shuttingDown) {
-        await channel.stopListening().catch(() => undefined);
+      const trackedChannelOpen = rawChannelOpen.then(
+        (ch) => {
+          openedResourceChangeChannel = ch;
+          return ch;
+        },
+        () => null
+      );
+      pendingResourceChangeChannelOpen = trackedChannelOpen;
+      let channel: OpenedResourceChangeChannel;
+      try {
+        channel = await rawChannelOpen;
+      } finally {
+        if (pendingResourceChangeChannelOpen === trackedChannelOpen) {
+          pendingResourceChangeChannelOpen = null;
+        }
+      }
+      if (isTeardownActive()) {
+        // A1R8-12: Call full `channel.close()` (not just `stopListening()`) so
+        // the 1-minute outbox sweep timer is cleared on late shutdown.
+        if (openedResourceChangeChannel === channel) {
+          openedResourceChangeChannel = null;
+        }
+        await channel.close().catch(() => undefined);
         throw new Error("Server shutting down after opening resource change channel");
       }
       resourceChangeBus.setTransport(channel);
@@ -1505,6 +1621,9 @@ async function initializeDatabaseAndServices(
     log.info(`SQLite database ready [${startupMs()}]`, { path: effectiveDbPath });
   }
 
+  // A1R8-13: Check shutdown and writer-lock ownership synchronously immediately
+  // before reinstalling resource-change observers and library index hooks.
+  assertWriterLockHealthy("before starting resource change feeds");
   startResourceChangeFeeds();
   // Library search (docs/plans/library-search.md, D4): index assets and
   // documents as they are written. The reconcile below repairs what a raw
@@ -3431,6 +3550,9 @@ try {
 
   const WORKER_REAPER_INTERVAL_MS = 60_000;
 
+  // A1R8-13: Check shutdown and writer-lock ownership synchronously immediately
+  // after `await registerTriggerServices(...)` before kicking off reconcile.
+  assertWriterLockHealthy("before starting worker reconcile");
   workerManager
     .reconcile()
     .then((summary) => {
@@ -3589,7 +3711,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const pendingTeardown = getActiveMainTeardown();
     if (
       pendingTeardown &&
-      (pendingTeardown.state === "awaiting_indexer_exit" ||
+      (pendingTeardown.state === "awaiting_db_close" ||
+        pendingTeardown.state === "awaiting_indexer_exit" ||
         pendingTeardown.state === "awaiting_discovery_cleanup" ||
         pendingTeardown.state === "awaiting_writer_lock_release")
     ) {

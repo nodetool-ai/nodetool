@@ -516,4 +516,257 @@ describe("local-db writer.lock protection (FD-5)", () => {
       expect(events.indexOf("handle.release:done")).toBeLessThan(events.indexOf("setup:rejected"));
     }
   );
+
+  it(
+    "blocks writer.lock release and retries closeDb() when a live SQLite iterator causes close() to throw (A1R8-1)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-a1r8-1-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "iter-busy.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const modelsMod = await import("@nodetool-ai/models");
+      const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+
+      await setupLocalDb({ unlockSecrets: false });
+      const raw = modelsMod.getRawDb();
+      raw.exec("CREATE TABLE busy_probe (id INTEGER PRIMARY KEY); INSERT INTO busy_probe VALUES (1), (2);");
+      const iter = raw.prepare("SELECT id FROM busy_probe").iterate();
+      expect(iter.next().value).toEqual({ id: 1 });
+
+      try {
+        // closeLocalDb MUST reject while SQLite fails to close AND MUST keep writer.lock held!
+        await expect(closeLocalDb()).rejects.toThrow(/busy|unfinalized|unable to close|cannot close/i);
+        expect(raw.open).toBe(true);
+        expect(await lockMod.tryAcquireWriterLock(dbDir, "contender-while-busy")).toBeNull();
+      } finally {
+        iter.return?.();
+      }
+
+      // After iterator completes, retrying closeLocalDb() closes SQLite and releases writer.lock!
+      await closeLocalDb();
+      expect(raw.open).toBe(false);
+      const probe = await lockMod.tryAcquireWriterLock(dbDir, "after-retry");
+      expect(probe).not.toBeNull();
+      await probe?.release();
+    },
+    30_000
+  );
+
+  it(
+    "refuses a fresh setupLocalDb() for DB B while DB A's unreleased helper is retained after EPERM (A1R8-2)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-a1r8-2-")));
+      const dirA = join(tempDir, "dbA");
+      const dirB = join(tempDir, "dbB");
+      mkdirSync(dirA, { recursive: true });
+      mkdirSync(dirB, { recursive: true });
+      const dbA = join(dirA, "a.sqlite3");
+      const dbB = join(dirB, "b.sqlite3");
+
+      setEnv("DB_PATH", dbA);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const modelsMod = await import("@nodetool-ai/models");
+
+      let blockReleaseA = true;
+      let releaseACalls = 0;
+      let acquireCalls = 0;
+      const handleA: WriterLockHandle = {
+        lockPath: join(dirA, "writer.lock"),
+        isLost: false,
+        isAliveSync: () => true,
+        verifyAlive: async () => true,
+        ping: async () => true,
+        publishDiscovery: async () => undefined,
+        removeDiscovery: async () => undefined,
+        terminateLostHelper: async () => {
+          releaseACalls += 1;
+          if (blockReleaseA) {
+            throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+          }
+        },
+        release: async () => {
+          releaseACalls += 1;
+          if (blockReleaseA) {
+            throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+          }
+        }
+      };
+
+      const origTryAcquire = lockMod.tryAcquireWriterLockDetailed;
+      vi.spyOn(lockMod, "tryAcquireWriterLockDetailed").mockImplementation(async (...args) => {
+        acquireCalls += 1;
+        if (acquireCalls === 1) {
+          return { status: "locked", handle: handleA };
+        }
+        return origTryAcquire(...args);
+      });
+      vi.spyOn(modelsMod, "runGuardedSqliteMigration").mockRejectedValueOnce(
+        new Error("setup A migration exploded")
+      );
+
+      const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+
+      // Setup A fails and helper A release rejects with EPERM -> handleA stays retained
+      await expect(setupLocalDb({ unlockSecrets: false })).rejects.toBeInstanceOf(AggregateError);
+      expect(acquireCalls).toBe(1);
+      expect(releaseACalls).toBe(1);
+
+      // Attempting setup for DB B MUST reject WITHOUT acquiring a second lock or overwriting handleA!
+      setEnv("DB_PATH", dbB);
+      await expect(setupLocalDb({ unlockSecrets: false })).rejects.toThrow(
+        /not been cleanly released|closeLocalDb/i
+      );
+      expect(acquireCalls).toBe(1);
+
+      // Unblocking EPERM and calling closeLocalDb() releases handleA cleanly
+      blockReleaseA = false;
+      await closeLocalDb();
+      expect(releaseACalls).toBe(2);
+
+      // Now setup for DB B succeeds cleanly
+      await setupLocalDb({ unlockSecrets: false });
+      expect(acquireCalls).toBe(2);
+      await closeLocalDb();
+    },
+    30_000
+  );
+
+  it(
+    "does not let a cancelled setup A rejection clear successor setup B's dbOpenReady or ready promise (A1R8-3)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-a1r8-3-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "successor.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const secMod = await import("@nodetool-ai/security");
+      vi.spyOn(secMod, "initMasterKey").mockResolvedValue(undefined as never);
+
+      let resolveAcquireA!: (res: { status: "locked"; handle: WriterLockHandle }) => void;
+      let acquireAStartedResolve!: () => void;
+      const acquireAStarted = new Promise<void>((res) => {
+        acquireAStartedResolve = res;
+      });
+      let resolveAcquireB!: (res: { status: "locked"; handle: WriterLockHandle }) => void;
+      let acquireBStartedResolve!: () => void;
+      const acquireBStarted = new Promise<void>((res) => {
+        acquireBStartedResolve = res;
+      });
+      let acquireCount = 0;
+
+      const makeHandle = (label: string): WriterLockHandle => ({
+        lockPath: join(dbDir, "writer.lock"),
+        isLost: false,
+        isAliveSync: () => true,
+        verifyAlive: async () => true,
+        ping: async () => true,
+        publishDiscovery: async () => undefined,
+        removeDiscovery: async () => undefined,
+        terminateLostHelper: async () => undefined,
+        release: async () => {
+          void label;
+        }
+      });
+
+      vi.spyOn(lockMod, "tryAcquireWriterLockDetailed").mockImplementation(() => {
+        acquireCount += 1;
+        if (acquireCount === 1) {
+          acquireAStartedResolve();
+          return new Promise((res) => {
+            resolveAcquireA = res;
+          });
+        }
+        acquireBStartedResolve();
+        return new Promise((res) => {
+          resolveAcquireB = res;
+        });
+      });
+
+      const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+
+      // Start setup A (default unlockSecrets: true)
+      const setupA = setupLocalDb();
+      await acquireAStarted;
+
+      // Cancel setup A with closeLocalDb() and unblock setup A's acquisition
+      const closePromise = closeLocalDb();
+      resolveAcquireA({ status: "locked", handle: makeHandle("A") });
+      await closePromise;
+
+      // Immediately start successor setup B right after closeLocalDb() resolves,
+      // while setup A's rejection handler is settling on the microtask queue!
+      const setupB1 = setupLocalDb();
+      await expect(setupA).rejects.toThrow(/cancelled/i);
+      await acquireBStarted;
+
+      // Another caller calling setupLocalDb() MUST join setup B1 (same ready/dbOpenReady),
+      // NOT trigger a 3rd lock acquisition because setup A cleared B's promises!
+      const setupB2 = setupLocalDb();
+      expect(setupB2).toBe(setupB1);
+      expect(acquireCount).toBe(2);
+
+      resolveAcquireB({ status: "locked", handle: makeHandle("B") });
+      await Promise.all([setupB1, setupB2]);
+      expect(acquireCount).toBe(2);
+      await closeLocalDb();
+    },
+    15_000
+  );
+
+  it(
+    "rejects default setupLocalDb() when closeLocalDb() runs while initMasterKey() is paused (A1R8-10)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-a1r8-10-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "masterkey-race.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const secMod = await import("@nodetool-ai/security");
+
+      let masterKeyStartedResolve!: () => void;
+      const masterKeyStarted = new Promise<void>((res) => {
+        masterKeyStartedResolve = res;
+      });
+      let resumeMasterKey!: () => void;
+      vi.spyOn(secMod, "initMasterKey").mockImplementation(async () => {
+        masterKeyStartedResolve();
+        await new Promise<void>((res) => {
+          resumeMasterKey = res;
+        });
+        return Buffer.alloc(32);
+      });
+
+      const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+
+      // Start default setupLocalDb() -> opens SQLite under writer.lock, then pauses in initMasterKey()
+      const setupPromise = setupLocalDb();
+      await masterKeyStarted;
+
+      // Close DB and release writer.lock while initMasterKey() is still pending
+      await closeLocalDb();
+      const probe = await lockMod.tryAcquireWriterLock(dbDir, "after-close-mid-masterkey");
+      expect(probe).not.toBeNull();
+      await probe?.release();
+
+      // Resume initMasterKey() -> setupLocalDb() MUST reject instead of falsely resolving!
+      resumeMasterKey();
+      await expect(setupPromise).rejects.toThrow(/cancelled.*unlocking secrets/i);
+    },
+    30_000
+  );
 });

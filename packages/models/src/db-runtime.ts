@@ -401,11 +401,11 @@ export async function pingDb(): Promise<void> {
  */
 export async function closeActiveConnectionOnly(): Promise<void> {
   if (dbState.sqlite) {
-    try {
-      dbState.sqlite.close();
-    } catch {
-      /* ignore */
-    }
+    // A1R8-1: Never clear `dbState.sqlite`, `dbState.connection`, or
+    // `dbState.activeSqlitePath` when native `sqlite.close()` throws (e.g. a
+    // live statement iterator keeps the connection open and writable). Rethrow
+    // so callers keep `writer.lock` held and retry until native close succeeds.
+    dbState.sqlite.close();
     dbState.sqlite = null;
   }
   dbState.activeSqlitePath = null;

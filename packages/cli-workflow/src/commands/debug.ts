@@ -81,22 +81,74 @@ export function registerDebugCommands(program: Command): void {
     let localDbReleasePromise: Promise<void> | null = null;
     const releaseLocalDb = async (): Promise<void> => {
       if (!localDbAttempted || localDbReleased) return;
-      localDbReleasePromise ??= closeLocalDb()
-        .then(() => {
-          localDbReleased = true;
-        })
-        .finally(() => {
-          localDbReleasePromise = null;
-        });
+      if (!localDbReleasePromise) {
+        const attempt = closeLocalDb().then(
+          () => {
+            localDbReleased = true;
+            if (localDbReleasePromise === attempt) {
+              localDbReleasePromise = null;
+            }
+          },
+          (err) => {
+            if (localDbReleasePromise === attempt) {
+              localDbReleasePromise = null;
+            }
+            throw err;
+          }
+        );
+        localDbReleasePromise = attempt;
+      }
       await localDbReleasePromise;
     };
     let watchSigintHandler: (() => void) | null = null;
+    let stopWatchRequested = false;
+    let resolveStopWatch: (() => void) | null = null;
+    const stopWatch = new Promise<void>((res) => {
+      resolveStopWatch = res;
+    });
+    let inFinalTeardown = false;
+    const removeWatchSigintHandler = (): void => {
+      if (watchSigintHandler) {
+        process.off("SIGINT", watchSigintHandler);
+        watchSigintHandler = null;
+      }
+    };
+    const installWatchSigintHandler = (): void => {
+      if (watchSigintHandler) return;
+      watchSigintHandler = () => {
+        if (!stopWatchRequested) {
+          stopWatchRequested = true;
+          console.error("\nStopped watching.");
+          resolveStopWatch?.();
+        }
+        // A1R8-11: If teardown already ran and `closeLocalDb()` previously
+        // failed (e.g. `EPERM`), retry release on subsequent SIGINT and remove
+        // this listener ONLY once release succeeds.
+        if (inFinalTeardown && localDbAttempted && !localDbReleased) {
+          void releaseLocalDb()
+            .then(() => {
+              if (localDbReleased) {
+                removeWatchSigintHandler();
+              }
+            })
+            .catch(() => undefined);
+        }
+      };
+      process.on("SIGINT", watchSigintHandler);
+    };
     let exitCode: number | null = null;
     try {
       const { Workflow } = await import("@nodetool-ai/models");
       const { initMasterKey } = await import("@nodetool-ai/security");
       const { runDebug, runWatchLoop, snapshotDebugReport } =
         await import("@nodetool-ai/cli-execution/debug/index");
+
+      // A1R8-11: Install the idempotent SIGINT handler BEFORE DB setup and the
+      // initial watch run so Ctrl-C is guarded across setup, initial run, watch
+      // drain, and `closeLocalDb()` retries.
+      if (opts.watch) {
+        installWatchSigintHandler();
+      }
 
       // Mark DB setup attempted BEFORE awaiting so failed setup cleanup
       // still runs through `closeLocalDb()` before exiting (`A1R5-2`, `A1R7-6`).
@@ -172,26 +224,18 @@ export function registerDebugCommands(program: Command): void {
             );
             exitCode = 1;
           } else {
-            // Keep an idempotent SIGINT listener installed through both active
-            // watch-run draining AND `closeLocalDb()` in `finally` (`A1R7-16`).
-            const stopWatch = new Promise<void>((resolve) => {
-              let stoppedWatch = false;
-              watchSigintHandler = () => {
-                if (stoppedWatch) return;
-                stoppedWatch = true;
-                console.error("\nStopped watching.");
-                resolve();
-              };
-              process.on("SIGINT", watchSigintHandler);
-            });
-            await runWatchLoop({
-              file: watchPath,
-              first: report,
-              run: runOnce,
-              snapshot: snapshotDebugReport,
-              log: (line) => console.error(line),
-              stop: stopWatch
-            });
+            // Keep the already-installed idempotent SIGINT listener active
+            // through watch-run draining AND `closeLocalDb()` retries (`A1R7-16`, `A1R8-11`).
+            if (!stopWatchRequested) {
+              await runWatchLoop({
+                file: watchPath,
+                first: report,
+                run: runOnce,
+                snapshot: snapshotDebugReport,
+                log: (line) => console.error(line),
+                stop: stopWatch
+              });
+            }
             exitCode = 0;
           }
         }
@@ -205,14 +249,13 @@ export function registerDebugCommands(program: Command): void {
         exitCode = printCommandError(e, opts.json);
       }
     } finally {
-      try {
-        await releaseLocalDb();
-      } finally {
-        if (watchSigintHandler) {
-          process.off("SIGINT", watchSigintHandler);
-          watchSigintHandler = null;
-        }
-      }
+      inFinalTeardown = true;
+      await releaseLocalDb();
+      // A1R8-11: Remove SIGINT protection ONLY after `releaseLocalDb()` has
+      // confirmed termination/release; if `closeLocalDb()` threw (e.g. EPERM),
+      // keep the listener installed so a second Ctrl-C cannot kill the CLI
+      // while the helper still holds `writer.lock`.
+      removeWatchSigintHandler();
     }
     process.exit(exitCode ?? 1);
   });

@@ -14,7 +14,7 @@ import {
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, win32 } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FLOCK_SH_LOCK_SCRIPT,
@@ -36,6 +36,7 @@ import {
   classifySqliteTarget,
   isPosixProcessZombieOrGoneSync,
   resolveCanonicalDbLocation,
+  resolvePathFollowingSymlinks,
   tryAcquireWriterLock,
   tryAcquireWriterLockDetailed,
   type WriterLockHandle
@@ -1534,10 +1535,10 @@ describe("writer.lock OS advisory lock", () => {
       const instancePath = join(dir, SERVER_INSTANCE_FILE);
 
       // Verify PowerShell script reads directly without File::Exists (A1R6-11),
-      // uses strict JSON readers (JsonDocument + JsonReaderWriterFactory) with
-      // exact ordinal property-name matching (A1R7-15), avoids ConvertFrom-Json,
-      // JavaScriptSerializer, and culture-sensitive -ceq, and compares UTF-8 bytes
-      // in constant time (-bxor).
+      // uses strict JSON readers (JsonDocument + Get-StrictJsonSecret RFC 8259
+      // fallback) with exact ordinal property-name matching (A1R7-15, A1R8-9),
+      // avoids JsonReaderWriterFactory, ConvertFrom-Json, JavaScriptSerializer,
+      // and culture-sensitive -ceq, and compares UTF-8 bytes in constant time (-bxor).
       const psSpec = buildWindowsLockSpawnSpec(join(dir, SERVER_INSTANCE_LOCK_FILE), '{"pid":1}\n');
       const psEncoded = psSpec.args[psSpec.args.indexOf("-EncodedCommand") + 1]!;
       const psScript = Buffer.from(psEncoded, "base64").toString("utf16le");
@@ -1545,6 +1546,7 @@ describe("writer.lock OS advisory lock", () => {
       expect(removeSection).not.toContain("[System.IO.File]::Exists($target)");
       expect(removeSection).not.toContain("ConvertFrom-Json");
       expect(removeSection).not.toContain("JavaScriptSerializer");
+      expect(removeSection).not.toContain("JsonReaderWriterFactory");
       expect(removeSection).not.toContain("-ceq");
       expect(removeSection).toContain("[System.IO.File]::ReadAllText($target");
       expect(removeSection).toContain("[System.IO.FileNotFoundException]");
@@ -1552,8 +1554,9 @@ describe("writer.lock OS advisory lock", () => {
       expect(removeSection).toContain("[System.Text.Json.JsonDocument]::Parse($raw)");
       expect(removeSection).toContain("[System.Text.Json.JsonValueKind]::String");
       expect(removeSection).toContain("$prop.NameEquals('secret')");
-      expect(removeSection).toContain("[System.Runtime.Serialization.Json.JsonReaderWriterFactory]::CreateJsonReader(");
-      expect(removeSection).toContain("[System.StringComparison]::Ordinal");
+      expect(removeSection).toContain("Get-StrictJsonSecret $raw");
+      expect(psScript).toContain("function Get-StrictJsonSecret");
+      expect(psScript).toContain("[System.StringComparison]::Ordinal");
       expect(removeSection).toContain("-bxor");
 
       held = await tryAcquireWriterLock(dir, {
@@ -1579,8 +1582,16 @@ describe("writer.lock OS advisory lock", () => {
       await held!.removeDiscovery(hexSecret);
       expect(existsSync(instancePath)).toBe(true);
 
-      // 2c. Malformed JSON with unquoted property name must NOT match (A1R7-15)
+      // 2c. Malformed JSON with unquoted property name, trailing comma, or NaN must NOT match (A1R7-15, A1R8-9)
       writeFileSync(instancePath, `{secret:"${hexSecret}"}\n`, { mode: 0o600 });
+      await held!.removeDiscovery(hexSecret);
+      expect(existsSync(instancePath)).toBe(true);
+
+      writeFileSync(instancePath, `{"secret":"${hexSecret}",}\n`, { mode: 0o600 });
+      await held!.removeDiscovery(hexSecret);
+      expect(existsSync(instancePath)).toBe(true);
+
+      writeFileSync(instancePath, `{"x":NaN,"secret":"${hexSecret}"}\n`, { mode: 0o600 });
       await held!.removeDiscovery(hexSecret);
       expect(existsSync(instancePath)).toBe(true);
 
@@ -1772,17 +1783,223 @@ describe("writer.lock OS advisory lock", () => {
         await successor.release();
       } finally {
         killSpy.mockRestore();
-        try {
-          process.kill(helperPid, "SIGCONT");
-        } catch {
-          // Helper already exited after SIGKILL
-        }
-        try {
-          process.kill(helperPid, "SIGKILL");
-        } catch {
-          // Helper already exited
+        // A1R8-14: Never signal a raw numeric PID after `held` has already
+        // been confirmed exited and cleared (avoids PID-reuse signaling).
+        if (held) {
+          const activePid = held.helperPid;
+          if (activePid !== undefined) {
+            try {
+              process.kill(activePid, "SIGCONT");
+            } catch {
+              // Helper already exited
+            }
+          }
+          await held.terminateLostHelper().catch(() => undefined);
+          held = null;
         }
       }
     }
   );
+
+  it("maps Windows drive-relative paths against that drive's cwd in classifySqliteTarget and resolvePathFollowingSymlinks (A1R8-8)", () => {
+    const enoent = (): never => {
+      const err = new Error("ENOENT") as NodeJS.ErrnoException;
+      err.code = "ENOENT";
+      throw err;
+    };
+    const fakeWin32Api = {
+      basename: win32.basename,
+      dirname: win32.dirname,
+      isAbsolute: win32.isAbsolute,
+      join: win32.join,
+      parse: win32.parse,
+      sep: win32.sep,
+      resolve: (...segments: string[]) => {
+        if (segments.length === 1 && segments[0] === "C:.") {
+          return "C:\\drive-c\\work";
+        }
+        if (segments.length === 1 && segments[0] === "E:.") {
+          return "E:\\drive-e\\base";
+        }
+        return win32.resolve(...segments);
+      }
+    };
+
+    const classified = classifySqliteTarget("C:sub\\..\\ledger.db", {
+      platform: "win32",
+      pathApi: fakeWin32Api,
+      cwd: () => "D:\\work"
+    });
+    expect(classified.transient).toBe(false);
+    if (!classified.transient) {
+      expect(classified.rawDiskPath).toBe("C:\\drive-c\\work\\sub\\..\\ledger.db");
+      expect(classified.rawDiskPath).not.toContain("D:\\work");
+    }
+
+    const resolvedFromRaw = resolvePathFollowingSymlinks("C:sub\\..\\ledger.db", {
+      platform: "win32",
+      pathApi: fakeWin32Api,
+      cwd: () => "D:\\work",
+      realpath: enoent,
+      lstat: enoent
+    });
+    expect(resolvedFromRaw).toBe("C:\\drive-c\\work\\ledger.db");
+
+    // Drive-relative symlink target must also resolve against its target drive's cwd
+    const resolvedViaSymlink = resolvePathFollowingSymlinks("C:alias\\..\\ledger.db", {
+      platform: "win32",
+      pathApi: fakeWin32Api,
+      cwd: () => "D:\\work",
+      realpath: enoent,
+      lstat: (p) => {
+        if (p === "C:\\drive-c\\work\\alias") {
+          return { isSymbolicLink: () => true, isDirectory: () => false };
+        }
+        return enoent();
+      },
+      readlink: () => "E:linked\\nested"
+    });
+    expect(resolvedViaSymlink).toBe("E:\\drive-e\\base\\linked\\ledger.db");
+  });
+
+  it("rejects ENOTDIR traversal through an existing regular file instead of resolving an unrelated DB (A1R8-5)", async () => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-enotdir-config-")));
+    const origCwd = process.cwd();
+    const regularFile = join(dir, "package.json");
+    writeFileSync(regularFile, "{}\n");
+    process.chdir(dir);
+    try {
+      const badPath = "package.json/x/../../ledger.db";
+      const classified = classifySqliteTarget(badPath);
+      expect(classified.transient).toBe(false);
+      if (classified.transient) return;
+
+      let syncErr: NodeJS.ErrnoException | null = null;
+      try {
+        resolvePathFollowingSymlinks(classified.rawDiskPath);
+      } catch (err) {
+        syncErr = err as NodeJS.ErrnoException;
+      }
+      expect(syncErr?.code).toBe("ENOTDIR");
+
+      await expect(resolveCanonicalDbLocation(classified.rawDiskPath)).rejects.toMatchObject({
+        code: "ENOTDIR"
+      });
+      expect(existsSync(join(dir, "ledger.db"))).toBe(false);
+
+      // Also verify the component-walk branch when realpath throws ENOENT
+      const enoent = (): never => {
+        const err = new Error("ENOENT") as NodeJS.ErrnoException;
+        err.code = "ENOENT";
+        throw err;
+      };
+      let walkErr: NodeJS.ErrnoException | null = null;
+      try {
+        resolvePathFollowingSymlinks(badPath, {
+          cwd: () => dir!,
+          realpath: enoent,
+          lstat: (p) => {
+            if (p === regularFile) {
+              return { isSymbolicLink: () => false, isDirectory: () => false };
+            }
+            return enoent();
+          }
+        });
+      } catch (err) {
+        walkErr = err as NodeJS.ErrnoException;
+      }
+      expect(walkErr?.code).toBe("ENOTDIR");
+    } finally {
+      process.chdir(origCwd);
+    }
+  });
+
+  it("enforces strict RFC 8259 JSON in both PowerShell REMOVE_DISCOVERY paths and Python fallback (A1R8-9)", () => {
+    dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-ps-strict-json-")));
+    const psSpec = buildWindowsLockSpawnSpec(join(dir, SERVER_INSTANCE_LOCK_FILE), '{"pid":1}\n');
+    const psEncoded = psSpec.args[psSpec.args.indexOf("-EncodedCommand") + 1]!;
+    const psScript = Buffer.from(psEncoded, "base64").toString("utf16le");
+
+    // 1. Structural guarantee: JsonReaderWriterFactory is completely removed,
+    // and both JsonDocument + Get-StrictJsonSecret strict RFC 8259 paths exist.
+    expect(psScript).not.toContain("JsonReaderWriterFactory");
+    expect(psScript).not.toContain("ConvertFrom-Json");
+    expect(psScript).not.toContain("JavaScriptSerializer");
+    expect(psScript).toContain("[System.Text.Json.JsonDocument]::Parse($raw)");
+    expect(psScript).toContain("$prop.NameEquals('secret')");
+    expect(psScript).toContain("function Get-StrictJsonSecret");
+    expect(psScript).toContain("[string]::Equals($key, 'secret', [System.StringComparison]::Ordinal)");
+
+    const cases: Array<{ name: string; payload: string; shouldDelete: boolean }> = [
+      { name: "trailing comma", payload: '{"secret":"aa",}', shouldDelete: false },
+      { name: "NaN value", payload: '{"x":NaN,"secret":"aa"}', shouldDelete: false },
+      { name: "unquoted key", payload: '{secret:"aa"}', shouldDelete: false },
+      { name: "embedded NUL key", payload: '{"secret\\u0000":"aa"}', shouldDelete: false },
+      { name: "uppercase key", payload: '{"SECRET":"aa"}', shouldDelete: false },
+      { name: "numeric secret", payload: '{"secret":123}', shouldDelete: false },
+      { name: "trailing tokens", payload: '{"secret":"aa"} extra', shouldDelete: false },
+      { name: "valid matching control", payload: '{"secret":"aa"}', shouldDelete: true }
+    ];
+
+    // 2. If PowerShell (`pwsh` or `powershell.exe`) is available, run BOTH
+    // PowerShell reader paths (JsonDocument AND forced fallback Get-StrictJsonSecret)
+    // live against real files!
+    const psCandidates = process.platform === "win32" ? ["pwsh.exe", "powershell.exe"] : ["pwsh"];
+    const psBin = psCandidates.find(
+      (bin) => spawnSync(bin, ["-NoProfile", "-Command", "exit 0"], { encoding: "utf8" }).status === 0
+    );
+    if (psBin) {
+      const parserDefsEnd = psScript.indexOf("$fs = $null");
+      const parserDefs = psScript.slice(psScript.indexOf("function Read-JsonWs"), parserDefsEnd);
+      const removeStart = psScript.indexOf('if ($raw -ne $null)');
+      const removeEnd = psScript.indexOf('[Console]::Out.WriteLine("$reqId`tOK")', removeStart);
+      const removeBody = psScript.slice(removeStart, removeEnd);
+
+      const runPsReader = (mode: "jsonDocument" | "fallback", payload: string): boolean => {
+        const target = join(dir!, `ps-${mode}.json`);
+        writeFileSync(target, payload, "utf8");
+        const modeBody =
+          mode === "fallback"
+            ? removeBody.replace(
+                "([System.Management.Automation.PSTypeName]'System.Text.Json.JsonDocument').Type -ne $null",
+                "$false"
+              )
+            : removeBody;
+        const harness = `${parserDefs}\n$target = $env:TEST_TARGET\n$expected = 'aa'\n$raw = [System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8)\n${modeBody}\n`;
+        const encoded = Buffer.from(harness, "utf16le").toString("base64");
+        const res = spawnSync(psBin, ["-NoProfile", "-EncodedCommand", encoded], {
+          encoding: "utf8",
+          env: { ...process.env, TEST_TARGET: target }
+        });
+        expect(res.status).toBe(0);
+        return !existsSync(target);
+      };
+
+      for (const tc of cases) {
+        expect(runPsReader("jsonDocument", tc.payload), `JsonDocument: ${tc.name}`).toBe(tc.shouldDelete);
+        expect(runPsReader("fallback", tc.payload), `Fallback parser: ${tc.name}`).toBe(tc.shouldDelete);
+      }
+    }
+
+    // 3. Deterministic non-Windows behavioral verification of the exact Python
+    // helper script (which also enforces strict RFC 8259 via parse_constant)
+    // when python3 is present.
+    if (process.platform !== "win32") {
+      const pySpec = buildPythonLockSpawnSpec(join(dir, SERVER_INSTANCE_LOCK_FILE), '{"pid":1}\n');
+      if (pySpec) {
+        const target = join(dir, SERVER_INSTANCE_FILE);
+        const targetB64 = Buffer.from(target, "utf8").toString("base64");
+        for (const tc of cases) {
+          writeFileSync(target, tc.payload, "utf8");
+          const res = spawnSync(pySpec.command, pySpec.args, {
+            encoding: "utf8",
+            input: `1\tREMOVE_DISCOVERY\t${targetB64}\taa\n`
+          });
+          expect(res.status, `python3 ${tc.name}`).toBe(0);
+          expect(res.stdout).toContain("1\tOK");
+          expect(!existsSync(target), `python3 ${tc.name}`).toBe(tc.shouldDelete);
+        }
+      }
+    }
+  });
 });

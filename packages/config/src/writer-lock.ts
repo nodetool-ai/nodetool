@@ -13,13 +13,11 @@ import {
   lstatSync,
   readdirSync,
   readFileSync,
-  readlinkSync,
-  realpathSync,
   statSync,
   type Stats
 } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, parse, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import {
   ALLOWED_LOCK_FILE_NAMES,
   RESERVED_DB_CONTROL_FILES,
@@ -30,7 +28,10 @@ import {
   assertNoEmbeddedNul,
   assertNoOuterWhitespace,
   classifySqliteTarget,
+  resolvePathFollowingSymlinks,
   validateSqliteDbPath,
+  type ClassifySqliteTargetDeps,
+  type ResolveSqlitePathDeps,
   type SqliteTarget
 } from "./sqlite-target.js";
 
@@ -42,7 +43,10 @@ export {
   SERVER_INSTANCE_LOCK_FILE,
   WRITER_LOCK_FILE,
   classifySqliteTarget,
+  resolvePathFollowingSymlinks,
   validateSqliteDbPath,
+  type ClassifySqliteTargetDeps,
+  type ResolveSqlitePathDeps,
   type SqliteTarget
 };
 
@@ -56,120 +60,9 @@ function resolveAllowedLockFileName(lockFileName?: string): string {
   return resolved;
 }
 
-const MAX_SYMLINK_HOPS = 40;
-
-function splitPathSegments(value: string): string[] {
-  const parts = process.platform === "win32" ? value.split(/[\\/]/) : value.split("/");
-  return parts.filter((segment) => segment.length > 0);
-}
-
 function isErrnoCode(err: unknown, ...codes: string[]): boolean {
   const code = (err as NodeJS.ErrnoException | null)?.code;
   return typeof code === "string" && codes.includes(code);
-}
-
-function realpathNativeSync(targetPath: string): string {
-  return typeof realpathSync.native === "function"
-    ? realpathSync.native(targetPath)
-    : realpathSync(targetPath);
-}
-
-/**
- * Resolve a path (existing, dangling, or non-existing) to its canonical target
- * in POSIX filesystem order:
- * - For existing targets, delegates to native `realpathSync.native`.
- * - For dangling or non-existing targets, walks component-by-component from
- *   left to right, expanding symlinks as encountered BEFORE collapsing `..` so
- *   `mount/../data.db` (where `mount -> /other/dir`) resolves to `/other/data.db`.
- */
-function resolvePathFollowingSymlinks(targetPath: string): string {
-  try {
-    return realpathNativeSync(targetPath);
-  } catch (err) {
-    if (!isErrnoCode(err, "ENOENT", "ENOTDIR")) {
-      throw err;
-    }
-  }
-
-  let resolved: string;
-  const queue: string[] = [];
-  if (isAbsolute(targetPath)) {
-    const parsed = parse(targetPath);
-    if (
-      process.platform === "win32" &&
-      (parsed.root === "\\" || parsed.root === "/")
-    ) {
-      resolved = parse(resolve(targetPath)).root;
-    } else {
-      resolved = parsed.root;
-    }
-    queue.push(...splitPathSegments(targetPath.slice(parsed.root.length)));
-  } else {
-    try {
-      resolved = realpathNativeSync(process.cwd());
-    } catch {
-      resolved = process.cwd();
-    }
-    queue.push(...splitPathSegments(targetPath));
-  }
-
-  let hops = 0;
-  while (queue.length > 0) {
-    const segment = queue.shift()!;
-    if (segment === "." || segment === "") continue;
-    if (segment === "..") {
-      resolved = dirname(resolved);
-      continue;
-    }
-
-    const next = join(resolved, segment);
-    let st: Stats | null = null;
-    try {
-      st = lstatSync(next);
-    } catch (err) {
-      if (isErrnoCode(err, "ENOENT", "ENOTDIR")) {
-        resolved = next;
-        continue;
-      }
-      throw err;
-    }
-
-    if (st.isSymbolicLink()) {
-      hops += 1;
-      if (hops > MAX_SYMLINK_HOPS) {
-        const loopErr = new Error(
-          `Too many levels of symbolic links while resolving "${targetPath}".`
-        ) as NodeJS.ErrnoException;
-        loopErr.code = "ELOOP";
-        throw loopErr;
-      }
-      const linkTarget = readlinkSync(next);
-      assertNoEmbeddedNul(linkTarget);
-      if (isAbsolute(linkTarget)) {
-        const linkParsed = parse(linkTarget);
-        if (
-          process.platform === "win32" &&
-          (linkParsed.root === "\\" || linkParsed.root === "/")
-        ) {
-          resolved = parse(resolved).root;
-        } else {
-          resolved = linkParsed.root;
-        }
-        queue.unshift(...splitPathSegments(linkTarget.slice(linkParsed.root.length)));
-      } else {
-        queue.unshift(...splitPathSegments(linkTarget));
-      }
-      continue;
-    }
-
-    try {
-      resolved = realpathNativeSync(next);
-    } catch {
-      resolved = next;
-    }
-  }
-
-  return resolved;
 }
 
 function sameFileInode(a: Stats, b: Stats): boolean {
@@ -745,7 +638,9 @@ try:
                     raw = None
                 if raw is not None:
                     try:
-                        decoded = json.loads(raw.decode("utf-8"))
+                        def _reject_json_constant(_c):
+                            raise ValueError("invalid JSON constant")
+                        decoded = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
                     except Exception:
                         decoded = None
                     if isinstance(decoded, dict) and isinstance(decoded.get("secret"), str) and hmac.compare_digest(decoded["secret"].encode("utf-8"), expected.encode("utf-8")):
@@ -780,6 +675,190 @@ $LockPath = $env:NODETOOL_WRITER_LOCK_PATH
 $Meta = $env:NODETOOL_WRITER_LOCK_META
 $LockOffset = [Int64]0x40000000
 $LockLength = [Int64]1
+function Read-JsonWs($st) {
+  while ($st.i -lt $st.n) {
+    $c = [int]$st.s[$st.i]
+    if ($c -eq 32 -or $c -eq 9 -or $c -eq 10 -or $c -eq 13) { $st.i++ } else { break }
+  }
+}
+function Read-JsonString($st) {
+  if ($st.i -ge $st.n -or [int]$st.s[$st.i] -ne 34) { throw "expected string" }
+  $st.i++
+  $sb = New-Object System.Text.StringBuilder
+  while ($st.i -lt $st.n) {
+    $ch = $st.s[$st.i]
+    $code = [int]$ch
+    $st.i++
+    if ($code -eq 34) { return $sb.ToString() }
+    if ($code -lt 32) { throw "unescaped control" }
+    if ($code -eq 92) {
+      if ($st.i -ge $st.n) { throw "unterminated escape" }
+      $esc = [int]$st.s[$st.i]
+      $st.i++
+      if ($esc -eq 34) { $null = $sb.Append([char]34) }
+      elseif ($esc -eq 92) { $null = $sb.Append([char]92) }
+      elseif ($esc -eq 47) { $null = $sb.Append([char]47) }
+      elseif ($esc -eq 98) { $null = $sb.Append([char]8) }
+      elseif ($esc -eq 102) { $null = $sb.Append([char]12) }
+      elseif ($esc -eq 110) { $null = $sb.Append([char]10) }
+      elseif ($esc -eq 114) { $null = $sb.Append([char]13) }
+      elseif ($esc -eq 116) { $null = $sb.Append([char]9) }
+      elseif ($esc -eq 117) {
+        if (($st.i + 4) -gt $st.n) { throw "short unicode escape" }
+        $hex = $st.s.Substring($st.i, 4)
+        for ($k = 0; $k -lt 4; $k++) {
+          $hc = [int]$hex[$k]
+          if (-not (($hc -ge 48 -and $hc -le 57) -or ($hc -ge 65 -and $hc -le 70) -or ($hc -ge 97 -and $hc -le 102))) { throw "bad unicode escape" }
+        }
+        $st.i += 4
+        $null = $sb.Append([char][Convert]::ToInt32($hex, 16))
+      } else {
+        throw "invalid escape"
+      }
+    } else {
+      $null = $sb.Append($ch)
+    }
+  }
+  throw "unterminated string"
+}
+function Read-JsonNumber($st) {
+  $start = $st.i
+  if ($st.i -lt $st.n -and [int]$st.s[$st.i] -eq 45) { $st.i++ }
+  if ($st.i -ge $st.n) { throw "bad number" }
+  $c = [int]$st.s[$st.i]
+  if ($c -eq 48) {
+    $st.i++
+    if ($st.i -lt $st.n) {
+      $next = [int]$st.s[$st.i]
+      if ($next -ge 48 -and $next -le 57) { throw "leading zero" }
+    }
+  } elseif ($c -ge 49 -and $c -le 57) {
+    $st.i++
+    while ($st.i -lt $st.n) {
+      $d = [int]$st.s[$st.i]
+      if ($d -ge 48 -and $d -le 57) { $st.i++ } else { break }
+    }
+  } else {
+    throw "bad number"
+  }
+  if ($st.i -lt $st.n -and [int]$st.s[$st.i] -eq 46) {
+    $st.i++
+    $frac = 0
+    while ($st.i -lt $st.n) {
+      $d = [int]$st.s[$st.i]
+      if ($d -ge 48 -and $d -le 57) { $st.i++; $frac++ } else { break }
+    }
+    if ($frac -eq 0) { throw "bad fraction" }
+  }
+  if ($st.i -lt $st.n -and ([int]$st.s[$st.i] -eq 101 -or [int]$st.s[$st.i] -eq 69)) {
+    $st.i++
+    if ($st.i -lt $st.n -and ([int]$st.s[$st.i] -eq 43 -or [int]$st.s[$st.i] -eq 45)) { $st.i++ }
+    $exp = 0
+    while ($st.i -lt $st.n) {
+      $d = [int]$st.s[$st.i]
+      if ($d -ge 48 -and $d -le 57) { $st.i++; $exp++ } else { break }
+    }
+    if ($exp -eq 0) { throw "bad exponent" }
+  }
+  if ($st.i -eq $start) { throw "empty number" }
+}
+function Read-JsonValue($st) {
+  Read-JsonWs $st
+  if ($st.i -ge $st.n) { throw "unexpected eof" }
+  $c = [int]$st.s[$st.i]
+  if ($c -eq 34) {
+    $val = Read-JsonString $st
+    return @{ kind = 'string'; value = $val }
+  } elseif ($c -eq 123) {
+    if ($st.d -ge 64) { throw "max depth" }
+    $st.d++
+    $st.i++
+    Read-JsonWs $st
+    if ($st.i -lt $st.n -and [int]$st.s[$st.i] -eq 125) {
+      $st.i++
+      $st.d--
+      return @{ kind = 'object'; secret = $null }
+    }
+    $foundSecret = $null
+    while ($true) {
+      Read-JsonWs $st
+      $key = Read-JsonString $st
+      Read-JsonWs $st
+      if ($st.i -ge $st.n -or [int]$st.s[$st.i] -ne 58) { throw "expected colon" }
+      $st.i++
+      $val = Read-JsonValue $st
+      if ($st.d -eq 1 -and [string]::Equals($key, 'secret', [System.StringComparison]::Ordinal)) {
+        if ($val.kind -eq 'string') { $foundSecret = $val.value } else { $foundSecret = $null }
+      }
+      Read-JsonWs $st
+      if ($st.i -ge $st.n) { throw "unterminated object" }
+      $sep = [int]$st.s[$st.i]
+      if ($sep -eq 44) {
+        $st.i++
+        continue
+      } elseif ($sep -eq 125) {
+        $st.i++
+        break
+      } else {
+        throw "expected comma or brace"
+      }
+    }
+    $st.d--
+    return @{ kind = 'object'; secret = $foundSecret }
+  } elseif ($c -eq 91) {
+    if ($st.d -ge 64) { throw "max depth" }
+    $st.d++
+    $st.i++
+    Read-JsonWs $st
+    if ($st.i -lt $st.n -and [int]$st.s[$st.i] -eq 93) {
+      $st.i++
+      $st.d--
+      return @{ kind = 'array' }
+    }
+    while ($true) {
+      $null = Read-JsonValue $st
+      Read-JsonWs $st
+      if ($st.i -ge $st.n) { throw "unterminated array" }
+      $sep = [int]$st.s[$st.i]
+      if ($sep -eq 44) {
+        $st.i++
+        continue
+      } elseif ($sep -eq 93) {
+        $st.i++
+        break
+      } else {
+        throw "expected comma or bracket"
+      }
+    }
+    $st.d--
+    return @{ kind = 'array' }
+  } elseif ($c -eq 116) {
+    if (($st.i + 4) -gt $st.n -or [string]::CompareOrdinal($st.s, $st.i, 'true', 0, 4) -ne 0) { throw "bad literal" }
+    $st.i += 4
+    return @{ kind = 'bool' }
+  } elseif ($c -eq 102) {
+    if (($st.i + 5) -gt $st.n -or [string]::CompareOrdinal($st.s, $st.i, 'false', 0, 5) -ne 0) { throw "bad literal" }
+    $st.i += 5
+    return @{ kind = 'bool' }
+  } elseif ($c -eq 110) {
+    if (($st.i + 4) -gt $st.n -or [string]::CompareOrdinal($st.s, $st.i, 'null', 0, 4) -ne 0) { throw "bad literal" }
+    $st.i += 4
+    return @{ kind = 'null' }
+  } elseif ($c -eq 45 -or ($c -ge 48 -and $c -le 57)) {
+    Read-JsonNumber $st
+    return @{ kind = 'number' }
+  } else {
+    throw "unexpected token"
+  }
+}
+function Get-StrictJsonSecret([string]$text) {
+  $st = @{ s = $text; i = 0; n = $text.Length; d = 0 }
+  $root = Read-JsonValue $st
+  Read-JsonWs $st
+  if ($st.i -ne $st.n) { throw "trailing tokens" }
+  if ($root.kind -eq 'object') { return $root.secret }
+  return $null
+}
 $fs = $null
 $rng = $null
 $acquired = $false
@@ -934,55 +1013,7 @@ try {
                 $doc.Dispose()
               }
             } else {
-              Add-Type -AssemblyName System.Runtime.Serialization -ErrorAction Stop
-              $rawBytes = [System.Text.Encoding]::UTF8.GetBytes($raw)
-              $reader = [System.Runtime.Serialization.Json.JsonReaderWriterFactory]::CreateJsonReader(
-                $rawBytes,
-                [System.Xml.XmlDictionaryReaderQuotas]::Max
-              )
-              try {
-                if (
-                  $reader.Read() -and
-                  $reader.NodeType -eq [System.Xml.XmlNodeType]::Element -and
-                  [string]::Equals($reader.GetAttribute('type'), 'object', [System.StringComparison]::Ordinal)
-                ) {
-                  $candidateSecret = $null
-                  if (-not $reader.IsEmptyElement) {
-                    $hasNode = $reader.Read()
-                    while (
-                      $hasNode -and
-                      -not ($reader.Depth -eq 0 -and $reader.NodeType -eq [System.Xml.XmlNodeType]::EndElement)
-                    ) {
-                      if ($reader.Depth -eq 1 -and $reader.NodeType -eq [System.Xml.XmlNodeType]::Element) {
-                        $propName = $reader.LocalName
-                        if (
-                          [string]::Equals($reader.NamespaceURI, 'item', [System.StringComparison]::Ordinal) -and
-                          [string]::Equals($reader.LocalName, 'item', [System.StringComparison]::Ordinal)
-                        ) {
-                          $propName = $reader.GetAttribute('item')
-                        }
-                        if ([string]::Equals($propName, 'secret', [System.StringComparison]::Ordinal)) {
-                          if ([string]::Equals($reader.GetAttribute('type'), 'string', [System.StringComparison]::Ordinal)) {
-                            $candidateSecret = $reader.ReadElementContentAsString()
-                          } else {
-                            $candidateSecret = $null
-                            $reader.Skip()
-                          }
-                        } else {
-                          $reader.Skip()
-                        }
-                        $hasNode = (-not $reader.EOF)
-                      } else {
-                        $hasNode = $reader.Read()
-                      }
-                    }
-                  }
-                  while ($reader.Read()) {}
-                  $secretVal = $candidateSecret
-                }
-              } finally {
-                $reader.Dispose()
-              }
+              $secretVal = Get-StrictJsonSecret $raw
             }
           } catch {}
           if ($secretVal -ne $null) {

@@ -373,4 +373,112 @@ describe("registerDebugCommands", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("installs SIGINT protection before the initial watch run and retains it across closeLocalDb() EPERM retries until release succeeds (A1R8-11)", async () => {
+    vi.resetModules();
+    const baselineListeners = process.listenerCount("SIGINT");
+    let listenerCountDuringInitialRun = -1;
+    let blockRelease = true;
+    let closeCalls = 0;
+
+    const fakeReport = {
+      verdict: { ok: true, headline: "Passed", issues: [] as string[] },
+      bundleDir: null,
+      server: null,
+      browser: null
+    };
+
+    const dir = mkdtempSync(join(tmpdir(), "nodetool-debug-a1r8-11-"));
+    const wfPath = join(dir, "wf.json");
+    writeFileSync(wfPath, JSON.stringify({ nodes: [], edges: [] }));
+
+    vi.doMock("@nodetool-ai/cli-local/local-db", () => ({
+      setupLocalDb: vi.fn(async () => undefined),
+      closeLocalDb: vi.fn(async () => {
+        closeCalls += 1;
+        if (blockRelease) {
+          throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+        }
+      })
+    }));
+    vi.doMock("@nodetool-ai/models", () => ({
+      Workflow: { get: vi.fn(async () => null) }
+    }));
+    vi.doMock("@nodetool-ai/security", () => ({
+      initMasterKey: vi.fn(async () => undefined)
+    }));
+    vi.doMock("@nodetool-ai/cli-execution/debug/index", async () => {
+      const { runWatchLoop } = await import("@nodetool-ai/cli-execution/debug/watch");
+      return {
+        runDebug: vi.fn(async () => {
+          listenerCountDuringInitialRun = process.listenerCount("SIGINT");
+          return fakeReport;
+        }),
+        snapshotDebugReport: () => ({
+          ok: true,
+          status: "completed",
+          issues: [],
+          tokens: null,
+          cost: null
+        }),
+        runWatchLoop: (opts: Parameters<typeof runWatchLoop>[0]) =>
+          runWatchLoop({
+            ...opts,
+            debounceMs: 5,
+            watchFile: () => ({ close: () => undefined })
+          })
+      };
+    });
+
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation((() => undefined) as never);
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      const { registerDebugCommands: registerFresh } = await import("../src/commands/debug.js");
+      const program = new Command();
+      registerFresh(program);
+      const parsePromise = program.parseAsync(["node", "nodetool", "debug", wfPath, "--watch"]);
+
+      await vi.waitFor(() => expect(listenerCountDuringInitialRun).toBe(baselineListeners + 1));
+
+      // First SIGINT stops watch loop -> enters finally -> closeLocalDb rejects with EPERM
+      process.emit("SIGINT");
+      await expect(parsePromise).rejects.toThrow(/operation not permitted/i);
+      expect(closeCalls).toBe(1);
+      expect(exitSpy).not.toHaveBeenCalled();
+
+      // SIGINT handler MUST remain installed after failed closeLocalDb()!
+      expect(process.listenerCount("SIGINT")).toBe(baselineListeners + 1);
+
+      // Second SIGINT while still blocked retries closeLocalDb() and STILL keeps handler installed
+      process.emit("SIGINT");
+      await vi.waitFor(() => expect(closeCalls).toBe(2));
+      await new Promise((r) => setTimeout(r, 10));
+      expect(process.listenerCount("SIGINT")).toBe(baselineListeners + 1);
+
+      // Unblock release -> next SIGINT retry succeeds and removes SIGINT handler cleanly
+      blockRelease = false;
+      process.emit("SIGINT");
+      await vi.waitFor(() => expect(closeCalls).toBe(3));
+      await vi.waitFor(() => expect(process.listenerCount("SIGINT")).toBe(baselineListeners));
+    } finally {
+      // Defensive cleanup in case of assertion failure
+      blockRelease = false;
+      if (process.listenerCount("SIGINT") > baselineListeners) {
+        process.emit("SIGINT");
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      exitSpy.mockRestore();
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+      vi.doUnmock("@nodetool-ai/cli-local/local-db");
+      vi.doUnmock("@nodetool-ai/models");
+      vi.doUnmock("@nodetool-ai/security");
+      vi.doUnmock("@nodetool-ai/cli-execution/debug/index");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
