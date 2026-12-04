@@ -48,8 +48,9 @@ const PREPARE_CACHE_FILENAMES = {
   NODETOOL_GPU_CATALOG: "coverage-gpu-catalog.json"
 };
 const FAILING_STATUSES = new Set(["fail", "timeout", "error", "profdata-failed", "cov-export-failed"]);
-const INCOMPATIBLE_COMPILER_RE = /(?:^|[/\\])(?:g\+\+|gcc|cl)(?:-[\d.]+)?(?:\.exe)?$/i;
-const CLANG_VERSION_PROBES = ["", "-20", "-19", "-18", "-17", "-16"];
+const INCOMPATIBLE_COMPILER_BASENAME_RE = /^(?:g\+\+|gcc|cl)(?:-[\d.]+)?(?:\.exe)?$/i;
+const FALLBACK_CLANG_MAJORS = Array.from({ length: 17 }, (_, i) => 30 - i);
+const TEST_OUTPUT_FLAGS = new Set(["--dump", "--output", "--out", "-o", "--screenshot"]);
 
 export const HELP = `Usage: node scripts/code-health-native.mjs [run|coverage|report] [options]
 
@@ -163,31 +164,71 @@ export function relativizeAndFilterNativeLcov(text, root = repoRoot) {
   return keptBlocks.length > 0 ? `${keptBlocks.join("\n")}\n` : "";
 }
 
-function readCompilerIdFromBuild(buildDir) {
+function readCompilerIdsFromBuild(buildDir) {
   const cmakeFilesDir = join(buildDir, "CMakeFiles");
-  if (!existsSync(cmakeFilesDir)) return null;
+  const ids = { cxx: null, c: null };
+  if (!existsSync(cmakeFilesDir)) return ids;
   for (const entry of readdirSync(cmakeFilesDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const compilerFile = join(cmakeFilesDir, entry.name, "CMakeCXXCompiler.cmake");
-    if (!existsSync(compilerFile)) continue;
-    const match = /set\(CMAKE_CXX_COMPILER_ID\s+"([^"]+)"\)/.exec(readFileSync(compilerFile, "utf8"));
-    if (match) return match[1];
+    if (!ids.cxx) {
+      const cxxFile = join(cmakeFilesDir, entry.name, "CMakeCXXCompiler.cmake");
+      if (existsSync(cxxFile)) {
+        const match = /set\(CMAKE_CXX_COMPILER_ID\s+"([^"]+)"\)/.exec(readFileSync(cxxFile, "utf8"));
+        if (match) ids.cxx = match[1];
+      }
+    }
+    if (!ids.c) {
+      const cFile = join(cmakeFilesDir, entry.name, "CMakeCCompiler.cmake");
+      if (existsSync(cFile)) {
+        const match = /set\(CMAKE_C_COMPILER_ID\s+"([^"]+)"\)/.exec(readFileSync(cFile, "utf8"));
+        if (match) ids.c = match[1];
+      }
+    }
   }
-  return null;
+  return ids;
+}
+
+function readCommandVersion(cmd) {
+  const res = spawnSync(cmd, ["--version"], { encoding: "utf8", timeout: 5000 });
+  if (res.error || res.status !== 0) return null;
+  return `${res.stdout ?? ""}\n${res.stderr ?? ""}`.trim();
+}
+
+function extractLlvmMajorVersion(text) {
+  if (!text) return null;
+  const match = /\bLLVM version (\d+)\./i.exec(text) ?? /\bversion (\d+)\./i.exec(text);
+  return match ? match[1] : null;
+}
+
+function pairMatchesLlvmMajor(profCmd, covCmd, major, readVersion) {
+  const profVer = extractLlvmMajorVersion(readVersion(profCmd));
+  const covVer = extractLlvmMajorVersion(readVersion(covCmd));
+  return profVer === major && covVer === major;
 }
 
 /**
  * Resolve matching `llvm-profdata` and `llvm-cov` binaries so the profraw
  * version matches the instrumented compiler (`AppleClang` vs Homebrew/Linux LLVM).
  * When the compiler carries an explicit major-version suffix (e.g. `clang++-18`),
- * prefer matching versioned tools over unversioned siblings in the same directory.
+ * probe sibling and PATH versioned tools first, then verify major-version matches
+ * on explicit `LLVM_*` overrides and unversioned siblings before runnable fallbacks.
  */
-export function resolveLlvmTools(cache = {}, env = process.env, platform = process.platform, buildDir = null) {
-  const compilerId = cache?.CMAKE_CXX_COMPILER_ID || (buildDir ? readCompilerIdFromBuild(buildDir) : null) || "";
+export function resolveLlvmTools(
+  cache = {},
+  env = process.env,
+  platform = process.platform,
+  buildDir = null,
+  { commandExists = isCommandOnPath, readVersion = readCommandVersion } = {}
+) {
+  const buildIds = buildDir ? readCompilerIdsFromBuild(buildDir) : { cxx: null, c: null };
+  const compilerId = cache?.CMAKE_CXX_COMPILER_ID || buildIds.cxx || "";
   const compilerPath = cache?.CMAKE_CXX_COMPILER || env.CXX || "";
   const exeExt = platform === "win32" ? ".exe" : "";
 
-  if (compilerId === "AppleClang" || (platform === "darwin" && /^\/usr\/bin\/(?:c\+\+|clang\+\+)$/.test(compilerPath))) {
+  if (
+    compilerId === "AppleClang" ||
+    (platform === "darwin" && /^\/usr\/bin\/(?:c\+\+|clang\+\+|g\+\+|gcc)$/.test(compilerPath))
+  ) {
     return {
       profdata: { command: "xcrun", argsPrefix: ["llvm-profdata"] },
       cov: { command: "xcrun", argsPrefix: ["llvm-cov"] }
@@ -195,11 +236,11 @@ export function resolveLlvmTools(cache = {}, env = process.env, platform = proce
   }
 
   const hasDir = Boolean(compilerPath && (compilerPath.includes("/") || compilerPath.includes("\\")));
-  const verMatch = /clang\+\+-(\d+)(?:\.exe)?$/i.exec(basename(compilerPath));
+  const verMatch = /clang(?:\+\+)?-(\d+)(?:\.exe)?$/i.exec(basename(compilerPath));
   if (verMatch) {
     const suffix = verMatch[1];
-    if (hasDir) {
-      const dir = dirname(compilerPath);
+    const dir = hasDir ? dirname(compilerPath) : null;
+    if (dir) {
       const profVersioned = join(dir, `llvm-profdata-${suffix}${exeExt}`);
       const covVersioned = join(dir, `llvm-cov-${suffix}${exeExt}`);
       if (existsSync(profVersioned) && existsSync(covVersioned)) {
@@ -209,9 +250,67 @@ export function resolveLlvmTools(cache = {}, env = process.env, platform = proce
         };
       }
     }
+
+    const pathProfVersioned = `llvm-profdata-${suffix}${exeExt}`;
+    const pathCovVersioned = `llvm-cov-${suffix}${exeExt}`;
+    if (commandExists(pathProfVersioned) && commandExists(pathCovVersioned)) {
+      return {
+        profdata: { command: pathProfVersioned, argsPrefix: [] },
+        cov: { command: pathCovVersioned, argsPrefix: [] }
+      };
+    }
+
+    const hasEnvOverride = Boolean(env.LLVM_PROFDATA || env.LLVM_COV);
+    const envProf = env.LLVM_PROFDATA || `llvm-profdata${exeExt}`;
+    const envCov = env.LLVM_COV || `llvm-cov${exeExt}`;
+    if (hasEnvOverride && pairMatchesLlvmMajor(envProf, envCov, suffix, readVersion)) {
+      return {
+        profdata: { command: envProf, argsPrefix: [] },
+        cov: { command: envCov, argsPrefix: [] }
+      };
+    }
+
+    const sibProf = dir ? join(dir, `llvm-profdata${exeExt}`) : null;
+    const sibCov = dir ? join(dir, `llvm-cov${exeExt}`) : null;
+    const hasSiblings = Boolean(sibProf && sibCov && existsSync(sibProf) && existsSync(sibCov));
+    if (hasSiblings && pairMatchesLlvmMajor(sibProf, sibCov, suffix, readVersion)) {
+      return {
+        profdata: { command: sibProf, argsPrefix: [] },
+        cov: { command: sibCov, argsPrefix: [] }
+      };
+    }
+
+    const pathProf = `llvm-profdata${exeExt}`;
+    const pathCov = `llvm-cov${exeExt}`;
+    if (pairMatchesLlvmMajor(pathProf, pathCov, suffix, readVersion)) {
+      return {
+        profdata: { command: pathProf, argsPrefix: [] },
+        cov: { command: pathCov, argsPrefix: [] }
+      };
+    }
+
+    if (hasEnvOverride && commandExists(envProf) && commandExists(envCov)) {
+      return {
+        profdata: { command: envProf, argsPrefix: [] },
+        cov: { command: envCov, argsPrefix: [] }
+      };
+    }
+    if (hasSiblings && commandExists(sibProf) && commandExists(sibCov)) {
+      return {
+        profdata: { command: sibProf, argsPrefix: [] },
+        cov: { command: sibCov, argsPrefix: [] }
+      };
+    }
+    if (commandExists(pathProf) && commandExists(pathCov)) {
+      return {
+        profdata: { command: pathProf, argsPrefix: [] },
+        cov: { command: pathCov, argsPrefix: [] }
+      };
+    }
+
     return {
-      profdata: { command: `llvm-profdata-${suffix}${exeExt}`, argsPrefix: [] },
-      cov: { command: `llvm-cov-${suffix}${exeExt}`, argsPrefix: [] }
+      profdata: { command: pathProfVersioned, argsPrefix: [] },
+      cov: { command: pathCovVersioned, argsPrefix: [] }
     };
   }
 
@@ -238,6 +337,54 @@ function isCommandOnPath(cmd) {
   return !res.error && res.status === 0;
 }
 
+function deriveSiblingCompiler(compilerPath, direction) {
+  const hasDir = compilerPath.includes("/") || compilerPath.includes("\\");
+  const base = basename(compilerPath);
+  let nextBase = null;
+  if (direction === "cxx-to-c") {
+    if (/clang\+\+/i.test(base)) {
+      nextBase = base.replace(/clang\+\+/i, "clang");
+    }
+  } else if (direction === "c-to-cxx") {
+    if (/clang(?!\+\+)/i.test(base)) {
+      nextBase = base.replace(/clang(?!\+\+)/i, "clang++");
+    }
+  }
+  if (!nextBase) return null;
+  return hasDir ? join(dirname(compilerPath), nextBase) : nextBase;
+}
+
+function isCompatibleClangCompiler(compilerCmd, { readVersion }) {
+  const versionText = readVersion(compilerCmd);
+  if (versionText !== null) {
+    return /\bclang\b/i.test(versionText);
+  }
+  return !INCOMPATIBLE_COMPILER_BASENAME_RE.test(basename(compilerCmd));
+}
+
+function discoverClangMajorsOnPath(env, platform) {
+  const pathEnv = env?.PATH || env?.Path || "";
+  if (!pathEnv) return [];
+  const delim = platform === "win32" ? ";" : ":";
+  const majors = new Set();
+  for (const dir of pathEnv.split(delim)) {
+    if (!dir || !existsSync(dir)) continue;
+    let entries;
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const match = /^clang\+\+-(\d+)(?:\.exe)?$/i.exec(entry);
+      if (match) {
+        majors.add(Number(match[1]));
+      }
+    }
+  }
+  return [...majors].sort((a, b) => b - a);
+}
+
 /**
  * Resolve a Clang/Clang++ compiler pair for LLVM coverage builds on non-Apple
  * platforms, and reject explicitly configured non-Clang compilers (GCC/MSVC).
@@ -245,15 +392,15 @@ function isCommandOnPath(cmd) {
 export function resolveCoverageCompilers(
   env = process.env,
   platform = process.platform,
-  { commandExists = isCommandOnPath } = {}
+  { commandExists = isCommandOnPath, readVersion = readCommandVersion } = {}
 ) {
   const envC = env.CC?.trim() || "";
   const envCxx = env.CXX?.trim() || "";
 
-  if (envC && INCOMPATIBLE_COMPILER_RE.test(envC)) {
+  if (envC && !isCompatibleClangCompiler(envC, { readVersion })) {
     throw new Error(`LLVM coverage requires Clang, but CC is set to incompatible compiler "${envC}". Set CC=clang CXX=clang++.`);
   }
-  if (envCxx && INCOMPATIBLE_COMPILER_RE.test(envCxx)) {
+  if (envCxx && !isCompatibleClangCompiler(envCxx, { readVersion })) {
     throw new Error(`LLVM coverage requires Clang, but CXX is set to incompatible compiler "${envCxx}". Set CC=clang CXX=clang++.`);
   }
 
@@ -262,17 +409,25 @@ export function resolveCoverageCompilers(
   }
 
   if (envCxx) {
-    const derivedC = envC || (/clang\+\+/i.test(envCxx) ? envCxx.replace(/clang\+\+/i, "clang") : null);
+    const derivedC = envC || deriveSiblingCompiler(envCxx, "cxx-to-c");
     return { cCompiler: derivedC, cxxCompiler: envCxx };
   }
   if (envC) {
-    const derivedCxx = /clang(?!\+\+)/i.test(envC) ? envC.replace(/clang(?!\+\+)/i, "clang++") : null;
+    const derivedCxx = deriveSiblingCompiler(envC, "c-to-cxx");
     return { cCompiler: envC, cxxCompiler: derivedCxx };
   }
 
-  for (const suffix of CLANG_VERSION_PROBES) {
-    const c = `clang${suffix}`;
-    const cxx = `clang++${suffix}`;
+  if (commandExists("clang") && commandExists("clang++")) {
+    return { cCompiler: "clang", cxxCompiler: "clang++" };
+  }
+
+  const tried = new Set();
+  const discoveredMajors = discoverClangMajorsOnPath(env, platform);
+  for (const major of [...discoveredMajors, ...FALLBACK_CLANG_MAJORS]) {
+    if (tried.has(major)) continue;
+    tried.add(major);
+    const c = `clang-${major}`;
+    const cxx = `clang++-${major}`;
     if (commandExists(c) && commandExists(cxx)) {
       return { cCompiler: c, cxxCompiler: cxx };
     }
@@ -283,12 +438,17 @@ export function resolveCoverageCompilers(
 
 /** Verify a configured CMake build uses Clang or AppleClang before compiling. */
 export function validateCoverageCompiler(cache = {}, buildDir = null) {
-  const cxxId = cache?.CMAKE_CXX_COMPILER_ID || (buildDir ? readCompilerIdFromBuild(buildDir) : null) || "";
-  const cId = cache?.CMAKE_C_COMPILER_ID || "";
-  const id = cxxId || cId;
-  if (id && id !== "Clang" && id !== "AppleClang") {
-    const compilerPath = cache?.CMAKE_CXX_COMPILER || cache?.CMAKE_C_COMPILER || "unknown";
-    return `LLVM coverage requires Clang/AppleClang, but CMake configured ${id} (${compilerPath}). Set CC=clang CXX=clang++ or use a fresh --work-dir.`;
+  const buildIds = buildDir ? readCompilerIdsFromBuild(buildDir) : { cxx: null, c: null };
+  const cxxId = cache?.CMAKE_CXX_COMPILER_ID || buildIds.cxx || "";
+  const cId = cache?.CMAKE_C_COMPILER_ID || buildIds.c || "";
+  for (const [id, pathKey] of [
+    [cxxId, "CMAKE_CXX_COMPILER"],
+    [cId, "CMAKE_C_COMPILER"]
+  ]) {
+    if (id && id !== "Clang" && id !== "AppleClang") {
+      const compilerPath = cache?.[pathKey] || cache?.CMAKE_CXX_COMPILER || cache?.CMAKE_C_COMPILER || "unknown";
+      return `LLVM coverage requires Clang/AppleClang, but CMake configured ${id} (${compilerPath}). Set CC=clang CXX=clang++ or use a fresh --work-dir.`;
+    }
   }
   return null;
 }
@@ -506,12 +666,282 @@ export function detectMultiConfigName(buildDir, cache = readCache(buildDir)) {
   return null;
 }
 
+function splitNinjaTokens(raw) {
+  const tokens = [];
+  let current = "";
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === "$" && i + 1 < raw.length) {
+      const next = raw[i + 1];
+      if (next === " " || next === ":" || next === "$") {
+        current += next;
+        i += 2;
+        continue;
+      }
+      if (next === "{") {
+        const close = raw.indexOf("}", i + 2);
+        if (close >= 0) {
+          const varName = raw.slice(i + 2, close);
+          if (varName !== "cmake_ninja_workdir") {
+            current += raw.slice(i, close + 1);
+          }
+          i = close + 1;
+          continue;
+        }
+      }
+    }
+    if (/\s/.test(ch)) {
+      if (current) {
+        tokens.push(current);
+        current = "";
+      }
+      i += 1;
+      continue;
+    }
+    current += ch;
+    i += 1;
+  }
+  if (current) tokens.push(current);
+  return tokens;
+}
+
+function findUnescapedColon(line) {
+  for (let i = 0; i < line.length; i += 1) {
+    if (line[i] === "$" && i + 1 < line.length) {
+      i += 1;
+      continue;
+    }
+    if (line[i] === ":") return i;
+  }
+  return -1;
+}
+
+function isInsideBuildDir(absBuild, absPath) {
+  const rel = relative(absBuild, absPath);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+function isCmakeInternalBuildFile(absBuild, absPath) {
+  const rel = toPosix(relative(absBuild, absPath));
+  return rel === "CMakeFiles" || rel.startsWith("CMakeFiles/") || rel.includes("/CMakeFiles/");
+}
+
+function parseNinjaBuildFiles(absBuild, configName) {
+  const candidateFiles = configName
+    ? [
+        join(absBuild, "CMakeFiles", `impl-${configName}.ninja`),
+        join(absBuild, `build-${configName}.ninja`),
+        join(absBuild, "build.ninja")
+      ]
+    : [join(absBuild, "build.ninja")];
+  const existingFiles = candidateFiles.filter((f) => existsSync(f));
+  if (existingFiles.length === 0) return null;
+
+  const depsByNode = new Map();
+  const customCommandBlocks = [];
+  const declaredOutputs = new Set();
+
+  for (const file of existingFiles) {
+    const joined = readFileSync(file, "utf8").replace(/\$\r?\n[ \t]*/g, " ");
+    const lines = joined.split(/\r?\n/);
+    let currentBlock = null;
+    for (const line of lines) {
+      if (line.startsWith("build ")) {
+        const colonIdx = findUnescapedColon(line);
+        if (colonIdx < 0) {
+          currentBlock = null;
+          continue;
+        }
+        const rawOutputs = splitNinjaTokens(line.slice(6, colonIdx)).filter((t) => t !== "|");
+        const rhsTokens = splitNinjaTokens(line.slice(colonIdx + 1));
+        const rule = rhsTokens[0] ?? "";
+        const deps = rhsTokens.slice(1).filter((t) => t !== "|" && t !== "||");
+
+        const outputs = [...new Set(rawOutputs.map((t) => t.replace(/^\.\//, "")).filter(Boolean))];
+        const normDeps = [...new Set(deps.map((t) => t.replace(/^\.\//, "")).filter(Boolean))];
+
+        for (const out of outputs) {
+          let depSet = depsByNode.get(out);
+          if (!depSet) {
+            depSet = new Set();
+            depsByNode.set(out, depSet);
+          }
+          for (const dep of normDeps) {
+            depSet.add(dep);
+          }
+        }
+
+        if (rule === "CUSTOM_COMMAND") {
+          currentBlock = { outputs, deps: normDeps, commands: [] };
+          customCommandBlocks.push(currentBlock);
+          for (const out of outputs) {
+            const absOut = resolve(absBuild, out);
+            if (isInsideBuildDir(absBuild, absOut) && !isCmakeInternalBuildFile(absBuild, absOut)) {
+              declaredOutputs.add(absOut);
+            }
+          }
+        } else {
+          currentBlock = null;
+        }
+        continue;
+      }
+      if (currentBlock && /^[ \t]+COMMAND\s*=/.test(line)) {
+        currentBlock.commands.push(line.replace(/^[ \t]+COMMAND\s*=\s*/, ""));
+      } else if (line.trim() === "" || !/^[ \t]/.test(line)) {
+        currentBlock = null;
+      }
+    }
+  }
+
+  return { depsByNode, customCommandBlocks, declaredOutputs };
+}
+
+function commandMentionsPath(commandText, absBuild, absArg) {
+  const absCandidates = [absArg, toPosix(absArg)].filter(Boolean);
+  for (const cand of absCandidates) {
+    const escaped = cand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(?:^|[\\s"'=;])${escaped}(?:$|[\\s"';])`);
+    if (re.test(commandText)) return true;
+  }
+  const relCand = toPosix(relative(absBuild, absArg));
+  if (relCand) {
+    const escaped = relCand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(?:^|[\\s"'=;/\\\\])${escaped}(?:$|[\\s"';])`);
+    if (re.test(commandText)) return true;
+  }
+  return false;
+}
+
+function resolveBuildOutputProducers(candidateArgs, allTargets, absBuild, resolvedCache, selectedMultiConfig) {
+  const producersByPath = new Map();
+  const declaredBuildOutputs = new Set();
+  const addProducer = (absPath, targetName) => {
+    let set = producersByPath.get(absPath);
+    if (!set) {
+      set = new Set();
+      producersByPath.set(absPath, set);
+    }
+    set.add(targetName);
+  };
+
+  // 1. Codemodel `isGenerated` target sources (works across Ninja, Makefiles, Xcode, and Visual Studio).
+  for (const target of allTargets) {
+    if (target.isBundle || target.generatorProvided) continue;
+    for (const src of target.generatedOutputs ?? []) {
+      if (!isInsideBuildDir(absBuild, src) || isCmakeInternalBuildFile(absBuild, src)) continue;
+      declaredBuildOutputs.add(src);
+      addProducer(src, target.name);
+    }
+  }
+
+  // 2. Existing `producersOf` rules (handles Makefiles `build.make` and single-block Ninja rules).
+  const legacyProducers = producersOf([...candidateArgs], allTargets, absBuild, resolvedCache);
+  if (legacyProducers) {
+    for (const [path, names] of legacyProducers) {
+      if (names.size > 0) {
+        declaredBuildOutputs.add(path);
+        for (const name of names) addProducer(path, name);
+      }
+    }
+  }
+
+  // 3. Ninja build graph: resolve split phony + CUSTOM_COMMAND dependency edges and COMMAND outputs.
+  const generator = resolvedCache?.CMAKE_GENERATOR ?? "";
+  if (/Ninja/.test(generator) || existsSync(join(absBuild, "build.ninja"))) {
+    const ninja = parseNinjaBuildFiles(absBuild, selectedMultiConfig);
+    if (ninja) {
+      for (const out of ninja.declaredOutputs) {
+        declaredBuildOutputs.add(out);
+      }
+
+      const targetRootNodes = (target) => {
+        const roots = [target.name, `CMakeFiles/${target.name}`];
+        if (selectedMultiConfig) {
+          roots.push(`${target.name}:${selectedMultiConfig}`, `CMakeFiles/${target.name}-${selectedMultiConfig}`);
+        }
+        const relDir = toPosix(relative(absBuild, target.buildDir));
+        if (relDir && relDir !== "." && !relDir.startsWith("..")) {
+          roots.push(`${relDir}/${target.name}`, `${relDir}/CMakeFiles/${target.name}`);
+          if (selectedMultiConfig) {
+            roots.push(
+              `${relDir}/${target.name}:${selectedMultiConfig}`,
+              `${relDir}/CMakeFiles/${target.name}-${selectedMultiConfig}`
+            );
+          }
+        }
+        return roots;
+      };
+
+      const nonGenTargets = allTargets.filter((t) => !t.isBundle && !t.generatorProvided);
+      const markerToTarget = new Map();
+      for (const target of nonGenTargets) {
+        for (const root of targetRootNodes(target)) {
+          if (root.includes("CMakeFiles/")) {
+            markerToTarget.set(root, target.name);
+          }
+        }
+      }
+
+      // 3a. Follow phony / build dependency edges from every non-generator target.
+      for (const target of nonGenTargets) {
+        const visited = new Set();
+        const queue = targetRootNodes(target).filter((r) => ninja.depsByNode.has(r));
+        while (queue.length > 0) {
+          const node = queue.pop();
+          if (visited.has(node)) continue;
+          visited.add(node);
+          const absNode = resolve(absBuild, node);
+          if (isInsideBuildDir(absBuild, absNode) && !isCmakeInternalBuildFile(absBuild, absNode)) {
+            if (ninja.declaredOutputs.has(absNode) || target.type === "UTILITY") {
+              declaredBuildOutputs.add(absNode);
+              addProducer(absNode, target.name);
+            }
+          }
+          for (const dep of ninja.depsByNode.get(node) ?? []) {
+            if (!visited.has(dep)) queue.push(dep);
+          }
+        }
+      }
+
+      // 3b. Match co-outputs and `COMMAND = ...` paths on CUSTOM_COMMAND blocks owned by utility targets.
+      for (const block of ninja.customCommandBlocks) {
+        const owners = new Set();
+        for (const out of block.outputs) {
+          const owner = markerToTarget.get(out);
+          if (owner) owners.add(owner);
+        }
+        if (owners.size === 0) continue;
+        for (const out of block.outputs) {
+          const absOut = resolve(absBuild, out);
+          if (isInsideBuildDir(absBuild, absOut) && !isCmakeInternalBuildFile(absBuild, absOut)) {
+            declaredBuildOutputs.add(absOut);
+            for (const owner of owners) addProducer(absOut, owner);
+          }
+        }
+        if (block.commands.length > 0) {
+          const joinedCmd = block.commands.join("\n");
+          for (const absArg of candidateArgs) {
+            if (commandMentionsPath(joinedCmd, absBuild, absArg)) {
+              declaredBuildOutputs.add(absArg);
+              for (const owner of owners) addProducer(absArg, owner);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return { producersByPath, declaredBuildOutputs };
+}
+
 /**
  * Inspect CMake File API `codemodel-v2` reply + `ctest --show-only=json-v1`
  * (falling back to `CTestTestfile.cmake` when pre-build CTest omits `command`)
  * to return compiled CTest targets inside `buildDir` (never `.app` bundles or
- * external runners), utility producer targets for generated CTest arguments,
- * and built shared libraries for `llvm-cov`.
+ * external runners), utility producer targets for declared generated CTest
+ * inputs, unresolved declared generated inputs, and built shared libraries
+ * for `llvm-cov`.
  */
 export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = null, configName = null, preparePaths = [] } = {}) {
   const absBuild = resolve(buildDir);
@@ -520,10 +950,11 @@ export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = nul
   const reply = readCodemodel(buildDir);
 
   if (!reply) {
-    return { targetNames: [], binaryPaths: [], testNames, configName: null };
+    return { targetNames: [], binaryPaths: [], testNames, configName: null, unresolvedGeneratedInputs: [] };
   }
 
   const { replyDir, codemodel } = reply;
+  const sourceDir = codemodel.paths?.source ? resolve(codemodel.paths.source) : absBuild;
   const configs = codemodel.configurations ?? [];
   const resolvedConfigName = configName ?? (configs.length > 1 ? "Debug" : null);
   const config =
@@ -541,17 +972,26 @@ export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = nul
     const targetPath = join(replyDir, ref.jsonFile);
     if (!existsSync(targetPath)) continue;
     const target = JSON.parse(readFileSync(targetPath, "utf8"));
-    allTargets.push({
-      name: target.name,
-      type: target.type,
-      generatorProvided: target.isGeneratorProvided === true,
-      buildDir: resolve(absBuild, target.paths?.build ?? ".")
-    });
     const isBundle =
       target.bundle !== undefined ||
       target.isAppBundle === true ||
       /\.app(?:\/|$)/.test(target.nameOnDisk ?? "") ||
       (target.artifacts ?? []).some((a) => /\.app(?:\/|$)/.test(a.path));
+    const generatedOutputs = [];
+    for (const src of target.sources ?? []) {
+      if (src.isGenerated !== true || !src.path) continue;
+      const rawPath = src.path.endsWith(".rule") ? src.path.slice(0, -5) : src.path;
+      const absOut = isAbsolute(rawPath) ? resolve(rawPath) : resolve(sourceDir, rawPath);
+      generatedOutputs.push(absOut);
+    }
+    allTargets.push({
+      name: target.name,
+      type: target.type,
+      generatorProvided: target.isGeneratorProvided === true,
+      isBundle,
+      buildDir: resolve(absBuild, target.paths?.build ?? "."),
+      generatedOutputs
+    });
     if (isBundle) continue;
 
     for (const artifact of target.artifacts ?? []) {
@@ -573,7 +1013,7 @@ export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = nul
 
   const targetNames = new Set();
   const binaryPaths = new Set();
-  const generatedArgs = new Set();
+  const candidateGeneratedArgs = new Set();
   const commands = [
     ...tests.map((t) => t.command).filter((cmd) => Array.isArray(cmd) && cmd.length > 0),
     ...parseCtestTestfiles(buildDir)
@@ -581,8 +1021,13 @@ export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = nul
 
   for (const cmd of commands) {
     const candidates = isScriptRunnerCommand(cmd[0]) ? cmd.slice(1) : cmd;
-    for (const rawArg of candidates) {
+    for (let idx = 0; idx < candidates.length; idx += 1) {
+      const rawArg = candidates[idx];
       if (!rawArg) continue;
+      const prevFlag = idx > 0 ? candidates[idx - 1] : null;
+      const isFlaggedOutput =
+        (prevFlag && TEST_OUTPUT_FLAGS.has(prevFlag)) ||
+        (rawArg.includes("=") && TEST_OUTPUT_FLAGS.has(rawArg.slice(0, rawArg.indexOf("="))));
       for (const absArg of argCandidatePaths(rawArg, absBuild)) {
         const targetName = exeByArtifact.get(absArg);
         if (targetName) {
@@ -590,28 +1035,31 @@ export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = nul
           binaryPaths.add(absArg);
           continue;
         }
-        const relToBuild = relative(absBuild, absArg);
-        const insideBuild = relToBuild !== "" && !relToBuild.startsWith("..") && !isAbsolute(relToBuild);
-        if (insideBuild && BUNDLE_ARG.test(absArg) && !prepareSet.has(absArg)) {
-          generatedArgs.add(absArg);
+        if (isFlaggedOutput) continue;
+        if (isInsideBuildDir(absBuild, absArg) && BUNDLE_ARG.test(absArg) && !prepareSet.has(absArg)) {
+          candidateGeneratedArgs.add(absArg);
         }
       }
     }
   }
 
-  if (generatedArgs.size > 0) {
-    const producers = producersOf([...generatedArgs], allTargets, absBuild, resolvedCache);
-    if (producers) {
-      for (const path of generatedArgs) {
-        for (const producerName of producers.get(path) ?? []) {
+  const unresolvedGeneratedInputs = new Set();
+  if (candidateGeneratedArgs.size > 0) {
+    const { producersByPath, declaredBuildOutputs } = resolveBuildOutputProducers(
+      candidateGeneratedArgs,
+      allTargets,
+      absBuild,
+      resolvedCache,
+      selectedMultiConfig
+    );
+    for (const path of candidateGeneratedArgs) {
+      const producers = producersByPath.get(path);
+      if (producers && producers.size > 0) {
+        for (const producerName of producers) {
           targetNames.add(producerName);
         }
-      }
-    } else {
-      for (const target of allTargets) {
-        if (target.type === "UTILITY" && !target.generatorProvided) {
-          targetNames.add(target.name);
-        }
+      } else if (declaredBuildOutputs.has(path)) {
+        unresolvedGeneratedInputs.add(path);
       }
     }
   }
@@ -627,7 +1075,8 @@ export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = nul
     targetNames: [...targetNames].sort(),
     binaryPaths: [...binaryPaths].sort(),
     testNames,
-    configName: selectedMultiConfig
+    configName: selectedMultiConfig,
+    unresolvedGeneratedInputs: [...unresolvedGeneratedInputs].sort()
   };
 }
 
@@ -640,17 +1089,77 @@ export function parseCtestCounts(output) {
   return { passed: Math.max(0, total - failed), failed, total };
 }
 
-function ensurePrepareArtifacts(name, buildDir, root) {
-  const cache = readCache(buildDir);
-  if (!cache) return;
+function readCacheTypes(buildDir) {
+  const types = {};
+  const path = join(buildDir, "CMakeCache.txt");
+  if (!existsSync(path)) return types;
+  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+    const match = /^([^#/][^:=]*):([A-Z]+)=/.exec(line);
+    if (match) types[match[1]] = match[2];
+  }
+  return types;
+}
+
+/**
+ * Return only the `prepare` steps actually consumed by `name`'s configured build
+ * and CTest commands, avoiding transitive `graph-runner` generators for projects
+ * like `providers` that embed `graph-runner` with tests disabled.
+ */
+export function selectPrepareItemsForBuild(
+  name,
+  buildDir,
+  ctestCommands = [],
+  { cache = readCache(buildDir), cacheTypes = readCacheTypes(buildDir) } = {}
+) {
+  if (!cache) return [];
+  const absBuild = resolve(buildDir);
+  const ctestArgPaths = new Set();
+  for (const cmd of ctestCommands) {
+    if (!Array.isArray(cmd)) continue;
+    for (const rawArg of cmd) {
+      if (!rawArg) continue;
+      for (const absArg of argCandidatePaths(rawArg, absBuild)) {
+        ctestArgPaths.add(absArg);
+      }
+    }
+  }
+
+  const ownVars = new Set(projectConfig(name).prepare.map((item) => item.cacheVar));
+  const selected = [];
   for (const item of collectPrepareItems(name)) {
+    const outPath = cache[item.cacheVar];
+    if (!outPath) continue;
+    const resolvedOut = resolve(outPath);
+    const cacheType = cacheTypes?.[item.cacheVar] ?? null;
+    const referencedInCtest = ctestArgPaths.has(resolvedOut);
+    const usedByCmake = cacheType !== null && cacheType !== "UNINITIALIZED";
+    if (ownVars.has(item.cacheVar)) {
+      if (usedByCmake || referencedInCtest || cacheType === null) {
+        selected.push(item);
+      }
+    } else if (referencedInCtest || usedByCmake) {
+      selected.push(item);
+    }
+  }
+  return selected;
+}
+
+export function ensurePrepareArtifacts(
+  name,
+  buildDir,
+  root = repoRoot,
+  { ctestCommands = [], cache = readCache(buildDir), cacheTypes = readCacheTypes(buildDir), runProcess = spawnSync } = {}
+) {
+  const executed = [];
+  if (!cache) return executed;
+  for (const item of selectPrepareItemsForBuild(name, buildDir, ctestCommands, { cache, cacheTypes })) {
     const outPath = cache[item.cacheVar];
     if (!outPath) continue;
     const scriptPath = join(root, item.script);
     if (!existsSync(scriptPath)) continue;
     const resolvedOut = resolve(outPath);
     mkdirSync(dirname(resolvedOut), { recursive: true });
-    const res = spawnSync("node", [scriptPath, resolvedOut, ...(item.args ?? [])], {
+    const res = runProcess("node", [scriptPath, resolvedOut, ...(item.args ?? [])], {
       cwd: root,
       encoding: "utf8",
       timeout: 180_000
@@ -659,7 +1168,9 @@ function ensurePrepareArtifacts(name, buildDir, root) {
       const detail = res.error?.message || res.signal || res.stderr?.trim() || res.stdout?.trim() || res.status;
       throw new Error(`prepare step ${item.script} failed: ${detail}`);
     }
+    executed.push(item.cacheVar);
   }
+  return executed;
 }
 
 function formatSubprocessFailure(label, res) {
@@ -844,6 +1355,7 @@ function runNativePackageCoverage(name, options) {
     }
 
     const cache = readCache(buildDir) ?? {};
+    const cacheTypes = readCacheTypes(buildDir);
     const compilerError = validateCoverageCompiler(cache, buildDir);
     if (compilerError) {
       return {
@@ -853,8 +1365,6 @@ function runNativePackageCoverage(name, options) {
         error: compilerError
       };
     }
-
-    ensurePrepareArtifacts(name, buildDir, repoRoot);
 
     const detectedConfig = detectMultiConfigName(buildDir, cache);
     const ctestProbeArgs = ["--test-dir", buildDir, ...(detectedConfig ? ["-C", detectedConfig] : []), "--show-only=json-v1"];
@@ -873,13 +1383,31 @@ function runNativePackageCoverage(name, options) {
     }
 
     const ctestJson = JSON.parse(ctestProbe.stdout || "{}");
-    const { targetNames, binaryPaths, testNames, configName } = selectCtestTargetsFromFileApi(buildDir, ctestJson, {
-      cache,
-      configName: detectedConfig
-    });
+    const { targetNames, binaryPaths, testNames, configName, unresolvedGeneratedInputs } = selectCtestTargetsFromFileApi(
+      buildDir,
+      ctestJson,
+      {
+        cache,
+        configName: detectedConfig
+      }
+    );
+    if (unresolvedGeneratedInputs.length > 0) {
+      return {
+        status: "error",
+        stage: "ctest-probe",
+        durationMs: Date.now() - started,
+        error: `Unresolved generated CTest input(s) with no CMake producer target: ${unresolvedGeneratedInputs.join(", ")}`
+      };
+    }
     if (targetNames.length === 0 || testNames.length === 0) {
       return { status: "no-tests", durationMs: Date.now() - started };
     }
+
+    const ctestCommands = [
+      ...(ctestJson?.tests ?? []).map((t) => t.command).filter((cmd) => Array.isArray(cmd) && cmd.length > 0),
+      ...parseCtestTestfiles(buildDir)
+    ];
+    ensurePrepareArtifacts(name, buildDir, repoRoot, { ctestCommands, cache, cacheTypes });
 
     const buildConfig = configName ?? detectedConfig;
     const buildArgs = [
@@ -966,7 +1494,8 @@ function runNativePackageCoverage(name, options) {
       ...(stage ? { stage } : {}),
       durationMs,
       ...counts,
-      ...(error ? { error } : {})
+      ...(error ? { error } : {}),
+      ...(exported.ok ? { lcovPath } : {})
     };
   } catch (error) {
     return {
@@ -1016,9 +1545,14 @@ function coverageCommand(options) {
     `code-health-native: running coverage for ${plan.buildTargets.length} native build(s): ${plan.buildTargets.join(", ")}`
   );
   let hasFailures = false;
+  const publishedLcovFiles = [];
   for (const target of plan.buildTargets) {
     const outcome = runNativePackageCoverage(target, { ...options, explicitPackages });
-    writeFileSync(join(options.workDir, "tests", `${target}.json`), `${JSON.stringify(outcome)}\n`);
+    const { lcovPath: publishedLcov, ...storedOutcome } = outcome;
+    if (publishedLcov && existsSync(publishedLcov)) {
+      publishedLcovFiles.push(publishedLcov);
+    }
+    writeFileSync(join(options.workDir, "tests", `${target}.json`), `${JSON.stringify(storedOutcome)}\n`);
     console.error(`code-health-native: ${target} -> ${outcome.status} (${(outcome.durationMs / 1000).toFixed(1)}s)`);
     if (FAILING_STATUSES.has(outcome.status)) {
       hasFailures = true;
@@ -1036,16 +1570,23 @@ function coverageCommand(options) {
       writeFileSync(join(options.workDir, "tests", `${child}.json`), `${JSON.stringify(childOutcome)}\n`);
     }
   }
-  return hasFailures ? 1 : 0;
+  return { exitCode: hasFailures ? 1 : 0, publishedLcovFiles };
 }
 
 export function loadMergedCoverage(options, root = repoRoot) {
   const merged = new Map();
-  const covDir = join(options.workDir, "coverage");
-  if (existsSync(covDir)) {
-    for (const entry of readdirSync(covDir)) {
-      if (!entry.endsWith(".lcov")) continue;
-      mergeLcovRecords(merged, parseAbsoluteLcov(readFileSync(join(covDir, entry), "utf8"), root));
+  if (Array.isArray(options.lcovFiles)) {
+    for (const file of options.lcovFiles) {
+      if (!existsSync(file)) continue;
+      mergeLcovRecords(merged, parseAbsoluteLcov(readFileSync(file, "utf8"), root));
+    }
+  } else {
+    const covDir = join(options.workDir, "coverage");
+    if (existsSync(covDir)) {
+      for (const entry of readdirSync(covDir)) {
+        if (!entry.endsWith(".lcov")) continue;
+        mergeLcovRecords(merged, parseAbsoluteLcov(readFileSync(join(covDir, entry), "utf8"), root));
+      }
     }
   }
   for (const extra of options.lcov ?? []) {
@@ -1211,6 +1752,11 @@ export function findCrapThresholdViolation(packages, threshold) {
   return worst;
 }
 
+/** Format a threshold violation using the exact unrounded CRAP value. */
+export function formatCrapThresholdViolation(violation, threshold) {
+  return `CRAP threshold exceeded: ${String(violation.exactCrap)} > ${threshold} (${violation.name} at ${violation.file}:${violation.line})`;
+}
+
 export function nativeRepoTotals(packages) {
   const sum = (pick) => packages.reduce((total, pkg) => total + pick(pkg), 0);
   const linesFound = sum((pkg) => pkg.coverage.linesFound);
@@ -1351,10 +1897,12 @@ function git(args) {
   }
 }
 
-function reportCommand(options) {
+function reportCommand(options, { publishedLcovFiles } = {}) {
   const names = selectPackages(options);
   const out = resolve(repoRoot, options.out ?? join(options.workDir, "site"));
-  const records = loadMergedCoverage(options);
+  const records = loadMergedCoverage(
+    Array.isArray(publishedLcovFiles) ? { ...options, lcovFiles: publishedLcovFiles } : options
+  );
   const packages = names.map((name) => measureNativePackage(name, records, options));
   const data = {
     generatedAt: new Date().toISOString(),
@@ -1389,9 +1937,7 @@ function reportCommand(options) {
   if (options.threshold !== null) {
     const violation = findCrapThresholdViolation(packages, options.threshold);
     if (violation) {
-      process.stderr.write(
-        `CRAP threshold exceeded: ${violation.exactCrap.toFixed(2)} > ${options.threshold} (${violation.name} at ${violation.file}:${violation.line})\n`
-      );
+      process.stderr.write(`${formatCrapThresholdViolation(violation, options.threshold)}\n`);
       return 2;
     }
   }
@@ -1479,12 +2025,12 @@ export function main(argv) {
     return 0;
   }
   if (options.command === "coverage") {
-    return coverageCommand(options);
+    return coverageCommand(options).exitCode;
   }
   if (options.command === "run" && !options.noCoverage) {
-    const covStatus = coverageCommand(options);
-    const repStatus = reportCommand(options);
-    return repStatus !== 0 ? repStatus : covStatus;
+    const covResult = coverageCommand(options);
+    const repStatus = reportCommand(options, { publishedLcovFiles: covResult.publishedLcovFiles });
+    return repStatus !== 0 ? repStatus : covResult.exitCode;
   }
   return reportCommand(options);
 }

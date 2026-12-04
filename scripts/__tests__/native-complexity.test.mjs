@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
   countNativeRuleMarkers,
@@ -16,6 +17,19 @@ import {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const byName = (source, file = "native/x/src/a.cpp") =>
   Object.fromEntries(functionsInCppSource(source, file).map((fn) => [fn.name, fn]));
+const tempDirs = [];
+
+function makeTempDir(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop(), { recursive: true, force: true });
+  }
+});
 
 describe("isNativeSourceFile", () => {
   it("accepts non-test C/C++ sources and headers under native/*", () => {
@@ -38,6 +52,9 @@ describe("isNativeSourceFile", () => {
     expect(isNativeSourceFile("native/instruments/drumx/Tests/RenderTest.cpp")).toBe(false);
     expect(isNativeSourceFile("native/core/Unittests/Foo.cpp")).toBe(false);
     expect(isNativeSourceFile("native/core/Build-Release/gen.cpp")).toBe(false);
+    // CHN2-10: files whose basename starts with `build` must NOT be excluded as build directories.
+    expect(isNativeSourceFile("native/core/src/BuildGraph.cpp")).toBe(true);
+    expect(isNativeSourceFile("native/node-editor/src/builder.h")).toBe(true);
   });
 });
 
@@ -195,6 +212,29 @@ describe("functionsInCppSource", () => {
       void indexedCall(Fn* arr, bool a, bool b) {
         arr[0](a && b);
       }
+      // CHN2-7: direct-init rvalue ref, temporary brace-init on RHS of &&, and fold expressions.
+      void directInitRvalueRef(Item x) {
+        Item&& r(std::move(x));
+        (void)r;
+      }
+      bool tempBraceAnd(bool ok) {
+        return ok && Foo{}.valid();
+      }
+      template <typename... Args>
+      bool foldRight(Args... args) {
+        return (args && ...);
+      }
+      template <typename... Args>
+      bool foldLeft(Args... args) {
+        return (... && args);
+      }
+      void forCondCall(bool ok) {
+        for (int i = 0; ok && check(i); ++i) {}
+      }
+      void genericLambdaFold() {
+        auto fn = []<typename... Args>(Args&&... args) { return (args && ...); };
+        (void)fn;
+      }
     `);
     expect(fns.rangeForAuto.complexity).toBe(2);
     expect(fns.rangeForBinding.complexity).toBe(2);
@@ -203,6 +243,19 @@ describe("functionsInCppSource", () => {
     expect(fns.localAndCast.complexity).toBe(2);
     expect(fns.constexprTemplateAnd.complexity).toBe(3);
     expect(fns.indexedCall.complexity).toBe(2);
+    expect(fns.directInitRvalueRef.complexity).toBe(1);
+    expect(fns.tempBraceAnd.complexity).toBe(2);
+    expect(fns.foldRight.complexity).toBe(2);
+    expect(fns.foldLeft.complexity).toBe(2);
+    expect(fns.forCondCall.complexity).toBe(3);
+    expect(fns.genericLambdaFold.complexity).toBe(2);
+
+    // CHN2-7: real repo check — StoryDrafts.cpp:107 has `field == "render_mode" && QStringList{...}.contains(...)`.
+    const sdSrc = readFileSync(join(root, "native/storyboard/src/StoryDrafts.cpp"), "utf8");
+    const sdFns = byName(sdSrc, "native/storyboard/src/StoryDrafts.cpp");
+    expect(sdFns.patchShot).toBeDefined();
+    // 1 base + 29 decisions (10 if + 2 for + 8 || + 9 && including line 107 before QStringList{...}) = 30
+    expect(sdFns.patchShot.complexity).toBe(30);
   });
 
   it("includes constructor member-initializer decisions in CC (CHN-17)", () => {
@@ -221,7 +274,7 @@ describe("functionsInCppSource", () => {
     expect(pcmFns["PcmStream::PcmStream"].complexity).toBe(2);
   });
 
-  it("handles constructor function-try-blocks with brace member initializers (CHN-18)", () => {
+  it("handles constructor function-try-blocks with brace and pack-expanded member initializers (CHN-18, CHN2-8)", () => {
     const fns = byName(`
       struct X {
         int x;
@@ -231,12 +284,24 @@ describe("functionsInCppSource", () => {
         X(int a) try : x{a > 0 ? a : 0} {
           if (x) ++x;
         } catch (...) {}
+        template <typename... B>
+        X(bool flag) try : B{}... {
+          if (flag) throw 1;
+        } catch (...) {}
+        template <typename... B>
+        X(bool flag, int a) try : B{}..., x{flag ? a : 0} {
+          if (flag) throw 1;
+        } catch (...) {}
       };
     `);
     // 1 + if + catch = 3
     expect(fns.X.complexity).toBe(3);
     // 1 + ?: + if + catch = 4
     expect(fns["X#2"].complexity).toBe(4);
+    // 1 + if + catch = 3
+    expect(fns["X#3"].complexity).toBe(3);
+    // 1 + ?: + if + catch = 4
+    expect(fns["X#4"].complexity).toBe(4);
   });
 
   it("skips balanced template arguments in return types when locating declarators (CHN-19)", () => {
@@ -272,7 +337,7 @@ describe("functionsInCppSource", () => {
     expect(Object.keys(tsFns)).toEqual(["lock", "unlock", "MutexLocker", "~MutexLocker"]);
   });
 
-  it("skips trailing and leading C++20 requires clauses including requires-expressions (CHN-21)", () => {
+  it("skips trailing and leading C++20 requires clauses including ref-qualifiers, alternative tokens, and nested requires-expressions (CHN-21, CHN2-9)", () => {
     const fns = byName(`
       template <typename T>
       int withRequiresExpr(T v) requires requires(T a) { a.x(); } {
@@ -289,11 +354,54 @@ describe("functionsInCppSource", () => {
         if (v.x()) return 1;
         return 0;
       }
+      struct S {
+        template <typename T>
+        void refQualified() && requires (sizeof(T) > 0) {
+          if (sizeof(T) > 4) return;
+        }
+        template <typename T>
+        requires MyConcept<T>
+        void bothClauses() && requires (sizeof(T) > 0) {
+          if (sizeof(T) > 4) return;
+        }
+      };
+      template <typename T>
+      int trailingAltTokens(T v) requires MyConcept<T> and requires(T a) { a.x(); } {
+        if (v.x() || v.y()) return 1;
+        return 0;
+      }
+      template <typename T>
+      requires MyConcept<T> and not requires(T a) { a.x(); }
+      int leadingAltTokens(T v) {
+        return v ? 1 : 0;
+      }
     `);
-    expect(Object.keys(fns)).toEqual(["withRequiresExpr", "withConcept", "leadingRequires"]);
+    expect(Object.keys(fns)).toEqual([
+      "withRequiresExpr",
+      "withConcept",
+      "leadingRequires",
+      "refQualified",
+      "bothClauses",
+      "trailingAltTokens",
+      "leadingAltTokens"
+    ]);
     expect(fns.withRequiresExpr.complexity).toBe(3);
     expect(fns.withConcept.complexity).toBe(2);
     expect(fns.leadingRequires.complexity).toBe(2);
+    expect(fns.refQualified.complexity).toBe(2);
+    expect(fns.bothClauses.complexity).toBe(2);
+    expect(fns.trailingAltTokens.complexity).toBe(3);
+    expect(fns.leadingAltTokens.complexity).toBe(2);
+  });
+
+  it("handles repeated `> (` comparisons in linear time without quadratic lambda-scan blowup (CHN2-11)", () => {
+    const repeats = Array.from({ length: 8000 }, () => "  sum += (a > (b + 1));").join("\n");
+    const src = `int manyComparisons(int a, int b) {\n  int sum = 0;\n${repeats}\n  return sum;\n}\n`;
+    const started = performance.now();
+    const fns = byName(src);
+    const elapsedMs = performance.now() - started;
+    expect(fns.manyComparisons.complexity).toBe(1);
+    expect(elapsedMs).toBeLessThan(250);
   });
 
   it("preserves operator<, operator<=, operator<<, operator<<=, and operator<=> names (CHN-22)", () => {
@@ -356,7 +464,7 @@ describe("nonBlankCppLines, countNativeRuleMarkers, and package discovery", () =
     expect(nonBlankCppLines(scb)).toBeGreaterThanOrEqual(330);
   });
 
-  it("discovers real native packages in sorted order and excludes capitalized Tests/ dirs (CHN-23)", () => {
+  it("discovers real native packages in sorted order, includes BuildGraph.cpp, and excludes Tests/ and Build* dirs (CHN-23, CHN2-10)", () => {
     const pkgs = listNativePackages(root);
     expect(pkgs).toContain("core");
     expect(pkgs).toContain("net");
@@ -365,5 +473,16 @@ describe("nonBlankCppLines, countNativeRuleMarkers, and package discovery", () =
     expect(nativePackageSourceFiles("core", root).length).toBeGreaterThanOrEqual(4);
     const instrFiles = nativePackageSourceFiles("instruments", root);
     expect(instrFiles.filter((f) => /\/tests?\//i.test(f))).toEqual([]);
+
+    const fakeRepo = makeTempDir("native-walk-");
+    mkdirSync(join(fakeRepo, "native/sample/src"), { recursive: true });
+    mkdirSync(join(fakeRepo, "native/sample/build-debug"), { recursive: true });
+    mkdirSync(join(fakeRepo, "native/sample/drumx/Tests"), { recursive: true });
+    writeFileSync(join(fakeRepo, "native/sample/src/BuildGraph.cpp"), "int buildGraph() { return 1; }\n");
+    writeFileSync(join(fakeRepo, "native/sample/build-debug/gen.cpp"), "int gen() { return 0; }\n");
+    writeFileSync(join(fakeRepo, "native/sample/drumx/Tests/RenderTest.cpp"), "int test() { return 0; }\n");
+
+    const found = nativePackageSourceFiles("sample", fakeRepo);
+    expect(found).toEqual([join(fakeRepo, "native/sample/src/BuildGraph.cpp")]);
   });
 });

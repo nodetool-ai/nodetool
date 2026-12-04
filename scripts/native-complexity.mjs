@@ -22,10 +22,8 @@ export const NATIVE_CPP_EXTENSIONS = new Set([
   ".hxx"
 ]);
 
-const EXCLUDED_NATIVE_DIR =
-  /(?:^|\/)(?:build[^/]*|_deps|third_party|vendor|node_modules|tests?|unittests?|bench|benchmarks|spikes?|examples?|demo|tools|generated|test_app)\//i;
 const EXCLUDED_NATIVE_FILE =
-  /(?:^|\/)(?:tst_[^/]+|test_[^/]+|[^/]+_tests?)\.[^/]+$/;
+  /^(?:tst_[^/]+|test_[^/]+|[^/]+_tests?)\.[^/]+$/;
 const SKIP_DIR_NAMES = new Set([
   "_deps",
   "third_party",
@@ -94,7 +92,9 @@ const POST_PARAM_KEYWORDS = new Set([
   "Q_DECL_NOEXCEPT"
 ]);
 const OPERATOR_WORD_TARGETS = new Set(["new", "delete", "co_await"]);
-const REQUIRES_EXPR_PRECEDERS = new Set(["requires", "&&", "||", "=", "!", "(", ","]);
+const REQUIRES_EXPR_PRECEDERS = new Set(["requires", "&&", "||", "and", "or", "not", "=", "!", "(", ","]);
+const CONSTRAINT_CONNECTORS = new Set(["&&", "||", "and", "or"]);
+const CONSTRAINT_UNARY = new Set(["!", "not"]);
 const RVALUE_REF_PREV_KEYWORDS = new Set([
   "auto",
   "const",
@@ -114,24 +114,66 @@ const RVALUE_REF_PREV_KEYWORDS = new Set([
   "float",
   "double"
 ]);
-const NON_EXPR_AFTER_ANDAND = new Set([")", ">", ",", ";", "]", "}", "{", "...", "="]);
-const TYPE_DECL_PREFIX_KEYWORDS = new Set(["const", "volatile", "typename", "struct", "class", "enum", "union"]);
+const NON_EXPR_AFTER_ANDAND = new Set([")", ">", ",", ";", "]", "}", "{", "="]);
+const TYPE_DECL_PREFIX_KEYWORDS = new Set([
+  "const",
+  "volatile",
+  "constexpr",
+  "constinit",
+  "static",
+  "thread_local",
+  "typename",
+  "struct",
+  "class",
+  "enum",
+  "union"
+]);
+const NON_TYPE_VALUE_KEYWORDS = new Set([
+  "true",
+  "false",
+  "nullptr",
+  "this",
+  "return",
+  "co_await",
+  "co_yield",
+  "throw",
+  "sizeof",
+  "alignof",
+  "noexcept",
+  "new",
+  "delete",
+  "and",
+  "or",
+  "not"
+]);
+const COND_DECL_KEYWORDS = new Set(["if", "while", "for", "switch"]);
 
 function extOf(path) {
   const dot = path.lastIndexOf(".");
   return dot >= 0 ? path.slice(dot) : "";
 }
 
+function isExcludedNativeDirName(name) {
+  const lower = name.toLowerCase();
+  return name.startsWith(".") || lower.startsWith("build") || SKIP_DIR_NAMES.has(lower);
+}
+
 /** True when a repo-relative path belongs to non-test C/C++ native source. */
 export function isNativeSourceFile(relPath) {
-  const normalized = relPath.split(sep).join("/");
+  const normalized = relPath.split(sep).join("/").replace(/^\.\//, "");
   if (!normalized.startsWith("native/")) {
     return false;
   }
-  if (!NATIVE_CPP_EXTENSIONS.has(extOf(normalized))) {
+  const segments = normalized.split("/");
+  const fileName = segments.at(-1) ?? "";
+  if (!fileName || fileName.startsWith(".") || !NATIVE_CPP_EXTENSIONS.has(extOf(fileName))) {
     return false;
   }
-  if (EXCLUDED_NATIVE_DIR.test(normalized) || EXCLUDED_NATIVE_FILE.test(normalized)) {
+  const dirSegments = segments.slice(1, -1);
+  if (dirSegments.some((seg) => isExcludedNativeDirName(seg))) {
+    return false;
+  }
+  if (EXCLUDED_NATIVE_FILE.test(fileName)) {
     return false;
   }
   return true;
@@ -146,13 +188,14 @@ export function nativePackageSourceFiles(name, root) {
   const files = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const lower = entry.name.toLowerCase();
-      if (entry.name.startsWith(".") || lower.startsWith("build") || SKIP_DIR_NAMES.has(lower)) {
+      if (entry.name.startsWith(".")) {
         continue;
       }
       const abs = join(dir, entry.name);
       if (entry.isDirectory()) {
-        walk(abs);
+        if (!isExcludedNativeDirName(entry.name)) {
+          walk(abs);
+        }
       } else {
         const rel = relative(root, abs).split(sep).join("/");
         if (isNativeSourceFile(rel)) {
@@ -173,7 +216,7 @@ export function listNativePackages(root) {
     return [];
   }
   return readdirSync(nativeDir, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "cmake")
+    .filter((entry) => entry.isDirectory() && entry.name !== "cmake" && !isExcludedNativeDirName(entry.name))
     .map((entry) => entry.name)
     .filter((name) => nativePackageSourceFiles(name, root).length > 0)
     .sort();
@@ -748,47 +791,9 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
       } else {
         break;
       }
-      // Also skip top-level requires-clause after `template <...>`: `requires (...)`, `requires requires(...) { ... }`, or `requires Concept<T>`.
+      // Also skip top-level requires-clause after `template <...>`: `requires (...)`, `requires requires(...) { ... }`, or `requires C<T> and requires(...) { ... }`.
       if (tokens[i]?.value === "requires") {
-        i += 1;
-        while (i < braceIdx) {
-          if (tokens[i].value === "requires") {
-            i += 1;
-            if (tokens[i]?.value === "(") {
-              i = skipBalanced(tokens, i, "(", ")");
-            }
-            if (tokens[i]?.value === "{") {
-              i = skipBalanced(tokens, i, "{", "}");
-            }
-            if (tokens[i]?.value === "&&" || tokens[i]?.value === "||") {
-              i += 1;
-              continue;
-            }
-            break;
-          }
-          if (tokens[i].value === "(") {
-            i = skipBalanced(tokens, i, "(", ")");
-            if (tokens[i]?.value !== "&&" && tokens[i]?.value !== "||") break;
-            i += 1;
-            continue;
-          }
-          if (tokens[i].value === "<") {
-            const nextIdx = skipTemplateArgs(tokens, i, braceIdx);
-            if (nextIdx > i) {
-              i = nextIdx;
-              if (tokens[i]?.value !== "&&" && tokens[i]?.value !== "||" && tokens[i]?.value !== "::") break;
-              continue;
-            }
-          }
-          if (tokens[i].value === "&&" || tokens[i].value === "||") {
-            i += 1;
-            continue;
-          }
-          if (tokens[i + 1]?.value === "(" || tokens[i]?.value === "template" || tokens[i]?.value === "namespace") {
-            break;
-          }
-          i += 1;
-        }
+        i = skipRequiresClause(tokens, i, braceIdx);
       }
       continue;
     }
@@ -1024,10 +1029,71 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
   };
 }
 
+/** Skip a C++20 `requires <constraint-logical-or-expression>` clause starting at `reqIdx`. */
+function skipRequiresClause(tokens, reqIdx, limitIdx) {
+  if (tokens[reqIdx]?.value !== "requires") return reqIdx;
+  let i = reqIdx + 1;
+  while (i < limitIdx) {
+    while (i < limitIdx && CONSTRAINT_UNARY.has(tokens[i].value)) {
+      i += 1;
+    }
+    if (i >= limitIdx) break;
+
+    const tok = tokens[i];
+    if (tok.value === "requires") {
+      // Nested requires-expression: `requires [(params)] { ... }`
+      i += 1;
+      if (i < limitIdx && tokens[i].value === "(") {
+        i = skipBalanced(tokens, i, "(", ")");
+      }
+      if (i < limitIdx && tokens[i].value === "{") {
+        i = skipBalanced(tokens, i, "{", "}");
+      }
+    } else if (tok.value === "(") {
+      i = skipBalanced(tokens, i, "(", ")");
+    } else if (tok.kind === "ident" || tok.value === "::" || tok.kind === "number") {
+      if (tok.value === "::") i += 1;
+      while (i < limitIdx) {
+        if (tokens[i].value === "template" && tokens[i - 1]?.value === "::") {
+          i += 1;
+          continue;
+        }
+        if (tokens[i].kind === "ident" || tokens[i].kind === "number") {
+          i += 1;
+          if (i < limitIdx && tokens[i].value === "<") {
+            const afterTpl = skipTemplateArgs(tokens, i, limitIdx);
+            if (afterTpl > i) {
+              i = afterTpl;
+            }
+          }
+          if (i < limitIdx && tokens[i].value === "::") {
+            i += 1;
+            continue;
+          }
+        }
+        break;
+      }
+    } else {
+      break;
+    }
+
+    if (i < limitIdx && CONSTRAINT_CONNECTORS.has(tokens[i].value)) {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
 /** Determine whether a `{` at `braceIdx` in a constructor initializer list is a member-init rather than body. */
 function isCtorInitializerBrace(tokens, braceIdx) {
   const closeIdx = matchingClose(tokens, braceIdx, "{", "}");
-  const next = tokens[closeIdx + 1];
+  let nextIdx = closeIdx + 1;
+  if (tokens[nextIdx]?.value === "...") {
+    nextIdx += 1;
+  }
+  const next = tokens[nextIdx];
   return Boolean(next && (next.value === "," || next.value === "{" || next.value === "try"));
 }
 
@@ -1038,14 +1104,68 @@ function isConstraintRequiresBrace(tokens, startIdx, braceIdx) {
   if (prev.value === "requires") {
     return true;
   }
-  if (prev.value === ")") {
-    const openParen = matchingOpen(tokens, braceIdx - 1, "(", ")", startIdx);
-    if (openParen > startIdx && tokens[openParen - 1]?.value === "requires") {
-      const beforeReq = tokens[openParen - 2]?.value;
-      if (REQUIRES_EXPR_PRECEDERS.has(beforeReq)) {
-        return true;
+  if (prev.value !== ")") {
+    return false;
+  }
+  const openParen = matchingOpen(tokens, braceIdx - 1, "(", ")", startIdx);
+  if (openParen <= startIdx || tokens[openParen - 1]?.value !== "requires") {
+    return false;
+  }
+  const reqIdx = openParen - 1;
+  const beforeReq = tokens[reqIdx - 1]?.value;
+  if (!REQUIRES_EXPR_PRECEDERS.has(beforeReq)) {
+    return false;
+  }
+
+  // Distinguish a nested requires-expression (inside a requires-clause or after `=`)
+  // from a function's own trailing requires-clause after a ref-qualifier (`void f() && requires (cond) {`).
+  let i = startIdx;
+  while (i < reqIdx) {
+    const tok = tokens[i];
+    if (tok.value === "[" && tokens[i + 1]?.value === "[") {
+      i = skipBalanced(tokens, i, "[", "]");
+      continue;
+    }
+    if (tok.value === "extern" && tokens[i + 1]?.kind === "string") {
+      i += 2;
+      continue;
+    }
+    if (tok.value === "template" && tokens[i + 1]?.value === "<") {
+      const afterTpl = skipTemplateArgs(tokens, i + 1, tokens.length);
+      if (afterTpl > i + 1) {
+        if (reqIdx < afterTpl) return true;
+        i = afterTpl;
+        if (tokens[i]?.value === "requires") {
+          if (i === reqIdx) return false;
+          const afterReq = skipRequiresClause(tokens, i, tokens.length);
+          if (braceIdx < afterReq) return true;
+          i = afterReq;
+        }
+        continue;
       }
     }
+    if (tok.value === "=") {
+      return true;
+    }
+    if (tok.value === "requires") {
+      const afterReq = skipRequiresClause(tokens, i, tokens.length);
+      if (braceIdx < afterReq) return true;
+      i = afterReq;
+      continue;
+    }
+    if (tok.value === "(") {
+      i = skipBalanced(tokens, i, "(", ")");
+      continue;
+    }
+    if (tok.value === "[") {
+      i = skipBalanced(tokens, i, "[", "]");
+      continue;
+    }
+    if (tok.value === "{") {
+      i = skipBalanced(tokens, i, "{", "}");
+      continue;
+    }
+    i += 1;
   }
   return false;
 }
@@ -1066,81 +1186,209 @@ function isRangeForParen(tokens, openIdx, limitIdx) {
   return false;
 }
 
-function isLambdaParamParen(tokens, openIdx, minIdx) {
-  let bracketClose = openIdx - 1;
-  if (bracketClose >= minIdx && (tokens[bracketClose].value === ">" || tokens[bracketClose].value === ">>")) {
-    const tplOpen = walkBackTemplateArgs(tokens, bracketClose, minIdx);
-    if (tplOpen < 0) return false;
-    bracketClose = tplOpen - 1;
-  }
-  if (bracketClose < minIdx || tokens[bracketClose].value !== "]") {
-    return false;
-  }
-  const bracketOpen = matchingOpen(tokens, bracketClose, "[", "]", minIdx);
-  if (bracketOpen < 0) return false;
-  const beforeBracket = tokens[bracketOpen - 1];
-  // `arr[i](...)` and `fn()[0](...)` have an identifier, `)`, or `]` immediately before `[`.
-  if (beforeBracket && (beforeBracket.kind === "ident" || beforeBracket.value === ")" || beforeBracket.value === "]")) {
-    return false;
-  }
-  return true;
-}
-
-function isPrecededByTypeQualifier(tokens, idx, minIdx) {
-  let q = idx - 1;
-  while (q >= minIdx) {
-    const val = tokens[q].value;
-    if (val === ">" || val === ">>") {
-      const open = walkBackTemplateArgs(tokens, q, minIdx);
-      if (open < 0) return false;
-      q = open - 1;
+/**
+ * Collect the token indices of all lambda parameter-list `(` tokens inside
+ * `(startIdx, endIdx)` in a single linear forward pass, covering both `[...](`
+ * and C++20 generic `[...]<...>(`, avoiding O(n^2) backward scans on `> (`.
+ */
+function collectLambdaParamOpens(tokens, startIdx, endIdx) {
+  const opens = new Set();
+  const bracketStack = [];
+  for (let i = startIdx + 1; i < endIdx; i += 1) {
+    const val = tokens[i].value;
+    if (val === "[") {
+      bracketStack.push(i);
       continue;
     }
-    if (tokens[q].kind === "ident") {
-      if (TYPE_DECL_PREFIX_KEYWORDS.has(val)) return true;
-      if (q > minIdx && tokens[q - 1].value === "::") {
-        q -= 2;
+    if (val === "]") {
+      const openBracket = bracketStack.pop();
+      if (openBracket === undefined) continue;
+      const beforeBracket = tokens[openBracket - 1];
+      // `arr[i](...)` and `fn()[0](...)` have an identifier, `)`, or `]` immediately before `[`.
+      if (beforeBracket && (beforeBracket.kind === "ident" || beforeBracket.value === ")" || beforeBracket.value === "]")) {
         continue;
       }
-      if (q > minIdx && TYPE_DECL_PREFIX_KEYWORDS.has(tokens[q - 1].value)) {
-        return true;
+      const next = tokens[i + 1];
+      if (!next) continue;
+      if (next.value === "(") {
+        opens.add(i + 1);
+      } else if (next.value === "<") {
+        const afterTpl = skipTemplateArgs(tokens, i + 1, endIdx);
+        if (afterTpl > i + 1 && tokens[afterTpl]?.value === "(") {
+          opens.add(afterTpl);
+        }
       }
-      return false;
     }
-    return false;
   }
-  return false;
+  return opens;
+}
+
+function analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx) {
+  let q = idx - 1;
+  if (q < minIdx) return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
+
+  let isExplicitType = false;
+
+  // Trailing cv-qualifiers: `T const&&`
+  while (q >= minIdx && (tokens[q].value === "const" || tokens[q].value === "volatile")) {
+    isExplicitType = true;
+    q -= 1;
+  }
+  if (q < minIdx) return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
+
+  const tok = tokens[q];
+  if (tok.value === ")") {
+    const open = matchingOpen(tokens, q, "(", ")", minIdx);
+    if (open > minIdx && tokens[open - 1]?.value === "decltype") {
+      return { isTypeLike: true, isExplicitType: true, beforeIdx: open - 2 };
+    }
+    return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
+  }
+
+  if (tok.value === ">" || tok.value === ">>" || tok.kind === "ident") {
+    if (tok.kind === "ident" && NON_TYPE_VALUE_KEYWORDS.has(tok.value)) {
+      return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
+    }
+    if (tok.kind === "ident" && RVALUE_REF_PREV_KEYWORDS.has(tok.value)) {
+      isExplicitType = true;
+      q -= 1;
+      while (
+        q >= minIdx &&
+        tokens[q].kind === "ident" &&
+        (RVALUE_REF_PREV_KEYWORDS.has(tokens[q].value) || TYPE_DECL_PREFIX_KEYWORDS.has(tokens[q].value))
+      ) {
+        q -= 1;
+      }
+      return { isTypeLike: true, isExplicitType: true, beforeIdx: q };
+    }
+
+    let matchedName = false;
+    while (q >= minIdx) {
+      if (tokens[q].value === ">" || tokens[q].value === ">>") {
+        const open = walkBackTemplateArgs(tokens, q, minIdx);
+        if (open < 0) return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
+        q = open - 1;
+        if (q < minIdx || tokens[q].kind !== "ident") {
+          return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
+        }
+      }
+      if (tokens[q].kind === "ident") {
+        matchedName = true;
+        q -= 1;
+        if (q >= minIdx && tokens[q].value === "template" && tokens[q - 1]?.value === "::") {
+          q -= 1;
+        }
+        if (q >= minIdx && tokens[q].value === "::") {
+          q -= 1;
+          continue;
+        }
+        break;
+      }
+      break;
+    }
+    if (!matchedName) return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
+
+    while (q >= minIdx && tokens[q].kind === "ident" && TYPE_DECL_PREFIX_KEYWORDS.has(tokens[q].value)) {
+      isExplicitType = true;
+      q -= 1;
+    }
+    return { isTypeLike: true, isExplicitType, beforeIdx: q };
+  }
+
+  return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
 }
 
 function isRvalueRefDeclarator(tokens, idx, minIdx, maxIdx, topParen) {
   const prev = tokens[idx - 1];
   const next = tokens[idx + 1];
   if (prev?.value === "operator") return true;
-  if (!next || NON_EXPR_AFTER_ANDAND.has(next.value)) return true;
-  if (prev && prev.kind === "ident" && RVALUE_REF_PREV_KEYWORDS.has(prev.value)) return true;
-  if (prev?.value === ")") {
-    const open = matchingOpen(tokens, idx - 1, "(", ")", minIdx);
-    if (open > minIdx && tokens[open - 1]?.value === "decltype") return true;
+  if (!next) return true;
+
+  // Distinguish C++17 fold expressions (`(args && ...)`, `(a && ... && b)`) from
+  // rvalue-reference parameter/type packs (`Args&&... args`, `std::tuple<Args&&...>`).
+  if (next.value === "...") {
+    const afterDots = tokens[idx + 2]?.value;
+    if (topParen && topParen.kind === "lambda-params" && !topParen.inDefaultArg) {
+      return true;
+    }
+    if (afterDots === "&&") {
+      return false;
+    }
+    const lhs = analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx);
+    if (!lhs.isTypeLike) return false;
+    if (lhs.isExplicitType) return true;
+    if (afterDots === ")") {
+      // `(args && ...)` is a unary right fold unless `(` belongs to a function type like `void(Args&&...)`.
+      const beforeTok = lhs.beforeIdx >= minIdx ? tokens[lhs.beforeIdx] : null;
+      if (beforeTok?.value === "(") {
+        const beforeParen = tokens[lhs.beforeIdx - 1];
+        if (!beforeParen || (beforeParen.kind !== "ident" && beforeParen.value !== ">" && beforeParen.value !== "*")) {
+          return false;
+        }
+        if (beforeParen.kind === "ident" && NON_TYPE_VALUE_KEYWORDS.has(beforeParen.value)) {
+          return false;
+        }
+      } else {
+        return false;
+      }
+    }
+    return true;
   }
+
+  if (NON_EXPR_AFTER_ANDAND.has(next.value)) return true;
+
+  const lhs = analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx);
+  if (!lhs.isTypeLike) return false;
+  if (lhs.isExplicitType) return true;
+
   if (topParen) {
     if (topParen.kind === "catch" || topParen.kind === "range-for-decl") return true;
     if (topParen.kind === "lambda-params" && !topParen.inDefaultArg) return true;
   }
-  if (next.kind === "ident" && idx + 2 < maxIdx && (tokens[idx + 2].value === "=" || tokens[idx + 2].value === "{")) {
-    return true;
+
+  const beforeTok = lhs.beforeIdx >= minIdx ? tokens[lhs.beforeIdx] : null;
+  const atStmtStart =
+    !topParen && (beforeTok === null || beforeTok.value === ";" || beforeTok.value === "{" || beforeTok.value === "}");
+  const atCondStart =
+    beforeTok?.value === "(" &&
+    lhs.beforeIdx > minIdx &&
+    COND_DECL_KEYWORDS.has(tokens[lhs.beforeIdx - 1]?.value);
+  const atForInitStart = atCondStart && tokens[lhs.beforeIdx - 1]?.value === "for";
+
+  if (!atStmtStart && !atCondStart) {
+    return false;
   }
+
   if (next.value === "[") {
     const closeBracket = matchingClose(tokens, idx + 1, "[", "]");
     const afterBracket = tokens[closeBracket + 1]?.value;
-    if (afterBracket === "=" || afterBracket === ":") return true;
+    return afterBracket === "=" || afterBracket === ":";
   }
-  if (isPrecededByTypeQualifier(tokens, idx, minIdx)) return true;
+
+  if (next.kind === "ident" && idx + 2 < maxIdx) {
+    const afterName = tokens[idx + 2].value;
+    if (afterName === "=") {
+      return true;
+    }
+    if (afterName === "{") {
+      const closeBrace = matchingClose(tokens, idx + 2, "{", "}");
+      const afterInit = tokens[closeBrace + 1]?.value;
+      return afterInit === ";" || afterInit === "," || (atCondStart && afterInit === ")");
+    }
+    if (afterName === "(" && (atStmtStart || atForInitStart)) {
+      const closeParen = matchingClose(tokens, idx + 2, "(", ")");
+      const afterInit = tokens[closeParen + 1]?.value;
+      return afterInit === ";" || afterInit === ",";
+    }
+  }
+
   return false;
 }
 
 function functionMcCabeComplexity(tokens, startIdx, endIdx) {
   let branches = 0;
   const parenStack = [];
+  const lambdaParamOpens = collectLambdaParamOpens(tokens, startIdx, endIdx);
   for (let i = startIdx + 1; i < endIdx; i += 1) {
     const tok = tokens[i];
     if (tok.value === "(") {
@@ -1150,7 +1398,7 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx) {
         kind = "catch";
       } else if (prev?.value === "for" && isRangeForParen(tokens, i, endIdx)) {
         kind = "range-for-decl";
-      } else if (isLambdaParamParen(tokens, i, startIdx + 1)) {
+      } else if (lambdaParamOpens.has(i)) {
         kind = "lambda-params";
       }
       parenStack.push({ kind, inDefaultArg: false });

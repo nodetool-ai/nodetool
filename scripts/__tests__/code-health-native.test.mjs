@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,8 +11,10 @@ import {
   appendNativeHistory,
   buildNativeConfigureArgs,
   detectMultiConfigName,
+  ensurePrepareArtifacts,
   exportCoverageFromProfraw,
   findCrapThresholdViolation,
+  formatCrapThresholdViolation,
   loadMergedCoverage,
   measureNativePackage,
   mergeLcovRecords,
@@ -26,6 +28,7 @@ import {
   resolveCoverageCompilers,
   resolveLlvmTools,
   selectCtestTargetsFromFileApi,
+  selectPrepareItemsForBuild,
   summaryMarkdownNative,
   validateCoverageCompiler
 } from "../code-health-native.mjs";
@@ -182,15 +185,130 @@ describe("resolveLlvmTools and configure args", () => {
       cov: { command: join(bothDir, "llvm-cov-18"), argsPrefix: [] }
     });
 
-    // Even when ONLY generic unversioned tools sit in the same dir as clang++-18, prefer llvm-*-18 over generic sibling.
+    // CHN2-5: generic-only dir beside clang++-18 checks runnable versioned PATH tools and --version major match on temp mocks.
     const genericOnlyDir = makeTempDir("llvm-generic-only-");
-    writeFileSync(join(genericOnlyDir, "llvm-profdata"), "");
-    writeFileSync(join(genericOnlyDir, "llvm-cov"), "");
+    const mockProf16 = join(genericOnlyDir, "llvm-profdata");
+    const mockCov16 = join(genericOnlyDir, "llvm-cov");
+    writeFileSync(mockProf16, "#!/bin/sh\necho 'LLVM version 16.0.6'\n");
+    writeFileSync(mockCov16, "#!/bin/sh\necho 'LLVM version 16.0.6'\n");
+    chmodSync(mockProf16, 0o755);
+    chmodSync(mockCov16, 0o755);
+
+    // 1. When llvm-*-18 is runnable on PATH, prefer it over mismatched version-16 sibling.
     expect(
-      resolveLlvmTools({ CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(genericOnlyDir, "clang++-18") }, {}, "linux")
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(genericOnlyDir, "clang++-18") },
+        {},
+        "linux",
+        null,
+        { commandExists: (cmd) => cmd === "llvm-profdata-18" || cmd === "llvm-cov-18" }
+      )
     ).toEqual({
       profdata: { command: "llvm-profdata-18", argsPrefix: [] },
       cov: { command: "llvm-cov-18", argsPrefix: [] }
+    });
+
+    // 2. When llvm-*-18 is missing on PATH, verify real executable sibling --version major match (version 18).
+    const matchingSiblingDir = makeTempDir("llvm-match-18-");
+    const mockProf18 = join(matchingSiblingDir, "llvm-profdata");
+    const mockCov18 = join(matchingSiblingDir, "llvm-cov");
+    writeFileSync(mockProf18, "#!/bin/sh\necho 'LLVM version 18.1.3'\n");
+    writeFileSync(mockCov18, "#!/bin/sh\necho 'LLVM version 18.1.3'\n");
+    chmodSync(mockProf18, 0o755);
+    chmodSync(mockCov18, 0o755);
+    expect(
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(matchingSiblingDir, "clang++-18") },
+        {},
+        "linux",
+        null,
+        { commandExists: (cmd) => cmd === mockProf18 || cmd === mockCov18 }
+      )
+    ).toEqual({
+      profdata: { command: mockProf18, argsPrefix: [] },
+      cov: { command: mockCov18, argsPrefix: [] }
+    });
+
+    // 3. When explicit env.LLVM_* matches major version 18, pick it over mismatched version-16 sibling.
+    expect(
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(genericOnlyDir, "clang++-18") },
+        { LLVM_PROFDATA: mockProf18, LLVM_COV: mockCov18 },
+        "linux",
+        null,
+        { commandExists: (cmd) => cmd === mockProf18 || cmd === mockCov18 }
+      )
+    ).toEqual({
+      profdata: { command: mockProf18, argsPrefix: [] },
+      cov: { command: mockCov18, argsPrefix: [] }
+    });
+
+    // 4. When no version-18 tool exists anywhere, fall back to runnable sibling rather than unrunnable bare llvm-*-18.
+    expect(
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(genericOnlyDir, "clang++-18") },
+        {},
+        "linux",
+        null,
+        { commandExists: (cmd) => cmd === mockProf16 || cmd === mockCov16 }
+      )
+    ).toEqual({
+      profdata: { command: mockProf16, argsPrefix: [] },
+      cov: { command: mockCov16, argsPrefix: [] }
+    });
+  });
+
+  it("derives sibling compilers on basename only, accepts AppleClang at /usr/bin/gcc, and discovers arbitrary Clang versions like clang-21 (CHN2-4)", () => {
+    // Parent directory containing `clang` must NOT be corrupted when deriving clang++ sibling.
+    expect(
+      resolveCoverageCompilers({ CC: "/opt/clang/bin/clang-18" }, "linux", { readVersion: () => null })
+    ).toEqual({
+      cCompiler: "/opt/clang/bin/clang-18",
+      cxxCompiler: "/opt/clang/bin/clang++-18"
+    });
+    expect(
+      resolveCoverageCompilers({ CXX: "/opt/clang/bin/clang++-21" }, "linux", { readVersion: () => null })
+    ).toEqual({
+      cCompiler: "/opt/clang/bin/clang-21",
+      cxxCompiler: "/opt/clang/bin/clang++-21"
+    });
+
+    // AppleClang installed at `/usr/bin/gcc` on macOS must be recognized via `--version`, not rejected by filename.
+    expect(
+      resolveCoverageCompilers({ CC: "/usr/bin/gcc", CXX: "/usr/bin/g++" }, "darwin", {
+        readVersion: () => "Apple clang version 16.0.0 (clang-1600.0.26.6)"
+      })
+    ).toEqual({
+      cCompiler: "/usr/bin/gcc",
+      cxxCompiler: "/usr/bin/g++"
+    });
+    // Real GNU GCC at `/usr/bin/gcc` must still be rejected.
+    expect(() =>
+      resolveCoverageCompilers({ CC: "/usr/bin/gcc" }, "linux", {
+        readVersion: () => "gcc (Ubuntu 13.2.0-23ubuntu4) 13.2.0"
+      })
+    ).toThrow(/LLVM coverage requires Clang/);
+
+    // Arbitrary Clang versions beyond clang-20 (e.g. clang-21 and PATH-discovered clang-42).
+    expect(
+      resolveCoverageCompilers({}, "linux", {
+        commandExists: (cmd) => cmd === "clang-21" || cmd === "clang++-21"
+      })
+    ).toEqual({
+      cCompiler: "clang-21",
+      cxxCompiler: "clang++-21"
+    });
+
+    const fakeBin = makeTempDir("clang-path-");
+    writeFileSync(join(fakeBin, "clang-42"), "");
+    writeFileSync(join(fakeBin, "clang++-42"), "");
+    expect(
+      resolveCoverageCompilers({ PATH: fakeBin }, "linux", {
+        commandExists: (cmd) => cmd === "clang-42" || cmd === "clang++-42"
+      })
+    ).toEqual({
+      cCompiler: "clang-42",
+      cxxCompiler: "clang++-42"
     });
   });
 
@@ -210,8 +328,8 @@ describe("resolveLlvmTools and configure args", () => {
     expect(parseCtestCounts("100% tests passed, 0 tests failed out of 12")).toEqual({ passed: 12, failed: 0, total: 12 });
 
     // CHN-8: reject explicitly configured non-Clang compilers cleanly.
-    expect(() => resolveCoverageCompilers({ CXX: "g++" }, "linux")).toThrow(/LLVM coverage requires Clang/);
-    expect(() => resolveCoverageCompilers({ CC: "/usr/bin/gcc-13" }, "linux")).toThrow(/LLVM coverage requires Clang/);
+    expect(() => resolveCoverageCompilers({ CXX: "g++" }, "linux", { readVersion: () => null })).toThrow(/LLVM coverage requires Clang/);
+    expect(() => resolveCoverageCompilers({ CC: "/usr/bin/gcc-13" }, "linux", { readVersion: () => null })).toThrow(/LLVM coverage requires Clang/);
     expect(() => resolveCoverageCompilers({}, "linux", { commandExists: () => false })).toThrow(/not found on PATH/);
     expect(validateCoverageCompiler({ CMAKE_CXX_COMPILER_ID: "GNU", CMAKE_CXX_COMPILER: "/usr/bin/g++" })).toMatch(/configured GNU/);
     expect(validateCoverageCompiler({ CMAKE_CXX_COMPILER_ID: "MSVC", CMAKE_CXX_COMPILER: "cl.exe" })).toMatch(/configured MSVC/);
@@ -331,6 +449,248 @@ describe("selectCtestTargetsFromFileApi", () => {
     });
     expect(preBuild.targetNames).toEqual(["gr_fixture_bundle", "libshared", "tst_unit"]);
     expect(preBuild.binaryPaths).toEqual([join(buildDir, "Debug/libshared.dylib"), join(buildDir, "Debug/tst_unit")]);
+    expect(preBuild.unresolvedGeneratedInputs).toEqual([]);
+  });
+
+  it("resolves Ninja split phony + CUSTOM_COMMAND edges and multi-config impl-<Config>.ninja rules (CHN2-1)", () => {
+    const buildDir = makeTempDir("ninja-split-");
+    const replyDir = join(buildDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(replyDir, { recursive: true });
+    writeFileSync(join(replyDir, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(replyDir, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [
+              { jsonFile: "target-sqlite.json" },
+              { jsonFile: "target-env.json" },
+              { jsonFile: "target-wrapper.json" },
+              { jsonFile: "target-process.json" },
+              { jsonFile: "target-nightly.json" }
+            ]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(replyDir, "target-sqlite.json"), JSON.stringify({ name: "gr_sqlite_tests", type: "EXECUTABLE", artifacts: [{ path: "gr_sqlite_tests" }] }));
+    writeFileSync(join(replyDir, "target-env.json"), JSON.stringify({ name: "gr_env_tests", type: "EXECUTABLE", artifacts: [{ path: "gr_env_tests" }] }));
+    writeFileSync(join(replyDir, "target-wrapper.json"), JSON.stringify({ name: "gr_sqlite_wrapper_test", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(replyDir, "target-process.json"), JSON.stringify({ name: "gr_process_test_bundle", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(replyDir, "target-nightly.json"), JSON.stringify({ name: "Nightly", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(buildDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Ninja\n");
+
+    const wrapperOut = join(buildDir, "sqlite-wrapper-test.js");
+    const processOut = join(buildDir, "process-memfs-test.js");
+    const orphanOut = join(buildDir, "orphan-fixture.js");
+    writeFileSync(
+      join(buildDir, "build.ninja"),
+      [
+        "build Nightly: phony CMakeFiles/Nightly",
+        "build CMakeFiles/Nightly | ${cmake_ninja_workdir}CMakeFiles/Nightly: CUSTOM_COMMAND",
+        "  COMMAND = ctest -D Nightly",
+        "build gr_sqlite_wrapper_test: phony CMakeFiles/gr_sqlite_wrapper_test sqlite-wrapper-test.js",
+        "build CMakeFiles/gr_sqlite_wrapper_test | ${cmake_ninja_workdir}CMakeFiles/gr_sqlite_wrapper_test: phony sqlite-wrapper-test.js",
+        "build sqlite-wrapper-test.js | ${cmake_ninja_workdir}sqlite-wrapper-test.js: CUSTOM_COMMAND",
+        `  COMMAND = esbuild sqlite-wrapper.test.mjs --outfile=${wrapperOut}`,
+        "build gr_process_test_bundle: phony CMakeFiles/gr_process_test_bundle",
+        "build CMakeFiles/gr_process_test_bundle | ${cmake_ninja_workdir}CMakeFiles/gr_process_test_bundle: CUSTOM_COMMAND",
+        `  COMMAND = node build-process-memfs.mjs "${processOut}"`,
+        "build orphan-fixture.js | ${cmake_ninja_workdir}orphan-fixture.js: CUSTOM_COMMAND",
+        `  COMMAND = node build-orphan.mjs "${orphanOut}"`
+      ].join("\n")
+    );
+
+    const selected = selectCtestTargetsFromFileApi(buildDir, {
+      tests: [
+        { name: "gr_sqlite_tests", command: [join(buildDir, "gr_sqlite_tests"), wrapperOut] },
+        { name: "gr_env_tests", command: [join(buildDir, "gr_env_tests"), processOut] }
+      ]
+    });
+    expect(selected.targetNames).toEqual([
+      "gr_env_tests",
+      "gr_process_test_bundle",
+      "gr_sqlite_tests",
+      "gr_sqlite_wrapper_test"
+    ]);
+    expect(selected.targetNames).not.toContain("Nightly");
+    expect(selected.unresolvedGeneratedInputs).toEqual([]);
+
+    // Declared CUSTOM_COMMAND output with no owning CMake target must be diagnosed explicitly.
+    const unresolved = selectCtestTargetsFromFileApi(buildDir, {
+      tests: [{ name: "gr_sqlite_tests", command: [join(buildDir, "gr_sqlite_tests"), orphanOut] }]
+    });
+    expect(unresolved.unresolvedGeneratedInputs).toEqual([orphanOut]);
+    expect(unresolved.targetNames).toEqual(["gr_sqlite_tests"]);
+
+    // Ninja Multi-Config: split edges live in CMakeFiles/impl-Debug.ninja with `$:Debug` targets.
+    const mcDir = makeTempDir("ninja-mc-");
+    const mcReply = join(mcDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(mcReply, { recursive: true });
+    mkdirSync(join(mcDir, "CMakeFiles"), { recursive: true });
+    writeFileSync(join(mcReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(mcReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          { name: "Release", targets: [] },
+          {
+            name: "Debug",
+            targets: [{ jsonFile: "target-sqlite.json" }, { jsonFile: "target-wrapper.json" }]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(mcReply, "target-sqlite.json"), JSON.stringify({ name: "gr_sqlite_tests", type: "EXECUTABLE", artifacts: [{ path: "Debug/gr_sqlite_tests" }] }));
+    writeFileSync(join(mcReply, "target-wrapper.json"), JSON.stringify({ name: "gr_sqlite_wrapper_test", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(mcDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Ninja Multi-Config\nCMAKE_CONFIGURATION_TYPES:STRING=Release;Debug\n");
+    writeFileSync(join(mcDir, "build.ninja"), "build gr_sqlite_wrapper_test: phony gr_sqlite_wrapper_test$:Debug\n");
+    writeFileSync(
+      join(mcDir, "CMakeFiles", "impl-Debug.ninja"),
+      [
+        "build gr_sqlite_wrapper_test$:Debug: phony CMakeFiles/gr_sqlite_wrapper_test-Debug sqlite-wrapper-test.js",
+        "build CMakeFiles/gr_sqlite_wrapper_test-Debug: phony sqlite-wrapper-test.js",
+        "build sqlite-wrapper-test.js: CUSTOM_COMMAND"
+      ].join("\n")
+    );
+    const mcSelected = selectCtestTargetsFromFileApi(mcDir, {
+      tests: [{ name: "gr_sqlite_tests", command: [join(mcDir, "Debug/gr_sqlite_tests"), join(mcDir, "sqlite-wrapper-test.js")] }]
+    });
+    expect(mcSelected.targetNames).toEqual(["gr_sqlite_tests", "gr_sqlite_wrapper_test"]);
+    expect(mcSelected.unresolvedGeneratedInputs).toEqual([]);
+  });
+
+  it("ignores test-output paths like node-editor --dump empty.json and resolves Xcode codemodel .rule outputs without pulling Nightly/Continuous/Experimental (CHN2-2)", () => {
+    const buildDir = makeTempDir("xcode-model-");
+    const replyDir = join(buildDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(replyDir, { recursive: true });
+    writeFileSync(join(replyDir, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(replyDir, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [
+              { jsonFile: "target-editor.json" },
+              { jsonFile: "target-gen.json" },
+              { jsonFile: "target-nightly.json" },
+              { jsonFile: "target-continuous.json" },
+              { jsonFile: "target-experimental.json" }
+            ]
+          }
+        ]
+      })
+    );
+    writeFileSync(
+      join(replyDir, "target-editor.json"),
+      JSON.stringify({ name: "nodetool-node-editor", type: "EXECUTABLE", artifacts: [{ path: "Debug/nodetool-node-editor" }] })
+    );
+    const generatedJs = join(buildDir, "sqlite-wrapper-test.js");
+    writeFileSync(
+      join(replyDir, "target-gen.json"),
+      JSON.stringify({
+        name: "gr_sqlite_wrapper_test",
+        type: "UTILITY",
+        sources: [
+          { isGenerated: true, path: join(buildDir, "CMakeFiles/gr_sqlite_wrapper_test.rule") },
+          { isGenerated: true, path: `${generatedJs}.rule` }
+        ]
+      })
+    );
+    writeFileSync(join(replyDir, "target-nightly.json"), JSON.stringify({ name: "Nightly", type: "UTILITY" }));
+    writeFileSync(join(replyDir, "target-continuous.json"), JSON.stringify({ name: "Continuous", type: "UTILITY" }));
+    writeFileSync(join(replyDir, "target-experimental.json"), JSON.stringify({ name: "Experimental", type: "UTILITY" }));
+    writeFileSync(join(buildDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Xcode\n");
+
+    // node-editor smoke test passes `--dump empty.json` output path — must NEVER pull Nightly/Continuous/Experimental.
+    const smokeOnly = selectCtestTargetsFromFileApi(buildDir, {
+      tests: [
+        {
+          name: "node_editor_smoke",
+          command: [
+            join(buildDir, "Debug/nodetool-node-editor"),
+            "--screenshot",
+            join(buildDir, "editor.png"),
+            "--dump",
+            join(buildDir, "empty.json")
+          ]
+        }
+      ]
+    });
+    expect(smokeOnly.targetNames).toEqual(["nodetool-node-editor"]);
+    expect(smokeOnly.unresolvedGeneratedInputs).toEqual([]);
+
+    // Codemodel `.rule` entry resolves `gr_sqlite_wrapper_test` even under Xcode (no build.ninja / build.make).
+    const withGenerated = selectCtestTargetsFromFileApi(buildDir, {
+      tests: [
+        {
+          name: "node_editor_smoke",
+          command: [join(buildDir, "Debug/nodetool-node-editor"), generatedJs, "--dump", join(buildDir, "empty.json")]
+        }
+      ]
+    });
+    expect(withGenerated.targetNames).toEqual(["gr_sqlite_wrapper_test", "nodetool-node-editor"]);
+    expect(withGenerated.unresolvedGeneratedInputs).toEqual([]);
+  });
+});
+
+describe("prepare selection per project (CHN2-6)", () => {
+  it("does not invoke graph-runner guest bundle or GPU catalog prepare for providers", () => {
+    const buildDir = makeTempDir("prep-providers-");
+    const guestOut = join(buildDir, "coverage-guest-bundle.js");
+    const gpuOut = join(buildDir, "coverage-gpu-catalog.json");
+    writeFileSync(
+      join(buildDir, "CMakeCache.txt"),
+      [
+        `NODETOOL_GUEST_BUNDLE:UNINITIALIZED=${guestOut}`,
+        `NODETOOL_GPU_CATALOG:UNINITIALIZED=${gpuOut}`
+      ].join("\n")
+    );
+
+    const providerCommands = [[join(buildDir, "tst_providers"), "stream"]];
+    expect(selectPrepareItemsForBuild("providers", buildDir, providerCommands)).toEqual([]);
+
+    const calls = [];
+    const executed = ensurePrepareArtifacts("providers", buildDir, root, {
+      ctestCommands: providerCommands,
+      runProcess: (cmd, args) => {
+        calls.push([cmd, ...args]);
+        return { status: 0, signal: null };
+      }
+    });
+    expect(executed).toEqual([]);
+    expect(calls).toEqual([]);
+
+    // graph-runner itself (with FILEPATH cache vars and CTest references) selects both prepare steps.
+    const grDir = makeTempDir("prep-gr-");
+    const grGuest = join(grDir, "coverage-guest-bundle.js");
+    const grGpu = join(grDir, "coverage-gpu-catalog.json");
+    writeFileSync(
+      join(grDir, "CMakeCache.txt"),
+      [
+        `NODETOOL_GUEST_BUNDLE:FILEPATH=${grGuest}`,
+        `NODETOOL_GPU_CATALOG:FILEPATH=${grGpu}`
+      ].join("\n")
+    );
+    const grItems = selectPrepareItemsForBuild("graph-runner", grDir, [
+      [join(grDir, "gr_state_tests"), grGuest],
+      [join(grDir, "gr_gpu_tests"), grGpu]
+    ]);
+    expect(grItems.map((i) => i.cacheVar)).toEqual(["NODETOOL_GUEST_BUNDLE", "NODETOOL_GPU_CATALOG"]);
+
+    // node-editor uses NODETOOL_GUEST_BUNDLE (FILEPATH) but NOT NODETOOL_GPU_CATALOG (UNINITIALIZED).
+    const neDir = makeTempDir("prep-ne-");
+    writeFileSync(
+      join(neDir, "CMakeCache.txt"),
+      [
+        `NODETOOL_GUEST_BUNDLE:FILEPATH=${join(neDir, "coverage-guest-bundle.js")}`,
+        `NODETOOL_GPU_CATALOG:UNINITIALIZED=${join(neDir, "coverage-gpu-catalog.json")}`
+      ].join("\n")
+    );
+    const neItems = selectPrepareItemsForBuild("node-editor", neDir, [[join(neDir, "node_editor_local_run_tests")]]);
+    expect(neItems.map((i) => i.cacheVar)).toEqual(["NODETOOL_GUEST_BUNDLE"]);
   });
 });
 
@@ -457,18 +817,45 @@ describe("coverage export, build plan, compile_commands, external LCOV, and CRAP
     expect(merged.has(join(fakeRepo, "native/core/Tests/lane_test.cpp"))).toBe(false);
   });
 
-  it("compares --threshold against unrounded exact CRAP score (CHN-4)", () => {
-    // CC = 19, 11 of 16 branch outcomes covered => 19^2 * (5/16)^3 + 19 = 30.016845703125 (rounds to 30.0)
+  it("isolates combined run coverage to invocation-published LCOV files while standalone report merges all shard LCOV files (CHN2-3)", () => {
+    const fakeRepo = makeTempDir("lcov-iso-");
+    const workDir = join(fakeRepo, ".work");
+    mkdirSync(join(fakeRepo, "native/core/src"), { recursive: true });
+    mkdirSync(join(workDir, "coverage"), { recursive: true });
+    const coreSrc = join(fakeRepo, "native/core/src/lane.cpp");
+    writeFileSync(coreSrc, "int lane(int x) {\n  if (x > 0) return x;\n  return 0;\n}\n");
+    // Stale unrelated `net.lcov` in workDir/coverage contains coverage for `native/core/src/lane.cpp`.
+    writeFileSync(
+      join(workDir, "coverage", "net.lcov"),
+      "SF:native/core/src/lane.cpp\nDA:1,1\nDA:2,1\nDA:3,0\nend_of_record\n"
+    );
+
+    // Combined `run --packages core` when `core.lcov` failed/was not published passes `lcovFiles: []`.
+    const runRecords = loadMergedCoverage({ workDir, lcovFiles: [], lcov: [] }, fakeRepo);
+    expect(runRecords.size).toBe(0);
+    const corePkg = measureNativePackage("core", runRecords, { workDir, complexity: "parser" }, fakeRepo);
+    expect(corePkg.coverage.lines).toBeNull();
+    expect(nativeRepoTotals([corePkg]).untested).toBe(1);
+
+    // Standalone `report` (no `lcovFiles` restriction) merges directory-wide shard `.lcov` files.
+    const reportRecords = loadMergedCoverage({ workDir, lcov: [] }, fakeRepo);
+    expect(reportRecords.has(coreSrc)).toBe(true);
+    const mergedPkg = measureNativePackage("core", reportRecords, { workDir, complexity: "parser" }, fakeRepo);
+    expect(mergedPkg.coverage.lines).toBe(66.7);
+  });
+
+  it("compares --threshold against unrounded exact CRAP score and formats exact unrounded CRAP in diagnostic (CHN-4, CHN2-12)", () => {
+    // CC = 13, 23 of 43 branch outcomes covered => 13^2 * (20/43)^3 + 13 = 30.00479203089036 (rounds to 30.0 and 30.00!)
     const fakeRepo = makeTempDir("crap-exact-");
     mkdirSync(join(fakeRepo, "native/sample/src"), { recursive: true });
     const srcFile = join(fakeRepo, "native/sample/src/fn.cpp");
-    const ifs = Array.from({ length: 18 }, (_, i) => `  if (x == ${i}) r += ${i};`).join("\n");
+    const ifs = Array.from({ length: 12 }, (_, i) => `  if (x == ${i}) r += ${i};`).join("\n");
     writeFileSync(srcFile, `int edgeCase(int x) {\n  int r = 0;\n${ifs}\n  return r;\n}\n`);
 
     const branches = new Map();
     const lineBranches = new Map();
-    for (let b = 0; b < 16; b += 1) {
-      lineBranches.set(`0,${b}`, b < 11 ? 1 : 0);
+    for (let b = 0; b < 43; b += 1) {
+      lineBranches.set(`0,${b}`, b < 23 ? 1 : 0);
     }
     branches.set(3, lineBranches);
     const records = new Map([[srcFile, { lines: new Map([[1, 1], [3, 1]]), branches }]]);
@@ -476,12 +863,16 @@ describe("coverage export, build plan, compile_commands, external LCOV, and CRAP
     const pkg = measureNativePackage("sample", records, { workDir: join(fakeRepo, ".work"), complexity: "parser" }, fakeRepo);
     expect(pkg.crap.over).toBe(1);
     expect(pkg.crap.worst[0].crap).toBe(30); // display value rounded to 1 decimal
-    expect(pkg.crap.max).toBeCloseTo(30.016845703125, 10);
+    expect(pkg.crap.max).toBeCloseTo(30.00479203089036, 10);
 
     const violation = findCrapThresholdViolation([pkg], 30);
     expect(violation).not.toBeNull();
     expect(violation.exactCrap).toBeGreaterThan(30);
     expect(findCrapThresholdViolation([pkg], 31)).toBeNull();
+
+    const msg = formatCrapThresholdViolation(violation, 30);
+    expect(msg).toContain("30.004792");
+    expect(msg).not.toContain("30.00 > 30");
   });
 });
 
