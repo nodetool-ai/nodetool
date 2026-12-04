@@ -126,7 +126,41 @@ Result<nodetool::net::Response> sendSync(nodetool::net::Client& client, nodetool
     return std::move(*slot->value);
 }
 
+nodetool::net::ClientOptions makeProbeClientOptions(std::chrono::milliseconds timeout) {
+    const auto effectiveTimeout =
+        timeout > std::chrono::milliseconds::zero() ? timeout : std::chrono::milliseconds(500);
+    nodetool::net::ClientOptions clientOpts;
+    clientOpts.maxConcurrent = 1;
+    clientOpts.useSystemProxy = false;
+    clientOpts.defaultConnectTimeout = effectiveTimeout;
+    clientOpts.defaultTimeout = effectiveTimeout;
+    clientOpts.egress = nodetool::net::EgressPolicy::loopbackOnly({"/ready"});
+    return clientOpts;
+}
+
 } // namespace
+
+// Owns one persistent loopback nodetool::net::Client for repeated /ready probes.
+// Thread affinity: owning coordinator thread only.
+struct ProbeClient::Impl {
+    explicit Impl(std::chrono::milliseconds defaultTimeout)
+        : client(makeProbeClientOptions(defaultTimeout)) {}
+
+    nodetool::net::Client client;
+};
+
+ProbeClient::ProbeClient(std::chrono::milliseconds defaultTimeout)
+    : m_impl(std::make_unique<Impl>(defaultTimeout)) {}
+
+ProbeClient::~ProbeClient() = default;
+ProbeClient::ProbeClient(ProbeClient&&) noexcept = default;
+ProbeClient& ProbeClient::operator=(ProbeClient&&) noexcept = default;
+
+bool hasServerInstanceFile(const std::filesystem::path& dataDir) {
+    if (dataDir.empty()) return false;
+    std::error_code ec;
+    return std::filesystem::is_regular_file(dataDir / "server.instance.json", ec);
+}
 
 std::optional<ServerInstanceInfo> readServerInstance(const std::filesystem::path& dataDir) {
     if (dataDir.empty()) return std::nullopt;
@@ -164,7 +198,8 @@ std::optional<ServerInstanceInfo> readServerInstance(const std::filesystem::path
 }
 
 ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<ServerInstanceInfo>& expected,
-                            std::chrono::milliseconds timeout, std::stop_token stop) {
+                            std::chrono::milliseconds timeout, std::stop_token stop,
+                            ProbeClient* reusableClient) {
     ReadyProbeResult none;
     if (baseUrl.empty() || stop.stop_requested()) return none;
 
@@ -174,13 +209,14 @@ ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<Server
     const auto effectiveTimeout =
         timeout > std::chrono::milliseconds::zero() ? timeout : std::chrono::milliseconds(500);
 
-    nodetool::net::ClientOptions clientOpts;
-    clientOpts.maxConcurrent = 1;
-    clientOpts.useSystemProxy = false;
-    clientOpts.defaultConnectTimeout = effectiveTimeout;
-    clientOpts.defaultTimeout = effectiveTimeout;
-    clientOpts.egress = nodetool::net::EgressPolicy::loopbackOnly({"/ready"});
-    nodetool::net::Client client(std::move(clientOpts));
+    std::unique_ptr<nodetool::net::Client> ephemeralClient;
+    nodetool::net::Client* client = nullptr;
+    if (reusableClient != nullptr && reusableClient->impl() != nullptr) {
+        client = &reusableClient->impl()->client;
+    } else {
+        ephemeralClient = std::make_unique<nodetool::net::Client>(makeProbeClientOptions(effectiveTimeout));
+        client = ephemeralClient.get();
+    }
 
     nodetool::net::Request req;
     req.method = "GET";
@@ -190,6 +226,7 @@ ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<Server
     req.maxResponseBytes = kMaxReadyResponseBytes;
     req.connectTimeout = effectiveTimeout;
     req.timeout = effectiveTimeout;
+    req.headers.push_back({"Connection", "close"});
 
     std::string nonce;
     if (expected && !expected->secret.empty()) {
@@ -197,7 +234,7 @@ ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<Server
         req.headers.push_back({"x-nodetool-instance-nonce", nonce});
     }
 
-    auto response = sendSync(client, std::move(req), std::move(stop));
+    auto response = sendSync(*client, std::move(req), std::move(stop));
     if (!response) return none;
 
     const auto& head = response.value().head;
@@ -230,21 +267,32 @@ ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<Server
 
 ReadyProbeResult probeLocalDataDir(const std::filesystem::path& dataDir, std::uint16_t configuredPort,
                                    std::string_view configuredBaseUrl, std::chrono::milliseconds timeout,
-                                   std::stop_token stop) {
+                                   std::stop_token stop, ProbeClient* reusableClient) {
     const auto instance = readServerInstance(dataDir);
+    std::string instanceUrl;
+    if (instance && !instance->baseUrl.empty()) {
+        instanceUrl = instance->baseUrl;
+    } else if (instance && instance->port != 0) {
+        instanceUrl = "http://127.0.0.1:" + std::to_string(instance->port);
+    }
+
     std::string candidateUrl;
     if (!configuredBaseUrl.empty()) {
         candidateUrl = std::string(configuredBaseUrl);
     } else if (configuredPort != 0) {
         candidateUrl = "http://127.0.0.1:" + std::to_string(configuredPort);
-    } else if (instance && !instance->baseUrl.empty()) {
-        candidateUrl = instance->baseUrl;
-    } else if (instance && instance->port != 0) {
-        candidateUrl = "http://127.0.0.1:" + std::to_string(instance->port);
+    } else if (!instanceUrl.empty()) {
+        candidateUrl = instanceUrl;
     } else {
         return {};
     }
-    return probeReady(candidateUrl, instance, timeout, std::move(stop));
+
+    auto result = probeReady(candidateUrl, instance, timeout, stop, reusableClient);
+    if (result.status == ReadyStatus::NoServer && !stop.stop_requested() && !instanceUrl.empty() &&
+        instanceUrl != candidateUrl) {
+        return probeReady(instanceUrl, instance, timeout, std::move(stop), reusableClient);
+    }
+    return result;
 }
 
 } // namespace nodetool::documents::local::internal

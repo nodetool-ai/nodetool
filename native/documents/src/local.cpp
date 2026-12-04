@@ -8,52 +8,17 @@
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
 
-#include <algorithm>
-#include <cstring>
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <random>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 namespace nodetool::documents::local {
 
 namespace {
-
-using Json = nlohmann::json;
-
-template<class T> Op<T> failed(Error error) {
-    Completion<T> completion;
-    auto op = completion.operation();
-    completion.complete(std::move(error));
-    return op;
-}
-
-std::string textOf(const Bytes& bytes) {
-    const auto view = bytes.view();
-    return {reinterpret_cast<const char*>(view.data()), view.size()};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
-}
-
-Bytes bytesOf(const std::string& text) {
-    std::vector<std::byte> out(text.size());
-    std::memcpy(out.data(), text.data(), text.size());
-    return Bytes(std::move(out));
-}
-
-// A row's revision, camelCase or, for a workflow row, snake_case.
-Revision revisionOf(const Json& row) {
-    Revision revision;
-    if (row.contains("updatedAt") && row["updatedAt"].is_string()) revision.updatedAt = row["updatedAt"];
-    else if (row.contains("updated_at") && row["updated_at"].is_string()) revision.updatedAt = row["updated_at"];
-    const char* versionKey = row.contains("schemaVersion") ? "schemaVersion" : "schema_version";
-    if (row.contains(versionKey) && row[versionKey].is_number_integer()) revision.schemaVersion = row[versionKey];
-    return revision;
-}
-
-template<class K> bool granted(const std::vector<K>& kinds, K kind) {
-    return std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
-}
 
 std::string newInstanceId() {
     std::random_device random;
@@ -132,63 +97,12 @@ Result<std::size_t> migrateDatabase(const LocalOptions& options) {
     }
 }
 
-// Thread-safe facade state. All mutable backend ownership state lives inside WriterOwner.
+// Thread-safe facade state. All mutable backend ownership and transition state lives inside WriterOwner.
 struct LocalDocuments::Shared {
     explicit Shared(std::shared_ptr<internal::WriterOwner> ownerPtr) : owner(std::move(ownerPtr)) {}
 
     // Shared with LocalDocuments, saver(), and writeCaller() whose ops can outlive the facade.
     std::shared_ptr<internal::WriterOwner> owner;
-
-    Op<SaveResult> save(SaveRequest request) const {
-        if (!detail::mutationIdValid(request.mutationId) || request.base.updatedAt.empty()) {
-            return failed<SaveResult>(Error{Errc::Invalid, "a save needs a 32-hex mutationId and a base revision", {}});
-        }
-        const auto currentGrants = owner->grants();
-        if (!granted(currentGrants.writeDocuments, request.kind)) {
-            return failed<SaveResult>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
-        }
-        if (request.editingInstance.empty()) {
-            request.editingInstance = owner->instanceId();
-        }
-        const auto active = owner->snapshot();
-        if (active.mode == BackendMode::Server && active.server) {
-            return active.server->save(std::move(request));
-        }
-        if (active.mode != BackendMode::Local || !active.writes) {
-            return failed<SaveResult>(active.refusal);
-        }
-
-        const Json body = Json::parse(textOf(request.body), nullptr, false);
-        if (!body.is_object()) return failed<SaveResult>(Error{Errc::Invalid, "save input is not a JSON object", {}});
-        Json input = request.kind == DocumentKind::Workflow ? Json{{"body", body}} : body;
-        input["kind"] = saveKindName(request.kind);
-        input["id"] = request.id;
-        input["baseUpdatedAt"] = request.base.updatedAt;
-        input["mutationId"] = request.mutationId;
-        input["editingInstance"] = request.editingInstance;
-        Completion<SaveResult> out;
-        auto op = out.operation();
-        detail::link(active.writes->call("save", input.dump(), Priority::Interactive), out,
-                     [](Result<Bytes> reply, Completion<SaveResult> done) {
-                         if (!reply) {
-                             done.complete(reply.error());
-                             return;
-                         }
-                         const Json row = Json::parse(textOf(reply.value()), nullptr, false);
-                         if (!row.is_object()) {
-                             done.complete(Error{Errc::Corrupt, "save reply is not a JSON object", {}});
-                             return;
-                         }
-                         SaveResult result{revisionOf(row), row.value("projectId", std::string()),
-                                           row.value("replayed", false)};
-                         if (result.revision.updatedAt.empty()) {
-                             done.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});
-                             return;
-                         }
-                         done.complete(std::move(result));
-                     });
-        return op;
-    }
 };
 
 Result<std::unique_ptr<LocalDocuments>> LocalDocuments::open(LocalOptions options, DocumentGrants grants) {
@@ -209,62 +123,22 @@ LocalDocuments::~LocalDocuments() { (void)shutdown(std::chrono::steady_clock::no
 
 std::function<Op<Bytes>(std::string, std::string, Priority)> LocalDocuments::writeCaller() const {
     return [shared = m_shared](std::string procedure, std::string input, Priority priority) {
-        const auto active = shared->owner->snapshot();
-        if (active.mode != BackendMode::Local || !active.writes) {
-            return failed<Bytes>(active.refusal);
-        }
-        return active.writes->call(std::move(procedure), std::move(input), priority);
+        return shared->owner->callWriteModule(std::move(procedure), std::move(input), priority);
     };
 }
 
 Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Priority p) {
-    const auto currentGrants = m_shared->owner->grants();
-    if (!granted(currentGrants.readDocuments, kind) && !granted(currentGrants.writeDocuments, kind)) {
-        return failed<DocumentEnvelope>(Error{Errc::NotGranted, "document grant denied", "readDocuments"});
-    }
-    const auto active = m_shared->owner->snapshot();
-    if (active.mode == BackendMode::Server && active.server) {
-        return active.server->load(kind, std::move(id), p);
-    }
-    if (active.mode != BackendMode::Local || !active.writes) {
-        return failed<DocumentEnvelope>(active.refusal);
-    }
-    Completion<DocumentEnvelope> out;
-    auto op = out.operation();
-    const Json input = {{"kind", documentKindName(kind)}, {"id", id}};
-    detail::link(active.writes->call("load", input.dump(), p), out,
-                 [kind, id](Result<Bytes> reply, Completion<DocumentEnvelope> done) {
-                     if (!reply) {
-                         done.complete(reply.error());
-                         return;
-                     }
-                     const std::string text = textOf(reply.value());
-                     const Json row = Json::parse(text, nullptr, false);
-                     if (!row.is_object()) {
-                         done.complete(Error{Errc::Corrupt, "load reply is not a JSON object", {}});
-                         return;
-                     }
-                     done.complete(DocumentEnvelope{kind, id, revisionOf(row), bytesOf(text)});
-                 });
-    return op;
+    return m_shared->owner->load(kind, std::move(id), p);
 }
 
 Op<DocumentEnvelope> LocalDocuments::create(DocumentKind kind, Bytes input) {
-    const auto active = m_shared->owner->snapshot();
-    if (active.mode == BackendMode::Server && active.server) {
-        return active.server->create(kind, std::move(input));
-    }
-    return failed<DocumentEnvelope>(Error{Errc::Unsupported, "create is not in the local backend yet", {}});
+    return m_shared->owner->create(kind, std::move(input));
 }
 
-Op<SaveResult> LocalDocuments::save(SaveRequest request) { return m_shared->save(std::move(request)); }
+Op<SaveResult> LocalDocuments::save(SaveRequest request) { return m_shared->owner->save(std::move(request)); }
 
 Op<void> LocalDocuments::remove(DocumentKind kind, std::string id) {
-    const auto active = m_shared->owner->snapshot();
-    if (active.mode == BackendMode::Server && active.server) {
-        return active.server->remove(kind, std::move(id));
-    }
-    return failed<void>(Error{Errc::Unsupported, "remove is not in the local backend yet", {}});
+    return m_shared->owner->remove(kind, std::move(id));
 }
 
 std::string_view LocalDocuments::backend() const noexcept { return m_shared->owner->backendName(); }
@@ -272,6 +146,14 @@ std::string_view LocalDocuments::backend() const noexcept { return m_shared->own
 BackendMode LocalDocuments::mode() const noexcept { return m_shared->owner->mode(); }
 
 bool LocalDocuments::holdsWriterLock() const { return m_shared->owner->holdsWriterLock(); }
+
+std::uint64_t LocalDocuments::transitionEpoch() const noexcept { return m_shared->owner->transitionEpoch(); }
+
+Result<BackendMode> LocalDocuments::reprobe(std::chrono::steady_clock::time_point deadline) {
+    return m_shared->owner->reprobe(deadline);
+}
+
+Result<BackendMode> LocalDocuments::reprobe() { return m_shared->owner->reprobe(); }
 
 std::string_view LocalDocuments::instanceId() const noexcept { return m_shared->owner->instanceId(); }
 
@@ -286,7 +168,7 @@ ShutdownStatus LocalDocuments::shutdown(std::chrono::steady_clock::time_point de
 }
 
 std::function<Op<SaveResult>(SaveRequest)> LocalDocuments::saver() const {
-    return [shared = m_shared](SaveRequest request) { return shared->save(std::move(request)); };
+    return [shared = m_shared](SaveRequest request) { return shared->owner->save(std::move(request)); };
 }
 
 } // namespace nodetool::documents::local

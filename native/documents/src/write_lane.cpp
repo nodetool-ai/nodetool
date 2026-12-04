@@ -53,14 +53,19 @@ struct WriteLane::State {
     WriterLock writerLock;
     std::atomic<bool> holdsLock{false};
     std::mutex mutex;
-    std::condition_variable changed;
+    std::condition_variable_any changed;
     std::array<std::deque<Job>, 3> queues;  // by Priority
     std::vector<Completion<WriteStats>> waitingStart;
     std::optional<Result<WriteStats>> startResult;
     std::shared_ptr<gr::ModuleCancel> canceller;  // set once loaded
     std::thread thread;
+    bool draining = false;
     bool stopping = false;
     bool finished = false;
+
+    bool hasQueuedLocked() const noexcept {
+        return std::any_of(queues.begin(), queues.end(), [](const auto& q) { return !q.empty(); });
+    }
 
     void run();
     void runJob(gr::ModuleRuntime& runtime, Job job);
@@ -110,23 +115,18 @@ void WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
 
 void WriteLane::State::run() {
     setThreadRole(ThreadRole::HostLane);
+    bool skipLoad = false;
     {
         // The write instance starts at its first call.
         std::unique_lock lock(mutex);
-        changed.wait(lock, [this] {
-            return stopping || std::any_of(queues.begin(), queues.end(), [](auto& q) { return !q.empty(); });
-        });
-    }
-    bool stoppedEarly = false;
-    {
-        std::lock_guard lock(mutex);
-        stoppedEarly = stopping;
+        changed.wait(lock, [this] { return stopping || draining || hasQueuedLocked(); });
+        skipLoad = stopping || (draining && !hasQueuedLocked());
     }
     const auto started = Clock::now();
     gr::ModuleGrants grants;
     grants.db = gr::SqliteGrant{options.database, false};
     grants.folders = options.folders;
-    auto loaded = stoppedEarly
+    auto loaded = skipLoad
                       ? gr::ModuleRuntime::Loaded(gr::ModuleLoadError{gr::ModuleLoadErrc::LoadFailed, "Documents is shutting down"})
                       : gr::ModuleRuntime::load(options.bytecode, options.manifest, grants, {options.heapBytes});
     std::unique_ptr<gr::ModuleRuntime> runtime;
@@ -146,24 +146,28 @@ void WriteLane::State::run() {
         }
         settleStart(stats);
     }
-    for (;;) {
-        Job job;
-        {
-            std::unique_lock lock(mutex);
-            changed.wait(lock, [this] {
-                return stopping || std::any_of(queues.begin(), queues.end(), [](auto& q) { return !q.empty(); });
-            });
-            if (stopping) break;
-            auto& queue = *std::find_if(queues.begin(), queues.end(), [](auto& q) { return !q.empty(); });
-            job = std::move(queue.front());
-            queue.pop_front();
+    if (!skipLoad) {
+        for (;;) {
+            Job job;
+            {
+                std::unique_lock lock(mutex);
+                changed.wait(lock, [this] { return stopping || draining || hasQueuedLocked(); });
+                if (stopping) break;
+                const auto it = std::find_if(queues.begin(), queues.end(), [](const auto& q) { return !q.empty(); });
+                if (it == queues.end()) {
+                    if (draining) break;
+                    continue;
+                }
+                job = std::move(it->front());
+                it->pop_front();
+            }
+            if (!runtime) {
+                job.completion.complete(startResult ? startResult->error()
+                                                    : Error{Errc::Internal, "write runtime failed to start", {}});
+                continue;
+            }
+            runJob(*runtime, std::move(job));
         }
-        if (!runtime) {
-            job.completion.complete(startResult ? startResult->error()
-                                                : Error{Errc::Internal, "write runtime failed to start", {}});
-            continue;
-        }
-        runJob(*runtime, std::move(job));
     }
     std::array<std::deque<Job>, 3> left;
     {
@@ -209,14 +213,19 @@ Op<Bytes> WriteLane::call(std::string procedure, std::string input, Priority pri
         completion.complete(Error{Errc::Unsupported, "the documents module has no procedure " + procedure, {}});
         return op;
     }
+    bool rejected = false;
     {
         std::lock_guard lock(m_state->mutex);
-        if (m_state->stopping) {
-            completion.complete(Error{Errc::Cancelled, "Documents is shutting down", {}});
-            return op;
+        if (m_state->stopping || m_state->draining) {
+            rejected = true;
+        } else {
+            m_state->queues[static_cast<std::size_t>(priority)].push_back(
+                {std::move(procedure), std::move(input), completion});
         }
-        m_state->queues[static_cast<std::size_t>(priority)].push_back(
-            {std::move(procedure), std::move(input), completion});
+    }
+    if (rejected) {
+        completion.complete(Error{Errc::Cancelled, "Documents is shutting down", {}});
+        return op;
     }
     m_state->changed.notify_all();
     return op;
@@ -235,14 +244,67 @@ Op<WriteStats> WriteLane::started() {
     return op;
 }
 
+void WriteLane::requestAbort() noexcept {
+    std::shared_ptr<gr::ModuleCancel> canceller;
+    {
+        std::lock_guard lock(m_state->mutex);
+        m_state->stopping = true;
+        canceller = m_state->canceller;
+    }
+    if (canceller) canceller->shutdown();
+    m_state->changed.notify_all();
+}
+
+DrainStatus WriteLane::drainAndShutdown(Clock::time_point deadline, std::stop_token stop) {
+    std::thread toJoin;
+    DrainStatus status = DrainStatus::Complete;
+    {
+        std::unique_lock lock(m_state->mutex);
+        m_state->draining = true;
+        m_state->changed.notify_all();
+        const bool drained = m_state->changed.wait_until(lock, stop, deadline, [this] { return m_state->finished; });
+        if (drained && !m_state->stopping) {
+            status = DrainStatus::Complete;
+        } else {
+            const bool cancelled = stop.stop_requested() || m_state->stopping;
+            status = cancelled ? DrainStatus::Cancelled : DrainStatus::TimedOut;
+            if (!m_state->finished) {
+                m_state->stopping = true;
+                auto canceller = m_state->canceller;
+                lock.unlock();
+                if (canceller) canceller->shutdown();
+                m_state->changed.notify_all();
+                lock.lock();
+                const auto now = Clock::now();
+                const auto abortDeadline = cancelled
+                                               ? std::max(now + std::chrono::milliseconds(500),
+                                                          std::min(deadline, now + std::chrono::seconds(2)))
+                                               : now + std::chrono::milliseconds(500);
+                (void)m_state->changed.wait_until(lock, abortDeadline, [this] { return m_state->finished; });
+            }
+        }
+        if (m_state->finished && m_state->thread.joinable()) {
+            toJoin = std::move(m_state->thread);
+        } else if (!m_state->finished && m_state->thread.joinable()) {
+            // The thread's lambda owns a shared_ptr<State>, so detaching keeps State alive until exit.
+            m_state->thread.detach();
+        }
+    }
+    if (toJoin.joinable()) toJoin.join();
+    return status;
+}
+
 ShutdownStatus WriteLane::shutdown(Clock::time_point deadline) {
     std::thread toJoin;
     bool ended = false;
     {
         std::unique_lock lock(m_state->mutex);
         m_state->stopping = true;
-        if (m_state->canceller) m_state->canceller->shutdown();
+        auto canceller = m_state->canceller;
+        lock.unlock();
+        if (canceller) canceller->shutdown();
         m_state->changed.notify_all();
+        lock.lock();
         ended = m_state->changed.wait_until(lock, deadline, [this] { return m_state->finished; });
         if (ended && m_state->thread.joinable()) {
             toJoin = std::move(m_state->thread);

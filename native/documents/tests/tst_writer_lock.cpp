@@ -7,6 +7,7 @@
 // Helper modes for cross-process tests:
 //   tst_writer_lock --hold <dir> <readyFile> <releaseFile> [instanceId]
 //   tst_writer_lock --hold-crash <dir> <readyFile> [instanceId]
+//   tst_writer_lock --hold-exit <dir> <readyFile> <triggerFile> [instanceId]
 //   tst_writer_lock --try <dir>
 #include <nodetool/documents/writer_lock.h>
 
@@ -240,6 +241,17 @@ int main(int argc, char** argv) try {
         auto lock = WriterLock::acquire(dir, inst);
         if (!lock) return 1;
         writeFile(ready, "ready");
+        std::_Exit(0);
+    }
+    if (mode == "--hold-exit" && argc >= 5) {
+        const fs::path dir = argv[2];
+        const fs::path ready = argv[3];
+        const fs::path trigger = argv[4];
+        const std::string inst = argc >= 6 ? argv[5] : "crash-delayed";
+        auto lock = WriterLock::acquire(dir, inst);
+        if (!lock) return 1;
+        writeFile(ready, "ready");
+        (void)waitForFile(trigger, std::chrono::milliseconds(15000));
         std::_Exit(0);
     }
     if (mode == "--try" && argc >= 3) {

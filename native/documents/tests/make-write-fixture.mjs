@@ -5,12 +5,28 @@
 import { mkdirSync } from "node:fs";
 import { Project, TimelineSequence, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 
-const [database, folder, userId] = process.argv.slice(2);
+const [database, folder, userId, countArg] = process.argv.slice(2);
+const count = Math.max(1, Number.parseInt(countArg ?? "1", 10) || 1);
 mkdirSync(folder, { recursive: true });
 await migrateSqliteDb(database);
 initDb(database);
 const workspace = await Workspace.create({ user_id: userId, name: "Write fixture", path: folder });
 const project = await Project.insertNew({ user_id: userId, name: "Write fixture", workspace_id: workspace.id });
-const timeline = await TimelineSequence.create({ user_id: userId, project_id: project.id, name: "Write fixture" });
+const timelines = [];
+for (let i = 0; i < count; i += 1) {
+  const name = i === 0 ? "Write fixture" : `Write fixture ${i + 1}`;
+  const tl = await TimelineSequence.create({ user_id: userId, project_id: project.id, name });
+  timelines.push({ id: tl.id, updatedAt: tl.updated_at });
+}
 await closeDb();
-console.log(JSON.stringify({ database, folder, userId, projectId: project.id, timelineId: timeline.id, updatedAt: timeline.updated_at }));
+console.log(
+  JSON.stringify({
+    database,
+    folder,
+    userId,
+    projectId: project.id,
+    timelineId: timelines[0].id,
+    updatedAt: timelines[0].updatedAt,
+    timelines,
+  }),
+);

@@ -5,17 +5,16 @@
 
 #include "write_lane.h"
 
-#include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <string>
+#include <string_view>
 
 namespace nodetool::documents::local::internal {
 
-// Snapshot of the active backend taken under WriterOwner::m_mutex so callers
-// invoke backend operations without holding the ownership mutex.
+// Snapshot of the active backend taken under WriterOwner::Core::stateMutex.
 struct ActiveBackend {
     BackendMode mode = BackendMode::Refused;
     // Shared with in-flight calls and live-handoff callers (independent lifetimes).
@@ -24,71 +23,84 @@ struct ActiveBackend {
     Error refusal;
 };
 
-// Single-writer ownership and backend-routing seam for LocalDocuments.
+// Single-writer ownership, live Local <-> Server transition coordinator, and backend-routing
+// seam for LocalDocuments.
+//
 // Enforces at most one SQLite writer per data folder:
-//   - Server mode: delegates to nodetool::documents::server over loopback, never
-//     acquiring writer.lock or opening SQLite for writes.
-//   - Local mode: acquires `<dataDir>/writer.lock` before opening WriteLane, and
-//     releases writer.lock only after WriteLane closes SQLite on shutdown/handoff.
+//   - Server mode: delegates to nodetool::documents::server over loopback, never acquiring
+//     writer.lock or opening SQLite for writes.
+//   - Local mode: acquires `<dataDir>/writer.lock` before opening WriteLane, and releases
+//     writer.lock only after WriteLane drains/closes SQLite on handoff or shutdown.
 //   - Refused mode: rejects writes with a structured Error without opening SQLite.
 //
-// Designed as the ownership transition seam for live Local <-> Server handoff:
-// releaseActive(), switchToServer(), and switchToLocal() tear down the active
-// backend before activating the replacement.
+// Live transitions (reprobe, automatic poll, reactive server-loss failover, switchToServer,
+// switchToLocal) execute strictly sequentially on one dedicated coordinator thread owned by
+// Core:
+//   - Local -> Server: raises transition barrier (non-blocking deferred queue for new ops),
+//     flushes and settles all accepted local saves through SQLite commit + phase-3 completion,
+//     closes SQLite and releases writer.lock, opens loopback ServerDocuments, then drains the
+//     barrier queue in FIFO order.
+//   - Server -> Local: raises transition barrier, settles/stops in-flight server ops (moving
+//     ambiguous mid-flight saves/loads to a priority replay queue with the exact same
+//     mutationId), confirms server is down, acquires writer.lock with bounded stop-cancellable
+//     retry (returning structured Errc::Busy if held), opens WriteLane, then replays ambiguous
+//     ops before draining the barrier queue.
 //
-// Thread-safe: m_mutex guards m_mode, m_writes, m_server, m_refusal, m_grants,
-// and m_shuttingDown. m_modeAtomic mirrors m_mode for lock-free noexcept queries.
-// m_options, m_dataDir, and m_instanceId are immutable after construction.
+// Thread-safe: Core::stateMutex guards mutable mode, active backends, barrier/replay queues,
+// command queue, grants, and shutdown flags. Core::shutdownMutex serializes shutdown().
+// Core::modeAtomic and Core::epochAtomic allow lock-free noexcept queries.
+// Destructor guarantees shutdown() completes so the coordinator thread and active backend are
+// stopped and joined with no reference cycles.
 class WriterOwner {
 public:
     static Result<std::shared_ptr<WriterOwner>> open(LocalOptions options, DocumentGrants grants,
                                                      std::string instanceId);
 
-    // Compatibility constructor for callers passing an already-opened WriteLane.
+    // Compatibility constructor for callers passing an already-opened WriteLane without a dataDir.
     static std::shared_ptr<WriterOwner> fromExisting(std::shared_ptr<WriteLane> writes, Error refusal,
                                                      DocumentGrants grants, std::string instanceId);
 
-    WriterOwner(LocalOptions options, std::filesystem::path dataDir, std::string instanceId, DocumentGrants grants,
-                BackendMode mode, std::shared_ptr<WriteLane> writes, std::shared_ptr<Documents> server, Error refusal);
-    ~WriterOwner() = default;
+    struct Core;
+    explicit WriterOwner(std::shared_ptr<Core> core);
+    ~WriterOwner();
     WriterOwner(const WriterOwner&) = delete;
     WriterOwner& operator=(const WriterOwner&) = delete;
 
+    // Document operations with live transition barrier gating and Server -> Local replay.
+    Op<DocumentEnvelope> load(DocumentKind kind, std::string id, Priority p);
+    Op<DocumentEnvelope> create(DocumentKind kind, Bytes input);
+    Op<SaveResult> save(SaveRequest request);
+    Op<void> remove(DocumentKind kind, std::string id);
+    Op<Bytes> callWriteModule(std::string procedure, std::string input, Priority priority);
+
     ActiveBackend snapshot() const;
-    BackendMode mode() const noexcept { return m_modeAtomic.load(std::memory_order_acquire); }
+    BackendMode mode() const noexcept;
     std::string_view backendName() const noexcept {
         return mode() == BackendMode::Server ? "server" : "local";
     }
     bool holdsWriterLock() const;
-    const std::string& instanceId() const noexcept { return m_instanceId; }
+    std::uint64_t transitionEpoch() const noexcept;
+    const std::string& instanceId() const noexcept;
     DocumentGrants grants() const;
     void setProject(std::string projectId);
 
-    // Shuts down whichever backend is currently active (closing SQLite and releasing
-    // writer.lock if Local) and transitions to Refused with `nextRefusal`.
-    ShutdownStatus releaseActive(std::chrono::steady_clock::time_point deadline, Error nextRefusal);
+    // Serialized probe + live ownership transition.
+    Result<BackendMode> reprobe(std::chrono::steady_clock::time_point deadline);
+    Result<BackendMode> reprobe();
 
-    // Explicit ownership transitions (seam for live handoff).
+    // Explicit ownership transitions routed through the serialized coordinator.
     Result<void> switchToServer(std::string baseUrl, std::string expectedInstance,
                                 std::chrono::steady_clock::time_point deadline);
     Result<void> switchToLocal(std::chrono::steady_clock::time_point deadline);
 
+    // Shuts down whichever backend is active and transitions to Refused with `nextRefusal`.
+    ShutdownStatus releaseActive(std::chrono::steady_clock::time_point deadline, Error nextRefusal);
+
     ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 
 private:
-    const LocalOptions m_options;
-    const std::filesystem::path m_dataDir;
-    const std::string m_instanceId;
-
-    mutable std::mutex m_mutex;
-    std::atomic<BackendMode> m_modeAtomic{BackendMode::Refused};
-    BackendMode m_mode = BackendMode::Refused;  // guarded by m_mutex
-    // Shared with snapshot() callers whose operations can outlive a backend switch.
-    std::shared_ptr<WriteLane> m_writes;        // guarded by m_mutex
-    std::shared_ptr<Documents> m_server;        // guarded by m_mutex
-    Error m_refusal;                            // guarded by m_mutex
-    DocumentGrants m_grants;                    // guarded by m_mutex
-    bool m_shuttingDown = false;                // guarded by m_mutex
+    // Shared with the coordinator thread and in-flight server continuations (independent lifetimes).
+    std::shared_ptr<Core> m_core;
 };
 
 } // namespace nodetool::documents::local::internal

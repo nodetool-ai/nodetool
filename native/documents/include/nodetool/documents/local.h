@@ -53,10 +53,20 @@ struct LocalOptions {
     std::string localServerBaseUrl;
     // Optional bearer token used when routing requests to the local server.
     std::string serverToken;
-    // Timeout for the loopback /ready probe during open().
+    // Timeout for the loopback /ready probe during open() and live transitions.
     std::chrono::milliseconds probeTimeout{500};
     // Enforce single-writer ownership via `<dataDir>/writer.lock` and loopback server routing.
     bool requireSingleWriter = true;
+    // Automatic background probe interval for live Local <-> Server ownership transitions.
+    // Set to 0ms to disable background polling (reprobe() and reactive server-loss failover still run).
+    std::chrono::milliseconds pollInterval{1000};
+    // Default deadline budget for draining pending writes and settling a live ownership transition.
+    std::chrono::milliseconds transitionTimeout{5000};
+    // Bounded retry window when acquiring writer.lock during a Server -> Local transition.
+    std::chrono::milliseconds lockRetryTimeout{1000};
+    // Optional notification invoked outside internal locks whenever BackendMode changes.
+    // Must not call shutdown() or reprobe() synchronously on the same LocalDocuments instance.
+    std::function<void(BackendMode)> onModeChanged;
 };
 
 // Immutable snapshot from write guest startup.
@@ -107,6 +117,14 @@ public:
     std::string_view backend() const noexcept override;
     BackendMode mode() const noexcept;
     bool holdsWriterLock() const;
+    // Monotonic generation incremented on every live backend ownership transition.
+    std::uint64_t transitionEpoch() const noexcept;
+    // Probes `<dataDir>/server.instance.json` and loopback `/ready`, executing a serialized
+    // live Local <-> Server transition if folder ownership changed. Flushes and settles
+    // in-flight local autosaves before releasing writer.lock (Local -> Server), or settles
+    // and replays ambiguous server requests onto local SQLite (Server -> Local).
+    Result<BackendMode> reprobe(std::chrono::steady_clock::time_point deadline);
+    Result<BackendMode> reprobe();
     std::string_view instanceId() const noexcept override;
     DocumentGrants grants() const override;
     void setProject(std::string projectId) override;
