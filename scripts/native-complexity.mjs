@@ -147,6 +147,60 @@ const NON_TYPE_VALUE_KEYWORDS = new Set([
   "not"
 ]);
 const COND_DECL_KEYWORDS = new Set(["if", "while", "for", "switch"]);
+const LAMBDA_PRECEDING_KEYWORDS = new Set([
+  "return",
+  "co_return",
+  "co_yield",
+  "throw",
+  "case",
+  "else",
+  "do",
+  "and",
+  "or",
+  "not"
+]);
+const NON_DECL_STMT_KEYWORDS = new Set([
+  "if",
+  "else",
+  "for",
+  "while",
+  "do",
+  "switch",
+  "case",
+  "default",
+  "return",
+  "throw",
+  "break",
+  "continue",
+  "goto",
+  "try",
+  "catch",
+  "co_return",
+  "co_yield",
+  "co_await",
+  "using",
+  "typedef",
+  "namespace",
+  "delete",
+  "new",
+  "sizeof",
+  "alignof",
+  "static_assert",
+  "and",
+  "or",
+  "not",
+  "true",
+  "false",
+  "nullptr",
+  "this"
+]);
+const LOCAL_DECL_PREFIX_KEYWORDS = new Set([
+  ...TYPE_DECL_PREFIX_KEYWORDS,
+  "inline",
+  "mutable",
+  "register",
+  "extern"
+]);
 
 function extOf(path) {
   const dot = path.lastIndexOf(".");
@@ -1025,7 +1079,9 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
     line: tokens[nameStart].line,
     hasCtorInit,
     ctorInitIdx,
-    isFunctionTry
+    isFunctionTry,
+    paramOpen,
+    paramClose
   };
 }
 
@@ -1144,6 +1200,35 @@ function isConstraintRequiresBrace(tokens, startIdx, braceIdx) {
         continue;
       }
     }
+    if (tok.value === "operator") {
+      // Skip operator target (`operator=`, `operator==`, `operator()`, `operator[]`, etc.)
+      // so `=` in `A& operator=(T&&) && requires (...) {` is never treated as a variable initializer.
+      i += 1;
+      if (i < reqIdx) {
+        if (tokens[i].value === "(" && tokens[i + 1]?.value === ")") {
+          i += 2;
+        } else if (tokens[i].value === "[" && tokens[i + 1]?.value === "]") {
+          i += 2;
+        } else if (tokens[i].kind === "string" && tokens[i + 1]?.kind === "ident") {
+          i += 2;
+        } else if (OPERATOR_WORD_TARGETS.has(tokens[i].value)) {
+          i += 1;
+          if (tokens[i]?.value === "[" && tokens[i + 1]?.value === "]") i += 2;
+        } else {
+          while (i < reqIdx && tokens[i].value !== "(" && tokens[i].value !== ";") {
+            if (tokens[i].value === "<" && tokens[i - 1]?.value !== "operator") {
+              const afterTpl = skipTemplateArgs(tokens, i, reqIdx);
+              if (afterTpl > i) {
+                i = afterTpl;
+                continue;
+              }
+            }
+            i += 1;
+          }
+        }
+      }
+      continue;
+    }
     if (tok.value === "=") {
       return true;
     }
@@ -1187,11 +1272,85 @@ function isRangeForParen(tokens, openIdx, limitIdx) {
 }
 
 /**
+ * Precompute matching `<...>` closing indices (pointing one past `>` or `>>`)
+ * across `(startIdx, endIdx)` in a single linear pass, invalidating unmatched
+ * `<` at `(`, `[`, `{`, `;`, and unmatched closers so repeated `<` comparisons
+ * never trigger quadratic rescans.
+ */
+function computeTemplateCloses(tokens, startIdx, endIdx) {
+  const closes = new Map();
+  const scopeStack = [{ kind: "root", angles: [] }];
+
+  for (let i = startIdx + 1; i < endIdx; i += 1) {
+    const val = tokens[i].value;
+    if (val === "(" || val === "[") {
+      scopeStack.push({ kind: val, angles: [] });
+      continue;
+    }
+    if (val === ")") {
+      if (scopeStack.at(-1).kind === "(") {
+        scopeStack.pop();
+      } else {
+        scopeStack.at(-1).angles.length = 0;
+      }
+      continue;
+    }
+    if (val === "]") {
+      if (scopeStack.at(-1).kind === "[") {
+        scopeStack.pop();
+      } else {
+        scopeStack.at(-1).angles.length = 0;
+      }
+      continue;
+    }
+    if (val === "{") {
+      scopeStack.at(-1).angles.length = 0;
+      scopeStack.push({ kind: "{", angles: [] });
+      continue;
+    }
+    if (val === "}") {
+      if (scopeStack.at(-1).kind === "{") {
+        scopeStack.pop();
+      } else {
+        scopeStack.at(-1).angles.length = 0;
+      }
+      continue;
+    }
+    if (val === ";") {
+      scopeStack.at(-1).angles.length = 0;
+      continue;
+    }
+    if (val === "<") {
+      scopeStack.at(-1).angles.push(i);
+      continue;
+    }
+    if (val === ">") {
+      const angles = scopeStack.at(-1).angles;
+      if (angles.length > 0) {
+        closes.set(angles.pop(), i + 1);
+      }
+      continue;
+    }
+    if (val === ">>") {
+      const angles = scopeStack.at(-1).angles;
+      if (angles.length > 0) {
+        closes.set(angles.pop(), i + 1);
+        if (angles.length > 0) {
+          closes.set(angles.pop(), i + 1);
+        }
+      }
+    }
+  }
+
+  return closes;
+}
+
+/**
  * Collect the token indices of all lambda parameter-list `(` tokens inside
  * `(startIdx, endIdx)` in a single linear forward pass, covering both `[...](`
- * and C++20 generic `[...]<...>(`, avoiding O(n^2) backward scans on `> (`.
+ * and C++20 generic `[...]<...>(`, excluding literal/identifier/group subscripts.
  */
-function collectLambdaParamOpens(tokens, startIdx, endIdx) {
+function collectLambdaParamOpens(tokens, startIdx, endIdx, templateCloses) {
   const opens = new Set();
   const bracketStack = [];
   for (let i = startIdx + 1; i < endIdx; i += 1) {
@@ -1204,8 +1363,16 @@ function collectLambdaParamOpens(tokens, startIdx, endIdx) {
       const openBracket = bracketStack.pop();
       if (openBracket === undefined) continue;
       const beforeBracket = tokens[openBracket - 1];
-      // `arr[i](...)` and `fn()[0](...)` have an identifier, `)`, or `]` immediately before `[`.
-      if (beforeBracket && (beforeBracket.kind === "ident" || beforeBracket.value === ")" || beforeBracket.value === "]")) {
+      // Exclude subscript expressions: `arr[i]`, `"abc"[i]`, `'a'[i]`, `0[ptr]`, `fn()[0]`, `m[0][1]`.
+      if (
+        beforeBracket &&
+        ((beforeBracket.kind === "ident" && !LAMBDA_PRECEDING_KEYWORDS.has(beforeBracket.value)) ||
+          beforeBracket.kind === "string" ||
+          beforeBracket.kind === "char" ||
+          beforeBracket.kind === "number" ||
+          beforeBracket.value === ")" ||
+          beforeBracket.value === "]")
+      ) {
         continue;
       }
       const next = tokens[i + 1];
@@ -1213,8 +1380,8 @@ function collectLambdaParamOpens(tokens, startIdx, endIdx) {
       if (next.value === "(") {
         opens.add(i + 1);
       } else if (next.value === "<") {
-        const afterTpl = skipTemplateArgs(tokens, i + 1, endIdx);
-        if (afterTpl > i + 1 && tokens[afterTpl]?.value === "(") {
+        const afterTpl = templateCloses.get(i + 1);
+        if (afterTpl !== undefined && tokens[afterTpl]?.value === "(") {
           opens.add(afterTpl);
         }
       }
@@ -1223,14 +1390,304 @@ function collectLambdaParamOpens(tokens, startIdx, endIdx) {
   return opens;
 }
 
-function analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx) {
+/** Extract parameter identifier names from a `( ... )` parameter list (function, lambda, or catch). */
+function extractParamNames(tokens, openIdx, closeIdx) {
+  const names = [];
+  if (openIdx < 0 || closeIdx <= openIdx + 1) return names;
+
+  let segStart = openIdx + 1;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  let angleDepth = 0;
+
+  const processSegment = (start, end) => {
+    let s = start;
+    while (s < end && tokens[s].value === "[" && tokens[s + 1]?.value === "[") {
+      s = skipBalanced(tokens, s, "[", "]");
+    }
+    if (s >= end) return;
+
+    // Truncate before any top-level `=` default argument.
+    let dParen = 0;
+    let dBracket = 0;
+    let dBrace = 0;
+    let dAngle = 0;
+    let e = end;
+    for (let k = s; k < end; k += 1) {
+      const v = tokens[k].value;
+      if (v === "(") dParen += 1;
+      else if (v === ")") dParen = Math.max(0, dParen - 1);
+      else if (v === "[") dBracket += 1;
+      else if (v === "]") dBracket = Math.max(0, dBracket - 1);
+      else if (v === "{") dBrace += 1;
+      else if (v === "}") dBrace = Math.max(0, dBrace - 1);
+      else if (dParen === 0 && dBracket === 0 && dBrace === 0) {
+        if (v === "<") dAngle += 1;
+        else if (v === ">") dAngle = Math.max(0, dAngle - 1);
+        else if (v === ">>") dAngle = Math.max(0, dAngle - 2);
+        else if (v === "=" && dAngle === 0) {
+          e = k;
+          break;
+        }
+      }
+    }
+    if (s >= e) return;
+
+    // Function-pointer parameter: `Ret (*cb)(Args...)` or `Ret (Cls::*cb)(Args...)`
+    for (let k = s; k < e; k += 1) {
+      if (tokens[k].value === "(") {
+        const innerClose = matchingClose(tokens, k, "(", ")");
+        if (innerClose < e && tokens[innerClose + 1]?.value === "(") {
+          const innerLast = tokens[innerClose - 1];
+          const innerPrev = tokens[innerClose - 2];
+          if (innerLast?.kind === "ident" && innerPrev?.value === "*") {
+            names.push(innerLast.value);
+            return;
+          }
+        }
+        break;
+      }
+    }
+
+    // Strip trailing array bounds `[...]`
+    while (e > s && tokens[e - 1].value === "]") {
+      const openBr = matchingOpen(tokens, e - 1, "[", "]", s);
+      if (openBr < s) break;
+      e = openBr;
+    }
+    if (e - s < 2) return;
+
+    const last = tokens[e - 1];
+    if (
+      last.kind !== "ident" ||
+      RVALUE_REF_PREV_KEYWORDS.has(last.value) ||
+      LOCAL_DECL_PREFIX_KEYWORDS.has(last.value) ||
+      NON_TYPE_VALUE_KEYWORDS.has(last.value) ||
+      CONTROL_KEYWORDS.has(last.value)
+    ) {
+      return;
+    }
+
+    const prev = tokens[e - 2];
+    if (prev.value === "::") return;
+    if (prev.value === "const" || prev.value === "volatile") {
+      let q = e - 2;
+      while (q >= s && (tokens[q].value === "const" || tokens[q].value === "volatile")) {
+        q -= 1;
+      }
+      if (q < s || LOCAL_DECL_PREFIX_KEYWORDS.has(tokens[q].value)) return;
+    } else if (LOCAL_DECL_PREFIX_KEYWORDS.has(prev.value)) {
+      return;
+    }
+
+    names.push(last.value);
+  };
+
+  for (let i = openIdx + 1; i < closeIdx; i += 1) {
+    const v = tokens[i].value;
+    if (v === "(") parenDepth += 1;
+    else if (v === ")") parenDepth = Math.max(0, parenDepth - 1);
+    else if (v === "[") bracketDepth += 1;
+    else if (v === "]") bracketDepth = Math.max(0, bracketDepth - 1);
+    else if (v === "{") braceDepth += 1;
+    else if (v === "}") braceDepth = Math.max(0, braceDepth - 1);
+    else if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+      if (v === "<") angleDepth += 1;
+      else if (v === ">") angleDepth = Math.max(0, angleDepth - 1);
+      else if (v === ">>") angleDepth = Math.max(0, angleDepth - 2);
+      else if (v === "," && angleDepth === 0) {
+        processSegment(segStart, i);
+        segStart = i + 1;
+      }
+    }
+  }
+  processSegment(segStart, closeIdx);
+  return names;
+}
+
+/** Extract local variable names from a statement-start or condition-start declaration. */
+function extractLocalDeclNames(tokens, stmtStart, limitIdx, isKnownValueName, templateCloses) {
+  let i = stmtStart;
+  while (i < limitIdx && tokens[i].value === "[" && tokens[i + 1]?.value === "[") {
+    i = skipBalanced(tokens, i, "[", "]");
+  }
+  if (i >= limitIdx) return [];
+
+  if (tokens[i].kind === "ident" && NON_DECL_STMT_KEYWORDS.has(tokens[i].value)) {
+    return [];
+  }
+
+  let sawTypeSpecifier = false;
+  while (i < limitIdx && tokens[i].kind === "ident" && LOCAL_DECL_PREFIX_KEYWORDS.has(tokens[i].value)) {
+    sawTypeSpecifier = true;
+    i += 1;
+  }
+  if (i >= limitIdx) return [];
+
+  // Base type: `decltype(...)`, builtin type keywords, or qualified type name.
+  if (tokens[i].value === "decltype" && tokens[i + 1]?.value === "(") {
+    i = skipBalanced(tokens, i + 1, "(", ")");
+  } else if (tokens[i].kind === "ident" && RVALUE_REF_PREV_KEYWORDS.has(tokens[i].value)) {
+    sawTypeSpecifier = true;
+    while (
+      i < limitIdx &&
+      tokens[i].kind === "ident" &&
+      (RVALUE_REF_PREV_KEYWORDS.has(tokens[i].value) || LOCAL_DECL_PREFIX_KEYWORDS.has(tokens[i].value))
+    ) {
+      i += 1;
+    }
+  } else if (tokens[i].kind === "ident" || tokens[i].value === "::") {
+    let qualified = false;
+    if (tokens[i].value === "::") {
+      qualified = true;
+      i += 1;
+    }
+    if (i >= limitIdx || tokens[i].kind !== "ident") return [];
+    const firstIdent = tokens[i].value;
+    let hasTemplate = false;
+    while (i < limitIdx) {
+      if (tokens[i].value === "template" && tokens[i - 1]?.value === "::") {
+        i += 1;
+      }
+      if (i >= limitIdx || tokens[i].kind !== "ident") return [];
+      i += 1;
+      if (i < limitIdx && tokens[i].value === "<") {
+        const afterTpl = templateCloses.get(i);
+        if (afterTpl === undefined) return [];
+        hasTemplate = true;
+        i = afterTpl;
+      }
+      if (i < limitIdx && tokens[i].value === "::") {
+        qualified = true;
+        i += 1;
+        continue;
+      }
+      break;
+    }
+    if (!sawTypeSpecifier && !qualified && !hasTemplate && isKnownValueName(firstIdent)) {
+      return [];
+    }
+  } else {
+    return [];
+  }
+
+  while (i < limitIdx && (tokens[i].value === "const" || tokens[i].value === "volatile")) {
+    i += 1;
+  }
+
+  const names = [];
+  while (i < limitIdx) {
+    while (
+      i < limitIdx &&
+      (tokens[i].value === "*" ||
+        tokens[i].value === "&" ||
+        tokens[i].value === "&&" ||
+        tokens[i].value === "const" ||
+        tokens[i].value === "volatile" ||
+        tokens[i].value === "...")
+    ) {
+      i += 1;
+    }
+    if (i >= limitIdx) break;
+
+    // Structured binding: `auto [k, v] = ...` or `auto&& [k, v] : ...`
+    if (tokens[i].value === "[") {
+      const closeBr = matchingClose(tokens, i, "[", "]");
+      const afterBr = tokens[closeBr + 1]?.value;
+      if (afterBr === "=" || afterBr === ":" || afterBr === "{" || afterBr === "(") {
+        for (let k = i + 1; k < closeBr; k += 1) {
+          if (tokens[k].kind === "ident") names.push(tokens[k].value);
+        }
+      }
+      break;
+    }
+
+    // Function-pointer declarator: `void (*fp)(...) = ...`
+    if (tokens[i].value === "(") {
+      const closeP = matchingClose(tokens, i, "(", ")");
+      if (closeP < limitIdx && tokens[closeP - 1]?.kind === "ident" && tokens[closeP - 2]?.value === "*") {
+        names.push(tokens[closeP - 1].value);
+        i = closeP + 1;
+      } else {
+        break;
+      }
+    } else if (
+      tokens[i].kind === "ident" &&
+      !NON_DECL_STMT_KEYWORDS.has(tokens[i].value) &&
+      !RVALUE_REF_PREV_KEYWORDS.has(tokens[i].value) &&
+      !LOCAL_DECL_PREFIX_KEYWORDS.has(tokens[i].value)
+    ) {
+      const varName = tokens[i].value;
+      let j = i + 1;
+      while (j < limitIdx && tokens[j].value === "[") {
+        j = skipBalanced(tokens, j, "[", "]");
+      }
+      const after = tokens[j]?.value;
+      if (after === "=" || after === ";" || after === "," || after === "{" || after === "(" || after === ":") {
+        names.push(varName);
+        i = j;
+      } else {
+        break;
+      }
+    } else {
+      break;
+    }
+
+    let depth = 0;
+    while (i < limitIdx) {
+      const v = tokens[i].value;
+      if (v === "(" || v === "[" || v === "{") depth += 1;
+      else if (v === ")" || v === "]" || v === "}") {
+        if (depth === 0) break;
+        depth -= 1;
+      } else if (depth === 0 && (v === ";" || v === ":" || v === ",")) {
+        break;
+      }
+      i += 1;
+    }
+    if (tokens[i]?.value === ",") {
+      i += 1;
+      continue;
+    }
+    break;
+  }
+
+  return names;
+}
+
+function isFunctionPointerDeclaratorParen(tokens, closeParenIdx, minIdx) {
+  if (tokens[closeParenIdx]?.value !== ")") return false;
+  const openParen = matchingOpen(tokens, closeParenIdx, "(", ")", minIdx);
+  if (openParen < minIdx) return false;
+  let depth = 0;
+  for (let i = openParen + 1; i < closeParenIdx; i += 1) {
+    const val = tokens[i].value;
+    if (val === "(" || val === "[" || val === "{") depth += 1;
+    else if (val === ")" || val === "]" || val === "}") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && val === "*") return true;
+  }
+  return false;
+}
+
+function analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx, isKnownValueName = null) {
   let q = idx - 1;
   if (q < minIdx) return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
 
+  // Known parameter or local variable immediately before `&&` is a value expression, never a type name.
+  if (
+    isKnownValueName &&
+    tokens[q].kind === "ident" &&
+    tokens[q - 1]?.value !== "::" &&
+    isKnownValueName(tokens[q].value)
+  ) {
+    return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
+  }
+
   let isExplicitType = false;
 
-  // Trailing cv-qualifiers: `T const&&`
-  while (q >= minIdx && (tokens[q].value === "const" || tokens[q].value === "volatile")) {
+  // Trailing pointer declarators and cv-qualifiers: `int*&&`, `T const&&`, `const T* volatile&&`
+  while (q >= minIdx && (tokens[q].value === "*" || tokens[q].value === "const" || tokens[q].value === "volatile")) {
     isExplicitType = true;
     q -= 1;
   }
@@ -1298,7 +1755,7 @@ function analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx) {
   return { isTypeLike: false, isExplicitType: false, beforeIdx: q };
 }
 
-function isRvalueRefDeclarator(tokens, idx, minIdx, maxIdx, topParen) {
+function isRvalueRefDeclarator(tokens, idx, minIdx, maxIdx, topParen, isKnownValueName = null) {
   const prev = tokens[idx - 1];
   const next = tokens[idx + 1];
   if (prev?.value === "operator") return true;
@@ -1314,15 +1771,20 @@ function isRvalueRefDeclarator(tokens, idx, minIdx, maxIdx, topParen) {
     if (afterDots === "&&") {
       return false;
     }
-    const lhs = analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx);
+    const lhs = analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx, isKnownValueName);
     if (!lhs.isTypeLike) return false;
     if (lhs.isExplicitType) return true;
     if (afterDots === ")") {
-      // `(args && ...)` is a unary right fold unless `(` belongs to a function type like `void(Args&&...)`.
+      // `(args && ...)` is a unary right fold unless `(` belongs to a function type
+      // like `void(Args&&...)` or a function-pointer declarator `void (*f)(Args&&...)`,
+      // NEVER binary `*` (`return 2 * (args && ...);`).
       const beforeTok = lhs.beforeIdx >= minIdx ? tokens[lhs.beforeIdx] : null;
       if (beforeTok?.value === "(") {
         const beforeParen = tokens[lhs.beforeIdx - 1];
-        if (!beforeParen || (beforeParen.kind !== "ident" && beforeParen.value !== ">" && beforeParen.value !== "*")) {
+        if (!beforeParen) return false;
+        const isFnPtrParen =
+          beforeParen.value === ")" && isFunctionPointerDeclaratorParen(tokens, lhs.beforeIdx - 1, minIdx);
+        if (beforeParen.kind !== "ident" && beforeParen.value !== ">" && !isFnPtrParen) {
           return false;
         }
         if (beforeParen.kind === "ident" && NON_TYPE_VALUE_KEYWORDS.has(beforeParen.value)) {
@@ -1337,7 +1799,7 @@ function isRvalueRefDeclarator(tokens, idx, minIdx, maxIdx, topParen) {
 
   if (NON_EXPR_AFTER_ANDAND.has(next.value)) return true;
 
-  const lhs = analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx);
+  const lhs = analyzeLhsTypeBeforeAndAnd(tokens, idx, minIdx, isKnownValueName);
   if (!lhs.isTypeLike) return false;
   if (lhs.isExplicitType) return true;
 
@@ -1346,9 +1808,10 @@ function isRvalueRefDeclarator(tokens, idx, minIdx, maxIdx, topParen) {
     if (topParen.kind === "lambda-params" && !topParen.inDefaultArg) return true;
   }
 
+  const inParen = Boolean(topParen && topParen.kind !== "block");
   const beforeTok = lhs.beforeIdx >= minIdx ? tokens[lhs.beforeIdx] : null;
   const atStmtStart =
-    !topParen && (beforeTok === null || beforeTok.value === ";" || beforeTok.value === "{" || beforeTok.value === "}");
+    !inParen && (beforeTok === null || beforeTok.value === ";" || beforeTok.value === "{" || beforeTok.value === "}");
   const atCondStart =
     beforeTok?.value === "(" &&
     lhs.beforeIdx > minIdx &&
@@ -1385,30 +1848,98 @@ function isRvalueRefDeclarator(tokens, idx, minIdx, maxIdx, topParen) {
   return false;
 }
 
-function functionMcCabeComplexity(tokens, startIdx, endIdx) {
+function functionMcCabeComplexity(tokens, startIdx, endIdx, initialValueNames = []) {
   let branches = 0;
   const parenStack = [];
-  const lambdaParamOpens = collectLambdaParamOpens(tokens, startIdx, endIdx);
+  const templateCloses = computeTemplateCloses(tokens, startIdx, endIdx);
+  const lambdaParamOpens = collectLambdaParamOpens(tokens, startIdx, endIdx, templateCloses);
+
+  const valueNameScopes = [new Set(initialValueNames)];
+  let pendingScopeNames = [];
+  let atStatementStart = true;
+
+  const isKnownValueName = (name) => {
+    for (let s = valueNameScopes.length - 1; s >= 0; s -= 1) {
+      if (valueNameScopes[s].has(name)) return true;
+    }
+    return pendingScopeNames.includes(name);
+  };
+
   for (let i = startIdx + 1; i < endIdx; i += 1) {
     const tok = tokens[i];
+    const topParen = parenStack.at(-1);
+    const inParen = Boolean(topParen && topParen.kind !== "block");
+
+    if (tok.value === "{") {
+      parenStack.push({ kind: "block", inDefaultArg: false });
+      valueNameScopes.push(new Set(pendingScopeNames));
+      pendingScopeNames = [];
+      atStatementStart = true;
+      continue;
+    }
+    if (tok.value === "}") {
+      if (parenStack.at(-1)?.kind === "block") {
+        parenStack.pop();
+      }
+      if (valueNameScopes.length > 1) {
+        valueNameScopes.pop();
+      }
+      pendingScopeNames = [];
+      atStatementStart = true;
+      continue;
+    }
     if (tok.value === "(") {
       const prev = tokens[i - 1];
       let kind = "expr";
       if (prev?.value === "catch") {
         kind = "catch";
+        const closeP = matchingClose(tokens, i, "(", ")");
+        pendingScopeNames.push(...extractParamNames(tokens, i, Math.min(closeP, endIdx)));
       } else if (prev?.value === "for" && isRangeForParen(tokens, i, endIdx)) {
         kind = "range-for-decl";
+        const closeP = matchingClose(tokens, i, "(", ")");
+        pendingScopeNames.push(
+          ...extractLocalDeclNames(tokens, i + 1, Math.min(closeP, endIdx), isKnownValueName, templateCloses)
+        );
       } else if (lambdaParamOpens.has(i)) {
         kind = "lambda-params";
+        const closeP = matchingClose(tokens, i, "(", ")");
+        pendingScopeNames.push(...extractParamNames(tokens, i, Math.min(closeP, endIdx)));
+      } else if (prev && COND_DECL_KEYWORDS.has(prev.value)) {
+        const closeP = matchingClose(tokens, i, "(", ")");
+        pendingScopeNames.push(
+          ...extractLocalDeclNames(tokens, i + 1, Math.min(closeP, endIdx), isKnownValueName, templateCloses)
+        );
       }
       parenStack.push({ kind, inDefaultArg: false });
+      atStatementStart = false;
       continue;
     }
     if (tok.value === ")") {
-      parenStack.pop();
+      if (parenStack.length > 0 && parenStack.at(-1).kind !== "block") {
+        parenStack.pop();
+      }
+      atStatementStart = false;
       continue;
     }
-    const topParen = parenStack.at(-1);
+
+    if (atStatementStart && !inParen && tok.value !== ";") {
+      const declared = extractLocalDeclNames(tokens, i, endIdx, isKnownValueName, templateCloses);
+      if (declared.length > 0) {
+        const currentScope = valueNameScopes.at(-1);
+        for (const name of declared) currentScope.add(name);
+      }
+      atStatementStart = false;
+    }
+
+    if (tok.value === ";") {
+      if (!inParen) {
+        atStatementStart = true;
+        pendingScopeNames = [];
+      }
+      continue;
+    }
+
     if (topParen) {
       if (topParen.kind === "range-for-decl" && tok.value === ":") {
         topParen.kind = "expr";
@@ -1424,7 +1955,7 @@ function functionMcCabeComplexity(tokens, startIdx, endIdx) {
     } else if (tok.value === "?" || tok.value === "||") {
       branches += 1;
     } else if (tok.value === "&&") {
-      if (!isRvalueRefDeclarator(tokens, i, startIdx + 1, endIdx, topParen)) {
+      if (!isRvalueRefDeclarator(tokens, i, startIdx + 1, endIdx, topParen, isKnownValueName)) {
         branches += 1;
       }
     }
@@ -1497,7 +2028,7 @@ export function functionsInCppSource(source, relFile, absFile = relFile) {
             absFile,
             line: popped.line,
             endLine,
-            complexity: functionMcCabeComplexity(tokens, popped.countStartIdx, finalEndIdx)
+            complexity: functionMcCabeComplexity(tokens, popped.countStartIdx, finalEndIdx, popped.paramNames)
           });
           scopeStack.at(-1).stmtStart = i + 1;
         } else if (scopeStack.at(-1).kind !== "function" && scopeStack.at(-1).kind !== "block") {
@@ -1548,7 +2079,8 @@ export function functionsInCppSource(source, relFile, absFile = relFile) {
           name: header.name,
           line: header.line,
           isFunctionTry: header.isFunctionTry,
-          countStartIdx: header.ctorInitIdx >= 0 ? header.ctorInitIdx : i
+          countStartIdx: header.ctorInitIdx >= 0 ? header.ctorInitIdx : i,
+          paramNames: extractParamNames(tokens, header.paramOpen, header.paramClose)
         });
         continue;
       }

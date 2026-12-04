@@ -235,6 +235,49 @@ describe("functionsInCppSource", () => {
         auto fn = []<typename... Args>(Args&&... args) { return (args && ...); };
         (void)fn;
       }
+      // CHN3-9: known parameter / local variable names before && must count as logical AND, while Item&& r(...) stays CC 1.
+      void paramGuardAnd(bool ok) {
+        ok && flush();
+      }
+      void localGuardAnd() {
+        bool ok = ready();
+        ok && flush();
+      }
+      void scopedShadowAnd(Item x) {
+        {
+          bool Item = ready();
+          Item && flush();
+        }
+        {
+          Item&& r(std::move(x));
+          (void)r;
+        }
+      }
+      // CHN3-10: pointer-to-rvalue-ref declarator and rvalue-ref inside lambda passed to a call.
+      void ptrRvalueRef() {
+        int*&& p = nullptr;
+        (void)p;
+      }
+      void lambdaInCallRvalueRef() {
+        sink([&] { T&& r = get(); (void)r; });
+      }
+      void lambdaInCallLogicalAnd(bool a, bool b) {
+        sink([&] { return a && b; });
+      }
+      // CHN3-11: binary * (args && ...) is a fold expression (CC 2), while void (*f)(Args&&...) stays CC 1.
+      template <typename... Args>
+      int mulFoldParam(Args... args) {
+        return 2 * (args && ...);
+      }
+      template <typename... Args>
+      int mulFoldUnbound() {
+        return 2 * (xs && ...);
+      }
+      template <typename... Args>
+      void fnPtrPackDecl() {
+        void (*f)(Args&&...) = nullptr;
+        (void)f;
+      }
     `);
     expect(fns.rangeForAuto.complexity).toBe(2);
     expect(fns.rangeForBinding.complexity).toBe(2);
@@ -249,6 +292,15 @@ describe("functionsInCppSource", () => {
     expect(fns.foldLeft.complexity).toBe(2);
     expect(fns.forCondCall.complexity).toBe(3);
     expect(fns.genericLambdaFold.complexity).toBe(2);
+    expect(fns.paramGuardAnd.complexity).toBe(2);
+    expect(fns.localGuardAnd.complexity).toBe(2);
+    expect(fns.scopedShadowAnd.complexity).toBe(2);
+    expect(fns.ptrRvalueRef.complexity).toBe(1);
+    expect(fns.lambdaInCallRvalueRef.complexity).toBe(1);
+    expect(fns.lambdaInCallLogicalAnd.complexity).toBe(2);
+    expect(fns.mulFoldParam.complexity).toBe(2);
+    expect(fns.mulFoldUnbound.complexity).toBe(2);
+    expect(fns.fnPtrPackDecl.complexity).toBe(1);
 
     // CHN2-7: real repo check — StoryDrafts.cpp:107 has `field == "render_mode" && QStringList{...}.contains(...)`.
     const sdSrc = readFileSync(join(root, "native/storyboard/src/StoryDrafts.cpp"), "utf8");
@@ -364,6 +416,11 @@ describe("functionsInCppSource", () => {
         void bothClauses() && requires (sizeof(T) > 0) {
           if (sizeof(T) > 4) return;
         }
+        // CHN3-12: operator= with ref-qualifier and trailing requires (...) must not trigger = initializer skip.
+        template <typename T>
+        S& operator=(T&&) && requires (sizeof(T) > 0) {
+          return *this;
+        }
       };
       template <typename T>
       int trailingAltTokens(T v) requires MyConcept<T> and requires(T a) { a.x(); } {
@@ -382,6 +439,7 @@ describe("functionsInCppSource", () => {
       "leadingRequires",
       "refQualified",
       "bothClauses",
+      "operator=",
       "trailingAltTokens",
       "leadingAltTokens"
     ]);
@@ -390,11 +448,12 @@ describe("functionsInCppSource", () => {
     expect(fns.leadingRequires.complexity).toBe(2);
     expect(fns.refQualified.complexity).toBe(2);
     expect(fns.bothClauses.complexity).toBe(2);
+    expect(fns["operator="].complexity).toBe(1);
     expect(fns.trailingAltTokens.complexity).toBe(3);
     expect(fns.leadingAltTokens.complexity).toBe(2);
   });
 
-  it("handles repeated `> (` comparisons in linear time without quadratic lambda-scan blowup (CHN2-11)", () => {
+  it("handles repeated `> (` and `\"abc\"[i] < 65` comparisons in linear time without quadratic lambda-scan blowup (CHN2-11, CHN3-13)", () => {
     const repeats = Array.from({ length: 8000 }, () => "  sum += (a > (b + 1));").join("\n");
     const src = `int manyComparisons(int a, int b) {\n  int sum = 0;\n${repeats}\n  return sum;\n}\n`;
     const started = performance.now();
@@ -402,6 +461,24 @@ describe("functionsInCppSource", () => {
     const elapsedMs = performance.now() - started;
     expect(fns.manyComparisons.complexity).toBe(1);
     expect(elapsedMs).toBeLessThan(250);
+
+    // CHN3-13: `"abc"[i] < 65` repeated 8,000 times must exclude string subscripts and run in linear time.
+    const strRepeats = Array.from({ length: 8000 }, () => '  sum += ("abc"[i] < 65);').join("\n");
+    const strSrc = `int manyStringSubscripts(int i) {\n  int sum = 0;\n${strRepeats}\n  return sum;\n}\n`;
+    const strStarted = performance.now();
+    const strFns = byName(strSrc);
+    const strElapsedMs = performance.now() - strStarted;
+    expect(strFns.manyStringSubscripts.complexity).toBe(1);
+    expect(strElapsedMs).toBeLessThan(150);
+
+    // Unmatched `[0] < 65` in a single expression without semicolons also runs in linear time via memoized `<...>` pass.
+    const exprParts = Array.from({ length: 4000 }, () => '("abc"[i] < 65)').join(" + ");
+    const exprSrc = `int oneLongExpr(int i) {\n  return ${exprParts};\n}\n`;
+    const exprStarted = performance.now();
+    const exprFns = byName(exprSrc);
+    const exprElapsedMs = performance.now() - exprStarted;
+    expect(exprFns.oneLongExpr.complexity).toBe(1);
+    expect(exprElapsedMs).toBeLessThan(150);
   });
 
   it("preserves operator<, operator<=, operator<<, operator<<=, and operator<=> names (CHN-22)", () => {

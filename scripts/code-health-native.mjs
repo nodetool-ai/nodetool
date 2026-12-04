@@ -32,7 +32,7 @@ import {
   nativePackageSourceFiles,
   nonBlankCppLines
 } from "./native-complexity.mjs";
-import { dependencyClosure, producersOf, projectConfig, readCache } from "./test-affected-native.mjs";
+import { dependencyClosure, projectConfig, readCache } from "./test-affected-native.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_WORK_DIR = join(repoRoot, ".code-health", "native");
@@ -42,15 +42,16 @@ const QT_MAC_PREFIX = "/opt/homebrew/opt/qt";
 const ICU_MAC_PREFIX = "/opt/homebrew/opt/icu4c";
 const NLOHMANN_CACHE_DIR = join("native", "graph-runner", "build", "_deps", "nlohmann_json-src");
 const SCRIPT_RUNNERS = new Set(["node", "python", "python3", "sh", "bash", "zsh", "pwsh", "powershell", "cmd"]);
-const BUNDLE_ARG = /\.(?:mjs|cjs|js|json|bin)$/i;
 const PREPARE_CACHE_FILENAMES = {
   NODETOOL_GUEST_BUNDLE: "coverage-guest-bundle.js",
   NODETOOL_GPU_CATALOG: "coverage-gpu-catalog.json"
 };
 const FAILING_STATUSES = new Set(["fail", "timeout", "error", "profdata-failed", "cov-export-failed"]);
 const INCOMPATIBLE_COMPILER_BASENAME_RE = /^(?:g\+\+|gcc|cl)(?:-[\d.]+)?(?:\.exe)?$/i;
+const CLANG_VERSION_IDENTITY_RE = /(?:Apple clang|LLVM clang|FreeBSD clang|\bclang)\s+version\s+(\d+)/i;
 const FALLBACK_CLANG_MAJORS = Array.from({ length: 17 }, (_, i) => 30 - i);
 const TEST_OUTPUT_FLAGS = new Set(["--dump", "--output", "--out", "-o", "--screenshot"]);
+const MULTI_CONFIG_GENERATOR_RE = /^(?:Ninja Multi-Config|Xcode|Visual Studio)/;
 
 export const HELP = `Usage: node scripts/code-health-native.mjs [run|coverage|report] [options]
 
@@ -240,48 +241,47 @@ export function resolveLlvmTools(
   if (verMatch) {
     const suffix = verMatch[1];
     const dir = hasDir ? dirname(compilerPath) : null;
-    if (dir) {
-      const profVersioned = join(dir, `llvm-profdata-${suffix}${exeExt}`);
-      const covVersioned = join(dir, `llvm-cov-${suffix}${exeExt}`);
-      if (existsSync(profVersioned) && existsSync(covVersioned)) {
-        return {
-          profdata: { command: profVersioned, argsPrefix: [] },
-          cov: { command: covVersioned, argsPrefix: [] }
-        };
-      }
-    }
-
+    const profVersioned = dir ? join(dir, `llvm-profdata-${suffix}${exeExt}`) : null;
+    const covVersioned = dir ? join(dir, `llvm-cov-${suffix}${exeExt}`) : null;
+    const hasVersionedSiblings = Boolean(
+      profVersioned && covVersioned && existsSync(profVersioned) && existsSync(covVersioned)
+    );
     const pathProfVersioned = `llvm-profdata-${suffix}${exeExt}`;
     const pathCovVersioned = `llvm-cov-${suffix}${exeExt}`;
-    if (commandExists(pathProfVersioned) && commandExists(pathCovVersioned)) {
+    const hasEnvOverride = Boolean(env.LLVM_PROFDATA || env.LLVM_COV);
+    const envProf = env.LLVM_PROFDATA || `llvm-profdata${exeExt}`;
+    const envCov = env.LLVM_COV || `llvm-cov${exeExt}`;
+    const sibProf = dir ? join(dir, `llvm-profdata${exeExt}`) : null;
+    const sibCov = dir ? join(dir, `llvm-cov${exeExt}`) : null;
+    const hasSiblings = Boolean(sibProf && sibCov && existsSync(sibProf) && existsSync(sibCov));
+    const pathProf = `llvm-profdata${exeExt}`;
+    const pathCov = `llvm-cov${exeExt}`;
+
+    // Pass 1: accept a pair only when both commands succeed on `--version` and report LLVM major `suffix`.
+    if (hasVersionedSiblings && pairMatchesLlvmMajor(profVersioned, covVersioned, suffix, readVersion)) {
+      return {
+        profdata: { command: profVersioned, argsPrefix: [] },
+        cov: { command: covVersioned, argsPrefix: [] }
+      };
+    }
+    if (pairMatchesLlvmMajor(pathProfVersioned, pathCovVersioned, suffix, readVersion)) {
       return {
         profdata: { command: pathProfVersioned, argsPrefix: [] },
         cov: { command: pathCovVersioned, argsPrefix: [] }
       };
     }
-
-    const hasEnvOverride = Boolean(env.LLVM_PROFDATA || env.LLVM_COV);
-    const envProf = env.LLVM_PROFDATA || `llvm-profdata${exeExt}`;
-    const envCov = env.LLVM_COV || `llvm-cov${exeExt}`;
     if (hasEnvOverride && pairMatchesLlvmMajor(envProf, envCov, suffix, readVersion)) {
       return {
         profdata: { command: envProf, argsPrefix: [] },
         cov: { command: envCov, argsPrefix: [] }
       };
     }
-
-    const sibProf = dir ? join(dir, `llvm-profdata${exeExt}`) : null;
-    const sibCov = dir ? join(dir, `llvm-cov${exeExt}`) : null;
-    const hasSiblings = Boolean(sibProf && sibCov && existsSync(sibProf) && existsSync(sibCov));
     if (hasSiblings && pairMatchesLlvmMajor(sibProf, sibCov, suffix, readVersion)) {
       return {
         profdata: { command: sibProf, argsPrefix: [] },
         cov: { command: sibCov, argsPrefix: [] }
       };
     }
-
-    const pathProf = `llvm-profdata${exeExt}`;
-    const pathCov = `llvm-cov${exeExt}`;
     if (pairMatchesLlvmMajor(pathProf, pathCov, suffix, readVersion)) {
       return {
         profdata: { command: pathProf, argsPrefix: [] },
@@ -289,6 +289,19 @@ export function resolveLlvmTools(
       };
     }
 
+    // Pass 2: no exact major match found; fall back to runnable tools in priority order.
+    if (hasVersionedSiblings && commandExists(profVersioned) && commandExists(covVersioned)) {
+      return {
+        profdata: { command: profVersioned, argsPrefix: [] },
+        cov: { command: covVersioned, argsPrefix: [] }
+      };
+    }
+    if (commandExists(pathProfVersioned) && commandExists(pathCovVersioned)) {
+      return {
+        profdata: { command: pathProfVersioned, argsPrefix: [] },
+        cov: { command: pathCovVersioned, argsPrefix: [] }
+      };
+    }
     if (hasEnvOverride && commandExists(envProf) && commandExists(envCov)) {
       return {
         profdata: { command: envProf, argsPrefix: [] },
@@ -318,7 +331,7 @@ export function resolveLlvmTools(
     const dir = dirname(compilerPath);
     const profCandidate = join(dir, `llvm-profdata${exeExt}`);
     const covCandidate = join(dir, `llvm-cov${exeExt}`);
-    if (existsSync(profCandidate) && existsSync(covCandidate)) {
+    if (existsSync(profCandidate) && existsSync(covCandidate) && commandExists(profCandidate) && commandExists(covCandidate)) {
       return {
         profdata: { command: profCandidate, argsPrefix: [] },
         cov: { command: covCandidate, argsPrefix: [] }
@@ -354,12 +367,52 @@ function deriveSiblingCompiler(compilerPath, direction) {
   return hasDir ? join(dirname(compilerPath), nextBase) : nextBase;
 }
 
+function deriveUnversionedSiblingCompiler(compilerPath, direction) {
+  const hasDir = compilerPath.includes("/") || compilerPath.includes("\\");
+  const base = basename(compilerPath);
+  let nextBase = null;
+  if (direction === "cxx-to-c" && /clang\+\+-\d+/i.test(base)) {
+    nextBase = base.replace(/clang\+\+-\d+/i, "clang");
+  } else if (direction === "c-to-cxx" && /clang-\d+/i.test(base)) {
+    nextBase = base.replace(/clang-\d+/i, "clang++");
+  }
+  if (!nextBase) return null;
+  return hasDir ? join(dirname(compilerPath), nextBase) : nextBase;
+}
+
+function extractClangMajorVersion(text) {
+  if (!text) return null;
+  const match = CLANG_VERSION_IDENTITY_RE.exec(text);
+  return match ? match[1] : null;
+}
+
+function extractBasenameClangMajor(compilerPath) {
+  const match = /clang(?:\+\+)?-(\d+)(?:\.exe)?$/i.exec(basename(compilerPath));
+  return match ? match[1] : null;
+}
+
 function isCompatibleClangCompiler(compilerCmd, { readVersion }) {
   const versionText = readVersion(compilerCmd);
   if (versionText !== null) {
-    return /\bclang\b/i.test(versionText);
+    return CLANG_VERSION_IDENTITY_RE.test(versionText);
   }
   return !INCOMPATIBLE_COMPILER_BASENAME_RE.test(basename(compilerCmd));
+}
+
+function resolveSiblingCompiler(compilerPath, direction, { commandExists, readVersion }) {
+  const derived = deriveSiblingCompiler(compilerPath, direction);
+  if (derived && commandExists(derived) && isCompatibleClangCompiler(derived, { readVersion })) {
+    return derived;
+  }
+  const unversioned = deriveUnversionedSiblingCompiler(compilerPath, direction);
+  if (unversioned && commandExists(unversioned)) {
+    const expectedMajor = extractClangMajorVersion(readVersion(compilerPath)) ?? extractBasenameClangMajor(compilerPath);
+    const candidateMajor = extractClangMajorVersion(readVersion(unversioned));
+    if (expectedMajor !== null && candidateMajor === expectedMajor) {
+      return unversioned;
+    }
+  }
+  return derived;
 }
 
 function discoverClangMajorsOnPath(env, platform) {
@@ -409,15 +462,21 @@ export function resolveCoverageCompilers(
   }
 
   if (envCxx) {
-    const derivedC = envC || deriveSiblingCompiler(envCxx, "cxx-to-c");
+    const derivedC = envC || resolveSiblingCompiler(envCxx, "cxx-to-c", { commandExists, readVersion });
     return { cCompiler: derivedC, cxxCompiler: envCxx };
   }
   if (envC) {
-    const derivedCxx = deriveSiblingCompiler(envC, "c-to-cxx");
+    const derivedCxx = resolveSiblingCompiler(envC, "c-to-cxx", { commandExists, readVersion });
     return { cCompiler: envC, cxxCompiler: derivedCxx };
   }
 
-  if (commandExists("clang") && commandExists("clang++")) {
+  const isVerifiedClangPair = (c, cxx) =>
+    commandExists(c) &&
+    commandExists(cxx) &&
+    isCompatibleClangCompiler(c, { readVersion }) &&
+    isCompatibleClangCompiler(cxx, { readVersion });
+
+  if (isVerifiedClangPair("clang", "clang++")) {
     return { cCompiler: "clang", cxxCompiler: "clang++" };
   }
 
@@ -428,7 +487,7 @@ export function resolveCoverageCompilers(
     tried.add(major);
     const c = `clang-${major}`;
     const cxx = `clang++-${major}`;
-    if (commandExists(c) && commandExists(cxx)) {
+    if (isVerifiedClangPair(c, cxx)) {
       return { cCompiler: c, cxxCompiler: cxx };
     }
   }
@@ -473,14 +532,14 @@ export function buildNativeConfigureArgs(
   root = repoRoot,
   env = process.env,
   platform = process.platform,
-  { hasNinja = isCommandOnPath("ninja"), commandExists = isCommandOnPath, compilers } = {}
+  { hasNinja = isCommandOnPath("ninja"), commandExists = isCommandOnPath, readVersion = readCommandVersion, compilers } = {}
 ) {
   const srcDir = join(root, "native", name);
   const args = ["-S", srcDir, "-B", buildDir];
   if (hasNinja) {
     args.push("-G", "Ninja");
   }
-  const resolvedCompilers = compilers ?? resolveCoverageCompilers(env, platform, { commandExists });
+  const resolvedCompilers = compilers ?? resolveCoverageCompilers(env, platform, { commandExists, readVersion });
   if (resolvedCompilers.cCompiler) {
     args.push(`-DCMAKE_C_COMPILER=${resolvedCompilers.cCompiler}`);
   }
@@ -658,9 +717,10 @@ export function detectMultiConfigName(buildDir, cache = readCache(buildDir)) {
   if (types.length > 0) {
     return types.includes("Debug") ? "Debug" : types[0];
   }
+  const generator = cache?.CMAKE_GENERATOR ?? "";
   const reply = readCodemodel(buildDir);
   const configs = reply?.codemodel?.configurations ?? [];
-  if (configs.length > 1) {
+  if (configs.length > 1 || MULTI_CONFIG_GENERATOR_RE.test(generator)) {
     return configs.find((c) => c.name === "Debug")?.name ?? configs[0]?.name ?? "Debug";
   }
   return null;
@@ -739,18 +799,21 @@ function parseNinjaBuildFiles(absBuild, configName) {
   if (existingFiles.length === 0) return null;
 
   const depsByNode = new Map();
+  const varsByNode = new Map();
   const customCommandBlocks = [];
   const declaredOutputs = new Set();
 
   for (const file of existingFiles) {
     const joined = readFileSync(file, "utf8").replace(/\$\r?\n[ \t]*/g, " ");
     const lines = joined.split(/\r?\n/);
-    let currentBlock = null;
+    let currentCustomBlock = null;
+    let currentOutputs = null;
     for (const line of lines) {
       if (line.startsWith("build ")) {
         const colonIdx = findUnescapedColon(line);
         if (colonIdx < 0) {
-          currentBlock = null;
+          currentCustomBlock = null;
+          currentOutputs = null;
           continue;
         }
         const rawOutputs = splitNinjaTokens(line.slice(6, colonIdx)).filter((t) => t !== "|");
@@ -760,6 +823,7 @@ function parseNinjaBuildFiles(absBuild, configName) {
 
         const outputs = [...new Set(rawOutputs.map((t) => t.replace(/^\.\//, "")).filter(Boolean))];
         const normDeps = [...new Set(deps.map((t) => t.replace(/^\.\//, "")).filter(Boolean))];
+        currentOutputs = outputs;
 
         for (const out of outputs) {
           let depSet = depsByNode.get(out);
@@ -772,9 +836,9 @@ function parseNinjaBuildFiles(absBuild, configName) {
           }
         }
 
-        if (rule === "CUSTOM_COMMAND") {
-          currentBlock = { outputs, deps: normDeps, commands: [] };
-          customCommandBlocks.push(currentBlock);
+        if (rule === "CUSTOM_COMMAND" || rule.startsWith("CUSTOM_COMMAND_")) {
+          currentCustomBlock = { outputs, deps: normDeps, commands: [] };
+          customCommandBlocks.push(currentCustomBlock);
           for (const out of outputs) {
             const absOut = resolve(absBuild, out);
             if (isInsideBuildDir(absBuild, absOut) && !isCmakeInternalBuildFile(absBuild, absOut)) {
@@ -782,35 +846,152 @@ function parseNinjaBuildFiles(absBuild, configName) {
             }
           }
         } else {
-          currentBlock = null;
+          currentCustomBlock = null;
         }
         continue;
       }
-      if (currentBlock && /^[ \t]+COMMAND\s*=/.test(line)) {
-        currentBlock.commands.push(line.replace(/^[ \t]+COMMAND\s*=\s*/, ""));
+      if (currentOutputs && /^[ \t]+(?:COMMAND|DEFINES|INCLUDES|FLAGS|POST_BUILD|PRE_LINK)\s*=/.test(line)) {
+        const value = line.replace(/^[ \t]+[A-Z_]+\s*=\s*/, "");
+        for (const out of currentOutputs) {
+          let list = varsByNode.get(out);
+          if (!list) {
+            list = [];
+            varsByNode.set(out, list);
+          }
+          list.push(value);
+        }
+        if (currentCustomBlock && /^[ \t]+COMMAND\s*=/.test(line)) {
+          currentCustomBlock.commands.push(value);
+        }
       } else if (line.trim() === "" || !/^[ \t]/.test(line)) {
-        currentBlock = null;
+        currentCustomBlock = null;
+        currentOutputs = null;
       }
     }
   }
 
-  return { depsByNode, customCommandBlocks, declaredOutputs };
+  return { depsByNode, varsByNode, customCommandBlocks, declaredOutputs };
 }
 
 function commandMentionsPath(commandText, absBuild, absArg) {
-  const absCandidates = [absArg, toPosix(absArg)].filter(Boolean);
+  const absCandidates = [...new Set([absArg, toPosix(absArg)].filter(Boolean))];
   for (const cand of absCandidates) {
     const escaped = cand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`(?:^|[\\s"'=;])${escaped}(?:$|[\\s"';])`);
+    const re = new RegExp(`(?:^|[\\s"'=;])${escaped}(?:$|[\\s"';]|\\\\")`);
     if (re.test(commandText)) return true;
   }
   const relCand = toPosix(relative(absBuild, absArg));
-  if (relCand) {
+  if (relCand && !relCand.startsWith("..") && !isAbsolute(relCand) && (relCand.includes("/") || relCand.includes("."))) {
     const escaped = relCand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const re = new RegExp(`(?:^|[\\s"'=;/\\\\])${escaped}(?:$|[\\s"';])`);
+    const re = new RegExp(`(?:[\\s"'=;])(?:\\.\\/)?${escaped}(?:$|[\\s"';]|\\\\")`);
     if (re.test(commandText)) return true;
   }
   return false;
+}
+
+function splitMakeTargets(lhs) {
+  const out = [];
+  let cur = "";
+  for (let i = 0; i < lhs.length; i += 1) {
+    if (lhs[i] === "\\" && lhs[i + 1] === " ") {
+      cur += " ";
+      i += 1;
+      continue;
+    }
+    if (/\s/.test(lhs[i])) {
+      if (cur) {
+        out.push(cur);
+        cur = "";
+      }
+      continue;
+    }
+    cur += lhs[i];
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+function parseMakeRulesFile(filePath, absBuild) {
+  const outputs = new Set();
+  const commands = [];
+  const joined = readFileSync(filePath, "utf8").replace(/\\\r?\n/g, " ");
+  for (const rawLine of joined.split(/\r?\n/)) {
+    if (!rawLine) continue;
+    if (rawLine.startsWith("\t")) {
+      const cmd = rawLine.slice(1).trim();
+      if (cmd && !cmd.startsWith("#")) commands.push(cmd);
+      continue;
+    }
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eqIdx = trimmed.indexOf("=");
+    let colonIdx = -1;
+    for (let i = 0; i < trimmed.length; i += 1) {
+      if (trimmed[i] !== ":") continue;
+      if (i === 1 && /[A-Za-z]/.test(trimmed[0]) && (trimmed[2] === "/" || trimmed[2] === "\\")) continue;
+      if (trimmed[i + 1] === "=") continue;
+      colonIdx = i;
+      break;
+    }
+    if (colonIdx <= 0) continue;
+    if (eqIdx >= 0 && eqIdx < colonIdx) continue;
+    const lhs = trimmed.slice(0, colonIdx).trim();
+    if (!lhs || lhs.startsWith(".")) continue;
+    for (const tok of splitMakeTargets(lhs)) {
+      const absOut = resolve(absBuild, tok);
+      if (isInsideBuildDir(absBuild, absOut) && !isCmakeInternalBuildFile(absBuild, absOut)) {
+        outputs.add(absOut);
+      }
+    }
+  }
+  return { outputs, commands };
+}
+
+function buildTargetRootNodes(target, absBuild, selectedMultiConfig) {
+  const roots = [target.name, `CMakeFiles/${target.name}`];
+  if (selectedMultiConfig) {
+    roots.push(`${target.name}:${selectedMultiConfig}`, `CMakeFiles/${target.name}-${selectedMultiConfig}`);
+  }
+  const relDir = toPosix(relative(absBuild, target.buildDir));
+  if (relDir && relDir !== "." && !relDir.startsWith("..")) {
+    roots.push(`${relDir}/${target.name}`, `${relDir}/CMakeFiles/${target.name}`);
+    if (selectedMultiConfig) {
+      roots.push(
+        `${relDir}/${target.name}:${selectedMultiConfig}`,
+        `${relDir}/CMakeFiles/${target.name}-${selectedMultiConfig}`
+      );
+    }
+  }
+  for (const absArtifact of target.artifacts ?? []) {
+    const relArt = toPosix(relative(absBuild, absArtifact));
+    if (relArt && !relArt.startsWith("..") && !isAbsolute(relArt)) {
+      roots.push(relArt);
+    }
+  }
+  return [...new Set(roots)];
+}
+
+function findXcodeTargetScriptFiles(target, absBuild, selectedMultiConfig) {
+  const scriptDirs = [...new Set([join(target.buildDir, "CMakeScripts"), join(absBuild, "CMakeScripts")])];
+  const prefix = `${target.name}_`;
+  const files = [];
+  for (const dir of scriptDirs) {
+    if (!existsSync(dir)) continue;
+    let entries;
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    const matching = entries.filter((f) => f.startsWith(prefix) && /\.make(?:[A-Za-z0-9_-]*)?$/.test(f));
+    const configMatching = selectedMultiConfig
+      ? matching.filter((f) => f.endsWith(`.make${selectedMultiConfig}`) || f.endsWith(".make"))
+      : matching;
+    for (const entry of configMatching.length > 0 ? configMatching : matching) {
+      files.push(join(dir, entry));
+    }
+  }
+  return files;
 }
 
 function resolveBuildOutputProducers(candidateArgs, allTargets, absBuild, resolvedCache, selectedMultiConfig) {
@@ -826,92 +1007,85 @@ function resolveBuildOutputProducers(candidateArgs, allTargets, absBuild, resolv
   };
 
   // 1. Codemodel `isGenerated` target sources (works across Ninja, Makefiles, Xcode, and Visual Studio).
+  // Record ALL generated outputs into `declaredBuildOutputs` before skipping bundle / generator-provided targets.
   for (const target of allTargets) {
-    if (target.isBundle || target.generatorProvided) continue;
     for (const src of target.generatedOutputs ?? []) {
       if (!isInsideBuildDir(absBuild, src) || isCmakeInternalBuildFile(absBuild, src)) continue;
       declaredBuildOutputs.add(src);
-      addProducer(src, target.name);
-    }
-  }
-
-  // 2. Existing `producersOf` rules (handles Makefiles `build.make` and single-block Ninja rules).
-  const legacyProducers = producersOf([...candidateArgs], allTargets, absBuild, resolvedCache);
-  if (legacyProducers) {
-    for (const [path, names] of legacyProducers) {
-      if (names.size > 0) {
-        declaredBuildOutputs.add(path);
-        for (const name of names) addProducer(path, name);
+      if (!target.isBundle && !target.generatorProvided) {
+        addProducer(src, target.name);
       }
     }
   }
 
-  // 3. Ninja build graph: resolve split phony + CUSTOM_COMMAND dependency edges and COMMAND outputs.
   const generator = resolvedCache?.CMAKE_GENERATOR ?? "";
-  if (/Ninja/.test(generator) || existsSync(join(absBuild, "build.ninja"))) {
+  const isNinja = /Ninja/.test(generator) || existsSync(join(absBuild, "build.ninja"));
+
+  // 2. Ninja build graph: resolve split phony + CUSTOM_COMMAND dependency edges and COMMAND outputs.
+  if (isNinja) {
     const ninja = parseNinjaBuildFiles(absBuild, selectedMultiConfig);
     if (ninja) {
       for (const out of ninja.declaredOutputs) {
         declaredBuildOutputs.add(out);
       }
 
-      const targetRootNodes = (target) => {
-        const roots = [target.name, `CMakeFiles/${target.name}`];
-        if (selectedMultiConfig) {
-          roots.push(`${target.name}:${selectedMultiConfig}`, `CMakeFiles/${target.name}-${selectedMultiConfig}`);
+      const rootsByTarget = new Map();
+      const allTargetRoots = new Set();
+      for (const target of allTargets) {
+        const roots = new Set(buildTargetRootNodes(target, absBuild, selectedMultiConfig));
+        rootsByTarget.set(target, roots);
+        for (const root of roots) {
+          allTargetRoots.add(root);
         }
-        const relDir = toPosix(relative(absBuild, target.buildDir));
-        if (relDir && relDir !== "." && !relDir.startsWith("..")) {
-          roots.push(`${relDir}/${target.name}`, `${relDir}/CMakeFiles/${target.name}`);
-          if (selectedMultiConfig) {
-            roots.push(
-              `${relDir}/${target.name}:${selectedMultiConfig}`,
-              `${relDir}/CMakeFiles/${target.name}-${selectedMultiConfig}`
-            );
-          }
-        }
-        return roots;
-      };
+      }
 
       const nonGenTargets = allTargets.filter((t) => !t.isBundle && !t.generatorProvided);
       const markerToTarget = new Map();
-      for (const target of nonGenTargets) {
-        for (const root of targetRootNodes(target)) {
+      const markerToAnyTarget = new Map();
+      for (const target of allTargets) {
+        for (const root of rootsByTarget.get(target) ?? []) {
           if (root.includes("CMakeFiles/")) {
-            markerToTarget.set(root, target.name);
+            markerToAnyTarget.set(root, target);
+            if (!target.isBundle && !target.generatorProvided) {
+              markerToTarget.set(root, target.name);
+            }
           }
         }
       }
 
-      // 3a. Follow phony / build dependency edges from every non-generator target.
+      // 2a. Follow phony / build dependency edges from every non-generator target without crossing into another target's roots.
       for (const target of nonGenTargets) {
+        const ownRoots = rootsByTarget.get(target) ?? new Set();
         const visited = new Set();
-        const queue = targetRootNodes(target).filter((r) => ninja.depsByNode.has(r));
+        const queue = [...ownRoots].filter((r) => ninja.depsByNode.has(r));
         while (queue.length > 0) {
           const node = queue.pop();
           if (visited.has(node)) continue;
           visited.add(node);
           const absNode = resolve(absBuild, node);
           if (isInsideBuildDir(absBuild, absNode) && !isCmakeInternalBuildFile(absBuild, absNode)) {
-            if (ninja.declaredOutputs.has(absNode) || target.type === "UTILITY") {
+            if (ninja.declaredOutputs.has(absNode)) {
               declaredBuildOutputs.add(absNode);
               addProducer(absNode, target.name);
             }
           }
           for (const dep of ninja.depsByNode.get(node) ?? []) {
+            if (!ownRoots.has(dep) && allTargetRoots.has(dep)) continue;
             if (!visited.has(dep)) queue.push(dep);
           }
         }
       }
 
-      // 3b. Match co-outputs and `COMMAND = ...` paths on CUSTOM_COMMAND blocks owned by utility targets.
+      // 2b. Match co-outputs and `COMMAND = ...` paths on CUSTOM_COMMAND blocks using exact target-marker ownership.
       for (const block of ninja.customCommandBlocks) {
         const owners = new Set();
+        let hasAnyOwner = false;
         for (const out of block.outputs) {
+          if (markerToAnyTarget.has(out)) hasAnyOwner = true;
           const owner = markerToTarget.get(out);
           if (owner) owners.add(owner);
         }
-        if (owners.size === 0) continue;
+        if (!hasAnyOwner) continue;
         for (const out of block.outputs) {
           const absOut = resolve(absBuild, out);
           if (isInsideBuildDir(absBuild, absOut) && !isCmakeInternalBuildFile(absBuild, absOut)) {
@@ -925,6 +1099,54 @@ function resolveBuildOutputProducers(candidateArgs, allTargets, absBuild, resolv
             if (commandMentionsPath(joinedCmd, absBuild, absArg)) {
               declaredBuildOutputs.add(absArg);
               for (const owner of owners) addProducer(absArg, owner);
+            }
+          }
+        }
+      }
+    }
+  } else if (/Makefiles/.test(generator)) {
+    // 3. Makefiles: parse each target's own `CMakeFiles/<target>.dir/build.make` for exact outputs and commands.
+    for (const target of allTargets) {
+      const rulesFile = join(target.buildDir, "CMakeFiles", `${target.name}.dir`, "build.make");
+      if (!existsSync(rulesFile)) continue;
+      const { outputs, commands } = parseMakeRulesFile(rulesFile, absBuild);
+      for (const absOut of outputs) {
+        declaredBuildOutputs.add(absOut);
+        if (!target.isBundle && !target.generatorProvided) {
+          addProducer(absOut, target.name);
+        }
+      }
+      if (commands.length > 0) {
+        const joinedCmd = commands.join("\n");
+        for (const absArg of candidateArgs) {
+          if (commandMentionsPath(joinedCmd, absBuild, absArg)) {
+            declaredBuildOutputs.add(absArg);
+            if (!target.isBundle && !target.generatorProvided) {
+              addProducer(absArg, target.name);
+            }
+          }
+        }
+      }
+    }
+  } else if (/Xcode/.test(generator) || existsSync(join(absBuild, "CMakeScripts"))) {
+    // 4. Xcode: inspect target-specific `CMakeScripts/<target>_*.make*` rule files (exact target prefix).
+    for (const target of allTargets) {
+      for (const rulesFile of findXcodeTargetScriptFiles(target, absBuild, selectedMultiConfig)) {
+        const { outputs, commands } = parseMakeRulesFile(rulesFile, absBuild);
+        for (const absOut of outputs) {
+          declaredBuildOutputs.add(absOut);
+          if (!target.isBundle && !target.generatorProvided) {
+            addProducer(absOut, target.name);
+          }
+        }
+        if (commands.length > 0) {
+          const joinedCmd = commands.join("\n");
+          for (const absArg of candidateArgs) {
+            if (commandMentionsPath(joinedCmd, absBuild, absArg)) {
+              declaredBuildOutputs.add(absArg);
+              if (!target.isBundle && !target.generatorProvided) {
+                addProducer(absArg, target.name);
+              }
             }
           }
         }
@@ -954,14 +1176,20 @@ export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = nul
   }
 
   const { replyDir, codemodel } = reply;
+  const resolvedCache = cache ?? readCache(buildDir) ?? {};
+  const generator = resolvedCache?.CMAKE_GENERATOR ?? "";
   const sourceDir = codemodel.paths?.source ? resolve(codemodel.paths.source) : absBuild;
   const configs = codemodel.configurations ?? [];
-  const resolvedConfigName = configName ?? (configs.length > 1 ? "Debug" : null);
+  const isMultiConfig =
+    configs.length > 1 ||
+    Boolean(resolvedCache.CMAKE_CONFIGURATION_TYPES) ||
+    MULTI_CONFIG_GENERATOR_RE.test(generator);
+  const resolvedConfigName = configName ?? (isMultiConfig ? "Debug" : null);
   const config =
     (resolvedConfigName ? configs.find((c) => c.name === resolvedConfigName) : null) ??
     configs.find((c) => c.name === "Debug") ??
     configs[0];
-  const selectedMultiConfig = configs.length > 1 ? (config?.name ?? "Debug") : null;
+  const selectedMultiConfig = isMultiConfig ? (config?.name ?? "Debug") : null;
 
   const exeByArtifact = new Map();
   const sharedLibraries = [];
@@ -984,34 +1212,42 @@ export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = nul
       const absOut = isAbsolute(rawPath) ? resolve(rawPath) : resolve(sourceDir, rawPath);
       generatedOutputs.push(absOut);
     }
-    allTargets.push({
+    const artifactPaths = [];
+    for (const artifact of target.artifacts ?? []) {
+      const absArtifact = resolve(absBuild, artifact.path);
+      if (!absArtifact.startsWith(`${absBuild}${sep}`) && absArtifact !== absBuild) continue;
+      artifactPaths.push(absArtifact);
+    }
+    const targetEntry = {
+      id: target.id ?? target.name,
       name: target.name,
       type: target.type,
       generatorProvided: target.isGeneratorProvided === true,
       isBundle,
       buildDir: resolve(absBuild, target.paths?.build ?? "."),
+      artifacts: artifactPaths,
+      dependencies: (target.dependencies ?? []).map((d) => d.id).filter(Boolean),
       generatedOutputs
-    });
+    };
+    allTargets.push(targetEntry);
     if (isBundle) continue;
 
-    for (const artifact of target.artifacts ?? []) {
-      const absArtifact = resolve(absBuild, artifact.path);
-      if (!absArtifact.startsWith(`${absBuild}${sep}`) && absArtifact !== absBuild) continue;
+    for (const absArtifact of artifactPaths) {
       if (target.type === "EXECUTABLE") {
-        exeByArtifact.set(absArtifact, target.name);
+        exeByArtifact.set(absArtifact, targetEntry);
       } else if (target.type === "SHARED_LIBRARY" || target.type === "MODULE_LIBRARY") {
         sharedLibraries.push({ name: target.name, path: absArtifact });
       }
     }
   }
 
-  const resolvedCache = cache ?? readCache(buildDir) ?? {};
   const prepareSet = new Set(preparePaths.map((p) => resolve(p)));
   for (const key of Object.keys(PREPARE_CACHE_FILENAMES)) {
     if (resolvedCache[key]) prepareSet.add(resolve(resolvedCache[key]));
   }
 
   const targetNames = new Set();
+  const selectedExeIds = new Set();
   const binaryPaths = new Set();
   const candidateGeneratedArgs = new Set();
   const commands = [
@@ -1029,17 +1265,40 @@ export function selectCtestTargetsFromFileApi(buildDir, ctestJson, { cache = nul
         (prevFlag && TEST_OUTPUT_FLAGS.has(prevFlag)) ||
         (rawArg.includes("=") && TEST_OUTPUT_FLAGS.has(rawArg.slice(0, rawArg.indexOf("="))));
       for (const absArg of argCandidatePaths(rawArg, absBuild)) {
-        const targetName = exeByArtifact.get(absArg);
-        if (targetName) {
-          targetNames.add(targetName);
+        const exeTarget = exeByArtifact.get(absArg);
+        if (exeTarget) {
+          targetNames.add(exeTarget.name);
+          selectedExeIds.add(exeTarget.id);
           binaryPaths.add(absArg);
           continue;
         }
         if (isFlaggedOutput) continue;
-        if (isInsideBuildDir(absBuild, absArg) && BUNDLE_ARG.test(absArg) && !prepareSet.has(absArg)) {
+        if (isInsideBuildDir(absBuild, absArg) && !prepareSet.has(absArg)) {
           candidateGeneratedArgs.add(absArg);
         }
       }
+    }
+  }
+
+  // Follow declared codemodel `dependencies` from selected test executables so
+  // `add_dependencies(test_exe util_bundle)` targets are selected cleanly across
+  // all generators (including Xcode / non-Ninja).
+  const targetsById = new Map(allTargets.map((t) => [t.id, t]));
+  const visitedDeps = new Set(selectedExeIds);
+  const depQueue = [...selectedExeIds];
+  while (depQueue.length > 0) {
+    const currentId = depQueue.pop();
+    const current = targetsById.get(currentId);
+    if (!current) continue;
+    for (const depId of current.dependencies ?? []) {
+      if (visitedDeps.has(depId)) continue;
+      visitedDeps.add(depId);
+      const depTarget = targetsById.get(depId);
+      if (!depTarget || depTarget.isBundle || depTarget.generatorProvided) continue;
+      if (depTarget.type === "UTILITY") {
+        targetNames.add(depTarget.name);
+      }
+      depQueue.push(depId);
     }
   }
 
@@ -1089,32 +1348,195 @@ export function parseCtestCounts(output) {
   return { passed: Math.max(0, total - failed), failed, total };
 }
 
-function readCacheTypes(buildDir) {
-  const types = {};
-  const path = join(buildDir, "CMakeCache.txt");
-  if (!existsSync(path)) return types;
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-    const match = /^([^#/][^:=]*):([A-Z]+)=/.exec(line);
-    if (match) types[match[1]] = match[2];
+function loadCodemodelTargetsForPrepare(buildDir, cache, configName) {
+  const reply = readCodemodel(buildDir);
+  if (!reply) return { targets: [], selectedMultiConfig: configName ?? null };
+  const absBuild = resolve(buildDir);
+  const { replyDir, codemodel } = reply;
+  const configs = codemodel.configurations ?? [];
+  const generator = cache?.CMAKE_GENERATOR ?? "";
+  const isMultiConfig =
+    configs.length > 1 ||
+    Boolean(cache?.CMAKE_CONFIGURATION_TYPES) ||
+    MULTI_CONFIG_GENERATOR_RE.test(generator);
+  const resolvedConfigName = configName ?? (isMultiConfig ? "Debug" : null);
+  const config =
+    (resolvedConfigName ? configs.find((c) => c.name === resolvedConfigName) : null) ??
+    configs.find((c) => c.name === "Debug") ??
+    configs[0];
+  const selectedMultiConfig = isMultiConfig ? (config?.name ?? "Debug") : null;
+
+  const targets = [];
+  for (const ref of config?.targets ?? []) {
+    if (!ref.jsonFile) continue;
+    const targetPath = join(replyDir, ref.jsonFile);
+    if (!existsSync(targetPath)) continue;
+    const target = JSON.parse(readFileSync(targetPath, "utf8"));
+    const isBundle =
+      target.bundle !== undefined ||
+      target.isAppBundle === true ||
+      /\.app(?:\/|$)/.test(target.nameOnDisk ?? "") ||
+      (target.artifacts ?? []).some((a) => /\.app(?:\/|$)/.test(a.path));
+    const artifacts = (target.artifacts ?? [])
+      .map((a) => resolve(absBuild, a.path))
+      .filter((absArtifact) => absArtifact.startsWith(`${absBuild}${sep}`) || absArtifact === absBuild);
+    targets.push({
+      id: target.id ?? target.name,
+      name: target.name,
+      type: target.type,
+      generatorProvided: target.isGeneratorProvided === true,
+      isBundle,
+      buildDir: resolve(absBuild, target.paths?.build ?? "."),
+      artifacts,
+      dependencies: (target.dependencies ?? []).map((d) => d.id).filter(Boolean),
+      compileGroups: target.compileGroups ?? []
+    });
   }
-  return types;
+  return { targets, selectedMultiConfig };
+}
+
+function collectSelectedTargetsForPrepare(allTargets, selectedTargetNames, ctestCommands, absBuild) {
+  const byId = new Map(allTargets.map((t) => [t.id, t]));
+  const byName = new Map(allTargets.map((t) => [t.name, t]));
+  const exeByArtifact = new Map();
+  for (const t of allTargets) {
+    if (t.isBundle || t.generatorProvided) continue;
+    for (const art of t.artifacts ?? []) {
+      exeByArtifact.set(art, t);
+    }
+  }
+
+  const seedIds = new Set();
+  if (selectedTargetNames !== null && selectedTargetNames !== undefined) {
+    for (const targetName of selectedTargetNames) {
+      const target = byName.get(targetName);
+      if (target && !target.isBundle && !target.generatorProvided) {
+        seedIds.add(target.id);
+      }
+    }
+  } else {
+    for (const cmd of ctestCommands) {
+      if (!Array.isArray(cmd) || cmd.length === 0) continue;
+      for (const rawArg of cmd) {
+        if (!rawArg) continue;
+        for (const absArg of argCandidatePaths(rawArg, absBuild)) {
+          const matched = exeByArtifact.get(absArg);
+          if (matched) seedIds.add(matched.id);
+        }
+      }
+      const baseName = basename(cmd[0]).replace(/\.exe$/i, "");
+      const byCmdName = byName.get(baseName);
+      if (byCmdName && !byCmdName.isBundle && !byCmdName.generatorProvided) {
+        seedIds.add(byCmdName.id);
+      }
+    }
+  }
+
+  const selected = [];
+  const visited = new Set(seedIds);
+  const queue = [...seedIds];
+  while (queue.length > 0) {
+    const id = queue.pop();
+    const target = byId.get(id);
+    if (!target || target.isBundle || target.generatorProvided) continue;
+    selected.push(target);
+    for (const depId of target.dependencies ?? []) {
+      if (visited.has(depId)) continue;
+      visited.add(depId);
+      queue.push(depId);
+    }
+  }
+  return selected;
+}
+
+function compileGroupsMentionPath(target, absBuild, resolvedOut) {
+  for (const group of target.compileGroups ?? []) {
+    for (const def of group.defines ?? []) {
+      if (def?.define && commandMentionsPath(def.define, absBuild, resolvedOut)) return true;
+    }
+    for (const inc of group.includes ?? []) {
+      if (inc?.path && resolve(absBuild, inc.path) === resolvedOut) return true;
+    }
+    for (const frag of group.compileCommandFragments ?? []) {
+      if (frag?.fragment && commandMentionsPath(frag.fragment, absBuild, resolvedOut)) return true;
+    }
+  }
+  return false;
+}
+
+function collectSelectedNinjaNodes(ninja, selectedTargets, allTargets, selectedTargetNames, ctestCommands, absBuild, selectedMultiConfig) {
+  const selectedSet = new Set(selectedTargets);
+  const unselectedRoots = new Set();
+  for (const target of allTargets) {
+    if (selectedSet.has(target)) continue;
+    for (const root of buildTargetRootNodes(target, absBuild, selectedMultiConfig)) {
+      unselectedRoots.add(root);
+    }
+  }
+
+  const startNodes = new Set();
+  for (const target of selectedTargets) {
+    for (const root of buildTargetRootNodes(target, absBuild, selectedMultiConfig)) {
+      if (ninja.depsByNode.has(root) || ninja.varsByNode.has(root)) {
+        startNodes.add(root);
+      }
+    }
+  }
+
+  // When codemodel is absent, seed Ninja traversal from explicit target names or CTest command targets.
+  if (startNodes.size === 0) {
+    const fallbackNames = new Set();
+    if (selectedTargetNames) {
+      for (const n of selectedTargetNames) fallbackNames.add(n);
+    } else {
+      for (const cmd of ctestCommands) {
+        if (!Array.isArray(cmd) || cmd.length === 0) continue;
+        const rel = toPosix(relative(absBuild, resolve(absBuild, cmd[0])));
+        if (rel && !rel.startsWith("..") && !isAbsolute(rel)) fallbackNames.add(rel);
+        fallbackNames.add(basename(cmd[0]).replace(/\.exe$/i, ""));
+      }
+    }
+    for (const n of fallbackNames) {
+      const candidates = [n, `CMakeFiles/${n}`];
+      if (selectedMultiConfig) {
+        candidates.push(`${n}:${selectedMultiConfig}`, `CMakeFiles/${n}-${selectedMultiConfig}`);
+      }
+      for (const c of candidates) {
+        if (ninja.depsByNode.has(c) || ninja.varsByNode.has(c)) startNodes.add(c);
+      }
+    }
+  }
+
+  const visited = new Set();
+  const queue = [...startNodes];
+  while (queue.length > 0) {
+    const node = queue.pop();
+    if (visited.has(node)) continue;
+    visited.add(node);
+    for (const dep of ninja.depsByNode.get(node) ?? []) {
+      if (!startNodes.has(dep) && unselectedRoots.has(dep)) continue;
+      if (!visited.has(dep)) queue.push(dep);
+    }
+  }
+  return visited;
 }
 
 /**
- * Return only the `prepare` steps actually consumed by `name`'s configured build
- * and CTest commands, avoiding transitive `graph-runner` generators for projects
- * like `providers` that embed `graph-runner` with tests disabled.
+ * Return only the `prepare` steps actually consumed by `name`'s selected CMake
+ * targets (via Ninja/Make build rules or codemodel `compileGroups`) or CTest
+ * test arguments, never merely by unused `CMakeCache.txt` `FILEPATH` entries.
  */
 export function selectPrepareItemsForBuild(
   name,
   buildDir,
   ctestCommands = [],
-  { cache = readCache(buildDir), cacheTypes = readCacheTypes(buildDir) } = {}
+  { cache = readCache(buildDir), selectedTargetNames = null, configName = null } = {}
 ) {
   if (!cache) return [];
   const absBuild = resolve(buildDir);
+  const allCommands = [...ctestCommands, ...parseCtestTestfiles(buildDir)];
   const ctestArgPaths = new Set();
-  for (const cmd of ctestCommands) {
+  for (const cmd of allCommands) {
     if (!Array.isArray(cmd)) continue;
     for (const rawArg of cmd) {
       if (!rawArg) continue;
@@ -1124,20 +1546,54 @@ export function selectPrepareItemsForBuild(
     }
   }
 
-  const ownVars = new Set(projectConfig(name).prepare.map((item) => item.cacheVar));
+  const { targets: allTargets, selectedMultiConfig } = loadCodemodelTargetsForPrepare(buildDir, cache, configName);
+  const resolvedConfig = selectedMultiConfig ?? detectMultiConfigName(buildDir, cache);
+  const selectedTargets = collectSelectedTargetsForPrepare(allTargets, selectedTargetNames, allCommands, absBuild);
+
+  const generator = cache?.CMAKE_GENERATOR ?? "";
+  const isNinja = /Ninja/.test(generator) || existsSync(join(absBuild, "build.ninja"));
+  const ninja = isNinja ? parseNinjaBuildFiles(absBuild, resolvedConfig) : null;
+  const selectedNinjaNodes = ninja
+    ? collectSelectedNinjaNodes(ninja, selectedTargets, allTargets, selectedTargetNames, allCommands, absBuild, resolvedConfig)
+    : null;
+
+  const makeRuleTexts = [];
+  if (!isNinja && /Makefiles/.test(generator)) {
+    for (const target of selectedTargets) {
+      for (const fileName of ["build.make", "flags.make"]) {
+        const filePath = join(target.buildDir, "CMakeFiles", `${target.name}.dir`, fileName);
+        if (existsSync(filePath)) {
+          makeRuleTexts.push(readFileSync(filePath, "utf8"));
+        }
+      }
+    }
+  }
+
+  const isConsumedByBuild = (resolvedOut) => {
+    if (ctestArgPaths.has(resolvedOut)) return true;
+    for (const target of selectedTargets) {
+      if (compileGroupsMentionPath(target, absBuild, resolvedOut)) return true;
+    }
+    if (ninja && selectedNinjaNodes) {
+      for (const node of selectedNinjaNodes) {
+        if (resolve(absBuild, node) === resolvedOut) return true;
+        for (const val of ninja.varsByNode.get(node) ?? []) {
+          if (commandMentionsPath(val, absBuild, resolvedOut)) return true;
+        }
+      }
+    }
+    for (const text of makeRuleTexts) {
+      if (commandMentionsPath(text, absBuild, resolvedOut)) return true;
+    }
+    return false;
+  };
+
   const selected = [];
   for (const item of collectPrepareItems(name)) {
     const outPath = cache[item.cacheVar];
     if (!outPath) continue;
     const resolvedOut = resolve(outPath);
-    const cacheType = cacheTypes?.[item.cacheVar] ?? null;
-    const referencedInCtest = ctestArgPaths.has(resolvedOut);
-    const usedByCmake = cacheType !== null && cacheType !== "UNINITIALIZED";
-    if (ownVars.has(item.cacheVar)) {
-      if (usedByCmake || referencedInCtest || cacheType === null) {
-        selected.push(item);
-      }
-    } else if (referencedInCtest || usedByCmake) {
+    if (isConsumedByBuild(resolvedOut)) {
       selected.push(item);
     }
   }
@@ -1148,11 +1604,11 @@ export function ensurePrepareArtifacts(
   name,
   buildDir,
   root = repoRoot,
-  { ctestCommands = [], cache = readCache(buildDir), cacheTypes = readCacheTypes(buildDir), runProcess = spawnSync } = {}
+  { ctestCommands = [], cache = readCache(buildDir), selectedTargetNames = null, configName = null, runProcess = spawnSync } = {}
 ) {
   const executed = [];
   if (!cache) return executed;
-  for (const item of selectPrepareItemsForBuild(name, buildDir, ctestCommands, { cache, cacheTypes })) {
+  for (const item of selectPrepareItemsForBuild(name, buildDir, ctestCommands, { cache, selectedTargetNames, configName })) {
     const outPath = cache[item.cacheVar];
     if (!outPath) continue;
     const scriptPath = join(root, item.script);
@@ -1355,7 +1811,6 @@ function runNativePackageCoverage(name, options) {
     }
 
     const cache = readCache(buildDir) ?? {};
-    const cacheTypes = readCacheTypes(buildDir);
     const compilerError = validateCoverageCompiler(cache, buildDir);
     if (compilerError) {
       return {
@@ -1403,13 +1858,18 @@ function runNativePackageCoverage(name, options) {
       return { status: "no-tests", durationMs: Date.now() - started };
     }
 
+    const buildConfig = configName ?? detectedConfig;
     const ctestCommands = [
       ...(ctestJson?.tests ?? []).map((t) => t.command).filter((cmd) => Array.isArray(cmd) && cmd.length > 0),
       ...parseCtestTestfiles(buildDir)
     ];
-    ensurePrepareArtifacts(name, buildDir, repoRoot, { ctestCommands, cache, cacheTypes });
+    ensurePrepareArtifacts(name, buildDir, repoRoot, {
+      ctestCommands,
+      cache,
+      selectedTargetNames: targetNames,
+      configName: buildConfig
+    });
 
-    const buildConfig = configName ?? detectedConfig;
     const buildArgs = [
       "--build",
       buildDir,

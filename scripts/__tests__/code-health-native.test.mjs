@@ -159,49 +159,127 @@ describe("LCOV filtering and merging", () => {
   });
 });
 
+function writeMockVersionScript(filePath, versionText) {
+  writeFileSync(filePath, `#!/bin/sh\necho '${versionText}'\n`);
+  chmodSync(filePath, 0o755);
+}
+
 describe("resolveLlvmTools and configure args", () => {
-  it("matches AppleClang to xcrun, prefers versioned LLVM tools over generic siblings, and uses isolated temp dirs (CHN-10)", () => {
+  it("matches AppleClang to xcrun, validates LLVM major versions on all pairs, and stays deterministic regardless of host PATH (CHN-10, CHN3-3, CHN3-14)", () => {
     expect(resolveLlvmTools({ CMAKE_CXX_COMPILER_ID: "AppleClang", CMAKE_CXX_COMPILER: "/usr/bin/c++" }, {}, "darwin")).toEqual({
       profdata: { command: "xcrun", argsPrefix: ["llvm-profdata"] },
       cov: { command: "xcrun", argsPrefix: ["llvm-cov"] }
     });
 
     const unversionedDir = makeTempDir("llvm-unver-");
-    writeFileSync(join(unversionedDir, "llvm-profdata"), "");
-    writeFileSync(join(unversionedDir, "llvm-cov"), "");
+    const unverProf = join(unversionedDir, "llvm-profdata");
+    const unverCov = join(unversionedDir, "llvm-cov");
+    writeMockVersionScript(unverProf, "LLVM version 18.1.3");
+    writeMockVersionScript(unverCov, "LLVM version 18.1.3");
     expect(resolveLlvmTools({ CMAKE_CXX_COMPILER: join(unversionedDir, "clang++") }, {}, "darwin")).toEqual({
-      profdata: { command: join(unversionedDir, "llvm-profdata"), argsPrefix: [] },
-      cov: { command: join(unversionedDir, "llvm-cov"), argsPrefix: [] }
+      profdata: { command: unverProf, argsPrefix: [] },
+      cov: { command: unverCov, argsPrefix: [] }
     });
 
-    // When clang++-18 sits beside generic unversioned llvm-profdata/llvm-cov AND version-18 tools, pick version-18.
+    // When clang++-18 sits beside generic unversioned llvm-profdata/llvm-cov AND runnable version-18 tools, pick version-18.
     const bothDir = makeTempDir("llvm-both-");
-    writeFileSync(join(bothDir, "llvm-profdata"), "");
-    writeFileSync(join(bothDir, "llvm-cov"), "");
-    writeFileSync(join(bothDir, "llvm-profdata-18"), "");
-    writeFileSync(join(bothDir, "llvm-cov-18"), "");
+    writeMockVersionScript(join(bothDir, "llvm-profdata"), "LLVM version 16.0.6");
+    writeMockVersionScript(join(bothDir, "llvm-cov"), "LLVM version 16.0.6");
+    writeMockVersionScript(join(bothDir, "llvm-profdata-18"), "LLVM version 18.1.3");
+    writeMockVersionScript(join(bothDir, "llvm-cov-18"), "LLVM version 18.1.3");
     expect(resolveLlvmTools({ CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(bothDir, "clang++-18") }, {}, "linux")).toEqual({
       profdata: { command: join(bothDir, "llvm-profdata-18"), argsPrefix: [] },
       cov: { command: join(bothDir, "llvm-cov-18"), argsPrefix: [] }
     });
 
-    // CHN2-5: generic-only dir beside clang++-18 checks runnable versioned PATH tools and --version major match on temp mocks.
+    // CHN3-3: empty non-executable `llvm-*-18` siblings must NOT beat valid LLVM 18 explicit/PATH tools.
+    const emptySibDir = makeTempDir("llvm-empty-sib-");
+    writeFileSync(join(emptySibDir, "llvm-profdata-18"), "");
+    writeFileSync(join(emptySibDir, "llvm-cov-18"), "");
+    const validEnvDir = makeTempDir("llvm-valid-18-");
+    const validProf18 = join(validEnvDir, "llvm-profdata");
+    const validCov18 = join(validEnvDir, "llvm-cov");
+    writeMockVersionScript(validProf18, "LLVM version 18.1.8");
+    writeMockVersionScript(validCov18, "LLVM version 18.1.8");
+    expect(
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(emptySibDir, "clang++-18") },
+        { LLVM_PROFDATA: validProf18, LLVM_COV: validCov18 },
+        "linux"
+      )
+    ).toEqual({
+      profdata: { command: validProf18, argsPrefix: [] },
+      cov: { command: validCov18, argsPrefix: [] }
+    });
+
+    // CHN3-3: runnable `llvm-*-18` siblings reporting wrong LLVM major (16) must NOT beat valid LLVM 18 env/PATH tools.
+    const wrongMajorDir = makeTempDir("llvm-wrong-major-");
+    const badProf18 = join(wrongMajorDir, "llvm-profdata-18");
+    const badCov18 = join(wrongMajorDir, "llvm-cov-18");
+    writeMockVersionScript(badProf18, "LLVM version 16.0.6");
+    writeMockVersionScript(badCov18, "LLVM version 16.0.6");
+    expect(
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(wrongMajorDir, "clang++-18") },
+        { LLVM_PROFDATA: validProf18, LLVM_COV: validCov18 },
+        "linux",
+        null,
+        {
+          readVersion: (cmd) => {
+            if (cmd === badProf18 || cmd === badCov18) return "LLVM version 16.0.6";
+            if (cmd === validProf18 || cmd === validCov18) return "LLVM version 18.1.8";
+            return null;
+          }
+        }
+      )
+    ).toEqual({
+      profdata: { command: validProf18, argsPrefix: [] },
+      cov: { command: validCov18, argsPrefix: [] }
+    });
+
+    // CHN3-3: runnable PATH `llvm-*-18` reporting wrong major (16) must NOT beat valid LLVM 18 unversioned PATH tools.
+    expect(
+      resolveLlvmTools(
+        { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(emptySibDir, "clang++-18") },
+        {},
+        "linux",
+        null,
+        {
+          commandExists: (cmd) => cmd === "llvm-profdata-18" || cmd === "llvm-cov-18" || cmd === "llvm-profdata" || cmd === "llvm-cov",
+          readVersion: (cmd) => {
+            if (cmd === "llvm-profdata-18" || cmd === "llvm-cov-18") return "LLVM version 16.0.6";
+            if (cmd === "llvm-profdata" || cmd === "llvm-cov") return "LLVM version 18.1.8";
+            return null;
+          }
+        }
+      )
+    ).toEqual({
+      profdata: { command: "llvm-profdata", argsPrefix: [] },
+      cov: { command: "llvm-cov", argsPrefix: [] }
+    });
+
+    // CHN2-5 & CHN3-14: generic-only dir beside clang++-18 with fully isolated `readVersion` mocks.
     const genericOnlyDir = makeTempDir("llvm-generic-only-");
     const mockProf16 = join(genericOnlyDir, "llvm-profdata");
     const mockCov16 = join(genericOnlyDir, "llvm-cov");
-    writeFileSync(mockProf16, "#!/bin/sh\necho 'LLVM version 16.0.6'\n");
-    writeFileSync(mockCov16, "#!/bin/sh\necho 'LLVM version 16.0.6'\n");
-    chmodSync(mockProf16, 0o755);
-    chmodSync(mockCov16, 0o755);
+    writeMockVersionScript(mockProf16, "LLVM version 16.0.6");
+    writeMockVersionScript(mockCov16, "LLVM version 16.0.6");
 
-    // 1. When llvm-*-18 is runnable on PATH, prefer it over mismatched version-16 sibling.
+    // 1. When llvm-*-18 on PATH reports major 18, prefer it over mismatched version-16 sibling.
     expect(
       resolveLlvmTools(
         { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(genericOnlyDir, "clang++-18") },
         {},
         "linux",
         null,
-        { commandExists: (cmd) => cmd === "llvm-profdata-18" || cmd === "llvm-cov-18" }
+        {
+          commandExists: (cmd) => cmd === "llvm-profdata-18" || cmd === "llvm-cov-18",
+          readVersion: (cmd) => {
+            if (cmd === "llvm-profdata-18" || cmd === "llvm-cov-18") return "LLVM version 18.1.3";
+            if (cmd === mockProf16 || cmd === mockCov16) return "LLVM version 16.0.6";
+            return null;
+          }
+        }
       )
     ).toEqual({
       profdata: { command: "llvm-profdata-18", argsPrefix: [] },
@@ -212,17 +290,18 @@ describe("resolveLlvmTools and configure args", () => {
     const matchingSiblingDir = makeTempDir("llvm-match-18-");
     const mockProf18 = join(matchingSiblingDir, "llvm-profdata");
     const mockCov18 = join(matchingSiblingDir, "llvm-cov");
-    writeFileSync(mockProf18, "#!/bin/sh\necho 'LLVM version 18.1.3'\n");
-    writeFileSync(mockCov18, "#!/bin/sh\necho 'LLVM version 18.1.3'\n");
-    chmodSync(mockProf18, 0o755);
-    chmodSync(mockCov18, 0o755);
+    writeMockVersionScript(mockProf18, "LLVM version 18.1.3");
+    writeMockVersionScript(mockCov18, "LLVM version 18.1.3");
     expect(
       resolveLlvmTools(
         { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(matchingSiblingDir, "clang++-18") },
         {},
         "linux",
         null,
-        { commandExists: (cmd) => cmd === mockProf18 || cmd === mockCov18 }
+        {
+          commandExists: (cmd) => cmd === mockProf18 || cmd === mockCov18,
+          readVersion: (cmd) => (cmd === mockProf18 || cmd === mockCov18 ? "LLVM version 18.1.3" : null)
+        }
       )
     ).toEqual({
       profdata: { command: mockProf18, argsPrefix: [] },
@@ -236,21 +315,32 @@ describe("resolveLlvmTools and configure args", () => {
         { LLVM_PROFDATA: mockProf18, LLVM_COV: mockCov18 },
         "linux",
         null,
-        { commandExists: (cmd) => cmd === mockProf18 || cmd === mockCov18 }
+        {
+          commandExists: (cmd) => cmd === mockProf18 || cmd === mockCov18,
+          readVersion: (cmd) => {
+            if (cmd === mockProf18 || cmd === mockCov18) return "LLVM version 18.1.3";
+            if (cmd === mockProf16 || cmd === mockCov16) return "LLVM version 16.0.6";
+            return null;
+          }
+        }
       )
     ).toEqual({
       profdata: { command: mockProf18, argsPrefix: [] },
       cov: { command: mockCov18, argsPrefix: [] }
     });
 
-    // 4. When no version-18 tool exists anywhere, fall back to runnable sibling rather than unrunnable bare llvm-*-18.
+    // 4. CHN3-14: when no version-18 tool exists anywhere (host PATH isolated via mock readVersion),
+    // fall back deterministically to the runnable sibling rather than unrunnable bare llvm-*-18.
     expect(
       resolveLlvmTools(
         { CMAKE_CXX_COMPILER_ID: "Clang", CMAKE_CXX_COMPILER: join(genericOnlyDir, "clang++-18") },
         {},
         "linux",
         null,
-        { commandExists: (cmd) => cmd === mockProf16 || cmd === mockCov16 }
+        {
+          commandExists: (cmd) => cmd === mockProf16 || cmd === mockCov16,
+          readVersion: (cmd) => (cmd === mockProf16 || cmd === mockCov16 ? "LLVM version 16.0.6" : null)
+        }
       )
     ).toEqual({
       profdata: { command: mockProf16, argsPrefix: [] },
@@ -258,19 +348,54 @@ describe("resolveLlvmTools and configure args", () => {
     });
   });
 
-  it("derives sibling compilers on basename only, accepts AppleClang at /usr/bin/gcc, and discovers arbitrary Clang versions like clang-21 (CHN2-4)", () => {
+  it("derives sibling compilers safely, rejects GCC disguised as clang, falls back to matching unversioned sibling, and validates PATH clang identity (CHN2-4, CHN3-6, CHN3-7)", () => {
     // Parent directory containing `clang` must NOT be corrupted when deriving clang++ sibling.
     expect(
-      resolveCoverageCompilers({ CC: "/opt/clang/bin/clang-18" }, "linux", { readVersion: () => null })
+      resolveCoverageCompilers({ CC: "/opt/clang/bin/clang-18" }, "linux", {
+        commandExists: () => false,
+        readVersion: () => null
+      })
     ).toEqual({
       cCompiler: "/opt/clang/bin/clang-18",
       cxxCompiler: "/opt/clang/bin/clang++-18"
     });
     expect(
-      resolveCoverageCompilers({ CXX: "/opt/clang/bin/clang++-21" }, "linux", { readVersion: () => null })
+      resolveCoverageCompilers({ CXX: "/opt/clang/bin/clang++-21" }, "linux", {
+        commandExists: () => false,
+        readVersion: () => null
+      })
     ).toEqual({
       cCompiler: "/opt/clang/bin/clang-21",
       cxxCompiler: "/opt/clang/bin/clang++-21"
+    });
+
+    // CHN3-7: when CC=/opt/llvm/bin/clang-23 sits next to unversioned /opt/llvm/bin/clang++ (no clang++-23),
+    // probe versioned sibling first, then fall back to unversioned clang++ when its Clang major matches 23.
+    expect(
+      resolveCoverageCompilers({ CC: "/opt/llvm/bin/clang-23" }, "linux", {
+        commandExists: (cmd) => cmd === "/opt/llvm/bin/clang-23" || cmd === "/opt/llvm/bin/clang++",
+        readVersion: (cmd) => {
+          if (cmd === "/opt/llvm/bin/clang-23" || cmd === "/opt/llvm/bin/clang++") return "clang version 23.1.0";
+          return null;
+        }
+      })
+    ).toEqual({
+      cCompiler: "/opt/llvm/bin/clang-23",
+      cxxCompiler: "/opt/llvm/bin/clang++"
+    });
+    // Mismatched unversioned sibling major (18 vs 23) must NOT be picked.
+    expect(
+      resolveCoverageCompilers({ CC: "/opt/llvm/bin/clang-23" }, "linux", {
+        commandExists: (cmd) => cmd === "/opt/llvm/bin/clang-23" || cmd === "/opt/llvm/bin/clang++",
+        readVersion: (cmd) => {
+          if (cmd === "/opt/llvm/bin/clang-23") return "clang version 23.1.0";
+          if (cmd === "/opt/llvm/bin/clang++") return "clang version 18.1.3";
+          return null;
+        }
+      })
+    ).toEqual({
+      cCompiler: "/opt/llvm/bin/clang-23",
+      cxxCompiler: "/opt/llvm/bin/clang++-23"
     });
 
     // AppleClang installed at `/usr/bin/gcc` on macOS must be recognized via `--version`, not rejected by filename.
@@ -289,10 +414,31 @@ describe("resolveLlvmTools and configure args", () => {
       })
     ).toThrow(/LLVM coverage requires Clang/);
 
+    // CHN3-6: GCC reporting `"clang (Homebrew GCC 16.2.0) 16.2.0"` must be rejected both explicitly and on PATH.
+    expect(() =>
+      resolveCoverageCompilers({ CC: "/opt/homebrew/bin/clang" }, "linux", {
+        readVersion: () => "clang (Homebrew GCC 16.2.0) 16.2.0"
+      })
+    ).toThrow(/LLVM coverage requires Clang/);
+    expect(
+      resolveCoverageCompilers({}, "linux", {
+        commandExists: (cmd) => cmd === "clang" || cmd === "clang++" || cmd === "clang-19" || cmd === "clang++-19",
+        readVersion: (cmd) => {
+          if (cmd === "clang" || cmd === "clang++") return "clang (Homebrew GCC 16.2.0) 16.2.0";
+          if (cmd === "clang-19" || cmd === "clang++-19") return "Homebrew clang version 19.1.7";
+          return null;
+        }
+      })
+    ).toEqual({
+      cCompiler: "clang-19",
+      cxxCompiler: "clang++-19"
+    });
+
     // Arbitrary Clang versions beyond clang-20 (e.g. clang-21 and PATH-discovered clang-42).
     expect(
       resolveCoverageCompilers({}, "linux", {
-        commandExists: (cmd) => cmd === "clang-21" || cmd === "clang++-21"
+        commandExists: (cmd) => cmd === "clang-21" || cmd === "clang++-21",
+        readVersion: (cmd) => (cmd === "clang-21" || cmd === "clang++-21" ? "LLVM clang version 21.0.0" : null)
       })
     ).toEqual({
       cCompiler: "clang-21",
@@ -304,7 +450,8 @@ describe("resolveLlvmTools and configure args", () => {
     writeFileSync(join(fakeBin, "clang++-42"), "");
     expect(
       resolveCoverageCompilers({ PATH: fakeBin }, "linux", {
-        commandExists: (cmd) => cmd === "clang-42" || cmd === "clang++-42"
+        commandExists: (cmd) => cmd === "clang-42" || cmd === "clang++-42",
+        readVersion: (cmd) => (cmd === "clang-42" || cmd === "clang++-42" ? "clang version 42.0.0" : null)
       })
     ).toEqual({
       cCompiler: "clang-42",
@@ -634,18 +781,268 @@ describe("selectCtestTargetsFromFileApi", () => {
     expect(withGenerated.targetNames).toEqual(["gr_sqlite_wrapper_test", "nodetool-node-editor"]);
     expect(withGenerated.unresolvedGeneratedInputs).toEqual([]);
   });
+
+  it("stops Ninja BFS at other targets' roots (publish->gen), never substring-matches NightlyData to Nightly, and handles single-config Ninja Multi-Config + arbitrary extensions + bundle-owned .rule outputs (CHN3-1, CHN3-2, CHN3-4, CHN3-5)", () => {
+    // CHN3-1 & CHN3-5: publish -> gen, NightlyData vs Nightly, orphan.dat (non-JS extension), and .app-owned .js.rule.
+    const buildDir = makeTempDir("chn3-ninja-");
+    const replyDir = join(buildDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(replyDir, { recursive: true });
+    writeFileSync(join(replyDir, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(replyDir, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [
+              { jsonFile: "target-test.json" },
+              { jsonFile: "target-gen.json" },
+              { jsonFile: "target-publish.json" },
+              { jsonFile: "target-nightly.json" },
+              { jsonFile: "target-nightly-data.json" },
+              { jsonFile: "target-app.json" }
+            ]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(replyDir, "target-test.json"), JSON.stringify({ name: "tst_unit", type: "EXECUTABLE", artifacts: [{ path: "tst_unit" }] }));
+    writeFileSync(join(replyDir, "target-gen.json"), JSON.stringify({ name: "gen", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(replyDir, "target-publish.json"), JSON.stringify({ name: "publish", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(replyDir, "target-nightly.json"), JSON.stringify({ name: "Nightly", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(replyDir, "target-nightly-data.json"), JSON.stringify({ name: "NightlyData", type: "UTILITY", paths: { build: "." } }));
+    const bundleRuleJs = join(buildDir, "bundle-only.js");
+    writeFileSync(
+      join(replyDir, "target-app.json"),
+      JSON.stringify({
+        name: "MyApp",
+        type: "EXECUTABLE",
+        isAppBundle: true,
+        artifacts: [{ path: "MyApp.app/Contents/MacOS/MyApp" }],
+        sources: [{ isGenerated: true, path: `${bundleRuleJs}.rule` }]
+      })
+    );
+    writeFileSync(join(buildDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Ninja\n");
+
+    const genOut = join(buildDir, "gen-output.js");
+    const nightlyDataOut = join(buildDir, "nightly-data.js");
+    const orphanDat = join(buildDir, "orphan.dat");
+    writeFileSync(
+      join(buildDir, "build.ninja"),
+      [
+        "build publish: phony CMakeFiles/publish",
+        "build CMakeFiles/publish: phony gen",
+        "build gen: phony CMakeFiles/gen",
+        "build CMakeFiles/gen: phony gen-output.js",
+        "build gen-output.js: CUSTOM_COMMAND",
+        `  COMMAND = node make-gen.mjs "${genOut}"`,
+        "build Nightly: phony CMakeFiles/Nightly",
+        "build CMakeFiles/Nightly: CUSTOM_COMMAND",
+        "  COMMAND = ctest -D Nightly",
+        "build NightlyData: phony CMakeFiles/NightlyData",
+        `build CMakeFiles/NightlyData ${nightlyDataOut}: CUSTOM_COMMAND`,
+        `  COMMAND = node make-data.mjs "${nightlyDataOut}"`,
+        "build orphan.dat: CUSTOM_COMMAND",
+        `  COMMAND = node make-orphan.mjs "${orphanDat}"`
+      ].join("\n")
+    );
+
+    const genSelected = selectCtestTargetsFromFileApi(buildDir, {
+      tests: [{ name: "tst_gen", command: [join(buildDir, "tst_unit"), genOut, nightlyDataOut] }]
+    });
+    expect(genSelected.targetNames).toEqual(["NightlyData", "gen", "tst_unit"]);
+    expect(genSelected.targetNames).not.toContain("publish");
+    expect(genSelected.targetNames).not.toContain("Nightly");
+    expect(genSelected.unresolvedGeneratedInputs).toEqual([]);
+
+    // CHN3-5: orphan.dat (non-JS extension) and .app-owned bundle-only.js.rule must both be reported unresolved.
+    const orphanCheck = selectCtestTargetsFromFileApi(buildDir, {
+      tests: [{ name: "tst_orphans", command: [join(buildDir, "tst_unit"), orphanDat, bundleRuleJs] }]
+    });
+    expect(orphanCheck.targetNames).toEqual(["tst_unit"]);
+    expect(orphanCheck.unresolvedGeneratedInputs).toEqual([bundleRuleJs, orphanDat].sort());
+
+    // CHN3-1 on Makefiles: NightlyData build.make must select NightlyData and NEVER Nightly.
+    const makeDir = makeTempDir("chn3-make-");
+    const makeReply = join(makeDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(makeReply, { recursive: true });
+    mkdirSync(join(makeDir, "CMakeFiles", "Nightly.dir"), { recursive: true });
+    mkdirSync(join(makeDir, "CMakeFiles", "NightlyData.dir"), { recursive: true });
+    writeFileSync(join(makeReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(makeReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [
+              { jsonFile: "target-test.json" },
+              { jsonFile: "target-nightly.json" },
+              { jsonFile: "target-nightly-data.json" }
+            ]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(makeReply, "target-test.json"), JSON.stringify({ name: "tst_unit", type: "EXECUTABLE", artifacts: [{ path: "tst_unit" }] }));
+    writeFileSync(join(makeReply, "target-nightly.json"), JSON.stringify({ name: "Nightly", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(makeReply, "target-nightly-data.json"), JSON.stringify({ name: "NightlyData", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(join(makeDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Unix Makefiles\n");
+    const makeOut = join(makeDir, "nightly-data.dat");
+    writeFileSync(join(makeDir, "CMakeFiles", "Nightly.dir", "build.make"), "CMakeFiles/Nightly:\n\tctest -D Nightly\n");
+    writeFileSync(
+      join(makeDir, "CMakeFiles", "NightlyData.dir", "build.make"),
+      `nightly-data.dat:\n\tnode make-data.mjs "${makeOut}"\n`
+    );
+    const makeSelected = selectCtestTargetsFromFileApi(makeDir, {
+      tests: [{ name: "tst_make", command: [join(makeDir, "tst_unit"), makeOut] }]
+    });
+    expect(makeSelected.targetNames).toEqual(["NightlyData", "tst_unit"]);
+    expect(makeSelected.targetNames).not.toContain("Nightly");
+
+    // CHN3-4: Ninja Multi-Config with CMAKE_CONFIGURATION_TYPES=Debug (only 1 codemodel config) must still load impl-Debug.ninja!
+    const singleMcDir = makeTempDir("chn3-nmc-single-");
+    const singleMcReply = join(singleMcDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(singleMcReply, { recursive: true });
+    mkdirSync(join(singleMcDir, "CMakeFiles"), { recursive: true });
+    writeFileSync(join(singleMcReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(singleMcReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [{ jsonFile: "target-test.json" }, { jsonFile: "target-gen.json" }]
+          }
+        ]
+      })
+    );
+    writeFileSync(join(singleMcReply, "target-test.json"), JSON.stringify({ name: "gr_sqlite_tests", type: "EXECUTABLE", artifacts: [{ path: "Debug/gr_sqlite_tests" }] }));
+    writeFileSync(join(singleMcReply, "target-gen.json"), JSON.stringify({ name: "gr_sqlite_wrapper_test", type: "UTILITY", paths: { build: "." } }));
+    writeFileSync(
+      join(singleMcDir, "CMakeCache.txt"),
+      "CMAKE_GENERATOR:INTERNAL=Ninja Multi-Config\nCMAKE_CONFIGURATION_TYPES:STRING=Debug\n"
+    );
+    writeFileSync(join(singleMcDir, "build.ninja"), "build gr_sqlite_wrapper_test: phony gr_sqlite_wrapper_test$:Debug\n");
+    writeFileSync(
+      join(singleMcDir, "CMakeFiles", "impl-Debug.ninja"),
+      [
+        "build gr_sqlite_wrapper_test$:Debug: phony CMakeFiles/gr_sqlite_wrapper_test-Debug",
+        "build CMakeFiles/gr_sqlite_wrapper_test-Debug: phony sqlite-wrapper-test.js",
+        "build sqlite-wrapper-test.js: CUSTOM_COMMAND"
+      ].join("\n")
+    );
+    const singleMcSelected = selectCtestTargetsFromFileApi(singleMcDir, {
+      tests: [{ name: "gr_sqlite_tests", command: [join(singleMcDir, "Debug/gr_sqlite_tests"), join(singleMcDir, "sqlite-wrapper-test.js")] }]
+    });
+    expect(singleMcSelected.configName).toBe("Debug");
+    expect(singleMcSelected.targetNames).toEqual(["gr_sqlite_tests", "gr_sqlite_wrapper_test"]);
+    expect(singleMcSelected.unresolvedGeneratedInputs).toEqual([]);
+
+    // CHN3-2: Xcode codemodel `dependencies` (add_dependencies) + CMakeScripts custom-command rules + unattached detection.
+    const xcodeDir = makeTempDir("chn3-xcode-deps-");
+    const xcodeReply = join(xcodeDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(xcodeReply, { recursive: true });
+    mkdirSync(join(xcodeDir, "CMakeScripts"), { recursive: true });
+    writeFileSync(join(xcodeReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(xcodeReply, "codemodel.json"),
+      JSON.stringify({
+        configurations: [
+          {
+            name: "Debug",
+            targets: [
+              { jsonFile: "target-env.json" },
+              { jsonFile: "target-process.json" },
+              { jsonFile: "target-render.json" },
+              { jsonFile: "target-zero.json" },
+              { jsonFile: "target-bundle.json" }
+            ]
+          }
+        ]
+      })
+    );
+    writeFileSync(
+      join(xcodeReply, "target-env.json"),
+      JSON.stringify({
+        id: "gr_env_tests::@root",
+        name: "gr_env_tests",
+        type: "EXECUTABLE",
+        artifacts: [{ path: "Debug/gr_env_tests" }],
+        dependencies: [{ id: "gr_process_test_bundle::@root" }, { id: "ZERO_CHECK::@root" }]
+      })
+    );
+    writeFileSync(
+      join(xcodeReply, "target-process.json"),
+      JSON.stringify({ id: "gr_process_test_bundle::@root", name: "gr_process_test_bundle", type: "UTILITY" })
+    );
+    writeFileSync(
+      join(xcodeReply, "target-render.json"),
+      JSON.stringify({ id: "gr_render_test_bundle::@root", name: "gr_render_test_bundle", type: "UTILITY" })
+    );
+    writeFileSync(
+      join(xcodeReply, "target-zero.json"),
+      JSON.stringify({ id: "ZERO_CHECK::@root", name: "ZERO_CHECK", type: "UTILITY", isGeneratorProvided: true })
+    );
+    const unattachedOut = join(xcodeDir, "unattached.bin");
+    writeFileSync(
+      join(xcodeReply, "target-bundle.json"),
+      JSON.stringify({
+        id: "MyApp::@root",
+        name: "MyApp",
+        type: "EXECUTABLE",
+        isAppBundle: true,
+        artifacts: [{ path: "Debug/MyApp.app/Contents/MacOS/MyApp" }],
+        sources: [{ isGenerated: true, path: `${unattachedOut}.rule` }]
+      })
+    );
+    writeFileSync(join(xcodeDir, "CMakeCache.txt"), "CMAKE_GENERATOR:INTERNAL=Xcode\n");
+    const renderOut = join(xcodeDir, "render-test.js");
+    writeFileSync(
+      join(xcodeDir, "CMakeScripts", "gr_render_test_bundle_cmakeRulesBuildPhase.makeDebug"),
+      `${join(xcodeDir, "CMakeFiles/gr_render_test_bundle")}:\n\tnode build-render.mjs "${renderOut}"\n`
+    );
+
+    const xcodeSelected = selectCtestTargetsFromFileApi(xcodeDir, {
+      tests: [
+        {
+          name: "gr_env_tests",
+          command: [join(xcodeDir, "Debug/gr_env_tests"), join(xcodeDir, "process-memfs-test.js"), renderOut]
+        }
+      ]
+    });
+    expect(xcodeSelected.configName).toBe("Debug");
+    expect(xcodeSelected.targetNames).toEqual(["gr_env_tests", "gr_process_test_bundle", "gr_render_test_bundle"]);
+    expect(xcodeSelected.targetNames).not.toContain("ZERO_CHECK");
+    expect(xcodeSelected.unresolvedGeneratedInputs).toEqual([]);
+
+    const xcodeUnattached = selectCtestTargetsFromFileApi(xcodeDir, {
+      tests: [{ name: "gr_env_tests", command: [join(xcodeDir, "Debug/gr_env_tests"), unattachedOut] }]
+    });
+    expect(xcodeUnattached.unresolvedGeneratedInputs).toEqual([unattachedOut]);
+  });
 });
 
-describe("prepare selection per project (CHN2-6)", () => {
-  it("does not invoke graph-runner guest bundle or GPU catalog prepare for providers", () => {
+describe("prepare selection per project (CHN2-6, CHN3-8)", () => {
+  it("selects prepare steps strictly from CTest args, target compileGroups, or target build rules, never unused CMakeCache FILEPATH entries", () => {
+    // CHN3-8: even with stale/reused `FILEPATH` entries in CMakeCache.txt, `providers` must NOT run graph-runner prepare steps.
     const buildDir = makeTempDir("prep-providers-");
     const guestOut = join(buildDir, "coverage-guest-bundle.js");
     const gpuOut = join(buildDir, "coverage-gpu-catalog.json");
     writeFileSync(
       join(buildDir, "CMakeCache.txt"),
       [
-        `NODETOOL_GUEST_BUNDLE:UNINITIALIZED=${guestOut}`,
-        `NODETOOL_GPU_CATALOG:UNINITIALIZED=${gpuOut}`
+        "CMAKE_GENERATOR:INTERNAL=Ninja",
+        `NODETOOL_GUEST_BUNDLE:FILEPATH=${guestOut}`,
+        `NODETOOL_GPU_CATALOG:FILEPATH=${gpuOut}`
+      ].join("\n")
+    );
+    writeFileSync(
+      join(buildDir, "build.ninja"),
+      [
+        "build tst_providers: CXX_EXECUTABLE_LINKER CMakeFiles/tst_providers.dir/tst_providers.cpp.o",
+        "build CMakeFiles/tst_providers.dir/tst_providers.cpp.o: CXX_COMPILER",
+        "  DEFINES = -DPROVIDERS_ONLY=1"
       ].join("\n")
     );
 
@@ -663,7 +1060,7 @@ describe("prepare selection per project (CHN2-6)", () => {
     expect(executed).toEqual([]);
     expect(calls).toEqual([]);
 
-    // graph-runner itself (with FILEPATH cache vars and CTest references) selects both prepare steps.
+    // graph-runner itself (CTest arg references) selects both prepare steps.
     const grDir = makeTempDir("prep-gr-");
     const grGuest = join(grDir, "coverage-guest-bundle.js");
     const grGpu = join(grDir, "coverage-gpu-catalog.json");
@@ -680,17 +1077,60 @@ describe("prepare selection per project (CHN2-6)", () => {
     ]);
     expect(grItems.map((i) => i.cacheVar)).toEqual(["NODETOOL_GUEST_BUNDLE", "NODETOOL_GPU_CATALOG"]);
 
-    // node-editor uses NODETOOL_GUEST_BUNDLE (FILEPATH) but NOT NODETOOL_GPU_CATALOG (UNINITIALIZED).
+    // node-editor consumes NODETOOL_GUEST_BUNDLE via target compileGroups defines, NOT NODETOOL_GPU_CATALOG.
     const neDir = makeTempDir("prep-ne-");
+    const neReply = join(neDir, ".cmake", "api", "v1", "reply");
+    mkdirSync(neReply, { recursive: true });
+    const neGuest = join(neDir, "coverage-guest-bundle.js");
+    const neGpu = join(neDir, "coverage-gpu-catalog.json");
     writeFileSync(
       join(neDir, "CMakeCache.txt"),
       [
-        `NODETOOL_GUEST_BUNDLE:FILEPATH=${join(neDir, "coverage-guest-bundle.js")}`,
-        `NODETOOL_GPU_CATALOG:UNINITIALIZED=${join(neDir, "coverage-gpu-catalog.json")}`
+        `NODETOOL_GUEST_BUNDLE:FILEPATH=${neGuest}`,
+        `NODETOOL_GPU_CATALOG:FILEPATH=${neGpu}`
       ].join("\n")
+    );
+    writeFileSync(join(neReply, "index-1.json"), JSON.stringify({ objects: [{ kind: "codemodel", jsonFile: "codemodel.json" }] }));
+    writeFileSync(
+      join(neReply, "codemodel.json"),
+      JSON.stringify({ configurations: [{ name: "Debug", targets: [{ jsonFile: "target-local.json" }] }] })
+    );
+    writeFileSync(
+      join(neReply, "target-local.json"),
+      JSON.stringify({
+        id: "node_editor_local_run_tests::@root",
+        name: "node_editor_local_run_tests",
+        type: "EXECUTABLE",
+        artifacts: [{ path: "node_editor_local_run_tests" }],
+        compileGroups: [{ defines: [{ define: `GUEST_BUNDLE="${neGuest}"` }] }]
+      })
     );
     const neItems = selectPrepareItemsForBuild("node-editor", neDir, [[join(neDir, "node_editor_local_run_tests")]]);
     expect(neItems.map((i) => i.cacheVar)).toEqual(["NODETOOL_GUEST_BUNDLE"]);
+
+    // Selected target Ninja DEFINES rule also triggers prepare consumption even without codemodel compileGroups.
+    const ninjaPrepDir = makeTempDir("prep-ne-ninja-");
+    const ninjaGuest = join(ninjaPrepDir, "coverage-guest-bundle.js");
+    writeFileSync(
+      join(ninjaPrepDir, "CMakeCache.txt"),
+      [
+        "CMAKE_GENERATOR:INTERNAL=Ninja",
+        `NODETOOL_GUEST_BUNDLE:FILEPATH=${ninjaGuest}`,
+        `NODETOOL_GPU_CATALOG:FILEPATH=${join(ninjaPrepDir, "coverage-gpu-catalog.json")}`
+      ].join("\n")
+    );
+    writeFileSync(
+      join(ninjaPrepDir, "build.ninja"),
+      [
+        "build node_editor_local_run_tests: CXX_EXECUTABLE_LINKER CMakeFiles/node_editor_local_run_tests.dir/test.cpp.o",
+        "build CMakeFiles/node_editor_local_run_tests.dir/test.cpp.o: CXX_COMPILER",
+        `  DEFINES = -DGUEST_BUNDLE=\\"${ninjaGuest}\\"`
+      ].join("\n")
+    );
+    const ninjaPrepItems = selectPrepareItemsForBuild("node-editor", ninjaPrepDir, [
+      [join(ninjaPrepDir, "node_editor_local_run_tests")]
+    ]);
+    expect(ninjaPrepItems.map((i) => i.cacheVar)).toEqual(["NODETOOL_GUEST_BUNDLE"]);
   });
 });
 
