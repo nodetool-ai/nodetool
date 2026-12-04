@@ -51,4 +51,15 @@ openTestAppHost(const fs::path &dataDir, const fs::path &modulesDir) {
   grants.ownerId = kLocalUserId;
   return nodetool::documents::local::LocalDocuments::open(std::move(options), std::move(grants));
 }
+
+std::unique_ptr<nodetool::Settings>
+openTestAppSettings(const nodetool::documents::local::LocalDocuments &documents) {
+  auto readMode = documents.modeReader();
+  return nodetool::settings::switching(
+      nodetool::settings::module(documents.writeCaller()),
+      nodetool::settings::server(documents.serverCaller()),
+      [readMode = std::move(readMode)] {
+        return readMode() == nodetool::documents::local::BackendMode::Server;
+      });
+}
 } // namespace nt::chat

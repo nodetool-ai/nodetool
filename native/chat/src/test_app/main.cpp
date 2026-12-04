@@ -95,7 +95,7 @@ int main(int argc, char *argv[]) try {
       return 2;
     }
     localDocuments = std::move(opened).value();
-    auto settings = nodetool::settings::module(localDocuments->writeCaller());
+    auto settings = nt::chat::openTestAppSettings(*localDocuments);
     auto host = std::make_unique<nt::chat::HostProviderChatBackend>(
         std::move(options), std::move(secrets), std::move(settings));
     if (!host->openError().isEmpty()) {

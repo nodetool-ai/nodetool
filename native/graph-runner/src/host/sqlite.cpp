@@ -267,6 +267,15 @@ struct State {
 
 bool memoryName(const std::string& name) { return name.empty() || name == ":memory:"; }
 
+std::string pathToUtf8(const fs::path& path) {
+  const auto u8 = path.u8string();
+  return {reinterpret_cast<const char*>(u8.data()), u8.size()};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+}
+
+fs::path pathFromUtf8(std::string_view utf8) {
+  return fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+}
+
 // Resolves a guest database path inside the granted directory, or throws.
 std::string resolvePath(const State& state, const std::string& filename) {
   if (state.root.empty()) {
@@ -274,8 +283,8 @@ std::string resolvePath(const State& state, const std::string& filename) {
          "database files are not granted to this runner, only \":memory:\" (cannot open " + filename + ")");
   }
   if (filename.rfind("file:", 0) == 0) fail("SQLITE_CANTOPEN", "URI filenames are not supported: " + filename);
-  const fs::path root(state.root);
-  fs::path p(filename);
+  const fs::path root = pathFromUtf8(state.root);
+  fs::path p = pathFromUtf8(filename);
   if (p.is_relative()) p = root / p;
   p = p.lexically_normal();
   const auto outsideOf = [](const fs::path& dir, const fs::path& candidate) {
@@ -285,7 +294,7 @@ std::string resolvePath(const State& state, const std::string& filename) {
   const auto outside = [&](const fs::path& candidate) { return outsideOf(root, candidate); };
   // The directory as named can sit below a symlink, such as /var -> /private/var
   // on macOS. The canonical check below still refuses a link that leaves it.
-  const bool outsideGiven = state.given.empty() || outsideOf(fs::path(state.given), p);
+  const bool outsideGiven = state.given.empty() || outsideOf(pathFromUtf8(state.given), p);
   if (outside(p) && outsideGiven) fail("SQLITE_CANTOPEN", "database path is outside the granted directory: " + filename);
   std::error_code ec;
   const fs::path real = fs::weakly_canonical(p, ec);
@@ -295,7 +304,7 @@ std::string resolvePath(const State& state, const std::string& filename) {
   if (!fs::is_directory(real.parent_path(), ec)) {
     fail("TypeError", "Cannot open database because the directory does not exist");
   }
-  return real.string();
+  return pathToUtf8(real);
 }
 
 // --- value conversion ----------------------------------------------------------
@@ -632,12 +641,13 @@ void installSqlite(js::Engine& engine, const js::Value& object, const HostOption
   auto state = std::make_shared<State>();
   if (!options.sqliteDirectory.empty()) {
     std::error_code ec;
-    const fs::path root = fs::canonical(options.sqliteDirectory, ec);
+    const fs::path dirPath = pathFromUtf8(options.sqliteDirectory);
+    const fs::path root = fs::canonical(dirPath, ec);
     if (!ec && fs::is_directory(root, ec)) {
-      state->root = root.string();
-      fs::path named = fs::path(options.sqliteDirectory).lexically_normal();
+      state->root = pathToUtf8(root);
+      fs::path named = dirPath.lexically_normal();
       if (!named.has_filename()) named = named.parent_path();
-      if (named.is_absolute()) state->given = named.string();
+      if (named.is_absolute()) state->given = pathToUtf8(named);
     } else {
       std::fprintf(stderr, "[sqlite] granted directory %s does not exist; in-memory only\n",
                    options.sqliteDirectory.c_str());

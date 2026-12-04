@@ -72,6 +72,7 @@ public:
     Op<SaveResult> save(SaveRequest request);
     Op<void> remove(DocumentKind kind, std::string id);
     Op<Bytes> callWriteModule(std::string procedure, std::string input, Priority priority);
+    Op<std::string> callServerTrpc(std::string procedure, std::string input, bool mutation);
 
     ActiveBackend snapshot() const;
     BackendMode mode() const noexcept;

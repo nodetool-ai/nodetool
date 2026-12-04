@@ -71,6 +71,10 @@ Result<std::unique_ptr<Documents>> open(ServerOptions options, DocumentGrants gr
 // Stops admission and wakes pending operations without joining lane threads.
 void requestStop(Documents& documents);
 
+// Executes a tRPC query (`mutation == false`) or mutation (`mutation == true`) on a
+// ServerDocuments backend and returns the JSON-serialized `result.data` payload.
+Op<std::string> callTrpc(Documents& documents, std::string procedure, std::string inputJson, bool mutation);
+
 std::unique_ptr<Transport> makeTransport(unsigned connections = 6);
 
 } // namespace nodetool::documents::server

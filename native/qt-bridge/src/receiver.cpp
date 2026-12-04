@@ -116,6 +116,8 @@ struct Receiver::State {
 Receiver::Receiver(QObject* target)
     : m_state(std::make_shared<State>()) {
     if (target == nullptr) {
+        std::lock_guard lock(m_state->mutex);
+        m_state->ownerThreadId = std::this_thread::get_id();
         return;
     }
     Q_ASSERT(QThread::currentThread() == target->thread());

@@ -466,7 +466,7 @@ public:
                             const std::string proof = server::internal::hmacSha256Hex(secretCopy, nonce);
                             extraHeaders += "x-nodetool-instance-proof: " + proof + "\r\n";
                         }
-                        respBody = R"({"status":"ok"})";
+                        respBody = Json{{"status", "ok"}, {"db_path", tp::pathToUtf8(database)}}.dump();
                     }
                 } else if (method == "GET" && path == "/trpc/timeline.get") {
                     loadCount.fetch_add(1, std::memory_order_relaxed);

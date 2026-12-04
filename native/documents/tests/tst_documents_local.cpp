@@ -750,7 +750,9 @@ void serverRoute(const Fixture& f) {
     // 1. Live server matching server.instance.json routes load/save over loopback and NEVER touches SQLite or writer.lock.
     {
         KeepAliveTrpcServer server{std::string(kInstanceSecret), /*validProof=*/true};
-        writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)}, {"schema_version", "test"}});
+        writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                            {"schema_version", "test"},
+                                            {"dbPath", tp::pathToUtf8(f.database)}});
 
         auto options = f.options;
         options.localServerPort = server.port();
@@ -805,7 +807,8 @@ void serverRoute(const Fixture& f) {
         KeepAliveTrpcServer server{std::string(kInstanceSecret), /*validProof=*/true};
         writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
                                             {"schema_version", "test"},
-                                            {"port", server.port()}});
+                                            {"port", server.port()},
+                                            {"dbPath", tp::pathToUtf8(f.database)}});
 
         auto options = f.options;
         options.localServerPort = 0;
@@ -823,7 +826,9 @@ void serverRoute(const Fixture& f) {
     // 3. Server answering /ready with WRONG HMAC proof must NOT be trusted for routing.
     {
         KeepAliveTrpcServer wrongServer{std::string(kInstanceSecret), /*validProof=*/false};
-        writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)}, {"schema_version", "test"}});
+        writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                            {"schema_version", "test"},
+                                            {"dbPath", tp::pathToUtf8(f.database)}});
 
         auto options = f.options;
         options.localServerPort = wrongServer.port();
@@ -881,7 +886,8 @@ void serverRoute(const Fixture& f) {
         writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
                                             {"schema_version", "test"},
                                             {"baseUrl", realBaseUrl},
-                                            {"port", realServer.port()}});
+                                            {"port", realServer.port()},
+                                            {"dbPath", tp::pathToUtf8(f.database)}});
 
         auto options = f.options;
         options.localServerPort = wrongServer.port();
@@ -904,7 +910,8 @@ void serverRoute(const Fixture& f) {
         const std::string realBaseUrl = "http://127.0.0.1:" + std::to_string(realServer.port());
         writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
                                             {"schema_version", "test"},
-                                            {"baseUrl", realBaseUrl}});
+                                            {"baseUrl", realBaseUrl},
+                                            {"dbPath", tp::pathToUtf8(f.database)}});
         auto options = f.options;
         options.localServerPort = 0;
         options.localServerBaseUrl.clear();
@@ -978,6 +985,32 @@ void serverRoute(const Fixture& f) {
             if (opened) {
                 CHECK(opened.value()->mode() == local::BackendMode::Server);
                 CHECK(!opened.value()->holdsWriterLock());
+                CHECK(opened.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+            }
+        }
+
+        // 7d. FC-2: valid HMAC proof but NO dbPath in server.instance.json AND NO db_path in /ready ->
+        // must return OtherServer and fall back to offline SQLite.
+        {
+            KeepAliveTrpcServer noDbPathServer{std::string(kInstanceSecret), /*validProof=*/true};
+            writeServerInstanceFile(f.dir, Json{{"secret", std::string(kInstanceSecret)},
+                                                {"schema_version", "test"},
+                                                {"port", noDbPathServer.port()}});
+            local::internal::ServerInstanceInfo info;
+            info.secret = std::string(kInstanceSecret);
+            const auto probe = local::internal::probeReady(
+                "http://127.0.0.1:" + std::to_string(noDbPathServer.port()), info, std::chrono::seconds(2), {},
+                nullptr, f.database);
+            CHECK(probe.status == local::internal::ReadyStatus::OtherServer);
+
+            auto options = f.options;
+            options.localServerPort = noDbPathServer.port();
+            auto opened = local::LocalDocuments::open(options, grants());
+            CHECK(opened.has_value());
+            if (opened) {
+                CHECK(opened.value()->mode() == local::BackendMode::Local);
+                CHECK(opened.value()->holdsWriterLock());
+                CHECK(noDbPathServer.saveCount() == 0);
                 CHECK(opened.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
             }
         }

@@ -202,9 +202,41 @@ export const PROJECTS = {
   net: { dependsOn: ["core"] },
   "qt-bridge": { dependsOn: ["core"] },
   "media-store": { dependsOn: ["core", "net"] },
-  documents: { dependsOn: ["core", "net", "graph-runner"] },
-  rows: { dependsOn: ["core", "net", "graph-runner"] },
-  providers: { dependsOn: ["core", "net", "graph-runner"] },
+  documents: {
+    dependsOn: ["core", "net", "graph-runner"],
+    guestInputs: [
+      "packages/document-services/src",
+      "packages/project-services/src",
+      "packages/models/src"
+    ],
+    bundleInputs: [
+      /^packages\/(?:document-services|project-services|models)\/src\//,
+      /^native\/graph-runner\/guest\//
+    ]
+  },
+  rows: {
+    dependsOn: ["core", "net", "graph-runner"],
+    guestInputs: [
+      "packages/document-services/src/reads",
+      "packages/models/src"
+    ],
+    bundleInputs: [
+      /^packages\/document-services\/src\/reads\//,
+      /^packages\/models\/src\//,
+      /^native\/graph-runner\/guest\//
+    ]
+  },
+  providers: {
+    dependsOn: ["core", "net", "media-store", "graph-runner"],
+    guestInputs: [
+      "packages/runtime/src",
+      "packages/chat/src",
+      "packages/agents/src"
+    ],
+    bundleInputs: [
+      /^packages\/(?:runtime|chat|agents)\/src\//
+    ]
+  },
   // Keys build native/account for the OS credential store.
   secrets: { dependsOn: ["core", "account"] },
   settings: { dependsOn: ["core"] }
@@ -218,6 +250,7 @@ export function projectConfig(name) {
     windowsBuildDir: config.windowsBuildDir ?? "build",
     prepare: config.prepare ?? [],
     bundleInputs: config.bundleInputs ?? [],
+    guestInputs: config.guestInputs ?? [],
     dependsOn: config.dependsOn ?? [],
     sharedDirs: config.sharedDirs ?? [],
     untested: config.untested ?? [],
@@ -883,14 +916,23 @@ export function projectHasOwnChanges(name, files) {
   );
 }
 
+/** A changed TypeScript/JS guest source input bundled by the project or any dependency. */
+export function projectHasGuestChanges(name, files) {
+  const projects = [name, ...dependencyClosure(name)];
+  const guestDirs = projects.flatMap((p) => projectConfig(p).guestInputs);
+  if (guestDirs.length === 0) return false;
+  return files.some((f) => guestDirs.some((dir) => under(f, dir)) && !DOC_ONLY.test(f));
+}
+
 /**
  * The projects a change affects, without reading any build: each project with
- * a changed file under it, under a shared directory, or under a project it
- * builds (`dependsOn`, transitively). CI builds and tests each one.
+ * a changed file under it, under a shared directory, under a guest bundle input
+ * it compiles, or under a project it builds (`dependsOn`, transitively).
+ * CI builds and tests each one.
  */
 export function affectedComponents(files, names = discoverProjects()) {
   return names
-    .filter((name) => projectHasOwnChanges(name, files))
+    .filter((name) => projectHasOwnChanges(name, files) || projectHasGuestChanges(name, files))
     .map((name) => ({ name, dir: `native/${name}`, dependsOn: dependencyClosure(name) }));
 }
 

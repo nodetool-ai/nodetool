@@ -856,7 +856,6 @@ export {
   setDocumentRetentionDays,
   documentRetentionDays,
   listDeletedDocuments,
-  restoreDeletedDocument,
   endDeletedDocumentRestorePeriod,
   purgeDeletedDocuments,
   deletedDocumentExists,
@@ -874,6 +873,7 @@ export {
   type DeletedDocumentRow,
   type RestoreDeletedOutcome
 } from "./deleted-document.js";
+export { restoreDeletedDocument } from "./deleted-document-restore.js";
 export {
   BLOB_HASH_PATTERN,
   BLOB_LOCK_TIMEOUT_MS,

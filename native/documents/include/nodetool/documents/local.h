@@ -99,6 +99,14 @@ public:
     // it fails with their refusal.
     std::function<Op<Bytes>(std::string procedure, std::string input, Priority priority)> writeCaller() const;
 
+    // Calls a tRPC procedure against the verified local server when in Server mode.
+    // The returned callable retains only internal shared state, never this facade.
+    // Queues across live transitions and fails with Errc::Offline when local SQLite owns the folder.
+    std::function<Op<std::string>(std::string procedure, std::string input, bool mutation)> serverCaller() const;
+
+    // Thread-safe mode reader that retains only internal shared state, never this facade.
+    std::function<BackendMode()> modeReader() const;
+
     Op<DocumentEnvelope> load(DocumentKind kind, std::string id, Priority p = Priority::Interactive) override;
     Op<DocumentEnvelope> create(DocumentKind kind, Bytes input) override;
     Op<SaveResult> save(SaveRequest request) override;

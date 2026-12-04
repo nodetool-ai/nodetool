@@ -63,6 +63,23 @@ bool isServerUrl(const QUrl& url) {
     return url.isValid() && (url.scheme() == u"http" || url.scheme() == u"https") && !url.host().isEmpty();
 }
 
+std::optional<SaveTarget> activeServerTargetFields() {
+    if (args().active && args().cloud) return std::nullopt;
+    const auto& loaded = loadedSource();
+    const Args& a = loaded ? *loaded : args();
+    if (!a.active || a.list || a.cloud) return std::nullopt;
+    SaveTarget t;
+    t.server = QUrl(a.server);
+    t.token = a.token;
+    t.timelineId = a.timeline;
+    // Set by scripts/scratch-server.mjs: saves go only to that server instance.
+    t.expectedInstance = qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
+    const ServerClient client(t.server, t.token);
+    t.backupDir = QDir(a.cacheDir).filePath(safePathPart(client.serverKey()) + u'/' + safePathPart(client.userKey()) +
+                                            QStringLiteral("/timelines"));
+    return t;
+}
+
 }  // namespace
 
 int takeServerArgs(int& argc, char** argv) {
@@ -187,18 +204,10 @@ void setCloudToken(const QString& token, RequestAuthorizer authorizer) {
 }
 
 std::optional<SaveTarget> serverSaveTarget() {
-    if (args().active && args().cloud) return std::nullopt;
-    const Args& a = loadedSource() ? *loadedSource() : args();
-    if (!a.active || a.list || a.cloud) return std::nullopt;
-    SaveTarget t;
-    t.server = QUrl(a.server);
-    t.token = a.token;
-    t.timelineId = a.timeline;
-    // Set by scripts/scratch-server.mjs: saves go only to that server instance.
-    t.expectedInstance = qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
-    const ServerClient client(t.server, t.token);
-    t.backupDir = QDir(a.cacheDir).filePath(safePathPart(client.serverKey()) + u'/' + safePathPart(client.userKey()) +
-                                            QStringLiteral("/timelines"));
+    auto t = activeServerTargetFields();
+    if (!t) return std::nullopt;
+    const ServerClient client(t->server, t->token);
+    t->documents = openSameFolderLocalDocuments(*t, client);
     return t;
 }
 
@@ -218,7 +227,7 @@ std::optional<MediaSource> mediaSource() {
         const Args& a = args();
         return MediaSource{QUrl(a.server), a.token, a.authorizer, QString()};
     }
-    const auto target = serverSaveTarget();
+    const auto target = activeServerTargetFields();
     if (!target) return std::nullopt;
     return MediaSource{target->server, target->token, {}, target->expectedInstance};
 }
@@ -286,8 +295,7 @@ ParseResult loadTimelineSource(const QString& source, const AssetCacheRoot& cach
         selected.token = qEnvironmentVariable("NODETOOL_API_TOKEN");
     }
     selected.cacheDir = cache.path();
-    loadedSource() = std::move(selected);
-    const Args& a = *loadedSource();
+    const Args& a = loadedSource().emplace(std::move(selected));
 
     const ServerOpenOptions options{
         .server = QUrl(a.server), .timelineId = a.timeline, .cacheRoot = cache,

@@ -86,8 +86,14 @@ if(NOT TARGET nodetool_documents_local)
     add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
     set(BUILD_TESTING ${chat_build_testing})
 endif()
-set(CHAT_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/providers/provider-guest.js")
-set(CHAT_SERVICE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/documents/modules")
+get_target_property(CHAT_PROVIDER_GUEST_BUNDLE nodetool_providers NODETOOL_PROVIDER_GUEST_BUNDLE)
+if(NOT CHAT_PROVIDER_GUEST_BUNDLE)
+    set(CHAT_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/providers/provider-guest.js")
+endif()
+get_target_property(CHAT_SERVICE_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
+if(NOT CHAT_SERVICE_MODULE_DIR)
+    set(CHAT_SERVICE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/documents/modules")
+endif()
 add_library(nodetool_chat_host_backend STATIC
     src/backend/HostProviderChatBackend.h src/backend/HostProviderChatBackend.cpp
     src/backend/ClaudeAgentChatBackend.h src/backend/ClaudeAgentChatBackend.cpp

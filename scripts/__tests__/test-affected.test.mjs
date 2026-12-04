@@ -392,6 +392,22 @@ describe("buildPlan", () => {
   });
 
   it.each([
+    "native/core/src/lane.cpp",
+    "native/net/src/client.cpp",
+    "native/qt-bridge/src/receiver.cpp",
+    "native/media-store/src/media.cpp",
+    "native/documents/src/local.cpp",
+    "native/rows/src/local.cpp",
+    "native/providers/src/providers.cpp",
+    "native/secrets/src/secrets.cpp",
+    "native/settings/src/settings.cpp",
+    "native/legacy-server-client/src/ServerClient.cpp"
+  ])("routes flat native module %s to NATIVE_CTEST", (file) => {
+    expect(plan([file]).globalFiles).toEqual([]);
+    expect(plan([file]).steps).toContainEqual(NATIVE_CTEST);
+  });
+
+  it.each([
     "scripts/test-affected-native.mjs",
     "scripts/__tests__/test-affected-native.test.mjs",
     "scripts/__tests__/fixtures/test-affected-native/ctest.json",

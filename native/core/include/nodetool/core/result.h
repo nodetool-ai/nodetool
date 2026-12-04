@@ -242,8 +242,17 @@ template<class T> struct OpState final : TaskState, std::enable_shared_from_this
         return !delivered && !silenced && !receiver.expired();
     }
     void assertReceiverThread() const override {
-        std::lock_guard lock(mutex);
-        assert(callbackThread == std::this_thread::get_id());
+#ifndef NDEBUG
+        std::shared_ptr<Receiver> on;
+        std::thread::id fallback;
+        {
+            std::lock_guard lock(mutex);
+            on = receiver.lock();
+            fallback = callbackThread;
+        }
+        const auto expected = on ? on->callbackThread() : fallback;
+        assert(expected == std::this_thread::get_id());
+#endif
     }
 };
 } // namespace detail

@@ -6,6 +6,7 @@
 #include "server/sync/DocumentApplier.h"
 
 #include <nodetool/core/detail/tsan.h>
+#include <nodetool/documents/local.h>
 #include <nodetool/documents/server.h>
 
 #include <QCoreApplication>
@@ -29,7 +30,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -147,7 +151,139 @@ std::shared_ptr<docs::Documents> openServerDocuments(const SaveTarget& target, c
     return shareDocuments(std::move(opened).value());
 }
 
+bool isLoopbackHost(const QString& host) {
+    const QString lower = host.toLower();
+    return lower == u"127.0.0.1" || lower == u"localhost" || lower == u"::1" || lower == u"[::1]";
+}
+
+QUrl normalizeLoopbackUrl(const QUrl& url) {
+    QUrl normalized = url;
+    if (normalized.host().compare(u"localhost", Qt::CaseInsensitive) == 0) {
+        normalized.setHost(QStringLiteral("127.0.0.1"));
+    }
+    return normalized;
+}
+
+QString defaultLocalDatabasePath() {
+    const QString dbEnv = qEnvironmentVariable("DB_PATH").trimmed();
+    if (!dbEnv.isEmpty()) return dbEnv;
+#ifdef Q_OS_WIN
+    const QString appData = qEnvironmentVariable("APPDATA");
+    const QString base = appData.isEmpty() ? QDir::homePath() + QStringLiteral("/AppData/Roaming") : appData;
+    return QDir(base).filePath(QStringLiteral("nodetool/nodetool.sqlite3"));
+#else
+    const QString xdg = qEnvironmentVariable("XDG_DATA_HOME");
+    const QString base = xdg.isEmpty() ? QDir::homePath() + QStringLiteral("/.local/share") : xdg;
+    return QDir(base).filePath(QStringLiteral("nodetool/nodetool.sqlite3"));
+#endif
+}
+
+QString defaultLocalModuleDir() {
+    const QString env = qEnvironmentVariable("NODETOOL_DOCUMENTS_MODULE_DIR").trimmed();
+    if (!env.isEmpty()) return env;
+#ifdef NT_TIMELINE_DOCUMENTS_MODULE_DIR
+    const QString compiled = QStringLiteral(NT_TIMELINE_DOCUMENTS_MODULE_DIR);
+    if (QFileInfo::exists(compiled + QStringLiteral("/documents.bin"))) return compiled;
+#endif
+    if (QCoreApplication::instance()) {
+        const QString beside = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("modules"));
+        if (QFileInfo::exists(beside + QStringLiteral("/documents.bin"))) return beside;
+    }
+    return {};
+}
+
+std::optional<std::string> readBinaryFile(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+
+bool instanceFileMatchesTarget(const std::filesystem::path& instancePath, const QUrl& targetUrl,
+                               const std::filesystem::path& canonicalDb) {
+    const auto raw = readBinaryFile(instancePath);
+    if (!raw) return false;
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*raw));
+    if (!doc.isObject()) return false;
+    const QJsonObject obj = doc.object();
+    const int targetPort = targetUrl.port(targetUrl.scheme() == u"https" ? 443 : 80);
+    int filePort = obj.value(u"port").toInt(0);
+    if (filePort <= 0) {
+        for (const char* key : {"baseUrl", "base_url", "url"}) {
+            const QString u = obj.value(QLatin1String(key)).toString();
+            if (!u.isEmpty()) {
+                const QUrl parsed(u);
+                filePort = parsed.port(parsed.scheme() == u"https" ? 443 : 80);
+                break;
+            }
+        }
+    }
+    if (filePort <= 0 || filePort != targetPort) return false;
+    const QString fileDb = obj.value(u"dbPath").toString(obj.value(u"db_path").toString());
+    if (!fileDb.isEmpty() && !canonicalDb.empty()) {
+        std::error_code ec;
+        const auto resolvedFileDb = std::filesystem::weakly_canonical(std::filesystem::path(fileDb.toStdString()), ec);
+        if (ec || resolvedFileDb != canonicalDb) return false;
+    }
+    return true;
+}
+
 }  // namespace
+
+std::shared_ptr<docs::Documents> openSameFolderLocalDocuments(const SaveTarget& target, const ServerClient&) {
+    if (!target.server.isValid() || (target.server.scheme() != u"http" && target.server.scheme() != u"https") ||
+        !isLoopbackHost(target.server.host())) {
+        return {};
+    }
+    const QString dbPathStr = target.localDatabasePath.isEmpty() ? defaultLocalDatabasePath() : target.localDatabasePath;
+    if (dbPathStr.isEmpty()) return {};
+    const std::filesystem::path dbPath(dbPathStr.toStdString());
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(dbPath, ec)) return {};
+    const std::filesystem::path canonicalDb = std::filesystem::weakly_canonical(dbPath, ec);
+    if (ec || canonicalDb.empty()) return {};
+    const std::filesystem::path dataDir = canonicalDb.parent_path();
+    const std::filesystem::path instancePath = dataDir / "server.instance.json";
+    if (!std::filesystem::is_regular_file(instancePath, ec)) return {};
+    if (!instanceFileMatchesTarget(instancePath, target.server, canonicalDb)) return {};
+
+    const QString moduleDirStr = target.localModuleDir.isEmpty() ? defaultLocalModuleDir() : target.localModuleDir;
+    if (moduleDirStr.isEmpty()) return {};
+    const std::filesystem::path moduleDir(moduleDirStr.toStdString());
+    const auto binText = readBinaryFile(moduleDir / "documents.bin");
+    const auto manifestText = readBinaryFile(moduleDir / "documents.manifest.json");
+    if (!binText || !manifestText) return {};
+
+    docs::local::LocalOptions options;
+    options.database = canonicalDb;
+    options.writeBytecode.assign(binText->begin(), binText->end());
+    options.writeManifest = *manifestText;
+    options.localServerBaseUrl = normalizeLoopbackUrl(target.server).toString().toStdString();
+    options.serverToken = target.token.toStdString();
+    if (!target.localProjectFolders.isEmpty()) {
+        for (const QString& folder : target.localProjectFolders) {
+            options.projectFolders.emplace_back(folder.toStdString());
+        }
+    } else {
+        options.projectFolders.push_back(dataDir / "projects");
+        options.projectFolders.push_back(dataDir);
+    }
+
+    docs::DocumentGrants grants;
+    grants.ownerId = "1";
+    grants.readDocuments = grants.writeDocuments = {docs::DocumentKind::Timeline};
+
+    auto opened = docs::local::LocalDocuments::open(std::move(options), std::move(grants));
+    if (!opened) {
+        qCWarning(syncLog, "save: local Documents failover unavailable for %s: %s",
+                  qPrintable(target.server.toString()), opened.error().message.c_str());
+        return {};
+    }
+    if (opened.value()->mode() != docs::local::BackendMode::Server) {
+        (void)opened.value()->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        return {};
+    }
+    return shareDocuments(std::move(opened).value());
+}
 
 QJsonObject documentForSave(const nt::schema::Root& root) { return documentForSave(rawOf(root)); }
 
@@ -185,7 +321,9 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
       m_client(std::make_unique<ServerClient>(m_target.server, m_target.token)),
       m_receiver(std::make_shared<QtReceiver>()) {
     m_client->setExpectedInstance(m_target.expectedInstance);
-    m_documents = m_target.documents ? m_target.documents : openServerDocuments(m_target, *m_client);
+    m_documents = m_target.documents;
+    if (!m_documents) m_documents = openSameFolderLocalDocuments(m_target, *m_client);
+    if (!m_documents) m_documents = openServerDocuments(m_target, *m_client);
     m_ackRoot = m_document();  // the loaded content is what the server holds
     m_committedRoot = m_ackRoot;
     m_mergeBase = sync::mergeDocumentOf(rawOf(m_ackRoot));

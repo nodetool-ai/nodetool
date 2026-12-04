@@ -53,15 +53,26 @@ if(NODETOOL_ROWS_BUILD_LOCAL)
     set(NODETOOL_ROWS_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules")
     file(GLOB_RECURSE ROWS_MODULE_INPUTS CONFIGURE_DEPENDS
         ${CMAKE_CURRENT_LIST_DIR}/../../packages/document-services/dist/reads/*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../../packages/models/dist/*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/module-build.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/host-modules.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/module-contract.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/module-contract-build.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/contract-analysis.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/text-encoding-banner.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/host/*.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/host/*.cjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/shims/*.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/shims/*.cjs
         ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/*.mjs
         ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/*.json)
     add_executable(rows_compile_module tests/compile_module.cpp)
     target_link_libraries(rows_compile_module PRIVATE nodetool_graph_runner)
     add_custom_command(
         OUTPUT "${NODETOOL_ROWS_MODULE_DIR}/reads.bin" "${NODETOOL_ROWS_MODULE_DIR}/reads.manifest.json"
-        COMMAND "${NODETOOL_ROWS_NODE}" "${CMAKE_CURRENT_LIST_DIR}/tests/build-reads-module.mjs"
+        COMMAND "${NODETOOL_ROWS_NODE}" "${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/reads/build.mjs"
                 "${NODETOOL_ROWS_MODULE_DIR}" "$<TARGET_FILE:rows_compile_module>"
-        DEPENDS ${ROWS_MODULE_INPUTS} "${CMAKE_CURRENT_LIST_DIR}/tests/build-reads-module.mjs" rows_compile_module
+        DEPENDS ${ROWS_MODULE_INPUTS} rows_compile_module
         VERBATIM)
     add_custom_target(rows_read_module_bundle DEPENDS "${NODETOOL_ROWS_MODULE_DIR}/reads.bin")
 endif()

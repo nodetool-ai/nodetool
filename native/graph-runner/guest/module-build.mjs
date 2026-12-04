@@ -60,14 +60,14 @@ export const SLICES = {
     "node:crypto": "host/folders-crypto.mjs",
     "text-encoding": "shims/text-encoding.mjs",
     // Real packages that contractPlugin() otherwise stubs for the job guest.
-    "@nodetool-ai/config": "../../../packages/config/dist/index.js",
-    "@nodetool-ai/storage/storage-keys": "../../../packages/storage/dist/storage-keys.js",
+    "@nodetool-ai/config": "@nodetool-ai/config",
+    "@nodetool-ai/storage/storage-keys": "@nodetool-ai/storage/storage-keys",
     // The write instance stores no asset bytes.
     "@nodetool-ai/storage": "shims/no-storage.mjs",
     // The folder lock and the project folder lookup are the real modules. The
     // contract table marks asset-services server-only for its media modules.
-    "@nodetool-ai/asset-services/project-asset": "../../../packages/asset-services/dist/project-asset.js",
-    "@nodetool-ai/asset-services/project-asset-file": "../../../packages/asset-services/dist/project-asset-file.js",
+    "@nodetool-ai/asset-services/project-asset": "@nodetool-ai/asset-services/project-asset",
+    "@nodetool-ai/asset-services/project-asset-file": "@nodetool-ai/asset-services/project-asset-file",
     // Server-only optional features that the documents write instance never runs.
     openai: "shims/empty.cjs",
     "@nodetool-ai/agents/timeline-document-save": "shims/no-agents.mjs",
@@ -142,11 +142,17 @@ function checkManifest(manifest) {
 
 const repoDir = join(guestDir, "../../..");
 
+function resolveSliceTarget(file) {
+  if (isAbsolute(file)) return file;
+  if (file.startsWith("@")) return fileURLToPath(import.meta.resolve(file));
+  return join(guestDir, file);
+}
+
 export function slicePlugin(slice) {
   const entries = new Map();
   const files = new Map();
   for (const [key, file] of Object.entries(slice ?? {})) {
-    const target = isAbsolute(file) ? file : join(guestDir, file);
+    const target = resolveSliceTarget(file);
     if (key.startsWith("packages/")) files.set(join(repoDir, key), target);
     else entries.set(key, target);
   }

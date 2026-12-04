@@ -18,20 +18,24 @@ endif()
 find_package(Threads REQUIRED)
 
 # Core abstract Documents interface and domain types. Qt-free, QuickJS-free, JSON-free.
-add_library(nodetool_documents STATIC src/documents.cpp)
-target_include_directories(nodetool_documents PUBLIC include)
-target_compile_features(nodetool_documents PUBLIC cxx_std_20)
-target_link_libraries(nodetool_documents PUBLIC nodetool_core)
-if(NOT MSVC)
-    target_compile_options(nodetool_documents PRIVATE -Wall -Wextra)
+if(NOT TARGET nodetool_documents)
+    add_library(nodetool_documents STATIC src/documents.cpp)
+    target_include_directories(nodetool_documents PUBLIC include)
+    target_compile_features(nodetool_documents PUBLIC cxx_std_20)
+    target_link_libraries(nodetool_documents PUBLIC nodetool_core)
+    if(NOT MSVC)
+        target_compile_options(nodetool_documents PRIVATE -Wall -Wextra)
+    endif()
 endif()
 
 # Fake scripted implementation. Qt-free, QuickJS-free, JSON-free.
-add_library(nodetool_documents_fake STATIC src/fake.cpp)
-target_include_directories(nodetool_documents_fake PUBLIC include)
-target_link_libraries(nodetool_documents_fake PUBLIC nodetool_documents)
-if(NOT MSVC)
-    target_compile_options(nodetool_documents_fake PRIVATE -Wall -Wextra)
+if(NOT TARGET nodetool_documents_fake)
+    add_library(nodetool_documents_fake STATIC src/fake.cpp)
+    target_include_directories(nodetool_documents_fake PUBLIC include)
+    target_link_libraries(nodetool_documents_fake PUBLIC nodetool_documents)
+    if(NOT MSVC)
+        target_compile_options(nodetool_documents_fake PRIVATE -Wall -Wextra)
+    endif()
 endif()
 
 # Ensure graph-runner (which also supplies nlohmann_json when enabled) is configured first.
@@ -44,7 +48,7 @@ endif()
 
 # Server tRPC implementation backed by nodetool_net and nlohmann::json. Qt-free.
 # Also required by nodetool_documents_local for single-writer loopback server routing.
-if(NODETOOL_DOCUMENTS_BUILD_SERVER OR NODETOOL_DOCUMENTS_BUILD_LOCAL)
+if((NODETOOL_DOCUMENTS_BUILD_SERVER OR NODETOOL_DOCUMENTS_BUILD_LOCAL) AND NOT TARGET nodetool_documents_server)
     if(NOT TARGET nodetool_net)
         set(_documents_saved_build_testing "${BUILD_TESTING}")
         set(BUILD_TESTING OFF)
@@ -77,7 +81,13 @@ if(NODETOOL_DOCUMENTS_BUILD_SERVER OR NODETOOL_DOCUMENTS_BUILD_LOCAL)
 endif()
 
 # Local QuickJS guest + single-writer ownership implementation. Qt-free.
-if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
+if(NODETOOL_DOCUMENTS_BUILD_LOCAL AND NOT TARGET nodetool_documents_local)
+    if(NOT TARGET nodetool_net)
+        set(_documents_saved_build_testing "${BUILD_TESTING}")
+        set(BUILD_TESTING OFF)
+        add_subdirectory(../net net EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING "${_documents_saved_build_testing}")
+    endif()
     add_library(nodetool_documents_local STATIC
         src/writer_lock.cpp
         src/server_probe.cpp
@@ -94,10 +104,22 @@ if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
 
     find_program(NODETOOL_DOCUMENTS_NODE node REQUIRED)
     set(NODETOOL_DOCUMENTS_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules")
+    set_target_properties(nodetool_documents_local PROPERTIES
+        NODETOOL_DOCUMENTS_MODULE_DIR "${NODETOOL_DOCUMENTS_MODULE_DIR}")
     file(GLOB_RECURSE DOCUMENTS_MODULE_INPUTS CONFIGURE_DEPENDS
         ${CMAKE_CURRENT_LIST_DIR}/../../packages/document-services/dist/*.js
         ${CMAKE_CURRENT_LIST_DIR}/../../packages/project-services/dist/*-file.js
         ${CMAKE_CURRENT_LIST_DIR}/../../packages/models/dist/*.js
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/module-build.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/host-modules.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/module-contract.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/module-contract-build.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/contract-analysis.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/text-encoding-banner.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/host/*.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/host/*.cjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/shims/*.mjs
+        ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/shims/*.cjs
         ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/*.mjs
         ${CMAKE_CURRENT_LIST_DIR}/../graph-runner/guest/modules/*.json)
     add_executable(documents_compile_module tests/compile_module.cpp)
@@ -112,14 +134,23 @@ if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
 endif()
 
 if(BUILD_TESTING)
-    add_executable(tst_documents_fake tests/tst_documents_fake.cpp)
-    target_link_libraries(tst_documents_fake PRIVATE nodetool_documents_fake)
-    foreach(case IN ITEMS replay conflict invalid shutdown crud codec watch grants)
-        add_test(NAME documents_fake_${case} COMMAND tst_documents_fake ${case})
-        set_tests_properties(documents_fake_${case} PROPERTIES TIMEOUT 20)
-    endforeach()
+    if(NOT TARGET tst_documents_fake)
+        add_executable(tst_documents_fake tests/tst_documents_fake.cpp)
+        target_link_libraries(tst_documents_fake PRIVATE nodetool_documents_fake)
+        foreach(case IN ITEMS replay conflict invalid shutdown crud codec watch grants)
+            add_test(NAME documents_fake_${case} COMMAND tst_documents_fake ${case})
+            set_tests_properties(documents_fake_${case} PROPERTIES TIMEOUT 20)
+        endforeach()
+    endif()
 
-    if(NODETOOL_DOCUMENTS_BUILD_LOCAL)
+    if(NODETOOL_DOCUMENTS_BUILD_LOCAL AND NOT TARGET tst_writer_lock)
+        get_target_property(_documents_module_dir nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
+        if(NOT _documents_module_dir)
+            set(_documents_module_dir "${CMAKE_CURRENT_BINARY_DIR}/modules")
+        endif()
+        if(NOT NODETOOL_DOCUMENTS_NODE)
+            find_program(NODETOOL_DOCUMENTS_NODE node REQUIRED)
+        endif()
         add_executable(tst_writer_lock tests/tst_writer_lock.cpp)
         target_link_libraries(tst_writer_lock PRIVATE nodetool_documents_local nlohmann_json::nlohmann_json)
         if(WIN32)
@@ -137,7 +168,7 @@ if(BUILD_TESTING)
         add_dependencies(tst_documents_local documents_write_module_bundle)
         target_include_directories(tst_documents_local PRIVATE src)
         target_compile_definitions(tst_documents_local PRIVATE
-            NODETOOL_DOCUMENTS_MODULE_DIR="${NODETOOL_DOCUMENTS_MODULE_DIR}"
+            NODETOOL_DOCUMENTS_MODULE_DIR="${_documents_module_dir}"
             NODETOOL_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/tests/make-write-fixture.mjs"
             NODETOOL_NODE_EXECUTABLE="${NODETOOL_DOCUMENTS_NODE}"
             NODETOOL_WRITER_LOCK_HELPER="$<TARGET_FILE:tst_writer_lock>")
@@ -158,7 +189,7 @@ if(BUILD_TESTING)
         add_dependencies(tst_writer_transitions documents_write_module_bundle tst_writer_lock)
         target_include_directories(tst_writer_transitions PRIVATE src)
         target_compile_definitions(tst_writer_transitions PRIVATE
-            NODETOOL_DOCUMENTS_MODULE_DIR="${NODETOOL_DOCUMENTS_MODULE_DIR}"
+            NODETOOL_DOCUMENTS_MODULE_DIR="${_documents_module_dir}"
             NODETOOL_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/tests/make-write-fixture.mjs"
             NODETOOL_NODE_EXECUTABLE="${NODETOOL_DOCUMENTS_NODE}"
             NODETOOL_WRITER_LOCK_HELPER="$<TARGET_FILE:tst_writer_lock>")
@@ -188,7 +219,7 @@ if(BUILD_TESTING)
         endforeach()
     endif()
 
-    if(NODETOOL_DOCUMENTS_BUILD_SERVER)
+    if(NODETOOL_DOCUMENTS_BUILD_SERVER AND NOT TARGET tst_documents_server_loopback)
         add_executable(tst_documents_server_loopback tests/tst_documents_server_loopback.cpp)
         target_include_directories(tst_documents_server_loopback PRIVATE src)
         target_link_libraries(tst_documents_server_loopback

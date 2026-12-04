@@ -315,6 +315,11 @@ ReadyProbeResult probeReady(std::string_view baseUrl, const std::optional<Server
                     mismatch.baseUrl = resolvedOrigin.empty() ? std::string(baseUrl) : resolvedOrigin;
                     return mismatch;
                 }
+            } else if (!expectedCanonicalDb.empty() && expected->dbPath.empty()) {
+                ReadyProbeResult mismatch;
+                mismatch.status = ReadyStatus::OtherServer;
+                mismatch.baseUrl = resolvedOrigin.empty() ? std::string(baseUrl) : resolvedOrigin;
+                return mismatch;
             }
             ReadyProbeResult matched;
             matched.status = ReadyStatus::MatchedInstance;

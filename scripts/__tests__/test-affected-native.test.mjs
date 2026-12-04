@@ -503,10 +503,24 @@ describe("Flat native domain modules", () => {
     for (const other of ["core", "media-store", "documents", "rows", "secrets", "settings"]) expect(names).not.toContain(other);
   });
 
-  it("selects media-store and timeline when media-store changes", () => {
-    const names = affected(["native/media-store/src/cache.cpp"]);
-    expect(names).toEqual(expect.arrayContaining(["media-store", "timeline"]));
-    for (const other of ["core", "providers", "documents", "rows", "chat"]) expect(names).not.toContain(other);
+  it("selects media-store, providers, chat, and timeline when media-store changes", () => {
+    const names = affected(["native/media-store/src/media.cpp"]);
+    expect(names).toEqual(expect.arrayContaining(["media-store", "providers", "chat", "timeline"]));
+    for (const other of ["core", "documents", "rows"]) expect(names).not.toContain(other);
+  });
+
+  it("tracks guest bundle TS sources for rows and documents", () => {
+    const readsNames = affected(["packages/document-services/src/reads/assets.ts"]);
+    expect(readsNames).toEqual(expect.arrayContaining(["rows", "documents", "chat", "timeline"]));
+    expect(readsNames).not.toContain("core");
+
+    const saveNames = affected(["packages/document-services/src/save.ts"]);
+    expect(saveNames).toEqual(expect.arrayContaining(["documents", "chat", "timeline"]));
+    expect(saveNames).not.toContain("rows");
+    expect(saveNames).not.toContain("core");
+
+    const modelNames = affected(["packages/models/src/timeline-sequence.ts"]);
+    expect(modelNames).toEqual(expect.arrayContaining(["rows", "documents", "chat", "timeline"]));
   });
 
   it("follows dependencies transitively: a jobs change selects graph-runner, documents, rows, providers and chat", () => {

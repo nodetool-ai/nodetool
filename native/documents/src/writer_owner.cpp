@@ -222,7 +222,14 @@ struct PendingWriteCall {
     Completion<Bytes> completion;
 };
 
-using PendingOp = std::variant<PendingSave, PendingLoad, PendingCreate, PendingRemove, PendingWriteCall>;
+struct PendingServerTrpc {
+    std::string procedure;
+    std::string input;
+    bool mutation = false;
+    Completion<std::string> completion;
+};
+
+using PendingOp = std::variant<PendingSave, PendingLoad, PendingCreate, PendingRemove, PendingWriteCall, PendingServerTrpc>;
 
 void failPending(PendingOp& op, Error err) {
     std::visit([&err](auto& item) { item.completion.complete(std::move(err)); }, op);
@@ -671,6 +678,40 @@ void dispatchServerRemove(const std::shared_ptr<WriterOwner::Core>& core, std::s
            });
 }
 
+// Precondition: caller already incremented slot->inFlight under core->stateMutex.
+void dispatchServerTrpc(const std::shared_ptr<WriterOwner::Core>& core, std::shared_ptr<ServerSlot> slot,
+                        PendingServerTrpc pending) {
+    if (pending.completion.stopToken().stop_requested()) {
+        notifyServerOpFinished(core, slot);
+        pending.completion.complete(nodetool::detail::cancelled());
+        return;
+    }
+    auto op = server::callTrpc(*slot->docs, std::move(pending.procedure), std::move(pending.input), pending.mutation);
+    auto out = pending.completion;
+    linkOp(std::move(op), out,
+           [core, slot = std::move(slot)](Result<std::string> result, Completion<std::string> done) {
+               const bool callerCancelled = done.stopToken().stop_requested();
+               bool notifyZero = false;
+               bool notifyCoord = false;
+               {
+                   std::lock_guard lock(core->stateMutex);
+                   if (slot->inFlight > 0) {
+                       --slot->inFlight;
+                       notifyZero = (slot->inFlight == 0);
+                   }
+                   if (!result && !core->shuttingDown && !callerCancelled && slot->epoch == core->epoch &&
+                       isServerFailoverError(result.error(), callerCancelled, core->shuttingDown)) {
+                       core->failoverRequested = true;
+                       core->failoverOriginEpoch = std::max(core->failoverOriginEpoch, slot->epoch);
+                       notifyCoord = true;
+                   }
+               }
+               if (notifyZero) core->inFlightCv.notify_all();
+               if (notifyCoord) core->coordCv.notify_all();
+               done.complete(std::move(result));
+           });
+}
+
 void submitSave(const std::shared_ptr<WriterOwner::Core>& core, PendingSave pending) {
     if (pending.completion.stopToken().stop_requested()) {
         pending.completion.complete(nodetool::detail::cancelled());
@@ -871,6 +912,36 @@ void submitWriteCall(const std::shared_ptr<WriterOwner::Core>& core, PendingWrit
     linkLocalWriteCall(core, std::move(*localCallOp), std::move(pending));
 }
 
+void submitServerTrpc(const std::shared_ptr<WriterOwner::Core>& core, PendingServerTrpc pending) {
+    if (pending.completion.stopToken().stop_requested()) {
+        pending.completion.complete(nodetool::detail::cancelled());
+        return;
+    }
+    std::shared_ptr<ServerSlot> slot;
+    std::optional<Error> immediateError;
+    {
+        std::lock_guard lock(core->stateMutex);
+        if (core->shuttingDown) {
+            immediateError = Error{Errc::Cancelled, "Documents is shutting down", {}};
+        } else if (core->transitioning) {
+            core->barrierQueue.emplace_back(std::move(pending));
+            return;
+        } else if (core->mode == BackendMode::Server && core->serverSlot) {
+            slot = core->serverSlot;
+            ++slot->inFlight;
+        } else if (core->mode == BackendMode::Local) {
+            immediateError = Error{Errc::Offline, "local folder is owned by the local writer", {}};
+        } else {
+            immediateError = core->refusal;
+        }
+    }
+    if (immediateError) {
+        pending.completion.complete(std::move(*immediateError));
+        return;
+    }
+    dispatchServerTrpc(core, std::move(slot), std::move(pending));
+}
+
 // Dispatches a single queued PendingOp directly onto the already-installed backend during
 // barrier drain (coordinator thread only). Never holds core->stateMutex while invoking
 // Completion::complete or ServerDocuments methods.
@@ -971,6 +1042,27 @@ void dispatchPendingDirect(const std::shared_ptr<WriterOwner::Core>& core, Pendi
             return;
         }
         callOp->completion.complete(refusal);
+        return;
+    }
+
+    if (auto* trpcOp = std::get_if<PendingServerTrpc>(&op)) {
+        if (trpcOp->completion.stopToken().stop_requested()) {
+            trpcOp->completion.complete(nodetool::detail::cancelled());
+            return;
+        }
+        if (mode == BackendMode::Server && serverSlot) {
+            {
+                std::lock_guard lock(core->stateMutex);
+                ++serverSlot->inFlight;
+            }
+            dispatchServerTrpc(core, serverSlot, std::move(*trpcOp));
+            return;
+        }
+        if (mode == BackendMode::Local) {
+            trpcOp->completion.complete(Error{Errc::Offline, "local folder is owned by the local writer", {}});
+            return;
+        }
+        trpcOp->completion.complete(refusal);
     }
 }
 
@@ -1111,6 +1203,9 @@ DrainStatus retireWriteLanes(const std::shared_ptr<WriterOwner::Core>& core, Clo
         if (!lane) continue;
         lane->setOnFinished([weakCore = std::weak_ptr<WriterOwner::Core>(core)] {
             if (auto c = weakCore.lock()) {
+                {
+                    std::lock_guard<std::mutex> lock(c->stateMutex);
+                }
                 c->coordCv.notify_all();
             }
         });
@@ -1796,6 +1891,13 @@ Op<Bytes> WriterOwner::callWriteModule(std::string procedure, std::string input,
     Completion<Bytes> out;
     auto op = out.operation();
     submitWriteCall(m_core, PendingWriteCall{std::move(procedure), std::move(input), priority, std::move(out)});
+    return op;
+}
+
+Op<std::string> WriterOwner::callServerTrpc(std::string procedure, std::string input, bool mutation) {
+    Completion<std::string> out;
+    auto op = out.operation();
+    submitServerTrpc(m_core, PendingServerTrpc{std::move(procedure), std::move(input), mutation, std::move(out)});
     return op;
 }
 

@@ -10,7 +10,7 @@ import { documents } from "@nodetool-ai/document-services/module";
 import { settings } from "@nodetool-ai/document-services/settings-module";
 import * as reads from "@nodetool-ai/document-services/reads/index";
 import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models/documents";
-import { MigrationRunner, SQLiteMigrationAdapter } from "../../../../../packages/models/dist/migrations/index.js";
+import { MigrationRunner, SQLiteMigrationAdapter } from "@nodetool-ai/models/migrations";
 import Database from "better-sqlite3";
 import { setProjectFolderResolver } from "@nodetool-ai/runtime/workspace";
 import "@nodetool-ai/project-services/timeline-file";

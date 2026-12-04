@@ -49,6 +49,8 @@ endif()
 
 find_program(PROVIDERS_NODE node REQUIRED)
 set(NODETOOL_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/provider-guest.js")
+set_target_properties(nodetool_providers PROPERTIES
+    NODETOOL_PROVIDER_GUEST_BUNDLE "${NODETOOL_PROVIDER_GUEST_BUNDLE}")
 file(GLOB_RECURSE PROVIDER_GUEST_INPUTS CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_LIST_DIR}/../../packages/runtime/src/*.ts
     ${CMAKE_CURRENT_LIST_DIR}/../../packages/chat/src/*.ts

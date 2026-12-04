@@ -127,6 +127,7 @@ private slots:
     void concurrentCompletionsRaceWithReceiverDestruction();
     void nestedEventLoopDeliversSecondOp();
     void targetMoveToThreadRebindsAndRepostsMidDrain();
+    void taskDestroyedOnMovedTargetThread();
 
     void listModelDiffEmptyAndNoOp();
     void listModelDiffInsertsAndRemoves();
@@ -596,6 +597,49 @@ void QtBridgeTest::targetMoveToThreadRebindsAndRepostsMidDrain() {
     QVERIFY(secondIsCurrent.load(std::memory_order_acquire));
     QCOMPARE(thirdThread.load(std::memory_order_acquire), &workerQtThread);
     QCOMPARE(thirdValue.load(std::memory_order_acquire), 77);
+}
+
+void QtBridgeTest::taskDestroyedOnMovedTargetThread() {
+    QThread workerQtThread;
+    workerQtThread.start();
+
+    auto target = std::make_unique<QObject>();
+    auto receiver = nodetool::qt::Receiver::create(target.get());
+
+    nodetool::Completion<int> completion;
+    std::atomic<int> calls{0};
+    auto task = std::make_unique<nodetool::Task>(
+        completion.operation().then(receiver, [&calls](nodetool::Result<int>) {
+            calls.fetch_add(1, std::memory_order_relaxed);
+        }));
+
+    // Move target from thread A (main) to thread B (workerQtThread) after then().
+    target->moveToThread(&workerQtThread);
+
+    QEventLoop mainLoop;
+    std::atomic<bool> destroyedOnWorker{false};
+    QMetaObject::invokeMethod(
+        target.get(),
+        [&]() {
+            // Destroying the Task on thread B must validate against the receiver's
+            // current callbackThread() (thread B), not the stale thread A captured at then().
+            task.reset();
+            destroyedOnWorker.store(QThread::currentThread() == &workerQtThread, std::memory_order_release);
+            receiver.reset();
+            target.reset();
+            QMetaObject::invokeMethod(&mainLoop, &QEventLoop::quit, Qt::QueuedConnection);
+        },
+        Qt::QueuedConnection);
+
+    QTimer::singleShot(5000, &mainLoop, &QEventLoop::quit);
+    mainLoop.exec();
+
+    workerQtThread.quit();
+    QVERIFY(workerQtThread.wait(5000));
+
+    QVERIFY(destroyedOnWorker.load(std::memory_order_acquire));
+    QVERIFY(completion.stopToken().stop_requested());
+    QCOMPARE(calls.load(std::memory_order_relaxed), 0);
 }
 
 void QtBridgeTest::listModelDiffEmptyAndNoOp() {

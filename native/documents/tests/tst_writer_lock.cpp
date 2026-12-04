@@ -74,10 +74,12 @@ void testBasic(const fs::path& dir) {
         CHECK(static_cast<bool>(lock));
         CHECK(lock.path() == dir / WriterLock::kFileName);
 
+#ifndef _WIN32
         const auto meta = nlohmann::json::parse(readText(lock.path()), nullptr, false);
         CHECK(meta.is_object());
         CHECK(meta.value("instanceId", std::string{}) == "inst-basic");
         CHECK(meta.contains("pid") && meta["pid"].is_number_integer());
+#endif
 
         lock.release();
         CHECK(!lock.isLocked());

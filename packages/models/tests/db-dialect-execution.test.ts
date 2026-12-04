@@ -35,9 +35,9 @@ import { deleteUnnamedBlob, stageProjectBlob } from "../src/project-blob.js";
 import {
   endDeletedDocumentRestorePeriod,
   listDeletedDocuments,
-  restoreDeletedDocument,
   setDocumentRetentionDays
 } from "../src/deleted-document.js";
+import { restoreDeletedDocument } from "../src/deleted-document-restore.js";
 import { eq } from "drizzle-orm";
 import { mcpOauthGrants, mcpOauthTokens } from "../src/schema/mcp-oauth.js";
 

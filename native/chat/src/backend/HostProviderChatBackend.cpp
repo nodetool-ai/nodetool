@@ -104,9 +104,7 @@ HostProviderChatBackend::HostProviderChatBackend(
       // Shared: async operations hold the receiver weakly while running.
       m_receiver(nodetool::qt::Receiver::create(this)) {
   if (m_secrets) {
-    if (auto src = m_secrets->source()) {
-      options.secrets = std::move(src);
-    }
+    options.secrets = m_secrets->source();
   }
   nodetool::ProviderGrants grants;
   grants.providerIds = grantedProviders();

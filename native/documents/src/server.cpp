@@ -517,6 +517,36 @@ public:
                                                                                    : ShutdownStatus::TimedOut;
     }
 
+    Op<std::string> callTrpc(std::string procedure, std::string inputJson, bool mutation) {
+        Completion<std::string> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        const Json input = Json::parse(inputJson, nullptr, false);
+        if (input.is_discarded() || !input.is_object()) {
+            completion.complete(Error{Errc::Invalid, "tRPC input is not a JSON object", {}});
+            return op;
+        }
+        auto deliver = [completion](Result<Json> data) {
+            if (!data) {
+                completion.complete(data.error());
+                return;
+            }
+            completion.complete(data.value().dump());
+        };
+        if (mutation) {
+            m_state->mutate(procedure, input, completion.stopToken(), std::move(deliver));
+        } else {
+            const auto url = queryUrl(m_state->baseUrl, procedure, input);
+            m_state->request(
+                Request{url, {}, Priority::Interactive, false, false, {}},
+                [deliver = std::move(deliver)](Result<Response> response) {
+                    deliver(documentReply(std::move(response)));
+                },
+                completion.stopToken());
+        }
+        return op;
+    }
+
 protected:
     std::shared_ptr<Lane> codecLane() const override { return m_state->work; }
 
@@ -600,6 +630,16 @@ private:
 
 void requestStop(Documents& documents) {
     if (auto* server = dynamic_cast<ServerDocuments*>(&documents)) server->requestStop();
+}
+
+Op<std::string> callTrpc(Documents& documents, std::string procedure, std::string inputJson, bool mutation) {
+    if (auto* server = dynamic_cast<ServerDocuments*>(&documents)) {
+        return server->callTrpc(std::move(procedure), std::move(inputJson), mutation);
+    }
+    Completion<std::string> completion;
+    auto op = completion.operation();
+    completion.complete(Error{Errc::Unsupported, "Documents backend is not a server client", {}});
+    return op;
 }
 
 Result<std::unique_ptr<Documents>> open(ServerOptions options, DocumentGrants grants) {

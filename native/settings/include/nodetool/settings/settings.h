@@ -44,6 +44,14 @@ std::unique_ptr<Settings> module(ModuleCall call);
 // The server backend over settings.list, settings.update and settings.toolPermissions.
 std::unique_ptr<Settings> server(SettingsCall call);
 
+// Ownership-aware facade over a local module backend and a server backend.
+// `isServerMode()` returns true when the local server owns the folder and false
+// when the local SQLite write instance owns it. Operations that race with a live
+// Local <-> Server handoff retry transparently on the newly active backend.
+std::unique_ptr<Settings> switching(std::unique_ptr<Settings> local,
+                                    std::unique_ptr<Settings> server,
+                                    std::function<bool()> isServerMode);
+
 // Rows in memory, for tests and the fake. Instances that share `store` see
 // one set of rows, as two runs of an app see one database.
 class MemoryStore;

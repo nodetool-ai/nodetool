@@ -155,6 +155,16 @@ std::function<Op<Bytes>(std::string, std::string, Priority)> LocalDocuments::wri
     };
 }
 
+std::function<Op<std::string>(std::string, std::string, bool)> LocalDocuments::serverCaller() const {
+    return [shared = m_shared](std::string procedure, std::string input, bool mutation) {
+        return shared->owner->callServerTrpc(std::move(procedure), std::move(input), mutation);
+    };
+}
+
+std::function<BackendMode()> LocalDocuments::modeReader() const {
+    return [shared = m_shared]() { return shared->owner->mode(); };
+}
+
 Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Priority p) {
     return m_shared->owner->load(kind, std::move(id), p);
 }
