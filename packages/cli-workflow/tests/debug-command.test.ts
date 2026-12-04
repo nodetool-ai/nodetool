@@ -4,7 +4,10 @@
  * Verifies the command + its options are wired up. Heavy dependencies are only
  * imported lazily inside the action, so registration is testable without them.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Command } from "commander";
 import { registerDebugCommands } from "../src/commands/debug.js";
 
@@ -57,5 +60,132 @@ describe("registerDebugCommands", () => {
   it("takes a required workflow argument", () => {
     const args = debugCommand().registeredArguments.map((a) => a.name());
     expect(args).toContain("workflow_id_or_file");
+  });
+
+  it("waits for an active watch run() to settle before calling closeLocalDb() on stop (A1R6-15)", async () => {
+    vi.resetModules();
+    const events: string[] = [];
+    let resolveSecondRun!: () => void;
+    let secondRunStartedResolve!: () => void;
+    const secondRunStarted = new Promise<void>((res) => {
+      secondRunStartedResolve = res;
+    });
+    let runCall = 0;
+
+    const fakeReport = {
+      verdict: { ok: true, headline: "Passed", issues: [] as string[] },
+      bundleDir: null,
+      server: null,
+      browser: null
+    };
+
+    let watchOnChange: (() => void) | null = null;
+    const dir = mkdtempSync(join(tmpdir(), "nodetool-debug-watch-"));
+    const wfPath = join(dir, "wf.json");
+    writeFileSync(wfPath, JSON.stringify({ nodes: [], edges: [] }));
+
+    vi.doMock("@nodetool-ai/cli-local/local-db", () => ({
+      setupLocalDb: vi.fn(async () => {
+        events.push("setupLocalDb");
+      }),
+      closeLocalDb: vi.fn(async () => {
+        events.push("closeLocalDb");
+      })
+    }));
+    vi.doMock("@nodetool-ai/models", () => ({
+      Workflow: { get: vi.fn(async () => null) }
+    }));
+    vi.doMock("@nodetool-ai/security", () => ({
+      initMasterKey: vi.fn(async () => undefined)
+    }));
+    vi.doMock("@nodetool-ai/cli-execution/debug/index", async () => {
+      const { runWatchLoop } = await import("@nodetool-ai/cli-execution/debug/watch");
+      return {
+        runDebug: vi.fn(async () => {
+          runCall += 1;
+          events.push(`run:${runCall}:start`);
+          if (runCall === 2) {
+            secondRunStartedResolve();
+            await new Promise<void>((res) => {
+              resolveSecondRun = res;
+            });
+          }
+          events.push(`run:${runCall}:end`);
+          return fakeReport;
+        }),
+        snapshotDebugReport: () => ({
+          ok: true,
+          status: "completed",
+          issues: [],
+          tokens: null,
+          cost: null
+        }),
+        runWatchLoop: (opts: Parameters<typeof runWatchLoop>[0]) =>
+          runWatchLoop({
+            ...opts,
+            debounceMs: 5,
+            watchFile: (_file, onChange) => {
+              watchOnChange = onChange;
+              return { close: () => events.push("watcher.close") };
+            }
+          })
+      };
+    });
+
+    const exitSpy = vi
+      .spyOn(process, "exit")
+      .mockImplementation((() => undefined) as never);
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    try {
+      const { registerDebugCommands: registerFresh } = await import("../src/commands/debug.js");
+      const program = new Command();
+      registerFresh(program);
+      const parsePromise = program.parseAsync(["node", "nodetool", "debug", wfPath, "--watch"]);
+
+      // Wait until watch watcher is registered
+      for (let i = 0; i < 50 && !watchOnChange; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(watchOnChange).not.toBeNull();
+
+      // Trigger a rerun and wait for it to be actively in flight
+      watchOnChange!();
+      await secondRunStarted;
+
+      // Queue another change and emit SIGINT while run #2 is still in flight
+      watchOnChange!();
+      process.emit("SIGINT");
+      await new Promise((r) => setTimeout(r, 25));
+
+      // closeLocalDb MUST NOT have been called yet while run #2 is active
+      expect(events).not.toContain("closeLocalDb");
+
+      // Finish run #2 -> watch loop resolves -> closeLocalDb runs -> exit(0)
+      resolveSecondRun();
+      await parsePromise;
+
+      expect(runCall).toBe(2);
+      expect(events).toEqual([
+        "setupLocalDb",
+        "run:1:start",
+        "run:1:end",
+        "run:2:start",
+        "watcher.close",
+        "run:2:end",
+        "closeLocalDb"
+      ]);
+      expect(exitSpy).toHaveBeenCalledWith(0);
+    } finally {
+      exitSpy.mockRestore();
+      logSpy.mockRestore();
+      errSpy.mockRestore();
+      vi.doUnmock("@nodetool-ai/cli-local/local-db");
+      vi.doUnmock("@nodetool-ai/models");
+      vi.doUnmock("@nodetool-ai/security");
+      vi.doUnmock("@nodetool-ai/cli-execution/debug/index");
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

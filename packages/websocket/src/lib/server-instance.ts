@@ -521,6 +521,7 @@ export function createServerDiscoveryController(
 
   const drainPendingCleanups = async (options: {
     propagateError: boolean;
+    scheduleRetry?: boolean;
   }): Promise<void> => {
     clearRetryTimer();
     if (pendingCleanups.length === 0) return;
@@ -537,7 +538,9 @@ export function createServerDiscoveryController(
     }
     if (remaining.length > 0) {
       pendingCleanups.push(...remaining);
-      schedulePendingRetry();
+      if (options.scheduleRetry !== false && !closed) {
+        schedulePendingRetry();
+      }
     }
     if (options.propagateError && firstError !== null) {
       throw firstError;
@@ -840,14 +843,17 @@ export function createServerDiscoveryController(
           });
         }
         if (removeError !== null) {
-          // Propagate non-ENOENT removal errors cleanly while keeping the entry
-          // pending for retry once permissions/filesystem recover (`A1R5-9`).
-          if (pendingCleanups.length > 0) {
-            schedulePendingRetry();
-          }
+          // Propagate non-ENOENT removal errors cleanly to the caller/teardown
+          // coordinator while keeping the entry pending for retry without
+          // spawning an unreferenced retry timer during close (`A1R5-9`, `A1R6-10`).
           throw removeError;
         }
-        await drainPendingCleanups({ propagateError: true });
+        await drainPendingCleanups({ propagateError: true, scheduleRetry: false });
+        if (pendingCleanups.length > 0) {
+          throw new Error(
+            `Discovery cleanup remained pending after close (${pendingCleanups.length} contended)`
+          );
+        }
       };
       const next = queue.then(run, run);
       queue = next.catch(() => undefined);

@@ -241,7 +241,10 @@ export async function migrateLegacySecrets(
   }
   await checkHealthy("before opening legacy secret store");
   assertMarkerCommitSync("before opening legacy secret store", markerGuard);
-  const legacy = createSqliteRepository(legacyPath);
+  const legacy = createSqliteRepository(legacyPath, {
+    beforeDriverOp: () =>
+      assertMarkerCommitSync("before legacy secret store operation", markerGuard)
+  });
   options.onOpenLegacy?.(legacy);
   const copied: string[] = [];
   try {
@@ -515,7 +518,9 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
 
     await assertLockHealthyAsync("before opening database");
     assertLockHealthy("before opening database");
-    repository = createSqliteRepository(effectiveTarget);
+    repository = createSqliteRepository(effectiveTarget, {
+      beforeDriverOp: () => assertLockHealthy("before SQLite operation")
+    });
     await assertLockHealthyAsync("while opening database");
 
     const guardedRepository = createLockGuardedRepository(

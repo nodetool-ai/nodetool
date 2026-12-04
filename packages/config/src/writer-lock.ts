@@ -503,7 +503,7 @@ export interface SpawnSpec {
   detached?: boolean;
 }
 
-const PERL_LOCK_SCRIPT = `
+export const PERL_LOCK_SCRIPT = `
 use strict;
 use warnings;
 use B ();
@@ -518,14 +518,23 @@ $SIG{HUP} = 'IGNORE';
 my ($path, $meta) = @ARGV;
 sysopen(my $fh, $path, O_RDWR | O_CREAT, 0600) or die "open: $!";
 if (!flock($fh, LOCK_EX | LOCK_NB)) {
-  local $/;
-  my $holder = <$fh>;
-  $holder = "" unless defined $holder;
-  $holder =~ s/[\\r\\n]+/ /g;
+  my $errno = $! + 0;
+  my $is_busy = $!{EAGAIN} || $!{EWOULDBLOCK};
+  my $errmsg = "$!";
   select((select(STDOUT), $| = 1)[0]);
-  print STDOUT "BUSY\\t$holder\\n";
+  if ($is_busy) {
+    local $/;
+    my $holder = <$fh>;
+    $holder = "" unless defined $holder;
+    $holder =~ s/[\\r\\n]+/ /g;
+    print STDOUT "BUSY\\t$holder\\n";
+    close($fh);
+    exit 0;
+  }
+  $errmsg =~ s/[\\r\\n]+/ /g;
+  print STDOUT "ERR\\t$errmsg\\n";
   close($fh);
-  exit 0;
+  exit 1;
 }
 truncate($fh, 0);
 sysseek($fh, 0, 0);
@@ -598,7 +607,7 @@ while (my $line = <STDIN>) {
         my $raw = <$rfh>;
         close($rfh);
         if (defined $raw) {
-          my $decoded = eval { JSON::PP::decode_json($raw) };
+          my $decoded = eval { JSON::PP->new->utf8->allow_bignum->decode($raw) };
           if (ref($decoded) eq 'HASH' && exists($decoded->{secret}) && defined($decoded->{secret}) && !ref($decoded->{secret})) {
             my $flags = B::svref_2object(\\$decoded->{secret})->FLAGS;
             if (($flags & B::SVf_POK) && !($flags & (B::SVf_IOK | B::SVf_NOK))) {
@@ -896,25 +905,59 @@ try {
       $target = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parts[2]))
       $expected = $parts[3]
       try {
-        if ([System.IO.File]::Exists($target)) {
+        $raw = $null
+        try {
           $raw = [System.IO.File]::ReadAllText($target, [System.Text.Encoding]::UTF8)
-          $parsed = $null
-          try { $parsed = $raw | ConvertFrom-Json } catch {}
-          if ($parsed -ne $null -and $parsed -is [System.Management.Automation.PSCustomObject]) {
-            $secretProp = $parsed.PSObject.Properties.Match('secret') | Where-Object { $_.Name -ceq 'secret' } | Select-Object -First 1
-            if ($secretProp -ne $null -and $secretProp.Value -is [string]) {
-              $a = [System.Text.Encoding]::UTF8.GetBytes($secretProp.Value)
-              $b = [System.Text.Encoding]::UTF8.GetBytes($expected)
-              if ($a.Length -eq $b.Length) {
-                $diff = 0
-                for ($i = 0; $i -lt $a.Length; $i++) {
-                  $diff = $diff -bor ($a[$i] -bxor $b[$i])
-                }
-                if ($diff -eq 0) {
-                  try {
-                    [System.IO.File]::Delete($target)
-                  } catch [System.IO.FileNotFoundException] {
+        } catch [System.IO.FileNotFoundException] {
+          $raw = $null
+        } catch [System.IO.DirectoryNotFoundException] {
+          $raw = $null
+        }
+        if ($raw -ne $null) {
+          $secretVal = $null
+          try {
+            if (([System.Management.Automation.PSTypeName]'System.Text.Json.JsonDocument').Type -ne $null) {
+              $doc = [System.Text.Json.JsonDocument]::Parse($raw)
+              try {
+                if ($doc.RootElement.ValueKind -eq [System.Text.Json.JsonValueKind]::Object) {
+                  foreach ($prop in $doc.RootElement.EnumerateObject()) {
+                    if ($prop.Name -ceq 'secret') {
+                      if ($prop.Value.ValueKind -eq [System.Text.Json.JsonValueKind]::String) {
+                        $secretVal = $prop.Value.GetString()
+                      } else {
+                        $secretVal = $null
+                      }
+                    }
                   }
+                }
+              } finally {
+                $doc.Dispose()
+              }
+            } else {
+              Add-Type -AssemblyName System.Web.Extensions -ErrorAction Stop
+              $ser = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+              $obj = $ser.DeserializeObject($raw)
+              if ($obj -is [System.Collections.Generic.IDictionary[string, object]] -and $obj.ContainsKey('secret')) {
+                $candidate = $obj['secret']
+                if ($candidate -is [string]) {
+                  $secretVal = $candidate
+                }
+              }
+            }
+          } catch {}
+          if ($secretVal -ne $null) {
+            $a = [System.Text.Encoding]::UTF8.GetBytes($secretVal)
+            $b = [System.Text.Encoding]::UTF8.GetBytes($expected)
+            if ($a.Length -eq $b.Length) {
+              $diff = 0
+              for ($i = 0; $i -lt $a.Length; $i++) {
+                $diff = $diff -bor ($a[$i] -bxor $b[$i])
+              }
+              if ($diff -eq 0) {
+                try {
+                  [System.IO.File]::Delete($target)
+                } catch [System.IO.FileNotFoundException] {
+                } catch [System.IO.DirectoryNotFoundException] {
                 }
               }
             }
@@ -964,8 +1007,8 @@ if (!Number.isInteger(lockFd) || lockFd < 3) {
 let fdStat;
 let pathStat;
 try {
-  fdStat = fs.fstatSync(lockFd);
-  pathStat = fs.statSync(lockPath);
+  fdStat = fs.fstatSync(lockFd, { bigint: true });
+  pathStat = fs.statSync(lockPath, { bigint: true });
 } catch (err) {
   process.stderr.write("failed to stat lock fd or path: " + (err && err.message ? err.message : String(err)) + "\\n");
   process.exit(2);
@@ -1647,8 +1690,16 @@ export async function tryAcquireWriterLockDetailed(
           }
           return releasePromise;
         }
-        const pending = releaseChild(child, lockPath, metadata, {
+        // Clear cached `releasePromise` on rejection so retries re-enter
+        // `releaseChild()` and await confirmed child exit (`A1R6-5`).
+        let pending!: Promise<void>;
+        pending = releaseChild(child, lockPath, metadata, {
           forceKill: forceKill || forceKillOnRelease
+        }).catch((err) => {
+          if (releasePromise === pending) {
+            releasePromise = null;
+          }
+          throw err;
         });
         releasePromise = pending;
         return pending;
@@ -1711,7 +1762,7 @@ export async function tryAcquireWriterLockDetailed(
                 child.exitCode === null &&
                 child.signalCode === null
               ) {
-                void terminateHelperProcess(true);
+                void terminateHelperProcess(true).catch(() => undefined);
               }
             },
             () => {
@@ -1723,7 +1774,7 @@ export async function tryAcquireWriterLockDetailed(
         } else if (terminateHelper && !helperAlreadyExited) {
           queueMicrotask(() => {
             if (!released && child.exitCode === null && child.signalCode === null) {
-              void terminateHelperProcess(true);
+              void terminateHelperProcess(true).catch(() => undefined);
             }
           });
         }

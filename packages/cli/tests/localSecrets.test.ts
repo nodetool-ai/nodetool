@@ -722,4 +722,75 @@ describe("local secret store", () => {
       expect(leftoverTemps).toEqual([]);
     }
   );
+
+  it.skipIf(process.platform === "win32")(
+    "aborts SQLite INSERT and DELETE inside withLocalSecretStore when lock dies after internal get() await (A1R6-8)",
+    async () => {
+      await seed(fixture.sharedPath, { KEEP_KEY: "original-val" });
+      const initialRepo = createSqliteRepository(fixture.sharedPath);
+      const existing = (await initialRepo.list("secrets", "1"))[0]!;
+      initialRepo.close();
+
+      // Part 1: Lock dies right after get() inside repository.put()
+      let armed = false;
+      let isAliveCallsAfterArmed = 0;
+      onWriterLockAcquired = (handle) => {
+        const origIsAliveSync = (handle as WriterLockHandle).isAliveSync.bind(handle);
+        (handle as { isAliveSync: () => boolean }).isAliveSync = () => {
+          if (armed) {
+            isAliveCallsAfterArmed += 1;
+            // Call 1: guardedRepository.put pre-check (passes)
+            // Call 2: internal get() SELECT beforeDriverOp (passes)
+            // Call 3: post-get() INSERT beforeDriverOp (lock lost!)
+            if (isAliveCallsAfterArmed >= 3) {
+              return false;
+            }
+          }
+          return origIsAliveSync();
+        };
+      };
+
+      await expect(
+        withLocalSecretStore({ env: fixture.env, userId: "1", create: true }, async (repo) => {
+          armed = true;
+          isAliveCallsAfterArmed = 0;
+          await repo.put("secrets", "1", {
+            id: existing.id,
+            key: "KEEP_KEY",
+            description: "should-not-write",
+            encrypted_value: encrypt(masterKey, "1", "mutated-val")
+          });
+        })
+      ).rejects.toBeInstanceOf(SecretStoreLockLostError);
+
+      // Verify UPDATE never committed
+      const verifyPut = createSqliteRepository(fixture.sharedPath);
+      try {
+        const row = await verifyPut.get("secrets", "1", existing.id);
+        expect(row?.description).not.toBe("should-not-write");
+      } finally {
+        verifyPut.close();
+      }
+
+      // Part 2: Lock dies right after get() inside repository.delete()
+      armed = false;
+      isAliveCallsAfterArmed = 0;
+      await expect(
+        withLocalSecretStore({ env: fixture.env, userId: "1", create: true }, async (repo) => {
+          armed = true;
+          isAliveCallsAfterArmed = 0;
+          await repo.delete("secrets", "1", existing.id);
+        })
+      ).rejects.toBeInstanceOf(SecretStoreLockLostError);
+
+      // Verify DELETE never committed
+      const verifyDel = createSqliteRepository(fixture.sharedPath);
+      try {
+        const row = await verifyDel.get("secrets", "1", existing.id);
+        expect(row?.key).toBe("KEEP_KEY");
+      } finally {
+        verifyDel.close();
+      }
+    }
+  );
 });

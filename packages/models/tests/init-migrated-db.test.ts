@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -302,25 +302,34 @@ describe("initMigratedDb", () => {
     );
 
     // Verify compiled dist output under native Node ESM (without Vite SSR
-    // rewriting) produces the EXACT historical pre-refactor SHA-256 hash
+    // rewriting) produces the EXACT historical pre-refactor SHA-256 hashes for
+    // BOTH 20261001_000000 and 20261210_000001 (`A1R5-16`, `A1R6-14`).
     const distVersionsPath = join(testDir, "../dist/migrations/versions.js");
     if (existsSync(distVersionsPath)) {
-      const distHash = execFileSync(
+      const distHashesRaw = execFileSync(
         process.execPath,
         [
           "--input-type=module",
           "-e",
           `import { createHash } from "node:crypto";
            const { migrations: ms } = await import(process.argv[1]);
-           const m = ms.find((x) => x.version === ${JSON.stringify(SQLITE_BASELINE_VERSION)});
-           const content = [m.version, m.name, m.up.toString(), m.down.toString(), JSON.stringify(m.createsTables), JSON.stringify(m.modifiesTables)].join("\\n");
-           process.stdout.write(createHash("sha256").update(content).digest("hex"));`,
+           const out = {};
+           for (const v of [${JSON.stringify(SQLITE_BASELINE_VERSION)}, "20261210_000001"]) {
+             const m = ms.find((x) => x.version === v);
+             const content = [m.version, m.name, m.up.toString(), m.down.toString(), JSON.stringify(m.createsTables), JSON.stringify(m.modifiesTables)].join("\\n");
+             out[v] = createHash("sha256").update(content).digest("hex");
+           }
+           process.stdout.write(JSON.stringify(out));`,
           pathToFileURL(distVersionsPath).href
         ],
         { encoding: "utf8" }
       );
-      expect(distHash).toBe(
+      const distHashes = JSON.parse(distHashesRaw) as Record<string, string>;
+      expect(distHashes[SQLITE_BASELINE_VERSION]).toBe(
         "7db2359fe711ce8d9666e239e404032aea3bb30017881caa3af3b03d21859e24"
+      );
+      expect(distHashes["20261210_000001"]).toBe(
+        "efad4d334a900080e7dfb9d57c863681caf1a4756254e22a5fba5e29f4f6724b"
       );
     }
 
@@ -368,4 +377,65 @@ describe("initMigratedDb", () => {
       verify.close();
     }
   });
+
+  it("reserves the SQLite target synchronously during initMigratedDb so concurrent initDb(B) and initMigratedDb(B) are rejected, and coordinates release with closeDb() (A1R6-6)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nodetool-concurrent-init-"));
+    dirs.push(dir);
+    const dbA = join(dir, "a.sqlite3");
+    const dbB = join(dir, "b.sqlite3");
+
+    // Start initMigratedDb(A) without awaiting yet — reservation MUST be set synchronously.
+    const pendingA = initMigratedDb(dbA);
+
+    // Concurrent initDb(B) and initMigratedDb(B) must reject immediately.
+    expect(() => initDb(dbB)).toThrow(/currently initializing/i);
+    await expect(initMigratedDb(dbB)).rejects.toThrow(/currently initializing/i);
+
+    // Concurrent initMigratedDb(A) for the same target joins cleanly.
+    await Promise.all([pendingA, initMigratedDb(dbA)]);
+    expect(hasFavorite(dbA)).toBe(true);
+    expect(existsSync(dbB)).toBe(false);
+
+    // Now test closeDb() coordinating with an in-flight initMigratedDb()
+    await closeDb();
+    const dbC = join(dir, "c.sqlite3");
+    const pendingC = initMigratedDb(dbC);
+    const closePromise = closeDb();
+    await expect(pendingC).rejects.toThrow(/cancelled by closeDb/i);
+    await closePromise;
+
+    // After closeDb() settles, opening B succeeds cleanly.
+    initDb(dbB);
+    expect(existsSync(dbB)).toBe(true);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "computes canonical SQLite identity in filesystem order without pre-collapsing symlink/.. (A1R6-7)",
+    async () => {
+      const root = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-symlink-id-")));
+      dirs.push(root);
+      const dirA = join(root, "dirA");
+      const dirOther = join(root, "other");
+      const dirOtherSub = join(dirOther, "sub");
+      mkdirSync(dirA, { recursive: true });
+      mkdirSync(dirOtherSub, { recursive: true });
+      symlinkSync(dirOtherSub, join(dirA, "link"));
+
+      // Construct the uncollapsed path directly (path.join() lexically collapses
+      // `link/..` before initDb ever sees it). In filesystem order:
+      //   dirA/link/../app.db -> other/app.db
+      //   dirA/app.db         -> dirA/app.db (DISTINCT file!)
+      const viaSymlinkParent = `${dirA}/link/../app.db`;
+      const lexicalSibling = join(dirA, "app.db");
+      const canonicalOther = join(dirOther, "app.db");
+
+      initDb(viaSymlinkParent);
+      // Opening the lexically-similar but distinct file MUST reject!
+      expect(() => initDb(lexicalSibling)).toThrow(/already open/i);
+      await expect(initMigratedDb(lexicalSibling)).rejects.toThrow(/already open/i);
+
+      // Opening the true canonical target (`other/app.db`) matches the open DB!
+      expect(() => initDb(canonicalOther)).not.toThrow();
+    }
+  );
 });

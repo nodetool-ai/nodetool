@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { ChildProcess, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -15,10 +15,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FLOCK_SH_LOCK_SCRIPT,
   NODE_FLOCK_RPC_SCRIPT,
+  PERL_LOCK_SCRIPT,
   ReservedDbPathError,
   SERVER_INSTANCE_FILE,
   SERVER_INSTANCE_LOCK_FILE,
@@ -1532,14 +1533,22 @@ describe("writer.lock OS advisory lock", () => {
       dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-discovery-strict-")));
       const instancePath = join(dir, SERVER_INSTANCE_FILE);
 
-      // Verify PowerShell script enforces case-sensitive 'secret', [string] check, and constant-time byte comparison
+      // Verify PowerShell script reads directly without File::Exists (A1R6-11),
+      // avoids ConvertFrom-Json case folding (A1R6-13), checks exact-case 'secret'
+      // + string type, and compares UTF-8 bytes in constant time (-bxor).
       const psSpec = buildWindowsLockSpawnSpec(join(dir, SERVER_INSTANCE_LOCK_FILE), '{"pid":1}\n');
       const psEncoded = psSpec.args[psSpec.args.indexOf("-EncodedCommand") + 1]!;
       const psScript = Buffer.from(psEncoded, "base64").toString("utf16le");
-      expect(psScript).toContain("PSObject.Properties.Match('secret')");
-      expect(psScript).toContain("$_.Name -ceq 'secret'");
-      expect(psScript).toContain("-is [string]");
-      expect(psScript).toContain("-bxor");
+      const removeSection = psScript.slice(psScript.indexOf('$cmd -eq "REMOVE_DISCOVERY"'));
+      expect(removeSection).not.toContain("[System.IO.File]::Exists($target)");
+      expect(removeSection).not.toContain("ConvertFrom-Json");
+      expect(removeSection).toContain("[System.IO.File]::ReadAllText($target");
+      expect(removeSection).toContain("[System.IO.FileNotFoundException]");
+      expect(removeSection).toContain("[System.IO.DirectoryNotFoundException]");
+      expect(removeSection).toContain("[System.Text.Json.JsonDocument]::Parse($raw)");
+      expect(removeSection).toContain("[System.Text.Json.JsonValueKind]::String");
+      expect(removeSection).toContain("$prop.Name -ceq 'secret'");
+      expect(removeSection).toContain("-bxor");
 
       held = await tryAcquireWriterLock(dir, {
         lockFileName: SERVER_INSTANCE_LOCK_FILE,
@@ -1616,6 +1625,131 @@ describe("writer.lock OS advisory lock", () => {
         ).rejects.toThrow(/EACCES|permission denied/i);
       } finally {
         chmodSync(lockedDir, 0o700);
+      }
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "rejects unquoted 64-digit integer secret and accepts quoted 64-digit string secret in Perl REMOVE_DISCOVERY (A1R6-12)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-discovery-64digit-")));
+      const instancePath = join(dir, SERVER_INSTANCE_FILE);
+      const sixtyFourDigits = "1".repeat(64);
+
+      held = await tryAcquireWriterLock(dir, {
+        lockFileName: SERVER_INSTANCE_LOCK_FILE,
+        instanceId: "a1r6-12-check",
+        appName: "nodetool-server"
+      });
+      expect(held).not.toBeNull();
+
+      // 1. Unquoted 64-digit JSON integer must decode as Math::BigInt (ref) and be REJECTED
+      writeFileSync(instancePath, `{"secret":${sixtyFourDigits}}\n`, { mode: 0o600 });
+      await held!.removeDiscovery(sixtyFourDigits);
+      expect(existsSync(instancePath)).toBe(true);
+
+      // 2. Quoted 64-digit JSON string must match and remove the discovery file
+      writeFileSync(instancePath, `{"secret":"${sixtyFourDigits}"}\n`, { mode: 0o600 });
+      await held!.removeDiscovery(sixtyFourDigits);
+      expect(existsSync(instancePath)).toBe(false);
+
+      await held!.release();
+      held = null;
+    }
+  );
+
+  it("passes { bigint: true } to fstatSync and statSync in NODE_FLOCK_RPC_SCRIPT (A1R6-9)", () => {
+    expect(NODE_FLOCK_RPC_SCRIPT).toContain("fs.fstatSync(lockFd, { bigint: true })");
+    expect(NODE_FLOCK_RPC_SCRIPT).toContain("fs.statSync(lockPath, { bigint: true })");
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "emits BUSY only on EAGAIN/EWOULDBLOCK and ERR on ENOLCK/EOPNOTSUPP in PERL_LOCK_SCRIPT (A1R6-17)",
+    () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-perl-flock-errno-")));
+      const lockPath = join(dir, WRITER_LOCK_FILE);
+      writeFileSync(lockPath, '{"pid":777,"appName":"incumbent"}\n');
+
+      const runWithFakeFlockErrno = (errnoName: string) =>
+        spawnSync(
+          "/usr/bin/perl",
+          [
+            "-MErrno",
+            "-e",
+            `BEGIN { *CORE::GLOBAL::flock = sub (*$) { $! = Errno::${errnoName}(); return 0; }; }\n${PERL_LOCK_SCRIPT}`,
+            lockPath,
+            '{"pid":1}\n'
+          ],
+          { encoding: "utf8" }
+        );
+
+      const eagain = runWithFakeFlockErrno("EAGAIN");
+      expect(eagain.status).toBe(0);
+      expect(eagain.stdout).toMatch(/^BUSY\t/);
+      expect(eagain.stdout).toContain("incumbent");
+
+      const ewouldblock = runWithFakeFlockErrno("EWOULDBLOCK");
+      expect(ewouldblock.status).toBe(0);
+      expect(ewouldblock.stdout).toMatch(/^BUSY\t/);
+
+      const enolck = runWithFakeFlockErrno("ENOLCK");
+      expect(enolck.status).not.toBe(0);
+      expect(enolck.stdout).toMatch(/^ERR\t/);
+      expect(enolck.stdout).not.toMatch(/^BUSY/);
+
+      const eopnotsupp = runWithFakeFlockErrno("EOPNOTSUPP");
+      expect(eopnotsupp.status).not.toBe(0);
+      expect(eopnotsupp.stdout).toMatch(/^ERR\t/);
+      expect(eopnotsupp.stdout).not.toMatch(/^BUSY/);
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "clears cached releasePromise on terminateLostHelper rejection so retries await confirmed exit (A1R6-5)",
+    async () => {
+      dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-writer-lock-a1r6-5-")));
+      const lockRes = await tryAcquireWriterLockDetailed(dir, {
+        instanceId: "a1r6-5-owner",
+        appName: "nodetool-server"
+      });
+      expect(lockRes.status).toBe("locked");
+      if (lockRes.status !== "locked") return;
+      held = lockRes.handle;
+
+      const helperPid = held.helperPid!;
+      const origKill = ChildProcess.prototype.kill;
+      let blockedOnce = false;
+      const killSpy = vi.spyOn(ChildProcess.prototype, "kill").mockImplementation(function (
+        this: ChildProcess,
+        signal?: NodeJS.Signals | number
+      ) {
+        if (this.pid === helperPid && signal === "SIGKILL" && !blockedOnce) {
+          blockedOnce = true;
+          throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+        }
+        return origKill.call(this, signal as NodeJS.Signals);
+      });
+
+      try {
+        // First attempt rejects with EPERM; handle MUST NOT permanently cache the rejected promise
+        await expect(held.terminateLostHelper()).rejects.toThrow(/operation not permitted/i);
+
+        // Helper is still alive, so in-process lock map must NOT have been prematurely cleared
+        expect(await tryAcquireWriterLock(dir, "premature-contender")).toBeNull();
+
+        // Retry succeeds, sends SIGKILL, awaits confirmed exit, and releases the lock
+        await held.terminateLostHelper();
+        held = null;
+
+        // Lock can now be acquired cleanly
+        const successor = await acquireWriterLock(dir, {
+          instanceId: "a1r6-5-successor",
+          timeoutMs: 2_000,
+          pollMs: 25
+        });
+        await successor.release();
+      } finally {
+        killSpy.mockRestore();
       }
     }
   );

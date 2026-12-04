@@ -77,10 +77,14 @@ export function registerDebugCommands(program: Command): void {
   ).action(async (ref: string, opts: DebugCliOptions) => {
     const { setupLocalDb, closeLocalDb } = await import("@nodetool-ai/cli-local/local-db");
     let localDbOpened = false;
+    let localDbReleasePromise: Promise<void> | null = null;
     const releaseLocalDb = async (): Promise<void> => {
       if (!localDbOpened) return;
+      localDbReleasePromise ??= closeLocalDb().finally(() => {
+        localDbReleasePromise = null;
+      });
+      await localDbReleasePromise;
       localDbOpened = false;
-      await closeLocalDb().catch(() => undefined);
     };
     let exitCode: number | null = null;
     try {

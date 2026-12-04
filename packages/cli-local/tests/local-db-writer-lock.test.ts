@@ -1,3 +1,4 @@
+import { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -260,6 +261,93 @@ describe("local-db writer.lock protection (FD-5)", () => {
         }
       }
     },
-    15_000
+    30_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "does not swallow EPERM from terminateLostHelper, shares teardown across onLost and closeLocalDb, and permits exit only after confirmed helper exit (A1R6-4)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "cli-local-eperm-")));
+      const dbDir = join(tempDir, "db");
+      mkdirSync(dbDir, { recursive: true });
+      const dbPath = join(dbDir, "eperm-helper.sqlite3");
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+
+      const lockMod = await import("@nodetool-ai/config/writer-lock");
+      const origTryAcquire = lockMod.tryAcquireWriterLockDetailed;
+      let capturedHandle: WriterLockHandle | null = null;
+      vi.spyOn(lockMod, "tryAcquireWriterLockDetailed").mockImplementation(async (...args) => {
+        const res = await origTryAcquire(...args);
+        if (res.status === "locked") {
+          capturedHandle = res.handle;
+        }
+        return res;
+      });
+      vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+      let exitCalledWith: number | null = null;
+      const { setupLocalDb, closeLocalDb } = await import("../src/local-db.js");
+      await setupLocalDb({
+        unlockSecrets: false,
+        rpcTimeoutMs: 120,
+        onUnexpectedLockLossExit: (code) => {
+          exitCalledWith = code;
+        }
+      });
+
+      expect(capturedHandle).not.toBeNull();
+      const stoppedPid = capturedHandle!.helperPid!;
+      const origKill = ChildProcess.prototype.kill;
+      let blockKill = true;
+      const killSpy = vi.spyOn(ChildProcess.prototype, "kill").mockImplementation(function (
+        this: ChildProcess,
+        signal?: NodeJS.Signals | number
+      ) {
+        if (this.pid === stoppedPid && blockKill) {
+          throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+        }
+        return origKill.call(this, signal as NodeJS.Signals);
+      });
+
+      try {
+        process.kill(stoppedPid, "SIGSTOP");
+
+        // Trigger ping() timeout -> onLost attempts terminateLostHelper -> EPERM!
+        const alive = await capturedHandle!.ping();
+        expect(alive).toBe(false);
+        await new Promise((r) => setTimeout(r, 150));
+
+        // Command exit MUST NOT have been permitted while stopped helper still holds writer.lock
+        expect(exitCalledWith).toBeNull();
+        expect(await lockMod.tryAcquireWriterLock(dbDir, "probe-while-eperm")).toBeNull();
+
+        // closeLocalDb() MUST propagate EPERM rather than swallowing it
+        await expect(closeLocalDb()).rejects.toThrow(/operation not permitted/i);
+        expect(exitCalledWith).toBeNull();
+
+        // Unblock kill -> retry closeLocalDb() terminates helper and confirms exit
+        blockKill = false;
+        await closeLocalDb();
+
+        const reacquired = await lockMod.tryAcquireWriterLock(dbDir, "probe-after-retry");
+        expect(reacquired).not.toBeNull();
+        await reacquired?.release();
+      } finally {
+        killSpy.mockRestore();
+        try {
+          process.kill(stoppedPid, "SIGCONT");
+        } catch {
+          // already reaped
+        }
+        try {
+          process.kill(stoppedPid, "SIGKILL");
+        } catch {
+          // already reaped
+        }
+      }
+    },
+    30_000
   );
 });

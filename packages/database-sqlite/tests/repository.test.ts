@@ -104,4 +104,64 @@ describe("SQLite repository", () => {
       expect(await repository.put("jobs", "alice", { id: job.id, status: "cancelled" })).toMatchObject({ workflow_id: "workflow", status: "cancelled" });
     } finally { repository.close(); }
   });
+
+  it("invokes beforeDriverOp immediately before INSERT/DELETE after get() awaits in put() and delete() (A1R6-8)", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "lean-guard-db-"));
+    const path = join(directory, "db.sqlite");
+    let failOnCall = Number.POSITIVE_INFINITY;
+    let callCount = 0;
+    const repository = createSqliteRepository(path, {
+      beforeDriverOp: () => {
+        callCount += 1;
+        if (callCount >= failOnCall) {
+          throw new Error("Writer lock lost before driver statement");
+        }
+      }
+    });
+    try {
+      const created = await repository.put("secrets", "alice", {
+        key: "API_KEY",
+        description: "initial",
+        encrypted_value: "v1"
+      });
+
+      // Simulate lock loss right after `get()` inside `put(existingId)`:
+      // call 1 = get() SELECT, call 2 = INSERT/UPDATE (must abort BEFORE writing!)
+      callCount = 0;
+      failOnCall = 2;
+      await expect(
+        repository.put("secrets", "alice", {
+          id: created.id,
+          key: "API_KEY",
+          description: "mutated",
+          encrypted_value: "v2"
+        })
+      ).rejects.toThrow(/Writer lock lost before driver statement/);
+
+      // Verify the row was NOT modified on disk
+      failOnCall = Number.POSITIVE_INFINITY;
+      expect(await repository.get("secrets", "alice", created.id)).toMatchObject({
+        description: "initial",
+        encrypted_value: "v1"
+      });
+
+      // Simulate lock loss right after `get()` inside `delete(existingId)`:
+      // call 1 = get() SELECT, call 2 = DELETE (must abort BEFORE deleting!)
+      callCount = 0;
+      failOnCall = 2;
+      await expect(
+        repository.delete("secrets", "alice", created.id)
+      ).rejects.toThrow(/Writer lock lost before driver statement/);
+
+      // Verify the row is STILL intact on disk
+      failOnCall = Number.POSITIVE_INFINITY;
+      expect(await repository.get("secrets", "alice", created.id)).toMatchObject({
+        id: created.id,
+        encrypted_value: "v1"
+      });
+    } finally {
+      repository.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });

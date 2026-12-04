@@ -39,7 +39,7 @@ const defaultWatcher: FileWatcher = (path, onChange) => watch(path, onChange);
 
 function sigintStop(log: (line: string) => void): Promise<void> {
   return new Promise<void>((resolve) => {
-    process.on("SIGINT", () => {
+    process.once("SIGINT", () => {
       log("\nStopped watching.");
       resolve();
     });
@@ -54,39 +54,74 @@ export async function runWatchLoop<T>(init: WatchLoopInit<T>): Promise<void> {
   let previous = init.snapshot(init.first);
   let running = false;
   let pending = false;
+  let stopped = false;
+  let activeRun: Promise<void> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  const rerun = async (): Promise<void> => {
+  const rerun = (): Promise<void> => {
+    if (stopped) {
+      return Promise.resolve();
+    }
     if (running) {
       pending = true;
-      return;
+      return activeRun ?? Promise.resolve();
     }
     running = true;
-    try {
-      const next = init.snapshot(await init.run());
-      const diff = diffRuns(previous, next);
-      previous = next;
-      log(`\n── re-run @ ${new Date().toLocaleTimeString()} ──`);
-      log(formatDiff(diff, init.statusLabel));
-    } catch (e) {
-      log(`Re-run failed: ${String(e)}`);
-    } finally {
-      running = false;
-      if (pending) {
+    const pass = (async () => {
+      while (!stopped) {
+        try {
+          const next = init.snapshot(await init.run());
+          if (!stopped) {
+            const diff = diffRuns(previous, next);
+            previous = next;
+            log(`\n── re-run @ ${new Date().toLocaleTimeString()} ──`);
+            log(formatDiff(diff, init.statusLabel));
+          }
+        } catch (e) {
+          log(`Re-run failed: ${String(e)}`);
+        }
+        if (!pending || stopped) {
+          pending = false;
+          break;
+        }
         pending = false;
-        await rerun();
       }
-    }
+    })();
+    const tracked = pass.finally(() => {
+      running = false;
+      if (activeRun === tracked) {
+        activeRun = null;
+      }
+    });
+    activeRun = tracked;
+    return tracked;
   };
 
   const debounceMs = init.debounceMs ?? 200;
   const watcher = (init.watchFile ?? defaultWatcher)(init.file, () => {
+    if (stopped) return;
     // Debounce editor write bursts (one save → several change events).
     if (timer) clearTimeout(timer);
-    timer = setTimeout(() => void rerun(), debounceMs);
+    timer = setTimeout(() => {
+      timer = null;
+      if (!stopped) {
+        void rerun();
+      }
+    }, debounceMs);
   });
 
   await (init.stop ?? sigintStop(log));
-  if (timer) clearTimeout(timer);
+  // Discard queued reruns and wait for the currently active `run()` promise to
+  // settle BEFORE resolving so callers (e.g. `closeLocalDb()`) never close the
+  // database underneath an in-flight watch pass (`A1R6-15`).
+  stopped = true;
+  pending = false;
+  if (timer) {
+    clearTimeout(timer);
+    timer = null;
+  }
   watcher.close();
+  if (activeRun) {
+    await activeRun;
+  }
 }

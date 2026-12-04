@@ -5,6 +5,7 @@ import {
   getNodetoolDataDir,
   getNodetoolCacheDir,
   getDefaultDbPath,
+  hasValidSqliteFilename,
   getPostgresDatabaseUrl,
   getDefaultVectorstoreDbPath,
   getDefaultAssetsPath,
@@ -224,10 +225,40 @@ describe("getDefaultDbPath", () => {
       "sqlite:../",
       "sqlite:./new-dir/",
       "sqlite:./new-dir/.",
-      "sqlite:./new-dir/.."
+      "sqlite:./new-dir/..",
+      "sqlite:C:.",
+      "sqlite:C:..",
+      "sqlite:///C:.",
+      "sqlite:///C:.."
     ]) {
       process.env.DATABASE_URL = badUrl;
       expect(() => getDefaultDbPath(), badUrl).toThrow();
+    }
+  });
+
+  it("uses platform-specific separator rules for sqlite: filenames (A1R6-16)", () => {
+    saved.DB_PATH = process.env.DB_PATH;
+    saved.DATABASE_URL = process.env.DATABASE_URL;
+    delete process.env.DB_PATH;
+
+    // Platform helper: POSIX allows backslash in filenames (e.g. `ledger\.`),
+    // while Windows treats backslash as a separator and rejects drive-relative `.` / `..`.
+    expect(hasValidSqliteFilename("ledger\\.", "linux")).toBe(true);
+    expect(hasValidSqliteFilename("ledger\\.", "darwin")).toBe(true);
+    expect(hasValidSqliteFilename("ledger\\.", "win32")).toBe(false);
+
+    expect(hasValidSqliteFilename("C:.", "win32")).toBe(false);
+    expect(hasValidSqliteFilename("C:..", "win32")).toBe(false);
+    expect(hasValidSqliteFilename("/C:.", "win32")).toBe(false);
+    expect(hasValidSqliteFilename("/C:..", "win32")).toBe(false);
+    expect(hasValidSqliteFilename("C:app.db", "win32")).toBe(true);
+
+    if (process.platform !== "win32") {
+      process.env.DATABASE_URL = "sqlite:ledger\\.";
+      expect(getDefaultDbPath()).toBe("ledger\\.");
+    } else {
+      process.env.DATABASE_URL = "sqlite:ledger\\.";
+      expect(() => getDefaultDbPath()).toThrow();
     }
   });
 

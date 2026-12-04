@@ -43,18 +43,24 @@ export interface SetupLocalDbOptions {
 let dbOpenReady: Promise<void> | null = null;
 let ready: Promise<void> | null = null;
 let heldWriterLock: WriterLockHandle | null = null;
+let lostWriterLockControl: WriterLockLossControl | null = null;
 let localDbOpened = false;
 let localWriterLockLost = false;
 let activeMigrationAbort: AbortController | null = null;
 let activeMigrationConn: CloseableSqliteHandle | null = null;
 let exitHookRegistered = false;
 let activeOnUnexpectedLockLossExit: ((code: number) => void) | null = null;
+let activeTeardownPromise: Promise<void> | null = null;
+
+function isEsrchError(err: unknown): boolean {
+  return (err as NodeJS.ErrnoException | null)?.code === "ESRCH";
+}
 
 function registerExitCleanup(): void {
   if (exitHookRegistered) return;
   exitHookRegistered = true;
   process.once("beforeExit", () => {
-    void closeLocalDb();
+    void closeLocalDb().catch(() => undefined);
   });
 }
 
@@ -75,6 +81,92 @@ function abortActiveLocalMigration(reason: string): void {
   }
 }
 
+/**
+ * Shared single-writer teardown across `onLost` and `closeLocalDb()` (`A1R6-4`).
+ *
+ * Always closes SQLite first, then terminates/releases the `writer.lock` helper.
+ * Never swallows non-`ESRCH` helper termination errors (e.g. `EPERM`) and keeps
+ * the helper handle retained until confirmed exit so callers cannot exit early
+ * while a stopped/unterminated helper still holds `writer.lock`.
+ */
+async function teardownLocalDb(options: {
+  readonly reason: string;
+  readonly forceTerminate: boolean;
+  readonly control?: WriterLockLossControl;
+}): Promise<void> {
+  abortActiveLocalMigration(options.reason);
+  if (options.control) {
+    lostWriterLockControl = options.control;
+  }
+
+  if (activeTeardownPromise) {
+    if (options.forceTerminate) {
+      const ctrl = options.control ?? lostWriterLockControl;
+      if (ctrl && typeof ctrl.terminateLostHelper === "function") {
+        void ctrl.terminateLostHelper().catch(() => undefined);
+      }
+    }
+    await activeTeardownPromise;
+    if (!localDbOpened && !heldWriterLock && !lostWriterLockControl) {
+      return;
+    }
+  }
+
+  const run = (async () => {
+    const shouldCloseDb = localDbOpened;
+    localDbOpened = false;
+    dbOpenReady = null;
+    ready = null;
+
+    if (shouldCloseDb) {
+      await closeDb().catch(() => undefined);
+    }
+
+    const control = lostWriterLockControl;
+    const lock = heldWriterLock;
+    if (options.forceTerminate || control !== null) {
+      try {
+        if (control && typeof control.terminateLostHelper === "function") {
+          await control.terminateLostHelper();
+        } else if (lock && typeof lock.terminateLostHelper === "function") {
+          await lock.terminateLostHelper();
+        } else if (lock) {
+          await lock.release();
+        }
+      } catch (err) {
+        if (!isEsrchError(err)) {
+          throw err;
+        }
+      }
+      if (lostWriterLockControl === control) {
+        lostWriterLockControl = null;
+      }
+      if (heldWriterLock === lock) {
+        heldWriterLock = null;
+      }
+    } else if (lock) {
+      try {
+        await lock.release();
+      } catch (err) {
+        if (!isEsrchError(err)) {
+          throw err;
+        }
+      }
+      if (heldWriterLock === lock) {
+        heldWriterLock = null;
+      }
+    }
+  })();
+
+  const tracked = run.finally(() => {
+    if (activeTeardownPromise === tracked) {
+      activeTeardownPromise = null;
+    }
+  });
+  activeTeardownPromise = tracked;
+  return tracked;
+}
+
 async function handleUnexpectedLocalWriterLockLoss(
   reason: string,
   control?: WriterLockLossControl
@@ -83,29 +175,24 @@ async function handleUnexpectedLocalWriterLockLoss(
   // Abort any in-flight migration and close its SQLite handle synchronously
   // even while `localDbOpened` is still `false` (`A1R4-3`).
   abortActiveLocalMigration(reason);
-  const lock = heldWriterLock;
-  const shouldCloseDb = localDbOpened;
+  if (control) {
+    lostWriterLockControl = control;
+  }
   const onExit = activeOnUnexpectedLockLossExit;
-  heldWriterLock = null;
-  localDbOpened = false;
-  dbOpenReady = null;
-  ready = null;
   process.stderr.write(
     `SQLite writer.lock lost unexpectedly (${reason}) — closing database.\n`
   );
-  if (shouldCloseDb) {
-    await closeDb().catch(() => undefined);
-  }
-  // A1R5-6: Forcefully terminate (`SIGKILL`) any still-live/stopped helper
-  // and wait for confirmed process exit AFTER SQLite has closed and BEFORE
-  // permitting `process.exit(1)` so a `SIGSTOP`ped helper cannot keep holding
-  // `writer.lock` after the CLI exits!
-  if (control && typeof control.terminateLostHelper === "function") {
-    await control.terminateLostHelper().catch(() => undefined);
-  } else if (lock && typeof lock.terminateLostHelper === "function") {
-    await lock.terminateLostHelper().catch(() => undefined);
-  } else if (lock) {
-    await lock.release().catch(() => undefined);
+  // A1R5-6, A1R6-4: Share ONE teardown promise across `onLost` and
+  // `closeLocalDb()`, forcefully terminating any still-live/stopped helper
+  // AFTER SQLite closes and permitting command exit ONLY after confirmed
+  // helper exit (`ESRCH` or `exit`/`close` observed).
+  await teardownLocalDb({
+    reason,
+    forceTerminate: true,
+    ...(control ? { control } : {})
+  });
+  if (activeOnUnexpectedLockLossExit === onExit) {
+    activeOnUnexpectedLockLossExit = null;
   }
   if (onExit) {
     onExit(1);
@@ -218,15 +305,25 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
       }
     } catch (err) {
       abortActiveLocalMigration("local database open failed");
-      if (dbInitialized) {
-        localDbOpened = false;
-        await closeDb().catch(() => undefined);
-      }
-      if (heldWriterLock === acquiredLock) {
-        heldWriterLock = null;
-      }
-      if (acquiredLock) {
-        await acquiredLock.release().catch(() => undefined);
+      if (activeTeardownPromise) {
+        await activeTeardownPromise.catch(() => undefined);
+      } else {
+        if (dbInitialized || localDbOpened) {
+          localDbOpened = false;
+          await closeDb().catch(() => undefined);
+        }
+        if (acquiredLock) {
+          try {
+            await acquiredLock.release();
+            if (heldWriterLock === acquiredLock) {
+              heldWriterLock = null;
+            }
+          } catch (releaseErr) {
+            if (isEsrchError(releaseErr) && heldWriterLock === acquiredLock) {
+              heldWriterLock = null;
+            }
+          }
+        }
       }
       throw err;
     }
@@ -275,22 +372,15 @@ export function setupLocalDb(options: SetupLocalDbOptions = {}): Promise<void> {
 /**
  * Close the local SQLite database and release the held `writer.lock` in the
  * required order (close SQLite first while locked, then release `writer.lock`).
+ * Shares teardown state with `onLost` and propagates non-`ESRCH` helper
+ * termination errors (`A1R6-4`).
  */
 export async function closeLocalDb(): Promise<void> {
-  abortActiveLocalMigration("local database closed");
-  const lock = heldWriterLock;
-  const shouldCloseDb = localDbOpened;
-  heldWriterLock = null;
-  localDbOpened = false;
-  dbOpenReady = null;
-  ready = null;
+  await teardownLocalDb({
+    reason: "local database closed",
+    forceTerminate: localWriterLockLost || lostWriterLockControl !== null
+  });
   activeOnUnexpectedLockLossExit = null;
-  if (shouldCloseDb) {
-    await closeDb().catch(() => undefined);
-  }
-  if (lock) {
-    await lock.release().catch(() => undefined);
-  }
 }
 
 /** Migrate a standalone command database before unlocking its local credentials. */

@@ -32,6 +32,16 @@ let startupMigrationHook:
 let closeDbHook:
   | ((actual: () => Promise<void>) => Promise<void>)
   | null = null;
+let runSeedsHook:
+  | ((actual: () => Promise<void>) => Promise<void>)
+  | null = null;
+let getSettingHook:
+  | ((
+      actual: typeof import("../src/settings-registry.js").getSetting,
+      key: string,
+      userId?: string
+    ) => Promise<string | undefined>)
+  | null = null;
 let superviseSearchIndexerHook:
   | ((
       actual: typeof import("../src/search-indexer.js").superviseSearchIndexer,
@@ -66,7 +76,22 @@ vi.mock("@nodetool-ai/models", async (importOriginal) => {
     closeDb: () =>
       closeDbHook
         ? closeDbHook(actual.closeDb)
-        : actual.closeDb()
+        : actual.closeDb(),
+    runSeeds: () =>
+      runSeedsHook
+        ? runSeedsHook(actual.runSeeds)
+        : actual.runSeeds()
+  };
+});
+
+vi.mock("../src/settings-registry.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/settings-registry.js")>();
+  return {
+    ...actual,
+    getSetting: (key: string, userId?: string) =>
+      getSettingHook
+        ? getSettingHook(actual.getSetting, key, userId)
+        : actual.getSetting(key, userId)
   };
 });
 
@@ -246,6 +271,8 @@ describe("production server single-writer lock", () => {
     wrapAcquiredLockHandle = null;
     startupMigrationHook = null;
     closeDbHook = null;
+    runSeedsHook = null;
+    getSettingHook = null;
     superviseSearchIndexerHook = null;
     if (holder) {
       await holder.kill().catch(() => undefined);
@@ -2079,4 +2106,411 @@ conn.close()`,
     expect(stopCallsBeforeDrain).toBe(0);
     expect(stopCalls).toBe(1);
   }, 20_000);
+
+  it("initiates closeParentDb and stopSearchIndexer synchronously on tick 0 on writer.lock loss without persisting catch-up cursors (A1R6-1)", async () => {
+    const { createServerTeardownCoordinator } = await import("../src/server.js");
+
+    // Case 1: Lock loss triggers teardown directly
+    const events: string[] = [];
+    let cursorWrites = 0;
+    let resolveBg!: () => void;
+    const bgGate = new Promise<void>((res) => {
+      resolveBg = res;
+    });
+
+    const coordinator = createServerTeardownCoordinator({
+      markShuttingDown: () => {
+        events.push("markShuttingDown");
+      },
+      stopBackgroundWork: async ({ persistCursors }) => {
+        events.push(`stopBackgroundWork:persistCursors=${persistCursors}`);
+        if (persistCursors) {
+          cursorWrites += 1;
+        }
+        await bgGate;
+        events.push("stopBackgroundWork:done");
+      },
+      closeParentDb: () => {
+        events.push("closeParentDb:tick0");
+        return Promise.resolve();
+      },
+      stopSearchIndexer: () => {
+        events.push("stopSearchIndexer:tick0");
+        return Promise.resolve();
+      },
+      closeDiscovery: async () => {
+        events.push("closeDiscovery");
+      },
+      releaseWriterLock: async () => {
+        events.push("releaseWriterLock");
+      }
+    });
+
+    const runPromise = coordinator.run({ lockLost: true });
+    // Synchronously on tick 0 (BEFORE awaiting ANY microtask), both writer shutdowns MUST have started!
+    expect(events).toEqual([
+      "markShuttingDown",
+      "closeParentDb:tick0",
+      "stopSearchIndexer:tick0"
+    ]);
+    expect(cursorWrites).toBe(0);
+
+    resolveBg();
+    await runPromise;
+
+    expect(cursorWrites).toBe(0);
+    expect(events).toContain("stopBackgroundWork:persistCursors=false");
+    expect(events.indexOf("closeParentDb:tick0")).toBeLessThan(
+      events.indexOf("stopBackgroundWork:persistCursors=false")
+    );
+    expect(events.indexOf("stopSearchIndexer:tick0")).toBeLessThan(
+      events.indexOf("stopBackgroundWork:persistCursors=false")
+    );
+
+    // Case 2: Lock loss arrives mid-normal-shutdown while stopBackgroundWork is still pending
+    const events2: string[] = [];
+    let resolveSlowBg!: () => void;
+    const slowBg = new Promise<void>((res) => {
+      resolveSlowBg = res;
+    });
+    const coordinator2 = createServerTeardownCoordinator({
+      markShuttingDown: () => undefined,
+      stopBackgroundWork: async () => {
+        events2.push("bg:start");
+        await slowBg;
+        events2.push("bg:end");
+      },
+      closeParentDb: () => {
+        events2.push("closeParentDb:tick0");
+        return Promise.resolve();
+      },
+      stopSearchIndexer: () => {
+        events2.push("stopSearchIndexer:tick0");
+        return Promise.resolve();
+      },
+      closeDiscovery: async () => {
+        events2.push("closeDiscovery");
+      },
+      releaseWriterLock: async () => {
+        events2.push("releaseWriterLock");
+      }
+    });
+
+    const normalRun = coordinator2.run();
+    await Promise.resolve();
+    expect(events2).toEqual(["bg:start"]);
+
+    // Lock loss arrives while bg is still blocked: closeParentDb and stopSearchIndexer MUST start synchronously on tick 0!
+    void coordinator2.run({ lockLost: true });
+    expect(events2).toEqual([
+      "bg:start",
+      "closeParentDb:tick0",
+      "stopSearchIndexer:tick0"
+    ]);
+
+    resolveSlowBg();
+    await normalRun;
+  });
+
+  it("propagates closeDiscovery EACCES/contention errors, holds writer.lock in awaiting_discovery_cleanup, and completes on retry (A1R6-10)", async () => {
+    const { createServerTeardownCoordinator } = await import("../src/server.js");
+
+    const events: string[] = [];
+    let failDiscovery = true;
+    const exitCodes: number[] = [];
+
+    const coordinator = createServerTeardownCoordinator({
+      markShuttingDown: () => {
+        events.push("markShuttingDown");
+      },
+      closeParentDb: async () => {
+        events.push("closeParentDb");
+      },
+      stopSearchIndexer: async () => {
+        events.push("stopSearchIndexer");
+      },
+      closeDiscovery: async () => {
+        if (failDiscovery) {
+          events.push("closeDiscovery:EACCES");
+          throw Object.assign(new Error("permission denied"), { code: "EACCES" });
+        }
+        events.push("closeDiscovery:ok");
+      },
+      releaseWriterLock: async () => {
+        events.push("releaseWriterLock");
+      },
+      onComplete: () => {
+        events.push("onComplete");
+      },
+      requestExit: (code) => {
+        exitCodes.push(code);
+        events.push(`requestExit:${code}`);
+      },
+      retryIntervalMs: 50
+    });
+
+    // First teardown attempt MUST reject with EACCES and MUST NOT release writer.lock or exit!
+    await expect(coordinator.run({ exitCode: 1 })).rejects.toThrow(/permission denied/i);
+    expect(coordinator.state).toBe("awaiting_discovery_cleanup");
+    expect(events).not.toContain("releaseWriterLock");
+    expect(events).not.toContain("onComplete");
+    expect(exitCodes).toEqual([]);
+
+    // Once permission recovers, retry (via keepalive timer or explicit run) succeeds and releases writer.lock LAST
+    failDiscovery = false;
+    await coordinator.completed;
+    expect(coordinator.state).toBe("completed");
+    expect(exitCodes).toEqual([1]);
+    expect(events.slice(-4)).toEqual([
+      "closeDiscovery:ok",
+      "releaseWriterLock",
+      "onComplete",
+      "requestExit:1"
+    ]);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "rejects discovery controller close() when cleanup remains contended instead of silently returning with an unref timer (A1R6-10)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-discovery-close-contend-")));
+      const xdgDir = join(tempDir, "xdg-data");
+      const dataDir = join(xdgDir, "nodetool");
+      mkdirSync(dataDir, { recursive: true });
+      const instancePath = join(dataDir, SERVER_INSTANCE_FILE);
+
+      setEnv("DB_PATH", undefined);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+
+      let contenderLock: import("@nodetool-ai/config/writer-lock").WriterLockHandle | null = null;
+      let firstPublish = true;
+
+      wrapAcquiredLockHandle = (handle) => {
+        if (!handle.lockPath.endsWith(SERVER_INSTANCE_LOCK_FILE) || !firstPublish) return handle;
+        firstPublish = false;
+        const origRelease = handle.release.bind(handle);
+        return {
+          ...handle,
+          get isLost() {
+            return handle.isLost;
+          },
+          async publishDiscovery(payloadJson: string) {
+            writeFileSync(instancePath, payloadJson, { mode: 0o600 });
+            throw new WriterLockRpcTimeoutError(SERVER_INSTANCE_LOCK_FILE, 21);
+          },
+          async release() {
+            await origRelease();
+            contenderLock = await tryAcquireWriterLock(dataDir, {
+              lockFileName: SERVER_INSTANCE_LOCK_FILE,
+              instanceId: "contender-during-close",
+              appName: "nodetool-other"
+            });
+          }
+        };
+      };
+
+      const controller = createServerDiscoveryController({
+        reconcileLockTimeoutMs: 80,
+        reconcileRetryIntervalMs: 60_000
+      });
+      try {
+        await controller.publish({
+          enforceAuth: false,
+          dbPath: null,
+          baseUrl: "http://127.0.0.1:7891",
+          port: 7891,
+          instanceId: "contended-close-test"
+        });
+        expect(controller.pendingCleanupCount).toBe(1);
+
+        // Calling close() while contender STILL holds server.instance.lock MUST reject!
+        await expect(controller.close()).rejects.toThrow(/contended/i);
+        expect(controller.pendingCleanupCount).toBe(1);
+
+        // Once contender releases lock, retrying close() drains cleanly
+        await contenderLock!.release();
+        contenderLock = null;
+        await controller.close();
+        expect(controller.pendingCleanupCount).toBe(0);
+        expect(existsSync(instancePath)).toBe(false);
+      } finally {
+        if (contenderLock) {
+          await contenderLock.release().catch(() => undefined);
+        }
+        await controller.close().catch(() => undefined);
+      }
+    },
+    15_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "awaits confirmed search-indexer child exit before rethrowing late startup failure in startServer() (A1R6-2)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-startup-eperm-")));
+      const customDbDir = join(tempDir, "db");
+      const xdgDir = join(tempDir, "xdg-data");
+      const dbPath = join(customDbDir, "startup-eperm.sqlite3");
+      mkdirSync(customDbDir, { recursive: true });
+      mkdirSync(xdgDir, { recursive: true });
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "child");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      let indexerRunning = true;
+      let throwEpermOnStop = true;
+      let childExitListener: (() => void) | null = null;
+      let stopAttemptedResolve!: () => void;
+      const stopAttempted = new Promise<void>((res) => {
+        stopAttemptedResolve = res;
+      });
+
+      superviseSearchIndexerHook = () => ({
+        cancelPendingRestart: () => undefined,
+        isRunning: () => indexerRunning,
+        onChildExit: (listener) => {
+          childExitListener = listener;
+          return () => {
+            if (childExitListener === listener) childExitListener = null;
+          };
+        },
+        stop: async () => {
+          stopAttemptedResolve();
+          if (throwEpermOnStop) {
+            throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+          }
+        },
+        embedQuery: async () => null
+      });
+
+      // Fail at the VERY LAST startup settings query right before `return app`!
+      getSettingHook = async (_actual, key) => {
+        if (key === "NODETOOL_PYTHON_ON_DEMAND") {
+          throw new Error("simulated late settings failure");
+        }
+        return undefined;
+      };
+
+      const { startServer } = await import("../src/server.js");
+      let startSettled = false;
+      const startPromise = startServer({ packSource: EMPTY_PACK_SOURCE }).finally(() => {
+        startSettled = true;
+      });
+      startPromise.catch(() => undefined);
+
+      await stopAttempted;
+      await new Promise((r) => setTimeout(r, 80));
+
+      // startServer() MUST NOT rethrow while the EPERM-blocked indexer child is still alive,
+      // and writer.lock MUST still be held!
+      expect(startSettled).toBe(false);
+      expect(await tryAcquireWriterLock(customDbDir, "contender-during-eperm")).toBeNull();
+
+      // Now child exits -> teardown completes -> writer.lock released -> startServer() rethrows!
+      throwEpermOnStop = false;
+      indexerRunning = false;
+      childExitListener?.();
+
+      await expect(startPromise).rejects.toThrow(/simulated late settings failure/);
+      const reacquired = await tryAcquireWriterLock(customDbDir, "contender-after-exit");
+      expect(reacquired).not.toBeNull();
+      await reacquired?.release();
+    },
+    20_000
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "installs SIGTERM handler before forking indexer and running seeds, routing startup SIGTERM cleanly through teardown (A1R6-3)",
+    async () => {
+      tempDir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-sigterm-seeds-")));
+      const customDbDir = join(tempDir, "db");
+      const xdgDir = join(tempDir, "xdg-data");
+      const dbPath = join(customDbDir, "sigterm-seeds.sqlite3");
+      mkdirSync(customDbDir, { recursive: true });
+      mkdirSync(xdgDir, { recursive: true });
+
+      setEnv("DB_PATH", dbPath);
+      setEnv("DATABASE_URL", undefined);
+      setEnv("XDG_DATA_HOME", xdgDir);
+      setEnv("NODETOOL_ENV", "development");
+      setEnv("NODETOOL_STORAGE_BACKEND", "file");
+      setEnv("PORT", "0");
+      setEnv("HOST", "127.0.0.1");
+      setEnv("NODETOOL_DISABLE_TRIGGERS", "1");
+      setEnv("NODETOOL_SEARCH_INDEXER", "child");
+      setEnv("NODETOOL_PYTHON_ON_DEMAND", "true");
+
+      let indexerStopped = false;
+      let seedsEnteredResolve!: () => void;
+      const seedsEntered = new Promise<void>((res) => {
+        seedsEnteredResolve = res;
+      });
+      let releaseSeeds!: () => void;
+      const seedsGate = new Promise<void>((res) => {
+        releaseSeeds = res;
+      });
+      let exitCodeObserved: number | null = null;
+      let resolveExitObserved!: () => void;
+      const exitObserved = new Promise<void>((res) => {
+        resolveExitObserved = res;
+      });
+
+      superviseSearchIndexerHook = () => ({
+        cancelPendingRestart: () => undefined,
+        isRunning: () => !indexerStopped,
+        onChildExit: () => () => undefined,
+        stop: async () => {
+          indexerStopped = true;
+        },
+        embedQuery: async () => null
+      });
+
+      runSeedsHook = async () => {
+        seedsEnteredResolve();
+        await seedsGate;
+      };
+
+      const { startServer } = await import("../src/server.js");
+      const startPromise = startServer({
+        packSource: EMPTY_PACK_SOURCE,
+        requestExit: (code) => {
+          exitCodeObserved = code;
+          resolveExitObserved();
+        }
+      });
+      startPromise.catch(() => undefined);
+
+      // Wait until the server has acquired writer.lock, forked the indexer, and entered runSeeds()
+      await seedsEntered;
+      expect(await tryAcquireWriterLock(customDbDir, "contender-during-seeds")).toBeNull();
+
+      // Emit SIGTERM DURING runSeeds() — early signal handler MUST intercept it and run teardown!
+      process.emit("SIGTERM");
+      releaseSeeds();
+
+      await Promise.race([
+        exitObserved,
+        new Promise<void>((_, rej) =>
+          setTimeout(() => rej(new Error("Timed out waiting for startup SIGTERM teardown")), 5_000)
+        )
+      ]);
+      await expect(startPromise).rejects.toThrow();
+
+      expect(indexerStopped).toBe(true);
+      expect(exitCodeObserved).toBe(0);
+      const reacquired = await tryAcquireWriterLock(customDbDir, "contender-after-sigterm");
+      expect(reacquired).not.toBeNull();
+      await reacquired?.release();
+    },
+    20_000
+  );
 });

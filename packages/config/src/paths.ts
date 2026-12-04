@@ -78,21 +78,32 @@ function normalizeWindowsDrivePath(value: string): string {
 }
 
 /**
- * Reject SQLite URI paths that refer to a directory or omit a filename
- * (including trailing `/`, `\`, `/.`, `/..`, bare `.`/`..`, and bare Windows
- * drive roots like `C:` or `/C:`) BEFORE path normalization (`A1R5-12`).
+ * Return `true` only when a SQLite URI path specifies a real filename under
+ * platform-specific separator rules (`A1R5-12`, `A1R6-16`).
+ *
+ * - On POSIX, `/` is the sole path separator, so `ledger\.` is a valid filename.
+ * - On Windows, both `/` and `\` are separators and drive-relative directory
+ *   targets (`C:`, `C:.`, `C:..`, `/C:.`, `/C:..`) are rejected.
  */
-function hasMissingSqliteFilename(value: string): boolean {
-  return (
-    value === "" ||
-    value === "/" ||
-    value === "\\" ||
-    value === "." ||
-    value === ".." ||
+export function hasValidSqliteFilename(
+  value: string,
+  platform: NodeJS.Platform = process.platform
+): boolean {
+  if (value === "" || value === "." || value === "..") {
+    return false;
+  }
+  if (platform === "win32") {
+    return !(
+      value.endsWith("/") ||
+      value.endsWith("\\") ||
+      /[\\/]\.\.?$/.test(value) ||
+      /^\/?[A-Za-z]:(?:[\\/]|\.\.?|[\\/]\.\.?)?$/.test(value)
+    );
+  }
+  return !(
     value.endsWith("/") ||
-    value.endsWith("\\") ||
-    /[\\/]\.\.?$/.test(value) ||
-    /^\/?[A-Za-z]:(?:[\\/]\.\.?)?$/.test(value)
+    /\/\.\.?$/.test(value) ||
+    /^\/?[A-Za-z]:(?:\/|\.\.?|\/\.\.?)?$/.test(value)
   );
 }
 
@@ -222,21 +233,24 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
         );
       }
       const rawAbsPath = afterSlashes.slice(slashIdx);
-      if (rawAbsPath.startsWith("//") || rawAbsPath.startsWith("/\\")) {
+      if (
+        rawAbsPath.startsWith("//") ||
+        (process.platform === "win32" && rawAbsPath.startsWith("/\\"))
+      ) {
         throw new Error(
           `Invalid SQLite DATABASE_URL ("${raw}"). Extra leading slashes are not allowed; pass "sqlite:///<absolute-path>".`
         );
       }
       if (
         rawAbsPath !== rawAbsPath.trim() ||
-        hasMissingSqliteFilename(rawAbsPath)
+        !hasValidSqliteFilename(rawAbsPath)
       ) {
         throw new Error(
           `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
         );
       }
       const absPath = normalizeWindowsDrivePath(rawAbsPath);
-      if (absPath !== absPath.trim() || hasMissingSqliteFilename(absPath)) {
+      if (absPath !== absPath.trim() || !hasValidSqliteFilename(absPath)) {
         throw new Error(
           `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
         );
@@ -248,7 +262,7 @@ function getDatabaseUrlDbPath(env: PathEnv): string | undefined {
         `SQLite DATABASE_URL ("${raw}") must not have leading or trailing whitespace in its path.`
       );
     }
-    if (hasMissingSqliteFilename(value)) {
+    if (!hasValidSqliteFilename(value)) {
       throw new Error(
         `Invalid SQLite DATABASE_URL ("${raw}"). Pass a plain "sqlite:<path>" or "sqlite:///<absolute-path>" with a non-empty filename.`
       );

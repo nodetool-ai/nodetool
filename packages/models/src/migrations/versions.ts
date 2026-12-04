@@ -6124,7 +6124,7 @@ export const migrations: MigrationDef[] = [
     modifiesTables: [],
     async up(db) {
       if (db instanceof SQLiteMigrationAdapter) {
-        applySqliteBaseline(db.rawDatabase);
+        applySqliteBaseline(db.rawDatabase, () => db.assertAliveSync());
       }
     },
     async down() {
