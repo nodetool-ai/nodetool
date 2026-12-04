@@ -403,6 +403,7 @@ describe("buildPlan", () => {
 
   it.each([
     "native/core/src/lane.cpp",
+    "native/datastore/src/datastore.cpp",
     "native/net/src/client.cpp",
     "native/qt-bridge/src/receiver.cpp",
     "native/media-store/src/media.cpp",
@@ -410,6 +411,7 @@ describe("buildPlan", () => {
     "native/rows/src/local.cpp",
     "native/providers/src/providers.cpp",
     "native/secrets/src/secrets.cpp",
+    "native/server-session/src/session.cpp",
     "native/settings/src/settings.cpp",
     "native/legacy-server-client/src/ServerClient.cpp"
   ])("routes flat native module %s to NATIVE_CTEST", (file) => {

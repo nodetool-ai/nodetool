@@ -112,6 +112,24 @@ export const GUEST_INPUTS = [
   /^packages\/[^/]+\/(src\/|package\.json$)/
 ];
 
+const DOCUMENTS_GUEST_INPUTS = [
+  "packages/document-services/src",
+  "packages/project-services/src",
+  "packages/models/src",
+  "packages/service-module/src",
+  "packages/runtime/src/workspace.ts",
+  "packages/config/src",
+  "packages/asset-services/src",
+  "packages/storage/src"
+];
+
+const DOCUMENTS_BUNDLE_INPUTS = [
+  /^packages\/(?:document-services|project-services|models|service-module|config|storage)\/src\//,
+  /^packages\/runtime\/src\/workspace\.ts$/,
+  /^packages\/asset-services\/src\/(?:project-asset|folder-lock)/,
+  /^native\/graph-runner\/guest\//
+];
+
 /**
  * Per-project settings beyond the defaults. `prepare` lists build steps that
  * run outside CMake: a test whose arguments contain the path stored in
@@ -125,7 +143,7 @@ export const PROJECTS = {
   "graph-runner": {
     envVar: "NODETOOL_GRAPH_RUNNER_BUILD_DIR",
     configureArgs: ["-DCMAKE_BUILD_TYPE=Release"],
-    dependsOn: ["jobs", "kernels"],
+    dependsOn: ["jobs", "kernels", "net"],
     prepare: [
       { cacheVar: "NODETOOL_GUEST_BUNDLE", label: "guest bundle", script: "native/graph-runner/guest/build.mjs" },
       { cacheVar: "NODETOOL_GPU_CATALOG", label: "GPU catalog", script: "native/graph-runner/guest/host/gpu-catalog.mjs" }
@@ -158,8 +176,9 @@ export const PROJECTS = {
   // as a file under native/timeline/ does.
   timeline: {
     // timeline-player builds media-store, documents and legacy-server-client,
-    // and native/chat builds providers, secrets, settings, documents and qt-bridge.
-    dependsOn: ["kernels", "media-store", "documents", "providers", "secrets", "settings", "qt-bridge"],
+    // native/chat builds providers, secrets, settings, datastore, documents and qt-bridge,
+    // and media-store/documents/settings bring in server-session and net.
+    dependsOn: ["kernels", "media-store", "documents", "datastore", "server-session", "net", "providers", "secrets", "settings", "qt-bridge"],
     sharedDirs: [
       "native/timeline-player",
       "native/legacy-server-client",
@@ -192,37 +211,31 @@ export const PROJECTS = {
     partOf: "timeline",
     dependsOn: ["media-store"]
   },
-  // The chat app's local backend builds providers, secrets, settings, documents
-  // and qt-bridge (native/chat/CMakeLists.txt).
+  // The chat app's local backend builds providers, secrets, settings, datastore,
+  // documents and qt-bridge (native/chat/CMakeLists.txt).
   chat: {
-    dependsOn: ["providers", "secrets", "settings", "documents", "qt-bridge"]
+    dependsOn: ["providers", "secrets", "settings", "datastore", "documents", "net", "qt-bridge"]
   },
+  // Account builds native/net for NetHttpTransport (native/account/CMakeLists.txt).
+  account: { dependsOn: ["net"] },
   // Flat domain modules under native/: each is an independent CMake project.
   core: {},
   net: { dependsOn: ["core"] },
   "qt-bridge": { dependsOn: ["core"] },
-  "media-store": { dependsOn: ["core", "net"] },
+  datastore: {
+    dependsOn: ["core", "graph-runner"],
+    guestInputs: DOCUMENTS_GUEST_INPUTS,
+    bundleInputs: DOCUMENTS_BUNDLE_INPUTS
+  },
+  "server-session": { dependsOn: ["core", "net"] },
+  "media-store": { dependsOn: ["core", "server-session", "net"] },
   documents: {
-    dependsOn: ["core", "net", "graph-runner"],
-    guestInputs: [
-      "packages/document-services/src",
-      "packages/project-services/src",
-      "packages/models/src",
-      "packages/service-module/src",
-      "packages/runtime/src/workspace.ts",
-      "packages/config/src",
-      "packages/asset-services/src",
-      "packages/storage/src"
-    ],
-    bundleInputs: [
-      /^packages\/(?:document-services|project-services|models|service-module|config|storage)\/src\//,
-      /^packages\/runtime\/src\/workspace\.ts$/,
-      /^packages\/asset-services\/src\/(?:project-asset|folder-lock)/,
-      /^native\/graph-runner\/guest\//
-    ]
+    dependsOn: ["core", "datastore", "server-session", "net", "graph-runner"],
+    guestInputs: DOCUMENTS_GUEST_INPUTS,
+    bundleInputs: DOCUMENTS_BUNDLE_INPUTS
   },
   rows: {
-    dependsOn: ["core", "net", "graph-runner"],
+    dependsOn: ["core", "datastore", "server-session", "net", "graph-runner"],
     guestInputs: [
       "packages/document-services/src/reads",
       "packages/models/src"
@@ -246,7 +259,7 @@ export const PROJECTS = {
   },
   // Keys build native/account for the OS credential store.
   secrets: { dependsOn: ["core", "account"] },
-  settings: { dependsOn: ["core"] }
+  settings: { dependsOn: ["core", "server-session"] }
 };
 
 export function projectConfig(name) {

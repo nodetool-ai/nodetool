@@ -146,7 +146,7 @@ export const PATH_CHECKS = [
       { label: "native UI: performance ratchet", command: "python3", args: ["native/ui_primitives/tools/check_performance.py"] }
     ]
   },
-  { path: /^native\/(?:audio-io|core|documents|files|gpu-preview|graph-runner|jobs|kernels|legacy-server-client|media-player|media-store|model-picker|net|node-editor|providers|qt-bridge|realtime|rows|secrets|settings|storyboard|timeline|timeline-player)\//, steps: [NATIVE_CTEST] },
+  { path: /^native\/(?:audio-io|core|datastore|documents|files|gpu-preview|graph-runner|jobs|kernels|legacy-server-client|media-player|media-store|model-picker|net|node-editor|providers|qt-bridge|realtime|rows|secrets|server-session|settings|storyboard|timeline|timeline-player)\//, steps: [NATIVE_CTEST] },
   {
     path: /^native\/parity\//,
     steps: [

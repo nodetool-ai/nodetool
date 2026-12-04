@@ -475,7 +475,19 @@ describe("build directories and helpers", () => {
 });
 
 describe("Flat native domain modules", () => {
-  const DOMAIN_MODULES = ["core", "documents", "media-store", "net", "providers", "qt-bridge", "rows", "secrets", "settings"];
+  const DOMAIN_MODULES = [
+    "core",
+    "datastore",
+    "documents",
+    "media-store",
+    "net",
+    "providers",
+    "qt-bridge",
+    "rows",
+    "secrets",
+    "server-session",
+    "settings"
+  ];
   const affected = (files) => affectedComponents(files).map((c) => c.name);
 
   it("discovers each flat domain module as a project of its own", () => {
@@ -500,32 +512,76 @@ describe("Flat native domain modules", () => {
   it("selects providers, chat, and timeline when providers changes", () => {
     const names = affected(["native/providers/src/provider.cpp"]);
     expect(names).toEqual(expect.arrayContaining(["providers", "chat", "timeline"]));
-    for (const other of ["core", "media-store", "documents", "rows", "secrets", "settings"]) expect(names).not.toContain(other);
+    for (const other of ["core", "datastore", "server-session", "media-store", "documents", "rows", "secrets", "settings"]) {
+      expect(names).not.toContain(other);
+    }
   });
 
   it("selects media-store, providers, chat, and timeline when media-store changes", () => {
     const names = affected(["native/media-store/src/media.cpp"]);
     expect(names).toEqual(expect.arrayContaining(["media-store", "providers", "chat", "timeline"]));
-    for (const other of ["core", "documents", "rows"]) expect(names).not.toContain(other);
+    for (const other of ["core", "datastore", "server-session", "documents", "rows"]) expect(names).not.toContain(other);
   });
 
-  it("tracks guest bundle TS sources for rows and documents", () => {
+  it("selects datastore, documents, rows, chat, and timeline when datastore changes", () => {
+    const names = affected(["native/datastore/src/datastore.cpp"]);
+    expect(names).toEqual(expect.arrayContaining(["datastore", "documents", "rows", "chat", "timeline"]));
+    for (const other of ["core", "net", "server-session", "media-store", "settings", "graph-runner", "account"]) {
+      expect(names).not.toContain(other);
+    }
+  });
+
+  it("selects server-session, media-store, documents, rows, settings, providers, chat, and timeline when server-session changes", () => {
+    const names = affected(["native/server-session/src/session.cpp"]);
+    expect(names).toEqual(
+      expect.arrayContaining(["server-session", "media-store", "documents", "rows", "settings", "providers", "chat", "timeline"])
+    );
+    for (const other of ["core", "net", "datastore", "graph-runner", "account", "secrets"]) {
+      expect(names).not.toContain(other);
+    }
+  });
+
+  it("selects account, graph-runner, server-session, chat, and dependent modules when net changes", () => {
+    const names = affected(["native/net/src/client.cpp"]);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        "net",
+        "account",
+        "graph-runner",
+        "server-session",
+        "datastore",
+        "media-store",
+        "documents",
+        "rows",
+        "providers",
+        "secrets",
+        "settings",
+        "chat",
+        "timeline"
+      ])
+    );
+    for (const other of ["core", "qt-bridge"]) expect(names).not.toContain(other);
+  });
+
+  it("tracks guest bundle TS sources for datastore, rows and documents", () => {
     const readsNames = affected(["packages/document-services/src/reads/assets.ts"]);
-    expect(readsNames).toEqual(expect.arrayContaining(["rows", "documents", "chat", "timeline"]));
+    expect(readsNames).toEqual(expect.arrayContaining(["datastore", "rows", "documents", "chat", "timeline"]));
     expect(readsNames).not.toContain("core");
+    expect(readsNames).not.toContain("server-session");
 
     const saveNames = affected(["packages/document-services/src/save.ts"]);
-    expect(saveNames).toEqual(expect.arrayContaining(["documents", "chat", "timeline"]));
-    expect(saveNames).not.toContain("rows");
+    expect(saveNames).toEqual(expect.arrayContaining(["datastore", "documents", "rows", "chat", "timeline"]));
     expect(saveNames).not.toContain("core");
+    expect(saveNames).not.toContain("server-session");
+    expect(saveNames).not.toContain("media-store");
 
     const modelNames = affected(["packages/models/src/timeline-sequence.ts"]);
-    expect(modelNames).toEqual(expect.arrayContaining(["rows", "documents", "chat", "timeline"]));
+    expect(modelNames).toEqual(expect.arrayContaining(["datastore", "rows", "documents", "chat", "timeline"]));
   });
 
-  it("follows dependencies transitively: a jobs change selects graph-runner, documents, rows, providers and chat", () => {
+  it("follows dependencies transitively: a jobs change selects graph-runner, datastore, documents, rows, providers and chat", () => {
     expect(affected(["native/jobs/src/job_core.cpp"])).toEqual(
-      expect.arrayContaining(["graph-runner", "documents", "rows", "providers", "chat"])
+      expect.arrayContaining(["graph-runner", "datastore", "documents", "rows", "providers", "chat"])
     );
   });
 

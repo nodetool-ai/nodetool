@@ -374,6 +374,15 @@ if(PROJECT_IS_TOP_LEVEL)
     add_test(NAME module_runtime_${case} COMMAND tst_module_runtime ${case})
     set_tests_properties(module_runtime_${case} PROPERTIES TIMEOUT 60)
   endforeach()
+  # QuickJS FolderLockOps adapter and module-serve save/settings/sketch checks.
+  if(GR_NODE_EXECUTABLE)
+    add_test(NAME gr_documents_folder_lock_ops_tests
+      COMMAND "${GR_NODE_EXECUTABLE}" --test
+        "${CMAKE_CURRENT_SOURCE_DIR}/guest/modules/documents/folder-lock-ops.test.mjs")
+    set_tests_properties(gr_documents_folder_lock_ops_tests PROPERTIES
+      ENVIRONMENT "NODETOOL_GRAPH_RUNNER=$<TARGET_FILE:nodetool-graph-runner>;NODETOOL_GRAPH_RUNNER_BIN=$<TARGET_FILE:nodetool-graph-runner>"
+      TIMEOUT 180)
+  endif()
   find_program(GR_ESBUILD esbuild
     HINTS "${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/.bin" NO_DEFAULT_PATH)
   if(GR_ESBUILD)
@@ -403,6 +412,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_custom_target(gr_process_test_bundle ALL
       COMMAND "${GR_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-process-memfs.mjs" "${GR_PROCESS_TEST}"
       VERBATIM)
+    add_dependencies(gr_env_tests gr_process_test_bundle)
     add_test(NAME gr_env_tests COMMAND gr_env_tests "${NODETOOL_GUEST_BUNDLE}" "${GR_PROCESS_TEST}")
   else()
     add_test(NAME gr_env_tests COMMAND gr_env_tests "${NODETOOL_GUEST_BUNDLE}")
@@ -588,6 +598,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_custom_target(gr_render_test_bundle ALL
       COMMAND "${GR_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-render.mjs" "${GR_RENDER_TEST}"
       VERBATIM)
+    add_dependencies(gr_gpu_tests gr_render_test_bundle)
   endif()
   add_test(NAME gr_gpu_tests COMMAND gr_gpu_tests "${NODETOOL_GPU_CATALOG}" "${GR_RENDER_TEST}")
   set(_lavapipe /usr/share/vulkan/icd.d/lvp_icd.json)

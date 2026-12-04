@@ -17,6 +17,13 @@ cover the preview module that the timeline app and the node editor share.
 
 [Media store rules](media-store/AGENTS.md) cover media leases, byte readers, cache, partial range scheduling, and local, fake, and remote stores (`nodetool_media_store`).
 
+The shared Qt-free host foundations under `native/` are `net/`
+(`nodetool_net`: HTTP client, WebSocket client, and egress checks),
+`datastore/` (`nodetool_datastore`: local SQLite `Datastore`, `WriterLock`, and
+in-process `ChangeBus`, Qt-free and network-free), and `server-session/`
+(`nodetool_server_session`: server `Session`, pinned instance `Identity`,
+buffered HTTP `Transport`, and WebSocket `ChangeFeed` over `nodetool_net`).
+
 [Instrument library rules](instruments/AGENTS.md) cover the imported JUCE synths
 and their shared dependency and console tests.
 
