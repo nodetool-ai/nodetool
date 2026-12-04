@@ -32,7 +32,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
@@ -58,12 +57,13 @@ using Clock = std::chrono::steady_clock;
 using MsRep = std::chrono::milliseconds::rep;
 using detail::OutboundFrame;
 using detail::OutboundKind;
+using detail::toLowerAscii;
 using detail::WsOutboundQueue;
 
 constexpr std::chrono::milliseconds kDefaultConnectTimeout{15000};
 constexpr std::chrono::milliseconds kCloseHandshakeTimeout{2000};
 constexpr std::size_t kMaxControlFramePayload = detail::kMaxWsControlPayload;
-constexpr std::size_t kMaxHandshakeHeaderBytes = 65536U;
+constexpr std::size_t kMaxHandshakeHeaderBytes = detail::kWsMaxHandshakeHeaderBytes;
 constexpr std::size_t kRecvBufferSize = 65536U;
 constexpr std::size_t kWsFrameOverheadBytes = 16U;
 
@@ -72,9 +72,21 @@ int clampPollTimeoutMs(MsRep remainingMs, int maxTimeoutMs) noexcept {
     return static_cast<int>(std::clamp<MsRep>(remainingMs, MsRep{0}, hi));
 }
 
-long clampCurlTimeoutMs(std::chrono::milliseconds duration) noexcept {
-    constexpr MsRep kMaxLong = static_cast<MsRep>(std::numeric_limits<long>::max());
-    return static_cast<long>(std::clamp<MsRep>(duration.count(), MsRep{1}, kMaxLong));
+detail::MultiPollStatus classifyCurlMultiPoll(CURLMcode rc) noexcept {
+    if (rc == CURLM_OK) {
+        return detail::MultiPollStatus::Ok;
+    }
+    switch (rc) {
+    case CURLM_BAD_HANDLE:
+    case CURLM_OUT_OF_MEMORY:
+    case CURLM_INTERNAL_ERROR:
+#if LIBCURL_VERSION_NUM >= 0x075400
+    case CURLM_UNRECOVERABLE_POLL:
+#endif
+        return detail::MultiPollStatus::TerminalError;
+    default:
+        return detail::MultiPollStatus::RecoverableError;
+    }
 }
 
 // Stateless deleters; thread-safe.
@@ -198,14 +210,6 @@ bool fillCryptoRandom(std::span<std::uint8_t> out) noexcept {
     }
     return true;
 #endif
-}
-
-std::string toLowerAscii(std::string_view s) {
-    std::string out(s);
-    std::ranges::transform(out, out.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return out;
 }
 
 std::string trimAscii(std::string_view s) {
@@ -894,8 +898,10 @@ struct WsState {
     // Declared last among worker-referenced resources; joined in shutdown() / ~WebSocket(),
     // or detached if the last WebSocket handle is dropped from the worker thread itself.
     std::jthread worker;
+    std::function<std::optional<MultiPollStatus>()> pollHook;
 
-    WsState(WsRequest req, WsHandlers cb) : request(std::move(req)), handlers(std::move(cb)) {
+    WsState(WsRequest req, WsHandlers cb, std::function<std::optional<MultiPollStatus>()> hook = {})
+        : request(std::move(req)), handlers(std::move(cb)), pollHook(std::move(hook)) {
         ensureCurlGlobalInit();
         multi.reset(curl_multi_init());
         if (!multi) {
@@ -1220,10 +1226,42 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
 
         const auto connectTimeout = req.connectTimeout.value_or(kDefaultConnectTimeout);
         const Clock::time_point handshakeDeadline =
-            connectTimeout.count() > 0 ? Clock::now() + connectTimeout : Clock::time_point::max();
+            connectTimeout.count() > 0 ? detail::saturatingDeadline(Clock::now(), connectTimeout)
+                                       : Clock::time_point::max();
         if (connectTimeout.count() > 0) {
-            curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, clampCurlTimeoutMs(connectTimeout));
+            curl_easy_setopt(e, CURLOPT_CONNECTTIMEOUT_MS, detail::curlTimeoutOptionMs(connectTimeout));
         }
+
+        detail::MultiPollFailureTracker pollTracker;
+        auto pollMulti = [&](curl_waitfd* extraFds, unsigned int extraCount, int timeoutMs,
+                             std::string& failMsg) -> bool {
+            std::optional<detail::MultiPollStatus> hookStatus;
+            if (state->pollHook) {
+                hookStatus = state->pollHook();
+            }
+            CURLMcode rc = CURLM_OK;
+            detail::MultiPollStatus status = detail::MultiPollStatus::Ok;
+            if (hookStatus.has_value()) {
+                status = *hookStatus;
+            } else {
+                rc = curl_multi_poll(state->multi.get(), extraFds, extraCount, timeoutMs, nullptr);
+                status = classifyCurlMultiPoll(rc);
+            }
+            const detail::MultiPollAction action = pollTracker.observe(status);
+            if (action == detail::MultiPollAction::Continue) {
+                return true;
+            }
+            if (action == detail::MultiPollAction::RetryAfterBackoff) {
+                if (hookStatus.has_value() || rc != CURLM_CALL_MULTI_PERFORM) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                }
+                return true;
+            }
+            failMsg = hookStatus.has_value()
+                          ? std::string("WebSocket curl_multi_poll failed")
+                          : std::string("WebSocket curl_multi_poll failed: ") + curl_multi_strerror(rc);
+            return false;
+        };
 
         curl_easy_setopt(e, CURLOPT_URL, wsParts->connectUrl.c_str());
         curl_easy_setopt(e, CURLOPT_CONNECT_ONLY, 1L);  // Raw TCP / TLS transport for RFC 6455
@@ -1290,8 +1328,10 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                     std::chrono::duration_cast<std::chrono::milliseconds>(handshakeDeadline - Clock::now()).count();
                 pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
             }
-            if (curl_multi_poll(state->multi.get(), nullptr, 0, pollMs, nullptr) != CURLM_OK) {
-                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            std::string pollErr;
+            if (!pollMulti(nullptr, 0, pollMs, pollErr)) {
+                deliverError(Error{Errc::Offline, std::move(pollErr), targetUrl, true});
+                return;
             }
         }
 
@@ -1410,23 +1450,18 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                                                      targetUrl, true});
                             return;
                         }
-                        const std::size_t old = rawRecvBuf.size();
-                        rawRecvBuf.resize(old + nread);
-                        std::memcpy(rawRecvBuf.data() + old, tmpBuf.data(), nread);
-                        const std::string_view view(reinterpret_cast<const char*>(rawRecvBuf.data()), rawRecvBuf.size());
-                        headerEnd = view.find("\r\n\r\n");
-                        if (headerEnd != std::string::npos) {
-                            if (headerEnd + 4U > kMaxHandshakeHeaderBytes) {
-                                deliverError(
-                                    Error{Errc::Corrupt, "WebSocket handshake headers too large", targetUrl, false});
-                                return;
-                            }
-                            break;
-                        }
-                        if (rawRecvBuf.size() > kMaxHandshakeHeaderBytes) {
+                        const auto step = detail::appendWsUpgradeHeaderChunk(
+                            rawRecvBuf,
+                            std::span<const std::byte>(reinterpret_cast<const std::byte*>(tmpBuf.data()), nread),
+                            headerEnd,
+                            kMaxHandshakeHeaderBytes);
+                        if (step == detail::WsUpgradeHeaderStep::TooLarge) {
                             deliverError(
                                 Error{Errc::Corrupt, "WebSocket handshake headers too large", targetUrl, false});
                             return;
+                        }
+                        if (step == detail::WsUpgradeHeaderStep::Complete) {
+                            break;
                         }
                     }
                 }
@@ -1446,8 +1481,10 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                     static_cast<short>(CURL_WAIT_POLLIN | (wantWrite ? CURL_WAIT_POLLOUT : 0)),
                     0,
                 };
-                if (curl_multi_poll(state->multi.get(), &wfd, 1U, pollMs, nullptr) != CURLM_OK) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                std::string pollErr;
+                if (!pollMulti(&wfd, 1U, pollMs, pollErr)) {
+                    deliverError(Error{Errc::Offline, std::move(pollErr), targetUrl, true});
+                    return;
                 }
             }
 
@@ -1539,7 +1576,8 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
         std::optional<Error> pendingErrorDelivery;
 
         const bool pingEnabled = req.pingInterval.has_value() && req.pingInterval->count() > 0;
-        Clock::time_point nextPingAt = pingEnabled ? Clock::now() + *req.pingInterval : Clock::time_point::max();
+        Clock::time_point nextPingAt =
+            pingEnabled ? detail::saturatingDeadline(Clock::now(), *req.pingInterval) : Clock::time_point::max();
 
         auto rawRecvAvail = [&]() noexcept -> std::size_t {
             return rawRecvBuf.size() - rawRecvOffset;
@@ -1689,7 +1727,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                         });
                     }
                 }
-                nextPingAt = Clock::now() + *req.pingInterval;
+                nextPingAt = detail::saturatingDeadline(Clock::now(), *req.pingInterval);
             }
 
             // 3a. Flush outbound frames.
@@ -1769,8 +1807,10 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                     std::chrono::duration_cast<std::chrono::milliseconds>(replyCloseDeadline - Clock::now()).count();
                 pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
                 curl_waitfd wfd{sock, static_cast<short>(CURL_WAIT_POLLOUT), 0};
-                if (curl_multi_poll(state->multi.get(), &wfd, 1U, pollMs, nullptr) != CURLM_OK) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                std::string pollErr;
+                if (!pollMulti(&wfd, 1U, pollMs, pollErr)) {
+                    deliverPendingTerminal();
+                    break;
                 }
                 continue;
             }
@@ -2041,7 +2081,7 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
 
             int pollMs = 100;
             const auto now = Clock::now();
-            if (pingEnabled && !localCloseQueued) {
+            if (pingEnabled && !localCloseQueued && nextPingAt != Clock::time_point::max()) {
                 const MsRep left = std::chrono::duration_cast<std::chrono::milliseconds>(nextPingAt - now).count();
                 pollMs = clampPollTimeoutMs(std::max<MsRep>(1, left), pollMs);
             }
@@ -2056,8 +2096,10 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
                 static_cast<short>(CURL_WAIT_POLLIN | (wantWrite ? CURL_WAIT_POLLOUT : 0)),
                 0,
             };
-            if (curl_multi_poll(state->multi.get(), &wfd, 1U, pollMs, nullptr) != CURLM_OK) {
-                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            std::string pollErr;
+            if (!pollMulti(&wfd, 1U, pollMs, pollErr)) {
+                deliverError(Error{Errc::Offline, std::move(pollErr), targetUrl, true});
+                break;
             }
         }
     } catch (const std::exception& ex) {
@@ -2133,7 +2175,40 @@ WebSocket::~WebSocket() {
 }
 
 WebSocket WebSocket::connect(WsRequest request, WsHandlers handlers, std::stop_token stop) {
-    auto state = std::make_shared<detail::WsState>(std::move(request), std::move(handlers));
+    return detail::connectWebSocketWithPollHookForTest(std::move(request), std::move(handlers), {}, std::move(stop));
+}
+
+namespace detail {
+
+WsUpgradeHeaderStep appendWsUpgradeHeaderChunk(std::vector<std::byte>& rawRecvBuf,
+                                               std::span<const std::byte> chunk,
+                                               std::size_t& headerEnd,
+                                               std::size_t maxHeaderBytes) {
+    if (!chunk.empty()) {
+        const std::size_t old = rawRecvBuf.size();
+        rawRecvBuf.resize(old + chunk.size());
+        std::memcpy(rawRecvBuf.data() + old, chunk.data(), chunk.size());
+    }
+    const std::string_view view(reinterpret_cast<const char*>(rawRecvBuf.data()), rawRecvBuf.size());
+    const std::size_t pos = view.find("\r\n\r\n");
+    if (pos != std::string_view::npos) {
+        if (pos + 4U > maxHeaderBytes) {
+            return WsUpgradeHeaderStep::TooLarge;
+        }
+        headerEnd = pos;
+        return WsUpgradeHeaderStep::Complete;
+    }
+    if (rawRecvBuf.size() > maxHeaderBytes) {
+        return WsUpgradeHeaderStep::TooLarge;
+    }
+    return WsUpgradeHeaderStep::NeedMore;
+}
+
+WebSocket connectWebSocketWithPollHookForTest(WsRequest request,
+                                              WsHandlers handlers,
+                                              std::function<std::optional<MultiPollStatus>()> pollHook,
+                                              std::stop_token stop) {
+    auto state = std::make_shared<WsState>(std::move(request), std::move(handlers), std::move(pollHook));
     std::lock_guard lock(state->mutex);
     if (stop.stop_requested()) {
         state->stopTokenCancelled = true;
@@ -2145,6 +2220,8 @@ WebSocket WebSocket::connect(WsRequest request, WsHandlers handlers, std::stop_t
     state->workerId = state->worker.get_id();
     return WebSocket(std::move(state));
 }
+
+}  // namespace detail
 
 Result<void> WebSocket::sendText(std::string_view text) {
     const auto span = std::span<const std::byte>(reinterpret_cast<const std::byte*>(text.data()), text.size());

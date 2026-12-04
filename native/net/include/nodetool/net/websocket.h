@@ -67,6 +67,29 @@ struct WsHandlers {
 
 namespace detail {
 struct WsState;
+
+inline constexpr std::size_t kWsMaxHandshakeHeaderBytes = 65536U;
+
+enum class WsUpgradeHeaderStep : std::uint8_t {
+    NeedMore,
+    Complete,
+    TooLarge,
+};
+
+// Appends `chunk` into `rawRecvBuf` and checks for the HTTP upgrade header terminator
+// (`\r\n\r\n`) within `maxHeaderBytes`. On Complete, sets `headerEnd` to the offset of
+// `\r\n\r\n` while preserving all trailing coalesced WebSocket frame bytes in `rawRecvBuf`.
+WsUpgradeHeaderStep appendWsUpgradeHeaderChunk(std::vector<std::byte>& rawRecvBuf,
+                                               std::span<const std::byte> chunk,
+                                               std::size_t& headerEnd,
+                                               std::size_t maxHeaderBytes = kWsMaxHandshakeHeaderBytes);
+
+// Test-only per-instance factory allowing curl_multi_poll failure injection (no global state).
+WebSocket connectWebSocketWithPollHookForTest(WsRequest request,
+                                              WsHandlers handlers,
+                                              std::function<std::optional<MultiPollStatus>()> pollHook,
+                                              std::stop_token stop = {});
+
 }  // namespace detail
 
 // Thread-safe WebSocket client backed by one libcurl WS worker thread (std::jthread).
@@ -104,6 +127,11 @@ public:
     explicit operator bool() const noexcept { return static_cast<bool>(m_state); }
 
 private:
+    friend WebSocket detail::connectWebSocketWithPollHookForTest(
+        WsRequest request,
+        WsHandlers handlers,
+        std::function<std::optional<detail::MultiPollStatus>()> pollHook,
+        std::stop_token stop);
     explicit WebSocket(std::shared_ptr<detail::WsState> state) noexcept;
     // Shared between the WebSocket handle, the worker thread, and the stop callback
     // so self-drop from inside a handler callback unwinds without dangling.

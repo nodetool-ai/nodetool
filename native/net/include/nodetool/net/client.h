@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -29,8 +30,107 @@ enum class SinkAction : std::uint8_t {
     Abort,     // Abort transfer cleanly.
 };
 
+class Client;
+struct ClientOptions;
+
 namespace detail {
 struct ClientState;
+
+// Adds `delta` to `now` on steady_clock without signed duration overflow,
+// saturating at `steady_clock::time_point::max()`.
+constexpr std::chrono::steady_clock::time_point saturatingDeadline(
+    std::chrono::steady_clock::time_point now,
+    std::chrono::milliseconds delta) noexcept {
+    using Clock = std::chrono::steady_clock;
+    if (delta.count() <= 0) {
+        return now;
+    }
+    const auto maxRemainingMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::time_point::max() - now);
+    if (delta >= maxRemainingMs) {
+        return Clock::time_point::max();
+    }
+    return now + std::chrono::duration_cast<Clock::duration>(delta);
+}
+
+// Converts a millisecond duration to a libcurl `long` timeout option value.
+// Returns 0 (disabled in libcurl) when `duration <= 0` or when `duration`
+// exceeds the representable range of `LongT` or `steady_clock::duration`,
+// letting the worker's 64-bit monotonic deadline enforce cancellation instead
+// of truncating long waits on 32-bit `long` platforms (e.g. Windows).
+template <typename LongT = long>
+constexpr LongT curlTimeoutOptionMs(std::chrono::milliseconds duration) noexcept {
+    using MsRep = std::chrono::milliseconds::rep;
+    if (duration.count() <= 0) {
+        return LongT{0};
+    }
+    constexpr MsRep kMaxLong = static_cast<MsRep>(std::numeric_limits<LongT>::max());
+    constexpr MsRep kMaxClockMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::duration::max()).count();
+    constexpr MsRep kMaxSafe = (kMaxLong < kMaxClockMs) ? kMaxLong : kMaxClockMs;
+    if (duration.count() > kMaxSafe) {
+        return LongT{0};
+    }
+    return static_cast<LongT>(duration.count());
+}
+
+enum class MultiPollStatus : std::uint8_t {
+    Ok,
+    RecoverableError,
+    TerminalError,
+};
+
+enum class MultiPollAction : std::uint8_t {
+    Continue,
+    RetryAfterBackoff,
+    FailAndRecover,
+};
+
+// Worker-thread-only bounded consecutive error tracker for curl_multi_poll.
+class MultiPollFailureTracker {
+public:
+    explicit constexpr MultiPollFailureTracker(unsigned maxConsecutive = 8U) noexcept
+        : m_maxConsecutive(maxConsecutive == 0U ? 1U : maxConsecutive) {}
+
+    constexpr MultiPollAction observe(MultiPollStatus status) noexcept {
+        if (status == MultiPollStatus::Ok) {
+            m_consecutiveErrors = 0U;
+            return MultiPollAction::Continue;
+        }
+        if (status == MultiPollStatus::TerminalError) {
+            m_consecutiveErrors = 0U;
+            return MultiPollAction::FailAndRecover;
+        }
+        ++m_consecutiveErrors;
+        if (m_consecutiveErrors >= m_maxConsecutive) {
+            m_consecutiveErrors = 0U;
+            return MultiPollAction::FailAndRecover;
+        }
+        return MultiPollAction::RetryAfterBackoff;
+    }
+
+    constexpr unsigned consecutiveErrors() const noexcept { return m_consecutiveErrors; }
+    constexpr void reset() noexcept { m_consecutiveErrors = 0U; }
+
+private:
+    unsigned m_maxConsecutive = 8U;
+    unsigned m_consecutiveErrors = 0U;
+};
+
+// Per-instance test hooks (no global mutable state).
+struct ClientTestHooks {
+    // Optional override for curl_multi_poll status; nullopt delegates to libcurl.
+    std::function<std::optional<MultiPollStatus>()> pollHook;
+    // Optional CURLOPT_RESOLVE entries ("host:port:addr1,addr2") applied to easy handles.
+    std::vector<std::string> resolveEntries;
+    // When true, the first pinned-probe candidate socket opened by onOpenSocket is placed
+    // in listening state so libcurl's connect() fails immediately and falls over to the
+    // next candidate after closing the losing socket via onPinnedCloseSocket.
+    bool failFirstPinnedCandidateConnect = false;
+};
+
+Client makeClientWithTestHooksForTest(ClientOptions options, ClientTestHooks hooks);
+
 }  // namespace detail
 
 struct WsRequest;
@@ -232,6 +332,8 @@ public:
     NetStats stats() const noexcept;
 
 private:
+    friend Client detail::makeClientWithTestHooksForTest(ClientOptions options, detail::ClientTestHooks hooks);
+    explicit Client(std::shared_ptr<detail::ClientState> state) noexcept;
     // Shared weakly with StreamControl and stop callbacks so outliving handles expire cleanly.
     std::shared_ptr<detail::ClientState> m_state;
 };

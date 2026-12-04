@@ -87,7 +87,7 @@ private:
     ready.set_value(server.serverPort());
     std::vector<std::unique_ptr<QTcpSocket>> open;
     while (!stopping_) {
-      if (!server.waitForNewConnection(20)) {
+      if (!server.hasPendingConnections() && !server.waitForNewConnection(20)) {
         continue;
       }
       std::unique_ptr<QTcpSocket> socket(server.nextPendingConnection());
@@ -528,6 +528,49 @@ private slots:
     std::thread([&] { restoredResp = movedFrom.send(request); }).join();
     QCOMPARE(restoredResp.status, 200);
     QCOMPARE(restoredResp.body, std::string("ok"));
+
+    // A5R2-2: Concurrent send() and copy-assignment on a live destination must
+    // neither destroy an in-flight client nor race on transport_.
+    {
+      CannedServer slowServer("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nlive",
+                              std::chrono::milliseconds(2));
+      HttpRequest slowReq;
+      slowReq.url = "http://127.0.0.1:" + std::to_string(slowServer.port()) + "/concurrent";
+      slowReq.timeout = std::chrono::seconds(10);
+
+      QtHttpTransport target;
+      QtHttpTransport source;
+      std::atomic<bool> stopAssigning{false};
+      std::atomic<int> okCount{0};
+      constexpr int kSenders = 3;
+      constexpr int kIterations = 2;
+
+      std::thread assigner([&] {
+        while (!stopAssigning.load(std::memory_order_acquire)) {
+          target = source;
+          std::this_thread::yield();
+        }
+      });
+
+      std::vector<std::thread> senders;
+      senders.reserve(kSenders);
+      for (int i = 0; i < kSenders; ++i) {
+        senders.emplace_back([&] {
+          for (int k = 0; k < kIterations; ++k) {
+            const HttpResponse r = target.send(slowReq);
+            if (r.status == 200 && r.body == "live") {
+              okCount.fetch_add(1, std::memory_order_relaxed);
+            }
+          }
+        });
+      }
+      for (auto& th : senders) {
+        th.join();
+      }
+      stopAssigning.store(true, std::memory_order_release);
+      assigner.join();
+      QCOMPARE(okCount.load(), kSenders * kIterations);
+    }
   }
 
   // A redirect would take the credential to another URL.

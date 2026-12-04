@@ -91,7 +91,7 @@ HttpResponse NetHttpTransport::send(const HttpRequest& request) {
   if (request.timeout.count() <= 0) {
     return response;
   }
-  const auto deadline = std::chrono::steady_clock::now() + request.timeout;
+  const auto deadline = nodetool::net::detail::saturatingDeadline(std::chrono::steady_clock::now(), request.timeout);
   if (!request.requiredOrigin.empty()) {
     // A request that carries a credential goes only to its own origin.
     const std::optional<std::string> origin = httpsOriginOfUrl(request.url);

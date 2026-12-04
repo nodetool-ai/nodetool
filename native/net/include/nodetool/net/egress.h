@@ -135,4 +135,33 @@ private:
     std::map<std::string, std::string, std::less<>> m_secrets;  // guarded by m_mutex
 };
 
+namespace detail {
+
+// Locale-independent ASCII case folding ('A'-'Z' -> 'a'-'z').
+constexpr char toLowerAsciiChar(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+inline std::string toLowerAscii(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) {
+        c = toLowerAsciiChar(c);
+    }
+    return out;
+}
+
+constexpr bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (toLowerAsciiChar(a[i]) != toLowerAsciiChar(b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace detail
+
 }  // namespace nodetool::net

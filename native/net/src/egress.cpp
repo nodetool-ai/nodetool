@@ -13,7 +13,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -40,13 +39,8 @@ struct CurlStringDeleter {
 };
 using CurlStringPtr = std::unique_ptr<char, CurlStringDeleter>;
 
-std::string toLowerAscii(std::string_view s) {
-    std::string out(s);
-    std::ranges::transform(out, out.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
-    return out;
-}
+using detail::equalsIgnoreCaseAscii;
+using detail::toLowerAscii;
 
 bool containsControlOrWhitespace(std::string_view s) noexcept {
     for (unsigned char c : s) {
@@ -366,26 +360,13 @@ std::string resolveRedirectUrl(std::string_view baseUrl, std::string_view locati
     return std::string(resolvedPtr.get());
 }
 
-bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept {
-    if (a.size() != b.size()) {
-        return false;
-    }
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        if (std::tolower(static_cast<unsigned char>(a[i])) !=
-            std::tolower(static_cast<unsigned char>(b[i]))) {
-            return false;
-        }
-    }
-    return true;
-}
-
 bool isAuthHeaderName(std::string_view headerName) noexcept {
-    return equalsIgnoreCaseAscii(headerName, "authorization") ||
-           equalsIgnoreCaseAscii(headerName, "x-api-key") ||
-           equalsIgnoreCaseAscii(headerName, "x-goog-api-key") ||
-           equalsIgnoreCaseAscii(headerName, "api-key") ||
-           equalsIgnoreCaseAscii(headerName, "proxy-authorization") ||
-           equalsIgnoreCaseAscii(headerName, "cookie");
+    return detail::equalsIgnoreCaseAscii(headerName, "authorization") ||
+           detail::equalsIgnoreCaseAscii(headerName, "x-api-key") ||
+           detail::equalsIgnoreCaseAscii(headerName, "x-goog-api-key") ||
+           detail::equalsIgnoreCaseAscii(headerName, "api-key") ||
+           detail::equalsIgnoreCaseAscii(headerName, "proxy-authorization") ||
+           detail::equalsIgnoreCaseAscii(headerName, "cookie");
 }
 
 bool isBlockedIpLiteral(std::string_view host) {

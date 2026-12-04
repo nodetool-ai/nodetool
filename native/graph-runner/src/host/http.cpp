@@ -34,9 +34,9 @@
 #endif
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -66,6 +66,10 @@ constexpr uint64_t kResponseMetadataBytes = uint64_t{256} * 1024U;
   throw std::runtime_error("Refusing to fetch unsafe URL (must be https to a public host): " + url);
 }
 
+constexpr char toLowerAsciiChar(char c) noexcept {
+  return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
 std::vector<std::string> parseProtocols(const char* protocols) {
   std::vector<std::string> schemes;
   if (protocols == nullptr) {
@@ -82,8 +86,7 @@ std::vector<std::string> parseProtocols(const char* protocols) {
     if (first != std::string_view::npos) {
       const std::size_t last = raw.find_last_not_of(" \t\r\n");
       std::string scheme(raw.substr(first, last - first + 1));
-      std::transform(scheme.begin(), scheme.end(), scheme.begin(),
-                     [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      std::transform(scheme.begin(), scheme.end(), scheme.begin(), toLowerAsciiChar);
       if (!scheme.empty()) {
         schemes.push_back(std::move(scheme));
       }
@@ -140,11 +143,13 @@ void reserveBounded(std::vector<uint8_t>& body, std::size_t needed, uint64_t max
   body.reserve(nextCap);
 }
 
+using BodyReserver = void (*)(std::vector<uint8_t>&, std::size_t, uint64_t);
+
 // Fetches `start` on the calling thread through a local nodetool::net::Client,
 // streaming chunks directly into HttpResponse::body so peak memory stays within
 // a single body buffer. Returns nullopt when `stop` was requested.
-std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolicy& policy,
-                                  const std::stop_token& stop) {
+std::optional<HttpResponse> fetchWithReserver(const std::string& start, const HttpFetchPolicy& policy,
+                                              const std::stop_token& stop, BodyReserver reserver) {
   if (stop.stop_requested()) {
     return std::nullopt;
   }
@@ -157,11 +162,13 @@ std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolic
   }
 
   const uint64_t maxBytes = policy.maxBodyBytes;
+  const BodyReserver effectiveReserver = reserver != nullptr ? reserver : &reserveBounded;
 
   // Declared before `client` so `~Client()` always joins the net worker thread
-  // before `response` or `bodyTooLarge` goes out of scope (even on exception).
+  // before `response`, `bodyTooLarge`, or `sinkError` goes out of scope (even on exception).
   HttpResponse response;
   bool bodyTooLarge = false;
+  std::exception_ptr sinkError;
 
   nodetool::net::ClientOptions options;
   options.maxConcurrent = 1;
@@ -182,13 +189,13 @@ std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolic
   request.maxResponseBytes = maxBytes;
 
   nodetool::net::StreamHandlers handlers;
-  handlers.onHeaders = [&response](const nodetool::net::ResponseHead&) {
+  handlers.onHeaders = [&response](const nodetool::net::ResponseHead&) noexcept {
     response.body.clear();
     return true;
   };
-  handlers.onData = [&response, &bodyTooLarge, maxBytes, stop](
+  handlers.onData = [&response, &bodyTooLarge, &sinkError, maxBytes, stop, effectiveReserver](
                         std::span<const std::byte> chunk,
-                        nodetool::net::StreamControl) -> nodetool::net::SinkAction {
+                        nodetool::net::StreamControl) noexcept -> nodetool::net::SinkAction {
     if (stop.stop_requested()) {
       return nodetool::net::SinkAction::Abort;
     }
@@ -199,20 +206,28 @@ std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolic
       bodyTooLarge = true;
       return nodetool::net::SinkAction::Abort;
     }
-    const std::size_t oldSize = response.body.size();
-    const std::size_t newSize = oldSize + chunk.size();
-    reserveBounded(response.body, newSize, maxBytes);
-    response.body.resize(newSize);
-    std::memcpy(response.body.data() + oldSize, chunk.data(), chunk.size());
-    return nodetool::net::SinkAction::Continue;
+    try {
+      const std::size_t oldSize = response.body.size();
+      const std::size_t newSize = oldSize + chunk.size();
+      effectiveReserver(response.body, newSize, maxBytes);
+      response.body.resize(newSize);
+      std::memcpy(response.body.data() + oldSize, chunk.data(), chunk.size());
+      return nodetool::net::SinkAction::Continue;
+    } catch (...) {
+      sinkError = std::current_exception();
+      return nodetool::net::SinkAction::Abort;
+    }
   };
 
   nodetool::Result<nodetool::net::ResponseHead> result =
       client.stream(std::move(request), std::move(handlers), stop).wait(stop);
-  // Join the worker thread before reading `response` or `bodyTooLarge` so early
-  // wakeups from `stop` cannot race with an in-flight stream callback.
+  // Join the worker thread before reading `response`, `bodyTooLarge`, or `sinkError`
+  // so early wakeups from `stop` cannot race with an in-flight stream callback.
   (void)client.shutdown();
 
+  if (sinkError) {
+    std::rethrow_exception(sinkError);
+  }
   if (bodyTooLarge) {
     throw std::runtime_error("Response too large while fetching: " + start);
   }
@@ -241,6 +256,11 @@ std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolic
     response.contentType.assign(contentType->data(), contentType->size());
   }
   return response;
+}
+
+std::optional<HttpResponse> fetch(const std::string& start, const HttpFetchPolicy& policy,
+                                  const std::stop_token& stop) {
+  return fetchWithReserver(start, policy, stop, &reserveBounded);
 }
 
 // Thread affinity: the network lane thread that runs it, or the worker in
@@ -294,6 +314,18 @@ bool isSafePublicHttpsUrl(const std::string& url) { return nodetool::net::isSafe
 std::unique_ptr<NativeJob> makeHttpGetJob(std::string url, HttpFetchPolicy policy) {
   return std::make_unique<HttpGetJob>(std::move(url), policy);
 }
+
+namespace detail {
+
+// Test-only entry point exercising the production fetch() streaming sink with
+// an injected buffer reserver (e.g., to simulate std::bad_alloc inside onData).
+std::optional<HttpResponse> fetchForTestWithReserver(const std::string& start, const HttpFetchPolicy& policy,
+                                                     const std::stop_token& stop,
+                                                     void (*reserver)(std::vector<uint8_t>&, std::size_t, uint64_t)) {
+  return fetchWithReserver(start, policy, stop, reserver);
+}
+
+}  // namespace detail
 
 void installHttp(js::Engine& e, const js::Value& object, const HostOptions& options) {
   const bool allowed = options.allowHttpFetch;
@@ -401,7 +433,8 @@ bool isBlockedIpv6(const uint8_t* b) {
 }
 
 std::string lowerAscii(std::string s) {
-  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  std::transform(s.begin(), s.end(), s.begin(),
+                 [](char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; });
   return s;
 }
 

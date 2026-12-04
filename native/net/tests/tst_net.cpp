@@ -12,6 +12,7 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
 #else
 #include <arpa/inet.h>
 #include <netdb.h>
@@ -22,8 +23,10 @@
 #include <unistd.h>
 #endif
 
+#include <clocale>
 #include <cstdlib>
 #include <ctime>
+#include <new>
 
 #include <algorithm>
 #include <array>
@@ -857,6 +860,109 @@ void testTimeouts() {
     require(res.error().code == Errc::Timeout, "expected Errc::Timeout, got " + res.error().message);
     require(res.error().retryable, "timeout error should be retryable");
     require(ms < 1500.0, "timeout took too long: " + std::to_string(ms) + " ms");
+
+    // A5R2-7: MultiPollFailureTracker distinguishes terminal vs bounded recoverable errors.
+    {
+        nodetool::net::detail::MultiPollFailureTracker tracker(3U);
+        require(tracker.observe(nodetool::net::detail::MultiPollStatus::RecoverableError) ==
+                    nodetool::net::detail::MultiPollAction::RetryAfterBackoff,
+                "A5R2-7: 1st recoverable should retry");
+        require(tracker.observe(nodetool::net::detail::MultiPollStatus::RecoverableError) ==
+                    nodetool::net::detail::MultiPollAction::RetryAfterBackoff,
+                "A5R2-7: 2nd recoverable should retry");
+        require(tracker.observe(nodetool::net::detail::MultiPollStatus::Ok) == nodetool::net::detail::MultiPollAction::Continue,
+                "A5R2-7: Ok should reset consecutive count");
+        require(tracker.consecutiveErrors() == 0U, "A5R2-7: count not reset on Ok");
+        require(tracker.observe(nodetool::net::detail::MultiPollStatus::TerminalError) == nodetool::net::detail::MultiPollAction::FailAndRecover,
+                "A5R2-7: terminal error must fail immediately");
+        require(tracker.observe(nodetool::net::detail::MultiPollStatus::RecoverableError) ==
+                    nodetool::net::detail::MultiPollAction::RetryAfterBackoff,
+                "A5R2-7: retry 1");
+        require(tracker.observe(nodetool::net::detail::MultiPollStatus::RecoverableError) ==
+                    nodetool::net::detail::MultiPollAction::RetryAfterBackoff,
+                "A5R2-7: retry 2");
+        require(tracker.observe(nodetool::net::detail::MultiPollStatus::RecoverableError) ==
+                    nodetool::net::detail::MultiPollAction::FailAndRecover,
+                "A5R2-7: 3rd consecutive recoverable must trigger FailAndRecover");
+    }
+
+    // A5R2-7: Persistent or terminal curl_multi_poll failures fail deadline-free Client
+    // transfers promptly and rebuild curl_multi cleanly instead of looping forever.
+    {
+        // 0 = real libcurl poll, 1 = TerminalError, 2 = RecoverableError
+        auto mode = std::make_shared<std::atomic<int>>(0);
+        auto transientBudget = std::make_shared<std::atomic<int>>(0);
+        nodetool::net::detail::ClientTestHooks hooks;
+        hooks.pollHook = [mode, transientBudget]() -> std::optional<nodetool::net::detail::MultiPollStatus> {
+            const int m = mode->load(std::memory_order_acquire);
+            if (m == 1) {
+                return nodetool::net::detail::MultiPollStatus::TerminalError;
+            }
+            if (m == 2) {
+                return nodetool::net::detail::MultiPollStatus::RecoverableError;
+            }
+            int prev = transientBudget->load(std::memory_order_acquire);
+            while (prev > 0 && !transientBudget->compare_exchange_weak(prev, prev - 1, std::memory_order_acq_rel)) {
+            }
+            if (prev > 0) {
+                return nodetool::net::detail::MultiPollStatus::RecoverableError;
+            }
+            return std::nullopt;
+        };
+        Client hookedClient = nodetool::net::detail::makeClientWithTestHooksForTest(ClientOptions{}, std::move(hooks));
+
+        // 1) Transient recoverable poll failures (< cap) recover and succeed.
+        transientBudget->store(3, std::memory_order_release);
+        {
+            Request okReq;
+            okReq.url = server.origin() + "/echo";
+            auto okRes = hookedClient.send(std::move(okReq)).wait();
+            require(okRes.has_value() && okRes.value().head.status == 200,
+                    "A5R2-7: transient recoverable poll errors should recover");
+        }
+
+        // 2) Terminal poll failure fails a deadline-free /stall transfer promptly and rebuilds multi.
+        {
+            mode->store(1, std::memory_order_release);
+            Request stallReq;
+            stallReq.url = server.origin() + "/stall";
+            const auto start = Clock::now();
+            auto stallRes = hookedClient.send(std::move(stallReq)).wait();
+            const double tookMs = elapsedMs(Clock::now() - start);
+            require(!stallRes.has_value() && stallRes.error().code == Errc::Offline,
+                    "A5R2-7: terminal poll error must fail deadline-free transfer with Offline");
+            require(tookMs < 2000.0, "A5R2-7: terminal poll failure took too long: " + std::to_string(tookMs));
+
+            mode->store(0, std::memory_order_release);
+            Request afterReq;
+            afterReq.url = server.origin() + "/echo";
+            auto afterRes = hookedClient.send(std::move(afterReq)).wait();
+            require(afterRes.has_value() && afterRes.value().head.status == 200,
+                    "A5R2-7: Client unusable after terminal poll recovery");
+        }
+
+        // 3) Persistent recoverable poll failures hit the consecutive cap and fail promptly.
+        {
+            mode->store(2, std::memory_order_release);
+            Request stallReq;
+            stallReq.url = server.origin() + "/stall";
+            const auto start = Clock::now();
+            auto stallRes = hookedClient.send(std::move(stallReq)).wait();
+            const double tookMs = elapsedMs(Clock::now() - start);
+            require(!stallRes.has_value() && stallRes.error().code == Errc::Offline,
+                    "A5R2-7: persistent recoverable poll errors must fail transfer with Offline");
+            require(tookMs < 2000.0,
+                    "A5R2-7: persistent recoverable poll failure took too long: " + std::to_string(tookMs));
+
+            mode->store(0, std::memory_order_release);
+            Request afterReq;
+            afterReq.url = server.origin() + "/echo";
+            auto afterRes = hookedClient.send(std::move(afterReq)).wait();
+            require(afterRes.has_value() && afterRes.value().head.status == 200,
+                    "A5R2-7: Client unusable after bounded recoverable poll recovery");
+        }
+    }
+
     std::cout << "timeouts ok (" << ms << " ms)\n";
 }
 
@@ -919,6 +1025,57 @@ void testStreamingResponse() {
         }
         require(collected == "chunk-0;chunk-1;chunk-2;chunk-3;chunk-4;",
                 "openStream body mismatch: " + collected);
+    }
+
+    // A5R2-4: Exceptions (including std::bad_alloc) thrown inside onData, onHeaders, or
+    // bodyReader are caught inside the libcurl C callback boundary (never unwinding across
+    // C frames), reported as Errc::Internal, and leave Client healthy.
+    {
+        Request req;
+        req.url = server.origin() + "/stream-chunks";
+        StreamHandlers handlers;
+        handlers.onData = [](std::span<const std::byte>, StreamControl) -> SinkAction {
+            throw std::bad_alloc();
+        };
+        auto res = client.stream(std::move(req), std::move(handlers)).wait();
+        require(!res.has_value() && res.error().code == Errc::Internal,
+                "A5R2-4: expected Errc::Internal when onData throws std::bad_alloc");
+    }
+    {
+        std::atomic<int> dataCalls{0};
+        Request req;
+        req.url = server.origin() + "/stream-chunks";
+        StreamHandlers handlers;
+        handlers.onHeaders = [](const ResponseHead&) -> bool {
+            throw std::bad_alloc();
+        };
+        handlers.onData = [&](std::span<const std::byte>, StreamControl) -> SinkAction {
+            dataCalls.fetch_add(1, std::memory_order_relaxed);
+            return SinkAction::Continue;
+        };
+        auto res = client.stream(std::move(req), std::move(handlers)).wait();
+        require(!res.has_value() && res.error().code == Errc::Internal,
+                "A5R2-4: expected Errc::Internal when onHeaders throws std::bad_alloc");
+        require(dataCalls.load() == 0, "A5R2-4: onData must not run after throwing onHeaders");
+    }
+    {
+        Request req;
+        req.method = "POST";
+        req.url = server.origin() + "/echo";
+        req.contentLength = 16U;
+        req.bodyReader = [](std::span<std::byte>, StreamControl) -> BodyReadResult {
+            throw std::bad_alloc();
+        };
+        auto res = client.send(std::move(req)).wait();
+        require(!res.has_value() && res.error().code == Errc::Internal,
+                "A5R2-4: expected Errc::Internal when bodyReader throws std::bad_alloc");
+    }
+    {
+        Request healthy;
+        healthy.url = server.origin() + "/echo";
+        auto res = client.send(std::move(healthy)).wait();
+        require(res.has_value() && res.value().head.status == 200,
+                "A5R2-4: Client unhealthy after callback exception");
     }
     std::cout << "streaming_response ok\n";
 }
@@ -1381,6 +1538,71 @@ void testEgressIpTable() {
     inet_pton(AF_INET, "1.1.1.1", &pub4.sin_addr);
     require(isPublicSocketAddress(reinterpret_cast<const sockaddr*>(&pub4)), "pub4 public");
     require(!isLoopbackSocketAddress(reinterpret_cast<const sockaddr*>(&pub4)), "pub4 not loopback");
+
+    // A5R2-3: Locale-independent ASCII 'A'-'Z' case folding (immune to Turkish tr_TR dotless-i).
+    {
+        auto checkAsciiFolding = [](const char* label) {
+            require(nodetool::net::detail::toLowerAscii("I") == "i", std::string("A5R2-3 ") + label + ": 'I' must fold to 'i'");
+            require(nodetool::net::detail::toLowerAscii("AUTHORIZATION") == "authorization",
+                    std::string("A5R2-3 ") + label + ": AUTHORIZATION must fold to authorization");
+            require(nodetool::net::detail::equalsIgnoreCaseAscii("Authorization", "AUTHORIZATION"),
+                    std::string("A5R2-3 ") + label + ": Authorization vs AUTHORIZATION");
+            require(isAuthHeaderName("Authorization"), std::string("A5R2-3 ") + label + ": Authorization");
+            require(isAuthHeaderName("AUTHORIZATION"), std::string("A5R2-3 ") + label + ": AUTHORIZATION");
+            require(isAuthHeaderName("X-API-KEY"), std::string("A5R2-3 ") + label + ": X-API-KEY");
+            require(isAuthHeaderName("API-KEY"), std::string("A5R2-3 ") + label + ": API-KEY");
+
+            ResponseHead head;
+            head.headers = {{"Authorization", "Bearer tok"}, {"X-Api-Key", "k1"}};
+            require(head.header("AUTHORIZATION") == std::optional<std::string_view>("Bearer tok"),
+                    std::string("A5R2-3 ") + label + ": ResponseHead::header(AUTHORIZATION)");
+            require(head.header("x-api-key") == std::optional<std::string_view>("k1"),
+                    std::string("A5R2-3 ") + label + ": ResponseHead::header(x-api-key)");
+
+            auto policy = EgressPolicy::publicHttps();
+            const EgressRoute destRoute = policy->classify("https://other.example/resource");
+            const std::vector<Header> reqHeaders = {
+                {"AUTHORIZATION", "Bearer secret"},
+                {"X-API-KEY", "secret-key"},
+                {"X-Safe", "keep"},
+            };
+            const auto hopHeaders = policy->buildHopHeaders(
+                destRoute, reqHeaders, true, std::nullopt, "https://origin.example");
+            require(hopHeaders.size() == 1U && hopHeaders[0].name == "X-Safe",
+                    std::string("A5R2-3 ") + label + ": cross-origin redirect must strip uppercase auth headers");
+        };
+
+        checkAsciiFolding("default-locale");
+
+        // Test under Turkish locale as well whenever available on this host.
+        // Single-threaded RAII guard restoring LC_CTYPE on exit.
+        struct ScopedCLocale {
+            std::string saved;
+            bool active = false;
+            explicit ScopedCLocale(const char* name) {
+                if (const char* cur = std::setlocale(LC_CTYPE, nullptr); cur != nullptr) {
+                    saved = cur;
+                }
+                if (std::setlocale(LC_CTYPE, name) != nullptr) {
+                    active = true;
+                }
+            }
+            ~ScopedCLocale() {
+                if (active && !saved.empty()) {
+                    (void)std::setlocale(LC_CTYPE, saved.c_str());
+                }
+            }
+            ScopedCLocale(const ScopedCLocale&) = delete;
+            ScopedCLocale& operator=(const ScopedCLocale&) = delete;
+        };
+        for (const char* trName : {"tr_TR.UTF-8", "tr_TR.ISO8859-9", "tr_TR"}) {
+            ScopedCLocale tr(trName);
+            if (tr.active) {
+                checkAsciiFolding(trName);
+                break;
+            }
+        }
+    }
 
     std::cout << "egress_ip_table ok\n";
 }
@@ -2782,6 +3004,20 @@ private:
                 (void)sendTextRaw(fd, badResp);
                 return;
             }
+            if (req.path == "/ws/oversized-header") {
+                std::string hdr = "HTTP/1.1 101 Switching Protocols\r\n"
+                                  "Upgrade: websocket\r\n"
+                                  "Connection: Upgrade\r\n"
+                                  "Sec-WebSocket-Accept: " +
+                                  computeWsAccept(*wsKey) + "\r\n";
+                const std::string padLine = "X-Pad: " + std::string(1000U, 'z') + "\r\n";
+                while (hdr.size() + 2U <= nodetool::net::detail::kWsMaxHandshakeHeaderBytes) {
+                    hdr += padLine;
+                }
+                hdr += "\r\n";
+                (void)sendTextRaw(fd, hdr);
+                return;
+            }
             if (req.path == "/ws/large-header-coalesced") {
                 // ~63 KiB valid upgrade response coalesced in the same write with a 4 KiB WS frame.
                 std::string hdr = "HTTP/1.1 101 Switching Protocols\r\n"
@@ -4014,80 +4250,49 @@ void testPinnedExchangeEgressStep2() {
     std::cout << "pinned_exchange_egress_step2 ok\n";
 }
 
-// A1-13 & A1R-19: Closing a failed candidate socket (e.g. Happy Eyeballs attempt to the first
-// localhost address family when server listens only on the other family) must NOT mark the
-// surviving pinned socket lost.
+// A1-13, A1R-19 & A5R2-8: Closing a failed candidate socket must NOT mark the
+// surviving pinned socket lost. Uses two controlled IPv4 loopback candidates via
+// CURLOPT_RESOLVE where candidate #1 reliably fails connect before candidate #2
+// connects to 127.0.0.1, working identically on IPv4-only and dual-stack hosts.
 void testPinnedExchangeCandidateSocketClose() {
-    // Inspect whether "localhost" resolves to both IPv4 and IPv6 on this host.
-    bool hasV4 = false;
-    bool hasV6 = false;
-    {
-        addrinfo hints{};
-        hints.ai_socktype = SOCK_STREAM;
-        addrinfo* rawRes = nullptr;
-        if (::getaddrinfo("localhost", nullptr, &hints, &rawRes) == 0) {
-            const std::unique_ptr<addrinfo, decltype(&::freeaddrinfo)> res(rawRes, &::freeaddrinfo);
-            for (const addrinfo* cur = res.get(); cur != nullptr; cur = cur->ai_next) {
-                if (cur->ai_family == AF_INET) {
-                    hasV4 = true;
-                } else if (cur->ai_family == AF_INET6) {
-                    hasV6 = true;
-                }
-            }
-        }
-    }
-
-    // Test both IPv4-only and IPv6-only localhost listeners. Whichever family libcurl's
-    // Happy Eyeballs attempts first will fail ECONNREFUSED on the opposite-family server
-    // and deterministically close a losing candidate socket via onPinnedCloseSocket
-    // before Step 2 runs on the surviving socket.
-    const bool dualStack = hasV4 && hasV6;
-    std::uint64_t maxClosedBeforeStep2 = 0;
-
-    auto runCase = [&](bool useIpv6) {
-        ServerConfig cfg;
-        cfg.ipv6 = useIpv6;
-        LoopbackServer server(cfg);
-        Client client;
-
-        const std::string localhostOrigin = "http://localhost:" + std::to_string(server.port());
-        Request probe;
-        probe.url = localhostOrigin + "/ready";
-        probe.headers = {{"x-nodetool-instance-nonce", useIpv6 ? "dual-v6" : "dual-v4"}};
-
-        std::uint64_t closedBeforeStep2 = 0;
-        auto res = client
-                       .pinnedExchange(std::move(probe),
-                                       [&](const Response& ready) -> Result<Request> {
-                                           require(ready.head.status == 200, "A1-13: probe failed");
-                                           closedBeforeStep2 = client.stats().socketsClosed;
-                                           Request step2;
-                                           step2.method = "POST";
-                                           step2.url = localhostOrigin + "/mutate";
-                                           step2.headers = {{"Authorization", "Bearer candidate-ok"}};
-                                           step2.body = bytesOf(R"({"dual":true})");
-                                           return step2;
-                                       })
-                       .wait();
-
-        require(res.has_value() && res.value().head.status == 200,
-                "A1-13: pinnedExchange failed after candidate socket close: " + (res ? "" : res.error().message));
-        require(server.acceptCount() == 1,
-                "A1-13: expected exactly 1 accepted TCP socket, got " + std::to_string(server.acceptCount()));
-        require(server.requests().size() == 2, "A1-13: expected both Step 1 and Step 2 on surviving socket");
-        require(client.stats().socketsClosed >= closedBeforeStep2 + 1,
-                "A1R-19: expected surviving pinned socket to close after Step 2");
-        maxClosedBeforeStep2 = std::max(maxClosedBeforeStep2, closedBeforeStep2);
+    LoopbackServer server;
+    nodetool::net::detail::ClientTestHooks hooks;
+    hooks.resolveEntries = {
+        "pinned-cand.test:" + std::to_string(server.port()) + ":127.0.0.2,127.0.0.1",
     };
+    hooks.failFirstPinnedCandidateConnect = true;
+    Client client = nodetool::net::detail::makeClientWithTestHooksForTest(ClientOptions{}, std::move(hooks));
 
-    runCase(false);
-    if (dualStack) {
-        runCase(true);
-    }
-    require(maxClosedBeforeStep2 >= 1,
-            "A5R-9/A1R-19: expected at least 1 losing candidate socket closed before Step 2 "
-            "(dualStack=" +
-                std::to_string(dualStack ? 1 : 0) + ")");
+    const std::string pinnedOrigin = "http://pinned-cand.test:" + std::to_string(server.port());
+    Request probe;
+    probe.url = pinnedOrigin + "/ready";
+    probe.headers = {{"x-nodetool-instance-nonce", "cand-v4"}};
+
+    std::uint64_t closedBeforeStep2 = 0;
+    auto res = client
+                   .pinnedExchange(std::move(probe),
+                                   [&](const Response& ready) -> Result<Request> {
+                                       require(ready.head.status == 200, "A5R2-8: probe failed");
+                                       closedBeforeStep2 = client.stats().socketsClosed;
+                                       Request step2;
+                                       step2.method = "POST";
+                                       step2.url = pinnedOrigin + "/mutate";
+                                       step2.headers = {{"Authorization", "Bearer candidate-ok"}};
+                                       step2.body = bytesOf(R"({"ipv4":true})");
+                                       return step2;
+                                   })
+                   .wait();
+
+    require(res.has_value() && res.value().head.status == 200,
+            "A5R2-8: pinnedExchange failed after candidate socket close: " + (res ? "" : res.error().message));
+    require(server.acceptCount() == 1,
+            "A5R2-8: expected exactly 1 accepted TCP socket, got " + std::to_string(server.acceptCount()));
+    require(server.requests().size() == 2, "A5R2-8: expected both Step 1 and Step 2 on surviving socket");
+    require(closedBeforeStep2 >= 1,
+            "A5R2-8: expected losing candidate #1 socket to close before Step 2 (got " +
+                std::to_string(closedBeforeStep2) + ")");
+    require(client.stats().socketsClosed >= closedBeforeStep2 + 1,
+            "A5R2-8: expected surviving pinned socket to close after Step 2");
     std::cout << "pinned_exchange_candidate_socket_close ok\n";
 }
 
@@ -4471,6 +4676,119 @@ void testWsUpgradeValidation() {
     expectUpgradeRejected("/ws/bad-extensions", {}, Errc::Corrupt);
     expectUpgradeRejected("/ws/malformed-status-101x", {}, Errc::Corrupt);
     expectUpgradeRejected("/ws/stall-handshake", {}, Errc::Timeout);
+    expectUpgradeRejected("/ws/oversized-header", {}, Errc::Corrupt);
+
+    // A5R2-10: Deterministic chunk-split tests of the production upgrade header parser
+    // crossing 65,536 bytes:
+    // 1) \r\n\r\n ends at exact 65,536 bytes while the final chunk crosses 65,536 bytes
+    //    carrying 4,096 coalesced WebSocket frame bytes -> Complete, trailing bytes preserved.
+    // 2) \r\n\r\n ends at 65,534 bytes fed in 4 KiB chunks crossing 65,536 -> Complete,
+    //    trailing coalesced frame bytes preserved.
+    // 3) \r\n\r\n ends at 65,537 bytes (beyond 64 KiB) -> TooLarge.
+    // 4) 65,537 bytes without \r\n\r\n -> TooLarge.
+    {
+        auto toByteVec = [](std::string_view sv) {
+            std::vector<std::byte> out(sv.size());
+            if (!sv.empty()) {
+                std::memcpy(out.data(), sv.data(), sv.size());
+            }
+            return out;
+        };
+
+        std::string frameBytes(4096U, '\0');
+        for (std::size_t i = 0; i < frameBytes.size(); ++i) {
+            frameBytes[i] = static_cast<char>('a' + (i % 26U));
+        }
+
+        // Case 1: Header ends at exact 65,536 bytes (\r\n\r\n split across chunk boundary)
+        // plus 4 KiB trailing coalesced frame bytes crossing 65,536 to 69,632 bytes.
+        {
+            constexpr std::size_t kCap = nodetool::net::detail::kWsMaxHandshakeHeaderBytes;
+            std::string wire(kCap - 4U, 'H');
+            wire += "\r\n\r\n";
+            wire += frameBytes;
+            const auto bytes = toByteVec(wire);
+
+            std::vector<std::byte> rawRecvBuf;
+            std::size_t headerEnd = std::string::npos;
+            const auto s1 = nodetool::net::detail::appendWsUpgradeHeaderChunk(
+                rawRecvBuf, std::span<const std::byte>(bytes.data(), kCap - 2U), headerEnd, kCap);
+            require(s1 == nodetool::net::detail::WsUpgradeHeaderStep::NeedMore,
+                    "A5R2-10: split \\r\\n\\r\\n at 65534 must return NeedMore");
+            const auto s2 = nodetool::net::detail::appendWsUpgradeHeaderChunk(
+                rawRecvBuf, std::span<const std::byte>(bytes.data() + (kCap - 2U), bytes.size() - (kCap - 2U)),
+                headerEnd, kCap);
+            require(s2 == nodetool::net::detail::WsUpgradeHeaderStep::Complete,
+                    "A5R2-10: header ending at exact 65536 with coalesced frame beyond 64 KiB must succeed");
+            require(headerEnd == kCap - 4U, "A5R2-10: wrong headerEnd offset at exact 64 KiB");
+            const std::size_t tailOffset = headerEnd + 4U;
+            require(rawRecvBuf.size() - tailOffset == frameBytes.size(),
+                    "A5R2-10: trailing coalesced frame length mismatch");
+            require(std::memcmp(rawRecvBuf.data() + tailOffset, frameBytes.data(), frameBytes.size()) == 0,
+                    "A5R2-10: trailing coalesced frame bytes corrupted");
+        }
+
+        // Case 2: 3000-byte prescribed chunk splits where header ends at 65,534 and the
+        // 22nd chunk jumps from 63,000 to 66,000 bytes (crossing 65,536) with coalesced frame bytes.
+        {
+            constexpr std::size_t kCap = nodetool::net::detail::kWsMaxHandshakeHeaderBytes;
+            std::string wire(kCap - 6U, 'P');
+            wire += "\r\n\r\n";
+            wire += frameBytes;
+            const auto bytes = toByteVec(wire);
+
+            std::vector<std::byte> rawRecvBuf;
+            std::size_t headerEnd = std::string::npos;
+            nodetool::net::detail::WsUpgradeHeaderStep lastStep = nodetool::net::detail::WsUpgradeHeaderStep::NeedMore;
+            for (std::size_t off = 0; off < bytes.size(); off += 3000U) {
+                const std::size_t len = std::min<std::size_t>(3000U, bytes.size() - off);
+                lastStep = nodetool::net::detail::appendWsUpgradeHeaderChunk(
+                    rawRecvBuf, std::span<const std::byte>(bytes.data() + off, len), headerEnd, kCap);
+                if (lastStep != nodetool::net::detail::WsUpgradeHeaderStep::NeedMore) {
+                    break;
+                }
+            }
+            require(lastStep == nodetool::net::detail::WsUpgradeHeaderStep::Complete,
+                    "A5R2-10: 3000-byte chunk split crossing 65536 with header inside 64 KiB must succeed");
+            require(headerEnd == kCap - 6U, "A5R2-10: wrong headerEnd for 3000-byte split");
+            const std::size_t tailOffset = headerEnd + 4U;
+            require(rawRecvBuf.size() > kCap, "A5R2-10: test chunk did not cross 65536 bytes");
+            require(std::memcmp(rawRecvBuf.data() + tailOffset, frameBytes.data(), rawRecvBuf.size() - tailOffset) == 0,
+                    "A5R2-10: trailing coalesced bytes after 3000-byte split corrupted");
+        }
+
+        // Case 3: \r\n\r\n itself ends at 65,537 bytes (1 byte beyond 64 KiB) -> TooLarge.
+        {
+            constexpr std::size_t kCap = nodetool::net::detail::kWsMaxHandshakeHeaderBytes;
+            std::string wire(kCap - 3U, 'X');
+            wire += "\r\n\r\n";
+            wire += frameBytes;
+            const auto bytes = toByteVec(wire);
+
+            std::vector<std::byte> rawRecvBuf;
+            std::size_t headerEnd = std::string::npos;
+            const auto s1 = nodetool::net::detail::appendWsUpgradeHeaderChunk(
+                rawRecvBuf, std::span<const std::byte>(bytes.data(), kCap - 1U), headerEnd, kCap);
+            require(s1 == nodetool::net::detail::WsUpgradeHeaderStep::NeedMore, "A5R2-10: pre-cap chunk should need more");
+            const auto s2 = nodetool::net::detail::appendWsUpgradeHeaderChunk(
+                rawRecvBuf, std::span<const std::byte>(bytes.data() + (kCap - 1U), bytes.size() - (kCap - 1U)),
+                headerEnd, kCap);
+            require(s2 == nodetool::net::detail::WsUpgradeHeaderStep::TooLarge,
+                    "A5R2-10: header terminating at 65537 bytes must be rejected as TooLarge");
+        }
+
+        // Case 4: > 64 KiB with no \r\n\r\n -> TooLarge.
+        {
+            constexpr std::size_t kCap = nodetool::net::detail::kWsMaxHandshakeHeaderBytes;
+            const auto bytes = toByteVec(std::string(kCap + 1U, 'N'));
+            std::vector<std::byte> rawRecvBuf;
+            std::size_t headerEnd = std::string::npos;
+            const auto s = nodetool::net::detail::appendWsUpgradeHeaderChunk(
+                rawRecvBuf, std::span<const std::byte>(bytes.data(), bytes.size()), headerEnd, kCap);
+            require(s == nodetool::net::detail::WsUpgradeHeaderStep::TooLarge,
+                    "A5R2-10: 65537 bytes without terminator must be rejected as TooLarge");
+        }
+    }
 
     // A5R-15: ~63 KiB valid upgrade response coalesced in the same TCP read with a 4 KiB
     // first WebSocket frame must succeed and deliver the complete 4 KiB message immediately.
@@ -4528,6 +4846,52 @@ void testWsUpgradeValidation() {
                 "A5R-15: coalesced 4 KiB first frame payload mismatch (size=" + std::to_string(msgSnap.size()) + ")");
         ws.close(1000U, "ok");
         require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A5R-15: shutdown failed");
+    }
+
+    // A5R2-7: WebSocket terminal and persistent recoverable curl_multi_poll failures
+    // fail promptly via onError instead of spinning indefinitely.
+    for (const nodetool::net::detail::MultiPollStatus injectStatus :
+         {nodetool::net::detail::MultiPollStatus::TerminalError, nodetool::net::detail::MultiPollStatus::RecoverableError}) {
+        auto failActive = std::make_shared<std::atomic<bool>>(false);
+        std::mutex mu;
+        std::condition_variable cv;
+        bool opened = false;
+        std::optional<Error> error;
+
+        WsRequest req;
+        req.url = server.wsOrigin() + "/ws/echo";
+        WsHandlers handlers;
+        handlers.onOpen = [&](const ResponseHead&) {
+            {
+                std::lock_guard lock(mu);
+                opened = true;
+            }
+            failActive->store(true, std::memory_order_release);
+            cv.notify_all();
+        };
+        handlers.onError = [&](Error err) {
+            {
+                std::lock_guard lock(mu);
+                error = std::move(err);
+            }
+            cv.notify_all();
+        };
+        auto hook = [failActive, injectStatus]() -> std::optional<nodetool::net::detail::MultiPollStatus> {
+            if (failActive->load(std::memory_order_acquire)) {
+                return injectStatus;
+            }
+            return std::nullopt;
+        };
+        auto ws = nodetool::net::detail::connectWebSocketWithPollHookForTest(std::move(req), std::move(handlers), std::move(hook));
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 3s, [&] { return error.has_value(); }),
+                    "A5R2-7: WebSocket did not fail promptly on simulated curl_multi_poll failure");
+        }
+        require(opened, "A5R2-7: WebSocket should have opened before injecting poll error");
+        require(error.has_value() && error->code == Errc::Offline,
+                "A5R2-7: expected Errc::Offline on WebSocket poll failure");
+        require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A5R2-7: WS shutdown failed");
     }
 
     std::cout << "ws_upgrade_validation ok\n";
@@ -5395,6 +5759,92 @@ void testQueuedLongDeadlineNoBusyLoop() {
                 "A5R-13: Request positional aggregate initializer broke");
     }
 
+    // A5R2-5: saturatingDeadline avoids steady_clock::duration overflow for milliseconds::max().
+    {
+        const auto now = Clock::now();
+        require(nodetool::net::detail::saturatingDeadline(now, std::chrono::milliseconds::max()) == Clock::time_point::max(),
+                "A5R2-5: saturatingDeadline(now, max) must saturate at time_point::max()");
+        require(nodetool::net::detail::saturatingDeadline(Clock::time_point::max(), 1ms) == Clock::time_point::max(),
+                "A5R2-5: saturatingDeadline(max, 1ms) must saturate at time_point::max()");
+        require(nodetool::net::detail::saturatingDeadline(now, 0ms) == now,
+                "A5R2-5: saturatingDeadline(now, 0ms) must return now");
+        require(nodetool::net::detail::saturatingDeadline(now, std::chrono::milliseconds{-5}) == now,
+                "A5R2-5: saturatingDeadline(now, negative) must return now");
+        require(nodetool::net::detail::saturatingDeadline(now, 500ms) == now + 500ms,
+                "A5R2-5: saturatingDeadline(now, 500ms) must equal now + 500ms");
+
+        // End-to-end WebSocket check passing milliseconds::max() for both connectTimeout and pingInterval.
+        LoopbackWsServer wsServer;
+        std::mutex mu;
+        std::condition_variable cv;
+        bool opened = false;
+        std::string echoed;
+        std::optional<Error> wsErr;
+
+        WsRequest wsReq;
+        wsReq.url = wsServer.wsOrigin() + "/ws/echo";
+        wsReq.connectTimeout = std::chrono::milliseconds::max();
+        wsReq.pingInterval = std::chrono::milliseconds::max();
+        WsHandlers wsHandlers;
+        wsHandlers.onOpen = [&](const ResponseHead&) {
+            {
+                std::lock_guard lock(mu);
+                opened = true;
+            }
+            cv.notify_all();
+        };
+        wsHandlers.onMessage = [&](WsMessage msg) {
+            {
+                std::lock_guard lock(mu);
+                echoed = stringOf(msg.payload);
+            }
+            cv.notify_all();
+        };
+        wsHandlers.onError = [&](Error err) {
+            {
+                std::lock_guard lock(mu);
+                wsErr = std::move(err);
+            }
+            cv.notify_all();
+        };
+        auto ws = WebSocket::connect(std::move(wsReq), std::move(wsHandlers));
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 3s, [&] { return opened || wsErr.has_value(); }),
+                    "A5R2-5: WebSocket with milliseconds::max() timed out");
+        }
+        require(opened && !wsErr.has_value(),
+                "A5R2-5: WebSocket with milliseconds::max() failed: " + (wsErr ? wsErr->message : ""));
+        require(ws.sendText("max-ms-ok").has_value(), "A5R2-5: sendText failed");
+        {
+            std::unique_lock lock(mu);
+            require(cv.wait_for(lock, 3s, [&] { return !echoed.empty() || wsErr.has_value(); }),
+                    "A5R2-5: WebSocket echo timed out");
+        }
+        require(echoed == "max-ms-ok", "A5R2-5: WebSocket echo mismatch");
+        ws.close(1000U, "ok");
+        require(ws.shutdown(Clock::now() + 2s) == ShutdownStatus::Complete, "A5R2-5: WS shutdown failed");
+    }
+
+    // A5R2-6: curlTimeoutOptionMs disables CURLOPT_TIMEOUT_MS (returns 0) when duration
+    // exceeds `long` max (e.g. 30-day deadline on 32-bit long Windows), letting the worker's
+    // 64-bit monotonic deadline enforce cancellation instead of prematurely cutting at 24.86 days.
+    {
+        constexpr auto k30Days = std::chrono::hours(24 * 30);
+        constexpr auto kInt32MaxMs = std::chrono::milliseconds(std::numeric_limits<std::int32_t>::max());
+        require(nodetool::net::detail::curlTimeoutOptionMs<std::int32_t>(k30Days) == 0,
+                "A5R2-6: 30-day timeout must disable 32-bit long CURLOPT_TIMEOUT_MS");
+        require(nodetool::net::detail::curlTimeoutOptionMs<std::int32_t>(kInt32MaxMs) == std::numeric_limits<std::int32_t>::max(),
+                "A5R2-6: INT32_MAX ms must still pass through on 32-bit long");
+        require(nodetool::net::detail::curlTimeoutOptionMs<std::int64_t>(k30Days) ==
+                    std::chrono::duration_cast<std::chrono::milliseconds>(k30Days).count(),
+                "A5R2-6: 30-day timeout fits in 64-bit long");
+        require(nodetool::net::detail::curlTimeoutOptionMs<std::int64_t>(std::chrono::milliseconds::max()) == 0,
+                "A5R2-6: milliseconds::max() must disable CURLOPT_TIMEOUT_MS");
+        require(nodetool::net::detail::curlTimeoutOptionMs<std::int32_t>(0ms) == 0,
+                "A5R2-6: zero timeout must map to 0");
+    }
+
     LoopbackServer server;
     Client client(ClientOptions{.maxConcurrent = 1});
 
@@ -5412,7 +5862,19 @@ void testQueuedLongDeadlineNoBusyLoop() {
 
     auto cpuTimeMs = []() -> double {
 #ifdef _WIN32
-        return (static_cast<double>(std::clock()) * 1000.0) / static_cast<double>(CLOCKS_PER_SEC);
+        FILETIME creation{};
+        FILETIME exit{};
+        FILETIME kernel{};
+        FILETIME user{};
+        if (!::GetProcessTimes(::GetCurrentProcess(), &creation, &exit, &kernel, &user)) {
+            throw std::runtime_error("A5R2-9: GetProcessTimes failed");
+        }
+        auto fileTimeToU64 = [](const FILETIME& ft) noexcept -> std::uint64_t {
+            return (static_cast<std::uint64_t>(ft.dwHighDateTime) << 32U) |
+                   static_cast<std::uint64_t>(ft.dwLowDateTime);
+        };
+        const std::uint64_t total100Ns = fileTimeToU64(kernel) + fileTimeToU64(user);
+        return static_cast<double>(total100Ns) / 10000.0;
 #else
         rusage ru{};
         if (::getrusage(RUSAGE_SELF, &ru) != 0) {

@@ -622,6 +622,19 @@ void concurrentRequestsShareOneTransport(account_test::TestContext& t) {
   CHECK(okCount.load() == kWorkers);
 }
 
+// A5R2-5: Passing std::chrono::milliseconds::max() as request timeout saturates
+// the monotonic deadline without signed duration overflow.
+void maxMillisecondsTimeoutSaturatesWithoutOverflow(account_test::TestContext& t) {
+  LoopbackHttpServer server("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+  NetHttpTransport transport;
+  HttpRequest req;
+  req.url = server.url("/max-timeout");
+  req.timeout = std::chrono::milliseconds::max();
+  const HttpResponse resp = transport.send(req);
+  CHECK(resp.status == 200);
+  CHECK(resp.body == "ok");
+}
+
 } // namespace
 
 int main() {
@@ -639,6 +652,7 @@ int main() {
         {"cancellationPreAndInFlight", cancellationPreAndInFlight},
         {"refreshUntilStoppedReturnsQuickly", refreshUntilStoppedReturnsQuickly},
         {"concurrentRequestsShareOneTransport", concurrentRequestsShareOneTransport},
+        {"maxMillisecondsTimeoutSaturatesWithoutOverflow", maxMillisecondsTimeoutSaturatesWithoutOverflow},
     });
   } catch (const std::exception& ex) {
     std::fprintf(stderr, "unhandled exception: %s\n", ex.what());

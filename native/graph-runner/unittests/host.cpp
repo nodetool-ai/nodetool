@@ -8,6 +8,7 @@
 #include "host/context.h"
 #include "host/http.h"
 #include "js/engine.h"
+#include "kernel/async_jobs.h"
 #include "nodetool/kernels.h"
 
 #include <arpa/inet.h>
@@ -16,6 +17,8 @@
 #include <poll.h>
 #include <sys/socket.h>
 
+#include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -24,6 +27,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <new>
 #include <optional>
 #include <stop_token>
 #include <thread>
@@ -31,6 +35,14 @@
 #include <string>
 #include <unistd.h>
 #include <vector>
+
+#ifdef GR_HAVE_CURL
+namespace gr::host::detail {
+std::optional<HttpResponse> fetchForTestWithReserver(const std::string& start, const HttpFetchPolicy& policy,
+                                                     const std::stop_token& stop,
+                                                     void (*reserver)(std::vector<uint8_t>&, std::size_t, uint64_t));
+}  // namespace gr::host::detail
+#endif
 
 namespace {
 
@@ -958,15 +970,14 @@ void httpStreamingAndRedirectBodyLimit() {
   };
 
   // Shared between test thread and loopback server thread.
-  // Thread affinity: thread-safe (atomics and mutex-guarded path log).
+  // Thread affinity: thread-safe (atomics; listener fd read-only after listen()).
   struct ServerState {
     ScopedSock listener;
-    std::atomic<bool> stop{false};
     std::atomic<int> targetHits{0};
     std::atomic<int> totalHits{0};
 
-    void serve() {
-      while (!stop.load()) {
+    void serve(std::stop_token stop) {
+      while (!stop.stop_requested()) {
         pollfd p{listener.get(), POLLIN, 0};
         if (::poll(&p, 1, 20) <= 0) continue;
         ScopedSock client(::accept(listener.get(), nullptr, nullptr));
@@ -977,10 +988,23 @@ void httpStreamingAndRedirectBodyLimit() {
 #endif
         std::string req;
         char buf[1024];
-        while (req.find("\r\n\r\n") == std::string::npos) {
+        const auto readDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        while (!stop.stop_requested() && req.find("\r\n\r\n") == std::string::npos &&
+               std::chrono::steady_clock::now() < readDeadline) {
+          pollfd rp{client.get(), POLLIN, 0};
+          const int pr = ::poll(&rp, 1, 20);
+          if (pr == 0) continue;
+          if (pr < 0) {
+            if (errno == EINTR) continue;
+            break;
+          }
           const ssize_t n = ::recv(client.get(), buf, sizeof(buf), 0);
+          if (n < 0 && errno == EINTR) continue;
           if (n <= 0) break;
           req.append(buf, static_cast<std::size_t>(n));
+        }
+        if (stop.stop_requested() || req.find("\r\n\r\n") == std::string::npos) {
+          continue;
         }
         const auto sp1 = req.find(' ');
         const auto sp2 = sp1 == std::string::npos ? std::string::npos : req.find(' ', sp1 + 1);
@@ -1011,6 +1035,17 @@ void httpStreamingAndRedirectBodyLimit() {
             resp += "\r\n";
           }
           resp += "0\r\n\r\n";
+        } else if (path == "/chunked-144k") {
+          resp = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                 "Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+          constexpr std::size_t kChunk = std::size_t{16} * 1024U;
+          const std::string chunkBody(kChunk, 'C');
+          for (int i = 0; i < 9; ++i) {
+            resp += "4000\r\n";
+            resp += chunkBody;
+            resp += "\r\n";
+          }
+          resp += "0\r\n\r\n";
         } else {
           resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
         }
@@ -1020,8 +1055,17 @@ void httpStreamingAndRedirectBodyLimit() {
         constexpr int kFlags = 0;
 #endif
         std::size_t off = 0;
-        while (off < resp.size()) {
+        const auto writeDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!stop.stop_requested() && off < resp.size() && std::chrono::steady_clock::now() < writeDeadline) {
+          pollfd wp{client.get(), POLLOUT, 0};
+          const int pw = ::poll(&wp, 1, 20);
+          if (pw == 0) continue;
+          if (pw < 0) {
+            if (errno == EINTR) continue;
+            break;
+          }
           const ssize_t n = ::send(client.get(), resp.data() + off, resp.size() - off, kFlags);
+          if (n < 0 && errno == EINTR) continue;
           if (n <= 0) break;
           off += static_cast<std::size_t>(n);
         }
@@ -1043,7 +1087,7 @@ void httpStreamingAndRedirectBodyLimit() {
   CHECK(::getsockname(state->listener.get(), reinterpret_cast<sockaddr*>(&addr), &len) == 0);
   const std::string origin = "http://127.0.0.1:" + std::to_string(ntohs(addr.sin_port));
 
-  std::jthread serverThread([state](std::stop_token) { state->serve(); });
+  std::jthread serverThread([state](std::stop_token stop) { state->serve(std::move(stop)); });
 
   const auto allowLoopbackUrl = [](const std::string& url) { return url.rfind("http://127.0.0.1:", 0) == 0; };
   const auto allowLoopbackAddr = [](const sockaddr* a) {
@@ -1138,7 +1182,87 @@ void httpStreamingAndRedirectBodyLimit() {
     }
   }
 
-  state->stop.store(true);
+  // 6) A5R2-1: A 144 KiB chunked response under a 384 KiB cap retains 384 KiB
+  //    capacity; JS adoption must charge the full retained capacity while
+  //    exposing logical length 144 KiB, and resize must keep charge aligned
+  //    with retained capacity.
+  {
+    constexpr uint64_t kCap384K = uint64_t{384} * 1024U;
+    constexpr std::size_t kBody144K = std::size_t{144} * 1024U;
+    const gr::host::HttpFetchPolicy policy384{"http", allowLoopbackUrl, allowLoopbackAddr, kCap384K};
+    auto job = gr::host::makeHttpGetJob(origin + "/chunked-144k", policy384);
+    const nodetool::jobs::JobCost cost = job->cost();
+
+    auto ledger = std::make_shared<nodetool::jobs::AdmissionLedger>();
+    auto runner = ledger->openRunner();
+    auto runAccount = runner->openRun();
+    nodetool::jobs::Reservation reservation(runAccount);
+    CHECK(reservation.admit(cost, nodetool::jobs::Reservation::Order::Immediate) ==
+          nodetool::jobs::Reservation::Admission::Admitted);
+
+    const auto outcome = job->run(std::stop_token{});
+    CHECK(outcome.kind == nodetool::jobs::JobOutcome::Kind::Value);
+    auto* resp = dynamic_cast<gr::host::HttpResponse*>(outcome.payload.get());
+    CHECK(resp != nullptr);
+    if (resp != nullptr) {
+      CHECK(resp->status == 200);
+      CHECK(resp->body.size() == kBody144K);
+      const std::size_t retainedCapacity = resp->body.capacity();
+      CHECK(retainedCapacity == kCap384K);
+
+      auto engine = js::createQuickJsEngine();
+      {
+        gr::ResultConversion conversion(*engine, resp, reservation, runner);
+        js::Value adopted = conversion.adoptBytes(std::move(resp->body));
+        engine->set(engine->global(), "adoptedBody", std::move(adopted));
+      }
+      // Release job reservation; adopted ArrayBuffer still holds the retained capacity.
+      reservation = nodetool::jobs::Reservation{};
+
+      CHECK(engine->toString(engine->evaluateScript("String(adoptedBody.byteLength)", "a5r2-1.js")) ==
+            std::to_string(kBody144K));
+      CHECK(runner->usage().javaScriptBytes == retainedCapacity);
+      CHECK(ledger->usage().javaScriptBytes == retainedCapacity);
+
+      // Growing within retained capacity (144 KiB -> 160 KiB) must NOT drop the charge
+      // below the still-retained 384 KiB backing buffer.
+      CHECK(engine->toString(engine->evaluateScript(
+                "globalThis.grown = adoptedBody.buffer.transfer(160 * 1024); String(grown.byteLength)",
+                "a5r2-1-grow.js")) == std::to_string(std::size_t{160} * 1024U));
+      CHECK(runner->usage().javaScriptBytes >= retainedCapacity);
+
+      // Shrinking (160 KiB -> 64 KiB) updates the charge to match the shrunk capacity.
+      CHECK(engine->toString(engine->evaluateScript(
+                "globalThis.shrunk = grown.transfer(64 * 1024); String(shrunk.byteLength)",
+                "a5r2-1-shrink.js")) == std::to_string(std::size_t{64} * 1024U));
+      CHECK(runner->usage().javaScriptBytes >= std::size_t{64} * 1024U);
+      CHECK(runner->usage().javaScriptBytes <= retainedCapacity);
+
+      // Dropping references and collecting garbage releases the JS charge completely.
+      (void)engine->evaluateScript("adoptedBody = null; grown = null; shrunk = null;", "a5r2-1-drop.js");
+      engine->collectGarbage();
+      CHECK(runner->usage().javaScriptBytes == 0U);
+      CHECK(ledger->usage().javaScriptBytes == 0U);
+    }
+  }
+
+  // 7) A5R2-4: Allocation failure (std::bad_alloc) inside http.cpp's write sink
+  //    is caught at the callback boundary (never crossing libcurl C frames) and
+  //    re-reported cleanly on the calling thread after client shutdown.
+  {
+    const gr::host::HttpFetchPolicy policyAlloc{"http", allowLoopbackUrl, allowLoopbackAddr, 4096};
+    auto failingReserver = [](std::vector<uint8_t>&, std::size_t, uint64_t) { throw std::bad_alloc(); };
+    bool caughtBadAlloc = false;
+    try {
+      (void)gr::host::detail::fetchForTestWithReserver(origin + "/ok64", policyAlloc, std::stop_token{},
+                                                       failingReserver);
+    } catch (const std::bad_alloc&) {
+      caughtBadAlloc = true;
+    }
+    CHECK(caughtBadAlloc);
+  }
+
+  serverThread.request_stop();
   serverThread.join();
 }
 #endif
