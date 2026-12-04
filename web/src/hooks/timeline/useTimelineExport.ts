@@ -85,7 +85,9 @@ function downloadBlob(
   const blob =
     bytes instanceof Blob
       ? bytes
-      : new Blob([bytes as BlobPart], { type: mimeType });
+      : // SAFETY: muxer bytes sit on a plain ArrayBuffer, which `Uint8Array`
+        // widens to ArrayBufferLike under the current TS lib.
+        new Blob([bytes as BlobPart], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -309,6 +311,7 @@ export function useTimelineExport(): UseTimelineExportResult {
     ) =>
       runExport(
         async (bytes, mimeType, name, extension) => {
+          // SAFETY: the same plain-ArrayBuffer muxer bytes as `downloadBlob`.
           const file = new File([bytes as BlobPart], `${name}.${extension}`, {
             type: mimeType
           });

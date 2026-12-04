@@ -85,8 +85,8 @@ export const useCloudWindowTimelineDrafts = (): void => {
       document: () => timelineDraftDocument(state)
     });
 
-    const open = async (id: string): Promise<void> => {
-      const key = { serverKey: serverKey as string, accountId: origin.account, kind: "timeline" as const, documentId: id };
+    const open = async (id: string, serverKey: string): Promise<void> => {
+      const key = { serverKey, accountId: origin.account, kind: "timeline" as const, documentId: id };
       const loaded = await drafts.load(key);
       loading = false;
       if (!loaded || store.getState().sequenceId !== id || sequenceId !== id) {
@@ -132,7 +132,7 @@ export const useCloudWindowTimelineDrafts = (): void => {
         });
       } else if (!loading) {
         loading = true;
-        void open(sequenceId);
+        void open(sequenceId, serverKey);
       }
     };
     const timer = window.setInterval(tick, SAVER_TICK_MS);

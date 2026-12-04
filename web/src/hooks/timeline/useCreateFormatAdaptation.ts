@@ -176,6 +176,10 @@ export async function persistFormatAdaptationsDetailed(
       createdId = created.id;
       await trpcClient.timeline.update.mutate({
         id: created.id,
+        // SAFETY: the wire sequence marks `trackFolders` and the other
+        // collections optional, and the builder copies each one through
+        // unchanged. Defaulting them here would write `[]` where the
+        // source stored nothing.
         document: buildTimelineDocumentPayload({
           ...sequence,
           camera2d: state.camera2d,
