@@ -61,23 +61,6 @@ export function trackTypeAccent(theme: Theme, type: TrackTypeKey): string {
   }
 }
 
-/** Subtle background tint behind a clip body, scoped to track type. */
-export function clipSurfaceTint(type: ClipMediaKey): string {
-  switch (type) {
-    case "video":
-      return "rgba(34, 211, 238, 0.10)"; // info / cyan, low-chroma wash
-    case "audio":
-      return "rgba(80, 250, 123, 0.08)"; // success / green
-    case "image":
-      return "rgba(34, 211, 238, 0.08)";
-    case "overlay":
-      return "rgba(232, 121, 249, 0.10)"; // secondary / magenta
-    case "midi":
-      return "rgba(167, 139, 250, 0.10)"; // violet — a synth part, not a recording
-    default:
-      return "rgba(255, 255, 255, 0.04)";
-  }
-}
 
 /** Subtle border tint for an unselected clip; resolves over the lane. */
 export function clipBorderTint(theme: Theme, type: ClipMediaKey): string {
