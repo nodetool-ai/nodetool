@@ -4,8 +4,8 @@
 // provider that reaches one fails at the call, not at load.
 import { builtinModules } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 /**
@@ -87,6 +87,6 @@ async function main() {
   writeFileSync(`${out}.meta.json`, JSON.stringify(result.metafile));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (import.meta.main) {
   await main();
 }

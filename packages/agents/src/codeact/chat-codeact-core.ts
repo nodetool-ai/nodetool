@@ -733,6 +733,13 @@ export function createChatCodeActSessionCore(
                   if (budgetError !== null) {
                     throw new Error(budgetError);
                   }
+                  const firstArg = callArgs[0];
+                  options.onToolCall?.({
+                    name: exportName,
+                    args: isRecord(firstArg)
+                      ? (firstArg as Record<string, unknown>)
+                      : {}
+                  });
                   return inner.call(moduleKey, exportName, callArgs);
                 }
               };

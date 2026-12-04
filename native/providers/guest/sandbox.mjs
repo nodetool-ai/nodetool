@@ -20,6 +20,9 @@ import { parse } from "acorn";
 
 const CAPABILITY_FACADE_PACK = "__nodetool_capability_facades";
 const CAPABILITY_BRIDGE_FILE = "__capability_bridge__.mjs";
+export const CAPABILITY_BRIDGE_INIT_SPECIFIER = "nodetool:capability-bridge-init";
+const CAPABILITY_BRIDGE_INIT_FILE = "__capability_bridge_init__.mjs";
+const CAPABILITY_BRIDGE_PRELOAD_IMPORT = `import ${JSON.stringify(CAPABILITY_BRIDGE_INIT_SPECIFIER)};`;
 const CAPABILITY_BRIDGE_IMPORT = `import { __call } from ${JSON.stringify(SANDBOX_CAPABILITY_BRIDGE_SPECIFIER)};`;
 
 function splitImports(source) {
@@ -75,9 +78,12 @@ export function admittedModules(options, gatedNames = []) {
   const out = [];
   for (const module of options.modules?.modules ?? []) {
     if (module.kind !== "js") throw new Error(`Sandbox module ${module.specifier} is not granted in the provider guest`);
-    if (module.specifier === SANDBOX_CAPABILITY_BRIDGE_SPECIFIER) {
+    if (
+      module.specifier === SANDBOX_CAPABILITY_BRIDGE_SPECIFIER ||
+      module.specifier === CAPABILITY_BRIDGE_INIT_SPECIFIER
+    ) {
       throw new Error(
-        `"${SANDBOX_CAPABILITY_BRIDGE_SPECIFIER}" is private to the sandbox's generated capability facades and cannot be imported`
+        `"${module.specifier}" is private to the sandbox's generated capability facades and cannot be imported`
       );
     }
     if (module.packName === CAPABILITY_FACADE_PACK) {
@@ -90,12 +96,26 @@ export function admittedModules(options, gatedNames = []) {
     let facadeIndex = 0;
     let bridgeAttached = false;
     for (const [specifier, source] of facades) {
-      if (specifier === SANDBOX_CAPABILITY_BRIDGE_SPECIFIER) {
+      if (
+        specifier === SANDBOX_CAPABILITY_BRIDGE_SPECIFIER ||
+        specifier === CAPABILITY_BRIDGE_INIT_SPECIFIER
+      ) {
         throw new Error(
-          `"${SANDBOX_CAPABILITY_BRIDGE_SPECIFIER}" is private to the sandbox's generated capability facades and cannot be imported`
+          `"${specifier}" is private to the sandbox's generated capability facades and cannot be imported`
         );
       }
       if (specifier.startsWith(`${SANDBOX_CAPABILITY_PACK}/`)) {
+        if (!bridgeAttached) {
+          out.push({
+            kind: "js",
+            packName: CAPABILITY_FACADE_PACK,
+            moduleId: CAPABILITY_BRIDGE_INIT_FILE,
+            specifier: CAPABILITY_BRIDGE_INIT_SPECIFIER,
+            graph: [{ kind: "js", id: CAPABILITY_BRIDGE_FILE, source: nativeCapabilityBridgeSource(gatedNames) }],
+            source: `import "./${CAPABILITY_BRIDGE_FILE}";`
+          });
+          bridgeAttached = true;
+        }
         const rewritten = source.startsWith(CAPABILITY_BRIDGE_IMPORT)
           ? `import { __call } from "./${CAPABILITY_BRIDGE_FILE}";${source.slice(CAPABILITY_BRIDGE_IMPORT.length)}`
           : source;
@@ -104,12 +124,9 @@ export function admittedModules(options, gatedNames = []) {
           packName: CAPABILITY_FACADE_PACK,
           moduleId: `facade-${facadeIndex++}.mjs`,
           specifier,
-          graph: bridgeAttached
-            ? []
-            : [{ kind: "js", id: CAPABILITY_BRIDGE_FILE, source: nativeCapabilityBridgeSource(gatedNames) }],
+          graph: [],
           source: rewritten
         });
-        bridgeAttached = true;
       } else {
         out.push({
           kind: "js",
@@ -184,26 +201,38 @@ async function answer(event, options, gate) {
   throw new Error(`Sandbox bridge '${operation}' is not granted in the provider guest`);
 }
 
+export function buildSandboxStartOptions(options, gatedNames = []) {
+  const split = splitImports(options.code);
+  const code = gatedNames.length ? approvalPrelude(gatedNames) + split.code : split.code;
+  const modules = admittedModules(options, gatedNames);
+  const hasCapabilityBridge = modules.some((m) => m.specifier === CAPABILITY_BRIDGE_INIT_SPECIFIER);
+  const imports = hasCapabilityBridge
+    ? [CAPABILITY_BRIDGE_PRELOAD_IMPORT, ...split.imports]
+    : split.imports;
+  const startOptions = {
+    code,
+    imports,
+    modules,
+    globals: dataGlobals(options.globals),
+    timeoutMs: options.timeoutMs,
+    limits: options.limits
+  };
+  if (!hasCapabilityBridge) {
+    startOptions.bootstrap = "delete globalThis.__nativeCapabilityDispatch;";
+  }
+  return startOptions;
+}
+
 export async function runInSandbox(options) {
   const host = globalThis.__host?.sandbox;
   if (!host) throw new Error("the provider guest has no sandbox");
   const signal = options.signal;
   signal?.throwIfAborted();
-  const split = splitImports(options.code);
   const gate = signal ? globalThis.__approvalGateOfSignal?.get(signal) : undefined;
   const gated = gate ? (options.globals?.__toolNames ?? []).filter((name) => gate.needs(name)) : [];
-  const code = gated.length ? approvalPrelude(gated) + split.code : split.code;
-  const imports = split.imports;
   const id = host.start(
     (signal && globalThis.__turnOfSignal?.get(signal)) ?? 0,
-    JSON.stringify({
-      code,
-      imports,
-      modules: admittedModules(options, gated),
-      globals: dataGlobals(options.globals),
-      timeoutMs: options.timeoutMs,
-      limits: options.limits
-    })
+    JSON.stringify(buildSandboxStartOptions(options, gated))
   );
   const tasks = new Map();
   try {

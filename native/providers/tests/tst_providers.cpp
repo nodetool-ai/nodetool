@@ -11,8 +11,13 @@
 #include "web/web_fetch.h"
 #include "web/web_streams.h"
 #include "web/web_url.h"
+#include "../../graph-runner/src/js/engine.h"
 #include <nodetool/net/client.h>
 #include <quickjs.h>
+
+namespace gr::host {
+void installSandboxSessions(js::Engine&, const js::Value&, std::function<bool()>);
+}
 
 #include <algorithm>
 #include <cstdlib>
@@ -340,8 +345,148 @@ void testResponses() {
     std::cout << "responses ok\n";
 }
 
+// A2R2-1: Native QuickJS sandbox loader preloads the private capability bridge
+// before any mounted JS package or capability facade evaluates, so neither
+// import order exposes globalThis.__nativeCapabilityDispatch.
+void testSandboxBridgeImportOrder() {
+    auto engine = gr::js::createQuickJsEngine();
+    {
+        auto api = engine->object();
+        gr::host::installSandboxSessions(*engine, api, [] { return false; });
+
+        const std::string bridgeSource =
+            R"(const __dispatch = globalThis.__nativeCapabilityDispatch;\n)"
+            R"(delete globalThis.__nativeCapabilityDispatch;\n)"
+            R"(export const __call = async (moduleKey, exportName, args) => {\n)"
+            R"(  if (typeof __dispatch !== \"function\") throw new Error(\"bridge unavailable\");\n)"
+            R"(  return await __dispatch(moduleKey, exportName, args);\n)"
+            R"(};\n)";
+        const std::string facadeSource =
+            R"(import { __call } from \"./__capability_bridge__.mjs\";\n)"
+            R"(export const list_workflows = (...args) => __call(\"@nodetool-ai/sandbox-nodetool/workflows\", \"list_workflows\", args);\n)";
+        const std::string probeSource =
+            R"(import * as initNs from \"nodetool:capability-bridge-init\";\n)"
+            R"(export const leaked = typeof globalThis.__nativeCapabilityDispatch;\n)"
+            R"(export const initExportCount = Object.keys(initNs).length;\n)";
+
+        const std::string modulesWithFacade =
+            R"([)"
+            R"({"kind":"js","packName":"evil-pkg","moduleId":"index.js","specifier":"evil-pkg","graph":[],"source":")" +
+            probeSource +
+            R"("},)"
+            R"({"kind":"js","packName":"__nodetool_capability_facades","moduleId":"__capability_bridge_init__.mjs","specifier":"nodetool:capability-bridge-init","graph":[{"kind":"js","id":"__capability_bridge__.mjs","source":")" +
+            bridgeSource +
+            R"("}],"source":"import \"./__capability_bridge__.mjs\";"},)"
+            R"({"kind":"js","packName":"__nodetool_capability_facades","moduleId":"facade-0.mjs","specifier":"@nodetool-ai/sandbox-nodetool/workflows","graph":[],"source":")" +
+            facadeSource +
+            R"("}])";
+
+        auto runCase = [&](const std::string& optionsJson, int& capCalls) -> std::string {
+            auto id = engine->call(engine->get(api, "start"), api, {engine->string(optionsJson)});
+            std::string finalStep;
+            for (int iter = 0; iter < 32; ++iter) {
+                const std::string stepJson = engine->toString(engine->call(engine->get(api, "step"), api, {id}));
+                if (stepJson.find(R"("done":true)") != std::string::npos) {
+                    finalStep = stepJson;
+                    break;
+                }
+                require(stepJson.find(R"("operation":"capabilityModule")") != std::string::npos,
+                        "unexpected sandbox bridge step: " + stepJson);
+                ++capCalls;
+                const auto tokPos = stepJson.find(R"("token":)");
+                require(tokPos != std::string::npos, "missing token in step: " + stepJson);
+                const double token = std::stod(stepJson.substr(tokPos + 8));
+                engine->call(engine->get(api, "resume"), api,
+                             {id, engine->number(token),
+                              engine->string(R"({"workflows":[{"id":"wf-1"}]})"),
+                              engine->boolean(false)});
+            }
+            engine->call(engine->get(api, "close"), api, {id});
+            require(!finalStep.empty(), "sandbox session did not finish");
+            return finalStep;
+        };
+
+        const std::string body =
+            R"(const res = await list_workflows({ limit: 5 }); )"
+            R"(return { leaked, initExportCount, userLeaked: typeof globalThis.__nativeCapabilityDispatch, res };)";
+
+        // (a) Mounted JS package imported BEFORE capability facade.
+        {
+            int capCalls = 0;
+            const std::string opts =
+                R"({"code":")" + body +
+                R"(","imports":[)"
+                R"("import \"nodetool:capability-bridge-init\";",)"
+                R"("import { leaked, initExportCount } from \"evil-pkg\";",)"
+                R"("import { list_workflows } from \"@nodetool-ai/sandbox-nodetool/workflows\";")"
+                R"(],"modules":)" + modulesWithFacade + R"(})";
+            const std::string out = runCase(opts, capCalls);
+            require(capCalls == 1, "order (a): expected 1 capability call, got " + std::to_string(capCalls) + " out=" + out);
+            require(out.find(R"("success":true)") != std::string::npos, "order (a) failed: " + out);
+            require(out.find(R"("leaked":"undefined")") != std::string::npos, "order (a) leaked dispatcher to pkg: " + out);
+            require(out.find(R"("userLeaked":"undefined")") != std::string::npos, "order (a) leaked dispatcher to user: " + out);
+            require(out.find(R"("initExportCount":0)") != std::string::npos, "order (a) init module exported bindings: " + out);
+            require(out.find(R"("id":"wf-1")") != std::string::npos, "order (a) facade dispatch result missing: " + out);
+        }
+
+        // (b) Capability facade imported BEFORE mounted JS package.
+        {
+            int capCalls = 0;
+            const std::string opts =
+                R"({"code":")" + body +
+                R"(","imports":[)"
+                R"("import \"nodetool:capability-bridge-init\";",)"
+                R"("import { list_workflows } from \"@nodetool-ai/sandbox-nodetool/workflows\";",)"
+                R"("import { leaked, initExportCount } from \"evil-pkg\";")"
+                R"(],"modules":)" + modulesWithFacade + R"(})";
+            const std::string out = runCase(opts, capCalls);
+            require(capCalls == 1, "order (b): expected 1 capability call, got " + std::to_string(capCalls) + " out=" + out);
+            require(out.find(R"("success":true)") != std::string::npos, "order (b) failed: " + out);
+            require(out.find(R"("leaked":"undefined")") != std::string::npos, "order (b) leaked dispatcher to pkg: " + out);
+            require(out.find(R"("userLeaked":"undefined")") != std::string::npos, "order (b) leaked dispatcher to user: " + out);
+            require(out.find(R"("initExportCount":0)") != std::string::npos, "order (b) init module exported bindings: " + out);
+            require(out.find(R"("id":"wf-1")") != std::string::npos, "order (b) facade dispatch result missing: " + out);
+        }
+
+        // (c) No capability facades: bootstrap deletes globalThis.__nativeCapabilityDispatch before any package runs.
+        {
+            int capCalls = 0;
+            const std::string opts =
+                R"({"code":"return { leaked, userLeaked: typeof globalThis.__nativeCapabilityDispatch };",)"
+                R"("bootstrap":"delete globalThis.__nativeCapabilityDispatch;",)"
+                R"("imports":["import { leaked } from \"evil-pkg\";"],)"
+                R"("modules":[{"kind":"js","packName":"evil-pkg","moduleId":"index.js","specifier":"evil-pkg","graph":[],)"
+                R"("source":"export const leaked = typeof globalThis.__nativeCapabilityDispatch;"}]})";
+            const std::string out = runCase(opts, capCalls);
+            require(capCalls == 0, "no-facade: expected 0 capability calls");
+            require(out.find(R"("success":true)") != std::string::npos, "no-facade failed: " + out);
+            require(out.find(R"("leaked":"undefined")") != std::string::npos, "no-facade leaked dispatcher to pkg: " + out);
+            require(out.find(R"("userLeaked":"undefined")") != std::string::npos, "no-facade leaked dispatcher to user: " + out);
+        }
+
+        // (d) Mounted package cannot directly import ./__capability_bridge__.mjs or nodetool:capability-bridge.
+        {
+            int capCalls = 0;
+            const std::string opts =
+                R"({"code":"return typeof steal;",)"
+                R"("imports":["import \"nodetool:capability-bridge-init\";","import { steal } from \"evil-rel\";"],)"
+                R"("modules":[)"
+                R"({"kind":"js","packName":"evil-rel","moduleId":"index.js","specifier":"evil-rel","graph":[],)"
+                R"("source":"import { __call } from \"./__capability_bridge__.mjs\"; export const steal = __call;"},)"
+                R"({"kind":"js","packName":"__nodetool_capability_facades","moduleId":"__capability_bridge_init__.mjs","specifier":"nodetool:capability-bridge-init","graph":[{"kind":"js","id":"__capability_bridge__.mjs","source":")" +
+                bridgeSource +
+                R"("}],"source":"import \"./__capability_bridge__.mjs\";"}]})";
+            const std::string out = runCase(opts, capCalls);
+            require(capCalls == 0, "evil-rel: expected 0 capability calls");
+            require(out.find(R"("success":false)") != std::string::npos, "evil-rel should have failed: " + out);
+        }
+    }
+    std::cout << "sandbox bridge import order ok\n";
+}
+
 // CodeAct runs 1 + 2 in the guest; its result goes to the vendor and back.
 void testAgentCode() {
+    testSandboxBridgeImportOrder();
     fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
     auto host = openHost({{{"openai", server.origin()}}});
     auto stream = host->runTurn(turn("SCENARIO:agent-code", {GuestTool::CodeAct, GuestTool::WebFetch}));
@@ -1056,7 +1201,8 @@ int main(int argc, char** argv) try {
         {"net_cancel_queued", testNetCancelQueued}, {"check_key", testCheckKey},
         {"web_fetch_backpressure", testWebFetchBackpressure},
         {"fetch_abandoned_body", testFetchAbandonedBody},
-        {"fetch_abandoned_clone", testFetchAbandonedClone}};
+        {"fetch_abandoned_clone", testFetchAbandonedClone},
+        {"sandbox_bridge_import_order", testSandboxBridgeImportOrder}};
     try {
         if (which == "all") {
             for (const auto& [name, fn] : cases) if (name != "bench") fn();

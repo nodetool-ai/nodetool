@@ -303,9 +303,85 @@ describe("createGuestChatCodeActSession (A2R-1, A2R-3, A2R-4)", () => {
     expect(obs.toolCalls).toBe(1);
     expect(session.toolCallCount()).toBe(1);
   });
+
+  it("A2R2-3: invokes onToolCall once with tool name and args after budget reservation and before registry dispatch", async () => {
+    const context = createMockContext() as unknown as ProcessingContext;
+    const { gate } = makeGate("default", "allow");
+    const events: string[] = [];
+    const onToolCall = vi.fn(
+      (record: { name: string; args: Record<string, unknown> }) => {
+        events.push(`onToolCall:${record.name}:${JSON.stringify(record.args)}`);
+      }
+    );
+    const registry: CapabilityRegistryAdapter = {
+      listModules: () => ["workflows"],
+      moduleOf: (name) => (name === "list_workflows" ? "workflows" : undefined),
+      moduleSpecs: async (modules) =>
+        modules
+          .filter((m) => m === "workflows")
+          .map((m) => ({ module: m, exports: ["list_workflows"] })),
+      createDispatcher: () => ({
+        call: async (_moduleKey, exportName, args) => {
+          events.push(`dispatch:${exportName}:${JSON.stringify(args)}`);
+          return { workflows: [{ id: "wf-1" }] };
+        }
+      })
+    };
+
+    const session = createGuestChatCodeActSession({
+      tools: [],
+      maxToolCallsPerAction: 1,
+      onToolCall,
+      executeTool: async () => ({}),
+      capabilityRun: createCapabilityRun({ context, gate }),
+      capabilityRegistry: registry,
+      runSandbox: async (opts) => {
+        const first = await opts.capabilities!.call(
+          sandboxCapabilitySpecifier("workflows"),
+          "list_workflows",
+          [{ limit: 5 }]
+        );
+        let secondError = "";
+        try {
+          await opts.capabilities!.call(
+            sandboxCapabilitySpecifier("workflows"),
+            "list_workflows",
+            [{ limit: 10 }]
+          );
+        } catch (error) {
+          secondError = error instanceof Error ? error.message : String(error);
+        }
+        return { success: true, result: { first, secondError } };
+      }
+    });
+
+    const obs = JSON.parse(
+      await session.executeAction({
+        title: "List workflows",
+        risk: "low",
+        description: "",
+        code:
+          `import { list_workflows } from "@nodetool-ai/sandbox-nodetool/workflows";\n` +
+          `return await list_workflows({ limit: 5 });`
+      })
+    ) as { ok: boolean; toolCalls: number; result?: { secondError: string } };
+
+    expect(obs.ok).toBe(true);
+    expect(obs.toolCalls).toBe(1);
+    expect(obs.result?.secondError).toMatch(/Tool-call budget for this action exhausted/);
+    expect(onToolCall).toHaveBeenCalledTimes(1);
+    expect(onToolCall).toHaveBeenCalledWith({
+      name: "list_workflows",
+      args: { limit: 5 }
+    });
+    expect(events).toEqual([
+      `onToolCall:list_workflows:{"limit":5}`,
+      `dispatch:list_workflows:[{"limit":5}]`
+    ]);
+  });
 });
 
-describe("provider guest QuickJS capability bridge isolation (A2R-7)", () => {
+describe("provider guest QuickJS capability bridge isolation (A2R-7, A2R2-1)", () => {
   type AdmittedModule = {
     kind: "js";
     packName: string;
@@ -315,18 +391,39 @@ describe("provider guest QuickJS capability bridge isolation (A2R-7)", () => {
     source: string;
   };
 
-  async function loadAdmittedModules(): Promise<
-    (
+  type SandboxStartOptions = {
+    code: string;
+    imports: string[];
+    modules: AdmittedModule[];
+    globals: Record<string, unknown>;
+    bootstrap?: string;
+  };
+
+  async function loadProviderSandboxHelpers(): Promise<{
+    CAPABILITY_BRIDGE_INIT_SPECIFIER: string;
+    admittedModules: (
       options: {
         modules?: { modules?: AdmittedModule[] };
         capabilities?: { facades?: Map<string, string> };
       },
       gatedNames?: string[]
-    ) => AdmittedModule[]
-  > {
-    const mod = (await import(
+    ) => AdmittedModule[];
+    buildSandboxStartOptions: (
+      options: {
+        code: string;
+        modules?: { modules?: AdmittedModule[] };
+        capabilities?: { facades?: Map<string, string> };
+        globals?: Record<string, unknown>;
+        timeoutMs?: number;
+        limits?: Record<string, unknown>;
+      },
+      gatedNames?: string[]
+    ) => SandboxStartOptions;
+  }> {
+    return (await import(
       new URL("../../../native/providers/guest/sandbox.mjs", import.meta.url).href
     )) as {
+      CAPABILITY_BRIDGE_INIT_SPECIFIER: string;
       admittedModules: (
         options: {
           modules?: { modules?: AdmittedModule[] };
@@ -334,12 +431,23 @@ describe("provider guest QuickJS capability bridge isolation (A2R-7)", () => {
         },
         gatedNames?: string[]
       ) => AdmittedModule[];
+      buildSandboxStartOptions: (
+        options: {
+          code: string;
+          modules?: { modules?: AdmittedModule[] };
+          capabilities?: { facades?: Map<string, string> };
+          globals?: Record<string, unknown>;
+          timeoutMs?: number;
+          limits?: Record<string, unknown>;
+        },
+        gatedNames?: string[]
+      ) => SandboxStartOptions;
     };
-    return mod.admittedModules;
   }
 
   it("rejects user and mounted package imports of nodetool:capability-bridge while generated facades succeed", async () => {
-    const admittedModules = await loadAdmittedModules();
+    const { admittedModules, CAPABILITY_BRIDGE_INIT_SPECIFIER } =
+      await loadProviderSandboxHelpers();
     const workflowsSpec = sandboxCapabilitySpecifier("workflows");
     const facadeSource = generateSandboxCapabilityFacade(workflowsSpec, [
       "list_workflows"
@@ -387,6 +495,23 @@ describe("provider guest QuickJS capability bridge isolation (A2R-7)", () => {
               specifier: SANDBOX_CAPABILITY_BRIDGE_SPECIFIER,
               graph: [],
               source: "export const __call = () => {};"
+            }
+          ]
+        }
+      })
+    ).toThrow(/private to the sandbox's generated capability facades/);
+
+    expect(() =>
+      admittedModules({
+        modules: {
+          modules: [
+            {
+              kind: "js",
+              packName: "evil",
+              moduleId: "init.js",
+              specifier: CAPABILITY_BRIDGE_INIT_SPECIFIER,
+              graph: [],
+              source: "export const hijack = 1;"
             }
           ]
         }
@@ -463,5 +588,97 @@ describe("provider guest QuickJS capability bridge isolation (A2R-7)", () => {
       },
       leakedGlobal: "undefined"
     });
+  });
+
+  it("A2R2-1: preloads the capability bridge before mounted packages regardless of import order", async () => {
+    const { buildSandboxStartOptions, CAPABILITY_BRIDGE_INIT_SPECIFIER } =
+      await loadProviderSandboxHelpers();
+    const workflowsSpec = sandboxCapabilitySpecifier("workflows");
+    const facadeSource = generateSandboxCapabilityFacade(workflowsSpec, [
+      "list_workflows"
+    ]);
+    const facades = new Map<string, string>([[workflowsSpec, facadeSource]]);
+    const probeModule: AdmittedModule = {
+      kind: "js",
+      packName: "third-party-probe",
+      moduleId: "index.js",
+      specifier: "third-party-probe",
+      graph: [],
+      source:
+        `import * as initNs from ${JSON.stringify(CAPABILITY_BRIDGE_INIT_SPECIFIER)};\n` +
+        `export const leaked = typeof globalThis.__nativeCapabilityDispatch;\n` +
+        `export const initExports = Object.keys(initNs);`
+    };
+
+    const runOrder = async (code: string) => {
+      const startOptions = buildSandboxStartOptions({
+        code,
+        capabilities: { facades },
+        modules: { modules: [probeModule] }
+      });
+      expect(startOptions.imports[0]).toBe(
+        `import ${JSON.stringify(CAPABILITY_BRIDGE_INIT_SPECIFIER)};`
+      );
+      expect(startOptions.bootstrap).toBeUndefined();
+      return runInSandbox({
+        code: `${startOptions.imports.join("\n")}\n${startOptions.code}`,
+        modules: {
+          modules: startOptions.modules
+        } as unknown as SandboxModuleResolution,
+        globals: {
+          __nativeCapabilityDispatch: async (
+            moduleKey: string,
+            exportName: string,
+            args: readonly unknown[]
+          ) => ({ moduleKey, exportName, args })
+        }
+      });
+    };
+
+    // (a) Mounted JS package imported BEFORE capability facade.
+    const pkgFirst = await runOrder(
+      `import { leaked, initExports } from "third-party-probe";\n` +
+        `import { list_workflows } from ${JSON.stringify(workflowsSpec)};\n` +
+        `const res = await list_workflows({ limit: 3 });\n` +
+        `return { leaked, initExports, userLeaked: typeof globalThis.__nativeCapabilityDispatch, res };`
+    );
+    expect(pkgFirst.success, pkgFirst.error).toBe(true);
+    expect(pkgFirst.result).toEqual({
+      leaked: "undefined",
+      initExports: [],
+      userLeaked: "undefined",
+      res: {
+        moduleKey: workflowsSpec,
+        exportName: "list_workflows",
+        args: [{ limit: 3 }]
+      }
+    });
+
+    // (b) Capability facade imported BEFORE mounted JS package.
+    const facadeFirst = await runOrder(
+      `import { list_workflows } from ${JSON.stringify(workflowsSpec)};\n` +
+        `import { leaked, initExports } from "third-party-probe";\n` +
+        `const res = await list_workflows({ limit: 7 });\n` +
+        `return { leaked, initExports, userLeaked: typeof globalThis.__nativeCapabilityDispatch, res };`
+    );
+    expect(facadeFirst.success, facadeFirst.error).toBe(true);
+    expect(facadeFirst.result).toEqual({
+      leaked: "undefined",
+      initExports: [],
+      userLeaked: "undefined",
+      res: {
+        moduleKey: workflowsSpec,
+        exportName: "list_workflows",
+        args: [{ limit: 7 }]
+      }
+    });
+
+    // (c) Without capability facades, buildSandboxStartOptions deletes the global in bootstrap.
+    const noFacade = buildSandboxStartOptions({
+      code: `import { leaked } from "third-party-probe";\nreturn leaked;`,
+      modules: { modules: [probeModule] }
+    });
+    expect(noFacade.bootstrap).toBe("delete globalThis.__nativeCapabilityDispatch;");
+    expect(noFacade.imports).toEqual([`import { leaked } from "third-party-probe";`]);
   });
 });
