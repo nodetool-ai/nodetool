@@ -167,7 +167,7 @@ export const PATH_CHECKS = [
     steps: [{ label: "code-health dashboard", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/code-health.test.mjs"] }]
   },
   {
-    path: /^scripts\/(?:code-health-native\.mjs|native-complexity\.mjs|code-health\/native-dashboard\.html|__tests__\/(?:code-health-native|native-complexity)\.test\.mjs)$/,
+    path: /^scripts\/(?:code-health-native\.mjs|native-complexity\.mjs|code-health\.mjs|crap-score\.mjs|test-affected-native\.mjs|code-health\/native-dashboard\.html|__tests__\/(?:code-health-native|native-complexity)\.test\.mjs)$/,
     steps: [
       {
         label: "native code-health dashboard",

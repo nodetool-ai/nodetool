@@ -182,8 +182,9 @@ td.name .sublbl { display: block; color: var(--text-3); font-size: 11.5px; font-
 .muted { color: var(--text-3); }
 .status { font-size: 12px; font-weight: 600; }
 .status.pass { color: var(--good); }
+.status.partial { color: var(--warn); }
 .status.fail, .status.timeout, .status.error { color: var(--critical); }
-.status.no-tests, .status.not-run, .status.covered-by-parent { color: var(--text-3); font-weight: 500; }
+.status.no-tests, .status.not-run, .status.skipped, .status.covered-by-parent { color: var(--text-3); font-weight: 500; }
 tr.detail td { padding: 0; text-align: left; white-space: normal; background: var(--surface-2); }
 .detail-inner { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 14px 18px 18px; }
 .detail-inner h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -243,13 +244,28 @@ const PAYLOAD = /*__CODE_HEALTH_DATA__*/null;
   const { data, history } = PAYLOAD;
   const T = data.totals;
   const prev = history.length > 1 ? history[history.length - 2] : null;
-  const repoUrl = "https://github.com/" + data.repository;
-  const srcUrl = (file, line) => repoUrl + "/blob/" + data.commit + "/" + file + (line ? "#L" + line : "");
+  const encodePath = (p) => String(p || "").split("/").map(encodeURIComponent).join("/");
+  const repoPath = String(data.repository || "").split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  const repoUrl = "https://github.com/" + repoPath;
+  const commitUrl = () => repoUrl + "/commit/" + encodeURIComponent(String(data.commit || ""));
+  const srcUrl = (file, line) =>
+    repoUrl + "/blob/" + encodeURIComponent(String(data.commit || "")) + "/" + encodePath(file) +
+    (line ? "#L" + encodeURIComponent(String(line)) : "");
+  const safeHttpUrl = (raw) => {
+    if (!raw) return null;
+    try {
+      const parsed = new URL(String(raw));
+      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : null;
+    } catch (e) {
+      return null;
+    }
+  };
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const num = (n) => (n === null || n === undefined ? "–" : Number(n).toLocaleString("en-US"));
   const pct = (n) => (n === null || n === undefined ? "–" : n.toFixed(1) + "%");
   const gradeColor = { A: "var(--good)", B: "var(--accent)", C: "var(--warn)", D: "var(--serious)", F: "var(--critical)" };
+  const safeGrade = (g) => (Object.prototype.hasOwnProperty.call(gradeColor, g) ? g : "F");
   const covColor = (v) => (v === null ? "var(--text-3)" : v >= 80 ? "var(--good)" : v >= 60 ? "var(--accent)" : v >= 40 ? "var(--warn)" : "var(--critical)");
   const svgNS = "http://www.w3.org/2000/svg";
 
@@ -272,20 +288,62 @@ const PAYLOAD = /*__CODE_HEALTH_DATA__*/null;
   // ---------------------------------------------------------------- header
   const when = new Date(data.generatedAt);
   const short = (data.commit || "").slice(0, 7);
-  app.insertAdjacentHTML("beforeend",
-    '<header class="top"><div>' +
-      '<div class="eyebrow">native/*</div>' +
-      "<h1>NodeTool native code health</h1>" +
-      '<div class="meta">' +
-        "<span>" + num(T.packages) + " packages · " + num(T.sloc) + " lines · " + num(T.functions) + " functions</span>" +
-        '<span>Commit <a class="mono" href="' + repoUrl + "/commit/" + esc(data.commit) + '">' + esc(short) + "</a></span>" +
-        '<span title="' + esc(data.generatedAt) + '">Measured ' + esc(when.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })) + "</span>" +
-        (data.runUrl ? '<span><a href="' + esc(data.runUrl) + '">Workflow run</a></span>' : "") +
-        '<span><a href="data.json">data.json</a></span>' +
-      "</div>" +
-    '</div><button class="theme-toggle" id="theme" type="button">Toggle theme</button></header>');
+  const header = document.createElement("header");
+  header.className = "top";
+  const headerLeft = document.createElement("div");
+  const eyebrow = document.createElement("div");
+  eyebrow.className = "eyebrow";
+  eyebrow.textContent = "native/*";
+  const h1 = document.createElement("h1");
+  h1.textContent = "NodeTool native code health";
+  const meta = document.createElement("div");
+  meta.className = "meta";
 
-  document.getElementById("theme").addEventListener("click", () => {
+  const countsSpan = document.createElement("span");
+  countsSpan.textContent = num(T.packages) + " packages · " + num(T.sloc) + " lines · " + num(T.functions) + " functions";
+  meta.appendChild(countsSpan);
+
+  const commitSpan = document.createElement("span");
+  commitSpan.append("Commit ");
+  const commitLink = document.createElement("a");
+  commitLink.className = "mono";
+  commitLink.href = commitUrl();
+  commitLink.textContent = short;
+  commitSpan.appendChild(commitLink);
+  meta.appendChild(commitSpan);
+
+  const measuredSpan = document.createElement("span");
+  measuredSpan.title = String(data.generatedAt || "");
+  measuredSpan.textContent = "Measured " + when.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  meta.appendChild(measuredSpan);
+
+  const validRunUrl = safeHttpUrl(data.runUrl);
+  if (validRunUrl) {
+    const runSpan = document.createElement("span");
+    const runLink = document.createElement("a");
+    runLink.href = validRunUrl;
+    runLink.textContent = "Workflow run";
+    runSpan.appendChild(runLink);
+    meta.appendChild(runSpan);
+  }
+
+  const dataSpan = document.createElement("span");
+  const dataLink = document.createElement("a");
+  dataLink.href = "data.json";
+  dataLink.textContent = "data.json";
+  dataSpan.appendChild(dataLink);
+  meta.appendChild(dataSpan);
+
+  headerLeft.append(eyebrow, h1, meta);
+  const themeBtn = document.createElement("button");
+  themeBtn.className = "theme-toggle";
+  themeBtn.id = "theme";
+  themeBtn.type = "button";
+  themeBtn.textContent = "Toggle theme";
+  header.append(headerLeft, themeBtn);
+  app.appendChild(header);
+
+  themeBtn.addEventListener("click", () => {
     const root = document.documentElement;
     const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
     root.dataset.theme = dark ? "light" : "dark";
@@ -397,14 +455,15 @@ const PAYLOAD = /*__CODE_HEALTH_DATA__*/null;
     c.setAttribute("cx", sx(p.coverage.lines ?? 0));
     c.setAttribute("cy", sy(100 - p.complexity.simpleShare));
     c.setAttribute("r", rr(p.sloc));
-    c.setAttribute("fill", gradeColor[p.grade]);
+    const g = safeGrade(p.grade);
+    c.setAttribute("fill", gradeColor[g]);
     c.setAttribute("fill-opacity", "0.78");
     c.dataset.pkg = p.name;
     c.addEventListener("mousemove", (e) => showTip(e,
-      "<b>" + esc(p.name) + ' <span class="badge g-' + p.grade + '">' + p.grade + "</span></b>" +
+      "<b>" + esc(p.name) + ' <span class="badge g-' + g + '">' + g + "</span></b>" +
       kv("Line coverage", p.coverage.lines === null ? "no tests" : pct(p.coverage.lines)) +
       kv("CC > " + data.thresholds.complex, num(p.complexity.complex) + " (" + (100 - p.complexity.simpleShare).toFixed(1) + "%)") +
-      kv("CRAP > " + data.thresholds.crap, num(p.crap.over)) + kv("Lines", num(p.sloc))));
+      kv("CRAP > " + data.thresholds.crap, p.coverage.lines === null ? "–" : num(p.crap.over)) + kv("Lines", num(p.sloc))));
     c.addEventListener("mouseleave", hideTip);
     c.addEventListener("click", () => focusRow(p.name));
     dots.appendChild(c);
@@ -448,7 +507,7 @@ const PAYLOAD = /*__CODE_HEALTH_DATA__*/null;
     { key: "complex", label: "CC > " + data.thresholds.complex, get: (p) => p.complexity.complex },
     { key: "lines", label: "Line cov", get: (p) => (p.coverage.lines === null ? -1 : p.coverage.lines) },
     { key: "branches", label: "Branch cov", get: (p) => (p.coverage.branches === null ? -1 : p.coverage.branches) },
-    { key: "crap", label: "CRAP > " + data.thresholds.crap, get: (p) => p.crap.over },
+    { key: "crap", label: "CRAP > " + data.thresholds.crap, get: (p) => (p.coverage.lines === null ? -1 : p.crap.over) },
     { key: "rules", label: "Rules", get: (p) => p.rules.total },
     { key: "tests", label: "Tests", get: (p) => p.tests.status }
   ];
@@ -457,7 +516,7 @@ const PAYLOAD = /*__CODE_HEALTH_DATA__*/null;
     { key: "low", label: "Grade D or F", test: (p) => p.grade === "D" || p.grade === "F" },
     { key: "failing", label: "Failing / unbuilt", test: (p) => p.tests.status === "fail" || p.tests.status === "timeout" || p.tests.status === "error" },
     { key: "untested", label: "No coverage", test: (p) => p.coverage.lines === null },
-    { key: "crap", label: "CRAP > " + data.thresholds.crap, test: (p) => p.crap.over > 0 }
+    { key: "crap", label: "CRAP > " + data.thresholds.crap, test: (p) => p.coverage.lines !== null && p.crap.over > 0 }
   ];
   let sortKey = "grade", sortDir = 1, filterKey = "all", query = "";
   const open = new Set();
@@ -477,43 +536,239 @@ const PAYLOAD = /*__CODE_HEALTH_DATA__*/null;
     if (v === null) return '<span class="muted">–</span>';
     return '<span class="covcell"><span>' + v.toFixed(1) + '%</span><span class="covbar"><b style="width:' + v + "%;background:" + covColor(v) + '"></b></span></span>';
   }
+  const VALID_STATUS_CLASSES = new Set([
+    "pass",
+    "fail",
+    "partial",
+    "timeout",
+    "error",
+    "no-tests",
+    "not-run",
+    "skipped",
+    "covered-by-parent"
+  ]);
+  const safeStatusClass = (s) => (VALID_STATUS_CLASSES.has(s) ? s : "error");
   const statusLabel = {
     pass: "Pass",
     fail: "Fail",
+    partial: "Partial",
     timeout: "Timeout",
     error: "Error",
     "no-tests": "No suite",
     "not-run": "Not run",
+    skipped: "Skipped",
     "covered-by-parent": "Via parent"
   };
 
-  function fnList(items, value) {
-    if (!items.length) return '<li><span class="muted">None</span></li>';
-    return items.map((f) => '<li><a class="mono" href="' + srcUrl(f.file, f.line) + '" title="' + esc(f.file + ":" + f.line) + '">' + esc(f.name) + '</a><span class="v">' + value(f) + "</span></li>").join("");
+  function buildFnList(items, value) {
+    const ol = document.createElement("ol");
+    if (!items.length) {
+      const li = document.createElement("li");
+      const empty = document.createElement("span");
+      empty.className = "muted";
+      empty.textContent = "None";
+      li.appendChild(empty);
+      ol.appendChild(li);
+      return ol;
+    }
+    for (const f of items) {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.className = "mono";
+      a.href = srcUrl(f.file, f.line);
+      a.title = f.file + ":" + f.line;
+      a.textContent = f.name;
+      const v = document.createElement("span");
+      v.className = "v";
+      v.textContent = value(f);
+      li.append(a, v);
+      ol.appendChild(li);
+    }
+    return ol;
   }
 
-  function detailRow(p) {
+  function buildDetailRow(p) {
     const ruleItems = Object.entries(p.rules.byRule || {}).sort((a, b) => b[1] - a[1]);
     const trend = pkgHistory(p.name, "score");
     const testCounts = p.tests.total ? " (" + p.tests.passed + "/" + p.tests.total + ")" : "";
-    return '<tr class="detail"><td colspan="' + columns.length + '"><div class="detail-inner">' +
-      '<div><h3>Overview</h3><div class="facts">' +
-        '<span>Path</span><span class="mono">native/' + esc(p.name) + "</span>" +
-        "<span>Source files</span><span>" + num(p.files) + "</span>" +
-        "<span>Health score</span><span>" + p.score + " / 100</span>" +
-        "<span>Simple functions</span><span>" + p.complexity.simpleShare.toFixed(1) + "%</span>" +
-        "<span>Functions</span><span>" + num(p.functions) + "</span>" +
-        "<span>CC, 90th percentile / max</span><span>" + p.complexity.p90 + " / " + p.complexity.max + "</span>" +
-        "<span>Lines hit</span><span>" + num(p.coverage.linesHit) + " / " + num(p.coverage.linesFound) + "</span>" +
-        "<span>Branches hit</span><span>" + num(p.coverage.branchesHit) + " / " + num(p.coverage.branchesFound) + "</span>" +
-        "<span>Test run</span><span>" + esc(statusLabel[p.tests.status] || p.tests.status) + esc(testCounts) + (p.tests.durationMs ? " · " + Math.round(p.tests.durationMs / 1000) + "s" : "") + "</span>" +
-      "</div>" +
-      (p.tests.error ? '<div class="errnote">' + esc(p.tests.error) + "</div>" : "") +
-      '<h3 style="margin-top:14px">Score trend</h3>' + sparkline(trend, (v) => String(v)) +
-      '<h3 style="margin-top:14px">Native rule markers</h3><ul>' + (ruleItems.length ? ruleItems.map((r) => '<li><span class="mono">' + esc(r[0]) + '</span><span class="v">' + num(r[1]) + "</span></li>").join("") : '<li><span class="muted">None</span></li>') + "</ul></div>" +
-      "<div><h3>Worst CRAP scores</h3><ol>" + fnList(p.crap.worst, (f) => f.crap.toFixed(0) + " · CC " + f.complexity + " · " + (f.coverage === null ? "untested" : f.coverage.toFixed(0) + "%")) + "</ol></div>" +
-      "<div><h3>Most complex functions</h3><ol>" + fnList(p.mostComplex, (f) => "CC " + f.complexity) + "</ol></div>" +
-      "</div></td></tr>";
+    const tr = document.createElement("tr");
+    tr.className = "detail";
+    const td = document.createElement("td");
+    td.colSpan = columns.length;
+    const inner = document.createElement("div");
+    inner.className = "detail-inner";
+
+    const overview = document.createElement("div");
+    const hOverview = document.createElement("h3");
+    hOverview.textContent = "Overview";
+    const facts = document.createElement("div");
+    facts.className = "facts";
+    const addFact = (label, val, mono) => {
+      const k = document.createElement("span");
+      k.textContent = label;
+      const v = document.createElement("span");
+      if (mono) v.className = "mono";
+      v.textContent = val;
+      facts.append(k, v);
+    };
+    addFact("Path", "native/" + p.name, true);
+    addFact("Source files", num(p.files));
+    addFact("Health score", p.score + " / 100");
+    addFact("Simple functions", p.complexity.simpleShare.toFixed(1) + "%");
+    addFact("Functions", num(p.functions));
+    addFact("CC, 90th percentile / max", p.complexity.p90 + " / " + p.complexity.max);
+    addFact("Lines hit", num(p.coverage.linesHit) + " / " + num(p.coverage.linesFound));
+    addFact("Branches hit", num(p.coverage.branchesHit) + " / " + num(p.coverage.branchesFound));
+    addFact(
+      "Test run",
+      (statusLabel[p.tests.status] || p.tests.status) +
+        testCounts +
+        (p.tests.durationMs ? " · " + Math.round(p.tests.durationMs / 1000) + "s" : "")
+    );
+    overview.append(hOverview, facts);
+
+    if (p.tests.error) {
+      const errNote = document.createElement("div");
+      errNote.className = "errnote";
+      errNote.textContent = p.tests.error;
+      overview.appendChild(errNote);
+    }
+
+    const hTrend = document.createElement("h3");
+    hTrend.style.marginTop = "14px";
+    hTrend.textContent = "Score trend";
+    overview.appendChild(hTrend);
+    overview.insertAdjacentHTML("beforeend", sparkline(trend, (v) => String(v)));
+
+    const hRules = document.createElement("h3");
+    hRules.style.marginTop = "14px";
+    hRules.textContent = "Native rule markers";
+    const rulesUl = document.createElement("ul");
+    if (ruleItems.length) {
+      for (const r of ruleItems) {
+        const li = document.createElement("li");
+        const k = document.createElement("span");
+        k.className = "mono";
+        k.textContent = r[0];
+        const v = document.createElement("span");
+        v.className = "v";
+        v.textContent = num(r[1]);
+        li.append(k, v);
+        rulesUl.appendChild(li);
+      }
+    } else {
+      const li = document.createElement("li");
+      const empty = document.createElement("span");
+      empty.className = "muted";
+      empty.textContent = "None";
+      li.appendChild(empty);
+      rulesUl.appendChild(li);
+    }
+    overview.append(hRules, rulesUl);
+
+    const worstCol = document.createElement("div");
+    const hWorst = document.createElement("h3");
+    hWorst.textContent = "Worst CRAP scores";
+    worstCol.append(
+      hWorst,
+      buildFnList(
+        p.crap.worst,
+        (f) => f.crap.toFixed(0) + " · CC " + f.complexity + " · " + (f.coverage === null ? "untested" : f.coverage.toFixed(0) + "%")
+      )
+    );
+
+    const complexCol = document.createElement("div");
+    const hComplex = document.createElement("h3");
+    hComplex.textContent = "Most complex functions";
+    complexCol.append(hComplex, buildFnList(p.mostComplex, (f) => "CC " + f.complexity));
+
+    inner.append(overview, worstCol, complexCol);
+    td.appendChild(inner);
+    tr.appendChild(td);
+    return tr;
+  }
+
+  function buildPkgRow(p) {
+    const isOpen = open.has(p.name);
+    const tr = document.createElement("tr");
+    tr.className = "pkg" + (isOpen ? " open" : "");
+    tr.dataset.pkg = p.name;
+    tr.tabIndex = 0;
+    tr.setAttribute("aria-expanded", String(isOpen));
+
+    const tdName = document.createElement("td");
+    tdName.className = "name";
+    tdName.textContent = p.name;
+    if (p.tests.parent) {
+      const sub = document.createElement("span");
+      sub.className = "sublbl";
+      sub.textContent = "built via native/" + p.tests.parent;
+      tdName.appendChild(sub);
+    }
+
+    const g = safeGrade(p.grade);
+    const tdGrade = document.createElement("td");
+    const badge = document.createElement("span");
+    badge.className = "badge g-" + g;
+    badge.title = "Score " + p.score;
+    badge.textContent = g;
+    tdGrade.appendChild(badge);
+
+    const tdSloc = document.createElement("td");
+    tdSloc.textContent = num(p.sloc);
+
+    const tdMean = document.createElement("td");
+    tdMean.textContent = p.complexity.mean.toFixed(1);
+
+    const tdComplex = document.createElement("td");
+    if (p.complexity.complex) {
+      tdComplex.textContent = num(p.complexity.complex);
+    } else {
+      const m = document.createElement("span");
+      m.className = "muted";
+      m.textContent = "0";
+      tdComplex.appendChild(m);
+    }
+
+    const tdLines = document.createElement("td");
+    tdLines.innerHTML = covCell(p.coverage.lines);
+
+    const tdBranches = document.createElement("td");
+    tdBranches.innerHTML = covCell(p.coverage.branches);
+
+    const tdCrap = document.createElement("td");
+    if (p.coverage.lines === null) {
+      const m = document.createElement("span");
+      m.className = "muted";
+      m.textContent = "–";
+      tdCrap.appendChild(m);
+    } else if (p.crap.over) {
+      tdCrap.textContent = num(p.crap.over);
+    } else {
+      const m = document.createElement("span");
+      m.className = "muted";
+      m.textContent = "0";
+      tdCrap.appendChild(m);
+    }
+
+    const tdRules = document.createElement("td");
+    if (p.rules.total) {
+      tdRules.textContent = num(p.rules.total);
+    } else {
+      const m = document.createElement("span");
+      m.className = "muted";
+      m.textContent = "0";
+      tdRules.appendChild(m);
+    }
+
+    const tdStatus = document.createElement("td");
+    const st = document.createElement("span");
+    st.className = "status " + safeStatusClass(p.tests.status);
+    st.textContent = statusLabel[p.tests.status] || p.tests.status;
+    tdStatus.appendChild(st);
+
+    tr.append(tdName, tdGrade, tdSloc, tdMean, tdComplex, tdLines, tdBranches, tdCrap, tdRules, tdStatus);
+    return tr;
   }
 
   function render() {
@@ -531,21 +786,23 @@ const PAYLOAD = /*__CODE_HEALTH_DATA__*/null;
       th.setAttribute("aria-sort", th.dataset.k === sortKey ? (sortDir === 1 ? "ascending" : "descending") : "none");
     });
     if (!rows.length) {
-      tbody.innerHTML = '<tr class="empty-row"><td colspan="' + columns.length + '">No native packages match.</td></tr>';
+      const emptyTr = document.createElement("tr");
+      emptyTr.className = "empty-row";
+      const emptyTd = document.createElement("td");
+      emptyTd.colSpan = columns.length;
+      emptyTd.textContent = "No native packages match.";
+      emptyTr.appendChild(emptyTd);
+      tbody.replaceChildren(emptyTr);
       return;
     }
-    tbody.innerHTML = rows.map((p) =>
-      '<tr class="pkg' + (open.has(p.name) ? " open" : "") + '" data-pkg="' + esc(p.name) + '" tabindex="0" aria-expanded="' + open.has(p.name) + '">' +
-        '<td class="name">' + esc(p.name) + (p.tests.parent ? '<span class="sublbl">built via native/' + esc(p.tests.parent) + "</span>" : "") + "</td>" +
-        '<td><span class="badge g-' + p.grade + '" title="Score ' + p.score + '">' + p.grade + "</span></td>" +
-        "<td>" + num(p.sloc) + "</td>" +
-        "<td>" + p.complexity.mean.toFixed(1) + "</td>" +
-        "<td>" + (p.complexity.complex ? num(p.complexity.complex) : '<span class="muted">0</span>') + "</td>" +
-        "<td>" + covCell(p.coverage.lines) + "</td><td>" + covCell(p.coverage.branches) + "</td>" +
-        "<td>" + (p.crap.over ? num(p.crap.over) : '<span class="muted">0</span>') + "</td>" +
-        "<td>" + (p.rules.total ? num(p.rules.total) : '<span class="muted">0</span>') + "</td>" +
-        '<td><span class="status ' + p.tests.status + '">' + esc(statusLabel[p.tests.status] || p.tests.status) + "</span></td>" +
-      "</tr>" + (open.has(p.name) ? detailRow(p) : "")).join("");
+    const frag = document.createDocumentFragment();
+    for (const p of rows) {
+      frag.appendChild(buildPkgRow(p));
+      if (open.has(p.name)) {
+        frag.appendChild(buildDetailRow(p));
+      }
+    }
+    tbody.replaceChildren(frag);
   }
 
   function focusRow(name) {

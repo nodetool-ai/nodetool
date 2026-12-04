@@ -34,6 +34,10 @@ describe("isNativeSourceFile", () => {
     expect(isNativeSourceFile("native/net/_deps/json/json.hpp")).toBe(false);
     expect(isNativeSourceFile("native/realtime/src/dsp_tests.cpp")).toBe(false);
     expect(isNativeSourceFile("native/realtime/src/test_dsp.cpp")).toBe(false);
+    // CHN-23: case-insensitive excluded directory names (Tests/, Unittests/, Build/).
+    expect(isNativeSourceFile("native/instruments/drumx/Tests/RenderTest.cpp")).toBe(false);
+    expect(isNativeSourceFile("native/core/Unittests/Foo.cpp")).toBe(false);
+    expect(isNativeSourceFile("native/core/Build-Release/gen.cpp")).toBe(false);
   });
 });
 
@@ -141,6 +145,179 @@ describe("functionsInCppSource", () => {
     expect(fns["Lane::shutdown"].complexity).toBe(5);
     expect(fns["Lane::liveThreads"].complexity).toBe(1);
   });
+
+  it("parses standalone extern \"C\" functions while treating extern \"C\" { ... } as a linkage block (CHN-15)", () => {
+    const fns = byName(`
+      extern "C" {
+        int insideBlock(int x) { return x > 0 ? x : 0; }
+      }
+      extern "C" const char* standaloneC(int n) {
+        if (n < 0) return nullptr;
+        return "ok";
+      }
+    `);
+    expect(Object.keys(fns)).toEqual(["insideBlock", "standaloneC"]);
+    expect(fns.insideBlock.complexity).toBe(2);
+    expect(fns.standaloneC.complexity).toBe(2);
+
+    const dspSrc = readFileSync(join(root, "native/realtime/src/dsp.cpp"), "utf8");
+    const dspFns = byName(dspSrc, "native/realtime/src/dsp.cpp");
+    expect(dspFns.nt_dsp_builtin).toBeDefined();
+    expect(dspFns.nt_dsp_builtin.complexity).toBe(4);
+    expect(dspFns.nt_dsp_builtin_name).toBeDefined();
+    expect(dspFns.nt_dsp_builtin_name.complexity).toBe(2);
+  });
+
+  it("does not count rvalue-reference declarator && as logical AND (CHN-16)", () => {
+    const fns = byName(`
+      void rangeForAuto(std::vector<int>& values) {
+        for (auto&& v : values) {}
+      }
+      void rangeForBinding(Map& m) {
+        for (auto&& [k, v] : m) {}
+      }
+      void rangeForTyped(std::vector<Item>& items) {
+        for (Item&& item : items) {}
+      }
+      bool logicalAnd(bool a, bool b) {
+        return a && b;
+      }
+      void localAndCast(Item x) {
+        Item&& r = std::move(x);
+        auto y = static_cast<Item&&>(r);
+        auto fn = [](auto&& arg) { return arg.a && arg.b; };
+        (void)y;
+        (void)fn;
+      }
+      void constexprTemplateAnd(bool ok) {
+        if constexpr (std::is_same_v<int, int> && ok) {}
+      }
+      void indexedCall(Fn* arr, bool a, bool b) {
+        arr[0](a && b);
+      }
+    `);
+    expect(fns.rangeForAuto.complexity).toBe(2);
+    expect(fns.rangeForBinding.complexity).toBe(2);
+    expect(fns.rangeForTyped.complexity).toBe(2);
+    expect(fns.logicalAnd.complexity).toBe(2);
+    expect(fns.localAndCast.complexity).toBe(2);
+    expect(fns.constexprTemplateAnd.complexity).toBe(3);
+    expect(fns.indexedCall.complexity).toBe(2);
+  });
+
+  it("includes constructor member-initializer decisions in CC (CHN-17)", () => {
+    const fns = byName(`
+      class Stream {
+      public:
+        Stream(int* p, int fallback) : m_val(p && *p > 0 ? *p : fallback) {}
+      };
+    `);
+    // 1 + && + ?: = 3
+    expect(fns.Stream.complexity).toBe(3);
+
+    const pcmSrc = readFileSync(join(root, "native/node-editor/src/media/PcmStream.cpp"), "utf8");
+    const pcmFns = byName(pcmSrc, "native/node-editor/src/media/PcmStream.cpp");
+    expect(pcmFns["PcmStream::PcmStream"]).toBeDefined();
+    expect(pcmFns["PcmStream::PcmStream"].complexity).toBe(2);
+  });
+
+  it("handles constructor function-try-blocks with brace member initializers (CHN-18)", () => {
+    const fns = byName(`
+      struct X {
+        int x;
+        X() try : x{0} {
+          if (x) ++x;
+        } catch (...) {}
+        X(int a) try : x{a > 0 ? a : 0} {
+          if (x) ++x;
+        } catch (...) {}
+      };
+    `);
+    // 1 + if + catch = 3
+    expect(fns.X.complexity).toBe(3);
+    // 1 + ?: + if + catch = 4
+    expect(fns["X#2"].complexity).toBe(4);
+  });
+
+  it("skips balanced template arguments in return types when locating declarators (CHN-19)", () => {
+    const fns = byName(`
+      std::function<void(int, double)> testFault() {
+        return [](int a, double b) { if (a > 0 && b > 0) {} };
+      }
+    `);
+    expect(Object.keys(fns)).toEqual(["testFault"]);
+    expect(fns.testFault.complexity).toBe(3);
+
+    const ahSrc = readFileSync(join(root, "native/account-helper/src/main.cpp"), "utf8");
+    const ahFns = byName(ahSrc, "native/account-helper/src/main.cpp");
+    expect(ahFns.testFault).toBeDefined();
+    expect(ahFns.void).toBeUndefined();
+  });
+
+  it("recognizes trailing Clang thread-safety annotation macros as declarator suffixes (CHN-20)", () => {
+    const fns = byName(`
+      class Guarded {
+      public:
+        void lock() NT_ACQUIRE() { m_m.lock(); }
+        void unlock() NT_RELEASE() { m_m.unlock(); }
+        int read() const NT_REQUIRES(m_m) { return m_v > 0 ? m_v : 0; }
+        void write(int v) NT_EXCLUDES(m_m) { m_v = v; }
+      };
+    `);
+    expect(Object.keys(fns)).toEqual(["lock", "unlock", "read", "write"]);
+    expect(fns.read.complexity).toBe(2);
+
+    const tsSrc = readFileSync(join(root, "native/timeline/src/platform/ThreadSafety.h"), "utf8");
+    const tsFns = byName(tsSrc, "native/timeline/src/platform/ThreadSafety.h");
+    expect(Object.keys(tsFns)).toEqual(["lock", "unlock", "MutexLocker", "~MutexLocker"]);
+  });
+
+  it("skips trailing and leading C++20 requires clauses including requires-expressions (CHN-21)", () => {
+    const fns = byName(`
+      template <typename T>
+      int withRequiresExpr(T v) requires requires(T a) { a.x(); } {
+        if (v.x() && v.y()) return 1;
+        return 0;
+      }
+      template <typename T>
+      int withConcept(T v) requires MyConcept<T> {
+        return v ? 1 : 0;
+      }
+      template <typename T>
+      requires requires(T a) { a.x(); }
+      int leadingRequires(T v) {
+        if (v.x()) return 1;
+        return 0;
+      }
+    `);
+    expect(Object.keys(fns)).toEqual(["withRequiresExpr", "withConcept", "leadingRequires"]);
+    expect(fns.withRequiresExpr.complexity).toBe(3);
+    expect(fns.withConcept.complexity).toBe(2);
+    expect(fns.leadingRequires.complexity).toBe(2);
+  });
+
+  it("preserves operator<, operator<=, operator<<, operator<<=, and operator<=> names (CHN-22)", () => {
+    const fns = byName(`
+      template <typename T>
+      struct Box {
+        bool operator<(const Box& o) const { return v < o.v; }
+        bool operator<=(const Box& o) const { return v <= o.v; }
+        int operator<<(int n) const { return v << n; }
+        int operator<<=(int n) { return v <<= n; }
+        auto operator<=>(const Box& o) const { return v <=> o.v; }
+      };
+      template <typename T>
+      bool Box<T>::operator<(const Box<T>& o) const { return v < o.v; }
+    `);
+    expect(Object.keys(fns)).toEqual([
+      "operator<",
+      "operator<=",
+      "operator<<",
+      "operator<<=",
+      "operator<=>",
+      "Box::operator<"
+    ]);
+  });
 });
 
 describe("nonBlankCppLines, countNativeRuleMarkers, and package discovery", () => {
@@ -161,12 +338,32 @@ describe("nonBlankCppLines, countNativeRuleMarkers, and package discovery", () =
     });
   });
 
-  it("discovers real native packages in sorted order", () => {
+  it("counts every nonblank physical line in multiline raw and continued quoted strings (CHN-24)", () => {
+    const rawSample = [
+      "const char* a = R\"(line1",
+      "line2",
+      "",
+      "line4)\";",
+      "const char* b = \"part1 \\",
+      "part2 \\",
+      "part3\";"
+    ].join("\n");
+    // 3 nonblank lines in rawSample's raw string + 3 nonblank lines in continued string = 6
+    expect(nonBlankCppLines(rawSample)).toBe(6);
+
+    const scb = readFileSync(join(root, "native/chat/src/backend/ScriptedChatBackend.cpp"), "utf8");
+    // The 19-line raw string at lines 38..56 must contribute all 19 lines.
+    expect(nonBlankCppLines(scb)).toBeGreaterThanOrEqual(330);
+  });
+
+  it("discovers real native packages in sorted order and excludes capitalized Tests/ dirs (CHN-23)", () => {
     const pkgs = listNativePackages(root);
     expect(pkgs).toContain("core");
     expect(pkgs).toContain("net");
     expect(pkgs).toContain("timeline");
     expect(pkgs).not.toContain("cmake");
     expect(nativePackageSourceFiles("core", root).length).toBeGreaterThanOrEqual(4);
+    const instrFiles = nativePackageSourceFiles("instruments", root);
+    expect(instrFiles.filter((f) => /\/tests?\//i.test(f))).toEqual([]);
   });
 });

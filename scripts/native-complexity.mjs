@@ -23,7 +23,7 @@ export const NATIVE_CPP_EXTENSIONS = new Set([
 ]);
 
 const EXCLUDED_NATIVE_DIR =
-  /(?:^|\/)(?:build[^/]*|_deps|third_party|vendor|node_modules|tests?|unittests|bench|benchmarks|spikes?|examples?|demo|tools|generated|test_app)\//;
+  /(?:^|\/)(?:build[^/]*|_deps|third_party|vendor|node_modules|tests?|unittests?|bench|benchmarks|spikes?|examples?|demo|tools|generated|test_app)\//i;
 const EXCLUDED_NATIVE_FILE =
   /(?:^|\/)(?:tst_[^/]+|test_[^/]+|[^/]+_tests?)\.[^/]+$/;
 const SKIP_DIR_NAMES = new Set([
@@ -71,8 +71,51 @@ const NON_FUNC_PARENS = new Set([
   "QT_WARNING_DISABLE_DEPRECATED"
 ]);
 const ACCESS_LABELS = new Set(["public", "protected", "private", "signals", "slots", "Q_SIGNALS", "Q_SLOTS"]);
-const POST_PARAM_KEYWORDS = new Set(["const", "volatile", "override", "final", "noexcept", "requires", "throw", "try"]);
+const POST_PARAM_KEYWORDS = new Set([
+  "const",
+  "volatile",
+  "override",
+  "final",
+  "noexcept",
+  "requires",
+  "throw",
+  "try",
+  "__attribute__",
+  "NT_ACQUIRE",
+  "NT_RELEASE",
+  "NT_REQUIRES",
+  "NT_EXCLUDES",
+  "NT_GUARDED_BY",
+  "NT_NO_THREAD_SAFETY_ANALYSIS",
+  "NT_CAPABILITY",
+  "NT_SCOPED_CAPABILITY",
+  "Q_DECL_OVERRIDE",
+  "Q_DECL_FINAL",
+  "Q_DECL_NOEXCEPT"
+]);
 const OPERATOR_WORD_TARGETS = new Set(["new", "delete", "co_await"]);
+const REQUIRES_EXPR_PRECEDERS = new Set(["requires", "&&", "||", "=", "!", "(", ","]);
+const RVALUE_REF_PREV_KEYWORDS = new Set([
+  "auto",
+  "const",
+  "volatile",
+  "void",
+  "bool",
+  "char",
+  "char8_t",
+  "char16_t",
+  "char32_t",
+  "wchar_t",
+  "short",
+  "int",
+  "long",
+  "signed",
+  "unsigned",
+  "float",
+  "double"
+]);
+const NON_EXPR_AFTER_ANDAND = new Set([")", ">", ",", ";", "]", "}", "{", "...", "="]);
+const TYPE_DECL_PREFIX_KEYWORDS = new Set(["const", "volatile", "typename", "struct", "class", "enum", "union"]);
 
 function extOf(path) {
   const dot = path.lastIndexOf(".");
@@ -103,7 +146,8 @@ export function nativePackageSourceFiles(name, root) {
   const files = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith(".") || entry.name.startsWith("build") || SKIP_DIR_NAMES.has(entry.name)) {
+      const lower = entry.name.toLowerCase();
+      if (entry.name.startsWith(".") || lower.startsWith("build") || SKIP_DIR_NAMES.has(lower)) {
         continue;
       }
       const abs = join(dir, entry.name);
@@ -244,18 +288,31 @@ function scanNumber(source, start) {
   return i;
 }
 
+function countSpanLines(source, start, end, state) {
+  for (let k = start; k < end; k += 1) {
+    const ch = source[k];
+    if (ch === "\n") {
+      if (state.lineHasCode) {
+        state.count += 1;
+        state.lineHasCode = false;
+      }
+    } else if (ch !== " " && ch !== "\t" && ch !== "\r" && ch !== "\v" && ch !== "\f") {
+      state.lineHasCode = true;
+    }
+  }
+}
+
 /** Count non-blank, non-comment C/C++ lines. */
 export function nonBlankCppLines(source) {
-  let count = 0;
-  let lineHasCode = false;
+  const state = { count: 0, lineHasCode: false };
   let i = 0;
   const lineRef = { value: 1 };
   while (i < source.length) {
     const ch = source[i];
     if (ch === "\n") {
-      if (lineHasCode) {
-        count += 1;
-        lineHasCode = false;
+      if (state.lineHasCode) {
+        state.count += 1;
+        state.lineHasCode = false;
       }
       i += 1;
       continue;
@@ -275,9 +332,9 @@ export function nonBlankCppLines(source) {
       i += 2;
       while (i < source.length && !(source[i] === "*" && source[i + 1] === "/")) {
         if (source[i] === "\n") {
-          if (lineHasCode) {
-            count += 1;
-            lineHasCode = false;
+          if (state.lineHasCode) {
+            state.count += 1;
+            state.lineHasCode = false;
           }
         }
         i += 1;
@@ -287,29 +344,30 @@ export function nonBlankCppLines(source) {
     }
     const rawEnd = tryScanRawString(source, i, lineRef);
     if (rawEnd !== null) {
-      lineHasCode = true;
+      countSpanLines(source, i, rawEnd, state);
       i = rawEnd;
       continue;
     }
     const prefixLen = stringPrefixLength(source, i);
     const afterPrefix = source[i + prefixLen];
     if (afterPrefix === '"' || afterPrefix === "'") {
-      lineHasCode = true;
-      i = scanQuoted(source, i + prefixLen, afterPrefix, lineRef);
+      const end = scanQuoted(source, i + prefixLen, afterPrefix, lineRef);
+      countSpanLines(source, i, end, state);
+      i = end;
       continue;
     }
     if (isDigit(ch) || (ch === "." && isDigit(source[i + 1] ?? ""))) {
-      lineHasCode = true;
+      state.lineHasCode = true;
       i = scanNumber(source, i);
       continue;
     }
-    lineHasCode = true;
+    state.lineHasCode = true;
     i += 1;
   }
-  if (lineHasCode) {
-    count += 1;
+  if (state.lineHasCode) {
+    state.count += 1;
   }
-  return count;
+  return state.count;
 }
 
 const MULTI_OPS = [
@@ -493,8 +551,82 @@ function matchingClose(tokens, openIdx, openVal, closeVal) {
   return tokens.length - 1;
 }
 
+function matchingOpen(tokens, closeIdx, openVal, closeVal, minIdx = 0) {
+  let depth = 0;
+  for (let i = closeIdx; i >= minIdx; i -= 1) {
+    if (tokens[i].value === closeVal) {
+      depth += 1;
+    } else if (tokens[i].value === openVal) {
+      depth -= 1;
+      if (depth === 0) {
+        return i;
+      }
+    }
+  }
+  return -1;
+}
+
 function skipBalanced(tokens, openIdx, openVal, closeVal) {
   return matchingClose(tokens, openIdx, openVal, closeVal) + 1;
+}
+
+function skipTemplateArgs(tokens, openIdx, limitIdx) {
+  if (tokens[openIdx]?.value !== "<") return -1;
+  let depth = 0;
+  let j = openIdx;
+  while (j < limitIdx) {
+    const val = tokens[j].value;
+    if (val === "(") {
+      j = skipBalanced(tokens, j, "(", ")");
+      continue;
+    }
+    if (val === "[") {
+      j = skipBalanced(tokens, j, "[", "]");
+      continue;
+    }
+    if (val === "{" || val === ";") {
+      return -1;
+    }
+    if (val === "<") {
+      depth += 1;
+    } else if (val === ">") {
+      depth -= 1;
+      if (depth === 0) return j + 1;
+    } else if (val === ">>") {
+      depth -= 2;
+      if (depth <= 0) return j + 1;
+    }
+    j += 1;
+  }
+  return -1;
+}
+
+function walkBackTemplateArgs(tokens, closeIdx, minIdx) {
+  let depth = 0;
+  let q = closeIdx;
+  while (q >= minIdx) {
+    const val = tokens[q].value;
+    if (val === ")") {
+      const open = matchingOpen(tokens, q, "(", ")", minIdx);
+      if (open < 0) return -1;
+      q = open - 1;
+      continue;
+    }
+    if (val === "]") {
+      const open = matchingOpen(tokens, q, "[", "]", minIdx);
+      if (open < 0) return -1;
+      q = open - 1;
+      continue;
+    }
+    if (val === ">") depth += 1;
+    else if (val === ">>") depth += 2;
+    else if (val === "<") {
+      depth -= 1;
+      if (depth <= 0) return q;
+    }
+    q -= 1;
+  }
+  return -1;
 }
 
 function readQualifiedNameEnd(tokens, idx) {
@@ -558,7 +690,7 @@ function formatName(tokens, startIdx, endIdx) {
   const parts = [];
   for (let i = startIdx; i < endIdx; i += 1) {
     const val = tokens[i].value;
-    if (val === "<") {
+    if (val === "<" && parts.at(-1) !== "operator") {
       // Drop template argument noise from qualified names (`Foo<T>::bar` -> `Foo::bar`).
       let depth = 0;
       while (i < endIdx) {
@@ -600,36 +732,53 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
       i = skipBalanced(tokens, i, "[", "]");
       continue;
     }
+    // Skip `extern "C"` prefix on standalone function definitions; return null for linkage blocks (`extern "C" { ... }`).
+    if (t.value === "extern" && tokens[i + 1]?.kind === "string") {
+      if (i + 2 === braceIdx) {
+        return null;
+      }
+      i += 2;
+      continue;
+    }
     // Skip `template <...>`.
     if (t.value === "template" && tokens[i + 1]?.value === "<") {
-      let depth = 0;
-      i += 1;
-      while (i < braceIdx) {
-        if (tokens[i].value === "<") depth += 1;
-        else if (tokens[i].value === ">") {
-          depth -= 1;
-          if (depth === 0) {
-            i += 1;
-            break;
-          }
-        } else if (tokens[i].value === ">>") {
-          depth -= 2;
-          if (depth <= 0) {
-            i += 1;
-            break;
-          }
-        }
-        i += 1;
+      const afterTpl = skipTemplateArgs(tokens, i + 1, braceIdx);
+      if (afterTpl > i + 1) {
+        i = afterTpl;
+      } else {
+        break;
       }
-      // Also skip top-level requires-clause after `template <...>`: `requires (...)` or `requires Concept<T>`.
+      // Also skip top-level requires-clause after `template <...>`: `requires (...)`, `requires requires(...) { ... }`, or `requires Concept<T>`.
       if (tokens[i]?.value === "requires") {
         i += 1;
         while (i < braceIdx) {
+          if (tokens[i].value === "requires") {
+            i += 1;
+            if (tokens[i]?.value === "(") {
+              i = skipBalanced(tokens, i, "(", ")");
+            }
+            if (tokens[i]?.value === "{") {
+              i = skipBalanced(tokens, i, "{", "}");
+            }
+            if (tokens[i]?.value === "&&" || tokens[i]?.value === "||") {
+              i += 1;
+              continue;
+            }
+            break;
+          }
           if (tokens[i].value === "(") {
             i = skipBalanced(tokens, i, "(", ")");
             if (tokens[i]?.value !== "&&" && tokens[i]?.value !== "||") break;
             i += 1;
             continue;
+          }
+          if (tokens[i].value === "<") {
+            const nextIdx = skipTemplateArgs(tokens, i, braceIdx);
+            if (nextIdx > i) {
+              i = nextIdx;
+              if (tokens[i]?.value !== "&&" && tokens[i]?.value !== "||" && tokens[i]?.value !== "::") break;
+              continue;
+            }
           }
           if (tokens[i].value === "&&" || tokens[i].value === "||") {
             i += 1;
@@ -651,11 +800,10 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
   }
   const bodyStart = i;
 
-  // Check namespace or linkage specification (`extern "C" {`).
+  // Check namespace (`namespace x {` or `inline namespace x {`).
   if (
     tokens[bodyStart].value === "namespace" ||
-    (tokens[bodyStart].value === "inline" && tokens[bodyStart + 1]?.value === "namespace") ||
-    (tokens[bodyStart].value === "extern" && tokens[bodyStart + 1]?.kind === "string")
+    (tokens[bodyStart].value === "inline" && tokens[bodyStart + 1]?.value === "namespace")
   ) {
     return null;
   }
@@ -682,17 +830,9 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
       let nStart = p;
       while (nStart > bodyStart && tokens[nStart - 1].value === "::") {
         let q = nStart - 2;
-        if (q >= bodyStart && tokens[q].value === ">") {
-          let d = 0;
-          while (q >= bodyStart) {
-            if (tokens[q].value === ">") d += 1;
-            else if (tokens[q].value === "<") {
-              d -= 1;
-              if (d === 0) break;
-            }
-            q -= 1;
-          }
-          q -= 1;
+        if (q >= bodyStart && (tokens[q].value === ">" || tokens[q].value === ">>")) {
+          const tplOpen = walkBackTemplateArgs(tokens, q, bodyStart);
+          q = tplOpen >= 0 ? tplOpen - 1 : -1;
         }
         if (q >= bodyStart && tokens[q].kind === "ident") {
           nStart = q;
@@ -735,6 +875,14 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
       // Type body or base clause or standalone brace init before any parameter list.
       return null;
     }
+    if (tok.value === "<") {
+      // Skip balanced template arguments (`std::function<void(...)>`, `Foo<Bar<T>>`) so parens inside them are not mistaken for the declarator.
+      const afterTpl = skipTemplateArgs(tokens, p, braceIdx);
+      if (afterTpl > p) {
+        p = afterTpl;
+        continue;
+      }
+    }
     if (tok.kind === "ident" && NON_FUNC_PARENS.has(tok.value) && tokens[p + 1]?.value === "(") {
       p = skipBalanced(tokens, p + 1, "(", ")");
       continue;
@@ -744,7 +892,16 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
       if (!prev || CONTROL_KEYWORDS.has(prev.value)) {
         return null;
       }
-      if (p === bodyStart || (prev.kind !== "ident" && prev.value !== "*")) {
+      let qStart = p - 1;
+      if (prev.value === ">" || prev.value === ">>") {
+        const tplOpen = walkBackTemplateArgs(tokens, p - 1, bodyStart);
+        if (tplOpen > bodyStart && tokens[tplOpen - 1]?.kind === "ident") {
+          qStart = tplOpen - 1;
+        } else {
+          p = skipBalanced(tokens, p, "(", ")");
+          continue;
+        }
+      } else if (p === bodyStart || (prev.kind !== "ident" && prev.value !== "*")) {
         // Parenthesized expression / member pointer or cast; scan inside or abort.
         if (p + 1 < braceIdx && (tokens[p + 1].value === "*" || tokens[p + 1].value === "(")) {
           // Possible function-pointer return `int (*fn(int))(int)` -> scan inside parens for inner identifier + `(`
@@ -773,24 +930,15 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
         continue;
       }
 
-      // Identifier immediately before `(`: walk backward over `Qual::...::[~]Ident`.
-      let qStart = p - 1;
+      // Identifier immediately before `(` (or before `<...>`): walk backward over `Qual::...::[~]Ident`.
       if (tokens[qStart - 1]?.value === "~") {
         qStart -= 1;
       }
       while (qStart > bodyStart && tokens[qStart - 1].value === "::") {
         let q = qStart - 2;
-        if (q >= bodyStart && tokens[q].value === ">") {
-          let d = 0;
-          while (q >= bodyStart) {
-            if (tokens[q].value === ">") d += 1;
-            else if (tokens[q].value === "<") {
-              d -= 1;
-              if (d === 0) break;
-            }
-            q -= 1;
-          }
-          q -= 1;
+        if (q >= bodyStart && (tokens[q].value === ">" || tokens[q].value === ">>")) {
+          const tplOpen = walkBackTemplateArgs(tokens, q, bodyStart);
+          q = tplOpen >= 0 ? tplOpen - 1 : -1;
         }
         if (q >= bodyStart && tokens[q].kind === "ident") {
           qStart = q;
@@ -830,11 +978,13 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
 
   // Validate post-parameter tokens `[paramClose + 1, braceIdx)`.
   let hasCtorInit = false;
+  let ctorInitIdx = -1;
   let isFunctionTry = false;
   for (let k = paramClose + 1; k < braceIdx; ) {
     const tok = tokens[k];
     if (tok.value === ":") {
       hasCtorInit = true;
+      ctorInitIdx = k;
       break;
     }
     if (tok.value === "try") {
@@ -853,6 +1003,10 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
       k = skipBalanced(tokens, k, "[", "]");
       continue;
     }
+    if (tok.value === "{") {
+      k = skipBalanced(tokens, k, "{", "}");
+      continue;
+    }
     k += 1;
   }
 
@@ -865,6 +1019,7 @@ function parseFunctionHeader(tokens, startIdx, braceIdx) {
     name,
     line: tokens[nameStart].line,
     hasCtorInit,
+    ctorInitIdx,
     isFunctionTry
   };
 }
@@ -876,30 +1031,154 @@ function isCtorInitializerBrace(tokens, braceIdx) {
   return Boolean(next && (next.value === "," || next.value === "{" || next.value === "try"));
 }
 
-/** Determine whether `{` is a trailing `requires (...) { ... }` expression in a function header. */
+/** Determine whether `{` is a C++20 `requires (...) { ... }` or `requires { ... }` expression in a header. */
 function isConstraintRequiresBrace(tokens, startIdx, braceIdx) {
-  for (let k = braceIdx - 1; k >= startIdx; k -= 1) {
-    if (tokens[k].value === "requires") {
-      const closeIdx = matchingClose(tokens, braceIdx, "{", "}");
-      return tokens[closeIdx + 1]?.value === "{";
-    }
-    if (tokens[k].value === ")" || tokens[k].value === ";" || tokens[k].value === "{" || tokens[k].value === "}") {
-      break;
+  if (braceIdx <= startIdx) return false;
+  const prev = tokens[braceIdx - 1];
+  if (prev.value === "requires") {
+    return true;
+  }
+  if (prev.value === ")") {
+    const openParen = matchingOpen(tokens, braceIdx - 1, "(", ")", startIdx);
+    if (openParen > startIdx && tokens[openParen - 1]?.value === "requires") {
+      const beforeReq = tokens[openParen - 2]?.value;
+      if (REQUIRES_EXPR_PRECEDERS.has(beforeReq)) {
+        return true;
+      }
     }
   }
   return false;
 }
 
-function functionMcCabeComplexity(tokens, startBraceIdx, endBraceIdx) {
+function isRangeForParen(tokens, openIdx, limitIdx) {
+  let depth = 0;
+  for (let i = openIdx + 1; i < limitIdx; i += 1) {
+    const val = tokens[i].value;
+    if (val === "(" || val === "[" || val === "{") depth += 1;
+    else if (val === ")" || val === "]" || val === "}") {
+      if (depth === 0) return false;
+      depth -= 1;
+    } else if (depth === 0) {
+      if (val === ";" || val === "?") return false;
+      if (val === ":") return true;
+    }
+  }
+  return false;
+}
+
+function isLambdaParamParen(tokens, openIdx, minIdx) {
+  let bracketClose = openIdx - 1;
+  if (bracketClose >= minIdx && (tokens[bracketClose].value === ">" || tokens[bracketClose].value === ">>")) {
+    const tplOpen = walkBackTemplateArgs(tokens, bracketClose, minIdx);
+    if (tplOpen < 0) return false;
+    bracketClose = tplOpen - 1;
+  }
+  if (bracketClose < minIdx || tokens[bracketClose].value !== "]") {
+    return false;
+  }
+  const bracketOpen = matchingOpen(tokens, bracketClose, "[", "]", minIdx);
+  if (bracketOpen < 0) return false;
+  const beforeBracket = tokens[bracketOpen - 1];
+  // `arr[i](...)` and `fn()[0](...)` have an identifier, `)`, or `]` immediately before `[`.
+  if (beforeBracket && (beforeBracket.kind === "ident" || beforeBracket.value === ")" || beforeBracket.value === "]")) {
+    return false;
+  }
+  return true;
+}
+
+function isPrecededByTypeQualifier(tokens, idx, minIdx) {
+  let q = idx - 1;
+  while (q >= minIdx) {
+    const val = tokens[q].value;
+    if (val === ">" || val === ">>") {
+      const open = walkBackTemplateArgs(tokens, q, minIdx);
+      if (open < 0) return false;
+      q = open - 1;
+      continue;
+    }
+    if (tokens[q].kind === "ident") {
+      if (TYPE_DECL_PREFIX_KEYWORDS.has(val)) return true;
+      if (q > minIdx && tokens[q - 1].value === "::") {
+        q -= 2;
+        continue;
+      }
+      if (q > minIdx && TYPE_DECL_PREFIX_KEYWORDS.has(tokens[q - 1].value)) {
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+  return false;
+}
+
+function isRvalueRefDeclarator(tokens, idx, minIdx, maxIdx, topParen) {
+  const prev = tokens[idx - 1];
+  const next = tokens[idx + 1];
+  if (prev?.value === "operator") return true;
+  if (!next || NON_EXPR_AFTER_ANDAND.has(next.value)) return true;
+  if (prev && prev.kind === "ident" && RVALUE_REF_PREV_KEYWORDS.has(prev.value)) return true;
+  if (prev?.value === ")") {
+    const open = matchingOpen(tokens, idx - 1, "(", ")", minIdx);
+    if (open > minIdx && tokens[open - 1]?.value === "decltype") return true;
+  }
+  if (topParen) {
+    if (topParen.kind === "catch" || topParen.kind === "range-for-decl") return true;
+    if (topParen.kind === "lambda-params" && !topParen.inDefaultArg) return true;
+  }
+  if (next.kind === "ident" && idx + 2 < maxIdx && (tokens[idx + 2].value === "=" || tokens[idx + 2].value === "{")) {
+    return true;
+  }
+  if (next.value === "[") {
+    const closeBracket = matchingClose(tokens, idx + 1, "[", "]");
+    const afterBracket = tokens[closeBracket + 1]?.value;
+    if (afterBracket === "=" || afterBracket === ":") return true;
+  }
+  if (isPrecededByTypeQualifier(tokens, idx, minIdx)) return true;
+  return false;
+}
+
+function functionMcCabeComplexity(tokens, startIdx, endIdx) {
   let branches = 0;
-  for (let i = startBraceIdx + 1; i < endBraceIdx; i += 1) {
+  const parenStack = [];
+  for (let i = startIdx + 1; i < endIdx; i += 1) {
     const tok = tokens[i];
+    if (tok.value === "(") {
+      const prev = tokens[i - 1];
+      let kind = "expr";
+      if (prev?.value === "catch") {
+        kind = "catch";
+      } else if (prev?.value === "for" && isRangeForParen(tokens, i, endIdx)) {
+        kind = "range-for-decl";
+      } else if (isLambdaParamParen(tokens, i, startIdx + 1)) {
+        kind = "lambda-params";
+      }
+      parenStack.push({ kind, inDefaultArg: false });
+      continue;
+    }
+    if (tok.value === ")") {
+      parenStack.pop();
+      continue;
+    }
+    const topParen = parenStack.at(-1);
+    if (topParen) {
+      if (topParen.kind === "range-for-decl" && tok.value === ":") {
+        topParen.kind = "expr";
+      } else if (topParen.kind === "lambda-params") {
+        if (tok.value === "=") topParen.inDefaultArg = true;
+        else if (tok.value === ",") topParen.inDefaultArg = false;
+      }
+    }
     if (tok.kind === "ident") {
       if (DECISION_KEYWORDS.has(tok.value) || tok.value === "and" || tok.value === "or") {
         branches += 1;
       }
-    } else if (tok.value === "?" || tok.value === "&&" || tok.value === "||") {
+    } else if (tok.value === "?" || tok.value === "||") {
       branches += 1;
+    } else if (tok.value === "&&") {
+      if (!isRvalueRefDeclarator(tokens, i, startIdx + 1, endIdx, topParen)) {
+        branches += 1;
+      }
     }
   }
   return branches + 1;
@@ -970,7 +1249,7 @@ export function functionsInCppSource(source, relFile, absFile = relFile) {
             absFile,
             line: popped.line,
             endLine,
-            complexity: functionMcCabeComplexity(tokens, popped.bodyStartIdx, finalEndIdx)
+            complexity: functionMcCabeComplexity(tokens, popped.countStartIdx, finalEndIdx)
           });
           scopeStack.at(-1).stmtStart = i + 1;
         } else if (scopeStack.at(-1).kind !== "function" && scopeStack.at(-1).kind !== "block") {
@@ -1012,7 +1291,7 @@ export function functionsInCppSource(source, relFile, absFile = relFile) {
       }
       const header = parseFunctionHeader(tokens, top.stmtStart, i);
       if (header) {
-        if (header.hasCtorInit && !header.isFunctionTry && tokens[i - 1]?.value !== "try" && isCtorInitializerBrace(tokens, i)) {
+        if (header.hasCtorInit && tokens[i - 1]?.value !== "try" && isCtorInitializerBrace(tokens, i)) {
           i = matchingClose(tokens, i, "{", "}");
           continue;
         }
@@ -1021,7 +1300,7 @@ export function functionsInCppSource(source, relFile, absFile = relFile) {
           name: header.name,
           line: header.line,
           isFunctionTry: header.isFunctionTry,
-          bodyStartIdx: i
+          countStartIdx: header.ctorInitIdx >= 0 ? header.ctorInitIdx : i
         });
         continue;
       }

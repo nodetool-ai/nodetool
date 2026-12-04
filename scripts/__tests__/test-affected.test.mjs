@@ -176,7 +176,7 @@ describe("buildPlan", () => {
     ]);
   });
 
-  it.each(["scripts/code-health.mjs", "scripts/code-health/dashboard.html", "scripts/__tests__/code-health.test.mjs"])(
+  it.each(["scripts/code-health/dashboard.html", "scripts/__tests__/code-health.test.mjs"])(
     "selects only the code-health tests for %s",
     (file) => {
       expect(plan([file]).globalFiles).toEqual([]);
@@ -185,6 +185,16 @@ describe("buildPlan", () => {
       ]);
     }
   );
+
+  it("selects both TS and native code-health suites for shared scripts/code-health.mjs (CHN-27)", () => {
+    expect(plan(["scripts/code-health.mjs"]).globalFiles).toEqual([]);
+    expect(labels(["scripts/code-health.mjs"])).toEqual(["code-health dashboard", "native code-health dashboard"]);
+  });
+
+  it("selects both CRAP scoring and native code-health suites for shared scripts/crap-score.mjs (CHN-27)", () => {
+    expect(plan(["scripts/crap-score.mjs"]).globalFiles).toEqual([]);
+    expect(labels(["scripts/crap-score.mjs"])).toEqual(["native code-health dashboard", "CRAP scoring"]);
+  });
 
   it("checks smoke behavior and the real bundle when the backend smoke changes", () => {
     expect(plan(["scripts/smoke-backend-bundle.mjs"]).globalFiles).toEqual([]);
@@ -408,7 +418,6 @@ describe("buildPlan", () => {
   });
 
   it.each([
-    "scripts/test-affected-native.mjs",
     "scripts/__tests__/test-affected-native.test.mjs",
     "scripts/__tests__/fixtures/test-affected-native/ctest.json",
     "scripts/native-ci-test-selection.mjs",
@@ -416,6 +425,14 @@ describe("buildPlan", () => {
   ])("tests the native selection rules for %s", (file) => {
     expect(plan([file]).globalFiles).toEqual([]);
     expect(labels([file])).toEqual(["native test selection"]);
+  });
+
+  it("selects both native code-health and native test selection for scripts/test-affected-native.mjs (CHN-27)", () => {
+    expect(plan(["scripts/test-affected-native.mjs"]).globalFiles).toEqual([]);
+    expect(labels(["scripts/test-affected-native.mjs"])).toEqual([
+      "native code-health dashboard",
+      "native test selection"
+    ]);
   });
 
   it.each([
