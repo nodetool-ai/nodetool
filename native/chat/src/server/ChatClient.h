@@ -1,18 +1,29 @@
 #pragma once
 #include <QJsonObject>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QTemporaryDir>
-#include <QWebSocket>
+#include <QUrl>
+#include <nodetool/core/result.h>
+#include <nodetool/net/client.h>
+#include <nodetool/net/egress.h>
+#include <nodetool/net/websocket.h>
+#include <nodetool/qt/receiver.h>
 #include "backend/ChatBackend.h"
 #include <functional>
+#include <map>
 #include <memory>
+#include <stop_token>
 namespace nt::chat {
+// GUI thread only (QObject affinity). HTTP and WebSocket I/O runs on
+// nodetool::net::Client and nodetool::net::WebSocket worker threads; callbacks
+// marshal back onto this object's Qt thread through nodetool::qt::Receiver.
 class ChatClient : public QObject {
   Q_OBJECT
+  Q_DISABLE_COPY_MOVE(ChatClient)
 public:
   using Callback = std::function<void(QJsonValue, QString)>;
   explicit ChatClient(QObject *parent = nullptr);
+  ~ChatClient() override;
   void connectToServer(const QUrl &, const QString &);
   void disconnectFromServer();
   // Serves calls and commands from an in-process backend instead of a
@@ -44,17 +55,37 @@ signals:
   void errorOccurred(QString error);
 
 private:
+  struct InFlightRequest {
+    std::stop_source stop;
+    nodetool::Task task;
+    QString uploadId;
+  };
+
   ChatBackend *m_backend = nullptr;
   std::unique_ptr<QTemporaryDir> m_mediaFiles;
-  QNetworkAccessManager m_network;
-  QWebSocket m_socket;
+  // Shared between ChatClient, nodetool::Op::then() weak receiver references,
+  // and WebSocket worker closures whose lifetimes cross threads.
+  std::shared_ptr<nodetool::qt::Receiver> m_receiver;
+  // Immutable egress policy shared across in-flight nodetool::net requests and
+  // the WebSocket worker thread.
+  std::shared_ptr<const nodetool::net::EgressPolicy> m_egress;
+  std::unique_ptr<nodetool::net::Client> m_client;
+  std::stop_source m_wsStop;
+  nodetool::net::WebSocket m_socket;
+  std::map<quint64, InFlightRequest> m_inFlight;
   QUrl m_base;
   QString m_token;
   quint64 m_epoch = 0;
+  quint64 m_nextRequestId = 0;
   bool m_ready = false;
   int m_mediaRequests = 0;
   QString m_openProject = QStringLiteral("default");
+
+  nodetool::net::Client &ensureClient();
+  std::shared_ptr<const nodetool::net::EgressPolicy> currentEgress() const;
+  void teardownConnection();
   void receive(const QByteArray &);
+  void receiveBinary(const QByteArray &);
   void acknowledgeMode();
   void sendOpenProject();
 };

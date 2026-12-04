@@ -3,6 +3,7 @@
 #include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QWebSocket>
 #include <QWebSocketServer>
 #include <QTemporaryDir>
 #include <QTemporaryFile>

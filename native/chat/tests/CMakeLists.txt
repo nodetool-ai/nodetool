@@ -1,5 +1,6 @@
+find_package(Qt6 6.12 REQUIRED COMPONENTS Network WebSockets)
 qt_add_executable(chat-model-tests ChatModelTests.cpp)
-target_link_libraries(chat-model-tests PRIVATE nodetool_chat Qt6::Test)
+target_link_libraries(chat-model-tests PRIVATE nodetool_chat Qt6::Test Qt6::Network Qt6::WebSockets)
 target_compile_definitions(chat-model-tests PRIVATE CHAT_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
 add_test(NAME chat-model-tests COMMAND chat-model-tests)
 set_tests_properties(chat-model-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -11,9 +12,14 @@ add_test(NAME chat-quick-tests COMMAND chat-quick-tests)
 set_tests_properties(chat-quick-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QSG_RHI_BACKEND=software")
 
 qt_add_executable(chat-transport-tests TransportTests.cpp)
-target_link_libraries(chat-transport-tests PRIVATE nodetool_chat Qt6::Test)
+target_link_libraries(chat-transport-tests PRIVATE nodetool_chat Qt6::Test Qt6::Network Qt6::WebSockets)
 add_test(NAME chat-transport-tests COMMAND chat-transport-tests)
 set_tests_properties(chat-transport-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+qt_add_executable(chat-client-tests ChatClientTests.cpp)
+target_link_libraries(chat-client-tests PRIVATE nodetool_chat Qt6::Test Qt6::Network Qt6::WebSockets)
+add_test(NAME chat-client-tests COMMAND chat-client-tests)
+set_tests_properties(chat-client-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 qt_add_executable(chat-ui-bench UiBench.cpp)
 nodetool_use_ui_primitives(chat-ui-bench)
