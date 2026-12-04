@@ -24,6 +24,10 @@ node scripts/code-health.mjs coverage --shard 1/3 && node scripts/code-health.mj
                          # dashboard in .code-health/site/ (nightly in
                          # .github/workflows/code-health.yml; rules pinned by
                          # scripts/__tests__/code-health.test.mjs)
+npm run code-health:native
+                         # Coverage, complexity, CRAP and HTML dashboard for
+                         # native/* in .code-health/native/site/ (pinned by
+                         # scripts/__tests__/code-health-native.test.mjs)
 npm run generate:logos   # Regenerate every logo, favicon and app icon from
                          # brand/nodetool-logo.svg (scripts/generate-logos.mjs
                          # lists each target file, size and padding)
