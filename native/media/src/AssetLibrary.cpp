@@ -52,7 +52,7 @@ void AssetLibrary::send(const QByteArray &method, const QString &name, const QJs
   const auto epoch = epoch_;
   // A finished task holds only its spent state.
   std::erase_if(tasks_, [](const nodetool::Task &task) { return !task.pending(); });
-  tasks_.push_back(call_(method, name, input).then(receiver_, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<QJsonValue> result) { // json-boundary: tRPC and REST wire values
+  tasks_.push_back(call_(method, name, input).then(receiver_, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<QJsonValue> result) { // json-boundary: tRPC and REST wire values. NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
     if (self && epoch == self->epoch_) { done(std::move(result)); }
   }));
 }

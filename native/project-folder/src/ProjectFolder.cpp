@@ -99,7 +99,7 @@ void ProjectFolder::request(const QByteArray &method, const QString &procedure, 
   };
   if (m_call) {
     std::erase_if(m_tasks, [](const nodetool::Task &task) { return !task.pending(); });
-    m_tasks.push_back(m_call(method, procedure, input).then(m_receiver, [deliver](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
+    m_tasks.push_back(m_call(method, procedure, input).then(m_receiver, [deliver](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values. NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ function capture owns and destroys its allocation.
       if (!data) { deliver({}, QString::fromStdString(data.error().message)); return; }
       deliver(data.value(), {});
     }));
