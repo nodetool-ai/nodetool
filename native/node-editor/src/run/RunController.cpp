@@ -187,9 +187,15 @@ void RunController::setServer(std::shared_ptr<nodetool::runs::Runs> server) {
     auto message = objectOf(event.message);
     if (event.jobId.empty()) {
       emit self->serverMessage(std::move(message));
-    } else {
-      emit self->runMessage(QString::fromStdString(event.jobId), std::move(message), false);
+      return;
     }
+    // The server stamps a run's provider updates with its job ID. The shared
+    // Generations panel reads them from serverMessage, so they go there too.
+    if (message.value(QStringLiteral("type")).toString() == QLatin1String("prediction")) {
+      emit self->serverMessage(message);
+      if (!self) { return; }
+    }
+    emit self->runMessage(QString::fromStdString(event.jobId), std::move(message), false);
   });
   m_serverLink = m_server->watchLink(m_receiver, [self](nodetool::runs::LinkState state, int attempt) {
     if (self) { self->linkUpdate(state, attempt); }

@@ -59,6 +59,21 @@ private slots:
     QCOMPARE(f.controller.track(late), RunController::Track::Late);
   }
 
+  // A prediction stamped with a job ID still reaches the shared panel's signal.
+  void jobPredictionReachesServerMessage() {
+    Fixture f;
+    QTRY_VERIFY(f.controller.serverReady());
+    QSignalSpy server(&f.controller, &RunController::serverMessage);
+    QSignalSpy run(&f.controller, &RunController::runMessage);
+    const auto id = jobId('p');
+    f.controller.start(id, false, request(), RunController::TrackedRun{.workflowId = "w1", .status = "starting"});
+    QTRY_COMPARE(f.server->jobs().size(), std::size_t(1));
+    f.server->emit(id.toStdString(), R"({"type":"prediction","id":"pr1","status":"booting","job_id":")" + id.toStdString() + R"("})");
+    QTRY_COMPARE(server.count(), 1);
+    QCOMPARE(server.first().at(0).toJsonObject().value("id").toString(), QString("pr1"));
+    QTRY_COMPARE(run.count(), 1);
+  }
+
   void lostRunSettlesAsFailed() {
     Fixture f;
     QTRY_VERIFY(f.controller.serverReady());
