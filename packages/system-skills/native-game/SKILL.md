@@ -6,15 +6,43 @@ featured: true
 
 # Build a native game
 
+## Choose the engine
+
+NodeTool has two game engines with separate tools and documents.
+
+- **Web engine, the default.** Use it for every new game unless the user asks
+  for a native C++ build. Its tools are `create_native_game`,
+  `edit_native_game`, `playtest_native_game`, `autoplay_native_game`,
+  `capture_native_game_frame`, `generate_game_asset` and
+  `publish_native_game`. It runs in the editor, and § Web engine below holds its
+  build loop, its assertions and its performance gate.
+- **Native C++ engine (`engine: "native-cpp-1"`).** Use it only when the user
+  asks for a native C++, Luau or Jolt game or a standalone desktop player, or
+  when the game already has `engine: "native-cpp-1"`. Its tools are the
+  `native_cpp_game_*` family in § Native C++ engine. Capture, bench and export
+  need an installed native player. The family has no autoplay, no asset
+  generation and no publish step: generate art with the media tools and
+  install the file with `native_cpp_game_install_asset`.
+
+The two engines use different document envelopes and schema versions, so keep
+a game on the engine it was created with and never copy fields between them.
+
+Load `game-direction` before the first edit of a new game, an art overhaul, or
+a game that plays but feels flat. Lock its style string, layer plan, feel
+parameters, and pacing sheet, then keep later edits and asset prompts
+consistent with that spec. Load `native-game-reference` when an edit needs
+script hooks, events, lighting, effects, particles, 3D rendering, the audio mix,
+animation graphs, input bindings, the HUD tree or performance fields. Load
+`native-game-performance` before building a 3D game and before reporting any
+game as done. Load `api-games` before calling `nodetool.games` from a code
+action.
+
 ## Native C++ engine
 
 For `engine: "native-cpp-1"`, use the
 `native_cpp_game_*` tools. Native 3D uses schema version 4 and Jolt physics. Native 2D uses schema version 5 and the ported TypeScript swept AABB solver. Both use **Luau (`0.748`)** scripts,
 and support the native Qt player or a static WebAssembly browser player.
-Always set explicit `language: "luau"` on every `scripts[]` entry (`native-cpp-1` executes Luau `0.748` exclusively; legacy v4/v5 documents with omitted or `"js"` language decode cleanly to preserve source bytes and return an explicit migration diagnostic until migrated to Luau).
-Existing `create_native_game` and related tools keep
-the legacy web JS/TS engine contract described below. Choose the engine explicitly before
-creating a game.
+Always set explicit `language: "luau"` on every `scripts[]` entry (`native-cpp-1` executes Luau `0.748` exclusively; older v4/v5 documents with omitted or `"js"` language decode cleanly to preserve source bytes and return an explicit migration diagnostic until migrated to Luau).
 
 1. Call `native_cpp_game_schema {dimension: "2d" | "3d"}` for admitted document and script command
    schemas and installed runtime capabilities. Do not invent component fields.
@@ -52,7 +80,7 @@ Native 2D uses the TypeScript component names `body2d`, `collider2d`, `sprite`,
 are `{x,y}`. Use the returned 2D command declarations. Three-coordinate vectors,
 quaternions, capsule characters, and impulses are rejected. The shared tools
 choose transaction defaults from the stored document dimension. Preserve the
-engine envelope when saving. Legacy web documents remain on their existing route.
+engine envelope when saving. Web engine documents remain on their existing route.
 
 Native 2D `move` accepts a direction only. It rejects `jump`; implement an
 explicit jump by checking the committed `grounded` state and issuing
@@ -73,7 +101,8 @@ platform, a one-way platform, collectible, gate, HUD, lighting, and backgrounds.
 
 Every native script entry in `document.scripts[]` and every `setScript`
 operation should declare `language: "luau"` explicitly. A Luau script returns a
-table of lifecycle hooks:
+table of lifecycle hooks. This one is for native 3D, where a vector is an
+array of three numbers:
 
 ```lua
 return {
@@ -88,6 +117,22 @@ return {
     local dirX = moveRight - moveLeft
     if dirX ~= 0 then
       ctx.command({ kind = "setVelocity", velocity = { dirX * 5, 0, 0 } })
+    end
+  end,
+}
+```
+
+Native 2D rejects three-coordinate vectors. The same movement in 2D sends
+`{x, y}` tables:
+
+```lua
+return {
+  onFixedUpdate = function(ctx)
+    local actions = ctx.input.actions
+    local dirX = ((actions ~= nil and actions.right == true) and 1 or 0)
+      - ((actions ~= nil and actions.left == true) and 1 or 0)
+    if dirX ~= 0 then
+      ctx.command({ kind = "move", direction = { x = dirX, y = 0 } })
     end
   end,
 }
@@ -132,22 +177,13 @@ needs WebAssembly, module workers, and WebGL2. Audio starts after a gesture.
 No NodeTool server, provider key, SDK, or external CDN is required for play.
 
 
-## Legacy web engine
+## Web engine
 
-Create and edit a versioned built-in game document. The engine owns simulation,
-rendering, and web export. The default is a playable 2D top-down room.
+The default engine for a new game. Create and edit a versioned built-in game
+document. The engine owns simulation, rendering, and web export. The default
+document is a playable 2D top-down room.
 Use `dimension: "3d"` for an exploration blockout with a capsule controller,
 follow camera, ramps, a moving platform, a crate and scripted interactions.
-
-Load `game-direction` before the first edit of a new game, an art overhaul, or
-a game that plays but feels flat. Lock its style string, layer plan, feel
-parameters, and pacing sheet, then keep later edits and asset prompts
-consistent with that spec. Load `native-game-reference` when an edit needs
-script hooks, events, lighting, effects, particles, 3D rendering, the audio mix,
-animation graphs, input bindings, the HUD tree or performance fields. Load
-`native-game-performance` before building a 3D game and before reporting any
-game as done. Load `api-games` before calling `nodetool.games` from a code
-action.
 
 ## Build and revise
 

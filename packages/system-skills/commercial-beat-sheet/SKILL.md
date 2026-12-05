@@ -38,7 +38,7 @@ Never generate a storyboard before the roster is resolved. Without entities, bea
 
 ## Tool contract
 
-The storyboard, entity and render call shapes live in `storyboard-core` § Tool contract: all fifteen `edit_storyboard` ops, every key `set_board` accepts, and which fields each prompt receives. `load_skill` it before the first board call. `explainer-storyboard`, `music-video-treatment`, `trailer-template` and `launch-commercial` build their boards with the same calls. What this skill relies on:
+The storyboard, entity and render call shapes live in `storyboard-core` § Tool contract: every `edit_storyboard` op, every key `set_board` accepts, and which fields each prompt receives. `load_skill` it before the first board call. `explainer-storyboard`, `music-video-treatment`, `trailer-template` and `launch-commercial` build their boards with the same calls. What this skill relies on:
 
 - `create_storyboard` returns the id as `storyboard_id` (and as `id`). `create_entity` returns `{entity}`; the entity's id is the `asset_id` you passed in. `nodetool.media.generateImage` returns `.asset_id`.
 - The render calls take `provider` + `model` and fall back to the board's `image_model` / `video_model`. With neither, the call fails and says so. It never picks one.
