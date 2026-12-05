@@ -62,11 +62,12 @@ The test wakes them with a delivered event instead.
 ## Python-node examples
 
 These need the Python bridge (`nodetool.worker`); without it they fail to
-resolve the node type.
+resolve the node type. Each one reads the audio file named by its
+`audio_path` input.
 
 ```bash
-npm run workflow -- ./examples/workflows/lib_librosa_mfcc_cli.json
-npm run workflow -- ./examples/workflows/lib_pedalboard_reverb_cli.json
+npm run workflow -- ./examples/workflows/lib_librosa_mfcc_cli.json --input audio_path=/path/to/clip.wav
+npm run workflow -- ./examples/workflows/lib_pedalboard_reverb_cli.json --input audio_path=/path/to/clip.wav
 ```
 
 ## DSL examples
@@ -84,19 +85,19 @@ npm run dev:nodetool -- run ./examples/workflows/flux_3_dogs.ts   # needs FAL_AP
 ## Offline node examples
 
 Self-contained: every input is a constant in the graph, so these take no
-`--input` and reach no model, network or disk. Each one covers a cluster of
-nodes that had no example before, and
+`--input` and reach no model, network or disk.
 `packages/base-nodes/tests/pure-node-examples-run.test.ts` executes all of them
-and asserts the value every node produced. Markdown parsing and HTML scraping
+and asserts the value every node produced. The text operations that used to be
+nodes are Code nodes now, so the two text examples show the snippet for each. Markdown parsing and HTML scraping
 moved to the `@nodetool-ai/sandbox-markdown` and `@nodetool-ai/sandbox-html`
 sandbox packs — see `packages/sandbox-packs/sandbox-markdown/SKILL.md` and
 `packages/sandbox-packs/sandbox-html/SKILL.md` for the Code-node equivalents.
 
 ```bash
-# string transforms — trim, case, prefix/suffix, index, slice
+# string transforms in Code nodes — trim, case, prefix/suffix, index, slice
 npm run workflow -- ./examples/workflows/text_transforms_cli.json
 
-# regex match/extract/filter, JSON parsing, chunking with overlap
+# regex match/extract/filter, JSON parsing, chunking with overlap, in Code nodes
 npm run workflow -- ./examples/workflows/text_regex_parse_cli.json
 
 # streams: filter, drop-while, tap, collect; plus Switch and fallback routing
