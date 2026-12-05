@@ -285,6 +285,14 @@ Answer route(std::string_view method, std::string_view path, const Json& input) 
             return {403,
                     R"({"error":{"message":"Forbidden","code":-32003,"data":{"code":"FORBIDDEN","httpStatus":403}}})"};
         }
+        if (jsonString(input, "id") == "long") {
+            // A history longer than one default page: the oldest version
+            // comes back only when the caller lifts the limit.
+            Json versions = Json::array();
+            for (int i = 200; i > 100; --i) versions.push_back({{"id", "v" + std::to_string(i)}, {"version", i}});
+            if (input.value("limit", 100) > 100) versions.push_back({{"id", "v1"}, {"version", 1}, {"name", "oldest"}});
+            return {200, Json{{"result", {{"data", {{"versions", versions}}}}}}.dump()};
+        }
         return {200,
                 R"({"result":{"data":{"versions":[{"id":"v2","version":2,"name":"b"},{"id":"v1","version":1,"name":"a"}]}}})"};
     }
@@ -939,6 +947,12 @@ void run(const std::string& name) {
         CHECK(byNumber && Json::parse(textOf(byNumber.value()))["id"] == "v2");
         auto missing = versions(VersionCall::Get, R"({"id":"w","version":9})");
         CHECK(!missing && missing.error().code == Errc::NotFound);
+        auto oldById = versions(VersionCall::Get, R"({"id":"long","version_id":"v1"})");
+        CHECK(oldById && Json::parse(textOf(oldById.value()))["name"] == "oldest");
+        auto oldByNumber = versions(VersionCall::Get, R"({"id":"long","version":1})");
+        CHECK(oldByNumber && Json::parse(textOf(oldByNumber.value()))["id"] == "v1");
+        auto longMissing = versions(VersionCall::Get, R"({"id":"long","version":0})");
+        CHECK(!longMissing && longMissing.error().code == Errc::NotFound);
         auto denied = versions(VersionCall::List, R"({"id":"denied"})");
         CHECK(!denied && denied.error().code == Errc::NotGranted);
         auto created = versions(VersionCall::Create, R"({"id":"w","name":"c"})");

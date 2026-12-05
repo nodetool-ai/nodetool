@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <limits>
 #include <mutex>
 #include <random>
 #include <span>
@@ -443,13 +445,24 @@ public:
         if (call == VersionCall::Get) {
             wanted = body.contains("version_id") ? std::pair<std::string, Json>{"id", body["version_id"]}
                                                  : std::pair<std::string, Json>{"version", body.value("version", Json())};
-            body = Json{{"id", body.value("id", Json())}};
+            body = Json{{"id", body.value("id", Json())}, {"limit", kVersionPage}};
         }
         const std::string procedure =
             "workflows.versions." + std::string(versionCallName(write ? call : VersionCall::List));
-        auto inner = m_state->session->callTrpc(procedure, body.dump(), write, Priority::Interactive,
-                                                completion.stopToken());
-        (void)std::move(inner).forward([completion, call, wanted = std::move(wanted)](Result<std::string> reply) {
+        getVersion(m_state, procedure, std::move(body), write, call, std::move(wanted), completion, false);
+        return op;
+    }
+
+    // The first page of versions most Gets need. The list has no cursor, so a
+    // miss on a full page lists the whole history once.
+    static constexpr int kVersionPage = 100;
+    static void getVersion(const std::shared_ptr<State>& state, const std::string& procedure, Json body, bool write,
+                           VersionCall call, std::pair<std::string, Json> wanted, Completion<Bytes> completion,
+                           bool whole) {
+        auto inner = state->session->callTrpc(procedure, body.dump(), write, Priority::Interactive,
+                                              completion.stopToken());
+        (void)std::move(inner).forward([state, procedure, body, write, completion, call, wanted = std::move(wanted),
+                                        whole](Result<std::string> reply) mutable {
             if (!reply) {
                 completion.complete(reply.error());
                 return;
@@ -470,9 +483,13 @@ public:
                     return;
                 }
             }
+            if (!whole && versions.is_array() && versions.size() >= static_cast<std::size_t>(kVersionPage)) {
+                body["limit"] = std::numeric_limits<std::int32_t>::max();
+                getVersion(state, procedure, std::move(body), write, call, std::move(wanted), completion, true);
+                return;
+            }
             completion.complete(Error{Errc::NotFound, "Version not found", {}});
         });
-        return op;
     }
 
     Subscription watch(DocumentKind kind, std::string id, std::shared_ptr<Receiver> on,
