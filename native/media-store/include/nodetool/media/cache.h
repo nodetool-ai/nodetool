@@ -4,7 +4,9 @@
 
 #include <array>
 #include <cstdint>
+#include <cstddef>
 #include <functional>
+#include <span>
 
 namespace nodetool::media::cache {
 
@@ -41,7 +43,25 @@ struct RangeSource {
     std::function<void()> onSequentialOrigin;
 };
 
+// Incremental SHA-256. One owning thread.
+class Sha256 {
+public:
+    Sha256();
+    void update(std::span<const std::byte> bytes);
+    // Ends the hash. Call once.
+    std::array<std::uint8_t, 32> finish();
+private:
+    void block(const std::uint8_t* data);
+    std::array<std::uint32_t, 8> m_hash;
+    std::array<std::uint8_t, 64> m_buffer{};
+    std::size_t m_buffered = 0;
+    std::uint64_t m_length = 0;
+};
+
 std::array<std::uint8_t, 32> sha256Raw(std::string_view value);
+std::string sha256Hex(std::string_view value);
+// Lowercase hex of a raw digest.
+std::string digestHex(std::span<const std::uint8_t> digest);
 std::array<std::uint8_t, 32> hmacSha256Raw(std::string_view key, std::string_view message);
 std::string hmacSha256Hex(std::string_view key, std::string_view message);
 std::string digest(std::string_view value);

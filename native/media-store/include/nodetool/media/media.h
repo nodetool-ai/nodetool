@@ -80,10 +80,10 @@ Result<OpenedFile> openFile(const std::filesystem::path& path, std::stop_token s
 bool pathInsideRoot(const std::filesystem::path& path, const std::filesystem::path& root);
 std::optional<Error> checkMediaGrant(const MediaGrants& grants, const MediaRef& ref, bool canonicalizeFile = true);
 
-// A content-addressed file in a server workspace, named by a File ref with the id
-// workspace://<workspaceId>/<path>. The last path segment is a 64-hex SHA-256 digest,
-// optionally with an extension, which serves as the revision. Native games store their
-// assets this way at games/<id>/assets/<sha256>. A grant needs a project.
+// A native game asset in a server workspace, named by a File ref with the id
+// workspace://<workspaceId>/games/<gameId>/assets/<sha256>[.ext]. Both ids are 32
+// lowercase hex characters. The digest names the content: it is the revision, and the
+// remote store refuses downloaded bytes that do not hash to it. A grant needs a project.
 struct WorkspaceFile {
     std::string workspaceId;
     std::string path;

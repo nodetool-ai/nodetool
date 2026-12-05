@@ -669,16 +669,39 @@ void runProtocol(const std::string& test, bool loopback) {
         CHECK(authorizations == 0); CHECK(fixture.count("/") == 0);
     } else if (test == "workspace-file") {
         // A native game asset in a server workspace: games/<id>/assets/<sha256>.
-        const std::string digest(64, 'e');
-        const std::string uri = "workspace://w1/games/g1/assets/" + digest;
+        // The fixture serves "media", so its digest names the asset.
+        const std::string workspace(32, 'a');
+        const std::string game(32, 'b');
+        const std::string digest = media::cache::sha256Hex("media");
+        const std::string prefix = "workspace://" + workspace + "/games/" + game + "/assets/";
+        const std::string uri = prefix + digest;
         auto opened = makeStore(fixture, {"", "p1", false, false, {}});
         auto lease = acquire(*opened, MediaRef{MediaRef::Kind::File, uri}); complete(lease);
         CHECK(readBytes(lease) == "media");
-        CHECK(fixture.count("/api/workspaces/w1/download/games/g1/assets/" + digest) == 1);
+        CHECK(fixture.count("/api/workspaces/" + workspace + "/download/games/" + game + "/assets/" + digest) == 1);
         auto again = acquire(*opened, MediaRef{MediaRef::Kind::File, uri}); complete(again);
-        CHECK(fixture.count("/api/workspaces/w1/download/") == 1);
-        for (const auto& bad : {std::string("workspace://w1/games/g1/assets/not-a-digest"),
-                                "workspace://w1/games/../secret/" + digest, std::string("workspace://w1")}) {
+        CHECK(fixture.count("/api/workspaces/" + workspace + "/download/") == 1);
+        // Bytes that do not match the digest in the path are never cached.
+        auto forged = acquire(*opened, MediaRef{MediaRef::Kind::File, prefix + std::string(64, 'e')});
+        auto forgedDone = std::move(forged.whenComplete()).wait();
+        CHECK(!forgedDone && forgedDone.error().code == Errc::Corrupt);
+        // A picture read also verifies the whole file, so it is not ranged.
+        auto picture = acquire(*opened, MediaRef{MediaRef::Kind::File, prefix + std::string(64, 'f')},
+                               MediaRequest{MediaUse::Picture, Priority::Interactive});
+        auto pictureDone = std::move(picture.whenComplete()).wait();
+        CHECK(!pictureDone && pictureDone.error().code == Errc::Corrupt);
+        for (const auto& bad : {prefix + "not-a-digest",
+                                "workspace://" + workspace + "/games/../secret/" + digest,
+                                "workspace://" + workspace,
+                                // The workspace id has the resource id shape.
+                                "workspace://../games/" + game + "/assets/" + digest,
+                                "workspace://./games/" + game + "/assets/" + digest,
+                                "workspace://w1/games/" + game + "/assets/" + digest,
+                                // Only games/<id>/assets/<sha256> is a game asset.
+                                "workspace://" + workspace + "/secrets/" + digest,
+                                "workspace://" + workspace + "/games/" + game + "/native/" + digest,
+                                "workspace://" + workspace + "/games/g1/assets/" + digest,
+                                "workspace://" + workspace + "/games/" + game + "/assets/x/" + digest}) {
             auto refused = std::move(opened->acquire(MediaRef{MediaRef::Kind::File, bad}, original())).wait();
             CHECK(!refused && refused.error().code == Errc::Invalid);
         }

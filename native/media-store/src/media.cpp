@@ -72,6 +72,17 @@ bool detail::isWorkspaceRef(const MediaRef& ref) noexcept {
     return ref.kind == MediaRef::Kind::File && std::string_view(ref.id).starts_with(kWorkspaceScheme);
 }
 
+namespace {
+bool lowerHex(std::string_view value, std::size_t size) {
+    return value.size() == size && std::all_of(value.begin(), value.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    });
+}
+} // namespace
+
+// workspace://<workspace id>/games/<game id>/assets/<sha256>[.ext]. Both ids
+// have the resource id shape (32 lowercase hex), so no segment is "." or ".."
+// and the ref names only a game asset, never another workspace file.
 Result<detail::WorkspaceFile> detail::parseWorkspaceRef(const MediaRef& ref) {
     if (!isWorkspaceRef(ref)) return Error{Errc::Invalid, "not a workspace ref", ref.id};
     const std::string_view rest = std::string_view(ref.id).substr(kWorkspaceScheme.size());
@@ -80,20 +91,24 @@ Result<detail::WorkspaceFile> detail::parseWorkspaceRef(const MediaRef& ref) {
         return Error{Errc::Invalid, "workspace ref needs a workspace id and a path", ref.id};
     }
     WorkspaceFile file{std::string(rest.substr(0, slash)), std::string(rest.substr(slash + 1)), {}};
-    std::string_view segment;
+    if (!lowerHex(file.workspaceId, 32)) return Error{Errc::Invalid, "workspace ref has an invalid workspace id", ref.id};
+    std::vector<std::string_view> segments;
     for (std::string_view path = file.path; !path.empty();) {
         const auto end = path.find('/');
-        segment = path.substr(0, end);
-        if (segment.empty() || segment == "." || segment == ".." || segment.find('\\') != std::string_view::npos) {
-            return Error{Errc::Invalid, "workspace ref has an unsafe path", ref.id};
-        }
-        path = end == std::string_view::npos ? std::string_view{} : path.substr(end + 1);
+        segments.push_back(path.substr(0, end));
+        if (end == std::string_view::npos) break;
+        path = path.substr(end + 1);
+        if (path.empty()) segments.emplace_back();
     }
-    const auto stem = segment.substr(0, segment.find('.'));
-    const bool hex = stem.size() == 64 && std::all_of(stem.begin(), stem.end(), [](char c) {
-        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-    });
-    if (!hex) return Error{Errc::Invalid, "workspace ref does not end in a SHA-256 digest", ref.id};
+    if (segments.size() != 4 || segments[0] != "games" || !lowerHex(segments[1], 32) || segments[2] != "assets") {
+        return Error{Errc::Invalid, "workspace ref is not a game asset path", ref.id};
+    }
+    const auto name = segments[3];
+    const auto stem = name.substr(0, name.find('.'));
+    if (!lowerHex(stem, 64) || name.find('/') != std::string_view::npos || name.find('\\') != std::string_view::npos ||
+        name.find("..") != std::string_view::npos) {
+        return Error{Errc::Invalid, "workspace ref does not end in a SHA-256 digest", ref.id};
+    }
     file.digest = std::string(stem);
     return file;
 }

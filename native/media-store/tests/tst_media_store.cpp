@@ -272,7 +272,7 @@ void localGameAsset() {
     std::array<std::byte, 8> buffer{};
     auto read = lease.value().openReader()->read(0, buffer);
     require(read && read.value() == 3, "game asset bytes");
-    auto workspace = store->acquire({MediaRef::Kind::File, "workspace://w1/games/g/assets/" + std::string(64, 'e')}, {}).wait();
+    auto workspace = store->acquire({MediaRef::Kind::File, "workspace://" + std::string(32, 'a') + "/games/" + std::string(32, 'b') + "/assets/" + std::string(64, 'e')}, {}).wait();
     require(!workspace && workspace.error().code == Errc::Unsupported, "local store refuses workspace refs");
     require(store->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "game asset shutdown");
     std::error_code ec;
