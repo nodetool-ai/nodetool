@@ -90,6 +90,13 @@ export interface ToolRules {
 /** A refusal the router maps to FORBIDDEN. */
 export class SettingsRefusal extends Error {
   readonly status = 403;
+  constructor(
+    message: string,
+    /** The refused setting key. */
+    readonly key?: string
+  ) {
+    super(message);
+  }
 }
 
 export const settings = defineModule({
@@ -154,7 +161,7 @@ export const settings = defineModule({
         const userId = ctx.caller.userId;
         const hidden = refusedHostSettingKeys(Object.keys(input.settings));
         if (hidden.length > 0) {
-          throw new SettingsRefusal(hostSettingsRefusalMessage(hidden));
+          throw new SettingsRefusal(hostSettingsRefusalMessage(hidden), hidden[0]);
         }
         for (const [key, value] of Object.entries(input.settings)) {
           await Setting.upsert({ userId, key, value: String(value ?? "") });
@@ -206,7 +213,12 @@ export const settings = defineModule({
   },
   errorOf(error) {
     if (!(error instanceof SettingsRefusal)) return undefined;
-    return { code: "Unauthorized", message: error.message, status: 403 };
+    return {
+      code: "Unauthorized",
+      message: error.message,
+      status: 403,
+      ...(error.key !== undefined && { data: { key: error.key } })
+    };
   }
 });
 

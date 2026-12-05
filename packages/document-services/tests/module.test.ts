@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createNodeClient, ServiceModuleError } from "@nodetool-ai/service-module";
 import { documents } from "../src/module.js";
 import { contractBody } from "../src/contract.js";
-import { DocumentSaveRefusal } from "../src/save-rules.js";
+import { DocumentSaveRefusal, acceptedSchemaVersion } from "../src/save-rules.js";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
 
 describe("documents module", () => {
@@ -27,6 +27,26 @@ describe("documents module", () => {
     const missing = new DocumentSaveRefusal(ApiErrorCode.NOT_FOUND, "Gone", 404);
     expect(documents.errorOf?.(missing)).toEqual({ code: "NotFound", message: "Gone", status: 404 });
     expect(documents.errorOf?.(new Error("x"))).toBeUndefined();
+  });
+
+  it("copies the data of a refusal", () => {
+    const downgrade = new DocumentSaveRefusal(ApiErrorCode.SCHEMA_DOWNGRADE, "Old", 409, undefined, {
+      stored: 3,
+      sent: 2
+    });
+    expect(documents.errorOf?.(downgrade)).toMatchObject({ data: { stored: 3, sent: 2 } });
+  });
+
+  it("carries stored and sent on a schema downgrade", () => {
+    const error = (() => {
+      try {
+        acceptedSchemaVersion("workflow", 99, 1, false);
+      } catch (e) {
+        return e;
+      }
+    })();
+    expect(error).toBeInstanceOf(DocumentSaveRefusal);
+    expect((error as DocumentSaveRefusal).data).toEqual({ stored: 99, sent: 1 });
   });
 
   it("names the unknown fields of a strict input", async () => {

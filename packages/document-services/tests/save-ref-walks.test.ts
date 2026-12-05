@@ -8,6 +8,7 @@ import { Asset, DocumentRefs, ModelObserver, TimelineSequence, Workflow, Workflo
 import * as protocol from "@nodetool-ai/protocol";
 import { createDocument } from "../src/lifecycle.js";
 import { saveDocument } from "../src/save.js";
+import { DocumentSaveRefusal } from "../src/save-rules.js";
 
 vi.mock("@nodetool-ai/protocol", async (original) => {
   const actual = await original<typeof import("@nodetool-ai/protocol")>();
@@ -137,4 +138,15 @@ it("parses the new timeline document text at most once per save", async () => {
     parse.mockRestore();
   }
   expect(saved.duration_ms).toBe(150);
+});
+
+it("names the unreadable file in the data of an attach refusal", async () => {
+  const foreign = await asset(CAROL);
+  const error = await createDocument({
+    kind: "workflow",
+    userId: ALICE,
+    body: { name: "W", graph: graphOf(foreign) }
+  }).catch((e: unknown) => e);
+  expect(error).toBeInstanceOf(DocumentSaveRefusal);
+  expect((error as DocumentSaveRefusal).data).toEqual({ refs: [foreign] });
 });
