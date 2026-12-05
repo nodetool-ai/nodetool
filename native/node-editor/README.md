@@ -276,6 +276,13 @@ Create, rename, and delete act on the server. Delete requires confirmation.
 Opening a workflow prompts to save, discard, or keep unsaved work. More → Open
 file and Save operate on local files. Saving locally uses `QSaveFile`.
 
+`src/host` holds the editor's services for one server and account.
+`EditorHost` wraps the shared `nodetool::app::AppHost`
+([native/app-host](../app-host/README.md)) and one `ServerSession`.
+`EditorRpc` sends the server calls that have no domain library yet:
+`query`, `mutate`, `rest` and `upload`. `node_editor_rpc` tests both against
+the window tests' loopback fake (`tests/ui/FakeRunServer.h`).
+
 ## Project folders
 
 Every project has a folder ([project folders](../../docs/workspaces.md)). Each

@@ -1,0 +1,225 @@
+#include "EditorRpc.h"
+
+#include <nodetool/session/transport.h>
+
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>    // json-boundary: tRPC wire values
+#include <QJsonDocument> // json-boundary: tRPC wire values
+#include <QUuid>
+
+#include <utility>
+
+namespace nodetool::node_editor {
+namespace {
+
+using nodetool::Completion;
+using nodetool::Errc;
+using nodetool::Error;
+using nodetool::Result;
+using nodetool::session::Authorization;
+using nodetool::session::Request;
+using nodetool::session::Response;
+
+template <class T> nodetool::Op<T> failed(Error error) {
+    Completion<T> completion;
+    completion.complete(std::move(error));
+    return completion.operation();
+}
+
+Result<QJsonValue> parseData(const std::string &data) {
+    // Wraps the value, because tRPC data can be a scalar.
+    QJsonParseError parseError{};
+    const auto document = QJsonDocument::fromJson("[" + QByteArray::fromStdString(data) + "]", &parseError);
+    if (parseError.error != QJsonParseError::NoError || !document.isArray()) {
+        return Error{Errc::Corrupt, "tRPC result.data is not JSON", {}};
+    }
+    return document.array().at(0);
+}
+
+std::string trimmedBase(const std::string &base) {
+    std::string out = base;
+    while (!out.empty() && out.back() == '/') {
+        out.pop_back();
+    }
+    return out;
+}
+
+} // namespace
+
+EditorRpc::EditorRpc(std::shared_ptr<nodetool::session::ServerSession> session)
+    : m_session(std::move(session)), m_lane(std::make_shared<nodetool::Lane>(2)) {}
+
+EditorRpc::~EditorRpc() { (void)shutdown(); }
+
+nodetool::ShutdownStatus EditorRpc::shutdown(std::chrono::steady_clock::time_point deadline) {
+    return m_lane->shutdown(deadline);
+}
+
+nodetool::Op<QJsonValue> EditorRpc::query(const QString &procedure, const QJsonValue &input) {
+    return trpc(procedure, input, false);
+}
+
+nodetool::Op<QJsonValue> EditorRpc::mutate(const QString &procedure, const QJsonValue &input) {
+    return trpc(procedure, input, true);
+}
+
+nodetool::Op<QJsonValue> EditorRpc::trpc(const QString &procedure, const QJsonValue &input, bool mutation) {
+    if (!input.isNull() && !input.isUndefined() && !input.isObject()) {
+        return failed<QJsonValue>(Error{Errc::Invalid, "tRPC input must be an object", procedure.toStdString()});
+    }
+    const std::string inputJson =
+        input.isObject() ? QJsonDocument(input.toObject()).toJson(QJsonDocument::Compact).toStdString()
+                         : std::string("{}");
+    Completion<QJsonValue> completion;
+    auto op = completion.operation();
+    auto inner = m_session->callTrpc(procedure.toStdString(), inputJson, mutation, nodetool::Priority::Interactive,
+                                     completion.stopToken());
+    (void)std::move(inner).forward([completion](Result<std::string> reply) {
+        if (!reply) {
+            completion.complete(reply.error());
+            return;
+        }
+        completion.complete(parseData(reply.value()));
+    });
+    return op;
+}
+
+nodetool::Op<QByteArray> EditorRpc::rest(const QByteArray &method, const QString &path, const QByteArray &body) {
+    return send(method, path, body, body.isEmpty() ? QByteArray{} : QByteArrayLiteral("application/json"), {}, {});
+}
+
+nodetool::Op<QByteArray> EditorRpc::upload(const QString &path, const QString &filePath, const QJsonObject &json) {
+    return send(QByteArrayLiteral("POST"), path, {}, {}, filePath, json);
+}
+
+nodetool::Error EditorRpc::httpError(int status, const QByteArray &body) {
+    std::string message = body.left(512).toStdString();
+    if (status == 0) { return {Errc::Offline, std::move(message), {}, true}; }
+    if (status == 400 || status == 422) { return {Errc::Invalid, std::move(message), {}}; }
+    if (status == 401) { return {Errc::Unauthorized, std::move(message), {}}; }
+    if (status == 403) { return {Errc::NotGranted, std::move(message), {}}; }
+    if (status == 404) { return {Errc::NotFound, std::move(message), {}}; }
+    if (status == 409) { return {Errc::Conflict, std::move(message), {}}; }
+    if (status == 429) { return {Errc::Busy, std::move(message), {}, true}; }
+    if (status == 408 || status >= 500) { return {Errc::Offline, std::move(message), {}, true}; }
+    return {Errc::Internal, std::move(message), {}};
+}
+
+namespace {
+
+// Authorizes, sends and completes `completion`, without blocking: each step
+// continues in the callback of the one before it, on session threads.
+void dispatch(const std::shared_ptr<nodetool::session::ServerSession> &session, bool post, std::string url,
+              std::string body, std::string contentType, const Completion<QByteArray> &completion) {
+    if (session->isRevoked() || session->checkSignedOut()) {
+        completion.complete(Error{Errc::SignedOut, "account signed out", {}});
+        return;
+    }
+    std::weak_ptr<nodetool::session::ServerSession> weak = session;
+    session->authorize(
+        [weak, post, url = std::move(url), body = std::move(body), contentType = std::move(contentType),
+         completion](Result<Authorization> auth) mutable {
+            auto session = weak.lock();
+            if (!session) {
+                completion.complete(nodetool::Error{Errc::Cancelled, "session closed", {}});
+                return;
+            }
+            if (!auth) {
+                completion.complete(auth.error());
+                return;
+            }
+            Request request;
+            request.url = std::move(url);
+            request.priority = nodetool::Priority::Interactive;
+            request.post = post;
+            request.body = std::move(body);
+            request.headers["accept-encoding"] = "identity";
+            request.headers["x-nodetool-client"] = EditorRpc::kClientHeader;
+            if (!contentType.empty()) {
+                request.headers["content-type"] = contentType;
+            }
+            if (!auth.value().token.empty()) {
+                request.headers["authorization"] = "Bearer " + auth.value().token;
+            }
+            request.egress = session->egressPolicy();
+            session->transport().send(
+                std::move(request),
+                [weak, completion](Result<Response> response) {
+                    if (!response) {
+                        completion.complete(response.error());
+                        return;
+                    }
+                    auto session = weak.lock();
+                    if (!session || session->isRevoked() || session->checkSignedOut()) {
+                        completion.complete(Error{Errc::SignedOut, "account signed out", {}});
+                        return;
+                    }
+                    const auto &value = response.value();
+                    QByteArray replyBody = QByteArray::fromStdString(value.body);
+                    if (value.status < 200 || value.status >= 300) {
+                        completion.complete(EditorRpc::httpError(value.status, replyBody));
+                        return;
+                    }
+                    completion.complete(std::move(replyBody));
+                },
+                completion.stopToken());
+        },
+        completion.stopToken());
+}
+
+} // namespace
+
+nodetool::Op<QByteArray> EditorRpc::send(QByteArray method, QString path, QByteArray body, QByteArray contentType,
+                                         QString filePath, QJsonObject json) {
+    if (method != "GET" && method != "POST") {
+        return failed<QByteArray>(Error{Errc::Unsupported, "EditorRpc sends GET or POST", method.toStdString()});
+    }
+    if (!path.startsWith(u'/')) {
+        return failed<QByteArray>(Error{Errc::Invalid, "REST path must start with /", path.toStdString()});
+    }
+    if (!m_session->expectedInstance().empty()) {
+        // EditorHost pins no instance. A pinned REST call needs the session's identity exchange.
+        return failed<QByteArray>(Error{Errc::Unsupported, "EditorRpc REST calls do not pin an instance", {}});
+    }
+    Completion<QByteArray> completion;
+    auto op = completion.operation();
+    const bool post = method == "POST";
+    std::string url = trimmedBase(m_session->baseUrl()) + path.toStdString();
+    if (filePath.isEmpty()) {
+        dispatch(m_session, post, std::move(url), body.toStdString(), contentType.toStdString(), completion);
+        return op;
+    }
+    // The file read runs on the lane, never on the caller's thread.
+    auto queued = m_lane->post(
+        nodetool::Priority::Interactive,
+        [session = m_session, url = std::move(url), filePath = std::move(filePath), json = std::move(json),
+         completion](std::stop_token stop) mutable {
+            if (stop.stop_requested() || completion.stopToken().stop_requested()) {
+                completion.complete(Error{Errc::Cancelled, "cancelled", {}});
+                return;
+            }
+            QFile file(filePath);
+            if (!file.open(QIODevice::ReadOnly)) {
+                completion.complete(Error{Errc::NotFound, "cannot read upload file", filePath.toStdString()});
+                return;
+            }
+            const QByteArray boundary = "nodetool-" + QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
+            const QByteArray name = QFileInfo(filePath).fileName().toUtf8().replace('"', '_');
+            const QByteArray multipart =
+                "--" + boundary + "\r\nContent-Disposition: form-data; name=\"json\"\r\n"
+                "Content-Type: application/json\r\n\r\n" +
+                QJsonDocument(json).toJson(QJsonDocument::Compact) + "\r\n--" + boundary +
+                "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name +
+                "\"\r\nContent-Type: application/octet-stream\r\n\r\n" + file.readAll() + "\r\n--" + boundary +
+                "--\r\n";
+            dispatch(session, true, std::move(url), multipart.toStdString(),
+                     ("multipart/form-data; boundary=" + boundary).toStdString(), completion);
+        });
+    if (!queued) {
+        completion.complete(queued.error());
+    }
+    return op;
+}
+
+} // namespace nodetool::node_editor

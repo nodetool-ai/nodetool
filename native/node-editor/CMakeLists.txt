@@ -186,6 +186,32 @@ if(NODETOOL_NODE_EDITOR_COMPONENTS_ONLY)
     return()
 endif()
 include(cmake/GraphRunner.cmake)
+# The shared host composition (native/app-host) that EditorHost wraps, and the
+# Qt receiver its completions use. It comes after the graph runner, so the
+# datastore does not configure the runner a second way.
+foreach(part_target IN ITEMS nodetool_app_host nodetool_qt_bridge)
+    if(NOT TARGET ${part_target})
+        string(REPLACE "nodetool_" "" part_dir "${part_target}")
+        string(REPLACE "_" "-" part_dir "${part_dir}")
+        set(_editor_saved_build_testing "${BUILD_TESTING}")
+        set(BUILD_TESTING OFF)
+        add_subdirectory(../${part_dir} ${part_dir} EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING "${_editor_saved_build_testing}")
+    endif()
+endforeach()
+# EditorHost and EditorRpc: the editor's services over the shared ServerSession
+# (A1 of docs/plans/native-apps/node-editor-migration.md).
+add_library(node_editor_host STATIC
+ src/host/EditorHost.cpp src/host/EditorHost.h
+ src/host/EditorRpc.cpp src/host/EditorRpc.h)
+target_include_directories(node_editor_host PUBLIC src)
+target_link_libraries(node_editor_host PUBLIC nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core)
+if(BUILD_TESTING)
+ qt_add_executable(node_editor_rpc_tests tests/host/EditorRpcTest.cpp src/server/MsgPack.cpp)
+ target_link_libraries(node_editor_rpc_tests PRIVATE node_editor_host Qt6::Network Qt6::WebSockets Qt6::Test)
+ add_test(NAME node_editor_rpc COMMAND node_editor_rpc_tests)
+ set_tests_properties(node_editor_rpc PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+endif()
 add_library(node_editor_core STATIC
  third_party/qtnodes/AbstractGraphModel.cpp third_party/qtnodes/AbstractGraphModel.hpp
  third_party/qtnodes/Definitions.hpp
