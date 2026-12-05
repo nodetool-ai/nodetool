@@ -426,7 +426,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     browser_.setHost(nullptr);
     browser_.expectHost(!origin.isEmpty());
     projectFiles_.configure(origin, token, userId);
-    exampleGallery_.configure(origin, token, userId);
+    exampleGallery_.setHost(nullptr);
     if (browserVisible() && !origin.isEmpty()) { loadBrowser(); }
     if (libraryVisible()) { library_.refresh(); }
     if (examplesVisible()) { exampleGallery_.refresh(); }
@@ -445,6 +445,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     childSources_.setHost(host);
     setup_.setHost(host);
     host_ = host;
+    exampleGallery_.setHost(host);
+    if (examplesVisible()) { exampleGallery_.refresh(); }
     syncPackSetup();
   });
   // Without a host the waiting loads would never finish, so they fail with the reason.

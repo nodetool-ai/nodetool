@@ -14,8 +14,6 @@ TOKENS = re.compile(r"QNetworkAccessManager|QNetworkReply|QNetworkRequest|QWebSo
 ALLOWED = {
     "graph/CanvasDropController.cpp",
     "graph/CanvasDropController.h",
-    "interfaces/ExampleGallery.cpp",
-    "interfaces/ExampleGallery.h",
     "media/MediaResolver.cpp",
     "media/MediaResolver.h",
     "properties/ModelPickerController.cpp",

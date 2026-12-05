@@ -335,6 +335,8 @@ field names, so each controller keeps its decoder.
 | `SetupController` | `Rows::listPage(Workflow)` for the first-workflow check, an injected call (EditorRpc) for `packs.*`, `workflows.examples` and `workflows.create` (the example seed has no `Documents` field). Runtimes stay on the `nodetool` CLI | `node_editor_runtime_install` |
 | `ComfyBackend` | `Settings::list` and `Settings::update` for `COMFY_TARGET`, `COMFY_SERVER_URL` and `COMFY_WORKER_URL`, `Secrets::set` for `COMFY_WORKER_TOKEN`. Injected calls (EditorRpc) for `/api/comfy/*`, `POST /api/workflows` and `worker.*`. Tabs on one server and account share its state | `node_editor_comfy_backend_host` (memory settings and secrets) |
 | `WorkflowVersions` | An injected query and mutation (EditorRpc) for `workflows.versions.*`, taken from the session's host on `hostChanged` | `node_editor_versions` |
+| `ComfyWorkflowLoader` | An injected REST call (EditorRpc) for `POST /api/comfy/resolve-workflow`, from the window's last host | `node_editor_card_bodies` |
+| `ExampleGallery` | An injected REST call (EditorRpc) for `GET /api/workflows/examples` and the copy `POST /api/workflows?from_example_*` | `node_editor_examples_panel` |
 
 ## Project folders
 

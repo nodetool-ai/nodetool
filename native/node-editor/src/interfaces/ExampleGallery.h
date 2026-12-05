@@ -2,7 +2,8 @@
 #include "model/generated/NodeEditorSchema.h"
 #include <QJsonArray>  // json-boundary: decode server examples list
 #include <QJsonObject> // json-boundary: drag-drop graph snapshot export
-#include <QNetworkAccessManager>
+#include "host/HostCall.h"
+#include <nodetool/qt/receiver.h>
 #include <QObject>
 #include <QUrl>
 #include <QVariantList>
@@ -26,8 +27,11 @@ namespace nodetool::node_editor {
 // from_example_name. The copy's id comes back through workflowCopied. A
 // bundled example comes back through bundledRequested.
 //
-// UI thread only. The network manager is a member, so every reply is parented
-// to this object, and a stale reply is dropped by the epoch check.
+// Both calls go to an injected REST call (EditorRpc, A6 of
+// docs/plans/native-apps/node-editor-migration.md).
+//
+// UI thread only. Replies arrive on the UI thread through receiver_, and a
+// stale reply is dropped by the epoch check.
 class ExampleGallery : public QObject {
     Q_OBJECT
     // The rows that match the group filter and the search, in group order.
@@ -48,8 +52,11 @@ public:
     explicit ExampleGallery(QObject *parent = nullptr);
     ~ExampleGallery() override;
 
-    // An empty origin means no server: only the bundled examples show.
-    void configure(const QUrl &origin, const QString &token = {}, const QString &userId = QStringLiteral("1"));
+    // Null means no server: only the bundled examples show. Each call drops
+    // the server rows and every reply in flight.
+    void setHost(const std::shared_ptr<EditorHost> &host) { setRest(restCall(host)); }
+    // The seam setHost uses.
+    void setRest(RestCall rest);
     // The bundled examples: maps with resource, name, description and tags.
     void setBundled(const QVariantList &examples);
     // The server's example list as GET /api/workflows/examples returns it.
@@ -60,7 +67,7 @@ public:
     QVariantList groups() const;
     QString filter() const { return filter_; }
     QString search() const { return search_; }
-    bool connected() const { return !origin_.isEmpty(); }
+    bool connected() const { return rest_ != nullptr; }
     bool loading() const { return loading_; }
     QString error() const { return error_; }
     QString openingKey() const { return openingKey_; }
@@ -106,15 +113,17 @@ private:
     bool shown(const Row &row) const;
     void copy(const Row &row);
 
-    QNetworkAccessManager network_;
-    QUrl origin_;
-    QString token_, user_, filter_ = QStringLiteral("all"), search_, error_, openingKey_;
+    RestCall rest_;
+    QString filter_ = QStringLiteral("all"), search_, error_, openingKey_;
     QList<Row> server_, bundled_;
-    // configure() bumps the epoch, which drops every reply. A refresh bumps
+    // setRest() bumps the epoch, which drops every reply. A refresh bumps
     // the list serial, which drops only an older list reply.
     quint64 epoch_ = 0;
     quint64 listSerial_ = 0;
     bool loading_ = false;
+    std::shared_ptr<nodetool::qt::Receiver> receiver_ = nodetool::qt::Receiver::create(this);
+    // Declared after receiver_, so destroyed first.
+    HostTasks tasks_;
 };
 
 }  // namespace nodetool::node_editor
