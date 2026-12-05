@@ -25,8 +25,6 @@ ALLOWED = {
     "run/RunTraceController.cpp",
     "run/RunTraceController.h",
     "server/BundledServer.cpp",
-    "server/ComfyBackend.cpp",
-    "server/ComfyBackend.h",
     "server/WorkflowSession.cpp",
     "server/WorkflowSession.h",
     "server/WorkflowVersions.cpp",

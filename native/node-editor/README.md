@@ -333,6 +333,7 @@ field names, so each controller keeps its decoder.
 | `WorkflowBrowser` | `Rows::listPage(Workflow, Project)`, an injected query (EditorRpc) for `jobs.triggersRunning`, and `Documents::create`, `load`, `save` and `remove(Workflow)` to create, rename, edit, duplicate and delete. A `documentfile` push or a tab save reloads the list. `EditorWindow` also clears it on `credentialsChanged`, because a new Connect sends no null host | `node_editor_workflow_browser_rows` (also on `nodetool_documents_fake`) |
 | `PackSetup` | `Secrets::list` for provider key state, an injected call (EditorRpc) for `packs.listBuiltins` and `packs.setBuiltinEnabled`. Tabs on one server and account share its state | `node_editor_pack_setup_host` (memory secrets) |
 | `SetupController` | `Rows::listPage(Workflow)` for the first-workflow check, an injected call (EditorRpc) for `packs.*`, `workflows.examples` and `workflows.create` (the example seed has no `Documents` field). Runtimes stay on the `nodetool` CLI | `node_editor_runtime_install` |
+| `ComfyBackend` | `Settings::list` and `Settings::update` for `COMFY_TARGET`, `COMFY_SERVER_URL` and `COMFY_WORKER_URL`, `Secrets::set` for `COMFY_WORKER_TOKEN`. Injected calls (EditorRpc) for `/api/comfy/*`, `POST /api/workflows` and `worker.*`. Tabs on one server and account share its state | `node_editor_comfy_backend_host` (memory settings and secrets) |
 
 ## Project folders
 

@@ -1278,7 +1278,7 @@ void nodetool::EditorWindow::syncPackSetup() {
     types.append(value.toObject()["type"].toString());
   }
   packSetup()->setHost(session_.host());
-  comfyBackend()->configure(packOrigin_, packToken_, packUser_);
+  comfyBackend()->setHost(session_.host());
   packSetup()->setNodeTypes(types);
 }
 
