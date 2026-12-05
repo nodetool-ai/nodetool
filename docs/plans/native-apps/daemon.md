@@ -946,35 +946,24 @@ calls `AppHost` accessors, such as `AutosaveController`.
 | S7. Graph runner through the daemon | `rows.write.v1`, entity methods, `modelCall`, `models-daemon.mjs` | `native/daemon/**`, `native/graph-runner/include/nodetool/graph_runner.h` (`HostOptions`), `native/graph-runner/guest/host/context.mjs`, new `models-daemon.mjs`, the app code that builds `HostOptions` | The guest model tests against a daemon fixture. A workflow run that saves a timeline gets `conflict` on a stale base. A run under a mini session is denied a kind outside its grants. |
 | S8. Port reads, settings and saves | The C++ store serves `rows.*`, `settings.*`, then `documents.save` per kind | `native/daemon/**` | The oracle of 9.3 per method and per kind. The 5 MB timeline save against the targets of `architecture-review.md`, track F. |
 | S9. No JavaScript in the daemon | Remove the lane backend. Add `nodetool-migrate`. | `native/daemon/**`. `native/datastore` stays for the migrator and for in-process tests. | The daemon binary links no QuickJS symbol, checked with `nm` in CI. A fresh folder is migrated by the helper. |
-| S10. Remove the old paths | Delete `openModelRepository`, the timeline's in-process local mode default, and `LocalOwner::InProcess` outside tests | `native/graph-runner/guest/host/models.mjs`, `models-documents.mjs`, `app_host.cpp` | Existing suites. |
+| S10. Remove the old paths | Delete `openModelRepository`, the timeline's in-process local mode default, `LocalOwner::InProcess` outside tests, and the timeline's bundled Node server (`BundledServer`, `scripts/stage-server.sh` packaging) | `native/graph-runner/guest/host/models.mjs`, `models-documents.mjs`, `app_host.cpp`, `native/timeline/src/server/BundledServer.{h,cpp}` and its callers | Existing suites. |
 
-## 13. Open questions
+## 13. Decisions after review
 
-**Q1. Is QuickJS inside the daemon acceptable from S1 until S9?** F1 leaves
-two orders. D11 ships two-app writing first and reaches G2 at S9. The strict
-order ports `documents.save`, the reads and settings to C++ before any daemon
-ships, so S1 would contain S5 and S8.
+| Question | Decision |
+|---|---|
+| Q1. QuickJS inside the daemon from S1 until S9 | Accepted. The lane backend runs the TypeScript save rules in one process, the daemon. No JavaScript runs in the apps or travels on the wire. S9 stays the target. |
+| Q2. The shared folder | Node's default data folder. Studio, Electron and native apps see the same data. `writer.lock` lets the Node server or the daemon own the folder, one at a time (D2). |
+| Q3. Keychain items written by the timeline | The daemon reads them. A signed build with the `ai.nodetool.native` access group confirms it before S3. |
+| Q5. The bundled Node server | The timeline's bundled Node server is removed (S10). The daemon replaces it as the owner of local data. |
 
-**Q2. Which folder do native apps share?** They resolve three different ones
-today (F7). The proposal is the account helper's `NodeTool/native`, with the
-timeline's existing local folder used as is when it holds a database. Sharing
-Node's folder instead would let Studio and native apps see the same data, one
-at a time (D2).
-
-**Q3. Does the daemon read existing macOS Keychain items without a prompt?**
-Items were written by the timeline's binary. Access depends on how the daemon
-is signed and whether it carries the `ai.nodetool.native` access group
-(`native/account/src/keychain_mac.cpp:143-204`). This needs one test on a
-signed build before S3.
+## 14. Open questions
 
 **Q4. How does `secrets.list` learn names set in an earlier daemon run?**
 `LocalSecrets::list` returns the known names plus names set in this process
-(`secrets.cpp:147-156`). The daemon restarts often. Options: enumerate the OS
-store by service name, which needs a new `KeychainStore` call, or keep a file
-of names without values.
-
-**Q5. Do the timeline's bundled Node server and the daemon ever target one
-folder?** `BundledServer` sets no data folder, so its server uses Node's
-default (`BundledServer.cpp:238-248`). If Q2 picks Node's folder, bundled
-server mode and daemon mode exclude each other per D2, and the timeline must
-choose one at start.
+(`secrets.cpp:147-156`). After a restart, the daemon forgets which secrets
+exist, so a settings dialog shows a stored key as not set. The proposal is
+to enumerate the OS store by service name: `SecItemCopyMatching` with
+`kSecReturnAttributes` and no data on macOS, and `CredEnumerateW` with the
+service prefix on Windows. Both return names without values and without a
+prompt. This adds one `KeychainStore::list` call and no second file.
