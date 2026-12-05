@@ -23,12 +23,12 @@ async function goto(page: Page, url: string): Promise<void> {
  * remembers whether the panel was open.
  */
 export async function showProjectFiles(page: Page): Promise<Locator> {
-  const button = page.getByRole("button", { name: "Files", exact: true });
+  const button = page.getByRole("button", { name: "Project files", exact: true });
   await button.waitFor({ state: "visible" });
   if ((await button.getAttribute("aria-pressed")) !== "true") {
     await button.click();
   }
-  const tree = page.getByLabel("Project files", { exact: true });
+  const tree = page.getByRole("tree", { name: "Project files", exact: true });
   await tree.waitFor({ state: "visible" });
   return tree;
 }
@@ -36,7 +36,7 @@ export async function showProjectFiles(page: Page): Promise<Locator> {
 /** A file row in the Files panel, by its path in the project folder. */
 export function projectFileRow(page: Page, path: string): Locator {
   return page
-    .getByLabel("Project files", { exact: true })
+    .getByRole("tree", { name: "Project files", exact: true })
     .locator(`[role="treeitem"][data-itemid="${path}"]`);
 }
 
@@ -422,7 +422,7 @@ export class LibraryPage {
     await editor.open(workflowId);
     await showProjectFiles(this.page);
     const children = this.page
-      .getByLabel("Project files", { exact: true })
+      .getByRole("tree", { name: "Project files", exact: true })
       .locator('[role="treeitem"][data-itemid^="Workflows/"]');
     // The row carries no expanded state, and the app remembers open folders.
     if ((await children.count()) === 0) {
@@ -789,7 +789,7 @@ export class ProjectFilesPage {
     await goto(this.page, "/workspace");
   }
 
-  railButton(name: "Chats" | "Files"): Locator {
+  railButton(name: "Chats" | "Project files"): Locator {
     return this.page.getByRole("button", { name, exact: true });
   }
 
@@ -798,12 +798,12 @@ export class ProjectFilesPage {
   }
 
   tree(): Locator {
-    return this.page.getByLabel("Project files", { exact: true });
+    return this.page.getByRole("tree", { name: "Project files", exact: true });
   }
 
   /** Shows the Files section. The rail button toggles, and the app remembers it. */
   async showFiles(): Promise<void> {
-    const button = this.railButton("Files");
+    const button = this.railButton("Project files");
     await button.waitFor({ state: "visible" });
     if ((await button.getAttribute("aria-pressed")) !== "true") {
       await button.click();

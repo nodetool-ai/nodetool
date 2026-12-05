@@ -38,7 +38,9 @@ export const GITHUB_STAR_PROMPT_TIMEOUT = 20000; // 20 seconds on screen
 
 // LAYOUT
 export const HEADER_HEIGHT = 36; // Workspace app bar height in px
-export const TOOLBAR_WIDTH = 50; // Vertical toolbar width in px
+// Vertical toolbar (workspace rail) width in px. Wide enough for a caption
+// label under each destination icon (study 26, D4).
+export const TOOLBAR_WIDTH = 88;
 export const LEFT_PANEL_MIN_DRAWER_WIDTH = 250; // Min width of the left panel drawer (excludes toolbar) in px
 
 // EDITOR

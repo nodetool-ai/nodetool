@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Inte alla leverantörer här erbjuder {{capability}}. Kontrollera dess dokument innan du lägger till en nyckel.",
       "setUpInSettings": "Ställ in i Inställningar",
       "credentialsRejected": "Körningen stoppades eftersom {{provider}} avvisade inloggningsuppgifterna. Anslut igen för att fortsätta.",
-      "credentialsRejectedUnknown": "Körningen stoppades eftersom leverantören avvisade inloggningsuppgifterna. Anslut igen för att fortsätta."
+      "credentialsRejectedUnknown": "Körningen stoppades eftersom leverantören avvisade inloggningsuppgifterna. Anslut igen för att fortsätta.",
+      "stepPromptNone": "Anslut en av de här leverantörerna för att köra det här steget."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways och nav",
         "webSearch": "Webbsökning",
         "computeAndLocal": "Beräkna och lokalt",
-        "servicesAndAdvanced": "Tjänster och avancerade"
+        "servicesAndAdvanced": "Tjänster och avancerade",
+        "onThisComputer": "På den här datorn"
       },
       "seeModelsByProvider": "Bläddra bland tillgängliga modeller efter leverantör",
       "signInWith": "Logga in med {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Uppdatering",
       "updateSecretError": "Kunde inte uppdatera API-nyckeln: {{error}}",
       "updated": "Uppdaterad {{date}}",
-      "viewOffers": "Se erbjudanden"
+      "viewOffers": "Se erbjudanden",
+      "makes": "Skapar {{list}}",
+      "makesKinds": {
+        "chat": "chatt",
+        "pictures": "bilder",
+        "video": "video",
+        "voice": "röst",
+        "music": "musik",
+        "3d": "3D",
+        "embeddings": "inbäddningar"
+      },
+      "localModels": {
+        "title": "Lokala modeller",
+        "description": "Ladda ned och hantera modeller som körs på den här datorn.",
+        "open": "Öppna lokala modeller"
+      }
     },
     "customProviders": {
       "addEndpoint": "Lägg till slutpunkt",
@@ -4683,7 +4700,9 @@
           "transcription": "transkription",
           "music": "musik",
           "embedding": "inbäddning"
-        }
+        },
+        "runsWith": "Körs med ditt {{provider}}-konto",
+        "oneModelFrom": "Behöver {{article}}{{kind}}modell från {{providers}}"
       },
       "tabs": {
         "apps": "Appar",
@@ -6553,6 +6572,7 @@
         "newProjectHint": "Starta detta i ett nytt projekt, döpt efter din prompt",
         "newProjectError": "Kunde inte skapa projektet: {{error}}",
         "blankDocument": "Tomt dokument",
+        "blankDocumentHint": "Ett dokument, en skiss, en tidslinje eller ett arbetsflöde, från en tom sida",
         "blankDocumentDescription": "— öppnas som en lös flik utanför alla projekt",
         "browseExamples": "Bläddra bland exempel",
         "tutorials": "Handledningar",
@@ -6618,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "Utforska alla typer av skapande",
-          "description": "Färdiga exempel, 3D, spel, manus, högläsning med mera"
+          "title": "Fler skapandetyper",
+          "description": "Färdiga exempel, tomma dokument, 3D, spel, manus, högläsning med mera"
         },
         "recentProjects": {
           "heading": "Senaste projekten",
           "viewAll": "Se alla projekt",
-          "edited": "Redigerat {{time}}"
+          "edited": "Redigerat {{time}}",
+          "continue": "Fortsätt {{name}}"
         },
         "exploreExamples": {
           "heading": "Utforska exempel",
@@ -6673,12 +6694,19 @@
         },
         "showAllWays": "Visa alla sätt att börja",
         "showAllWaysHint": "Studior, färdigheter, färdiga exempel, dina projekt och tomma dokument",
+        "showAllWaysHintFirstRun": "Studior, färdigheter, färdiga exempel och dina projekt",
+        "showAllWaysHintReturning": "Studior, färdigheter och färdiga exempel",
         "needHelp": "Ny i NodeTool? Titta på en självstudie eller öppna ett exempel som fungerar direkt.",
         "community": {
           "label": "Gemenskap",
           "lead": "NodeTool är öppen källkod.",
           "star": "Ge en stjärna på GitHub",
           "discord": "Gå med i Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Beskriv bilden du vill ha",
+          "video": "Beskriv klippet du vill ha",
+          "audio": "Skriv texten som ska läsas upp"
         }
       }
     }
@@ -9570,7 +9598,9 @@
         "appearance": "Utseende",
         "execution": "Utförande",
         "canvasNavigation": "Canvas & navigering",
-        "autosave": "Autospara och versionshistorik"
+        "autosave": "Autospara och versionshistorik",
+        "notifications": "Aviseringar",
+        "advanced": "Avancerat"
       },
       "options": {
         "stable": "Stabil",
@@ -11021,7 +11051,8 @@
         "assets": "Tillgångar",
         "library": "Bibliotek",
         "more": "Mer",
-        "files": "Filer"
+        "files": "Filer",
+        "projectFiles": "Projektfiler"
       },
       "categoryDescriptions": {
         "documents": "Bläddra i alla dokument i det aktuella projektet.",
@@ -13279,7 +13310,7 @@
     "noModelsYetDescription": "Ladda ner en lokal modell eller lägg till en API-nyckel för en molnleverantör.",
     "openSettings": "Öppna inställningar",
     "noModelsAvailable": "Inga modeller tillgängliga",
-    "noModelsAvailableDescription": "Aktivera en leverantör i sidofältet eller lägg till en API-nyckel i inställningarna.",
+    "noModelsAvailableDescription": "Anslut en leverantör för att se dess modeller här.",
     "models": "Modeller",
     "disabledRightClickToEnable": "Inaktiverad. Högerklicka för att aktivera det",
     "addApiKeyRightClickForOptions": "Lägg till en API-nyckel för att använda dessa modeller. Högerklicka för alternativ",
@@ -16318,7 +16349,8 @@
       "assets": "Tillgångar",
       "library": "Bibliotek",
       "more": "Mer",
-      "files": "Filer"
+      "files": "Filer",
+      "projectFiles": "Projektfiler"
     }
   },
   "i18n-next55": {
@@ -20714,7 +20746,8 @@
       "pasteIntoItself": "En mapp kan inte klistras in i sig själv eller i någon av sina undermappar.",
       "moveIntoItself": "En mapp kan inte flyttas in i sig själv eller en av dess undermappar.",
       "notAnAsset": "Den här filen finns inte bland projektets tillgångar och kan inte ändras här.",
-      "actionFailed": "Ändringen sparades inte: {{error}}"
+      "actionFailed": "Ändringen sparades inte: {{error}}",
+      "projectFiles": "Projektfiler"
     },
     "documentFile": {
       "invalidTitle": "Den här filen har ett fel",

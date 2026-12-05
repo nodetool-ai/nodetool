@@ -1,5 +1,5 @@
 // App "pages" that open as workspace tabs (type: "page") instead of their own
-// route. The title is looked up here so the tab bar and the logo menu stay in
+// route. The title is looked up here so the tab bar and the More panel stay in
 // sync.
 export type PageTabKey =
   | "assets"

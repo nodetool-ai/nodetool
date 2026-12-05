@@ -3,8 +3,7 @@
  *
  * On mobile the vertical rail isn't rendered, so the left-panel toggle rides in
  * the workspace top row. The sheet it opens is the one navigation surface
- * mobile has — the logo/app menu is a section inside it, not a second button
- * here.
+ * mobile has, so there is no second menu button here.
  */
 
 import { render, screen } from "@testing-library/react";

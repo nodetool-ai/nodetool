@@ -41,27 +41,23 @@ interface AppPagesListProps {
   readonly onAction: () => void;
   /** Labels these destinations as a section of the consolidated panel. */
   readonly showSectionTitle?: boolean;
-  /** Mobile combines both menus; desktop shows sidebar destinations only. */
-  readonly scope?: "all" | "sidebar";
 }
 
 /**
- * The app-level destinations (Settings, Help, Downloads, …) as rows in the
- * mobile browse sheet. On desktop the same list is the logo popover
- * (RailAppMenu); mobile folds it into the one sheet the hamburger opens rather
- * than carrying a second menu button in the top row.
+ * The app-level destinations (Tutorials, Help, Downloads, …) as rows in the
+ * rail's More panel, on desktop and in the mobile browse sheet. Entries with
+ * placement "palette" stay out: they have a door on every screen.
  */
 const AppPagesList: React.FC<AppPagesListProps> = ({
   onAction,
-  showSectionTitle = false,
-  scope = "sidebar"
+  showSectionTitle = false
 }) => {
   const theme = useTheme();
   const { t } = useTranslation();
   const listStyles = useMemo(() => styles(theme), [theme]);
   const actions = useAppMenuActions(onAction);
   const filteredActions = actions.filter(
-    (action) => scope === "all" || action.placement !== "logo"
+    (action) => action.placement === "more"
   );
 
   return (

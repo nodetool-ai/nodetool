@@ -13,7 +13,7 @@ A collection holds the text of your documents, split into short passages, so a w
 
 ## Opening Collections
 
-Open **Collections** from the app menu. The page lists your collections with each one's document count, embedding model, and linked workflow. Other users' collections do not appear.
+Open **Collections** from **More** on the left rail. The page lists your collections with each one's document count, embedding model, and linked workflow. Other users' collections do not appear.
 
 ## Creating a Collection
 

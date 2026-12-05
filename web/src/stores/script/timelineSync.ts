@@ -64,19 +64,10 @@ export async function syncLineClipToTimeline(
       );
       if (targetIndex < 0) return false;
 
-      if (!activeTake) {
-        const next = clips.filter((_, index) => index !== targetIndex);
-        await trpcClient.timeline.update.mutate({
-          id: timelineId,
-          baseUpdatedAt: sequence.updatedAt,
-          document: {
-            tracks: sequence.tracks,
-            clips: next,
-            markers: sequence.markers ?? []
-          }
-        });
-        return true;
-      }
+      // A line with no current take keeps its clip, as the live reconcile
+      // does: deleting the last take must not cut the line from the timeline,
+      // and undoing the delete then finds the clip where it was.
+      if (!activeTake) return false;
 
       const target = clips[targetIndex];
       const words = takeCaptionWords(activeTake);

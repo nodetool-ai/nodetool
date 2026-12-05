@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "여기의 모든 프로바이더가 {{capability}}을 제공하는 것은 아닙니다. 키를 추가하기 전에 해당 문서를 확인하세요.",
       "setUpInSettings": "설정에서 설정하세요",
       "credentialsRejected": "{{provider}}에서 자격 증명을 거부하여 실행이 중지되었습니다. 계속하려면 다시 연결하세요.",
-      "credentialsRejectedUnknown": "프로바이더에서 자격 증명을 거부하여 실행이 중지되었습니다. 계속하려면 다시 연결하세요."
+      "credentialsRejectedUnknown": "프로바이더에서 자격 증명을 거부하여 실행이 중지되었습니다. 계속하려면 다시 연결하세요.",
+      "stepPromptNone": "이 단계를 실행하려면 다음 프로바이더 중 하나를 연결하세요."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "게이트웨이 및 허브",
         "webSearch": "웹 검색",
         "computeAndLocal": "컴퓨팅 및 로컬",
-        "servicesAndAdvanced": "서비스 및 고급"
+        "servicesAndAdvanced": "서비스 및 고급",
+        "onThisComputer": "이 컴퓨터"
       },
       "seeModelsByProvider": "제공업체별로 사용 가능한 모델 찾아보기",
       "signInWith": "{{provider}}로 로그인",
@@ -2596,7 +2598,22 @@
       "update": "업데이트",
       "updateSecretError": "API 키를 업데이트할 수 없습니다: {{error}}",
       "updated": "{{date}} 업데이트됨",
-      "viewOffers": "제안 보기"
+      "viewOffers": "제안 보기",
+      "makes": "생성: {{list}}",
+      "makesKinds": {
+        "chat": "채팅",
+        "pictures": "이미지",
+        "video": "동영상",
+        "voice": "음성",
+        "music": "음악",
+        "3d": "3D",
+        "embeddings": "임베딩"
+      },
+      "localModels": {
+        "title": "로컬 모델",
+        "description": "이 컴퓨터에서 실행되는 모델을 다운로드하고 관리합니다.",
+        "open": "로컬 모델 열기"
+      }
     },
     "customProviders": {
       "addEndpoint": "엔드포인트 추가",
@@ -4683,7 +4700,9 @@
           "transcription": "전사",
           "music": "음악",
           "embedding": "삽입"
-        }
+        },
+        "runsWith": "{{provider}} 계정으로 실행됩니다",
+        "oneModelFrom": "{{providers}}의 {{article}}{{kind}} 모델이 필요합니다"
       },
       "tabs": {
         "apps": "앱",
@@ -6553,6 +6572,7 @@
         "newProjectHint": "프롬프트 이름을 딴 새 프로젝트에서 시작하세요.",
         "newProjectError": "프로젝트를 생성할 수 없습니다: {{error}}",
         "blankDocument": "빈 문서",
+        "blankDocumentHint": "빈 페이지에서 문서, 스케치, 타임라인 또는 워크플로 만들기",
         "blankDocumentDescription": "— 프로젝트 외부에서 느슨한 탭으로 열립니다.",
         "browseExamples": "예시 찾아보기",
         "tutorials": "튜토리얼",
@@ -6618,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "모든 생성 유형 살펴보기",
-          "description": "미리 만들어진 예제, 3D, 게임, 스크립트, 소리내어 읽기 등"
+          "title": "더 많은 만들기 유형",
+          "description": "미리 만들어진 예제, 빈 문서, 3D, 게임, 스크립트, 소리내어 읽기 등"
         },
         "recentProjects": {
           "heading": "최근 프로젝트",
           "viewAll": "모든 프로젝트 보기",
-          "edited": "{{time}}을(를) 편집했습니다."
+          "edited": "{{time}}을(를) 편집했습니다.",
+          "continue": "{{name}} 계속하기"
         },
         "exploreExamples": {
           "heading": "예시 살펴보기",
@@ -6673,12 +6694,19 @@
         },
         "showAllWays": "모든 시작 방법 보기",
         "showAllWaysHint": "스튜디오, 스킬, 바로 쓰는 예제, 내 프로젝트, 빈 문서",
+        "showAllWaysHintFirstRun": "스튜디오, 스킬, 바로 쓰는 예제, 내 프로젝트",
+        "showAllWaysHintReturning": "스튜디오, 스킬, 바로 쓰는 예제",
         "needHelp": "NodeTool이 처음인가요? 튜토리얼을 보거나 바로 실행되는 예제를 열어 보세요.",
         "community": {
           "label": "커뮤니티",
           "lead": "NodeTool은 오픈소스입니다.",
           "star": "GitHub에서 스타 주기",
           "discord": "Discord 참여하기"
+        },
+        "goalPlaceholders": {
+          "image": "원하는 이미지를 설명하세요",
+          "video": "원하는 클립을 설명하세요",
+          "audio": "소리 내어 읽을 문장을 입력하세요"
         }
       }
     }
@@ -9570,7 +9598,9 @@
         "appearance": "외관",
         "execution": "실행",
         "canvasNavigation": "캔버스 및 탐색",
-        "autosave": "자동 저장 및 버전 기록"
+        "autosave": "자동 저장 및 버전 기록",
+        "notifications": "알림",
+        "advanced": "고급"
       },
       "options": {
         "stable": "안정적",
@@ -11021,7 +11051,8 @@
         "assets": "에셋",
         "library": "도서관",
         "more": "더보기",
-        "files": "파일"
+        "files": "파일",
+        "projectFiles": "프로젝트 파일"
       },
       "categoryDescriptions": {
         "documents": "현재 프로젝트의 모든 문서를 찾아보세요.",
@@ -13279,7 +13310,7 @@
     "noModelsYetDescription": "로컬 모델을 다운로드하거나 클라우드 프로바이더용 API 키를 추가하세요.",
     "openSettings": "설정 열기",
     "noModelsAvailable": "사용 가능한 모델이 없습니다.",
-    "noModelsAvailableDescription": "사이드바에서 프로바이더를 활성화하거나 설정에서 API 키를 추가하세요.",
+    "noModelsAvailableDescription": "프로바이더를 연결하면 여기에 모델이 표시됩니다.",
     "models": "모델",
     "disabledRightClickToEnable": "비활성화되었습니다. 활성화하려면 마우스 오른쪽 버튼을 클릭하세요.",
     "addApiKeyRightClickForOptions": "이러한 모델을 사용하려면 API 키를 추가하세요. 옵션을 보려면 마우스 오른쪽 버튼을 클릭하세요.",
@@ -16318,7 +16349,8 @@
       "assets": "에셋",
       "library": "도서관",
       "more": "더보기",
-      "files": "파일"
+      "files": "파일",
+      "projectFiles": "프로젝트 파일"
     }
   },
   "i18n-next55": {
@@ -20714,7 +20746,8 @@
       "pasteIntoItself": "폴더를 자기 자신이나 그 하위 폴더에 붙여넣을 수 없습니다.",
       "moveIntoItself": "폴더를 자기 자신이나 하위 폴더로 이동할 수 없습니다.",
       "notAnAsset": "이 파일은 프로젝트 에셋에 없으므로 여기에서 변경할 수 없습니다.",
-      "actionFailed": "변경 사항이 저장되지 않았습니다: {{error}}"
+      "actionFailed": "변경 사항이 저장되지 않았습니다: {{error}}",
+      "projectFiles": "프로젝트 파일"
     },
     "documentFile": {
       "invalidTitle": "이 파일에 오류가 있습니다",

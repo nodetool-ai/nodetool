@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Not every provider here offers {{capability}}. Check its docs before you add a key.",
       "setUpInSettings": "Set up in Settings",
       "credentialsRejected": "The run stopped because {{provider}} rejected the credentials. Reconnect it to continue.",
-      "credentialsRejectedUnknown": "The run stopped because the provider rejected the credentials. Reconnect it to continue."
+      "credentialsRejectedUnknown": "The run stopped because the provider rejected the credentials. Reconnect it to continue.",
+      "stepPromptNone": "Connect one of these providers to run this step."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways and hubs",
         "webSearch": "Web search",
         "computeAndLocal": "Compute and local",
-        "servicesAndAdvanced": "Services and advanced"
+        "servicesAndAdvanced": "Services and advanced",
+        "onThisComputer": "On this computer"
       },
       "seeModelsByProvider": "Browse available models by provider",
       "signInWith": "Sign in with {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Update",
       "updateSecretError": "Could not update API key: {{error}}",
       "updated": "Updated {{date}}",
-      "viewOffers": "View offers"
+      "viewOffers": "View offers",
+      "makes": "Makes {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "pictures",
+        "video": "video",
+        "voice": "voice",
+        "music": "music",
+        "3d": "3D",
+        "embeddings": "embeddings"
+      },
+      "localModels": {
+        "title": "Local models",
+        "description": "Download and manage models that run on this computer.",
+        "open": "Open local models"
+      }
     },
     "customProviders": {
       "addEndpoint": "Add endpoint",
@@ -4683,7 +4700,9 @@
           "transcription": "transcription",
           "music": "music",
           "embedding": "embedding"
-        }
+        },
+        "runsWith": "Runs with your {{provider}} account",
+        "oneModelFrom": "Needs {{article}} {{kind}} model from {{providers}}"
       },
       "tabs": {
         "apps": "Apps",
@@ -6553,6 +6572,7 @@
         "newProjectHint": "Start this in a new project, named after your prompt",
         "newProjectError": "Could not create the project: {{error}}",
         "blankDocument": "Blank document",
+        "blankDocumentHint": "A document, sketch, timeline or workflow, from an empty page",
         "blankDocumentDescription": "— opens as a loose tab, outside any project",
         "browseExamples": "Browse examples",
         "tutorials": "Tutorials",
@@ -6618,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "Explore all creation types",
-          "description": "Ready-made examples, 3D, games, scripts, read aloud and more"
+          "title": "More creation types",
+          "description": "Ready-made examples, blank documents, 3D, games, scripts, read aloud and more"
         },
         "recentProjects": {
           "heading": "Recent projects",
           "viewAll": "View all projects",
-          "edited": "Edited {{time}}"
+          "edited": "Edited {{time}}",
+          "continue": "Continue {{name}}"
         },
         "exploreExamples": {
           "heading": "Explore examples",
@@ -6673,12 +6694,19 @@
         },
         "showAllWays": "Show all ways to start",
         "showAllWaysHint": "Studios, skills, ready-made examples, your projects and blank documents",
+        "showAllWaysHintFirstRun": "Studios, skills, ready-made examples and your projects",
+        "showAllWaysHintReturning": "Studios, skills and ready-made examples",
         "needHelp": "New to NodeTool? Watch a tutorial, or open an example that runs as is.",
         "community": {
           "label": "Community",
           "lead": "NodeTool is open source.",
           "star": "Star on GitHub",
           "discord": "Join the Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Describe the picture you want",
+          "video": "Describe the clip you want",
+          "audio": "Type the words to read aloud"
         }
       }
     }
@@ -9570,7 +9598,9 @@
         "appearance": "Appearance",
         "execution": "Execution",
         "canvasNavigation": "Canvas & navigation",
-        "autosave": "Autosave & version history"
+        "autosave": "Autosave & version history",
+        "notifications": "Notifications",
+        "advanced": "Advanced"
       },
       "options": {
         "stable": "Stable",
@@ -11021,7 +11051,8 @@
         "assets": "Assets",
         "library": "Library",
         "more": "More",
-        "files": "Files"
+        "files": "Files",
+        "projectFiles": "Project files"
       },
       "categoryDescriptions": {
         "documents": "Browse every document in the current project.",
@@ -13279,7 +13310,7 @@
     "noModelsYetDescription": "Download a local model or add an API key for a cloud provider.",
     "openSettings": "Open settings",
     "noModelsAvailable": "No models available",
-    "noModelsAvailableDescription": "Enable a provider in the sidebar or add an API key in settings.",
+    "noModelsAvailableDescription": "Connect a provider to see its models here.",
     "models": "Models",
     "disabledRightClickToEnable": "Disabled. Right-click to enable it",
     "addApiKeyRightClickForOptions": "Add an API key to use these models. Right-click for options",
@@ -16318,7 +16349,8 @@
       "assets": "Assets",
       "library": "Library",
       "more": "More",
-      "files": "Files"
+      "files": "Files",
+      "projectFiles": "Project files"
     }
   },
   "i18n-next55": {
@@ -20714,7 +20746,8 @@
       "pasteIntoItself": "A folder cannot be pasted into itself or a folder inside it.",
       "moveIntoItself": "A folder cannot move into itself or a folder inside it.",
       "notAnAsset": "This file is not in the project's assets, so it cannot be changed here.",
-      "actionFailed": "The change was not saved: {{error}}"
+      "actionFailed": "The change was not saved: {{error}}",
+      "projectFiles": "Project files"
     },
     "documentFile": {
       "invalidTitle": "This file has an error",

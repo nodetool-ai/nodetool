@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "并非这里的每个服务商都支持{{capability}}。添加密钥前请查看其文档。",
       "setUpInSettings": "在设置中配置",
       "credentialsRejected": "{{provider}} 拒绝了凭据，运行已停止。请重新连接后继续。",
-      "credentialsRejectedUnknown": "服务商拒绝了凭据，运行已停止。请重新连接后继续。"
+      "credentialsRejectedUnknown": "服务商拒绝了凭据，运行已停止。请重新连接后继续。",
+      "stepPromptNone": "连接以下任一服务商即可运行此步骤。"
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "网关和聚合平台",
         "webSearch": "网页搜索",
         "computeAndLocal": "计算和本地服务",
-        "servicesAndAdvanced": "服务和高级选项"
+        "servicesAndAdvanced": "服务和高级选项",
+        "onThisComputer": "本机"
       },
       "seeModelsByProvider": "按服务商浏览可用模型",
       "signInWith": "使用 {{provider}} 登录",
@@ -2596,7 +2598,22 @@
       "update": "更新",
       "updateSecretError": "无法更新 API 密钥：{{error}}",
       "updated": "更新于 {{date}}",
-      "viewOffers": "查看优惠"
+      "viewOffers": "查看优惠",
+      "makes": "可生成{{list}}",
+      "makesKinds": {
+        "chat": "聊天",
+        "pictures": "图片",
+        "video": "视频",
+        "voice": "语音",
+        "music": "音乐",
+        "3d": "3D",
+        "embeddings": "嵌入"
+      },
+      "localModels": {
+        "title": "本地模型",
+        "description": "下载并管理在本机运行的模型。",
+        "open": "打开本地模型"
+      }
     },
     "customProviders": {
       "addEndpoint": "添加端点",
@@ -4683,7 +4700,9 @@
           "transcription": "语音识别",
           "music": "音乐",
           "embedding": "嵌入"
-        }
+        },
+        "runsWith": "可使用你的 {{provider}} 账户运行",
+        "oneModelFrom": "需要来自 {{providers}} 的{{article}}{{kind}}模型"
       },
       "tabs": {
         "apps": "应用",
@@ -6553,6 +6572,7 @@
         "newProjectHint": "在以提示命名的新项目中开始",
         "newProjectError": "无法创建项目：{{error}}",
         "blankDocument": "空白文档",
+        "blankDocumentHint": "从空白页开始创建文档、草图、时间线或工作流",
         "blankDocumentDescription": "— 将作为独立标签页打开，不属于任何项目",
         "browseExamples": "浏览示例",
         "tutorials": "教程",
@@ -6618,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "浏览所有创建类型",
-          "description": "现成示例、3D、游戏、脚本、朗读等"
+          "title": "更多创作类型",
+          "description": "现成示例、空白文档、3D、游戏、脚本、朗读等"
         },
         "recentProjects": {
           "heading": "最近的项目",
           "viewAll": "查看所有项目",
-          "edited": "编辑于{{time}}"
+          "edited": "编辑于{{time}}",
+          "continue": "继续 {{name}}"
         },
         "exploreExamples": {
           "heading": "浏览示例",
@@ -6673,12 +6694,19 @@
         },
         "showAllWays": "显示所有开始方式",
         "showAllWaysHint": "工作室、技能、现成示例、你的项目和空白文档",
+        "showAllWaysHintFirstRun": "工作室、技能、现成示例和你的项目",
+        "showAllWaysHintReturning": "工作室、技能和现成示例",
         "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。",
         "community": {
           "label": "社区",
           "lead": "NodeTool 是开源软件。",
           "star": "在 GitHub 上加星标",
           "discord": "加入 Discord"
+        },
+        "goalPlaceholders": {
+          "image": "描述你想要的图片",
+          "video": "描述你想要的视频片段",
+          "audio": "输入要朗读的文字"
         }
       }
     }
@@ -9570,7 +9598,9 @@
         "appearance": "外观",
         "execution": "执行",
         "canvasNavigation": "画布和导航",
-        "autosave": "自动保存和版本历史"
+        "autosave": "自动保存和版本历史",
+        "notifications": "通知",
+        "advanced": "高级"
       },
       "options": {
         "stable": "稳定版",
@@ -11021,7 +11051,8 @@
         "assets": "素材",
         "library": "素材库",
         "more": "更多",
-        "files": "文件"
+        "files": "文件",
+        "projectFiles": "项目文件"
       },
       "categoryDescriptions": {
         "documents": "浏览当前项目中的所有文档。",
@@ -13279,7 +13310,7 @@
     "noModelsYetDescription": "下载本地模型，或添加云端服务商的 API 密钥。",
     "openSettings": "打开设置",
     "noModelsAvailable": "没有可用模型",
-    "noModelsAvailableDescription": "请在侧边栏启用服务商，或在设置中添加 API 密钥。",
+    "noModelsAvailableDescription": "连接服务商后即可在此查看其模型。",
     "models": "模型",
     "disabledRightClickToEnable": "已禁用。右键单击以启用",
     "addApiKeyRightClickForOptions": "添加 API 密钥以使用这些模型。右键单击可查看选项",
@@ -16318,7 +16349,8 @@
       "assets": "素材",
       "library": "库",
       "more": "更多",
-      "files": "文件"
+      "files": "文件",
+      "projectFiles": "项目文件"
     }
   },
   "i18n-next55": {
@@ -20714,7 +20746,8 @@
       "pasteIntoItself": "无法将文件夹粘贴到其自身或其子文件夹中。",
       "moveIntoItself": "文件夹不能移动到自身或其子文件夹中。",
       "notAnAsset": "此文件不在项目素材中，因此无法在此处更改。",
-      "actionFailed": "更改未保存：{{error}}"
+      "actionFailed": "更改未保存：{{error}}",
+      "projectFiles": "项目文件"
     },
     "documentFile": {
       "invalidTitle": "此文件有错误",

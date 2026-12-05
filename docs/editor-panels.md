@@ -12,7 +12,7 @@ The [Workflow Editor]({{ '/workflow-editor' | relative_url }}) has a left panel,
 
 ## Left Panel
 
-The rail has the views **Chats**, **Files**, **Library**, **References**, **Examples** and **More**, with **Nodes** last in the workflow and game editors. The logo above them opens the app menu: **Settings**, **Help**, and **Downloads**. Settings opens as a workspace tab.
+The rail has the views **Chats**, **Project files**, **Library**, **References**, **Examples** and **More**, with **Nodes** last while a workflow is open for editing. Its **Examples** icon opens the Examples page as a workspace tab. Settings opens from the gear in the top bar or with `Ctrl + ,` (`⌘ + ,` on macOS).
 
 ![Left Panel](assets/screenshots/editor-left-panel.png)
 
@@ -47,7 +47,7 @@ The node browser, with sub-tabs: **All**, **I/O**, **Image**, **Image AI**, **Vi
 | **Workflow tools** | **Favorite Nodes** (your starred nodes), **Recent Nodes** (nodes you added lately), **Workflow Settings** |
 | **Agent tools** | **Skills** |
 | **Workspace** | **Workspace** file browser |
-| **App pages** | Tutorials, Examples, Costs, Model Manager, Package Manager (development builds only), Assets, Collections, Workspaces, Memory |
+| **App pages** | Tutorials, Costs, Model Manager, Package Manager (development builds only), Collections, Memory, Help, Downloads |
 
 **Workflow Settings** edits the open workflow: name, description, tags, **Run Mode** (Workflow, Chat, App, or Tool), the associated workspace folder, and the **Tool Name** used when the workflow is exposed as a tool. It only appears while a workflow tab is active.
 

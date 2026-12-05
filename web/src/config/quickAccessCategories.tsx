@@ -186,8 +186,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   examples: {
     id: "examples",
     label: "Examples",
-    description:
-      "Open shipped examples, or drag 3D models, sketches and timelines into your work.",
+    description: "Open the Examples tab to start from a shipped example.",
     docsTopic: "templates",
     icon: <ExploreOutlinedIcon />
   },
@@ -222,7 +221,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   },
   files: {
     id: "files",
-    label: "Files",
+    label: "Project files",
     description: "Browse the files in the project folder.",
     docsTopic: "workspaces",
     icon: <FolderOutlinedIcon />

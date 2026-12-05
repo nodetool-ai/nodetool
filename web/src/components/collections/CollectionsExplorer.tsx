@@ -5,7 +5,7 @@ import CollectionList from "./CollectionList";
 import { useTranslation } from "react-i18next";
 
 /**
- * Full-screen Collections page. Reachable from the logo menu; wraps the
+ * Full-screen Collections page. Reachable from the More panel; wraps the
  * collection list in the shared manager chrome (header + back button).
  */
 const CollectionsExplorer: React.FC = () => {

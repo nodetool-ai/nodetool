@@ -129,7 +129,7 @@ interface GettingStartedChecklistProps {
   onConnectProvider: () => void;
   onStartGuidedFlow: () => void;
   onDescribeIdea: () => void;
-  onOpenExamples: () => void;
+  onOpenNewMenu: () => void;
 }
 
 /**
@@ -146,7 +146,7 @@ const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = ({
   onConnectProvider,
   onStartGuidedFlow,
   onDescribeIdea,
-  onOpenExamples
+  onOpenNewMenu
 }) => {
   const theme = useTheme();
   const { t } = useTranslation();
@@ -188,7 +188,9 @@ const GettingStartedChecklist: React.FC<GettingStartedChecklistProps> = ({
       id: "keep-creating",
       label: t("batch2_5.gettingStartedChecklist.steps.openExampleOrBlankDoc"),
       done: completedSteps.includes("keep-creating"),
-      onClick: onOpenExamples
+      // The tab bar's "+ New" menu lists the blank documents and examples;
+      // making one from it marks the step.
+      onClick: onOpenNewMenu
     }
   ];
 

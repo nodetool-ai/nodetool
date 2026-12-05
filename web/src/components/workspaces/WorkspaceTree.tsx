@@ -984,7 +984,7 @@ const WorkspaceTree: React.FC<WorkspaceTreeProps> = ({ projectId }) => {
   return (
     <Box css={workspaceTreeStyles(theme)}>
       <PanelHeader
-        title={t("projectFolder.tree.title")}
+        title={t("projectFolder.tree.projectFiles", { defaultValue: "Project files" })}
         actions={
           <FlexRow gap={SPACING.xs} align="center">
             {canOpenFolder && (

@@ -579,7 +579,7 @@ const PanelCommands = memo(function PanelCommands() {
       <Command.Item
         onSelect={() => runCommandAndClose(() => leftPanelToggle("files"))}
       >
-        <FolderOutlinedIcon /> {t("i18n-next50-node-menu.quickAccess.files")}
+        <FolderOutlinedIcon /> {t("i18n-next50-node-menu.quickAccess.projectFiles")}
       </Command.Item>
       <Command.Item
         onSelect={() => runCommandAndClose(() => leftPanelToggle("library"))}

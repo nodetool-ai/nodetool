@@ -35,12 +35,15 @@ describe("MorePanel", () => {
     expect(screen.queryByText(/workspace/i)).toBeNull();
   });
 
-  it("lists Settings and Help once, and leaves Downloads to the logo menu", () => {
+  it("lists Help, Tutorials and Downloads, without Settings, Examples or Assets", () => {
     renderPanel();
 
-    expect(screen.getAllByRole("button", { name: /^Settings$/ })).toHaveLength(1);
     expect(screen.getAllByRole("button", { name: /^Help$/ })).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: /^Downloads/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^Tutorials$/ })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^Downloads/ })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /^Settings$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Examples$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Assets$/ })).toBeNull();
   });
 
   it("opens the selected nested panel", async () => {

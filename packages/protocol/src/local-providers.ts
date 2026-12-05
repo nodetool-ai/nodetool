@@ -22,6 +22,12 @@ export interface LocalProviderSpec {
   readonly capabilities: readonly string[];
   /** Platforms (`process.platform`) the install exists for. Unset means all. */
   readonly platforms?: readonly string[];
+  /**
+   * Without the install, the provider lists models only when a server the
+   * user runs answers. A listed model then means it can run, so the picker
+   * offers no install for it.
+   */
+  readonly ownServer?: boolean;
 }
 
 export const LOCAL_PROVIDERS: readonly LocalProviderSpec[] = [
@@ -56,7 +62,9 @@ export const LOCAL_PROVIDERS: readonly LocalProviderSpec[] = [
       "image_to_image",
       "text_to_speech",
       "text_to_music"
-    ]
+    ],
+    // A WanGP the user started with --mcp, at WAN2GP_MCP_URL or port 7866.
+    ownServer: true
   },
   {
     provider: "node_llama_cpp",

@@ -187,8 +187,6 @@ const AppBuilderAgentPanel: React.FC<AppBuilderAgentPanelProps> = ({
         onNewChat={handleNewChat}
         onSelectThread={selectThread}
         threadId={threadId}
-        docsTopic="appBuilder"
-        docsLabel={t("i18n-next8.appBuilder.agent.docsLabel")}
       />
       <Box sx={{ flex: 1, minHeight: 0 }}>
         <ChatView

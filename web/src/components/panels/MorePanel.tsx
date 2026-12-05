@@ -106,7 +106,6 @@ const MorePanel: React.FC<MorePanelProps> = ({
           <AppPagesList
             onAction={onAppPageAction ?? NOOP}
             showSectionTitle
-            scope={isMobile ? "all" : "sidebar"}
           />
         </FlexColumn>
       </ScrollArea>
