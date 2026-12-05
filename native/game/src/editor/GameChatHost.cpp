@@ -1201,7 +1201,7 @@ QVariantMap GameChatHost::execute(const QString &name, const QVariantMap &args,
     return execGetDocument(args);
   }
   if (name == QStringLiteral("ui_game_document_io")) {
-    return execDocumentIo(args);
+    return execDocumentIo(args, callId);
   }
   if (name == QStringLiteral("ui_game_history")) {
     return execHistory(args);
@@ -1421,53 +1421,98 @@ QVariantMap GameChatHost::execGetDocument(const QVariantMap &args) {
   return failure(QStringLiteral("Unknown view '%1'. Expected outline, scene, or full.").arg(view));
 }
 
-QVariantMap GameChatHost::execDocumentIo(const QVariantMap &args) {
+QVariantMap GameChatHost::execDocumentIo(const QVariantMap &args, const QString &callId) {
   const QString action = args.value(QStringLiteral("action")).toString().trimmed();
+  if (action != QStringLiteral("save") && action != QStringLiteral("discard_draft") &&
+      action != QStringLiteral("open")) {
+    return failure(QStringLiteral("Unknown document_io action: %1").arg(action));
+  }
+  // The store completes these later (game-editor-migration D9). The result
+  // arrives through toolCompleted, so a call ID is required.
+  if (callId.isEmpty()) {
+    return failure(QStringLiteral("document_io '%1' needs a call ID to report completion.")
+                       .arg(action));
+  }
+  QPointer<GameChatHost> self(this);
+  const auto complete = [self, callId](const QVariantMap &result) {
+    if (!self) {
+      return;
+    }
+    const QString err = result.value(QStringLiteral("ok")).toBool()
+                            ? QString()
+                            : result.value(QStringLiteral("error")).toString();
+    emit self->toolCompleted(callId, result, err);
+  };
+  const auto failed = [self](const QString &fallback) {
+    const QString diagnostic = self ? self->controller_.diagnostic() : QString();
+    return failure(diagnostic.isEmpty() ? fallback : diagnostic);
+  };
   if (action == QStringLiteral("save")) {
     if (!controller_.hasDocument()) {
       return failure(QStringLiteral("No game document is open to save."));
     }
     const QString targetPath = args.value(QStringLiteral("path")).toString().trimmed();
-    if (!controller_.save(targetPath)) {
-      return failure(controller_.diagnostic().isEmpty()
-                         ? QStringLiteral("Failed to save document.")
-                         : controller_.diagnostic());
+    if (targetPath.isEmpty() && controller_.path().isEmpty()) {
+      return failure(QStringLiteral("Choose a save path"));
     }
-    QVariantMap out = mutationMeta();
-    out.insert(QStringLiteral("ok"), true);
-    out.insert(QStringLiteral("path"), controller_.path());
-    out.insert(QStringLiteral("saveState"), controller_.saveState());
-    return out;
+    controller_.save(targetPath, [self, complete, failed](bool ok) {
+      if (!self) {
+        return;
+      }
+      if (!ok) {
+        complete(failed(QStringLiteral("Failed to save document.")));
+        return;
+      }
+      QVariantMap out = self->mutationMeta();
+      out.insert(QStringLiteral("ok"), true);
+      out.insert(QStringLiteral("path"), self->controller_.path());
+      out.insert(QStringLiteral("saveState"), self->controller_.saveState());
+      complete(out);
+    });
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("deferred"), true}};
   }
   if (action == QStringLiteral("discard_draft")) {
-    const bool discarded = controller_.discardDraft();
-    QVariantMap out = mutationMeta();
-    out.insert(QStringLiteral("ok"), true);
-    out.insert(QStringLiteral("discarded"), discarded);
-    return out;
+    if (controller_.path().isEmpty()) {
+      QVariantMap out = mutationMeta();
+      out.insert(QStringLiteral("ok"), true);
+      out.insert(QStringLiteral("discarded"), false);
+      return out;
+    }
+    controller_.discardDraft([self, complete](bool ok) {
+      if (!self) {
+        return;
+      }
+      QVariantMap out = self->mutationMeta();
+      out.insert(QStringLiteral("ok"), true);
+      out.insert(QStringLiteral("discarded"), ok);
+      complete(out);
+    });
+    return {{QStringLiteral("ok"), true}, {QStringLiteral("deferred"), true}};
   }
-  if (action == QStringLiteral("open")) {
-    const QString path = args.value(QStringLiteral("path")).toString().trimmed();
-    if (path.isEmpty()) {
-      return failure(QStringLiteral("path is required for action='open'."));
+  const QString path = args.value(QStringLiteral("path")).toString().trimmed();
+  if (path.isEmpty()) {
+    return failure(QStringLiteral("path is required for action='open'."));
+  }
+  const bool recover = args.contains(QStringLiteral("recover"))
+                           ? args.value(QStringLiteral("recover")).toBool()
+                           : true;
+  controller_.open(path, recover, [self, complete, failed, path](bool ok) {
+    if (!self) {
+      return;
     }
-    const bool recover = args.contains(QStringLiteral("recover"))
-                             ? args.value(QStringLiteral("recover")).toBool()
-                             : true;
-    if (!controller_.open(path, recover)) {
-      return failure(controller_.diagnostic().isEmpty()
-                         ? QStringLiteral("Failed to open document: %1").arg(path)
-                         : controller_.diagnostic());
+    if (!ok) {
+      complete(failed(QStringLiteral("Failed to open document: %1").arg(path)));
+      return;
     }
-    QVariantMap out = mutationMeta();
+    QVariantMap out = self->mutationMeta();
     out.insert(QStringLiteral("ok"), true);
-    out.insert(QStringLiteral("path"), controller_.path());
-    out.insert(QStringLiteral("title"), controller_.documentTitle());
+    out.insert(QStringLiteral("path"), self->controller_.path());
+    out.insert(QStringLiteral("title"), self->controller_.documentTitle());
     out.insert(QStringLiteral("dimension"),
-               controller_.is2D() ? QStringLiteral("2d") : QStringLiteral("3d"));
-    return out;
-  }
-  return failure(QStringLiteral("Unknown document_io action: %1").arg(action));
+               self->controller_.is2D() ? QStringLiteral("2d") : QStringLiteral("3d"));
+    complete(out);
+  });
+  return {{QStringLiteral("ok"), true}, {QStringLiteral("deferred"), true}};
 }
 
 QVariantMap GameChatHost::execHistory(const QVariantMap &args) {

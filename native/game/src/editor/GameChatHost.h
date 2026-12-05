@@ -76,7 +76,7 @@ private:
 
   QVariantMap execGetState(const QVariantMap &args);
   QVariantMap execGetDocument(const QVariantMap &args);
-  QVariantMap execDocumentIo(const QVariantMap &args);
+  QVariantMap execDocumentIo(const QVariantMap &args, const QString &callId);
   QVariantMap execHistory(const QVariantMap &args);
   QVariantMap execTransact(const QVariantMap &args);
   QVariantMap execSettings(const QVariantMap &args);

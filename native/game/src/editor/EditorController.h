@@ -18,6 +18,7 @@
 #include "render/GameViewport.h"
 #include <QImage>
 #include <QLocalServer>
+#include <QLocalSocket>
 #include <QObject>
 #include <QPointer>
 #include <QProcess>
@@ -318,6 +319,10 @@ public:
   QImage grabEditorWindowImage() const;
   static std::span<const std::string_view> supportedRpcOperations() noexcept;
   Json dispatch(const Json &request);
+  // Answers every RPC operation, `save` when its write lands (game-editor-migration
+  // D9). `done` runs on the UI thread, at once for every other operation.
+  using RpcDone = std::function<void(const Json *result, const Error *error)>;
+  void dispatch(const Json &request, RpcDone done);
   bool listen(const QString &name);
 
   // Document & scene actions
@@ -588,6 +593,15 @@ private:
     std::vector<std::function<void(bool)>> done;
   };
   std::optional<QueuedSave> queuedSave_;
+  // Set only while dispatch(request, done) runs: the save branch takes it.
+  std::function<void(bool)> *rpcSaveDone_ = nullptr;
+  // RPC requests whose answer waits for a save, with the sockets that asked.
+  struct PendingRpc {
+    Json request;
+    std::vector<QPointer<QLocalSocket>> sockets;
+  };
+  std::map<std::string, PendingRpc> pendingRequests_;
+  void answerRpc(QLocalSocket *socket, const Json &request, const Json &response);
   bool externalEdit_ = false;
   std::optional<std::uint64_t> localRevision_;
   std::map<std::string, std::pair<Json, Json>> requests_;

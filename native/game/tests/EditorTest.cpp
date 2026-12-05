@@ -630,6 +630,28 @@ private slots:
     QCOMPARE(editor.revision(), 1ULL);
     QVERIFY(!editor.transact(QString::fromStdString(title("Stale UI").dump()), 0));
     QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Socket edit"));
+
+    // save answers once the file is written (D9). A retry with the same ID while it
+    // runs gets the same answer.
+    QTemporaryDir dir;
+    const auto savePath = dir.filePath("socket.json");
+    const auto save =
+        Json{{"requestId", "socket-save"}, {"operation", "save"}, {"path", savePath.toStdString()}};
+    socket.write(QByteArray::fromStdString(save.dump()) + '\n');
+    socket.write(QByteArray::fromStdString(save.dump()) + '\n');
+    socket.flush();
+    QByteArray received;
+    QTRY_VERIFY_WITH_TIMEOUT((received += socket.readAll()).count('\n') >= 2, 10000);
+    for (const auto &line : received.split('\n')) {
+      if (line.isEmpty()) {
+        continue;
+      }
+      const auto answer = Json::parse(line.toStdString());
+      QCOMPARE(answer.at("requestId").get<std::string>(), std::string("socket-save"));
+      QCOMPARE(answer.at("status").get<std::string>(), std::string("ok"));
+    }
+    QVERIFY(QFile::exists(savePath));
+    QVERIFY(!editor.dirty());
   }
   void schemaDrivenInspectorFieldsAndEdits() {
     auto doc = fixture();
@@ -1419,10 +1441,21 @@ private slots:
       QTemporaryDir tempDir;
       QVERIFY(tempDir.isValid());
       const QString savePath = tempDir.filePath("rpc-saved.json");
-      const auto saved = editor.dispatch(
+      // save answers when the write lands (D9). The plain form refuses it.
+      expectErrorCode([&] { (void)editor.dispatch({{"operation", "save"}}); }, "unavailable",
+                      "save without a completion");
+      const auto dispatchAndWait = [&](const Json &request) {
+        auto answer = std::make_shared<std::optional<Json>>();
+        editor.dispatch(request, [answer](const Json *result, const Error *error) {
+          *answer = result ? *result : Json{{"error", error->code}};
+        });
+        [&] { QVERIFY(QTest::qWaitFor([answer] { return answer->has_value(); }, 10000)); }();
+        return answer->value_or(Json{});
+      };
+      const auto saved = dispatchAndWait(
           {{"operation", "save"}, {"documentId", "game"}, {"path", savePath.toStdString()}});
       QCOMPARE(saved.at("revision").get<std::uint64_t>(), 7ULL);
-      QTRY_VERIFY_WITH_TIMEOUT(!editor.saving(), 10000);
+      QVERIFY(!editor.saving());
       QVERIFY(!editor.dirty());
       QVERIFY(QFile::exists(savePath));
       QFile file(savePath);
@@ -1431,9 +1464,8 @@ private slots:
       QCOMPARE(onDisk.at("title").get<std::string>(), std::string("RPC Title"));
       QCOMPARE(onDisk.at("revision").get<std::uint64_t>(), 7ULL);
 
-      const auto resaved = editor.dispatch({{"operation", "save"}, {"documentId", "game"}});
+      const auto resaved = dispatchAndWait({{"operation", "save"}, {"documentId", "game"}});
       QCOMPARE(resaved.at("revision").get<std::uint64_t>(), 7ULL);
-      QTRY_VERIFY_WITH_TIMEOUT(!editor.saving(), 10000);
       exercisedOperations.insert("save");
     }
 

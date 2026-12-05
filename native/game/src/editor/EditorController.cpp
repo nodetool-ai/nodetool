@@ -1044,67 +1044,104 @@ EditorController::EditorController(QObject *parent)
           const auto end = buffer->indexOf('\n');
           const auto line = buffer->left(end);
           buffer->remove(0, end + 1);
-          Json response;
           Json request;
+          std::string id;
           try {
             request = Json::parse(line.toStdString());
             if (request.value("protocolVersion", 1) != 1) {
               throw Error("protocol_error", "Unsupported editor protocol version");
             }
-            const auto id = request.at("requestId").get<std::string>();
+            id = request.at("requestId").get<std::string>();
             if (id.empty() || id.size() > 128) {
               throw Error("validation_error", "Request ID required");
             }
-            if (requests_.contains(id)) {
-              const auto &cached = requests_.at(id);
-              if (cached.first != request) {
+            if (requests_.contains(id) || pendingRequests_.contains(id)) {
+              const auto &earlier = requests_.contains(id) ? requests_.at(id).first
+                                                           : pendingRequests_.at(id).request;
+              if (earlier != request) {
                 throw Error("conflict", "Request ID reused with different payload");
               }
-              socket->write(QByteArray::fromStdString(cached.second.dump()) + '\n');
+              if (requests_.contains(id)) {
+                socket->write(QByteArray::fromStdString(requests_.at(id).second.dump()) + '\n');
+              } else {
+                // The first request still waits for its save. Answer this one with it.
+                pendingRequests_.at(id).sockets.emplace_back(socket);
+              }
               continue;
             }
-            response = {{"requestId", request.value("requestId", std::string{})},
-                        {"status", "ok"},
-                        {"result", dispatch(request)}};
           } catch (const Error &e) {
-            response = {
-                {"requestId", request.value("requestId", std::string{})},
-                {"status", "error"},
-                {"error",
-                 {{"code", e.code}, {"message", e.what()}, {"currentRevision", revision()}}}};
+            answerRpc(socket, request,
+                      {{"requestId", request.is_object() ? request.value("requestId", std::string{})
+                                                         : std::string{}},
+                       {"status", "error"},
+                       {"error",
+                        {{"code", e.code}, {"message", e.what()}, {"currentRevision", revision()}}}});
+            continue;
           } catch (const std::exception &e) {
-            response = {{"status", "error"},
-                        {"error", {{"code", "validation_error"}, {"message", e.what()}}}};
+            answerRpc(socket, request,
+                      {{"status", "error"},
+                       {"error", {{"code", "validation_error"}, {"message", e.what()}}}});
+            continue;
           }
-          const auto bytes = QByteArray::fromStdString(response.dump()) + '\n';
-          if (request.is_object() && request.contains("requestId") &&
-              request["requestId"].is_string()) {
-            const auto id = request["requestId"].get<std::string>();
-            const auto size = request.dump().size() + response.dump().size();
-            while (!requestOrder_.empty() &&
-                   (requests_.size() >= 64 || requestBytes_ + size > 16 * 1024 * 1024)) {
-              const auto old = requestOrder_.front();
-              requestOrder_.pop_front();
-              requestBytes_ -=
-                  requests_[old].first.dump().size() + requests_[old].second.dump().size();
-              requests_.erase(old);
+          pendingRequests_[id] = PendingRpc{request, {QPointer<QLocalSocket>(socket)}};
+          QPointer<EditorController> self(this);
+          dispatch(request, [self, id, request](const Json *result, const Error *error) {
+            if (!self) {
+              return;
             }
-            if (size <= 16 * 1024 * 1024 && !requests_.contains(id)) {
-              requests_[id] = {request, response};
-              requestOrder_.push_back(id);
-              requestBytes_ += size;
+            Json response;
+            if (result) {
+              response = {{"requestId", id}, {"status", "ok"}, {"result", *result}};
+            } else {
+              response = {{"requestId", id},
+                          {"status", "error"},
+                          {"error",
+                           {{"code", error->code},
+                            {"message", error->what()},
+                            {"currentRevision", self->revision()}}}};
             }
-          }
-          if (socket->bytesToWrite() + bytes.size() > 8 * 1024 * 1024) {
-            socket->disconnectFromServer();
-            return;
-          }
-          socket->write(bytes);
+            auto node = self->pendingRequests_.extract(id);
+            if (node.empty()) {
+              return;
+            }
+            for (const auto &waiting : node.mapped().sockets) {
+              self->answerRpc(waiting.data(), request, response);
+            }
+          });
         }
       });
       connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
     }
   });
+}
+
+void EditorController::answerRpc(QLocalSocket *socket, const Json &request,
+                                 const Json &response) {
+  if (request.is_object() && request.contains("requestId") && request["requestId"].is_string()) {
+    const auto id = request["requestId"].get<std::string>();
+    const auto size = request.dump().size() + response.dump().size();
+    while (!requestOrder_.empty() &&
+           (requests_.size() >= 64 || requestBytes_ + size > 16 * 1024 * 1024)) {
+      const auto old = requestOrder_.front();
+      requestOrder_.pop_front();
+      requestBytes_ -= requests_[old].first.dump().size() + requests_[old].second.dump().size();
+      requests_.erase(old);
+    }
+    if (size <= 16 * 1024 * 1024 && !requests_.contains(id)) {
+      requests_[id] = {request, response};
+      requestOrder_.push_back(id);
+      requestBytes_ += size;
+    }
+  }
+  if (!socket) {
+    return;
+  }
+  const auto bytes = QByteArray::fromStdString(response.dump()) + '\n';
+  if (socket->bytesToWrite() + bytes.size() > 8 * 1024 * 1024) {
+    socket->disconnectFromServer();
+    return;
+  }
+  socket->write(bytes);
 }
 
 EditorController::~EditorController() {
@@ -5266,6 +5303,41 @@ std::span<const std::string_view> EditorController::supportedRpcOperations() noe
   return kOperations;
 }
 
+void EditorController::dispatch(const Json &request, RpcDone done) {
+  QPointer<EditorController> self(this);
+  auto shared = std::make_shared<RpcDone>(std::move(done));
+  std::function<void(bool)> saved = [self, shared](bool ok) {
+    if (!self) {
+      return;
+    }
+    if (ok) {
+      const Json result{{"document", self->document()},
+                        {"revision", self->revision()},
+                        {"playing", self->playing()}};
+      (*shared)(&result, nullptr);
+    } else {
+      const Error error("file_error", self->diagnostic_.toStdString());
+      (*shared)(nullptr, &error);
+    }
+  };
+  rpcSaveDone_ = &saved;
+  try {
+    const Json result = dispatch(request);
+    const bool deferred = rpcSaveDone_ == nullptr;
+    rpcSaveDone_ = nullptr;
+    if (!deferred) {
+      (*shared)(&result, nullptr);
+    }
+  } catch (const Error &error) {
+    rpcSaveDone_ = nullptr;
+    (*shared)(nullptr, &error);
+  } catch (const std::exception &e) {
+    rpcSaveDone_ = nullptr;
+    const Error error("validation_error", e.what());
+    (*shared)(nullptr, &error);
+  }
+}
+
 Json EditorController::dispatch(const Json &request) {
   struct External {
     bool &value;
@@ -5410,10 +5482,15 @@ Json EditorController::dispatch(const Json &request) {
     if (request.contains("expectedRevision") && !request.at("expectedRevision").is_null()) {
       ensureExpectedRevision(request, revision());
     }
-    const auto targetPath = optionalStringField(request, "path");
-    if (!save(targetPath.value_or(QString{}))) {
-      throw Error("file_error", diagnostic_.toStdString());
+    if (!rpcSaveDone_) {
+      throw Error("unavailable", "save answers on completion, call dispatch with a completion");
     }
+    const auto targetPath = optionalStringField(request, "path");
+    if (targetPath.value_or(QString{}).isEmpty() && path_.isEmpty() && !saving_) {
+      throw Error("file_error", "Choose a save path");
+    }
+    save(targetPath.value_or(QString{}), std::move(*rpcSaveDone_));
+    rpcSaveDone_ = nullptr;
   } else if (op == "start") {
     if (!start()) {
       throw Error("script_error", diagnostic_.toStdString());

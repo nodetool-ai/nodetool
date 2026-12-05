@@ -506,21 +506,43 @@ private slots:
       model.write("not a model");
     }
     const QString savePath = tmp.filePath(QStringLiteral("saved-game.json"));
-    QVERIFY(call(QStringLiteral("ui_game_document_io"),
-                 {{QStringLiteral("action"), QStringLiteral("save")},
-                  {QStringLiteral("path"), savePath}})
-                .value(QStringLiteral("ok"))
-                .toBool());
-    QTRY_VERIFY_WITH_TIMEOUT(!controller.saving(), 10000);
+    QSignalSpy ioDone(&host, &GameChatHost::toolCompleted);
+    // Without a call ID the result could not be delivered, so the call is refused.
+    QVERIFY(!call(QStringLiteral("ui_game_document_io"),
+                  {{QStringLiteral("action"), QStringLiteral("save")},
+                   {QStringLiteral("path"), savePath}})
+                 .value(QStringLiteral("ok"))
+                 .toBool());
+    const QVariantMap saveStarted = call(QStringLiteral("ui_game_document_io"),
+                                         {{QStringLiteral("action"), QStringLiteral("save")},
+                                          {QStringLiteral("path"), savePath}},
+                                         QStringLiteral("save-call"));
+    QVERIFY(saveStarted.value(QStringLiteral("deferred")).toBool());
+    QVERIFY(ioDone.isEmpty());
+    QTRY_COMPARE_WITH_TIMEOUT(ioDone.count(), 1, 10000);
+    QCOMPARE(ioDone.at(0).at(0).toString(), QStringLiteral("save-call"));
+    QVERIFY(ioDone.at(0).at(1).toMap().value(QStringLiteral("ok")).toBool());
+    QCOMPARE(ioDone.at(0).at(1).toMap().value(QStringLiteral("saveState")).toString(),
+             QStringLiteral("Saved"));
+    // The answer arrives after the write landed.
     QVERIFY(QFileInfo::exists(savePath));
-    QSignalSpy opened(&controller, &EditorController::openFinished);
     QVERIFY(call(QStringLiteral("ui_game_document_io"),
                  {{QStringLiteral("action"), QStringLiteral("open")},
-                  {QStringLiteral("path"), savePath}})
-                .value(QStringLiteral("ok"))
+                  {QStringLiteral("path"), savePath}},
+                 QStringLiteral("open-call"))
+                .value(QStringLiteral("deferred"))
                 .toBool());
-    QTRY_VERIFY_WITH_TIMEOUT(opened.count() == 1, 10000);
-    QVERIFY(opened.at(0).at(0).toBool());
+    QTRY_COMPARE_WITH_TIMEOUT(ioDone.count(), 2, 10000);
+    QCOMPARE(ioDone.at(1).at(0).toString(), QStringLiteral("open-call"));
+    QVERIFY(ioDone.at(1).at(1).toMap().value(QStringLiteral("ok")).toBool());
+    QCOMPARE(ioDone.at(1).at(1).toMap().value(QStringLiteral("path")).toString(), savePath);
+    QVERIFY(call(QStringLiteral("ui_game_document_io"),
+                 {{QStringLiteral("action"), QStringLiteral("discard_draft")}},
+                 QStringLiteral("discard-call"))
+                .value(QStringLiteral("deferred"))
+                .toBool());
+    QTRY_COMPARE_WITH_TIMEOUT(ioDone.count(), 3, 10000);
+    QVERIFY(ioDone.at(2).at(1).toMap().value(QStringLiteral("discarded")).toBool());
 
     // Commands & shortcuts.
     const QVariantMap cmds = call(QStringLiteral("ui_game_list_commands"));
