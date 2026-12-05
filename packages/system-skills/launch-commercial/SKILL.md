@@ -37,7 +37,7 @@ The user gets back: a **storyboard** (still + clip on every shot), a **script** 
 
 ## Tool contract — read this before writing any code
 
-The storyboard, entity and render call shapes live in `storyboard-core` § Tool contract: return fields, all fifteen `edit_storyboard` ops, every key `set_board` accepts, and what text each generator reads. `load_skill` it before phase 3. What this skill adds:
+The storyboard, entity and render call shapes live in `storyboard-core` § Tool contract: return fields, every `edit_storyboard` op, every key `set_board` accepts, and what text each generator reads. `load_skill` it before phase 3. What this skill adds:
 
 **Headless only.** `ui_*` tools need a browser with that document open. From this skill you are headless: use `list_entities` / `apply_entities`, never `ui_entity_list` / `ui_entity_apply`.
 
