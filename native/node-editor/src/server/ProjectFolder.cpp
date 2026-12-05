@@ -100,6 +100,7 @@ void ProjectFolder::request(const QByteArray &method, const QString &procedure, 
     if (self && epoch == self->m_epoch) { done(std::move(data), std::move(error)); }
   };
   if (procedure == QLatin1String("projects.list")) {
+    std::erase_if(m_tasks, [](const nodetool::Task &task) { return !task.pending(); });
     m_tasks.push_back(m_rows->listPage(nodetool::rows::Kind::Project, {}).then(m_receiver, [deliver](nodetool::Result<nodetool::rows::RowPage> page) {
       if (!page) { deliver({}, QString::fromStdString(page.error().message)); return; }
       auto projects = rowjson::projects(page.value());
@@ -107,6 +108,7 @@ void ProjectFolder::request(const QByteArray &method, const QString &procedure, 
       deliver(projects.value(), {});
     }));
   } else if (m_call) {
+    std::erase_if(m_tasks, [](const nodetool::Task &task) { return !task.pending(); });
     m_tasks.push_back(m_call(method, procedure, input).then(m_receiver, [deliver](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
       if (!data) { deliver({}, QString::fromStdString(data.error().message)); return; }
       deliver(data.value(), {});

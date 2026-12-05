@@ -427,6 +427,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     browser_.expectHost(!origin.isEmpty());
     projectFiles_.configure(origin, token, userId);
     exampleGallery_.setHost(nullptr);
+    library_.setHost(nullptr);
+    projectFolder_.setHost(nullptr);
+    previewAssets_.setHost(nullptr);
     if (browserVisible() && !origin.isEmpty()) { loadBrowser(); }
     if (libraryVisible()) { library_.refresh(); }
     if (examplesVisible()) { exampleGallery_.refresh(); }

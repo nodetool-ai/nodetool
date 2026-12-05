@@ -63,6 +63,8 @@ void LibraryBrowser::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Call ca
 void LibraryBrowser::send(const QByteArray &method, const QString &name, const QJsonObject &input, std::function<void(nodetool::Result<QJsonValue>)> done) { // json-boundary: tRPC and REST wire values
   if (!call_) { done(nodetool::Error{nodetool::Errc::Unsupported, "not available on this server", {}}); return; }
   const auto epoch = epoch_;
+  // A finished task holds only its spent state.
+  std::erase_if(tasks_, [](const nodetool::Task &task) { return !task.pending(); });
   tasks_.push_back(call_(method, name, input).then(receiver_, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<QJsonValue> result) { // json-boundary: tRPC and REST wire values
     if (self && epoch == self->epoch_) { done(std::move(result)); }
   }));
