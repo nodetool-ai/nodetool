@@ -259,7 +259,7 @@ test("marketing shows every ad library template and links the recipes", async ({
   const library = page.getByRole("region", { name: "Pick a video ad template." });
   await expect(library.getByRole("listitem")).toHaveCount(adRecipes.length);
   await expect(
-    library.getByRole("link", { name: "Open the ad library page" })
+    library.getByRole("link", { name: "Go to the ad library page" })
   ).toHaveAttribute("href", "/ad-library");
   await expect(
     page.getByRole("heading", { level: 2, name: "One brief. Four deliverables." })

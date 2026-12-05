@@ -145,7 +145,7 @@ export default function MarketingSegmentPage() {
                 href="/ad-library"
                 className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-amber-300 transition-colors hover:text-amber-200 focus-ring"
               >
-                Open the ad library page
+                Go to the ad library page
                 <ArrowRight className="h-4 w-4" />
               </a>
             </div>
