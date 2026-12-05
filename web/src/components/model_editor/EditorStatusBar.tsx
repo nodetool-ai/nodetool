@@ -33,7 +33,10 @@ const EditorStatusBar = ({ selection, hint, stats }: EditorStatusBarProps) => {
           : t("i18n-next38.statusBar.noSelection")}
       </StatusBarItem>
       <ToolbarDivider />
-      <StatusBarItem grow>{hint}</StatusBarItem>
+      {/* The hint names mouse and key gestures, which a touch screen has none of. */}
+      <StatusBarItem grow sx={{ "@media (pointer: coarse)": { visibility: "hidden" } }}>
+        {hint}
+      </StatusBarItem>
       <StatusBarItem aria-label={t("i18n-next38.statusBar.sceneStatistics")}>
         {t("i18n-next38.statusBar.stats", {
           objects: stats.objects,

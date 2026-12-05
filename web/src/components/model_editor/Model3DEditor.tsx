@@ -258,6 +258,43 @@ const styles = (theme: Theme) =>
       flex: 1,
       minHeight: 0
     },
+    // Phones have no room for three columns: the viewport goes on top and the
+    // Scene and Inspector panels follow it in one scrolling column.
+    [theme.breakpoints.down("sm")]: {
+      ".editor-body": {
+        flexDirection: "column",
+        overflowY: "auto"
+      },
+      ".editor-body > .canvas-wrap": {
+        order: -1,
+        flex: "0 0 auto",
+        height: "55vh"
+      },
+      ".editor-body > .side-panel.left, .editor-body > .side-panel.right": {
+        width: "100%",
+        height: "auto",
+        borderLeft: "none",
+        borderRight: "none",
+        borderTop: `1px solid ${theme.vars.palette.divider}`
+      },
+      // The camera bar is wider than a phone. The frame buttons drop their
+      // labels to fit, which screen readers still hear, and anything left
+      // over scrolls instead of clipping.
+      ".viewport-hud": {
+        right: getSpacingPx(SPACING.md),
+        overflowX: "auto",
+        "& > *": { flexShrink: 0 },
+        "& .viewport-hud-label": {
+          position: "absolute",
+          width: 1,
+          height: 1,
+          overflow: "hidden",
+          clip: "rect(0 0 0 0)",
+          whiteSpace: "nowrap"
+        },
+        "& .MuiButton-root:has(.viewport-hud-label) .MuiButton-startIcon": { margin: 0 }
+      }
+    },
     ".side-panel": {
       flexShrink: 0,
       minHeight: 0,

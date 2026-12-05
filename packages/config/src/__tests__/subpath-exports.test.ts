@@ -24,10 +24,13 @@ function extractImportSpecifiers(code: string): string[] {
   return specifiers;
 }
 
-function collectDistModuleGraph(entryRelPath: string): {
+/** The modules a dist entry reaches: bare specifiers and files inside dist. */
+interface DistModuleGraph {
   externals: Set<string>;
   internals: Set<string>;
-} {
+}
+
+function collectDistModuleGraph(entryRelPath: string): DistModuleGraph {
   const entryPath = path.join(PKG_DIR, entryRelPath);
   const visited = new Set<string>();
   const externals = new Set<string>();
@@ -71,6 +74,7 @@ describe("config subpath exports", () => {
 
   it("verifies every declared dist JS and .d.ts export target exists and audits guest subpaths", () => {
     const pkg = JSON.parse(readFileSync(path.join(PKG_DIR, "package.json"), "utf8"));
+    // SAFETY: the previous test checks that every export entry is an object of path strings.
     for (const [subpath, target] of Object.entries(pkg.exports as Record<string, Record<string, string>>)) {
       for (const field of ["import", "default", "types"] as const) {
         const rel = target[field];

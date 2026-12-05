@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // Pure value types and layout transitions for NodeTool.Dock.
@@ -74,6 +75,15 @@ struct DockHostPolicy {
     std::function<DockLayoutState(const QString &name)> createPreset;
     std::function<QByteArray(const QString &key)> loadPersisted;
     std::function<void(const QString &key, const QByteArray &data)> savePersisted;
+    // Panel and the neighbour tab it docks beside, in application order. A newly
+    // registered panel joins its neighbour's group right after it, and a preset
+    // keeps a pair that shares a group adjacent.
+    std::vector<std::pair<QString, QString>> panelNeighbours;
+    // Panels a preset hides whenever the layout places them, including panels
+    // registered after the preset was applied.
+    std::function<QStringList(const QString &name)> presetHiddenPanels;
+    // The panel a preset reveals when a fresh copy of it meets that panel's registration.
+    std::map<QString, QString> presetFocusPanels;
 };
 
 const QStringList &dockRegions();
@@ -85,6 +95,8 @@ DockLayoutState createDockLayout(const DockHostPolicy &policy, const QString &pr
 bool isValid(const DockLayoutState &layout, const DockHostPolicy &policy);
 bool sameDockLayout(const DockLayoutState &a, const DockLayoutState &b);
 
+// Strict schema parse without validation against a policy or a fallback.
+std::optional<DockLayoutState> parseDockLayoutJson(const QJsonValue &value);
 DockLayoutState hydrateFromJson(const QJsonValue &value, const DockHostPolicy &policy);
 DockLayoutState hydrateFromJson(const QByteArray &json, const DockHostPolicy &policy);
 QJsonObject serializeToJson(const DockLayoutState &layout);
@@ -94,10 +106,12 @@ QString dockRegionOfGroup(const DockLayoutState &layout, const QString &groupId)
 const DockGroupState *dockGroupOfPanel(const DockLayoutState &layout, const QString &panelId);
 QString uniqueDockGroupId(const DockLayoutState &layout, const QString &region);
 
+// presetName selects the policy's presetHiddenPanels for newly placed panels.
 DockLayoutState registerMissingPanels(
     const DockLayoutState &layout,
     const std::vector<DockPanelMeta> &panels,
-    const DockHostPolicy &policy);
+    const DockHostPolicy &policy,
+    const QString &presetName = QString());
 
 DockLayoutState activatePanel(
     const DockLayoutState &layout,
@@ -161,6 +175,22 @@ DockLayoutState resizeGroupPair(
 DockLayoutState applyPreset(
     const DockLayoutState &layout,
     const QString &name,
+    const DockHostPolicy &policy,
+    QString *error = nullptr);
+
+// The hidden entries a preset owns: its own hidden list and its presetHiddenPanels.
+QStringList presetOwnedHidden(const QString &name, const DockHostPolicy &policy);
+
+// Drops the hidden entries the preset `name` owns, so a workspace's choices
+// do not carry into the next preset applied to the layout.
+DockLayoutState leavePreset(const DockLayoutState &layout, const QString &name, const DockHostPolicy &policy);
+
+// Applies one web DockLayoutAction (`activate`, `reveal`, `hide`, `move`,
+// `resize`, `resizeGroups`, `preset`) given as JSON. On a rejected action it
+// sets error and returns layout unchanged.
+DockLayoutState applyDockAction(
+    const DockLayoutState &layout,
+    const QJsonObject &action,
     const DockHostPolicy &policy,
     QString *error = nullptr);
 

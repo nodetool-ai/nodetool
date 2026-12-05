@@ -46,6 +46,7 @@ public:
         }, sampleRate);
 
         rosinBp.setBandpass(3100.0f, 1.4f, sampleRate);
+        vibDecayCoeff = std::exp(-1.0f / (0.0208f * sampleRate));
         noise.seed(0xE1803456u);
         reset();
     }
@@ -61,6 +62,7 @@ public:
         rosinBp.reset();
         bowEnv.reset();
         bowSmooth.reset(0.0f);
+        noise.reset();
         active = false;
         currentFreq = 440.0f;
         targetFreq = 440.0f;
@@ -129,11 +131,11 @@ public:
         freqSmooth.setCutoff(clampf(glideHz * 1.25f, 3.0f, 160.0f), sampleRate);
         currentFreq = freqSmooth.process(targetFreq);
 
-        // Soulful singing vibrato (delayed onset)
+        // Soulful singing vibrato (SR-invariant delayed onset/decay)
         if (env > 0.45f)
             vibDelayEnv = std::min(1.0f, vibDelayEnv + 1.0f / (0.36f * sampleRate));
         else
-            vibDelayEnv *= 0.999f;
+            vibDelayEnv = flushDenormal(vibDelayEnv * vibDecayCoeff);
 
         vibPhase += clampf(p.vibratoRate, 2.0f, 9.0f) / sampleRate;
         if (vibPhase >= 1.0f) vibPhase -= 1.0f;
@@ -207,6 +209,7 @@ private:
     float vibDelayEnv = 0.0f;
     float lastOut = 0.0f;
     float lastBowMeter = 0.0f;
+    float vibDecayCoeff = 0.999f;
 };
 
 } // namespace worldx::dsp

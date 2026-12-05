@@ -4,8 +4,8 @@
  * A subtitle file already is a script: someone wrote the words and someone
  * else timed them. So the import reads it rather than asking a model anything
  * — one line per cue, in file order, each carrying the cue's own duration as
- * the target its take should hit, all under a single `Narrator` (the file
- * records no cast).
+ * the target its take should hit. A WebVTT voice tag (`<v Mara>`) names the
+ * cue's speaker. A cue with none goes to a single `Narrator`.
  *
  * The two formats differ in punctuation and preamble, not in structure, so one
  * parser reads both: `,` or `.` before the milliseconds, an optional `WEBVTT`
@@ -24,18 +24,25 @@ export interface SubtitleLine {
   endMs: number;
   /** What the take should come out at, in ms. Always `endMs - startMs`. */
   durationMs: number;
+  /** Who the cue's first `<v Name>` tag names, or the narrator. */
+  speakerName: string;
 }
 
 export interface SubtitleImport {
   lines: SubtitleLine[];
-  /** The single speaker a subtitle file implies (PRD § 9.1). */
+  /** The speaker of a cue with no voice tag (PRD § 9.1). */
   speakerName: string;
+  /** Every speaker the cues name, in first-appearance order. */
+  speakers: string[];
   /** The cues read back as plain text — what lands in the idea textarea. */
   text: string;
 }
 
-/** The single speaker every subtitle import is cast under. */
+/** The speaker of a cue that names nobody. */
 const NARRATOR = "Narrator";
+
+/** A WebVTT voice span's opening tag: `<v Mara>` or `<v.loud Mara>`. */
+const VOICE_TAG = /<v(?:\.[^\s<>]*)?[ \t]+([^<>]+)>/;
 
 /** Blocks a VTT may hold that are not cues. */
 const NON_CUE_BLOCK = /^(NOTE|STYLE|REGION)\b/;
@@ -133,10 +140,19 @@ export function parseSrt(source: string): SubtitleImport {
 
     const startMs = toMs(timing[1], timing[2], timing[3], timing[4]);
     const endMs = toMs(timing[5], timing[6], timing[7], timing[8]);
-    const text = stripMarkup(rows.slice(timingIndex + 1).join(" "));
+    const body = rows.slice(timingIndex + 1).join(" ");
+    const text = stripMarkup(body);
     if (text === "" || endMs <= startMs) continue;
+    const voice = VOICE_TAG.exec(body)?.[1];
+    const speakerName = voice ? stripMarkup(voice) || NARRATOR : NARRATOR;
 
-    lines.push({ text, startMs, endMs, durationMs: endMs - startMs });
+    lines.push({
+      text,
+      startMs,
+      endMs,
+      durationMs: endMs - startMs,
+      speakerName
+    });
   }
 
   if (lines.length === 0) {
@@ -146,6 +162,7 @@ export function parseSrt(source: string): SubtitleImport {
   return {
     lines,
     speakerName: NARRATOR,
+    speakers: [...new Set(lines.map((line) => line.speakerName))],
     text: lines.map((line) => line.text).join("\n")
   };
 }

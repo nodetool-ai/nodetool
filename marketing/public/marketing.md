@@ -9,19 +9,29 @@ product: NodeTool
 
 NodeTool is open-source AI ad software. Give the agent a product photo and a brief, and it storyboards the spot, renders stills and clips on your provider keys, and cuts a timeline you can edit.
 
-## One brief. Four deliverables.
+## Pick a video ad template.
 
-A launch campaign for a fictional olive travel cup, made with the Directed Campaign Kit. One brief asked for a 16:9 hero, a square post, a vertical story, and one controlled revision. The images carry no text, so the headline and call to action stay editable outside the artwork.
+Short social ads, each with its beats, timing, and copy budget, rendered from an editable NodeTool timeline. Open one to see it beat by beat, then build it in NodeTool from your images, logo, and copy. The brands, copy, and numbers are fictional.
 
-- **Hero, 16:9**: GPT Image 2.5 rendered the hero from the brief: a cobalt platform above water, an amber sunrise, and clean space on the left for copy.
-- **Social, 1:1 and story, 9:16**: The matching edit model recomposed the hero for each format and was told to keep the cup, set, and grade. The square keeps the upper-left copy space and the story keeps its upper third clear.
-- **Revision**: “Reduce the water splash by about half and widen the clean dark-blue copy space on the left.” The one note sent back. The edit model was told to keep the product, set, palette, and camera, so only the splash and the copy space changed.
-
-The cup is a fictional demonstration product. Compare generated product geometry and materials with a real brand reference before you publish. Follow the recipe at https://nodetool.ai/recipes/directed-campaign-kit.
+- [Kinetic offer wall](https://nodetool.ai/ad-library/kinetic-offer-wall): Make one legitimate offer readable while showing the product range.
+- [Product cutout shuffle](https://nodetool.ai/ad-library/product-cutout-shuffle): Turn a static catalog into a short SKU/flavor ad.
+- [One hub, three product benefits](https://nodetool.ai/ad-library/one-hub-three-product-benefits): Explain a SaaS or service bundle without presenting a full unreadable dashboard.
+- [Benefit-led dashboard punch-in](https://nodetool.ai/ad-library/benefit-led-dashboard-punch-in): Make one product action and its result concrete.
+- [Fast footage plus kinetic captions](https://nodetool.ai/ad-library/fast-footage-plus-kinetic-captions): Repackage existing footage into a clear vertical ad.
+- [Editorial image panels](https://nodetool.ai/ad-library/editorial-image-panels): Make a premium sound-off ad from a small asset set.
+- [Binary-choice participation card](https://nodetool.ai/ad-library/binary-choice-participation-card): Invite a clear A/B response without pretending an MP4 is interactive.
+- [Desktop chaos to one clean result](https://nodetool.ai/ad-library/desktop-chaos-to-one-clean-result): Visualize a workflow pain point and its resolution.
+- [Headline plus inset motion module](https://nodetool.ai/ad-library/headline-plus-inset-motion-module): Turn many motion assets into a consistent vertical ad family.
+- [Integration puzzle that snaps together](https://nodetool.ai/ad-library/integration-puzzle-that-snaps-together): Represent connected products or integrations as a satisfying assembly.
+- [Hero artwork becomes a type stage](https://nodetool.ai/ad-library/hero-artwork-becomes-a-type-stage): Reuse one artwork system across acquisition and brand variants.
+- [Fixed glyph, changing world](https://nodetool.ai/ad-library/fixed-glyph-changing-world): Make a memorable product promise through a consistent visual anchor.
+- [Calm breathing-shape loop](https://nodetool.ai/ad-library/calm-breathing-shape-loop): Create a deliberately calm product-demo or wellness-style ad.
+- [Macro feature proof](https://nodetool.ai/ad-library/macro-feature-proof): Show a specific hardware or product detail, then explain why it matters.
+- [Result seen through the product](https://nodetool.ai/ad-library/result-seen-through-the-product): Tie an impressive output directly to the product that creates it.
+- [A capability sequence on connected paths](https://nodetool.ai/ad-library/a-capability-journey-on-connected-paths): Explain an onboarding or service journey in a compact diagram.
 
 ## More for ad teams
 
-- [Ad library](https://nodetool.ai/ad-library): Short vertical ad templates, each with its beats, timing, copy budget, and a rendered example.
 - [Example storyboards](https://nodetool.ai/storyboards): Finished commercials with every shot they were built from.
 - [Guided recipes](https://nodetool.ai/recipes): Campaign kits, UGC videos, product commercials, and catalogue images, step by step.
 - [Product video from one photo](https://nodetool.ai/use-cases/product-video): A brief and a product photo become a 16:9 product video you rerun for the next product.

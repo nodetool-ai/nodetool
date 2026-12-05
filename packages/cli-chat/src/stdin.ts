@@ -8,15 +8,17 @@
  *
  * Supports both direct-provider mode and WebSocket server mode (--url).
  *
- * Slash commands (WebSocket mode only):
+ * Slash commands in both modes:
+ *   /new                              — start a new chat session
+ *   /help                             — show available commands
+ * Direct-provider mode only (the server keeps remote context):
+ *   /compact [instructions]           — summarize conversation into retained context
+ * WebSocket mode only:
  *   /run <workflow_id> [json_params]  — run a workflow
  *   /stop                             — stop in-progress generation
  *   /reconnect <job_id>               — reconnect to a running job
  *   /cancel <job_id>                  — cancel a running job
  *   /status [job_id]                  — get job/all-jobs status
- *   /new                              — start a new chat session
- *   /compact [instructions]           — summarize conversation into retained context
- *   /help                             — show available commands
  */
 
 import { attachRunCostLedger } from "@nodetool-ai/execution";
@@ -31,11 +33,12 @@ import {
   loadCliSkillCatalog
 } from "./chat-codeact.js";
 import { createChatContext } from "./chat-context.js";
+import { compactHistory } from "./chat-compact.js";
 import {
   budgetStopReason,
   createCliRunBudget
 } from "@nodetool-ai/cli-execution/run-budget";
-import { isString } from "@nodetool-ai/cli-common/predicates";
+import { isRecord, isString } from "@nodetool-ai/cli-common/predicates";
 import {
   PERMISSION_GATE_CONTEXT_KEY,
   type PermissionMode
@@ -132,22 +135,30 @@ async function handleSlashCommand(
 ): Promise<void> {
   switch (cmd.name) {
     case "run": {
-      // /run <workflow_id> [json_params]
-      const parts = cmd.args.split(/\s+/);
-      const workflowId = parts[0];
+      // /run <workflow_id> [json_params]. The params are the rest of the line
+      // verbatim, so spacing inside a JSON string value survives.
+      const [, workflowId, jsonStr = ""] =
+        /^(\S*)\s*([\s\S]*)$/.exec(cmd.args) ?? [];
       if (!workflowId) {
         process.stderr.write("Usage: /run <workflow_id> [json_params]\n");
         return;
       }
       let params: Record<string, unknown> = {};
-      if (parts.length > 1) {
-        const jsonStr = parts.slice(1).join(" ");
+      if (jsonStr) {
+        let parsed: unknown;
         try {
-          params = JSON.parse(jsonStr);
+          parsed = JSON.parse(jsonStr);
         } catch {
           process.stderr.write(`Invalid JSON params: ${jsonStr}\n`);
           return;
         }
+        if (!isRecord(parsed)) {
+          process.stderr.write(
+            `Params must be a JSON object, e.g. {"topic":"rivers"}: ${jsonStr}\n`
+          );
+          return;
+        }
+        params = parsed;
       }
 
       process.stderr.write(`Running workflow ${workflowId}...\n`);
@@ -200,21 +211,12 @@ async function handleSlashCommand(
       return;
 
     case "help":
-      process.stdout.write(
-        [
-          "Available commands:",
-          "  /run <workflow_id> [json_params]  — Run a workflow",
-          "  /stop                             — Stop in-progress generation",
-          "  /reconnect <job_id>               — Reconnect to a running job",
-          "  /cancel <job_id>                  — Cancel a running job",
-          "  /status [job_id]                  — Get job status",
-          "  /new                              — Start a new chat session",
-          "  /compact [instructions]           — Summarize conversation into retained context",
-          "  /help                             — Show this help",
-          "",
-          "Any other input is sent as a chat message.",
-          ""
-        ].join("\n")
+      process.stdout.write(helpText(true));
+      return;
+
+    case "compact":
+      process.stderr.write(
+        "The server keeps remote context. Ask the agent to summarize, or use /new for a fresh thread.\n"
       );
       return;
 
@@ -223,6 +225,30 @@ async function handleSlashCommand(
         `Unknown command: /${cmd.name}. Type /help for available commands.\n`
       );
   }
+}
+
+/** The slash commands the current mode accepts. */
+function helpText(webSocket: boolean): string {
+  const modeLines = webSocket
+    ? [
+        "  /run <workflow_id> [json_params]  — Run a workflow",
+        "  /stop                             — Stop in-progress generation",
+        "  /reconnect <job_id>               — Reconnect to a running job",
+        "  /cancel <job_id>                  — Cancel a running job",
+        "  /status [job_id]                  — Get job status"
+      ]
+    : [
+        "  /compact [instructions]           — Summarize conversation into retained context"
+      ];
+  return [
+    "Available commands:",
+    ...modeLines,
+    "  /new                              — Start a new chat session",
+    "  /help                             — Show this help",
+    "",
+    "Any other input is sent as a chat message.",
+    ""
+  ].join("\n");
 }
 
 /**
@@ -384,9 +410,33 @@ export async function runStdinMode(opts: StdinModeOptions): Promise<number> {
         process.stderr.write("New session started\n");
       } else if (wsClient) {
         await handleSlashCommand(cmd, wsClient, startNewSession);
+      } else if (cmd.name === "help") {
+        process.stdout.write(helpText(false));
+      } else if (cmd.name === "compact") {
+        if (!chatHistory.length) {
+          process.stderr.write("Nothing to compact\n");
+        } else {
+          try {
+            const compacted = await compactHistory({
+              provider: directProvider!,
+              model: opts.model,
+              history: chatHistory,
+              instructions: cmd.args
+            });
+            if (compacted) {
+              chatHistory = compacted;
+              process.stderr.write("Conversation compacted. Context retained.\n");
+            }
+          } catch (error) {
+            failed = true;
+            process.stderr.write(
+              `Error: ${error instanceof Error ? error.message : String(error)}\n`
+            );
+          }
+        }
       } else {
         process.stderr.write(
-          "Slash commands require --url (WebSocket mode).\n"
+          `/${cmd.name} requires --url (WebSocket mode). Type /help for the commands this mode accepts.\n`
         );
       }
       continue;

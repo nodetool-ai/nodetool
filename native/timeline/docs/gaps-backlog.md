@@ -55,14 +55,14 @@ results rather than a review finding.
 | B78 | P2 | W (no review) | `src/wiring/w/` | Package W was merged without an Astra review, by the user's decision to finish close workstreams; it changes `qml/DocumentBar.qml`, `qml/Tracks/TrackHeader.qml` and `src/app/Menus/ShellMenus.cpp` beyond one registration line (commit `db8a497f68`). Review it. | W |
 | B79 | P2 | sanitize runs | `tests/tst_assetcache.cpp` | tst_assetcache fails QCompare assertions in every package's sanitize run, with a different failing case each run; it also fails on the main checkout. | B |
 | B81 | P2 | G-r1 F2 | `qml/Tracks/ClipContextMenu.qml` | Duplicate semantics differ from the web clip context menu. | G |
-| B83 | P2 | Q-r1 F2 | `qml/dock/` | Resetting a built-in workspace preset does not restore its stored layout. | Q |
-| B86 | P2 | Q-r1 F5 | `qml/dock/` | Dock splitters resize only on release, with no live resize. | Q |
+| B83 | P2 | Q-r1 F2 | `../dock/` | Resetting a built-in workspace preset does not restore its stored layout. | Q |
+| B86 | P2 | Q-r1 F5 | `../dock/` | Dock splitters resize only on release, with no live resize. | Q |
 | B87 | P2 | D6-r1 | `qml/Inspector/` | Adjustment and effect colour fields have no colour picker. | D6 |
 | B88 | P2 | D6-r1 | `scripts/check-inspector.mjs` | check-inspector fails with ENOENT on a fresh build directory. | D6 |
 | B89 | P2 | D6-r1 | `qml/Inspector/` | The effect Remove test does not assert that the effect left the clip. | D6 |
 | B90 | P2 | P2-r1 | `qml/mixer/` | The Mixer toggle has no keyboard access. | P2 |
 | B91 | P2 | merge runs | `src/server/TimelineList/module.cmake` | timelinelist_document_actions uses fixed port 17863, which collides when two check runs overlap. | A |
-| B92 | P2 | G (#7075) | `qml/dock/DockKeyActions.cpp:59` | `Alt+Shift+N` workspace keys may not fire on a real keyboard, where Qt delivers Shift+digit as `Key_Exclam`, `Key_Percent` and so on. F1 added `unshiftedKey` to the action lookup, but no test presses these keys through a real keyboard, and no xdotool is on the run machine. | G |
+| B92 | P2 | G (#7075) | `src/dock/DockKeyActions.cpp:59` | `Alt+Shift+N` workspace keys may not fire on a real keyboard, where Qt delivers Shift+digit as `Key_Exclam`, `Key_Percent` and so on. F1 added `unshiftedKey` to the action lookup, but no test presses these keys through a real keyboard, and no xdotool is on the run machine. | G |
 | B93 | P2 | G (#7075) | `web/src/hooks/timeline/useTimelineAgentBridge.ts:230` | `toMarkerNode` omits marker `durationMs` and `author` from the agent's view. It is read-only and loses no data. | G |
 | B94 | P2 | G (#7075) | `src/edit/clipboard/ClipboardOps.cpp` | `audioRole` is not in the agent `update_clip` op or in Paste Attributes. | F5 |
 | B95 | P2 | G (#7075) | `src/export/FrameServerCli.cpp:43` | The helper's cancelled-ID set keeps IDs cancelled after their response was sent. Growth is bounded by the helper's lifetime, which ends after 60 s idle. | G |
@@ -104,7 +104,7 @@ results rather than a review finding.
 | B134 | P2 | F16 (#7091) | `src/remix/RemixDsp.cpp` | Planning runs on the GUI thread, bounded at about 289 candidate jumps per joint. It was not measured on a long, dense track. | F16 |
 | B135 | P2 | F16 (#7091) | `src/remix/clip/RemixEdit.cpp` | A remix of a clip whose existing overlap with the next clip is by design stays allowed when the result is not longer than the clip. Astra accepted this policy in round 2. | F16 |
 | B136 | P2 | F20 (#7095) | `src/transcript/TranscriptWords.cpp` | Under `QT_QUICK_BACKEND=software`, the text of `TranscriptWords` draws at the window's top-left instead of in the panel. Selection rectangles and the GPU path are correct. Root cause not found. | F20 |
-| B137 | P2 | F20 (#7095) | `qml/dock/DockLayoutStore.cpp` | A saved layout that predates the panel keeps its own active tab, so the Text tab is not shown until chosen. Whether the tab is added to such a layout is not checked. | F20 |
+| B137 | P2 | F20 (#7095) | `../dock/src/DockLayoutStore.cpp` | A saved layout that predates the panel keeps its own active tab, so the Text tab is not shown until chosen. Whether the tab is added to such a layout is not checked. | F20 |
 | B138 | P2 | F20 (#7095) | `src/transcript/TranscriptEdits.cpp` | Undo entries are named by the raw edit name, such as `captions.split`, as other registered edits are. | F20 |
 | B139 | P2 | F13 (#7088) | `src/wiring/WiringFixture.h` | A direct run of a `WiringFixture` test binary without `NODETOOL_TIMELINE_PREFERENCES` writes to the real `~/.config/NodeTool/Timeline.conf`. `cmake/TestPreferences.cmake` isolates runs through `ctest` only. | F13 |
 | B140 | P2 | F13 (#7088) | `src/app/Menus/ShellMenus.cpp` | Linux has no in-window menu bar, so the shell menus are invisible without a global menu registrar. | F13 |

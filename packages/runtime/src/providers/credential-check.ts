@@ -210,6 +210,13 @@ const PROBES: Record<string, CredentialProbe> = {
     headers: (v) => ({ Authorization: `Bearer ${v}` }),
     region: { setting: "KLING_REGION", values: ["international", "china"] }
   },
+  // GET /v1/credits reads the balance and is free to call
+  // (https://docs.bfl.ai/api-reference/get-the-users-credits.md).
+  BFL_API_KEY: {
+    label: "Black Forest Labs",
+    url: () => "https://api.bfl.ai/v1/credits",
+    headers: (v) => ({ "x-key": v })
+  },
   BYTEPLUS_ARK_API_KEY: {
     label: "BytePlus",
     url: (_v, settings) => `${resolveBytePlusBaseURL(settings.BYTEPLUS_ARK_BASE_URL)}/models`,
@@ -250,6 +257,16 @@ const PROBES: Record<string, CredentialProbe> = {
     label: "ElevenLabs",
     url: () => "https://api.elevenlabs.io/v1/user",
     headers: (v) => ({ "xi-api-key": v })
+  },
+  DEEPGRAM_API_KEY: {
+    label: "Deepgram",
+    url: () => "https://api.deepgram.com/v1/projects",
+    headers: (v) => ({ Authorization: `Token ${v}` })
+  },
+  ASSEMBLYAI_API_KEY: {
+    label: "AssemblyAI",
+    url: () => "https://api.assemblyai.com/v2/transcript?limit=1",
+    headers: (v) => ({ authorization: v })
   },
   // Lists the account's pods: the same REST base the worker provider uses
   // (`packages/compute/src/providers/runpod-rest.ts`). Read-only.

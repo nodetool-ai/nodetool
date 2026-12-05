@@ -27,9 +27,17 @@ describe("lean execution CLI", () => {
   it.each([["--trace-file", "trace.json"], ["--trace-stdout", "json"], ["--no-trace-stdout"]])("routes workflow tracing flags %s to its explicit command feature", async (...flags) => {
     const run = vi.fn(async (_argv: readonly string[]) => {});
     vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
-    const argv = ["node", "nodetool", ...flags, "run", "workflow.json", "--json"];
+    const argv = ["node", "nodetool", ...flags, "run", "workflow.json", "--params", "{}", "--json"];
     await runCli(argv);
     expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-workflow");
+    // The feature's `run` takes authored source only: a JSON file goes to `workflows run`.
+    expect(run).toHaveBeenCalledWith([...flags, "workflows", "run", "workflow.json", "--params", "{}", "--json"]);
+  });
+  it("keeps a traced authored-source run on the feature's `run` command", async () => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    const argv = ["node", "nodetool", "--trace-file", "trace.json", "run", "flow.ts"];
+    await runCli(argv);
     expect(run).toHaveBeenCalledWith(argv.slice(2));
   });
   it("reports system info and credential presence without exposing values", async () => {
@@ -105,6 +113,25 @@ describe("lean execution CLI", () => {
     const argv = ["node", "nodetool", command, "test", "--json", "fixture"];
     await runCli(argv);
     expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), command === "eval" ? "cli-harness" : "cli-script");
+    expect(run).toHaveBeenCalledWith(argv.slice(2));
+  });
+  it.each([
+    ["deploy", "users-list", "prod", "--token", "admin-token"],
+    ["generations", "preview", "--port", "0", "--token=gallery-token"],
+    ["runs", "list", "--api-url", "http://127.0.0.1:7777"],
+    ["export-dsl", "wf", "--api-url", "https://host/nodetool"]
+  ])("hands a feature's own %s %s flags to it in the order they were typed", async (...args) => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    await runCli(["node", "nodetool", ...args]);
+    expect(run).toHaveBeenCalledWith(args[0] === "export-dsl" ? ["workflows", ...args] : args);
+  });
+  it("still finds the authored-source file when --token comes before it", async () => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    const argv = ["node", "nodetool", "run", "--token", "t", "flow.ts"];
+    await runCli(argv);
+    expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-workflow");
     expect(run).toHaveBeenCalledWith(argv.slice(2));
   });
   it("reports missing authored-source feature before parsing its feature-specific flags", async () => {

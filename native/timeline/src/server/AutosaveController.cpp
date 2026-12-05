@@ -1254,7 +1254,7 @@ SaveResult AutosaveController::save(int deadlineMs) {
         return keepConflictCopy();
     }
     if (r && sent) {
-        const QJsonObject& raw = sent->raw;
+        const QJsonObject& raw = sent->sequence;
         const auto& captured = sent->root;
         m_pending.reset();
         const auto& reply = r.value();

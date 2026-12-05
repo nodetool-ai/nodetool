@@ -199,6 +199,7 @@ namespace strata
         addAndMakeVisible(freezeBtn);
         buttonAttachments.push_back(std::make_unique<ButtonAttach>(apvts, ParamID::reverbFreeze, freezeBtn));
 
+        keyboardView.setHostHeldNotes(&proc.getHostHeldNotes());
         addAndMakeVisible(keyboardView);
 
         syncModeButtons();

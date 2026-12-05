@@ -35,7 +35,7 @@ export interface BlockoutReferenceRenderOptions {
 }
 
 export interface BlockoutReferenceVideo {
-  bytes: Uint8Array;
+  bytes: Uint8Array<ArrayBuffer>;
   mimeType: "video/mp4";
   frames: number;
   width: number;

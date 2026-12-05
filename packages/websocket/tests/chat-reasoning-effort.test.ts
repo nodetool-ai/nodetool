@@ -58,6 +58,12 @@ describe("chat turn reasoning level", () => {
     expect(provider.efforts).toEqual(["low"]);
   });
 
+  it.each(["low", "medium", "high", "xhigh", "max"])("forwards %s on MiniMax-M4", async (effort) => {
+    const provider = new RecordingProvider();
+    await runTurn(provider, `t-minimax-${effort}`, "MiniMax-M4", effort, "minimax");
+    expect(provider.efforts).toEqual([effort]);
+  });
+
   it("drops the level for a model that would reject it", async () => {
     const provider = new RecordingProvider();
     await runTurn(provider, "t-effort-off", "claude-haiku-4-5", "high");

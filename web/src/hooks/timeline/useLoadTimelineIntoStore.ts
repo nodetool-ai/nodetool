@@ -31,6 +31,12 @@ export type WireSequence = RouterOutputs["timeline"]["get"];
 
 type TimelineStoreApi = ReturnType<typeof useTimelineStoreApi>;
 
+/** The wire sequence as the store loads it. */
+const storeSequenceOf = (sequence: WireSequence): TimelineSequence =>
+  // SAFETY: `timeline.get` returns the JSON form of the stored sequence, which
+  // the store loads. The wire type only marks its collections optional.
+  sequence as TimelineSequence;
+
 /**
  * Replace the store's contents with `sequence` and clear undo history.
  *
@@ -48,7 +54,7 @@ export function applyTimelineSequenceToStore(
   if ((sequence.transcript?.length ?? 0) > 0) {
     markTimelineLoadMigrated(sequence.id);
   }
-  store.getState().loadSequence(sequence as TimelineSequence);
+  store.getState().loadSequence(storeSequenceOf(sequence));
   timelineTemporalOf(store).clear();
 }
 
@@ -71,7 +77,7 @@ export function adoptExternalTimelineSequence(
   }
   const before = timelineMergeDocumentOf(store.getState());
   withHistoryPaused(store, () => {
-    store.getState().loadSequence(sequence as TimelineSequence);
+    store.getState().loadSequence(storeSequenceOf(sequence));
   });
   const after = timelineMergeDocumentOf(store.getState());
   const temporal = timelineTemporalOf(store);

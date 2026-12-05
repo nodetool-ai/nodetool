@@ -276,7 +276,7 @@ jobs:
           set -euo pipefail
           if ! jq -e 'type == "object"' <<<"${PLAN:-null}" >/dev/null 2>&1; then
             echo "::notice::No usable plan; running every leg."
-            PLAN='{"full":true,"web":"full","electron":true,"mobile":true,"packages_websocket":true,"packages_agents":true,"packages_nodes":true,"packages_core":true,"packages_cli":true,"packages_engine":true,"packages_game":true,"integration":true,"workflow_runner_e2e":true,"tsc6":true,"docker":true,"blender":true,"node_catalog":true,"typecheck":true,"harness_gate":true}'
+            PLAN='{"full":true,"web":"full","electron":true,"mobile":true,"packages_websocket":true,"packages_agents":true,"packages_nodes":true,"packages_core":true,"packages_cli":true,"packages_engine":true,"packages_game":true,"integration":true,"workflow_runner_e2e":true,"tsc6":true,"docker":true,"blender":true,"node_catalog":true,"typecheck":true,"harness_gate":true,"harness_gate_game_worker":true}'
           fi
           select_legs() {
             jq -c --argjson p "$PLAN" --arg skip "${SKIP_TESTS:-false}" '
@@ -289,7 +289,8 @@ jobs:
                 | if .check == "typecheck" and on("electron_or_mobile") and $skip != "true"
                   then .command += " && node scripts/ci-plan.mjs run electron mobile ${CI_BASE_SHA:+--base \"$CI_BASE_SHA\"}"
                   else . end
-                | if .check == "test-packages-nodes" then .blender = ($p.blender != false | tostring) else . end)
+                | if .check == "test-packages-nodes" then .blender = ($p.blender != false | tostring) else . end
+                | if .check == "harness-gate" then ."game-worker" = ($p.harness_gate_game_worker != false | tostring) else . end)
               | {include: .}'
           }
           static=$(select_legs <<'JSON'
@@ -489,7 +490,7 @@ jobs:
               "mobile-deps": "false",
               "is-test": "false",
               "fetch-depth": "0",
-              "timeout": 60,
+              "timeout": 75,
               "when": "harness_gate",
               "jest-cache": ""
             }
@@ -732,9 +733,10 @@ jobs:
         - /usr/local/.ghcup:/reclaim/ghcup
     # Each leg's limit is in its `timeout` field, about twice its 95th
     # percentile: a leg that stops reporting holds its runner, and the run's
-    # concurrency group, until this limit. harness-gate keeps 60 minutes. It
+    # concurrency group, until this limit. harness-gate keeps 75 minutes. It
     # runs its selfchecks one at a time, and a diff that selects the game-flow
-    # and capability suites needs about 40 minutes of them.
+    # and capability suites needs about 50 minutes of them, after a native
+    # game worker build of about 10.
     timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: ${{ inputs.fail-fast }}
@@ -862,8 +864,10 @@ jobs:
           fc-match system-ui > "${{ runner.temp }}/native-game-golden-diagnostics/fonts.txt"
           fc-match sans-serif >> "${{ runner.temp }}/native-game-golden-diagnostics/fonts.txt"
 
+      # The harness gate's game and agent capability selfchecks spawn the
+      # worker too. The plan says whether this diff selects one of them.
       - name: Prepare native game worker for isolated test shards
-        if: ${{ !(inputs.skip-tests && matrix.is-test == 'true') && (matrix.check == 'test-packages-websocket' || matrix.check == 'test-packages-agents' || matrix.check == 'test-packages-game') }}
+        if: ${{ !(inputs.skip-tests && matrix.is-test == 'true') && (matrix.check == 'test-packages-websocket' || matrix.check == 'test-packages-agents' || matrix.check == 'test-packages-game' || matrix.game-worker == 'true') }}
         run: node scripts/check-native-game.mjs
 
       - name: Run ${{ matrix.check }}

@@ -35,6 +35,9 @@
   "native/entities/qml/EntityCard.qml": {
     "R1": 1
   },
+  "native/entities/qml/EntityEditorDialog.qml": {
+    "R1": 1
+  },
   "native/entities/qml/EntityImagePickerDialog.qml": {
     "K11": 1,
     "R1": 3,
@@ -42,6 +45,12 @@
   },
   "native/entities/qml/EntityKind.qml": {
     "R1": 3
+  },
+  "native/entities/qml/EntityPanel.qml": {
+    "R1": 2
+  },
+  "native/entities/src/EntitySource.h": {
+    "R3": 3
   },
   "native/files/qml/FilesPanel.qml": {
     "R1": 2,
@@ -480,6 +489,13 @@
   "native/node-editor/src/ui/EditorWindow.h": {
     "R3": 1
   },
+  "native/provider-settings/qml/ProviderSettingsDialog.qml": {
+    "R1": 4,
+    "R2": 6
+  },
+  "native/provider-settings/src/ProviderSettings.h": {
+    "R3": 2
+  },
   "native/script/qml/ScriptDocumentEditor.qml": {
     "K11": 1,
     "R1": 4
@@ -820,32 +836,6 @@
     "R1": 4,
     "R2": 1
   },
-  "native/timeline/qml/dock/DockCanvas.qml": {
-    "K11": 1,
-    "R1": 10,
-    "R2": 12
-  },
-  "native/timeline/qml/dock/DockGroup.qml": {
-    "R1": 5,
-    "R2": 6
-  },
-  "native/timeline/qml/dock/DockLayoutMenu.qml": {
-    "K11": 2,
-    "R1": 2,
-    "R2": 1
-  },
-  "native/timeline/qml/dock/DockLayoutStore.h": {
-    "R3": 2
-  },
-  "native/timeline/qml/dock/DockRegionView.qml": {
-    "R1": 2
-  },
-  "native/timeline/qml/dock/DockTabStrip.qml": {
-    "R1": 4
-  },
-  "native/timeline/qml/dock/StablePanelHost.qml": {
-    "R1": 2
-  },
   "native/timeline/qml/effectcontrols/EffectControlsDiamond.qml": {
     "R1": 1
   },
@@ -886,14 +876,6 @@
     "R1": 1
   },
   "native/timeline/qml/entities/EntityAssistPopover.qml": {
-    "R1": 3
-  },
-  "native/timeline/qml/entities/EntityEditorDialog.qml": {
-    "R1": 4,
-    "R2": 1
-  },
-  "native/timeline/qml/entities/EntityPanel.qml": {
-    "K11": 1,
     "R1": 3
   },
   "native/timeline/qml/entities/EntityReferenceDialog.qml": {
@@ -1104,10 +1086,6 @@
   },
   "native/timeline/qml/preview/TrimMonitorView.qml": {
     "R1": 4
-  },
-  "native/timeline/qml/providersettings/ProviderSettingsDialog.qml": {
-    "R1": 4,
-    "R2": 6
   },
   "native/timeline/qml/reference/ComparisonView.qml": {
     "R1": 5
@@ -1373,9 +1351,6 @@
   "native/timeline/src/entities/EntityAssist.h": {
     "R3": 2
   },
-  "native/timeline/src/entities/EntityLibrary.h": {
-    "R3": 3
-  },
   "native/timeline/src/export/ExportPresets.h": {
     "R3": 4
   },
@@ -1450,9 +1425,6 @@
   "native/timeline/src/preview/gizmo/TransformGizmoController.h": {
     "R3": 2,
     "R5-painted": 1
-  },
-  "native/timeline/src/providersettings/ProviderSettings.h": {
-    "R3": 2
   },
   "native/timeline/src/reference/ReferenceController.h": {
     "R3": 1

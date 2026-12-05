@@ -9,6 +9,7 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
+import { mockMatchMedia } from "../../../test-utils/matchMedia";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import SketchEditor from "../SketchEditor";
@@ -123,6 +124,25 @@ describe("SketchEditor dock", () => {
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
     expect(document.querySelector(".sketch-editor__canvas-region")).toBeInTheDocument();
     act(() => useSketchStore.getState().togglePanelsHidden());
+  });
+
+  it("opens on a phone when the assistant was left open, with the assistant closed", () => {
+    // The phone layout closes a remembered-open assistant on mount. That used
+    // to start a loop between the flag and the dock's hidden list, which
+    // crashed the editor with "Maximum update depth exceeded".
+    // A phone viewport matches the mobile media query from the first render.
+    const originalMatchMedia = window.matchMedia;
+    mockMatchMedia(() => true);
+    try {
+      act(() => {
+        useSketchStore.getState().setAssistantPanelOpen(true, { persist: false });
+      });
+      renderDesktopEditor(390);
+      expect(useSketchStore.getState().assistantPanelOpen).toBe(false);
+      expect(document.querySelector(".sketch-editor__canvas-region")).toBeInTheDocument();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 
   describe("Simple mode", () => {

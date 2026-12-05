@@ -10,7 +10,7 @@
  * `onChange`, because the document is the draft.
  */
 
-import React, { memo, useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ClearIcon from "@mui/icons-material/Clear";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
@@ -181,7 +181,26 @@ export interface PlanReviewProps {
    * remove control: "beat", "scene", "step".
    */
   sectionNoun?: string;
+  /**
+   * View mode: every field holds its value, and neither re-plan nor remove is
+   * offered.
+   */
+  readOnly?: boolean;
 }
+
+const holdRows = (rows: readonly PlanReviewField[]): PlanReviewField[] =>
+  rows.map((row) => ({ ...row, readOnly: true }));
+
+const holdSection = (section: PlanReviewSection): PlanReviewSection => ({
+  ...section,
+  rows: holdRows(section.rows),
+  ...(section.groups && {
+    groups: section.groups.map((group) => ({
+      ...group,
+      rows: holdRows(group.rows)
+    }))
+  })
+});
 
 /**
  * Packs a section's fields into visual lines. Short fields run together on one
@@ -503,9 +522,7 @@ const RemoveSectionControl: React.FC<{
       aria-disabled={last || undefined}
       ariaLabel={name}
       tooltip={
-        last
-          ? t("pass3_3.setup.planReview.keepOneSection", { noun })
-          : name
+        last ? t("pass3_3.setup.planReview.keepOneSection", { noun }) : name
       }
       onClick={() => {
         if (!last) {
@@ -586,7 +603,12 @@ const PlanReviewSceneSection: React.FC<{
             where it is set. */}
         <FlexColumn gap={GAP.comfortable} sx={REVIEW_SCENE_RAIL_CONTENT}>
           <FlexRow gap={GAP.normal} align="baseline">
-            <FlexRow gap={GAP.normal} align="baseline" wrap sx={{ minWidth: 0 }}>
+            <FlexRow
+              gap={GAP.normal}
+              align="baseline"
+              wrap
+              sx={{ minWidth: 0 }}
+            >
               <PlanReviewHeader
                 header={section.header}
                 subheader={section.subheader}
@@ -612,14 +634,21 @@ const PlanReviewSceneSection: React.FC<{
 );
 
 const PlanReviewInternal: React.FC<PlanReviewProps> = ({
-  sections,
+  sections: given,
   replanLabel,
-  onReplan,
+  onReplan: replan,
   replanPending = false,
-  onRemoveSection,
-  sectionNoun
+  onRemoveSection: remove,
+  sectionNoun,
+  readOnly = false
 }) => {
   const { t } = useTranslation();
+  const sections = useMemo(
+    () => (readOnly ? given.map(holdSection) : given),
+    [given, readOnly]
+  );
+  const onReplan = readOnly ? undefined : replan;
+  const onRemoveSection = readOnly ? undefined : remove;
   const noun =
     sectionNoun === "beat"
       ? t("pass3_3.setup.planReview.beat")
@@ -627,7 +656,7 @@ const PlanReviewInternal: React.FC<PlanReviewProps> = ({
         ? t("pass3_3.setup.planReview.scene")
         : sectionNoun === "step"
           ? t("pass3_3.setup.planReview.step")
-          : sectionNoun ?? t("pass3_3.setup.planReview.item");
+          : (sectionNoun ?? t("pass3_3.setup.planReview.item"));
   // A grouped plan needs two columns; a flat one still reads as prose in one.
   const grouped = sections.some((section) => (section.groups?.length ?? 0) > 0);
 

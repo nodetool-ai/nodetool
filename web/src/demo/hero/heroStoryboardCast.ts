@@ -13,6 +13,7 @@
  */
 import type { Screenplay, Shot, VideoRef } from "@nodetool-ai/protocol";
 
+import { blankStoryboardFields } from "../../stores/storyboard/StoryboardStore";
 import { STORYBOARD_STILLS } from "../assets/storyboardStills";
 import {
   assistantStart,
@@ -92,21 +93,13 @@ const screenplay: Screenplay = {
 };
 
 const BOARD: StoryboardCastDoc = {
+  ...blankStoryboardFields(),
   screenplay,
   shots: SHOTS,
   title: HERO_TITLE,
   brief:
     "A 12-second chase teaser: a blown blower, a stolen car, one way out.",
-  style: screenplay.style_bible ?? "",
-  entityIds: [],
-  aspectRatio: "16:9",
-  setupStage: "done",
-  genre: "",
-  directorModel: null,
-  imageModel: null,
-  videoModel: null,
-  activeShotId: null,
-  timelineId: null
+  style: screenplay.style_bible ?? ""
 };
 
 /** When each still lands. One a second reads as work, not as a stutter. */

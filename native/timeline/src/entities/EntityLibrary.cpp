@@ -109,7 +109,7 @@ QString imageUrl(const std::shared_ptr<nodetool::MediaStore>& media, bool isLoca
     return {};
 }
 }
-EntityLibrary::EntityLibrary(QObject* parent) : QObject(parent), m_workStop(std::make_shared<std::stop_source>()) {}
+EntityLibrary::EntityLibrary(QObject* parent) : EntitySource(parent), m_workStop(std::make_shared<std::stop_source>()) {}
 EntityLibrary::~EntityLibrary() {
     if (m_workStop) {
         m_workStop->request_stop();

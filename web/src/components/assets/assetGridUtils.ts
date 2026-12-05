@@ -28,32 +28,19 @@ export const calculateGridDimensions = (
 ) => {
   const baseSize = 42; // multiplier for the asset size slider value
   const minItemSize = baseSize * assetItemSize;
-  const maxItemSize = minItemSize * 1.1;
   const maxColumns = 100;
 
-  let columns = Math.min(
+  // As many columns as fit at the slider's size, then the tiles grow to fill
+  // the row. A size cap left an empty strip on the right, a whole column wide
+  // on a phone.
+  const columns = Math.min(
     maxColumns,
     Math.max(1, Math.floor((width + itemSpacing) / (minItemSize + itemSpacing)))
   );
-
-  let itemWidth = Math.min(
-    Math.floor((width - itemSpacing * (columns + 1)) / columns),
-    maxItemSize
+  const itemWidth = Math.max(
+    1,
+    Math.floor((width - itemSpacing * (columns + 1)) / columns)
   );
-
-  // If items are at max size and there's still room, add more columns up to maxColumns
-  while (
-    itemWidth === maxItemSize &&
-    columns < maxColumns &&
-    columns < Math.floor((width + itemSpacing) / (maxItemSize + itemSpacing))
-  ) {
-    columns++;
-    itemWidth = Math.min(
-      Math.floor((width - itemSpacing * (columns + 1)) / columns),
-      maxItemSize
-    );
-  }
-
   const itemHeight = itemWidth; // 1:1 aspect ratio
 
   return { columns, itemWidth, itemHeight };

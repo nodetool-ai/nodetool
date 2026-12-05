@@ -18,30 +18,15 @@ export const marketing: LocalizedPageContent = {
     {
       kind: "catalog",
       id: "ads",
-      title: "{adCount}本の動画広告テンプレートから4本。どれも編集できるNodeToolのタイムラインからレンダリングしています。",
-      intro: "ブランド、コピー、数字はすべて架空です。",
+      title: "動画広告テンプレートを選ぶ。{adCount}本すべて、編集できるNodeToolのタイムラインからレンダリングしています。",
+      intro: "どのテンプレートにも、ビート、長さ、コピーの文字数の上限があります。開いてビートごとに確かめ、NodeToolで自分の画像、ロゴ、コピーから作れます。ブランド、コピー、数字はすべて架空です。",
       source: "adLibrary",
-      slugs: ["kinetic-offer-wall", "benefit-led-dashboard-punch-in", "binary-choice-participation-card", "result-seen-through-the-product"],
-      link: { label: "すべてのテンプレートを見る", href: "/ad-library" },
-    },
-    {
-      kind: "steps",
-      id: "campaign",
-      title: "一つの企画、一式のキャンペーン素材、一度の修正。",
-      intro: "「演出するキャンペーンキット」レシピの、実際の実行結果です。カップは架空のデモ商品です。公開する前に、生成された商品の形状と素材を、実在するブランドの参照画像と照らし合わせてください。",
-      steps: [
-        { title: "メインビジュアル、16:9", body: "GPT Image 2.5が企画からメインビジュアルをレンダリングします。水面の上のコバルトブルーの台、琥珀色の日の出、左側にコピー用の余白を残した構図です。" },
-        { title: "ソーシャル1:1と縦型9:16", body: "対になる編集モデルが、各サイズに構図を作り直します。カップ、シーン、色調を保つよう指示します。正方形は左上にコピー用の余白を残し、縦型は上の三分の一を空けます。" },
-        { title: "修正", body: "「水しぶきを半分ほどに減らし、左側の濃紺のコピー用の余白を広げて」。編集モデルには、商品、シーン、配色、カメラを保つよう指示したので、変わったのは水しぶきとコピー用の余白だけです。" },
-      ],
-      links: [{ label: "手順どおりに進める", href: "/recipes/directed-campaign-kit" }],
     },
     {
       kind: "cards",
       id: "more",
       title: "広告チーム向けのその他のページ",
       cards: [
-        { title: "動画広告テンプレート", body: "縦型の短い広告のテンプレート。それぞれにビート、長さ、コピーの文字数の上限、レンダリング済みのサンプルが付いています。", link: { label: "開く", href: "/ad-library" } },
         { title: "絵コンテの作例", body: "完成した広告と、それを構成するすべてのショット。", link: { label: "開く", href: "/storyboards" } },
         { title: "レシピ", body: "キャンペーンキット、UGC動画、商品コマーシャル、商品カタログ画像を、一歩ずつ。", link: { label: "開く", href: "/recipes" } },
       ],
@@ -77,7 +62,7 @@ export const marketing: LocalizedPageContent = {
     ],
   },
   closing: {
-    title: "次の商品で、この流れを試しましょう。",
-    body: "macOS、Windows、Linux向けの無料のオープンソースのStudioをダウンロードして、「演出するキャンペーンキット」を開いてください。",
+    title: "次の広告を、テンプレートから作りましょう。",
+    body: "macOS、Windows、Linux向けの無料のオープンソースのStudioをダウンロードして、好きな動画広告テンプレートをミニアプリとして開いてください。",
   },
 };

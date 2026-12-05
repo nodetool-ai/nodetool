@@ -20,6 +20,22 @@ against `@nodetool-ai/protocol` by the Node/C++ oracle), and the
 `DocumentSyncController` to `Documents`, `Rows`, `MediaStore`, and
 `ChatSession` without blocking the UI thread.
 
+[`native/activity/`](activity/README.md) holds the `NodeTool.Activity` background
+activity panel. Hosts feed it `ActivitySource` objects, so it depends on no host
+app. The timeline's server and local render sources stay in
+`timeline/src/activity/`.
+
+[`native/provider-settings/`](provider-settings/README.md) holds the
+`NodeTool.ProviderSettings` provider and API key dialog. Hosts feed it a
+`ProviderSettingsSource`, so it depends only on the UI primitives and the
+`settings` and `secrets` facades. The timeline's source stays in
+`timeline/src/providersettings/`.
+
+[`native/entities/`](entities/README.md) holds the `NodeTool.Entities` entity
+panel, its editor and the entity cards. Hosts feed the panel an `EntitySource`,
+and pass their AI picture dialog and writing assistant as components. The
+timeline's `EntityLibrary` and `EntityAssist` stay in `timeline/src/entities/`.
+
 [Core rules](core/AGENTS.md) cover the standalone async operation and lane primitives (`nodetool_core`).
 
 [Media store rules](media-store/AGENTS.md) cover media leases, byte readers, cache, partial range scheduling, and local, fake, and remote stores (`nodetool_media_store`).

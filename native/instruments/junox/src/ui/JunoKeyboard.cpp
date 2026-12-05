@@ -36,9 +36,11 @@ void JunoKeyboard::drawWhiteNote(int midiNoteNumber, juce::Graphics& g,
 
     if (isDown)
     {
-        // Subtle red glow bar at bottom of active key
-        g.setColour(Palette::rolandRed.withAlpha(0.85f));
-        g.fillRect(r.getX() + 2.0f, r.getBottom() - 4.5f, r.getWidth() - 4.0f, 3.0f);
+        // Vivid pressed-key highlight: full saturated Roland red fill + bright outline
+        g.setColour(juce::Colour(0xFFFF2A14));
+        g.fillRoundedRectangle(r.withTrimmedTop(-2.0f), 2.5f);
+        g.setColour(juce::Colour(0xFFFFD27A));
+        g.drawRoundedRectangle(r.reduced(1.0f), 2.5f, 2.0f);
     }
 
     // Subtle C octave labels
@@ -78,8 +80,11 @@ void JunoKeyboard::drawBlackNote(int, juce::Graphics& g,
 
     if (isDown)
     {
-        g.setColour(Palette::rolandRed);
-        g.fillRect(r.getX() + 2.0f, r.getBottom() - 4.0f, r.getWidth() - 4.0f, 2.5f);
+        // Vivid pressed-key highlight: full saturated Roland red fill + bright outline
+        g.setColour(juce::Colour(0xFFFF2A14));
+        g.fillRoundedRectangle(r.withTrimmedTop(-2.0f), 2.0f);
+        g.setColour(juce::Colour(0xFFFFD27A));
+        g.drawRoundedRectangle(r.reduced(1.0f), 2.0f, 2.0f);
     }
 }
 

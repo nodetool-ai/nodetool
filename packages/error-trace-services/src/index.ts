@@ -29,6 +29,7 @@ import {
   markErrorTracesSynced,
   pruneErrorTraces,
   recordErrorTrace,
+  type ErrorTraceInput,
   type ErrorTraceRow,
   type ErrorTraceSeverity,
   type ErrorTraceSource
@@ -36,15 +37,18 @@ import {
 import { createRequire } from "node:module";
 function getVersion(): string {
   try {
-    return (
-      createRequire(import.meta.url)("../package.json") as { version: string }
-    ).version;
+    const manifest: { version: string } = createRequire(import.meta.url)(
+      "../package.json"
+    );
+    return manifest.version;
   } catch {
     return "unknown";
   }
 }
 
 const log = createLogger("nodetool.websocket.error-traces");
+
+type ThrownValue = Parameters<typeof describeThrown>[0];
 
 type Env = Record<string, string | undefined>;
 
@@ -59,11 +63,14 @@ export interface CaptureErrorOptions {
   userId?: string | null;
   severity?: ErrorTraceSeverity;
   /** Identifiers only; keys outside `ERROR_TRACE_CONTEXT_KEYS` are dropped. */
-  context?: Record<string, unknown>;
+  context?: NonNullable<ErrorTraceInput["context"]>;
 }
 
 /** Record a redacted trace for `error`. Fire-and-forget; never throws. */
-export function captureError(error: unknown, opts: CaptureErrorOptions): void {
+export function captureError(
+  error: ThrownValue,
+  opts: CaptureErrorOptions
+): void {
   if (!isErrorTracingEnabled()) return;
   try {
     const { errorType, message, stack } = describeThrown(error);
@@ -126,7 +133,7 @@ export function errorTraceSyncConfig(
   return { url: parsed.origin, token };
 }
 
-function toWire(trace: ErrorTraceRow): Record<string, unknown> {
+function toWire(trace: ErrorTraceRow) {
   return {
     source: trace.source,
     severity: trace.severity,
@@ -204,7 +211,7 @@ export function startErrorTraceMaintenance(env: Env = process.env): () => void {
       .then((removed) => {
         if (removed > 0) log.info("Pruned expired error traces", { removed });
       })
-      .catch((error: unknown) => {
+      .catch((error) => {
         log.warn("Error trace pruning failed", { error: String(error) });
       });
   };
@@ -226,7 +233,7 @@ export function startErrorTraceMaintenance(env: Env = process.env): () => void {
             log.info("Synced error traces", { pushed: result.pushed });
           }
         })
-        .catch((error: unknown) => {
+        .catch((error) => {
           log.warn("Error trace sync failed", { error: String(error) });
         })
         .finally(() => {

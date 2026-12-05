@@ -1138,6 +1138,10 @@ describe("quick path from the idea step", () => {
     expect(
       screen.getByText("Describe the image, or upload one to edit")
     ).toBeInTheDocument();
+    // The refinement the step-by-step path leads to is written from the brief.
+    expect(
+      screen.getByRole("button", { name: "Refine step by step" })
+    ).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Generate your image" })
     ).toBeDisabled();

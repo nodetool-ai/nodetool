@@ -158,6 +158,32 @@ def module_policy(module):
             },
             'forbidden': FORBIDDEN_PROJECT_FOLDER,
         }
+    # The Activity panel decodes server records with the Qt-free nodetool_rows
+    # core. Hosts feed it ActivitySource objects, so no host app leaks into it.
+    if module.name == 'activity':
+        return {
+            'subdirs': {'../ui_primitives', '../rows'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Activity'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_rows', 'nodetool_activity', 'nodetool_activityplugin',
+            },
+            'forbidden': FORBIDDEN_FILES,
+        }
+    # The provider settings dialog edits the nodetool_settings and
+    # nodetool_secrets facades. Hosts feed it a ProviderSettingsSource, so no
+    # host app leaks into it.
+    if module.name == 'provider-settings':
+        return {
+            'subdirs': {'../ui_primitives', '../settings', '../secrets'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.ProviderSettings'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_settings', 'nodetool_secrets',
+                'nodetool_provider_settings', 'nodetool_provider_settingsplugin',
+            },
+            'forbidden': FORBIDDEN_FILES,
+        }
     if module.name == 'entities':
         return {
             'subdirs': {'../ui_primitives', '../media'},
@@ -186,8 +212,12 @@ def module_policy(module):
                 '../ui_primitives', '../code-editor',
                 '../core', '../net', '../qt-bridge', '../server-session',
                 '../datastore', '../media-store', '../documents', '../rows', '../chat',
+                # The standalone preview app hosts the shared project files panel.
+                '../files',
             },
-            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.DocumentEditor'},
+            'qml_imports': {
+                'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.DocumentEditor', 'NodeTool.Files',
+            },
             'targets': {
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
                 'nodetool_code_editor', 'nodetool_code_editorplugin',
@@ -199,6 +229,7 @@ def module_policy(module):
                 'nodetool_documents', 'nodetool_documents_local', 'nodetool_documents_server',
                 'nodetool_rows', 'nodetool_rows_local', 'nodetool_rows_server',
                 'gr_sqlite',
+                'nodetool_files', 'nodetool_filesplugin',
             },
             'qt': {'Network', 'WebSockets'},
             'forbidden': FORBIDDEN_DOCUMENT_EDITOR,
@@ -533,7 +564,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
     files = []
     errors = []
     for root in roots:

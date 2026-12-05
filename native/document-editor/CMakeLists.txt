@@ -194,12 +194,21 @@ if(NODETOOL_DOCUMENT_EDITOR_BUILD_HOST)
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    qt_add_executable(nodetool-document-editor-preview preview/main.cpp)
+    if(NOT TARGET nodetool_files)
+        find_package(Qt6 6.12 REQUIRED COMPONENTS Network Test)
+        add_subdirectory(../files ${CMAKE_CURRENT_BINARY_DIR}/files EXCLUDE_FROM_ALL)
+    endif()
+    qt_add_executable(nodetool-document-editor-preview
+        preview/main.cpp
+        preview/PreviewSession.h
+        preview/PreviewSession.cpp
+    )
     qt_add_resources(nodetool-document-editor-preview document_editor_preview_qml
         PREFIX /
         FILES preview/PreviewWindow.qml
     )
-    target_link_libraries(nodetool-document-editor-preview PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick)
+    target_link_libraries(nodetool-document-editor-preview PRIVATE
+        Qt6::Gui Qt6::Qml Qt6::Quick nodetool_files nodetool_filesplugin)
     nodetool_use_document_editor(nodetool-document-editor-preview)
     if(MSVC)
         target_compile_options(nodetool-document-editor-preview PRIVATE /W4)
@@ -257,6 +266,24 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
     add_test(NAME tst_document_controller COMMAND tst_document_controller)
     set_target_properties(tst_document_controller PROPERTIES WIN32_EXECUTABLE FALSE)
     set_tests_properties(tst_document_controller PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+    qt_add_executable(tst_preview_session
+        tests/tst_preview_session.cpp
+        preview/PreviewSession.h
+        preview/PreviewSession.cpp
+    )
+    target_include_directories(tst_preview_session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/preview)
+    target_link_libraries(tst_preview_session PRIVATE Qt6::Test Qt6::Quick nodetool_files)
+    nodetool_use_document_editor(tst_preview_session)
+    if(MSVC)
+        target_compile_options(tst_preview_session PRIVATE /W4)
+    else()
+        target_compile_options(tst_preview_session PRIVATE -Wall -Wextra)
+    endif()
+    add_test(NAME tst_preview_session COMMAND tst_preview_session)
+    set_target_properties(tst_preview_session PROPERTIES WIN32_EXECUTABLE FALSE)
+    set_tests_properties(tst_preview_session PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
     qt_add_executable(tst_document_editor_qml tests/tst_document_editor_qml.cpp)

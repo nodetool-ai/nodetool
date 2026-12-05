@@ -54,6 +54,7 @@ public:
         sHpf3 = 0.0;
         sShelf = 0.0;
         sSubSonic = 0.0;
+        setMode(mode, true);
     }
 
     void setMode(int newMode, bool immediate = false) noexcept
@@ -86,27 +87,27 @@ public:
 
         // TPT 1-pole DC block (Position 1 - Flat)
         const double lpDc = (gDc * x + sDc) / (1.0 + gDc);
-        sDc = 2.0 * lpDc - sDc;
+        sDc = flushDenormal(2.0 * lpDc - sDc);
         const double out1 = x - lpDc;
 
         // Position 0: Juno-60 Bass Boost (+5.5 dB low shelf + subsonic rolloff)
         const double lpSub = (gSubSonic * x + sSubSonic) / (1.0 + gSubSonic);
-        sSubSonic = 2.0 * lpSub - sSubSonic;
+        sSubSonic = flushDenormal(2.0 * lpSub - sSubSonic);
         const double subProtected = x - lpSub;
 
         const double lpShelf = (gShelf * subProtected + sShelf) / (1.0 + gShelf);
-        sShelf = 2.0 * lpShelf - sShelf;
+        sShelf = flushDenormal(2.0 * lpShelf - sShelf);
         // Authentic Juno-60 Position 0 ~+5.0 dB warm bass boost around 90-120 Hz
         const double out0 = subProtected + 1.15 * lpShelf;
 
         // Position 2: 225 Hz 1-pole HPF
         const double lp2 = (gHpf2 * x + sHpf2) / (1.0 + gHpf2);
-        sHpf2 = 2.0 * lp2 - sHpf2;
+        sHpf2 = flushDenormal(2.0 * lp2 - sHpf2);
         const double out2 = x - lp2;
 
         // Position 3: 720 Hz 1-pole HPF
         const double lp3 = (gHpf3 * x + sHpf3) / (1.0 + gHpf3);
-        sHpf3 = 2.0 * lp3 - sHpf3;
+        sHpf3 = flushDenormal(2.0 * lp3 - sHpf3);
         const double out3 = x - lp3;
 
         const double w0 = smoothGain0.process();

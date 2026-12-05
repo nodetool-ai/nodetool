@@ -9,10 +9,16 @@ namespace impactx::dsp
 
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTwoPi = 6.28318530717958647692f;
+constexpr double kPiD = 3.14159265358979323846;
 
 inline float flushDenormal(float x) noexcept
 {
     return (std::fabs(x) < 1.0e-20f || !std::isfinite(x)) ? 0.0f : x;
+}
+
+inline double flushDenormalD(double x) noexcept
+{
+    return (std::abs(x) < 1.0e-24 || !std::isfinite(x)) ? 0.0 : x;
 }
 
 inline float clampf(float x, float lo, float hi) noexcept
@@ -45,7 +51,96 @@ inline float midiToFreq(int note) noexcept
     return 440.0f * std::pow(2.0f, (static_cast<float>(note) - 69.0f) / 12.0f);
 }
 
-// Fast smooth saturation & analog waveshapers
+// Overflow-proof first-order antiderivative of tanh(x): ln(cosh(x)) = |x| + ln(1 + exp(-2|x|)) - ln(2)
+inline double adaaTanhF1(double x) noexcept
+{
+    const double ax = std::abs(x);
+    return ax + std::log1p(std::exp(-2.0 * ax)) - 0.693147180559945309417;
+}
+
+// Stateful first-order antiderivative anti-aliased (ADAA1) tanh(x)
+struct AdaaTanh
+{
+    double xPrev = 0.0;
+
+    void reset() noexcept { xPrev = 0.0; }
+
+    inline float process(float xf) noexcept
+    {
+        const double x = static_cast<double>(xf);
+        const double dx = x - xPrev;
+        double y = 0.0;
+        if (std::abs(dx) > 1.0e-6)
+            y = (adaaTanhF1(x) - adaaTanhF1(xPrev)) / dx;
+        else
+            y = std::tanh(0.5 * (x + xPrev));
+        xPrev = x;
+        return static_cast<float>(y);
+    }
+};
+
+// Stateful ADAA1 soft tape saturator (exact unity small-signal gain, zero silence glitch)
+struct AdaaTapeSaturator
+{
+    double uPrev = 0.0;
+
+    void reset() noexcept { uPrev = 0.0; }
+
+    inline float process(float x, float drive) noexcept
+    {
+        const double d = static_cast<double>(clampf(drive, 0.0f, 1.0f));
+        if (d <= 0.005)
+        {
+            uPrev = static_cast<double>(x);
+            return x;
+        }
+        const double g = 1.0 + d * 1.45;
+        const double u = static_cast<double>(x) * g;
+        const double du = u - uPrev;
+        double sat = 0.0;
+        if (std::abs(du) > 1.0e-6)
+            sat = (adaaTanhF1(u) - adaaTanhF1(uPrev)) / du;
+        else
+            sat = std::tanh(0.5 * (u + uPrev));
+        uPrev = u;
+        const float out = static_cast<float>((sat / g) * (1.0 + 0.12 * d));
+        return lerpf(x, out, static_cast<float>(d * 0.85));
+    }
+};
+
+// Stateful ADAA1 asymmetric analog transformer punch (pair with DcBlocker immediately downstream)
+struct AdaaTransformerPunch
+{
+    double uPrev = 0.0;
+
+    void reset() noexcept { uPrev = 0.0; }
+
+    inline float process(float x, float amount) noexcept
+    {
+        const double a = static_cast<double>(clampf(amount, 0.0f, 1.0f));
+        if (a <= 0.005)
+        {
+            uPrev = static_cast<double>(x);
+            return x;
+        }
+        const double xd = static_cast<double>(x);
+        const double d = 1.0 + a * 1.15;
+        const double tx = std::tanh(xd * 0.85);
+        const double asym = 0.05 * a * (tx * tx - 0.15 * tx * tx * tx);
+        const double u = xd * d + asym;
+        const double du = u - uPrev;
+        double sat = 0.0;
+        if (std::abs(du) > 1.0e-6)
+            sat = (adaaTanhF1(u) - adaaTanhF1(uPrev)) / du;
+        else
+            sat = std::tanh(0.5 * (u + uPrev));
+        uPrev = u;
+        const float y = static_cast<float>(sat / d);
+        return lerpf(x, y, static_cast<float>(a * 0.65));
+    }
+};
+
+// Stateless helpers retained for backwards compatibility
 inline float softClipTanh(float x) noexcept
 {
     return std::tanh(x);
@@ -56,7 +151,6 @@ inline float tapeSaturate(float x, float drive) noexcept
     const float d = clampf(drive, 0.0f, 1.0f);
     if (d <= 0.005f)
         return x;
-    // Smooth, DC-free soft saturation with exact unity small-signal gain
     const float g = 1.0f + d * 1.45f;
     const float sat = std::tanh(x * g) / g;
     return lerpf(x, sat * (1.0f + 0.12f * d), d * 0.85f);
@@ -67,7 +161,6 @@ inline float transformerPunch(float x, float amount) noexcept
     const float a = clampf(amount, 0.0f, 1.0f);
     if (a <= 0.005f)
         return x;
-    // Bounded asymmetric analog warmth (unity small-signal gain, never explodes on loud peaks)
     const float d = 1.0f + a * 1.15f;
     const float tx = std::tanh(x * 0.85f);
     const float asym = 0.05f * a * (tx * tx - 0.15f * tx * tx * tx);
@@ -135,7 +228,7 @@ inline float polyBlep(float t, float dt) noexcept
     return 0.0f;
 }
 
-// Cytomic / Andrew Simper TPT State Variable Filter (unconditionally stable under fast sweeps)
+// Cytomic / Andrew Simper TPT State Variable Filter (double-precision state, unconditionally stable under fast sweeps)
 class SvfFilter
 {
 public:
@@ -150,72 +243,74 @@ public:
 
     void reset() noexcept
     {
-        ic1eq_ = 0.0f;
-        ic2eq_ = 0.0f;
+        ic1eq_ = 0.0;
+        ic2eq_ = 0.0;
     }
 
     void setParams(float sampleRate, float cutoffHz, float q) noexcept
     {
-        const float sr = std::max(sampleRate, 8000.0f);
-        const float fc = clampf(cutoffHz, 12.0f, sr * 0.45f);
-        const float safeQ = clampf(q, 0.35f, 24.0f);
+        const double sr = std::max(static_cast<double>(sampleRate), 8000.0);
+        const double fc = std::clamp(static_cast<double>(cutoffHz), 12.0, sr * 0.45);
+        const double safeQ = std::clamp(static_cast<double>(q), 0.35, 24.0);
 
-        g_ = std::tan(kPi * fc / sr);
-        k_ = 1.0f / safeQ;
-        a1_ = 1.0f / (1.0f + g_ * (g_ + k_));
+        g_ = std::tan(kPiD * fc / sr);
+        k_ = 1.0 / safeQ;
+        a1_ = 1.0 / (1.0 + g_ * (g_ + k_));
         a2_ = g_ * a1_;
         a3_ = g_ * a2_;
     }
 
-    float process(float v0, Type type) noexcept
+    float process(float v0f, Type type) noexcept
     {
-        const float v3 = v0 - ic2eq_;
-        const float v1 = a1_ * ic1eq_ + a2_ * v3;
-        const float v2 = ic2eq_ + a2_ * ic1eq_ + a3_ * v3;
-        ic1eq_ = flushDenormal(2.0f * v1 - ic1eq_);
-        ic2eq_ = flushDenormal(2.0f * v2 - ic2eq_);
+        const double v0 = static_cast<double>(v0f);
+        const double v3 = v0 - ic2eq_;
+        const double v1 = a1_ * ic1eq_ + a2_ * v3;
+        const double v2 = ic2eq_ + a2_ * ic1eq_ + a3_ * v3;
+        ic1eq_ = flushDenormalD(2.0 * v1 - ic1eq_);
+        ic2eq_ = flushDenormalD(2.0 * v2 - ic2eq_);
 
         switch (type)
         {
-            case Type::LowPass:  return v2;
-            case Type::BandPass: return v1;
-            case Type::HighPass: return v0 - k_ * v1 - v2;
-            case Type::Notch:    return v0 - k_ * v1;
-            case Type::Peak:     return v0 - k_ * v1 - 2.0f * v2;
+            case Type::LowPass:  return static_cast<float>(v2);
+            case Type::BandPass: return static_cast<float>(v1);
+            case Type::HighPass: return static_cast<float>(v0 - k_ * v1 - v2);
+            case Type::Notch:    return static_cast<float>(v0 - k_ * v1);
+            case Type::Peak:     return static_cast<float>(v0 - k_ * v1 - 2.0 * v2);
         }
-        return v2;
+        return static_cast<float>(v2);
     }
 
     // Single-step BandPass + HighPass extraction (prevents double-stepping filter state)
-    void processBandAndHigh(float v0, float& bpOut, float& hpOut) noexcept
+    void processBandAndHigh(float v0f, float& bpOut, float& hpOut) noexcept
     {
-        const float v3 = v0 - ic2eq_;
-        const float v1 = a1_ * ic1eq_ + a2_ * v3;
-        const float v2 = ic2eq_ + a2_ * ic1eq_ + a3_ * v3;
-        ic1eq_ = flushDenormal(2.0f * v1 - ic1eq_);
-        ic2eq_ = flushDenormal(2.0f * v2 - ic2eq_);
-        bpOut = v1;
-        hpOut = v0 - k_ * v1 - v2;
+        const double v0 = static_cast<double>(v0f);
+        const double v3 = v0 - ic2eq_;
+        const double v1 = a1_ * ic1eq_ + a2_ * v3;
+        const double v2 = ic2eq_ + a2_ * ic1eq_ + a3_ * v3;
+        ic1eq_ = flushDenormalD(2.0 * v1 - ic1eq_);
+        ic2eq_ = flushDenormalD(2.0 * v2 - ic2eq_);
+        bpOut = static_cast<float>(v1);
+        hpOut = static_cast<float>(v0 - k_ * v1 - v2);
     }
 
 private:
-    float g_ = 0.1f;
-    float k_ = 1.0f;
-    float a1_ = 1.0f;
-    float a2_ = 0.0f;
-    float a3_ = 0.0f;
-    float ic1eq_ = 0.0f;
-    float ic2eq_ = 0.0f;
+    double g_ = 0.1;
+    double k_ = 1.0;
+    double a1_ = 1.0;
+    double a2_ = 0.0;
+    double a3_ = 0.0;
+    double ic1eq_ = 0.0;
+    double ic2eq_ = 0.0;
 };
 
-// Simple 1-pole DC blocker
+// Simple 1-pole SR-invariant DC blocker
 class DcBlocker
 {
 public:
     void prepare(float sampleRate, float cutoffHz = 16.0f) noexcept
     {
         const float sr = std::max(sampleRate, 8000.0f);
-        r_ = std::exp(-kTwoPi * cutoffHz / sr);
+        r_ = clampf(std::exp(-kTwoPi * cutoffHz / sr), 0.90f, 0.9999f);
         reset();
     }
 
@@ -263,54 +358,48 @@ private:
     float z_ = 0.0f;
 };
 
-// Lightweight RBJ Low-Shelf biquad for Sub Weight sculpting
+// Double-precision Cytomic ZDF-SVF Low-Shelf filter (unconditionally stable under live modulation!)
 class LowShelfFilter
 {
 public:
     void reset() noexcept
     {
-        x1_ = x2_ = y1_ = y2_ = 0.0f;
+        ic1eq_ = 0.0;
+        ic2eq_ = 0.0;
     }
 
     void setParams(float sampleRate, float freqHz, float gainDb, float slope = 0.75f) noexcept
     {
-        const float sr = std::max(sampleRate, 8000.0f);
-        const float f = clampf(freqHz, 20.0f, sr * 0.4f);
-        const float A = std::pow(10.0f, gainDb / 40.0f);
-        const float w0 = kTwoPi * f / sr;
-        const float cosW = std::cos(w0);
-        const float sinW = std::sin(w0);
-        const float alpha = sinW * 0.5f * std::sqrt(std::max(0.01f, (A + 1.0f / A) * (1.0f / slope - 1.0f) + 2.0f));
-        const float twoSqrtAAlpha = 2.0f * std::sqrt(A) * alpha;
+        const double sr = std::max(static_cast<double>(sampleRate), 8000.0);
+        const double fc = std::clamp(static_cast<double>(freqHz), 16.0, sr * 0.44);
+        const double q = std::clamp(static_cast<double>(slope), 0.35, 4.0);
+        const double A = std::pow(10.0, static_cast<double>(gainDb) * 0.025);
+        const double g = std::tan(kPiD * fc / sr) / std::sqrt(A);
+        const double k = 1.0 / q;
 
-        const float b0 = A * ((A + 1.0f) - (A - 1.0f) * cosW + twoSqrtAAlpha);
-        const float b1 = 2.0f * A * ((A - 1.0f) - (A + 1.0f) * cosW);
-        const float b2 = A * ((A + 1.0f) - (A - 1.0f) * cosW - twoSqrtAAlpha);
-        const float a0 = (A + 1.0f) + (A - 1.0f) * cosW + twoSqrtAAlpha;
-        const float a1 = -2.0f * ((A - 1.0f) + (A + 1.0f) * cosW);
-        const float a2 = (A + 1.0f) + (A - 1.0f) * cosW - twoSqrtAAlpha;
-
-        const float invA0 = 1.0f / a0;
-        b0_ = b0 * invA0;
-        b1_ = b1 * invA0;
-        b2_ = b2 * invA0;
-        a1_ = a1 * invA0;
-        a2_ = a2 * invA0;
+        a1_ = 1.0 / (1.0 + g * (g + k));
+        a2_ = g * a1_;
+        a3_ = g * a2_;
+        m0_ = 1.0;
+        m1_ = k * (A - 1.0);
+        m2_ = (A * A - 1.0);
     }
 
-    float process(float x) noexcept
+    float process(float v0f) noexcept
     {
-        const float y = b0_ * x + b1_ * x1_ + b2_ * x2_ - a1_ * y1_ - a2_ * y2_;
-        x2_ = x1_;
-        x1_ = x;
-        y2_ = y1_;
-        y1_ = flushDenormal(y);
-        return y1_;
+        const double v0 = static_cast<double>(v0f);
+        const double v3 = v0 - ic2eq_;
+        const double v1 = a1_ * ic1eq_ + a2_ * v3;
+        const double v2 = ic2eq_ + a2_ * ic1eq_ + a3_ * v3;
+        ic1eq_ = flushDenormalD(2.0 * v1 - ic1eq_);
+        ic2eq_ = flushDenormalD(2.0 * v2 - ic2eq_);
+        return static_cast<float>(m0_ * v0 + m1_ * v1 + m2_ * v2);
     }
 
 private:
-    float b0_ = 1.0f, b1_ = 0.0f, b2_ = 0.0f, a1_ = 0.0f, a2_ = 0.0f;
-    float x1_ = 0.0f, x2_ = 0.0f, y1_ = 0.0f, y2_ = 0.0f;
+    double a1_ = 1.0, a2_ = 0.0, a3_ = 0.0;
+    double m0_ = 1.0, m1_ = 0.0, m2_ = 0.0;
+    double ic1eq_ = 0.0, ic2eq_ = 0.0;
 };
 
 } // namespace impactx::dsp

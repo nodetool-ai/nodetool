@@ -1,5 +1,6 @@
 #include "DockLayoutStore.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <algorithm>
@@ -113,7 +114,7 @@ void DockLayoutStore::setPolicy(DockHostPolicy policy) {
     m_layout = createDockLayout(m_policy, m_workspace);
     loadFromPersistence();
     if (!m_panels.empty()) {
-        m_layout = registerMissingPanels(m_layout, m_panels, m_policy);
+        m_layout = registerMissingPanels(m_layout, m_panels, m_policy, m_workspace);
     }
     ++m_layoutEpoch;
     ++m_layoutRevision;
@@ -127,15 +128,22 @@ void DockLayoutStore::setPolicy(DockHostPolicy policy) {
 
 void DockLayoutStore::registerPanels(std::vector<DockPanelMeta> panels) {
     finishResize(true);
+    // Tab titles and icons bind to layoutRevision, so new metadata counts as a change.
+    const bool metaChanged = m_panels != panels;
     m_panels = std::move(panels);
-    const DockLayoutState next = registerMissingPanels(m_layout, m_panels, m_policy);
+    DockLayoutState next = registerMissingPanels(m_layout, m_panels, m_policy, m_workspace);
+    if (!sameDockLayout(m_layout, next) && m_workspaces.find(m_workspace) == m_workspaces.end()) {
+        next = focusPresetPanel(next, m_workspace);
+    }
     const bool layoutChanged = !sameDockLayout(m_layout, next);
     if (layoutChanged) {
         m_layout = next;
+    }
+    if (layoutChanged || metaChanged) {
         ++m_layoutRevision;
     }
     syncPanelsModel();
-    if (layoutChanged) {
+    if (layoutChanged || metaChanged) {
         emit layoutRevisionChanged();
     }
 }
@@ -157,6 +165,60 @@ void DockLayoutStore::registerPanel(
         next.push_back(DockPanelMeta{id, title, icon, defaultRegion});
     }
     registerPanels(std::move(next));
+}
+
+void DockLayoutStore::registerPanels(const QVariantList &panels) {
+    std::vector<DockPanelMeta> metas;
+    metas.reserve(static_cast<size_t>(panels.size()));
+    for (const QVariant &value : panels) {
+        const QVariantMap entry = value.toMap();
+        metas.push_back(DockPanelMeta{
+            entry.value(QStringLiteral("id")).toString(),
+            entry.value(QStringLiteral("title")).toString(),
+            entry.value(QStringLiteral("icon")).toString(),
+            entry.value(QStringLiteral("defaultRegion")).toString()});
+    }
+    registerPanels(std::move(metas));
+}
+
+QVariantMap DockLayoutStore::layout() const {
+    return serializeToJson(m_layout).toVariantMap();
+}
+
+void DockLayoutStore::setSuppressedIds(const QStringList &ids) {
+    if (m_suppressedIds == ids) {
+        return;
+    }
+    m_suppressedIds = ids;
+    ++m_layoutRevision;
+    syncPanelsModel();
+    emit suppressedIdsChanged();
+    emit layoutRevisionChanged();
+}
+
+bool DockLayoutStore::canShowPanel(const QString &id) const {
+    return isPanelAvailable(id) && !m_suppressedIds.contains(id);
+}
+
+bool DockLayoutStore::dispatch(const QVariantMap &action) {
+    const QString type = action.value(QStringLiteral("type")).toString();
+    QString error;
+    const DockLayoutState next = applyDockAction(m_layout, QJsonObject::fromVariantMap(action), m_policy, &error);
+    if (!error.isEmpty()) {
+        return false;
+    }
+    return commitLayout(next, type == QStringLiteral("resize") || type == QStringLiteral("resizeGroups"));
+}
+
+DockLayoutState DockLayoutStore::focusPresetPanel(const DockLayoutState &layout, const QString &preset) const {
+    const auto it = m_policy.presetFocusPanels.find(preset);
+    if (it == m_policy.presetFocusPanels.end()) {
+        return layout;
+    }
+    const bool registered = std::any_of(m_panels.begin(), m_panels.end(), [&it](const DockPanelMeta &meta) {
+        return meta.id == it->second;
+    });
+    return registered ? ::revealPanel(layout, it->second, m_policy) : layout;
 }
 
 double DockLayoutStore::displaySideSize(double viewportWidth, double requested) const {
@@ -225,7 +287,7 @@ bool DockLayoutStore::isPanelAvailable(const QString &id) const {
 }
 
 bool DockLayoutStore::isPanelShown(const QString &id) const {
-    return isPanelAvailable(id) && !m_layout.hidden.contains(id);
+    return canShowPanel(id) && !m_layout.hidden.contains(id);
 }
 
 bool DockLayoutStore::isPanelHidden(const QString &id) const {
@@ -554,11 +616,15 @@ void DockLayoutStore::switchWorkspace(int index) {
     m_workspaces[m_workspace] = m_layout;
     const QString nextName = m_policy.presets.at(index);
     const auto savedIt = m_workspaces.find(nextName);
-    DockLayoutState next = savedIt != m_workspaces.end()
+    const bool saved = savedIt != m_workspaces.end();
+    DockLayoutState next = saved
         ? (isValid(savedIt->second, m_policy) ? savedIt->second : createDockLayout(m_policy, nextName))
-        : applyPreset(m_layout, nextName, m_policy);
+        : applyPreset(leavePreset(m_layout, m_workspace, m_policy), nextName, m_policy);
     if (!m_panels.empty()) {
-        next = registerMissingPanels(next, m_panels, m_policy);
+        next = registerMissingPanels(next, m_panels, m_policy, nextName);
+    }
+    if (!saved) {
+        next = focusPresetPanel(next, nextName);
     }
     const bool workspaceDiff = m_workspace != nextName;
     const bool sizesDiff = !(m_layout.sizes == next.sizes);
@@ -580,10 +646,11 @@ void DockLayoutStore::switchWorkspace(int index) {
 
 void DockLayoutStore::resetWorkspace() {
     finishResize(true);
-    DockLayoutState next = applyPreset(m_layout, m_workspace, m_policy);
+    DockLayoutState next = applyPreset(leavePreset(m_layout, m_workspace, m_policy), m_workspace, m_policy);
     if (!m_panels.empty()) {
-        next = registerMissingPanels(next, m_panels, m_policy);
+        next = registerMissingPanels(next, m_panels, m_policy, m_workspace);
     }
+    next = focusPresetPanel(next, m_workspace);
     const bool sizesDiff = !(m_layout.sizes == next.sizes);
     m_layout = std::move(next);
     ++m_layoutEpoch;

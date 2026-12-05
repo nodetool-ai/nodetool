@@ -56,10 +56,10 @@ describe("WorkspaceDocumentBar", () => {
     expect(screen.getByText("status")).toBeInTheDocument();
   });
 
-  it("keeps the name on phones, which show no tabs", () => {
+  it("leaves the name to the document selector on phones", () => {
     phone = true;
     renderBar();
 
-    expect(screen.getByText("Konzept B")).toBeInTheDocument();
+    expect(screen.queryByText("Konzept B")).toBeNull();
   });
 });

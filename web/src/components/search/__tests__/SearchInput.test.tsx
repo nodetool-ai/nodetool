@@ -1,5 +1,5 @@
 import React from "react";
-import { stub } from "../../../test-utils/doubles";
+import { mockCoarsePointer } from "../../../test-utils/matchMedia";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import SearchInput from "../SearchInput";
@@ -25,24 +25,11 @@ const renderWithTheme = (ui: React.ReactElement) =>
 
 
 // `useAutoFocusEnabled` reads `(pointer: coarse)`; jsdom has no matchMedia.
-const mockMatchMedia = (coarse: boolean) => {
-  window.matchMedia = jest.fn((query: string) => stub<MediaQueryList>({
-    matches: query.includes("pointer: coarse") ? coarse : false,
-    media: query,
-    onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn()
-  }));
-};
-
 describe("SearchInput", () => {
   const originalMatchMedia = window.matchMedia;
 
   beforeEach(() => {
-    mockMatchMedia(false);
+    mockCoarsePointer(false);
   });
 
   afterEach(() => {
@@ -123,7 +110,7 @@ describe("SearchInput", () => {
   });
 
   it("skips the mount focus on a coarse pointer", () => {
-    mockMatchMedia(true);
+    mockCoarsePointer(true);
     renderWithTheme(
       <SearchInput onSearchChange={jest.fn()} searchTerm="" focusSearchInput />
     );
@@ -132,7 +119,7 @@ describe("SearchInput", () => {
   });
 
   it("focuses on mount on a fine pointer", () => {
-    mockMatchMedia(false);
+    mockCoarsePointer(false);
     renderWithTheme(
       <SearchInput onSearchChange={jest.fn()} searchTerm="" focusSearchInput />
     );

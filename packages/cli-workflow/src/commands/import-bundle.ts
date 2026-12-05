@@ -9,7 +9,7 @@ import { importWorkflowBundle } from "@nodetool-ai/workflow-services";
 
 export interface ImportBundleExecutionResult {
   readonly mode: "offline";
-  readonly created: readonly Record<string, unknown>[];
+  readonly created: readonly Workflow[];
   readonly importedCount: number;
   readonly missing: readonly string[];
   readonly checksumMismatches: readonly string[];
@@ -38,7 +38,7 @@ export async function runImportWorkflowBundle(
       }
     });
 
-    const created: Record<string, unknown>[] = [];
+    const created: Workflow[] = [];
     for (const wf of result.workflows) {
       const row = await Workflow.create({
         user_id: "1",
@@ -50,7 +50,7 @@ export async function runImportWorkflowBundle(
         run_mode: wf.run_mode ?? "workflow",
         settings: wf.settings ?? null
       });
-      created.push(row as unknown as Record<string, unknown>);
+      created.push(row);
     }
 
     return {

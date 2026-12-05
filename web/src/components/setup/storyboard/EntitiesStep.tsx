@@ -49,14 +49,13 @@ import {
   FormField,
   LoadingSpinner,
   Label,
+  MOTION,
   ResponsiveImage,
   ScrollArea,
   SearchInput,
   SectionHeader,
   SPACING,
-  SPACING_PX,
   Text,
-  ToolbarIconButton,
   TYPOGRAPHY
 } from "../../ui_primitives";
 import { ENTITY_KIND_ICON } from "../../entities/entityKind";
@@ -79,13 +78,13 @@ import {
   setEntitySuggestions,
   startEntityFind,
   useEntityFindEmpty,
+  useEntityFindError,
   useEntityFindRunning,
   useEntitySuggestions
 } from "./setupChoices";
 import {
   SETUP_FIELD_WIDTH,
-  SETUP_MEDIA_WIDTH,
-  SETUP_WIDE_CONTENT_WIDTH
+  SETUP_MEDIA_WIDTH
 } from "../layout";
 
 // The estimate pulls in the provider price tables, as on the review step.
@@ -119,7 +118,9 @@ interface EntitiesStepProps {
 }
 
 const EMPTY_ENTITY_IDS: string[] = [];
-const ENTITY_PREVIEW_SIZE = SPACING_PX.xxxl * 4;
+/** Five tiles fit the step on a laptop, and a name still fits one. */
+const ENTITY_TILE_MIN_WIDTH = 180;
+const ENTITY_TILE_ASPECT = "3/2";
 const ENTITY_GROUPS = [
   { kind: "character", labelKey: "characters" },
   { kind: "location", labelKey: "locations" },
@@ -210,6 +211,7 @@ export const EntitiesStep = ({
   // Held per board, so a step remounted mid-call shows it running (B1).
   const suggesting = useEntityFindRunning(boardId);
   const foundNone = useEntityFindEmpty(boardId);
+  const findError = useEntityFindError(boardId);
   const [creatingKeys, setCreatingKeys] = useState<ReadonlySet<string>>(
     () => new Set()
   );
@@ -324,9 +326,11 @@ export const EntitiesStep = ({
       );
       return;
     }
+    const asked = buildEntitySuggestionsPrompt(screenplay);
     const controller = startEntityFind(boardId);
     setAssistError(null);
     let found: EntitySuggestion[] | null = null;
+    let failure: string | undefined;
     try {
       const answer = await rpcRequest(
         "generate_text",
@@ -334,7 +338,7 @@ export const EntitiesStep = ({
           provider: model.provider,
           model: model.id,
           system: ENTITY_SUGGESTIONS_SYSTEM_PROMPT,
-          prompt: buildEntitySuggestionsPrompt(screenplay),
+          prompt: asked,
           max_tokens: SUGGESTIONS_MAX_OUTPUT_TOKENS,
           schema: ENTITY_SUGGESTIONS_SCHEMA,
           schema_name: "storyboard_entity_suggestions",
@@ -347,20 +351,35 @@ export const EntitiesStep = ({
       // Kept per board, so an answer paid for after the creator moved on
       // (Continue, Back) is waiting when they return.
       found = parseEntitySuggestions(answer.data);
-    } catch (error) {
-      if (!mountedRef.current || controller.signal.aborted) return;
-      setAssistFailure("find");
-      setAssistError(
-        error instanceof Error
-          ? error.message
-          : t("pass3_10.storyboard.entities.findFailedFallback")
+      // A rewrite while the call ran: these names are for a screenplay that
+      // is gone, and must not replace what the new one is shown with.
+      const now = boardScreenplaySnapshot(
+        useStoryboardStore.getState().getBoard(boardId)
       );
+      if (!now || buildEntitySuggestionsPrompt(now) !== asked) {
+        found = null;
+        failure = t("pass3_10.storyboard.entities.findStale");
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        failure =
+          error instanceof Error
+            ? error.message
+            : t("pass3_10.storyboard.entities.findFailedFallback");
+      }
     } finally {
-      if (finishEntityFind(boardId, controller, found) && mountedRef.current) {
+      if (
+        finishEntityFind(boardId, controller, found, failure) &&
+        mountedRef.current
+      ) {
         setFindEnded(true);
       }
     }
   };
+
+  // A failed Find is held per board; the step's own failures come first.
+  const shownError = assistError ?? (suggesting ? null : findError);
+  const shownFailure = assistError ? assistFailure : "find";
 
   const cancelFind = (): void => {
     cancelEntityFind(boardId);
@@ -532,7 +551,7 @@ export const EntitiesStep = ({
       sx={{ maxWidth: 1040, width: "100%", minWidth: 0 }}
     >
       <FlexColumn gap={SPACING.xs}>
-        <Text size="big" component="h1">
+        <Text size="big" component="h2">
           {t("pass3_10.storyboard.entities.title")}
         </Text>
         <Text color="secondary" sx={{ maxWidth: "65ch" }}>
@@ -541,16 +560,8 @@ export const EntitiesStep = ({
       </FlexColumn>
 
       <FlexColumn gap={SPACING.lg}>
-        <FlexRow
-          gap={SPACING.xxl}
-          wrap
-          align="center"
-          sx={{ maxWidth: SETUP_WIDE_CONTENT_WIDTH }}
-        >
-          <FlexColumn
-            gap={SPACING.xs}
-            sx={{ flexGrow: 1, flexShrink: 1, flexBasis: SETUP_MEDIA_WIDTH }}
-          >
+        <FlexColumn gap={SPACING.md} align="flex-start">
+          <FlexColumn gap={SPACING.xs}>
             <SectionHeader
               size="small"
               title={t("pass3_10.storyboard.entities.suggestedFromStory")}
@@ -561,36 +572,33 @@ export const EntitiesStep = ({
               {t("pass3_10.storyboard.entities.suggestionsDescription")}
             </Caption>
           </FlexColumn>
-          <FlexColumn gap={SPACING.xs} align="flex-end">
-            <FlexRow gap={SPACING.sm} align="center">
+          {/* The button, its Cancel and what the call costs read as one line,
+              flush with the text above, so the price sits beside the action
+              it prices. */}
+          <FlexRow gap={SPACING.md} align="center" wrap>
+            <EditorButton
+              ref={findButtonRef}
+              variant="outlined"
+              onClick={() => void suggestFromStory()}
+              disabled={readOnly || suggesting}
+              loading={suggesting}
+            >
+              {suggesting
+                ? t("pass3_10.storyboard.entities.findingEntities")
+                : suggestions.length > 0
+                  ? t("pass3_10.storyboard.entities.refreshSuggestions")
+                  : t("pass3_10.storyboard.entities.findEntities")}
+            </EditorButton>
+            {suggesting ? (
+              // Named apart from the footer's Cancel, which stops entity
+              // creations: both can be on screen at once.
               <EditorButton
-                ref={findButtonRef}
-                variant="outlined"
-                onClick={() => void suggestFromStory()}
-                disabled={readOnly || suggesting}
+                variant="text"
+                onClick={cancelFind}
+                aria-label={t("pass3_10.storyboard.entities.cancelFinding")}
               >
-                {suggesting
-                  ? t("pass3_10.storyboard.entities.findingEntities")
-                  : suggestions.length > 0
-                    ? t("pass3_10.storyboard.entities.refreshSuggestions")
-                    : t("pass3_10.storyboard.entities.findEntities")}
+                {t("pass3_10.storyboard.entities.cancel")}
               </EditorButton>
-              {suggesting ? (
-                // Named apart from the footer's Cancel, which stops entity
-                // creations: both can be on screen at once.
-                <EditorButton
-                  variant="text"
-                  onClick={cancelFind}
-                  aria-label={t("pass3_10.storyboard.entities.cancelFinding")}
-                >
-                  {t("pass3_10.storyboard.entities.cancel")}
-                </EditorButton>
-              ) : null}
-            </FlexRow>
-            {foundNone && !suggesting ? (
-              <Caption role="status">
-                {t("pass3_10.storyboard.entities.noSuggestionsFound")}
-              </Caption>
             ) : null}
             {readOnly ? null : (
               <Suspense
@@ -609,14 +617,19 @@ export const EntitiesStep = ({
                 />
               </Suspense>
             )}
-          </FlexColumn>
-        </FlexRow>
+          </FlexRow>
+          {foundNone && !suggesting ? (
+            <Caption role="status">
+              {t("pass3_10.storyboard.entities.noSuggestionsFound")}
+            </Caption>
+          ) : null}
+        </FlexColumn>
 
-        {assistError ? (
+        {shownError ? (
           <AlertBanner
             severity="error"
             title={
-              assistFailure === "find"
+              shownFailure === "find"
                 ? t("pass3_10.storyboard.entities.findFailureTitle")
                 : t("pass3_10.storyboard.entities.createFailureTitle")
             }
@@ -625,15 +638,15 @@ export const EntitiesStep = ({
                 context={{
                   source: "provider-call",
                   summary:
-                    assistFailure === "find"
+                    shownFailure === "find"
                       ? t("pass3_10.storyboard.entities.findFailureSummary")
                       : t("pass3_10.storyboard.entities.createFailureSummary"),
-                  errorText: assistError
+                  errorText: shownError
                 }}
               />
             }
           >
-            {assistError}
+            {shownError}
           </AlertBanner>
         ) : null}
 
@@ -698,7 +711,9 @@ export const EntitiesStep = ({
                           {t(`pass3_10.storyboard.entities.kinds.${suggestion.kind}`)}
                         </Caption>
                       </FlexRow>
-                      <Text color="secondary">{suggestion.descriptor}</Text>
+                      {/* Secondary to the name above it, as on the library
+                          tiles. */}
+                      <Caption>{suggestion.descriptor}</Caption>
                     </FlexColumn>
                     <FlexRow gap={SPACING.sm} align="center">
                       {!existing && createPriceText ? (
@@ -742,7 +757,9 @@ export const EntitiesStep = ({
         ) : null}
       </FlexColumn>
 
-      <FlexRow gap={SPACING.xl} wrap align="center">
+      {/* The title and count on the left, the add action at the far edge, so
+          the header reads as a heading with one action, not a run of words. */}
+      <FlexRow gap={SPACING.lg} wrap align="center" justify="space-between">
         <FlexRow gap={SPACING.md} wrap align="baseline">
           <SectionHeader
             size="small"
@@ -805,12 +822,7 @@ export const EntitiesStep = ({
         />
       ) : (
         <FlexColumn gap={SPACING.xl}>
-          <FlexRow
-            gap={SPACING.md}
-            wrap
-            align="center"
-            sx={{ maxWidth: SETUP_WIDE_CONTENT_WIDTH }}
-          >
+          <FlexRow gap={SPACING.md} wrap align="center">
             <FlexColumn
               sx={{
                 flexGrow: 1,
@@ -874,168 +886,199 @@ export const EntitiesStep = ({
                         />
                         <Caption>{group.length}</Caption>
                       </FlexRow>
+                      {/* Tiles in a grid that fills the row: a picture
+                          library reads by its pictures, and a lone reference
+                          keeps its size instead of stretching to half the
+                          step. */}
                       <FlexColumn
+                        component="ul"
                         sx={{
                           display: "grid",
-                          gridTemplateColumns: {
-                            xs: "minmax(0, 1fr)",
-                            md: "repeat(2, minmax(0, 1fr))"
-                          },
-                          columnGap: SPACING.xl
+                          gridTemplateColumns: `repeat(auto-fill, minmax(${ENTITY_TILE_MIN_WIDTH}px, 1fr))`,
+                          gap: SPACING.lg,
+                          m: SPACING.none,
+                          p: SPACING.none,
+                          listStyle: "none"
                         }}
                       >
-                        {group.map((entity) => (
-                          <FlexRow
-                            key={entity.id}
-                            gap={SPACING.lg}
-                            align="center"
-                            sx={{
-                              p: SPACING.md,
-                              minWidth: 0,
-                              borderBottom: "1px solid",
-                              borderColor: "divider",
-                              borderRadius: BORDER_RADIUS.sm,
-                              backgroundColor: selectedSet.has(entity.id)
-                                ? theme.vars.palette.action.selected
-                                : "transparent",
-                              "&:hover": {
-                                backgroundColor: theme.vars.palette.action.hover
-                              },
-                              "&:focus-within": {
-                                outline: `2px solid ${theme.vars.palette.primary.main}`,
-                                outlineOffset: -2
-                              }
-                            }}
-                          >
-                            {entity.reference_images?.[0] ? (
-                              <EditorButton
-                                variant="text"
-                                aria-label={t(
-                                  "pass3_10.storyboard.entities.viewReferenceImage",
-                                  { name: entity.name }
-                                )}
-                                onClick={() =>
-                                  openGallery?.(entity.reference_images?.[0])
-                                }
-                                sx={{
-                                  p: SPACING.none,
-                                  width: ENTITY_PREVIEW_SIZE,
-                                  height: ENTITY_PREVIEW_SIZE,
-                                  flexShrink: 0,
-                                  overflow: "hidden"
-                                }}
-                              >
-                                <ResponsiveImage
-                                  locator={entity.reference_images[0]}
-                                  preferThumbnail
-                                  loading="lazy"
-                                  alt=""
-                                  aspectRatio="1/1"
-                                  borderRadius={BORDER_RADIUS.sm}
-                                />
-                                <GallerySource
-                                  locator={entity.reference_images[0]}
-                                  kind="image"
-                                  caption={
-                                    entity.descriptor
-                                      ? `${entity.name}: ${entity.descriptor}`
-                                      : entity.name
-                                  }
-                                />
-                              </EditorButton>
-                            ) : (
-                              <FlexRow
-                                aria-hidden
-                                justify="center"
-                                align="center"
-                                sx={{
-                                  width: ENTITY_PREVIEW_SIZE,
-                                  height: ENTITY_PREVIEW_SIZE,
-                                  flexShrink: 0,
-                                  borderRadius: BORDER_RADIUS.sm,
-                                  bgcolor: "action.hover",
-                                  color: "text.secondary"
-                                }}
-                              >
-                                <AddPhotoAlternateOutlinedIcon fontSize="small" />
-                              </FlexRow>
-                            )}
-                            <Checkbox
-                              size="small"
-                              checked={selectedSet.has(entity.id)}
-                              disabled={readOnly}
-                              onChange={(_, checked) => {
-                                if (!readOnly) {
-                                  setBoardEntity(entity, checked);
+                        {group.map((entity) => {
+                          const selected = selectedSet.has(entity.id);
+                          const reference = entity.reference_images?.[0];
+                          return (
+                            <FlexColumn
+                              key={entity.id}
+                              component="li"
+                              sx={{
+                                minWidth: 0,
+                                overflow: "hidden",
+                                border: "1px solid",
+                                borderColor: selected
+                                  ? theme.vars.palette.primary.main
+                                  : theme.vars.palette.divider,
+                                borderRadius: BORDER_RADIUS.md,
+                                backgroundColor: selected
+                                  ? theme.vars.palette.action.selected
+                                  : "transparent",
+                                transition: MOTION.border,
+                                "&:hover": {
+                                  borderColor: selected
+                                    ? theme.vars.palette.primary.main
+                                    : theme.vars.palette.text.disabled
+                                },
+                                "&:focus-within": {
+                                  outline: `2px solid ${theme.vars.palette.primary.main}`,
+                                  outlineOffset: 1
                                 }
                               }}
-                              slotProps={{
-                                input: {
-                                  "aria-label": t(
-                                    "pass3_10.storyboard.entities.selectEntity",
-                                    {
-                                      name: entity.name,
-                                      kind: t(
-                                        `pass3_10.storyboard.entities.kinds.${entity.kind}`
+                            >
+                              {reference ? (
+                                <EditorButton
+                                  variant="text"
+                                  aria-label={t(
+                                    "pass3_10.storyboard.entities.viewReferenceImage",
+                                    { name: entity.name }
+                                  )}
+                                  onClick={() => openGallery?.(reference)}
+                                  sx={{
+                                    p: SPACING.none,
+                                    minWidth: 0,
+                                    width: "100%",
+                                    // The control height would flatten the
+                                    // picture to a strip.
+                                    height: "auto",
+                                    aspectRatio: ENTITY_TILE_ASPECT,
+                                    flexShrink: 0,
+                                    overflow: "hidden"
+                                  }}
+                                >
+                                  <ResponsiveImage
+                                    locator={reference}
+                                    preferThumbnail
+                                    loading="lazy"
+                                    alt=""
+                                    aspectRatio={ENTITY_TILE_ASPECT}
+                                    fit="cover"
+                                    sx={{ width: "100%", height: "100%" }}
+                                  />
+                                  <GallerySource
+                                    locator={reference}
+                                    kind="image"
+                                    caption={
+                                      entity.descriptor
+                                        ? `${entity.name}: ${entity.descriptor}`
+                                        : entity.name
+                                    }
+                                  />
+                                </EditorButton>
+                              ) : (
+                                <FlexRow
+                                  aria-hidden
+                                  justify="center"
+                                  align="center"
+                                  sx={{
+                                    width: "100%",
+                                    aspectRatio: ENTITY_TILE_ASPECT,
+                                    bgcolor: "action.hover",
+                                    color: "text.secondary"
+                                  }}
+                                >
+                                  <AddPhotoAlternateOutlinedIcon />
+                                </FlexRow>
+                              )}
+                              {/* The checkbox leads the name, so the whole
+                                  label toggles the reference and the box sits
+                                  where a reader starts the line. */}
+                              <FlexColumn
+                                gap={SPACING.xs}
+                                sx={{ p: SPACING.md, flex: 1, minWidth: 0 }}
+                              >
+                                <Checkbox
+                                  size="small"
+                                  checked={selected}
+                                  disabled={readOnly}
+                                  onChange={(_, checked) => {
+                                    if (!readOnly) {
+                                      setBoardEntity(entity, checked);
+                                    }
+                                  }}
+                                  sx={{ p: SPACING.none }}
+                                  slotProps={{
+                                    input: {
+                                      "aria-label": t(
+                                        "pass3_10.storyboard.entities.selectEntity",
+                                        {
+                                          name: entity.name,
+                                          kind: t(
+                                            `pass3_10.storyboard.entities.kinds.${entity.kind}`
+                                          )
+                                        }
                                       )
                                     }
-                                  )
-                                }
-                              }}
-                              labelProps={{
-                                sx: {
-                                  m: SPACING.none,
-                                  flex: 1,
-                                  minWidth: 0,
-                                  "& .MuiFormControlLabel-label": {
-                                    flex: 1,
-                                    minWidth: 0
-                                  }
-                                }
-                              }}
-                              label={
-                                <FlexColumn
-                                  gap={SPACING.xs}
-                                  sx={{ minWidth: 0 }}
-                                >
-                                  <Label
-                                    component="span"
-                                    sx={{
+                                  }}
+                                  labelProps={{
+                                    sx: {
                                       m: SPACING.none,
-                                      color: "text.primary",
-                                      overflowWrap: "anywhere"
-                                    }}
+                                      gap: SPACING.sm,
+                                      alignItems: "flex-start",
+                                      minWidth: 0,
+                                      "& .MuiFormControlLabel-label": {
+                                        flex: 1,
+                                        minWidth: 0
+                                      }
+                                    }
+                                  }}
+                                  label={
+                                    <FlexColumn
+                                      gap={SPACING.micro}
+                                      sx={{ minWidth: 0 }}
+                                    >
+                                      <Label
+                                        component="span"
+                                        sx={{
+                                          m: SPACING.none,
+                                          color: "text.primary",
+                                          overflowWrap: "anywhere"
+                                        }}
+                                      >
+                                        {entity.name}
+                                      </Label>
+                                      <Caption
+                                        title={entity.descriptor || undefined}
+                                        sx={{
+                                          display: "-webkit-box",
+                                          WebkitLineClamp: 2,
+                                          WebkitBoxOrient: "vertical",
+                                          overflow: "hidden",
+                                          overflowWrap: "anywhere"
+                                        }}
+                                      >
+                                        {entity.descriptor ||
+                                          t("pass3_10.storyboard.entities.noDescription")}
+                                      </Caption>
+                                    </FlexColumn>
+                                  }
+                                />
+                                {readOnly ? null : (
+                                  // A worded action: the bare sparkle said
+                                  // nothing until it was hovered.
+                                  <EditorButton
+                                    variant="text"
+                                    size="small"
+                                    startIcon={<AutoAwesomeOutlinedIcon />}
+                                    aria-label={t(
+                                      "pass3_10.storyboard.entities.retakeImage",
+                                      { name: entity.name }
+                                    )}
+                                    onClick={() => setRetakeEntity(entity)}
+                                    sx={{ alignSelf: "flex-start", mt: "auto" }}
                                   >
-                                    {entity.name}
-                                  </Label>
-                                  <Caption
-                                    sx={{
-                                      display: "-webkit-box",
-                                      WebkitLineClamp: 2,
-                                      WebkitBoxOrient: "vertical",
-                                      overflow: "hidden",
-                                      overflowWrap: "anywhere"
-                                    }}
-                                  >
-                                    {entity.descriptor ||
-                                      t("pass3_10.storyboard.entities.noDescription")}
-                                  </Caption>
-                                </FlexColumn>
-                              }
-                            />
-                            {readOnly ? null : (
-                              <ToolbarIconButton
-                                icon={<AutoAwesomeOutlinedIcon />}
-                                tooltip={t(
-                                  "pass3_10.storyboard.entities.retakeImage",
-                                  { name: entity.name }
+                                    {t("pass3_10.storyboard.entities.newPicture")}
+                                  </EditorButton>
                                 )}
-                                onClick={() => setRetakeEntity(entity)}
-                                sx={{ flexShrink: 0 }}
-                              />
-                            )}
-                          </FlexRow>
-                        ))}
+                              </FlexColumn>
+                            </FlexColumn>
+                          );
+                        })}
                       </FlexColumn>
                     </FlexColumn>
                   );

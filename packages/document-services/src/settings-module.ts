@@ -80,6 +80,7 @@ export const settingsUpdateInput = z.object({
 export type SettingsUpdateInput = z.infer<typeof settingsUpdateInput>;
 
 const noInput = z.object({}).optional();
+type NoInput = z.infer<typeof noInput>;
 
 /** The rule keys set to "Always allow", sorted. */
 export interface ToolRules {
@@ -103,7 +104,7 @@ export const settings = defineModule({
       effect: "read",
       input: noInput,
       output: listOutput,
-      async run(_input: unknown, ctx, host: SettingsHost) {
+      async run(_input: NoInput, ctx, host: SettingsHost) {
         const userId = ctx.caller.userId;
         const settingsMap = new Map(
           (await Setting.listForUser(userId)).map((s) => [s.key, s.value])
@@ -168,7 +169,7 @@ export const settings = defineModule({
       effect: "read",
       input: noInput,
       output: { trusted: true },
-      async run(_input: unknown, ctx): Promise<ToolRules> {
+      async run(_input: NoInput, ctx): Promise<ToolRules> {
         return { alwaysAllow: [...(await loadRuleKeys(ctx.caller.userId))].sort() };
       }
     },

@@ -36,6 +36,8 @@ const CLOUD = [
   "byteplus",
   "sarvam",
   "elevenlabs",
+  "deepgram",
+  "assemblyai",
   "meshy",
   "rodin",
   "azure_openai",

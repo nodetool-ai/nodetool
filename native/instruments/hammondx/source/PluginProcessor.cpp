@@ -11,6 +11,8 @@ HammondXProcessor::HammondXProcessor()
     for (int i = 0; i < 9; ++i) {
         upperDrawbarParams_[i] = apvts_.getRawParameterValue("upper_db_" + juce::String(i));
         lowerDrawbarParams_[i] = apvts_.getRawParameterValue("lower_db_" + juce::String(i));
+        pendingCcDrawbar_[i].store(-1.0f, std::memory_order_relaxed);
+        lastApvtsDrawbar_[i] = -1.0f;
     }
     pedalDrawbarParams_[0] = apvts_.getRawParameterValue("pedal_db_0");
     pedalDrawbarParams_[1] = apvts_.getRawParameterValue("pedal_db_1");
@@ -46,7 +48,37 @@ HammondXProcessor::HammondXProcessor()
     splitEnabledParam_ = apvts_.getRawParameterValue("split_enabled");
     masterGainParam_ = apvts_.getRawParameterValue("master_gain");
 
+    keyboardState_.addListener(this);
     loadPreset(0);
+#if !NT_JUCE_IN_PROCESS
+    // The in-process bridge sends only notes and CC120, so it needs no CC flush.
+    startTimerHz(20);
+#endif
+}
+
+HammondXProcessor::~HammondXProcessor() {
+    stopTimer();
+    keyboardState_.removeListener(this);
+}
+
+void HammondXProcessor::handleNoteOn(juce::MidiKeyboardState*, int midiChannel,
+                                     int midiNoteNumber, float velocity) {
+    const uint32_t w = uiMidiWrite_.load(std::memory_order_relaxed);
+    const uint32_t r = uiMidiRead_.load(std::memory_order_acquire);
+    if ((w - r) < kUiMidiQueueSize) {
+        uiMidiQueue_[w & (kUiMidiQueueSize - 1u)] = { true, midiChannel, midiNoteNumber, velocity };
+        uiMidiWrite_.store(w + 1u, std::memory_order_release);
+    }
+}
+
+void HammondXProcessor::handleNoteOff(juce::MidiKeyboardState*, int midiChannel,
+                                      int midiNoteNumber, float /*velocity*/) {
+    const uint32_t w = uiMidiWrite_.load(std::memory_order_relaxed);
+    const uint32_t r = uiMidiRead_.load(std::memory_order_acquire);
+    if ((w - r) < kUiMidiQueueSize) {
+        uiMidiQueue_[w & (kUiMidiQueueSize - 1u)] = { false, midiChannel, midiNoteNumber, 0.0f };
+        uiMidiWrite_.store(w + 1u, std::memory_order_release);
+    }
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout HammondXProcessor::createParameterLayout() {
@@ -206,6 +238,30 @@ void HammondXProcessor::loadPreset(int index) {
     setParam("master_gain", p.masterGain);
 }
 
+void HammondXProcessor::flushPendingMidiCcToHost() {
+    // Runs on UI/message thread only! Safely notifies host/UI of audio-thread MIDI CC changes.
+    const int leslieReq = pendingCcLeslieSpeed_.exchange(-1, std::memory_order_relaxed);
+    if (leslieReq >= 0) {
+        if (auto* p = apvts_.getParameter("leslie_speed")) {
+            p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(leslieReq)));
+        }
+    }
+    const float swellReq = pendingCcSwell_.exchange(-1.0f, std::memory_order_relaxed);
+    if (swellReq >= 0.0f) {
+        if (auto* p = apvts_.getParameter("swell")) {
+            p->setValueNotifyingHost(std::clamp(swellReq, 0.0f, 1.0f));
+        }
+    }
+    for (int i = 0; i < 9; ++i) {
+        const float dbReq = pendingCcDrawbar_[i].exchange(-1.0f, std::memory_order_relaxed);
+        if (dbReq >= 0.0f) {
+            if (auto* p = apvts_.getParameter("upper_db_" + juce::String(i))) {
+                p->setValueNotifyingHost(std::clamp(dbReq, 0.0f, 1.0f));
+            }
+        }
+    }
+}
+
 int HammondXProcessor::getNumPrograms() {
     return static_cast<int>(hammondx::getFactoryPresets().size());
 }
@@ -223,10 +279,23 @@ const juce::String HammondXProcessor::getProgramName(int index) {
 }
 
 void HammondXProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/) {
-    engine_.prepare(sampleRate);
+    currentSampleRate_ = std::max(8000.0, sampleRate);
+    engine_.prepare(currentSampleRate_);
+    setLatencySamples(engine_.getLatencySamples());
     sustainDown_ = false;
     for (auto& arr : sustainedNotes_) arr.fill(false);
+
+    audioCcLeslieActive_ = false;
+    audioCcSwellActive_ = false;
+    audioCcDrawbarActive_.fill(false);
+    lastApvtsLeslieSpeed_ = leslieSpeedParam_->load(std::memory_order_relaxed);
+    lastApvtsSwell_ = swellParam_->load(std::memory_order_relaxed);
+    for (int i = 0; i < 9; ++i) {
+        lastApvtsDrawbar_[i] = upperDrawbarParams_[i]->load(std::memory_order_relaxed);
+    }
+    uiMidiRead_.store(uiMidiWrite_.load(std::memory_order_acquire), std::memory_order_release);
     syncParamsFromAPVTS();
+    engine_.reset(); // smoothers snap to the synced params; same state as after All Sound Off
 }
 
 void HammondXProcessor::releaseResources() {
@@ -234,13 +303,19 @@ void HammondXProcessor::releaseResources() {
 }
 
 bool HammondXProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
 void HammondXProcessor::syncParamsFromAPVTS() {
     hammondx::HammondEngineParams ep;
     for (int i = 0; i < 9; ++i) {
-        ep.tonewheel.upperDrawbars[i] = upperDrawbarParams_[i]->load(std::memory_order_relaxed);
+        const float apvtsUpper = upperDrawbarParams_[i]->load(std::memory_order_relaxed);
+        if (std::abs(apvtsUpper - lastApvtsDrawbar_[i]) > 1e-4f) {
+            lastApvtsDrawbar_[i] = apvtsUpper;
+            audioCcDrawbarActive_[i] = false;
+        }
+        ep.tonewheel.upperDrawbars[i] = audioCcDrawbarActive_[i] ? audioCcDrawbar_[i] : apvtsUpper;
         ep.tonewheel.lowerDrawbars[i] = lowerDrawbarParams_[i]->load(std::memory_order_relaxed);
     }
     ep.tonewheel.pedalDrawbars[0] = pedalDrawbarParams_[0]->load(std::memory_order_relaxed);
@@ -261,13 +336,25 @@ void HammondXProcessor::syncParamsFromAPVTS() {
     ep.vibratoUpper = vibratoUpperParam_->load(std::memory_order_relaxed) > 0.5f;
     ep.vibratoLower = vibratoLowerParam_->load(std::memory_order_relaxed) > 0.5f;
 
-    ep.swell = swellParam_->load(std::memory_order_relaxed);
+    const float apvtsSwell = swellParam_->load(std::memory_order_relaxed);
+    if (std::abs(apvtsSwell - lastApvtsSwell_) > 1e-4f) {
+        lastApvtsSwell_ = apvtsSwell;
+        audioCcSwellActive_ = false;
+    }
+    ep.swell = audioCcSwellActive_ ? audioCcSwell_ : apvtsSwell;
     ep.drive = driveParam_->load(std::memory_order_relaxed);
     ep.bodyWarmth = bodyWarmthParam_->load(std::memory_order_relaxed);
 
     ep.leslie.bypass = leslieBypassParam_->load(std::memory_order_relaxed) > 0.5f;
-    ep.leslie.speed = static_cast<hammondx::LeslieSpeed>(
-        std::clamp(static_cast<int>(std::lround(leslieSpeedParam_->load(std::memory_order_relaxed))), 0, 2));
+    const float apvtsLeslieSpeed = leslieSpeedParam_->load(std::memory_order_relaxed);
+    if (std::abs(apvtsLeslieSpeed - lastApvtsLeslieSpeed_) > 1e-4f) {
+        lastApvtsLeslieSpeed_ = apvtsLeslieSpeed;
+        audioCcLeslieActive_ = false;
+    }
+    const int speedIdx = audioCcLeslieActive_
+        ? audioCcLeslieSpeed_
+        : std::clamp(static_cast<int>(std::lround(apvtsLeslieSpeed)), 0, 2);
+    ep.leslie.speed = static_cast<hammondx::LeslieSpeed>(speedIdx);
     ep.leslie.hornLevel = leslieHornLevelParam_->load(std::memory_order_relaxed);
     ep.leslie.micDistance = leslieMicDistParam_->load(std::memory_order_relaxed);
     ep.leslie.stereoWidth = leslieStereoWidthParam_->load(std::memory_order_relaxed);
@@ -282,14 +369,23 @@ void HammondXProcessor::syncParamsFromAPVTS() {
     engine_.setParams(ep);
 }
 
-void HammondXProcessor::handleMidiMessage(const juce::MidiMessage& msg) {
+void HammondXProcessor::handleMidiMessage(const juce::MidiMessage& msg) noexcept {
     const int ch = msg.getChannel(); // 1..16
     const int chSlot = (ch == 2) ? 1 : ((ch == 3) ? 2 : 0);
 
     if (msg.isNoteOn()) {
         const int note = msg.getNoteNumber();
-        sustainedNotes_[chSlot][static_cast<size_t>(note)] = false;
-        engine_.handleMidiNoteOn(ch, note, msg.getFloatVelocity());
+        const float vel = msg.getFloatVelocity();
+        if (vel <= 0.0f) {
+            if (sustainDown_) {
+                sustainedNotes_[chSlot][static_cast<size_t>(note)] = true;
+            } else {
+                engine_.handleMidiNoteOff(ch, note);
+            }
+        } else {
+            sustainedNotes_[chSlot][static_cast<size_t>(note)] = false;
+            engine_.handleMidiNoteOn(ch, note, vel);
+        }
     } else if (msg.isNoteOff()) {
         const int note = msg.getNoteNumber();
         if (sustainDown_) {
@@ -300,25 +396,23 @@ void HammondXProcessor::handleMidiMessage(const juce::MidiMessage& msg) {
     } else if (msg.isAllNotesOff() || msg.isAllSoundOff()) {
         sustainDown_ = false;
         for (auto& arr : sustainedNotes_) arr.fill(false);
-        engine_.allNotesOff();
+        if (msg.isAllSoundOff()) engine_.reset(); // voices, Leslie, reverb tails; no allocation
+        else                     engine_.allNotesOff();
     } else if (msg.isController()) {
         const int cc = msg.getControllerNumber();
         const int val = msg.getControllerValue();
         const float norm = static_cast<float>(val) / 127.0f;
 
+        // 100% RT-safe: apply directly to audio-thread override state and post atomic pending update for UI!
         if (cc == 1) {
-            // Mod Wheel -> Leslie Slow / Fast (standard B-3 controller mapping!)
-            if (auto* p = apvts_.getParameter("leslie_speed")) {
-                const float speedChoice = (val >= 64) ? 2.0f : 1.0f;
-                p->setValueNotifyingHost(p->convertTo0to1(speedChoice));
-            }
+            audioCcLeslieSpeed_ = (val >= 64) ? 2 : 1;
+            audioCcLeslieActive_ = true;
+            pendingCcLeslieSpeed_.store(audioCcLeslieSpeed_, std::memory_order_relaxed);
         } else if (cc == 11 || cc == 7) {
-            // Expression / Volume CC -> Hammond Swell Pedal
-            if (auto* p = apvts_.getParameter("swell")) {
-                p->setValueNotifyingHost(norm);
-            }
+            audioCcSwell_ = norm;
+            audioCcSwellActive_ = true;
+            pendingCcSwell_.store(norm, std::memory_order_relaxed);
         } else if (cc == 64) {
-            // Sustain Pedal
             const bool down = (val >= 64);
             if (!down && sustainDown_) {
                 for (int slot = 0; slot < 3; ++slot) {
@@ -333,11 +427,10 @@ void HammondXProcessor::handleMidiMessage(const juce::MidiMessage& msg) {
             }
             sustainDown_ = down;
         } else if (cc >= 12 && cc <= 20) {
-            // Standard clonewheel drawbar MIDI CCs (12..20 -> Upper Drawbars 16'..1')
             const int dbIdx = cc - 12;
-            if (auto* p = apvts_.getParameter("upper_db_" + juce::String(dbIdx))) {
-                p->setValueNotifyingHost(norm);
-            }
+            audioCcDrawbar_[static_cast<size_t>(dbIdx)] = norm * 8.0f;
+            audioCcDrawbarActive_[static_cast<size_t>(dbIdx)] = true;
+            pendingCcDrawbar_[static_cast<size_t>(dbIdx)].store(norm, std::memory_order_relaxed);
         }
     }
 }
@@ -345,63 +438,84 @@ void HammondXProcessor::handleMidiMessage(const juce::MidiMessage& msg) {
 void HammondXProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
     juce::ScopedNoDenormals noDenormals;
 
+    const int numChannels = buffer.getNumChannels();
     const int numSamples = buffer.getNumSamples();
+    if (numChannels <= 0) return;
+
     buffer.clear();
 
-    // Merge on-screen GUI keyboard events with external MIDI
+    hostHeldNotes_.update(midiMessages); // display only
+
 #if !NT_JUCE_IN_PROCESS
-    keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+    // Lock-free drain of on-screen GUI keyboard events (zero mutexes in processBlock!)
+    {
+        uint32_t r = uiMidiRead_.load(std::memory_order_relaxed);
+        const uint32_t w = uiMidiWrite_.load(std::memory_order_acquire);
+        while (r != w) {
+            const auto& ev = uiMidiQueue_[r & (kUiMidiQueueSize - 1u)];
+            if (ev.isNoteOn) engine_.handleMidiNoteOn(ev.channel, ev.note, ev.velocity);
+            else             engine_.handleMidiNoteOff(ev.channel, ev.note);
+            ++r;
+        }
+        uiMidiRead_.store(r, std::memory_order_release);
+    }
 #endif
 
     syncParamsFromAPVTS();
 
     auto* outL = buffer.getWritePointer(0);
-    auto* outR = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
+    auto* outR = (numChannels > 1) ? buffer.getWritePointer(1) : nullptr;
 
     float peakL = 0.0f;
     float peakR = 0.0f;
 
+    auto writeFrame = [&](int pos, const hammondx::StereoFrame& frame) {
+        if (outR != nullptr) {
+            outL[pos] = frame.left;
+            outR[pos] = frame.right;
+        } else {
+            outL[pos] = 0.5f * (frame.left + frame.right);
+        }
+        peakL = std::max(peakL, std::abs(frame.left));
+        peakR = std::max(peakR, std::abs(frame.right));
+    };
+
     int samplePos = 0;
     for (const auto metadata : midiMessages) {
-        const int eventTime = std::clamp(metadata.samplePosition, 0, numSamples);
+        const int eventTime = std::clamp(metadata.samplePosition, samplePos, numSamples);
         while (samplePos < eventTime) {
-            const auto frame = engine_.processSample();
-            outL[samplePos] = frame.left;
-            if (outR != nullptr) outR[samplePos] = frame.right;
-            peakL = std::max(peakL, std::abs(frame.left));
-            peakR = std::max(peakR, std::abs(frame.right));
+            writeFrame(samplePos, engine_.processSample());
             ++samplePos;
         }
         handleMidiMessage(metadata.getMessage());
-        // Re-sync in case a MIDI CC updated swell/leslie/drawbars mid-block!
         syncParamsFromAPVTS();
     }
 
     while (samplePos < numSamples) {
-        const auto frame = engine_.processSample();
-        outL[samplePos] = frame.left;
-        if (outR != nullptr) outR[samplePos] = frame.right;
-        peakL = std::max(peakL, std::abs(frame.left));
-        peakR = std::max(peakR, std::abs(frame.right));
+        writeFrame(samplePos, engine_.processSample());
         ++samplePos;
     }
 
-    // Publish lock-free telemetry for 60fps UI updates
+    // Publish lock-free telemetry for 60fps UI updates (SR-invariant meter decay)
     hornAngle_.store(engine_.getHornAngle(), std::memory_order_relaxed);
     drumAngle_.store(engine_.getDrumAngle(), std::memory_order_relaxed);
     hornRpm_.store(engine_.getHornRpm(), std::memory_order_relaxed);
     drumRpm_.store(engine_.getDrumRpm(), std::memory_order_relaxed);
 
+    const float decay = static_cast<float>(std::exp(-static_cast<double>(numSamples) / (0.08 * currentSampleRate_)));
     const float prevL = meterL_.load(std::memory_order_relaxed);
     const float prevR = meterR_.load(std::memory_order_relaxed);
-    meterL_.store(std::max(peakL, prevL * 0.86f), std::memory_order_relaxed);
-    meterR_.store(std::max(peakR, prevR * 0.86f), std::memory_order_relaxed);
+    meterL_.store(std::max(peakL, prevL * decay), std::memory_order_relaxed);
+    meterR_.store(std::max(peakR, prevR * decay), std::memory_order_relaxed);
 }
 
 void HammondXProcessor::getStateInformation(juce::MemoryBlock& destData) {
     auto state = apvts_.copyState();
+    state.setProperty("schemaVersion", kStateSchemaVersion, nullptr);
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
-    copyXmlToBinary(*xml, destData);
+    if (xml) {
+        copyXmlToBinary(*xml, destData);
+    }
 }
 
 void HammondXProcessor::setStateInformation(const void* data, int sizeInBytes) {

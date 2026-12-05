@@ -140,8 +140,17 @@ interface PatchError {
   error: string;
 }
 
-/** Attempts to land a document write: the first try plus one re-read-and-reapply (ADR 0001). */
-const CAS_ATTEMPTS = 2;
+/**
+ * Attempts to land a document write. Every retry re-reads the board and
+ * re-applies the patch (ADR 0001). An open editor autosaves while a render
+ * runs, and a write that loses every attempt leaves a paid render off its
+ * shot, so one retry is not enough.
+ */
+const CAS_ATTEMPTS = 5;
+
+/** The status a shot rests on when no render is running. */
+const restingStatus = (shot: Shot): Shot["status"] =>
+  shot.clip ? "rendered" : shot.keyframe ? "keyframe_ready" : "planned";
 
 /** Run `task` over `items`, at most `limit` in flight. */
 async function mapWithConcurrency<T, R>(
@@ -398,6 +407,14 @@ export async function renderShots(
         const currentShot = current?.document.shots.find((shot) => shot.id === plan.shotId);
         if (!currentShot) throw new Error(`Shot ${plan.shotId} no longer exists.`);
         assertProductionGenerationAllowed(currentShot.production, capability);
+        // Shown by an open editor while the provider works, so the render is
+        // visible and not started a second time. A miss here is not a reason
+        // to skip the render.
+        await writeShot(plan.shotId, (shot) => ({
+          ...shot,
+          status:
+            plan.kind === "keyframe" ? "keyframe_generating" : "clip_generating"
+        }));
         const result = await host.runGeneration({
           id: generationId,
           provider: plan.model.provider,
@@ -418,6 +435,10 @@ export async function renderShots(
         });
         const asset = result.assets[0];
         if (!asset?.asset_id) {
+          await writeShot(plan.shotId, (shot) => ({
+            ...shot,
+            status: restingStatus(shot)
+          }));
           return {
             ...base,
             error:

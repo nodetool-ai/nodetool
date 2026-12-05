@@ -91,6 +91,8 @@ export interface WorkflowReviewStepProps {
   roleLoading?: (role: string) => boolean;
   /** The reason the last plan run was refused, if it was. */
   error?: string | null;
+  /** View mode: the plan is shown, not edited or re-planned. */
+  readOnly?: boolean;
 }
 
 const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
@@ -101,9 +103,12 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
   onCancelReplan,
   providerConfigured,
   roleLoading = () => false,
-  error = null
+  error = null,
+  readOnly = false
 }) => {
   const { t } = useTranslation();
+  // A re-plan is about to replace the plan, and view mode edits nothing.
+  const held = replanPending || readOnly;
   const metadata = useMetadataStore((state) => state.metadata);
 
   // Every type the registry has: the field is the fix for a step the planner
@@ -273,7 +278,7 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
           // One output needs no number. The section heading names it.
           hideLabel: plan.outputs.length === 1,
           value: output.name,
-          readOnly: replanPending,
+          readOnly: held,
           onChange: (value: string) =>
             onPlanChange({
               ...plan,
@@ -284,7 +289,7 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
         }))
       }
     ],
-    [onPlanChange, plan, replanPending, t]
+    [held, onPlanChange, plan, t]
   );
 
   return (
@@ -308,14 +313,16 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
               {t("pass3_14.workflowSetup.review.description")}
             </Text>
           </FlexColumn>
-          <EditorButton
-            variant="outlined"
-            onClick={onReplan}
-            loading={replanPending}
-            sx={{ flexShrink: 0 }}
-          >
-            {t("pass3_14.workflowSetup.review.replan")}
-          </EditorButton>
+          {readOnly ? null : (
+            <EditorButton
+              variant="outlined"
+              onClick={onReplan}
+              loading={replanPending}
+              sx={{ flexShrink: 0 }}
+            >
+              {t("pass3_14.workflowSetup.review.replan")}
+            </EditorButton>
+          )}
         </FlexRow>
 
         {replanPending ? (
@@ -355,13 +362,15 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
             severity="warning"
             title={t("pass3_14.workflowSetup.review.planWouldFail")}
             action={
-              <EditorButton
-                variant="text"
-                onClick={onReplan}
-                loading={replanPending}
-              >
-                {t("pass3_14.workflowSetup.review.replan")}
-              </EditorButton>
+              readOnly ? undefined : (
+                <EditorButton
+                  variant="text"
+                  onClick={onReplan}
+                  loading={replanPending}
+                >
+                  {t("pass3_14.workflowSetup.review.replan")}
+                </EditorButton>
+              )
             }
           >
             <FlexColumn gap={GAP.tight}>
@@ -437,7 +446,7 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
                   onChange={updateStep}
                   onMove={moveStep}
                   onRemove={removeStep}
-                  readOnly={replanPending}
+                  readOnly={held}
                   roleLoading={roleLoading}
                 />
               </Box>
@@ -445,23 +454,28 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
           </FlexColumn>
 
           {/* The next step goes where the list ends, drawn as the outline of one. */}
-          <EditorButton
-            ref={addStepRef}
-            variant="outlined"
-            fullWidth
-            startIcon={<AddIcon />}
-            onClick={addStep}
-            disabled={replanPending}
-            sx={{
-              borderStyle: "dashed",
-              justifyContent: "flex-start",
-              color: "text.secondary",
-              borderColor: "divider",
-              "&:hover": { borderStyle: "dashed", borderColor: "text.disabled" }
-            }}
-          >
-            {t("pass3_14.workflowSetup.review.addStep")}
-          </EditorButton>
+          {readOnly ? null : (
+            <EditorButton
+              ref={addStepRef}
+              variant="outlined"
+              fullWidth
+              startIcon={<AddIcon />}
+              onClick={addStep}
+              disabled={replanPending}
+              sx={{
+                borderStyle: "dashed",
+                justifyContent: "flex-start",
+                color: "text.secondary",
+                borderColor: "divider",
+                "&:hover": {
+                  borderStyle: "dashed",
+                  borderColor: "text.disabled"
+                }
+              }}
+            >
+              {t("pass3_14.workflowSetup.review.addStep")}
+            </EditorButton>
+          )}
         </FlexColumn>
 
         <PlanReview sections={outputSections} />

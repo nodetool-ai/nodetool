@@ -18,30 +18,15 @@ export const marketing: LocalizedPageContent = {
     {
       kind: "catalog",
       id: "ads",
-      title: "{adCount} 个广告模板中的 4 个，每一个都从可编辑的 NodeTool 时间线渲染。",
-      intro: "品牌、文案和数字都是虚构的。",
+      title: "选一个视频广告模板。全部 {adCount} 个都从可编辑的 NodeTool 时间线渲染。",
+      intro: "每个模板都有节拍、时长和文案字数限制。打开一个逐拍查看，再在 NodeTool 里用你的图片、标志和文案做出来。品牌、文案和数字都是虚构的。",
       source: "adLibrary",
-      slugs: ["kinetic-offer-wall", "benefit-led-dashboard-punch-in", "binary-choice-participation-card", "result-seen-through-the-product"],
-      link: { label: "查看全部模板", href: "/ad-library" },
-    },
-    {
-      kind: "steps",
-      id: "campaign",
-      title: "一份简报，一套营销素材，一次修改。",
-      intro: "导演式营销套件教程中的一次真实运行。杯子是虚构的演示产品，发布前请把生成的产品造型和材质与真实品牌参考图核对。",
-      steps: [
-        { title: "主视觉，16:9", body: "GPT Image 2.5 根据简报渲染主视觉：水面上方的钴蓝色平台、琥珀色日出，左侧留出放文案的干净空间。" },
-        { title: "社交 1:1 和快拍 9:16", body: "配套的编辑模型为每种尺寸重新构图，并被要求保留杯子、场景和调色。方图保留左上角的文案空间，快拍保留上方三分之一的空白。" },
-        { title: "修改", body: "“把水花减少大约一半，把左侧干净的深蓝色文案空间加宽。”编辑模型被要求保留产品、场景、配色和机位，所以只有水花和文案空间变了。" },
-      ],
-      links: [{ label: "按步骤跟着做", href: "/recipes/directed-campaign-kit" }],
     },
     {
       kind: "cards",
       id: "more",
       title: "给广告团队的更多内容",
       cards: [
-        { title: "广告模板库", body: "竖版短广告模板，每个都有节拍、时长、文案字数限制和一个渲染好的示例。", link: { label: "打开", href: "/ad-library" } },
         { title: "示例故事板", body: "完成的广告片，以及构成它们的每一个镜头。", link: { label: "打开", href: "/storyboards" } },
         { title: "分步教程", body: "营销套件、UGC 视频、产品广告片和产品目录图，一步一步来。", link: { label: "打开", href: "/recipes" } },
       ],
@@ -77,7 +62,7 @@ export const marketing: LocalizedPageContent = {
     ],
   },
   closing: {
-    title: "用你的下一个产品跑一遍这套流程。",
-    body: "下载免费开源的工作室，支持 macOS、Windows 和 Linux，然后打开导演式营销套件。",
+    title: "用模板做你的下一条广告。",
+    body: "下载免费开源的工作室，支持 macOS、Windows 和 Linux，然后把任意广告模板作为小应用打开。",
   },
 };

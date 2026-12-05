@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTimelineStoreApi } from "../../stores/timeline/TimelineStore";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import { noteCutExported } from "../../lib/analytics";
 import { getAssetUrl } from "../../utils/assetHelpers";
 import { packageClipMediaUrl } from "../../components/timeline/packageClipMedia";
 import {
@@ -85,7 +86,9 @@ function downloadBlob(
   const blob =
     bytes instanceof Blob
       ? bytes
-      : new Blob([bytes as BlobPart], { type: mimeType });
+      : // SAFETY: muxer bytes sit on a plain ArrayBuffer, which `Uint8Array`
+        // widens to ArrayBufferLike under the current TS lib.
+        new Blob([bytes as BlobPart], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
@@ -290,6 +293,7 @@ export function useTimelineExport(): UseTimelineExportResult {
       runExport(
         (bytes, mimeType, name, extension) => {
           downloadBlob(bytes, mimeType, `${name}.${extension}`);
+          noteCutExported("timeline", "video");
           useNotificationStore.getState().addNotification({
             type: "success",
             content: `Exported ${name}.${extension}.`
@@ -309,6 +313,7 @@ export function useTimelineExport(): UseTimelineExportResult {
     ) =>
       runExport(
         async (bytes, mimeType, name, extension) => {
+          // SAFETY: the same plain-ArrayBuffer muxer bytes as `downloadBlob`.
           const file = new File([bytes as BlobPart], `${name}.${extension}`, {
             type: mimeType
           });
@@ -324,6 +329,7 @@ export function useTimelineExport(): UseTimelineExportResult {
           if (sequenceId) {
             await updateAsset({ id: asset.id, timeline_id: sequenceId });
           }
+          noteCutExported("timeline", "asset");
           useNotificationStore.getState().addNotification({
             type: "success",
             content: "Saved timeline to assets."

@@ -6,6 +6,7 @@
  * enforcing identical `DB_PATH` validation across every entry point.
  */
 import { getNodeBuiltinSync } from "./node-import.js";
+import { isCallable, isErrnoCode, isNonNullObject } from "./predicates.js";
 
 type PathApi = {
   basename: (p: string) => string;
@@ -83,12 +84,8 @@ export class ReservedDbPathError extends Error {
     this.controlFile = controlFile;
   }
 
-  static [Symbol.hasInstance](instance: unknown): boolean {
-    return (
-      typeof instance === "object" &&
-      instance !== null &&
-      RESERVED_DB_PATH_ERROR_BRAND in instance
-    );
+  static [Symbol.hasInstance]<T>(instance: T): boolean {
+    return isNonNullObject(instance) && RESERVED_DB_PATH_ERROR_BRAND in instance;
   }
 }
 
@@ -107,11 +104,6 @@ export function assertNoEmbeddedNul(rawDbPath: string): void {
   if (rawDbPath.includes("\0")) {
     throw new Error("SQLite database path must not contain embedded NUL bytes.");
   }
-}
-
-function isErrnoCode(err: unknown, ...codes: string[]): boolean {
-  const code = (err as NodeJS.ErrnoException | null)?.code;
-  return typeof code === "string" && codes.includes(code);
 }
 
 function hasParentSegment(
@@ -133,11 +125,12 @@ function hasTrailingSeparator(value: string, isWin32: boolean): boolean {
 }
 
 function createNotDirError(componentPath: string, originalPath: string): NodeJS.ErrnoException {
-  const err = new Error(
-    `ENOTDIR: not a directory, path traversal through "${componentPath}" while resolving "${originalPath}".`
-  ) as NodeJS.ErrnoException;
-  err.code = "ENOTDIR";
-  return err;
+  return Object.assign(
+    new Error(
+      `ENOTDIR: not a directory, path traversal through "${componentPath}" while resolving "${originalPath}".`
+    ),
+    { code: "ENOTDIR" }
+  );
 }
 
 function anchorRelativePathUncollapsed(
@@ -298,7 +291,7 @@ export function resolvePathFollowingSymlinks(
     deps?.realpath ??
     (fsLib
       ? (p: string) =>
-          typeof fsLib.realpathSync.native === "function"
+          isCallable(fsLib.realpathSync.native)
             ? fsLib.realpathSync.native(p)
             : fsLib.realpathSync(p)
       : null);
@@ -375,11 +368,10 @@ export function resolvePathFollowingSymlinks(
     if (st.isSymbolicLink()) {
       hops += 1;
       if (hops > MAX_SYMLINK_HOPS) {
-        const loopErr = new Error(
-          `Too many levels of symbolic links while resolving "${targetPath}".`
-        ) as NodeJS.ErrnoException;
-        loopErr.code = "ELOOP";
-        throw loopErr;
+        throw Object.assign(
+          new Error(`Too many levels of symbolic links while resolving "${targetPath}".`),
+          { code: "ELOOP" }
+        );
       }
       const linkTarget = readlinkFn(next);
       assertNoEmbeddedNul(linkTarget);
@@ -404,7 +396,7 @@ export function resolvePathFollowingSymlinks(
 
     if (
       (queue.length > 0 || trailingSep) &&
-      typeof st.isDirectory === "function" &&
+      isCallable(st.isDirectory) &&
       !st.isDirectory()
     ) {
       throw createNotDirError(next, targetPath);

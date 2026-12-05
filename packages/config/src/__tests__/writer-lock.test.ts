@@ -66,6 +66,7 @@ describe("writer.lock OS advisory lock", () => {
     expect(held).not.toBeNull();
     expect(held?.lockPath).toBe(join(dir, WRITER_LOCK_FILE));
 
+    // SAFETY: the lock file holds one JSON.stringify(WriterLockMetadata) line; the expectations check each field.
     const meta = JSON.parse(readFileSync(held!.lockPath, "utf8")) as {
       pid: number;
       instanceId: string;
@@ -241,6 +242,7 @@ describe("writer.lock OS advisory lock", () => {
 
       expect(pyResult.code).toBe(0);
       expect(pyResult.stdout).toMatch(/^BUSY\t/);
+      // SAFETY: a BUSY line carries the incumbent's metadata JSON; the expectations check each field.
       const reportedMeta = JSON.parse(pyResult.stdout.slice("BUSY\t".length).trim()) as {
         pid: number;
         instanceId: string;
@@ -647,6 +649,7 @@ describe("writer.lock OS advisory lock", () => {
         });
 
         expect(contenderResult.code).toBe(0);
+        // SAFETY: the contender script prints one JSON.stringify of its TryAcquireDetailedResult.
         const parsed = JSON.parse(contenderResult.stdout.trim()) as {
           status: string;
           lockPath?: string;
@@ -1324,6 +1327,7 @@ describe("writer.lock OS advisory lock", () => {
     const enoent = Object.assign(new Error("ENOENT"), { code: "ENOENT" });
 
     // Case 1: /proc is NOT mounted -> falls back to `ps` instead of returning dead!
+    // SAFETY: the zombie probe reads only status, stdout and error from a spawnSync result.
     const livePs = () =>
       ({ status: 0, stdout: "S\n", stderr: "", error: undefined }) as ReturnType<typeof spawnSync>;
     expect(
@@ -1333,11 +1337,13 @@ describe("writer.lock OS advisory lock", () => {
         readFileSync: () => {
           throw enoent;
         },
+        // SAFETY: the probe calls spawnSync("ps", ...) once and reads only the fields the double returns.
         spawnSync: livePs as typeof spawnSync
       })
     ).toBe(false);
 
     // Case 2: /proc is NOT mounted and `ps` itself fails (e.g. procps without /proc) -> returns false so pipe ping() decides
+    // SAFETY: the zombie probe reads only status, stdout and error from a spawnSync result.
     const brokenPs = () =>
       ({ status: 1, stdout: "", stderr: "Error, do this: mount -t proc proc /proc\n", error: undefined }) as ReturnType<
         typeof spawnSync
@@ -1349,11 +1355,13 @@ describe("writer.lock OS advisory lock", () => {
         readFileSync: () => {
           throw enoent;
         },
+        // SAFETY: the probe calls spawnSync("ps", ...) once and reads only the fields the double returns.
         spawnSync: brokenPs as typeof spawnSync
       })
     ).toBe(false);
 
     // Case 3: /proc is NOT mounted, `ps` works and reports zombie "Z" -> returns true
+    // SAFETY: the zombie probe reads only status, stdout and error from a spawnSync result.
     const zombiePs = () =>
       ({ status: 0, stdout: "Z+\n", stderr: "", error: undefined }) as ReturnType<typeof spawnSync>;
     expect(
@@ -1363,6 +1371,7 @@ describe("writer.lock OS advisory lock", () => {
         readFileSync: () => {
           throw enoent;
         },
+        // SAFETY: the probe calls spawnSync("ps", ...) once and reads only the fields the double returns.
         spawnSync: zombiePs as typeof spawnSync
       })
     ).toBe(true);
@@ -1377,6 +1386,7 @@ describe("writer.lock OS advisory lock", () => {
           if (p === "/proc/self/stat") return "4242 (node) S 1 4242 4242 0 -1\n";
           throw enoent;
         },
+        // SAFETY: the probe calls spawnSync("ps", ...) once and reads only the fields the double returns.
         spawnSync: livePs as typeof spawnSync
       })
     ).toBe(true);
@@ -1395,6 +1405,7 @@ describe("writer.lock OS advisory lock", () => {
           readTargetStat = true;
           return "12345 (other) Z 1 1 1 0 -1\n";
         },
+        // SAFETY: the probe calls spawnSync("ps", ...) once and reads only the fields the double returns.
         spawnSync: (() => {
           invokedPs = true;
           return zombiePs();
@@ -1601,7 +1612,7 @@ describe("writer.lock OS advisory lock", () => {
       expect(existsSync(instancePath)).toBe(false);
 
       // 4. Non-ENOENT unlink failure (read-only dir when non-root) must reject instead of returning OK (`A1R5-9`)
-      if (typeof process.getuid === "function" && process.getuid() !== 0) {
+      if (process.getuid !== undefined && process.getuid() !== 0) {
         writeFileSync(instancePath, JSON.stringify({ secret: hexSecret }), { mode: 0o600 });
         chmodSync(dir, 0o500);
         try {
@@ -1639,7 +1650,7 @@ describe("writer.lock OS advisory lock", () => {
   it.skipIf(process.platform === "win32")(
     "propagates EACCES from readdirSync in assertNotReservedDbControlFile instead of bypassing dangling-link checks (A1R5-14)",
     async () => {
-      if (typeof process.getuid === "function" && process.getuid() === 0) {
+      if (process.getuid !== undefined && process.getuid() === 0) {
         return;
       }
       dir = realpathSync(mkdtempSync(join(tmpdir(), "nodetool-unlistable-dir-")));
@@ -1759,7 +1770,7 @@ describe("writer.lock OS advisory lock", () => {
           blockedOnce = true;
           throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
         }
-        return origKill.call(this, signal as NodeJS.Signals);
+        return origKill.call(this, signal);
       });
 
       try {
@@ -1803,9 +1814,7 @@ describe("writer.lock OS advisory lock", () => {
 
   it("maps Windows drive-relative paths against that drive's cwd in classifySqliteTarget and resolvePathFollowingSymlinks (A1R8-8)", () => {
     const enoent = (): never => {
-      const err = new Error("ENOENT") as NodeJS.ErrnoException;
-      err.code = "ENOENT";
-      throw err;
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     };
     const fakeWin32Api = {
       basename: win32.basename,
@@ -1878,6 +1887,7 @@ describe("writer.lock OS advisory lock", () => {
       try {
         resolvePathFollowingSymlinks(classified.rawDiskPath);
       } catch (err) {
+        // SAFETY: resolvePathFollowingSymlinks throws only Node system errors, which carry `code`.
         syncErr = err as NodeJS.ErrnoException;
       }
       expect(syncErr?.code).toBe("ENOTDIR");
@@ -1889,9 +1899,7 @@ describe("writer.lock OS advisory lock", () => {
 
       // Also verify the component-walk branch when realpath throws ENOENT
       const enoent = (): never => {
-        const err = new Error("ENOENT") as NodeJS.ErrnoException;
-        err.code = "ENOENT";
-        throw err;
+        throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
       };
       let walkErr: NodeJS.ErrnoException | null = null;
       try {
@@ -1906,6 +1914,7 @@ describe("writer.lock OS advisory lock", () => {
           }
         });
       } catch (err) {
+        // SAFETY: resolvePathFollowingSymlinks throws only Node system errors, which carry `code`.
         walkErr = err as NodeJS.ErrnoException;
       }
       expect(walkErr?.code).toBe("ENOTDIR");

@@ -1,11 +1,65 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace dxxx {
+
+/**
+ * Trivially-copyable fixed-capacity ASCII string for real-time audio-thread patch copies.
+ * Guarantees zero heap allocations when copying DXXXPatch inside processBlock().
+ */
+template <size_t Capacity>
+struct FixedString {
+    static_assert(Capacity >= 2, "FixedString capacity must be >= 2");
+    char data[Capacity]{};
+
+    constexpr FixedString() noexcept = default;
+
+    FixedString(const char* s) noexcept { assign(s); }
+    FixedString(std::string_view sv) noexcept { assign(sv); }
+    FixedString(const std::string& s) noexcept { assign(s); }
+
+    void assign(const char* s) noexcept {
+        if (!s) {
+            data[0] = '\0';
+            return;
+        }
+        assign(std::string_view(s));
+    }
+
+    void assign(std::string_view sv) noexcept {
+        const size_t n = sv.size() < (Capacity - 1) ? sv.size() : (Capacity - 1);
+        if (n > 0) std::copy_n(sv.begin(), n, data);
+        data[n] = '\0';
+        if (n + 1 < Capacity) std::memset(data + n + 1, 0, Capacity - n - 1);
+    }
+
+    FixedString& operator=(const char* s) noexcept { assign(s); return *this; }
+    FixedString& operator=(std::string_view sv) noexcept { assign(sv); return *this; }
+    FixedString& operator=(const std::string& s) noexcept { assign(s); return *this; }
+
+    const char* c_str() const noexcept { return data; }
+    operator const char*() const noexcept { return data; }
+    std::string_view view() const noexcept { return std::string_view(data); }
+    std::string str() const { return std::string(data); }
+    bool empty() const noexcept { return data[0] == '\0'; }
+
+    bool operator==(const char* rhs) const noexcept {
+        return view() == (rhs ? std::string_view(rhs) : std::string_view{});
+    }
+    bool operator!=(const char* rhs) const noexcept { return !(*this == rhs); }
+    bool operator==(std::string_view rhs) const noexcept { return view() == rhs; }
+    bool operator!=(std::string_view rhs) const noexcept { return view() != rhs; }
+    bool operator==(const std::string& rhs) const noexcept { return view() == std::string_view(rhs); }
+    bool operator!=(const std::string& rhs) const noexcept { return view() != std::string_view(rhs); }
+};
 
 enum class DacMode : int {
     DX7_MkI_12Bit = 0, // Authentic YM3012 12-bit floating-point DAC + warm analog reconstruction filter
@@ -58,9 +112,9 @@ struct FxChainParams {
 };
 
 struct DXXXPatch {
-    std::string name     = "E.PIANO 1";
-    std::string category = "DX7 ROM1A";
-    DacMode dacMode      = DacMode::DX7_MkI_12Bit;
+    FixedString<32> name     = "E.PIANO 1";
+    FixedString<32> category = "DX7 ROM1A";
+    DacMode dacMode          = DacMode::DX7_MkI_12Bit;
 
     // Full Yamaha DX7 6-Operator FM Voice Data
     std::array<DX7OperatorParams, 6> ops{}; // ops[0]=OP1 .. ops[5]=OP6
@@ -84,6 +138,9 @@ struct DXXXPatch {
     // Studio Output FX
     FxChainParams fx{};
 };
+
+static_assert(std::is_trivially_copyable_v<DXXXPatch>,
+              "DXXXPatch must remain trivially copyable for allocation-free RT setPatch()");
 
 class PatchLibrary {
 public:

@@ -190,7 +190,7 @@ const ExampleSection = ({
     >
       <SectionHeader title={label} size="small" />
       {dropHintKey && (
-        <Caption color="secondary" sx={{ px: SPACING.md, pb: SPACING.xs }}>
+        <Caption color="secondary" sx={{ pb: SPACING.xs }}>
           {t(dropHintKey)}
         </Caption>
       )}

@@ -46,6 +46,31 @@ describe("parseSrt", () => {
     expect(parseSrt(fixture("tide-clock.srt")).speakerName).toBe("Narrator");
   });
 
+  it("casts each cue under the speaker its WebVTT voice tag names", () => {
+    const parsed = parseSrt(
+      [
+        "WEBVTT",
+        "",
+        "00:00.000 --> 00:02.000",
+        "<v Mara>Is the tide in?</v>",
+        "",
+        "00:02.000 --> 00:04.000",
+        "<v.quiet Old Tom>Not yet.",
+        "",
+        "00:04.000 --> 00:06.000",
+        "The clock says otherwise.",
+        ""
+      ].join("\n")
+    );
+
+    expect(parsed.lines.map((line) => [line.speakerName, line.text])).toEqual([
+      ["Mara", "Is the tide in?"],
+      ["Old Tom", "Not yet."],
+      ["Narrator", "The clock says otherwise."]
+    ]);
+    expect(parsed.speakers).toEqual(["Mara", "Old Tom", "Narrator"]);
+  });
+
   it("reads a WebVTT file the same way", () => {
     const vtt = parseSrt(fixture("tide-clock.vtt"));
     const srt = parseSrt(fixture("tide-clock.srt"));

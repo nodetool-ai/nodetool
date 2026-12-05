@@ -1182,6 +1182,18 @@ export const gameSetup = z
      * `designSourceOf`.
      */
     design_source: z.string().optional(),
+    /**
+     * Slot keys the design parser filled because the designer skipped them,
+     * as `slot_prompts.<id>` and `cast.<id>`, so the review can still point
+     * them out after a reload.
+     */
+    design_filled: z.array(z.string()).optional(),
+    /**
+     * What each slot of the recorded game was drawn from: the slot id mapped
+     * to `${provider}:${model}` and the full prompt, one per line. A rebuild
+     * skips a slot whose art is still bound and whose source is unchanged.
+     */
+    drawn_slots: z.record(z.string(), z.string()).optional(),
     style_entity_id: z.string().optional(),
     /** `${provider}:${id}` tile id of the text-to-image model. */
     image_model: z.string().optional(),

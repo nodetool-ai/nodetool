@@ -93,7 +93,7 @@ Issue states are a research snapshot. A “closed, fix” label above is backed 
 [SpeedDialog]: ../qml/Inspector/SpeedDurationDialog.qml
 [AssetDrop]: ../qml/assets/AssetDropOverlay.qml
 [AssetItem]: ../qml/assets/AssetItem.qml
-[DockTabs]: ../qml/dock/DockTabStrip.qml
+[DockTabs]: ../../dock/qml/DockTabStrip.qml
 [ShellMenus]: ../src/app/Menus/ShellMenus.cpp
 [EditorButton]: ../../ui_primitives/qml/EditorButton.qml
 [Tooltip]: ../../ui_primitives/qml/Tooltip.qml

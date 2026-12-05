@@ -1,7 +1,7 @@
+import { timelineTypedDocumentOf } from "./timelineExternalMerge";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   clipSourceMsAt,
-  type MediaTrack,
   type TimelineClip
 } from "@nodetool-ai/timeline";
 import type { VideoModel } from "../../stores/ApiTypes";
@@ -158,18 +158,20 @@ async function postTrackObject(
   if (!response.ok) {
     const detail =
       data !== null && typeof data === "object" && "detail" in data
-        ? String((data as { detail: unknown }).detail)
+        ? String(data.detail)
         : `Tracking failed (${response.status})`;
     throw new Error(detail);
   }
   if (
     data === null ||
     typeof data !== "object" ||
-    ((data as { status?: unknown }).status !== "ready" &&
-      (data as { status?: unknown }).status !== "failed")
+    !("status" in data) ||
+    (data.status !== "ready" && data.status !== "failed")
   ) {
     throw new Error("Unexpected response from the track-object endpoint");
   }
+  // SAFETY: the endpoint answers with a TrackObjectResult, and only its
+  // `status` discriminant is checked above.
   return data as TrackObjectResult;
 }
 
@@ -183,6 +185,8 @@ export function useTrackObject(
     useProvidersByCapability("track_object");
   const fetchModels = useCallback(
     async (provider: string): Promise<VideoModel[]> =>
+      // SAFETY: `videoByProvider` returns only video model rows, but its
+      // declared row type does not match `VideoModel` structurally.
       ((await trpc.models.videoByProvider.query({ provider })) || []) as VideoModel[],
     []
   );
@@ -251,7 +255,7 @@ export function useTrackObject(
         document: buildTimelineDocumentPayload(state)
       });
       const afterSave = timeline.getState();
-      const savedAt = (saved as { updatedAt?: unknown } | undefined)?.updatedAt;
+      const savedAt = saved?.updatedAt;
       if (
         typeof savedAt === "string" &&
         afterSave.sequenceId === state.sequenceId &&
@@ -308,14 +312,14 @@ export function useTrackObject(
         mergeWithoutOps: true
       });
       timeline.getState().applyExternalMerge({
-        mediaTracks: merged.doc.mediaTracks as MediaTrack[]
+        mediaTracks: timelineTypedDocumentOf(merged.doc).mediaTracks
       });
       const synced: NonNullable<TimelineStoreState["syncedDocument"]> = {
         tracks: sequence.tracks,
         trackFolders: sequence.trackFolders ?? [],
         clips: sequence.clips,
         markers: sequence.markers,
-        mediaTracks: merged.nextBase.mediaTracks as MediaTrack[],
+        mediaTracks: timelineTypedDocumentOf(merged.nextBase).mediaTracks,
         transcript: sequence.transcript ?? [],
         scriptEnabled: sequence.scriptEnabled ?? false,
         fps: sequence.fps,

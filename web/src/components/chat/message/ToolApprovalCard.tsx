@@ -18,12 +18,14 @@ import {
   FONT_SIZE_SANS,
   FONT_WEIGHT,
   SPACING,
+  Text,
   Tooltip,
   TYPOGRAPHY
 } from "../../ui_primitives";
 import { isString } from "../../../utils/typePredicates";
 import { toolDisplayName } from "../../../utils/toolDisplayName";
 import type { ApprovalDecision } from "../../../stores/GlobalChatStore";
+import { estimateToolCallCost, toolCallPrompt } from "./toolApprovalCost";
 
 interface ToolApprovalCardProps {
   approvalId: string;
@@ -64,6 +66,15 @@ const styles = (theme: Theme) =>
       margin: 0,
       overflowWrap: "anywhere"
     },
+    // The prompt is what the money buys, so it is shown whole, never folded.
+    ".approval-prompt": {
+      ...TYPOGRAPHY.sans.label,
+      fontWeight: FONT_WEIGHT.normal,
+      color: theme.vars.palette.text.primary,
+      margin: 0,
+      whiteSpace: "pre-wrap",
+      overflowWrap: "anywhere"
+    },
     ".approval-actions": {
       button: {
         ...TYPOGRAPHY.sans.label,
@@ -88,6 +99,10 @@ const styles = (theme: Theme) =>
  * arguments stay folded: a wall of unfolded JavaScript is not something a user
  * can answer yes or no to, but it has to be readable for the ones who want it.
  *
+ * A media generation also states what it will cost and shows its prompt whole,
+ * so the answer covers the spend and not only the tool name. The price is the
+ * composer's own estimate and is left out when the catalog has no figure.
+ *
  * Three decisions, as in Claude: Allow once (this call), Always allow (saved
  * for the user, editable under Settings › Permissions), Deny.
  */
@@ -110,6 +125,12 @@ const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
       ? t("i18n-next19.chat.toolApprovalCard.questions.write")
       : t("i18n-next19.chat.toolApprovalCard.questions.allow");
   const summary = description?.trim() || message;
+
+  const cost = useMemo(
+    () => estimateToolCallCost(toolName, args),
+    [toolName, args]
+  );
+  const prompt = useMemo(() => toolCallPrompt(toolName, args), [toolName, args]);
 
   const code = useMemo(() => {
     const raw = args?.["code"];
@@ -156,6 +177,27 @@ const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
           <p className="approval-question">{question}</p>
         </FlexRow>
         {summary && <p className="approval-summary">{summary}</p>}
+        {prompt && <p className="approval-prompt">{prompt}</p>}
+        {cost && (
+          <FlexColumn gap={0.5} className="approval-cost">
+            <Text size="small">
+              {t("i18n-next18.chat.composer.mediaCost.estimatedCostLabel", {
+                amount: cost.label
+              })}
+            </Text>
+            {cost.breakdown && (
+              <Caption color="secondary">{cost.breakdown}</Caption>
+            )}
+            {cost.warnings?.map((line) => (
+              <Caption key={line} color="secondary">
+                {line}
+              </Caption>
+            ))}
+            <Caption color="secondary">
+              {t("i18n-next18.chat.composer.mediaCost.billingNote")}
+            </Caption>
+          </FlexColumn>
+        )}
         {code && (
           <CollapsibleSection
             compact

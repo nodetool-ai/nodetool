@@ -4,7 +4,7 @@ export const EDITIONS = {
     eyebrow: "NodeTool Studio · Desktop edition",
     primaryAction: "Download Studio",
     route: "/studio",
-    recommendation: "Recommended for real projects.",
+    recommendation: "Use Studio for paid work.",
   },
   cloud: {
     name: "NodeTool Cloud",

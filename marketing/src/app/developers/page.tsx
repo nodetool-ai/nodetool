@@ -274,7 +274,7 @@ export default function DevelopersPage() {
               priority={false}
               hasSound
               alt="Motion-graphics cut of an agent session that generates the art, music, and sound effects for the Kindle platformer"
-              caption="A 36-second motion-graphics cut. Turn the sound on to hear the music and effects. The sprites, backdrops, music, sound effects, and gameplay capture are the files from Kindle's build. The session is sped up."
+              caption="A 48-second motion-graphics cut. Turn the sound on to hear the music and effects. The sprites, backdrops, music, sound effects, and gameplay capture are the files from Kindle's build. The session is sped up."
             />
           </div>
         </div>

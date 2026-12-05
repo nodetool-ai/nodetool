@@ -137,7 +137,7 @@ export function useTimelineExternalSync(sequenceId: string | null): void {
             base,
             draft,
             serverDoc,
-            notice.ops as DocumentOp[] | undefined
+            notice.ops
           );
 
           // No history entry: merged external work never enters the undo

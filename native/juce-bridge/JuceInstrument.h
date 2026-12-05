@@ -59,6 +59,8 @@ public:
     void process(std::span<float> stereo, const audio::BlockContext&) noexcept override;
     void reset() noexcept override;
     bool hasPendingOutput(int) const noexcept override;
+    // Blocks that delivered All Sound Off to the processor. Tests read it from the render thread.
+    [[nodiscard]] std::size_t soundOffBlocks() const noexcept { return soundOffBlocks_; }
     int latencySamples() const noexcept override;
     // Normalized JUCE parameter values. False means invalid input or full queue.
     [[nodiscard]] bool enqueueParameter(int index, float normalized) noexcept override;
@@ -91,6 +93,7 @@ private:
     double tailSeconds_ = 0;
     float gain_ = 1;
     bool discontinuous_ = true;
+    std::size_t soundOffBlocks_ = 0;
     bool sounded_ = false;
     bool prepared_ = false;
 };

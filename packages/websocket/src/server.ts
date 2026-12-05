@@ -276,6 +276,7 @@ import appRunsRoutes from "./routes/app-runs.js";
 import runSpansRoutes from "./routes/run-spans.js";
 import publicAppRoutes from "./routes/public-apps.js";
 import publicSharedWorkflowRoutes from "./routes/public-shared-workflows.js";
+import publicSharedStoryboardRoutes from "./routes/public-shared-storyboards.js";
 import { appDeploymentsEnabled } from "./lib/app-deployment-service.js";
 import accountRoutes from "./routes/account.js";
 import jsScriptsRoutes from "./routes/js-scripts.js";
@@ -490,8 +491,7 @@ export function createServerTeardownCoordinator(
       } catch (err) {
         closing = Promise.reject(err);
       }
-      let tracked!: Promise<void>;
-      tracked = closing.then(
+      const tracked: Promise<void> = closing.then(
         () => {
           parentDbClosed = true;
           if (activeParentDbClosePromise === tracked) {
@@ -522,8 +522,7 @@ export function createServerTeardownCoordinator(
       } catch (err) {
         stopping = Promise.reject(err);
       }
-      let tracked!: Promise<void>;
-      tracked = stopping.then(
+      const tracked: Promise<void> = stopping.then(
         () => {
           indexerStopped = true;
           if (activeIndexerStopPromise === tracked) {
@@ -1796,10 +1795,11 @@ async function initializeDatabaseAndServices(
   const indexerMode = sqliteIsTransient ? "off" : searchIndexerMode();
   if (indexerMode === "child") {
     assertWriterLockHealthy("before forking search indexer");
-    searchIndexer = superviseSearchIndexer({
-      ...(resolvedSqliteDbPath ? { dbPath: resolvedSqliteDbPath } : {}),
-      canStart: canStartSearchIndexer
-    });
+    searchIndexer = superviseSearchIndexer(
+      resolvedSqliteDbPath
+        ? { dbPath: resolvedSqliteDbPath, canStart: canStartSearchIndexer }
+        : { canStart: canStartSearchIndexer }
+    );
   }
   installLibraryQueryEmbedder(searchIndexer);
   if (indexerMode === "off") {
@@ -3234,6 +3234,9 @@ await app.register(runSpansRoutes);
   await app.register(applicationsRoutes, routeOpts);
 await app.register(publicAppRoutes, { appSessionSigningKey });
 await app.register(publicSharedWorkflowRoutes);
+await app.register(publicSharedStoryboardRoutes, {
+  packageAssetsRoots: apiOptions.packageAssetsRoots
+});
 await app.register(jsScriptsRoutes, routeOpts);
 await app.register(timelineAnimationRoutes, routeOpts);
 await app.register(timelineAudioBakeRoutes, routeOpts);

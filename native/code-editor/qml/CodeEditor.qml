@@ -30,6 +30,9 @@ Rectangle {
     property real fixedGutterWidth: 0
     property real textInset: Ui.Metrics.md
     property real textPadding: Ui.Metrics.sm
+    // When true, Undo/Redo commit the draft and emit undoRequested/redoRequested
+    // instead of using the TextEdit's own stack, so a host can own one history.
+    property bool externalHistory: false
 
     property string _syncedValue: ""
     property real _measuredTextWidth: 0
@@ -57,6 +60,8 @@ Rectangle {
     signal editCanceled()
     signal saveRequested()
     signal cancelRequested()
+    signal undoRequested()
+    signal redoRequested()
 
     implicitWidth: Ui.Metrics.panelWidth
     implicitHeight: Ui.Metrics.touch * 6
@@ -333,6 +338,17 @@ Rectangle {
                     return
                 }
                 if (event.accepted) {
+                    return
+                }
+                if (root.externalHistory && (event.matches(StandardKey.Undo) || event.matches(StandardKey.Redo))) {
+                    const redo = event.matches(StandardKey.Redo)
+                    root.commit()
+                    if (redo) {
+                        root.redoRequested()
+                    } else {
+                        root.undoRequested()
+                    }
+                    event.accepted = true
                     return
                 }
                 if (event.key === Qt.Key_Escape && (editor.editing || root.dirty)) {

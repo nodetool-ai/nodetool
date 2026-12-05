@@ -205,6 +205,18 @@ Item {
 
                 Keys.priority: Keys.BeforeItem
                 Keys.onPressed: event => {
+                    // TextEdit claims Undo/Redo through ShortcutOverride, so the editor-level
+                    // Shortcut never fires. Route both to the document history instead.
+                    if (event.matches(StandardKey.Undo)) {
+                        if (root.controller.canUndo) root.controller.undo()
+                        event.accepted = true
+                        return
+                    }
+                    if (event.matches(StandardKey.Redo)) {
+                        if (root.controller.canRedo) root.controller.redo()
+                        event.accepted = true
+                        return
+                    }
                     if (event.key === Qt.Key_Up && helper.isOnFirstVisualLine() && root.blockRow > 0) {
                         root.focusBlockRequested(root.blockRow - 1, true)
                         event.accepted = true

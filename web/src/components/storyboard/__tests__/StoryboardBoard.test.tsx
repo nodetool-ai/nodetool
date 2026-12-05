@@ -70,7 +70,7 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
     activeShotId: activeShot,
     timelineId: mockTimelineId
   }),
-  useStoryboardStore: <T,>(
+  useStoryboardStore: Object.assign(<T,>(
     selector: (s: {
       // The toolbar's render estimates read the board's two models straight
       // off the store, so the mocked state carries the slice they select.
@@ -110,6 +110,11 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
       setSetup: mockSetSetup,
       setStylePreset: mockSetStylePreset
     }),
+    {
+      // A batch render reads each shot as its turn comes.
+      getState: () => ({ getBoard: () => ({ shots: mockShots }) })
+    }
+  ),
   useStoryboardCanUndo: () => false,
   useStoryboardCanRedo: () => false
 }));

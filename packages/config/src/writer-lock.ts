@@ -7,7 +7,7 @@
  * child process blocked on its stdin pipe, any crash or `SIGKILL` of the
  * parent immediately closes the pipe and lets the OS release the lock.
  */
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from "node:child_process";
 import {
   existsSync,
   lstatSync,
@@ -18,6 +18,8 @@ import {
 } from "node:fs";
 import { mkdir, realpath } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { z } from "zod";
+import { isErrnoCode, isNonNullObject, isString, isThenable } from "./predicates.js";
 import {
   ALLOWED_LOCK_FILE_NAMES,
   RESERVED_DB_CONTROL_FILES,
@@ -58,11 +60,6 @@ function resolveAllowedLockFileName(lockFileName?: string): string {
     );
   }
   return resolved;
-}
-
-function isErrnoCode(err: unknown, ...codes: string[]): boolean {
-  const code = (err as NodeJS.ErrnoException | null)?.code;
-  return typeof code === "string" && codes.includes(code);
 }
 
 function sameFileInode(a: Stats, b: Stats): boolean {
@@ -167,46 +164,55 @@ export interface WriterLockMetadata {
   readonly acquiredAt?: string;
 }
 
+/** {@link WriterLockMetadata} while it is being assembled field by field. */
+type WriterLockMetadataDraft = { -readonly [K in keyof WriterLockMetadata]: WriterLockMetadata[K] };
+
+/** A holder text field: kept trimmed when it carries content, dropped otherwise. */
+const WriterLockHolderText = z.string().trim().min(1).optional().catch(undefined);
+
+/**
+ * The holder record a lock file carries. Each field is judged on its own: an
+ * invalid field is dropped, and the rest of the record still counts.
+ */
+const WriterLockHolderRecord = z.object({
+  pid: z
+    .number()
+    .refine((pid) => Number.isInteger(pid) && pid > 0)
+    .optional()
+    .catch(undefined),
+  instanceId: WriterLockHolderText,
+  appName: WriterLockHolderText,
+  acquiredAt: WriterLockHolderText
+});
+
+function decodeJson(text: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export function parseWriterLockHolder(
   raw?: string | null
 ): WriterLockMetadata | undefined {
   if (!raw) return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  try {
-    const decoded: unknown = JSON.parse(trimmed);
-    if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded)) {
-      return undefined;
-    }
-    const obj = decoded as Record<string, unknown>;
-    const pid =
-      typeof obj["pid"] === "number" && Number.isInteger(obj["pid"]) && obj["pid"] > 0
-        ? obj["pid"]
-        : undefined;
-    const instanceId =
-      typeof obj["instanceId"] === "string" && obj["instanceId"].trim().length > 0
-        ? obj["instanceId"].trim()
-        : undefined;
-    const appName =
-      typeof obj["appName"] === "string" && obj["appName"].trim().length > 0
-        ? obj["appName"].trim()
-        : undefined;
-    const acquiredAt =
-      typeof obj["acquiredAt"] === "string" && obj["acquiredAt"].trim().length > 0
-        ? obj["acquiredAt"].trim()
-        : undefined;
-    if (pid === undefined && instanceId === undefined && appName === undefined && acquiredAt === undefined) {
-      return undefined;
-    }
-    return {
-      ...(pid !== undefined ? { pid } : {}),
-      ...(instanceId !== undefined ? { instanceId } : {}),
-      ...(appName !== undefined ? { appName } : {}),
-      ...(acquiredAt !== undefined ? { acquiredAt } : {})
-    };
-  } catch {
+  const decoded = decodeJson(trimmed);
+  if (!decoded.ok) return undefined;
+  const parsed = WriterLockHolderRecord.safeParse(decoded.value);
+  if (!parsed.success) return undefined;
+  const { pid, instanceId, appName, acquiredAt } = parsed.data;
+  if (pid === undefined && instanceId === undefined && appName === undefined && acquiredAt === undefined) {
     return undefined;
   }
+  const holder: WriterLockMetadataDraft = {};
+  if (pid !== undefined) holder.pid = pid;
+  if (instanceId !== undefined) holder.instanceId = instanceId;
+  if (appName !== undefined) holder.appName = appName;
+  if (acquiredAt !== undefined) holder.acquiredAt = acquiredAt;
+  return holder;
 }
 
 export function readWriterLockHolder(lockPath: string): WriterLockMetadata | undefined {
@@ -237,7 +243,7 @@ export class WriterLockBusyError extends Error {
     const resolvedHolder =
       holder === null
         ? undefined
-        : typeof holder === "string"
+        : isString(holder)
           ? parseWriterLockHolder(holder)
           : (holder ?? readWriterLockHolder(lockPath));
     super(formatWriterLockBusyMessage(resolvedHolder));
@@ -1451,16 +1457,29 @@ type AttemptResult =
   | { status: "busy"; holder?: string }
   | { status: "unavailable"; error: Error };
 
+/** One of a helper child's stdio pipes. */
+type ChildStdio = ChildProcess["stdin"] | ChildProcess["stdout"];
+
+/** A stdio pipe backed by a socket, which can stop pinning the event loop. */
+function canUnref(stream: ChildStdio): stream is NonNullable<ChildStdio> & { unref(): void } {
+  return stream !== null && "unref" in stream && typeof stream.unref === "function";
+}
+
+/** A stdio pipe backed by a socket, which can pin the event loop again. */
+function canRef(stream: ChildStdio): stream is NonNullable<ChildStdio> & { ref(): void } {
+  return stream !== null && "ref" in stream && typeof stream.ref === "function";
+}
+
 function unrefChildStreams(child: ChildProcess): void {
-  (child.stdin as { unref?: () => void } | null)?.unref?.();
-  (child.stdout as { unref?: () => void } | null)?.unref?.();
-  (child.stderr as { unref?: () => void } | null)?.unref?.();
+  for (const stream of [child.stdin, child.stdout, child.stderr]) {
+    if (canUnref(stream)) stream.unref();
+  }
 }
 
 function refChildStreams(child: ChildProcess): void {
-  (child.stdin as { ref?: () => void } | null)?.ref?.();
-  (child.stdout as { ref?: () => void } | null)?.ref?.();
-  (child.stderr as { ref?: () => void } | null)?.ref?.();
+  for (const stream of [child.stdin, child.stdout, child.stderr]) {
+    if (canRef(stream)) stream.ref();
+  }
 }
 
 function attemptHelper(spec: SpawnSpec): Promise<AttemptResult> {
@@ -1472,11 +1491,10 @@ function attemptHelper(spec: SpawnSpec): Promise<AttemptResult> {
       resolveAttempt(result);
     };
 
-    const child = spawn(spec.command, spec.args, {
-      stdio: ["pipe", "pipe", "pipe"],
-      ...(spec.env !== undefined ? { env: spec.env } : {}),
-      ...(spec.detached !== undefined ? { detached: spec.detached } : {})
-    });
+    const spawnOptions: SpawnOptions = { stdio: ["pipe", "pipe", "pipe"] };
+    if (spec.env !== undefined) spawnOptions.env = spec.env;
+    if (spec.detached !== undefined) spawnOptions.detached = spec.detached;
+    const child = spawn(spec.command, spec.args, spawnOptions);
 
     let stdout = "";
     let stderr = "";
@@ -1534,16 +1552,23 @@ function attemptHelper(spec: SpawnSpec): Promise<AttemptResult> {
   });
 }
 
+/** Lock metadata and the line written to the helper for it. */
+interface SerializedLockMetadata {
+  serialized: string;
+  metadata: WriterLockMetadata;
+}
+
 function buildLockMetadata(
   instanceId?: string,
   appName?: string
-): { serialized: string; metadata: WriterLockMetadata } {
-  const metadata: WriterLockMetadata = {
+): SerializedLockMetadata {
+  // Assigned in field order, so the serialized line keeps its key order.
+  const metadata: WriterLockMetadataDraft = {
     pid: process.pid,
-    instanceId: instanceId ?? "",
-    ...(appName ? { appName } : {}),
-    acquiredAt: new Date().toISOString()
+    instanceId: instanceId ?? ""
   };
+  if (appName) metadata.appName = appName;
+  metadata.acquiredAt = new Date().toISOString();
   return {
     serialized: `${JSON.stringify(metadata)}\n`,
     metadata
@@ -1583,11 +1608,11 @@ async function releaseChild(
           cleanup();
           resolveExit();
         };
-        const fail = (err: unknown) => {
+        const fail = (cause: unknown) => {
           if (done) return;
           done = true;
           cleanup();
-          rejectExit(err instanceof Error ? err : new Error(String(err)));
+          rejectExit(cause instanceof Error ? cause : new Error(String(cause)));
         };
         const sendKill = (signal: NodeJS.Signals): boolean => {
           if (child.exitCode !== null || child.signalCode !== null) {
@@ -1680,13 +1705,13 @@ function normalizeTryAcquireOptions(
   instanceIdOrOptions?: string | TryAcquireWriterLockOptions,
   onLost?: (reason: string, control?: WriterLockLossControl) => void | Promise<void>
 ): TryAcquireWriterLockOptions {
-  if (typeof instanceIdOrOptions === "object" && instanceIdOrOptions !== null) {
+  if (isNonNullObject(instanceIdOrOptions)) {
     return instanceIdOrOptions;
   }
-  return {
-    ...(instanceIdOrOptions !== undefined ? { instanceId: instanceIdOrOptions } : {}),
-    ...(onLost !== undefined ? { onLost } : {})
-  };
+  const options: TryAcquireWriterLockOptions = {};
+  if (instanceIdOrOptions !== undefined) options.instanceId = instanceIdOrOptions;
+  if (onLost !== undefined) options.onLost = onLost;
+  return options;
 }
 
 /**
@@ -1763,8 +1788,7 @@ export async function tryAcquireWriterLockDetailed(
         }
         // Clear cached `releasePromise` on rejection so retries re-enter
         // `releaseChild()` and await confirmed child exit (`A1R6-5`).
-        let pending!: Promise<void>;
-        pending = releaseChild(child, lockPath, metadata, {
+        const pending: Promise<void> = releaseChild(child, lockPath, metadata, {
           forceKill: forceKill || forceKillOnRelease
         }).catch((err) => {
           if (releasePromise === pending) {
@@ -1822,7 +1846,7 @@ export async function tryAcquireWriterLockDetailed(
         if (
           onLostResult !== undefined &&
           onLostResult !== null &&
-          typeof (onLostResult as PromiseLike<unknown>).then === "function"
+          isThenable(onLostResult)
         ) {
           void Promise.resolve(onLostResult).then(
             () => {
@@ -1926,7 +1950,7 @@ export async function tryAcquireWriterLockDetailed(
           try {
             process.kill(child.pid, 0);
           } catch (err) {
-            if ((err as NodeJS.ErrnoException).code === "ESRCH") {
+            if (isErrnoCode(err, "ESRCH")) {
               handleUnexpectedExit(null, null);
               return false;
             }

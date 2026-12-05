@@ -148,7 +148,7 @@ private slots:
     }
     void cleanup() {
         for (const auto* dialog : {"exportFrameDialog", "exportFrameReasonDialog", "frameHoldInsertDialog",
-                                   "frameHoldOptionsDialog", "frameHoldReasonDialog", "generateDialog"}) {
+                                   "frameHoldOptionsDialog", "frameHoldReasonDialog"}) {
             if (shown(dialog)) { QMetaObject::invokeMethod(object(dialog), "close"); }
         }
         QCoreApplication::processEvents();
@@ -381,12 +381,10 @@ private slots:
         shoot("export-frame-library-saved");
         QTRY_VERIFY(object("exportFrameUseReference")->property("enabled").toBool());
         clickObject("exportFrameUseReference");
-        QTRY_VERIFY(shown("generateDialog"));
+        QTRY_VERIFY(shown("generateForm"));
         QVERIFY(!shown("exportFrameDialog"));
         QVERIFY(object("generateButton")->parent()->property("referenceIds").toStringList().contains(asset.value("id").toString()));
         shoot("generate-with-reference");
-        QMetaObject::invokeMethod(object("generateDialog"), "close");
-        QTRY_VERIFY(!shown("generateDialog"));
         object("generateButton")->parent()->setProperty("referenceIds", QStringList{});
 
         // The start frame: one undo entry, a selected image clip at the end, nothing else moved.

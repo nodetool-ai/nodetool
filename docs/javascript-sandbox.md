@@ -352,6 +352,11 @@ one the host granted.
   `open_node_stream` refuse a type the server drops in production or on the
   cloud profile (`isBuiltinNodeAdmitted` in `@nodetool-ai/node-sdk`), so guest
   code cannot reach a host-filesystem node the graph editor does not offer.
+  They and `run_node` also refuse a call that sets `allow_host_filesystem` or
+  `allow_local_network` (`hostAccessRefusal` in
+  `packages/agents/src/capabilities/flow.ts`), so guest code cannot widen a
+  Code node's sandbox past what its own action gets. A standing approval for
+  `invoke_node` or `open_node_stream` covers one node type, not every type.
 - **Host modules load no external resources.** `sandbox-fabric` refuses image
   sources that are not inline raster `data:` URIs and SVG that references
   anything outside itself, because Fabric's Node build would otherwise read

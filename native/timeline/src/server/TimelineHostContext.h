@@ -59,7 +59,7 @@ public:
     const std::shared_ptr<TimelineHost>& host() const noexcept { return m_host; }
 
 private:
-    // Shared with controllers (AutosaveController, MediaHost, ProviderSettings) bound to this engine.
+    // Shared with controllers (AutosaveController, MediaHost, TimelineProviderSource) bound to this engine.
     std::shared_ptr<TimelineHost> m_host;
 };
 

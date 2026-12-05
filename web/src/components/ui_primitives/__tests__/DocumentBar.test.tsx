@@ -62,6 +62,25 @@ describe("DocumentBar", () => {
     expect(screen.getAllByRole("separator")).toHaveLength(1);
   });
 
+  it("gives only a titled identity its own row on a narrow bar", () => {
+    const { container, rerender } = renderWithTheme(
+      <DocumentBar title="Konzept B" showTitle={false} status={<span>Saved</span>} />
+    );
+    // A status alone stays inline beside the slots instead of a stray row.
+    expect(container.querySelector(".document-bar-identity")).not.toHaveClass(
+      "document-bar-identity--titled"
+    );
+
+    rerender(
+      <ThemeProvider theme={mockTheme}>
+        <DocumentBar title="Konzept B" status={<span>Saved</span>} />
+      </ThemeProvider>
+    );
+    expect(container.querySelector(".document-bar-identity")).toHaveClass(
+      "document-bar-identity--titled"
+    );
+  });
+
   it("keeps a fixed title when there is no rename handler", async () => {
     const user = userEvent.setup();
     renderWithTheme(<DocumentBar title="Read only doc" />);
@@ -81,6 +100,22 @@ describe("SaveStatus", () => {
   ] as const)("reads %s as %s", (state, label) => {
     renderWithTheme(<SaveStatus state={state} />);
     expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  // Study 26: the label's width changed on every save, so the controls after
+  // it moved under the pointer. Every steady label reserves its width.
+  it("reserves the width of every steady label without repeating the text", () => {
+    const { container } = renderWithTheme(<SaveStatus state="saved" />);
+    const placeholders = Array.from(
+      container.querySelectorAll("[data-save-placeholder]")
+    );
+    expect(placeholders.map((el) => el.getAttribute("data-label"))).toEqual([
+      "Unsaved changes",
+      "Saving…",
+      "Saved"
+    ]);
+    expect(placeholders.every((el) => el.getAttribute("aria-hidden") === "true")).toBe(true);
+    expect(screen.getAllByText("Saved")).toHaveLength(1);
   });
 
   it("offers Retry when a save failed", async () => {

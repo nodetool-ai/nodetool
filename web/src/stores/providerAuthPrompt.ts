@@ -27,9 +27,8 @@ export const promptForProviderAuth = (
   if (detail.provider && openProviderSignIn(detail.provider)) {
     return;
   }
-  const provider = detail.provider ?? "the provider";
   const onboarding: Parameters<typeof openProviderOnboarding>[0] = {
-    reason: `The run stopped because ${provider} rejected the credentials. Reconnect it to continue.`
+    authFailure: detail.provider ? { provider: detail.provider } : {}
   };
   if (detail.secret_key) {
     onboarding.highlightSecretKey = detail.secret_key;

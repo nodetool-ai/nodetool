@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
@@ -978,6 +978,68 @@ it("keeps suggestions that land after the step is left", async () => {
   ).toBeInTheDocument();
 });
 
+it("shows a Find failure that lands after the step is left", async () => {
+  let failFind: (cause: Error) => void = () => undefined;
+  rpcRequest.mockReturnValueOnce(
+    new Promise((_resolve, reject) => {
+      failFind = reject;
+    })
+  );
+  const user = userEvent.setup();
+  const { unmount } = renderStep();
+  await user.click(screen.getByRole("button", { name: "Find references" }));
+  unmount();
+  failFind(new Error("The model is unavailable."));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  renderStep();
+
+  expect(
+    await screen.findByText("Could not find references")
+  ).toBeInTheDocument();
+  expect(screen.getByText("The model is unavailable.")).toBeInTheDocument();
+});
+
+// A rewrite while Find runs replaces the screenplay. The late answer names
+// what the old one held, so it must not become the new suggestions.
+it("drops a Find answer for a screenplay rewritten while it ran", async () => {
+  let finishFind: (value: unknown) => void = () => undefined;
+  rpcRequest.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishFind = resolve;
+    })
+  );
+  const user = userEvent.setup();
+  renderStep();
+  await user.click(screen.getByRole("button", { name: "Find references" }));
+  act(() => {
+    useStoryboardStore.getState().updateShot(BOARD_ID, "shot-1", {
+      action: "A storm takes the pier"
+    });
+  });
+  await act(async () => {
+    finishFind({
+      data: {
+        entities: [
+          {
+            name: "The Lantern",
+            kind: "prop",
+            descriptor: "A dented brass railway lantern with amber glass",
+            reference_prompt: "A dented brass railway lantern"
+          }
+        ]
+      }
+    });
+  });
+
+  expect(
+    await screen.findByText(/The screenplay changed while entities were/)
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText("A dented brass railway lantern with amber glass")
+  ).toBeNull();
+});
+
 // Continue and Back remount the step while Find is still running. The step
 // must still show the call as running, so it is not bought a second time, and
 // its Cancel must still stop it.
@@ -1039,9 +1101,12 @@ it("retakes an entity's picture and keeps the entity it is cast as", async () =>
   const user = userEvent.setup();
   renderStep();
 
-  await user.click(
-    await screen.findByRole("button", { name: "New picture of Mara" })
-  );
+  const retake = await screen.findByRole("button", {
+    name: "New picture of Mara"
+  });
+  // The action says what it does on screen, not only in a tooltip.
+  expect(retake).toHaveTextContent("New picture");
+  await user.click(retake);
   expect(
     screen.getByRole("dialog", { name: "Retake Mara from mara" })
   ).toBeInTheDocument();

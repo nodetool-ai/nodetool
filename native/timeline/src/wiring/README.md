@@ -127,15 +127,15 @@ is discovered automatically. Other QML needs `nt_qml_files(...)`.
   Opacity and Volume set aside, so the clip's own fields can stay at their identity and every
   renderer draws the bypass unchanged. Native code reads them from the raw document (`TimelineModel::markersJson`,
   `clipData`) and writes them with `applyEdit`, one call per user action.
-- Workspaces: `DockLayout.js` has two lists. `workspaces` is the port of the web editor's
-  list, and `dock-conformance.mjs` compares it. `nativeWorkspaces` holds Color and Audio,
-  whose layouts come from `applyNativePreset`. Add a native-only preset there, and never to
-  `workspaces`. Each preset names the panels it is for, so a new panel with the id `color` or
-  `scopes` (Color), or `audio` (Audio), appears in place when it registers with
-  `registerPanel`. No workspace needs editing. `nativeNeighbours` names the tab a native panel
-  takes its place beside when a layout first meets it, and after a preset. A saved layout that
-  already places the panel keeps it where it is. A preset's hidden list applies only to
-  that preset, through `presetFromWorkspace`. `nativeHidden` lists a native panel that a ported
+- Workspaces: `src/dock/TimelineDockPolicy.cpp` holds the timeline's policy for the shared
+  dock in `native/dock`. `webWorkspaceNames()` is the port of the web editor's list, and
+  `dock-conformance.mjs` compares it. Color, Audio and Music are native-only presets. Add a
+  native-only preset after them, and never to the web list. Each preset names the panels it is
+  for, so a new panel with the id `color` or `scopes` (Color), or `audio` (Audio), appears in
+  place when it registers. No workspace needs editing. `panelNeighbours` names the tab a native
+  panel takes its place beside when a layout first meets it, and after a preset. A saved layout
+  that already places the panel keeps it where it is. Leaving a preset drops the hidden entries
+  it owns (`leavePreset` in `native/dock`). `nativeHidden` lists a native panel that a ported
   preset would otherwise show, as Review does for `color`. `DockLayoutStore.workspaces` lists
   both, and `Alt+Shift+N` follows that order.
 - Licences: an algorithm ported from FilmCraft keeps its notice in

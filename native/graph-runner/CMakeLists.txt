@@ -53,6 +53,9 @@ include(FetchContent)
 # QuickJS-ng v0.18.0, pinned by commit. Always a static library, so a host
 # that enables BUILD_SHARED_LIBS still ships without a separate libqjs.
 set(BUILD_SHARED_LIBS OFF)
+# QuickJS-ng's option(BUILD_SHARED_LIBS) keeps that normal variable only
+# under CMP0077 NEW, and warns under the old policy.
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(QJS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(quickjs

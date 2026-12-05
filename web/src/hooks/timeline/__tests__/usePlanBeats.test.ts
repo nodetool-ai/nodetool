@@ -114,6 +114,20 @@ describe("planBeats (criterion 3)", () => {
     expect(store.getState().setup?.beats).toHaveLength(2);
   });
 
+  it("leaves a finished sequence in the editor", async () => {
+    const store = createTimelineStore();
+    store.getState().setSetup({ stage: "done", brief: "a paper boat" });
+    const beats = await planBeats({
+      brief: "a paper boat's last voyage",
+      format: AD_15,
+      request: async () => ({ data: screenplay })
+    });
+    applyBeatPlan(store, beats);
+
+    expect(store.getState().setup?.stage).toBe("done");
+    expect(store.getState().setup?.beats).toHaveLength(2);
+  });
+
   it("composes each beat's prompt the direct-clip way", async () => {
     const beats = await planBeats({
       brief: "a paper boat's last voyage",

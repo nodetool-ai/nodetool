@@ -302,7 +302,8 @@ export const PROVIDER_META: ProviderMeta[] = [
     fields: [
       { key: "AZURE_OPENAI_API_KEY", label: "API key", secret: true },
       { key: "AZURE_OPENAI_ENDPOINT", label: "Endpoint" },
-      { key: "AZURE_OPENAI_DEPLOYMENTS", label: "Deployments" }
+      { key: "AZURE_OPENAI_DEPLOYMENTS", label: "Deployments" },
+      { key: "AZURE_SPEECH_REGION", label: "Speech region (MAI-Voice)" }
     ]
   },
   {
@@ -502,6 +503,22 @@ export const PROVIDER_META: ProviderMeta[] = [
     mono: true
   },
   {
+    key: "DEEPGRAM_API_KEY",
+    providerId: PROVIDER_IDS.DEEPGRAM,
+    name: "Deepgram",
+    description: "Nova speech-to-text and Aura text-to-speech voices.",
+    section: "media",
+    docsUrl: "https://developers.deepgram.com/"
+  },
+  {
+    key: "ASSEMBLYAI_API_KEY",
+    providerId: PROVIDER_IDS.ASSEMBLYAI,
+    name: "AssemblyAI",
+    description: "Speech-to-text in 99 languages and text-to-speech voices.",
+    section: "media",
+    docsUrl: "https://www.assemblyai.com/docs"
+  },
+  {
     key: "COMFY_API_KEY",
     providerId: PROVIDER_IDS.COMFY_CLOUD,
     name: "Comfy Cloud",
@@ -574,6 +591,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "media",
     docsUrl: "https://kling.ai/document-api/api/get-started/authentication",
     aliases: ["可灵"]
+  },
+  {
+    key: "BFL_API_KEY",
+    providerId: PROVIDER_IDS.BFL,
+    name: "Black Forest Labs",
+    description: "FLUX 3 Video, FLUX 3.1 and FLUX 3 Image, FLUX.2, and FLUX.1 Kontext.",
+    section: "media",
+    docsUrl: "https://docs.bfl.ai/quick_start/get_started",
+    aliases: ["BFL", "FLUX"]
   },
   {
     key: "REVE_API_KEY",

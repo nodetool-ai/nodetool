@@ -8,7 +8,7 @@
  */
 
 import type { ProcessingContext } from "@nodetool-ai/runtime";
-import { Tool } from "@nodetool-ai/agents";
+import { Tool, hostAccessRefusal } from "@nodetool-ai/agents";
 import { missingPackDetailsOf } from "@nodetool-ai/protocol";
 import { isObjectLike } from "../lib/wire-values.js";
 
@@ -68,6 +68,8 @@ export class RunNodeTool extends Tool {
       isObjectLike(params["inputs"])
         ? (params["inputs"] as Record<string, unknown>)
         : {};
+    const hostAccess = hostAccessRefusal(nodeType, inputs);
+    if (hostAccess) return hostAccess;
     try {
       return await this.runNode(nodeType, inputs);
     } catch (error) {

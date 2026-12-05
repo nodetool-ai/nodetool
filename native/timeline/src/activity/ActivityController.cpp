@@ -1,4 +1,5 @@
 #include "ActivityController.h"
+#include "ActivityRows.h"
 #include "server/ServerSource.h"
 #include "server/SessionRpc.h"
 
@@ -9,19 +10,11 @@
 #include <QJsonDocument>
 #include <QSet>
 #include <algorithm>
-#include <cmath>
 #include <optional>
 #include <string_view>
 
 namespace {
-bool activeJob(const QString& status) { return status == "running" || status == "scheduled"; }
-QString reportedCost(std::optional<double> value, const QString& currency) {
-    if (!value.has_value() || !std::isfinite(*value) || *value < 0.0 || currency.isEmpty()) { return QStringLiteral("Not reported"); }
-    return QString::number(*value, 'g', 10) + QStringLiteral(" ") + currency;
-}
-QString reportedCost(const QJsonValue& value, const QString& currency) {
-    return reportedCost(value.isDouble() ? std::optional<double>(value.toDouble()) : std::nullopt, currency);
-}
+bool activeJob(const QString& status) { return nodetool::activity::cancellableJobStatus(status); }
 QByteArray compactObjectJson(const QJsonValue& value) {
     if (!value.isObject()) { return {}; }
     return QJsonDocument(value.toObject()).toJson(QJsonDocument::Compact);
@@ -29,54 +22,15 @@ QByteArray compactObjectJson(const QJsonValue& value) {
 std::string_view asView(const QByteArray& bytes) {
     return {bytes.constData(), static_cast<std::size_t>(bytes.size())};
 }
-QVariantMap jobRowFromTyped(const nodetool::rows::Job& job) {
-    const auto status = QString::fromStdString(job.status);
-    const auto name = job.name ? QString::fromStdString(*job.name) : QString{};
-    const auto workflowId = QString::fromStdString(job.workflow_id);
-    const auto finishedAt = job.finished_at ? QString::fromStdString(*job.finished_at) : QString{};
-    const auto startedAt = job.started_at ? QString::fromStdString(*job.started_at) : QString{};
-    return {
-        {QStringLiteral("id"), QString::fromStdString(job.id)},
-        {QStringLiteral("source"), QStringLiteral("Server job")},
-        {QStringLiteral("kind"), QStringLiteral("Workflow")},
-        {QStringLiteral("title"), name.isEmpty() ? workflowId : name},
-        {QStringLiteral("status"), status},
-        {QStringLiteral("detail"), job.error ? QString::fromStdString(*job.error) : QString{}},
-        {QStringLiteral("progress"), -1.0},
-        {QStringLiteral("cost"), reportedCost(job.cost, QStringLiteral("(currency not reported)"))},
-        {QStringLiteral("cancellable"), activeJob(status)},
-        {QStringLiteral("updatedAt"), finishedAt.isEmpty() ? startedAt : finishedAt}
-    };
-}
-QVariantMap proxyRowFromTyped(const nodetool::rows::Asset& asset) {
-    const auto status = asset.proxy_status
-        ? QString::fromUtf8(nodetool::protocol::assets::toJsonString(*asset.proxy_status))
-        : QString{};
-    return {
-        {QStringLiteral("id"), QString::fromStdString(asset.id)},
-        {QStringLiteral("source"), QStringLiteral("Proxy")},
-        {QStringLiteral("kind"), QStringLiteral("Video proxy")},
-        {QStringLiteral("title"), QString::fromStdString(asset.name)},
-        {QStringLiteral("status"), status},
-        {QStringLiteral("detail"), QStringLiteral("Server asset proxy status. Cancellation and progress are not reported by this source.")},
-        {QStringLiteral("progress"), -1.0},
-        {QStringLiteral("cost"), QStringLiteral("Not reported")},
-        {QStringLiteral("cancellable"), false},
-        {QStringLiteral("updatedAt"), asset.updated_at ? QString::fromStdString(*asset.updated_at) : QString{}}
-    };
-}
 struct Page { QString procedure; QJsonObject input; bool generation = false; };
 struct Result { QVariantList rows; QString jobCursor, generationCursor, error; bool jobsFetched = false, generationsFetched = false, proxiesFetched = false; };
 }
-ActivityController::ActivityController(QObject* parent) : QObject(parent) {
+ActivityController::ActivityController(QObject* parent) : ActivitySource(parent) {
     m_poll.setInterval(5000);
     connect(&m_poll, &QTimer::timeout, this, &ActivityController::refresh);
 }
-void ActivityController::setActive(bool value) {
-    if (m_active == value) { return; }
-    m_active = value;
+void ActivityController::activeUpdated(bool value) {
     if (value) { m_poll.start(); refresh(); } else { m_poll.stop(); }
-    emit activeChanged();
 }
 ActivityController::~ActivityController() { if (m_worker) { m_worker->requestInterruption(); m_worker->wait(); } }
 QString ActivityController::projectId() const { return m_timeline ? m_timeline->timeline().document().projectIdOr() : QString{}; }
@@ -97,39 +51,12 @@ void ActivityController::reset() {
     if (!m_explicitTarget) { m_target = nt::server::serverSaveTarget(); }
     m_rows.clear(); m_jobCursor.clear(); m_generationCursor.clear(); m_jobHeadCursor.clear(); m_generationHeadCursor.clear(); m_error.clear(); m_lastUpdated.clear(); m_stale = true;
     emit changed();
-    if (m_active) { QTimer::singleShot(0, this, &ActivityController::refresh); }
+    if (active()) { QTimer::singleShot(0, this, &ActivityController::refresh); }
 }
 QVariantList ActivityController::rows() const {
     auto result = m_rows;
     for (auto& value : result) { auto row = value.toMap(); if (m_stale || row.value("stale").toBool() || busy()) { row.insert("cancellable", false); } row.insert("stale", m_stale || row.value("stale").toBool()); value = row; }
     return result;
-}
-QVariantMap ActivityController::jobRow(const QJsonObject& value) {
-    const QByteArray encoded = QJsonDocument(value).toJson(QJsonDocument::Compact);
-    if (const auto decoded = nodetool::rows::decodeJob(asView(encoded))) {
-        return jobRowFromTyped(decoded.value());
-    }
-    return jobRowFromTyped(nodetool::rows::Job{});
-}
-QVariantMap ActivityController::generationRow(const QJsonObject& value) {
-    const auto status = value.value("status").toString();
-    QStringList detail;
-    for (const auto& field : {"submission_status", "provider_status", "output_status", "attachment_status", "submission_error", "provider_error", "output_error", "attachment_error"}) {
-        const auto state = value.value(field).toString(); if (!state.isEmpty()) { detail.append(QString::fromLatin1(field).replace('_', ' ') + ": " + state); }
-    }
-    if (value.value("cancellation_requested").toBool()) { detail.append("Cancellation requested"); }
-    if (!value.value("generation_error").toString().isEmpty()) { detail.append(value.value("generation_error").toString()); }
-    auto cost = reportedCost(value.value("cost"), value.value("currency").toString());
-    if (cost != "Not reported" && !value.value("price_source").toString().isEmpty()) { cost += " (" + value.value("price_source").toString() + ")"; }
-    if (value.value("quantity").isDouble() && !value.value("billing_unit").toString().isEmpty()) {
-        cost += " · " + QString::number(value.value("quantity").toDouble(), 'g', 10) + " " + value.value("billing_unit").toString();
-    }
-    const bool active = value.value("can_cancel").toBool();
-    return {{"id", value.value("generation_id").toString()}, {"source", "Generation"}, {"kind", value.value("capability").toString()},
-        {"title", value.value("provider").toString() + " / " + value.value("model").toString()}, {"status", status},
-        {"detail", detail.join("\n")}, {"progress", -1.0}, {"cost", cost},
-        {"cancellable", active && !value.value("cancellation_requested").toBool()},
-        {"updatedAt", value.value("completed_at").toString().isEmpty() ? value.value("started_at").toString() : value.value("completed_at").toString()}};
 }
 void ActivityController::refresh() { request(false); }
 void ActivityController::loadMore() { if (hasMore()) { request(true); } }
@@ -177,7 +104,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
                 for (const auto& job : decoded.value().jobs) {
                     const auto jobProject = job.project_id ? QString::fromStdString(*job.project_id) : QString{};
                     if (!project.isEmpty() && jobProject != project) { continue; }
-                    if (!job.id.empty()) { result.rows.append(jobRowFromTyped(job)); }
+                    if (!job.id.empty()) { result.rows.append(nodetool::activity::jobRow(job)); }
                 }
                 result.jobsFetched = true;
                 result.jobCursor = decoded.value().next_start_key ? QString::fromStdString(*decoded.value().next_start_key) : QString{};
@@ -190,7 +117,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
                 if (!value.isObject()) { result.error += "Invalid activity record"; continue; }
                 const auto item = value.toObject();
                 if (!project.isEmpty() && item.value("project_id").toString() != project) { continue; }
-                const auto row = generationRow(item);
+                const auto row = nodetool::activity::generationRow(item);
                 if (!row.value("id").toString().isEmpty()) { result.rows.append(row); }
             }
             result.generationsFetched = true;
@@ -215,7 +142,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
                 if (source == "Generation") {
                     const auto item = response.data.toObject();
                     if (!project.isEmpty() && item.value("project_id").toString() != project) { continue; }
-                    result.rows.append(generationRow(item));
+                    result.rows.append(nodetool::activity::generationRow(item));
                 } else {
                     const QByteArray payload = compactObjectJson(response.data);
                     if (const auto decoded = payload.isEmpty()
@@ -224,7 +151,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
                         const auto& job = decoded.value();
                         const auto jobProject = job.project_id ? QString::fromStdString(*job.project_id) : QString{};
                         if (!project.isEmpty() && jobProject != project) { continue; }
-                        result.rows.append(jobRowFromTyped(job));
+                        result.rows.append(nodetool::activity::jobRow(job));
                     }
                 }
             }
@@ -250,7 +177,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
                             asset.id.empty()) { continue; }
                         const auto assetProject = asset.project_id ? QString::fromStdString(*asset.project_id) : QString{};
                         if (!project.isEmpty() && assetProject != project) { continue; }
-                        result.rows.append(proxyRowFromTyped(asset));
+                        result.rows.append(nodetool::activity::proxyRow(asset));
                     }
                 }
             }

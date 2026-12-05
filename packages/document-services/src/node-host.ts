@@ -8,6 +8,7 @@
 
 import { link, open, readlink, rmdir } from "node:fs/promises";
 import { Secret, clearSecretCache } from "@nodetool-ai/models";
+import { isCallable } from "@nodetool-ai/protocol";
 import type { FolderLockOps, SaveHost } from "./save.js";
 import type { SettingsHost } from "./settings-module.js";
 
@@ -27,17 +28,22 @@ export function createNodeFolderLockOps(): FolderLockOps {
  * Wrap `target` with fallback properties from `defaults` while preserving
  * `target`'s prototype chain, live getters, private fields, and `this` binding.
  */
-function withDefaultProps<T extends object, D extends Record<string, unknown>>(
+function withDefaultProps<T extends object, D extends object>(
   target: T,
   defaults: D
 ): T & D {
+  // SAFETY: the `get` trap answers every own key of `defaults` from `defaults`
+  // whenever `target` leaves it undefined, so reads through the proxy see `T & D`.
   return new Proxy(target as T & D, {
     get(obj, prop) {
-      const value = Reflect.get(obj, prop, obj);
+      // SAFETY: a `get` trap receives every key read through the proxy. A key
+      // `obj` lacks reads as `undefined`, exactly as it does on `obj` itself.
+      const value = obj[prop as keyof (T & D)];
       if (value !== undefined) {
-        return typeof value === "function" ? value.bind(obj) : value;
+        return isCallable(value) ? value.bind(obj) : value;
       }
       if (Object.prototype.hasOwnProperty.call(defaults, prop)) {
+        // SAFETY: the check above proves `prop` is an own key of `defaults`.
         return defaults[prop as keyof D];
       }
       return undefined;
@@ -53,6 +59,7 @@ function withDefaultProps<T extends object, D extends Record<string, unknown>>(
       if (own) return own;
       if (Object.prototype.hasOwnProperty.call(defaults, prop)) {
         return {
+          // SAFETY: the enclosing check proves `prop` is an own key of `defaults`.
           value: defaults[prop as keyof D],
           writable: true,
           enumerable: true,

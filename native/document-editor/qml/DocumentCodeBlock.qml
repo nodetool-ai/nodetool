@@ -17,6 +17,32 @@ Ui.Surface {
     required property string codeBody
     property bool readOnly: false
 
+    // Undo/Redo always act on the document history. A pending field draft is
+    // committed first, so it becomes the step that Undo reverts.
+    function routeHistoryKey(event, field): void {
+        const redo = event.matches(StandardKey.Redo)
+        if (!redo && !event.matches(StandardKey.Undo)) {
+            return
+        }
+        if (field && field.editing) {
+            field.finishEdit()
+        }
+        if (redo) {
+            root.redoDocument()
+        } else {
+            root.undoDocument()
+        }
+        event.accepted = true
+    }
+
+    function undoDocument(): void {
+        if (root.controller.canUndo) root.controller.undo()
+    }
+
+    function redoDocument(): void {
+        if (root.controller.canRedo) root.controller.redo()
+    }
+
     variant: Ui.Surface.Input
     implicitHeight: codeColumn.implicitHeight + Ui.Metrics.md + Ui.Metrics.md
 
@@ -57,6 +83,7 @@ Ui.Surface {
                 value: root.codeLanguage
                 placeholderText: qsTr("language")
                 accessibleName: qsTr("Code block language")
+                Keys.onPressed: event => root.routeHistoryKey(event, languageField)
                 onActiveFocusChanged: {
                     if (activeFocus) {
                         root.controller.setActiveBlock(root.blockRow)
@@ -92,6 +119,9 @@ Ui.Surface {
             readOnly: root.readOnly
             accessibleName: qsTr("Code block source")
             onEditStarted: root.controller.setActiveBlock(root.blockRow)
+            externalHistory: true
+            onUndoRequested: root.undoDocument()
+            onRedoRequested: root.redoDocument()
             onValueCommitted: nextCode => {
                 if (!root.readOnly) {
                     root.blocks.setCodeBlock(root.blockRow, root.codeLanguage, nextCode)

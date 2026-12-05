@@ -35,6 +35,13 @@ const DirectorModelPickerInternal: React.FC<{ readOnly?: boolean }> = ({
         }}
       >
         {t("pass3_12.video.director.modelListError", { error })}
+        {/* Plan stays live on the stored pick, so the banner names it: a
+            paid run on a model nobody can see is a surprise. */}
+        {model
+          ? ` ${t("pass3_12.video.director.planUsesStored", {
+              model: model.name ?? model.id
+            })}`
+          : null}
       </ErrorBanner>
     );
   }
