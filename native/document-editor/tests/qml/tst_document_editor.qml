@@ -349,4 +349,57 @@ TestCase {
         tryCompare(googleDocSpy, "count", 1)
         compare(googleDocSpy.signalArguments[0][0], "https://docs.google.com/document/d/abc123/edit")
     }
+
+    function rowOfKind(kind) {
+        for (let r = 0; r < ctrl.blocks.count; ++r) {
+            if (ctrl.blocks.blockKindAt(r) === kind) return r
+        }
+        return -1
+    }
+
+    // Undo/Redo pressed inside any editable field must act on the document history,
+    // not on the field's own TextEdit stack.
+    function test_10_undo_shortcut_in_fields_uses_document_history() {
+        const paraRow = rowOfKind("paragraph")
+        const tableRow = rowOfKind("table")
+        const codeRow = rowOfKind("fence")
+        verify(paraRow >= 0 && tableRow >= 0 && codeRow >= 0)
+
+        // Text block: a structural change made from the toolbar, undone from inside the block.
+        const textArea = findChild(editor, "documentTextArea_" + paraRow)
+        verify(textArea !== null)
+        ctrl.setActiveBlock(paraRow)
+        findChild(editor, "toolbarH2Button").clicked()
+        compare(ctrl.blocks.blockKindAt(paraRow), "heading")
+        const headingArea = findChild(editor, "documentTextArea_" + paraRow)
+        headingArea.forceActiveFocus()
+        verify(headingArea.activeFocus)
+        keySequence(StandardKey.Undo)
+        compare(ctrl.blocks.blockKindAt(paraRow), "paragraph")
+        const restoredArea = findChild(editor, "documentTextArea_" + paraRow)
+        restoredArea.forceActiveFocus()
+        keySequence(StandardKey.Redo)
+        compare(ctrl.blocks.blockKindAt(paraRow), "heading")
+
+        // Table cell: the typed draft is committed, then Undo reverts it.
+        const cell = findChild(editor, "tableCell_" + tableRow + "_1_0")
+        verify(cell !== null)
+        cell.forceActiveFocus()
+        verify(cell.activeFocus)
+        cell.selectAll()
+        keyClick(Qt.Key_X)
+        keySequence(StandardKey.Undo)
+        compare(ctrl.blocks.tableCell(tableRow, 1, 0), "one")
+        keySequence(StandardKey.Redo)
+        compare(ctrl.blocks.tableCell(tableRow, 1, 0), "x")
+
+        // Code block editor: same rule through CodeEditor.externalHistory.
+        const codeEditor = findChild(editor, "codeBlockEditor_" + codeRow)
+        verify(codeEditor !== null)
+        const sourceBefore = ctrl.blocks.blockSourceAt(codeRow)
+        codeEditor.focusEditor()
+        keyClick(Qt.Key_Q)
+        keySequence(StandardKey.Undo)
+        compare(ctrl.blocks.blockSourceAt(codeRow), sourceBefore)
+    }
 }
