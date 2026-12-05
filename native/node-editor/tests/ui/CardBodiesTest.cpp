@@ -145,7 +145,7 @@ private:
             for (const auto &workflow : workflows) { rows.append(QJsonObject{{"id", workflow["id"]}, {"name", workflow["name"]}}); }
             data = QJsonObject{{"workflows", rows}, {"next", QJsonValue::Null}};
         } else if (target.startsWith("/trpc/assets.get")) {
-            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object();
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
             data = assets.value(input["id"].toString());
         }
         send(socket, QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}}).toJson(QJsonDocument::Compact));

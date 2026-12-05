@@ -1885,7 +1885,8 @@ bool EditorWindow::libraryVisible() const {
 bool EditorWindow::examplesVisible() const {
   if (!tabOwner_) { return activeEditor_->examplesVisible(); } return examplesDock_ && !examplesDock_->isHidden(); }
 void EditorWindow::loadBrowser() {
-  if (session_.serverUrl().isEmpty()) { return; }
+  // A local host has no server URL, and its browser loads too.
+  if (session_.serverUrl().isEmpty() && !host_.lock()) { return; }
   // Favourites and view choices other tabs changed since the last load. Its
   // change signal must come before the project load is marked pending.
   browser_.restoreViewSettings();

@@ -175,7 +175,20 @@ void EditorWindow::newTab() {
     });
   tab->setTypedCatalog(metadata_);
   tab->setDarkTheme(tabsDark_);
-  if (!tabsOrigin_.isEmpty()) tab->session_.connectToServer(tabsOrigin_, tabsToken_, tabsUser_);
+  if (!tabsOrigin_.isEmpty()) {
+    tab->session_.connectToServer(tabsOrigin_, tabsToken_, tabsUser_);
+  } else {
+    // In local mode a new tab shares the local host another tab opened.
+    for (const auto &other : tabs_) {
+      if (other == tab || !other->localHost_) { continue; }
+      const auto local = other->localHost_;
+      tab->localHost_ = local;
+      tab->localDetail_ = other->localDetail_;
+      tab->bindHost(local);
+      emit tab->localHostOpened(local);
+      break;
+    }
+  }
   connect(&tab->session_, &node_editor::WorkflowSession::saved, tab, [this, tab] {
     const bool close = tab->closeAfterServerSave_ && !tab->hasUnsavedChanges();
     tab->closeAfterServerSave_ = false;
@@ -1069,7 +1082,7 @@ void EditorWindow::openChild() {
                       ? data["workflow_id"].toString(snapshot["id"].toString())
                       : snapshot["workflow_id"].toString();
   if (key == "app_json" && graph.isEmpty() && id.isEmpty() &&
-      !data["app_id"].toString().isEmpty() && owner->remoteHost()) {
+      !data["app_id"].toString().isEmpty() && remoteHost()) {
     const auto epoch = documentEpoch_, credentials = credentialsEpoch_;
     const auto nodeId = selected_;
     message_ = tr("Loading app workflow…");
@@ -1184,7 +1197,7 @@ void EditorWindow::openChild() {
             child->childParent_.clear();
         }
     });
-  if (key != "graph" && !id.isEmpty() && owner->remoteHost()) {
+  if (key != "graph" && !id.isEmpty() && remoteHost()) {
       child->requestedWorkflow_ = id;
       child->session_.openWorkflow(id);
   }
@@ -1264,7 +1277,7 @@ void nodetool::EditorWindow::syncPackSetup() {
 
 namespace nodetool {
 void EditorWindow::refreshChildReferences() {
-  if (!tabOwner_ || !tabOwner_->remoteHost()) {
+  if (!tabOwner_ || !remoteHost()) {
     return;
   }
   const auto epoch = documentEpoch_, credentials = credentialsEpoch_;
