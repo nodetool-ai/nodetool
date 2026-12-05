@@ -100,7 +100,7 @@ export const DetailsStep = ({
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
-          <Text size="big" component="h1">
+          <Text size="big" component="h2">
             {t("i18n-cont-setup-05.entity.details.title")}
           </Text>
           <Text color="secondary">

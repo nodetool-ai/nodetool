@@ -760,7 +760,7 @@ export function SetupFlow<Stage extends string>({
         >
           {canceled ? (
             <FlexColumn gap={GAP.spacious} fullWidth>
-              <Text size="big" component="h1">
+              <Text size="big" component="h2">
                 {t("pass3_4.setupFlow.canceled.title")}
               </Text>
               <AlertBanner

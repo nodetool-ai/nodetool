@@ -532,7 +532,7 @@ export const EntitiesStep = ({
       sx={{ maxWidth: 1040, width: "100%", minWidth: 0 }}
     >
       <FlexColumn gap={SPACING.xs}>
-        <Text size="big" component="h1">
+        <Text size="big" component="h2">
           {t("pass3_10.storyboard.entities.title")}
         </Text>
         <Text color="secondary" sx={{ maxWidth: "65ch" }}>
