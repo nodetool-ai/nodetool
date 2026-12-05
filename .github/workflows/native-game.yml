@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - "native/game/**"
+      - "native/commands/**"
+      - "native/log-panel/**"
       - "packages/game-runtime/src/native*"
       - "packages/game-runtime/scripts/*native*"
       - "packages/game-runtime/tests/native*"
@@ -248,10 +250,41 @@ jobs:
             -DGAME_BUILD_EDITOR=ON \
             -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX" \
             ${{ matrix.cmake_flags }}
-          cmake --build native/game/build-san --parallel 4 --target game-editor-tests game-chat-host-tests
+          cmake --build native/game/build-san --parallel 4 --target game-editor-tests game-chat-host-tests game-store-tests
       - name: Run editor tests under the sanitizer
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           export ${{ matrix.env_options }}
-          ctest --test-dir native/game/build-san --output-on-failure -R '^native-game-(editor|chat-host)$'
+          ctest --test-dir native/game/build-san --output-on-failure -R '^native-game-(editor|chat-host|store)$'
+
+  editor-libraries:
+    name: Editor libraries (commands, log panel)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        library: [commands, log-panel]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tools and Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libgl1-mesa-dev libxkbcommon-dev \
+            libfontconfig1-dev libegl1
+          pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$RUNNER_TEMP/qt"
+          echo "NODETOOL_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+      - name: Configure and build ${{ matrix.library }}
+        run: |
+          cmake -S native/${{ matrix.library }} -B native/${{ matrix.library }}/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DBUILD_TESTING=ON \
+            -DCMAKE_PREFIX_PATH="$NODETOOL_QT_PREFIX"
+          cmake --build native/${{ matrix.library }}/build --parallel 4
+      - name: Run ${{ matrix.library }} tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QUICK_BACKEND: software
+        run: ctest --test-dir native/${{ matrix.library }}/build --output-on-failure
