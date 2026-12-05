@@ -5,8 +5,8 @@ import type { Theme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
 import {
   BORDER_RADIUS,
+  CONTROL,
   FlexColumn,
-  FlexRow,
   MOTION,
   MobileBottomSheet,
   SHADOW,
@@ -19,6 +19,7 @@ import {
   reducedMotion,
   thinScrollbarStyles,
   PanelHeader,
+  RailButton,
   ResizeHandle
 } from "../ui_primitives";
 import {
@@ -763,38 +764,20 @@ const mobileLauncherStyles = (theme: Theme) =>
     }
   });
 
-const mobileHeaderExtrasStyles = (theme: Theme) =>
+const mobileHeaderExtrasStyles = () =>
   css({
-    display: "flex",
-    // Every top-level view gets a tab, so the row scrolls sideways rather than
-    // wrapping into several rows of icons above the sheet content.
-    flexWrap: "nowrap",
-    gap: getSpacingPx(SPACING.xs),
-    padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-    overflowX: "auto",
-    WebkitOverflowScrolling: "touch",
+    padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.lg)}`,
+    // Every destination is labelled and in view, four to a row, with the
+    // icon over its label as on the desktop rail. A row of bare icons that
+    // scrolled sideways left people guessing.
     "& .mobile-tab-group": {
-      flexShrink: 0
+      display: "grid",
+      gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+      gap: getSpacingPx(SPACING.xs),
+      width: "100%"
     },
-    "& .mobile-tab-group + .mobile-tab-group": {
-      marginLeft: getSpacingPx(SPACING.xs),
-      paddingLeft: getSpacingPx(SPACING.md),
-      borderLeft: `1px solid ${theme.vars.palette.divider}`
-    },
-    "& .tab-button": {
-      flexShrink: 0,
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.lg)}`, // was 6px 10px
-      borderRadius: BORDER_RADIUS.lg,
-      color: theme.vars.palette.text.secondary,
-      minWidth: "auto",
-      "&.active": {
-        backgroundColor: `${theme.vars.palette.action.selected}66`,
-        color: theme.vars.palette.primary.main,
-        boxShadow: `0 0 0 1px ${theme.vars.palette.primary.main}44 inset`
-      },
-      "& svg": {
-        fontSize: "var(--fontSizeBig)"
-      }
+    "& .rail-button": {
+      minHeight: CONTROL.height.xl
     }
   });
 
@@ -855,20 +838,14 @@ const MobilePanelCategoryButton = ({
   );
 
   return (
-    <Tooltip
-      title={label}
-      placement="bottom"
-    >
-      <ToolbarIconButton
-        className="tab-button"
-        active={active}
-        aria-pressed={active}
-        onClick={handleClick}
-        ariaLabel={label}
-        tabIndex={-1}
-        icon={category.icon}
-      />
-    </Tooltip>
+    <RailButton
+      className="tab-button"
+      tabIndex={-1}
+      label={label}
+      active={active}
+      onClick={handleClick}
+      icon={category.icon}
+    />
   );
 };
 
@@ -942,13 +919,10 @@ const MobilePanelLeft: React.FC<{
         title={launcherTitle}
         ariaLabel={t("i18n-cont-panels-12.left.projectNavigationPanel")}
         headerExtras={
-          <div css={mobileHeaderExtrasStyles(theme)}>
-            <FlexRow className="mobile-tab-group" gap={SPACING.xs}>
+          <div css={mobileHeaderExtrasStyles()}>
+            <div className="mobile-tab-group">
               {showProjects && (
-                <ProjectsRailButton
-                  onSelect={onClose}
-                  tooltipPlacement="bottom"
-                />
+                <ProjectsRailButton onSelect={onClose} labelled />
               )}
               {LEFT_PANEL_TOP_LEVEL.filter(
                 (category) => !hiddenViews.includes(category.id)
@@ -966,7 +940,7 @@ const MobilePanelLeft: React.FC<{
                   onSelect={handleSheetViewChange}
                 />
               ))}
-            </FlexRow>
+            </div>
           </div>
         }
         // In the title row, not at the end of the tab rail, where a phone
