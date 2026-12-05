@@ -88,6 +88,12 @@ Rectangle {
             height: implicitHeight
         }
     }
+    Binding {
+        target: menu
+        property: "popupType"
+        value: root.dock.menuPopupType
+        when: root.dock.menuPopupType >= 0
+    }
     Ui.ContextMenu {
         id: menu
         width: Math.min(root.Window.window ? root.Window.window.width : root.menuWidth, root.menuWidth)

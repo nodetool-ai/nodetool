@@ -104,6 +104,32 @@ def module_policy(module):
             'qt': {'Network'},
             'forbidden': FORBIDDEN_FILES,
         }
+    # The Activity panel decodes server records with the Qt-free nodetool_rows
+    # core. Hosts feed it ActivitySource objects, so no host app leaks into it.
+    if module.name == 'activity':
+        return {
+            'subdirs': {'../ui_primitives', '../rows'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Activity'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_rows', 'nodetool_activity', 'nodetool_activityplugin',
+            },
+            'forbidden': FORBIDDEN_FILES,
+        }
+    # The provider settings dialog edits the nodetool_settings and
+    # nodetool_secrets facades. Hosts feed it a ProviderSettingsSource, so no
+    # host app leaks into it.
+    if module.name == 'provider-settings':
+        return {
+            'subdirs': {'../ui_primitives', '../settings', '../secrets'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.ProviderSettings'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_settings', 'nodetool_secrets',
+                'nodetool_provider_settings', 'nodetool_provider_settingsplugin',
+            },
+            'forbidden': FORBIDDEN_FILES,
+        }
     if module.name == 'entities':
         return {
             'subdirs': {'../ui_primitives', '../media'},
@@ -484,7 +510,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
     files = []
     errors = []
     for root in roots:

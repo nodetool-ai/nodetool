@@ -8,6 +8,8 @@ Ui.EditorButton {
     id: root
     required property DockLayoutStore store
     readonly property real menuWidth: Ui.Metrics.xxxl * 6.875
+    // Popup type for the workspace menu. -1 keeps the Ui.ContextMenu default.
+    property int menuPopupType: -1
     objectName: "dockLayoutMenu"
     text: store.workspace
     accessibleName: "Workspace layout: " + store.workspace
@@ -18,6 +20,12 @@ Ui.EditorButton {
     menuExpanded: layoutPopup.visible
     onClicked: layoutPopup.openAt(root)
 
+    Binding {
+        target: layoutPopup
+        property: "popupType"
+        value: root.menuPopupType
+        when: root.menuPopupType >= 0
+    }
     Ui.ContextMenu {
         id: layoutPopup
         objectName: "dockWorkspacePopup"
