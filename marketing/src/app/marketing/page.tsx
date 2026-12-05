@@ -1,23 +1,20 @@
 "use client";
 import React from "react";
 import { motion } from "framer-motion";
-import { AdLibraryFan } from "@/components/AdLibraryOverview";
-import Image from "next/image";
+import { AdLibraryFan, AdLibraryGrid } from "@/components/AdLibraryOverview";
 import { Sparkles, Play, ArrowRight, Check, Download } from "lucide-react";
 import SiteHeader from "../../components/SiteHeader";
 import SiteFooter from "../../components/SiteFooter";
 import { SmartDownloadButton } from "../SmartDownloadButton";
 import { adRecipes } from "../../data/adLibrary";
 import PageUpdated from "@/components/PageUpdated";
-import { CAMPAIGN_CASE, MARKETING_FAQ, MARKETING_LEAD, MORE_FOR_AD_TEAMS } from "@/data/marketingPage";
+import { AD_LIBRARY_INTRO, MARKETING_FAQ, MARKETING_LEAD, MORE_FOR_AD_TEAMS } from "@/data/marketingPage";
 import FaqSection from "@/components/FaqSection";
 
 /*
- * One campaign, end to end (site-editorial.spec.md § Page ownership). The
- * images are the accepted run 2026-09-14-directed-campaign-kit-gpt25; the
- * revision note is the recorded prompt in its asset-manifest.json. The hero
- * shows three rendered ads from the ad library; storyboards, recipes, and
- * other workflows sit behind links.
+ * The ad library, on the page (site-editorial.spec.md § Page ownership). The
+ * hero fans out three rendered ads and the section below plays every
+ * template; storyboards, recipes, and other workflows sit behind links.
  */
 export default function MarketingSegmentPage() {
   return (
@@ -112,7 +109,7 @@ export default function MarketingSegmentPage() {
                   classNameOverride="group relative inline-flex items-center gap-2.5 px-9 py-4 rounded-full bg-amber-500 text-white font-semibold transition-all shadow-[0_10px_30px_-10px_rgba(245,158,11,0.6)] hover:bg-amber-400 hover:shadow-[0_14px_40px_-10px_rgba(245,158,11,0.75)]"
                 />
                 <a
-                  href="/ad-library"
+                  href="#ad-library"
                   className="inline-flex items-center gap-2.5 px-9 py-4 rounded-full border border-white/15 bg-[#0a0a14]/70 backdrop-blur-xs text-white font-semibold hover:bg-white/5 hover:border-white/25 transition-all"
                 >
                   <Play className="w-5 h-5" />
@@ -124,133 +121,35 @@ export default function MarketingSegmentPage() {
         </section>
 
         <section
-          id="campaign"
-          aria-labelledby="campaign-title"
-          className="relative scroll-mt-28 py-16 sm:py-24"
+          id="ad-library"
+          aria-labelledby="ad-library-title"
+          className="relative scroll-mt-28 border-t border-white/10 py-16 sm:py-24"
         >
           <div className="mx-auto max-w-7xl px-6 lg:px-8">
-            <header className="max-w-3xl">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-300">
-                One campaign, end to end
-              </p>
-              <h2
-                id="campaign-title"
-                className="mt-3 text-3xl md:text-5xl font-bold tracking-tight text-white"
-              >
-                One brief. Four deliverables.
-              </h2>
-              <p className="mt-4 text-lg leading-relaxed text-slate-400">
-                {CAMPAIGN_CASE.intro}
-              </p>
-            </header>
-
-            <ol className="mt-12 grid gap-4 lg:grid-cols-12">
-              {/* 1. The hero, from the brief */}
-              <li className="m-0 overflow-hidden rounded-3xl border border-white/10 bg-[#0a0a14] lg:col-span-7">
-                <Image
-                  src="/marketing-why/campaign-16x9.webp"
-                  alt="The campaign hero in 16:9: the olive travel cup on a cobalt platform above water at sunrise"
-                  width={1280}
-                  height={720}
-                  sizes="(min-width: 1024px) 760px, 100vw"
-                  className="h-auto w-full"
-                />
-                <div className="p-6">
-                  <p className="font-jetbrains text-xs uppercase tracking-[0.14em] text-amber-300">
-                    1 · Hero, 16:9
-                  </p>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                    {CAMPAIGN_CASE.hero}
-                  </p>
-                </div>
-              </li>
-
-              {/* 2 and 3. The same world, recomposed */}
-              <li className="m-0 grid grid-cols-[1fr_0.5625fr] gap-2 overflow-hidden rounded-3xl border border-white/10 bg-[#0a0a14] p-2 lg:col-span-5">
-                <Image
-                  src="/marketing-why/campaign-1x1.webp"
-                  alt="The same campaign recomposed as a square social post"
-                  width={800}
-                  height={800}
-                  sizes="(min-width: 1024px) 300px, 60vw"
-                  className="h-auto w-full self-start rounded-2xl"
-                />
-                <Image
-                  src="/marketing-why/campaign-9x16.webp"
-                  alt="The same campaign recomposed as a vertical story, with the upper third clear for copy"
-                  width={560}
-                  height={996}
-                  sizes="(min-width: 1024px) 170px, 34vw"
-                  className="h-auto w-full rounded-2xl"
-                />
-                <div className="col-span-2 px-4 pb-4 pt-2">
-                  <p className="font-jetbrains text-xs uppercase tracking-[0.14em] text-amber-300">
-                    2 · Social, 1:1 · 3 · Story, 9:16
-                  </p>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-300">
-                    {CAMPAIGN_CASE.formats}
-                  </p>
-                </div>
-              </li>
-
-              {/* 4. One note sent back, everything else kept */}
-              <li className="m-0 overflow-hidden rounded-3xl border border-white/10 bg-[#0a0a14] lg:col-span-12">
-                <div className="grid gap-2 p-2 sm:grid-cols-2">
-                  <figure className="relative m-0">
-                    <Image
-                      src="/marketing-why/campaign-16x9.webp"
-                      alt="Before the revision: a large splash on the left of the platform"
-                      width={1280}
-                      height={720}
-                      sizes="(min-width: 640px) 50vw, 100vw"
-                      className="h-auto w-full rounded-2xl"
-                    />
-                    <figcaption className="absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-1 font-jetbrains text-[11px] font-medium text-white backdrop-blur">
-                      Before
-                    </figcaption>
-                  </figure>
-                  <figure className="relative m-0">
-                    <Image
-                      src="/marketing-why/campaign-revision.webp"
-                      alt="After the revision: about half the splash, and wider dark-blue space on the left for copy"
-                      width={1280}
-                      height={720}
-                      sizes="(min-width: 640px) 50vw, 100vw"
-                      className="h-auto w-full rounded-2xl"
-                    />
-                    <figcaption className="absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-1 font-jetbrains text-[11px] font-medium text-white backdrop-blur">
-                      After
-                    </figcaption>
-                  </figure>
-                </div>
-                <div className="grid gap-4 p-6 md:grid-cols-12">
-                  <p className="font-jetbrains text-xs uppercase tracking-[0.14em] text-amber-300 md:col-span-3">
-                    4 · Revision
-                  </p>
-                  <div className="md:col-span-9">
-                    <blockquote className="border-l-2 border-amber-400/60 pl-4 text-base leading-relaxed text-white">
-                      {CAMPAIGN_CASE.revisionNote}
-                    </blockquote>
-                    <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                      {CAMPAIGN_CASE.revision}
-                    </p>
-                  </div>
-                </div>
-              </li>
-            </ol>
-
-            <div className="mt-8 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <p className="max-w-2xl text-sm leading-relaxed text-slate-400">
-                {CAMPAIGN_CASE.limitation}
-              </p>
+            <div className="mb-12 flex flex-col justify-between gap-6 md:flex-row md:items-end">
+              <header className="max-w-3xl">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-300">
+                  Ad library
+                </p>
+                <h2
+                  id="ad-library-title"
+                  className="mt-3 text-3xl md:text-5xl font-bold tracking-tight text-white"
+                >
+                  Pick a video ad template.
+                </h2>
+                <p className="mt-4 text-lg leading-relaxed text-slate-400">
+                  {AD_LIBRARY_INTRO}
+                </p>
+              </header>
               <a
-                href="/recipes/directed-campaign-kit"
+                href="/ad-library"
                 className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-amber-300 transition-colors hover:text-amber-200 focus-ring"
               >
-                Follow the recipe step by step
+                Open the ad library page
                 <ArrowRight className="h-4 w-4" />
               </a>
             </div>
+            <AdLibraryGrid />
           </div>
         </section>
 
@@ -294,11 +193,11 @@ export default function MarketingSegmentPage() {
         <section className="py-24 relative">
           <div className="mx-auto max-w-3xl px-6 lg:px-8 text-center">
             <h2 className="text-3xl md:text-4xl font-bold text-white mb-6">
-              Run the kit on your next product.
+              Make your next ad from a template.
             </h2>
             <p className="text-lg text-slate-400 mb-10 max-w-2xl mx-auto">
               Download the free, open-source studio for macOS, Windows, and
-              Linux, and open the Directed Campaign Kit.
+              Linux, and open any ad template as a mini app.
             </p>
             <SmartDownloadButton
               icon={<Download className="w-5 h-5" />}

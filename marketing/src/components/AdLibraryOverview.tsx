@@ -90,6 +90,11 @@ function ConceptGrid({ concepts }: { concepts: AdConceptSummary[] }) {
   );
 }
 
+/** Every concept in the library, as playable cards. */
+export function AdLibraryGrid() {
+  return <ConceptGrid concepts={adRecipes.map(toSummary)} />;
+}
+
 function CompactOverview() {
   return (
     <section aria-labelledby="ad-library-title" className="relative py-16 sm:py-24">
@@ -209,7 +214,7 @@ export default function AdLibraryOverview({
               timing. The brands, copy and numbers are fictional.
             </p>
           </div>
-          <ConceptGrid concepts={adRecipes.map(toSummary)} />
+          <AdLibraryGrid />
           <p className="mt-20 max-w-2xl border-t border-white/10 pt-8 text-sm leading-relaxed text-slate-400">
             Looking for finished NodeTool projects with every step shown?
             Explore the{" "}

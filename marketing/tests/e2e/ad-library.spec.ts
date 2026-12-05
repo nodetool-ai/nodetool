@@ -252,15 +252,19 @@ test("the sequence preview moves the video to a beat and plays it", async ({
     .toBeGreaterThan(seconds);
 });
 
-test("marketing links to the ad library and the recipes", async ({
+test("marketing shows every ad library template and links the recipes", async ({
   page
 }) => {
   await page.goto("/marketing");
+  const library = page.getByRole("region", { name: "Pick a video ad template." });
+  await expect(library.getByRole("listitem")).toHaveCount(adRecipes.length);
+  await expect(
+    library.getByRole("link", { name: "Open the ad library page" })
+  ).toHaveAttribute("href", "/ad-library");
+  await expect(
+    page.getByRole("heading", { level: 2, name: "One brief. Four deliverables." })
+  ).toHaveCount(0);
   const more = page.getByRole("region", { name: "More for ad teams" });
-  await expect(more.getByRole("link", { name: /^Ad library/ })).toHaveAttribute(
-    "href",
-    "/ad-library"
-  );
   await expect(
     more.getByRole("link", { name: /^Guided recipes/ })
   ).toHaveAttribute("href", "/recipes");
