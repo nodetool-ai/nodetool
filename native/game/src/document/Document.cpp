@@ -3870,4 +3870,27 @@ DocumentTransactionResult Document::redoTyped(std::uint64_t expectedRevision) {
     };
 }
 
+schema::NativeGameDocument parseDocumentText(std::string_view text) {
+    return validateDocumentTyped(Json::parse(text));
+}
+
+std::string documentText(const schema::NativeGameDocument& document, int indent) {
+    return schema::toJson(document).dump(indent);
+}
+
+std::string documentSaveText(const schema::NativeGameDocument& document, std::int64_t revision) {
+    Json candidate = schema::toJson(document);
+    (void)validateDocumentTyped(candidate);
+    candidate["revision"] = revision;
+    return Json{{"document", std::move(candidate)}}.dump();
+}
+
+std::string describeDocumentError(const std::exception& error) {
+    std::string message = error.what();
+    if (const auto* detailed = dynamic_cast<const Error*>(&error); detailed && detailed->hasDetails()) {
+        message += "\n" + Json::parse(detailed->details.raw).dump(2);
+    }
+    return message;
+}
+
 } // namespace nodetool::game

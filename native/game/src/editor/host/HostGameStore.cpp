@@ -1,5 +1,4 @@
 #include "editor/host/HostGameStore.h"
-#include "NativeGameJsonCodec.h"
 #include "core/Error.h"
 #include "document/Document.h"
 #include "editor/host/GameHost.h"
@@ -50,8 +49,7 @@ nodetool::Result<schema::NativeGameDocument> decodeDocument(const nodetool::Byte
     return nodetool::Error{nodetool::Errc::Invalid, "Game document exceeds 4 MiB", {}};
   }
   try {
-    auto json = Json::parse(textOf(body));
-    return validateDocumentTyped(json);
+    return parseDocumentText(textOf(body));
   } catch (const std::exception &e) {
     return nodetool::Error{nodetool::Errc::Invalid, e.what(), {}};
   }
@@ -66,16 +64,9 @@ nodetool::Result<nodetool::Bytes> encodeSave(const schema::NativeGameDocument &d
     return nodetool::Error{nodetool::Errc::Invalid, "The game has no integer base revision", base};
   }
   try {
-    Json candidate = schema::toJson(document);
-    (void)validateDocumentTyped(candidate);
-    candidate["revision"] = *number + 1;
-    return bytesOf(Json{{"document", std::move(candidate)}}.dump());
+    return bytesOf(documentSaveText(document, *number + 1));
   } catch (const std::exception &e) {
-    std::string message = e.what();
-    if (const auto *error = dynamic_cast<const Error *>(&e); error && error->hasDetails()) {
-      message += "\n" + Json::parse(error->details.raw).dump(2);
-    }
-    return nodetool::Error{nodetool::Errc::Invalid, std::move(message), {}};
+    return nodetool::Error{nodetool::Errc::Invalid, describeDocumentError(e), {}};
   }
 }
 
@@ -483,7 +474,7 @@ void HostGameStore::submitDraft() {
           return nodetool::Error{nodetool::Errc::Internal, "Cannot create the draft folder", {}};
         }
         QSaveFile file(path);
-        const auto bytes = QByteArray::fromStdString(schema::toJson(document).dump(2));
+        const auto bytes = QByteArray::fromStdString(documentText(document, 2));
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
           return nodetool::Error{nodetool::Errc::Internal, "Cannot write the draft", {}};
         }
