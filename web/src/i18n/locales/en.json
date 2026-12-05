@@ -21916,7 +21916,20 @@
       "gapLooks": "how {{name}} looks",
       "gapArt": "what the {{slot}} art shows",
       "imageCount_one": "{{count}} image",
-      "imageCount_other": "{{count}} images"
+      "imageCount_other": "{{count}} images",
+      "reasons": {
+        "describeFirst": "Describe the game before designing it.",
+        "noTemplate": "The built-in engine has no {{template}} template. Pick one above.",
+        "canceled": "Designing was canceled.",
+        "setAside": "The brief or template changed while the design was being written. Write the design again.",
+        "noDesign": "The designer did not return a design. Try again, or pick another model.",
+        "pickModel": "Pick a model to design this, or start from one of the examples.",
+        "cannotBuild": "The built-in engine cannot build the {{template}} template.",
+        "noArt": "No art was generated: {{reason}}"
+      },
+      "keepsArt": "Keeps the art already drawn and rebuilds the level. The assistant then tunes it in the editor.",
+      "redraws": "Draws {{images}} for what changed, keeps the rest, and rebuilds the level. The assistant then tunes it in the editor.",
+      "redrawsPriced": "Draws {{images}} for what changed, about {{cost}}, keeps the rest, and rebuilds the level. The assistant then tunes it in the editor."
     },
     "app": {
       "subline": "Describe the page, review its design, then build and test-run it.",
@@ -21943,7 +21956,8 @@
         "connecting": "Connecting your workflows",
         "placing": "Placing the screen and connecting it",
         "testing": "Running the tests",
-        "testingAgain": "Running the tests again"
+        "testingAgain": "Running the tests again",
+        "installing": "Installing the app"
       }
     },
     "image": {
@@ -21998,7 +22012,8 @@
       "lineCount_one": "{{count}} line",
       "lineCount_other": "{{count}} lines",
       "existingLines_one": "{{count}} existing line",
-      "existingLines_other": "{{count}} existing lines"
+      "existingLines_other": "{{count}} existing lines",
+      "voiceListFailed": "The voice list could not be loaded."
     },
     "storyboard": {
       "pickDirector": "Pick a model to write the screenplay",
@@ -22090,7 +22105,33 @@
       "buildDetail": "Builds, checks, then runs it once",
       "retryModels": "Try reading the models again above",
       "connectEvery": "Connect a provider for every model above",
-      "building": "Building the graph, then running it once"
+      "building": "Building the graph, then running it once",
+      "categories": {
+        "contentPipeline": {
+          "title": "Content pipeline",
+          "description": "Text in, drafted and formatted text out."
+        },
+        "mediaBatch": {
+          "title": "Media batch",
+          "description": "The same render over a list of inputs."
+        },
+        "dataExtraction": {
+          "title": "Data extraction",
+          "description": "Pull structured fields out of documents or pages."
+        },
+        "researchAgent": {
+          "title": "Research agent",
+          "description": "An agent that searches, reads and reports back."
+        },
+        "triggerAutomation": {
+          "title": "Automation on a trigger",
+          "description": "Runs on a schedule or a webhook, with no one watching."
+        },
+        "chatApp": {
+          "title": "Chat app",
+          "description": "A conversation with your data behind it."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Could not open the repair chat: {{detail}}",
@@ -22098,7 +22139,33 @@
       "createAppFailed": "Could not create the Mini App: {{detail}}",
       "gameCleanupFailed": "Opened your game, but could not remove its setup workflow: {{detail}}",
       "exampleCleanupFailed": "The example opened, but the empty workflow \"{{name}}\" could not be removed: {{detail}}",
-      "canvasReady": "The canvas is ready. Change its inputs and run it again when you are ready."
+      "canvasReady": "The canvas is ready. Change its inputs and run it again when you are ready.",
+      "setupSaveFailed": "Could not save your setup: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Production context changed. Return to the plan, review it, and continue to Look."
+    },
+    "host": {
+      "loadFailed": "This setup could not be loaded. Check your connection and try again.",
+      "loadFailedSummary": "Setup failed to load"
+    },
+    "imports": {
+      "unsupportedScript": "Unsupported file type. Upload a TXT, PDF, DOCX or FDX.",
+      "unsupportedScreenplay": "Unsupported file type. Upload a PDF, DOCX or FDX.",
+      "unreadable": "This file could not be read.",
+      "tooLarge": "File is too large. The limit is {{limit}} MB.",
+      "noLines": "No lines were found in this file.",
+      "subtitleUnreadable": "This subtitle file could not be read.",
+      "csvEmpty": "This CSV holds no shots to import.",
+      "csvUnreadable": "This CSV could not be read."
+    },
+    "style": {
+      "pickReference": "Pick at least one reference image.",
+      "pickModel": "Pick a model before adding a style.",
+      "notDescribed": "The model did not describe these references.",
+      "notSaved": "The style could not be saved.",
+      "notMade": "The style could not be made.",
+      "fileUnreadable": "{{name}} could not be read."
     }
   }
 }

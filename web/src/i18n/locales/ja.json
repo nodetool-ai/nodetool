@@ -21916,7 +21916,20 @@
       "gapLooks": "{{name}}の見た目",
       "gapArt": "{{slot}} のアートが描くもの",
       "imageCount_one": "画像 {{count}} 枚",
-      "imageCount_other": "画像 {{count}} 枚"
+      "imageCount_other": "画像 {{count}} 枚",
+      "reasons": {
+        "describeFirst": "デザインする前にゲームを説明してください。",
+        "noTemplate": "内蔵エンジンに {{template}} テンプレートはありません。上から選んでください。",
+        "canceled": "デザインはキャンセルされました。",
+        "setAside": "デザインの作成中にブリーフまたはテンプレートが変更されました。デザインをもう一度書いてください。",
+        "noDesign": "デザイナーがデザインを返しませんでした。もう一度試すか、別のモデルを選んでください。",
+        "pickModel": "デザインに使うモデルを選ぶか、サンプルのいずれかから始めてください。",
+        "cannotBuild": "内蔵エンジンは {{template}} テンプレートをビルドできません。",
+        "noArt": "アートは生成されませんでした: {{reason}}"
+      },
+      "keepsArt": "描画済みのアートを保持し、レベルを作り直します。その後アシスタントがエディターで調整します。",
+      "redraws": "変更された部分について{{images}}を描き、残りは保持してレベルを作り直します。その後アシスタントがエディターで調整します。",
+      "redrawsPriced": "変更された部分について{{images}}を描き(約 {{cost}})、残りは保持してレベルを作り直します。その後アシスタントがエディターで調整します。"
     },
     "app": {
       "subline": "ページを説明し、デザインを確認してから、ビルドしてテスト実行します。",
@@ -21943,7 +21956,8 @@
         "connecting": "ワークフローを接続中",
         "placing": "画面を配置して接続中",
         "testing": "テストを実行中",
-        "testingAgain": "テストを再実行中"
+        "testingAgain": "テストを再実行中",
+        "installing": "アプリをインストール中"
       }
     },
     "image": {
@@ -21998,7 +22012,8 @@
       "lineCount_one": "{{count}} 行",
       "lineCount_other": "{{count}} 行",
       "existingLines_one": "既存の {{count}} 行",
-      "existingLines_other": "既存の {{count}} 行"
+      "existingLines_other": "既存の {{count}} 行",
+      "voiceListFailed": "ボイス一覧を読み込めませんでした。"
     },
     "storyboard": {
       "pickDirector": "脚本を書くモデルを選んでください",
@@ -22090,7 +22105,33 @@
       "buildDetail": "ビルドして確認し、1回実行します",
       "retryModels": "上でモデルをもう一度読み込んでください",
       "connectEvery": "上のすべてのモデルにプロバイダーを接続してください",
-      "building": "グラフをビルドして1回実行中"
+      "building": "グラフをビルドして1回実行中",
+      "categories": {
+        "contentPipeline": {
+          "title": "コンテンツパイプライン",
+          "description": "テキストを入力すると、下書きして整形したテキストを出力します。"
+        },
+        "mediaBatch": {
+          "title": "メディアのバッチ処理",
+          "description": "入力のリストに同じレンダーを実行します。"
+        },
+        "dataExtraction": {
+          "title": "データ抽出",
+          "description": "ドキュメントやページから構造化されたフィールドを取り出します。"
+        },
+        "researchAgent": {
+          "title": "リサーチエージェント",
+          "description": "検索して読み、結果を報告するエージェントです。"
+        },
+        "triggerAutomation": {
+          "title": "トリガーによる自動化",
+          "description": "スケジュールまたは Webhook で、誰も見ていなくても実行されます。"
+        },
+        "chatApp": {
+          "title": "チャットアプリ",
+          "description": "あなたのデータに基づく会話です。"
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "修正用チャットを開けませんでした: {{detail}}",
@@ -22098,7 +22139,33 @@
       "createAppFailed": "ミニアプリを作成できませんでした: {{detail}}",
       "gameCleanupFailed": "ゲームを開きましたが、セットアップ用ワークフローを削除できませんでした: {{detail}}",
       "exampleCleanupFailed": "例を開きましたが、空のワークフロー「{{name}}」を削除できませんでした: {{detail}}",
-      "canvasReady": "キャンバスの準備ができました。入力を変えて、準備ができたらもう一度実行してください。"
+      "canvasReady": "キャンバスの準備ができました。入力を変えて、準備ができたらもう一度実行してください。",
+      "setupSaveFailed": "セットアップを保存できませんでした: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "制作コンテキストが変更されました。計画に戻って確認し、ルックに進んでください。"
+    },
+    "host": {
+      "loadFailed": "このセットアップを読み込めませんでした。接続を確認して、もう一度お試しください。",
+      "loadFailedSummary": "セットアップの読み込みに失敗"
+    },
+    "imports": {
+      "unsupportedScript": "対応していないファイル形式です。TXT、PDF、DOCX、FDX のいずれかをアップロードしてください。",
+      "unsupportedScreenplay": "対応していないファイル形式です。PDF、DOCX、FDX のいずれかをアップロードしてください。",
+      "unreadable": "このファイルを読み取れませんでした。",
+      "tooLarge": "ファイルが大きすぎます。上限は {{limit}} MB です。",
+      "noLines": "このファイルにセリフが見つかりませんでした。",
+      "subtitleUnreadable": "この字幕ファイルを読み取れませんでした。",
+      "csvEmpty": "この CSV にはインポートできるショットがありません。",
+      "csvUnreadable": "この CSV を読み取れませんでした。"
+    },
+    "style": {
+      "pickReference": "参照画像を 1 枚以上選んでください。",
+      "pickModel": "スタイルを追加する前にモデルを選んでください。",
+      "notDescribed": "モデルがこれらの参照を説明しませんでした。",
+      "notSaved": "スタイルを保存できませんでした。",
+      "notMade": "スタイルを作成できませんでした。",
+      "fileUnreadable": "{{name}} を読み取れませんでした。"
     }
   }
 }

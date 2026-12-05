@@ -22240,7 +22240,20 @@
       "gapArt": "o que mostra a arte de {{slot}}",
       "imageCount_one": "{{count}} imagem",
       "imageCount_many": "{{count}} imagens",
-      "imageCount_other": "{{count}} imagens"
+      "imageCount_other": "{{count}} imagens",
+      "reasons": {
+        "describeFirst": "Descreva o jogo antes de o desenhar.",
+        "noTemplate": "O motor integrado não tem o modelo {{template}}. Escolha um acima.",
+        "canceled": "O design foi cancelado.",
+        "setAside": "O briefing ou o modelo mudou enquanto o design era escrito. Escreva o design novamente.",
+        "noDesign": "O designer não devolveu um design. Tente novamente ou escolha outro modelo.",
+        "pickModel": "Escolha um modelo para o desenhar ou comece por um dos exemplos.",
+        "cannotBuild": "O motor integrado não consegue criar o modelo {{template}}.",
+        "noArt": "Nenhuma arte foi gerada: {{reason}}"
+      },
+      "keepsArt": "Mantém a arte já desenhada e recria o nível. Depois o assistente afina-o no editor.",
+      "redraws": "Desenha {{images}} para o que mudou, mantém o resto e recria o nível. Depois o assistente afina-o no editor.",
+      "redrawsPriced": "Desenha {{images}} para o que mudou, cerca de {{cost}}, mantém o resto e recria o nível. Depois o assistente afina-o no editor."
     },
     "app": {
       "subline": "Descreva a página, reveja o design e depois crie-a e teste-a.",
@@ -22267,7 +22280,8 @@
         "connecting": "A ligar os seus fluxos de trabalho",
         "placing": "A colocar o ecrã e a ligá-lo",
         "testing": "A executar os testes",
-        "testingAgain": "A executar os testes de novo"
+        "testingAgain": "A executar os testes de novo",
+        "installing": "A instalar a app"
       }
     },
     "image": {
@@ -22324,7 +22338,8 @@
       "lineCount_other": "{{count}} linhas",
       "existingLines_one": "{{count}} linha existente",
       "existingLines_many": "{{count}} linhas existentes",
-      "existingLines_other": "{{count}} linhas existentes"
+      "existingLines_other": "{{count}} linhas existentes",
+      "voiceListFailed": "Não foi possível carregar a lista de vozes."
     },
     "storyboard": {
       "pickDirector": "Escolha um modelo para escrever o argumento",
@@ -22424,7 +22439,33 @@
       "buildDetail": "Cria, verifica e executa uma vez",
       "retryModels": "Tente ler os modelos de novo acima",
       "connectEvery": "Ligue um fornecedor para cada modelo acima",
-      "building": "A criar o grafo e a executá-lo uma vez"
+      "building": "A criar o grafo e a executá-lo uma vez",
+      "categories": {
+        "contentPipeline": {
+          "title": "Pipeline de conteúdo",
+          "description": "Entra texto, sai texto redigido e formatado."
+        },
+        "mediaBatch": {
+          "title": "Lote de multimédia",
+          "description": "A mesma renderização para uma lista de entradas."
+        },
+        "dataExtraction": {
+          "title": "Extração de dados",
+          "description": "Extrai campos estruturados de documentos ou páginas."
+        },
+        "researchAgent": {
+          "title": "Agente de pesquisa",
+          "description": "Um agente que pesquisa, lê e apresenta um relatório."
+        },
+        "triggerAutomation": {
+          "title": "Automação com acionador",
+          "description": "Corre por agendamento ou por webhook, sem ninguém a acompanhar."
+        },
+        "chatApp": {
+          "title": "App de chat",
+          "description": "Uma conversa apoiada nos seus dados."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Não foi possível abrir o chat de reparação: {{detail}}",
@@ -22432,7 +22473,33 @@
       "createAppFailed": "Não foi possível criar a miniapp: {{detail}}",
       "gameCleanupFailed": "O seu jogo abriu, mas não foi possível remover o fluxo de configuração: {{detail}}",
       "exampleCleanupFailed": "O exemplo abriu, mas não foi possível remover o fluxo vazio «{{name}}»: {{detail}}",
-      "canvasReady": "A tela está pronta. Altere as entradas e execute de novo quando quiser."
+      "canvasReady": "A tela está pronta. Altere as entradas e execute de novo quando quiser.",
+      "setupSaveFailed": "Não foi possível guardar a sua configuração: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "O contexto de produção mudou. Volte ao plano, reveja-o e continue para Estilo."
+    },
+    "host": {
+      "loadFailed": "Não foi possível carregar esta configuração. Verifique a ligação e tente novamente.",
+      "loadFailedSummary": "Falha ao carregar a configuração"
+    },
+    "imports": {
+      "unsupportedScript": "Tipo de ficheiro não suportado. Carregue um TXT, PDF, DOCX ou FDX.",
+      "unsupportedScreenplay": "Tipo de ficheiro não suportado. Carregue um PDF, DOCX ou FDX.",
+      "unreadable": "Não foi possível ler este ficheiro.",
+      "tooLarge": "O ficheiro é demasiado grande. O limite é de {{limit}} MB.",
+      "noLines": "Não foram encontradas falas neste ficheiro.",
+      "subtitleUnreadable": "Não foi possível ler este ficheiro de legendas.",
+      "csvEmpty": "Este CSV não contém planos para importar.",
+      "csvUnreadable": "Não foi possível ler este CSV."
+    },
+    "style": {
+      "pickReference": "Escolha pelo menos uma imagem de referência.",
+      "pickModel": "Escolha um modelo antes de adicionar um estilo.",
+      "notDescribed": "O modelo não descreveu estas referências.",
+      "notSaved": "Não foi possível guardar o estilo.",
+      "notMade": "Não foi possível criar o estilo.",
+      "fileUnreadable": "Não foi possível ler {{name}}."
     }
   }
 }

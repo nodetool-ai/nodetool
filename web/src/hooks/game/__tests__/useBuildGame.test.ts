@@ -31,6 +31,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { createAdventureGame } from "@nodetool-ai/game-runtime";
 import {
   NATIVE_GAME_INSPIRATION_CHIPS,
+  findNativeGameTemplate,
   gameSlotSpec
 } from "@nodetool-ai/protocol";
 import { useGameAssistantKickoffStore } from "../../../stores/game/GameAssistantKickoffStore";
@@ -38,10 +39,13 @@ import {
   useBuildGame,
   cancelGameBuild,
   gameImageSlots,
+  gameSlotsToDraw,
+  imageSlotSource,
   isGameBuildLive,
   startGameBuild,
   type BuildGameInput
 } from "../useBuildGame";
+import { createAppI18n } from "../../../i18n/i18n";
 
 const design = NATIVE_GAME_INSPIRATION_CHIPS[0]!.design;
 
@@ -53,6 +57,7 @@ const input = (overrides: Partial<BuildGameInput> = {}): BuildGameInput => ({
   style: { name: "8-bit", descriptor: "8-bit pixel art, three colours" },
   imageModel: { provider: "fal_ai", id: "fal-ai/flux/schnell" },
   setGame: jest.fn(async () => {}),
+  t: createAppI18n("en").t,
   ...overrides
 });
 
@@ -385,5 +390,48 @@ describe("gameImageSlots", () => {
         ].map((slot) => gameSlotSpec.parse(slot))
       ).map((slot) => slot.id)
     ).toEqual(["gem"]);
+  });
+});
+
+describe("gameSlotsToDraw", () => {
+  const style = { name: "8-bit", descriptor: "8-bit pixel art" };
+  const model = { provider: "fal_ai", id: "fal-ai/flux/schnell" };
+  const slots = findNativeGameTemplate("topdown")!.manifest.slots;
+  const images = gameImageSlots(slots);
+  const drawn = Object.fromEntries(
+    images.map((slot) => [
+      slot.id,
+      imageSlotSource(slot, design, style, model).source
+    ])
+  );
+
+  it("draws every image on a first build", () => {
+    expect(gameSlotsToDraw(slots, design, style, model, undefined)).toEqual(
+      images
+    );
+  });
+
+  it("draws nothing when the design, style and model are unchanged", () => {
+    expect(gameSlotsToDraw(slots, design, style, model, drawn)).toEqual([]);
+  });
+
+  it("draws only the slot whose prompt changed", () => {
+    const changed = images[0]!;
+    const edited = {
+      ...design,
+      slot_prompts: [
+        ...design.slot_prompts.filter((entry) => entry.slot_id !== changed.id),
+        { slot_id: changed.id, prompt: "a brand new subject" }
+      ]
+    };
+    expect(
+      gameSlotsToDraw(slots, edited, style, model, drawn).map((slot) => slot.id)
+    ).toEqual([changed.id]);
+  });
+
+  it("draws every image again under another style", () => {
+    expect(
+      gameSlotsToDraw(slots, design, { name: "Ink", descriptor: "ink" }, model, drawn)
+    ).toEqual(images);
   });
 });
