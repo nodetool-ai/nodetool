@@ -64,12 +64,19 @@ struct ApprovalRequestChunk {
     std::uint64_t turnId = 0;
     std::string id, name, argsJson;
 };
+// The model called a tool that the caller runs (TurnRequest::hostTools). The
+// turn waits. Answer with ProviderHost::answerHostTool(turnId, id, ...).
+struct HostToolCallChunk {
+    std::uint64_t turnId = 0;
+    std::string id, name, argsJson;
+};
 struct ChatChunk {
-    enum class Kind : std::uint8_t { Text, Thinking, ToolCall, ToolResult, ApprovalRequest } kind = Kind::Text;
+    enum class Kind : std::uint8_t { Text, Thinking, ToolCall, ToolResult, ApprovalRequest, HostToolCall } kind = Kind::Text;
     std::string text;
     ToolCallChunk toolCall;
     ToolResultChunk toolResult;   // Kind::ToolResult, agent turns only
     ApprovalRequestChunk approval; // Kind::ApprovalRequest, agent turns only
+    HostToolCallChunk hostCall;    // Kind::HostToolCall, agent turns only
 };
 struct ChatEnd {
     std::uint64_t inputTokens = 0, outputTokens = 0;
@@ -103,6 +110,10 @@ struct TurnRequest {
     // Each call of these tools, direct or from a CodeAct action, waits for
     // answerApproval. The CodeAct action clock stops while it waits.
     std::vector<GuestTool> needsApproval;
+    // Tools the caller runs. The model calls them directly, not from a
+    // CodeAct action. Each call arrives as a HostToolCall chunk and waits
+    // for answerHostTool. A name of a guest tool is ignored.
+    std::vector<ToolSpec> hostTools;
     std::uint32_t maxIterations = 25;
     // Wall clock of one CodeAct action. The server default is 600 s.
     std::uint32_t codeActTimeoutMs = 60'000;
@@ -187,6 +198,12 @@ public:
     // call gives the model an error result. An unknown or answered id is
     // ignored. Fails only when the guest is not running.
     virtual Result<void> answerApproval(std::uint64_t turnId, std::string approvalId, bool approved) = 0;
+    // Any thread. Gives the result of a host tool call of a running turn to
+    // the model. `resultJson` is the result as JSON. With `isError` the model
+    // gets an error result. An unknown or answered id is ignored. Fails only
+    // when the guest is not running.
+    virtual Result<void> answerHostTool(std::uint64_t turnId, std::string callId, std::string resultJson,
+                                        bool isError) = 0;
     // Checks the stored key of `keyName`, such as OPENAI_API_KEY, with its
     // vendor: one models list through Provider net, with the key in the auth
     // header only. Unauthorized: the vendor refused the key. Offline: no

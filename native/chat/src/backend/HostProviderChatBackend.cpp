@@ -6,6 +6,7 @@
 #include <QUuid>
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <utility>
 namespace nt::chat {
@@ -57,6 +58,50 @@ std::string argsText(const QJsonValue &args) {
   }
   return QJsonDocument(args.toObject()).toJson(QJsonDocument::Compact).toStdString();
 }
+std::string jsonText(const QJsonObject &object) {
+  return QJsonDocument(object).toJson(QJsonDocument::Compact).toStdString();
+}
+// A tool result as the text a server stores in the message row.
+QString resultText(const QJsonValue &result) {
+  if (result.isString()) {
+    return result.toString();
+  }
+  if (result.isArray()) {
+    return QString::fromUtf8(QJsonDocument(result.toArray()).toJson(QJsonDocument::Compact));
+  }
+  if (result.isObject()) {
+    return QString::fromUtf8(QJsonDocument(result.toObject()).toJson(QJsonDocument::Compact));
+  }
+  // A number, a boolean or null: its JSON text.
+  const auto wrapped = QString::fromUtf8(QJsonDocument(QJsonArray{result}).toJson(QJsonDocument::Compact));
+  return wrapped.mid(1, wrapped.size() - 2);
+}
+// The result a server stores for a tool call that a turn left open
+// (SUPERSEDED_TOOL_RESULT in packages/websocket/src/chat-tool-call-repair.ts).
+QString interruptedResult() {
+  return QStringLiteral(
+      "[interrupted] A new user message ended this turn before the result of this tool call was "
+      "recorded. The call may already have run and taken effect \u2014 its outcome is unknown. "
+      "Check the current state before running it again.");
+}
+// The tools of a client_tools_manifest as the provider guest takes them.
+std::vector<nodetool::ToolSpec> hostToolSpecs(const QJsonArray &manifest) {
+  std::vector<nodetool::ToolSpec> out;
+  for (const auto value : manifest) {
+    const auto tool = value.toObject();
+    const auto name = tool["name"].toString();
+    if (name.isEmpty()) {
+      continue;
+    }
+    auto schema = tool["parameters"].toObject();
+    if (schema.isEmpty()) {
+      schema = tool["input_schema"].toObject(tool["inputSchema"].toObject());
+    }
+    out.push_back({toStd(name), toStd(tool["description"].toString()),
+                   schema.isEmpty() ? std::string{} : jsonText(schema)});
+  }
+  return out;
+}
 std::vector<nodetool::ChatMessage> requestMessages(const QJsonArray &history) {
   std::vector<nodetool::ChatMessage> out;
   for (const auto value : history) {
@@ -98,9 +143,10 @@ std::vector<std::string> HostProviderChatBackend::grantedProviders() {
 }
 
 HostProviderChatBackend::HostProviderChatBackend(
-    nodetool::ProviderOptions options, std::unique_ptr<host::Secrets> secrets,
-    std::unique_ptr<host::Settings> settings, QObject *parent)
+    nodetool::ProviderOptions options, std::shared_ptr<host::Secrets> secrets,
+    std::shared_ptr<host::Settings> settings, ChatStore store, QObject *parent)
     : QObject(parent), m_secrets(std::move(secrets)), m_settings(std::move(settings)),
+      m_store(std::move(store)),
       // Shared: async operations hold the receiver weakly while running.
       m_receiver(nodetool::qt::Receiver::create(this)) {
   if (m_secrets) {
@@ -115,8 +161,10 @@ HostProviderChatBackend::HostProviderChatBackend(
   } else {
     m_openError = fromStd(opened.error().message);
   }
-  m_initialThread = newId();
-  thread(m_initialThread).row["title"] = "Local chat";
+  if (!m_store) {
+    m_initialThread = newId();
+    thread(m_initialThread).row["title"] = "Local chat";
+  }
   loadRules();
 }
 
@@ -197,7 +245,36 @@ HostProviderChatBackend::~HostProviderChatBackend() {
   m_receiver.reset();
   m_turns.clear();
   m_calls.clear();
+  m_storeCalls.clear();
   m_host.reset();
+}
+
+bool HostProviderChatBackend::storing() const {
+  return std::ranges::any_of(m_storeCalls, [](const host::Task &task) { return task.pending(); });
+}
+
+void HostProviderChatBackend::request(host::Op<host::Bytes> operation, Done done) {
+  std::erase_if(m_storeCalls, [](const host::Task &task) { return !task.pending(); });
+  m_storeCalls.push_back(std::move(operation).then(
+      // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): the task owns the callback
+      m_receiver, [self = QPointer(this), generation = m_generation,
+                   done = std::move(done)](host::Result<host::Bytes> result) {
+        if (!self || generation != self->m_generation || !done) {
+          return;
+        }
+        if (!result) {
+          done(*self, {}, fromStd(result.error().message));
+          return;
+        }
+        const auto view = result.value().view();
+        QByteArray json(static_cast<qsizetype>(view.size()), Qt::Uninitialized);
+        std::memcpy(json.data(), view.data(), view.size());
+        done(*self, QJsonDocument::fromJson(json).object(), {});
+      }));
+}
+
+void HostProviderChatBackend::write(const QString &procedure, const QJsonObject &input, Done done) {
+  request(m_store.write(toStd(procedure), jsonText(input), host::Priority::Default), std::move(done));
 }
 
 
@@ -226,6 +303,8 @@ void HostProviderChatBackend::close() {
   m_events = nullptr;
   m_turns.clear();
   m_approvals.clear();
+  m_hostCalls.clear();
+  m_loading.clear();
   m_calls.clear();
   m_modelWaiters.clear();
   m_modelsRunning = false;
@@ -251,8 +330,17 @@ void HostProviderChatBackend::later(Reply reply, QJsonValue result, QString erro
                      });
 }
 
-void HostProviderChatBackend::call(const QString &procedure,
-                                   const QJsonObject &input, Reply reply) {
+void HostProviderChatBackend::dropThread(const QString &threadId) {
+  m_turns.erase(threadId);
+  m_approvals.removeIf([&](auto it) { return it.value().threadId == threadId; });
+  m_hostCalls.removeIf([&](auto it) { return it.value().threadId == threadId; });
+  m_loading.remove(threadId);
+  m_threads.remove(threadId);
+}
+
+// Threads and messages of a backend with no store.
+void HostProviderChatBackend::callMemory(const QString &procedure,
+                                         const QJsonObject &input, Reply reply) {
   const auto id = input["thread_id"].toString(input["id"].toString());
   if (procedure == "threads.list") {
     QJsonArray rows;
@@ -266,9 +354,7 @@ void HostProviderChatBackend::call(const QString &procedure,
     m_threads[id].row["title"] = input["title"];
     later(std::move(reply), m_threads[id].row, {});
   } else if (procedure == "threads.delete" && m_threads.contains(id)) {
-    m_turns.erase(id);
-    m_approvals.removeIf([&](auto it) { return it.value().threadId == id; });
-    m_threads.remove(id);
+    dropThread(id);
     later(std::move(reply), QJsonObject{}, {});
   } else if (procedure == "messages.list" && m_threads.contains(id)) {
     // Newest first, as the server pages it. One page holds all.
@@ -278,6 +364,83 @@ void HostProviderChatBackend::call(const QString &procedure,
       rows.append(*--it);
     }
     later(std::move(reply), QJsonObject{{"messages", rows}, {"next", QString{}}}, {});
+  } else {
+    later(std::move(reply), {},
+          QStringLiteral("%1 is not available in the Host provider backend")
+              .arg(procedure));
+  }
+}
+
+// Threads and messages of the store: reads through its rows, writes through
+// its module call. The inputs and results are the server's.
+void HostProviderChatBackend::callStore(const QString &procedure,
+                                        const QJsonObject &input, Reply reply) {
+  using host::rows::Kind;
+  const auto id = input["id"].toString();
+  if (procedure == "threads.list") {
+    request(m_store.rows->list(Kind::Thread, jsonText(input)),
+            [reply = std::move(reply)](HostProviderChatBackend &self, QJsonObject result, QString error) {
+              if (!error.isEmpty()) {
+                reply({}, error);
+                return;
+              }
+              for (const auto row : result["threads"].toArray()) {
+                self.m_threads[row.toObject()["id"].toString()].row = row.toObject();
+              }
+              reply(result, {});
+            });
+  } else if (procedure == "messages.list") {
+    request(m_store.rows->list(Kind::Message, jsonText(input)),
+            [reply = std::move(reply)](HostProviderChatBackend &, QJsonObject result, QString error) {
+              if (!error.isEmpty()) {
+                reply({}, error);
+                return;
+              }
+              // The rows have no type. The session reads the server's shape.
+              QJsonArray rows;
+              for (const auto row : result["messages"].toArray()) {
+                auto message = row.toObject();
+                message["type"] = "message";
+                rows.append(message);
+              }
+              reply(QJsonObject{{"messages", rows}, {"next", result["next"].toString()}}, {});
+            });
+  } else if (procedure == "threads.create" || procedure == "threads.update") {
+    write(procedure, input,
+          [created = procedure == "threads.create",
+           reply = std::move(reply)](HostProviderChatBackend &self, QJsonObject result, QString error) {
+            if (!error.isEmpty()) {
+              reply({}, error);
+              return;
+            }
+            auto &entry = self.m_threads[result["id"].toString()];
+            entry.row = result;
+            // A new thread has no stored message.
+            entry.loaded = entry.loaded || created;
+            reply(result, {});
+          });
+  } else if (procedure == "threads.delete") {
+    // A running turn would write messages into the deleted thread.
+    dropThread(id);
+    write(procedure, input,
+          [reply = std::move(reply)](HostProviderChatBackend &, QJsonObject result, QString error) {
+            reply(error.isEmpty() ? QJsonValue(result) : QJsonValue(), error);
+          });
+  } else {
+    later(std::move(reply), {},
+          QStringLiteral("%1 is not available in the Host provider backend")
+              .arg(procedure));
+  }
+}
+
+void HostProviderChatBackend::call(const QString &procedure,
+                                   const QJsonObject &input, Reply reply) {
+  if (procedure.startsWith("threads.") || procedure.startsWith("messages.")) {
+    if (m_store) {
+      callStore(procedure, input, std::move(reply));
+    } else {
+      callMemory(procedure, input, std::move(reply));
+    }
   } else if (procedure == "settings.secrets.upsert") {
     saveSecret(input, std::move(reply));
   } else if (procedure == "settings.secrets.list") {
@@ -399,7 +562,16 @@ bool HostProviderChatBackend::send(const QJsonObject &command) {
   if (!m_events) {
     return false;
   }
-  if (command["type"] == "tool_approval_response") {
+  const auto type = command["type"].toString();
+  if (type == "client_tools_manifest") {
+    m_hostTools = command["tools"].toArray();
+    return true;
+  }
+  if (type == "tool_result") {
+    answerHostCall(command);
+    return true;
+  }
+  if (type == "tool_approval_response") {
     const auto found = m_approvals.constFind(command["approval_id"].toString());
     if (found == m_approvals.cend() || !m_host) {
       return false;
@@ -426,13 +598,34 @@ bool HostProviderChatBackend::send(const QJsonObject &command) {
     }
     startTurn(data);
   } else if (name == "stop") {
-    const auto found = m_turns.find(data["thread_id"].toString());
+    const auto threadId = data["thread_id"].toString();
+    const auto found = m_turns.find(threadId);
     if (found != m_turns.end()) {
       found->second.task.cancel();
+    } else if (m_loading.remove(threadId)) {
+      // The turn waited for its history and stored nothing yet.
+      deliver(threadId, {{"type", "generation_stopped"}, {"message", "Stopped"}});
     }
-    m_approvals.removeIf([&](auto it) { return it.value().threadId == data["thread_id"].toString(); });
+    m_approvals.removeIf([&](auto it) { return it.value().threadId == threadId; });
   }
   return true;
+}
+
+// The session ran a host tool: the model gets its result.
+void HostProviderChatBackend::answerHostCall(const QJsonObject &result) {
+  const auto found = m_hostCalls.constFind(result["tool_call_id"].toString());
+  if (found == m_hostCalls.cend() || !m_host) {
+    return;
+  }
+  // The result goes as JSON, so a text result keeps its type.
+  const auto wrapped = QJsonDocument(QJsonArray{result["result"]}).toJson(QJsonDocument::Compact);
+  auto json = wrapped.mid(1, wrapped.size() - 2).toStdString();
+  if (!result["ok"].toBool(true) && !result["error"].toString().isEmpty()) {
+    json = jsonText({{"error", result["error"]}});
+  }
+  (void)m_host->answerHostTool(found->turnId, toStd(found.key()), std::move(json),
+                               !result["ok"].toBool(true));
+  m_hostCalls.erase(found);
 }
 
 void HostProviderChatBackend::startTurn(const QJsonObject &message) {
@@ -444,19 +637,69 @@ void HostProviderChatBackend::startTurn(const QJsonObject &message) {
   runTurn(message);
 }
 
+void HostProviderChatBackend::loadHistory(const QString &threadId, const QString &cursor,
+                                          QJsonArray rows) {
+  QJsonObject query{{"thread_id", threadId}, {"limit", 1000}};
+  if (!cursor.isEmpty()) {
+    query["cursor"] = cursor;
+  }
+  request(m_store.rows->list(host::rows::Kind::Message, jsonText(query)),
+          [threadId, rows = std::move(rows)](HostProviderChatBackend &self, QJsonObject result,
+                                             QString error) mutable {
+            if (!self.m_loading.contains(threadId)) {
+              return;
+            }
+            if (!error.isEmpty()) {
+              self.m_loading.remove(threadId);
+              self.deliver(threadId, {{"type", "error"}, {"message", error}});
+              return;
+            }
+            for (const auto row : result["messages"].toArray()) {
+              auto message = row.toObject();
+              message["type"] = "message";
+              rows.append(message);
+            }
+            const auto next = result["next"].toString();
+            if (!next.isEmpty()) {
+              self.loadHistory(threadId, next, std::move(rows));
+              return;
+            }
+            auto &entry = self.thread(threadId);
+            entry.history = rows;
+            entry.loaded = true;
+            for (const auto &message : self.m_loading.take(threadId)) {
+              self.runTurn(message);
+            }
+          });
+}
+
 void HostProviderChatBackend::runTurn(const QJsonObject &message) {
   const auto threadId = message["thread_id"].toString();
-  auto &entry = thread(threadId);
-  const auto earlier = entry.history;
+  if (m_store && !thread(threadId).loaded) {
+    // The model gets the stored history, so the turn waits for it.
+    auto &waiting = m_loading[threadId];
+    waiting.push_back(message);
+    if (waiting.size() == 1) {
+      loadHistory(threadId, {}, {});
+    }
+    return;
+  }
+  // A new turn replaces a running one in the same thread.
+  if (const auto running = m_turns.find(threadId); running != m_turns.end()) {
+    closeCalls(threadId, running->second);
+    m_turns.erase(running);
+  }
+  m_approvals.removeIf([&](auto it) { return it.value().threadId == threadId; });
+  m_hostCalls.removeIf([&](auto it) { return it.value().threadId == threadId; });
+  const auto earlier = thread(threadId).history;
   auto stored = message;
   stored["type"] = "message";
   stored["role"] = "user";
   if (stored["id"].toString().isEmpty()) {
     stored["id"] = newId();
   }
-  stored["created_at"] = now();
-  entry.history.append(stored);
-  entry.row["updated_at"] = now();
+  store(threadId, stored, true);
+  thread(threadId).row["updated_at"] = now();
   if (!m_host) {
     deliver(threadId, {{"type", "error"}, {"message", m_openError}});
     return;
@@ -467,14 +710,14 @@ void HostProviderChatBackend::runTurn(const QJsonObject &message) {
   request.history = requestMessages(earlier);
   request.userInput = toStd(promptText(message["content"]));
   request.tools = {nodetool::GuestTool::CodeAct, nodetool::GuestTool::WebFetch};
+  request.hostTools = hostToolSpecs(m_hostTools);
   if (!m_alwaysAllow.contains(QStringLiteral("web_fetch"))) {
     request.needsApproval = {nodetool::GuestTool::WebFetch};
   }
-  // A new turn replaces a running one in the same thread.
-  m_turns.erase(threadId);
-  m_approvals.removeIf([&](auto it) { return it.value().threadId == threadId; });
   auto &turn = m_turns[threadId];
   turn.serial = ++m_nextTurn;
+  turn.provider = message["provider"].toString();
+  turn.model = message["model"].toString();
   turn.task = m_host->runTurn(std::move(request))
                   .then(
                       m_receiver,
@@ -514,8 +757,10 @@ void HostProviderChatBackend::onChunks(const QString &threadId,
     case nodetool::ChatChunk::Kind::ToolCall: {
       const QJsonObject call{{"id", fromStd(chunk.toolCall.id)},
                              {"name", fromStd(chunk.toolCall.name)},
-                             {"args", parseArgs(chunk.toolCall.argsJson)}};
+                             {"args", parseArgs(chunk.toolCall.argsJson)},
+                             {"result", QJsonValue::Null}};
       found->second.calls.append(call);
+      found->second.openCalls.insert(call["id"].toString(), call["name"].toString());
       found->second.usedTools = true;
       deliver(threadId, {{"type", "tool_call_update"},
                          {"tool_call_id", call["id"]},
@@ -534,13 +779,25 @@ void HostProviderChatBackend::onChunks(const QString &threadId,
                          {"result", result},
                          {"is_error", chunk.toolResult.isError}});
       flushAssistant(threadId, found->second);
+      found->second.openCalls.remove(callId);
       store(threadId, {{"type", "message"},
                          {"id", newId()},
                          {"role", "tool"},
                          {"tool_call_id", callId},
                          {"name", fromStd(chunk.toolResult.name)},
-                         {"is_error", chunk.toolResult.isError},
-                         {"content", result}});
+                         {"content", resultText(result)},
+                         {"provider", found->second.provider},
+                         {"model", found->second.model}});
+      break;
+    }
+    case nodetool::ChatChunk::Kind::HostToolCall: {
+      // The session runs the tool and answers with a tool_result frame.
+      const auto callId = fromStd(chunk.hostCall.id);
+      m_hostCalls.insert(callId, {threadId, chunk.hostCall.turnId});
+      deliver(threadId, {{"type", "tool_call"},
+                         {"tool_call_id", callId},
+                         {"name", fromStd(chunk.hostCall.name)},
+                         {"args", parseArgs(chunk.hostCall.argsJson)}});
       break;
     }
     case nodetool::ChatChunk::Kind::ApprovalRequest: {
@@ -579,7 +836,25 @@ void HostProviderChatBackend::flushAssistant(const QString &threadId, Turn &turn
                      {"id", newId()},
                      {"role", "assistant"},
                      {"content", std::exchange(turn.text, {})},
-                     {"tool_calls", std::exchange(turn.calls, {})}});
+                     {"tool_calls", std::exchange(turn.calls, {})},
+                     {"provider", turn.provider},
+                     {"model", turn.model}});
+}
+
+void HostProviderChatBackend::closeCalls(const QString &threadId, Turn &turn) {
+  flushAssistant(threadId, turn);
+  // A call with no result row makes the history one a provider refuses.
+  for (auto it = turn.openCalls.cbegin(); it != turn.openCalls.cend(); ++it) {
+    store(threadId, {{"type", "message"},
+                       {"id", newId()},
+                       {"role", "tool"},
+                       {"tool_call_id", it.key()},
+                       {"name", it.value()},
+                       {"content", interruptedResult()},
+                       {"provider", turn.provider},
+                       {"model", turn.model}});
+  }
+  turn.openCalls.clear();
 }
 
 void HostProviderChatBackend::onEnd(const QString &threadId,
@@ -591,46 +866,75 @@ void HostProviderChatBackend::onEnd(const QString &threadId,
   auto turn = std::move(found->second);
   m_turns.erase(found);
   m_approvals.removeIf([&](auto it) { return it.value().threadId == threadId; });
+  m_hostCalls.removeIf([&](auto it) { return it.value().threadId == threadId; });
   if (!m_threads.contains(threadId)) {
     return;
   }
-  flushAssistant(threadId, turn);
   QJsonObject reply{{"type", "message"},
                     {"id", newId()},
                     {"role", "assistant"},
-                    {"content", turn.text}};
+                    {"content", turn.text},
+                    {"provider", turn.provider},
+                    {"model", turn.model}};
   if (!end) {
-    // Keep the text streamed before a stop or failure.
-    if (!turn.text.isEmpty()) {
-      reply["thread_id"] = threadId;
-      reply["created_at"] = now();
-      m_threads[threadId].history.append(reply);
-    }
+    // As a server: the text streamed before a stop or a failure is not stored.
+    closeCalls(threadId, turn);
     if (end.error().code == nodetool::Errc::Cancelled) {
       deliver(threadId, {{"type", "generation_stopped"}, {"message", "Stopped"}});
-    } else {
-      deliver(threadId, {{"type", "error"}, {"message", fromStd(end.error().message)}});
+      return;
     }
+    const auto message = fromStd(end.error().message);
+    deliver(threadId, {{"type", "error"}, {"message", message}});
+    // A failed turn leaves its error in the history, as an assistant message.
+    reply["content"] = QStringLiteral("I encountered an error: %1").arg(message);
+    store(threadId, reply);
+    deliver(threadId, reply);
     return;
   }
+  flushAssistant(threadId, turn);
   if (!turn.text.isEmpty() || !turn.usedTools) {
+    store(threadId, reply);
     deliver(threadId, reply);
   } else {
     deliver(threadId, {{"type", "chunk"}, {"content", QString{}}, {"done", true}});
   }
 }
 
-void HostProviderChatBackend::store(const QString &threadId, QJsonObject message) {
+void HostProviderChatBackend::store(const QString &threadId, QJsonObject message, bool first) {
   message["thread_id"] = threadId;
   message["created_at"] = now();
   thread(threadId).history.append(message);
+  if (!m_store) {
+    return;
+  }
+  QJsonObject input{{"thread_id", threadId}, {"role", message["role"]}, {"content", message["content"]}};
+  for (const auto *key : {"tool_calls", "tool_call_id", "provider", "model"}) {
+    if (message.contains(QLatin1String(key))) {
+      input[QLatin1String(key)] = message[QLatin1String(key)];
+    }
+  }
+  if (message["role"] == "tool") {
+    input["name"] = message["name"];
+  }
+  if (first) {
+    // The user message keeps the id the session made, and the thread of a
+    // first message is made when it has no row.
+    input["id"] = message["id"];
+    input["ensure_thread"] = true;
+  }
+  write(QStringLiteral("messages.create"), input,
+        [threadId](HostProviderChatBackend &self, const QJsonObject &, const QString &error) {
+          if (!error.isEmpty()) {
+            self.deliver(threadId, {{"type", "error"},
+                                    {"message", QStringLiteral("The message was not stored: %1").arg(error)}});
+          }
+        });
 }
 
 void HostProviderChatBackend::deliver(const QString &threadId, QJsonObject event) {
   event["thread_id"] = threadId;
-  if (event["type"] == "message") {
+  if (event["type"] == "message" && !event.contains("created_at")) {
     event["created_at"] = now();
-    thread(threadId).history.append(event);
   }
   if (m_events) {
     m_events(event);

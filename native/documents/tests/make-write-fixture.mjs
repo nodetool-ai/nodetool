@@ -1,9 +1,9 @@
 // A migrated NodeTool database with one project, its folder and an empty
 // timeline in it, for the local Documents tests.
 //   node make-write-fixture.mjs <database> <projectFolder> <userId>
-// Prints {database, folder, userId, projectId, timelineId, updatedAt}.
+// Prints {database, folder, userId, projectId, timelineId, updatedAt, threadId}.
 import { mkdirSync } from "node:fs";
-import { Project, TimelineSequence, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import { Project, Thread, TimelineSequence, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 
 const [database, folder, userId, countArg] = process.argv.slice(2);
 const count = Math.max(1, Number.parseInt(countArg ?? "1", 10) || 1);
@@ -18,6 +18,7 @@ for (let i = 0; i < count; i += 1) {
   const tl = await TimelineSequence.create({ user_id: userId, project_id: project.id, name });
   timelines.push({ id: tl.id, updatedAt: tl.updated_at });
 }
+const thread = await Thread.create({ user_id: userId, project_id: "default", title: "Write fixture" });
 await closeDb();
 console.log(
   JSON.stringify({
@@ -28,5 +29,6 @@ console.log(
     timelineId: timelines[0].id,
     updatedAt: timelines[0].updatedAt,
     timelines,
+    threadId: thread.id,
   }),
 );

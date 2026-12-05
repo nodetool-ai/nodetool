@@ -63,6 +63,7 @@
 #include "aiassist/AgentBridge.h"
 #include "aiassist/AssistantCommands.h"
 #include "aiassist/AssistantSession.h"
+#include "chat/LocalChat.h"
 #include "chat/TimelineChatHost.h"
 #include "account/CloudTimelineSaver.h"
 #include "nodetool/account/account_session.h"
@@ -1288,6 +1289,11 @@ int main(int argc, char** argv) {
         const auto state = chatHost.context();
         const auto id = state.value("timeline_id").toString();
         return {{"workflow_id", id},
+    // Local mode has no server: the Host provider guest runs each chat turn and
+    // the host's database stores the threads. Declared before its session.
+    const auto localChat = activeHost && activeHost->isLocal() ? nt::chat::openLocalChatBackend(*activeHost->appHost())
+                                                                : nullptr;
+    bool chatIsLocal = false;
                 {"ui_context", QVariantMap{{"source", "timeline_assistant"},
                                              {"focused", QVariantMap{{"type", "timeline"}, {"id", id}}},
                                              {"selection", QVariantMap{{"clip_ids", state.value("selected_clip_ids")}}}}}};
@@ -1337,7 +1343,7 @@ int main(int argc, char** argv) {
                      [&assistantTools](const QJsonObject& response) { assistantTools.receive(response); });
     QUrl connectedChatServer;
     QString connectedChatToken;
-    const auto syncChatServer = [&chatSession, &model, &connectedChatServer, &connectedChatToken] {
+    const auto syncChatServer = [&chatSession, &model, &connectedChatServer, &connectedChatToken, &localChat, &chatIsLocal] {
         const auto target = nt::server::serverSaveTarget();
         const auto documentId = model.timeline().document().idOr();
         QUrl server;
@@ -1368,12 +1374,16 @@ int main(int argc, char** argv) {
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatSession"), &chatSession);
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatHost"), &chatHost);
     view.rootContext()->setContextProperty(QStringLiteral("nativeAssistantTools"), &assistantTools);
+            if (localChat && chatIsLocal) return;
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatInitiallyOpen"), parser.isSet(chatOpt));
     view.rootContext()->setContextProperty(QStringLiteral("nativeSession"), &session);
     view.rootContext()->setContextProperty(QStringLiteral("autosave"), session.autosave());
+            chatIsLocal = localChat != nullptr;
+            if (localChat) chatSession.connectToBackend(localChat.get());
     QObject::connect(&session, &nt::server::TimelineSession::autosaveChanged, &view, [&view, &session] {
         view.rootContext()->setContextProperty(QStringLiteral("autosave"), session.autosave());
     });
+        if (std::exchange(chatIsLocal, false)) chatSession.connectToBackend(nullptr);
     view.rootContext()->setContextProperty(QStringLiteral("nativeAccountServers"), accountServers.get());
     view.rootContext()->setContextProperty(QStringLiteral("nativeCloudDocument"),
                                            cloudSaver ? cloudSaver->document() : nullptr);

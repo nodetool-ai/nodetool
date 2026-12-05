@@ -913,9 +913,14 @@ std::string turnJson(const TurnRequest& r) {
         for (auto t : list) out.push_back(t == GuestTool::CodeAct ? "execute_code" : "web_fetch");
         return out;
     };
+    Json hostTools = Json::array();
+    for (const auto& t : r.hostTools) {
+        hostTools.push_back({{"name", t.name}, {"description", t.description}, {"inputSchema", t.inputSchemaJson}});
+    }
     return Json{{"providerId", r.providerId}, {"model", r.model}, {"system", r.system},
                 {"history", messagesJson(r.history)}, {"userInput", r.userInput},
                 {"tools", names(r.tools)}, {"needsApproval", names(r.needsApproval)},
+                {"hostTools", std::move(hostTools)},
                 {"maxIterations", r.maxIterations}, {"codeActTimeoutMs", r.codeActTimeoutMs}}.dump();
 }
 
@@ -954,6 +959,10 @@ ChatChunk chunkFrom(const Json& j, std::uint64_t turnId) {
     if (kind == "approvalRequest") {
         c.kind = ChatChunk::Kind::ApprovalRequest;
         c.approval = {turnId, j.value("approvalId", std::string()), j.value("name", std::string()),
+                      j.value("args", std::string("{}"))};
+    } else if (kind == "hostToolCall") {
+        c.kind = ChatChunk::Kind::HostToolCall;
+        c.hostCall = {turnId, j.value("callId", std::string()), j.value("name", std::string()),
                       j.value("args", std::string("{}"))};
     } else if (kind == "toolResult") {
         c.kind = ChatChunk::Kind::ToolResult;
@@ -1207,6 +1216,16 @@ public:
         auto json = Json{{"approvalId", std::move(approvalId)}, {"approved", approved}}.dump();
         const bool posted = m_guest->inbox()->post([turnId, json = std::move(json)](GuestThread& g) {
             g.call("approve", turnId, json, {});
+        });
+        if (!posted) return Error{Errc::Internal, "the provider guest is not running", {}};
+        return {};
+    }
+
+    Result<void> answerHostTool(std::uint64_t turnId, std::string callId, std::string resultJson,
+                                bool isError) override {
+        auto json = Json{{"callId", std::move(callId)}, {"result", std::move(resultJson)}, {"isError", isError}}.dump();
+        const bool posted = m_guest->inbox()->post([turnId, json = std::move(json)](GuestThread& g) {
+            g.call("toolResult", turnId, json, {});
         });
         if (!posted) return Error{Errc::Internal, "the provider guest is not running", {}};
         return {};

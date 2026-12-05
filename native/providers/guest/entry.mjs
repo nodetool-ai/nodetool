@@ -8,7 +8,7 @@ import {
   GroqProvider,
   OpenAIProvider
 } from "@nodetool-ai/runtime/providers";
-import { answerApproval, runTurn } from "./agent-turn.mjs";
+import { answerApproval, answerHostTool, runTurn } from "./agent-turn.mjs";
 
 const KEY = "host-injected";
 
@@ -180,5 +180,6 @@ globalThis.__providers = {
   listModels: (id, json) => { void runListModels(id, JSON.parse(json)); },
   checkKey: (id, json) => { void runCheckKey(id, JSON.parse(json)); },
   approve: (id, json) => { answerApproval(id, JSON.parse(json)); },
+  toolResult: (id, json) => { answerHostTool(id, JSON.parse(json)); },
   cancel: (id) => { running.get(id)?.abort(); }
 };

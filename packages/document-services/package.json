@@ -51,6 +51,12 @@
       "import": "./dist/app-document-saves.js",
       "default": "./dist/app-document-saves.js"
     },
+    "./chat-module": {
+      "nodetool-dev": "./src/chat-module.ts",
+      "types": "./dist/chat-module.d.ts",
+      "import": "./dist/chat-module.js",
+      "default": "./dist/chat-module.js"
+    },
     "./contract": {
       "nodetool-dev": "./src/contract.ts",
       "types": "./dist/contract.d.ts",

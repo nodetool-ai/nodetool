@@ -8,6 +8,7 @@ import { defineModule } from "@nodetool-ai/service-module";
 import { serveModule } from "@nodetool-ai/service-module/guest";
 import { documents } from "@nodetool-ai/document-services/module";
 import { settings } from "@nodetool-ai/document-services/settings-module";
+import { chat } from "@nodetool-ai/document-services/chat-module";
 import * as reads from "@nodetool-ai/document-services/reads";
 import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models/documents";
 import { MigrationRunner, SQLiteMigrationAdapter } from "@nodetool-ai/models/migrations";
@@ -142,12 +143,27 @@ const writeInstance = defineModule({
           }
         }
       ])
+    ),
+    // The chat module on the same writable connection: threads.* and
+    // messages.create, under the names the server's routers use.
+    ...Object.fromEntries(
+      Object.entries(chat.procedures).map(([name, procedure]) => [
+        name,
+        {
+          ...procedure,
+          run(input, ctx, env) {
+            openDatabase();
+            return procedure.run(input, ctx, env);
+          }
+        }
+      ])
     )
   },
   // apiCode: the router's API error code, so a caller of either runtime can
   // tell the same refusals apart (WORKFLOW_NOT_FOUND from NOT_FOUND).
   errorOf: (error) =>
     settings.errorOf?.(error) ??
+    chat.errorOf?.(error) ??
     (documents.errorOf?.(error) && { ...documents.errorOf(error), apiCode: error.code }) ??
     (typeof error?.status === "number"
       ? { code: error.status === 404 ? "NotFound" : error.status === 400 ? "Invalid" : "Internal", message: error.message }
