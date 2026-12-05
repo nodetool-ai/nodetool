@@ -22021,6 +22021,14 @@
       "retryModels": "Try reading the models again above",
       "connectEvery": "Connect a provider for every model above",
       "building": "Building the graph, then running it once"
+    },
+    "notices": {
+      "repairChatFailed": "Could not open the repair chat: {{detail}}",
+      "repairChatTitle": "Workflow repair",
+      "createAppFailed": "Could not create the Mini App: {{detail}}",
+      "gameCleanupFailed": "Opened your game, but could not remove its setup workflow: {{detail}}",
+      "exampleCleanupFailed": "The example opened, but the empty workflow \"{{name}}\" could not be removed: {{detail}}",
+      "canvasReady": "The canvas is ready. Change its inputs and run it again when you are ready."
     }
   }
 }

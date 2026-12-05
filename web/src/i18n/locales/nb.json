@@ -22021,6 +22021,14 @@
       "retryModels": "Prøv å lese modellene på nytt over",
       "connectEvery": "Koble til en leverandør for hver modell over",
       "building": "Bygger grafen og kjører den én gang"
+    },
+    "notices": {
+      "repairChatFailed": "Kunne ikke åpne reparasjonschatten: {{detail}}",
+      "repairChatTitle": "Reparasjon av arbeidsflyt",
+      "createAppFailed": "Kunne ikke opprette miniappen: {{detail}}",
+      "gameCleanupFailed": "Spillet ble åpnet, men oppsettsarbeidsflyten kunne ikke fjernes: {{detail}}",
+      "exampleCleanupFailed": "Eksempelet ble åpnet, men den tomme arbeidsflyten «{{name}}» kunne ikke fjernes: {{detail}}",
+      "canvasReady": "Lerretet er klart. Endre inndataene og kjør på nytt når du vil."
     }
   }
 }

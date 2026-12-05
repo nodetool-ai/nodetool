@@ -22021,6 +22021,14 @@
       "retryModels": "上でモデルをもう一度読み込んでください",
       "connectEvery": "上のすべてのモデルにプロバイダーを接続してください",
       "building": "グラフをビルドして1回実行中"
+    },
+    "notices": {
+      "repairChatFailed": "修正用チャットを開けませんでした: {{detail}}",
+      "repairChatTitle": "ワークフローの修正",
+      "createAppFailed": "ミニアプリを作成できませんでした: {{detail}}",
+      "gameCleanupFailed": "ゲームを開きましたが、セットアップ用ワークフローを削除できませんでした: {{detail}}",
+      "exampleCleanupFailed": "例を開きましたが、空のワークフロー「{{name}}」を削除できませんでした: {{detail}}",
+      "canvasReady": "キャンバスの準備ができました。入力を変えて、準備ができたらもう一度実行してください。"
     }
   }
 }

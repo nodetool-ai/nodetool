@@ -22021,6 +22021,14 @@
       "retryModels": "Yritä lukea mallit uudelleen yllä",
       "connectEvery": "Yhdistä palveluntarjoaja jokaiselle yllä olevalle mallille",
       "building": "Rakennetaan graafia ja suoritetaan se kerran"
+    },
+    "notices": {
+      "repairChatFailed": "Korjauskeskustelua ei voitu avata: {{detail}}",
+      "repairChatTitle": "Työnkulun korjaus",
+      "createAppFailed": "Miniapin luonti epäonnistui: {{detail}}",
+      "gameCleanupFailed": "Peli avattiin, mutta sen asetustyönkulkua ei voitu poistaa: {{detail}}",
+      "exampleCleanupFailed": "Esimerkki avattiin, mutta tyhjää työnkulkua ”{{name}}” ei voitu poistaa: {{detail}}",
+      "canvasReady": "Kanvaasi on valmis. Muuta syötteitä ja suorita uudelleen, kun olet valmis."
     }
   }
 }

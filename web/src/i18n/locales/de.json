@@ -22021,6 +22021,14 @@
       "retryModels": "Versuche oben erneut, die Modelle zu lesen",
       "connectEvery": "Verbinde für jedes Modell oben einen Anbieter",
       "building": "Graph wird gebaut und dann einmal ausgeführt"
+    },
+    "notices": {
+      "repairChatFailed": "Der Reparatur-Chat konnte nicht geöffnet werden: {{detail}}",
+      "repairChatTitle": "Workflow-Reparatur",
+      "createAppFailed": "Die Mini-App konnte nicht erstellt werden: {{detail}}",
+      "gameCleanupFailed": "Dein Spiel wurde geöffnet, aber sein Einrichtungs-Workflow konnte nicht entfernt werden: {{detail}}",
+      "exampleCleanupFailed": "Das Beispiel wurde geöffnet, aber der leere Workflow „{{name}}“ konnte nicht entfernt werden: {{detail}}",
+      "canvasReady": "Die Arbeitsfläche ist bereit. Ändere die Eingaben und führe sie erneut aus, wenn du so weit bist."
     }
   }
 }

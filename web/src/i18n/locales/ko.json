@@ -22021,6 +22021,14 @@
       "retryModels": "위에서 모델을 다시 읽어 보세요",
       "connectEvery": "위의 모든 모델에 제공자를 연결하세요",
       "building": "그래프를 빌드한 뒤 한 번 실행하는 중"
+    },
+    "notices": {
+      "repairChatFailed": "수리 채팅을 열지 못했습니다: {{detail}}",
+      "repairChatTitle": "워크플로 수리",
+      "createAppFailed": "미니 앱을 만들지 못했습니다: {{detail}}",
+      "gameCleanupFailed": "게임을 열었지만 설정 워크플로를 삭제하지 못했습니다: {{detail}}",
+      "exampleCleanupFailed": "예시를 열었지만 빈 워크플로 \"{{name}}\"을 삭제하지 못했습니다: {{detail}}",
+      "canvasReady": "캔버스가 준비되었습니다. 입력을 바꾸고 준비되면 다시 실행하세요."
     }
   }
 }

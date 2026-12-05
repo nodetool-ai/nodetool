@@ -22687,6 +22687,14 @@
       "retryModels": "Spróbuj ponownie odczytać modele powyżej",
       "connectEvery": "Podłącz dostawcę dla każdego modelu powyżej",
       "building": "Buduję graf i uruchamiam go raz"
+    },
+    "notices": {
+      "repairChatFailed": "Nie udało się otworzyć czatu naprawy: {{detail}}",
+      "repairChatTitle": "Naprawa workflow",
+      "createAppFailed": "Nie udało się utworzyć mini aplikacji: {{detail}}",
+      "gameCleanupFailed": "Gra została otwarta, ale nie udało się usunąć jej workflow konfiguracji: {{detail}}",
+      "exampleCleanupFailed": "Przykład został otwarty, ale nie udało się usunąć pustego workflow „{{name}}”: {{detail}}",
+      "canvasReady": "Obszar roboczy jest gotowy. Zmień wejścia i uruchom go ponownie, gdy zechcesz."
     }
   }
 }

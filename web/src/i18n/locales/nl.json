@@ -22021,6 +22021,14 @@
       "retryModels": "Probeer de modellen hierboven opnieuw te lezen",
       "connectEvery": "Verbind een provider voor elk model hierboven",
       "building": "Graaf wordt gebouwd en één keer uitgevoerd"
+    },
+    "notices": {
+      "repairChatFailed": "De reparatiechat kon niet worden geopend: {{detail}}",
+      "repairChatTitle": "Workflowreparatie",
+      "createAppFailed": "De mini-app kon niet worden gemaakt: {{detail}}",
+      "gameCleanupFailed": "Je game is geopend, maar de instellingsworkflow kon niet worden verwijderd: {{detail}}",
+      "exampleCleanupFailed": "Het voorbeeld is geopend, maar de lege workflow ‘{{name}}’ kon niet worden verwijderd: {{detail}}",
+      "canvasReady": "Het canvas is klaar. Wijzig de invoer en voer het opnieuw uit wanneer je wilt."
     }
   }
 }

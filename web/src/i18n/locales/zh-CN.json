@@ -22021,6 +22021,14 @@
       "retryModels": "请在上方重新读取模型",
       "connectEvery": "为上方每个模型连接提供方",
       "building": "正在构建图，然后运行一次"
+    },
+    "notices": {
+      "repairChatFailed": "无法打开修复聊天：{{detail}}",
+      "repairChatTitle": "工作流修复",
+      "createAppFailed": "无法创建迷你应用：{{detail}}",
+      "gameCleanupFailed": "已打开你的游戏，但无法删除其设置工作流：{{detail}}",
+      "exampleCleanupFailed": "示例已打开，但无法删除空工作流“{{name}}”：{{detail}}",
+      "canvasReady": "画布已就绪。准备好后修改输入并再次运行。"
     }
   }
 }

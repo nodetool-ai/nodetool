@@ -22354,6 +22354,14 @@
       "retryModels": "Réessayez de lire les modèles ci-dessus",
       "connectEvery": "Connectez un fournisseur pour chaque modèle ci-dessus",
       "building": "Création du graphe, puis une exécution"
+    },
+    "notices": {
+      "repairChatFailed": "Impossible d'ouvrir le chat de réparation : {{detail}}",
+      "repairChatTitle": "Réparation du workflow",
+      "createAppFailed": "Impossible de créer la mini-app : {{detail}}",
+      "gameCleanupFailed": "Votre jeu est ouvert, mais son workflow de configuration n'a pas pu être supprimé : {{detail}}",
+      "exampleCleanupFailed": "L'exemple est ouvert, mais le workflow vide « {{name}} » n'a pas pu être supprimé : {{detail}}",
+      "canvasReady": "Le canevas est prêt. Modifiez ses entrées et relancez-le quand vous voulez."
     }
   }
 }

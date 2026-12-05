@@ -22021,6 +22021,14 @@
       "retryModels": "Försök läsa modellerna igen ovan",
       "connectEvery": "Anslut en leverantör för varje modell ovan",
       "building": "Bygger grafen och kör den en gång"
+    },
+    "notices": {
+      "repairChatFailed": "Det gick inte att öppna reparationschatten: {{detail}}",
+      "repairChatTitle": "Reparation av arbetsflöde",
+      "createAppFailed": "Det gick inte att skapa miniappen: {{detail}}",
+      "gameCleanupFailed": "Spelet öppnades, men dess konfigurationsflöde kunde inte tas bort: {{detail}}",
+      "exampleCleanupFailed": "Exemplet öppnades, men det tomma arbetsflödet ”{{name}}” kunde inte tas bort: {{detail}}",
+      "canvasReady": "Arbetsytan är klar. Ändra indata och kör igen när du vill."
     }
   }
 }

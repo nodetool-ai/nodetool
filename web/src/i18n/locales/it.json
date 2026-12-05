@@ -22354,6 +22354,14 @@
       "retryModels": "Riprova a leggere i modelli sopra",
       "connectEvery": "Collega un provider per ogni modello sopra",
       "building": "Creazione del grafo, poi un'esecuzione"
+    },
+    "notices": {
+      "repairChatFailed": "Impossibile aprire la chat di riparazione: {{detail}}",
+      "repairChatTitle": "Riparazione del workflow",
+      "createAppFailed": "Impossibile creare la mini app: {{detail}}",
+      "gameCleanupFailed": "Il gioco è aperto, ma non è stato possibile rimuovere il workflow di configurazione: {{detail}}",
+      "exampleCleanupFailed": "L'esempio è aperto, ma non è stato possibile rimuovere il workflow vuoto «{{name}}»: {{detail}}",
+      "canvasReady": "La tela è pronta. Modifica gli input ed eseguila di nuovo quando vuoi."
     }
   }
 }

@@ -22354,6 +22354,14 @@
       "retryModels": "Vuelve a intentar leer los modelos arriba",
       "connectEvery": "Conecta un proveedor para cada modelo de arriba",
       "building": "Creando el grafo y ejecutándolo una vez"
+    },
+    "notices": {
+      "repairChatFailed": "No se pudo abrir el chat de reparación: {{detail}}",
+      "repairChatTitle": "Reparación del flujo de trabajo",
+      "createAppFailed": "No se pudo crear la miniapp: {{detail}}",
+      "gameCleanupFailed": "Se abrió tu juego, pero no se pudo eliminar su flujo de configuración: {{detail}}",
+      "exampleCleanupFailed": "Se abrió el ejemplo, pero no se pudo eliminar el flujo vacío «{{name}}»: {{detail}}",
+      "canvasReady": "El lienzo está listo. Cambia sus entradas y vuelve a ejecutarlo cuando quieras."
     }
   }
 }

@@ -172,30 +172,41 @@ const WorkflowEditorSurface = ({
       if (result) {
         if (result.issues.length > 0) {
           failures.push(
-            `${result.issues.length} connection${result.issues.length === 1 ? "" : "s"} could not be wired.`
+            t("pass3_32.projects.home.buildFailures.connections", {
+              count: result.issues.length
+            })
           );
         }
         if (result.validationErrors.length > 0) {
           failures.push(
-            `The graph did not validate: ${result.validationErrors.join("; ")}`
+            t("pass3_32.projects.home.buildFailures.validation", {
+              errors: result.validationErrors.join("; ")
+            })
           );
         }
         if (result.testRun.error) {
-          failures.push(`The test run was refused: ${result.testRun.error}`);
+          failures.push(
+            t("pass3_32.projects.home.buildFailures.runRefused", {
+              error: result.testRun.error
+            })
+          );
         }
       }
       if (failures.length > 0) {
         addNotification({
           type: "warning",
           alert: true,
-          content: `Opened your workflow, but ${failures.join(" ")}`
+          content: t("pass3_32.projects.home.openedWithBuildFailures", {
+            kind: t("pass3_32.projects.home.flowNames.workflow"),
+            failures: failures.join(" ")
+          })
         });
       }
       setLandingResult(result);
       setLandingDismissed(false);
       setSetupFinished(true);
     },
-    [addNotification]
+    [addNotification, t]
   );
 
   const visibleLanding =
@@ -219,7 +230,7 @@ const WorkflowEditorSurface = ({
           type: "chat",
           ref: threadId,
           mode: "view",
-          title: "Workflow repair",
+          title: t("flowShell.notices.repairChatTitle"),
           projectId: useGlobalChatStore.getState().threads[threadId]?.project_id
         });
         await sendMessage(
@@ -236,20 +247,20 @@ const WorkflowEditorSurface = ({
         addNotification({
           type: "error",
           alert: true,
-          content: `Could not open the repair chat: ${
-            cause instanceof Error ? cause.message : String(cause)
-          }`
+          content: t("flowShell.notices.repairChatFailed", {
+            detail: cause instanceof Error ? cause.message : String(cause)
+          })
         });
       }
     },
-    [addNotification, openTab, openWorkflowThread, sendMessage, workflowId]
+    [addNotification, openTab, openWorkflowThread, sendMessage, t, workflowId]
   );
 
   const handleLandingNext = useCallback(async () => {
     if (landingRunMode === "app") {
       try {
         const created = await createApplication.mutateAsync({
-          name: workflow?.name || "Untitled app",
+          name: workflow?.name || t("appSetup.defaults.untitledName"),
           description: workflow?.description ?? "",
           projectId: workflowProjectId ?? creationProjectId(),
           fromWorkflowId: workflowId
@@ -260,9 +271,9 @@ const WorkflowEditorSurface = ({
         addNotification({
           type: "error",
           alert: true,
-          content: `Could not create the Mini App: ${
-            cause instanceof Error ? cause.message : String(cause)
-          }`
+          content: t("flowShell.notices.createAppFailed", {
+            detail: cause instanceof Error ? cause.message : String(cause)
+          })
         });
       }
       return;
@@ -280,11 +291,11 @@ const WorkflowEditorSurface = ({
     addNotification({
       type: "info",
       alert: true,
-      content:
-        "The canvas is ready. Change its inputs and run it again when you are ready."
+      content: t("flowShell.notices.canvasReady")
     });
   }, [
     addNotification,
+    t,
     createApplication,
     landingRunMode,
     openApplication,
@@ -330,9 +341,9 @@ const WorkflowEditorSurface = ({
           addNotification({
             type: "warning",
             alert: true,
-            content: `Opened your game, but could not remove its setup workflow: ${
-              cause instanceof Error ? cause.message : String(cause)
-            }`
+            content: t("flowShell.notices.gameCleanupFailed", {
+              detail: cause instanceof Error ? cause.message : String(cause)
+            })
           });
         }
       }
@@ -428,9 +439,10 @@ const WorkflowEditorSurface = ({
           addNotification({
             type: "warning",
             alert: true,
-            content: `Opened the example, but could not remove the empty workflow: ${
-              cause instanceof Error ? cause.message : String(cause)
-            }`
+            content: t("flowShell.notices.exampleCleanupFailed", {
+              name: placeholder.name,
+              detail: cause instanceof Error ? cause.message : String(cause)
+            })
           });
         }
       }
@@ -443,6 +455,7 @@ const WorkflowEditorSurface = ({
       deleteWorkflow,
       nodeStore,
       openTab,
+      t,
       workflow,
       workflowId
     ]
