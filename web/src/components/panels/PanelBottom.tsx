@@ -7,7 +7,7 @@ import type { Theme } from "@mui/material/styles";
 import {
   EditorButton,
   EmptyState,
-  LoadingSpinner,
+  ButtonSpinner,
   TYPOGRAPHY,
   CONTROL,
   SHADOW,
@@ -512,7 +512,7 @@ const PanelBottom: React.FC = () => {
                 tooltip={t("i18n-next31.panels.activity.tooltip")}
                 startIcon={
                   activity.state === "running" ? (
-                    <LoadingSpinner size="small" />
+                    <ButtonSpinner size="small" />
                   ) : activity.state === "failed" ? (
                     <ErrorOutlineIcon fontSize="small" />
                   ) : activity.state === "done" ? (
