@@ -14,6 +14,7 @@ import {
 } from "./base-model.js";
 import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
 import { games } from "./schema/games.js";
+import { AmbiguousGameIdError } from "./native-game-source.js";
 import { gameDraftChanges } from "./schema/game-draft-changes.js";
 import { gameRevisionMessages } from "./schema/game-revision-messages.js";
 
@@ -134,11 +135,7 @@ function parseStoredDocument(value: unknown): GameDocument {
   return result.document;
 }
 
-export class AmbiguousGameIdError extends Error {
-  constructor() {
-    super("Ambiguous game id");
-  }
-}
+export { AmbiguousGameIdError };
 
 /** The database pointer to a game's immutable source revisions. */
 export class Game extends DBModel {

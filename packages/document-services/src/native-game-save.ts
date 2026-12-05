@@ -3,7 +3,8 @@
  * G3). A native game is a `games` row plus immutable sources in its workspace,
  * not a reference-set document kind, so it has its own save beside
  * `saveDocument` with the same replay rule: a save whose mutation id
- * committed before writes nothing and answers the stored revision.
+ * committed before writes nothing and answers the candidate and revision it
+ * committed.
  *
  * The revision of a native game is its integer document revision. Across the
  * `documents` contract it is the decimal string in `updatedAt`, which is the
@@ -12,12 +13,14 @@
  */
 
 import {
+  AmbiguousGameIdError,
   DocumentMutations,
   ModelObserver,
   commitNativeGameSource,
   findNativeGameRow,
   isNativeGameRow,
-  readNativeGameSource,
+  nativeGameSourceDigest,
+  nativeGameSourcePath,
   withHeldEffects,
   writeNativeGameSource,
   type DocumentMutationResult,
@@ -42,7 +45,7 @@ export interface NativeGameSaveInput {
 }
 
 export interface NativeGameSaveOutput {
-  /** The candidate on a write. On a replay the document stored now. */
+  /** The candidate this save committed, also on a replay. */
   document: NativeGameDocument;
   /** The revision this save wrote, as a decimal string. */
   updatedAt: string;
@@ -65,16 +68,38 @@ const conflict = (current: string) => new DocumentSaveRefusal(ApiErrorCode.ALREA
   `Native game revision changed. Current revision: ${current}. Reopen before retrying.`, 409, current);
 const invalid = (message: string) => new DocumentSaveRefusal(ApiErrorCode.INVALID_INPUT, message, 400);
 
+/** The caller's game `id`. An ambiguous 12-character prefix is refused, never guessed. */
+async function findRow(userId: string, id: string): Promise<NativeGameRow | null> {
+  try {
+    return await findNativeGameRow(userId, id);
+  } catch (error) {
+    if (error instanceof AmbiguousGameIdError) throw invalid("Native game ID prefix is ambiguous");
+    throw error;
+  }
+}
+
 type Committed =
   | { outcome: "written"; row: NativeGameRow }
   | { outcome: "replayed"; stored: DocumentMutationResult }
   | { outcome: "lost"; current: string | null };
 
-async function replay(userId: string, id: string, stored: DocumentMutationResult, workspace: NativeGameSourceWorkspace): Promise<NativeGameSaveOutput> {
-  const row = await findNativeGameRow(userId, id);
+/**
+ * Answers a replayed save with the candidate it committed and its revision,
+ * never the document stored now: an editor that lost the first reply must
+ * keep the base it wrote, so a later save against a newer row conflicts.
+ * The mutation id came from this candidate, so its source is in the
+ * workspace under its digest. A reused id with another candidate is a
+ * conflict.
+ */
+async function replay(userId: string, id: string, stored: DocumentMutationResult, workspace: NativeGameSourceWorkspace,
+  candidate: NativeGameDocument): Promise<NativeGameSaveOutput> {
+  const row = await findRow(userId, id);
   if (!row) throw notFound();
-  return { document: await readNativeGameSource(row, workspace), updatedAt: stored.updatedAt, schemaVersion: 0,
-    projectId: row.project_id, replayed: true };
+  if (candidate.id !== id || String(candidate.revision) !== stored.updatedAt ||
+    (await workspace.readText(nativeGameSourcePath(row, nativeGameSourceDigest(candidate)))) === null) {
+    throw conflict(row.current_revision);
+  }
+  return { document: candidate, updatedAt: stored.updatedAt, schemaVersion: 0, projectId: row.project_id, replayed: true };
 }
 
 /** Save a native game. Throws {@link DocumentSaveRefusal} when it is refused. */
@@ -83,7 +108,7 @@ export async function saveNativeGame(input: NativeGameSaveInput, userId: string,
   if (mutationId !== undefined && !documentMutationId.safeParse(mutationId).success) {
     throw invalid("A mutation id is 32 lowercase hex characters");
   }
-  const row = await findNativeGameRow(userId, input.id);
+  const row = await findRow(userId, input.id);
   if (!row) throw notFound();
   if (!isNativeGameRow(row)) throw invalid("Game belongs to the legacy web engine. Use the games route.");
   const workspace = await host.nativeGameWorkspace?.(row);
@@ -93,7 +118,7 @@ export async function saveNativeGame(input: NativeGameSaveInput, userId: string,
   const id = row.id;
   if (mutationId !== undefined) {
     const stored = await DocumentMutations.find(NATIVE_GAME_KIND, id, mutationId);
-    if (stored) return replay(userId, id, stored, workspace);
+    if (stored) return replay(userId, id, stored, workspace, document);
   }
   const base = input.baseUpdatedAt ?? row.current_revision;
   if (base !== row.current_revision) throw conflict(row.current_revision);
@@ -110,14 +135,14 @@ export async function saveNativeGame(input: NativeGameSaveInput, userId: string,
       if (stored) return { outcome: "replayed", stored };
     }
     const written = await commitNativeGameSource(row, expected, document, digest);
-    if (!written) return { outcome: "lost", current: (await findNativeGameRow(userId, id))?.current_revision ?? null };
+    if (!written) return { outcome: "lost", current: (await findRow(userId, id))?.current_revision ?? null };
     if (mutationId !== undefined) {
       await DocumentMutations.record(NATIVE_GAME_KIND, id, mutationId, { updatedAt: written.current_revision, schemaVersion: 0, leftFile: null });
     }
     return { outcome: "written", row: written };
   });
   for (const { instance, event, meta } of held) ModelObserver.notify(instance, event, meta);
-  if (result.outcome === "replayed") return replay(userId, id, result.stored, workspace);
+  if (result.outcome === "replayed") return replay(userId, id, result.stored, workspace, document);
   if (result.outcome === "lost") throw result.current === null ? notFound() : conflict(result.current);
   const written = result.row;
   host.nativeGameSaved?.(written);

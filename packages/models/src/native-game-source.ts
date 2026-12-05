@@ -22,14 +22,26 @@ export interface NativeGameSourceWorkspace {
   write(path: string, data: string, contentType?: string): Promise<void>;
 }
 
-/** The row of `userId`'s game `id`, a full id or an exact 12-character prefix. */
+/** A 12-character game id prefix that matches more than one game of the caller. */
+export class AmbiguousGameIdError extends Error {
+  constructor() {
+    super("Ambiguous game id");
+  }
+}
+
+/**
+ * The row of `userId`'s game `id`, a full id or an exact 12-character prefix.
+ * Null when nothing matches. Throws {@link AmbiguousGameIdError} when a prefix
+ * matches more than one game.
+ */
 export async function findNativeGameRow(userId: string, id: string): Promise<NativeGameRow | null> {
   const rows = await getPortableDb()
     .select()
     .from(games)
     .where(and(eq(games.user_id, userId), isShortResourceId(id) ? like(games.id, `${id}%`) : eq(games.id, id)))
     .limit(2);
-  return rows.length === 1 ? rows[0] : null;
+  if (rows.length > 1) { throw new AmbiguousGameIdError(); }
+  return rows[0] ?? null;
 }
 
 /** True for a row of the native engine. A legacy web-engine game has no integer revision. */
@@ -55,9 +67,19 @@ export async function readNativeGameSource(row: NativeGameRow, workspace: Native
  */
 export async function writeNativeGameSource(row: NativeGameRow, document: NativeGameDocument, workspace: NativeGameSourceWorkspace): Promise<string> {
   const source = JSON.stringify(document);
-  const digest = createHash("sha256").update(source).digest("hex");
-  await workspace.write(`${row.source_root}/native/${digest}.json`, source, "application/json");
+  const digest = nativeGameSourceDigest(document);
+  await workspace.write(nativeGameSourcePath(row, digest), source, "application/json");
   return digest;
+}
+
+/** The digest that names the immutable source of `document`. */
+export function nativeGameSourceDigest(document: NativeGameDocument): string {
+  return createHash("sha256").update(JSON.stringify(document)).digest("hex");
+}
+
+/** The workspace path of the source `digest` of `row`. */
+export function nativeGameSourcePath(row: NativeGameRow, digest: string): string {
+  return `${row.source_root}/native/${digest}.json`;
 }
 
 /**

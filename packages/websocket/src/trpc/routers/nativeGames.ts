@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { Game, ModelChangeEvent, ModelObserver, NativeGameStore, Project, Workspace } from "@nodetool-ai/models";
+import { AmbiguousGameIdError, Game, ModelChangeEvent, ModelObserver, NativeGameStore, Project, Workspace } from "@nodetool-ai/models";
 import { nativeGameDocument } from "@nodetool-ai/protocol/native-game";
 import { isShortResourceId } from "@nodetool-ai/protocol";
 import { nativeCppExecutable } from "@nodetool-ai/game-runtime/native";
@@ -13,7 +13,10 @@ import { protectedProcedure } from "../middleware.js";
 import { TRPCError } from "@trpc/server";
 
 async function owned(userId: string, id: string) {
-  const game = await Game.findOwned(userId, id);
+  const game = await Game.findOwned(userId, id).catch((error: unknown) => {
+    if (error instanceof AmbiguousGameIdError) { throw new TRPCError({ code: "BAD_REQUEST", message: "Native game ID prefix is ambiguous" }); }
+    throw error;
+  });
   if (!game || !(await Project.findOwned(userId, game.project_id))) { throw new TRPCError({ code: "NOT_FOUND", message: "Native game not found" }); }
   const row = await Workspace.find(userId, game.workspace_id);
   if (!row || row.project_id !== game.project_id) { throw new TRPCError({ code: "NOT_FOUND", message: "Native game workspace not found" }); }

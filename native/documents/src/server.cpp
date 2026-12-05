@@ -590,7 +590,9 @@ private:
 
     // nativeGames.save keeps its inputs (R2): the integer base revision and the document.
     // It takes no mutation id. The server derives one from the payload and replays a
-    // retry, so a lost reply answers the stored document and not a conflict (G3).
+    // retry, so a lost reply answers the candidate it committed and its revision, not
+    // a conflict and not a newer document (G3). The reply carries neither the project
+    // nor whether it replayed, so SaveResult leaves both empty.
     static void sendGame(const std::shared_ptr<State>& state, const Completion<SaveResult>& completion,
                          const SaveRequest& request, const Json& body) {
         long long expected = -1;
