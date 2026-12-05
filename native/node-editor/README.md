@@ -306,7 +306,9 @@ file and Save operate on local files. Saving locally uses `QSaveFile`.
 `EditorHost` wraps the shared `nodetool::app::AppHost`
 ([native/app-host](../app-host/README.md)) and one `ServerSession`.
 `EditorRpc` sends the server calls that have no domain library yet:
-`query`, `mutate`, `rest` and `upload`. `node_editor_rpc` tests both against
+`query`, `mutate`, `rest` and `upload`. `upload` streams the multipart body
+from the file through `session::Request::bodyReader`, so a large file is never
+held in memory. `node_editor_rpc` tests both against
 the window tests' loopback fake (`tests/ui/FakeRunServer.h`).
 
 Each Connect opens an `EditorHost` on a helper thread. `WorkflowSession`

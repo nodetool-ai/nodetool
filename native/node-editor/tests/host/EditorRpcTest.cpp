@@ -261,6 +261,20 @@ private slots:
         QVERIFY2(server.assetPosts.first().contains(disposition), server.assetPosts.first().left(400).constData());
         QVERIFY(server.assetPosts.first().contains("png-bytes"));
 
+        // A file larger than one transfer buffer streams whole, byte for byte.
+        const auto bigPath = dir.filePath("big.bin");
+        QByteArray big(3 * 1024 * 1024 + 7, '\0');
+        for (int i = 0; i < big.size(); ++i) { big[i] = static_cast<char>((i * 31) & 0xFF); }
+        QFile bigFile(bigPath);
+        QVERIFY(bigFile.open(QIODevice::WriteOnly));
+        bigFile.write(big);
+        bigFile.close();
+        auto streamed = await(this, host->rpc().upload("/api/assets", bigPath, QJsonObject{{"name", "big.bin"}}));
+        QVERIFY2(streamed.has_value(), streamed ? "" : streamed.error().message.c_str());
+        QCOMPARE(server.assetPosts.size(), 2);
+        QVERIFY(server.assetPosts.last().contains("\r\n\r\n" + big + "\r\n--nodetool-"));
+        QVERIFY(server.assetPosts.last().endsWith("--\r\n"));
+
         auto missing = await(this, host->rpc().upload("/api/assets", dir.filePath("none.png"), {}));
         QVERIFY(!missing.has_value());
         QCOMPARE(missing.error().code, nodetool::Errc::NotFound);

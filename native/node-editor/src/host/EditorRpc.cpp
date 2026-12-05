@@ -11,6 +11,10 @@
 #include <QUrl>
 #include <QUuid>
 
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <span>
 #include <utility>
 
 namespace nodetool::node_editor {
@@ -166,8 +170,40 @@ namespace {
 
 // Authorizes, sends and completes `completion`, without blocking: each step
 // continues in the callback of the one before it, on session threads.
+// A multipart upload streamed from its file: the parts before the file, the
+// file in pieces, then the closing boundary. Net reads it on its worker thread.
+struct MultipartBody {
+    QByteArray head;
+    std::unique_ptr<QFile> file;
+    QByteArray tail;
+    qint64 headSent = 0;
+    qint64 tailSent = 0;
+    nodetool::net::BodyReadResult read(std::span<std::byte> out) {
+        auto *dest = reinterpret_cast<char *>(out.data()); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): byte span as char buffer
+        const auto room = static_cast<qint64>(out.size());
+        qint64 written = 0;
+        const auto copy = [&](const QByteArray &part, qint64 &sent) {
+            const auto n = std::min(room - written, static_cast<qint64>(part.size()) - sent);
+            if (n <= 0) { return; }
+            std::memcpy(dest + written, part.constData() + sent, static_cast<std::size_t>(n));
+            sent += n;
+            written += n;
+        };
+        copy(head, headSent);
+        if (headSent == head.size() && file && written < room) {
+            const auto n = file->read(dest + written, room - written);
+            if (n < 0) { return {.abort = true}; }
+            written += n;
+            if (file->atEnd()) { file.reset(); }
+        }
+        if (!file) { copy(tail, tailSent); }
+        return {.bytes = static_cast<std::size_t>(written), .eof = !file && tailSent == tail.size()};
+    }
+};
+
 void dispatch(const std::shared_ptr<nodetool::session::ServerSession> &session, bool post, std::string url,
-              std::string body, std::string contentType, const Completion<QByteArray> &completion) {
+              std::string body, std::string contentType, const Completion<QByteArray> &completion,
+              std::shared_ptr<MultipartBody> multipart = nullptr, std::uint64_t multipartLength = 0) {
     if (session->isRevoked() || session->checkSignedOut()) {
         completion.complete(Error{Errc::SignedOut, "account signed out", {}});
         return;
@@ -175,7 +211,7 @@ void dispatch(const std::shared_ptr<nodetool::session::ServerSession> &session, 
     std::weak_ptr<nodetool::session::ServerSession> weak = session;
     session->authorize(
         [weak, post, url = std::move(url), body = std::move(body), contentType = std::move(contentType),
-         completion](Result<Authorization> auth) mutable {
+         completion, multipart = std::move(multipart), multipartLength](Result<Authorization> auth) mutable {
             auto session = weak.lock();
             if (!session) {
                 completion.complete(nodetool::Error{Errc::Cancelled, "session closed", {}});
@@ -190,6 +226,12 @@ void dispatch(const std::shared_ptr<nodetool::session::ServerSession> &session, 
             request.priority = nodetool::Priority::Interactive;
             request.post = post;
             request.body = std::move(body);
+            if (multipart) {
+                request.bodyReader = [multipart](std::span<std::byte> out, nodetool::net::StreamControl) {
+                    return multipart->read(out);
+                };
+                request.contentLength = multipartLength;
+            }
             // The transport ends a buffered request after 30 s. The cap matches the old Qt client.
             request.maxResponseBytes = EditorRpc::kMaxResponseBytes;
             request.headers["accept-encoding"] = "identity";
@@ -258,22 +300,25 @@ nodetool::Op<QByteArray> EditorRpc::send(QByteArray method, QString path, QByteA
                 completion.complete(Error{Errc::Cancelled, "cancelled", {}});
                 return;
             }
-            QFile file(filePath);
-            if (!file.open(QIODevice::ReadOnly)) {
+            auto file = std::make_unique<QFile>(filePath);
+            if (!file->open(QIODevice::ReadOnly)) {
                 completion.complete(Error{Errc::NotFound, "cannot read upload file", filePath.toStdString()});
                 return;
             }
             const QByteArray boundary = "nodetool-" + QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
             const QByteArray name = multipartFilename(QFileInfo(filePath).fileName());
-            const QByteArray multipart =
-                "--" + boundary + "\r\nContent-Disposition: form-data; name=\"json\"\r\n"
-                "Content-Type: application/json\r\n\r\n" +
-                QJsonDocument(json).toJson(QJsonDocument::Compact) + "\r\n--" + boundary +
-                "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name +
-                "\"\r\nContent-Type: application/octet-stream\r\n\r\n" + file.readAll() + "\r\n--" + boundary +
-                "--\r\n";
-            dispatch(session, true, std::move(url), multipart.toStdString(),
-                     ("multipart/form-data; boundary=" + boundary).toStdString(), completion);
+            auto body = std::make_shared<MultipartBody>();
+            body->head = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"json\"\r\n"
+                         "Content-Type: application/json\r\n\r\n" +
+                         QJsonDocument(json).toJson(QJsonDocument::Compact) + "\r\n--" + boundary +
+                         "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name +
+                         "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+            body->tail = "\r\n--" + boundary + "--\r\n";
+            const auto length = static_cast<std::uint64_t>(body->head.size()) + static_cast<std::uint64_t>(file->size()) +
+                                static_cast<std::uint64_t>(body->tail.size());
+            body->file = std::move(file);
+            dispatch(session, true, std::move(url), {}, ("multipart/form-data; boundary=" + boundary).toStdString(),
+                     completion, std::move(body), length);
         });
     if (!queued) {
         completion.complete(queued.error());

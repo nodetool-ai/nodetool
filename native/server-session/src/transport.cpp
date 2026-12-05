@@ -723,7 +723,7 @@ public:
         netReq.priority = request.priority;
         netReq.maxRedirects = 0; // Callers handle redirects to enforce origin auth policy.
         netReq.connectTimeout = std::chrono::milliseconds(15000);
-        netReq.timeout = useStream ? std::chrono::milliseconds(0) : kRequestTimeout;
+        netReq.timeout = useStream || request.bodyReader ? std::chrono::milliseconds(0) : kRequestTimeout;
         netReq.maxResponseBytes = sink ? std::numeric_limits<std::uint64_t>::max() : maxBufferedBytes;
 
         bool hasContentType = false;
@@ -734,7 +734,12 @@ public:
         }
         if (request.post) {
             if (!hasContentType) netReq.headers.push_back({"Content-Type", "application/json"});
-            if (!request.body.empty()) netReq.body = copyStringBytes(request.body);
+            if (request.bodyReader) {
+                netReq.bodyReader = std::move(request.bodyReader);
+                netReq.contentLength = request.contentLength;
+            } else if (!request.body.empty()) {
+                netReq.body = copyStringBytes(request.body);
+            }
         }
 
         // A4R3-1: Intersect mandatory egress (session default / plaintext-credential loopbackOnly)
