@@ -22,7 +22,7 @@ const renderSidebar = (
   );
 
 describe("QuickAccessSidebar", () => {
-  it("shows Chats, Files, Library, Entities, Examples, Nodes, and More", () => {
+  it("shows Chats, Files, Library, References, Examples, More, and Nodes last", () => {
     renderSidebar();
     expect(
       screen
@@ -34,8 +34,8 @@ describe("QuickAccessSidebar", () => {
       "Library",
       "References",
       "Examples",
-      "Nodes",
-      "More"
+      "More",
+      "Nodes"
     ]);
     expect(screen.queryByRole("button", { name: "Workflows" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Apps" })).toBeNull();

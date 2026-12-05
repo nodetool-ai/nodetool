@@ -26,7 +26,7 @@ A project made before project folders gets its folder the first time the server 
 
 ## The project list
 
-Open **Projects** in the left rail to see every named project as a card, with a **Search projects** field and a **+ New project** button.
+Open the **Project** selector beside the project name in the top bar and choose **All projects** to see every named project as a card, with a **Search projects** field and a **+ New project** button.
 
 ![Projects list](assets/screenshots/project-list.png)
 
@@ -38,7 +38,7 @@ Each card shows:
 - A status line, such as `8 shots · stills 8/8 · voiced 12/14 · cut 6 clips · 0:30`.
 - What the project has cost, labelled "provider rates". A figure like `$4.12 · 2 unpriced` means two calls had no price. A leading `≥` marks a lower bound. See [Costs & Credits](costs-and-credits.md).
 
-Click a card to open the project. The dashed **Start a project** card does the same as **+ New project**.
+Click a card to open the project.
 
 ## Start a project
 

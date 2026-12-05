@@ -530,19 +530,19 @@ export const NODE_EDITOR_SHORTCUTS: Shortcut[] = [
     registerCombo: true
   },
   {
-    title: "Workflows",
+    title: "Files",
     slug: "toggleWorkflows",
     keyCombo: ["1"],
     category: "panel",
-    description: "Toggle Workflows panel (left sidebar)",
+    description: "Toggle Files panel (left sidebar)",
     registerCombo: false
   },
   {
-    title: "Assets",
+    title: "Library",
     slug: "toggleAssets",
     keyCombo: ["2"],
     category: "panel",
-    description: "Toggle Assets panel (left sidebar)",
+    description: "Toggle Library panel (left sidebar)",
     registerCombo: false
   },
   {

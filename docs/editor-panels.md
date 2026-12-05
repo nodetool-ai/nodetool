@@ -12,7 +12,7 @@ The [Workflow Editor]({{ '/workflow-editor' | relative_url }}) has a left panel,
 
 ## Left Panel
 
-The rail has five views: **Documents**, **Chats**, **Library**, **Nodes**, and **More**. The logo above them opens the app menu: **Settings**, **Help**, and **Downloads**. Settings opens as a workspace tab.
+The rail has the views **Chats**, **Files**, **Library**, **References**, **Examples** and **More**, with **Nodes** last in the workflow and game editors. The logo above them opens the app menu: **Settings**, **Help**, and **Downloads**. Settings opens as a workspace tab.
 
 ![Left Panel](assets/screenshots/editor-left-panel.png)
 

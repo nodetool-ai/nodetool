@@ -6772,8 +6772,6 @@
         "loadFailed": "Kan projecten niet laden",
         "noMatchingProjects": "Geen overeenkomende projecten",
         "tryDifferentSearch": "Probeer een andere zoekterm.",
-        "startProject": "Start een project",
-        "startProjectDescription": "Zeg wat u wilt laten maken, en een agent bouwt de documenten op",
         "imported": "Geïmporteerd {{name}}",
         "importedWithProblems": "Geïmporteerde {{name}} met {{count}} ontbrekende of beschadigde bestanden.",
         "importedWithProblems_one": "Geïmporteerd {{name}} waarbij het bestand {{count}} ontbreekt of beschadigd is.",
@@ -6823,6 +6821,7 @@
         "noChats": "Nog geen chats",
         "noMatchingChats": "Geen overeenkomende chats",
         "allChats": "Alle chats",
+        "allProjects": "Alle projecten",
         "untitledChat": "Naamloze chat",
         "searchShort": "Zoeken"
       },
@@ -8649,9 +8648,7 @@
         "zoomToPercent": "Zoom naar {{percent}}",
         "toggleInspector": "Schakel inspecteur in",
         "toggleWorkflowSettings": "Schakel workflowinstellingen in of uit",
-        "toggleConversation": "Schakel gesprek in",
-        "toggleAssets": "Schakel activa in",
-        "toggleWorkflowsPanel": "Schakel het workflowpaneel in of uit"
+        "toggleConversation": "Schakel gesprek in"
       },
       "accessibility": {
         "importWorkflowFile": "Werkstroombestand importeren",
@@ -14381,7 +14378,6 @@
     "more": {
       "title": "Meer",
       "description": "Zoek en open extra panelen.",
-      "search": "Doorzoek alle panelen",
       "group": {
         "workflow-tools": "Workflow-hulpmiddelen",
         "agent-tools": "Hulpmiddelen voor agenten"
@@ -16918,8 +16914,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Toepassing",
-      "noPanelsFound": "Geen panelen gevonden",
-      "noPanelsMatchSearch": "Er zijn geen panelen die overeenkomen met uw zoekopdracht.",
       "closePanel": "Sluit paneel",
       "openLeftPanel": "Linkerpaneel openen",
       "inspector": "Inspecteur",

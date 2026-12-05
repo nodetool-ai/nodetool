@@ -104,9 +104,6 @@ jest.mock("../../node_menu/FavoritesTiles", () => () => (
 ));
 jest.mock("../RailAppMenu", () => () => <div data-testid="rail-app-menu" />);
 jest.mock("../../content/Help/Help", () => () => null);
-jest.mock("../../ui/ThemeToggle", () => () => (
-  <div data-testid="theme-toggle" />
-));
 jest.mock("../../context_menus/ContextMenus", () => () => (
   <div data-testid="context-menus" />
 ));
@@ -284,21 +281,6 @@ it("reaches files directly and utility pages through More", async () => {
   await user.click(screen.getByLabelText("Files"));
   expect(screen.getByTestId("workspace-tree")).toBeInTheDocument();
   expect(screen.queryByText("Downloads")).not.toBeInTheDocument();
-});
-
-it("searches nested panels and application destinations together", async () => {
-  const user = userEvent.setup();
-  renderPanel();
-
-  await user.click(screen.getByLabelText("More"));
-  await user.type(
-    screen.getByRole("textbox", { name: "Search all panels" }),
-    "downloads"
-  );
-
-  expect(screen.getByText("Downloads")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Favorite nodes/ })).toBeNull();
-  expect(screen.queryByText("Workflow tools")).toBeNull();
 });
 
 it("switches the sheet to the view whose tab was tapped", async () => {

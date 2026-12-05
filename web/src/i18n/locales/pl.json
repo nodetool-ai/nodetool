@@ -6960,8 +6960,6 @@
         "loadFailed": "Nie udało się wczytać projektów",
         "noMatchingProjects": "Brak pasujących projektów",
         "tryDifferentSearch": "Wypróbuj inne wyszukiwane hasło.",
-        "startProject": "Rozpocznij projekt",
-        "startProjectDescription": "Powiedz, co chcesz zrobić, a agent stworzy swoje dokumenty",
         "imported": "Zaimportowano {{name}}",
         "importedWithProblems": "Zaimportowano {{name}} z brakującymi lub uszkodzonymi plikami {{count}}.",
         "importedWithProblems_one": "Zaimportowany plik {{name}} z brakującym lub uszkodzonym plikiem {{count}}.",
@@ -7013,6 +7011,7 @@
         "noChats": "Nie ma jeszcze czatów",
         "noMatchingChats": "Brak pasujących czatów",
         "allChats": "Wszystkie czaty",
+        "allProjects": "Wszystkie projekty",
         "untitledChat": "Czat bez tytułu",
         "searchShort": "Szukaj"
       },
@@ -8903,9 +8902,7 @@
         "zoomToPercent": "Powiększ do {{percent}}",
         "toggleInspector": "Przełącz inspektora",
         "toggleWorkflowSettings": "Przełącz ustawienia przepływu pracy",
-        "toggleConversation": "Przełącz rozmowę",
-        "toggleAssets": "Przełącz zasoby",
-        "toggleWorkflowsPanel": "Przełącz panel przepływów pracy"
+        "toggleConversation": "Przełącz rozmowę"
       },
       "accessibility": {
         "importWorkflowFile": "Importuj plik przepływu pracy",
@@ -14867,7 +14864,6 @@
     "more": {
       "title": "Więcej",
       "description": "Wyszukaj i otwórz dodatkowe panele.",
-      "search": "Przeszukaj wszystkie panele",
       "group": {
         "workflow-tools": "Narzędzia przepływu pracy",
         "agent-tools": "Narzędzia agenta"
@@ -17496,8 +17492,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Zastosowanie",
-      "noPanelsFound": "Nie znaleziono paneli",
-      "noPanelsMatchSearch": "Żaden panel nie pasuje do Twojego wyszukiwania.",
       "closePanel": "Zamknij panel",
       "openLeftPanel": "Otwórz lewy panel",
       "inspector": "Inspektor",

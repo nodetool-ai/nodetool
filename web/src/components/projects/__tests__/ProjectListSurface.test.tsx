@@ -194,12 +194,6 @@ describe("ProjectListSurface", () => {
     expect(openProject).toHaveBeenCalledWith({ id: "p-new", name: "Comet" });
   });
 
-  it("asks for a name from the start-a-project card too", async () => {
-    renderSurface();
-    await userEvent.click(screen.getByRole("button", { name: /Start a project/ }));
-    expect(screen.getByLabelText("Project name")).toBeInTheDocument();
-  });
-
   it("imports a chosen project file and opens the new project", async () => {
     importProject.mockImplementation(
       (_file: File, options: { onSuccess: (result: unknown) => void }) =>

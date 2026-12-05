@@ -11,7 +11,7 @@ New here? Start with [Getting Started](getting-started.md).
 | View | What it is | Docs |
 |---|---|---|
 | **Workspace** | Where the app opens: your tabs, or the new-project surface when you have none | [Getting Started](getting-started.md) |
-| **Projects** — rail button | One folder per job, holding its documents and media, with its own agent | [Projects](projects.md) |
+| **Projects** — Project selector › All projects | One folder per job, holding its documents and media, with its own agent | [Projects](projects.md) |
 | **Workflow Editor** — workspace tab | The node canvas, with panels on every edge | [Workflow Editor](workflow-editor.md) · [Panels](editor-panels.md) |
 | **Chain Editor** — Graph / Chain switch | Linear card pipeline instead of a graph | [Chain Editor](chain-editor.md) |
 | **Chat** — Chats panel | Threads open as workspace tabs; the agent edits what you have open | [Chat](global-chat.md) |
@@ -32,8 +32,9 @@ builds only), **Assets**, **Collections**, **Workspaces**, and **Memory**. Each
 opens as a workspace tab. **More** also holds **Favorite Nodes**, **Recent
 Nodes**, **Workflow Settings**, **Skills**, and **Workspace** files.
 
-The left rail's direct icons are **Documents**, **Chats**, **Library**, and
-**Nodes**.
+The left rail's icons are **Chats**, **Files**, **Library**, **References**,
+**Examples** and **More**, with **Nodes** last in the workflow and game
+editors. The light and dark switch is in **Settings**.
 
 The [mobile app](mobile-app.md) has its own Chat, Mini-Apps, and Graph Editor. The [desktop app](electron-views.md) adds an install wizard, a system tray, and frameless mini-app windows.
 

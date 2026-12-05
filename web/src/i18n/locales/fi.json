@@ -6772,8 +6772,6 @@
         "loadFailed": "Projekteja ei voitu ladata",
         "noMatchingProjects": "Ei vastaavia projekteja",
         "tryDifferentSearch": "Kokeile toista hakusanaa.",
-        "startProject": "Aloita projekti",
-        "startProjectDescription": "Kerro, mitä haluat tehtävän, niin agentti rakentaa sen dokumentit",
         "imported": "{{name}} tuotiin",
         "importedWithProblems": "{{name}} tuotiin, {{count}} tiedostoa puuttuu tai on vioittunut.",
         "importedWithProblems_one": "{{name}} tuotiin, {{count}} tiedosto puuttuu tai on vioittunut.",
@@ -6823,6 +6821,7 @@
         "noChats": "Ei vielä keskusteluja",
         "noMatchingChats": "Ei vastaavia keskusteluja",
         "allChats": "Kaikki keskustelut",
+        "allProjects": "Kaikki projektit",
         "untitledChat": "Nimetön keskustelu",
         "searchShort": "Hae"
       },
@@ -8649,9 +8648,7 @@
         "zoomToPercent": "Zoomaa {{percent}}",
         "toggleInspector": "Näytä/piilota tarkastelija",
         "toggleWorkflowSettings": "Näytä/piilota työnkulun asetukset",
-        "toggleConversation": "Näytä/piilota keskustelu",
-        "toggleAssets": "Näytä/piilota aineistot",
-        "toggleWorkflowsPanel": "Näytä/piilota työnkulkupaneeli"
+        "toggleConversation": "Näytä/piilota keskustelu"
       },
       "accessibility": {
         "importWorkflowFile": "Tuo työnkulkutiedosto",
@@ -14381,7 +14378,6 @@
     "more": {
       "title": "Lisää",
       "description": "Hae ja avaa lisäpaneeleja.",
-      "search": "Hae kaikista paneeleista",
       "group": {
         "workflow-tools": "Työnkulkutyökalut",
         "agent-tools": "Agenttityökalut"
@@ -16918,8 +16914,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Sovellus",
-      "noPanelsFound": "Paneeleja ei löytynyt",
-      "noPanelsMatchSearch": "Hakuasi vastaavia paneeleja ei ole.",
       "closePanel": "Sulje paneeli",
       "openLeftPanel": "Avaa vasen paneeli",
       "inspector": "Tarkastelija",

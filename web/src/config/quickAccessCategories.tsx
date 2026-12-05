@@ -249,8 +249,7 @@ export const LEFT_PANEL_DIRECT: readonly LeftPanelTopLevelCategory[] = [
   LEFT_PANEL_CATEGORY_BY_ID.files,
   LEFT_PANEL_CATEGORY_BY_ID.library,
   LEFT_PANEL_CATEGORY_BY_ID.entities,
-  LEFT_PANEL_CATEGORY_BY_ID.examples,
-  LEFT_PANEL_CATEGORY_BY_ID.nodes
+  LEFT_PANEL_CATEGORY_BY_ID.examples
 ];
 
 export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
@@ -270,9 +269,14 @@ export const LEFT_PANEL_MORE_GROUPS: readonly LeftPanelSection[] = [
   }
 ];
 
+/**
+ * Nodes shows only in the workflow and game editors, so it comes last: the
+ * icons above it keep their place when it appears and disappears.
+ */
 export const LEFT_PANEL_TOP_LEVEL: readonly LeftPanelTopLevelCategory[] = [
   ...LEFT_PANEL_DIRECT,
-  LEFT_PANEL_CATEGORY_BY_ID.more
+  LEFT_PANEL_CATEGORY_BY_ID.more,
+  LEFT_PANEL_CATEGORY_BY_ID.nodes
 ];
 
 export const isMorePanelView = (view: LeftPanelView | ""): boolean =>

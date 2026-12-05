@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -11,7 +11,6 @@ import {
   ListGroup,
   ListItemRow,
   ScrollArea,
-  SearchInput,
   SectionHeader,
   SPACING,
   PanelHeader
@@ -59,8 +58,6 @@ const MorePanel: React.FC<MorePanelProps> = ({
   isMobile = false
 }) => {
   const { t } = useTranslation();
-  const [query, setQuery] = useState("");
-  const normalizedQuery = query.trim().toLowerCase();
   const filteredGroups = LEFT_PANEL_MORE_GROUPS.map((group) => {
     const translatedGroup = t(`i18n-next31.more.group.${group.id}`);
     const categories = group.categories
@@ -71,17 +68,7 @@ const MorePanel: React.FC<MorePanelProps> = ({
           `i18n-next31.more.category.${category.id}.description`
         )
       }))
-      .filter((category) => {
-        if (hiddenViews.includes(category.id)) {
-          return false;
-        }
-        if (!normalizedQuery) {
-          return true;
-        }
-        return `${translatedGroup} ${category.label} ${category.description}`
-          .toLowerCase()
-          .includes(normalizedQuery);
-      });
+      .filter((category) => !hiddenViews.includes(category.id));
     return { ...group, label: translatedGroup, categories };
   }).filter((group) => group.categories.length > 0);
 
@@ -93,15 +80,6 @@ const MorePanel: React.FC<MorePanelProps> = ({
           description={t("i18n-next31.more.description")}
         />
       )}
-      <FlexColumn sx={{ py: SPACING.md, px: isMobile ? SPACING.xl : 0 }}>
-        <SearchInput
-          value={query}
-          onChange={setQuery}
-          ariaLabel={t("i18n-next31.more.search")}
-          placeholder={t("i18n-next31.more.search")}
-          fullWidth
-        />
-      </FlexColumn>
       <ScrollArea
         fullHeight
         thin
@@ -109,7 +87,7 @@ const MorePanel: React.FC<MorePanelProps> = ({
       >
         <FlexColumn
           gap={SPACING.lg}
-          sx={{ pb: SPACING.md, px: isMobile ? SPACING.xl : 0 }}
+          sx={{ pt: SPACING.md, pb: SPACING.md, px: isMobile ? SPACING.xl : 0 }}
         >
           {filteredGroups.map((group) => (
             <FlexColumn key={group.id}>
@@ -127,9 +105,7 @@ const MorePanel: React.FC<MorePanelProps> = ({
           ))}
           <AppPagesList
             onAction={onAppPageAction ?? NOOP}
-            query={query}
             showSectionTitle
-            showEmptyState={filteredGroups.length === 0}
             scope={isMobile ? "all" : "sidebar"}
           />
         </FlexColumn>

@@ -985,7 +985,6 @@ const WorkspaceTree: React.FC<WorkspaceTreeProps> = ({ projectId }) => {
     <Box css={workspaceTreeStyles(theme)}>
       <PanelHeader
         title={t("projectFolder.tree.title")}
-        docsTopic="workspaces"
         actions={
           <FlexRow gap={SPACING.xs} align="center">
             {canOpenFolder && (
