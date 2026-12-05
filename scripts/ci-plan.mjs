@@ -143,6 +143,26 @@ export function harnessGateNeeded(files, registry, changedFiles) {
   );
 }
 
+/**
+ * Test runs that spawn the native game worker (`native/game/build/game-worker`)
+ * and fail with ENOENT without it: the same packages whose test shards run
+ * "Prepare native game worker" in quality-checks.yml.
+ */
+export const GAME_WORKER_SUITES =
+  /(?:--workspace=packages\/|--filter=@nodetool-ai\/)(?:agents|websocket|game-runtime|game-renderer|cli-game)(?![\w-])/;
+
+/**
+ * Whether the harness gate may run a selfcheck that spawns the native game
+ * worker, so its leg must build the worker first. Conservative like
+ * `harnessGateNeeded`: it counts suite-only selfchecks, which
+ * `--include-suites` runs.
+ */
+export function harnessGateNeedsGameWorker(files, registry) {
+  return registry
+    .planGate(files)
+    .checks.some((c) => c.cost === "cheap" && GAME_WORKER_SUITES.test(c.command));
+}
+
 const LOCKFILE = "package-lock.json";
 
 /** Dependency fields an npm v3 lockfile entry may list. */
@@ -292,6 +312,7 @@ export function fullCiPlan() {
     node_catalog: true,
     typecheck: true,
     harness_gate: true,
+    harness_gate_game_worker: true,
     turbo_affected: false
   };
 }
@@ -318,13 +339,17 @@ export function deferToQueue(plan) {
 /**
  * Decide the CI legs for a list of changed files. Pure: the package graph,
  * `computeAffected` and the harness gate predicate are passed in, as for
- * `buildPlan`. Without `gateNeeded` the harness gate always runs.
+ * `buildPlan`. Without `gateNeeded` the harness gate always runs, and
+ * without `gateGameWorker` its leg always builds the native game worker.
  */
-export function buildCiPlan(files, packages, computeAffected, gateNeeded = () => true, lockDirs = null) {
+export function buildCiPlan(files, packages, computeAffected, gateNeeded = () => true, lockDirs = null, gateGameWorker = () => true) {
   const docker = files.some((f) => DOCKER_FILES.test(f));
   const tsc6 = files.some((f) => TSC6_FILES.test(f));
   const harness_gate = gateNeeded(files);
-  if (files.some((f) => GATE_FILES.test(f))) return { ...fullCiPlan(), docker, harness_gate };
+  // Not tied to `harness_gate`: skip-tests runs the gate with
+  // --include-suites even when the plan leaves it off.
+  const harness_gate_game_worker = gateGameWorker(files);
+  if (files.some((f) => GATE_FILES.test(f))) return { ...fullCiPlan(), docker, harness_gate, harness_gate_game_worker };
 
   // A lockfile change stands for the workspaces whose tree it reaches
   // (`lockfileWorkspaces`). Without that list it stays a global file.
@@ -383,6 +408,7 @@ export function buildCiPlan(files, packages, computeAffected, gateNeeded = () =>
     typecheck:
       affected.length > 0 || scoped.some((f) => !DOC_ONLY.test(f) && !TYPECHECK_FREE.test(f)),
     harness_gate,
+    harness_gate_game_worker,
     // Turbo reads a lockfile change on its own terms, so the shards the
     // lockfile selected run their whole slice.
     turbo_affected: !outsideWorkspaces && !lockScoped
@@ -446,7 +472,10 @@ async function loadGateNeeded() {
   const dir = join(repoRoot, "packages/cli-harness/src/harness");
   const registry = await import(pathToFileURL(join(dir, "registry.ts")).href);
   const changedFiles = await import(pathToFileURL(join(dir, "changed-files.ts")).href);
-  return (files) => harnessGateNeeded(files, registry, changedFiles);
+  return {
+    gateNeeded: (files) => harnessGateNeeded(files, registry, changedFiles),
+    gateGameWorker: (files) => harnessGateNeedsGameWorker(files, registry)
+  };
 }
 
 async function main(argv) {
@@ -459,10 +488,11 @@ async function main(argv) {
   const lockDirs = files?.includes(LOCKFILE) ? readLockfileWorkspaces(base, head, packages) : null;
 
   if (mode === "plan") {
+    const gate = files === null ? null : await loadGateNeeded();
     const planned =
       files === null
         ? fullCiPlan()
-        : buildCiPlan(files, packages, computeAffected, await loadGateNeeded(), lockDirs);
+        : buildCiPlan(files, packages, computeAffected, gate.gateNeeded, lockDirs, gate.gateGameWorker);
     const plan = rest.includes("--defer-to-queue") ? deferToQueue(planned) : planned;
     const json = JSON.stringify(plan);
     console.log(files === null ? "No base: full run." : `${files.length} changed file(s) vs ${base}.`);
