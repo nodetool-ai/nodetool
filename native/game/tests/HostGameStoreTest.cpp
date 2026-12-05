@@ -5,7 +5,10 @@
 #include "editor/host/GameHost.h"
 #include "editor/host/HostGameStore.h"
 #include <QElapsedTimer>
+#include <QDir>
+#include <QFile>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest>
 #include <nodetool/documents/fake.h>
 #include <optional>
@@ -267,6 +270,81 @@ private slots:
     server_->hold(false);
     QTest::qWait(50);
     QVERIFY(!ran);
+  }
+
+  void draftDispositionRule() {
+    QCOMPARE(draftDisposition("3", "3"), DraftDisposition::Recover);
+    QCOMPARE(draftDisposition("2", "3"), DraftDisposition::Conflict);
+    QCOMPARE(draftDisposition("4", "3"), DraftDisposition::Conflict);
+    QCOMPARE(hostDraftPath("/d", QString::fromLatin1(kGame), "3"),
+             QStringLiteral("/d/") + QString::fromLatin1(kGame) + QStringLiteral(".3.draft.json"));
+    QVERIFY(hostDraftPath("/d", QStringLiteral("../escape"), "3").isEmpty());
+    QVERIFY(hostDraftPath("/d", QString::fromLatin1(kGame), "r3").isEmpty());
+    QVERIFY(hostDraftPath({}, QString::fromLatin1(kGame), "3").isEmpty());
+  }
+
+  void draftOnTheCurrentRevisionIsRecovered() {
+    QTemporaryDir drafts;
+    {
+      HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+      loadInto(store);
+      Outcome<void> written;
+      store.writeDraft(fixture("Draft"), written.sink());
+      QVERIFY(written.wait());
+      QVERIFY(written.result->has_value());
+      QVERIFY(QFile::exists(hostDraftPath(drafts.path(), QString::fromLatin1(kGame), "0")));
+    }
+    HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+    Outcome<GameStoreLoad> loaded;
+    store.load(QString::fromLatin1(kGame), true, loaded.sink());
+    QVERIFY(loaded.wait());
+    QVERIFY(loaded.result->has_value());
+    QVERIFY(loaded.result->value().recovered);
+    QVERIFY(!loaded.result->value().draftConflict);
+    QCOMPARE(titleOf(loaded.result->value().document), std::string("Draft"));
+    QCOMPARE(titleOf(loaded.result->value().base), std::string("Host fixture"));
+  }
+
+  void draftOnAnOlderRevisionOpensAsAConflict() {
+    QTemporaryDir drafts;
+    {
+      HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+      loadInto(store);
+      Outcome<void> written;
+      store.writeDraft(fixture("Draft"), written.sink());
+      QVERIFY(written.wait());
+    }
+    server_->writeConcurrently(DocumentKind::NativeGame, kGame, fixtureJson("Theirs", 1).dump());
+    HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+    Outcome<GameStoreLoad> loaded;
+    store.load(QString::fromLatin1(kGame), true, loaded.sink());
+    QVERIFY(loaded.wait());
+    QVERIFY(loaded.result->has_value());
+    QVERIFY(!loaded.result->value().recovered);
+    QVERIFY(loaded.result->value().draftConflict);
+    QCOMPARE(titleOf(loaded.result->value().document), std::string("Theirs"));
+
+    EditorController editor;
+    editor.useStorage(std::make_unique<HostGameStore>(fakeHost(server_, "editor"), drafts.path()));
+    QSignalSpy opened(&editor, &EditorController::openFinished);
+    editor.open(QString::fromLatin1(kGame), true, {});
+    QTRY_COMPARE(opened.size(), 1);
+    QVERIFY(editor.diagnostic().contains("older revision"));
+    QVERIFY(!editor.dirty());
+  }
+
+  void saveRemovesTheDraft() {
+    QTemporaryDir drafts;
+    HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+    loadInto(store);
+    Outcome<void> written;
+    store.writeDraft(fixture("Draft"), written.sink());
+    QVERIFY(written.wait());
+    Outcome<GameStoreSaved> saved;
+    store.save(fixture("Draft"), std::nullopt, saved.sink());
+    QVERIFY(saved.wait());
+    QVERIFY(saved.result->has_value());
+    QTRY_VERIFY(QDir(drafts.path()).entryList(QDir::Files).isEmpty());
   }
 
   void echoIsDropped() {

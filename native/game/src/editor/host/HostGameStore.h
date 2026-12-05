@@ -7,6 +7,7 @@
 #include <nodetool/documents/documents.h>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace nodetool {
 class Lane;
@@ -19,6 +20,16 @@ class Receiver;
 namespace nodetool::game {
 
 class GameHost;
+
+// What load does with a host-mode draft (A4d). A draft written against the
+// current revision is recovered. A draft written against another revision
+// opens as a conflict. Pure function.
+enum class DraftDisposition { Recover, Conflict };
+DraftDisposition draftDisposition(const std::string &draftBase, const std::string &currentRevision);
+// The draft file of `gameId` at `baseRevision` in `directory`:
+// <gameId>.<baseRevision>.draft.json. Empty for a game id that is not
+// 1 to 128 characters of [A-Za-z0-9_-], or a revision that is not decimal.
+QString hostDraftPath(const QString &directory, const QString &gameId, const std::string &baseRevision);
 
 // A game document stored through nodetool::documents as kind NativeGame
 // (game-editor-migration A4b). The location is the game id. The store keeps
@@ -47,7 +58,10 @@ class GameHost;
 class HostGameStore final : public GameStore {
   Q_OBJECT
 public:
-  explicit HostGameStore(std::shared_ptr<GameHost> host, QObject *parent = nullptr);
+  // Drafts go to `draftDirectory`, the application data folder in the
+  // editor. An empty directory writes no drafts.
+  explicit HostGameStore(std::shared_ptr<GameHost> host, QString draftDirectory = {},
+                         QObject *parent = nullptr);
   ~HostGameStore() override;
 
   QString location() const override { return location_; }
@@ -98,6 +112,18 @@ private:
   void checkRevision();
   void markDeleted();
   std::string mutationIdFor(const schema::NativeGameDocument &document);
+  void submitDraft();
+  void dropPendingDraft();
+
+  struct PendingDraft {
+    QString path;
+    QString location;
+    schema::NativeGameDocument document;
+    std::vector<Done<void>> done;
+  };
+  QString draftDirectory_;
+  std::optional<PendingDraft> pendingDraft_;
+  bool draftInFlight_ = false;
 
   std::shared_ptr<GameHost> host_;
   QString location_;

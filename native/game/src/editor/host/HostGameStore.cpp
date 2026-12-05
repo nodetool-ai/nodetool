@@ -3,7 +3,11 @@
 #include "core/Error.h"
 #include "document/Document.h"
 #include "editor/host/GameHost.h"
+#include <QDir>
+#include <QFile>
 #include <QPointer>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QRandomGenerator>
 #include <algorithm>
 #include <cstring>
@@ -99,15 +103,56 @@ bool outcomeUnknown(nodetool::Errc code) {
          code == nodetool::Errc::Offline;
 }
 
+bool validGameId(const QString &id) {
+  static const QRegularExpression pattern(QStringLiteral("^[A-Za-z0-9_-]{1,128}$"));
+  return pattern.match(id).hasMatch();
+}
+
+// Lane worker only. Every draft file of `gameId` with its base revision.
+std::vector<std::pair<QString, std::string>> draftsOf(const QString &directory, const QString &gameId) {
+  std::vector<std::pair<QString, std::string>> found;
+  if (directory.isEmpty() || !validGameId(gameId)) {
+    return found;
+  }
+  const QDir dir(directory);
+  const auto prefix = gameId + QLatin1Char('.');
+  const auto suffix = QStringLiteral(".draft.json");
+  for (const auto &name : dir.entryList({prefix + QStringLiteral("*") + suffix}, QDir::Files)) {
+    const auto revision = name.mid(prefix.size(), name.size() - prefix.size() - suffix.size()).toStdString();
+    if (revisionNumber(revision)) {
+      found.emplace_back(dir.filePath(name), revision);
+    }
+  }
+  return found;
+}
+
+void removeDrafts(const QString &directory, const QString &gameId) {
+  for (const auto &[path, revision] : draftsOf(directory, gameId)) {
+    QFile::remove(path);
+  }
+}
+
 } // namespace
+
+DraftDisposition draftDisposition(const std::string &draftBase, const std::string &currentRevision) {
+  return draftBase == currentRevision ? DraftDisposition::Recover : DraftDisposition::Conflict;
+}
+
+QString hostDraftPath(const QString &directory, const QString &gameId, const std::string &baseRevision) {
+  if (directory.isEmpty() || !validGameId(gameId) || !revisionNumber(baseRevision)) {
+    return {};
+  }
+  return QDir(directory).filePath(gameId + QLatin1Char('.') + QString::fromStdString(baseRevision) +
+                                  QStringLiteral(".draft.json"));
+}
 
 struct HostGameStore::Loaded {
   GameStoreLoad load;
   std::string revision;
 };
 
-HostGameStore::HostGameStore(std::shared_ptr<GameHost> host, QObject *parent)
-    : GameStore(parent), host_(std::move(host)), lane_(std::make_unique<nodetool::Lane>(1)),
+HostGameStore::HostGameStore(std::shared_ptr<GameHost> host, QString draftDirectory, QObject *parent)
+    : GameStore(parent), host_(std::move(host)), draftDirectory_(std::move(draftDirectory)), lane_(std::make_unique<nodetool::Lane>(1)),
       receiver_(nodetool::qt::Receiver::create(this)) {}
 
 HostGameStore::~HostGameStore() {
@@ -162,12 +207,11 @@ void HostGameStore::setLocation(const QString &location) {
 }
 
 void HostGameStore::load(const QString &location, bool recover, Done<GameStoreLoad> done) {
-  (void)recover;
   auto documents = host_ ? host_->documents() : nullptr;
   const std::string id = location.trimmed().toStdString();
   QPointer<HostGameStore> self(this);
   run<Loaded>(
-      [documents, id, location](std::stop_token stop) -> nodetool::Result<Loaded> {
+      [documents, id, location, recover, draftDirectory = draftDirectory_](std::stop_token stop) -> nodetool::Result<Loaded> {
         if (!documents) {
           return nodetool::Error{nodetool::Errc::Offline, "No host is connected", {}};
         }
@@ -186,6 +230,34 @@ void HostGameStore::load(const QString &location, bool recover, Done<GameStoreLo
                                     .document = document.value(),
                                     .base = document.value()},
                       envelope.value().revision.updatedAt};
+        if (recover) {
+          auto drafts = draftsOf(draftDirectory, location.trimmed());
+          // The newest base wins when several drafts were left behind.
+          std::sort(drafts.begin(), drafts.end(), [](const auto &a, const auto &b) {
+            return *revisionNumber(a.second) < *revisionNumber(b.second);
+          });
+          if (!drafts.empty()) {
+            const auto &[path, draftBase] = drafts.back();
+            if (draftDisposition(draftBase, loaded.revision) == DraftDisposition::Conflict) {
+              loaded.load.draftConflict = true;
+            } else {
+              QFile file(path);
+              if (file.open(QIODevice::ReadOnly) && file.size() <= static_cast<qint64>(kMaxDocumentBytes)) {
+                auto draft = decodeDocument(nodetool::Bytes(
+                    [&] {
+                      const auto bytes = file.readAll();
+                      std::vector<std::byte> out(static_cast<std::size_t>(bytes.size()));
+                      std::memcpy(out.data(), bytes.constData(), out.size());
+                      return out;
+                    }()));
+                if (draft) {
+                  loaded.load.document = std::move(draft).value();
+                  loaded.load.recovered = true;
+                }
+              }
+            }
+          }
+        }
         return loaded;
       },
       [self, done = std::move(done)](nodetool::Result<Loaded> result) {
@@ -232,6 +304,8 @@ void HostGameStore::save(schema::NativeGameDocument document,
          std::move(done));
     return;
   }
+  // The save writes the newest document, so a draft still waiting is stale.
+  dropPendingDraft();
   auto documents = host_ ? host_->documents() : nullptr;
   const auto mutationId = mutationIdFor(document);
   const auto location = location_;
@@ -264,6 +338,12 @@ void HostGameStore::save(schema::NativeGameDocument document,
             self->pendingMutation_.reset();
           }
           if (result) {
+            self->run<void>(
+                [directory = self->draftDirectory_, location](std::stop_token) -> nodetool::Result<void> {
+                  removeDrafts(directory, location);
+                  return {};
+                },
+                [](nodetool::Result<void>) {}, false);
             emit self->changed(location, false);
           } else if (result.error().code == nodetool::Errc::Conflict) {
             emit self->changed(location, true);
@@ -293,12 +373,87 @@ void HostGameStore::saveAs(const QString &location, schema::NativeGameDocument d
 }
 
 void HostGameStore::writeDraft(schema::NativeGameDocument document, Done<void> done) {
-  (void)document;
-  run<void>([](std::stop_token) -> nodetool::Result<void> { return {}; }, std::move(done), false);
+  const auto path = hostDraftPath(draftDirectory_, location_, baseRevision_);
+  if (path.isEmpty()) {
+    run<void>([](std::stop_token) -> nodetool::Result<void> { return {}; }, std::move(done), false);
+    return;
+  }
+  if (pendingDraft_ && pendingDraft_->path != path) {
+    // A draft for another base or game is that document's newest state. Write it first.
+    submitDraft();
+  }
+  if (!pendingDraft_) {
+    pendingDraft_.emplace(PendingDraft{path, location_, std::move(document), {}});
+  } else {
+    pendingDraft_->document = std::move(document);
+  }
+  pendingDraft_->done.push_back(std::move(done));
+  if (!draftInFlight_) {
+    submitDraft();
+  }
+}
+
+void HostGameStore::submitDraft() {
+  if (!pendingDraft_) {
+    return;
+  }
+  auto draft = std::move(*pendingDraft_);
+  pendingDraft_.reset();
+  draftInFlight_ = true;
+  QPointer<HostGameStore> self(this);
+  run<void>(
+      [path = draft.path, directory = draftDirectory_, location = draft.location,
+       document = std::move(draft.document)](std::stop_token) -> nodetool::Result<void> {
+        // One draft per game: a draft of an older base is replaced.
+        removeDrafts(directory, location);
+        if (!QDir().mkpath(directory)) {
+          return nodetool::Error{nodetool::Errc::Internal, "Cannot create the draft folder", {}};
+        }
+        QSaveFile file(path);
+        const auto bytes = QByteArray::fromStdString(schema::toJson(document).dump(2));
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+          return nodetool::Error{nodetool::Errc::Internal, "Cannot write the draft", {}};
+        }
+        return {};
+      },
+      [self, waiting = std::move(draft.done)](nodetool::Result<void> result) {
+        for (const auto &done : waiting) {
+          done(result);
+        }
+        if (self) {
+          self->draftInFlight_ = false;
+          self->submitDraft();
+        }
+      },
+      false);
+}
+
+void HostGameStore::dropPendingDraft() {
+  if (!pendingDraft_) {
+    return;
+  }
+  auto waiting = std::move(pendingDraft_->done);
+  pendingDraft_.reset();
+  run<void>(
+      [](std::stop_token) -> nodetool::Result<void> {
+        return nodetool::Error{nodetool::Errc::Cancelled, "draft replaced by a save", {}};
+      },
+      [waiting = std::move(waiting)](nodetool::Result<void> result) {
+        for (const auto &done : waiting) {
+          done(result);
+        }
+      },
+      false);
 }
 
 void HostGameStore::discardDraft(Done<void> done) {
-  run<void>([](std::stop_token) -> nodetool::Result<void> { return {}; }, std::move(done), false);
+  dropPendingDraft();
+  run<void>(
+      [directory = draftDirectory_, location = location_](std::stop_token) -> nodetool::Result<void> {
+        removeDrafts(directory, location);
+        return {};
+      },
+      std::move(done), false);
 }
 
 void HostGameStore::abortHostCalls() {

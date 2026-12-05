@@ -2045,6 +2045,12 @@ void EditorController::open(const QString &path, bool recover, std::function<voi
                      self->openDocumentTyped(std::move(loaded.document), loaded.location);
                      self->dirty_ = loaded.recovered;
                      self->savedBase_ = std::move(loaded.base);
+                     if (loaded.draftConflict) {
+                       self->fail(Error("conflict",
+                                        "A draft of this game was written against an older "
+                                        "revision. It was not recovered."));
+                       emit self->diagnosticChanged();
+                     }
                      emit self->saveStateChanged();
                      emit self->changed();
                      ok = true;

@@ -16,6 +16,9 @@ struct GameStoreLoad {
   schema::NativeGameDocument document;
   schema::NativeGameDocument base;
   bool recovered = false;
+  // A draft exists, but it was written against a stored revision that is no
+  // longer current. `document` is the stored document then, not the draft.
+  bool draftConflict = false;
 };
 
 struct GameStoreSaved {
