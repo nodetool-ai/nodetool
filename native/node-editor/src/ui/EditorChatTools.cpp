@@ -1,4 +1,6 @@
 #include "EditorWindow.h"
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
 #include "EditorChatSearch.h"
 #include "document/ConnectionTypes.h"
 #include "graph/BodyConnectionRules.h"
@@ -11,8 +13,8 @@
 #include <QFile>
 #include <QJSEngine>
 #include <QJsonDocument> // json-boundary: chat tool JSON protocol and HTTP wire codec
-#include <QNetworkReply>
-#include <QNetworkRequest>
+#include "host/HostCall.h"
+#include <nodetool/qt/receiver.h>
 #include <QPointer>
 #include <QRegularExpression>
 #include <QTimer>
@@ -22,15 +24,15 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
-#include "nodetool/account/qt/ServerToken.h"
 
 namespace nodetool {
 namespace {
+// The chat tools' server calls (A6 of docs/plans/native-apps/node-editor-migration.md).
+// UI thread only. A credentials change bumps the epoch and drops the calls in flight.
 struct ToolAccount {
-    QUrl origin;
-    QString token;
-    QString user;
     quint64 epoch = 0;
+    std::shared_ptr<nodetool::qt::Receiver> receiver;
+    node_editor::HostTasks tasks;
 };
 bool valueMatchesTyped(const QJsonValue &value, const node_editor::schema::PropertyTypeMetadata &type, int depth = 0) { // json-boundary: chat tool dynamic property value validation
     if (depth > 128) {
@@ -360,22 +362,16 @@ void EditorWindow::initializeChatTools() {
         }
     }
     chat_.setHostTools(tools);
-    // native-rules #1: shared_ptr<ToolAccount> shared by lambdas, no justification comment
+    // Shared by the two connections below, which this window owns, so it lives as long as they do.
     auto account = std::make_shared<ToolAccount>();
-    auto *network = new QNetworkAccessManager(this);
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this,
-            [account, network](const QUrl &origin, const QString &token, const QString &user) {
-                ++account->epoch;
-                account->origin = origin;
-                account->token = token;
-                account->user = user;
-                for (auto *reply : network->findChildren<QNetworkReply *>()) {
-                    reply->abort();
-                }
-            });
+    account->receiver = nodetool::qt::Receiver::create(this);
+    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [account] {
+        ++account->epoch;
+        account->tasks.clear();
+    });
     connect(
         &chat_, &nt::chat::ChatSession::hostToolRequested, this,
-        [this, required, account, network](const QString &call, const QString &name,
+        [this, required, account](const QString &call, const QString &name,
                                            const QVariantMap &args) {
             auto input = QJsonObject::fromVariantMap(args); // json-boundary: chat tool JSON protocol
             const auto fail = [this, &call](const QString &error) {
@@ -558,38 +554,29 @@ void EditorWindow::initializeChatTools() {
                     fail("Invalid input: name");
                     return;
                 }
-                if (account->origin.isEmpty()) {
+                const auto rest = node_editor::restCall(host_.lock());
+                if (!rest) {
                     fail("Connect to a server to create a workflow");
                     return;
                 }
                 const auto title = input["name"].toString().trimmed();
-                QNetworkRequest request(account->origin.resolved(QUrl("/api/workflows")));
-                request.setTransferTimeout(30000);
-                request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-                request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                                     QNetworkRequest::ManualRedirectPolicy);
-                nodetool::account::qt::attachServerToken(request, account->origin, account->token);
-                request.setRawHeader("x-user-id", account->user.toUtf8());
                 const QJsonObject body{{"name", title.isEmpty() ? QStringLiteral("New Workflow") : title}, // json-boundary: REST workflow creation wire request
                                        {"access", "private"},
                                        {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}; // json-boundary: REST workflow creation wire request
-                auto *reply = network->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: REST HTTP wire codec
                 const auto epoch = account->epoch;
-                connect(reply, &QNetworkReply::finished, this,
-                        [this, reply, call, account, epoch, openAndComplete] {
-                    reply->deleteLater();
+                account->tasks.add(rest("POST", QStringLiteral("/api/workflows"), QJsonDocument(body).toJson(QJsonDocument::Compact)) // json-boundary: REST wire codec
+                    .then(account->receiver, [this, call, account, epoch, openAndComplete](nodetool::Result<QByteArray> reply) {
                     if (account->epoch != epoch) {
                         return;
                     }
-                    const auto created = QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: REST HTTP wire decode
-                    const auto id = created["id"].toString();
-                    if (reply->error() != QNetworkReply::NoError || id.isEmpty()) {
-                        chat_.completeHostTool(call, {}, "Could not create the workflow: " + reply->errorString());
+                    const auto id = reply ? QJsonDocument::fromJson(reply.value()).object()["id"].toString() : QString(); // json-boundary: REST wire decode
+                    if (id.isEmpty()) {
+                        chat_.completeHostTool(call, {}, "Could not create the workflow: " + (reply ? QStringLiteral("invalid reply") : QString::fromStdString(reply.error().message).left(200)));
                         return;
                     }
                     openAndComplete(call, id,
                                     {{"ok", true}, {"workflow_id", id}, {"url", "workflow://" + id}});
-                });
+                }));
                 return;
             }
             if (!target) {
@@ -792,39 +779,24 @@ void EditorWindow::initializeChatTools() {
                     fail("Invalid model kind");
                     return;
                 }
-                if (account->origin.isEmpty()) {
+                const auto trpc = node_editor::trpcCall(host_.lock());
+                if (!trpc) {
                     fail("Connect to a server to search models");
                     return;
                 }
-                auto url = account->origin.resolved(QUrl("/trpc/models.availableForKind"));
-                QUrlQuery query;
-                query.addQueryItem(
-                    "input", QString::fromUtf8(
-                                 QJsonDocument(QJsonObject{{"kind", kind}}).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
-                url.setQuery(query);
-                QNetworkRequest request(url);
-                request.setTransferTimeout(30000);
-                request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                                     QNetworkRequest::ManualRedirectPolicy);
-                nodetool::account::qt::attachServerToken(request, account->origin, account->token);
-                request.setRawHeader("x-user-id", account->user.toUtf8());
-                auto *reply = network->get(request);
                 const auto epoch = account->epoch;
                 const auto limit = std::clamp(input["limit"].toInt(20), 1, 50);
-                connect(
-                    reply, &QNetworkReply::finished, this, [this, reply, account, epoch, call, kind, limit] {
-                        reply->deleteLater();
+                account->tasks.add(trpc("models.availableForKind", QJsonObject{{"kind", kind}}, false)
+                    .then(account->receiver, [this, account, epoch, call, kind, limit](nodetool::Result<QJsonValue> response) { // json-boundary: tRPC wire value
                         if (account->epoch != epoch) {
                             return;
                         }
-                        const QJsonValue response = // json-boundary: tRPC HTTP wire decode
-                            QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject()["data"]; // json-boundary: tRPC HTTP wire decode
-                        if (reply->error() != QNetworkReply::NoError || !response.isArray()) {
+                        if (!response || !response.value().isArray()) {
                             chat_.completeHostTool(call, {}, "Could not enumerate models");
                             return;
                         }
                         QJsonArray models; // json-boundary: chat tool JSON protocol
-                        for (const auto &entry : response.toArray()) {
+                        for (const auto &entry : response.value().toArray()) {
                             const auto raw = entry.toObject();
                             QJsonObject model; // json-boundary: chat tool JSON protocol
                             for (const auto &key :
@@ -848,7 +820,7 @@ void EditorWindow::initializeChatTools() {
                                                         "`model` property: ui_update_node_data({ node_id, "
                                                         "data: { properties: { model: <entry> } } })"}}
                                       .toVariantMap());
-                    });
+                    }));
                 return;
             }
             if (target->readOnly()) {

@@ -1,3 +1,4 @@
+#include "../host/TestEditorHost.h"
 #include "ui/EditorWindow.h"
 #include <QDir>
 #include <QJsonDocument>
@@ -416,6 +417,10 @@ class EditorChatToolsTest final : public QObject {
         setup(window, server);
         QVERIFY(!call(window, server, "ui_search_models", {{"kind", "text_generation"}})["ok"].toBool());
         window.session()->credentialsChanged(server.url(), "fixture-token", "fixture-user");
+        // The chat tools call through the host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), "fixture-token", "fixture-user");
+        QVERIFY(editorHost);
+        emit window.session()->hostChanged(editorHost);
         window.askAgent({});
         QTRY_VERIFY(server.peer);
         QTRY_COMPARE(window.chatSession()->connectionStatus(), QString("connected"));
