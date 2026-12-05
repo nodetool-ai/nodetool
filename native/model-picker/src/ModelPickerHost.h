@@ -102,7 +102,7 @@ private:
     void sendDownloadCommand(const QByteArray& command);
     void downloadOpened(quint64 socket);
     void downloadClosed(quint64 socket);
-    void receiveDownloadFrame(const QByteArray& text);
+    void receiveDownloadFrame(quint64 socket, const QByteArray& text);
     void updateDownload(const QString& id, const QVariantMap& update);
     void publishDownloads();
     void dropSocket();

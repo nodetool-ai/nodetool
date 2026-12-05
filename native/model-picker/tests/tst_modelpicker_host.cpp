@@ -48,8 +48,10 @@ struct FakeSocket final : DownloadSocket {
     std::mutex mutex;
     QStringList sent;
     bool closed = false;
+    bool refuse = false;
     nodetool::Result<void> sendText(std::string_view text) override {
         std::lock_guard lock(mutex);
+        if (refuse) return nodetool::Error{nodetool::Errc::Offline, "half-open", {}};
         sent.append(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
         return {};
     }
@@ -204,6 +206,51 @@ private slots:
         QTRY_COMPARE(host.downloads().value("llama3").toMap().value("status").toString(), QStringLiteral("completed"));
         QVERIFY(rpc.calls.contains("mutate models.pullOllamaModel"));
         QCOMPARE(opener.opens, 0);
+    }
+
+    void frameOfADroppedSocketIsIgnored() {
+        FakeRpc rpc;
+        FakeOpener opener;
+        Host host;
+        host.configure("server/a", rpc.rpc(), opener.open());
+        startDownload(host, "org/repo");
+        const auto stale = opener.handlers;
+        host.configure("server/b", rpc.rpc(), opener.open());
+        startDownload(host, "org/repo");
+        std::thread([&] { stale.onText(R"({"repo_id":"org/repo","status":"progress","downloaded_bytes":5})"); }).join();
+        QTest::qWait(20);
+        QCOMPARE(host.downloads().value("org/repo").toMap().value("status").toString(), QStringLiteral("pending"));
+    }
+
+    void refusedSendReopensTheSocket() {
+        FakeRpc rpc;
+        FakeOpener opener;
+        Host host;
+        host.configure("server/1", rpc.rpc(), opener.open());
+        startDownload(host, "org/a");
+        std::thread([&] { opener.handlers.onOpen(); }).join();
+        QTRY_COMPARE(opener.socket->sent.size(), 1);
+        auto old = opener.socket;
+        old->refuse = true;
+        startDownload(host, "org/b");
+        QCOMPARE(opener.opens, 2);
+        QVERIFY(old->closed);
+        std::thread([&] { opener.handlers.onOpen(); }).join();
+        QTRY_COMPARE(opener.socket->sent.size(), 1);
+        QCOMPARE(QJsonDocument::fromJson(opener.socket->sent[0].toUtf8()).object().value("repo_id").toString(), QStringLiteral("org/b"));
+    }
+
+    void callbackThatDestroysTheHostIsSafe() {
+        FakeRpc rpc;
+        auto* host = new Host;
+        host->configure("server/1", rpc.rpc(), {});
+        bool called = false;
+        host->query("models.missing", QJsonObject{}, [&](QJsonValue, QString) {
+            called = true;
+            delete host;
+        });
+        QTRY_VERIFY(called);
+        QTest::qWait(20);
     }
 
 private:

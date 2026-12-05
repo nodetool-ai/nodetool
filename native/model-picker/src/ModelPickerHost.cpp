@@ -157,22 +157,26 @@ void Host::call(const QString& procedure, const QJsonValue& input, bool mutation
     if (!m_rpc) return;
     std::erase_if(m_tasks, [](const nodetool::Task& task) { return !task.pending(); });
     ++m_pending;
+    const QPointer<Host> self(this);
     m_tasks.push_back(m_rpc(procedure, input, mutation).then(m_receiver,
-        [this, procedure, done = std::move(done)](nodetool::Result<QJsonValue> result) { // json-boundary: tRPC wire values
-            --m_pending;
+        [self, procedure, done = std::move(done)](nodetool::Result<QJsonValue> result) mutable { // json-boundary: tRPC wire values
+            if (!self) return;
+            --self->m_pending;
+            if (result && procedure == "models.rankedKeys") {
+                self->m_rankedKeys.clear();
+                for (const auto& entry : result.value().toArray()) {
+                    if (entry.isString()) self->m_rankedKeys.append(entry.toString());
+                }
+            }
+            // The caller's callback may destroy this host.
+            const auto finish = std::move(done);
             if (!result) {
                 const auto message = QString::fromStdString(result.error().message);
-                done({}, tr("Could not load models (%1). Retry or check provider configuration.").arg(message));
+                finish({}, tr("Could not load models (%1). Retry or check provider configuration.").arg(message));
             } else {
-                if (procedure == "models.rankedKeys") {
-                    m_rankedKeys.clear();
-                    for (const auto& entry : result.value().toArray()) {
-                        if (entry.isString()) m_rankedKeys.append(entry.toString());
-                    }
-                }
-                done(result.value(), {});
+                finish(result.value(), {});
             }
-            emit changed();
+            if (self) emit self->changed();
         }));
 }
 
@@ -190,10 +194,11 @@ void Host::startDownload(const QString& rowKey, const QVariantList& targets, con
         const auto type = target.value("model_type").toString().isEmpty() ? modelType : target.value("model_type").toString();
         m_downloads.insert(id, QVariantMap{{"status", "pending"}, {"downloaded_bytes", 0}, {"total_bytes", 0}, {"model_type", type}});
         if (type == "llama_model") {
-            mutate(QStringLiteral("models.pullOllamaModel"), QJsonObject{{"model", id}}, [this, id](QJsonValue value, QString error) { // json-boundary: tRPC wire values
+            mutate(QStringLiteral("models.pullOllamaModel"), QJsonObject{{"model", id}}, [self = QPointer<Host>(this), id](QJsonValue value, QString error) { // json-boundary: tRPC wire values
+                if (!self) return;
                 const auto result = value.toObject();
                 const bool failed = !error.isEmpty() || result.value("status").toString() == "unavailable";
-                updateDownload(id, {{"status", failed ? "error" : "completed"}, {"message", error.isEmpty() ? result.value("message").toVariant() : QVariant(error)}});
+                self->updateDownload(id, {{"status", failed ? "error" : "completed"}, {"message", error.isEmpty() ? result.value("message").toVariant() : QVariant(error)}});
             });
             continue;
         }
@@ -224,6 +229,10 @@ void Host::cancelDownload(const QString& id) {
 void Host::sendDownloadCommand(const QByteArray& command) {
     if (m_socket && m_socketOpen) {
         if (m_socket->sendText(std::string_view(command.constData(), static_cast<std::size_t>(command.size())))) return;
+        // A half-open socket refuses frames before its close arrives: replace it.
+        auto queued = std::exchange(m_queuedCommands, {});
+        dropSocket();
+        m_queuedCommands = std::move(queued);
     }
     m_queuedCommands.append(command);
     if (m_socket || !m_openDownload) {
@@ -238,8 +247,8 @@ void Host::sendDownloadCommand(const QByteArray& command) {
     };
     DownloadHandlers handlers;
     handlers.onOpen = [post, self, serial] { post([self, serial] { if (self) self->downloadOpened(serial); }); };
-    handlers.onText = [post, self](std::string text) {
-        post([self, text = QByteArray::fromStdString(text)] { if (self) self->receiveDownloadFrame(text); });
+    handlers.onText = [post, self, serial](std::string text) {
+        post([self, serial, text = QByteArray::fromStdString(text)] { if (self) self->receiveDownloadFrame(serial, text); });
     };
     handlers.onClose = [post, self, serial] { post([self, serial] { if (self) self->downloadClosed(serial); }); };
     m_socket = m_openDownload(std::move(handlers));
@@ -272,7 +281,9 @@ void Host::downloadClosed(quint64 serial) {
 }
 
 // The JSON progress frames of /ws/download, keyed like the web store.
-void Host::receiveDownloadFrame(const QByteArray& text) {
+void Host::receiveDownloadFrame(quint64 serial, const QByteArray& text) {
+    // A frame queued by a socket this host already dropped.
+    if (serial != m_socketSerial) return;
     const auto frame = QJsonDocument::fromJson(text).object(); // json-boundary: /ws/download WebSocket frame
     const auto repo = frame.value("repo_id").toString();
     const auto status = frame.value("status").toString();
