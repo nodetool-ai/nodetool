@@ -421,6 +421,52 @@ private slots:
                 .value(QStringLiteral("warningCount"))
                 .toInt() >= 1);
 
+    // The console keeps the raw entity name, also when it equals the id or
+    // names no entity, and search matches it.
+    QVERIFY(call(QStringLiteral("ui_game_console"),
+                 {{QStringLiteral("action"), QStringLiteral("append")},
+                  {QStringLiteral("message"), QStringLiteral("Same name")},
+                  {QStringLiteral("scene_id"), QStringLiteral("main")},
+                  {QStringLiteral("entity_id"), QStringLiteral("crate")},
+                  {QStringLiteral("entity_name"), QStringLiteral("crate")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    QVERIFY(call(QStringLiteral("ui_game_console"),
+                 {{QStringLiteral("action"), QStringLiteral("append")},
+                  {QStringLiteral("message"), QStringLiteral("No entity")},
+                  {QStringLiteral("entity_name"), QStringLiteral("Narrator")}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+    const auto consoleEntry = [&](const QString &message) {
+      const QVariantList entries = call(QStringLiteral("ui_game_console"),
+                                        {{QStringLiteral("action"), QStringLiteral("read")},
+                                         {QStringLiteral("limit"), 200}})
+                                       .value(QStringLiteral("entries"))
+                                       .toList();
+      for (const QVariant &entry : entries) {
+        if (entry.toMap().value(QStringLiteral("message")).toString() == message) {
+          return entry.toMap();
+        }
+      }
+      return QVariantMap{};
+    };
+    const QVariantMap sameName = consoleEntry(QStringLiteral("Same name"));
+    QCOMPARE(sameName.value(QStringLiteral("entityName")).toString(), QStringLiteral("crate"));
+    QCOMPARE(sameName.value(QStringLiteral("entityId")).toString(), QStringLiteral("crate"));
+    QCOMPARE(sameName.value(QStringLiteral("sceneId")).toString(), QStringLiteral("main"));
+    const QVariantMap noEntity = consoleEntry(QStringLiteral("No entity"));
+    QCOMPARE(noEntity.value(QStringLiteral("entityName")).toString(), QStringLiteral("Narrator"));
+    QVERIFY(noEntity.value(QStringLiteral("entityId")).toString().isEmpty());
+    const QVariantMap searched = call(QStringLiteral("ui_game_console"),
+                                      {{QStringLiteral("action"), QStringLiteral("set_filter")},
+                                       {QStringLiteral("search_text"), QStringLiteral("narrator")}});
+    QCOMPARE(searched.value(QStringLiteral("entries")).toList().size(), 1);
+    QVERIFY(call(QStringLiteral("ui_game_console"),
+                 {{QStringLiteral("action"), QStringLiteral("set_filter")},
+                  {QStringLiteral("search_text"), QString()}})
+                .value(QStringLiteral("ok"))
+                .toBool());
+
     QVERIFY(call(QStringLiteral("ui_game_profiler"),
                  {{QStringLiteral("action"), QStringLiteral("start_recording")}})
                 .value(QStringLiteral("ok"))

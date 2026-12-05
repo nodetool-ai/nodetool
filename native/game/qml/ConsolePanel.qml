@@ -11,7 +11,8 @@ LogPanel {
     required property EditorController editor
 
     model: editor.consoleLogModel
-    sequencePrefix: "T"
+    sequenceFormat: qsTr("T%1")
+    sequenceRangeFormat: qsTr("T%1–%2")
     targetAccessibleFormat: qsTr("Select entity %1")
     searchAccessibleName: qsTr("Filter console messages")
     clearAccessibleName: qsTr("Clear runtime console logs")

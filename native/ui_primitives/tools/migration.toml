@@ -5594,11 +5594,21 @@ replacement = "Conditional NodeTool.MediaPlayer wrapper loaded by AssetsPanel wh
 [[file]]
 path = "native/game/qml/ConsolePanel.qml"
 category = "chrome"
-controls = ["Rectangle", "Ui.TextField", "Ui.EditorButton", "Ui.Separator", "ListView", "Ui.ScrollBar", "Ui.Icon", "Ui.Chip", "Ui.Text", "Ui.EmptyState"]
+controls = ["LogPanel"]
 signals = []
 test_host = "game-editor-gesture-tests"
 test_scope = "build/import"
-qml_callers = ["native/game/qml/Editor.qml"]
+qml_callers = ["native/game/qml/EditorContent.qml"]
+replacement = "NodeTool.LogPanel: LogPanel over EditorController.consoleLogModel"
+
+[[file]]
+path = "native/log-panel/qml/LogPanel.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.TextField", "Ui.EditorButton", "Ui.Separator", "ListView", "Ui.ScrollBar", "Ui.Icon", "Ui.Chip", "Ui.Text", "Ui.EmptyState"]
+signals = ["entryActivated"]
+test_host = "tst_log_panel_qml"
+test_scope = "interaction"
+qml_callers = ["native/game/qml/ConsolePanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.TextField, Ui.EditorButton, Ui.Separator, Ui.ScrollBar, Ui.Icon, Ui.Chip, Ui.Text, Ui.EmptyState"
 
 [[file]]

@@ -38,7 +38,7 @@ function(nodetool_use_log_panel target)
     set_property(TARGET ${target} PROPERTY NODETOOL_LOG_PANEL_PLUGIN_IMPORTED TRUE)
 endfunction()
 
-if(BUILD_TESTING)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
     find_package(Qt6 6.12 REQUIRED COMPONENTS Test QuickTest)
 
     qt_add_executable(tst_log_model tests/tst_log_model.cpp)

@@ -15,7 +15,8 @@ Item {
         id: panel
         anchors.fill: parent
         model: logModel
-        sequencePrefix: "T"
+        sequenceFormat: "T%1"
+        sequenceRangeFormat: "T%1-%2"
     }
 
     SignalSpy {
@@ -46,7 +47,7 @@ Item {
             logModel.appendEntry("error", "runtime", "Crash", "opaque-42", "Boss", 7)
             const list = findChild(panel, "logList")
             tryCompare(list, "count", 1)
-            tryVerify(() => list.itemAtIndex(0) !== null)
+            tryVerify(() => list.itemAtIndex(0) !== null && list.itemAtIndex(0).message === "Crash")
             const button = findChild(list.itemAtIndex(0), "logEntryTarget")
             verify(button !== null)
             verify(button.visible)
@@ -62,6 +63,27 @@ Item {
             tryCompare(list, "count", 1)
             tryVerify(() => list.itemAtIndex(0) !== null && list.itemAtIndex(0).message === "Started")
             verify(!findChild(list.itemAtIndex(0), "logEntryTarget").visible)
+        }
+
+        function test_sequenceUsesHostFormat() {
+            logModel.appendEntry("log", "runtime", "Tick", "", "", 4)
+            logModel.appendEntry("log", "runtime", "Tick", "", "", 9)
+            const list = findChild(panel, "logList")
+            tryCompare(list, "count", 1)
+            tryVerify(() => list.itemAtIndex(0) !== null && list.itemAtIndex(0).message === "Tick")
+            tryVerify(() => findText(list.itemAtIndex(0), "T4-9"))
+        }
+
+        function findText(item, text) {
+            if (item.text === text) {
+                return true
+            }
+            for (let i = 0; i < item.children.length; ++i) {
+                if (findText(item.children[i], text)) {
+                    return true
+                }
+            }
+            return false
         }
 
         function test_filterButtonTogglesModel() {

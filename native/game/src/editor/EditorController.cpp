@@ -39,7 +39,7 @@ void appendConsoleEntry(logpanel::LogModel &model, const QString &level, const Q
                         const QString &message, const QString &sceneId, const QString &entityId,
                         const QString &entityName, qint64 tick) {
   model.appendEntry(level, source, message, ConsoleTarget::encodeId(sceneId, entityId),
-                    ConsoleTarget::label(entityId, entityName), tick);
+                    ConsoleTarget::label(entityId, entityName), tick, entityName);
 }
 } // namespace
 namespace {
@@ -927,6 +927,7 @@ EditorController::EditorController(QObject *parent) : QObject(parent) {
                                     QStringLiteral("script"), QStringLiteral("diagnostic"),
                                     QStringLiteral("editor"), QStringLiteral("build")});
   consoleLogModel_.setFallbackSource(QStringLiteral("editor"));
+  consoleLogModel_.setPinnedSource(QStringLiteral("validation"));
   assetTimer_.setInterval(20);
   connect(&assetTimer_, &QTimer::timeout, this, [this] {
     if (!assetLoad_.valid() ||

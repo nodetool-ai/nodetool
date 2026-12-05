@@ -9,8 +9,9 @@
 namespace nodetool::logpanel {
 
 // Grouped log entries with level filters, search, and pinned validation diagnostics.
-// An entry may name a target with an opaque targetId (the host decodes it) and a
-// display targetLabel. The sequence is a host-defined ordinal, such as a tick.
+// An entry may name a target with an opaque targetId (the host decodes it), a
+// display targetLabel and a raw targetName. Search matches all three, and a
+// consecutive repeat that brings the first targetName upgrades the label. The sequence is a host-defined ordinal, such as a tick.
 // Thread affinity: Qt GUI thread only.
 class LogModel : public QAbstractListModel {
   Q_OBJECT
@@ -19,6 +20,8 @@ class LogModel : public QAbstractListModel {
                  knownSourcesChanged)
   Q_PROPERTY(QString fallbackSource READ fallbackSource WRITE setFallbackSource NOTIFY
                  fallbackSourceChanged)
+  Q_PROPERTY(QString pinnedSource READ pinnedSource WRITE setPinnedSource NOTIFY
+                 pinnedSourceChanged)
   Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY searchTextChanged)
   Q_PROPERTY(bool showErrors READ showErrors WRITE setShowErrors NOTIFY showErrorsChanged)
   Q_PROPERTY(bool showWarnings READ showWarnings WRITE setShowWarnings NOTIFY showWarningsChanged)
@@ -37,6 +40,7 @@ public:
     QString targetId;
     QString targetLabel;
     QString level = QStringLiteral("error");
+    QString targetName;
   };
 
   enum Roles {
@@ -46,6 +50,7 @@ public:
     MessageRole,
     TargetIdRole,
     TargetLabelRole,
+    TargetNameRole,
     FirstSequenceRole,
     LastSequenceRole,
     RepeatCountRole,
@@ -66,6 +71,10 @@ public:
 
   QString fallbackSource() const { return fallbackSource_; }
   void setFallbackSource(const QString &source);
+
+  // Source shown on pinned diagnostics, such as "validation".
+  QString pinnedSource() const { return pinnedSource_; }
+  void setPinnedSource(const QString &source);
 
   QString searchText() const { return searchText_; }
   void setSearchText(const QString &text);
@@ -90,13 +99,14 @@ public:
 
   Q_INVOKABLE void appendEntry(const QString &level, const QString &source, const QString &message,
                                const QString &targetId = {}, const QString &targetLabel = {},
-                               qint64 sequence = -1);
+                               qint64 sequence = -1, const QString &targetName = {});
   Q_INVOKABLE void clearStored();
   Q_INVOKABLE void clearAll();
 
 signals:
   void knownSourcesChanged();
   void fallbackSourceChanged();
+  void pinnedSourceChanged();
   void searchTextChanged();
   void showErrorsChanged();
   void showWarningsChanged();
@@ -113,6 +123,7 @@ private:
     QString message;
     QString targetId;
     QString targetLabel;
+    QString targetName;
     qint64 firstSequence = -1;
     qint64 lastSequence = -1;
     int repeatCount = 1;
@@ -127,6 +138,7 @@ private:
 
   QStringList knownSources_;
   QString fallbackSource_ = QStringLiteral("log");
+  QString pinnedSource_ = QStringLiteral("pinned");
   QString searchText_;
   bool showErrors_ = true;
   bool showWarnings_ = true;

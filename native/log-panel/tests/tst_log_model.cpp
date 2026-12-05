@@ -55,6 +55,8 @@ private slots:
                                  QStringLiteral("Cube"), QStringLiteral("error")}});
     QCOMPARE(model.rowCount(), 2);
     QVERIFY(at(model, 0, LogModel::IsValidationRole).toBool());
+    QCOMPARE(at(model, 0, LogModel::SourceRole).toString(), QStringLiteral("pinned"));
+    model.setPinnedSource(QStringLiteral("Validation"));
     QCOMPARE(at(model, 0, LogModel::SourceRole).toString(), QStringLiteral("validation"));
     const int pinnedId = at(model, 0, LogModel::EntryIdRole).toInt();
     model.setPinnedDiagnostics({{QStringLiteral("Missing mesh"), QStringLiteral("t1"),
@@ -86,6 +88,31 @@ private slots:
     }
     QCOMPARE(static_cast<std::size_t>(model.rowCount()), LogModel::kMaxStoredGroups);
     QCOMPARE(at(model, 0, LogModel::MessageRole).toString(), QStringLiteral("3"));
+  }
+
+  void repeatWithNameUpgradesLabel() {
+    LogModel model;
+    model.appendEntry("log", "runtime", "Hit", "t1", "e1", 1);
+    QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+    model.appendEntry("log", "runtime", "Hit", "t1", "Hero", 2, "Hero");
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(at(model, 0, LogModel::TargetLabelRole).toString(), QStringLiteral("Hero"));
+    QCOMPARE(at(model, 0, LogModel::TargetNameRole).toString(), QStringLiteral("Hero"));
+    QCOMPARE(changed.count(), 1);
+    const auto roles = changed.at(0).at(2).value<QList<int>>();
+    QVERIFY(roles.contains(LogModel::TargetLabelRole));
+    QVERIFY(roles.contains(LogModel::TargetNameRole));
+    // A later repeat with another name keeps the first name.
+    model.appendEntry("log", "runtime", "Hit", "t1", "Other", 3, "Other");
+    QCOMPARE(at(model, 0, LogModel::TargetLabelRole).toString(), QStringLiteral("Hero"));
+  }
+
+  void searchMatchesTargetName() {
+    LogModel model;
+    model.appendEntry("log", "assistant", "Note", {}, {}, -1, "Narrator");
+    model.setSearchText("narr");
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(at(model, 0, LogModel::TargetNameRole).toString(), QStringLiteral("Narrator"));
   }
 
   void updatesRepeatInPlace() {

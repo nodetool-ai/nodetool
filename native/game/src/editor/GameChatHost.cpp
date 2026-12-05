@@ -1008,7 +1008,6 @@ QVariantMap GameChatHost::serializeConsole(int limit, bool includeValidation) co
     }
     const ConsoleTarget target =
         ConsoleTarget::decode(model->data(idx, logpanel::LogModel::TargetIdRole).toString());
-    const QString label = model->data(idx, logpanel::LogModel::TargetLabelRole).toString();
     entries.append(QVariantMap{
         {QStringLiteral("entryId"), model->data(idx, logpanel::LogModel::EntryIdRole).toInt()},
         {QStringLiteral("level"), model->data(idx, logpanel::LogModel::LevelRole).toString()},
@@ -1016,7 +1015,8 @@ QVariantMap GameChatHost::serializeConsole(int limit, bool includeValidation) co
         {QStringLiteral("message"), model->data(idx, logpanel::LogModel::MessageRole).toString()},
         {QStringLiteral("sceneId"), target.sceneId},
         {QStringLiteral("entityId"), target.entityId},
-        {QStringLiteral("entityName"), label == target.entityId ? QString() : label},
+        {QStringLiteral("entityName"),
+         model->data(idx, logpanel::LogModel::TargetNameRole).toString()},
         {QStringLiteral("firstTick"),
          model->data(idx, logpanel::LogModel::FirstSequenceRole).toLongLong()},
         {QStringLiteral("lastTick"), model->data(idx, logpanel::LogModel::LastSequenceRole).toLongLong()},
@@ -3230,10 +3230,11 @@ QVariantMap GameChatHost::execConsole(const QVariantMap &args) {
                             ? args.value(QStringLiteral("tick")).toLongLong()
                             : -1;
     const QString entityId = args.value(QStringLiteral("entity_id")).toString();
+    const QString entityName = args.value(QStringLiteral("entity_name")).toString();
     model->appendEntry(
         level, source, message,
         ConsoleTarget::encodeId(args.value(QStringLiteral("scene_id")).toString(), entityId),
-        ConsoleTarget::label(entityId, args.value(QStringLiteral("entity_name")).toString()), tick);
+        ConsoleTarget::label(entityId, entityName), tick, entityName);
     QVariantMap out = serializeConsole(20, true);
     out.insert(QStringLiteral("ok"), true);
     return out;

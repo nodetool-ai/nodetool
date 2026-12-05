@@ -59,6 +59,19 @@ void LogModel::setFallbackSource(const QString &source) {
   emit fallbackSourceChanged();
 }
 
+void LogModel::setPinnedSource(const QString &source) {
+  const QString normalized = source.trimmed().toLower();
+  if (pinnedSource_ == normalized) {
+    return;
+  }
+  pinnedSource_ = normalized;
+  for (auto &row : validationEntries_) {
+    row.source = pinnedSource_;
+  }
+  emit pinnedSourceChanged();
+  rebuildVisibleRows();
+}
+
 int LogModel::rowCount(const QModelIndex &parent) const {
   return parent.isValid() ? 0 : static_cast<int>(rows_.size());
 }
@@ -83,6 +96,8 @@ QVariant LogModel::data(const QModelIndex &index, int role) const {
     return row.targetId;
   case TargetLabelRole:
     return row.targetLabel;
+  case TargetNameRole:
+    return row.targetName;
   case FirstSequenceRole:
     return row.firstSequence;
   case LastSequenceRole:
@@ -104,6 +119,7 @@ QHash<int, QByteArray> LogModel::roleNames() const {
       {MessageRole, QByteArrayLiteral("message")},
       {TargetIdRole, QByteArrayLiteral("targetId")},
       {TargetLabelRole, QByteArrayLiteral("targetLabel")},
+      {TargetNameRole, QByteArrayLiteral("targetName")},
       {FirstSequenceRole, QByteArrayLiteral("firstSequence")},
       {LastSequenceRole, QByteArrayLiteral("lastSequence")},
       {RepeatCountRole, QByteArrayLiteral("repeatCount")},
@@ -177,10 +193,11 @@ void LogModel::setPinnedDiagnostics(
         .rowKey = QStringLiteral("val:") + QString::number(entryId),
         .entryId = entryId,
         .level = normLevel,
-        .source = QStringLiteral("validation"),
+        .source = pinnedSource_,
         .message = diag.message,
         .targetId = diag.targetId,
         .targetLabel = diag.targetLabel,
+        .targetName = diag.targetName,
         .firstSequence = -1,
         .lastSequence = -1,
         .repeatCount = 1,
@@ -203,8 +220,9 @@ void LogModel::clearPinnedDiagnostics() {
 }
 
 void LogModel::appendEntry(const QString &level, const QString &source,
-                                  const QString &message, const QString &targetId,
-                           const QString &targetLabel, qint64 sequence) {
+                           const QString &message, const QString &targetId,
+                           const QString &targetLabel, qint64 sequence,
+                           const QString &targetName) {
   const QString normLevel = normalizeLevel(level);
   const QString normSource = normalizeSource(source);
 
@@ -218,7 +236,11 @@ void LogModel::appendEntry(const QString &level, const QString &source,
       if (sequence >= 0) {
         last.lastSequence = sequence;
       }
-      if (last.targetLabel.isEmpty() && !targetLabel.isEmpty()) {
+      // The first repeat that knows the target's name upgrades the label.
+      if (last.targetName.isEmpty() && !targetName.isEmpty()) {
+        last.targetName = targetName;
+        last.targetLabel = targetLabel;
+      } else if (last.targetLabel.isEmpty() && !targetLabel.isEmpty()) {
         last.targetLabel = targetLabel;
       }
       recomputeCounts();
@@ -238,6 +260,10 @@ void LogModel::appendEntry(const QString &level, const QString &source,
         if (vis.targetLabel != last.targetLabel) {
           vis.targetLabel = last.targetLabel;
           changed.push_back(TargetLabelRole);
+        }
+        if (vis.targetName != last.targetName) {
+          vis.targetName = last.targetName;
+          changed.push_back(TargetNameRole);
         }
         if (!changed.isEmpty()) {
           const QModelIndex idx = index(static_cast<int>(rows_.size()) - 1, 0);
@@ -259,6 +285,7 @@ void LogModel::appendEntry(const QString &level, const QString &source,
       .message = message,
       .targetId = targetId,
       .targetLabel = targetLabel,
+      .targetName = targetName,
       .firstSequence = sequence,
       .lastSequence = sequence,
       .repeatCount = 1,
@@ -335,6 +362,7 @@ bool LogModel::matchesFilter(const Row &row) const {
   }
   return row.message.contains(query, Qt::CaseInsensitive) ||
          row.targetLabel.contains(query, Qt::CaseInsensitive) ||
+         row.targetName.contains(query, Qt::CaseInsensitive) ||
          row.targetId.contains(query, Qt::CaseInsensitive) ||
          row.source.contains(query, Qt::CaseInsensitive);
 }
@@ -411,6 +439,10 @@ void LogModel::applyDiff(std::vector<Row> next) {
     if (cur.targetLabel != target.targetLabel) {
       cur.targetLabel = target.targetLabel;
       changed.push_back(TargetLabelRole);
+    }
+    if (cur.targetName != target.targetName) {
+      cur.targetName = target.targetName;
+      changed.push_back(TargetNameRole);
     }
     if (cur.firstSequence != target.firstSequence) {
       cur.firstSequence = target.firstSequence;

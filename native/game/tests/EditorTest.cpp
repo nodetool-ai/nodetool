@@ -1,4 +1,5 @@
 #include "editor/ConsoleTarget.h"
+#include <QSet>
 #include "editor/EditorController.h"
 #include "player/QtPlayerInput.h"
 #include <QDir>
@@ -1821,6 +1822,38 @@ private slots:
     QCOMPARE(decoded.entityId, QStringLiteral("cube"));
     QCOMPARE(ConsoleTarget::label("cube", ""), QStringLiteral("cube"));
     QVERIFY(ConsoleTarget::label("", "Cube").isEmpty());
+    // The codec is injective: empty, scene-only and separator-bearing ids round-trip.
+    QVERIFY(ConsoleTarget::encodeId("", "").isEmpty());
+    QVERIFY(ConsoleTarget::decode({}).sceneId.isEmpty());
+    const QString sep(QChar(0x1f));
+    const QList<QPair<QString, QString>> ids{
+        {"scene", ""}, {"", "cube"}, {"a" + sep, "b"}, {"a", sep + "b"}, {"1:x", "y"}, {"12", ":3"}};
+    QSet<QString> encodedIds;
+    for (const auto &[sceneId, entityId] : ids) {
+      const QString encoded = ConsoleTarget::encodeId(sceneId, entityId);
+      QVERIFY(!encoded.isEmpty());
+      encodedIds.insert(encoded);
+      const ConsoleTarget roundTrip = ConsoleTarget::decode(encoded);
+      QCOMPARE(roundTrip.sceneId, sceneId);
+      QCOMPARE(roundTrip.entityId, entityId);
+    }
+    QCOMPARE(encodedIds.size(), ids.size());
+    QVERIFY(ConsoleTarget::decode("9:abc").entityId.isEmpty());
+    QVERIFY(ConsoleTarget::decode("scene").sceneId.isEmpty());
+
+    // A consecutive repeat that brings the entity name upgrades the label.
+    console->appendEntry("log", "runtime", "Hit", ConsoleTarget::encodeId("scene", "cube"),
+                         ConsoleTarget::label("cube", ""), 1, "");
+    QCOMPARE(console->data(console->index(0, 0), nodetool::logpanel::LogModel::TargetLabelRole).toString(),
+             QStringLiteral("cube"));
+    console->appendEntry("log", "runtime", "Hit", ConsoleTarget::encodeId("scene", "cube"),
+                         ConsoleTarget::label("cube", "Cube"), 2, "Cube");
+    QCOMPARE(console->rowCount(), 1);
+    QCOMPARE(console->data(console->index(0, 0), nodetool::logpanel::LogModel::TargetLabelRole).toString(),
+             QStringLiteral("Cube"));
+    QCOMPARE(console->data(console->index(0, 0), nodetool::logpanel::LogModel::TargetNameRole).toString(),
+             QStringLiteral("Cube"));
+    console->clearAll();
 
     // 4. ProfilerSampleModel rolling window, capture mode, missing GPU timestamp, exportJson
     auto *profiler = editor.profilerSampleModel();
@@ -1952,7 +1985,19 @@ private slots:
     QCOMPARE(editor.selectedEntityScripts(), QStringList{QStringLiteral("valid")});
 
     // jumpToEntity switches scene and selects entity
+    const QString firstScene = editor.activeSceneId();
     editor.jumpToEntity("scene2", "target_ent");
+    QCOMPARE(editor.activeSceneId(), QString("scene2"));
+    QCOMPARE(editor.selectedId(), QString("target_ent"));
+
+    // jumpToConsoleTarget decodes the console target; a scene-only target does nothing.
+    editor.jumpToConsoleTarget(ConsoleTarget::encodeId(firstScene, "cube"));
+    QCOMPARE(editor.activeSceneId(), firstScene);
+    QCOMPARE(editor.selectedId(), QString("cube"));
+    editor.jumpToConsoleTarget(ConsoleTarget::encodeId("scene2", ""));
+    QCOMPARE(editor.activeSceneId(), firstScene);
+    QCOMPARE(editor.selectedId(), QString("cube"));
+    editor.jumpToConsoleTarget(ConsoleTarget::encodeId("scene2", "target_ent"));
     QCOMPARE(editor.activeSceneId(), QString("scene2"));
     QCOMPARE(editor.selectedId(), QString("target_ent"));
   }

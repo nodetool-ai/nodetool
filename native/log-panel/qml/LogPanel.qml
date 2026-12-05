@@ -11,8 +11,11 @@ Item {
 
     // The log model to show. The host owns it.
     required property LogModel model
-    // Prefix for the sequence column, such as "T" for ticks. A negative sequence hides the column.
-    property string sequencePrefix: ""
+    // Formats of the sequence column. %1 is the sequence, or the first and %2 the
+    // last sequence of a repeated entry. Pass translated text, such as qsTr("T%1")
+    // for ticks. A negative sequence hides the column.
+    property string sequenceFormat: "%1"
+    property string sequenceRangeFormat: "%1–%2"
     // Accessible name of the target button. %1 is the target label.
     property string targetAccessibleFormat: qsTr("Open %1")
     property string searchAccessibleName: qsTr("Filter log messages")
@@ -184,8 +187,8 @@ Item {
                         Ui.Text {
                             visible: logRow.firstSequence >= 0
                             text: logRow.firstSequence === logRow.lastSequence
-                                ? root.sequencePrefix + qsTr("%1").arg(Math.round(logRow.firstSequence))
-                                : root.sequencePrefix + qsTr("%1–%2").arg(Math.round(logRow.firstSequence)).arg(Math.round(logRow.lastSequence))
+                                ? root.sequenceFormat.arg(Math.round(logRow.firstSequence))
+                                : root.sequenceRangeFormat.arg(Math.round(logRow.firstSequence)).arg(Math.round(logRow.lastSequence))
                             role: Ui.Typography.MonoCaption
                             tone: Ui.Text.Secondary
                             tight: true
