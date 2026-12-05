@@ -7,7 +7,7 @@ import { Asset } from "../../stores/ApiTypes";
 import { useAssetSelection } from "../../hooks/assets/useAssetSelection";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { formatFileSize } from "../../utils/formatUtils";
-import { assetTypeLabel } from "./assetTypeLabels";
+import { assetFileTypeLabel, assetTypeLabel } from "./assetTypeLabels";
 import { secondsToHMS } from "../../utils/formatDateAndTime";
 import { IconForType } from "../../config/IconForType";
 import {
@@ -536,7 +536,7 @@ const AssetListView: React.FC<AssetListViewProps> = ({
 
         {showType && (
           <div className="asset-item-type">
-            {asset.content_type?.split("/")[1] || t("fileTypes.unknown")}
+            {assetFileTypeLabel(asset) ?? t("fileTypes.unknown")}
           </div>
         )}
 

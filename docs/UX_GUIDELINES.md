@@ -101,11 +101,12 @@ apps dropped their named parameters, so a chosen model read as missing
 ### 1.5 Label navigation, and put Settings and Help where people look
 
 Icon-only rail buttons cost hovering or guessing in every study, and the
-person icon read as Settings 3 of 3 times (`study-1-I5`, open
-decision). Settings and Help were missed while only in the logo menu, and
-found once the More panel listed them (`study-2-I4`). A new
-destination gets a visible text label or a place in a labeled menu, never an
-icon alone.
+person icon read as Settings 3 of 3 times (`study-1-I5`, open decision). In
+study 26 it read as "my account" in 7 of 7 guesses, the logo as "home" and
+"<>" as "code" in 3 of 3 each, all wrong (`study-26-I7`, `study-26-I8`).
+Settings and Help were missed while only in the logo menu, and found once the
+More panel listed them (`study-2-I4`). A new destination gets a visible text
+label or a place in a labeled menu, never an icon alone.
 
 ### 1.6 Say how a list is ordered and when each item changed
 
@@ -334,9 +335,12 @@ nothing happen (`study-12-I3`). Show the reason as a toast as well.
 ### 5.1 One name per thing, on every surface
 
 People search for the word they last read. "Drag media here from Assets" sent
-2 of 2 looking for a panel called Library (`study-6-I3`). The same
-flow was "Sketch", "Image" and "New image" in one session (study 3, D1), and
-"Video" on home but "Timeline" in "+ New" (study 6 defects). Before adding a
+2 of 2 looking for a panel called Library (`study-6-I3`). The same flow was
+"Sketch", "Image" and "New image" in one session (study 3, D1), and "Video" on
+home but "Timeline" in "+ New" (study 6 defects). Study 26 found two
+"Documents" on one screen (Home's timelines and Library's files), "Personal"
+as a tab, a project and a filter, and Library repeated as More > Assets, which
+4 of 4 called the same thing (`study-26-I2`, `study-26-I6`). Before adding a
 label, search the UI for the existing name of the thing.
 
 ### 5.2 Keep developer terms off a newcomer's screen
@@ -385,6 +389,14 @@ and 3 of 6 never found "Add text" in the lane menu (`study-16-I2`).
 "Ctrl+D duplicate" sat in the status bar through a whole task, and 0 of 3
 used it while typing every table leg by hand (`study-7-I4`). Every
 shortcut-only action gets a button or menu item.
+
+### 6.3 Controls stay where they were while the person works
+
+A save label that changed width ("Unsaved changes", "Saving…", "Saved")
+moved every control after it, and clicks in 3 of 3 sessions landed on the
+wrong one, once taking a snapshot nobody asked for (study 26, D2).
+Text that changes while the person works reserves the width of its longest
+state. `SaveStatus` does this for every document bar.
 
 ## 7. Small windows
 
@@ -441,6 +453,9 @@ records the decision.
 | A shorter path from one sentence to a picture, and a use case for an everyday picture | study-3-I4 |
 | How a scene-by-scene plan with pictures is reached from home | study-10-I1 |
 | Whether chat should hand "make me a page" or "make me a game" to the matching flow | study-6-I2 |
+| Drop the home box's Image and Video chips, or make them a visible mode | study-26-I4 |
+| Whether "Explore all creation types" lists every kind, including blank documents | study-26-I5 |
+| One place for files, or Files and Library with names that say the difference | study-26-I6 |
 | How a newcomer writes and formats a note, and where it is listed | study-7-I3 |
 | How to make building from parts in 3D take fewer actions | study-7-I4 |
 | One search across chats, documents and files | study-7-I5 |

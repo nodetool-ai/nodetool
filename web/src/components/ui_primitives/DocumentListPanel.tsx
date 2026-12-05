@@ -42,6 +42,11 @@ export interface DocumentListPanelProps<T extends DocumentListPanelDocument> {
   renderItem: (document: T) => ReactNode;
   /** Extra match for the search box, e.g. a description. The name always matches. */
   matches?: (document: T, needle: string) => boolean;
+  /**
+   * Heading for rows whose `updatedAt` is not a date, such as shipped skills
+   * that have no row. They sort after every dated row.
+   */
+  undatedGroupLabel?: string;
 }
 
 export function DocumentListPanel<T extends DocumentListPanelDocument>({
@@ -57,7 +62,8 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
   onCancelDelete,
   onConfirmDelete,
   renderItem,
-  matches
+  matches,
+  undatedGroupLabel
 }: DocumentListPanelProps<T>) {
   const theme = useTheme();
   const { t } = useTranslation();
@@ -84,22 +90,34 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
         )
       : all;
     // Parsed once per row instead of twice per comparison — this whole pass
-    // re-runs on every keystroke in the filter box.
+    // re-runs on every keystroke in the filter box. An unparseable date becomes
+    // -Infinity, so undated rows sort last instead of the comparator returning NaN.
     const sorted = filtered
-      .map((item) => ({ item, updatedAt: Date.parse(item.updatedAt) }))
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+      .map((item) => {
+        const updatedAt = Date.parse(item.updatedAt);
+        return {
+          item,
+          updatedAt: Number.isNaN(updatedAt) ? -Infinity : updatedAt
+        };
+      })
+      .sort((a, b) =>
+        a.updatedAt === b.updatedAt ? 0 : b.updatedAt - a.updatedAt
+      );
 
     // One `now` for the whole pass; `groupByDate` otherwise builds a fresh
     // Date per row.
     const now = new Date();
     let currentGroup = "";
-    return sorted.map(({ item }) => {
-      const group = groupByDate(item.updatedAt, now);
-      const showHeader = group !== currentGroup;
+    // Without a label, undated rows follow the last dated group unheaded.
+    const undated = undatedGroupLabel ?? "";
+    return sorted.map(({ item, updatedAt }) => {
+      const group =
+        updatedAt === -Infinity ? undated : groupByDate(item.updatedAt, now);
+      const showHeader = group !== "" && group !== currentGroup;
       currentGroup = group;
       return { item, group, showHeader };
     });
-  }, [documents, filterValue, matches]);
+  }, [documents, filterValue, matches, undatedGroupLabel]);
 
   return (
     <FlexColumn fullHeight fullWidth gap={0} css={listPanelStyles(theme)}>
