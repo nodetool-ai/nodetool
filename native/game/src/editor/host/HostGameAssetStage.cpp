@@ -151,10 +151,31 @@ GameAssetRef localGameAssetRef(fs::path projectFolder) {
   };
 }
 
+GenerationReaper::GenerationReaper(Remove remove)
+    : remove_(remove ? std::move(remove)
+                     : Remove([](const fs::path &dir) {
+                         std::error_code ec;
+                         fs::remove_all(dir, ec);
+                       })),
+      lane_(std::make_unique<nodetool::Lane>(1)) {}
+
+GenerationReaper::~GenerationReaper() = default;
+
+void GenerationReaper::remove(fs::path dir) {
+  if (dir.empty()) {
+    return;
+  }
+  // A full or stopped lane drops the removal. The session directory removal
+  // on exit covers it.
+  (void)lane_->post(nodetool::Priority::Background,
+                    [remove = remove_, dir = std::move(dir)](std::stop_token) { remove(dir); });
+}
+
 HostGameAssetStage::Generation::~Generation() {
   // The last holder ends the generation. No one reads its files any more.
-  std::error_code ec;
-  fs::remove_all(dir_, ec);
+  if (reaper_) {
+    reaper_->remove(dir_);
+  }
 }
 
 std::size_t HostGameAssetStage::Generation::size() const {
@@ -197,9 +218,10 @@ std::shared_ptr<HostGameAssetStage::Generation> HostGameAssetStage::Generation::
 }
 
 HostGameAssetStage::HostGameAssetStage(std::shared_ptr<GameHost> host, QString sessionRoot, GameAssetRef refFor,
-                                       QObject *parent)
+                                       QObject *parent, std::shared_ptr<GenerationReaper> reaper)
     : GameAssetStage(parent), host_(std::move(host)), sessionRoot_(std::move(sessionRoot)),
-      refFor_(std::move(refFor)) {}
+      refFor_(std::move(refFor)),
+      reaper_(reaper ? std::move(reaper) : std::make_shared<GenerationReaper>()) {}
 
 HostGameAssetStage::~HostGameAssetStage() {
   current_.reset();
@@ -239,7 +261,7 @@ QString HostGameAssetStage::pinnedRoot() const {
 GameAssetStage::Stager HostGameAssetStage::stager() const {
   const fs::path dir = root().isEmpty() ? fs::path()
                                         : fs::path(root().toStdString()) / ("g" + std::to_string(generation()));
-  current_ = std::make_shared<Generation>(dir, std::exchange(previous_, nullptr));
+  current_ = std::make_shared<Generation>(dir, std::exchange(previous_, nullptr), reaper_);
   return [media = host_ ? host_->media() : nullptr, refFor = refFor_, gameId = gameId_.toStdString(),
           generation = current_](const std::vector<AssetManifestEntry> &manifest, StagedAssets current,
                                  std::stop_token stop) -> nodetool::Result<StagedAssets> {

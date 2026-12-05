@@ -8,7 +8,10 @@
 #include <filesystem>
 #include <fstream>
 #include <nodetool/media/fake.h>
+#include <algorithm>
+#include <mutex>
 #include <optional>
+#include <thread>
 #include <sys/stat.h>
 
 using namespace nodetool::game;
@@ -246,13 +249,73 @@ private slots:
     QCOMPARE(stage.pinLeases()->reused(), std::size_t(1));
     QVERIFY(stage.copiedBytes() <= std::uint64_t(std::string("new-bytes!").size() + std::string("same-bytes").size()));
     pinned.reset();
-    QVERIFY(!QDir(first).exists());
+    QVERIFY(QTest::qWaitFor([&] { return !QDir(first).exists(); }, 10000));
 
     // An old generation nobody pins is removed once the next one staged.
     const auto third = load({entryFor("a", "a.bin", "same-bytes")});
     QVERIFY(!third.isEmpty());
-    QVERIFY(!QDir(second).exists());
+    QVERIFY(QTest::qWaitFor([&] { return !QDir(second).exists(); }, 10000));
     QVERIFY(QDir(third).exists());
+  }
+
+  // R2: an unpin, a cancel and the stage destructor on the UI thread hand the
+  // generation directory to the reaper. The removal runs on its worker.
+  void uiThreadNeverRemovesAGenerationDirectory() {
+    QTemporaryDir session;
+    Fixture fixture;
+    fixture.put("pinned-bytes");
+    struct Removals {
+      std::mutex mutex;
+      std::vector<std::pair<fs::path, std::thread::id>> calls;
+    };
+    auto removals = std::make_shared<Removals>();
+    auto reaper = std::make_shared<GenerationReaper>([removals](const fs::path &dir) {
+      std::error_code ec;
+      fs::remove_all(dir, ec);
+      std::lock_guard lock(removals->mutex);
+      removals->calls.emplace_back(dir, std::this_thread::get_id());
+    });
+    const auto removed = [removals](const QString &dir) {
+      std::lock_guard lock(removals->mutex);
+      return std::any_of(removals->calls.begin(), removals->calls.end(),
+                         [&](const auto &call) { return call.first == fs::path(dir.toStdString()); });
+    };
+    QString first;
+    QString second;
+    std::shared_ptr<const void> pinned;
+    {
+      HostGameAssetStage stage(fixture.host, session.path(), digestRef(), nullptr, reaper);
+      stage.setLocation(QString::fromLatin1(kGame));
+      const auto load = [&stage] {
+        std::optional<nodetool::Result<StagedAssets>> result;
+        stage.load<StagedAssets>({entryFor("a", "a.bin", "pinned-bytes")}, passThrough(),
+                                 [&](nodetool::Result<StagedAssets> value) { result.emplace(std::move(value)); });
+        if (!QTest::qWaitFor([&] { return result.has_value(); }, 10000) || !result->has_value()) {
+          return QString();
+        }
+        return result->value().root;
+      };
+      first = load();
+      QVERIFY(!first.isEmpty());
+      // The external player holds the first generation.
+      pinned = stage.pin();
+      second = load();
+      QVERIFY(!second.isEmpty());
+      // A cancel on the UI thread ends the second generation.
+      stage.cancel();
+      // The stage destructor drops the rest.
+    }
+    QVERIFY(QDir(first).exists());
+    // The player exits: the UI thread drops the last holder.
+    pinned.reset();
+    QVERIFY(QTest::qWaitFor([&] { return removed(first) && removed(second); }, 10000));
+    QVERIFY(!QDir(first).exists());
+    QVERIFY(!QDir(second).exists());
+    std::lock_guard lock(removals->mutex);
+    QVERIFY(!removals->calls.empty());
+    for (const auto &call : removals->calls) {
+      QVERIFY(call.second != std::this_thread::get_id());
+    }
   }
 
   void copyReplacesAHardLinkedTarget() {

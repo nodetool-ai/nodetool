@@ -46,6 +46,32 @@ GameAssetRef localGameAssetRef(std::filesystem::path projectFolder);
 nodetool::Result<std::uint64_t> copyLeaseTo(const nodetool::MediaLease &lease, const std::filesystem::path &to,
                                             std::stop_token stop);
 
+// Thread-safe. Removes ended generation directories on a lane worker of its
+// own, so neither the UI thread nor the stage lane runs a recursive removal.
+// A removal job captures the path and the remove function only, never the
+// reaper, so the reaper is never destroyed on its own worker.
+//
+// Ownership and destruction: the stage and every Generation share the reaper.
+// The last holder destroys it, which stops the lane. A removal still queued
+// then is dropped, and the session directory removal on exit removes that
+// directory.
+class GenerationReaper {
+public:
+  using Remove = std::function<void(const std::filesystem::path &)>;
+  // `remove` runs on the reaper's worker. The default is fs::remove_all.
+  explicit GenerationReaper(Remove remove = {});
+  ~GenerationReaper();
+  GenerationReaper(const GenerationReaper &) = delete;
+  GenerationReaper &operator=(const GenerationReaper &) = delete;
+
+  // Queues the removal of `dir`. Does nothing for an empty path.
+  void remove(std::filesystem::path dir);
+
+private:
+  Remove remove_;
+  std::unique_ptr<nodetool::Lane> lane_;
+};
+
 // Host mode (game-editor-migration A4e): acquires one MediaLease per manifest
 // entry and places its bytes at the entry path in a directory of its own for
 // each generation, <sessionRoot>/<gameId>/g<generation>. A placed file is
@@ -63,16 +89,18 @@ nodetool::Result<std::uint64_t> copyLeaseTo(const nodetool::MediaLease &lease, c
 // The next lane job holds the previous Generation until its files were
 // reused, then drops it. pin() hands the Generation to a holder that must
 // keep the files valid longer, such as the external player until its child
-// exits (A4f). The last holder removes the generation directory, on whichever
-// thread drops it: the UI thread or the stage lane worker.
+// exits (A4f). The last holder hands the generation directory to the
+// GenerationReaper, which removes it on its own worker. No holder thread runs
+// the removal.
 class HostGameAssetStage final : public GameAssetStage {
   Q_OBJECT
 public:
   // Thread-safe. The leases and placed files of one generation.
   class Generation {
   public:
-    explicit Generation(std::filesystem::path dir, std::shared_ptr<Generation> previous)
-        : dir_(std::move(dir)), previous_(std::move(previous)) {}
+    Generation(std::filesystem::path dir, std::shared_ptr<Generation> previous,
+               std::shared_ptr<GenerationReaper> reaper)
+        : dir_(std::move(dir)), reaper_(std::move(reaper)), previous_(std::move(previous)) {}
     ~Generation();
     Generation(const Generation &) = delete;
     Generation &operator=(const Generation &) = delete;
@@ -92,6 +120,7 @@ public:
 
   private:
     const std::filesystem::path dir_;
+    const std::shared_ptr<GenerationReaper> reaper_;
     mutable std::mutex mutex_;
     std::shared_ptr<Generation> previous_;
     std::vector<nodetool::MediaLease> leases_;
@@ -102,8 +131,9 @@ public:
   // The former name, kept for callers that only count leases.
   using LeaseSet = Generation;
 
+  // `reaper` removes ended generation directories. Null makes one.
   HostGameAssetStage(std::shared_ptr<GameHost> host, QString sessionRoot, GameAssetRef refFor,
-                     QObject *parent = nullptr);
+                     QObject *parent = nullptr, std::shared_ptr<GenerationReaper> reaper = nullptr);
   ~HostGameAssetStage() override;
 
   // `location` is the game id. An id that is not 1 to 128 characters of
@@ -130,6 +160,7 @@ private:
   QString sessionRoot_;
   QString gameId_;
   GameAssetRef refFor_;
+  std::shared_ptr<GenerationReaper> reaper_;
   // Replaced by stager() on every load. Mutable because stager() is const.
   mutable std::shared_ptr<Generation> current_;
   // The generation that ended last, kept so the next one can reuse its files.
