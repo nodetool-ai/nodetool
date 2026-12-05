@@ -234,6 +234,10 @@ nodetool run flow.json --params '{"topic":"rivers"}'
 ignored, and `nodetool run` prints a warning on stderr that names it and lists
 the declared inputs. Stdout stays the run's JSON result.
 
+A JSON workflow made only of these nodes runs on the built-in host even when the
+`cli-workflow` feature is installed, unless you pass a flag only `workflows run`
+has, such as `--json`. A workflow with any pack node goes to `cli-workflow`.
+
 ### `nodetool serve`
 
 Starts the authenticated lean execution server. It persists workflows, jobs,

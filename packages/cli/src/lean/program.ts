@@ -655,6 +655,31 @@ function commandPosition(argv: readonly string[]): { commandIndex: number; workf
   }
   return { commandIndex, workflowTrace };
 }
+/**
+ * True when `run`/`validate` names a JSON workflow made only of built-in core
+ * nodes and passes no flag the native command lacks. Such a file runs here
+ * even when cli-workflow is installed: its registry lacks core-only nodes such
+ * as openai.text.ChatComplete, so `nodetool nodes --example` failed there.
+ */
+export async function runsOnCoreHost(command: "run" | "validate", rest: readonly string[]): Promise<boolean> {
+  const positionals: string[] = [];
+  for (let index = 0; index < rest.length; index++) {
+    const argument = rest[index] ?? "";
+    if (command === "run" && argument === "--params") { index++; continue; }
+    if (command === "run" && argument.startsWith("--params=")) { continue; }
+    if (argument.startsWith("-")) { return false; }
+    positionals.push(argument);
+  }
+  const file = positionals[0];
+  if (positionals.length !== 1 || file === undefined) { return false; }
+  let document: unknown;
+  try { document = JSON.parse(await readFile(file, "utf8")); } catch { return false; }
+  const wrapper = z.object({ graph: z.unknown() }).passthrough().safeParse(document);
+  const graph = z.object({ nodes: z.array(z.object({ type: z.string() }).passthrough()).min(1) }).passthrough().safeParse(wrapper.success ? wrapper.data.graph : document);
+  if (!graph.success) { return false; }
+  const coreTypes = new Set(createCoreExecutionHost({}).nodeTypes());
+  return graph.data.nodes.every(node => coreTypes.has(node.type));
+}
 /** Dispatch native commands or one explicitly installed command feature. */
 export async function runCli(input: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): Promise<void> {
   const extracted = extractEnvFileFlag(input);
@@ -691,7 +716,7 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
   }
   // A JSON workflow may use nodes from installed packs, which only the
   // cli-workflow feature registers. Hand it the file when it is installed.
-  if ((command === "run" || command === "validate") && argv.slice(commandIndex + 1).some(argument => argument.endsWith(".json"))) {
+  if ((command === "run" || command === "validate") && argv.slice(commandIndex + 1).some(argument => argument.endsWith(".json")) && !(await runsOnCoreHost(command, argv.slice(commandIndex + 1)))) {
     const feature = await loadInstalledCommandFeature(import.meta.url, "cli-workflow").catch((error: Error) => {
       if (error instanceof CliFeatureNotInstalledError) { return null; }
       throw error;
