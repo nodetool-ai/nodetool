@@ -5,6 +5,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QGuiApplication>
+#include <QQmlApplicationEngine>
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -261,6 +262,55 @@ private slots:
     QCOMPARE(editor.assetBrowserModel()->rowCount(), 1);
     QVERIFY(panel->property("selectedItemId").toString() != QStringLiteral("red"));
     QVERIFY(panel->property("selectedName").toString() != QStringLiteral("red"));
+  }
+  // Editor.qml and EditorContent.qml own the close path. Each check fails
+  // when one handler is deleted.
+  void closeWaitsForTheSaveAndFollowsTheCloseDialog() {
+    QTemporaryDir dir;
+    const auto path = dir.filePath("game.json");
+    const Json document{{"id", "game"},          {"engine", "native-cpp-1"},
+                        {"schemaVersion", 4},    {"dimension", "3d"},
+                        {"title", "Closing"},    {"initialSceneId", "scene"},
+                        {"scenes", Json::array({{{"id", "scene"}}})}};
+    {
+      EditorController editor;
+      editor.setOverlaysMask(0);
+      editor.openDocument(document, path);
+      QQmlApplicationEngine engine;
+      QVERIFY(loadGameEditorWindow(engine, editor));
+      auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+      QVERIFY(window && window->isVisible());
+      // Editor.qml onClosing: a close during a save keeps the window open.
+      QVERIFY(editor.save(path));
+      QVERIFY(editor.saving());
+      window->close();
+      QVERIFY(window->isVisible());
+      // EditorContent.qml onIdleForClose: the save landed, the clean document closes.
+      QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 10000);
+      QVERIFY(QFile::exists(path));
+    }
+    {
+      EditorController editor;
+      editor.setOverlaysMask(0);
+      editor.openDocument(document, path);
+      QQmlApplicationEngine engine;
+      QVERIFY(loadGameEditorWindow(engine, editor));
+      auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+      QVERIFY(window && window->isVisible());
+      const auto title = QString::fromStdString(
+          Json::array({{{"kind", "setTitle"}, {"title", "Edited"}}}).dump());
+      QVERIFY(editor.transact(title, editor.revision()));
+      QVERIFY(editor.dirty());
+      // Editor.qml onClosing: a dirty document opens the dialog instead.
+      window->close();
+      QVERIFY(window->isVisible());
+      // EditorContent.qml onCloseReady: the dialog's action finished.
+      emit editor.closeReady(false);
+      QCoreApplication::processEvents();
+      QVERIFY(window->isVisible());
+      emit editor.closeReady(true);
+      QTRY_VERIFY_WITH_TIMEOUT(!window->isVisible(), 10000);
+    }
   }
   void pointerKeyboardAndAgentConflict_data() {
     QTest::addColumn<bool>("is2D");
