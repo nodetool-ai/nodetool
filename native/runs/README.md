@@ -39,7 +39,7 @@ The backend stamps `job_id` and `workflow_id` on runner messages that lack them.
 
 ### Server backend
 
-`server::open(ServerOptions)` opens `<baseUrl>/ws` at once. It sends a bearer token only over `wss://` or to a loopback host. Each open sends `set_open_project` and `reconnect_job` with `last_seq` for every run still in flight, and tells the session's change feed to resync. Frames are MsgPack `{type, command, data}`, as the editor sends them. `run_job` carries the editor's `run_job_request`, with `project_id` only for a project other than Personal. A server `ping` gets a `pong`.
+`server::open(ServerOptions)` opens `<baseUrl>/ws` at once. It sends a bearer token only over `wss://` or to a loopback host. Each open sends `set_open_project` and `reconnect_job` with `last_seq` for every run still in flight. Each reopen also tells the session's change feed to resync, because changes were missed while the socket was closed. Frames are MsgPack `{type, command, data}`, as the editor sends them. `run_job` carries the editor's `run_job_request`, with `project_id` only for a project other than Personal. A server `ping` gets a `pong`.
 
 The backend decodes MsgPack to JSON on the socket thread. It drops a job's frame whose `job_seq` is not above the last one, and marks a run finished on a settled `job_update` or `job_resumed`, on `job_resumed` with status `unknown`, and on a run-level `error`. With a shared `ServerSession`, the run socket becomes the change feed's external source: `resource_change` and `resource_resync` frames go to `ResourceChangeFeed::deliver` and `deliverResync`.
 

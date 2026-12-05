@@ -954,9 +954,9 @@ bool WorkflowSession::updateNodeProperties(const QString &id, const QString &nod
   return m_runs.updateNode(id, nodeId, QJsonDocument(properties).toJson(QJsonDocument::Compact)); // json-boundary: run backend JSON wire codec
 }
 void WorkflowSession::cancelJob(const QString &id) {
-  // A run of this tab goes to its run backend. Other jobs of the account go
-  // through jobs.cancel.
-  if (!id.isEmpty() && m_runs.runs().contains(id) && (m_runs.inProcess(id) || connected())) {
+  // An in-process run stops in process. Server jobs, this tab's included, go
+  // through jobs.cancel, so the queue shows Stopping until the server answers.
+  if (!id.isEmpty() && m_runs.inProcess(id)) {
     m_runs.stop(id);
     return;
   }

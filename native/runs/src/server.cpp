@@ -117,6 +117,7 @@ struct State : std::enable_shared_from_this<State> {
     bool opening = false;                          // guarded by mutex
     bool stopping = false;                         // guarded by mutex
     bool gaveUp = false;                           // guarded by mutex
+    bool wasOpen = false;                          // guarded by mutex: a socket opened before
     int attempt = 0;                               // guarded by mutex
     std::optional<Clock::time_point> retryAt;      // guarded by mutex
     std::string openProject;                       // guarded by mutex
@@ -194,6 +195,7 @@ struct State : std::enable_shared_from_this<State> {
     void opened(std::uint64_t gen) {
         std::vector<Result<Bytes>> frames;
         std::shared_ptr<nodetool::net::WebSocket> socket;
+        bool resync = false;
         {
             std::unique_lock lock(mutex);
             // The handler can run before connect() stored the handle.
@@ -203,6 +205,7 @@ struct State : std::enable_shared_from_this<State> {
             opening = false;
             attempt = 0;
             gaveUp = false;
+            resync = std::exchange(wasOpen, true);
             socket = ws;
             frames.push_back(frame("set_open_project", openProjectData(openProject)));
             for (const auto& [id, job] : jobs) {
@@ -212,8 +215,9 @@ struct State : std::enable_shared_from_this<State> {
             }
             setLink(lock, LinkState::Ready, 0);
         }
-        // Changes missed while the socket was closed reach the feed's watchers as a resync.
-        if (auto* f = feed()) f->deliverResync();
+        // Changes missed while the socket was closed reach the feed's watchers as a
+        // resync. The first open missed nothing, and the watchers load on their own.
+        if (auto* f = feed(); f && resync) f->deliverResync();
         for (const auto& bytes : frames) (void)send(socket, bytes);
     }
 

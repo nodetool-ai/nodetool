@@ -2,7 +2,11 @@
 // client job ID, lifecycle, link state, and a stop that returns at once.
 #include "run/RunController.h"
 #include <nodetool/runs/fake.h>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest>
 #include <chrono>
 using namespace nodetool::node_editor;
@@ -73,9 +77,61 @@ private slots:
     const auto begin = std::chrono::steady_clock::now();
     QVERIFY(f.controller.stop(id));
     const auto took = std::chrono::steady_clock::now() - begin;
+    qInfo("server stop returned in %lld us", static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(took).count()));
     QVERIFY2(took < std::chrono::milliseconds(20), "stop must return within 20 ms");
     QTRY_COMPARE(f.server->cancelled().size(), std::size_t(1));
     QVERIFY(!f.controller.stop(jobId('d')));
+  }
+
+  // T10: a stop of an in-process run returns within 20 ms, and the run then
+  // settles as cancelled. The run is a 600 s offline synth render.
+  void localStopReturnsAtOnceAndCancels() {
+    QVERIFY2(QFileInfo::exists(GUEST_BUNDLE), "Build the guest bundle with node native/graph-runner/guest/build.mjs");
+    QTemporaryDir workspaces, assets;
+    QVERIFY(workspaces.isValid() && assets.isValid());
+    qputenv("NODETOOL_WORKSPACES_DIR", QFile::encodeName(workspaces.path()));
+    qputenv("ASSET_FOLDER", QFile::encodeName(assets.path()));
+    qputenv("NODETOOL_LOCAL_RUNNER", "1");
+    RunController::setGuestBundlePath(GUEST_BUNDLE);
+    {
+      RunController controller;
+      QTRY_VERIFY_WITH_TIMEOUT(controller.localReady(), 60000);
+      QFile example(QStringLiteral(EXAMPLES_DIR "/render-synth.json"));
+      QVERIFY(example.open(QIODevice::ReadOnly));
+      auto doc = QJsonDocument::fromJson(example.readAll()).object();
+      auto graph = doc["graph"].toObject();
+      auto nodes = graph["nodes"].toArray();
+      for (qsizetype i = 0; i < nodes.size(); ++i) {
+        auto node = nodes[i].toObject();
+        if (node["id"] != "out") { continue; }
+        node["data"] = QJsonObject{{"duration", 600}};
+        nodes[i] = node;
+      }
+      graph["nodes"] = nodes;
+      doc["graph"] = graph;
+      const auto workflow = QJsonDocument(doc).toJson(QJsonDocument::Compact);
+      QVERIFY(controller.admitsLocally(workflow, {}));
+      runs::RunRequest local;
+      local.workflowId = doc["id"].toString().toStdString();
+      local.graph = runs::bytesOf(workflow.toStdString());
+      connect(&controller, &RunController::runMessage, &controller, [&controller](const QString &, const QJsonObject &message, bool) {
+        controller.track(message);
+      });
+      const auto id = jobId('9');
+      controller.start(id, true, std::move(local), RunController::TrackedRun{.workflowId = doc["id"].toString(), .status = "starting"});
+      QVERIFY(controller.inProcess(id));
+      QTRY_COMPARE_WITH_TIMEOUT(controller.runs().value(id).status, QString("running"), 10000);
+      const auto begin = std::chrono::steady_clock::now();
+      QVERIFY(controller.stop(id));
+      const auto took = std::chrono::steady_clock::now() - begin;
+      qInfo("local stop returned in %lld us", static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(took).count()));
+      QVERIFY2(took < std::chrono::milliseconds(20), "stop must return within 20 ms");
+      const auto stopped = std::chrono::steady_clock::now();
+      QTRY_COMPARE_WITH_TIMEOUT(controller.runs().value(id).status, QString("cancelled"), 3000);
+      qInfo("local run cancelled %lld ms after stop", static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - stopped).count()));
+    }
+    QCOMPARE(RunController::finishLocalRunJobs(std::chrono::steady_clock::now() + std::chrono::seconds(2)), std::size_t(0));
+    qputenv("NODETOOL_LOCAL_RUNNER", "0");
   }
 
   void droppedLinkMarksServerRunsUncertain() {
