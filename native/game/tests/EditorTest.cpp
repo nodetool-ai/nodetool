@@ -11,6 +11,7 @@
 #include <QLocalSocket>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QProcessEnvironment>
 #include <QtTest>
 #include <algorithm>
 #include <atomic>
@@ -2554,6 +2555,24 @@ private slots:
       QVERIFY(!pausedPress.isAccepted());
     }
     editor.stop();
+  }
+  // F5: the external player gets no server token and no provider key.
+  void externalPlayerEnvironmentDropsSecrets() {
+    QProcessEnvironment parent;
+    parent.insert("PATH", "/usr/bin");
+    parent.insert("HOME", "/home/me");
+    parent.insert("NODETOOL_TOKEN", "t");
+    parent.insert("OPENAI_API_KEY", "k");
+    parent.insert("FAL_KEY", "k");
+    parent.insert("HF_TOKEN", "k");
+    parent.insert("REPLICATE_API_TOKEN", "k");
+    parent.insert("HIGGSFIELD_API_KEY_ID", "k");
+    parent.insert("SECRETS_MASTER_KEY", "k");
+    parent.insert("SOME_NEW_PROVIDER_API_KEY", "k");
+    const auto child = EditorController::externalPlayerEnvironment(parent);
+    QCOMPARE(child.keys().size(), 2);
+    QCOMPARE(child.value("PATH"), QString("/usr/bin"));
+    QCOMPARE(child.value("HOME"), QString("/home/me"));
   }
   void externalPlayerResolutionAndTempDocument() {
     EditorController editor;

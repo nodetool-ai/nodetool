@@ -4911,6 +4911,38 @@ void EditorController::cleanupExternalPlayers() {
   }
 }
 
+QProcessEnvironment EditorController::externalPlayerEnvironment(const QProcessEnvironment &parent) {
+  // The names of nodetool::app's defaultKnownSecretNames, the server token,
+  // and the key of the local secret store.
+  static const QStringList kSecretNames = {
+      QStringLiteral("NODETOOL_TOKEN"),      QStringLiteral("SECRETS_MASTER_KEY"),
+      QStringLiteral("OPENAI_API_KEY"),      QStringLiteral("ANTHROPIC_API_KEY"),
+      QStringLiteral("GEMINI_API_KEY"),      QStringLiteral("FAL_KEY"),
+      QStringLiteral("REPLICATE_API_TOKEN"), QStringLiteral("ELEVENLABS_API_KEY"),
+      QStringLiteral("HF_TOKEN"),            QStringLiteral("OPENROUTER_API_KEY"),
+      QStringLiteral("GROQ_API_KEY"),        QStringLiteral("DEEPSEEK_API_KEY"),
+      QStringLiteral("MISTRAL_API_KEY"),     QStringLiteral("XAI_API_KEY"),
+      QStringLiteral("KIE_API_KEY"),         QStringLiteral("HIGGSFIELD_API_KEY_ID"),
+      QStringLiteral("HIGGSFIELD_API_KEY_SECRET"), QStringLiteral("RUNPOD_API_KEY"),
+      QStringLiteral("CLAUDE_CODE_OAUTH_TOKEN"),
+  };
+  static const QStringList kSecretSuffixes = {
+      QStringLiteral("_API_KEY"), QStringLiteral("_API_TOKEN"), QStringLiteral("_SECRET"),
+      QStringLiteral("_KEY_ID"),  QStringLiteral("_KEY_SECRET"),
+  };
+  QProcessEnvironment child = parent;
+  for (const auto &name : parent.keys()) {
+    const QString upper = name.toUpper();
+    const bool secret = kSecretNames.contains(upper) ||
+                        std::any_of(kSecretSuffixes.begin(), kSecretSuffixes.end(),
+                                    [&upper](const QString &suffix) { return upper.endsWith(suffix); });
+    if (secret) {
+      child.remove(name);
+    }
+  }
+  return child;
+}
+
 bool EditorController::launchExternalPlayer() {
   try {
     if (!document_) {
@@ -4927,6 +4959,7 @@ bool EditorController::launchExternalPlayer() {
     auto *process = new QProcess(this);
     process->setProgram(executable);
     process->setArguments({tempDocPath});
+    process->setProcessEnvironment(externalPlayerEnvironment(QProcessEnvironment::systemEnvironment()));
 
     auto cleanupRun = [this, procPtr = QPointer<QProcess>(process), tempDocPath]() {
       if (!tempDocPath.isEmpty()) {

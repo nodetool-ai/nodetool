@@ -21,6 +21,7 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QPointer>
 #include <QProcess>
 #include <QQuaternion>
@@ -281,6 +282,11 @@ public:
   // Capabilities, assistant session & server config
   bool externalPlayerAvailable() const;
   QString resolveExternalPlayerExecutable() const;
+  // `parent` without NODETOOL_TOKEN, SECRETS_MASTER_KEY and the provider keys
+  // (the known secret names and any *_API_KEY, *_API_TOKEN, *_SECRET,
+  // *_KEY_ID or *_KEY_SECRET name). The external player gets this
+  // environment. Pure function.
+  static QProcessEnvironment externalPlayerEnvironment(const QProcessEnvironment &parent);
   QString prepareExternalPlayerDocument();
   bool hasMediaPlayer() const noexcept {
 #ifdef GAME_EDITOR_HAS_MEDIA_PLAYER
