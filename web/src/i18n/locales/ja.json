@@ -9656,7 +9656,8 @@
           "productAnalytics": "製品分析",
           "whatIsCollected": "収集されるもの",
           "diagnostics": "診断",
-          "recentEvents": "最近の出来事"
+          "recentEvents": "最近の出来事",
+          "rentedGpus": "レンタル GPU"
         }
       },
       "editor": {
@@ -14542,7 +14543,8 @@
         "connected": "接続済み",
         "connecting": "接続中",
         "offline": "オフライン",
-        "idle": "アイドル状態"
+        "idle": "アイドル状態",
+        "reconnecting": "再接続中…"
       },
       "views": "底面パネルの図",
       "workflowStats": "ワークフロー統計",
@@ -14551,7 +14553,26 @@
       "edges_one": "エッジ",
       "edges_other": "エッジ",
       "cpu": "CPU",
-      "memory": "私"
+      "memory": "私",
+      "activity": {
+        "title": "アクティビティ",
+        "tooltip": "このセッションの実行と生成",
+        "running": "実行中 · {{count}}",
+        "failed": "失敗 · {{count}}",
+        "done": "完了",
+        "listLabel": "実行と生成",
+        "filterLabel": "アクティビティを絞り込む",
+        "filter": {
+          "all": "すべて",
+          "running": "実行中",
+          "failed": "失敗"
+        },
+        "runs": "ワークフローの実行",
+        "media": "画像・動画・音声",
+        "emptyTitle": "まだ何も実行していません",
+        "emptyDescription": "開始した実行と生成がここに表示されます。",
+        "details": "詳細"
+      }
     }
   },
   "i18n-next34": {
@@ -14780,7 +14801,8 @@
   "i18n-next29": {
     "page": {
       "title": "モデルマネージャー",
-      "subtitle": "モデルの参照、ダウンロード、管理"
+      "subtitle": "モデルの参照、ダウンロード、管理",
+      "systemLoad": "このコンピューター: CPU {{cpu}}% · メモリ {{memory}}"
     },
     "search": {
       "placeholder": "モデルを検索する"

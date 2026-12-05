@@ -28,6 +28,7 @@ import {
 import type { DocsTopic } from "../../config/docsLinks";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import { isLocalhost, isElectron } from "../../lib/env";
+import WorkersPanel from "../workers/WorkersPanel";
 import { isCloudProfile } from "../../lib/runtimeConfig";
 import RemoteSettingsMenuComponent from "./RemoteSettingsMenu";
 import useRemoteSettingsStore from "../../stores/RemoteSettingStore";
@@ -616,6 +617,16 @@ function SettingsPage() {
             : [{ id: "signed-in-devices", label: "Signed-in devices" }])
         ]
       },
+      // Rented GPUs moved here from the status bar, which showed "Workers"
+      // to everyone (UX study 26, study-26-I1). The cloud refuses workers.
+      ...(isCloudProfile()
+        ? []
+        : [
+            {
+              category: "Compute",
+              items: [{ id: "rented-gpus", label: t("screens4_6.settings.sidebar.items.rentedGpus") }]
+            }
+          ]),
       ...(isLocalhost
         ? [
             {
@@ -638,7 +649,7 @@ function SettingsPage() {
           ]
         : [])
     ];
-  }, [remoteSettings, session?.access_token]);
+  }, [remoteSettings, session?.access_token, t]);
 
   // The Permissions sidebar lists the same tool groups the panel renders.
   const { groups: toolPermissionGroups } = useToolPermissions({
@@ -1336,6 +1347,21 @@ function SettingsPage() {
                     "signed in devices desktop sessions sign out",
                     search
                   ) && <DeviceSessionsSettings />}
+
+                  {!isCloudProfile() &&
+                    matchesSearch(
+                      "rented gpus workers runpod vast pods gpu comfyui",
+                      search
+                    ) && (
+                    <>
+                      <Text size="big" id="rented-gpus" className="settings-heading">
+                        {t("screens4_6.settings.sidebar.items.rentedGpus")}
+                      </Text>
+                      <div className="settings-section rented-gpus">
+                        <WorkersPanel embedded />
+                      </div>
+                    </>
+                  )}
 
                   {isLocalhost &&
                     matchesSearch(

@@ -9656,7 +9656,8 @@
           "productAnalytics": "Productanalyse",
           "whatIsCollected": "Wat wordt verzameld",
           "diagnostics": "Diagnostiek",
-          "recentEvents": "Recente gebeurtenissen"
+          "recentEvents": "Recente gebeurtenissen",
+          "rentedGpus": "Gehuurde GPU's"
         }
       },
       "editor": {
@@ -14542,7 +14543,8 @@
         "connected": "Verbonden",
         "connecting": "Verbinden",
         "offline": "Offline",
-        "idle": "Inactief"
+        "idle": "Inactief",
+        "reconnecting": "Opnieuw verbinden…"
       },
       "views": "Onderste paneelaanzichten",
       "workflowStats": "Workflow-statistieken",
@@ -14551,7 +14553,26 @@
       "edges_one": "rand",
       "edges_other": "randen",
       "cpu": "CPU",
-      "memory": "mem"
+      "memory": "mem",
+      "activity": {
+        "title": "Activiteit",
+        "tooltip": "Runs en generaties uit deze sessie",
+        "running": "Bezig · {{count}}",
+        "failed": "Mislukt · {{count}}",
+        "done": "Klaar",
+        "listLabel": "Runs en generaties",
+        "filterLabel": "Activiteit filteren",
+        "filter": {
+          "all": "Alles",
+          "running": "Bezig",
+          "failed": "Mislukt"
+        },
+        "runs": "Workflow-runs",
+        "media": "Afbeeldingen, video en audio",
+        "emptyTitle": "Er is nog niets uitgevoerd",
+        "emptyDescription": "Runs en generaties die je start, verschijnen hier.",
+        "details": "Details"
+      }
     }
   },
   "i18n-next34": {
@@ -14780,7 +14801,8 @@
   "i18n-next29": {
     "page": {
       "title": "Modelmanager",
-      "subtitle": "Modellen bekijken, downloaden en beheren"
+      "subtitle": "Modellen bekijken, downloaden en beheren",
+      "systemLoad": "Deze computer: CPU {{cpu}}% · Geheugen {{memory}}"
     },
     "search": {
       "placeholder": "Zoek modellen"

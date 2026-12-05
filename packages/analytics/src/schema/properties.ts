@@ -104,7 +104,9 @@ export type AppPage = (typeof APP_PAGES)[number];
 
 /**
  * A side panel view, a bottom panel view or the inspector. The left panel's
- * views come first, then the bottom panel's, then `inspector`.
+ * views come first, then the bottom panel's, then `inspector`. `logs`,
+ * `queue`, `generations`, `workers` and `trace` were bottom panel views until
+ * `activity` replaced them; they stay for earlier events.
  */
 export const PANELS = [
   "documents",
@@ -133,6 +135,7 @@ export const PANELS = [
   "workers",
   "versions",
   "trace",
+  "activity",
   "inspector"
 ] as const;
 export type Panel = (typeof PANELS)[number];

@@ -9656,7 +9656,8 @@
           "productAnalytics": "Produktanalyse",
           "whatIsCollected": "Hva samles inn",
           "diagnostics": "Diagnostikk",
-          "recentEvents": "Nylige hendelser"
+          "recentEvents": "Nylige hendelser",
+          "rentedGpus": "Leide GPU-er"
         }
       },
       "editor": {
@@ -14542,7 +14543,8 @@
         "connected": "Tilkoblet",
         "connecting": "Kobler til",
         "offline": "Frakoblet",
-        "idle": "Inaktiv"
+        "idle": "Inaktiv",
+        "reconnecting": "Kobler til på nytt…"
       },
       "views": "Nedre panelvisninger",
       "workflowStats": "Arbeidsflytstatistikk",
@@ -14551,7 +14553,26 @@
       "edges_one": "kanten",
       "edges_other": "kanter",
       "cpu": "cpu",
-      "memory": "mem"
+      "memory": "mem",
+      "activity": {
+        "title": "Aktivitet",
+        "tooltip": "Kjøringer og genereringer fra denne økten",
+        "running": "Kjører · {{count}}",
+        "failed": "Mislyktes · {{count}}",
+        "done": "Ferdig",
+        "listLabel": "Kjøringer og genereringer",
+        "filterLabel": "Filtrer aktivitet",
+        "filter": {
+          "all": "Alle",
+          "running": "Kjører",
+          "failed": "Mislyktes"
+        },
+        "runs": "Arbeidsflytkjøringer",
+        "media": "Bilder, video og lyd",
+        "emptyTitle": "Ingenting har kjørt ennå",
+        "emptyDescription": "Kjøringer og genereringer du starter, vises her.",
+        "details": "Detaljer"
+      }
     }
   },
   "i18n-next34": {
@@ -14780,7 +14801,8 @@
   "i18n-next29": {
     "page": {
       "title": "Modellsjef",
-      "subtitle": "Bla gjennom, last ned og administrer modeller"
+      "subtitle": "Bla gjennom, last ned og administrer modeller",
+      "systemLoad": "Denne datamaskinen: CPU {{cpu}} % · Minne {{memory}}"
     },
     "search": {
       "placeholder": "Søk etter modeller"

@@ -9656,7 +9656,8 @@
           "productAnalytics": "Product analytics",
           "whatIsCollected": "What is collected",
           "diagnostics": "Diagnostics",
-          "recentEvents": "Recent events"
+          "recentEvents": "Recent events",
+          "rentedGpus": "Rented GPUs"
         }
       },
       "editor": {
@@ -14542,7 +14543,8 @@
         "connected": "Connected",
         "connecting": "Connecting",
         "offline": "Offline",
-        "idle": "Idle"
+        "idle": "Idle",
+        "reconnecting": "Reconnecting…"
       },
       "views": "Bottom panel views",
       "workflowStats": "Workflow stats",
@@ -14551,7 +14553,26 @@
       "edges_one": "edge",
       "edges_other": "edges",
       "cpu": "cpu",
-      "memory": "mem"
+      "memory": "mem",
+      "activity": {
+        "title": "Activity",
+        "tooltip": "Runs and generations from this session",
+        "running": "Running · {{count}}",
+        "failed": "Failed · {{count}}",
+        "done": "Done",
+        "listLabel": "Runs and generations",
+        "filterLabel": "Filter activity",
+        "filter": {
+          "all": "All",
+          "running": "Running",
+          "failed": "Failed"
+        },
+        "runs": "Workflow runs",
+        "media": "Images, video and audio",
+        "emptyTitle": "Nothing has run yet",
+        "emptyDescription": "Runs and generations you start show here.",
+        "details": "Details"
+      }
     }
   },
   "i18n-next34": {
@@ -14780,7 +14801,8 @@
   "i18n-next29": {
     "page": {
       "title": "Model manager",
-      "subtitle": "Browse, download, and manage models"
+      "subtitle": "Browse, download, and manage models",
+      "systemLoad": "This computer: CPU {{cpu}}% · Memory {{memory}}"
     },
     "search": {
       "placeholder": "Search models"

@@ -5,11 +5,10 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
 import {
+  EditorButton,
   EmptyState,
+  ButtonSpinner,
   TYPOGRAPHY,
-  TabGroup,
-  type TabItem,
-  FlexColumn,
   CONTROL,
   SHADOW,
   Z_INDEX,
@@ -29,17 +28,17 @@ import {
   BOTTOM_PANEL_MAX_SIZE
 } from "../../hooks/handlers/useResizeBottomPanel";
 import {
-  BOTTOM_PANEL_GROUPS,
   BottomPanelView,
   useBottomPanelStore
 } from "../../stores/BottomPanelStore";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import isEqual from "../../utils/isEqual";
-import TracePanel from "./TracePanel";
-import QueuePanel from "./jobs/QueuePanel";
-import GenerationsPanel from "./generations/GenerationsPanel";
-import WorkersPanel from "../workers/WorkersPanel";
+import ActivityPanel from "./activity/ActivityPanel";
+import {
+  useActivityStatus,
+  type ActivityStatus
+} from "./activity/useActivityStatus";
 import WorkerStatusIndicator from "../workers/WorkerStatusIndicator";
 import {
   VersionHistoryPanel,
@@ -47,7 +46,6 @@ import {
 } from "../version/VersionHistoryPanel";
 import { useCombo } from "../../stores/KeyPressedStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
-import { useOnboardingStore } from "../../stores/OnboardingStore";
 import {
   useWorkflowManager,
   useWorkflowManagerStore
@@ -55,22 +53,16 @@ import {
 import { ContextMenuProvider } from "../../providers/ContextMenuProvider";
 import ContextMenus from "../context_menus/ContextMenus";
 import { WorkflowVersion } from "../../stores/ApiTypes";
-import { useRunningJobs } from "../../hooks/useRunningJobs";
-import { useGenerationActivityStore } from "../../stores/GenerationActivityStore";
-import { useSystemStatsStore } from "../../stores/systemStatsHandler";
+import useTraceStore from "../../stores/TraceStore";
 import { globalWebSocketManager } from "../../lib/websocket/GlobalWebSocketManager";
-import { isCloudProfile } from "../../lib/runtimeConfig";
 import { BASE_URL } from "../../stores/BASE_URL";
 import type { NodeStoreState } from "../../stores/NodeStore";
 import PanelErrorBoundary from "../common/PanelErrorBoundary";
 
 // icons
-import TimelineIcon from "@mui/icons-material/Timeline";
-import ArticleIcon from "@mui/icons-material/Article";
-import HistoryIcon from "@mui/icons-material/History";
+import CheckIcon from "@mui/icons-material/Check";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import PlaylistPlayIcon from "@mui/icons-material/PlaylistPlay";
-import MemoryIcon from "@mui/icons-material/Memory";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 
 const HEADER_HEIGHT = CONTROL.height.md;
 
@@ -155,78 +147,42 @@ export const useGraphCounts = (
   return counts;
 };
 
-interface ViewSpec {
-  id: BottomPanelView;
-  label: string;
-  icon: React.ReactNode;
-}
-
-const VIEW_SPECS = {
-  logs: { id: "logs", icon: <ArticleIcon /> },
-  queue: { id: "queue", icon: <PlaylistPlayIcon /> },
-  generations: { id: "generations", icon: <AutoAwesomeOutlinedIcon /> },
-  workers: { id: "workers", icon: <MemoryIcon /> },
-  versions: { id: "versions", icon: <HistoryIcon /> },
-  trace: { id: "trace", icon: <TimelineIcon /> }
-} satisfies Record<BottomPanelView, Omit<ViewSpec, "label">>;
-
-const PANEL_VIEWS = BOTTOM_PANEL_GROUPS.flatMap((g) => g.views);
-
-const isPanelView = (value: string): value is BottomPanelView =>
-  PANEL_VIEWS.some((view) => view === value);
-
-/** Views that only show something for an open workflow. */
-const WORKFLOW_VIEWS: readonly BottomPanelView[] = ["versions", "trace"];
-
 /**
- * The status bar's tabs. Versions and Trace describe a workflow, so they show
- * only while one is the active tab, or while their panel is the one open.
- * Workers are remote runners the server provisions, which the cloud refuses.
+ * Whether the bar names the connection. "Connected" was on every screen and
+ * only meant something when false; 6 people in UX study 18 read it as their
+ * own ComfyUI (study-18-I2). The bar now speaks up only after a working
+ * connection dropped, or once the app is offline.
  */
-/**
- * Run tools that mean nothing before anything has run. UX study 26: 15 of 15
- * first looks could not explain Logs, Queue and Workers (study 25, C8).
- */
-const RUN_TOOL_VIEWS: readonly BottomPanelView[] = ["logs", "queue", "workers"];
+export const connectionNotice = (
+  status: WsStatus,
+  wasConnected: boolean
+): "reconnecting" | "offline" | null => {
+  if (status === "offline") {
+    return "offline";
+  }
+  if (status === "connecting" && wasConnected) {
+    return "reconnecting";
+  }
+  return null;
+};
 
-export const statusBarViews = ({
-  workflowActive,
-  openView,
-  cloud,
-  hasRun = true,
-  hasMade = true
-}: {
-  workflowActive: boolean;
-  openView: BottomPanelView | null;
-  cloud: boolean;
-  /** Something has run: Logs, Queue and Workers appear. */
-  hasRun?: boolean;
-  /** Something was made: Generations appears. */
-  hasMade?: boolean;
-}): BottomPanelView[] =>
-  PANEL_VIEWS.filter((view) => {
-    if (view === "workers" && cloud) {
-      return false;
-    }
-    if (view !== openView) {
-      if (RUN_TOOL_VIEWS.includes(view) && !hasRun) {
-        return false;
-      }
-      if (view === "generations" && !hasMade) {
-        return false;
-      }
-    }
-    if (WORKFLOW_VIEWS.includes(view)) {
-      return workflowActive || view === openView;
-    }
-    return true;
-  });
+/** The Activity control's label for its state. */
+export const activityLabelKey = (status: ActivityStatus): string => {
+  switch (status.state) {
+    case "running":
+      return "i18n-next31.panels.activity.running";
+    case "failed":
+      return "i18n-next31.panels.activity.failed";
+    case "done":
+      return "i18n-next31.panels.activity.done";
+    default:
+      return "i18n-next31.panels.activity.title";
+  }
+};
 
 /**
- * Width of the status bar below which the cpu/mem and node-count readout is
- * hidden. The tabs, the worker status and that readout need about this much
- * together. With a side panel docked at 1280 the bar is narrower, and the
- * readout used to cover the last tab ("Trace" cut to "T").
+ * Width of the status bar below which the node-count readout is hidden, so it
+ * never crowds the Activity control on a narrow bar.
  */
 export const STATUS_BAR_READOUT_MIN_WIDTH = 900;
 
@@ -282,21 +238,13 @@ export const styles = (theme: Theme) =>
         margin: `0 ${getSpacingPx(SPACING.micro)}`
       },
 
-      "& .tab-rail": {
-        flexShrink: 1,
-        minWidth: 0,
-        minHeight: 0,
-        height: "100%",
-        "& .MuiTab-root": {
-          minHeight: 0,
-          height: `${HEADER_HEIGHT}px`,
-          paddingTop: 0,
-          paddingBottom: 0
-        },
-        "& .MuiTab-iconWrapper": { color: theme.vars.palette.text.disabled },
-        "& .Mui-selected .MuiTab-iconWrapper": {
-          color: theme.vars.palette.primary.main
-        }
+      "& .activity-button": {
+        alignSelf: "center",
+        marginLeft: getSpacingPx(SPACING.md),
+        whiteSpace: "nowrap",
+        color: theme.vars.palette.text.secondary,
+        "&.is-open": { color: theme.vars.palette.text.primary },
+        "&.is-failed": { color: theme.vars.palette.error.main }
       },
 
       "& .meta-cluster": {
@@ -388,38 +336,12 @@ export const PanelBodyContent = memo(function PanelBodyContent({
   const closeView = useBottomPanelStore((s) => s.closePanel);
 
   switch (activeView) {
-    case "logs":
-      return <PanelErrorBoundary panelName={t("i18n-next31.panels.runLogs")}><TracePanel view="logs" workflowId={currentWorkflowId} /></PanelErrorBoundary>;
-    case "queue":
+    case "activity":
       return (
-        <FlexColumn
-          className="queue-panel"
-          fullWidth
-          fullHeight
-          sx={{ overflow: "hidden" }}
-        >
-          <PanelHeader title={t("i18n-next31.panels.queue")} docsTopic="debugging" />
-          <FlexColumn
-            fullWidth
-            sx={{
-              flex: 1,
-              minHeight: 0,
-              overflow: "hidden",
-              paddingInline: getSpacingPx(SPACING.lg)
-            }}
-          >
-            <QueuePanel />
-          </FlexColumn>
-        </FlexColumn>
-      );
-    case "generations":
-      return (
-        <PanelErrorBoundary panelName={t("generations.title")}>
-          <GenerationsPanel />
+        <PanelErrorBoundary panelName={t("i18n-next31.panels.activity.title")}>
+          <ActivityPanel workflowId={currentWorkflowId} />
         </PanelErrorBoundary>
       );
-    case "workers":
-      return <WorkersPanel />;
     case "versions":
       return currentWorkflowId ? (
         <VersionHistoryPanel
@@ -433,8 +355,6 @@ export const PanelBodyContent = memo(function PanelBodyContent({
           description={t("i18n-next31.panels.selectWorkflowVersionsDescription")}
         />
       );
-    case "trace":
-      return <PanelErrorBoundary panelName={t("i18n-next31.panels.runTrace")}><TracePanel workflowId={currentWorkflowId} /></PanelErrorBoundary>;
     default:
       return null;
   }
@@ -459,7 +379,11 @@ const PanelBottom: React.FC = () => {
   const activeView = useBottomPanelStore((state) => state.panel.activeView);
 
   const wsStatus = useWsStatus();
-  const isConnected = wsStatus === "connected";
+  const wasConnected = useRef(false);
+  if (wsStatus === "connected") {
+    wasConnected.current = true;
+  }
+  const notice = connectionNotice(wsStatus, wasConnected.current);
 
   const currentWorkflowId = useWorkflowManager(
     (state) => state.currentWorkflowId
@@ -468,78 +392,29 @@ const PanelBottom: React.FC = () => {
     currentWorkflowId
   );
 
-  const { data: allJobs } = useRunningJobs();
-  const queuedCount = useMemo(
-    () => allJobs?.filter((j) => j.status === "queued").length ?? 0,
-    [allJobs]
-  );
-
-  // The tab counts what is still generating, so work started anywhere shows
-  // in the status bar without opening a panel over the page.
-  const generatingCount = useGenerationActivityStore((state) => {
-    let count = 0;
-    for (const generation of Object.values(state.generations)) {
-      if (generation.status === "generating") {
-        count += 1;
-      }
-    }
-    return count;
-  });
-
-  const systemStats = useSystemStatsStore((state) => state.stats);
-
-  // Clicking the open view's tab again collapses the panel.
-  const handleTabToggle = useCallback(
-    (view: string) => {
-      if (isPanelView(view)) {
-        handlePanelToggle(view);
-      }
-    },
-    [handlePanelToggle]
-  );
-
   const workflowActive = useWorkspaceTabsStore((state) => {
     const tab = state.tabs.find((item) => item.id === state.activeTabId);
     return tab?.type === "workflow";
   });
-  const openView = isVisible ? activeView : null;
-  const firstResult = useOnboardingStore((state) => state.firstResult);
-  const onboardingDone = useOnboardingStore((state) => state.dismissed);
-  const hasJobs = (allJobs?.length ?? 0) > 0;
-  const hasRun = firstResult || onboardingDone || hasJobs;
-  const hasMade = hasRun || generatingCount > 0;
+  const activityOpen = isVisible && activeView === "activity";
+  const activity = useActivityStatus(activityOpen);
 
-  const visibleTabs = useMemo<TabItem[]>(
-    () =>
-      statusBarViews({
-        workflowActive,
-        openView,
-        cloud: isCloudProfile(),
-        hasRun,
-        hasMade
-      }).map((view) => {
-        const spec = VIEW_SPECS[view];
-        return {
-          value: view,
-          label: t(`i18n-next31.panels.view.${view}`),
-          icon: spec.icon,
-          count:
-            view === "queue" && queuedCount > 0
-              ? queuedCount
-              : view === "generations" && generatingCount > 0
-                ? generatingCount
-                : undefined
-        };
-      }),
-    [workflowActive, openView, queuedCount, generatingCount, hasRun, hasMade, t]
+  const openActivity = useCallback(
+    (view?: "logs" | "trace") => {
+      if (view) {
+        useTraceStore.getState().setView(view);
+      }
+      handlePanelToggle("activity");
+    },
+    [handlePanelToggle]
   );
 
-  useCombo(["Control", "Shift", "T"], () => handlePanelToggle("trace"), false);
+  useCombo(["Control", "Shift", "T"], () => openActivity("trace"), false);
   const timelineEditing = useWorkspaceTabsStore((state) => {
     const tab = state.tabs.find((item) => item.id === state.activeTabId);
     return tab?.type === "timeline" && tab.mode === "edit";
   });
-  useCombo(["l"], () => handlePanelToggle("logs"), false, !timelineEditing);
+  useCombo(["l"], () => openActivity("logs"), false, !timelineEditing);
 
   // Shown in the legacy editor (/editor) and the unified workspace (/workspace).
   if (!path.startsWith("/editor") && !path.startsWith("/workspace")) {
@@ -569,9 +444,11 @@ const PanelBottom: React.FC = () => {
           sx: { ...reducedMotion({ transition: MOTION.none }), transition: `height ${MOTION.normal}` },
           style: {
             height: `${openHeight}px`,
-            // The workspace shell publishes the left rail's width. Legacy
-            // layouts set no var and keep the panel full-width.
-            left: "var(--workspace-content-left, 0px)",
+            // The workspace shell publishes the rail and drawer width. The
+            // canvas lets the drawer float over it, but the bar starts beside
+            // the drawer everywhere so the drawer never covers its controls.
+            // Legacy layouts set no var and keep the panel full-width.
+            left: "var(--workspace-drawer-gutter, var(--workspace-content-left, 0px))",
             right: 0,
             width: "auto",
             borderTop: `1px solid ${theme.vars.palette.divider}`,
@@ -604,37 +481,53 @@ const PanelBottom: React.FC = () => {
         )}
         <div className="panel-content">
           <div className="panel-tabbar">
-            <div
-              className="status-cluster"
-              role="status"
-              aria-label={t("i18n-next31.panels.workerStatus", { status: t(`i18n-next31.panels.connection.${wsStatus}`) })}
-            >
-              <StatusDot
-                size="medium"
-                sx={{
-                  bgcolor: isConnected ? "success.main" : "text.disabled",
-                  boxShadow: (theme) =>
-                    isConnected ? SHADOW(theme).sm : "none"
-                }}
-              />
-              <span>{t(`i18n-next31.panels.connection.${wsStatus}`)}</span>
-              {workerLabel && (
-                <>
+            {(notice || workerLabel) && (
+              <div
+                className="status-cluster"
+                role="status"
+                aria-label={t("i18n-next31.panels.workerStatus", { status: t(`i18n-next31.panels.connection.${wsStatus}`) })}
+              >
+                {notice && (
+                  <>
+                    <StatusDot
+                      size="medium"
+                      sx={{ bgcolor: notice === "offline" ? "error.main" : "warning.main" }}
+                    />
+                    <span>{t(`i18n-next31.panels.connection.${notice}`)}</span>
+                  </>
+                )}
+                {notice && workerLabel && (
                   <span className="sep" aria-hidden>·</span>
-                  <span>{workerLabel}</span>
-                </>
-              )}
-              <WorkerStatusIndicator />
-            </div>
-            <TabGroup
-              className="tab-rail"
-              size="small"
-              aria-label={t("i18n-next31.panels.views")}
-              tabs={visibleTabs}
-              value={isVisible ? activeView : false}
-              onChange={handleTabToggle}
-              onReselect={handleTabToggle}
-            />
+                )}
+                {workerLabel && <span>{workerLabel}</span>}
+              </div>
+            )}
+            <WorkerStatusIndicator />
+            {activity.visible && (
+              <EditorButton
+                density="compact"
+                variant="text"
+                className={`activity-button${activityOpen ? " is-open" : ""}${activity.state === "failed" ? " is-failed" : ""}`}
+                aria-pressed={activityOpen}
+                tooltip={t("i18n-next31.panels.activity.tooltip")}
+                startIcon={
+                  activity.state === "running" ? (
+                    <ButtonSpinner size="small" />
+                  ) : activity.state === "failed" ? (
+                    <ErrorOutlineIcon fontSize="small" />
+                  ) : activity.state === "done" ? (
+                    <CheckIcon fontSize="small" />
+                  ) : (
+                    <PlaylistPlayIcon fontSize="small" />
+                  )
+                }
+                onClick={() => openActivity()}
+              >
+                {t(activityLabelKey(activity), {
+                  count: activity.state === "failed" ? activity.failed : activity.running
+                })}
+              </EditorButton>
+            )}
             <div className="meta-cluster" aria-label={t("i18n-next31.panels.workflowStats")}>
               {/* The manager keeps the last workflow current after its tab
                   loses focus, so the counts follow the active tab instead. */}
@@ -646,24 +539,6 @@ const PanelBottom: React.FC = () => {
                   <span className="meta-value">{edgeCount}</span>
                   <span className="meta-key">{t("i18n-next31.panels.edges", { count: edgeCount })}</span>
                 </span>
-              )}
-              {systemStats && (
-                <>
-                  <span className="meta-pair">
-                    <span className="meta-key">{t("i18n-next31.panels.cpu")}</span>
-                    <span className="meta-value">
-                      {Math.round(systemStats.cpu_percent)}%
-                    </span>
-                  </span>
-                  <span className="meta-pair">
-                    <span className="meta-key">{t("i18n-next31.panels.memory")}</span>
-                    <span className="meta-value">
-                      {systemStats.memory_used_gb !== undefined
-                        ? `${systemStats.memory_used_gb.toFixed(1)}G`
-                        : `${Math.round(systemStats.memory_percent)}%`}
-                    </span>
-                  </span>
-                </>
               )}
             </div>
           </div>
