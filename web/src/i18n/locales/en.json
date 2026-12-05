@@ -3134,7 +3134,8 @@
           "takesLabel": "Takes",
           "takeLabel": "Take {{number}}",
           "keepLook": "Keep the current look",
-          "keepLookDescription": "Edit the current picture instead of drawing from the prompt alone, so the same person or place stays recognizable."
+          "keepLookDescription": "Edit the current picture instead of drawing from the prompt alone, so the same person or place stays recognizable.",
+          "closeStillBills": "Closing stops waiting here. The provider may still finish this render and charge for it."
         },
         "modelHelper": {
           "choose": "Pick an image model to generate the reference.",

@@ -3134,7 +3134,8 @@
           "takesLabel": "Neemt",
           "takeLabel": "Neem {{number}}",
           "keepLook": "Behoud de huidige look",
-          "keepLookDescription": "Bewerk de huidige afbeelding in plaats van alleen vanaf de prompt te tekenen, zodat dezelfde persoon of plaats herkenbaar blijft."
+          "keepLookDescription": "Bewerk de huidige afbeelding in plaats van alleen vanaf de prompt te tekenen, zodat dezelfde persoon of plaats herkenbaar blijft.",
+          "closeStillBills": "Sluiten stopt alleen het wachten. De provider kan deze render alsnog afmaken en in rekening brengen."
         },
         "modelHelper": {
           "choose": "Kies een afbeeldingsmodel om de referentie te genereren.",

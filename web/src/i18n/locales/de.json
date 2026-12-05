@@ -3134,7 +3134,8 @@
           "takesLabel": "Varianten",
           "takeLabel": "Variante {{number}}",
           "keepLook": "Aktuelles Aussehen beibehalten",
-          "keepLookDescription": "Bearbeitet das aktuelle Bild, statt nur aus dem Prompt zu zeichnen, damit dieselbe Person oder derselbe Ort erkennbar bleibt."
+          "keepLookDescription": "Bearbeitet das aktuelle Bild, statt nur aus dem Prompt zu zeichnen, damit dieselbe Person oder derselbe Ort erkennbar bleibt.",
+          "closeStillBills": "Schließen beendet nur das Warten. Der Anbieter kann das Bild trotzdem fertigstellen und berechnen."
         },
         "modelHelper": {
           "choose": "Wähle ein Bildmodell, um die Referenz zu generieren.",

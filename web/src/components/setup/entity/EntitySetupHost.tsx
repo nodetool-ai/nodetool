@@ -116,6 +116,17 @@ const EntitySetupHost = ({
   const [startingBlank, setStartingBlank] = useState(false);
   const [blankError, setBlankError] = useState<string | null>(null);
   const createAsset = useAssetStore((state) => state.createAsset);
+  const deleteAsset = useAssetStore((state) => state.delete);
+  // The plain canvas this flow uploaded, while it is still the reference. A
+  // canvas nobody uses is a blank picture in the library, so it goes once it
+  // is replaced or arrives after the creator moved on.
+  const blankAssetRef = useRef<string | null>(null);
+  const dropBlank = useCallback(
+    (id: string) => {
+      void deleteAsset(id).catch(() => undefined);
+    },
+    [deleteAsset]
+  );
   const excludedAssetIds = useMemo(
     () => (entities ?? []).map((entity) => entity.id),
     [entities]
@@ -162,10 +173,18 @@ const EntitySetupHost = ({
     };
   }, [draftKey]);
 
-  const handlePick = useCallback((pickedAssetId: string) => {
-    setAssetId(pickedAssetId);
-    setPickerOpen(false);
-  }, []);
+  const handlePick = useCallback(
+    (pickedAssetId: string) => {
+      const blank = blankAssetRef.current;
+      if (blank && blank !== pickedAssetId) {
+        blankAssetRef.current = null;
+        dropBlank(blank);
+      }
+      setAssetId(pickedAssetId);
+      setPickerOpen(false);
+    },
+    [dropBlank]
+  );
 
   /**
    * The blank escape hatch: a plain canvas becomes the reference image and
@@ -183,8 +202,14 @@ const EntitySetupHost = ({
       // The creator moved on while the canvas uploaded, so the flow stays
       // where they are (F17).
       if (stageRef.current !== "details") {
+        dropBlank(asset.id);
         return;
       }
+      const previous = blankAssetRef.current;
+      if (previous && previous !== asset.id) {
+        dropBlank(previous);
+      }
+      blankAssetRef.current = asset.id;
       setDetails((current) => ({
         ...current,
         name:
@@ -199,7 +224,7 @@ const EntitySetupHost = ({
     } finally {
       setStartingBlank(false);
     }
-  }, [createAsset, t]);
+  }, [createAsset, dropBlank, t]);
 
   const save = useCallback(async () => {
     if (!referenceAssetId || entitiesLoading || entitiesError) {

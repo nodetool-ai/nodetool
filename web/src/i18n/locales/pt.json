@@ -3163,7 +3163,8 @@
           "takesLabel": "Leva",
           "takeLabel": "Pegue {{number}}",
           "keepLook": "Mantenha o visual atual",
-          "keepLookDescription": "Edite a imagem atual em vez de desenhar apenas a partir do prompt, para que a mesma pessoa ou lugar permaneça reconhecível."
+          "keepLookDescription": "Edite a imagem atual em vez de desenhar apenas a partir do prompt, para que a mesma pessoa ou lugar permaneça reconhecível.",
+          "closeStillBills": "Fechar apenas deixa de esperar. O fornecedor pode ainda concluir esta geração e cobrá-la."
         },
         "modelHelper": {
           "choose": "Escolha um modelo de imagem para gerar a referência.",

@@ -3134,7 +3134,8 @@
           "takesLabel": "Tar",
           "takeLabel": "Ta {{number}}",
           "keepLook": "Behåll det nuvarande utseendet",
-          "keepLookDescription": "Redigera den aktuella bilden istället för att rita enbart från uppmaningen, så att samma person eller plats förblir igenkännbar."
+          "keepLookDescription": "Redigera den aktuella bilden istället för att rita enbart från uppmaningen, så att samma person eller plats förblir igenkännbar.",
+          "closeStillBills": "Att stänga avbryter bara väntan. Leverantören kan ändå slutföra renderingen och ta betalt för den."
         },
         "modelHelper": {
           "choose": "Välj en bildmodell för att generera referensen.",

@@ -3134,7 +3134,8 @@
           "takesLabel": "版本数",
           "takeLabel": "版本 {{number}}",
           "keepLook": "保留当前外观",
-          "keepLookDescription": "在当前图片基础上编辑，而不是仅根据提示词绘制，使同一人物或地点保持可辨认。"
+          "keepLookDescription": "在当前图片基础上编辑，而不是仅根据提示词绘制，使同一人物或地点保持可辨认。",
+          "closeStillBills": "关闭只会停止等待。提供商仍可能完成此次生成并收费。"
         },
         "modelHelper": {
           "choose": "选择图像模型以生成参考图像。",

@@ -3192,7 +3192,8 @@
           "takesLabel": "Trwa",
           "takeLabel": "Weź {{number}}",
           "keepLook": "Zachowaj aktualny wygląd",
-          "keepLookDescription": "Edytuj bieżący obraz zamiast rysować na podstawie samego podpowiedzi, aby ta sama osoba lub miejsce pozostało rozpoznawalne."
+          "keepLookDescription": "Edytuj bieżący obraz zamiast rysować na podstawie samego podpowiedzi, aby ta sama osoba lub miejsce pozostało rozpoznawalne.",
+          "closeStillBills": "Zamknięcie tylko przerywa oczekiwanie. Dostawca może mimo to ukończyć generowanie i za nie pobrać opłatę."
         },
         "modelHelper": {
           "choose": "Wybierz model obrazu, aby wygenerować odniesienie.",

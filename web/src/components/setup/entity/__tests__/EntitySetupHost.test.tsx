@@ -14,6 +14,7 @@ const updateAsset = jest.fn();
 const assignDocument = jest.fn();
 const rpcRequest = jest.fn();
 const mockCreateAsset = jest.fn();
+const mockDeleteAsset = jest.fn(async (id: string) => [id]);
 const mockAddNotification = jest.fn();
 
 jest.mock("../../../../trpc/client", () => ({
@@ -71,7 +72,7 @@ jest.mock("../../../../lib/websocket/rpcRequest", () => ({
 }));
 jest.mock("../../../../stores/AssetStore", () => ({
   useAssetStore: (selector: (state: unknown) => unknown) =>
-    selector({ createAsset: mockCreateAsset })
+    selector({ createAsset: mockCreateAsset, delete: mockDeleteAsset })
 }));
 jest.mock("../../../../stores/NotificationStore", () => ({
   useNotificationStore: (selector: (state: unknown) => unknown) =>
@@ -484,6 +485,30 @@ describe("EntitySetupHost", () => {
     expect(
       screen.getByText("Go back and describe the traits to preserve")
     ).toBeInTheDocument();
+  });
+
+  // A replaced canvas is a blank picture nobody will use.
+  it("deletes the blank canvas once another reference replaces it", async () => {
+    stubBlankCanvas();
+    mockCreateAsset.mockResolvedValue({ id: "asset-blank" });
+    const user = userEvent.setup();
+    renderHost();
+
+    await user.click(screen.getByText("Start with a blank reference"));
+    expect(
+      await screen.findByRole("heading", { name: "Review your reference" })
+    ).toBeInTheDocument();
+    expect(mockDeleteAsset).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Change reference" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Choose image nova.png" })
+    );
+
+    await waitFor(() =>
+      expect(mockDeleteAsset).toHaveBeenCalledWith("asset-blank")
+    );
   });
 
   // F17: the canvas upload must not pull the creator to the review after

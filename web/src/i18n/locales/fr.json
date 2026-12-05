@@ -3163,7 +3163,8 @@
           "takesLabel": "Prend",
           "takeLabel": "Prenez {{number}}",
           "keepLook": "Conserver le look actuel",
-          "keepLookDescription": "Modifiez l'image actuelle au lieu de dessiner uniquement à partir de l'invite, afin que la même personne ou le même lieu reste reconnaissable."
+          "keepLookDescription": "Modifiez l'image actuelle au lieu de dessiner uniquement à partir de l'invite, afin que la même personne ou le même lieu reste reconnaissable.",
+          "closeStillBills": "Fermer arrête seulement l’attente. Le fournisseur peut quand même terminer ce rendu et le facturer."
         },
         "modelHelper": {
           "choose": "Choisissez un modèle d'image pour générer la référence.",

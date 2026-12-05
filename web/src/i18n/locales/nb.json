@@ -3134,7 +3134,8 @@
           "takesLabel": "Tar",
           "takeLabel": "Ta {{number}}",
           "keepLook": "Behold det nåværende utseendet",
-          "keepLookDescription": "Rediger det gjeldende bildet i stedet for å tegne fra ledeteksten alene, slik at den samme personen eller stedet forblir gjenkjennelig."
+          "keepLookDescription": "Rediger det gjeldende bildet i stedet for å tegne fra ledeteksten alene, slik at den samme personen eller stedet forblir gjenkjennelig.",
+          "closeStillBills": "Å lukke stopper bare ventingen. Leverandøren kan likevel fullføre genereringen og ta betalt for den."
         },
         "modelHelper": {
           "choose": "Velg en bildemodell for å generere referansen.",

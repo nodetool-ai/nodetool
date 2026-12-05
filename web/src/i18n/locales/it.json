@@ -3163,7 +3163,8 @@
           "takesLabel": "Prende",
           "takeLabel": "Prendi {{number}}",
           "keepLook": "Mantieni l'aspetto attuale",
-          "keepLookDescription": "Modifica l'immagine corrente invece di disegnare solo dal prompt, in modo che la stessa persona o luogo rimanga riconoscibile."
+          "keepLookDescription": "Modifica l'immagine corrente invece di disegnare solo dal prompt, in modo che la stessa persona o luogo rimanga riconoscibile.",
+          "closeStillBills": "Chiudere interrompe solo l’attesa. Il provider potrebbe comunque completare il rendering e addebitarlo."
         },
         "modelHelper": {
           "choose": "Scegli un modello di immagine per generare il riferimento.",

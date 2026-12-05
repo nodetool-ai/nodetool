@@ -3163,7 +3163,8 @@
           "takesLabel": "toma",
           "takeLabel": "Tome {{number}}",
           "keepLook": "Mantén el aspecto actual",
-          "keepLookDescription": "Edite la imagen actual en lugar de dibujar únicamente a partir del mensaje, para que la misma persona o lugar siga siendo reconocible."
+          "keepLookDescription": "Edite la imagen actual en lugar de dibujar únicamente a partir del mensaje, para que la misma persona o lugar siga siendo reconocible.",
+          "closeStillBills": "Cerrar solo deja de esperar. El proveedor puede terminar esta generación y cobrarla igualmente."
         },
         "modelHelper": {
           "choose": "Elija un modelo de imagen para generar la referencia.",
