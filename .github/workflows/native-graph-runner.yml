@@ -12,7 +12,7 @@
 # repository opens (guest/host/models.mjs), so a schema change runs its tests.
 #
 # The `host` job builds and tests each flat native domain module
-# (native/{account,core,net,qt-bridge,datastore,server-session,media-store,documents,rows,protocol,providers,secrets,settings})
+# (native/{account,core,net,qt-bridge,app-host,datastore,server-session,media-store,documents,rows,protocol,providers,secrets,settings})
 # as its own CMake project, in the same three legs. A
 # pull request builds only the components its changed files affect
 # (`test-affected-native.mjs --components`), each in its own matrix job.
@@ -33,6 +33,7 @@ on:
       - "native/core/**"
       - "native/net/**"
       - "native/qt-bridge/**"
+      - "native/app-host/**"
       - "native/datastore/**"
       - "native/server-session/**"
       - "native/media-store/**"
@@ -78,6 +79,7 @@ on:
       - "native/core/**"
       - "native/net/**"
       - "native/qt-bridge/**"
+      - "native/app-host/**"
       - "native/datastore/**"
       - "native/server-session/**"
       - "native/media-store/**"
@@ -151,7 +153,7 @@ jobs:
           REF: ${{ github.ref_name }}
           # The push paths filter above, as one path per word.
           WATCHED_PATHS: >-
-            native/graph-runner native/account native/core native/net native/qt-bridge native/datastore native/server-session native/media-store native/documents native/rows native/protocol native/providers native/secrets native/settings native/legacy-server-client native/jobs native/kernels native/node-editor
+            native/graph-runner native/account native/core native/net native/qt-bridge native/app-host native/datastore native/server-session native/media-store native/documents native/rows native/protocol native/providers native/secrets native/settings native/legacy-server-client native/jobs native/kernels native/node-editor
             packages/audio-nodes packages/kernels packages/models packages/models-core packages/database-sqlite
             packages/sdk packages/runtime-core packages/protocol packages/document-services
             packages/project-services/src packages/service-module/src packages/config/src packages/asset-services/src packages/storage/src
@@ -594,7 +596,7 @@ jobs:
             if [[ -n "$forced" ]]; then all=(--all); fi
           fi
           components=$(node scripts/test-affected-native.mjs --components --json --base HEAD^1 "${all[@]}" \
-            | jq -c '[.[] | select(.name | IN("account", "core", "net", "qt-bridge", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings")) | .name]')
+            | jq -c '[.[] | select(.name | IN("account", "core", "net", "qt-bridge", "app-host", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings")) | .name]')
           echo "Host components: $components"
           echo "components=$components" >> "$GITHUB_OUTPUT"
 

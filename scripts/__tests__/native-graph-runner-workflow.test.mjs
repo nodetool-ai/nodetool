@@ -40,6 +40,7 @@ describe("native graph runner workflow", () => {
       "native/core/**",
       "native/net/**",
       "native/qt-bridge/**",
+      "native/app-host/**",
       "native/datastore/**",
       "native/server-session/**",
       "native/media-store/**",
@@ -71,7 +72,7 @@ describe("native graph runner workflow", () => {
     const select = workflow.jobs["host-select"].steps.find((step) => step.id === "select");
     expect(select.run).toContain("node scripts/test-affected-native.mjs --components --json --base HEAD^1");
     expect(select.run).toContain(
-      'IN("account", "core", "net", "qt-bridge", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings")',
+      'IN("account", "core", "net", "qt-bridge", "app-host", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings")',
     );
 
     const host = workflow.jobs.host;

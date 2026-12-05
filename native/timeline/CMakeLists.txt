@@ -279,6 +279,12 @@ if(NOT TARGET nodetool_secrets)
     add_subdirectory(../secrets ${CMAKE_CURRENT_BINARY_DIR}/secrets EXCLUDE_FROM_ALL)
     set(BUILD_TESTING "${_nt_saved_build_testing}")
 endif()
+if(NOT TARGET nodetool_app_host)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../app-host ${CMAKE_CURRENT_BINARY_DIR}/app-host EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
 
 option(NT_TIMELINE_SERVER_TESTS_ONLY "Configure the headless Host migration tests" OFF)
 if(NT_TIMELINE_SERVER_TESTS_ONLY)
@@ -299,7 +305,7 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server
         nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
         nodetool_protocol_rows nodetool_protocol_timeline
-        nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token nodetool_timeline_audio
+        nodetool_app_host nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token nodetool_timeline_audio
         Qt6::Network Qt6::WebSockets)
     target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
     foreach(test IN ITEMS tst_autosave)
@@ -496,7 +502,7 @@ add_library(timeline_server STATIC ${NT_server})
 target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode
     nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
     nodetool_protocol_rows nodetool_protocol_timeline
-    nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
+    nodetool_app_host nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
     nodetool_timeline_player_server)
 target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
 # QML controllers include server headers, including their WebSocket types.
