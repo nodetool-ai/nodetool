@@ -628,12 +628,17 @@ sec(
 sec(
   "AZURE_OPENAI_DEPLOYMENTS",
   "Azure OpenAI",
-  "Comma-separated deployment names to offer as models, e.g. gpt-5.5,gpt-image-2,whisper. Names containing image, tts, whisper/transcribe or embedding are media models. Add :chat, :image, :tts, :asr or :embedding to set the kind explicitly"
+  "Comma-separated deployment names to offer as models, e.g. gpt-5.5,gpt-image-2,whisper. Names containing image, tts or mai-voice, whisper/transcribe or embedding are media models. MAI-Image, MAI-Transcribe and MAI-Voice models use their Microsoft AI routes. Add :chat, :image, :tts, :asr or :embedding to set the kind explicitly"
 );
 s(
   "AZURE_OPENAI_API_VERSION",
   "Azure OpenAI",
   "Azure OpenAI API version, e.g. 2025-04-01-preview. Leave empty to use the v1 API, which needs no version"
+);
+s(
+  "AZURE_SPEECH_REGION",
+  "Azure OpenAI",
+  "Region of the Microsoft Foundry resource, e.g. eastus. Needed only for MAI-Voice text-to-speech deployments"
 );
 sec(
   "BEDROCK_ACCESS_KEY_ID",
