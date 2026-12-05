@@ -713,10 +713,10 @@ key keeps its `Unauthorized` answer (`native/settings/README.md`).
 
 | Method | Params | Result | Errors | Grant | Backend today | Server procedure |
 |---|---|---|---|---|---|---|
-| `secrets.list` | `{}` | `{secrets: [{name, configured}]}`, filtered | | Any `secrets.read` | `LocalSecrets::list` (`native/secrets/src/secrets.cpp:147-156`) | `settings.secrets.list` |
-| `secrets.get` | `{name}` | `{value}` or `{value: null}` | | `secrets.read` on `name` | `SecretItems::read` (`secrets.h:50`) | None. A server never returns a value. |
-| `secrets.set` | `{name, value}` | `{}` | `too_large` above 2560 bytes | `secrets.write` | `SecretItems::write` | `settings.secrets.upsert` |
-| `secrets.remove` | `{name}` | `{}` | | `secrets.write` | `SecretItems::remove` | `settings.secrets.delete` |
+| `secrets.list` | `{}` | `{secrets: [{name, configured}]}`, filtered | | Any `secrets.read` | A read of `nodetool_secrets` (D9) | `settings.secrets.list` |
+| `secrets.get` | `{name}` | `{value}` or `{value: null}` | | `secrets.read` on `name` | Decrypt the row (D9) | None. A server never returns a value. |
+| `secrets.set` | `{name, value}` | `{}` | `validation` for an empty value | `secrets.write` | Encrypt and upsert the row (D9) | `settings.secrets.upsert` |
+| `secrets.remove` | `{name}` | `{}` | | `secrets.write` | Delete the row (D9) | `settings.secrets.delete` |
 
 `Secrets::check` has no daemon method. The vendor check is a provider call, so
 it stays in the app (G3): the client backend reads the value with
@@ -724,15 +724,24 @@ it stays in the app (G3): the client backend reads the value with
 `Secrets::source()` returns a `SecretSource` whose `read` calls `secrets.get`
 and waits. Secret values travel in the header and are never logged.
 
-**D9. Secrets stay in the OS credential store through the existing
-`native/secrets` path.** The daemon calls `keychainItems()`
-(`secrets.cpp:53-65`), which wraps `account::KeychainStore`: Keychain on
-macOS, Credential Manager on Windows, libsecret on Linux. Windows protects
-Credential Manager entries with DPAPI under the user's logon, so a direct DPAPI
-file would add code and no protection. The store, the service name
-`ai.nodetool.provider` and the 2560-byte limit do not change, so keys saved by
-today's apps stay readable. Nothing goes into SQLite. One process now reads the
-store in place of each app. See Q3 and Q4.
+**D9. Secrets live in the `nodetool_secrets` table, encrypted as the Node
+server encrypts them.** The shared folder is Node's (section 13, Q2), so the
+daemon and the Node server must read the same rows.
+
+| Part | Rule | Evidence |
+|---|---|---|
+| Table | `nodetool_secrets` in the folder's SQLite database | `packages/models-core/src/schema/secrets.ts:4`, `packages/models-core/src/sqlite-baseline.ts:87` |
+| Master key | `SECRETS_MASTER_KEY` when set, otherwise the OS store entry with service `nodetool` and account `secrets_master_key`. No generated fallback key. | `packages/security/src/master-key.ts:8-9`, `:23-24`, `:77` |
+| Cipher | AES-256-GCM. The key is PBKDF2-SHA256 of the master key, salt `user_id` as UTF-8, 100000 iterations, 32 bytes. The stored value is base64 of IV (12 bytes), ciphertext, tag (16 bytes). | `packages/security-core/src/index.ts:22-25`, `:46-80` |
+| C++ crypto | CommonCrypto and Security on macOS, BCrypt on Windows, OpenSSL on Linux. A parity test decrypts values that `packages/security-core` encrypted, and the reverse. | New, in `native/secrets` |
+| Keychain use | Only the master key. The daemon reads it once at start through `account::KeychainStore`. | `native/account/src/keychain_mac.cpp` |
+
+The native apps today store each provider key as its own OS store entry under
+service `ai.nodetool.provider` (`native/secrets/README.md`, `secrets.cpp:53-65`).
+That store differs from Node's. At its first start on a folder, the daemon
+imports each such entry into `nodetool_secrets` when the table has no row of
+that name, then deletes the entry. `secrets.list` is a read of the table, so it
+knows every name after a restart. See Q3.
 
 ### 7.5 Assets
 
@@ -954,16 +963,6 @@ calls `AppHost` accessors, such as `AutosaveController`.
 |---|---|
 | Q1. QuickJS inside the daemon from S1 until S9 | Accepted. The lane backend runs the TypeScript save rules in one process, the daemon. No JavaScript runs in the apps or travels on the wire. S9 stays the target. |
 | Q2. The shared folder | Node's default data folder. Studio, Electron and native apps see the same data. `writer.lock` lets the Node server or the daemon own the folder, one at a time (D2). |
-| Q3. Keychain items written by the timeline | The daemon reads them. A signed build with the `ai.nodetool.native` access group confirms it before S3. |
+| Q3. Keychain items written by the timeline | The daemon reads them: the master key, and once the per-key entries for the import of D9. A signed build with the `ai.nodetool.native` access group confirms it before S3. |
+| Q4. Secret names after a restart | Resolved by D9. The names come from `nodetool_secrets`. |
 | Q5. The bundled Node server | The timeline's bundled Node server is removed (S10). The daemon replaces it as the owner of local data. |
-
-## 14. Open questions
-
-**Q4. How does `secrets.list` learn names set in an earlier daemon run?**
-`LocalSecrets::list` returns the known names plus names set in this process
-(`secrets.cpp:147-156`). After a restart, the daemon forgets which secrets
-exist, so a settings dialog shows a stored key as not set. The proposal is
-to enumerate the OS store by service name: `SecItemCopyMatching` with
-`kSecReturnAttributes` and no data on macOS, and `CredEnumerateW` with the
-service prefix on Windows. Both return names without values and without a
-prompt. This adds one `KeychainStore::list` call and no second file.
