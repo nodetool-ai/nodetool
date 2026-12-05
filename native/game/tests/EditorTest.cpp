@@ -2,6 +2,7 @@
 #include <QSet>
 #include "editor/EditorController.h"
 #include "player/QtPlayerInput.h"
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -598,6 +599,40 @@ private slots:
                                   {"size", 1}}});
     editor.openDocument(doc, path);
     QTRY_VERIFY_WITH_TIMEOUT(editor.diagnostic().contains("missing.gltf"), 2000);
+  }
+  void assetLoad3DPreparesHudFontsOnTheGuiThread() {
+    const QString fontSource =
+        QFileInfo(QStringLiteral(__FILE__)).dir().filePath(
+            QStringLiteral("../../ui_primitives/resources/fonts/inter-latin-400-normal.ttf"));
+    QFile font(fontSource);
+    QVERIFY(font.open(QIODevice::ReadOnly));
+    const auto bytes = font.readAll();
+    const auto digest =
+        QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex().toStdString();
+    QTemporaryDir first;
+    QTemporaryDir second;
+    for (const auto *dir : {&first, &second}) {
+      QFile copy(dir->filePath("hud.ttf"));
+      QVERIFY(copy.open(QIODevice::WriteOnly));
+      copy.write(bytes);
+    }
+    auto doc = fixture();
+    doc["assets"] = Json::array({{{"id", "hud"},
+                                  {"kind", "font"},
+                                  {"path", "hud.ttf"},
+                                  {"digest", digest},
+                                  {"size", bytes.size()}}});
+    EditorController editor;
+    editor.openDocument(doc, first.filePath("game.json"));
+    QTRY_VERIFY_WITH_TIMEOUT(editor.assetsLoaded(), 10000);
+    QCOMPARE(editor.diagnostic(), QString());
+    QCOMPARE(editor.loadedFontCount(), 1);
+
+    // Save As to another directory restarts the load against the new root.
+    QVERIFY(saveAndWait(editor, second.filePath("game.json")));
+    QTRY_VERIFY_WITH_TIMEOUT(editor.assetsLoaded(), 10000);
+    QCOMPARE(editor.diagnostic(), QString());
+    QCOMPARE(editor.loadedFontCount(), 1);
   }
   void agentEditProtectsLocalHistory() {
     EditorController editor;

@@ -1,6 +1,7 @@
 #include "editor/host/GameAssetStage.h"
 #include <QFileInfo>
 #include <algorithm>
+#include <future>
 
 namespace nodetool::game {
 namespace {
@@ -57,6 +58,14 @@ GameAssetStage::~GameAssetStage() = default;
 void GameAssetStage::cancel() {
   ++generation_;
   task_ = nodetool::Task{};
+}
+
+void GameAssetStage::waitForLane() {
+  auto ran = std::make_shared<std::promise<void>>();
+  auto done = ran->get_future();
+  if (lane_->post(nodetool::Priority::Default, [ran](std::stop_token) { ran->set_value(); })) {
+    done.wait();
+  }
 }
 
 void GameAssetStage::resetRoot(QString root) {

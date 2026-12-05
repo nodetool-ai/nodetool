@@ -2113,6 +2113,9 @@ void EditorController::finishSave(const nodetool::Result<GameStoreSaved> &result
     savedBase_ = saved;
     path_ = result.value().location;
     stage_->setLocation(path_);
+    // A Save As to another directory cancels a running load. Load against
+    // the new root.
+    prepareAssets();
     // Edits made while the save ran stay unsaved.
     dirty_ = document_ && document_->typed() != saved;
     diagnostic_.clear();
@@ -4941,6 +4944,10 @@ void EditorController::attachViewport(GameViewport *viewport) {
   syncViewportOverlay();
 }
 
+int EditorController::loadedFontCount() const {
+  return fonts_ ? static_cast<int>(fonts_->families.size()) : 0;
+}
+
 void EditorController::prepareAssets() {
   if (!document_) {
     return;
@@ -4969,6 +4976,7 @@ EditorController::AssetResult loadAssets(const schema::NativeGameDocument &doc,
   auto models = std::make_shared<RenderModels>();
   auto images = std::make_shared<RenderImages>();
   std::shared_ptr<const RenderFonts> fonts = std::make_shared<RenderFonts>();
+  HudFontBytes fontBytes;
   QString error;
   const auto cancelled = [stop] { return stop.stop_requested(); };
   try {
@@ -4982,8 +4990,9 @@ EditorController::AssetResult loadAssets(const schema::NativeGameDocument &doc,
           }
         }
         // Fonts get their own byte budget, as they did before the stage.
+        // QFontDatabase is GUI-thread only, so applyAssets registers them.
         PreparedAssets fontAssets(root.toStdString(), manifest);
-        fonts = prepareHudFonts3DTyped(fontAssets, doc3d->assets);
+        fontBytes = readHudFonts3DTyped(fontAssets, doc3d->assets);
       }
     } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
       if (!doc2d->assets.empty()) {
@@ -4994,7 +5003,8 @@ EditorController::AssetResult loadAssets(const schema::NativeGameDocument &doc,
   } catch (const std::exception &e) {
     error = QString::fromUtf8(e.what());
   }
-  return {std::move(models), std::move(images), std::move(fonts), std::move(error)};
+  return {std::move(models), std::move(images), std::move(fonts), std::move(error),
+          std::move(fontBytes)};
 }
 
 } // namespace
@@ -5034,6 +5044,15 @@ void EditorController::applyAssets(AssetResult loaded) {
   models_ = std::move(loaded.models);
   images_ = std::move(loaded.images);
   fonts_ = std::move(loaded.fonts);
+  if (!loaded.fontBytes.fonts.empty()) {
+    try {
+      fonts_ = buildHudFonts3D(loaded.fontBytes);
+    } catch (const std::exception &e) {
+      if (loaded.error.isEmpty()) {
+        loaded.error = QString::fromUtf8(e.what());
+      }
+    }
+  }
   if (!loaded.error.isEmpty()) {
     diagnostic_ = loaded.error;
     emit diagnosticChanged();
@@ -6736,8 +6755,11 @@ bool EditorController::runScriptDiagnostic(int seconds) {
   emit scriptDiagnosticChanged();
   emit changed();
 
-  diagnosticThread_ = std::jthread([this, docCopy, totalTicks, seed, boundedSeconds,
-                                    runId](std::stop_token stop) {
+  // The result crosses back through UiReceiver's mutex handoff, which TSan
+  // sees, instead of Qt's event queue lock, which it does not.
+  diagnosticThread_ = std::jthread([self = QPointer<EditorController>(this),
+                                    receiver = diagnosticReceiver_, docCopy, totalTicks, seed,
+                                    boundedSeconds, runId](std::stop_token stop) {
     const auto startTime = std::chrono::steady_clock::now();
     std::uint64_t completedTicks = 0;
     QString errorMsg;
@@ -6759,9 +6781,8 @@ bool EditorController::runScriptDiagnostic(int seconds) {
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - startTime)
             .count();
 
-    QMetaObject::invokeMethod(
-        this,
-        [self = QPointer<EditorController>(this), runId, completedTicks, totalTicks, boundedSeconds,
+    receiver->post(
+        [self, runId, completedTicks, totalTicks, boundedSeconds,
          elapsedMs, cancelled, errorMsg = std::move(errorMsg)] {
           if (!self || self->diagnosticRunId_ != runId) {
             return;
@@ -6799,8 +6820,7 @@ bool EditorController::runScriptDiagnostic(int seconds) {
           }
           emit self->scriptDiagnosticChanged();
           emit self->changed();
-        },
-        Qt::QueuedConnection);
+        });
   });
   return true;
 }

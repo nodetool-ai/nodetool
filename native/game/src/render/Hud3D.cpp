@@ -253,29 +253,35 @@ RenderFonts::~RenderFonts() {
   }
 }
 
-std::shared_ptr<const RenderFonts>
-prepareHudFonts3DTyped(PreparedAssets &assets,
-                       std::span<const schema::NativeGameAsset> manifest) {
-  auto *app = QGuiApplication::instance();
-  if (!app || QThread::currentThread() != app->thread()) {
-    throw Error("render", "HUD fonts must be prepared on the GUI thread");
-  }
-  auto result = std::make_shared<RenderFonts>();
+HudFontBytes readHudFonts3DTyped(PreparedAssets &assets,
+                                 std::span<const schema::NativeGameAsset> manifest) {
+  HudFontBytes result;
   std::size_t total = 0;
   for (const auto &asset : manifest) {
     if (asset.kind != schema::NativeGameAssetKind::Font) {
       continue;
     }
-    const auto &id = asset.id;
-    const auto bytes = assets.bytes(id);
-    if (result->handles.size() >= 32 || bytes->empty() ||
-        bytes->size() > 16 * 1024 * 1024 ||
+    const auto bytes = assets.bytes(asset.id);
+    if (result.fonts.size() >= 32 || bytes->empty() || bytes->size() > 16 * 1024 * 1024 ||
         total + bytes->size() > 64 * 1024 * 1024) {
       throw Error("resource_limit", "HUD font byte budget exceeded");
     }
-    const auto handle = QFontDatabase::addApplicationFontFromData(
-        QByteArray(reinterpret_cast<const char *>(bytes->data()),
-                   static_cast<qsizetype>(bytes->size())));
+    total += bytes->size();
+    result.fonts.emplace_back(asset.id,
+                              QByteArray(reinterpret_cast<const char *>(bytes->data()),
+                                         static_cast<qsizetype>(bytes->size())));
+  }
+  return result;
+}
+
+std::shared_ptr<const RenderFonts> buildHudFonts3D(const HudFontBytes &bytes) {
+  auto *app = QGuiApplication::instance();
+  if (!app || QThread::currentThread() != app->thread()) {
+    throw Error("render", "HUD fonts must be prepared on the GUI thread");
+  }
+  auto result = std::make_shared<RenderFonts>();
+  for (const auto &[id, data] : bytes.fonts) {
+    const auto handle = QFontDatabase::addApplicationFontFromData(data);
     if (handle < 0) {
       throw Error("asset", "Cannot decode HUD font: " + id);
     }
@@ -285,9 +291,7 @@ prepareHudFonts3DTyped(PreparedAssets &assets,
       throw Error("asset", "HUD font has no family: " + id);
     }
     result->families.emplace(id, families.front());
-    const QRawFont raw(QByteArray(reinterpret_cast<const char *>(bytes->data()),
-                                  static_cast<qsizetype>(bytes->size())),
-                       16, QFont::PreferDefaultHinting);
+    const QRawFont raw(data, 16, QFont::PreferDefaultHinting);
     if (!raw.isValid()) {
       throw Error("asset", "HUD font face unavailable: " + id);
     }
@@ -297,9 +301,18 @@ prepareHudFonts3DTyped(PreparedAssets &assets,
     metricFace.setPixelSize(1024);
     result->baselineRatios.emplace(
         id, metricFace.ascent() / (metricFace.ascent() + metricFace.descent()));
-    total += bytes->size();
   }
   return result;
+}
+
+std::shared_ptr<const RenderFonts>
+prepareHudFonts3DTyped(PreparedAssets &assets,
+                       std::span<const schema::NativeGameAsset> manifest) {
+  auto *app = QGuiApplication::instance();
+  if (!app || QThread::currentThread() != app->thread()) {
+    throw Error("render", "HUD fonts must be prepared on the GUI thread");
+  }
+  return buildHudFonts3D(readHudFonts3DTyped(assets, manifest));
 }
 
 HudLayout3D layoutHud3DTyped(const schema::NativeGame3dDocument &document,

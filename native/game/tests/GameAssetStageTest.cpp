@@ -131,9 +131,40 @@ private slots:
     QTRY_COMPARE(*second.calls, 1);
     QCOMPARE(second.result->value().value().root, stage.root());
     // The cancelled load never completes, also after its work returned.
-    QTest::qWait(50);
+    stage.waitForLane();
+    QCoreApplication::processEvents();
     QCOMPARE(*first.calls, 0);
     QCOMPARE(probe.running->load(), 0);
+  }
+
+  void sameDirectoryDocumentSwitchKeepsTheLoad() {
+    QTemporaryDir dir;
+    FileGameAssetStage stage;
+    stage.setLocation(dir.filePath("a.json"));
+    const auto root = stage.root();
+    Probe probe;
+    Outcome first;
+    stage.load<StagedAssets>({modelEntry()}, probe.work(false), first.sink());
+    const auto generation = stage.generation();
+    // Another document in the same directory resolves assets the same way.
+    stage.setLocation(dir.filePath("b.json"));
+    QCOMPARE(stage.root(), root);
+    QCOMPARE(stage.generation(), generation);
+    QVERIFY(stage.busy());
+    QTRY_COMPARE(*first.calls, 1);
+    QCOMPARE(first.result->value().value().root, root);
+
+    // A new load for the switched document replaces a running one.
+    Outcome second;
+    Outcome third;
+    stage.load<StagedAssets>({modelEntry()}, probe.work(true), second.sink());
+    QTRY_COMPARE(probe.running->load(), 1);
+    stage.load<StagedAssets>({modelEntry()}, probe.work(false), third.sink());
+    QTRY_COMPARE(*third.calls, 1);
+    stage.waitForLane();
+    QCoreApplication::processEvents();
+    QCOMPARE(*second.calls, 0);
+    QCOMPARE(probe.stopped->load(), 1);
   }
 
   void newLoadCancelsThePreviousOne() {
@@ -148,7 +179,8 @@ private slots:
     stage.load<StagedAssets>({modelEntry()}, probe.work(false), second.sink());
     QTRY_COMPARE(*second.calls, 1);
     QCOMPARE(probe.stopped->load(), 1);
-    QTest::qWait(50);
+    stage.waitForLane();
+    QCoreApplication::processEvents();
     QCOMPARE(*first.calls, 0);
   }
 
@@ -161,7 +193,7 @@ private slots:
     stage.load<StagedAssets>({modelEntry()}, probe.work(false), outcome.sink());
     // The work finishes while the UI event loop does not run, so its
     // completion is queued but not delivered.
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    stage.waitForLane();
     stage.cancel();
     QTest::qWait(50);
     QCOMPARE(*outcome.calls, 0);

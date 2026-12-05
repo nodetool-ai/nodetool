@@ -13,6 +13,7 @@
 #include "ScriptListModel.h"
 #include "core/Session.h"
 #include "editor/host/GameStore.h"
+#include "editor/host/UiReceiver.h"
 #include "player/JsonSaveHost.h"
 #include "player/PlayerInput.h"
 #include "render/GameViewport.h"
@@ -170,6 +171,8 @@ public:
     std::shared_ptr<const RenderImages> images;
     std::shared_ptr<const RenderFonts> fonts;
     QString error;
+    // Read on the lane. applyAssets registers them on the GUI thread.
+    HudFontBytes fontBytes;
   };
 
   explicit EditorController(QObject *parent = nullptr);
@@ -177,6 +180,9 @@ public:
   void openDocumentTyped(schema::NativeGameDocument document, QString path = {});
   void openDocument(Json document, QString path = {});
   const schema::NativeGameDocument &typedDocument() const;
+  // True when the current document's asset load delivered its result.
+  bool assetsLoaded() const { return images_ != nullptr && fonts_ != nullptr; }
+  int loadedFontCount() const;
   Json document() const;
 
   // Row-level models
@@ -606,6 +612,9 @@ private:
   // UI thread. Owns the asset load lane. Destroyed with the controller, which
   // cancels a running load.
   std::unique_ptr<GameAssetStage> stage_;
+  // Delivers script diagnostic results to the UI thread. Shared because the
+  // diagnostic thread holds a reference while it posts.
+  std::shared_ptr<UiReceiver> diagnosticReceiver_ = std::make_shared<UiReceiver>();
   std::uint64_t openRequest_ = 0;
   bool saving_ = false;
   struct QueuedSave {

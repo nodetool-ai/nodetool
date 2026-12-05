@@ -35,7 +35,7 @@ std::vector<AssetManifestEntry> assetManifestOf(const schema::NativeGameDocument
 // a QPointer to the stage and run on the UI thread.
 //
 // Ownership and destruction: EditorController owns the stage. A new load, a
-// location change, cancel() and destruction replace the one Task: the old
+// change of directory, cancel() and destruction replace the one Task: the old
 // work sees a stop request and its completion never runs. Destruction then
 // drops the receiver, then stops the lane. A job still running when the lane
 // stops finishes on the retained worker, with only its own captures.
@@ -51,13 +51,14 @@ public:
   explicit GameAssetStage(QObject *parent = nullptr);
   ~GameAssetStage() override;
 
-  // The document location. Cancels the running load. Empty for a document
-  // that was never saved.
+  // The document location. Empty for a document that was never saved. A
+  // location in another directory cancels the running load and starts a new
+  // generation. One in the same directory keeps both.
   virtual void setLocation(const QString &location) = 0;
   // The directory the current document's assets resolve against. Empty when
   // the stage has none.
   QString root() const { return root_; }
-  // Advances on every load, location change and cancel.
+  // Advances on every load, cancel and change of directory.
   std::uint64_t generation() const { return generation_; }
   // True while a load has not completed and was not cancelled.
   bool busy() const { return task_.pending(); }
@@ -69,6 +70,10 @@ public:
   void load(std::vector<AssetManifestEntry> manifest, Work<T> work, Done<T> done);
   // Stops the running load. Its completion never runs.
   void cancel();
+  // Blocks until the lane ran every job queued before the call. A completion
+  // of those jobs is then queued on the UI thread, not yet delivered. Tests
+  // use it to order a completion against a later call.
+  void waitForLane();
 
 protected:
   // Runs on the lane worker. Captures values only.
