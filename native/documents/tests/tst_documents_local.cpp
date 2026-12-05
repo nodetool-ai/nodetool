@@ -254,6 +254,22 @@ void nativeGame(const Fixture& f) {
         if (readText(entry.path()).find("\"Second\"") != std::string::npos) sourceWritten = true;
     }
     CHECK(sourceWritten);
+    // A second game whose id starts with the same 12 characters makes the
+    // prefix ambiguous. The load refuses it as invalid input, never guesses.
+    const std::string prefix = f.gameId.substr(0, 12);
+    sqlite3* db = nullptr;
+    CHECK(sqlite3_open(tp::pathToUtf8(f.database).c_str(), &db) == SQLITE_OK);
+    const std::string twin = "create temp table twin as select * from games where id = '" + f.gameId + "';"
+                             "update twin set id = '" + prefix + std::string(20, 'f') + "';"
+                             "insert into games select * from twin;";
+    CHECK(sqlite3_exec(db, twin.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK);
+    sqlite3_close(db);
+    auto ambiguous = std::move(docs->load(DocumentKind::NativeGame, prefix)).wait();
+    CHECK(!ambiguous && ambiguous.error().code == Errc::Invalid);
+    if (!ambiguous) {
+        CHECK(ambiguous.error().message.find("ambiguous") != std::string::npos);
+        std::fprintf(stderr, "ambiguous load: %s\n", ambiguous.error().message.c_str());
+    }
     CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
 }
 

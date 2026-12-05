@@ -9,7 +9,7 @@ import { serveModule } from "@nodetool-ai/service-module/guest";
 import { documents } from "@nodetool-ai/document-services/module";
 import { settings } from "@nodetool-ai/document-services/settings-module";
 import * as reads from "@nodetool-ai/document-services/reads";
-import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, findNativeGameRow, initWritableDb, isNativeGameRow, readNativeGameSource } from "@nodetool-ai/models/documents";
+import { AmbiguousGameIdError, LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, findNativeGameRow, initWritableDb, isNativeGameRow, readNativeGameSource } from "@nodetool-ai/models/documents";
 import { MigrationRunner, SQLiteMigrationAdapter } from "@nodetool-ai/models/migrations";
 import Database from "better-sqlite3";
 import { setProjectFolderResolver } from "@nodetool-ai/runtime/workspace";
@@ -51,9 +51,20 @@ async function nativeGameWorkspace(game) {
   return makeWorkspace(row.path);
 }
 
-// A native game loads as its document, the body nativeGames.get answers.
+// A native game loads as its document, the body nativeGames.get answers. An
+// ambiguous 12-character prefix is refused, as documents.save and the
+// nativeGames router refuse it.
+async function findGameRow(userId, id) {
+  try {
+    return await findNativeGameRow(userId, id);
+  } catch (error) {
+    if (error instanceof AmbiguousGameIdError) throw invalid("Native game ID prefix is ambiguous");
+    throw error;
+  }
+}
+
 async function getNativeGame(userId, id) {
-  const row = await findNativeGameRow(userId, id);
+  const row = await findGameRow(userId, id);
   if (!row || !isNativeGameRow(row)) return null;
   const workspace = await nativeGameWorkspace(row);
   if (!workspace) throw Object.assign(new Error("Native game workspace not granted"), { status: 403 });
