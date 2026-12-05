@@ -450,6 +450,111 @@ jobs:
           node scripts/native-lint.mjs --build native/node-editor/build --require-clazy --base HEAD^1 \
             --paths native/node-editor/
 
+  # The node editor's tests that need no GPU (ctest label `render` excluded),
+  # under AddressSanitizer with UndefinedBehaviorSanitizer and under
+  # ThreadSanitizer (native/AGENTS.md rule 15, node editor migration G7). The
+  # test step reports without failing the job until the findings recorded in
+  # docs/plans/native-apps/node-editor-migration-baseline.md are fixed.
+  node-editor-sanitize:
+    name: Node editor (${{ matrix.name }})
+    needs: [changes, ci-image]
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      packages: read
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001 --privileged
+      volumes:
+        - /usr/share/dotnet:/reclaim/dotnet
+        - /usr/local/lib/android:/reclaim/android
+        - /opt/ghc:/reclaim/ghc
+        - /usr/local/.ghcup:/reclaim/ghcup
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: ASan and UBSan
+            flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
+          - name: TSan
+            flags: "-fsanitize=thread"
+    env:
+      ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      GR_TEST_TIME_SCALE: "2"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Point ccache and the sanitizers at the workspace
+        run: | # zizmor: ignore[github-env]
+          {
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/lsan.supp"
+            echo "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/native/graph-runner/tools/tsan.supp"
+          } >> "$GITHUB_ENV"
+
+      # The editor compiles the graph runner, whose guest bundle reads the
+      # node packages' dist/ output.
+      - name: Set up and build backend packages
+        uses: ./.github/actions/setup-build
+        with:
+          package-media: "false"
+          free-disk: background
+
+      - name: Pinned native dependencies
+        uses: ./.github/actions/graph-runner-deps
+
+      - name: Install Qt 6.12
+        run: | # zizmor: ignore[github-env]
+          pipx run aqtinstall install-qt linux desktop 6.12.0 linux_gcc_64 \
+            -m qtmultimedia qtwebsockets qtshadertools -O "$RUNNER_TEMP/qt"
+          echo "CMAKE_PREFIX_PATH=$RUNNER_TEMP/qt/6.12.0/gcc_64" >> "$GITHUB_ENV"
+
+      - name: Restore compiler cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: node-editor-ccache-${{ matrix.name }}-${{ github.sha }}
+          restore-keys: node-editor-ccache-${{ matrix.name }}-
+
+      - name: Configure
+        env:
+          SAN_FLAGS: ${{ matrix.flags }}
+        run: |
+          cmake -S native/node-editor -B native/node-editor/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_C_FLAGS="$SAN_FLAGS" -DCMAKE_CXX_FLAGS="$SAN_FLAGS" \
+            -DCMAKE_EXE_LINKER_FLAGS="$SAN_FLAGS" -DCMAKE_SHARED_LINKER_FLAGS="$SAN_FLAGS"
+
+      - name: Build
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+        run: cmake --build native/node-editor/build --parallel 2
+
+      - name: Build guest bundle
+        working-directory: native/graph-runner
+        run: node guest/build.mjs
+
+      - name: Test (non-render)
+        continue-on-error: true
+        run: |
+          env -u DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+            ctest --test-dir native/node-editor/build -LE render --output-on-failure \
+            --no-tests=error --timeout 600
+
   # The flat native domain modules a change affects: each is a CMake project
   # with its own ctest tests. A pull request
   # lists only the components that build one of its changed files, as
