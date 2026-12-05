@@ -18,8 +18,8 @@ Consumers are `native/timeline` (local, server, and fake), `native/timeline-play
 | `documents_write_module_bundle` | Custom target (`BUILD_LOCAL`) | `documents_compile_module`, `node` | Runs `../graph-runner/guest/modules/documents/build.mjs` to emit `modules/documents.bin` and `modules/documents.manifest.json`. |
 | `tst_documents_fake` | Test executable (`BUILD_TESTING`) | `PRIVATE`: `nodetool_documents_fake` | Runs 9 CTest cases covering fake CRUD, replay, conflict, codec, grants, watch, shutdown, and the native game revision mapping. |
 | `tst_writer_lock` | Test executable (`BUILD_TESTING` + `BUILD_LOCAL`) | `PRIVATE`: `nodetool_documents_local`, `nlohmann_json::nlohmann_json` (`ws2_32` on Win32) | Runs 6 CTest cases (and child helper modes) for `WriterLock` contention, crash recovery, and symlink refusal. |
-| `tst_documents_local` | Test executable (`BUILD_TESTING` + `BUILD_LOCAL`) | `PRIVATE`: `nodetool_documents_local`, `nodetool_graph_runner`, `gr_sqlite`, `nlohmann_json::nlohmann_json`, `Threads::Threads`; depends on `documents_write_module_bundle`, `tst_writer_lock` | Runs 6 CTest cases against live SQLite, QuickJS bytecode, and `ChangeBus`. |
-| `tst_documents_server_loopback` | Test executable (`BUILD_TESTING` + `BUILD_SERVER`) | `PRIVATE`: `nodetool_documents_server`, `nlohmann_json::nlohmann_json`, `Threads::Threads` (`ws2_32` on Win32) | Runs 17 `loopback`-labeled CTest cases against an in-process HTTP/1.1 + WebSocket server. |
+| `tst_documents_local` | Test executable (`BUILD_TESTING` + `BUILD_LOCAL`) | `PRIVATE`: `nodetool_documents_local`, `nodetool_graph_runner`, `gr_sqlite`, `nlohmann_json::nlohmann_json`, `Threads::Threads`; depends on `documents_write_module_bundle`, `tst_writer_lock` | Runs 8 CTest cases against live SQLite, QuickJS bytecode, and `ChangeBus`. |
+| `tst_documents_server_loopback` | Test executable (`BUILD_TESTING` + `BUILD_SERVER`) | `PRIVATE`: `nodetool_documents_server`, `nlohmann_json::nlohmann_json`, `Threads::Threads` (`ws2_32` on Win32) | Runs 18 `loopback`-labeled CTest cases against an in-process HTTP/1.1 + WebSocket server. |
 
 Standalone builds automatically add `../core`, `../datastore` (`EXCLUDE_FROM_ALL`, `BUILD_TESTING OFF`), and `../server-session` (`EXCLUDE_FROM_ALL`, `BUILD_TESTING OFF`) when absent. `nlohmann_json` is located via `find_package` or fetched (v3.11.3) via `FetchContent`. `NODETOOL_DOCUMENTS_BUILD_LOCAL` requires `node` on `PATH` and built JS outputs under `packages/*/dist/`.
 
@@ -46,7 +46,7 @@ Core types live in `namespace nodetool::documents`, with backend APIs in `::fake
 | `Timeline` | `"timeline"` | `"timeline"` | `"timeline"` | `"timelinesequence"` |
 | `NativeGame` | `"native_game"` | `"nativegame"` | `"nativeGames"` | `"game"` |
 
-`NativeGame` maps its integer document revision to `Revision::updatedAt` as a decimal string, with `schemaVersion` 0, on every backend. The server backend calls `nativeGames.get`, `nativeGames.create` and `nativeGames.save` (`{id, expectedRevision, document}`, no mutation id: the server derives one from the payload and replays a retry) and reads the revision from the answered document. Its save body is `{"document": {...}}`. `remove` returns `Errc::Unsupported`. Server watch events for a game carry no revision, because the `game` change event holds the row's timestamp. The local backend loads the game's source from its granted workspace folder and saves through the write guest's `documents.save`, which records the mutation id in `document_mutations`.
+`NativeGame` maps its integer document revision to `Revision::updatedAt` as a decimal string, with `schemaVersion` 0, on every backend. A save writes the revision its candidate carries, also on the fake backend, which refuses a candidate that does not advance with `Errc::Invalid`. `refsOf` returns no refs for it: a native game is no reference-set kind. The server backend calls `nativeGames.get`, `nativeGames.create` and `nativeGames.save` (`{id, expectedRevision, document}`, no mutation id: the server derives one from the payload and replays a retry) and reads the revision from the answered document. Its save body is `{"document": {...}}`. `remove` returns `Errc::Unsupported`. Server watch events for a game carry no revision, because the `game` change event holds the row's timestamp. The local backend loads the game's source from its granted workspace folder and saves through the write guest's `documents.save`, which records the mutation id in `document_mutations`.
 
 ### Backend Protocols & Boundaries
 
@@ -135,7 +135,7 @@ sub = {};
 
 ## Build & Test
 
-Configure, build, and run all 36 CTest cases standalone from the repository root (pass `-DNODETOOL_DOCUMENTS_BUILD_LOCAL=OFF` to build without Node.js / `documents.bin`):
+Configure, build, and run all 44 CTest cases standalone from the repository root (pass `-DNODETOOL_DOCUMENTS_BUILD_LOCAL=OFF` to build without Node.js / `documents.bin`):
 
 ```bash
 cmake -S native/documents -B native/documents/build -G Ninja \

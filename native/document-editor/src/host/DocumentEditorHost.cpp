@@ -178,7 +178,8 @@ QString versionRouterFor(DocumentKind kind) {
     case DocumentKind::Timeline:
         return QStringLiteral("timeline");
     case DocumentKind::NativeGame:
-        break; // The document editor does not open games.
+        // openDocument refuses games, so no version list is asked for one.
+        return {};
     }
     return QStringLiteral("script");
 }
@@ -651,6 +652,11 @@ void DocumentEditorHost::detachChatSession() {
 }
 
 void DocumentEditorHost::openDocument(const QString &documentId, DocumentKind kind) {
+    if (kind == DocumentKind::NativeGame) {
+        emit documentOpenFailed(documentId,
+                                QStringLiteral("The document editor does not open native games."));
+        return;
+    }
     ++m_generation;
     cancelAllTasks();
     m_watchSubscription = {};
@@ -802,7 +808,7 @@ void DocumentEditorHost::resolveEmbedPreview(const QString &embedSrc) {
 }
 
 void DocumentEditorHost::refreshDocumentMetadata() {
-    if (!m_services.rows || m_documentId.isEmpty()) {
+    if (!m_services.rows || m_documentId.isEmpty() || m_documentKind == DocumentKind::NativeGame) {
         return;
     }
     const QString docId = m_documentId;
@@ -824,7 +830,7 @@ void DocumentEditorHost::refreshDocumentMetadata() {
 }
 
 void DocumentEditorHost::refreshSnapshots() {
-    if (m_documentId.isEmpty()) {
+    if (m_documentId.isEmpty() || m_documentKind == DocumentKind::NativeGame) {
         return;
     }
     const QString docId = m_documentId;
@@ -1116,7 +1122,9 @@ nodetool::rows::Kind DocumentEditorHost::rowKindFor(DocumentKind kind) noexcept 
     case DocumentKind::Timeline:
         return nodetool::rows::Kind::Timeline;
     case DocumentKind::NativeGame:
-        break; // Rows has no game kind.
+        // Rows has no game kind. openDocument refuses games, and
+        // refreshDocumentMetadata never asks for one.
+        break;
     }
     return nodetool::rows::Kind::Script;
 }

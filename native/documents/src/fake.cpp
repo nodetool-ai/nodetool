@@ -95,8 +95,18 @@ struct DocumentServer::State {
         if (request.base.updatedAt != name(request.kind, existing.revision)) {
             return Error{Errc::Conflict, "document changed", name(request.kind, existing.revision)};
         }
+        // A native game candidate carries the revision it writes, as on the
+        // local and server backends. Other kinds advance by one.
+        unsigned revision = existing.revision + 1;
+        if (request.kind == DocumentKind::NativeGame) {
+            const auto candidate = detail::nativeGameRevisionOf(request.body.view());
+            if (!candidate || *candidate <= static_cast<std::int64_t>(existing.revision)) {
+                return Error{Errc::Invalid, "native game candidate revision does not advance", request.id};
+            }
+            revision = static_cast<unsigned>(*candidate);
+        }
         existing.body = text(request.body);
-        ++existing.revision;
+        existing.revision = revision;
         ++existing.writes;
         SaveResult result{{name(request.kind, existing.revision), 0}, existing.projectId, false};
         mutations.insert_or_assign(key, result);

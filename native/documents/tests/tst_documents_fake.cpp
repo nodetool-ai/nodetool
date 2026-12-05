@@ -37,6 +37,7 @@ std::string text(const Bytes& b) {
 
 constexpr std::string_view kA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 constexpr std::string_view kB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+constexpr std::string_view kC = "cccccccccccccccccccccccccccccccc";
 
 struct SampleDoc {
     std::string payload;
@@ -144,19 +145,25 @@ void nativeGame() {
     rows->put(DocumentKind::NativeGame, "g", "{\"revision\":0}", "p0");
     auto loaded = docs->load(DocumentKind::NativeGame, "g").wait();
     require(loaded && loaded.value().revision.updatedAt == "0", "a native game loads at revision 0");
-    const auto save = [&](std::string_view mutation, const std::string& base) {
-        return docs->save({DocumentKind::NativeGame, "g", std::string(mutation), {base, 0}, bytes("{\"document\":{}}"), {}}).wait();
+    // The candidate carries the revision it writes, as on the local and server backends.
+    const auto save = [&](std::string_view mutation, const std::string& base, int revision) {
+        const auto body = "{\"document\":{\"revision\":" + std::to_string(revision) + "}}";
+        return docs->save({DocumentKind::NativeGame, "g", std::string(mutation), {base, 0}, bytes(body), {}}).wait();
     };
     rows->loseNextReply(Errc::Timeout);
-    auto lost = save(kA, "0");
+    auto lost = save(kA, "0", 1);
     require(!lost && lost.error().code == Errc::Timeout, "the reply is lost");
-    auto again = save(kA, "0");
+    auto again = save(kA, "0", 1);
     require(again && again.value().replayed && again.value().revision.updatedAt == "1", "the retry replays revision 1");
+    require(again.value().projectId == "p0", "the replay names the project");
     require(rows->writes(DocumentKind::NativeGame, "g") == 1, "the retry writes nothing");
-    auto stale = save(kB, "0");
+    auto stale = save(kB, "0", 2);
     require(!stale && stale.error().code == Errc::Conflict && stale.error().subject == "1", "a stale base conflicts at 1");
-    auto next = save(kB, "1");
-    require(next && !next.value().replayed && next.value().revision.updatedAt == "2", "the next save writes revision 2");
+    // A candidate several edits ahead keeps its own revision.
+    auto next = save(kB, "1", 4);
+    require(next && !next.value().replayed && next.value().revision.updatedAt == "4", "the save keeps candidate revision 4");
+    auto flat = save(kC, "4", 4);
+    require(!flat && flat.error().code == Errc::Invalid, "a candidate that does not advance is invalid");
     require(documentKindName(DocumentKind::NativeGame) == "native_game" && saveKindName(DocumentKind::NativeGame) == "nativegame" &&
                 trpcRouterName(DocumentKind::NativeGame) == "nativeGames", "native game wire names");
     (void)docs->shutdown(std::chrono::steady_clock::now() + 1s);

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -131,6 +132,10 @@ template<class A, class B, class F> void link(Op<A> op, Completion<B> out, F map
         if (auto state = inner.lock()) state->cancel(false);
     }));
 }
+
+// The integer revision of the candidate in a native game save body
+// ({"document": {"revision": N, ...}}), or nullopt when it has none. Pure function.
+std::optional<std::int64_t> nativeGameRevisionOf(std::span<const std::byte> saveBody);
 
 } // namespace detail
 
