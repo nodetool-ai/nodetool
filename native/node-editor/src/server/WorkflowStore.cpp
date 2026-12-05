@@ -11,7 +11,10 @@ namespace docs = nodetool::documents;
 namespace {
 QJsonObject objectOf(const nodetool::Bytes &bytes) { // json-boundary: workflow document body
   const auto view = bytes.view();
-  return QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), static_cast<qsizetype>(view.size()))).object(); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+  auto object = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), static_cast<qsizetype>(view.size()))).object(); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes
+  // The local backend answers a workflow load as {role, workflow}.
+  if (object.value("workflow").isObject()) { return object.value("workflow").toObject(); }
+  return object;
 }
 std::string newMutationId() {
   const auto a = QRandomGenerator::system()->generate64();

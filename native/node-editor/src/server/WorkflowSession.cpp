@@ -460,6 +460,7 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
   m_reconnecting = true;
   disconnectFromServer();
   m_reconnecting = false;
+  m_localPending = false;
   m_base = base;
   m_token = token;
   m_userId = userId;
@@ -565,6 +566,7 @@ void WorkflowSession::falPricingEstimate(const QString &endpointId, std::functio
 }
 void WorkflowSession::setLocalHost(std::shared_ptr<EditorHost> host) {
   if (!host || !m_base.isEmpty()) { return; }
+  m_localPending = false;
   m_host = std::move(host);
   m_hostError.clear();
   m_activity.setCalls({}, {});
@@ -574,6 +576,15 @@ void WorkflowSession::setLocalHost(std::shared_ptr<EditorHost> host) {
   if (std::exchange(m_saveWhenHost, false)) { save(); }
   loadCatalog();
   emit stateChanged();
+}
+void WorkflowSession::expectLocalHost() {
+  if (m_host || !m_base.isEmpty()) { return; }
+  m_localPending = true;
+}
+void WorkflowSession::failLocalHost(const QString &message) {
+  if (!std::exchange(m_localPending, false)) { return; }
+  m_saveWhenHost = false;
+  if (!std::exchange(m_pendingOpen, QString{}).isEmpty()) { emit errorOccurred(message); }
 }
 void WorkflowSession::openReadOnly(const QString &id) {
   auto rows = m_host ? m_host->rows() : nullptr;
@@ -610,6 +621,11 @@ void WorkflowSession::loadCatalog() {
 void WorkflowSession::openWorkflow(const QString &id) {
   // Documents comes with the host. A load asked for before it opens runs then.
   if (!m_host) {
+    if (m_localPending && m_base.isEmpty()) {
+      m_pendingOpen = id;
+      m_openEdit = m_edit;
+      return;
+    }
     if (m_base.isEmpty() || (!m_hostOpen.pending() && !m_hostError.isEmpty())) {
       emit errorOccurred(m_hostError.isEmpty() ? QStringLiteral("Connect to a server first") : m_hostError);
       return;
@@ -721,7 +737,7 @@ void WorkflowSession::save() {
   }
   if (m_id.isEmpty()) {
     // Documents comes with the host. A save asked for before it opens runs then.
-    if (!m_host && m_hostOpen.pending()) {
+    if (!m_host && (m_hostOpen.pending() || m_localPending)) {
       m_saveWhenHost = true;
       return;
     }

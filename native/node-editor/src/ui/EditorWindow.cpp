@@ -1842,11 +1842,13 @@ void EditorWindow::bindHost(const std::shared_ptr<node_editor::EditorHost> &host
 void EditorWindow::openLocal(node_editor::EditorHost::LocalOptions options) {
   if (!tabOwner_) { activeEditor_->openLocal(std::move(options)); return; }
   localDetail_ = tr("Opening the local data folder");
+  session_.expectLocalHost();
   syncChrome();
   localOpen_ = node_editor::EditorHost::openLocalAsync(std::move(options))
       .then(localReceiver_, [this](nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
         if (!opened) {
           localDetail_ = tr("Local data folder did not open: %1").arg(QString::fromStdString(opened.error().message));
+          session_.failLocalHost(localDetail_);
           syncChrome();
           return;
         }

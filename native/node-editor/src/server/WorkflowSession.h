@@ -134,6 +134,11 @@ public:
   // guest snapshot. A read-only host (writer lock held elsewhere) loads
   // through Rows::loadDocument and refuses saves.
   void setLocalHost(std::shared_ptr<EditorHost> host);
+  // The local host is opening. An open or save asked for until setLocalHost
+  // or failLocalHost waits for it.
+  void expectLocalHost();
+  // The local host did not open. A waiting open fails with `message`.
+  void failLocalHost(const QString &message);
   Q_INVOKABLE void loadCatalog();
   Q_INVOKABLE void openWorkflow(const QString &id);
   Q_INVOKABLE void setSnapshot(const QJsonObject &snapshot); // json-boundary: persisted workflow wire snapshot
@@ -258,6 +263,8 @@ private:
   WorkflowStore m_store;
   // A workflow asked for before the host opened.
   QString m_pendingOpen;
+  // True from expectLocalHost until setLocalHost or failLocalHost.
+  bool m_localPending = false;
   // A load is in flight, started at edit m_openEdit.
   bool m_opening = false, m_saveWhenHost = false;
   quint64 m_openEdit = 0;
