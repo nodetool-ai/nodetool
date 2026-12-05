@@ -35,6 +35,7 @@ import { createProviderStrict } from "@nodetool-ai/cli-providers";
 import { asJson, printTable, printKv } from "@nodetool-ai/cli-common/commands/output";
 import { setupLocalDb, LOCAL_USER_ID } from "@nodetool-ai/cli-local/local-db";
 import { isString } from "@nodetool-ai/cli-common/predicates";
+import { parseNumericOption } from "@nodetool-ai/cli-common/numeric-options";
 import { assetKind, promptOf, registerGenerationsPreviewCommand, type GalleryDeps } from "./generations-preview.js";
 
 const PUBLIC_STATUSES = new Set([
@@ -330,9 +331,9 @@ export function registerGenerationsCommands(program: Command): void {
     .option("--timeout <seconds>", "How long to wait", "300")
     .option("--json", "Output as JSON")
     .action(async (id: string, opts: { timeout: string; json?: boolean }) => {
-      const timeoutMs =
-        Math.max(1, Number.parseInt(opts.timeout, 10) || 300) * 1000;
       try {
+        const timeoutMs =
+          parseNumericOption(opts.timeout, "--timeout", { min: 1 }) * 1000;
         await setupLocalDb();
         const deadline = Date.now() + timeoutMs;
         let row = await Prediction.findForUser(LOCAL_USER_ID, id);
@@ -451,7 +452,10 @@ export function registerGenerationsCommands(program: Command): void {
           await setupLocalDb();
           const provider = await createProviderStrict(opts.provider);
           const query: ProviderGenerationQuery = {
-            limit: Math.max(1, Number.parseInt(opts.limit, 10) || 50)
+            limit: parseNumericOption(opts.limit, "--limit", {
+              integer: true,
+              min: 1
+            })
           };
           if (opts.model)
             query.model = opts.model.split(",").map((m) => m.trim());

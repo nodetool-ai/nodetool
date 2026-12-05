@@ -17,17 +17,26 @@ const jobPaginate = vi.fn();
 const jobFind = vi.fn();
 const assetPaginate = vi.fn();
 const assetFind = vi.fn();
+const assetSearch = vi.fn();
 
 vi.mock("@nodetool-ai/models", () => ({
   Workflow: { paginate: workflowPaginate, find: workflowFind },
   Job: { paginate: jobPaginate, find: jobFind },
-  Asset: { paginate: assetPaginate, find: assetFind }
+  Asset: {
+    paginate: assetPaginate,
+    find: assetFind,
+    searchAssetsGlobal: assetSearch
+  }
 }));
 
 const remoteClient = {
   workflows: { list: { query: vi.fn() }, get: { query: vi.fn() } },
   jobs: { list: { query: vi.fn() }, get: { query: vi.fn() } },
-  assets: { list: { query: vi.fn() }, get: { query: vi.fn() } }
+  assets: {
+    list: { query: vi.fn() },
+    get: { query: vi.fn() },
+    search: { query: vi.fn() }
+  }
 };
 
 vi.mock("../src/api-client.js", () => ({
@@ -132,7 +141,8 @@ beforeEach(() => {
     jobPaginate,
     jobFind,
     assetPaginate,
-    assetFind
+    assetFind,
+    assetSearch
   ]) {
     fn.mockReset();
   }
@@ -140,6 +150,8 @@ beforeEach(() => {
   remoteClient.jobs.get.query.mockReset();
   remoteClient.workflows.get.query.mockReset();
   remoteClient.assets.get.query.mockReset();
+  remoteClient.assets.list.query.mockReset();
+  remoteClient.assets.search.query.mockReset();
 });
 
 describe("--json emits one row shape regardless of source", () => {
@@ -228,5 +240,80 @@ describe("assets get", () => {
     const { stdout } = await run(["assets", "get", "a1"]);
     expect(stdout).toContain("pic.png");
     expect(stdout).not.toContain("url");
+  });
+});
+
+describe("the local database is open before the first read", () => {
+  it("waits for ensureDb to finish migrating before it queries", async () => {
+    let opened = false;
+    ensureDb.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      opened = true;
+    });
+    assetPaginate.mockImplementation(async () => {
+      if (!opened) {
+        throw new Error("Database not initialized");
+      }
+      return [[], ""];
+    });
+    const { stdout, exitCode } = await run(["assets", "list", "--json"]);
+    expect(exitCode).toBeNull();
+    expect(JSON.parse(stdout)).toEqual([]);
+  });
+});
+
+describe("assets list --query", () => {
+  const match = {
+    id: "a250",
+    user_id: "1",
+    name: "sunset.png",
+    content_type: "image/png",
+    size: 12
+  };
+
+  it("searches the local database instead of filtering one page", async () => {
+    assetSearch.mockResolvedValue([[match], "", []]);
+    const { stdout } = await run([
+      "assets",
+      "list",
+      "--query",
+      "sunset",
+      "--limit",
+      "5",
+      "--content-type",
+      "image",
+      "--json"
+    ]);
+    expect(assetSearch).toHaveBeenCalledWith("1", "sunset", {
+      limit: 5,
+      contentType: "image"
+    });
+    expect(assetPaginate).not.toHaveBeenCalled();
+    expect(JSON.parse(stdout)).toEqual([
+      expect.objectContaining({ id: "a250", name: "sunset.png" })
+    ]);
+  });
+
+  it("asks a server to search", async () => {
+    remoteClient.assets.search.query.mockResolvedValue({ assets: [match] });
+    const { stdout } = await run([
+      "assets",
+      "list",
+      "--query",
+      "sunset",
+      "--limit",
+      "5",
+      "--api-url",
+      "http://x",
+      "--json"
+    ]);
+    expect(remoteClient.assets.search.query).toHaveBeenCalledWith({
+      query: "sunset",
+      page_size: 5
+    });
+    expect(remoteClient.assets.list.query).not.toHaveBeenCalled();
+    expect(JSON.parse(stdout)).toEqual([
+      expect.objectContaining({ id: "a250" })
+    ]);
   });
 });

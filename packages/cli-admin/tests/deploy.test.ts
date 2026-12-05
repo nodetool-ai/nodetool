@@ -357,6 +357,14 @@ describe("deploy logs", () => {
     });
   });
 
+  it.each(["1.5", "100abc", "1e3"])(
+    "rejects --tail %s instead of reading its leading digits",
+    async (tail) => {
+      await expect(run(["deploy", "logs", "dev", "--tail", tail])).rejects.toThrow();
+      expect(logsMock).not.toHaveBeenCalled();
+    }
+  );
+
   it("uses default tail of 100", async () => {
     await run(["deploy", "logs", "dev"]);
     expect(logsMock).toHaveBeenCalledWith("dev", {
