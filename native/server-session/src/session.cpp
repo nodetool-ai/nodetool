@@ -848,16 +848,12 @@ Result<std::shared_ptr<ServerSession>> ServerSession::createImpl(
         return Error{Errc::Invalid, "ServerSession with an authorizer requires accountKey", {}};
     }
     const bool loopback = isLoopbackOrigin(origin);
-    const bool hasCredentials =
-        !options.token.empty() || static_cast<bool>(options.authorizer) || !options.accountKey.empty();
-    const bool hasAuthMechanism = !options.token.empty() || static_cast<bool>(options.authorizer);
-    if (!loopback) {
-        if (!hasAuthMechanism) {
-            return Error{Errc::Invalid, "remote ServerSession requires token or authorizer credentials", {}};
-        }
-        if (hasCredentials && !origin.starts_with("https://")) {
-            return Error{Errc::Invalid, "remote ServerSession with credentials requires https://", {}};
-        }
+    // The account key names a cache scope, not a secret, so it alone is no credential.
+    const bool hasCredentials = !options.token.empty() || static_cast<bool>(options.authorizer);
+    // Open policy: https:// opens with or without credentials, loopback http:// opens with or
+    // without credentials, and non-loopback http:// opens only without credentials.
+    if (!loopback && hasCredentials && !origin.starts_with("https://")) {
+        return Error{Errc::Invalid, "remote ServerSession with credentials requires https://", {}};
     }
     // A4R2-1: Plaintext http:// with credentials MUST enforce resolved loopback socket addresses
     // on every HTTP, pinned-identity, and WebSocket request so /etc/hosts or resolver aliases

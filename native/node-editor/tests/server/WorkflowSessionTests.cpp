@@ -717,6 +717,25 @@ private slots:
     // Neither change touches the open workflow.
     QCOMPARE(workflowChanges.count(), 0);
   }
+  void tokenOverRemoteHttpShowsHostError() {
+    // A token over non-loopback plain http:// opens no host. The status bar
+    // detail names the reason. A loopback http:// server with a token opens one.
+    WorkflowSession session;
+    QSignalSpy hosts(&session, &WorkflowSession::hostChanged);
+    QSignalSpy errors(&session, &WorkflowSession::errorOccurred);
+    session.connectToServer(QUrl("http://192.0.2.10:9"), "secret-token");
+    QTRY_VERIFY(session.connectionDetail().contains("https://"));
+    QVERIFY(errors.count() >= 1);
+    QCOMPARE(hosts.count(), 0);
+    session.disconnectFromServer();
+    QVERIFY(!session.connectionDetail().contains("https://"));
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    session.connectToServer(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret-token");
+    QTRY_VERIFY(hosts.count() >= 1 && hosts.last().first().value<std::shared_ptr<nodetool::node_editor::EditorHost>>());
+    QVERIFY(session.connectionDetail().isEmpty() || !session.connectionDetail().contains("https://"));
+    session.disconnectFromServer();
+  }
   void connectOpensHostBesideCredentials() {
     // A1d: Connect opens an EditorHost off the UI thread and announces it with
     // hostChanged beside credentialsChanged. A disconnect revokes and drops it.

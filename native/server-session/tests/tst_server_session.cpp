@@ -1326,10 +1326,10 @@ void testSessionSharedTrpc() {
     CHECK(srv.sameConnProofRequests() == 2);
     CHECK(!srv.sawAuthOnReady());
 
-    // Invalid URL / missing credentials for remote host rejected
+    // Invalid URL rejected
     {
         SessionOptions bad;
-        bad.baseUrl = "https://remote.example.test";
+        bad.baseUrl = "ftp://remote.example.test";
         auto failed = ServerSession::create(std::move(bad));
         CHECK(!failed && failed.error().code == Errc::Invalid);
     }
@@ -1337,7 +1337,7 @@ void testSessionSharedTrpc() {
     CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
 }
 
-// A4-1: Remote http:// with credentials rejected; remote accountKey-only rejected; https:// with auth accepted.
+// A4-1: Remote http:// with credentials rejected; https:// opens with or without credentials.
 void testSessionOriginCredentials() {
     // 1. Remote http:// with token -> Invalid
     {
@@ -1356,21 +1356,49 @@ void testSessionOriginCredentials() {
         auto res = ServerSession::create(std::move(opts));
         CHECK(!res && res.error().code == Errc::Invalid);
     }
-    // 3. Remote https:// with accountKey alone (no token, no authorizer) -> Invalid
+    // 3. Remote https:// with accountKey alone (no token, no authorizer) -> valid
     {
         SessionOptions opts;
         opts.baseUrl = "https://remote.example.test";
         opts.accountKey = "acct-1";
         auto res = ServerSession::create(std::move(opts));
+        CHECK(res.has_value());
+        CHECK(res.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+    // 3b. Open policy: https:// without credentials, loopback http:// with and without a token,
+    // and non-loopback http:// without credentials all open.
+    for (const char* url : {"https://remote.example.test", "http://127.0.0.1:9", "http://localhost:9",
+                            "http://remote.example.test", "http://192.168.1.20:7777"}) {
+        SessionOptions opts;
+        opts.baseUrl = url;
+        auto res = ServerSession::create(std::move(opts));
+        CHECK(res.has_value());
+        if (res) CHECK(res.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+    for (const char* url : {"http://127.0.0.1:9", "http://localhost:9"}) {
+        SessionOptions opts;
+        opts.baseUrl = url;
+        opts.token = "secret-token";
+        auto res = ServerSession::create(std::move(opts));
+        CHECK(res.has_value());
+        if (res) CHECK(res.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+    // 3c. A token over non-loopback plain http:// stays refused, also on a private address.
+    {
+        SessionOptions opts;
+        opts.baseUrl = "http://192.168.1.20:7777";
+        opts.token = "secret-token";
+        auto res = ServerSession::create(std::move(opts));
         CHECK(!res && res.error().code == Errc::Invalid);
     }
-    // 4. Remote http:// with accountKey alone -> Invalid
+    // 4. Remote http:// with accountKey alone -> valid. The account key is no secret.
     {
         SessionOptions opts;
         opts.baseUrl = "http://remote.example.test";
         opts.accountKey = "acct-1";
         auto res = ServerSession::create(std::move(opts));
-        CHECK(!res && res.error().code == Errc::Invalid);
+        CHECK(res.has_value());
+        if (res) CHECK(res.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
     }
     // 5. Remote https:// with token -> valid
     {

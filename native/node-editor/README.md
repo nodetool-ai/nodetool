@@ -288,9 +288,10 @@ emits `hostChanged` when it opens and `hostChanged(nullptr)` on a
 disconnect. `credentialsChanged` stays beside it until the controllers move
 to the host. A disconnect or a new Connect revokes the old host's session,
 so its requests fail as signed out. The token, from `NODETOOL_TOKEN` or the
-status bar, is the session's authorizer. `ServerSession` needs a token and
-HTTPS for a remote server. Without them the editor opens no host and uses its
-own clients.
+status bar, is the session's authorizer. The host opens for `https://`, for
+loopback `http://`, and for a remote `http://` server without a token. A token
+over remote plain `http://` is refused, and the status bar detail names the
+reason.
 
 Controllers that read through the host take `setHost(host)`, and
 `EditorWindow` passes them each `hostChanged`. They read through the host's

@@ -367,6 +367,9 @@ QString WorkflowSession::connectionState() const {
                                                                 : QStringLiteral("connecting");
 }
 QString WorkflowSession::connectionDetail() const {
+  if (!m_hostError.isEmpty()) {
+    return m_hostError;
+  }
   if (m_connected || m_base.isEmpty()) {
     return {};
   }
@@ -527,6 +530,7 @@ void WorkflowSession::disconnectFromServer() {
   // A replaced host signs out: its in-flight and later requests fail. The
   // deleter retires it on a helper thread.
   m_hostOpen = nodetool::Task{};
+  m_hostError.clear();
   const bool hadHost = m_host != nullptr;
   if (m_host) {
     m_host->revoke();
@@ -599,7 +603,11 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
   if (base.scheme() == "http" && !token.isEmpty() &&
       base.host() != "localhost" && base.host() != "127.0.0.1" &&
       base.host() != "::1") {
-    emit errorOccurred("Authentication requires HTTPS for remote servers");
+    // The host policy refuses a token over remote plain http://. The status
+    // bar detail keeps the reason in view until the next connect.
+    m_hostError = QStringLiteral("A sign-in token needs https:// for a remote server");
+    emit stateChanged();
+    emit errorOccurred(m_hostError);
     return;
   }
   // A reconnect reports one change. Tabs share credentials, so an intermediate
@@ -644,9 +652,10 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
   loadCatalog();
 }
 void WorkflowSession::openHost() {
-  // ServerSession needs a token and HTTPS for a remote server. The Qt clients
-  // still serve a server without them, so the editor keeps working without a
-  // host there.
+  // The host opens for https://, for loopback http:// and for a remote http://
+  // server without a token. A token over remote plain http:// stays refused,
+  // and the status bar shows why.
+  m_hostError.clear();
   const auto epoch = m_epoch;
   QPointer<WorkflowSession> self(this);
   m_hostOpen = EditorHost::openAsync({m_base, m_token, m_userId})
@@ -656,6 +665,10 @@ void WorkflowSession::openHost() {
                      }
                      if (!opened) {
                        qWarning("EditorHost did not open: %s", opened.error().message.c_str());
+                       self->m_hostError = QStringLiteral("Server connection failed: %1")
+                                               .arg(QString::fromStdString(opened.error().message));
+                       emit self->stateChanged();
+                       emit self->errorOccurred(self->m_hostError);
                        return;
                      }
                      self->m_host = std::move(opened).value();

@@ -314,6 +314,8 @@ private:
   bool m_reconnecting = false;
   // Retries run only while a server is chosen and the user has not closed it.
   bool m_autoReconnect = false, m_gaveUp = false, m_opened = false;
+  // Why the EditorHost did not open for this connect, or empty.
+  QString m_hostError;
   int m_reconnectAttempt = 0;
   ReconnectPolicy m_reconnectPolicy;
   QTimer m_reconnectTimer;
