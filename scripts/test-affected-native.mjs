@@ -168,7 +168,9 @@ export const PROJECTS = {
   // (native/node-editor/scripts/run.mjs), so the default follows them there.
   "node-editor": {
     windowsBuildDir: "build-windows",
-    dependsOn: ["jobs", "kernels"],
+    // node_editor_host links app-host, which builds the foundation modules.
+    dependsOn: ["jobs", "kernels", "app-host", "core", "net", "qt-bridge", "server-session", "datastore",
+      "documents", "rows", "media-store", "settings", "secrets", "protocol"],
     prepare: [
       {
         cacheVar: "NODETOOL_GUEST_BUNDLE",
