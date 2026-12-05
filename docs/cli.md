@@ -1808,8 +1808,9 @@ server serves the same format at `GET /api/projects/:id/export` and
 **Subcommands:**
 
 - `list [--archived] [--json]` — projects, newest first.
-- `export <project_id> [-o <file>] [--collect] [--json]` — write the project
-  to a file. The default name is `<project name>.nodetool-project`. A project
+- `export <project_id> [-o <file>] [--collect] [--force] [--json]` — write
+  the project to a file. The default name is `<project name>.nodetool-project`.
+  An existing file is kept unless `--force` is given. A project
   that links files from outside its folder is refused with their names.
   `--collect` copies them into the folder's `Imported/` directory first.
 - `import <file> [--name <name>] [--json]` — create a new project from a file
