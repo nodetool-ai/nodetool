@@ -28,7 +28,8 @@ import {
   FONT_WEIGHT,
   SPACING,
   Z_INDEX,
-  getSpacingPx
+  getSpacingPx,
+  shadowColor
 } from "../../ui_primitives";
 
 const anchorStyles = css({
@@ -59,7 +60,7 @@ const pillStyles = (theme: Theme) =>
     fontWeight: FONT_WEIGHT.semibold,
     letterSpacing: "0.04em",
     whiteSpace: "nowrap",
-    boxShadow: `0 2px 6px ${theme.vars.palette.c_scrim_soft}`
+    boxShadow: `0 2px 6px ${shadowColor(theme, 0.3)}`
   });
 
 /** The two timecodes the pill shows for a gesture kind. */

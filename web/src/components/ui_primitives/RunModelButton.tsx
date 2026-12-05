@@ -19,7 +19,7 @@ import type { Theme } from "@mui/material/styles";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import { Button } from "@mui/material";
 import { ButtonSpinner } from "./ButtonSpinner";
-import { BORDER_RADIUS, MOTION } from "./tokens";
+import { BORDER_RADIUS, MOTION, shadowColor } from "./tokens";
 import { SPACING, getSpacingPx } from "./spacing";
 
 const styles = (theme: Theme) =>
@@ -36,11 +36,11 @@ const styles = (theme: Theme) =>
       padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`,
       minWidth: 0,
       gap: 6,
-      boxShadow: `0 1px 3px rgba(${theme.vars.palette.common.blackChannel ?? '0 0 0'} / 0.25)`,
+      boxShadow: `0 1px 3px ${shadowColor(theme, 0.25)}`,
       transition: `${MOTION.background}, ${MOTION.shadow}`,
       "&:hover": {
         backgroundColor: theme.vars.palette.primary.light,
-        boxShadow: `0 2px 6px rgba(${theme.vars.palette.common.blackChannel ?? '0 0 0'} / 0.35)`
+        boxShadow: `0 2px 6px ${shadowColor(theme, 0.35)}`
       },
       "&.Mui-disabled": {
         opacity: 0.55,

@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { Box, BoxProps } from "@mui/material";
 import { Tooltip } from "./Tooltip";
 import { useTheme } from "@mui/material/styles";
-import { MOTION, Z_INDEX } from "./tokens";
+import { MOTION, Z_INDEX, shadowColor } from "./tokens";
 
 export interface ColorSwatchProps extends Omit<BoxProps, 'color' | 'onClick'> {
   /** Color value (any valid CSS color) */
@@ -96,7 +96,7 @@ export const ColorSwatch: React.FC<ColorSwatchProps> = React.memo(({
         transition: `${MOTION.transform}, ${MOTION.shadow}`,
         "&:hover": onClick ? {
           transform: "scale(1.1)",
-          boxShadow: (theme) => `0 2px 8px rgba(${theme.vars.palette.common.blackChannel ?? '0 0 0'} / 0.3)`,
+          boxShadow: (theme) => `0 2px 8px ${shadowColor(theme, 0.3)}`,
           zIndex: Z_INDEX.raised,
         } : undefined,
         ...sx,
