@@ -154,17 +154,7 @@ QVariantMap assetMap(const auto &row) {
 }
 } // namespace
 
-AssetBrowserModel::AssetBrowserModel(QObject *parent) : QAbstractListModel(parent) {
-  const auto bump = [this] {
-    ++revision_;
-    emit revisionChanged();
-  };
-  connect(this, &QAbstractItemModel::rowsInserted, this, bump);
-  connect(this, &QAbstractItemModel::rowsRemoved, this, bump);
-  connect(this, &QAbstractItemModel::rowsMoved, this, bump);
-  connect(this, &QAbstractItemModel::modelReset, this, bump);
-  connect(this, &QAbstractItemModel::dataChanged, this, bump);
-}
+AssetBrowserModel::AssetBrowserModel(QObject *parent) : QAbstractListModel(parent) {}
 
 QVariantMap AssetBrowserModel::get(const QString &itemId) const {
   const int row = indexOf(itemId);
@@ -254,8 +244,9 @@ void AssetBrowserModel::setActiveTab(const QString &tab) {
     return;
   }
   activeTab_ = normalized;
-  emit filterChanged();
+  // Rows first, so a filterChanged listener reads the new rows.
   rebuildVisibleRows();
+  emit filterChanged();
 }
 
 void AssetBrowserModel::setKindFilter(const QString &kind) {
@@ -264,8 +255,9 @@ void AssetBrowserModel::setKindFilter(const QString &kind) {
     return;
   }
   kindFilter_ = normalized;
-  emit filterChanged();
+  // Rows first, so a filterChanged listener reads the new rows.
   rebuildVisibleRows();
+  emit filterChanged();
 }
 
 void AssetBrowserModel::setSearchText(const QString &text) {
@@ -273,8 +265,9 @@ void AssetBrowserModel::setSearchText(const QString &text) {
     return;
   }
   searchText_ = text;
-  emit filterChanged();
+  // Rows first, so a filterChanged listener reads the new rows.
   rebuildVisibleRows();
+  emit filterChanged();
 }
 
 std::map<std::string, std::string> AssetBrowserModel::resolvedAssetPaths() const {
@@ -781,21 +774,34 @@ void AssetBrowserModel::rebuildVisibleRows() {
 
 void AssetBrowserModel::applyDiff(std::vector<Row> next) {
   const int oldCount = static_cast<int>(rows_.size());
+  bool touched = false;
+  // One revision step per diff, however many rows it changes.
+  const auto bumpRevision = [this, &touched] {
+    if (touched) {
+      ++revision_;
+      emit revisionChanged();
+    }
+  };
 
-  auto emitIfChanged = [this](int rowIdx, Row &cur, const Row &target) {
+  auto emitIfChanged = [this, &touched](int rowIdx, Row &cur, const Row &target) {
     QList<int> changed;
+    // The asset map holds id, name, kind, urls and size only.
+    bool assetChanged = false;
     if (cur.itemId != target.itemId) {
       cur.itemId = target.itemId;
       changed.push_back(ItemIdRole);
+      assetChanged = true;
     }
     if (cur.name != target.name) {
       cur.name = target.name;
       changed.push_back(NameRole);
       changed.push_back(Qt::DisplayRole);
+      assetChanged = true;
     }
     if (cur.kind != target.kind) {
       cur.kind = target.kind;
       changed.push_back(KindRole);
+      assetChanged = true;
     }
     if (cur.path != target.path) {
       cur.path = target.path;
@@ -804,10 +810,12 @@ void AssetBrowserModel::applyDiff(std::vector<Row> next) {
     if (cur.fileUrl != target.fileUrl) {
       cur.fileUrl = target.fileUrl;
       changed.push_back(FileUrlRole);
+      assetChanged = true;
     }
     if (cur.thumbnailUrl != target.thumbnailUrl) {
       cur.thumbnailUrl = target.thumbnailUrl;
       changed.push_back(ThumbnailUrlRole);
+      assetChanged = true;
     }
     if (cur.digest12 != target.digest12) {
       cur.digest12 = target.digest12;
@@ -816,6 +824,7 @@ void AssetBrowserModel::applyDiff(std::vector<Row> next) {
     if (cur.sizeBytes != target.sizeBytes) {
       cur.sizeBytes = target.sizeBytes;
       changed.push_back(SizeBytesRole);
+      assetChanged = true;
     }
     if (cur.usageCount != target.usageCount) {
       cur.usageCount = target.usageCount;
@@ -834,7 +843,10 @@ void AssetBrowserModel::applyDiff(std::vector<Row> next) {
       changed.push_back(RowTabRole);
     }
     if (!changed.isEmpty()) {
-      changed.push_back(AssetRole);
+      if (assetChanged) {
+        changed.push_back(AssetRole);
+      }
+      touched = true;
       const QModelIndex idx = index(rowIdx, 0);
       emit dataChanged(idx, idx, changed);
     }
@@ -853,6 +865,7 @@ void AssetBrowserModel::applyDiff(std::vector<Row> next) {
     for (std::size_t i = 0; i < rows_.size(); ++i) {
       emitIfChanged(static_cast<int>(i), rows_[i], next[i]);
     }
+    bumpRevision();
     return;
   }
 
@@ -870,6 +883,7 @@ void AssetBrowserModel::applyDiff(std::vector<Row> next) {
       beginRemoveRows(QModelIndex(), start, i);
       rows_.erase(rows_.begin() + start, rows_.begin() + i + 1);
       endRemoveRows();
+      touched = true;
       i = start;
     }
   }
@@ -893,17 +907,20 @@ void AssetBrowserModel::applyDiff(std::vector<Row> next) {
       rows_.erase(rows_.begin() + existing);
       rows_.insert(rows_.begin() + pos, std::move(moved));
       endMoveRows();
+      touched = true;
       emitIfChanged(pos, rows_[i], next[i]);
     } else {
       beginInsertRows(QModelIndex(), pos, pos);
       rows_.insert(rows_.begin() + pos, next[i]);
       endInsertRows();
+      touched = true;
     }
   }
 
   if (static_cast<int>(rows_.size()) != oldCount) {
     emit countChanged();
   }
+  bumpRevision();
 }
 
 } // namespace nodetool::game

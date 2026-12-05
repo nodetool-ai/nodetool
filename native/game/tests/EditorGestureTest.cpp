@@ -212,23 +212,55 @@ private slots:
     QVERIFY(grid);
     QVERIFY(grid->isVisible());
     QVERIFY(tile);
-    QVERIFY(!visualChild(host.window()->contentItem(), QStringLiteral("assetsListView"))->isVisible());
-    // A click selects the asset and opens the game detail pane with digest and usage.
-    tile->setProperty("selected", true);
-    QVERIFY(QMetaObject::invokeMethod(tile, "selectedByUser"));
-    for (int i = 0; i < 10; ++i) {
+    // Hidden views are not loaded, so they hold no delegates or decoded images.
+    QVERIFY(!visualChild(host.window()->contentItem(), QStringLiteral("assetsListView")));
+    QVERIFY(!visualChild(host.window()->contentItem(), QStringLiteral("assetsGridView")));
+    // Game tiles name themselves at rest.
+    QQuickItem *caption = visualChild(tile, QStringLiteral("assetName"));
+    QVERIFY(caption && caption->isVisible());
+    const auto pump = [&] {
       host.renderFrame();
       QCoreApplication::processEvents();
-    }
+    };
+    const auto clickItem = [&](QQuickItem *item) {
+      QTest::mouseClick(host.window(), Qt::LeftButton, Qt::NoModifier,
+                        item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+      for (int i = 0; i < 10; ++i) {
+        pump();
+      }
+    };
+    QQuickItem *panel = visualChild(host.window()->contentItem(), QStringLiteral("assetsPanel"));
+    QVERIFY(panel);
+    // A click selects the asset and opens the game detail pane with digest and usage.
+    clickItem(tile);
+    QVERIFY(tile->property("selected").toBool());
     QQuickItem *detail = visualChild(host.window()->contentItem(), QStringLiteral("assetDetailPane"));
     QVERIFY(detail && detail->isVisible());
-    QCOMPARE(visualChild(host.window()->contentItem(), QStringLiteral("assetsPanel"))
-                 ->property("selectedItemId")
-                 .toString(),
-             QStringLiteral("red"));
+    QCOMPARE(panel->property("selectedItemId").toString(), QStringLiteral("red"));
     if (const auto out = qEnvironmentVariable("NODETOOL_ASSETS_SCREENSHOT"); !out.isEmpty()) {
+      QQuickItem *poster = visualChild(tile, QStringLiteral("assetPosterImage"));
+      QVERIFY(poster);
+      QTRY_VERIFY_WITH_TIMEOUT((pump(), poster->opacity() >= 1.0), 3000);
       QVERIFY(host.grabImage().save(out));
     }
+    // Closing the detail pane clears the tile selection.
+    QQuickItem *close = visualChild(host.window()->contentItem(), QStringLiteral("assetDetailClose"));
+    QVERIFY(close);
+    clickItem(close);
+    QVERIFY(panel->property("selectedItemId").toString().isEmpty());
+    QVERIFY(!detail->isVisible());
+    QVERIFY(!tile->property("selected").toBool());
+    // A tab switch with an equal row count drops the stale asset from the detail pane.
+    clickItem(tile);
+    QCOMPARE(panel->property("selectedItemId").toString(), QStringLiteral("red"));
+    QCOMPARE(editor.assetBrowserModel()->rowCount(), 1);
+    editor.assetBrowserModel()->setActiveTab(QStringLiteral("scenes"));
+    for (int i = 0; i < 5; ++i) {
+      pump();
+    }
+    QCOMPARE(editor.assetBrowserModel()->rowCount(), 1);
+    QVERIFY(panel->property("selectedItemId").toString() != QStringLiteral("red"));
+    QVERIFY(panel->property("selectedName").toString() != QStringLiteral("red"));
   }
   void pointerKeyboardAndAgentConflict_data() {
     QTest::addColumn<bool>("is2D");

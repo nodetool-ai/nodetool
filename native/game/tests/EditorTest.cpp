@@ -1763,7 +1763,22 @@ private slots:
     QCOMPARE(assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::ItemIdRole).toString(),
              QString("crate_prefab"));
 
-    assetsModel->setActiveTab("scenes");
+    assetsModel->setActiveTab("assets");
+    {
+      // A tab switch with an equal row count: filterChanged fires after the rows
+      // change, and the revision steps once for the whole diff.
+      QCOMPARE(assetsModel->rowCount(), 2);
+      QString firstIdAtFilterChanged;
+      const auto connection = connect(assetsModel, &AssetBrowserModel::filterChanged, this, [&] {
+        firstIdAtFilterChanged =
+            assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::RowTabRole).toString();
+      });
+      const int revisionBeforeTab = assetsModel->revision();
+      assetsModel->setActiveTab("scenes");
+      disconnect(connection);
+      QCOMPARE(firstIdAtFilterChanged, QString("scenes"));
+      QCOMPARE(assetsModel->revision(), revisionBeforeTab + 1);
+    }
     QCOMPARE(assetsModel->rowCount(), 2);
     assetsModel->setSearchText("Second");
     QCOMPARE(assetsModel->rowCount(), 1);
