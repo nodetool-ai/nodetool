@@ -11,8 +11,8 @@ export const contentDates: {
       "hash": "17799746a356610d"
     },
     "/marketing": {
-      "date": "2026-11-21",
-      "hash": "9588275884052993"
+      "date": "2026-12-05",
+      "hash": "028f99922b2b078a"
     },
     "/gamedev": {
       "date": "2026-11-26",
