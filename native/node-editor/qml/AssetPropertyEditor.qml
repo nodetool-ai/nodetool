@@ -298,7 +298,7 @@ ColumnLayout {
     }
     RowLayout {
         visible: root.uploading
-        Ui.Text { text: "Uploading " + Math.round(root.uploadProgress * 100) + "%"; role: Ui.Typography.SansCaption }
+        Ui.Text { text: root.uploadProgress > 0 ? "Uploading " + Math.round(root.uploadProgress * 100) + "%" : "Uploading"; role: Ui.Typography.SansCaption }
         Ui.EditorButton {
             variant: Ui.EditorButton.Outlined
             objectName: "asset-cancel-upload"

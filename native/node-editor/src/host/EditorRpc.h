@@ -65,4 +65,7 @@ private:
     const std::shared_ptr<nodetool::Lane> m_lane;
 };
 
+// The file name for a multipart Content-Disposition header, without CR, LF, quotes or backslashes.
+QByteArray multipartFilename(const QString& fileName);
+
 } // namespace nodetool::node_editor

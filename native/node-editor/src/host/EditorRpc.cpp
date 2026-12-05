@@ -205,7 +205,7 @@ nodetool::Op<QByteArray> EditorRpc::send(QByteArray method, QString path, QByteA
                 return;
             }
             const QByteArray boundary = "nodetool-" + QUuid::createUuid().toByteArray(QUuid::WithoutBraces);
-            const QByteArray name = QFileInfo(filePath).fileName().toUtf8().replace('"', '_');
+            const QByteArray name = multipartFilename(QFileInfo(filePath).fileName());
             const QByteArray multipart =
                 "--" + boundary + "\r\nContent-Disposition: form-data; name=\"json\"\r\n"
                 "Content-Type: application/json\r\n\r\n" +
@@ -220,6 +220,12 @@ nodetool::Op<QByteArray> EditorRpc::send(QByteArray method, QString path, QByteA
         completion.complete(queued.error());
     }
     return op;
+}
+
+QByteArray multipartFilename(const QString& fileName) {
+    QByteArray name = fileName.toUtf8();
+    name.removeIf([](char c) { return c == '\r' || c == '\n' || c == '"' || c == '\\'; });
+    return name.isEmpty() ? QByteArray("upload") : name;
 }
 
 } // namespace nodetool::node_editor

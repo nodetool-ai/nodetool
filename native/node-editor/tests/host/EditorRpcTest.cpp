@@ -52,6 +52,13 @@ class EditorRpcTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void multipartFilenameDropsHeaderBreakers() {
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("a\r\nX-Evil: 1\"\\b.png")),
+                 QByteArray("aX-Evil: 1b.png"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("\r\n")), QByteArray("upload"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("photo.png")), QByteArray("photo.png"));
+    }
+
     void queryReturnsTrpcData() {
         FakeRunServer server;
         server.secrets = QJsonArray{QJsonObject{{"key", "OPENAI_API_KEY"}}};
