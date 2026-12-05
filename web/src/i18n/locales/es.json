@@ -9415,6 +9415,7 @@
         "Para una ejecución: local o en la nube, el nodo cuenta como un rango (como 6 a 20), la duración como un rango y, para una falla, una categoría como proveedor o tiempo de espera.",
         "En una primera sesión: que se mostraron las opciones de inicio, cuál se eligió, el tipo del primer resultado (como chat o storyboard) con el tiempo hasta él como rango y la clase de pantalla (teléfono, tableta o escritorio).",
         "Qué tipos de pestañas, páginas y paneles se abrieron en una sesión, como una línea de tiempo, Ajustes o el inspector, cada uno contado una vez por sesión. Nunca qué documento o proyecto.",
+        "Que se exportó un montaje o se creó un enlace para compartir, con el tipo de documento y el formato de archivo, nunca su nombre ni su contenido.",
         "Una identificación aleatoria guardada en este navegador que cambia cada 30 días y una identificación aleatoria para esta sesión."
       ],
       "never": "nunca",

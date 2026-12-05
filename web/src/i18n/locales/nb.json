@@ -9277,6 +9277,7 @@
         "For en kjøring: lokal eller sky, teller noden som en rekkevidde (for eksempel 6–20), varigheten som en rekkevidde, og for en feil en kategori som leverandør eller tidsavbrudd.",
         "For en første økt: at startvalgene ble vist, hvilket som ble valgt, typen av det første resultatet (som chat eller storyboard) med tiden dit som et intervall, og skjermklassen (telefon, nettbrett eller datamaskin).",
         "Hvilke typer faner, sider og paneler som ble åpnet i en økt, for eksempel en tidslinje, Innstillinger eller inspektøren, hver telt én gang per økt. Aldri hvilket dokument eller prosjekt.",
+        "At et klipp ble eksportert eller en delingslenke ble opprettet, med dokumenttype og filformat, aldri navn eller innhold.",
         "En tilfeldig ID lagret i denne nettleseren som endres hver 30. dag, og en tilfeldig ID for denne økten."
       ],
       "never": "Aldri",

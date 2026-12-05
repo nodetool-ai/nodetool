@@ -14,6 +14,7 @@ import type {
   CollaboratorRole,
   ShareOptionsPatch
 } from "./useWorkflowSharing";
+import { noteShareLinkCreated } from "../lib/analytics";
 import { shareLinkOrigin } from "../lib/cloud/cloudWindow";
 
 export type SharedDocumentType = documentSharing.SharedDocumentTypeValue;
@@ -78,7 +79,10 @@ export const useDocumentSharing = (
   const createLink = useMutation({
     mutationFn: (role: CollaboratorRole) =>
       trpcClient.documentSharing.createLink.mutate({ ...ref(), role }),
-    onSuccess: invalidate
+    onSuccess: (_link, role) => {
+      noteShareLinkCreated(ref().type, role);
+      invalidate();
+    }
   });
 
   const revokeLink = useMutation({
