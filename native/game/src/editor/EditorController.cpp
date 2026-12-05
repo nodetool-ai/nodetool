@@ -1586,8 +1586,7 @@ void EditorController::syncModels() {
   animationGraphModel_.sync(doc, resolvedScene, selected_,
                             mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
   scriptListModel_.sync(doc);
-  const QString docDir = path_.isEmpty() ? QString{} : QFileInfo(path_).absolutePath();
-  assetBrowserModel_.sync(doc, docDir);
+  assetBrowserModel_.sync(doc, stage_->root());
   {
     std::scoped_lock lock(thumbnailPathStore_->mutex);
     thumbnailPathStore_->paths = assetBrowserModel_.resolvedAssetPaths();
@@ -4695,7 +4694,8 @@ QString EditorController::prepareExternalPlayerDocument() {
   if (!document_) {
     throw Error("unavailable", "Open a game first");
   }
-  const QString dirPath = path_.isEmpty() ? QDir::tempPath() : QFileInfo(path_).absolutePath();
+  // The child resolves asset paths against the document's directory.
+  const QString dirPath = stage_->root().isEmpty() ? QDir::tempPath() : stage_->root();
   const QString shortId = QUuid::createUuid().toString(QUuid::Id128).left(12);
   const QString tempPath =
       QDir(dirPath).filePath(QStringLiteral(".nodetool-play-%1.json").arg(shortId));
