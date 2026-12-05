@@ -8,7 +8,6 @@
 #include <QAbstractItemModel>
 #include <QCoreApplication>
 #include <QDir>
-#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QHostAddress>
@@ -40,6 +39,13 @@
 #include <string>
 
 namespace {
+
+// Waits by polling instead of connecting `finished` to a local QEventLoop.
+// That connection is orphaned when the loop goes out of scope, and Qt frees its
+// slot object later on the network thread, where TSan cannot see Qt's locking.
+bool waitForReply(QNetworkReply* reply, int timeoutMs) {
+  return QTest::qWaitFor([reply] { return reply->isFinished(); }, timeoutMs);
+}
 
 struct SqliteCloser {
   void operator()(sqlite3* db) const noexcept {
@@ -213,9 +219,7 @@ public:
       QNetworkRequest req(QUrl(m_baseUrl + QStringLiteral("/health")));
       req.setTransferTimeout(1500);
       QNetworkReply* reply = nam.get(req);
-      QEventLoop loop;
-      QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-      loop.exec();
+      waitForReply(reply, 5000);
       const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
       reply->deleteLater();
       if (status == 200) {
@@ -1175,9 +1179,7 @@ Item {
       req.setRawHeader("Authorization", "Bearer " + authToken.toUtf8());
       QNetworkReply* reply =
           externalNam.post(req, QByteArray(R"({"name":"External Client Board"})"));
-      QEventLoop loop;
-      QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-      loop.exec();
+      QVERIFY(waitForReply(reply, 10000));
       QCOMPARE(reply->error(), QNetworkReply::NoError);
       reply->deleteLater();
     }
