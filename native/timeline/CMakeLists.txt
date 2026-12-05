@@ -452,6 +452,11 @@ set_target_properties(nodetool-timeline PROPERTIES MACOSX_BUNDLE ${NT_MACOS_BUND
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION} MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
 include(../account/cmake/MacCodeSign.cmake)
 nodetool_macos_dev_sign(nodetool-timeline "ai.nodetool.timeline")
+# nodetool-daemon and its modules beside the app, where its client looks for
+# them (docs/plans/native-apps/daemon.md 6.2). The package scripts copy both into the bundle.
+if(COMMAND nodetool_app_host_ship_daemon)
+    nodetool_app_host_ship_daemon(nodetool-timeline)
+endif()
 target_compile_options(nodetool-timeline PRIVATE ${NT_WARNINGS})
 target_link_libraries(nodetool-timeline PRIVATE
     ${NT_APP_PLATFORM_LIBS} timeline_core timeline_decode Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)

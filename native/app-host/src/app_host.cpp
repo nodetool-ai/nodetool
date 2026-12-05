@@ -8,6 +8,10 @@
 #include <nodetool/rows/server.h>
 #include <nodetool/session/transport.h>
 
+#if defined(NODETOOL_APP_HOST_DAEMON)
+#include <nodetool/daemon/client.h>
+#endif
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -516,6 +520,18 @@ std::shared_ptr<nodetool::Secrets> AppHost::secrets() const noexcept {
     return m_secrets;
 }
 
+std::shared_ptr<nodetool::daemon::Client> AppHost::daemonClient() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_daemon;
+}
+
+LocalOwner resolveLocalOwner(LocalOwner owner) {
+    if (owner != LocalOwner::Auto) { return owner; }
+    // S6 of daemon.md makes the daemon the default for an unset variable.
+    return qEnvironmentVariable("NODETOOL_DAEMON") == QStringLiteral("1") ? LocalOwner::Daemon
+                                                                           : LocalOwner::InProcess;
+}
+
 bool AppHost::holdsWriterLock() const noexcept {
     if (m_mode != HostMode::Local) { return false; }
     std::scoped_lock lock(m_shutdownMutex);
@@ -527,6 +543,41 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
     const fs::path lockDir =
         !options.database.empty() ? options.database.parent_path() : options.dataDir;
 
+    std::shared_ptr<AppHost> host;
+    if (resolveLocalOwner(options.owner) == LocalOwner::Daemon) {
+#if defined(NODETOOL_APP_HOST_DAEMON)
+        if (options.database.empty() && options.dataDir.empty()) {
+            return nodetool::Error{nodetool::Errc::Invalid, "A local host needs a data folder or a database", "dataDir"};
+        }
+        nodetool::daemon::ConnectOptions connect;
+        connect.database = !options.database.empty() ? options.database : options.dataDir / "nodetool.sqlite3";
+        connect.userId = userId;
+        connect.appName = options.appName.empty() ? std::string("nodetool") : options.appName;
+        connect.instanceId = options.instanceId;
+        connect.want = {"documents.core.v1", "rows.read.v1", "changes.v1"};
+        auto connected = nodetool::daemon::Client::connect(std::move(connect));
+        if (!connected) {
+            auto err = connected.error();
+            // Another app holds writer.lock (D2). The other Busy case names a database.
+            if (err.code == nodetool::Errc::Busy && err.subject == "writer_locked") {
+                err.message = formatWriterLockError(err, lockDir).toStdString();
+            }
+            return err;
+        }
+        host = std::make_shared<AppHost>(PrivateTag{}, HostMode::Local);
+        host->m_usesDaemon = true;
+        host->m_daemon = std::move(connected).value();
+        host->m_databasePath = host->m_daemon->database();
+        host->m_dataDir = lockDir.empty() ? host->m_databasePath.parent_path() : lockDir;
+        host->m_userId = QString::fromStdString(userId);
+        host->m_documents = nodetool::daemon::openDocuments(host->m_daemon, allDocumentGrants(userId));
+        host->m_rows = nodetool::daemon::openRows(host->m_daemon, allRowGrants(userId));
+#else
+        return nodetool::Error{nodetool::Errc::Unsupported, "This build has no NodeTool daemon client", "NODETOOL_DAEMON"};
+#endif
+    }
+
+    if (!host) {
     if (options.writeModuleDir.empty() && options.writeBytecode.empty()) {
         options.writeModuleDir = discoverModuleDir("documents.bin", "documents.manifest.json");
     }
@@ -560,7 +611,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         return err;
     }
 
-    auto host = std::make_shared<AppHost>(PrivateTag{}, HostMode::Local);
+    host = std::make_shared<AppHost>(PrivateTag{}, HostMode::Local);
     host->m_datastore = std::move(openedStore).value();
     host->m_databasePath = host->m_datastore->databasePath();
     host->m_dataDir = lockDir.empty() ? host->m_databasePath.parent_path() : lockDir;
@@ -598,6 +649,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         return openedRows.error();
     }
     host->m_rows = std::shared_ptr<nodetool::rows::Rows>(std::move(openedRows).value());
+    }  // in-process foundation
 
     nodetool::MediaGrants mediaGrants;
     mediaGrants.ownerId = userId;
@@ -877,7 +929,13 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
     }
     host->m_media = shareMediaStore(std::move(openedMedia).value());
 
-    if (host->m_datastore->hasWriteProcedure("settings.list")) {
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    if (host->m_daemon && host->m_daemon->supports("settings.v1")) {
+        // The pass-through of daemon.md 7.3: the daemon runs the settings procedures.
+        host->m_settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::module(host->m_daemon->moduleCall()));
+    } else
+#endif
+    if (host->m_datastore && host->m_datastore->hasWriteProcedure("settings.list")) {
         host->m_settings = std::shared_ptr<nodetool::Settings>(
             nodetool::settings::module(host->m_datastore->writeCaller()));
     } else {
@@ -885,6 +943,8 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
         host->m_settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::memory(std::move(store)));
     }
 
+    // Secrets stay on the app's keychain in daemon mode until S3 of daemon.md
+    // ships secrets.v1 and daemon::openSecrets.
     auto secretNames = options.knownSecretNames.empty() ? defaultKnownSecretNames() : std::move(options.knownSecretNames);
     if (options.secretItems) {
         host->m_secrets = std::shared_ptr<nodetool::Secrets>(
@@ -1014,6 +1074,7 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
     std::shared_ptr<nodetool::rows::Rows> rowsHandle;
     std::shared_ptr<nodetool::documents::Documents> documentsHandle;
     std::shared_ptr<nodetool::datastore::Datastore> datastoreHandle;
+    std::shared_ptr<nodetool::daemon::Client> daemonHandle;
     nodetool::datastore::WriterLock fallbackLock;
     std::shared_ptr<nodetool::session::ServerSession> sessionHandle;
     bool ownsSession = false;
@@ -1029,6 +1090,7 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
         rowsHandle = std::move(m_rows);
         documentsHandle = std::move(m_documents);
         datastoreHandle = std::move(m_datastore);
+        daemonHandle = std::move(m_daemon);
         fallbackLock = std::move(m_fallbackWriterLock);
         sessionHandle = std::move(m_session);
         ownsSession = m_ownsSessionShutdown;
@@ -1052,6 +1114,13 @@ nodetool::ShutdownStatus AppHost::shutdown(std::chrono::steady_clock::time_point
         status = worstStatus(status, datastoreHandle->shutdown(deadline));
         datastoreHandle.reset();
     }
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    if (daemonHandle) {
+        // Closes the connection, which is this app's lease on the daemon (D8).
+        status = worstStatus(status, daemonHandle->shutdown(deadline));
+        daemonHandle.reset();
+    }
+#endif
     fallbackLock.release();
     if (sessionHandle) {
         if (ownsSession) {

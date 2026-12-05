@@ -608,8 +608,11 @@ describe("Flat native domain modules", () => {
     expect(modelNames).toEqual(expect.arrayContaining(["datastore", "rows", "documents", "chat", "timeline"]));
   });
 
-  it("selects daemon for its own files, its dependencies and its generator inputs, and nothing downstream", () => {
-    expect(affected(["native/daemon/server/daemon.cpp"])).toEqual(["daemon"]);
+  it("selects daemon for its own files, its dependencies and its generator inputs, and the hosts that ship it", () => {
+    const users = affected(["native/daemon/server/daemon.cpp"]);
+    for (const project of ["daemon", "app-host", "timeline", "document-editor"]) {
+      expect(users, project).toContain(project);
+    }
     for (const file of [
       "native/datastore/src/datastore.cpp",
       "native/documents/src/local.cpp",

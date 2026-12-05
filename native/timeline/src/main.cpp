@@ -714,7 +714,17 @@ int main(int argc, char** argv) {
     // main's stack keeps the default provider loaded for the process lifetime.
     const QCryptographicHash openSslDefaultProviderPin(QCryptographicHash::Sha256);
     Q_UNUSED(openSslDefaultProviderPin);
-    nt::app::registerCliMode({"--save", nt::server::saveCli});
+    // Filled by takeLocalDatastoreArgs below. argv can point into it, so it stays in place.
+    nt::app::LocalDatastoreConfig localDatastoreConfig;
+    // A local `--save` opens its host through the startup factory, as the window does.
+    nt::app::registerCliMode({"--save", [&localDatastoreConfig](int argc, char** argv) {
+        return nt::server::saveCli(argc, argv, [&localDatastoreConfig]() -> nt::server::LocalSaveHost {
+            const auto opened = nt::app::openLocalDatastoreHost(localDatastoreConfig);
+            if (opened.host) { return {.host = opened.host, .error = {}, .code = {}, .retargeted = false}; }
+            return {.host = {}, .error = opened.error, .code = nt::app::localOpenErrorCode(opened.failure),
+                    .retargeted = nt::app::continueOnOwningServer(localDatastoreConfig, opened)};
+        });
+    }});
     nt::app::registerCliMode({"--dump-plan", dumpPlan});
     nt::app::registerCliMode({"--probe-media", probeMediaReport});
     nt::app::registerCliMode({"--render-audio", nt::audio::renderAudioCli});
@@ -724,10 +734,11 @@ int main(int argc, char** argv) {
     if (const auto rc = nt::app::dispatchCliMode(argc, argv, nt::app::CliStage::BeforeServerArgs)) {
         return *rc;
     }
+    // Before takeServerArgs: with no server on the command line, `--timeline ID`
+    // names a timeline of the local database (src/app/startup/LocalDatastoreStartup.h).
+    if (const int rc = nt::app::takeLocalDatastoreArgs(argc, argv, localDatastoreConfig)) return rc;
     // --server URL --timeline ID replaces the fixture argument (src/server/ServerSource.h).
     if (const int rc = nt::server::takeServerArgs(argc, argv)) return rc;
-    nt::app::LocalDatastoreConfig localDatastoreConfig;
-    if (const int rc = nt::app::takeLocalDatastoreArgs(argc, argv, localDatastoreConfig)) return rc;
     if (nt::server::listTimelinesRequested()) {
         QCoreApplication app(argc, argv);
         return nt::server::listTimelinesMain();
@@ -789,12 +800,16 @@ int main(int argc, char** argv) {
     if (localDatastoreConfig.enabled) {
         // Local datastore mode runs directly on nodetool_datastore without BundledServer.
         const auto openedLocal = nt::app::openLocalDatastoreHost(localDatastoreConfig);
-        if (!openedLocal.host) {
-            std::fprintf(stderr, "error: %s\n", qPrintable(openedLocal.error));
+        if (openedLocal.host) {
+            activeHost = openedLocal.host;
+            nt::server::setActiveTimelineHost(activeHost);
+        } else if (!nt::app::continueOnOwningServer(localDatastoreConfig, openedLocal)) {
+            // A NodeTool server that owns the folder serves the timeline (D2),
+            // pinned to the lock holder's instance. Every other failure ends the start.
+            std::fprintf(stderr, "error: %s: %s\n", qPrintable(nt::app::localOpenErrorCode(openedLocal.failure)),
+                         qPrintable(openedLocal.error));
             return 1;
         }
-        activeHost = openedLocal.host;
-        nt::server::setActiveTimelineHost(activeHost);
     } else {
         // A window opened from one that runs the bundled server keeps that server running.
         nt::server::joinBundledServer();
@@ -1274,6 +1289,11 @@ int main(int argc, char** argv) {
     session.setWindow(&view);
     view.setInitialProperties({{QStringLiteral("timeline"), QVariant::fromValue(&model)},
                                {QStringLiteral("clock"), QVariant::fromValue(&clock)}});
+    // Local mode has no server: the Host provider guest runs each chat turn and
+    // the host's database stores the threads. Declared before its session.
+    const auto localChat = activeHost && activeHost->isLocal() ? nt::chat::openLocalChatBackend(*activeHost->appHost())
+                                                                : nullptr;
+    bool chatIsLocal = false;
     nt::chat::ChatSession chatSession;
     nt::chat::TimelineChatHost chatHost(model, clock);
     AssistantSession assistantTools;
@@ -1289,11 +1309,6 @@ int main(int argc, char** argv) {
         const auto state = chatHost.context();
         const auto id = state.value("timeline_id").toString();
         return {{"workflow_id", id},
-    // Local mode has no server: the Host provider guest runs each chat turn and
-    // the host's database stores the threads. Declared before its session.
-    const auto localChat = activeHost && activeHost->isLocal() ? nt::chat::openLocalChatBackend(*activeHost->appHost())
-                                                                : nullptr;
-    bool chatIsLocal = false;
                 {"ui_context", QVariantMap{{"source", "timeline_assistant"},
                                              {"focused", QVariantMap{{"type", "timeline"}, {"id", id}}},
                                              {"selection", QVariantMap{{"clip_ids", state.value("selected_clip_ids")}}}}}};
@@ -1359,12 +1374,16 @@ int main(int argc, char** argv) {
             }
         }
         if (server.isEmpty()) {
+            if (localChat && chatIsLocal) return;
             chatSession.disconnectFromServer();
             connectedChatServer = QUrl{};
             connectedChatToken.clear();
+            chatIsLocal = localChat != nullptr;
+            if (localChat) chatSession.connectToBackend(localChat.get());
             return;
         }
         if (connectedChatServer == server && connectedChatToken == token) return;
+        if (std::exchange(chatIsLocal, false)) chatSession.connectToBackend(nullptr);
         chatSession.connectToServer(server, token);
         connectedChatServer = server;
         connectedChatToken = token;
@@ -1374,16 +1393,12 @@ int main(int argc, char** argv) {
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatSession"), &chatSession);
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatHost"), &chatHost);
     view.rootContext()->setContextProperty(QStringLiteral("nativeAssistantTools"), &assistantTools);
-            if (localChat && chatIsLocal) return;
     view.rootContext()->setContextProperty(QStringLiteral("nativeChatInitiallyOpen"), parser.isSet(chatOpt));
     view.rootContext()->setContextProperty(QStringLiteral("nativeSession"), &session);
     view.rootContext()->setContextProperty(QStringLiteral("autosave"), session.autosave());
-            chatIsLocal = localChat != nullptr;
-            if (localChat) chatSession.connectToBackend(localChat.get());
     QObject::connect(&session, &nt::server::TimelineSession::autosaveChanged, &view, [&view, &session] {
         view.rootContext()->setContextProperty(QStringLiteral("autosave"), session.autosave());
     });
-        if (std::exchange(chatIsLocal, false)) chatSession.connectToBackend(nullptr);
     view.rootContext()->setContextProperty(QStringLiteral("nativeAccountServers"), accountServers.get());
     view.rootContext()->setContextProperty(QStringLiteral("nativeCloudDocument"),
                                            cloudSaver ? cloudSaver->document() : nullptr);
