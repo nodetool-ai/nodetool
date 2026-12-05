@@ -12,6 +12,7 @@ import {
 import type { StylePresetEntity } from "../../../../serverState/useStylePresets";
 
 let game: Record<string, unknown> | null = null;
+let heldArt: ReadonlySet<string> | undefined;
 const setGameQuietly = jest.fn();
 jest.mock("../../../../hooks/game/useGameSetup", () => ({
   useGameSetupStage: () => "look",
@@ -36,6 +37,7 @@ jest.mock("../../../../hooks/game/useDesignGame", () => ({
 }));
 jest.mock("../../../../hooks/game/useBuildGame", () => ({
   ...jest.requireActual("../../../../hooks/game/useBuildGame"),
+  useGameHeldArt: () => heldArt,
   useBuildGame: () => ({
     buildGame: jest.fn(),
     cancelBuild: jest.fn(),
@@ -100,6 +102,7 @@ const drawnSources = (): Record<string, string> => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  heldArt = undefined;
   game = {
     stage: "look",
     brief: "A squirrel saves the last acorn",
@@ -155,6 +158,21 @@ describe("useGameSetupFlow look step", () => {
       style_entity_id: "style-1",
       drawn_slots: drawn
     };
+    const { result } = renderFlow();
+    expect(lookStep(result).primaryDetail).toContain(
+      "Draws 1 image for what changed, about $0.01, keeps the rest"
+    );
+  });
+
+  // Art unbound in the editor is drawn again by the build, so it is priced.
+  it("prices a rebuild for art the game no longer holds", () => {
+    game = {
+      ...game,
+      game_id: "g1",
+      style_entity_id: "style-1",
+      drawn_slots: drawnSources()
+    };
+    heldArt = new Set(images.slice(1).map((slot) => slot.id));
     const { result } = renderFlow();
     expect(lookStep(result).primaryDetail).toContain(
       "Draws 1 image for what changed, about $0.01, keeps the rest"

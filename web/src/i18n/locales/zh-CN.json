@@ -22166,6 +22166,60 @@
       "notSaved": "无法保存该风格。",
       "notMade": "无法创建该风格。",
       "fileUnreadable": "无法读取 {{name}}。"
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "请先撰写简介，再进行导演。",
+        "pickModel": "请先选择模型，再进行导演。",
+        "inProgress": "导演正在编写此故事板。请等待完成，或取消。"
+      },
+      "script": {
+        "writeCanceled": "写作已取消。",
+        "notOpen": "此脚本未打开。",
+        "briefFirst": "请先撰写简介，再编写脚本。",
+        "pickModel": "请先选择模型，再编写脚本。",
+        "alreadyWriting": "此脚本正在编写中。",
+        "beingVoiced": "此脚本正在配音。请在配音完成后再重新编写。"
+      },
+      "plan": {
+        "setAside": "编写计划期间简介、类别或步骤发生了变化。请重新规划步骤。",
+        "describeFirst": "请先描述任务，再进行规划。",
+        "canceled": "规划已取消。",
+        "noPlan": "规划模型没有返回计划。请重试，或手动编辑步骤。",
+        "connectProvider": "请连接提供商以进行规划，或从示例开始。"
+      },
+      "beats": {
+        "describeFirst": "请先写明视频内容，再规划节拍。",
+        "inputsChanged": "规划节拍期间视频设置发生了变化。请重新规划节拍。",
+        "inProgress": "节拍正在规划中。请等待该计划，或取消。",
+        "canceled": "计划在写出之前已被取消。",
+        "chooseFormat": "请先选择格式，再规划节拍。"
+      },
+      "refine": {
+        "describeFirst": "请先描述图像，再优化简介。",
+        "noBrief": "模型没有返回简介。请重试。"
+      },
+      "build": {
+        "noOutput": "测试运行已完成，但没有产生输出。",
+        "runFailed": "测试运行失败。",
+        "canceled": "构建已取消。",
+        "noNodeError": "没有节点报告错误。",
+        "noJobId": "测试运行没有返回作业 ID。"
+      },
+      "upload": {
+        "notImage": "无法将该文件读取为图像。",
+        "noLayer": "此文档没有可放置图像的图层。"
+      },
+      "generate": {
+        "planFirst": "请先规划节拍，再生成视频。",
+        "mismatch": "已准备的视频与已审核的计划不再一致。请在提交前重新准备。",
+        "notSaved": "无法保存已准备的视频。未提交任何生成请求。",
+        "sourceMissing": "节拍 {{beat}} 的导入素材已不在时间线上。"
+      },
+      "imports": {
+        "noCues": "此字幕文件中没有任何字幕条目。",
+        "csvMissingColumns": "此 CSV 缺少以下列：{{columns}}。请添加后重新导入。"
+      }
     }
   }
 }

@@ -22834,6 +22834,60 @@
       "notSaved": "Nie udało się zapisać stylu.",
       "notMade": "Nie udało się utworzyć stylu.",
       "fileUnreadable": "Nie udało się odczytać pliku {{name}}."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Napisz brief przed reżyserowaniem.",
+        "pickModel": "Wybierz model przed reżyserowaniem.",
+        "inProgress": "Reżyser już pisze ten storyboard. Poczekaj, aż skończy, albo anuluj."
+      },
+      "script": {
+        "writeCanceled": "Pisanie zostało anulowane.",
+        "notOpen": "Ten skrypt nie jest otwarty.",
+        "briefFirst": "Napisz brief przed napisaniem skryptu.",
+        "pickModel": "Wybierz model przed napisaniem skryptu.",
+        "alreadyWriting": "Ten skrypt jest już pisany.",
+        "beingVoiced": "Ten skrypt jest właśnie udźwiękawiany. Napisz go ponownie po zakończeniu."
+      },
+      "plan": {
+        "setAside": "Brief, kategoria lub krok zmieniły się podczas pisania planu. Zaplanuj kroki ponownie.",
+        "describeFirst": "Opisz zadanie przed planowaniem.",
+        "canceled": "Planowanie zostało anulowane.",
+        "noPlan": "Planista nie zwrócił planu. Spróbuj ponownie albo edytuj kroki ręcznie.",
+        "connectProvider": "Połącz dostawcę, aby to zaplanować, albo zacznij od jednego z przykładów."
+      },
+      "beats": {
+        "describeFirst": "Napisz, o czym jest wideo, zanim zaplanujesz beaty.",
+        "inputsChanged": "Konfiguracja wideo zmieniła się podczas planowania beatów. Zaplanuj beaty ponownie.",
+        "inProgress": "Beaty są już planowane. Poczekaj na ten plan albo go anuluj.",
+        "canceled": "Plan został anulowany, zanim został napisany.",
+        "chooseFormat": "Wybierz format, zanim zaplanujesz beaty."
+      },
+      "refine": {
+        "describeFirst": "Opisz obraz, zanim dopracujesz brief.",
+        "noBrief": "Model nie zwrócił briefu. Spróbuj ponownie."
+      },
+      "build": {
+        "noOutput": "Uruchomienie testowe zakończyło się bez wyniku.",
+        "runFailed": "Uruchomienie testowe nie powiodło się.",
+        "canceled": "Budowa została anulowana.",
+        "noNodeError": "Żaden węzeł nie zgłosił błędu.",
+        "noJobId": "Uruchomienie testowe nie zwróciło identyfikatora zadania."
+      },
+      "upload": {
+        "notImage": "Nie udało się odczytać tego pliku jako obrazu.",
+        "noLayer": "Ten dokument nie ma warstwy, na której można umieścić obraz."
+      },
+      "generate": {
+        "planFirst": "Zaplanuj beaty przed wygenerowaniem wideo.",
+        "mismatch": "Przygotowane wideo nie odpowiada już sprawdzonemu planowi. Przygotuj je ponownie przed wysłaniem.",
+        "notSaved": "Nie udało się zapisać przygotowanego wideo. Nie wysłano żadnych żądań generowania.",
+        "sourceMissing": "Zaimportowanego źródła dla beatu {{beat}} nie ma już na osi czasu."
+      },
+      "imports": {
+        "noCues": "Ten plik napisów nie zawiera żadnych wpisów.",
+        "csvMissingColumns": "W tym pliku CSV brakuje kolumn: {{columns}}. Dodaj je i zaimportuj ponownie."
+      }
     }
   }
 }

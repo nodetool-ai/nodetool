@@ -22166,6 +22166,60 @@
       "notSaved": "Tyyliä ei voitu tallentaa.",
       "notMade": "Tyyliä ei voitu luoda.",
       "fileUnreadable": "Tiedostoa {{name}} ei voitu lukea."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Kirjoita kuvaus ennen ohjausta.",
+        "pickModel": "Valitse malli ennen ohjausta.",
+        "inProgress": "Ohjaaja kirjoittaa jo tätä kuvakäsikirjoitusta. Odota sen valmistumista tai peru se."
+      },
+      "script": {
+        "writeCanceled": "Kirjoitus peruttiin.",
+        "notOpen": "Tämä käsikirjoitus ei ole auki.",
+        "briefFirst": "Kirjoita kuvaus ennen käsikirjoituksen kirjoittamista.",
+        "pickModel": "Valitse malli ennen käsikirjoituksen kirjoittamista.",
+        "alreadyWriting": "Tätä käsikirjoitusta kirjoitetaan jo.",
+        "beingVoiced": "Tätä käsikirjoitusta äänitetään. Kirjoita se uudelleen, kun äänitys on valmis."
+      },
+      "plan": {
+        "setAside": "Kuvaus, luokka tai vaihe muuttui, kun suunnitelmaa kirjoitettiin. Suunnittele vaiheet uudelleen.",
+        "describeFirst": "Kuvaile tehtävä ennen suunnittelua.",
+        "canceled": "Suunnittelu peruttiin.",
+        "noPlan": "Suunnittelija ei palauttanut suunnitelmaa. Yritä uudelleen tai muokkaa vaiheita käsin.",
+        "connectProvider": "Yhdistä palveluntarjoaja suunnittelua varten tai aloita jostakin esimerkistä."
+      },
+      "beats": {
+        "describeFirst": "Kirjoita, mistä video kertoo, ennen kuin suunnittelet biitit.",
+        "inputsChanged": "Videon määritys muuttui, kun biittejä suunniteltiin. Suunnittele biitit uudelleen.",
+        "inProgress": "Biittejä suunnitellaan jo. Odota suunnitelmaa tai peru se.",
+        "canceled": "Suunnitelma peruttiin ennen kuin se kirjoitettiin.",
+        "chooseFormat": "Valitse muoto ennen biittien suunnittelua."
+      },
+      "refine": {
+        "describeFirst": "Kuvaile kuva ennen kuvauksen tarkentamista.",
+        "noBrief": "Malli ei palauttanut kuvausta. Yritä uudelleen."
+      },
+      "build": {
+        "noOutput": "Testiajo valmistui tuottamatta tulosta.",
+        "runFailed": "Testiajo epäonnistui.",
+        "canceled": "Rakennus peruttiin.",
+        "noNodeError": "Mikään solmu ei ilmoittanut virhettä.",
+        "noJobId": "Testiajo ei palauttanut työn tunnusta."
+      },
+      "upload": {
+        "notImage": "Tiedostoa ei voitu lukea kuvana.",
+        "noLayer": "Tässä asiakirjassa ei ole tasoa, jolle kuvan voisi sijoittaa."
+      },
+      "generate": {
+        "planFirst": "Suunnittele biitit ennen videon luomista.",
+        "mismatch": "Valmisteltu video ei enää vastaa tarkistettua suunnitelmaa. Valmistele se uudelleen ennen lähettämistä.",
+        "notSaved": "Valmisteltua videota ei voitu tallentaa. Luontipyyntöjä ei lähetetty.",
+        "sourceMissing": "Biitin {{beat}} tuotu lähde ei ole enää aikajanalla."
+      },
+      "imports": {
+        "noCues": "Tässä tekstitystiedostossa ei ole repliikkejä.",
+        "csvMissingColumns": "Tästä CSV-tiedostosta puuttuvat nämä sarakkeet: {{columns}}. Lisää ne ja tuo uudelleen."
+      }
     }
   }
 }

@@ -22166,6 +22166,60 @@
       "notSaved": "Kunne ikke lagre stilen.",
       "notMade": "Kunne ikke lage stilen.",
       "fileUnreadable": "Kunne ikke lese {{name}}."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Skriv en brief før du regisserer.",
+        "pickModel": "Velg en modell før du regisserer.",
+        "inProgress": "Regissøren skriver allerede dette storyboardet. Vent til den er ferdig, eller avbryt."
+      },
+      "script": {
+        "writeCanceled": "Skrivingen ble avbrutt.",
+        "notOpen": "Dette manuset er ikke åpent.",
+        "briefFirst": "Skriv en brief før manuset skrives.",
+        "pickModel": "Velg en modell før manuset skrives.",
+        "alreadyWriting": "Dette manuset skrives allerede.",
+        "beingVoiced": "Dette manuset blir stemmelagt. Skriv det på nytt når stemmeleggingen er ferdig."
+      },
+      "plan": {
+        "setAside": "Briefen, kategorien eller trinnet ble endret mens planen ble skrevet. Planlegg trinnene på nytt.",
+        "describeFirst": "Beskriv oppgaven før du planlegger.",
+        "canceled": "Planleggingen ble avbrutt.",
+        "noPlan": "Planleggeren returnerte ingen plan. Prøv igjen, eller rediger trinnene for hånd.",
+        "connectProvider": "Koble til en leverandør for å planlegge dette, eller start med et av eksemplene."
+      },
+      "beats": {
+        "describeFirst": "Skriv hva videoen handler om før du planlegger beatsene.",
+        "inputsChanged": "Videooppsettet ble endret mens beatsene ble planlagt. Planlegg beatsene på nytt.",
+        "inProgress": "Beatsene planlegges allerede. Vent på den planen, eller avbryt den.",
+        "canceled": "Planen ble avbrutt før den ble skrevet.",
+        "chooseFormat": "Velg et format før du planlegger beatsene."
+      },
+      "refine": {
+        "describeFirst": "Beskriv bildet før du finpusser briefen.",
+        "noBrief": "Modellen returnerte ingen brief. Prøv igjen."
+      },
+      "build": {
+        "noOutput": "Testkjøringen ble fullført uten å gi noe resultat.",
+        "runFailed": "Testkjøringen mislyktes.",
+        "canceled": "Byggingen ble avbrutt.",
+        "noNodeError": "Ingen node rapporterte en feil.",
+        "noJobId": "Testkjøringen returnerte ingen jobb-ID."
+      },
+      "upload": {
+        "notImage": "Filen kunne ikke leses som et bilde.",
+        "noLayer": "Dette dokumentet har ikke noe lag å plassere bildet på."
+      },
+      "generate": {
+        "planFirst": "Planlegg beatsene før du genererer videoen.",
+        "mismatch": "Den forberedte videoen samsvarer ikke lenger med den gjennomgåtte planen. Forbered den på nytt før du sender.",
+        "notSaved": "Kunne ikke lagre den forberedte videoen. Ingen genereringsforespørsler ble sendt.",
+        "sourceMissing": "Den importerte kilden for beat {{beat}} er ikke lenger på tidslinjen."
+      },
+      "imports": {
+        "noCues": "Denne undertekstfilen inneholder ingen replikker.",
+        "csvMissingColumns": "Denne CSV-filen mangler disse kolonnene: {{columns}}. Legg dem til og importer på nytt."
+      }
     }
   }
 }

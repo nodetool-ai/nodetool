@@ -22500,6 +22500,60 @@
       "notSaved": "Impossibile salvare lo stile.",
       "notMade": "Impossibile creare lo stile.",
       "fileUnreadable": "Impossibile leggere {{name}}."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Scrivi un brief prima di dirigere.",
+        "pickModel": "Scegli un modello prima di dirigere.",
+        "inProgress": "Il Regista sta già scrivendo questo storyboard. Attendi che finisca o annullalo."
+      },
+      "script": {
+        "writeCanceled": "La scrittura è stata annullata.",
+        "notOpen": "Questo script non è aperto.",
+        "briefFirst": "Scrivi un brief prima di scrivere lo script.",
+        "pickModel": "Scegli un modello prima di scrivere lo script.",
+        "alreadyWriting": "Questo script è già in fase di scrittura.",
+        "beingVoiced": "Questo script è in fase di doppiaggio. Riscrivilo al termine del doppiaggio."
+      },
+      "plan": {
+        "setAside": "Il brief, la categoria o il passaggio è cambiato mentre veniva scritto il piano. Pianifica di nuovo i passaggi.",
+        "describeFirst": "Descrivi l'attività prima di pianificare.",
+        "canceled": "La pianificazione è stata annullata.",
+        "noPlan": "Il pianificatore non ha restituito un piano. Riprova o modifica i passaggi a mano.",
+        "connectProvider": "Collega un provider per pianificarlo o parti da uno degli esempi."
+      },
+      "beats": {
+        "describeFirst": "Scrivi di cosa tratta il video prima di pianificare i beat.",
+        "inputsChanged": "La configurazione del video è cambiata durante la pianificazione dei beat. Pianificali di nuovo.",
+        "inProgress": "I beat sono già in fase di pianificazione. Attendi quel piano o annullalo.",
+        "canceled": "Il piano è stato annullato prima di essere scritto.",
+        "chooseFormat": "Scegli un formato prima di pianificare i beat."
+      },
+      "refine": {
+        "describeFirst": "Descrivi l'immagine prima di rifinire il brief.",
+        "noBrief": "Il modello non ha restituito un brief. Riprova."
+      },
+      "build": {
+        "noOutput": "L'esecuzione di prova è terminata senza produrre output.",
+        "runFailed": "L'esecuzione di prova non è riuscita.",
+        "canceled": "La build è stata annullata.",
+        "noNodeError": "Nessun nodo ha segnalato un errore.",
+        "noJobId": "L'esecuzione di prova non ha restituito un ID di job."
+      },
+      "upload": {
+        "notImage": "Impossibile leggere il file come immagine.",
+        "noLayer": "Questo documento non ha un livello su cui posizionare l'immagine."
+      },
+      "generate": {
+        "planFirst": "Pianifica i beat prima di generare il video.",
+        "mismatch": "Il video preparato non corrisponde più al piano rivisto. Preparalo di nuovo prima di inviarlo.",
+        "notSaved": "Impossibile salvare il video preparato. Non è stata inviata alcuna richiesta di generazione.",
+        "sourceMissing": "La sorgente importata del beat {{beat}} non è più sulla timeline."
+      },
+      "imports": {
+        "noCues": "Questo file di sottotitoli non contiene alcuna battuta.",
+        "csvMissingColumns": "In questo CSV mancano queste colonne: {{columns}}. Aggiungile e importa di nuovo."
+      }
     }
   }
 }

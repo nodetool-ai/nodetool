@@ -41,6 +41,7 @@ import {
   gameImageSlots,
   gameSlotsToDraw,
   useBuildGame,
+  useGameHeldArt,
   type BuildGameResult
 } from "../../../hooks/game/useBuildGame";
 import { priceRenderStep } from "../../../hooks/storyboard/shotCostPricing";
@@ -196,12 +197,29 @@ export const useGameSetupFlow = ({
   // is priced for the pieces it draws, not for the whole set.
   const rebuilding = Boolean(game?.game_id);
   const drawnSlots = game?.drawn_slots;
+  const heldSlots = useGameHeldArt(game?.game_id, stage === "look");
   const drawCount = useMemo(
     () =>
       rebuilding && design && imageModel
-        ? gameSlotsToDraw(slots, design, style, imageModel, drawnSlots).length
+        ? gameSlotsToDraw(
+            slots,
+            design,
+            style,
+            imageModel,
+            drawnSlots,
+            heldSlots
+          ).length
         : imageSlots.length,
-    [design, drawnSlots, imageModel, imageSlots, rebuilding, slots, style]
+    [
+      design,
+      drawnSlots,
+      heldSlots,
+      imageModel,
+      imageSlots,
+      rebuilding,
+      slots,
+      style
+    ]
   );
   const estimate = useMemo(() => {
     if (!imageModel || drawCount === 0) {

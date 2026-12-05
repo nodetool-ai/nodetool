@@ -22500,6 +22500,60 @@
       "notSaved": "No se pudo guardar el estilo.",
       "notMade": "No se pudo crear el estilo.",
       "fileUnreadable": "No se pudo leer {{name}}."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Escribe un brief antes de dirigir.",
+        "pickModel": "Elige un modelo antes de dirigir.",
+        "inProgress": "El Director ya está escribiendo este storyboard. Espera a que termine o cancélalo."
+      },
+      "script": {
+        "writeCanceled": "Se canceló la escritura.",
+        "notOpen": "Este guion no está abierto.",
+        "briefFirst": "Escribe un brief antes de escribir el guion.",
+        "pickModel": "Elige un modelo antes de escribir el guion.",
+        "alreadyWriting": "Este guion ya se está escribiendo.",
+        "beingVoiced": "Este guion se está locutando. Vuelve a escribirlo cuando termine la locución."
+      },
+      "plan": {
+        "setAside": "El brief, la categoría o el paso cambiaron mientras se escribía el plan. Planifica los pasos de nuevo.",
+        "describeFirst": "Describe la tarea antes de planificar.",
+        "canceled": "Se canceló la planificación.",
+        "noPlan": "El planificador no devolvió un plan. Inténtalo de nuevo o edita los pasos a mano.",
+        "connectProvider": "Conecta un proveedor para planificarlo o empieza con uno de los ejemplos."
+      },
+      "beats": {
+        "describeFirst": "Escribe de qué trata el vídeo antes de planificar los beats.",
+        "inputsChanged": "La configuración del vídeo cambió mientras se planificaban los beats. Planifícalos de nuevo.",
+        "inProgress": "Los beats ya se están planificando. Espera a ese plan o cancélalo.",
+        "canceled": "El plan se canceló antes de escribirse.",
+        "chooseFormat": "Elige un formato antes de planificar los beats."
+      },
+      "refine": {
+        "describeFirst": "Describe la imagen antes de refinar el brief.",
+        "noBrief": "El modelo no devolvió un brief. Inténtalo de nuevo."
+      },
+      "build": {
+        "noOutput": "La ejecución de prueba terminó sin producir ningún resultado.",
+        "runFailed": "La ejecución de prueba falló.",
+        "canceled": "Se canceló la creación.",
+        "noNodeError": "Ningún nodo informó de un error.",
+        "noJobId": "La ejecución de prueba no devolvió un id de trabajo."
+      },
+      "upload": {
+        "notImage": "Ese archivo no se pudo leer como imagen.",
+        "noLayer": "Este documento no tiene ninguna capa donde colocar la imagen."
+      },
+      "generate": {
+        "planFirst": "Planifica los beats antes de generar el vídeo.",
+        "mismatch": "El vídeo preparado ya no coincide con el plan revisado. Prepáralo de nuevo antes de enviarlo.",
+        "notSaved": "No se pudo guardar el vídeo preparado. No se envió ninguna solicitud de generación.",
+        "sourceMissing": "La fuente importada del beat {{beat}} ya no está en la línea de tiempo."
+      },
+      "imports": {
+        "noCues": "Este archivo de subtítulos no contiene ninguna entrada.",
+        "csvMissingColumns": "A este CSV le faltan estas columnas: {{columns}}. Añádelas e importa de nuevo."
+      }
     }
   }
 }

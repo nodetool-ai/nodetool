@@ -22166,6 +22166,60 @@
       "notSaved": "Der Stil konnte nicht gespeichert werden.",
       "notMade": "Der Stil konnte nicht erstellt werden.",
       "fileUnreadable": "{{name}} konnte nicht gelesen werden."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Schreibe ein Briefing, bevor du Regie führen lässt.",
+        "pickModel": "Wähle ein Modell, bevor du Regie führen lässt.",
+        "inProgress": "Der Director schreibt dieses Storyboard bereits. Warte, bis er fertig ist, oder brich ab."
+      },
+      "script": {
+        "writeCanceled": "Das Schreiben wurde abgebrochen.",
+        "notOpen": "Dieses Skript ist nicht geöffnet.",
+        "briefFirst": "Schreibe ein Briefing, bevor du das Skript schreiben lässt.",
+        "pickModel": "Wähle ein Modell, bevor du das Skript schreiben lässt.",
+        "alreadyWriting": "Dieses Skript wird bereits geschrieben.",
+        "beingVoiced": "Dieses Skript wird gerade vertont. Schreibe es erneut, sobald die Vertonung fertig ist."
+      },
+      "plan": {
+        "setAside": "Das Briefing, die Kategorie oder der Schritt hat sich geändert, während der Plan geschrieben wurde. Plane die Schritte erneut.",
+        "describeFirst": "Beschreibe die Aufgabe, bevor du planst.",
+        "canceled": "Die Planung wurde abgebrochen.",
+        "noPlan": "Der Planer hat keinen Plan geliefert. Versuche es erneut oder bearbeite die Schritte von Hand.",
+        "connectProvider": "Verbinde einen Anbieter, um dies zu planen, oder starte mit einem der Beispiele."
+      },
+      "beats": {
+        "describeFirst": "Schreibe, worum es im Video geht, bevor du die Beats planst.",
+        "inputsChanged": "Die Videoeinrichtung hat sich geändert, während die Beats geplant wurden. Plane die Beats erneut.",
+        "inProgress": "Die Beats werden bereits geplant. Warte auf diesen Plan oder brich ihn ab.",
+        "canceled": "Der Plan wurde abgebrochen, bevor er geschrieben war.",
+        "chooseFormat": "Wähle ein Format, bevor du die Beats planst."
+      },
+      "refine": {
+        "describeFirst": "Beschreibe das Bild, bevor du das Briefing verfeinerst.",
+        "noBrief": "Das Modell hat kein Briefing geliefert. Versuche es erneut."
+      },
+      "build": {
+        "noOutput": "Der Testlauf wurde abgeschlossen, ohne eine Ausgabe zu erzeugen.",
+        "runFailed": "Der Testlauf ist fehlgeschlagen.",
+        "canceled": "Der Build wurde abgebrochen.",
+        "noNodeError": "Kein Node hat einen Fehler gemeldet.",
+        "noJobId": "Der Testlauf hat keine Job-ID geliefert."
+      },
+      "upload": {
+        "notImage": "Diese Datei konnte nicht als Bild gelesen werden.",
+        "noLayer": "Dieses Dokument hat keine Ebene, auf der das Bild platziert werden kann."
+      },
+      "generate": {
+        "planFirst": "Plane die Beats, bevor du das Video generierst.",
+        "mismatch": "Das vorbereitete Video passt nicht mehr zum geprüften Plan. Bereite es vor dem Absenden erneut vor.",
+        "notSaved": "Das vorbereitete Video konnte nicht gespeichert werden. Es wurden keine Generierungsanfragen gesendet.",
+        "sourceMissing": "Die importierte Quelle für Beat {{beat}} ist nicht mehr auf der Timeline."
+      },
+      "imports": {
+        "noCues": "Diese Untertiteldatei enthält keine Einträge.",
+        "csvMissingColumns": "In dieser CSV fehlen diese Spalten: {{columns}}. Füge sie hinzu und importiere erneut."
+      }
     }
   }
 }

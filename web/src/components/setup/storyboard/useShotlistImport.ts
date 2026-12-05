@@ -19,6 +19,8 @@
 
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+
+import { refusalText } from "../refusalText";
 import type { Screenplay } from "@nodetool-ai/protocol";
 
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
@@ -85,7 +87,7 @@ export function useShotlistImport(boardId: string): ShotlistImportResult {
       try {
         const parsed = parseShotlistCsv(await file.text());
         if (!parsed.ok) {
-          setError(parsed.error);
+          setError(refusalText(parsed.error, t));
           return;
         }
         if (parsed.result.shots.length === 0) {

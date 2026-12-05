@@ -22166,6 +22166,60 @@
       "notSaved": "De stijl kon niet worden opgeslagen.",
       "notMade": "De stijl kon niet worden gemaakt.",
       "fileUnreadable": "{{name}} kon niet worden gelezen."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Schrijf een briefing voordat je regisseert.",
+        "pickModel": "Kies een model voordat je regisseert.",
+        "inProgress": "De Regisseur schrijft dit storyboard al. Wacht tot het klaar is of annuleer het."
+      },
+      "script": {
+        "writeCanceled": "Het schrijven is geannuleerd.",
+        "notOpen": "Dit script is niet geopend.",
+        "briefFirst": "Schrijf een briefing voordat je het script schrijft.",
+        "pickModel": "Kies een model voordat je het script schrijft.",
+        "alreadyWriting": "Dit script wordt al geschreven.",
+        "beingVoiced": "Dit script wordt ingesproken. Schrijf het opnieuw zodra het inspreken klaar is."
+      },
+      "plan": {
+        "setAside": "De briefing, de categorie of de stap is gewijzigd terwijl het plan werd geschreven. Plan de stappen opnieuw.",
+        "describeFirst": "Beschrijf de taak voordat je plant.",
+        "canceled": "Het plannen is geannuleerd.",
+        "noPlan": "De planner gaf geen plan terug. Probeer het opnieuw of bewerk de stappen handmatig.",
+        "connectProvider": "Verbind een provider om dit te plannen of begin met een van de voorbeelden."
+      },
+      "beats": {
+        "describeFirst": "Schrijf waar de video over gaat voordat je de beats plant.",
+        "inputsChanged": "De videoconfiguratie is gewijzigd terwijl de beats werden gepland. Plan de beats opnieuw.",
+        "inProgress": "De beats worden al gepland. Wacht op dat plan of annuleer het.",
+        "canceled": "Het plan is geannuleerd voordat het was geschreven.",
+        "chooseFormat": "Kies een formaat voordat je de beats plant."
+      },
+      "refine": {
+        "describeFirst": "Beschrijf de afbeelding voordat je de briefing verfijnt.",
+        "noBrief": "Het model gaf geen briefing terug. Probeer het opnieuw."
+      },
+      "build": {
+        "noOutput": "De testrun is voltooid zonder uitvoer.",
+        "runFailed": "De testrun is mislukt.",
+        "canceled": "De build is geannuleerd.",
+        "noNodeError": "Geen enkele node meldde een fout.",
+        "noJobId": "De testrun gaf geen job-id terug."
+      },
+      "upload": {
+        "notImage": "Dat bestand kon niet als afbeelding worden gelezen.",
+        "noLayer": "Dit document heeft geen laag om de afbeelding op te plaatsen."
+      },
+      "generate": {
+        "planFirst": "Plan de beats voordat je de video genereert.",
+        "mismatch": "De voorbereide video komt niet meer overeen met het gecontroleerde plan. Bereid hem opnieuw voor voordat je verzendt.",
+        "notSaved": "De voorbereide video kon niet worden opgeslagen. Er zijn geen generatieverzoeken verzonden.",
+        "sourceMissing": "De geïmporteerde bron voor beat {{beat}} staat niet meer op de tijdlijn."
+      },
+      "imports": {
+        "noCues": "Dit ondertitelbestand bevat geen regels.",
+        "csvMissingColumns": "In deze CSV ontbreken deze kolommen: {{columns}}. Voeg ze toe en importeer opnieuw."
+      }
     }
   }
 }

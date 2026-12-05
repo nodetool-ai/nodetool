@@ -429,6 +429,15 @@ describe("gameSlotsToDraw", () => {
     ).toEqual([changed.id]);
   });
 
+  it("draws a slot whose art the game no longer holds", () => {
+    const held = new Set(images.slice(1).map((slot) => slot.id));
+    expect(
+      gameSlotsToDraw(slots, design, style, model, drawn, held).map(
+        (slot) => slot.id
+      )
+    ).toEqual([images[0]!.id]);
+  });
+
   it("draws every image again under another style", () => {
     expect(
       gameSlotsToDraw(slots, design, { name: "Ink", descriptor: "ink" }, model, drawn)

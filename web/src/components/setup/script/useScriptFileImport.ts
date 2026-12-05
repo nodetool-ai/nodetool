@@ -18,6 +18,8 @@
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { refusalText } from "../refusalText";
+
 import { restFetch } from "../../../lib/rest-fetch";
 import { useScriptStore } from "../../../stores/script/ScriptStore";
 import { promptForMissingRuntimePackage } from "../../../stores/RuntimePackagePromptStore";
@@ -187,7 +189,7 @@ export function useScriptFileImport(scriptId: string): ScriptFileImportResult {
         if (current()) {
           setError(
             cause instanceof Error
-              ? cause.message
+              ? refusalText(cause.message, t)
               : t("flowShell.imports.subtitleUnreadable")
           );
         }

@@ -22166,6 +22166,60 @@
       "notSaved": "The style could not be saved.",
       "notMade": "The style could not be made.",
       "fileUnreadable": "{{name}} could not be read."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Write a brief before directing.",
+        "pickModel": "Pick a model before directing.",
+        "inProgress": "The Director is already writing this storyboard. Wait for it to finish, or cancel it."
+      },
+      "script": {
+        "writeCanceled": "The write was canceled.",
+        "notOpen": "This script is not open.",
+        "briefFirst": "Write a brief before writing the script.",
+        "pickModel": "Pick a model before writing the script.",
+        "alreadyWriting": "This script is already being written.",
+        "beingVoiced": "This script is being voiced. Write it again once voicing finishes."
+      },
+      "plan": {
+        "setAside": "The brief, category or step changed while the plan was being written. Plan the steps again.",
+        "describeFirst": "Describe the task before planning.",
+        "canceled": "Planning was canceled.",
+        "noPlan": "The planner did not return a plan. Try again, or edit the steps by hand.",
+        "connectProvider": "Connect a provider to plan this, or start from one of the examples."
+      },
+      "beats": {
+        "describeFirst": "Write what the video is before planning the beats.",
+        "inputsChanged": "The video setup changed while the beats were being planned. Plan the beats again.",
+        "inProgress": "The beats are already being planned. Wait for that plan, or cancel it.",
+        "canceled": "The plan was canceled before it was written.",
+        "chooseFormat": "Choose a format before planning the beats."
+      },
+      "refine": {
+        "describeFirst": "Describe the image before refining the brief.",
+        "noBrief": "The model did not return a brief. Try again."
+      },
+      "build": {
+        "noOutput": "The test run completed without producing output.",
+        "runFailed": "The test run failed.",
+        "canceled": "The build was canceled.",
+        "noNodeError": "No node reported an error.",
+        "noJobId": "The test run did not return a job id."
+      },
+      "upload": {
+        "notImage": "That file could not be read as an image.",
+        "noLayer": "This document has no layer to place the image on."
+      },
+      "generate": {
+        "planFirst": "Plan the beats before generating the video.",
+        "mismatch": "The prepared video no longer matches the reviewed plan. Prepare it again before submitting.",
+        "notSaved": "Could not save the prepared video. No generation requests were submitted.",
+        "sourceMissing": "The imported source for beat {{beat}} is no longer on the timeline."
+      },
+      "imports": {
+        "noCues": "This subtitle file holds no cues.",
+        "csvMissingColumns": "This CSV is missing these columns: {{columns}}. Add them and import again."
+      }
     }
   }
 }

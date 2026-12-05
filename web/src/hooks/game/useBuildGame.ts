@@ -35,7 +35,7 @@
  * host swaps), and a second click from a remounted step must not pay twice.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { bindAdventureArt, createAdventureGame } from "@nodetool-ai/game-runtime";
 import {
@@ -53,7 +53,7 @@ import type {
 import { useGameAssistantKickoffStore } from "../../stores/game/GameAssistantKickoffStore";
 import { gameFinishPrompt } from "../../components/game/gameAssistantPrompt";
 import { newDocumentId } from "../../lib/newDocumentId";
-import { trpcClient } from "../../trpc/client";
+import { trpc, trpcClient } from "../../trpc/client";
 
 /** The game document each native template starts from, built from the design. */
 const TEMPLATE_DOCUMENTS: Record<
@@ -177,19 +177,23 @@ export const imageSlotSource = (
 
 /**
  * The image slots a rebuild will draw: those whose model or prompt changed
- * since they were drawn. A first build draws them all.
+ * since they were drawn, and those whose art the game no longer holds. A
+ * first build draws them all. `heldSlots` is undefined until the game is
+ * read, and the record of what was drawn stands alone until then.
  */
 export const gameSlotsToDraw = (
   slots: readonly GameSlotSpec[],
   design: GameDesign,
   style: GameStyleChoice | null,
   model: { provider: string; id: string },
-  drawnSlots: Record<string, string> | undefined
+  drawnSlots: Record<string, string> | undefined,
+  heldSlots?: ReadonlySet<string>
 ): GameSlotSpec[] =>
   gameImageSlots(slots).filter(
     (slot) =>
       drawnSlots?.[slot.id] !==
-      imageSlotSource(slot, design, style, model).source
+        imageSlotSource(slot, design, style, model).source ||
+      (heldSlots !== undefined && !heldSlots.has(slot.id))
   );
 
 type AnyDocument = Awaited<
@@ -200,6 +204,32 @@ type AnyDocument = Awaited<
 const isDrawn = (document: AnyDocument | null, slot: string): boolean => {
   const binding = document?.assets[slot];
   return binding !== undefined && !binding.assetId.startsWith("builtin:");
+};
+
+/**
+ * The slots of a built game that hold generated art. The creator can unbind
+ * art in the editor after a build, and a rebuild draws those slots again.
+ * Undefined until the game is read, and when there is no game yet.
+ */
+export const useGameHeldArt = (
+  gameId: string | undefined,
+  enabled: boolean
+): ReadonlySet<string> | undefined => {
+  const { data } = trpc.games.getDraft.useQuery(
+    { id: gameId ?? "" },
+    { enabled: enabled && gameId !== undefined, staleTime: 0 }
+  );
+  return useMemo(
+    () =>
+      data
+        ? new Set(
+            Object.keys(data.document.assets).filter((slot) =>
+              isDrawn(data.document, slot)
+            )
+          )
+        : undefined,
+    [data]
+  );
 };
 
 /**
