@@ -219,23 +219,27 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
     recentModels
   } = useModelMenuData<TModel>(models ?? EMPTY_MODELS, storeHook);
 
-  // Local providers for this picker whose package is not installed yet.
+  // Local providers for this picker whose package is not installed yet. A
+  // provider that lists models from the user's own server, such as Wan2GP
+  // started with --mcp, needs no install.
   const localInstalls = useLocalProviderInstalls();
   const pendingInstalls = useMemo(() => {
     const pending = new Map<string, LocalProviderInstallInfo>();
     if (!localCapabilities) {
       return pending;
     }
+    const listed = new Set((models ?? EMPTY_MODELS).map((m) => m.provider ?? ""));
     for (const [provider, info] of localInstalls) {
       if (
         info.status !== "installed" &&
+        !(info.spec.ownServer && listed.has(provider)) &&
         info.spec.capabilities.some((c) => localCapabilities.includes(c))
       ) {
         pending.set(provider, info);
       }
     }
     return pending;
-  }, [localInstalls, localCapabilities]);
+  }, [localInstalls, localCapabilities, models]);
 
   // Providers that list at least one model. A provider chip with no models
   // gets an empty state instead of a list, and a change in this set clears a

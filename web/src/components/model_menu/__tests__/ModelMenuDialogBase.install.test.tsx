@@ -24,6 +24,7 @@ jest.mock("../../../hooks/useModelAvailability", () => {
 
 const llamaSpec = localProviderSpec("node_llama_cpp") as LocalProviderSpec;
 const sdSpec = localProviderSpec("stable_diffusion_cpp") as LocalProviderSpec;
+const wan2gpSpec = localProviderSpec("wangp") as LocalProviderSpec;
 const install = jest.fn(async () => true);
 const onModelChange = jest.fn();
 
@@ -129,6 +130,32 @@ describe("local provider install in the model picker", () => {
     jest.mocked(useLocalProviderInstalls).mockReturnValue(installs([[llamaSpec, "installed"]]));
     render(ui([qwen], ["generate_message"]));
     expect(screen.queryByRole("button", { name: /^Install/ })).toBeNull();
+  });
+
+  it("lists the models of a provider served by the user's own server", () => {
+    // Wan2GP started by hand with --mcp lists its models although the
+    // runtime package is not installed.
+    const wanModel = {
+      ...qwen,
+      id: "flux_dev",
+      name: "Flux Dev",
+      provider: "wangp"
+    } as unknown as LanguageModel;
+    jest.mocked(useLocalProviderInstalls).mockReturnValue(installs([[wan2gpSpec, "missing"]]));
+    useLanguageModelMenuStore.setState({ selectedProvider: "wangp" });
+    render(ui([wanModel], ["text_to_image"], ["wangp"]));
+    expect(screen.queryByRole("button", { name: /^Install Wan2GP/ })).toBeNull();
+    const row = screen.getByText("Flux Dev").closest(".model-menu__model-item") as HTMLElement;
+    expect(row.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(row);
+    expect(onModelChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("still offers the Wan2GP install when no server lists models", () => {
+    jest.mocked(useLocalProviderInstalls).mockReturnValue(installs([[wan2gpSpec, "missing"]]));
+    useLanguageModelMenuStore.setState({ selectedProvider: "wangp" });
+    render(ui([], ["text_to_image"], ["wangp"]));
+    expect(screen.getByRole("button", { name: "Install Wan2GP" })).toBeTruthy();
   });
 
   it("adds nothing to a picker that names no local capability", () => {
