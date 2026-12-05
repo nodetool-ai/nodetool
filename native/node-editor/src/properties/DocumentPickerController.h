@@ -1,7 +1,5 @@
 #pragma once
 #include <QObject>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QPointer>
 #include <QVariantList>
 #include <QJsonArray> // json-boundary: document rows
@@ -18,9 +16,7 @@ class DocumentPickerController final : public QObject {
     Q_OBJECT
 public:
     explicit DocumentPickerController(QObject* parent = nullptr);
-    // Server without a host: the legacy HTTP path. Removed in A8.
-    Q_INVOKABLE void configure(const QUrl& origin, const QString& token, const QString& user);
-    // Lists documents with Rows::list while a host is set. Null returns to configure()'s path.
+    // Lists documents with Rows::list. Without a host load() fails with "Connect to a server".
     void setHost(const std::shared_ptr<EditorHost>& host);
     // The seam setHost uses. `base` builds targetUrl. Tests pass nodetool_rows_fake.
     void setRows(std::shared_ptr<nodetool::rows::Rows> rows, const QUrl& base);
@@ -35,11 +31,6 @@ signals:
 private:
     void request(const QString& key, const QString& kind);
     void accept(const QString& key, const QJsonArray& rows); // json-boundary: document rows
-    QNetworkAccessManager network_;
-    QUrl origin_;
-    QString token_;
-    QString user_;
-    QHash<QString, QPointer<QNetworkReply>> replies_;
     QHash<QString, quint64> epochs_;
     quint64 nextEpoch_ = 0;
     // Shared with the host. Null without one.

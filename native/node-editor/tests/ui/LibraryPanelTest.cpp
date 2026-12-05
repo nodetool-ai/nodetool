@@ -1,4 +1,5 @@
 #include "library/LibraryBrowser.h"
+#include "../host/TestEditorHost.h"
 #include "ui/EditorWindow.h"
 #include <QDockWidget>
 #include <QJsonArray>
@@ -92,7 +93,7 @@ private slots:
   void listsFoldersFirstAndNavigates() {
     LibraryHttp http;
     node_editor::LibraryBrowser browser;
-    browser.configure(http.url(), {}, "user-1");
+    const auto host1=nodetool::node_editor::testhost::openHost(http.url(), {}, "user-1");QVERIFY(host1);browser.setHost(host1);
     browser.refresh();
     QTRY_COMPARE(browser.assetModel()->count(), 2);
     QCOMPARE(http.parents, QStringList{"user-1"});
@@ -128,7 +129,7 @@ private slots:
   void listsAndCreatesInTheTabsProject() {
     LibraryHttp http;
     node_editor::LibraryBrowser browser;
-    browser.configure(http.url(), {}, "user-1");
+    const auto host2=nodetool::node_editor::testhost::openHost(http.url(), {}, "user-1");QVERIFY(host2);browser.setHost(host2);
     browser.setProject("project-a");
     QVERIFY(http.projects.isEmpty());
     browser.refresh();
@@ -161,7 +162,7 @@ private slots:
   void folderPushesListTheOpenFolderAgain() {
     LibraryHttp http;
     node_editor::LibraryBrowser browser;
-    browser.configure(http.url(), {}, "user-1");
+    const auto host3=nodetool::node_editor::testhost::openHost(http.url(), {}, "user-1");QVERIFY(host3);browser.setHost(host3);
     browser.workspaceFilesChanged("ws-1");
     QTest::qWait(50);
     QVERIFY(http.parents.isEmpty());

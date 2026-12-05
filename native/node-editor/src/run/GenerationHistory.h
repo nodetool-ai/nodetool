@@ -1,7 +1,6 @@
 #pragma once
 #include "PartialRunPlanner.h"
 #include <QList>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QVariantList>
 #include <functional>
@@ -22,13 +21,18 @@ class GenerationHistory final : public QObject {
 public:
   explicit GenerationHistory(ExecutionGenerationStore *store, QObject *parent = nullptr);
   ~GenerationHistory() override;
-  void configure(const QUrl &origin, const QString &token, const QString &userId);
-  // Lists the workflow's assets through the host's Rows while one is set.
-  // Text and JSON outputs still download through configure()'s client.
+  // Forgets the workflow and the error, as on a disconnect.
+  void reset();
+  // Lists the workflow's assets through the host's Rows and downloads text and
+  // JSON outputs through EditorRpc::rest. A refresh asked for without a host
+  // runs when the host arrives. A host of another account clears the store.
   void setHost(const std::shared_ptr<EditorHost> &host);
-  // The Rows seam setHost uses, with the account the rows must belong to.
-  // Tests pass nodetool_rows_fake.
-  void setRows(std::shared_ptr<nodetool::rows::Rows> rows, const QString &userId);
+  // A GET of a path on the host's server. Completes with the 2xx body.
+  using Download = std::function<nodetool::Op<QByteArray>(const QString &path)>;
+  // The seam setHost uses, with the account the rows must belong to and the
+  // server base that absolute download URLs must match. Tests pass
+  // nodetool_rows_fake.
+  void setRows(std::shared_ptr<nodetool::rows::Rows> rows, const QString &userId, Download download = {}, const QUrl &base = {});
   void setWorkflow(const schema::WorkflowResponse &snapshot);
   void setWorkflow(const QJsonObject &snapshot); // json-boundary: legacy workflow JSON bridge
   void selectNode(const QString &nodeId);
@@ -59,14 +63,16 @@ private:
   };
   void cancel();
   void fail(const QString &message);
-  void fetch(const QUrl &url, quint64 epoch, std::function<void(QByteArray)> done);
+  void fetch(const QString &getUrl, quint64 epoch, std::function<void(QByteArray)> done);
   void accept(const QJsonArray &assets, bool more, quint64 epoch); // json-boundary: asset rows
   void hydrateNext(quint64 epoch);
   void finishAsset(const PendingAsset &asset, const QJsonObject &outputs, quint64 epoch); // json-boundary: dynamic node output map
   ExecutionGenerationStore *store_;
-  QNetworkAccessManager network_;
-  QUrl origin_;
-  QString token_, user_, workflow_, selectedNode_, error_;
+  QUrl base_;
+  QString user_, workflow_, selectedNode_, error_, account_;
+  Download download_;
+  // Set by a refresh without a host. The host's arrival runs it.
+  bool pending_refresh_ = false;
   QSet<QString> nodeIds_;
   QList<PendingAsset> pending_;
   ExecutionGenerations hydrated_;
@@ -79,5 +85,7 @@ private:
   std::shared_ptr<nodetool::qt::Receiver> receiver_ = nodetool::qt::Receiver::create(this);
   // The in-flight list read. Declared after receiver_, so destroyed first. Reset by cancel().
   nodetool::Task listTask_;
+  // The in-flight download. Reset by cancel().
+  nodetool::Task downloadTask_;
 };
 }

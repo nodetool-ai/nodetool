@@ -1,4 +1,5 @@
 // WorkflowBrowser.qml on its own: a fixture WorkflowBrowser, PanelLayout and
+#include "../host/TestEditorHost.h"
 // StatusModel, no EditorWindow, graph runner, QtNodes or server. The executable
 // links only the interface library and the QML module.
 #include "interfaces/PanelLayout.h"
@@ -277,7 +278,7 @@ private slots:
             project("p2", "Draft", QJsonValue::Null)})};
         server.answers["/trpc/projects.relocate"] = {400, R"({"error":{"message":"Relocating a folder works only on a local server"}})"};
         ProjectFolder folder;
-        folder.configure(server.url(), {}, "1");
+        const auto host1=nodetool::node_editor::testhost::openHost(server.url(), {}, "1");QVERIFY(host1);folder.setHost(host1);
         QTRY_COMPARE(folder.folderState(), QString("ok"));
         QCOMPARE(folder.projectName(), QString("Personal"));
         QCOMPARE(folder.folderPath(), here);
@@ -359,7 +360,7 @@ private slots:
         server.answers["/trpc/projects.documents"] = {200, documents(QJsonObject{
             {"path", "Workflows/Lights.workflow.json"}, {"state", "invalid"}, {"error", "Unexpected token } in JSON"}})};
         ProjectFolder folder;
-        folder.configure(server.url(), {}, "1");
+        const auto host2=nodetool::node_editor::testhost::openHost(server.url(), {}, "1");QVERIFY(host2);folder.setHost(host2);
         folder.setProject("p1");
         folder.setDocument("wf-1");
         QTRY_COMPARE(folder.fileState(), QString("invalid"));
@@ -428,7 +429,7 @@ private slots:
         acc::ProjectLocks locks("node-editor");
         ProjectFolder folder;
         folder.setLocks(&locks);
-        folder.configure(server.url(), {}, "1");
+        const auto host3=nodetool::node_editor::testhost::openHost(server.url(), {}, "1");QVERIFY(host3);folder.setHost(host3);
         folder.setProject("p1");
         QTRY_COMPARE(folder.lock()->state(), QString("heldElsewhere"));
         QVERIFY(folder.lock()->readOnly());

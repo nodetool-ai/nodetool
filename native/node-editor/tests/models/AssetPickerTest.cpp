@@ -1,4 +1,5 @@
 #include "properties/AssetPickerController.h"
+#include "../host/TestEditorHost.h"
 #include "properties/ResourcePickerController.h"
 #include "properties/PropertyFields.h"
 #include "document/WorkflowDocument.h"
@@ -68,7 +69,7 @@ private slots:
    });
   });
   AssetPickerController controller;
-  controller.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "scope-user");
+  const auto host1=nodetool::node_editor::testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "scope-user");QVERIFY(host1);controller.setHost(host1);
   QSignalSpy listed(&controller, &AssetPickerController::listed);
   QSignalSpy uploaded(&controller, &AssetPickerController::uploaded);
   QSignalSpy failed(&controller, &AssetPickerController::failed);
@@ -90,8 +91,7 @@ private slots:
   QVERIFY(requests.last().contains("name=\"file\""));
   QVERIFY(requests.last().contains("\"parent_id\":\"scope-user\""));
   for (const auto& request : requests) {
-   QVERIFY(request.contains("Authorization: Bearer secret"));
-   QVERIFY(request.toLower().contains("x-user-id: scope-user"));
+   QVERIFY(request.toLower().contains("authorization: bearer secret"));
   }
   MediaResolver resolver;
   QQmlEngine engine;
@@ -138,7 +138,7 @@ private slots:
   controller.upload("fail-upload", "image", QUrl::fromLocalFile(path)); QTRY_COMPARE(failed.count(), 2);
   controller.upload("invalid", "audio", QUrl::fromLocalFile(path)); QCOMPARE(failed.count(), 3);
   controller.search("cancel-list", "image", ""); controller.cancel("cancel-list");
-  controller.upload("cancel-upload", "image", QUrl::fromLocalFile(path)); controller.configure({}, {}, {});
+  controller.upload("cancel-upload", "image", QUrl::fromLocalFile(path)); controller.setHost(nullptr);
   QCoreApplication::processEvents(); QCOMPARE(uploaded.count(), 0); QCOMPARE(listed.count(), 2); QCOMPARE(failed.count(), 3);
  }
  void dispatchAndConnectedLock() {
@@ -163,7 +163,7 @@ private slots:
   auto* editor = field->findChild<QObject*>("asset-editor-picture"); QVERIFY(editor);
   const QVariant reference = QVariantMap{{"type", "image"}, {"asset_id", "abcdef0123456789abcdef0123456789"}, {"uri", "asset://abcdef0123456789abcdef0123456789"}};
   QVERIFY(QMetaObject::invokeMethod(editor, "valueCommitted", Q_ARG(QVariant, reference)));
-  controller.configure({}, {}, {});
+  controller.setHost(nullptr);
   QCoreApplication::processEvents();
   QCOMPARE(host.commits, 0);
   QVERIFY(QMetaObject::invokeMethod(editor, "valueCommitted", Q_ARG(QVariant, reference)));
@@ -242,7 +242,7 @@ private slots:
    });
   });
   AssetPickerController controller;
-  controller.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "owner");
+  const auto host5=nodetool::node_editor::testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "owner");QVERIFY(host5);controller.setHost(host5);
   MediaResolver resolver;
   QQmlEngine engine;
   QTemporaryDir directory;

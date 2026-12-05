@@ -3,7 +3,6 @@
 #include <QJsonArray> // json-boundary: legacy previewValue JSON bridge
 #include <QJsonValue> // json-boundary: dynamic preview output value
 #include <QList>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QSet>
 #include <QUrl>
@@ -36,9 +35,8 @@ public:
     std::optional<QJsonValue> json; // json-boundary: opaque json asset metadata
   };
   explicit PreviewSourceAssets(QObject *parent = nullptr);
-  // Server without a host (no token+HTTPS, see EditorHost): the legacy HTTP path. Removed in A8.
-  void configure(const QUrl &origin, const QString &token, const QString &userId);
-  // Reads through the host's Rows while one is set. Null returns to configure()'s path.
+  // Reads through the host's Rows. Without a host request() only records the
+  // wires, and the host's arrival lists them.
   void setHost(const std::shared_ptr<EditorHost> &host);
   // The Rows seam setHost uses. Tests pass nodetool_rows_fake.
   void setRows(std::shared_ptr<nodetool::rows::Rows> rows);
@@ -52,12 +50,9 @@ public:
 signals:
   void changed();
 private:
-  void fetch(const QString &source, quint64 epoch);
   void fetchRows(const QString &source, quint64 epoch);
   void apply(const QString &source, const QJsonArray &assets); // json-boundary: asset rows
-  QNetworkAccessManager network_;
-  QUrl origin_;
-  QString token_, user_, workflow_;
+  QString workflow_;
   quint64 epoch_ = 0;
   QHash<QString, Wire> previews_;
   QHash<QString, QList<SavedAsset>> assets_;

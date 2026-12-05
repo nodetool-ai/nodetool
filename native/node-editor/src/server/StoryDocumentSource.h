@@ -1,6 +1,5 @@
 #pragma once
 #include <QJsonObject> // json-boundary: QML StoryWorkspace tRPC payload
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QUrl>
 #include <QVariant>
@@ -23,9 +22,9 @@ class StoryDocumentSource final : public QObject {
   Q_PROPERTY(QString name READ name NOTIFY changed)
 public:
   // kind is "storyboards" or "scripts".
-  StoryDocumentSource(QString kind, QUrl origin, QString token, QString user, QObject *parent = nullptr);
-  // Loads and saves through the host's Documents while one is set. Null keeps
-  // the HTTP client of the constructor (a server without a host) until A8.
+  explicit StoryDocumentSource(QString kind, QObject *parent = nullptr);
+  // Loads and saves through the host's Documents. A load asked for without a
+  // host runs when the host arrives. Saves without a host return false.
   void setHost(const std::shared_ptr<EditorHost> &host);
   // The seam setHost uses. Tests pass nodetool_documents_fake.
   void setDocuments(std::shared_ptr<nodetool::documents::Documents> documents);
@@ -41,20 +40,21 @@ public:
   Q_INVOKABLE bool listContextResources(const QString &, bool = false) { return false; }
   Q_INVOKABLE bool assembleStoryboard(const QVariant &) { return false; }
   // Drafts stay per server, and no clip links documents here.
-  Q_INVOKABLE QString draftScope() const { return origin_.toString() + QLatin1Char('\n') + user_; }
+  Q_INVOKABLE QString draftScope() const { return scope_; }
   Q_INVOKABLE QVariantList linkedResources() const { return {}; }
 signals:
   void changed();
 private:
-  bool call(const QString &procedure, const QJsonObject &input, bool mutation); // json-boundary: tRPC HTTP wire boundary
   nodetool::documents::DocumentKind documentKind() const;
   bool loadDocument(const QString &id);
   bool saveDocument(const QJsonObject &saved, QJsonObject body); // json-boundary: document save input
   void finish(const QString &error);
-  QNetworkAccessManager network_;
   QString kind_;
-  QUrl origin_;
-  QString token_, user_, error_;
+  // The host's base URL and user id, so drafts stay per server and account.
+  QString scope_;
+  // The id of a load asked for before a host arrived.
+  QString pendingLoad_;
+  QString error_;
   QVariant result_;
   bool busy_ = false;
   // Shared with the host. Null without one.

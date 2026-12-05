@@ -45,7 +45,7 @@ private slots:
   }
 
   void jobsNamesAndOutputsLoadThroughRows() {
-    AccountJobs jobs({}, {});
+    AccountJobs jobs;
     jobs.setRows(rows_, mutate());
     jobs.refresh();
     QTRY_COMPARE(jobs.typedRows().size(), 2);
@@ -56,7 +56,7 @@ private slots:
   }
 
   void cancelUsesTheInjectedMutation() {
-    AccountJobs jobs({}, {});
+    AccountJobs jobs;
     jobs.setRows(rows_, mutate());
     QSignalSpy cancelled(&jobs, &AccountJobs::cancelled);
     jobs.cancel("j2");
@@ -68,7 +68,7 @@ private slots:
 
   void listErrorIsKept() {
     server_->failNext(nodetool::Errc::Offline);
-    AccountJobs jobs({}, {});
+    AccountJobs jobs;
     jobs.setRows(rows_, mutate());
     jobs.refresh();
     QTRY_VERIFY(!jobs.error().isEmpty());

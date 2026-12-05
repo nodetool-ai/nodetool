@@ -1,4 +1,5 @@
 #include "properties/DocumentPickerController.h"
+#include "../host/TestEditorHost.h"
 #include "document/WorkflowDocument.h"
 #include "ui/EditorWindow.h"
 #include "properties/AssetPickerController.h"
@@ -145,7 +146,7 @@ private slots:
         QTRY_VERIFY(control("model3d-toggle-url"));
         auto* assets = qobject_cast<AssetPickerController*>(window.nodeInspector()->fields()->assetPicker());
         QVERIFY(assets);
-        assets->configure(origin, {}, "owner");
+        const auto host3=nodetool::node_editor::testhost::openHost(origin, {}, "owner");QVERIFY(host3);assets->setHost(host3);
         QVERIFY(click("model3d-toggle-url"));
         QVERIFY(click("model3d-url"));
         QTest::keyClicks(panel, "https://example.org/model.glb");
@@ -222,7 +223,7 @@ private slots:
         auto* docField = control("document-select")->parentItem()->parentItem();
         auto* documents = qobject_cast<DocumentPickerController*>(docField->property("controller").value<QObject*>());
         QVERIFY(documents);
-        documents->configure(origin, {}, "owner");
+        const auto host4=nodetool::node_editor::testhost::openHost(origin, {}, "owner");QVERIFY(host4);documents->setHost(host4);
         delay = true;
         QVERIFY(QMetaObject::invokeMethod(docField, "refresh"));
         QTRY_VERIFY(!pending.isEmpty());
@@ -291,7 +292,7 @@ private slots:
         });
         const QUrl origin(QString("http://127.0.0.1:%1").arg(server.serverPort()));
         DocumentPickerController controller;
-        controller.configure(origin, "secret", "owner");
+        const auto host1=nodetool::node_editor::testhost::openHost(origin, "secret", "owner");QVERIFY(host1);controller.setHost(host1);
         QQmlEngine engine;
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/DocumentPropertyEditor.qml"));
         QTRY_VERIFY(component.status() != QQmlComponent::Loading);
@@ -396,7 +397,7 @@ private slots:
             })());
             auto* picker = qobject_cast<DocumentPickerController*>(host.nodeInspector()->fields()->documentPicker());
             QVERIFY(picker);
-            picker->configure(origin, "secret", "owner");
+            const auto host5=nodetool::node_editor::testhost::openHost(origin, "secret", "owner");QVERIFY(host5);picker->setHost(host5);
             auto* hostSelect = find(inspector->rootObject(), "document-select");
             QVERIFY(QMetaObject::invokeMethod(hostSelect->parentItem()->parentItem(), "refresh"));
             QTRY_COMPARE(hostSelect->property("displayText").toString(), "Example " + kind);
@@ -420,7 +421,7 @@ private slots:
         QSignalSpy failed(&controller, &DocumentPickerController::failed);
         controller.load("stale", kind);
         QTRY_VERIFY(!pending.isEmpty());
-        controller.configure(origin, "other", "other-owner");
+        const auto host2=nodetool::node_editor::testhost::openHost(origin, "other", "other-owner");QVERIFY(host2);controller.setHost(host2);
         QTest::qWait(30);
         QCOMPARE(listed.count(), 0);
         QCOMPARE(failed.count(), 0);
@@ -432,8 +433,7 @@ private slots:
         QCOMPARE(commits.count(), 1);
         for (const auto& request : requests) {
             QVERIFY(request.startsWith("GET "));
-            QVERIFY(request.contains("Authorization: Bearer secret"));
-            QVERIFY(request.toLower().contains("x-user-id: owner"));
+            QVERIFY(request.toLower().contains("authorization: bearer secret"));
         }
     }
 };

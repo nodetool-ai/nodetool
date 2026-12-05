@@ -1,11 +1,7 @@
 #include "GenerationHistory.h"
 #include <QDateTime>
-#include <QJsonDocument> // json-boundary: HTTP tRPC and output JSON I/O
-#include <QNetworkCookieJar>
-#include <QNetworkReply>
-#include <QUrlQuery>
+#include <QJsonDocument> // json-boundary: list query and output JSON I/O
 #include <algorithm>
-#include "nodetool/account/qt/ServerToken.h"
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
 #include <QPointer>
@@ -21,19 +17,12 @@ void collectMedia(const QJsonValue &value, QVariantList &media, int &visited, in
   if (type=="image" || type=="video" || type=="audio") { media.append(QVariantMap{{"kind",type},{"locator",object.toVariantMap()}}); return; }
   for (auto item=object.begin();item!=object.end();++item) { collectMedia(item.value(),media,visited,depth+1); }
 }
-QJsonObject trpcData(const QByteArray &bytes) { // json-boundary: HTTP tRPC response decode
-  auto value=QJsonDocument::fromJson(bytes).object()["result"].toObject()["data"].toObject(); // json-boundary: HTTP tRPC response decode
-  return value.contains("json")?value["json"].toObject():value;
 }
-}
-GenerationHistory::GenerationHistory(ExecutionGenerationStore *store,QObject *parent):QObject(parent),store_(store),network_(this){}
-GenerationHistory::~GenerationHistory(){cancel();for(auto reply:network_.findChildren<QNetworkReply *>()){reply->disconnect(this);}}
-void GenerationHistory::cancel(){++epoch_;listTask_=nodetool::Task{};for(auto reply:network_.findChildren<QNetworkReply *>()){reply->abort();}loading_=false;pending_.clear();hydrated_.clear();bytes_=0;}
-void GenerationHistory::configure(const QUrl &origin,const QString &token,const QString &userId){
-  if (!origin_.isEmpty() && (origin_!=origin || token_!=token || user_!=userId)) { store_->clear(); }
-  cancel(); if(!workflow_.isEmpty()){store_->replacePersisted(workflow_,{});} workflow_.clear();selectedNode_.clear();nodeIds_.clear();origin_=QUrl{};token_.clear();user_.clear();error_.clear();
-  network_.clearAccessCache();network_.setCookieJar(new QNetworkCookieJar(&network_));
-  if(!origin.isEmpty() && (origin.scheme()=="http" || origin.scheme()=="https") && origin.userInfo().isEmpty() && !origin.hasQuery() && !origin.hasFragment() && (origin.path().isEmpty() || origin.path()=="/") && (token.isEmpty() || origin.scheme()=="https" || origin.host()=="127.0.0.1" || origin.host()=="localhost" || origin.host()=="::1")){origin_=origin;token_=token;user_=userId;}
+GenerationHistory::GenerationHistory(ExecutionGenerationStore *store,QObject *parent):QObject(parent),store_(store){}
+GenerationHistory::~GenerationHistory(){cancel();}
+void GenerationHistory::cancel(){++epoch_;listTask_=nodetool::Task{};downloadTask_=nodetool::Task{};loading_=false;pending_refresh_=false;pending_.clear();hydrated_.clear();bytes_=0;}
+void GenerationHistory::reset(){
+  cancel(); if(!workflow_.isEmpty()){store_->replacePersisted(workflow_,{});} workflow_.clear();selectedNode_.clear();nodeIds_.clear();error_.clear();
   emit changed();
 }
 void GenerationHistory::setWorkflow(const schema::WorkflowResponse &snapshot){
@@ -51,42 +40,31 @@ void GenerationHistory::setWorkflow(const QJsonObject &snapshot){ // json-bounda
 void GenerationHistory::selectNode(const QString &id){if(selectedNode_==id){return;}selectedNode_=id;emit changed();}
 void GenerationHistory::liveChanged(){emit changed();}
 void GenerationHistory::fail(const QString &message){loading_=false;error_=message;pending_.clear();hydrated_.clear();emit changed();}
-void GenerationHistory::fetch(const QUrl &url,quint64 epoch,std::function<void(QByteArray)> done){
-  if(!url.isValid() || (url.scheme()!="http" && url.scheme()!="https") || !url.userInfo().isEmpty() || (origin_.scheme()=="https" && url.scheme()!="https")){fail(tr("Generation asset has no supported download URL"));return;}
-  QNetworkRequest request(url);request.setTransferTimeout(30000);request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
-  if (nodetool::account::qt::sameServerOrigin(url, origin_)){nodetool::account::qt::attachServerToken(request, origin_, token_);request.setRawHeader("x-user-id",user_.toUtf8());}
-  auto reply=network_.get(request);
-  connect(reply,&QNetworkReply::readyRead,this,[reply]{if(reply->bytesAvailable()>ItemLimit){reply->setProperty("generationTooLarge",true);reply->abort();}});
-  connect(reply,&QNetworkReply::finished,this,[this,reply,epoch,done=std::move(done)]{
-    if(epoch!=epoch_){reply->deleteLater();return;}
-    const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();const auto bytes=reply->readAll();const auto networkError=reply->error();const auto oversized=reply->property("generationTooLarge").toBool();reply->deleteLater();
-    if(oversized){fail(tr("Generation response exceeds the lossless execution value limit"));return;}
-    if(networkError!=QNetworkReply::NoError || status!=200){fail(tr("Generation request failed (HTTP %1). Refresh history to retry.").arg(status));return;}
-    if(bytes.size()>ItemLimit){fail(tr("Generation exceeds the lossless execution value limit"));return;}
-    done(bytes);
+void GenerationHistory::fetch(const QString &getUrl,quint64 epoch,std::function<void(QByteArray)> done){
+  // Downloads go to the host's server only: a relative /api/ path, or an absolute URL on the same origin.
+  QUrl url(getUrl);QString path;
+  if(url.isRelative() && url.path().startsWith("/api/") && !getUrl.startsWith("//")){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority);}
+  else if(url.isValid() && !base_.isEmpty() && url.userInfo().isEmpty() && url.scheme()==base_.scheme() && url.host()==base_.host() && url.port(base_.scheme()=="https"?443:80)==base_.port(base_.scheme()=="https"?443:80)){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority|QUrl::RemoveFragment);}
+  if(path.isEmpty() || !download_){fail(tr("Generation asset has no supported download URL"));return;}
+  downloadTask_=download_(path).then(receiver_,[self=QPointer(this),epoch,done=std::move(done)](nodetool::Result<QByteArray> body){
+    if(!self || epoch!=self->epoch_){return;}
+    if(!body){self->fail(tr("Generation request failed (%1). Refresh history to retry.").arg(QString::fromStdString(body.error().message)));return;}
+    if(body.value().size()>ItemLimit){self->fail(tr("Generation exceeds the lossless execution value limit"));return;}
+    done(body.value());
   });
 }
 void GenerationHistory::refresh(){
   cancel();error_.clear();store_->replacePersisted(workflow_,{});
-  if((origin_.isEmpty() && !rows_) || workflow_.isEmpty()){error_=tr("Connect and open a saved workflow to load generations.");emit changed();return;}
+  if(!rows_ || workflow_.isEmpty()){pending_refresh_=!rows_ && !workflow_.isEmpty();error_=tr("Connect and open a saved workflow to load generations.");emit changed();return;}
   loading_=true;emit changed();const auto epoch=epoch_;
-  if(rows_){
-    nodetool::rows::ListOptions options;
-    options.rawQueryJson=QJsonDocument(QJsonObject{{"workflow_id",workflow_},{"page_size",10000}}).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
-    listTask_=rows_->listPage(nodetool::rows::Kind::Asset,std::move(options)).then(receiver_,[self=QPointer(this),epoch](nodetool::Result<nodetool::rows::RowPage> page){
-      if(!self || epoch!=self->epoch_){return;}
-      if(!page){self->fail(tr("Generation history failed to load: %1").arg(QString::fromStdString(page.error().message)));return;}
-      auto assets=rowjson::assets(page.value());
-      if(!assets){self->fail(tr("Invalid generation history response"));return;}
-      self->accept(assets.value(),page.value().hasMore || !page.value().nextCursor.empty(),epoch);
-    });
-    return;
-  }
-  auto url=origin_.resolved(QUrl("/trpc/assets.list"));QUrlQuery query;query.addQueryItem("input",QString::fromUtf8(QJsonDocument(QJsonObject{{"workflow_id",workflow_},{"page_size",10000}}).toJson(QJsonDocument::Compact)));url.setQuery(query); // json-boundary: HTTP tRPC query input
-  fetch(url,epoch,[this,epoch](const QByteArray &bytes){
-    const auto result=trpcData(bytes);
-    if(!result["assets"].isArray()){fail(tr("Invalid generation history response"));return;}
-    accept(result["assets"].toArray(),!result["next"].isNull() && !result["next"].isUndefined() && !result["next"].toString().isEmpty(),epoch);
+  nodetool::rows::ListOptions options;
+  options.rawQueryJson=QJsonDocument(QJsonObject{{"workflow_id",workflow_},{"page_size",10000}}).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+  listTask_=rows_->listPage(nodetool::rows::Kind::Asset,std::move(options)).then(receiver_,[self=QPointer(this),epoch](nodetool::Result<nodetool::rows::RowPage> page){
+    if(!self || epoch!=self->epoch_){return;}
+    if(!page){self->fail(tr("Generation history failed to load: %1").arg(QString::fromStdString(page.error().message)));return;}
+    auto assets=rowjson::assets(page.value());
+    if(!assets){self->fail(tr("Invalid generation history response"));return;}
+    self->accept(assets.value(),page.value().hasMore || !page.value().nextCursor.empty(),epoch);
   });
 }
 void GenerationHistory::accept(const QJsonArray &assets,bool more,quint64 epoch){ // json-boundary: asset rows
@@ -114,13 +92,23 @@ void GenerationHistory::accept(const QJsonArray &assets,bool more,quint64 epoch)
     }
     hydrateNext(epoch);
 }
-void GenerationHistory::setHost(const std::shared_ptr<EditorHost> &host){setRows(host?host->rows():nullptr,host?host->userId():QString{});}
-void GenerationHistory::setRows(std::shared_ptr<nodetool::rows::Rows> rows,const QString &userId){
-  const bool wasLoading=loading_;
-  cancel();rows_=std::move(rows);
+void GenerationHistory::setHost(const std::shared_ptr<EditorHost> &host){
+  if(!host){setRows(nullptr,user_);return;}
+  const auto account=host->baseUrl().toString()+QLatin1Char('\n')+host->token()+QLatin1Char('\n')+host->userId();
+  if(!account_.isEmpty() && account_!=account){store_->clear();}
+  account_=account;
+  std::weak_ptr<EditorHost> weak=host;
+  setRows(host->rows(),host->userId(),[weak](const QString &path)->nodetool::Op<QByteArray>{
+    if(auto live=weak.lock()){return live->rpc().rest("GET",path);}
+    return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled,"host closed",{}});
+  },host->baseUrl());
+}
+void GenerationHistory::setRows(std::shared_ptr<nodetool::rows::Rows> rows,const QString &userId,Download download,const QUrl &base){
+  // A list in flight, or asked for without a host, runs again on the new host.
+  const bool again=loading_ || pending_refresh_;
+  cancel();rows_=std::move(rows);download_=std::move(download);base_=base;
   if(rows_){user_=userId;}
-  // A list that was in flight on the old path reloads on the new one.
-  if(wasLoading && !workflow_.isEmpty() && (rows_ || !origin_.isEmpty())){refresh();return;}
+  if(again && rows_ && !workflow_.isEmpty()){refresh();return;}
   emit changed();
 }
 void GenerationHistory::hydrateNext(quint64 epoch){
@@ -132,8 +120,7 @@ void GenerationHistory::hydrateNext(quint64 epoch){
   const auto asset=pending_.takeFirst();
   if(asset.offline){fail(tr("A generation asset is offline. Relink it or choose another generation."));return;}
   if(asset.contentType.startsWith("text/") || (asset.contentType.contains("json") && asset.hasJsonMetadata)){
-    auto url=QUrl(asset.getUrl);if(url.isRelative() && url.path().startsWith("/api/") && !url.toString().startsWith("//")){url=origin_.resolved(url);}
-    fetch(url,epoch,[this,asset,epoch](const QByteArray &bytes){
+    fetch(asset.getUrl,epoch,[this,asset,epoch](const QByteArray &bytes){
       if (asset.hasSize && asset.size >= 0 && asset.size != bytes.size()) { fail(tr("Generation content changed or is incomplete. Refresh history to retry.")); return; }
       QJsonObject outputs; // json-boundary: dynamic node output map
       if(asset.contentType.startsWith("text/")){

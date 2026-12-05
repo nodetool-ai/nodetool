@@ -294,10 +294,11 @@ over remote plain `http://` is refused, and the status bar detail names the
 reason.
 
 Controllers that read through the host take `setHost(host)`, and
-`EditorWindow` passes them each `hostChanged`. They read through the host's
-`Rows` or `Documents` while a host is set. With no host they keep their
-`configure()` path, so they stay on the `tests/check_editor_io.py` allowlist
-until A8 deletes it. Each has `setRows` (or the matching seam) for its test
+`EditorWindow` passes them each `hostChanged`. They read and write only
+through the host's `Rows`, `Documents` and `EditorRpc`, and name no Qt
+network type. The host opens after the Connect, so a load or refresh asked
+for without a host runs when `setHost` delivers one. A user action without a
+host fails with a "Connect to a server" error. Each has `setRows` (or the matching seam) for its test
 on `nodetool_rows_fake`. `RowJson` re-encodes typed rows in the server's
 field names, so each controller keeps its decoder.
 
@@ -305,12 +306,12 @@ field names, so each controller keeps its decoder.
 |---|---|---|
 | `PreviewSourceAssets` | `Rows::listPage(Asset)` | `node_editor_preview_source_assets_rows` |
 | `AccountJobs` | `Rows::listPage(Job)`, `Rows::get(Workflow)` for names, `Rows::listPage(Asset)` for outputs. An injected mutation (EditorRpc) for `jobs.cancel` until A5. No `Rows::watch(Job)` yet: the feed's second `/ws` socket confuses the single-socket wire fakes | `node_editor_account_jobs_rows` |
-| `AssetPickerController` | `Rows::listPage(Asset)` to browse, `Rows::get` to describe, an injected query for `assets.search`. Uploads keep HTTP | `node_editor_asset_picker_rows` |
+| `AssetPickerController` | `Rows::listPage(Asset)` to browse, `Rows::get` to describe, an injected query for `assets.search`. Uploads go to `EditorRpc::upload`, which reports no progress | `node_editor_asset_picker_rows` |
 | `DocumentPickerController` | `Rows::list(Script, Storyboard, ImageDocument, Timeline)` | `node_editor_document_picker_rows` |
 | `LibraryBrowser` | `Rows::listPage(Asset)` for folders. An injected call (EditorRpc) for `assets.search` and the writes (`assets.update`, `relinkExternal`, `POST /api/assets`), so P4 moves it without `EditorRpc` | `node_editor_library_browser_rows` |
 | `ProjectFolder` | `Rows::listPage(Project)`. An injected call (EditorRpc) for `projects.documents`, `relocate` and `restoreDocumentFile`, so P6 moves it without `EditorRpc` | `node_editor_project_folder_rows` |
 | `StoryDocumentSource` | `Documents::load` and `Documents::save(Script, Storyboard)`, then a load for the new revision | `node_editor_story_document_source` (on `nodetool_documents_fake`) |
-| `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs still download over HTTP | `node_editor_generation_history_rows` |
+| `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs download through `EditorRpc::rest` from the host's server only | `node_editor_generation_history_rows` |
 
 ## Project folders
 

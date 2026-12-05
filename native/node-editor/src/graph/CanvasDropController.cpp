@@ -188,7 +188,6 @@ void CanvasDropController::configure(const QUrl &origin, const QString &token, c
   origin_ = QUrl{}; token_.clear(); user_.clear();
   const bool loopback = origin.host() == "localhost" || origin.host() == "127.0.0.1" || origin.host() == "::1";
   if ((origin.scheme() == "http" || origin.scheme() == "https") && !origin.host().isEmpty() && origin.userInfo().isEmpty() && !origin.hasQuery() && !origin.hasFragment() && (origin.path().isEmpty() || origin.path() == "/") && (token.isEmpty() || origin.scheme() == "https" || loopback)) { origin_ = origin; token_ = token; user_ = userId; }
-  uploader_.configure(origin_, token_, user_);
 }
 void CanvasDropController::setTypedCatalog(QHash<QString, node_editor::schema::NodeMetadata> metadata) {
   catalog_ = std::move(metadata);

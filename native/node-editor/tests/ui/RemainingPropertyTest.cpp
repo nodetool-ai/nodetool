@@ -1,4 +1,5 @@
 #include "document/WorkflowDocument.h"
+#include "../host/TestEditorHost.h"
 #include "properties/ResourcePickerController.h"
 #include "properties/PropertyFields.h"
 #include "properties/AssetPickerController.h"
@@ -64,7 +65,7 @@ private slots:
         ResourcePickerController resources;
         AssetPickerController assets;
         resources.configure(origin, "secret", "owner");
-        assets.configure(origin, "secret", "owner");
+        const auto host1=nodetool::node_editor::testhost::openHost(origin, "secret", "owner");QVERIFY(host1);assets.setHost(host1);
         QQuickView view;
         const QJsonObject old{{"type", "document"}, {"asset_id", "deleted"}, {"uri", "asset://deleted"}, {"future", 7}};
         view.setInitialProperties({{"descriptor", QVariantMap{{"name", "value"}, {"kind", "document"}, {"mediaType", "document"}}}, {"value", old.toVariantMap()}, {"writable", true}, {"nodeId", "n"},
@@ -108,7 +109,7 @@ private slots:
                 QVERIFY(view.grabWindow().save(QDir(output).filePath("document-" + scheme + ".png")));
             }
         }
-        assets.configure({}, {}, {});
+        assets.setHost(nullptr);
         QVERIFY(!root->property("searched").toBool());
         root->setProperty("writable", false);
         QVERIFY(!select->isEnabled());

@@ -1,8 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QJsonArray> // json-boundary: legacy JSON facade for queue projection and tests
-#include <QJsonObject> // json-boundary: tRPC HTTP wire boundary
-#include <QNetworkAccessManager>
+#include <QJsonObject> // json-boundary: tRPC wire values
 #include <QSharedPointer>
 #include <QHash>
 #include <QSet>
@@ -42,13 +41,14 @@ struct AccountJobAsset {
 class AccountJobs final : public QObject {
     Q_OBJECT
 public:
+    // One cache per server, token and user.
     static QSharedPointer<AccountJobs> acquire(const QUrl &base, const QString &token, const QString &user);
-    AccountJobs(QUrl base, QString token);
+    AccountJobs() = default;
     // A tRPC mutation with no domain library yet (jobs.cancel; Runs in A5).
     using Mutate = std::function<nodetool::Op<QJsonValue>(const QString &procedure, const QJsonObject &input)>; // json-boundary: tRPC wire values
     // Reads jobs, workflow names and outputs through the host's Rows. The cache
-    // holds the host weakly: once the tab that opened it drops it, reads return
-    // to the HTTP client.
+    // holds the host weakly. Without a live host a refresh waits for the next
+    // setHost and a cancel fails with "Connect to a server".
     void setHost(const std::shared_ptr<EditorHost> &host);
     // The seam setHost uses. Tests pass nodetool_rows_fake.
     void setRows(std::shared_ptr<nodetool::rows::Rows> rows, Mutate mutate);
@@ -69,11 +69,8 @@ signals:
     void cancelled(QString id, QString status);
     void errorOccurred(QString message);
 private:
-    void request(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC HTTP wire boundary
-                 std::function<void(QJsonObject, QString)> callback); // json-boundary: tRPC HTTP wire boundary
-    QNetworkAccessManager m_network;
-    QUrl m_base;
-    QString m_token;
+    void request(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC wire values
+                 std::function<void(QJsonObject, QString)> callback); // json-boundary: tRPC wire values
     void loadOutputs();
     QVector<AccountJobRow> m_rows;
     // A completed job's outputs do not change, so each job is listed once.
@@ -87,9 +84,16 @@ private:
     qint64 m_updated = 0;
     bool m_loading = false;
     bool m_again = false;
+    // A refresh asked for without a host. The next setHost runs it.
+    bool m_pending = false;
+    // Set when a host request failed because its host closed, as when the tab
+    // that opened it closes. The refresh runs again on the current host.
+    bool m_hostLost = false;
     // Host reads (A2). Each returns null when no host serves this cache.
     std::function<std::shared_ptr<nodetool::rows::Rows>()> m_rowsSource;
     Mutate m_mutate;
+    // The hosts of the tabs using this cache, oldest first. Held weakly.
+    std::vector<std::weak_ptr<EditorHost>> m_hosts;
     // Owned. Delivers completions and watch events on this object's thread.
     std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
     // Declared after m_receiver, so destroyed first.

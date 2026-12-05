@@ -1,19 +1,18 @@
 #include "StoryDocumentSource.h"
-#include <QJsonDocument> // json-boundary: tRPC HTTP wire codec
-#include <QNetworkReply>
+#include <QJsonDocument> // json-boundary: document body codec
 #include <QPointer>
 #include <QRandomGenerator>
-#include <QUrlQuery>
+#include <utility>
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
 
 namespace nodetool::node_editor {
-StoryDocumentSource::StoryDocumentSource(QString kind, QUrl origin, QString token, QString user, QObject *parent)
-    : QObject(parent), network_(this), kind_(std::move(kind)), origin_(std::move(origin)), token_(std::move(token)), user_(std::move(user)) {}
+StoryDocumentSource::StoryDocumentSource(QString kind, QObject *parent) : QObject(parent), kind_(std::move(kind)) {}
 QString StoryDocumentSource::name() const {
   return result_.toMap().value("name").toString();
 }
 void StoryDocumentSource::setHost(const std::shared_ptr<EditorHost> &host) {
+  if (host) { scope_ = host->baseUrl().toString() + QLatin1Char('\n') + host->userId(); }
   setDocuments(host ? host->documents() : nullptr);
 }
 void StoryDocumentSource::setDocuments(std::shared_ptr<nodetool::documents::Documents> documents) {
@@ -21,6 +20,7 @@ void StoryDocumentSource::setDocuments(std::shared_ptr<nodetool::documents::Docu
   busy_ = false;
   documents_ = std::move(documents);
   emit changed();
+  if (documents_ && !pendingLoad_.isEmpty()) { (void)loadDocument(std::exchange(pendingLoad_, {})); }
 }
 nodetool::documents::DocumentKind StoryDocumentSource::documentKind() const {
   return kind_ == "scripts" ? nodetool::documents::DocumentKind::Script : nodetool::documents::DocumentKind::Storyboard;
@@ -78,57 +78,19 @@ bool StoryDocumentSource::saveDocument(const QJsonObject &saved, QJsonObject bod
 bool StoryDocumentSource::load(const QString &id) {
   if (id.isEmpty()) { return false; }
   if (documents_) { return loadDocument(id); }
-  return call(kind_ + ".get", {{"id", id}}, false);
+  pendingLoad_ = id;
+  return true;
 }
 bool StoryDocumentSource::saveStoryboard(const QJsonObject &storyboard) { // json-boundary: QML StoryWorkspace tRPC payload
   if (kind_ != "storyboards" || storyboard.value("updatedAt").toString().isEmpty()) { return false; }
-  QJsonObject input{{"id", storyboard.value("id")}, {"document", storyboard.value("document")}, {"baseUpdatedAt", storyboard.value("updatedAt")}}; // json-boundary: tRPC HTTP wire payload
+  if (!documents_) { return false; }
+  QJsonObject input{{"document", storyboard.value("document")}}; // json-boundary: document save input
   if (!storyboard.value("name").toString().trimmed().isEmpty()) { input.insert("name", storyboard.value("name")); }
-  if (documents_) {
-    input.remove("id");
-    input.remove("baseUpdatedAt");
-    return saveDocument(storyboard, input);
-  }
-  return call("storyboards.update", input, true);
+  return saveDocument(storyboard, input);
 }
 bool StoryDocumentSource::saveScript(const QJsonObject &script) { // json-boundary: QML StoryWorkspace tRPC payload
   if (kind_ != "scripts" || script.value("updatedAt").toString().isEmpty()) { return false; }
-  if (documents_) { return saveDocument(script, {{"document", script.value("document")}}); }
-  return call("scripts.update", {{"id", script.value("id")}, {"document", script.value("document")}, {"baseUpdatedAt", script.value("updatedAt")}}, true);
-}
-bool StoryDocumentSource::call(const QString &procedure, const QJsonObject &input, bool mutation) { // json-boundary: tRPC HTTP wire boundary
-  if (busy_ || !origin_.isValid()) { return false; }
-  auto url = origin_.resolved(QUrl("/trpc/" + procedure));
-  const auto bytes = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC HTTP wire codec
-  if (!mutation) {
-    QUrlQuery query;
-    query.addQueryItem("input", QString::fromUtf8(bytes));
-    url.setQuery(query);
-  }
-  QNetworkRequest request(url);
-  request.setTransferTimeout(30000);
-  request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-  request.setRawHeader("Authorization", "Bearer " + token_.toUtf8());
-  request.setRawHeader("x-user-id", user_.toUtf8());
-  request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-  auto *reply = mutation ? network_.post(request, bytes) : network_.get(request);
-  busy_ = true;
-  error_.clear();
-  emit changed();
-  connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > 32 * 1024 * 1024) { reply->abort(); } });
-  connect(reply, &QNetworkReply::finished, this, [this, reply] {
-    reply->deleteLater();
-    const auto envelope = QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: tRPC HTTP wire codec
-    auto data = envelope["result"].toObject()["data"].toObject();
-    if (data["json"].isObject()) { data = data["json"].toObject(); }
-    busy_ = false;
-    if (reply->error() != QNetworkReply::NoError || envelope.contains("error") || data.isEmpty()) {
-      error_ = envelope["error"].toObject()["message"].toString(reply->errorString());
-    } else {
-      result_ = data.toVariantMap();
-    }
-    emit changed();
-  });
-  return true;
+  if (!documents_) { return false; }
+  return saveDocument(script, {{"document", script.value("document")}});
 }
 } // namespace nodetool::node_editor

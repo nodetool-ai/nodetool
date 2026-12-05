@@ -1,4 +1,5 @@
 #include "../support/OverlayProbe.h"
+#include "../host/TestEditorHost.h"
 #include "ui/CanvasSurface.h"
 #include "ui/EditorWindow.h"
 #include "server/MsgPack.h"
@@ -235,10 +236,12 @@ private slots:
         QTRY_COMPARE(window.workflowTabs().size(), 2);
         click(test::overlay(window, "TabBar.qml", true), "close-tab-0");
         QTRY_VERIFY(closed.isNull());
-        JobsServer::respond(server.held[0], {{"jobs", QJsonArray{JobsServer::job("shared", "running")}}, {"next_start_key", QJsonValue::Null}});
+        // The closed tab's host cancels its list, so the cache lists again on the open tab's host.
+        QTRY_COMPARE(server.held.size(), 2);
+        JobsServer::respond(server.held[1], {{"jobs", QJsonArray{JobsServer::job("shared", "running")}}, {"next_start_key", QJsonValue::Null}});
         QTRY_COMPARE(window.session()->queue().size(), 1);
         QCOMPARE(window.session()->queue()[0].toMap()["jobId"].toString(), QString("shared"));
-        QCOMPARE(server.lists, 1);
+        QCOMPARE(server.lists, 2);
     }
     void externalCancellationPointer() {
         JobsServer server;
@@ -378,7 +381,10 @@ private slots:
         auto unnamed = JobsServer::job("done", "completed", "wf-unnamed");
         unnamed["name"] = "";
         server.jobs = {unnamed};
-        AccountJobs jobs(server.url(), {});
+        AccountJobs jobs;
+        const auto host = nodetool::node_editor::testhost::openHost(server.url());
+        QVERIFY(host);
+        jobs.setHost(host);
         jobs.refresh();
         QTRY_COMPARE(jobs.rows().isEmpty() ? QString() : jobs.rows().at(0).toObject()["name"].toString(), QString("Fallback workflow"));
         QCOMPARE(server.workflowGets, 1);

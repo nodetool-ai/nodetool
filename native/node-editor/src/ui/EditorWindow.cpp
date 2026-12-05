@@ -423,9 +423,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     ++browserEpoch_;
     browserLoadingProjects_ = false;
     browser_.configure(origin, token, userId);
-    previewAssets_.configure(origin, token, userId);
-    library_.configure(origin, token, userId);
-    projectFolder_.configure(origin, token, userId);
     projectFiles_.configure(origin, token, userId);
     exampleGallery_.configure(origin, token, userId);
     if (browserVisible() && !origin.isEmpty()) { loadBrowser(); }
@@ -433,8 +430,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     if (examplesVisible()) { exampleGallery_.refresh(); }
     if (canvas_) { refresh(); }
   });
-  // Classes moved in A2 read through the host while one is open, and fall back
-  // to their configure() path when the server opened none.
+  // Classes moved in A2 read only through the host. It opens after the
+  // connect, and each runs the load it was asked for while it had none.
   connect(&session_, &node_editor::WorkflowSession::hostChanged, this, [this](const std::shared_ptr<node_editor::EditorHost> &host) {
     previewAssets_.setHost(host);
     assetPicker_.setHost(host);
@@ -460,9 +457,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &mediaResolver_, &node_editor::MediaResolver::configure);
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &runTrace_, &node_editor::RunTraceController::configure);
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &modelPicker_, &node_editor::ModelPickerController::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &assetPicker_, &node_editor::AssetPickerController::configure);
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &resourcePicker_, &node_editor::ResourcePickerController::configure);
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &documentPicker_, &node_editor::DocumentPickerController::configure);
   // A running job sends many messages each second. Panels follow at most
   // every 100 ms, because each panel refresh re-evaluates many bindings.
   runPanelTimer_ = new QTimer(this);
@@ -684,6 +679,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   };
   canvasDrops_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasDrops_, &CanvasDropController::configure);
+  connect(&session_, &node_editor::WorkflowSession::hostChanged, canvasDrops_, &CanvasDropController::setHost);
+  canvasDrops_->setHost(session_.host());
   connect(this, &EditorWindow::documentEpochChanged, canvasDrops_, &CanvasDropController::cancelAll);
   connect(&session_, &node_editor::WorkflowSession::stateChanged, this, [this] {
     canvasDrops_->setWorkflowId(session_.serverBound() ? session_.workflow()["id"].toString() : QString{});

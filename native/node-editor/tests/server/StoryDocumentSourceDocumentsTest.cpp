@@ -31,7 +31,7 @@ private slots:
 
   void loadsAndSavesAScript() {
     server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot","document":{"blocks":[]}})");
-    StoryDocumentSource source("scripts", {}, {}, {});
+    StoryDocumentSource source("scripts");
     source.setDocuments(documents_);
     QVERIFY(source.load("s1"));
     QTRY_VERIFY(!source.busy());
@@ -52,7 +52,7 @@ private slots:
 
   void staleBaseReportsAConflict() {
     server_->put(docs::DocumentKind::Storyboard, "b1", R"({"id":"b1","name":"Board","document":{}})");
-    StoryDocumentSource source("storyboards", {}, {}, {});
+    StoryDocumentSource source("storyboards");
     source.setDocuments(documents_);
     QVERIFY(source.saveStoryboard({{"id", "b1"}, {"updatedAt", "r9"}, {"document", QJsonObject{}}}));
     QTRY_VERIFY(!source.busy());
@@ -60,7 +60,7 @@ private slots:
   }
 
   void loadErrorIsReported() {
-    StoryDocumentSource source("scripts", {}, {}, {});
+    StoryDocumentSource source("scripts");
     source.setDocuments(documents_);
     QVERIFY(source.load("missing"));
     QTRY_VERIFY(!source.busy());
@@ -70,7 +70,7 @@ private slots:
   void hostChangeDropsAPendingLoad() {
     server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot"})");
     server_->hold(true);
-    StoryDocumentSource source("scripts", {}, {}, {});
+    StoryDocumentSource source("scripts");
     source.setDocuments(documents_);
     QVERIFY(source.load("s1"));
     source.setDocuments(nullptr);

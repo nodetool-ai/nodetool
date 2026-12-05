@@ -1,20 +1,15 @@
 #include "PreviewSourceAssets.h"
-#include <QJsonDocument> // json-boundary: HTTP tRPC JSON I/O
-#include <QJsonObject>   // json-boundary: HTTP tRPC decode and dynamic preview value
-#include <QNetworkReply>
+#include <QJsonDocument> // json-boundary: list query encode
+#include <QJsonObject>   // json-boundary: asset row decode and dynamic preview value
 #include <QPointer>
 #include <QSet>
-#include <QUrlQuery>
 #include <algorithm>
-#include "nodetool/account/qt/ServerToken.h"
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
 
 namespace nodetool::node_editor {
 namespace {
-constexpr qsizetype ResponseLimit = 8 * 1024 * 1024;
-
-PreviewSourceAssets::SavedAsset decodeSavedAsset(const QJsonObject &asset) { // json-boundary: HTTP tRPC asset decode
+PreviewSourceAssets::SavedAsset decodeSavedAsset(const QJsonObject &asset) { // json-boundary: asset row decode
   const auto metadata = asset["metadata"].toObject();
   PreviewSourceAssets::SavedAsset out;
   out.id = asset["id"].toString();
@@ -45,13 +40,7 @@ QJsonValue assetValue(const PreviewSourceAssets::SavedAsset &asset) { // json-bo
   return typed("asset");
 }
 }
-PreviewSourceAssets::PreviewSourceAssets(QObject *parent) : QObject(parent), network_(this) {}
-void PreviewSourceAssets::configure(const QUrl &origin, const QString &token, const QString &userId) {
-  ++epoch_;
-  origin_ = origin; token_ = token; user_ = userId;
-  workflow_.clear(); assets_.clear(); requested_.clear();
-  emit changed();
-}
+PreviewSourceAssets::PreviewSourceAssets(QObject *parent) : QObject(parent) {}
 void PreviewSourceAssets::setHost(const std::shared_ptr<EditorHost> &host) {
   setRows(host ? host->rows() : nullptr);
 }
@@ -66,11 +55,11 @@ void PreviewSourceAssets::setRows(std::shared_ptr<nodetool::rows::Rows> rows) {
 void PreviewSourceAssets::request(const QString &workflowId, const QHash<QString, Wire> &previews) {
   if (workflowId != workflow_) { ++epoch_; tasks_.clear(); workflow_ = workflowId; assets_.clear(); requested_.clear(); }
   previews_ = previews;
-  if ((!rows_ && origin_.isEmpty()) || workflow_.isEmpty()) { return; }
+  if (!rows_ || workflow_.isEmpty()) { return; }
   for (const auto &wire : previews) {
     if (requested_.contains(wire.source)) { continue; }
     requested_.insert(wire.source);
-    if (rows_) { fetchRows(wire.source, epoch_); } else { fetch(wire.source, epoch_); }
+    fetchRows(wire.source, epoch_);
   }
 }
 void PreviewSourceAssets::fetchRows(const QString &source, quint64 epoch) {
@@ -92,25 +81,6 @@ void PreviewSourceAssets::apply(const QString &source, const QJsonArray &assets)
   }
   assets_.insert(source, std::move(scoped));
   emit changed();
-}
-void PreviewSourceAssets::fetch(const QString &source, quint64 epoch) {
-  auto url = origin_.resolved(QUrl("/trpc/assets.list"));
-  QUrlQuery query;
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"workflow_id", workflow_}, {"node_id", source}}).toJson(QJsonDocument::Compact))); // json-boundary: HTTP tRPC query input
-  url.setQuery(query);
-  QNetworkRequest request(url);
-  request.setTransferTimeout(30000);
-  nodetool::account::qt::attachServerToken(request, origin_, token_);
-  if (!user_.isEmpty()) { request.setRawHeader("x-user-id", user_.toUtf8()); }
-  auto reply = network_.get(request);
-  connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > ResponseLimit) { reply->abort(); } });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, source, epoch] {
-    reply->deleteLater();
-    if (epoch != epoch_ || reply->error() != QNetworkReply::NoError) { return; }
-    auto data = QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject()["data"].toObject(); // json-boundary: HTTP tRPC response decode
-    if (data.contains("json")) { data = data["json"].toObject(); }
-    apply(source, data["assets"].toArray());
-  });
 }
 QJsonValue PreviewSourceAssets::previewValue(const QList<SavedAsset> &assets, const QString &outputName) { // json-boundary: dynamic preview output value
   QList<const SavedAsset *> sorted;

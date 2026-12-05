@@ -21,6 +21,8 @@ public:
   ~CanvasDropController() override;
   QVariantList transfers() const;
   void configure(const QUrl &origin, const QString &token, const QString &userId);
+  // Uploads go through the host's EditorRpc. Null makes uploads fail.
+  void setHost(const std::shared_ptr<node_editor::EditorHost> &host) { uploader_.setHost(host); }
   void setTypedCatalog(QHash<QString, node_editor::schema::NodeMetadata> metadata);
   void setCatalog(const QJsonArray &metadata); // json-boundary: legacy JSON facade
   void setWorkflowId(const QString &serverWorkflowId);

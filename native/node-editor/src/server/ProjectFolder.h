@@ -1,6 +1,5 @@
 #pragma once
-#include <QJsonObject> // json-boundary: tRPC HTTP wire boundary and documentfile push
-#include <QNetworkAccessManager>
+#include <QJsonObject> // json-boundary: tRPC wire values and documentfile push
 #include <QObject>
 #include <QUrl>
 #include <functional>
@@ -67,14 +66,13 @@ class ProjectFolder : public QObject {
   Q_PROPERTY(nodetool::account::qt::ProjectLockState *lock READ lock CONSTANT)
 public:
   explicit ProjectFolder(QObject *parent = nullptr);
-  // Server without a host: the legacy HTTP path. Removed in A8.
-  void configure(const QUrl &origin, const QString &token, const QString &userId);
   // A tRPC call with no Rows procedure: projects.documents (GET), projects.relocate
   // and projects.restoreDocumentFile (POST). Injected, so the later move to
   // native/project-folder (P6) needs no EditorRpc. Completes with result.data.
   using Call = std::function<nodetool::Op<QJsonValue>(const QByteArray &method, const QString &procedure, const QJsonObject &input)>; // json-boundary: tRPC wire values
-  // While a host is set, the project list reads Rows::listPage(Project) and the
-  // other calls go to EditorRpc. Null returns to configure()'s path.
+  // The project list reads Rows::listPage(Project) and the other calls go to
+  // EditorRpc. The host's arrival reads the project list. Without a host the
+  // folder stays unknown.
   void setHost(const std::shared_ptr<EditorHost> &host);
   // The seam setHost uses, with the account whose Personal project the tab shows.
   void setRows(std::shared_ptr<nodetool::rows::Rows> rows, Call call, const QString &userId);
@@ -115,14 +113,12 @@ public:
 signals:
   void changed();
 private:
-  using Done = std::function<void(QJsonValue, QString)>; // json-boundary: tRPC HTTP wire boundary
-  void request(const QByteArray &method, const QString &procedure, const QJsonObject &input, Done done); // json-boundary: tRPC HTTP wire boundary
+  using Done = std::function<void(QJsonValue, QString)>; // json-boundary: tRPC wire values
+  void request(const QByteArray &method, const QString &procedure, const QJsonObject &input, Done done); // json-boundary: tRPC wire values
   void loadDocuments();
   // Names the folder to the lock when the server reports one on this computer.
   void updateLock();
-  QNetworkAccessManager m_network;
-  QUrl m_origin;
-  QString m_token, m_user, m_key, m_document, m_locateError, m_restoreError;
+  QString m_user, m_key, m_document, m_locateError, m_restoreError;
   std::optional<ProjectInfo> m_project;
   DocumentFileInfo m_file;
   quint64 m_epoch = 0;

@@ -543,7 +543,7 @@ void WorkflowSession::disconnectFromServer() {
   m_autosave.cancel();
   clearConflict();
   m_autosaveState = "saved";
-  m_history.configure({}, {}, {});
+  m_history.reset();
   m_generations.clear();
   m_runMetadata = {};
   ++m_epoch;
@@ -644,7 +644,6 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
     });
     connect(m_accountJobs.data(), &AccountJobs::errorOccurred, this, &WorkflowSession::errorOccurred);
     m_accountJobs->refresh(true);
-  m_history.configure(m_base, m_token, m_userId);
   emit credentialsChanged(m_base, m_token, m_userId);
   openHost();
   m_autoReconnect = true;
