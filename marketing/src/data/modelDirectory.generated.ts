@@ -11021,7 +11021,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "audio",
-    "total": 243,
+    "total": 249,
     "providers": [
       {
         "provider": "fal_ai",
@@ -11797,6 +11797,39 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "dreamina",
+        "models": [
+          {
+            "id": "instrumental",
+            "name": "Dreamina Instrumental"
+          },
+          {
+            "id": "minimax_music_3",
+            "name": "MiniMax Music 3.0"
+          },
+          {
+            "id": "minimax_music_3:instrumental",
+            "name": "MiniMax Music 3.0 Instrumental"
+          },
+          {
+            "id": "mureka_music_8",
+            "name": "Mureka V8"
+          },
+          {
+            "id": "mureka_music_8:instrumental",
+            "name": "Mureka V8 Instrumental"
+          },
+          {
+            "id": "seed_audio",
+            "name": "Seed Audio 1.0"
+          },
+          {
+            "id": "seed_audio_1.5",
+            "name": "Seed Audio 1.5"
+          }
+        ]
+      },
+      {
         "provider": "gemini",
         "models": [
           {
@@ -11848,15 +11881,6 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "hexgrad/Kokoro-82M",
             "name": "Kokoro 82M — Text to Speech"
-          }
-        ]
-      },
-      {
-        "provider": "dreamina",
-        "models": [
-          {
-            "id": "instrumental",
-            "name": "Dreamina Instrumental"
           }
         ]
       },

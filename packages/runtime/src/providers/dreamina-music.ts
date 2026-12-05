@@ -40,14 +40,19 @@ export const DREAMINA_INSTRUMENTAL_MODEL = "instrumental";
 export const DREAMINA_INSTRUMENTAL_SUFFIX = ":instrumental";
 
 /**
- * The account's music models, captured from the `song` scene of
- * `audio_generate/get_common_config`. Listing must not wait on the browser
- * tab, so the provider serves this list. Generation reads the live config,
+ * The keyless instrumental model, then the account's music models captured
+ * from the `song` scene of `audio_generate/get_common_config`, each also in
+ * its instrumental mode. Listing must not wait on the browser tab, so the
+ * provider serves this list. Object literals keep it readable by the
+ * marketing model directory generator. Generation reads the live config,
  * which holds the prompt and lyrics limits.
  */
-const SONG_MODELS: Array<[string, string]> = [
-  ["minimax_music_3", "MiniMax Music 3.0"],
-  ["mureka_music_8", "Mureka V8"]
+const MUSIC_MODELS: readonly MusicModel[] = [
+  { id: DREAMINA_INSTRUMENTAL_MODEL, name: "Dreamina Instrumental", provider: PROVIDER_IDS.DREAMINA, supportedTasks: ["text_to_music"] },
+  { id: "minimax_music_3", name: "MiniMax Music 3.0", provider: PROVIDER_IDS.DREAMINA, supportedTasks: ["text_to_music"] },
+  { id: "minimax_music_3:instrumental", name: "MiniMax Music 3.0 Instrumental", provider: PROVIDER_IDS.DREAMINA, supportedTasks: ["text_to_music"] },
+  { id: "mureka_music_8", name: "Mureka V8", provider: PROVIDER_IDS.DREAMINA, supportedTasks: ["text_to_music"] },
+  { id: "mureka_music_8:instrumental", name: "Mureka V8 Instrumental", provider: PROVIDER_IDS.DREAMINA, supportedTasks: ["text_to_music"] }
 ];
 
 const MUSIC_MIN_VERSION = "3.2.3";
@@ -170,11 +175,7 @@ export function createDreaminaMusic(api: DreaminaMusicApi): DreaminaMusic {
   return {
     /** Served from the captured catalog, so listing never waits on the browser tab. */
     async models(): Promise<MusicModel[]> {
-      const model = (id: string, name: string): MusicModel => ({ id, name, provider: PROVIDER_IDS.DREAMINA, supportedTasks: ["text_to_music"] });
-      return [
-        model(DREAMINA_INSTRUMENTAL_MODEL, "Dreamina Instrumental"),
-        ...SONG_MODELS.flatMap(([key, name]) => [model(key, name), model(`${key}${DREAMINA_INSTRUMENTAL_SUFFIX}`, `${name} Instrumental`)])
-      ];
+      return MUSIC_MODELS.map((model) => ({ ...model }));
     },
 
     async generate(params: TextToMusicParams): Promise<EncodedAudioResult> {
