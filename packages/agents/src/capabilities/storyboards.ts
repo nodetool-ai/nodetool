@@ -63,6 +63,7 @@ import {
   productionRequirement
 } from "@nodetool-ai/protocol";
 import type { ScriptAssemblyInput } from "@nodetool-ai/timeline";
+import { createLogger } from "@nodetool-ai/config";
 import type {
   RenderShotsOptions,
   ShotRenderOutcome,
@@ -109,7 +110,12 @@ import { editWithRename, parseRename, renameOwned } from "./rename.js";
 /** Shots one call may render, so a stray `targets: "all"` cannot bankrupt a run. */
 const MAX_SHOTS_PER_CALL = 24;
 /** Attempts to land a document write: the first try plus one re-read-and-reapply (ADR 0001). */
+const log = createLogger("nodetool.agents.capabilities.storyboards");
+
 const CAS_ATTEMPTS = 2;
+
+/** Attempts to move an assembled cut onto freshly rendered clips. */
+const TIMELINE_SYNC_ATTEMPTS = 3;
 /** The guided-setup stages, in order. Mirrors `storyboardSetupStage`. */
 const SETUP_STAGES: readonly StoryboardSetupStage[] = [
   "idea",
@@ -692,6 +698,62 @@ function renderHost(context: ProcessingContext): StoryboardRenderHost {
   };
 }
 
+/**
+ * Point the board's assembled cut at the clips a render just landed, the way
+ * the editor does when its own render lands. Returns the shots whose timeline
+ * clips moved. A miss is logged and never fails the render: the clips are on
+ * the board, and a re-assemble picks them up.
+ */
+async function syncRenderedClipsToTimeline(
+  context: ProcessingContext,
+  row: { id: string; timeline_id: string | null },
+  outcomes: readonly ShotRenderOutcome[]
+): Promise<string[]> {
+  const landed = outcomes.filter(
+    (outcome): outcome is ShotRenderOutcome & { assetId: string } =>
+      outcome.ok && outcome.kind === "clip" && outcome.assetId !== undefined
+  );
+  if (!row.timeline_id || landed.length === 0) return [];
+  const { TimelineSequence } = await import("@nodetool-ai/models");
+  const { retargetShotSourceClips } = await import("@nodetool-ai/timeline");
+  try {
+    for (let attempt = 0; attempt < TIMELINE_SYNC_ATTEMPTS; attempt++) {
+      const sequence = await TimelineSequence.findById(row.timeline_id);
+      if (!sequence || sequence.user_id !== context.userId) return [];
+      const document = sequence.toDocument();
+      const synced: string[] = [];
+      let clips = document.clips;
+      for (const outcome of landed) {
+        const next = retargetShotSourceClips(clips, {
+          boardId: row.id,
+          shotId: outcome.shotId,
+          assetId: outcome.assetId
+        });
+        if (next !== clips) synced.push(outcome.shotId);
+        clips = next;
+      }
+      if (synced.length === 0) return [];
+      const saved = await TimelineSequence.updateDocumentIfUnchanged(
+        sequence.id,
+        sequence.updated_at,
+        { ...document, clips }
+      );
+      if (saved) return synced;
+    }
+    log.warn("Storyboard timeline sync lost every write attempt", {
+      storyboardId: row.id,
+      timelineId: row.timeline_id
+    });
+  } catch (error) {
+    log.warn("Storyboard timeline sync failed", {
+      storyboardId: row.id,
+      timelineId: row.timeline_id,
+      error: error instanceof Error ? error.message : String(error)
+    });
+  }
+  return [];
+}
+
 /** The per-shot result row a render capability answers with. */
 function outcomeRow(
   outcome: ShotRenderOutcome,
@@ -1090,6 +1152,11 @@ const renderStoryboardClips: CapabilityExport = {
       return rendered;
     });
     const results = outcomes.map((outcome) => outcomeRow(outcome, true));
+    const timelineSynced = await syncRenderedClipsToTimeline(
+      context,
+      row,
+      outcomes
+    );
 
     return {
       storyboard_id: row.id,
@@ -1097,6 +1164,10 @@ const renderStoryboardClips: CapabilityExport = {
       rendered: results.filter((r) => r.ok).length,
       failed: results.filter((r) => !r.ok).length,
       skipped,
+      ...(timelineSynced.length > 0 && {
+        timeline_id: row.timeline_id,
+        timeline_synced_shot_ids: timelineSynced
+      }),
       results
     };
   }

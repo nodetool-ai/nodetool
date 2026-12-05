@@ -18,6 +18,10 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   }
 }));
 
+jest.mock("../timelineSync", () => ({
+  syncShotClipToTimeline: jest.fn().mockResolvedValue(false)
+}));
+
 import {
   useStoryboardGenerationStore,
   stopTrackingShotRequest,
@@ -32,6 +36,7 @@ import {
   type CompiledProductionCandidate
 } from "@nodetool-ai/timeline";
 import { useStoryboardStore } from "../StoryboardStore";
+import { syncShotClipToTimeline } from "../timelineSync";
 import { useNotificationStore } from "../../NotificationStore";
 
 const BOARD = "board-t";
@@ -127,6 +132,32 @@ describe("direct generation responses (generate_media rpc)", () => {
     expect(shot?.status).toBe("rendered");
     expect(shot?.clip?.asset_id).toBe("ast-clip");
     expect(shot?.clip_versions?.[0]?.asset_id).toBe("ast-clip");
+    // An assembled cut follows the shot onto the clip that just landed.
+    expect(syncShotClipToTimeline).toHaveBeenCalledWith(
+      BOARD,
+      "s-direct-clip",
+      "ast-clip"
+    );
+  });
+
+  it("leaves the assembled cut alone when a still lands", () => {
+    jest.mocked(syncShotClipToTimeline).mockClear();
+    seedShot("s-still-only");
+    useStoryboardGenerationStore
+      .getState()
+      .registerJob("s-still-only", BOARD, "req-still-only", "keyframe");
+
+    __handleShotJobMessageForTests(
+      "req-still-only",
+      context("s-still-only", "keyframe"),
+      {
+        type: "rpc_response",
+        request_id: "req-still-only",
+        result: { asset_ids: ["ast-still-only"] }
+      } as never
+    );
+
+    expect(syncShotClipToTimeline).not.toHaveBeenCalled();
   });
 
   it("makes a new direct still current and keeps the earlier still", () => {
