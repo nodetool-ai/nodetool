@@ -3958,7 +3958,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1061,
+    "total": 1073,
     "providers": [
       {
         "provider": "fal_ai",
@@ -7083,6 +7083,59 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "bfl",
+        "models": [
+          {
+            "id": "flux-2-flex",
+            "name": "FLUX.2 [flex]"
+          },
+          {
+            "id": "flux-2-klein-4b",
+            "name": "FLUX.2 [klein] 4B"
+          },
+          {
+            "id": "flux-2-klein-9b",
+            "name": "FLUX.2 [klein] 9B"
+          },
+          {
+            "id": "flux-2-max",
+            "name": "FLUX.2 [max]"
+          },
+          {
+            "id": "flux-2-pro",
+            "name": "FLUX.2 [pro]"
+          },
+          {
+            "id": "flux-3-image",
+            "name": "FLUX 3 Image"
+          },
+          {
+            "id": "flux-3-image-klein",
+            "name": "FLUX 3 Image Klein"
+          },
+          {
+            "id": "flux-3.1-image",
+            "name": "FLUX 3.1 Image"
+          },
+          {
+            "id": "flux-3.1-image-fast",
+            "name": "FLUX 3.1 Image Fast"
+          },
+          {
+            "id": "flux-kontext-max",
+            "name": "FLUX.1 Kontext [max]"
+          },
+          {
+            "id": "flux-kontext-pro",
+            "name": "FLUX.1 Kontext [pro]"
+          },
+          {
+            "id": "flux-pro-1.1-ultra",
+            "name": "FLUX1.1 [pro] Ultra"
+          }
+        ]
+      },
+      {
         "provider": "useapi",
         "models": [
           {
@@ -7450,7 +7503,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1063,
+    "total": 1064,
     "providers": [
       {
         "provider": "fal_ai",
@@ -10991,6 +11044,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "topaz/video/interpolate",
             "name": "Topaz Interpolate Video"
+          }
+        ]
+      },
+      {
+        "provider": "bfl",
+        "models": [
+          {
+            "id": "flux-3-video",
+            "name": "FLUX 3 Video"
           }
         ]
       },

@@ -554,6 +554,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Task result URLs are screened; create and poll use the fixed API host picked by KLING_REGION."
   ),
   guardedSafeFetch(
+    "packages/runtime/src/providers/bfl-provider.ts",
+    "Black Forest Labs FLUX image and video result downloads",
+    "provider-response",
+    "result.sample URLs are screened; submit uses api.bfl.ai, and the returned polling_url is followed only when it is https on a bfl.ai host, else get_result on api.bfl.ai."
+  ),
+  guardedSafeFetch(
     "packages/runtime/src/providers/byteplus-provider.ts",
     "BytePlus Seedance video result downloads",
     "provider-response",

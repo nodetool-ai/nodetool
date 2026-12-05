@@ -1309,6 +1309,7 @@ export const PROVIDER_IDS = {
   VGENV: "vgenv",
   TOAPIS: "toapis",
   KLING: "kling",
+  BFL: "bfl",
   AKI: "aki",
   MESHY: "meshy",
   RODIN: "rodin",
