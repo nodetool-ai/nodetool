@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Uw providers bieden niet de door u gekozen stem aan. Kies een andere, of schakel Voiceover uit."
         },
         "errors": {
-          "clipsDidNotStart": "Je clips zijn niet gestart",
-          "noPresetVoices": "Dit model heeft geen vooraf ingestelde stemmen. Kies een ander model."
+          "clipsDidNotStart": "Je clips zijn niet gestart"
         },
         "fields": {
           "aspectRatio": "Beeldverhouding",
@@ -7863,7 +7862,6 @@
       "languageDescription": "Waar het script in is geschreven. Wijzig het en herschrijf vervolgens de stap Opmaak om het toe te passen.",
       "loadError": "De stemmenlijst kon niet worden geladen. {{error}}",
       "noLinesToSample": "Deze speaker heeft nog geen lijnen, dus er valt niets te proeven.",
-      "noPresetVoices": "Dit model heeft geen vooraf ingestelde stemmen. Kies een ander model.",
       "noVoiceChosen": "Geen stem gekozen",
       "normal": "Normaal",
       "pace": "Tempo",

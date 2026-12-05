@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Your providers do not offer the voice you picked. Pick another, or switch Voiceover off."
         },
         "errors": {
-          "clipsDidNotStart": "Your clips did not start",
-          "noPresetVoices": "This model has no preset voices. Pick another model."
+          "clipsDidNotStart": "Your clips did not start"
         },
         "fields": {
           "aspectRatio": "Aspect ratio",
@@ -7863,7 +7862,6 @@
       "languageDescription": "What the script is written in. Change it, then rewrite on the Format step to apply it.",
       "loadError": "The voice list could not be loaded. {{error}}",
       "noLinesToSample": "This speaker has no lines yet, so there is nothing to sample.",
-      "noPresetVoices": "This model has no preset voices. Pick another model.",
       "noVoiceChosen": "No voice chosen",
       "normal": "Normal",
       "pace": "Pace",

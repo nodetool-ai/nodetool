@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Deine Anbieter unterstützen die gewählte Stimme nicht. Wähle eine andere oder schalte Voiceover aus."
         },
         "errors": {
-          "clipsDidNotStart": "Deine Clips wurden nicht gestartet",
-          "noPresetVoices": "Dieses Modell hat keine voreingestellten Stimmen. Wähle ein anderes Modell."
+          "clipsDidNotStart": "Deine Clips wurden nicht gestartet"
         },
         "fields": {
           "aspectRatio": "Seitenverhältnis",
@@ -7863,7 +7862,6 @@
       "languageDescription": "In welcher Sprache das Skript geschrieben ist. Ändere sie und schreibe es dann im Schritt „Format“ um, um sie anzuwenden.",
       "loadError": "Die Stimmenliste konnte nicht geladen werden. {{error}}",
       "noLinesToSample": "Diese sprechende Person hat noch keine Zeilen, für die ein Beispiel erstellt werden könnte.",
-      "noPresetVoices": "Dieses Modell hat keine voreingestellten Stimmen. Wähle ein anderes Modell.",
       "noVoiceChosen": "Keine Stimme ausgewählt",
       "normal": "Normal",
       "pace": "Tempo",

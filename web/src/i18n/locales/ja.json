@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "プロバイダーは、あなたが選択した音声を提供していません。別のものを選択するか、Voiceover をオフにします。"
         },
         "errors": {
-          "clipsDidNotStart": "クリップが開始されませんでした",
-          "noPresetVoices": "このモデルにはプリセットボイスはありません。別のモデルを選択してください。"
+          "clipsDidNotStart": "クリップが開始されませんでした"
         },
         "fields": {
           "aspectRatio": "アスペクト比",
@@ -7863,7 +7862,6 @@
       "languageDescription": "スクリプトの記述内容。変更してから、Format ステップで書き直して適用します。",
       "loadError": "ボイスリストを読み込めませんでした。 {{error}}",
       "noLinesToSample": "このスピーカーにはまだラインがないため、サンプリングするものはありません。",
-      "noPresetVoices": "このモデルにはプリセットボイスはありません。別のモデルを選択してください。",
       "noVoiceChosen": "声が選択されていません",
       "normal": "ノーマル",
       "pace": "ペース",
