@@ -9,6 +9,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 using namespace nodetool::node_editor;
 namespace runs = nodetool::runs;
 namespace {
@@ -140,6 +142,7 @@ private slots:
     QSignalSpy retries(&f.controller, &RunController::retryScheduled);
     const auto id = jobId('e');
     f.controller.start(id, false, request(), RunController::TrackedRun{.workflowId = "w1", .status = "running"});
+    QTRY_COMPARE(f.server->jobs().size(), std::size_t(1));
     f.server->dropLink();
     QTRY_VERIFY(!f.controller.serverReady());
     QCOMPARE(f.controller.link(), runs::LinkState::Reconnecting);
@@ -160,6 +163,78 @@ private slots:
     f.controller.start(jobId('f'), false, request(), RunController::TrackedRun{.workflowId = "w1"});
     QTRY_COMPARE(failed.count(), 1);
     QCOMPARE(failed.first().at(0).toString(), jobId('f'));
+    // The backend never sent it: the run settles, so it blocks no later run.
+    const auto run = f.controller.runs().value(jobId('f'));
+    QVERIFY(run.terminal);
+    QVERIFY(!run.uncertain);
+    QCOMPARE(run.status, QString("failed"));
+  }
+
+  // A start() still on the old backend's lane reports nothing after a host change.
+  void replacedServerDropsItsStart() {
+    auto lane = std::make_shared<nodetool::Lane>(1);
+    std::mutex gate;
+    std::condition_variable cv;
+    bool release = false;
+    auto blocker = lane->submit<void>(nodetool::Priority::Interactive, [&](std::stop_token) -> nodetool::Result<void> {
+      std::unique_lock lock(gate);
+      cv.wait(lock, [&] { return release; });
+      return {};
+    });
+    auto server = std::make_shared<runs::fake::RunServer>();
+    RunController controller;
+    runs::fake::FakeOptions options;
+    options.server = server;
+    options.work = lane;
+    controller.setServer(std::shared_ptr<runs::Runs>(runs::fake::make(std::move(options))));
+    QSignalSpy failed(&controller, &RunController::startFailed);
+    controller.start(jobId('g'), false, request(), RunController::TrackedRun{.workflowId = "w1"});
+    runs::fake::FakeOptions next;
+    next.server = std::make_shared<runs::fake::RunServer>();
+    controller.setServer(std::shared_ptr<runs::Runs>(runs::fake::make(std::move(next))));
+    {
+      std::lock_guard lock(gate);
+      release = true;
+    }
+    cv.notify_all();
+    (void)std::move(blocker).wait();
+    (void)lane->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+    QTest::qWait(50);
+    QCOMPARE(failed.count(), 0);
+  }
+
+  // Each host keeps its own jitter draws: one made before setServer stays, a
+  // retired host's late draw does not reach the next host.
+  void jitterBelongsToItsHost() {
+    RunController controller;
+    auto base = controller.policy();
+    base.jitter = [] { return 0.9; };
+    controller.setPolicy(base);
+    auto first = controller.policy();
+    (void)first.jitter();
+    auto server = std::make_shared<runs::fake::RunServer>();
+    runs::fake::FakeOptions options;
+    options.server = server;
+    controller.setServer(std::shared_ptr<runs::Runs>(runs::fake::make(std::move(options))));
+    QTRY_VERIFY(controller.serverReady());
+    QSignalSpy retries(&controller, &RunController::retryScheduled);
+    server->dropLink();
+    QTRY_COMPARE(retries.count(), 1);
+    QCOMPARE(retries.first().at(1).toInt(), base.delayMs(0, 0.9));
+    server->restoreLink();
+    QTRY_VERIFY(controller.serverReady());
+    auto second = controller.policy();
+    Q_UNUSED(second);
+    auto nextServer = std::make_shared<runs::fake::RunServer>();
+    runs::fake::FakeOptions next;
+    next.server = nextServer;
+    controller.setServer(std::shared_ptr<runs::Runs>(runs::fake::make(std::move(next))));
+    QTRY_VERIFY(controller.serverReady());
+    (void)first.jitter();
+    retries.clear();
+    nextServer->dropLink();
+    QTRY_COMPARE(retries.count(), 1);
+    QCOMPARE(retries.first().at(1).toInt(), base.delayMs(0, 0.5));
   }
 };
 QTEST_GUILESS_MAIN(RunControllerTest)

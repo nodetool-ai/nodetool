@@ -76,7 +76,8 @@ public:
   bool everReady() const { return m_everReady; }
   // The reconnect schedule passed to the next host. The jitter it returns is
   // recorded, so retryScheduled reports the delay the backend waits.
-  nodetool::runs::ReconnectPolicy policy() const;
+  // Call it once per host, before setServer of that host.
+  nodetool::runs::ReconnectPolicy policy();
   void setPolicy(nodetool::runs::ReconnectPolicy policy) { m_policy = std::move(policy); }
   // Starts `request` under its jobId on the local or the server backend.
   // The run is tracked before start() completes.
@@ -124,6 +125,8 @@ private:
     std::deque<double> values; // guarded by mutex
   };
   std::shared_ptr<Jitters> m_jitters = std::make_shared<Jitters>();
+  // The queue of the host the last policy() went to, until setServer adopts it.
+  std::shared_ptr<Jitters> m_nextJitters;
   nodetool::runs::LinkState m_link = nodetool::runs::LinkState::Down;
   int m_attempt = 0;
   bool m_everReady = false;
@@ -132,6 +135,8 @@ private:
   quint64 m_order = 0;
   // Backend operations in flight. A dropped Op or Task cancels its job.
   std::list<nodetool::Task> m_tasks;
+  // Server start() operations, dropped with the backend they went to.
+  std::list<nodetool::Task> m_serverTasks;
   void keep(nodetool::Task task);
 };
 } // namespace nodetool::node_editor

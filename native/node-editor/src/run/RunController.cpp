@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument> // json-boundary: run backend JSON wire codec
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QStringList>
 #include <QTimer>
@@ -101,8 +102,9 @@ RunController::RunController(QObject *parent) : QObject(parent), m_receiver(node
   options.engine = nodetool::runs::local::graphRunnerEngine(m_runner);
   options.assetDir = pathOf(localAssetDir());
   m_local = nodetool::runs::local::make(std::move(options));
-  m_localEvents = m_local->watch(m_receiver, [this](const nodetool::runs::RunEvent &event) {
-    emit runMessage(QString::fromStdString(event.jobId), objectOf(event.message), true);
+  m_localEvents = m_local->watch(m_receiver, [self = QPointer<RunController>(this)](const nodetool::runs::RunEvent &event) {
+    if (!self) { return; }
+    emit self->runMessage(QString::fromStdString(event.jobId), objectOf(event.message), true);
   });
   // Run availability changes when the bundle finishes loading.
   auto *poll = new QTimer(this);
@@ -117,6 +119,7 @@ RunController::RunController(QObject *parent) : QObject(parent), m_receiver(node
 }
 
 RunController::~RunController() {
+  m_serverTasks.clear();
   m_serverEvents = {};
   m_serverLink = {};
   m_localEvents = {};
@@ -148,9 +151,13 @@ bool RunController::admitsLocally(const QByteArray &workflowJson, const QString 
   return m_local->admits(request);
 }
 
-nodetool::runs::ReconnectPolicy RunController::policy() const {
+nodetool::runs::ReconnectPolicy RunController::policy() {
+  // Each host records into its own queue, which setServer adopts: a retired
+  // host's late draws never reach the next host, and draws made before
+  // setServer stay.
+  m_nextJitters = std::make_shared<Jitters>();
   auto policy = m_policy;
-  policy.jitter = [inner = m_policy.jitter, jitters = m_jitters] {
+  policy.jitter = [inner = m_policy.jitter, jitters = m_nextJitters] {
     const double value = inner ? inner() : QRandomGenerator::global()->generateDouble();
     std::lock_guard lock(jitters->mutex);
     jitters->values.push_back(value);
@@ -162,12 +169,11 @@ nodetool::runs::ReconnectPolicy RunController::policy() const {
 void RunController::setServer(std::shared_ptr<nodetool::runs::Runs> server) {
   m_serverEvents = {};
   m_serverLink = {};
+  // A start() still on the old backend's lane must not report into this one.
+  m_serverTasks.clear();
   dropServerRuns();
   m_server = std::move(server);
-  {
-    std::lock_guard lock(m_jitters->mutex);
-    m_jitters->values.clear();
-  }
+  m_jitters = m_server && m_nextJitters ? std::exchange(m_nextJitters, nullptr) : std::make_shared<Jitters>();
   m_attempt = 0;
   m_everReady = false;
   m_link = nodetool::runs::LinkState::Down;
@@ -175,15 +181,19 @@ void RunController::setServer(std::shared_ptr<nodetool::runs::Runs> server) {
     emit linkChanged();
     return;
   }
-  m_serverEvents = m_server->watch(m_receiver, [this](const nodetool::runs::RunEvent &event) {
+  const QPointer<RunController> self(this);
+  m_serverEvents = m_server->watch(m_receiver, [self](const nodetool::runs::RunEvent &event) {
+    if (!self) { return; }
     auto message = objectOf(event.message);
     if (event.jobId.empty()) {
-      emit serverMessage(std::move(message));
+      emit self->serverMessage(std::move(message));
     } else {
-      emit runMessage(QString::fromStdString(event.jobId), std::move(message), false);
+      emit self->runMessage(QString::fromStdString(event.jobId), std::move(message), false);
     }
   });
-  m_serverLink = m_server->watchLink(m_receiver, [this](nodetool::runs::LinkState state, int attempt) { linkUpdate(state, attempt); });
+  m_serverLink = m_server->watchLink(m_receiver, [self](nodetool::runs::LinkState state, int attempt) {
+    if (self) { self->linkUpdate(state, attempt); }
+  });
 }
 
 void RunController::linkUpdate(nodetool::runs::LinkState state, int attempt) {
@@ -210,7 +220,10 @@ void RunController::linkUpdate(nodetool::runs::LinkState state, int attempt) {
         m_jitters->values.pop_front();
       }
     }
+    // A slot may destroy this controller.
+    const QPointer<RunController> self(this);
     emit retryScheduled(attempt, m_policy.delayMs(attempt - 1, jitter));
+    if (!self) { return; }
   }
   emit linkChanged();
 }
@@ -224,9 +237,29 @@ void RunController::start(const QString &jobId, bool local, nodetool::runs::RunR
     emit startFailed(jobId, tr("Connect before running"));
     return;
   }
-  keep(backend->start(std::move(request)).then(m_receiver, [this, jobId](nodetool::Result<std::string> started) {
-    if (!started) { emit startFailed(jobId, QString::fromStdString(started.error().message)); }
-  }));
+  auto task = backend->start(std::move(request)).then(m_receiver, [self = QPointer<RunController>(this), jobId](nodetool::Result<std::string> started) {
+    if (!self || started) { return; }
+    // An error without the job ID as its subject means the backend never sent
+    // the run, so it settles as failed. With the ID, the run may have left and
+    // a reconnect asks for it.
+    const auto message = QString::fromStdString(started.error().message);
+    if (started.error().subject.empty() && self->m_runs.contains(jobId) && !self->m_runs[jobId].terminal) {
+      auto &run = self->m_runs[jobId];
+      run.terminal = true;
+      run.uncertain = false;
+      run.hasUncertain = true;
+      run.status = QStringLiteral("failed");
+      run.error = message;
+      run.hasError = true;
+    }
+    emit self->startFailed(jobId, message);
+  });
+  if (local) {
+    keep(std::move(task));
+  } else {
+    m_serverTasks.remove_if([](const nodetool::Task &t) { return !t.pending(); });
+    m_serverTasks.push_back(std::move(task));
+  }
 }
 
 bool RunController::stop(const QString &jobId) {

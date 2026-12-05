@@ -366,7 +366,10 @@ graph runs in process when the local backend admits it (the runner supports
 every node, its assets are in the local store and the project is Personal),
 otherwise on the server. It tracks each run (`TrackedRun`, the in-process
 set) under the client job ID that `RunRequest::jobId` carries. Stop returns
-at once: the backend sends the cancel on its lane. `WorkflowSession` owns one
+at once: the backend cancels a run it tracks on the calling thread. A
+server start that fails before the backend sends it settles the run as
+failed, so it blocks no later run. A host change drops the old backend's
+pending starts, and each host keeps its own reconnect jitter draws. `WorkflowSession` owns one
 controller and keeps its signals; it maps the server link state to the status
 bar and the reconnect schedule. A cancel from the queue goes to the run
 backend for this tab's runs and through `jobs.cancel` for other jobs of the
