@@ -75,6 +75,33 @@ Errc errcOf(std::string_view code) {
     return Errc::Internal;
 }
 
+bool containsAsciiCaseInsensitive(std::string_view haystack, std::string_view needle) noexcept {
+    if (needle.empty() || haystack.size() < needle.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i + needle.size() <= haystack.size(); ++i) {
+        bool match = true;
+        for (std::size_t j = 0; j < needle.size(); ++j) {
+            const auto a = static_cast<unsigned char>(haystack[i + j]);
+            const auto b = static_cast<unsigned char>(needle[j]);
+            const auto la = (a >= 'A' && a <= 'Z') ? static_cast<unsigned char>(a - 'A' + 'a') : a;
+            const auto lb = (b >= 'A' && b <= 'Z') ? static_cast<unsigned char>(b - 'A' + 'a') : b;
+            if (la != lb) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool isWriteRuntimePoisonError(Errc code, std::string_view message) noexcept {
+    return code == Errc::Cancelled || containsAsciiCaseInsensitive(message, "interrupt");
+}
+
 Bytes bytesOf(const std::string& text) {
     std::vector<std::byte> out(text.size());
     if (!text.empty()) {
@@ -461,7 +488,9 @@ struct WriteLane::State {
     }
 
     void run();
-    void runJob(gr::ModuleRuntime& runtime, Job job);
+    // Returns true if the runtime may have been interrupted mid-transaction and
+    // must be discarded so SQLite rolls back any uncommitted state.
+    bool runJob(gr::ModuleRuntime& runtime, Job job);
 
     void settleStart(Result<LaneStats> result) {
         std::vector<Completion<LaneStats>> waiting;
@@ -474,16 +503,23 @@ struct WriteLane::State {
     }
 };
 
-void WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
-    if (job.completion.stopToken().stop_requested()) return;
+bool WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
+    if (job.completion.stopToken().stop_requested()) {
+        return false;
+    }
     const std::string& callerUser = job.userId.empty() ? options.userId : job.userId;
     const std::string requestInput = job.input;
     std::string preDeleteProjectId;
     if (isRemoveProcedure(job.procedure) && knownProcedures && knownProcedures->contains("load")) {
         preDeleteProjectId = lookupProjectIdBeforeRemove(runtime, callerUser, job.procedure, requestInput);
     }
+    if (job.completion.stopToken().stop_requested()) {
+        return false;
+    }
     bool ended = false;
-    const auto onEnd = [this, &ended, &job, &callerUser, &requestInput, &preDeleteProjectId](gr::ModuleEnd end) {
+    bool discardRuntime = false;
+    const auto onEnd = [this, &ended, &discardRuntime, &job, &callerUser, &requestInput,
+                        &preDeleteProjectId](gr::ModuleEnd end) {
         ended = true;
         if (end.ok) {
             if (auto bus = options.changeBus.lock()) {
@@ -495,6 +531,10 @@ void WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
             job.completion.complete(bytesOf(end.json));
             return;
         }
+        const Errc code = errcOf(end.code);
+        if (isWriteRuntimePoisonError(code, end.message)) {
+            discardRuntime = true;
+        }
         std::string subject = job.procedure;
         if (end.code == "Conflict") {
             const auto error = Json::parse(end.json, nullptr, false);
@@ -502,19 +542,26 @@ void WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
                 subject = error["data"].value("currentUpdatedAt", subject);
             }
         }
-        job.completion.complete(Error{errcOf(end.code), end.message, std::move(subject)});
+        job.completion.complete(Error{code, end.message, std::move(subject)});
     };
     const auto id = runtime.start(job.procedure, {callerUser, {}}, std::move(job.input), {}, onEnd);
     if (id == 0) {
         job.completion.complete(Error{Errc::Busy, "the write instance refused the call", {}});
-        return;
+        return false;
     }
-    {
-        std::stop_callback onCancel(job.completion.stopToken(), [c = runtime.canceller(), id] { c->cancel(id); });
-        runtime.pump();
+    // Never interrupt an already-started write via a per-call stop_callback:
+    // interrupting QuickJS mid-transaction can leave SQLite inside an open
+    // transaction. Queued jobs still cancel before start(), and shutdown()
+    // still cancels via canceller->shutdown().
+    runtime.pump();
+    if (!ended) {
+        discardRuntime = true;
+        job.completion.complete(Error{Errc::Internal, "the write call did not end", {}});
     }
-    runtime.collectIfIdle();
-    if (!ended) job.completion.complete(Error{Errc::Internal, "the write call did not end", {}});
+    if (!discardRuntime) {
+        runtime.collectIfIdle();
+    }
+    return discardRuntime;
 }
 
 void WriteLane::State::run() {
@@ -526,29 +573,37 @@ void WriteLane::State::run() {
         changed.wait(lock, [this] { return stopping || hasQueuedLocked(); });
         skipLoad = stopping;
     }
-    const auto started = Clock::now();
     gr::ModuleGrants grants;
     grants.db = gr::SqliteGrant{options.database, false};
     grants.folders = options.folders;
-    auto loaded = skipLoad
-                      ? gr::ModuleRuntime::Loaded(gr::ModuleLoadError{gr::ModuleLoadErrc::LoadFailed, "Datastore is shutting down"})
-                      : gr::ModuleRuntime::load(options.bytecode, options.manifest, grants, {options.heapBytes});
     std::unique_ptr<gr::ModuleRuntime> runtime;
-    if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
-        settleStart(Error{error->code == gr::ModuleLoadErrc::NeedNotGranted ? Errc::NotGranted
-                          : error->code == gr::ModuleLoadErrc::LoadFailed   ? Errc::Internal
-                                                                            : Errc::Unsupported,
-                          error->message, "documents"});
-    } else {
+    bool runtimeDiscarded = false;
+    auto loadRuntime = [&]() -> Result<LaneStats> {
+        const auto started = Clock::now();
+        auto loaded = gr::ModuleRuntime::load(options.bytecode, options.manifest, grants, {options.heapBytes});
+        if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
+            return Error{error->code == gr::ModuleLoadErrc::NeedNotGranted ? Errc::NotGranted
+                         : error->code == gr::ModuleLoadErrc::LoadFailed   ? Errc::Internal
+                                                                           : Errc::Unsupported,
+                         error->message, "documents"};
+        }
         runtime = std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
         runtime->collectIfIdle();
-        LaneStats stats{std::chrono::duration<double, std::milli>(Clock::now() - started).count(), runtime->heapBytes()};
+        LaneStats stats{std::chrono::duration<double, std::milli>(Clock::now() - started).count(),
+                        runtime->heapBytes()};
         {
             std::lock_guard lock(mutex);
             canceller = runtime->canceller();
-            if (stopping) canceller->shutdown();
+            if (stopping) {
+                canceller->shutdown();
+            }
         }
-        settleStart(stats);
+        return stats;
+    };
+    if (skipLoad) {
+        settleStart(Error{Errc::Internal, "Datastore is shutting down", "documents"});
+    } else {
+        settleStart(loadRuntime());
     }
     if (!skipLoad) {
         for (;;) {
@@ -556,18 +611,51 @@ void WriteLane::State::run() {
             {
                 std::unique_lock lock(mutex);
                 changed.wait(lock, [this] { return stopping || hasQueuedLocked(); });
-                if (stopping) break;
+                if (stopping) {
+                    break;
+                }
                 const auto it = std::find_if(queues.begin(), queues.end(), [](const auto& q) { return !q.empty(); });
-                if (it == queues.end()) continue;
+                if (it == queues.end()) {
+                    continue;
+                }
                 job = std::move(it->front());
                 it->pop_front();
+            }
+            if (!runtime && runtimeDiscarded) {
+                if (job.completion.stopToken().stop_requested()) {
+                    continue;
+                }
+                auto reloaded = loadRuntime();
+                if (!reloaded) {
+                    job.completion.complete(reloaded.error());
+                    continue;
+                }
+                runtimeDiscarded = false;
+                bool nowStopping = false;
+                {
+                    std::lock_guard lock(mutex);
+                    nowStopping = stopping;
+                }
+                if (nowStopping) {
+                    job.completion.complete(Error{Errc::Cancelled, "Datastore is shutting down", {}});
+                    break;
+                }
             }
             if (!runtime) {
                 job.completion.complete(startResult ? startResult->error()
                                                     : Error{Errc::Internal, "write runtime failed to start", {}});
                 continue;
             }
-            runJob(*runtime, std::move(job));
+            if (runJob(*runtime, std::move(job))) {
+                {
+                    std::lock_guard lock(mutex);
+                    canceller.reset();
+                }
+                // Closing the runtime closes SQLite and rolls back any uncommitted
+                // transaction; the next non-shutdown job lazily reloads it.
+                runtime.reset();
+                runtimeDiscarded = true;
+            }
         }
     }
     std::array<std::deque<Job>, 3> left;
@@ -580,6 +668,10 @@ void WriteLane::State::run() {
         for (auto& job : queue) job.completion.complete(cancelled);
     }
     // Close SQLite strictly before dropping our shared reference to writer.lock.
+    {
+        std::lock_guard lock(mutex);
+        canceller.reset();
+    }
     runtime.reset();
     writerLock.reset();
     holdsLock.store(false, std::memory_order_release);

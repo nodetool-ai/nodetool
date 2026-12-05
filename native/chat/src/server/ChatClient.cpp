@@ -306,11 +306,10 @@ void ChatClient::connectToServer(const QUrl &base, const QString &token) {
     auto guard = std::make_shared<WsQueueGuard>(budget, payloadBytes);
     auto bytes = fromBytes(msg.payload);
     const auto kind = msg.kind;
-    receiver->post([self, epoch, budget, kind, bytes = std::move(bytes),
+    receiver->post([self, epoch, kind, bytes = std::move(bytes),
                     guard = std::move(guard)] {
       (void)guard;
-      if (!self || epoch != self->m_epoch ||
-          budget->overflowed.load(std::memory_order_acquire)) {
+      if (!self || epoch != self->m_epoch) {
         return;
       }
       if (kind == nodetool::net::WsFrameKind::Binary) {

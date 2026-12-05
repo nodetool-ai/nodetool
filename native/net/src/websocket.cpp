@@ -1207,6 +1207,9 @@ void runWsLoop(std::shared_ptr<detail::WsState> state, std::stop_token extStop) 
 
         CURL* e = easy.get();
         curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+#if defined(CURLOPT_QUICK_EXIT) || (defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x075700)
+        curl_easy_setopt(e, CURLOPT_QUICK_EXIT, 1L);
+#endif
         curl_easy_setopt(e, CURLOPT_ERRORBUFFER, errorBuf);
         curl_easy_setopt(e, CURLOPT_OPENSOCKETFUNCTION, onWsOpenSocket);
         curl_easy_setopt(e, CURLOPT_OPENSOCKETDATA, &handshakeCtx);

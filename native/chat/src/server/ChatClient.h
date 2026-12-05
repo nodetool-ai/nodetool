@@ -18,7 +18,7 @@
 namespace nt::chat {
 inline constexpr std::size_t kDefaultMaxWsQueueBytes =
     std::size_t{16} * 1024U * 1024U;
-inline constexpr std::size_t kDefaultMaxWsQueueMessages = 512U;
+inline constexpr std::size_t kDefaultMaxWsQueueMessages = 8192U;
 
 // Thread-safe per-connection inbound WebSocket GUI-queue budget.
 // Synchronized via atomic counters; shared between ChatClient, the WebSocket

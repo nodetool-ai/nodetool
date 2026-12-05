@@ -1150,6 +1150,9 @@ bool startHop(detail::ClientState& state,
     CURL* e = t.easy.get();
     curl_easy_setopt(e, CURLOPT_URL, t.currentUrl.c_str());
     curl_easy_setopt(e, CURLOPT_NOSIGNAL, 1L);
+#if defined(CURLOPT_QUICK_EXIT) || (defined(LIBCURL_VERSION_NUM) && LIBCURL_VERSION_NUM >= 0x075700)
+    curl_easy_setopt(e, CURLOPT_QUICK_EXIT, 1L);
+#endif
     curl_easy_setopt(e, CURLOPT_ERRORBUFFER, t.errorBuf);
     curl_easy_setopt(e, CURLOPT_HTTPHEADER, t.wireHeaders.get());
     if (!state.testHooks.resolveEntries.empty()) {

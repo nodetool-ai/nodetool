@@ -956,6 +956,88 @@ void testDatastoreCancel(const fs::path& dir) {
         }
     }
 
+    // FB-1: Cancelling an already-started write mid-flight must not interrupt
+    // SQLite mid-transaction or poison subsequent writes on the same Datastore.
+    {
+        sqlite3* extLock = nullptr;
+        CHECK(sqlite3_open(pathToUtf8(dbPath).c_str(), &extLock) == SQLITE_OK);
+        CHECK(sqlite3_exec(extLock, "begin immediate;", nullptr, nullptr, nullptr) == SQLITE_OK);
+
+        std::stop_source inFlightStop;
+        auto inFlight = store->callWrite("settings.setToolRule",
+                                         R"({"name":"in_flight_cancelled","rule":"always_allow"})",
+                                         Priority::Interactive, inFlightStop.get_token());
+        // Let WriteLane dequeue and enter runtime.start() + SQLite lock wait.
+        std::this_thread::sleep_for(std::chrono::milliseconds(50 * kSlow));
+
+        inFlightStop.request_stop();
+        auto inFlightRes = std::move(inFlight).wait();
+        CHECK(!inFlightRes.has_value() && inFlightRes.error().code == Errc::Cancelled);
+
+        CHECK(sqlite3_exec(extLock, "rollback;", nullptr, nullptr, nullptr) == SQLITE_OK);
+        sqlite3_close(extLock);
+
+        // Subsequent writes on the same Datastore must succeed without any
+        // open-transaction error.
+        auto after1 = store->callWrite("settings.setToolRule",
+                                       R"({"name":"after_midflight_cancel_1","rule":"always_allow"})",
+                                       Priority::Interactive)
+                          .wait();
+        CHECK(after1.has_value());
+        if (!after1) {
+            std::fprintf(stderr, "FB-1 after1 failed: %s\n", after1.error().message.c_str());
+        }
+        auto after2 = store->callWrite("settings.setToolRule",
+                                       R"({"name":"after_midflight_cancel_2","rule":"always_allow"})",
+                                       Priority::Interactive)
+                          .wait();
+        CHECK(after2.has_value());
+        if (!after2) {
+            std::fprintf(stderr, "FB-1 after2 failed: %s\n", after2.error().message.c_str());
+        }
+
+        auto rules = store->callWrite("settings.toolRules", "{}").wait();
+        CHECK(rules.has_value());
+        if (rules) {
+            const auto allow = Json::parse(textOf(rules.value()))["alwaysAllow"];
+            bool hasAfter1 = false;
+            bool hasAfter2 = false;
+            for (const auto& entry : allow) {
+                if (entry == "after_midflight_cancel_1") {
+                    hasAfter1 = true;
+                }
+                if (entry == "after_midflight_cancel_2") {
+                    hasAfter2 = true;
+                }
+            }
+            CHECK(hasAfter1);
+            CHECK(hasAfter2);
+        }
+    }
+
+    // FB-1 stress: rapid concurrent mid-flight cancellations on WriteLane must
+    // never poison subsequent writes.
+    for (int i = 0; i < 20; ++i) {
+        std::stop_source stopSrc;
+        auto op = store->callWrite("settings.setToolRule",
+                                   R"({"name":"stress_cancel_)" + std::to_string(i) + R"(","rule":"always_allow"})",
+                                   Priority::Default, stopSrc.get_token());
+        std::thread canceller([&stopSrc] { stopSrc.request_stop(); });
+        auto res = std::move(op).wait();
+        canceller.join();
+        CHECK(res.has_value() || res.error().code == Errc::Cancelled);
+    }
+    {
+        auto finalWrite = store->callWrite("settings.setToolRule",
+                                           R"({"name":"after_stress_cancel","rule":"always_allow"})",
+                                           Priority::Interactive)
+                              .wait();
+        CHECK(finalWrite.has_value());
+        if (!finalWrite) {
+            std::fprintf(stderr, "FB-1 finalWrite failed: %s\n", finalWrite.error().message.c_str());
+        }
+    }
+
     // A3-1 TSan stress: rapid concurrent cancellations across threads on ReadLane.
     for (int i = 0; i < 40; ++i) {
         std::stop_source stopSrc;

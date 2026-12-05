@@ -669,10 +669,15 @@ private slots:
     }
 
     // 2. Byte budget overflow: two 600+ byte frames exceed a 1024-byte budget.
+    // The first frame passed tryAcquire before overflow and must still be
+    // delivered so sequence state advances before the disconnect notification.
     {
       ChatClient client;
-      client.setWsQueueLimitsForTest(1024U, 512U);
+      client.setWsQueueLimitsForTest(1024U, kDefaultMaxWsQueueMessages);
       QSignalSpy errors(&client, &ChatClient::errorOccurred);
+      QList<QJsonObject> received;
+      connect(&client, &ChatClient::eventReceived, this,
+              [&](const QJsonObject &ev) { received.append(ev); });
 
       client.connectToServer(server.url(), QStringLiteral("byte-token"));
       QTRY_VERIFY(client.ready());
@@ -680,11 +685,14 @@ private slots:
       const auto budget = client.wsQueueBudgetForTest();
       QVERIFY(budget != nullptr);
 
-      const QString largeFrame =
-          QStringLiteral(R"({"type":"chunk","content":")") +
+      const QString firstFrame =
+          QStringLiteral(R"({"type":"chunk","seq":1,"content":")") +
           QString(600, QLatin1Char('x')) + QStringLiteral(R"("})");
-      server.peer->sendTextMessage(largeFrame);
-      server.peer->sendTextMessage(largeFrame);
+      const QString secondFrame =
+          QStringLiteral(R"({"type":"chunk","seq":2,"content":")") +
+          QString(600, QLatin1Char('y')) + QStringLiteral(R"("})");
+      server.peer->sendTextMessage(firstFrame);
+      server.peer->sendTextMessage(secondFrame);
       server.peer->flush();
 
       const auto deadline =
@@ -700,13 +708,64 @@ private slots:
       QTRY_VERIFY(!errors.isEmpty());
       QVERIFY(errors.last().first().toString().contains("queue limit"));
       QTRY_COMPARE(server.peer->state(), QAbstractSocket::UnconnectedState);
+      QCOMPARE(received.size(), 1);
+      QCOMPARE(received.first()["seq"].toInt(), 1);
       QCOMPARE(budget->pendingBytes.load(std::memory_order_acquire),
                std::size_t{0});
       QCOMPARE(budget->pendingMessages.load(std::memory_order_acquire),
                std::size_t{0});
     }
 
-    // 3. Discarded queued callbacks release the budget via RAII on disconnect.
+    // 3. Default limits absorb replay bursts larger than 512 frames without
+    // overflowing (server replay buffers up to 2,000 events).
+    {
+      QCOMPARE(kDefaultMaxWsQueueMessages, std::size_t{8192});
+      ChatClient client;
+      QSignalSpy errors(&client, &ChatClient::errorOccurred);
+      QList<QJsonObject> received;
+      connect(&client, &ChatClient::eventReceived, this,
+              [&](const QJsonObject &ev) { received.append(ev); });
+
+      client.connectToServer(server.url(), QStringLiteral("replay-burst-token"));
+      QTRY_VERIFY(client.ready());
+      QVERIFY(server.peer);
+      const auto budget = client.wsQueueBudgetForTest();
+      QVERIFY(budget != nullptr);
+
+      constexpr int kBurstCount = 650;
+      for (int i = 1; i <= kBurstCount; ++i) {
+        server.peer->sendTextMessage(
+            QStringLiteral(R"({"type":"chunk","seq":%1,"content":"r"})").arg(i));
+      }
+      server.peer->flush();
+
+      // Wait until the worker has queued all frames before draining the GUI
+      // loop so >512 frames are buffered concurrently without overflowing.
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (budget->pendingMessages.load(std::memory_order_acquire) <
+                 static_cast<std::size_t>(kBurstCount) &&
+             !budget->overflowed.load(std::memory_order_acquire) &&
+             std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+      QVERIFY(!budget->overflowed.load(std::memory_order_acquire));
+      QCOMPARE(budget->pendingMessages.load(std::memory_order_acquire),
+               static_cast<std::size_t>(kBurstCount));
+
+      QTRY_COMPARE(received.size(), kBurstCount);
+      QVERIFY(!budget->overflowed.load(std::memory_order_acquire));
+      QVERIFY(errors.isEmpty());
+      QVERIFY(client.ready());
+      QCOMPARE(received.first()["seq"].toInt(), 1);
+      QCOMPARE(received.last()["seq"].toInt(), kBurstCount);
+      QCOMPARE(budget->pendingBytes.load(std::memory_order_acquire),
+               std::size_t{0});
+      QCOMPARE(budget->pendingMessages.load(std::memory_order_acquire),
+               std::size_t{0});
+    }
+
+    // 4. Discarded queued callbacks release the budget via RAII on disconnect.
     {
       ChatClient client;
       client.setWsQueueLimitsForTest(std::size_t{16} * 1024U * 1024U, 64U);
