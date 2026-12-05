@@ -1,0 +1,106 @@
+#pragma once
+#include "editor/host/GameStore.h"
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <nodetool/core/result.h>
+#include <nodetool/documents/documents.h>
+#include <optional>
+#include <string>
+
+namespace nodetool {
+class Lane;
+} // namespace nodetool
+
+namespace nodetool::qt {
+class Receiver;
+} // namespace nodetool::qt
+
+namespace nodetool::game {
+
+class GameHost;
+
+// A game document stored through nodetool::documents as kind NativeGame
+// (game-editor-migration A4b). The location is the game id. The store keeps
+// the base revision of the last load or save: Revision::updatedAt holds the
+// integer game revision as a decimal string (R3). A save validates in process
+// (D4) and writes the candidate with revision base + 1.
+//
+// The mutation id of a save is created once per payload. A save whose outcome
+// is unknown (Cancelled, Timeout, Offline) keeps it, so a retry of the same
+// document on the same base replays instead of conflicting.
+//
+// Thread affinity: UI thread only. Document calls and their encoding run on
+// one lane worker, in call order. Lane jobs capture values only (the
+// Documents facade, ids, documents), never the store. Completions capture a
+// QPointer to the store and run on the UI thread.
+//
+// Ownership and destruction: EditorController owns the store. The store
+// shares the GameHost. setHost() and destruction drop the host reference
+// through GameHost::release, so neither blocks the UI thread. Destruction
+// silences every pending completion (pending_), drops the receiver and then stops the lane. A lane job still running finishes on the
+// retained worker with its own captures.
+class HostGameStore final : public GameStore {
+  Q_OBJECT
+public:
+  explicit HostGameStore(std::shared_ptr<GameHost> host, QObject *parent = nullptr);
+  ~HostGameStore() override;
+
+  QString location() const override { return location_; }
+  void setLocation(const QString &location) override;
+  void load(const QString &location, bool recover, Done<GameStoreLoad> done) override;
+  void save(schema::NativeGameDocument document, std::optional<schema::NativeGameDocument> base,
+            Done<GameStoreSaved> done) override;
+  void saveAs(const QString &location, schema::NativeGameDocument document,
+              Done<GameStoreSaved> done) override;
+  void writeDraft(schema::NativeGameDocument document, Done<void> done) override;
+  void discardDraft(Done<void> done) override;
+
+  // Replaces the host, for a reconnect or a sign-in. Returns at once. Pending
+  // document calls complete with Errc::Cancelled: their outcome is unknown.
+  // The mutation id of an unknown save survives, so a retry replays.
+  void setHost(std::shared_ptr<GameHost> host);
+  std::shared_ptr<GameHost> host() const { return host_; }
+
+  // The revision the next save compares against. Empty before a load.
+  const std::string &baseRevision() const { return baseRevision_; }
+  // True after a save found the stored document deleted.
+  bool deleted() const { return deleted_; }
+
+private:
+  struct Pending {
+    nodetool::Task task;
+    // Completes the caller with an error instead of the lane result.
+    std::function<void(nodetool::Error)> abort;
+    // True for calls that reach the host. setHost aborts them.
+    bool hostBound = false;
+  };
+  struct PendingMutation {
+    std::string location;
+    std::string base;
+    schema::NativeGameDocument document;
+    std::string id;
+  };
+  struct Loaded;
+
+  template <class T>
+  void run(std::function<nodetool::Result<T>(std::stop_token)> job, Done<T> done, bool hostBound);
+  void fail(nodetool::Error error, Done<GameStoreSaved> done);
+  void abortHostCalls();
+  std::string mutationIdFor(const schema::NativeGameDocument &document);
+
+  std::shared_ptr<GameHost> host_;
+  QString location_;
+  std::string baseRevision_;
+  bool deleted_ = false;
+  std::optional<PendingMutation> pendingMutation_;
+  std::uint64_t nextTask_ = 0;
+
+  // Declaration order is destruction order in reverse: the tasks go first, then the receiver, then the lane.
+  std::unique_ptr<nodetool::Lane> lane_;
+  // Shared because Op::then takes a shared receiver and holds it weakly.
+  std::shared_ptr<nodetool::qt::Receiver> receiver_;
+  std::map<std::uint64_t, Pending> pending_;
+};
+
+} // namespace nodetool::game

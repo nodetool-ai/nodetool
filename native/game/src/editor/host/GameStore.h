@@ -70,6 +70,8 @@ signals:
   // The stored document changed. `external` is true when a writer other than
   // this store changed it, as a save found.
   void changed(const QString &location, bool external);
+  // The stored document was deleted. Every later save fails.
+  void removed(const QString &location);
 };
 
 } // namespace nodetool::game
