@@ -190,8 +190,32 @@ ChoirXAudioProcessorEditor::ChoirXAudioProcessorEditor(ChoirXAudioProcessor& pro
     keyboard = std::make_unique<ChoirKeyboard>(
         proc.getSynth(),
         [this](int note, float vel) { proc.pushUiNoteOn(note, vel); },
-        [this](int note) { proc.pushUiNoteOff(note); });
+        [this](int note) { proc.pushUiNoteOff(note); },
+        [this](bool down) { proc.pushUiSustainPedal(down); },
+        [this]() { proc.pushUiAllNotesOff(); });
     addAndMakeVisible(*keyboard);
+
+    isStandaloneMode = (proc.wrapperType == juce::AudioProcessor::wrapperType_Standalone);
+    if (isStandaloneMode)
+    {
+        keyboard->setComputerKeyboardEnabled(true);
+        setWantsKeyboardFocus(true);
+
+        // Keep Spacebar and QWERTY keys routed to musical typing instead of buttons/sliders
+        prevPresetBtn.setWantsKeyboardFocus(false);
+        nextPresetBtn.setWantsKeyboardFocus(false);
+        presetCombo.setWantsKeyboardFocus(false);
+        legatoBtn.setWantsKeyboardFocus(false);
+        for (auto* k : { dynamicsKnob.get(), vowelModDepthKnob.get(), vowelModRateKnob.get(),
+                         tractKnob.get(), softnessKnob.get(), effortKnob.get(), breathKnob.get(), whisperKnob.get(),
+                         spreadKnob.get(), widthKnob.get(), vibDepthKnob.get(), vibRateKnob.get(), vibDelayKnob.get(),
+                         attackKnob.get(), decayKnob.get(), sustainKnob.get(), releaseKnob.get(), glideKnob.get(),
+                         reverbSizeKnob.get(), reverbDampKnob.get(), shimmerKnob.get(), reverbMixKnob.get(), masterVolKnob.get() })
+        {
+            k->setWantsKeyboardFocus(false);
+            k->getSlider().setWantsKeyboardFocus(false);
+        }
+    }
 
     setSize(1180, 560);
     refreshVisualState();
@@ -201,7 +225,72 @@ ChoirXAudioProcessorEditor::ChoirXAudioProcessorEditor(ChoirXAudioProcessor& pro
 ChoirXAudioProcessorEditor::~ChoirXAudioProcessorEditor()
 {
     stopTimer();
+    detachTopLevelKeyListener();
+    if (keyboard)
+        keyboard->releaseAllComputerKeys();
     setLookAndFeel(nullptr);
+}
+
+void ChoirXAudioProcessorEditor::detachTopLevelKeyListener()
+{
+    if (auto* target = topLevelKeyTarget.getComponent())
+        target->removeKeyListener(this);
+    topLevelKeyTarget = nullptr;
+}
+
+void ChoirXAudioProcessorEditor::updateTopLevelKeyListener()
+{
+    if (!isStandaloneMode)
+        return;
+
+    auto* top = getTopLevelComponent();
+    if (top == topLevelKeyTarget.getComponent())
+        return;
+
+    detachTopLevelKeyListener();
+    if (top != nullptr)
+    {
+        top->addKeyListener(this);
+        topLevelKeyTarget = top;
+    }
+}
+
+void ChoirXAudioProcessorEditor::parentHierarchyChanged()
+{
+    updateTopLevelKeyListener();
+
+    if (isStandaloneMode && isShowing())
+    {
+        juce::MessageManager::callAsync([safeThis = juce::Component::SafePointer<ChoirXAudioProcessorEditor>(this)] {
+            if (safeThis != nullptr && safeThis->isShowing())
+                safeThis->grabKeyboardFocus();
+        });
+    }
+}
+
+void ChoirXAudioProcessorEditor::focusLost(FocusChangeType)
+{
+    if (isStandaloneMode && keyboard != nullptr)
+    {
+        auto* top = getTopLevelComponent();
+        auto* peer = (top != nullptr) ? top->getPeer() : nullptr;
+        if (peer == nullptr || !peer->isFocused())
+            keyboard->releaseAllComputerKeys();
+    }
+}
+
+bool ChoirXAudioProcessorEditor::keyPressed(const juce::KeyPress& key, juce::Component*)
+{
+    if (!isStandaloneMode || keyboard == nullptr)
+        return false;
+    return keyboard->handleComputerKeyPressed(key);
+}
+
+bool ChoirXAudioProcessorEditor::keyStateChanged(bool isKeyDown, juce::Component*)
+{
+    if (!isStandaloneMode || keyboard == nullptr)
+        return false;
+    return keyboard->handleComputerKeyStateChanged(isKeyDown);
 }
 
 void ChoirXAudioProcessorEditor::syncPresetCombo()
@@ -213,6 +302,17 @@ void ChoirXAudioProcessorEditor::syncPresetCombo()
 
 void ChoirXAudioProcessorEditor::timerCallback()
 {
+    if (isStandaloneMode && keyboard != nullptr)
+    {
+        auto* top = getTopLevelComponent();
+        auto* peer = (top != nullptr) ? top->getPeer() : nullptr;
+        const bool windowActive = (top != nullptr && top->isShowing()
+                                   && peer != nullptr && peer->isFocused()
+                                   && juce::Process::isForegroundProcess());
+        if (!windowActive)
+            keyboard->releaseAllComputerKeys();
+    }
+
     refreshVisualState();
 }
 

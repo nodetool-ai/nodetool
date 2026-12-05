@@ -95,19 +95,24 @@ void ProphetKeyboard::paint(juce::Graphics& g)
 
         if (down)
         {
-            g.setColour(Colors::ledRedOn.withAlpha(0.28f));
+            // Vivid pressed state: solid saturated red with a bright inner outline
+            g.setColour(juce::Colour(0xffff1a0d));
             g.fillRoundedRectangle(r, 2.0f);
+            g.setColour(juce::Colour(0xffffd27a));
+            g.drawRoundedRectangle(r.reduced(1.0f), 2.0f, 2.0f);
         }
-
-        // Subtle key border & front lip
-        g.setColour(juce::Colour(0xff2a2b30).withAlpha(0.70f));
-        g.drawRoundedRectangle(r, 2.0f, 0.8f);
+        else
+        {
+            // Subtle key border & front lip
+            g.setColour(juce::Colour(0xff2a2b30).withAlpha(0.70f));
+            g.drawRoundedRectangle(r, 2.0f, 0.8f);
+        }
 
         // Octave label on C keys
         if (n % 12 == 0)
         {
             const int oct = (n / 12) - 1;
-            g.setColour(down ? juce::Colour(0xff6b140e) : juce::Colour(0xff7a7870));
+            g.setColour(down ? juce::Colours::white : juce::Colour(0xff7a7870));
             g.setFont(juce::FontOptions(8.8f, juce::Font::bold));
             g.drawText("C" + juce::String(oct),
                        r.withTop(r.getBottom() - 16.0f).toNearestInt(),
@@ -140,6 +145,14 @@ void ProphetKeyboard::paint(juce::Graphics& g)
 
         g.setColour(juce::Colours::black.withAlpha(0.85f));
         g.drawRoundedRectangle(r, 2.0f, 0.9f);
+
+        if (down)
+        {
+            g.setColour(juce::Colour(0xffff1a0d));
+            g.fillRoundedRectangle(r, 2.0f);
+            g.setColour(juce::Colour(0xffffd27a));
+            g.drawRoundedRectangle(r.reduced(1.0f), 2.0f, 2.0f);
+        }
     }
 }
 

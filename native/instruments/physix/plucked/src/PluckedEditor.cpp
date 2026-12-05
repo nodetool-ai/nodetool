@@ -74,13 +74,18 @@ PhysixPluckedAudioProcessorEditor::PhysixPluckedAudioProcessorEditor(PhysixPluck
     loadMidiBtn_.onClick = [this]
     {
         fileChooser_ = std::make_unique<juce::FileChooser>(
-            "Load MIDI File (.mid)", juce::File("/Users/mg/dev/physix/midi"), "*.mid;*.midi");
+            "Load MIDI File (.mid)",
+            juce::File::getSpecialLocation(juce::File::userHomeDirectory),
+            "*.mid;*.midi");
+        juce::Component::SafePointer<PhysixPluckedAudioProcessorEditor> safeThis(this);
         fileChooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [this](const juce::FileChooser& fc)
+            [safeThis](const juce::FileChooser& fc)
             {
+                if (safeThis == nullptr)
+                    return;
                 const auto f = fc.getResult();
-                if (f.existsAsFile() && processor_.getMidiPlayer().loadFile(f))
-                    processor_.getMidiPlayer().play();
+                if (f.existsAsFile() && safeThis->processor_.getMidiPlayer().loadFile(f))
+                    safeThis->processor_.getMidiPlayer().play();
             });
     };
     addAndMakeVisible(loadMidiBtn_);

@@ -1,11 +1,26 @@
 #include "WorldKeyboard.h"
+#include <cstdint>
 
 namespace worldx::ui
 {
 
 WorldKeyboard::WorldKeyboard()
 {
+    activeKeyNotes.fill(-1);
     setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    setWantsKeyboardFocus(false);
+}
+
+WorldKeyboard::~WorldKeyboard()
+{
+    try
+    {
+        releaseAllComputerKeys();
+    }
+    catch (...) // a throwing note-off callback must not escape the destructor
+    {
+        jassertfalse;
+    }
 }
 
 void WorldKeyboard::setScaleInfo(dsp::ScaleType scale, int rootPitchClass)
@@ -25,6 +40,198 @@ void WorldKeyboard::setHeldNotes(const std::array<bool, 128>& held)
         heldNotes = held;
         repaint();
     }
+}
+
+void WorldKeyboard::setShowKeyHints(bool shouldShow)
+{
+    if (showKeyHints != shouldShow)
+    {
+        showKeyHints = shouldShow;
+        repaint();
+    }
+}
+
+void WorldKeyboard::setComputerBaseOctave(int octave)
+{
+    const int clamped = std::clamp(octave, kMinBaseOctave, kMaxBaseOctave);
+    if (computerBaseOctave != clamped)
+    {
+        computerBaseOctave = clamped;
+        repaint();
+    }
+}
+
+bool WorldKeyboard::hasHeldComputerKeys() const noexcept
+{
+    for (int note : activeKeyNotes)
+    {
+        if (note >= 0)
+            return true;
+    }
+    return false;
+}
+
+void WorldKeyboard::releaseAllComputerKeys()
+{
+    bool changed = false;
+    for (size_t i = 0; i < activeKeyNotes.size(); ++i)
+    {
+        const int note = activeKeyNotes[i];
+        if (note >= 0)
+        {
+            activeKeyNotes[i] = -1;
+            if (computerHeldNotes[static_cast<size_t>(note)])
+            {
+                computerHeldNotes[static_cast<size_t>(note)] = false;
+                if (mouseNote != note && onNoteOff)
+                    onNoteOff(note);
+            }
+            changed = true;
+        }
+    }
+
+    if (changed)
+        repaint();
+}
+
+const char* WorldKeyboard::keyHintForNote(int midiNote) const noexcept
+{
+    const int baseMidiNote = (computerBaseOctave + 1) * 12;
+    const int offset = midiNote - baseMidiNote;
+    if (offset < 0 || offset >= static_cast<int>(kKeyMap.size()))
+        return nullptr;
+
+    return kKeyMap[static_cast<size_t>(offset)].label;
+}
+
+bool WorldKeyboard::handleKeyPress(const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown())
+        return false;
+
+    const auto upperCode = static_cast<int>(static_cast<std::uint32_t>(juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode()))));
+    const auto upperText = static_cast<int>(static_cast<std::uint32_t>(juce::CharacterFunctions::toUpperCase(key.getTextCharacter())));
+
+    if (upperCode == 'Z')
+    {
+        setComputerBaseOctave(computerBaseOctave - 1);
+        return true;
+    }
+    if (upperCode == 'X')
+    {
+        setComputerBaseOctave(computerBaseOctave + 1);
+        return true;
+    }
+    if (upperCode == 'C')
+    {
+        computerVelocity = std::clamp(computerVelocity - 0.15f, 0.25f, 1.0f);
+        return true;
+    }
+    if (upperCode == 'V')
+    {
+        computerVelocity = std::clamp(computerVelocity + 0.15f, 0.25f, 1.0f);
+        return true;
+    }
+
+    for (const auto& mapping : kKeyMap)
+    {
+        if (upperCode == mapping.keyCode || upperText == mapping.keyCode)
+        {
+            // Ensure note-on state is synced and swallow OS key repeats / macOS beep
+            handleKeyStateChanged();
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool WorldKeyboard::handleKeyStateChanged()
+{
+    const auto mods = juce::ModifierKeys::currentModifiers;
+    const bool allowNotes = !mods.isCommandDown() && !mods.isCtrlDown() && !mods.isAltDown();
+    const int baseMidiNote = (computerBaseOctave + 1) * 12;
+
+    bool used = false;
+    bool changed = false;
+
+    for (size_t i = 0; i < kKeyMap.size(); ++i)
+    {
+        const bool isDown = allowNotes && juce::KeyPress::isKeyCurrentlyDown(kKeyMap[i].keyCode);
+        const int heldNote = activeKeyNotes[i];
+
+        if (isDown)
+        {
+            if (heldNote < 0)
+            {
+                const int note = baseMidiNote + kKeyMap[i].semitoneOffset;
+                if (note >= 0 && note <= 127)
+                {
+                    activeKeyNotes[i] = note;
+                    const bool alreadyHeld = computerHeldNotes[static_cast<size_t>(note)] || (mouseNote == note);
+                    computerHeldNotes[static_cast<size_t>(note)] = true;
+                    if (!alreadyHeld && onNoteOn)
+                        onNoteOn(note, computerVelocity);
+                    used = true;
+                    changed = true;
+                }
+            }
+        }
+        else if (heldNote >= 0)
+        {
+            activeKeyNotes[i] = -1;
+
+            bool stillHeldByOtherKey = false;
+            for (int otherNote : activeKeyNotes)
+            {
+                if (otherNote == heldNote)
+                {
+                    stillHeldByOtherKey = true;
+                    break;
+                }
+            }
+
+            if (!stillHeldByOtherKey)
+            {
+                computerHeldNotes[static_cast<size_t>(heldNote)] = false;
+                if (mouseNote != heldNote && onNoteOff)
+                    onNoteOff(heldNote);
+            }
+            used = true;
+            changed = true;
+        }
+    }
+
+    if (changed)
+        repaint();
+
+    return used;
+}
+
+bool WorldKeyboard::keyPressed(const juce::KeyPress& key)
+{
+    return handleKeyPress(key);
+}
+
+bool WorldKeyboard::keyStateChanged(bool /*isKeyDown*/)
+{
+    return handleKeyStateChanged();
+}
+
+bool WorldKeyboard::keyPressed(const juce::KeyPress& key, juce::Component* /*originatingComponent*/)
+{
+    return handleKeyPress(key);
+}
+
+bool WorldKeyboard::keyStateChanged(bool /*isKeyDown*/, juce::Component* /*originatingComponent*/)
+{
+    return handleKeyStateChanged();
+}
+
+void WorldKeyboard::focusLost(FocusChangeType /*cause*/)
+{
+    releaseAllComputerKeys();
 }
 
 bool WorldKeyboard::isBlackKey(int midiNote) noexcept
@@ -75,13 +282,18 @@ int WorldKeyboard::noteAtPosition(juce::Point<float> pos) const noexcept
 
 void WorldKeyboard::mouseDown(const juce::MouseEvent& e)
 {
+    if (auto* parent = getParentComponent())
+        if (parent->getWantsKeyboardFocus())
+            parent->grabKeyboardFocus();
+
     const int note = noteAtPosition(e.position);
     if (note >= 0)
     {
         mouseNote = note;
         const float vel = std::clamp(0.45f + 0.55f * (e.position.y / std::max(1.0f, static_cast<float>(getHeight()))), 0.2f, 1.0f);
-        if (onNoteOn)
+        if (!computerHeldNotes[static_cast<size_t>(note)] && onNoteOn)
             onNoteOn(note, vel);
+        repaint();
     }
 }
 
@@ -90,19 +302,24 @@ void WorldKeyboard::mouseDrag(const juce::MouseEvent& e)
     const int note = noteAtPosition(e.position);
     if (note != mouseNote)
     {
-        if (mouseNote >= 0 && onNoteOff)
+        if (mouseNote >= 0 && !computerHeldNotes[static_cast<size_t>(mouseNote)] && onNoteOff)
             onNoteOff(mouseNote);
         mouseNote = note;
-        if (mouseNote >= 0 && onNoteOn)
+        if (mouseNote >= 0 && !computerHeldNotes[static_cast<size_t>(mouseNote)] && onNoteOn)
             onNoteOn(mouseNote, 0.80f);
+        repaint();
     }
 }
 
 void WorldKeyboard::mouseUp(const juce::MouseEvent&)
 {
-    if (mouseNote >= 0 && onNoteOff)
-        onNoteOff(mouseNote);
-    mouseNote = -1;
+    if (mouseNote >= 0)
+    {
+        if (!computerHeldNotes[static_cast<size_t>(mouseNote)] && onNoteOff)
+            onNoteOff(mouseNote);
+        mouseNote = -1;
+        repaint();
+    }
 }
 
 void WorldKeyboard::paint(juce::Graphics& g)
@@ -122,16 +339,16 @@ void WorldKeyboard::paint(juce::Graphics& g)
             continue;
 
         const auto r = getKeyRect(n).reduced(0.8f, 0.5f);
-        const bool isHeld = heldNotes[static_cast<size_t>(n)] || (mouseNote == n);
+        const bool isHeld = heldNotes[static_cast<size_t>(n)]
+                         || (mouseNote == n)
+                         || computerHeldNotes[static_cast<size_t>(n)];
         const bool inScale = dsp::isNoteInScale(n, activeScale, activeRoot);
         const bool isMicro = dsp::isNoteMicrotonal(n, activeScale, activeRoot);
         const bool isRoot = ((n % 12) == activeRoot);
 
         if (isHeld)
         {
-            juce::ColourGradient grad(palette::goldAccent, r.getX(), r.getY(),
-                                      palette::terracotta, r.getX(), r.getBottom(), false);
-            g.setGradientFill(grad);
+            g.setColour(juce::Colour(0xffff7a00)); // vivid solid orange
         }
         else if (showScaleOverlay && !inScale)
         {
@@ -147,6 +364,26 @@ void WorldKeyboard::paint(juce::Graphics& g)
 
         g.setColour(palette::ebonyBg.withAlpha(0.7f));
         g.drawRoundedRectangle(r, 3.0f, 0.9f);
+        if (isHeld)
+        {
+            g.setColour(juce::Colour(0xffffe08a));
+            g.drawRoundedRectangle(r.reduced(1.2f), 2.5f, 2.0f);
+        }
+
+        // Subtle QWERTY keycap hint on active octave keys (clear of black keys & bottom scale markers)
+        if (showKeyHints)
+        {
+            if (const char* hint = keyHintForNote(n))
+            {
+                g.setColour(isHeld ? palette::ebonyDeep : palette::ebonyBg.withAlpha(0.48f));
+                g.setFont(juce::FontOptions(9.5f, juce::Font::bold));
+                g.drawFittedText(hint,
+                                 juce::Rectangle<int>(static_cast<int>(r.getX()),
+                                                      static_cast<int>(r.getY() + r.getHeight() * 0.64f),
+                                                      static_cast<int>(r.getWidth()), 14),
+                                 juce::Justification::centred, 1);
+            }
+        }
 
         // Scale degree / microtonal / root markers near bottom of white key
         if (showScaleOverlay && (inScale || isMicro))
@@ -193,16 +430,16 @@ void WorldKeyboard::paint(juce::Graphics& g)
             continue;
 
         const auto r = getKeyRect(n);
-        const bool isHeld = heldNotes[static_cast<size_t>(n)] || (mouseNote == n);
+        const bool isHeld = heldNotes[static_cast<size_t>(n)]
+                         || (mouseNote == n)
+                         || computerHeldNotes[static_cast<size_t>(n)];
         const bool inScale = dsp::isNoteInScale(n, activeScale, activeRoot);
         const bool isMicro = dsp::isNoteMicrotonal(n, activeScale, activeRoot);
         const bool isRoot = ((n % 12) == activeRoot);
 
         if (isHeld)
         {
-            juce::ColourGradient grad(palette::terracotta, r.getX(), r.getY(),
-                                      palette::goldAccent, r.getX(), r.getBottom(), false);
-            g.setGradientFill(grad);
+            g.setColour(juce::Colour(0xffff7a00)); // vivid solid orange
         }
         else
         {
@@ -212,8 +449,30 @@ void WorldKeyboard::paint(juce::Graphics& g)
         }
         g.fillRoundedRectangle(r, 2.5f);
 
-        g.setColour(isHeld ? palette::goldAccent : palette::bronzeBorder.withAlpha(0.65f));
-        g.drawRoundedRectangle(r, 2.5f, 0.9f);
+        if (isHeld)
+        {
+            g.setColour(juce::Colour(0xffffe08a));
+            g.drawRoundedRectangle(r.reduced(1.0f), 2.0f, 2.0f);
+        }
+        else
+        {
+            g.setColour(palette::bronzeBorder.withAlpha(0.65f));
+            g.drawRoundedRectangle(r, 2.5f, 0.9f);
+        }
+
+        if (showKeyHints)
+        {
+            if (const char* hint = keyHintForNote(n))
+            {
+                g.setColour(isHeld ? palette::ebonyDeep : palette::sandMuted.withAlpha(0.75f));
+                g.setFont(juce::FontOptions(8.5f, juce::Font::bold));
+                g.drawFittedText(hint,
+                                 juce::Rectangle<int>(static_cast<int>(r.getX()),
+                                                      static_cast<int>(r.getBottom() - 28.0f),
+                                                      static_cast<int>(r.getWidth()), 13),
+                                 juce::Justification::centred, 1);
+            }
+        }
 
         if (showScaleOverlay && (inScale || isMicro))
         {

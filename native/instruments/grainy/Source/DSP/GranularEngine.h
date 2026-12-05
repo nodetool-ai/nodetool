@@ -78,6 +78,7 @@ namespace strata::dsp
         void reset();
 
         void setSample(std::shared_ptr<const SampleData> newSample);
+        void setSampleRaw(const SampleData* newSample) noexcept;
 
         void noteOn(int midiNote, float velocity);
         void noteOff(int midiNote);
@@ -128,6 +129,7 @@ namespace strata::dsp
             int pulseStepIndex = 0;
 
             double subPhase = 0.0;
+            uint32_t filterUpdateCounter = 0u;
             CinematicEnvelope ampEnv;
             ZdfFilter filter;
         };
@@ -140,7 +142,8 @@ namespace strata::dsp
         float nextBipolar() noexcept { return nextRandom() * 2.0f - 1.0f; }
 
         double sampleRate = 48000.0;
-        std::shared_ptr<const SampleData> activeSample;
+        std::shared_ptr<const SampleData> ownedSample;
+        const SampleData* activeSampleRaw = nullptr;
         std::array<Voice, kMaxVoices> voices;
         std::array<Grain, kMaxGrains> grains;
         uint64_t voiceAgeCounter = 0;

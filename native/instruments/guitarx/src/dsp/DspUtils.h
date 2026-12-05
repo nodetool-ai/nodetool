@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <complex>
 #include <cstdint>
 #include <vector>
 
@@ -55,19 +56,40 @@ inline float softClip(float x) noexcept
 
 inline float fastTanh(float x) noexcept
 {
-    if (x < -4.5f) return -1.0f;
-    if (x > 4.5f) return 1.0f;
+    if (x <= -3.0f) return -1.0f;
+    if (x >= 3.0f) return 1.0f;
     const float x2 = x * x;
-    return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+    return clampf(x * (27.0f + x2) / (27.0f + 9.0f * x2), -1.0f, 1.0f);
+}
+
+inline double fastTanh(double x) noexcept
+{
+    if (x <= -3.0) return -1.0;
+    if (x >= 3.0) return 1.0;
+    const double x2 = x * x;
+    return clampd(x * (27.0 + x2) / (27.0 + 9.0 * x2), -1.0, 1.0);
+}
+
+inline double adaaTanhF1(double x) noexcept
+{
+    const double ax = std::abs(x);
+    return ax + std::log1p(std::exp(-2.0 * ax)) - 0.693147180559945309417;
 }
 
 // Fast deterministic PRNG (xorshift32) for noise/pick transients
 class FastRng
 {
 public:
-    explicit FastRng(uint32_t seed = 0x13579BDFu) noexcept : state(seed ? seed : 0x13579BDFu) {}
+    explicit FastRng(uint32_t seed = 0x13579BDFu) noexcept
+        : initialSeed(seed ? seed : 0x13579BDFu), state(seed ? seed : 0x13579BDFu) {}
 
-    void setSeed(uint32_t seed) noexcept { state = seed ? seed : 0x13579BDFu; }
+    void setSeed(uint32_t seed) noexcept
+    {
+        initialSeed = seed ? seed : 0x13579BDFu;
+        state = initialSeed;
+    }
+
+    void reset() noexcept { state = initialSeed; }
 
     uint32_t nextU32() noexcept
     {
@@ -92,7 +114,33 @@ public:
     }
 
 private:
+    uint32_t initialSeed;
     uint32_t state;
+};
+
+class ParamSmoother
+{
+public:
+    void prepare(double sampleRate, double timeMs = 12.0) noexcept
+    {
+        coeff = 1.0 - std::exp(-1.0 / std::max(1.0, sampleRate * timeMs * 0.001));
+    }
+
+    void reset(double v = 0.0) noexcept { current = v; target = v; }
+    void setTarget(double v) noexcept { target = v; }
+
+    inline double next() noexcept
+    {
+        current = flushDenormal(current + coeff * (target - current));
+        return current;
+    }
+
+    double value() const noexcept { return current; }
+
+private:
+    double current = 0.0;
+    double target = 0.0;
+    double coeff = 0.002;
 };
 
 // One-pole lowpass / highpass utility
@@ -150,7 +198,12 @@ class DcBlocker
 public:
     void reset() noexcept { x1 = 0.0; y1 = 0.0; }
 
-    void setRadius(double radius) noexcept { R = clampd(radius, 0.9, 0.99995); }
+    void setRadius(double radius) noexcept { R = clampd(radius, 0.9, 0.99999); }
+
+    void setCutoff(double cutoffHz, double sampleRate) noexcept
+    {
+        R = clampd(std::exp(-kTwoPi * cutoffHz / std::max(1.0, sampleRate)), 0.9, 0.99999);
+    }
 
     double process(double x) noexcept
     {
@@ -340,6 +393,17 @@ public:
         return static_cast<float>(process(static_cast<double>(x)));
     }
 
+    // Linear magnitude response at freqHz (used offline, e.g. to design FIR cabinet curves)
+    double magnitudeAt(double freqHz, double sr) const noexcept
+    {
+        const double w = kTwoPi * freqHz / sr;
+        const std::complex<double> zInv1 = std::polar(1.0, -w);
+        const std::complex<double> zInv2 = zInv1 * zInv1;
+        const std::complex<double> num = b0 + b1 * zInv1 + b2 * zInv2;
+        const std::complex<double> den = 1.0 + a1 * zInv1 + a2 * zInv2;
+        return std::abs(num / den);
+    }
+
 private:
     double b0 = 1.0, b1 = 0.0, b2 = 0.0;
     double a1 = 0.0, a2 = 0.0;
@@ -388,6 +452,26 @@ public:
         const size_t idx0 = (writeIdx - i0) & mask;
         const size_t idx1 = (idx0 - 1) & mask;
         return static_cast<T>(buffer[idx0] + (buffer[idx1] - buffer[idx0]) * frac);
+    }
+
+    // 4-point Cubic Hermite (Catmull-Rom) interpolation for modulated delay lines (chorus, tape, shimmer)
+    T readHermite(double delay) const noexcept
+    {
+        const double d = clampd(delay, 2.0, static_cast<double>(mask - 4));
+        const size_t n = static_cast<size_t>(std::floor(d));
+        const double mu = d - static_cast<double>(n);
+
+        const double ym1 = static_cast<double>(buffer[(writeIdx - (n - 1)) & mask]);
+        const double y0  = static_cast<double>(buffer[(writeIdx - n) & mask]);
+        const double y1  = static_cast<double>(buffer[(writeIdx - (n + 1)) & mask]);
+        const double y2  = static_cast<double>(buffer[(writeIdx - (n + 2)) & mask]);
+
+        const double c0 = y0;
+        const double c1 = 0.5 * (y1 - ym1);
+        const double c2 = ym1 - 2.5 * y0 + 2.0 * y1 - 0.5 * y2;
+        const double c3 = 0.5 * (y2 - ym1) + 1.5 * (y0 - y1);
+
+        return static_cast<T>(((c3 * mu + c2) * mu + c1) * mu + c0);
     }
 
     // 4-point 3rd-order Lagrange interpolation (exact delay = `delay` samples, optimal for delay >= 2.0)

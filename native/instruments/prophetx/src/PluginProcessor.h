@@ -80,9 +80,10 @@ private:
     std::atomic<bool> pitchBendDirty{ false };
     std::atomic<bool> modWheelDirty{ false };
 
-    // Lock-free stereo oscilloscope ring buffer
-    std::array<float, kScopeSize> scopeL{};
-    std::array<float, kScopeSize> scopeR{};
+    // Lock-free stereo oscilloscope ring buffer (atomic arrays + release/acquire head index)
+    static_assert(std::atomic<float>::is_always_lock_free, "scope atomics must be lock-free");
+    std::array<std::atomic<float>, kScopeSize> scopeL{};
+    std::array<std::atomic<float>, kScopeSize> scopeR{};
     std::atomic<int> scopeWritePos{ 0 };
 
     // Cached raw parameter pointers for zero-overhead real-time reads

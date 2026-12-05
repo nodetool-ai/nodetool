@@ -11,9 +11,10 @@
 
 namespace bassx::dsp {
 
-// Strict Monophonic 5-String Physical Bass Engine (B0, E1, A1, D2, G2).
+// Monophonic-style 5-String Physical Bass Engine (B0, E1, A1, D2, G2).
 // Handles:
-//  - Ergonomic fretboard string allocation (always mutes all other strings so strings never overlap!)
+//  - Ergonomic fretboard string allocation; the other strings are muted physically (soft choke
+//    over ~10 ms, gone ~30-40 ms later; a held open string rings on under a light mute)
 //  - Clean Last-Note-Priority stack for expressive hammer-ons, pull-offs & legato fret slides
 //  - Pitch bend (+-2 semitones), Mod Wheel finger vibrato, Sustain Pedal (CC64)
 //  - Real-time fretboard telemetry for the animated UI
@@ -40,9 +41,14 @@ public:
 
         pickup.prepare(sr);
         body.prepare(sr);
+        pitchBendSmoother.prepare(sr, 8.0);
+        modWheelSmoother.prepare(sr, 12.0);
+        pitchBendSmoother.reset(0.0);
+        modWheelSmoother.reset(0.0);
         vibratoPhase = 0.0;
         pitchBendSemitones = 0.0;
         modWheel = 0.0;
+        lastAppliedPitchOffset = 0.0;
         sustainPedal = false;
         lastPlayedFret = 0;
         activeStringIndex = -1;
@@ -55,8 +61,15 @@ public:
             s.reset();
         pickup.reset();
         body.reset();
+        pitchBendSmoother.reset(0.0);
+        modWheelSmoother.reset(0.0);
+        vibratoPhase = 0.0;
+        pitchBendSemitones = 0.0;
+        modWheel = 0.0;
+        lastAppliedPitchOffset = 0.0;
         sustainPedal = false;
         activeStringIndex = -1;
+        lastPlayedFret = 0;
         heldCount = 0;
     }
 
@@ -65,12 +78,10 @@ public:
         const int note = foldToBassRange(midiNote);
         const int stringIdx = chooseStringForNote(note, params);
 
-        // Enforce strict single-string muting: choke ALL other strings immediately!
-        for (int i = 0; i < kNumStrings; ++i)
-        {
-            if (i != stringIdx)
-                strings[static_cast<size_t>(i)].muteChoke();
-        }
+        // Like a real player's hands: the other strings are muted inside the string loop over
+        // ~10 ms and are gone 30-40 ms later, so the previous note overlaps the new one briefly
+        // and quietly. An open string that is still held keeps ringing under a light touch.
+        muteOtherStrings(stringIdx);
 
         auto& str = strings[static_cast<size_t>(stringIdx)];
 
@@ -93,16 +104,23 @@ public:
         removeHeldNote(midiNote);
 
         if (!wasTopNote)
-            return; // Older already-overridden note released: keep current note ringing!
+        {
+            // Older, already-overridden note released. If it is an open string still ringing
+            // under a light touch, the player now mutes it fully.
+            releaseLightlyMutedString(foldToBassRange(midiNote));
+            return;
+        }
 
         if (heldCount > 0)
         {
-            // Last-note priority pull-off back to the still-held note (still strictly 1 string at a time!)
+            // Last-note priority pull-off back to the still-held note
             const auto& prev = heldStack[static_cast<size_t>(heldCount - 1)];
             const int targetString = chooseStringForNote(prev.foldedMidi, params);
+            if (activeStringIndex >= 0 && activeStringIndex < kNumStrings && activeStringIndex != targetString)
+                strings[static_cast<size_t>(activeStringIndex)].release(false); // released top note
             for (int i = 0; i < kNumStrings; ++i)
             {
-                if (i != targetString)
+                if (i != targetString && i != activeStringIndex)
                     strings[static_cast<size_t>(i)].muteChoke();
             }
             const bool isLegato = (targetString == activeStringIndex);
@@ -128,16 +146,19 @@ public:
             s.release(false);
     }
 
-    void setPitchBend(double normalizedMinusOneToOne, const BassParameters& params) noexcept
+    void setPitchBend(double normalizedMinusOneToOne, const BassParameters& /*params*/) noexcept
     {
         pitchBendSemitones = clampd(normalizedMinusOneToOne, -1.0, 1.0) * 2.0; // +-2 semitones
-        updateStringPitchOffsets(params);
+        pitchBendSmoother.setTarget(pitchBendSemitones);
     }
 
     void setModWheel(double normalizedZeroToOne) noexcept
     {
         modWheel = clampd(normalizedZeroToOne, 0.0, 1.0);
+        modWheelSmoother.setTarget(modWheel);
     }
+
+    double getAppliedPitchOffset() const noexcept { return lastAppliedPitchOffset; }
 
     void setSustainPedal(bool down) noexcept
     {
@@ -152,16 +173,28 @@ public:
 
     inline double processSample(const BassParameters& params) noexcept
     {
-        // Natural finger vibrato via Mod Wheel (5.2 Hz subtle pitch modulation up to +-38 cents)
-        if (modWheel > 0.005)
+        // Smoothed pitch bend + natural finger vibrato via Mod Wheel (5.2 Hz, up to +-38 cents).
+        // When modWheel drops to <= 0.005, smoother decays vibrato depth cleanly to 0 and resets offset.
+        const double pb = pitchBendSmoother.next();
+        const double mw = modWheelSmoother.next();
+        double vibSemitones = 0.0;
+        if (mw > 1.0e-5)
         {
             vibratoPhase += 5.2 / sampleRate;
             if (vibratoPhase >= 1.0) vibratoPhase -= 1.0;
-            if (++vibratoUpdateCounter >= 16)
-            {
-                vibratoUpdateCounter = 0;
-                updateStringPitchOffsets(params);
-            }
+            vibSemitones = std::sin(kTwoPi * vibratoPhase) * mw * 0.38;
+        }
+        else
+        {
+            vibratoPhase = 0.0;
+        }
+
+        const double totalOffset = pb + vibSemitones;
+        if (std::fabs(totalOffset - lastAppliedPitchOffset) > 1.0e-7 || (totalOffset == 0.0 && lastAppliedPitchOffset != 0.0))
+        {
+            lastAppliedPitchOffset = totalOffset;
+            for (auto& s : strings)
+                s.setTargetPitchOffset(totalOffset, params);
         }
 
         const auto geom = PickupModel::getGeometry(params.bassType);
@@ -222,6 +255,37 @@ public:
     }
 
 private:
+    void muteOtherStrings(int newStringIdx) noexcept
+    {
+        for (int i = 0; i < kNumStrings; ++i)
+        {
+            if (i == newStringIdx)
+                continue;
+            auto& s = strings[static_cast<size_t>(i)];
+            if (!s.isActive())
+                continue;
+            // The previous note was an open string that was not released: let it ring on
+            // under a light mute. Every other sounding string is choked softly.
+            const bool openAndHeld = (i == activeStringIndex) && s.isHeld() && s.getFretNumber() == 0;
+            if (openAndHeld)
+                s.muteLight();
+            else
+                s.muteChoke();
+        }
+    }
+
+    void releaseLightlyMutedString(int foldedMidi) noexcept
+    {
+        for (int i = 0; i < kNumStrings; ++i)
+        {
+            auto& s = strings[static_cast<size_t>(i)];
+            if (i != activeStringIndex && s.isActive()
+                && s.getMuteMode() == PhysicalString::MuteMode::Light
+                && static_cast<int>(std::round(s.getCurrentMidi())) == foldedMidi)
+                s.release(sustainPedal);
+        }
+    }
+
     struct HeldNote
     {
         int rawMidi = 0;
@@ -309,14 +373,6 @@ private:
         return bestString;
     }
 
-    void updateStringPitchOffsets(const BassParameters& params) noexcept
-    {
-        const double vibSemitones = std::sin(kTwoPi * vibratoPhase) * modWheel * 0.38;
-        const double totalOffset = pitchBendSemitones + vibSemitones;
-        for (auto& s : strings)
-            s.setTargetPitchOffset(totalOffset, params);
-    }
-
     double sampleRate = 48000.0;
     std::array<PhysicalString, kNumStrings> strings;
     PickupModel pickup;
@@ -330,7 +386,9 @@ private:
     double pitchBendSemitones = 0.0;
     double modWheel = 0.0;
     double vibratoPhase = 0.0;
-    int vibratoUpdateCounter = 0;
+    double lastAppliedPitchOffset = 0.0;
+    ParamSmoother pitchBendSmoother;
+    ParamSmoother modWheelSmoother;
     bool sustainPedal = false;
 };
 

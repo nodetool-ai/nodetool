@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../../src/dsp/DspSafety.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -112,9 +113,17 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
-        steepDelay_.prepare(64);
+        baseCuivreDelaySamples_ = std::max(4.0, (4.0 / 48000.0) * fs_);
+        cuivreModDepthSamples_  = (1.15 / 48000.0) * fs_;
+        cuivreMaxDelaySamples_  = baseCuivreDelaySamples_ + (2.2 / 48000.0) * fs_;
+        cuivreDcPole_           = physix_rt::dcPoleFromCutoff(30.6, fs_);
+        steepDelay_.prepare(std::max(64, static_cast<int>(std::ceil(cuivreMaxDelaySamples_)) + 16));
+        cachedFLip_ = -1.0;
+        cachedLipQ_ = -1.0;
         reset();
     }
+
+    double getBaseCuivreDelaySamples() const noexcept { return baseCuivreDelaySamples_; }
 
     void reset()
     {
@@ -157,13 +166,18 @@ public:
         const double tensionRatio = 0.82 + 0.12 * std::clamp(lipTension, 0.0, 1.0);
         const double fLip = std::clamp(f0 * tensionRatio, 20.0, 0.36 * fs_);
 
-        // 2. Unconditionally stable TPT 2-pole mass-spring-damper lip ODE:
+        // 2. Unconditionally stable TPT 2-pole mass-spring-damper lip ODE (cached when fLip & lipQ steady):
         //    y'' + (wL/Q)*y' + wL^2*(y - y0) = wL^2 * gamma * (pMouth - pBore)
-        const double g  = std::tan(kPi * fLip / fs_);
-        const double r  = 1.0 / std::max(1.5, lipQ);
-        const double a1 = 1.0 / (1.0 + g * (g + r));
-        const double a2 = g * a1;
-        const double a3 = g * a2;
+        if (std::abs(fLip - cachedFLip_) > 1.0e-4 || std::abs(lipQ - cachedLipQ_) > 1.0e-5)
+        {
+            cachedFLip_ = fLip;
+            cachedLipQ_ = lipQ;
+            const double g  = std::tan(kPi * fLip / fs_);
+            const double r  = 1.0 / std::max(1.5, lipQ);
+            cachedA1_ = 1.0 / (1.0 + g * (g + r));
+            cachedA2_ = g * cachedA1_;
+            cachedA3_ = g * cachedA2_;
+        }
 
         // Resting lip aperture shrinks slightly as player tightens embouchure
         const double y0 = 0.24 - 0.06 * std::clamp(lipTension, 0.0, 1.0);
@@ -172,10 +186,10 @@ public:
 
         // TPT state-variable update (v2 = lowpass displacement y, v1 = scaled velocity)
         const double v3 = drive - s2_;
-        const double v1 = a1 * s1_ + a2 * v3;
-        const double v2 = s2_ + a2 * s1_ + a3 * v3;
-        s1_ = 2.0 * v1 - s1_;
-        s2_ = 2.0 * v2 - s2_;
+        const double v1 = cachedA1_ * s1_ + cachedA2_ * v3;
+        const double v2 = s2_ + cachedA2_ * s1_ + cachedA3_ * v3;
+        s1_ = physix_rt::flushDenormal(2.0 * v1 - s1_);
+        s2_ = physix_rt::flushDenormal(2.0 * v2 - s2_);
 
         // Soft viscoelastic lip-contact limit (lips compress smoothly when slamming shut)
         lipY_  = std::clamp(v2, -0.35, 1.65);
@@ -216,8 +230,10 @@ public:
                                * (0.15 + 0.85 * std::clamp(cuivreDrive, 0.0, 1.0));
 
         steepDelay_.push(pWave);
-        // Pressure-dependent wave speed modulation (clamped safely to avoid shock folding)
-        const double modSamples = std::clamp(4.0 - intensity * 1.15 * std::tanh(pWave * 1.35), 2.1, 6.2);
+        // Time-based pressure-dependent wave speed modulation (SR-invariant in ms, clamped safely)
+        const double modSamples = std::clamp(
+            baseCuivreDelaySamples_ - intensity * cuivreModDepthSamples_ * std::tanh(pWave * 1.35),
+            2.1, cuivreMaxDelaySamples_);
         const double steeped = steepDelay_.read(modSamples);
 
         // Smooth asymmetric brassy harmonic enrichment (even + odd partials)
@@ -225,8 +241,8 @@ public:
                             + intensity * 0.22 * (steeped * steeped - 0.18 * steeped * steeped * steeped);
         const double bounded = 1.65 * std::tanh(shaped / 1.65);
 
-        // Block any DC introduced by asymmetric steepening
-        const double hp = bounded - cuivreDcX_ + 0.996 * cuivreDcY_;
+        // Block any DC introduced by asymmetric steepening (SR-invariant)
+        const double hp = physix_rt::flushDenormal(bounded - cuivreDcX_ + cuivreDcPole_ * cuivreDcY_);
         cuivreDcX_ = bounded;
         cuivreDcY_ = hp;
         return hp;
@@ -238,6 +254,15 @@ public:
 
 private:
     double fs_        = 48000.0;
+    double baseCuivreDelaySamples_ = 4.0;
+    double cuivreModDepthSamples_  = 1.15;
+    double cuivreMaxDelaySamples_  = 6.2;
+    double cuivreDcPole_           = 0.996;
+    double cachedFLip_             = -1.0;
+    double cachedLipQ_             = -1.0;
+    double cachedA1_               = 0.0;
+    double cachedA2_               = 0.0;
+    double cachedA3_               = 0.0;
     double s1_        = 0.0;
     double s2_        = 0.0;
     double lipY_      = 0.18;
@@ -260,6 +285,7 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
+        reedAlpha_ = 1.0 - std::exp(-kTwoPi * std::min(3400.0, 0.40 * fs_) / fs_);
         reset();
     }
 
@@ -315,8 +341,7 @@ public:
         const double zFlow = gReed * h * ((dp >= 0.0) ? 1.0 : -1.0)
                            * std::sqrt(absDp + 1.0e-5) * kSqrt2OverRho;
 
-        const double alpha = 1.0 - std::exp(-kTwoPi * std::min(3400.0, 0.40 * fs_) / fs_);
-        reedLp_ += alpha * (zFlow - reedLp_);
+        reedLp_ = physix_rt::flushDenormal(reedLp_ + reedAlpha_ * (zFlow - reedLp_));
 
         const double pBore = std::clamp(2.0 * pMinus + reedLp_ + breathNoise * 0.035 * pMouth, -2.2, 2.2);
         const double pPlus = std::clamp(pBore - pMinus, -1.8, 1.8);
@@ -331,8 +356,9 @@ public:
     double getBorePressure() const noexcept     { return lastPb_; }
 
 private:
-    double fs_       = 48000.0;
-    double reedDisp_ = 0.0;
+    double fs_        = 48000.0;
+    double reedAlpha_ = 0.36;
+    double reedDisp_  = 0.0;
     double lastPb_   = 0.0;
     double lastDp_   = 0.0;
     double reedLp_   = 0.0;
@@ -348,6 +374,7 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
+        cachedBpFc_ = -1.0;
         jetDelay_.prepare(static_cast<int>(fs_ / 40.0) + 64);
         reset();
     }
@@ -367,18 +394,22 @@ public:
                    double embouchureOffset,
                    double breathNoise) noexcept
     {
-        // Band-pass filtered breath chiff (1.6 kHz .. 4.2 kHz airy flute edge tone)
+        // Band-pass filtered breath chiff (1.6 kHz .. 4.2 kHz airy flute edge tone; cached tan)
         const double bpFc = std::clamp(1800.0 + 1400.0 * embouchureOffset, 800.0, 0.38 * fs_);
-        const double g    = std::tan(kPi * bpFc / fs_);
-        const double r    = 0.55;
-        const double a1   = 1.0 / (1.0 + g * (g + r));
-        const double a2   = g * a1;
-        const double a3   = g * a2;
+        if (std::abs(bpFc - cachedBpFc_) > 1.0e-3)
+        {
+            cachedBpFc_ = bpFc;
+            const double g = std::tan(kPi * bpFc / fs_);
+            const double r = 0.55;
+            bpA1_ = 1.0 / (1.0 + g * (g + r));
+            bpA2_ = g * bpA1_;
+            bpA3_ = g * bpA2_;
+        }
         const double v3   = breathNoise - breathBpS2_;
-        const double v1   = a1 * breathBpS1_ + a2 * v3;
-        const double v2   = breathBpS2_ + a2 * breathBpS1_ + a3 * v3;
-        breathBpS1_ = 2.0 * v1 - breathBpS1_;
-        breathBpS2_ = 2.0 * v2 - breathBpS2_;
+        const double v1   = bpA1_ * breathBpS1_ + bpA2_ * v3;
+        const double v2   = breathBpS2_ + bpA2_ * breathBpS1_ + bpA3_ * v3;
+        breathBpS1_ = physix_rt::flushDenormal(2.0 * v1 - breathBpS1_);
+        breathBpS2_ = physix_rt::flushDenormal(2.0 * v2 - breathBpS2_);
         const double chiff = v1 * (0.14 + 0.22 * pMouth);
 
         // Jet travel delay across the embouchure window: ~0.50 period so -tanh(x_del)
@@ -408,6 +439,10 @@ public:
 
 private:
     double fs_         = 48000.0;
+    double cachedBpFc_ = -1.0;
+    double bpA1_       = 0.0;
+    double bpA2_       = 0.0;
+    double bpA3_       = 0.0;
     double jetDisp_    = 0.0;
     double lastPb_     = 0.0;
     double breathBpS1_ = 0.0;

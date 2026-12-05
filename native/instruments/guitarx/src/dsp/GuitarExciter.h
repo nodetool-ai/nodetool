@@ -7,8 +7,8 @@ namespace guitarx
 {
 
 // Pure-DSP Electric Guitar String Exciter
-// Models crisp plectrum pick attack, warm fingerstyle thumb/nail pluck,
-// palm-muted thump, ambient volume-swell bow/e-bow onset, and harmonic feedback sustain.
+// Models a sub-millisecond plectrum release with pick click, a slower fingertip release,
+// palm-muted picking (all combed at the pluck position), ambient volume-swell bow/e-bow onset, and harmonic feedback sustain.
 class GuitarExciter
 {
 public:
@@ -29,11 +29,15 @@ public:
         ebowPhase = 0.0;
         pickFilter.reset();
         scrapeFilter.reset();
-        bodyThump.reset();
         ebowLp.reset();
+        clickRing.fill(0.0);
+        clickEnv = 0.0;
+        rng.reset();
     }
 
-    void trigger(float vel, PlayMode mode, int stringIdx, double fundamentalHz, float swellMs, bool isHammerOn = false) noexcept
+    // pluckPosition: pluck point as a fraction of the speaking length, measured from the bridge (beta).
+    void trigger(float vel, PlayMode mode, int stringIdx, double fundamentalHz, float swellMs,
+                 bool isHammerOn = false, double pluckPosition = 0.13) noexcept
     {
         velocity = clampf(vel, 0.05f, 1.0f);
         currentMode = mode;
@@ -42,14 +46,17 @@ public:
         elapsedSamples = 0;
         active = true;
         hammerOn = isHammerOn;
+        scrapeFilter.reset();
+        clickRing.fill(0.0);
 
-        // String gauge factor: wound bass strings (0..2) have stronger scrape & slightly longer contact
-        const double gaugeFactor = 1.0 - 0.11 * static_cast<double>(stringIdx);
+        const double periodSamples = sampleRate / freqHz;
+        const double v = static_cast<double>(velocity);
 
         if (isHammerOn)
         {
-            // Soft finger-to-fret tap impulse (no plectrum click)
-            burstSamples = static_cast<int>(sampleRate * 0.0045);
+            // Soft finger-to-fret tap impulse (no plectrum click), at most ~half a period long
+            const double tapSec = clampd(0.5 / freqHz, 0.0003, 0.0025);
+            burstSamples = std::max(8, static_cast<int>(sampleRate * tapSec));
             pickFilter.setLowpass(1400.0 + 1800.0 * velocity, sampleRate);
             scrapeFilter.setBandpass(1800.0, 1.2, sampleRate);
             swellEnv = 1.0;
@@ -57,60 +64,71 @@ public:
             return;
         }
 
+        if (mode == PlayMode::Swell)
+        {
+            // Volume-pedal / ambient E-Bow onset: smooth harmonic seed with zero pick spike!
+            const double contactSec = clampd(0.85 / freqHz, 0.0045, 0.011);
+            burstSamples = std::max(24, static_cast<int>(sampleRate * contactSec));
+            const double swSec = clampd(static_cast<double>(swellMs) * 0.001, 0.04, 1.8);
+            swellEnv = 0.0;
+            swellInc = 1.0 / (swSec * sampleRate);
+            pickFilter.setLowpass(2400.0 + 1400.0 * velocity, sampleRate);
+            ebowLp.setLowpass(std::min(freqHz * 4.5, 4200.0), sampleRate);
+            return;
+        }
+
+        // Pick / Finger / PalmMute: the string is released from the plectrum or fingertip.
+        // The release is a smooth step of rise time riseSamples. The pluck-position comb
+        // (x[n] - x[n - beta*P]) turns it into a rounded rectangular pulse of width beta*P:
+        // modal amplitudes ~ sin(n*pi*beta)/n, as for an ideal pluck at beta.
+        swellEnv = 1.0;
+        swellInc = 0.0;
+        const bool wound = stringIdx <= 2;
+        const double jitter = 1.0 + 0.10 * static_cast<double>(rng.nextBipolar());
+        double riseSec = 0.0;
+        double clickSec = 0.0;
+        double clickHz = 3200.0;
         switch (mode)
         {
-            case PlayMode::Pick:
-            {
-                // Real plectrum pluck: clean physical string displacement pulse (~0.75 period or 2.2-4.2 ms)
-                // with crisp subtle celluloid scrape (no fuzzy Karplus-Strong white-noise cloud!)
-                const double halfPeriod = 0.65 / freqHz;
-                const double contactSec = clampd(halfPeriod, 0.0020, 0.0052) * (1.12 - 0.25 * velocity);
-                burstSamples = std::max(16, static_cast<int>(sampleRate * contactSec));
-                const double brightHz = 2800.0 + 4600.0 * velocity + 450.0 * stringIdx;
-                pickFilter.setLowpass(brightHz, sampleRate);
-                scrapeFilter.setBandpass(3100.0 + 1800.0 * velocity, 1.9, sampleRate);
-                bodyThump.setLowpass(340.0, sampleRate);
-                swellEnv = 1.0;
-                swellInc = 0.0;
-                break;
-            }
             case PlayMode::Finger:
-            {
-                // Warm flesh/thumb pluck: smooth half-sine displacement, mellow rich fundamental
-                const double contactSec = clampd(0.85 / freqHz, 0.0042, 0.0092) * gaugeFactor;
-                burstSamples = std::max(24, static_cast<int>(sampleRate * contactSec));
-                const double warmHz = 1250.0 + 1800.0 * velocity + 220.0 * stringIdx;
-                pickFilter.setLowpass(warmHz, sampleRate);
-                scrapeFilter.setBandpass(1800.0 + 700.0 * velocity, 1.2, sampleRate);
-                bodyThump.setLowpass(260.0, sampleRate);
-                swellEnv = 1.0;
-                swellInc = 0.0;
+                // Flesh releases slowly: 0.7 ms (hard) .. 2 ms (soft), at most ~half a period
+                riseSec = std::min((0.0007 + 0.0013 * (1.0 - v)) * jitter, 0.45 / freqHz);
+                clickSec = (v > 0.7) ? 0.0003 : 0.0;       // nail hint only on hard plucks
+                clickLevel = (v > 0.7) ? 0.10 * (v - 0.7) / 0.3 : 0.0;
+                clickHz = 2600.0 + 900.0 * v;
                 break;
-            }
-            case PlayMode::Swell:
-            {
-                // Volume-pedal / ambient E-Bow onset: smooth harmonic seed with zero pick spike!
-                const double contactSec = clampd(0.85 / freqHz, 0.0045, 0.011);
-                burstSamples = std::max(24, static_cast<int>(sampleRate * contactSec));
-                const double swSec = clampd(static_cast<double>(swellMs) * 0.001, 0.04, 1.8);
-                swellEnv = 0.0;
-                swellInc = 1.0 / (swSec * sampleRate);
-                pickFilter.setLowpass(2400.0 + 1400.0 * velocity, sampleRate);
-                ebowLp.setLowpass(std::min(freqHz * 4.5, 4200.0), sampleRate);
-                break;
-            }
             case PlayMode::PalmMute:
-            {
-                const double contactSec = clampd(0.60 / freqHz, 0.0020, 0.0044) * gaugeFactor;
-                burstSamples = std::max(14, static_cast<int>(sampleRate * contactSec));
-                pickFilter.setLowpass(2100.0 + 2200.0 * velocity, sampleRate);
-                scrapeFilter.setBandpass(2100.0 + 1000.0 * velocity, 1.6, sampleRate);
-                bodyThump.setLowpass(280.0, sampleRate);
-                swellEnv = 1.0;
-                swellInc = 0.0;
+                riseSec = std::min((0.00025 + 0.0005 * (1.0 - v)) * jitter, 0.25 / freqHz);
+                clickSec = 0.0004;
+                clickLevel = wound ? 0.07 : 0.045;
+                clickHz = 2400.0 + 1200.0 * v;
                 break;
-            }
+            case PlayMode::Pick:
+            case PlayMode::Swell:   // handled above; listed for -Wswitch-enum
+                // Plectrum slips off in ~0.12 ms (hard) .. ~0.55 ms (soft), at most ~1/4 period
+                riseSec = std::min((0.00012 + 0.00045 * std::pow(1.0 - v, 1.2)) * jitter, 0.25 / freqHz);
+                clickSec = 0.00035 + 0.0002 * (1.0 - v);
+                clickLevel = wound ? 0.12 : 0.075;          // celluloid tick / winding scrape
+                clickHz = 3000.0 + 1800.0 * v + (wound ? 0.0 : 600.0);
+                break;
         }
+
+        riseSamples = std::max(1.0, riseSec * sampleRate);
+        fallSamples = riseSamples * 1.4 + 1.0;          // reflected edge is a little softer: finite notch depth
+        combDelaySamples = clampd(pluckPosition, 0.04, 0.45) * periodSamples;
+        combDelayInt = std::clamp(static_cast<int>(std::lround(combDelaySamples)), 1, kClickRingSize - 1);
+        clickSamples = static_cast<int>(clickSec * sampleRate);
+        clickEnv = 1.0;
+        clickDecay = (clickSamples > 0) ? std::exp(-4.0 / static_cast<double>(clickSamples)) : 0.0;
+        scrapeFilter.setBandpass(clickHz, 1.4, sampleRate);
+
+        // Pulse amplitude: velocity sets the pluck depth (displacement before release)
+        const double modeGain = (mode == PlayMode::PalmMute) ? 1.35 : (mode == PlayMode::Finger ? 1.45 : 1.0);
+        pluckAmp = kPluckGain * (0.35 + 0.65 * v) * modeGain;
+
+        const int pulseEnd = static_cast<int>(std::ceil(combDelaySamples + fallSamples)) + 2;
+        const int clickEnd = (clickSamples > 0) ? clickSamples + combDelayInt + 2 : 0;
+        burstSamples = std::max(pulseEnd, clickEnd);
     }
 
     // Returns {verticalExcitation, horizontalExcitation, outputSwellGain}
@@ -146,51 +164,45 @@ public:
         // Initial pluck burst
         if (active && elapsedSamples < burstSamples)
         {
-            const double t = static_cast<double>(elapsedSamples) / static_cast<double>(std::max(1, burstSamples));
-            const double window = std::sin(kPi * t); // smooth half-sine envelope
-            const double noise = static_cast<double>(rng.nextBipolar());
-
             double exc = 0.0;
-            // Clean deterministic asymmetric plucked-string velocity wave (triangle/release slope)
-            // -> excites rich, solid steel-string harmonics instead of fuzzy white-noise Karplus-Strong!
-            const double asymSlope = (t < 0.28) ? (t / 0.28) : (1.0 - (t - 0.28) / 0.72);
-            const double releaseWave = window * (2.0 * asymSlope - 0.65);
 
-            if (hammerOn)
+            if (hammerOn || currentMode == PlayMode::Swell)
             {
-                exc = pickFilter.processLP(window * (0.78 * std::sin(kTwoPi * t) + 0.14 * noise)) * 0.45 * velocity;
+                const double t = static_cast<double>(elapsedSamples) / static_cast<double>(std::max(1, burstSamples));
+                const double window = std::sin(kPi * t); // smooth half-sine envelope
+                const double noise = static_cast<double>(rng.nextBipolar());
+                if (hammerOn)
+                {
+                    exc = pickFilter.processLP(window * (0.78 * std::sin(kTwoPi * t) + 0.14 * noise)) * 0.45 * velocity;
+                }
+                else
+                {
+                    // Pure harmonic string seed (zero harsh noise) so volume-pedal swells sound like a real guitar!
+                    const double asymSlope = (t < 0.28) ? (t / 0.28) : (1.0 - (t - 0.28) / 0.72);
+                    const double releaseWave = window * (2.0 * asymSlope - 0.65);
+                    const double seed = pickFilter.processLP(releaseWave * 0.85 + window * 0.10 * noise);
+                    exc = seed * (0.82 + 0.50 * velocity);
+                }
             }
-            else if (currentMode == PlayMode::Pick)
+            else
             {
-                // Solid plucked steel-string wave + subtle crisp celluloid pick-click (only 12-18% noise!)
-                const double scrapeAmt = (stringIndex <= 2) ? 0.16 : 0.09;
-                const double scrape = scrapeFilter.process(noise) * scrapeAmt * (1.0 - t) * (1.0 - t);
-                const double pluckCore = pickFilter.processLP(releaseWave * 0.88 + window * 0.14 * noise);
-                const double thump = bodyThump.processLP(window) * 0.14;
-                exc = (pluckCore + scrape + thump) * (0.78 + 0.62 * velocity);
-            }
-            else if (currentMode == PlayMode::Finger)
-            {
-                // Smooth warm flesh pluck (almost pure rounded harmonic impulse, tiny nail hint at ff)
-                const double nailClick = (velocity > 0.74f)
-                    ? scrapeFilter.process(noise) * (velocity - 0.74) * 0.16 * (1.0 - t)
-                    : 0.0;
-                const double pluckCore = pickFilter.processLP(window * (0.86 * std::sin(kTwoPi * t) + 0.22 * (1.0 - 2.0 * t) + 0.08 * noise));
-                const double thump = bodyThump.processLP(window) * 0.20;
-                exc = (pluckCore + nailClick + thump) * (0.74 + 0.56 * velocity);
-            }
-            else if (currentMode == PlayMode::PalmMute)
-            {
-                const double scrape = scrapeFilter.process(noise) * 0.15 * (1.0 - t);
-                const double pluckCore = pickFilter.processLP(releaseWave * 0.82 + window * 0.18 * noise);
-                const double thump = bodyThump.processLP(window) * 0.28;
-                exc = (pluckCore + scrape + thump) * (0.86 + 0.62 * velocity);
-            }
-            else if (currentMode == PlayMode::Swell)
-            {
-                // Pure harmonic string seed (zero harsh noise) so volume-pedal swells sound like a real guitar!
-                const double seed = pickFilter.processLP(releaseWave * 0.85 + window * 0.10 * noise);
-                exc = seed * (0.82 + 0.50 * velocity);
+                // Release step, combed at the pluck position (closed form: exact fractional delay, zero DC after)
+                const double t = static_cast<double>(elapsedSamples);
+                const double pulse = smoothStep(t / riseSamples) - smoothStep((t - combDelaySamples) / fallSamples);
+
+                // Short pick click / scrape, through the same pluck-position comb
+                double click = 0.0;
+                if (elapsedSamples < clickSamples)
+                {
+                    click = scrapeFilter.process(static_cast<double>(rng.nextBipolar())) * clickEnv;
+                    clickEnv *= clickDecay;
+                }
+                const int ringIdx = static_cast<int>(static_cast<unsigned>(elapsedSamples) & static_cast<unsigned>(kClickRingSize - 1));
+                clickRing[static_cast<size_t>(ringIdx)] = click;
+                if (elapsedSamples >= combDelayInt)
+                    click -= clickRing[static_cast<size_t>(static_cast<unsigned>(elapsedSamples - combDelayInt) & static_cast<unsigned>(kClickRingSize - 1))];
+
+                exc = pluckAmp * (pulse + clickLevel * click);
             }
 
             // Pick angle excites both vertical (perpendicular to body) & horizontal (parallel) polarizations
@@ -226,6 +238,16 @@ public:
     }
 
 private:
+    static double smoothStep(double u) noexcept
+    {
+        if (u <= 0.0) return 0.0;
+        if (u >= 1.0) return 1.0;
+        return 0.5 - 0.5 * std::cos(kPi * u);
+    }
+
+    static constexpr int kClickRingSize = 2048;   // > 0.45 * longest period (40 Hz) at 192 kHz
+    static constexpr double kPluckGain = 0.68;   // level-matched to the previous exciter on mid-neck notes
+
     double sampleRate = 48000.0;
     FastRng rng;
     PlayMode currentMode = PlayMode::Pick;
@@ -241,9 +263,20 @@ private:
     double swellInc = 0.0;
     double ebowPhase = 0.0;
 
+    // Pluck release + pluck-position comb state
+    double riseSamples = 8.0;
+    double fallSamples = 12.0;
+    double combDelaySamples = 40.0;
+    int combDelayInt = 40;
+    double pluckAmp = 0.4;
+    int clickSamples = 0;
+    double clickEnv = 0.0;
+    double clickDecay = 0.0;
+    double clickLevel = 0.0;
+    std::array<double, kClickRingSize> clickRing{};
+
     OnePole pickFilter;
     Biquad scrapeFilter;
-    OnePole bodyThump;
     OnePole ebowLp;
 };
 

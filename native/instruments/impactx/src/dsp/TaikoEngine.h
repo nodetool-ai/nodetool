@@ -33,6 +33,7 @@ public:
     void prepare(float sampleRate) noexcept
     {
         sr_ = std::max(sampleRate, 8000.0f);
+        quickFadeCoeff_ = std::exp(-6.907755f / (0.015f * sr_));
         dcL_.prepare(sr_, 16.0f);
         dcR_.prepare(sr_, 16.0f);
         reset();
@@ -41,10 +42,25 @@ public:
     void reset() noexcept
     {
         active_ = false;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
         dcL_.reset();
         dcR_.reset();
         for (auto& d : drummers_)
+        {
             d.active = false;
+            d.started = false;
+            d.shellFilter.reset();
+            d.beaterFilter.reset();
+            d.crackFilter.reset();
+            d.memSat.reset();
+            d.tapeSat.reset();
+        }
+    }
+
+    void quickRelease() noexcept
+    {
+        if (active_) quickReleasing_ = true;
     }
 
     bool isActive() const noexcept { return active_; }
@@ -56,6 +72,8 @@ public:
         params_ = params;
         velocity_ = clampf(velocity, 0.05f, 1.0f);
         active_ = true;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
 
         const float tuneRatio = semitonesToRatio(params.tuneSemitones) * pitchMultiplier;
         float baseFreq = 52.0f;
@@ -234,6 +252,8 @@ public:
             d.beaterFilter.setParams(sr_, beaterLpHz * (0.8f + 0.5f * drummerVel), 0.9f);
             d.crackFilter.reset();
             d.crackFilter.setParams(sr_, crackBpHz * (0.85f + 0.35f * drummerVel), 1.6f);
+            d.memSat.reset();
+            d.tapeSat.reset();
         }
     }
 
@@ -290,8 +310,8 @@ public:
                 }
             }
 
-            // Subtle membrane tension nonlinearity (warmth without harsh clipping)
-            const float nonlinearMembrane = membrane * 0.45f + 0.045f * (0.25f + drive) * softClipTanh(membrane * 0.75f);
+            // Subtle membrane tension nonlinearity (ADAA1 anti-aliased warmth)
+            const float nonlinearMembrane = membrane * 0.45f + 0.045f * (0.25f + drive) * d.memSat.process(membrane * 0.75f);
 
             // Wooden barrel shell cavity resonance excited by membrane + beater
             const float noise = rng_.nextBipolar();
@@ -304,7 +324,7 @@ public:
 
             float drummerSig = (nonlinearMembrane * 0.85f + shellBody * d.shellGain * 0.55f + beaterImpulse * 0.36f + crackImpulse * 0.32f);
             if (drive > 0.02f)
-                drummerSig = tapeSaturate(drummerSig, drive * 0.75f);
+                drummerSig = d.tapeSat.process(drummerSig, drive * 0.75f);
 
             drummerSig *= d.gain;
             sumL += drummerSig * d.panL;
@@ -316,9 +336,16 @@ public:
                 d.active = false;
         }
 
+        if (quickReleasing_)
+        {
+            quickFade_ = flushDenormal(quickFade_ * quickFadeCoeff_);
+            if (quickFade_ < 1.0e-4f)
+                anyAlive = false;
+        }
+
         active_ = anyAlive;
-        outL = dcL_.process(sumL);
-        outR = dcR_.process(sumR);
+        outL = dcL_.process(sumL * quickFade_);
+        outR = dcR_.process(sumR * quickFade_);
     }
 
 private:
@@ -344,6 +371,8 @@ private:
 
         SvfFilter beaterFilter;
         SvfFilter crackFilter;
+        AdaaTanh memSat;
+        AdaaTapeSaturator tapeSat;
         float beaterEnv = 0.0f;
         float beaterDecay = 0.99f;
         float crackEnv = 0.0f;
@@ -352,6 +381,9 @@ private:
 
     float sr_ = 48000.0f;
     bool active_ = false;
+    bool quickReleasing_ = false;
+    float quickFade_ = 1.0f;
+    float quickFadeCoeff_ = 0.99f;
     Mode mode_ = Mode::ODaiko;
     PadParams params_{};
     float velocity_ = 1.0f;

@@ -54,8 +54,9 @@ public:
     void clearSequencerLane(int padIndex);
     void resetSequencerPattern();
 
-    // Live UI telemetry snapshot
-    TelemetrySnapshot getTelemetrySnapshot() const;
+    // Live UI telemetry snapshot & editor visibility gating
+    TelemetrySnapshot getTelemetrySnapshot() const noexcept;
+    void setEditorOpen(bool open) noexcept { engine_.setTelemetryEnabled(open); }
 
     // Parameter ID helpers
     static juce::String padParamId(int padIndex, const char* suffix);
@@ -108,12 +109,17 @@ private:
     std::atomic<int> triggerWrite_{ 0 };
     std::atomic<int> triggerRead_{ 0 };
 
-    mutable juce::SpinLock patternLock_;
-    StepPattern sharedPattern_{};
+    // Lock-free atomic sequencer pattern bridge (zero SpinLock on audio thread)
+    std::array<std::array<std::atomic<float>, kNumSteps>, kNumPads> sharedPatternAtomic_{};
     std::atomic<bool> patternDirty_{ false };
 
-    mutable juce::SpinLock telemetryLock_;
-    TelemetrySnapshot telemetry_{};
+    // Lock-free wait-free triple-buffered telemetry snapshot
+    static constexpr int kTelemetryDirty = 4;   // set by the writer when a new snapshot is published
+    static constexpr int kTelemetryIdxMask = 3;
+    std::array<TelemetrySnapshot, 3> telemetrySlots_{};
+    int telemetryWriteIdx_ = 0;
+    mutable std::atomic<int> telemetrySharedIdx_{ 1 };
+    mutable int telemetryReadIdx_ = 2;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ImpactXAudioProcessor)
 };

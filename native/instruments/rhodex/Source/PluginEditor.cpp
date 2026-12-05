@@ -29,7 +29,7 @@ RhodexAudioProcessorEditor::RhodexAudioProcessorEditor(RhodexAudioProcessor& p)
     : AudioProcessorEditor(&p),
       processorRef(p),
       scopeVisualizer(p),
-      keyboardComponent(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard) {
+      keyboardComponent(p.getKeyboardState(), p.getHostHeldNotes()) {
     setLookAndFeel(&lookAndFeel);
     auto& apvts = processorRef.getAPVTS();
 
@@ -147,6 +147,7 @@ void RhodexAudioProcessorEditor::syncPresetCombo() {
 void RhodexAudioProcessorEditor::timerCallback() {
     scopeVisualizer.refreshFromProcessor();
     outputMeter.setLevels(processorRef.getPeakL(), processorRef.getPeakR());
+    keyboardComponent.repaint(); // reflect host-MIDI held notes
 }
 
 void RhodexAudioProcessorEditor::updateVisualsNow() {

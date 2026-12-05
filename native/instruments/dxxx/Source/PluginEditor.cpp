@@ -6,7 +6,8 @@ DXXXAudioProcessorEditor::DXXXAudioProcessorEditor(DXXXAudioProcessor& p)
       lcd_(p.getEngine()),
       operatorPanel_(p),
       outputFxPanel_(p),
-      keyboard_(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard)
+      keyboard_(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard,
+                p.getHostHeldNotes(), dxxx::Colors::TealAccent, juce::Colour(0xFFE8FFFD))
 {
     setLookAndFeel(&lnf_);
 
@@ -154,6 +155,7 @@ void DXXXAudioProcessorEditor::syncUiFromProcessor() {
 void DXXXAudioProcessorEditor::refreshFromEngineNow() {
     syncUiFromProcessor();
     lcd_.refreshTelemetry();
+    keyboard_.pollHostNotes();
     meterL_ = proc_.getEngine().getPeakLevelL();
     meterR_ = proc_.getEngine().getPeakLevelR();
     repaint();

@@ -13,14 +13,16 @@ public:
 
     void prepare(double sr, uint32_t rngSeed = 0x9E3779B9u) {
         sampleRate = static_cast<float>(sr);
-        rng.seed(rngSeed);
-        chaos.reset(static_cast<float>(rngSeed & 0xFFu) * 0.21f);
+        initialSeed = rngSeed;
+        chaos.prepare(sampleRate, static_cast<float>(rngSeed & 0xFFu) * 0.21f);
         dcL.prepare(sampleRate);
         dcR.prepare(sampleRate);
         reset();
     }
 
     void reset() noexcept {
+        rng.seed(initialSeed);
+        chaos.reset();
         pMain = 0.0f;
         pDetune = 0.17f;
         pFifth = 0.31f;
@@ -34,6 +36,7 @@ public:
             shepardOscPhase[static_cast<size_t>(i)] = 0.0f;
             shepardTwinPhase[static_cast<size_t>(i)] = 0.25f;
         }
+        for (auto& s : sawSat) s.reset();
         bodyAir.reset();
         bodyWood.reset();
         bodyBridge.reset();
@@ -94,28 +97,29 @@ public:
         const float tritoneRatio = 1.41421356f * (1.0f + chaos.getY() * 0.004f);
         const float minor2Ratio = 1.05946309f * (1.0f - chaos.getX() * 0.003f);
 
-        // Advance bowed-string oscillators (PolyBLEP-smoothed bowed saw + rosin buzz)
-        auto advancePhase = [this](float& p, float hz) noexcept -> float {
+        // Advance bowed-string oscillators with real PolyBLEP band-limited sawtooth + ADAA1 saturation
+        auto advancePhase = [this](float& p, float hz, float& outInc) noexcept -> float {
             const float inc = clampf(hz / sampleRate, 0.00005f, 0.42f);
+            outInc = inc;
             p += inc;
             if (p >= 1.0f) p -= 1.0f;
             return p;
         };
 
-        const float ph1 = advancePhase(pMain, droneFreq);
-        const float ph2 = advancePhase(pDetune, droneFreq * detuneRatio);
-        const float ph3 = advancePhase(pFifth, droneFreq * fifthRatio);
-        const float phTri = advancePhase(pTritone, droneFreq * tritoneRatio);
-        const float phM2 = advancePhase(pMinor2, droneFreq * minor2Ratio);
+        float inc1 = 0.0f, inc2 = 0.0f, inc3 = 0.0f, incTri = 0.0f, incM2 = 0.0f;
+        const float ph1 = advancePhase(pMain, droneFreq, inc1);
+        const float ph2 = advancePhase(pDetune, droneFreq * detuneRatio, inc2);
+        const float ph3 = advancePhase(pFifth, droneFreq * fifthRatio, inc3);
+        const float phTri = advancePhase(pTritone, droneFreq * tritoneRatio, incTri);
+        const float phM2 = advancePhase(pMinor2, droneFreq * minor2Ratio, incM2);
 
-        // Bowed string Helmholtz waveform: tilted soft sawtooth with rosin bow-hair noise
+        // Bowed string Helmholtz waveform: PolyBLEP sawtooth + ADAA1 tanh + fundamental sine blend
         const float grit = rng.nextBipolar() * (0.04f + effPressure * 0.14f + dread * 0.09f);
         const float bowShape = 1.6f + effPressure * 3.8f;
 
-        auto bowedWave = [bowShape](float ph) noexcept -> float {
-            // Smooth Helmholtz bow slip wave (band-limited character via warped sine/saw blend)
-            const float saw = 2.0f * ph - 1.0f;
-            const float helm = fastTanh(saw * bowShape) - 0.32f * std::sin(kTwoPi * ph);
+        auto bowedWave = [this, bowShape](size_t oscIdx, float ph, float inc) noexcept -> float {
+            const float saw = polyBlepSaw(ph, inc);
+            const float helm = sawSat[oscIdx].process(saw * bowShape) - 0.32f * std::sin(kTwoPi * ph);
             return helm;
         };
 
@@ -123,14 +127,14 @@ public:
         const float wheelPulse = 0.5f + 0.5f * std::sin(wheelPhase);
         const float buzzAmt = std::max(0.0f, effPressure - 0.35f) * (0.35f + 0.65f * wheelPulse);
 
-        const float str1 = bowedWave(ph1);
-        const float str2 = bowedWave(ph2);
-        const float str5 = bowedWave(ph3) * (0.32f + 0.25f * (1.0f - effDiss));
+        const float str1 = bowedWave(0, ph1, inc1);
+        const float str2 = bowedWave(1, ph2, inc2);
+        const float str5 = bowedWave(2, ph3, inc3) * (0.32f + 0.25f * (1.0f - effDiss));
 
         // Dissonant psychological tension partials (tritone & minor-2nd)
         const float dissGain = effDiss * (0.58f + dread * 0.35f);
-        const float strTri = bowedWave(phTri) * dissGain * 0.72f;
-        const float strM2 = bowedWave(phM2) * dissGain * 0.58f;
+        const float strTri = bowedWave(3, phTri, incTri) * dissGain * 0.72f;
+        const float strM2 = bowedWave(4, phM2, incM2) * dissGain * 0.58f;
 
         float rawL = (str1 * 0.68f + str2 * 0.32f + str5 * 0.45f + strTri * 0.85f + strM2 * 0.35f + grit);
         float rawR = (str2 * 0.68f + str1 * 0.32f + str5 * 0.45f + strM2 * 0.85f + strTri * 0.35f - grit * 0.8f);
@@ -168,8 +172,9 @@ public:
 
         // Beating offset creates ominous slow 0.4-2.4 Hz physical pulse
         const float beatHz = 0.38f + sloshWarp * 1.45f + dread * 0.95f;
-        const float sPh1 = advancePhase(pSub1, subFreq);
-        const float sPh2 = advancePhase(pSub2, clampf(subFreq + beatHz, 24.0f, 68.0f));
+        float incS1 = 0.0f, incS2 = 0.0f;
+        const float sPh1 = advancePhase(pSub1, subFreq, incS1);
+        const float sPh2 = advancePhase(pSub2, clampf(subFreq + beatHz, 24.0f, 68.0f), incS2);
 
         // Pure seismic fundamental + dark 2nd harmonic warmth
         const float subRaw = (std::sin(kTwoPi * sPh1) + 0.85f * std::sin(kTwoPi * sPh2)) * 0.52f
@@ -250,6 +255,7 @@ private:
     }
 
     float sampleRate = 48000.0f;
+    uint32_t initialSeed = 0x9E3779B9u;
     float baseFreq = 65.41f;
     float noteVelocity = 0.8f;
 
@@ -261,6 +267,7 @@ private:
     float pTritone = 0.11f;
     float pMinor2 = 0.67f;
     float wheelPhase = 0.0f;
+    std::array<AdaaTanh, 5> sawSat{};
 
     float shepardBase = 0.0f;
     std::array<float, kShepardVoices> shepardOscPhase{};

@@ -5,6 +5,21 @@ PhysixPluckedAudioProcessor::PhysixPluckedAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts_(*this, nullptr, "PHYSIX_PLUCKED_PARAMS", createParameterLayout())
 {
+    pInstrument_       = apvts_.getRawParameterValue("instrument");
+    pPalmMute_         = apvts_.getRawParameterValue("palmMute");
+    pPluckPosition_    = apvts_.getRawParameterValue("pluckPosition");
+    pPlectrumHardness_ = apvts_.getRawParameterValue("plectrumHardness");
+    pTensionMod_       = apvts_.getRawParameterValue("tensionMod");
+    pFretBuzz_         = apvts_.getRawParameterValue("fretBuzz");
+    pStringBright_     = apvts_.getRawParameterValue("stringBright");
+    pDecayScale_       = apvts_.getRawParameterValue("decayScale");
+    pStiffness_        = apvts_.getRawParameterValue("stiffness");
+    pSympatheticMix_   = apvts_.getRawParameterValue("sympatheticMix");
+    pBodyMix_          = apvts_.getRawParameterValue("bodyMix");
+    pBodySize_         = apvts_.getRawParameterValue("bodySize");
+    pRoomMix_          = apvts_.getRawParameterValue("roomMix");
+    pMasterGain_       = apvts_.getRawParameterValue("masterGain");
+
     setCurrentProgram(0);
 
     // Preload a fingerpicked Spanish Guitar Arpeggio demo sequence (Andalusian cadence in E Minor)
@@ -121,20 +136,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout PhysixPluckedAudioProcessor:
 physix_plucked::PluckedParams PhysixPluckedAudioProcessor::readCurrentParams() const
 {
     physix_plucked::PluckedParams p;
-    p.instrument       = static_cast<physix_plucked::PluckedInstrument>(static_cast<int>(apvts_.getRawParameterValue("instrument")->load()));
-    p.palmMute         = apvts_.getRawParameterValue("palmMute")->load() >= 0.5f;
-    p.pluckPosition    = static_cast<double>(apvts_.getRawParameterValue("pluckPosition")->load());
-    p.plectrumHardness = static_cast<double>(apvts_.getRawParameterValue("plectrumHardness")->load());
-    p.tensionMod       = static_cast<double>(apvts_.getRawParameterValue("tensionMod")->load());
-    p.fretBuzz         = static_cast<double>(apvts_.getRawParameterValue("fretBuzz")->load());
-    p.stringBright     = static_cast<double>(apvts_.getRawParameterValue("stringBright")->load());
-    p.decayScale       = static_cast<double>(apvts_.getRawParameterValue("decayScale")->load());
-    p.stiffness        = static_cast<double>(apvts_.getRawParameterValue("stiffness")->load());
-    p.sympatheticMix   = static_cast<double>(apvts_.getRawParameterValue("sympatheticMix")->load());
-    p.bodyMix          = static_cast<double>(apvts_.getRawParameterValue("bodyMix")->load());
-    p.bodySize         = static_cast<double>(apvts_.getRawParameterValue("bodySize")->load());
-    p.roomMix          = static_cast<double>(apvts_.getRawParameterValue("roomMix")->load());
-    p.masterGain       = static_cast<double>(apvts_.getRawParameterValue("masterGain")->load());
+    p.instrument       = static_cast<physix_plucked::PluckedInstrument>(static_cast<int>(pInstrument_->load(std::memory_order_relaxed)));
+    p.palmMute         = pPalmMute_->load(std::memory_order_relaxed) >= 0.5f;
+    p.pluckPosition    = static_cast<double>(pPluckPosition_->load(std::memory_order_relaxed));
+    p.plectrumHardness = static_cast<double>(pPlectrumHardness_->load(std::memory_order_relaxed));
+    p.tensionMod       = static_cast<double>(pTensionMod_->load(std::memory_order_relaxed));
+    p.fretBuzz         = static_cast<double>(pFretBuzz_->load(std::memory_order_relaxed));
+    p.stringBright     = static_cast<double>(pStringBright_->load(std::memory_order_relaxed));
+    p.decayScale       = static_cast<double>(pDecayScale_->load(std::memory_order_relaxed));
+    p.stiffness        = static_cast<double>(pStiffness_->load(std::memory_order_relaxed));
+    p.sympatheticMix   = static_cast<double>(pSympatheticMix_->load(std::memory_order_relaxed));
+    p.bodyMix          = static_cast<double>(pBodyMix_->load(std::memory_order_relaxed));
+    p.bodySize         = static_cast<double>(pBodySize_->load(std::memory_order_relaxed));
+    p.roomMix          = static_cast<double>(pRoomMix_->load(std::memory_order_relaxed));
+    p.masterGain       = static_cast<double>(pMasterGain_->load(std::memory_order_relaxed));
     return p;
 }
 
@@ -160,9 +175,11 @@ void PhysixPluckedAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     const int numSamples  = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
+    if (numSamples <= 0 || numChannels <= 0)
+        return;
 
 #if !NT_JUCE_IN_PROCESS
-    midiPlayer_.processBlock(midiMessages, numSamples, getSampleRate());
+    midiPlayer_.processBlock(midiPlayerEvents_, numSamples, getSampleRate());
 #endif
 #if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
@@ -175,9 +192,24 @@ void PhysixPluckedAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 
     auto midiIt        = midiMessages.begin();
     const auto midiEnd = midiMessages.end();
+    int playerIdx      = 0;
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
+        while (playerIdx < midiPlayerEvents_.count
+               && midiPlayerEvents_.events[static_cast<size_t>(playerIdx)].sampleOffset <= sample)
+        {
+            const auto& ev = midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)];
+            if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOn)
+                synth_.noteOn(ev.noteOrCCVal, static_cast<double>(ev.velocity01));
+            else if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOff)
+                synth_.noteOff(ev.noteOrCCVal);
+            else if (ev.kind == physix::MidiFilePlayer::EventKind::SustainCC64)
+                synth_.setSustainPedal(ev.noteOrCCVal >= 64);
+            else if (ev.kind == physix::MidiFilePlayer::EventKind::AllNotesOff)
+                synth_.allNotesOff();
+        }
+
         while (midiIt != midiEnd && (*midiIt).samplePosition <= sample)
         {
             const auto msg = (*midiIt).getMessage();
@@ -187,32 +219,33 @@ void PhysixPluckedAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                 synth_.noteOff(msg.getNoteNumber());
             else if (msg.isController() && msg.getControllerNumber() == 64)
                 synth_.setSustainPedal(msg.getControllerValue() >= 64);
-            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
-                synth_.reset();
+            else if (msg.isAllSoundOff())
+                synth_.reset(); // CC120: silence voices, body and tails immediately.
+            else if (msg.isAllNotesOff())
+                synth_.allNotesOff();
             ++midiIt;
         }
 
         float l = 0.0f;
         float r = 0.0f;
         synth_.renderSample(l, r);
-        left[sample] = l;
         if (right != nullptr)
+        {
+            left[sample]  = l;
             right[sample] = r;
+        }
+        else
+        {
+            left[sample] = 0.5f * (l + r);
+        }
     }
 
-#if !NT_JUCE_IN_PROCESS
-    if (telemetryMutex_.try_lock())
-    {
-        latestTelemetry_ = synth_.captureTelemetry();
-        telemetryMutex_.unlock();
-    }
-#endif
+    telemetryBuffer_.publish(synth_.captureTelemetry());
 }
 
 physix_plucked::PluckedTelemetry PhysixPluckedAudioProcessor::getTelemetrySnapshot() const
 {
-    std::lock_guard<std::mutex> lock(telemetryMutex_);
-    return latestTelemetry_;
+    return telemetryBuffer_.read();
 }
 
 void PhysixPluckedAudioProcessor::setCurrentProgram(int index)
@@ -263,14 +296,20 @@ juce::AudioProcessorEditor* PhysixPluckedAudioProcessor::createEditor()
 void PhysixPluckedAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     if (auto xml = apvts_.copyState().createXml())
+    {
+        xml->setAttribute("schemaVersion", 1);
         copyXmlToBinary(*xml, destData);
+    }
 }
 
 void PhysixPluckedAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
-        if (xml->hasTagName(apvts_.state.getType()))
+    {
+        const int schemaVersion = xml->getIntAttribute("schemaVersion", 1);
+        if (schemaVersion >= 1 && xml->hasTagName(apvts_.state.getType()))
             apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
