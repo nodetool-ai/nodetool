@@ -83,7 +83,7 @@
     "@typescript/native": "npm:typescript@7.0.2",
     "autoprefixer": "^10.0.1",
     "axe-core": "^4.11.4",
-    "eslint": "^8",
+    "eslint": "^10",
     "eslint-config-next": "^15.5.15",
     "postcss": "^8",
     "tailwindcss": "^4.3.3",
