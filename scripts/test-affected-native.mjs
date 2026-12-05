@@ -274,6 +274,7 @@ export const PROJECTS = {
     guestInputs: DOCUMENTS_GUEST_INPUTS,
     bundleInputs: DOCUMENTS_BUNDLE_INPUTS
   },
+  runs: { dependsOn: ["core", "graph-runner", "server-session", "net"] },
   providers: {
     dependsOn: ["core", "net", "media-store", "graph-runner"],
     guestInputs: [
