@@ -5,6 +5,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <string>
 #include <tuple>
 
 namespace nodetool::documents::fake {
@@ -98,14 +99,19 @@ struct DocumentServer::State {
         // A native game candidate carries the revision it writes, as on the
         // local and server backends. Other kinds advance by one.
         unsigned revision = existing.revision + 1;
+        std::string body = text(request.body);
         if (request.kind == DocumentKind::NativeGame) {
+            // The server stores the candidate, not the save input, and a load answers it.
+            auto document = detail::nativeGameDocumentOf(request.body.view());
+            if (!document) return Error{Errc::Invalid, "native game save has no document", request.id};
+            body = std::move(*document);
             const auto candidate = detail::nativeGameRevisionOf(request.body.view());
             if (!candidate || *candidate <= static_cast<std::int64_t>(existing.revision)) {
                 return Error{Errc::Invalid, "native game candidate revision does not advance", request.id};
             }
             revision = static_cast<unsigned>(*candidate);
         }
-        existing.body = text(request.body);
+        existing.body = std::move(body);
         existing.revision = revision;
         ++existing.writes;
         SaveResult result{{name(request.kind, existing.revision), 0}, existing.projectId, false};

@@ -157,6 +157,7 @@ void nativeGame() {
     require(again && again.value().replayed && again.value().revision.updatedAt == "1", "the retry replays revision 1");
     require(again.value().projectId == "p0", "the replay names the project");
     require(rows->writes(DocumentKind::NativeGame, "g") == 1, "the retry writes nothing");
+    require(rows->body(DocumentKind::NativeGame, "g") == "{\"revision\":1}", "the row stores the candidate, not the save input");
     auto stale = save(kB, "0", 2);
     require(!stale && stale.error().code == Errc::Conflict && stale.error().subject == "1", "a stale base conflicts at 1");
     // A candidate several edits ahead keeps its own revision.

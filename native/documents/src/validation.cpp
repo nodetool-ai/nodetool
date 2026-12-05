@@ -169,6 +169,14 @@ std::optional<std::int64_t> detail::nativeGameRevisionOf(std::span<const std::by
     return revision->get<std::int64_t>();
 }
 
+std::optional<std::string> detail::nativeGameDocumentOf(std::span<const std::byte> saveBody) {
+    const Json parsed = Json::parse(viewAsString(saveBody), nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) return std::nullopt;
+    const auto document = parsed.find("document");
+    if (document == parsed.end() || !document->is_object()) return std::nullopt;
+    return document->dump();
+}
+
 std::vector<std::string> refsOf(std::span<const std::byte> json) {
     return protocol::refsOf(viewAsString(json));
 }

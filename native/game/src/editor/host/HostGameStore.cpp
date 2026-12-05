@@ -51,11 +51,6 @@ nodetool::Result<schema::NativeGameDocument> decodeDocument(const nodetool::Byte
   }
   try {
     auto json = Json::parse(textOf(body));
-    // The fake backend answers the stored save input, {"document": candidate}.
-    if (json.is_object() && json.contains("document") && json.at("document").is_object() &&
-        !json.contains("scenes")) {
-      json = json.at("document");
-    }
     return validateDocumentTyped(json);
   } catch (const std::exception &e) {
     return nodetool::Error{nodetool::Errc::Invalid, e.what(), {}};

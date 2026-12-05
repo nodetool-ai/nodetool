@@ -137,6 +137,10 @@ template<class A, class B, class F> void link(Op<A> op, Completion<B> out, F map
 // ({"document": {"revision": N, ...}}), or nullopt when it has none. Pure function.
 std::optional<std::int64_t> nativeGameRevisionOf(std::span<const std::byte> saveBody);
 
+// The serialized candidate in a native game save body, the form a load answers,
+// or nullopt when the body has no document object. Pure function.
+std::optional<std::string> nativeGameDocumentOf(std::span<const std::byte> saveBody);
+
 } // namespace detail
 
 // Thread-safe. Operations run on the backend's lanes, never on the calling thread.
