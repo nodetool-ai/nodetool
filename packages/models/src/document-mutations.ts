@@ -25,6 +25,8 @@ export interface DocumentMutationResult {
   schemaVersion: number;
   /** The file a save that moved the document left in its source project. */
   leftFile?: DocumentFileLocation | null;
+  /** The digest of the content the save committed, for a kind that records one. */
+  digest?: string | null;
 }
 
 function ofDocument(kind: string, documentId: string) {
@@ -62,7 +64,8 @@ export const DocumentMutations = {
       leftFile:
         row.left_file_json === null
           ? null
-          : (JSON.parse(row.left_file_json) as DocumentFileLocation)
+          : (JSON.parse(row.left_file_json) as DocumentFileLocation),
+      ...(row.result_digest === null ? {} : { digest: row.result_digest })
     };
   },
 
@@ -86,6 +89,7 @@ export const DocumentMutations = {
         // Saves are strict now, so no save drops a field.
         stripped_json: "[]",
         left_file_json: result.leftFile ? JSON.stringify(result.leftFile) : null,
+        result_digest: result.digest ?? null,
         created_at: now.toISOString()
       });
   },

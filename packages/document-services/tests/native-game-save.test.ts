@@ -64,6 +64,19 @@ describe("native game saves through documents.save", () => {
     expect(stale).toMatchObject({ status: 409, currentUpdatedAt: "2" });
   });
 
+  it("refuses a reused mutation id whose candidate only a refused save wrote", async () => {
+    await save(1, "0", "a", "First");
+    // A save that lost the compare-and-set leaves its source behind as an
+    // orphan, because the source is written before the transaction.
+    const orphan = document(1, "Other");
+    const source = JSON.stringify(orphan);
+    files.set(`games/${ID}/native/${createHash("sha256").update(source).digest("hex")}.json`, source);
+
+    const reused = await save(1, "0", "a", "Other").catch((error: unknown) => error);
+    expect(reused).toBeInstanceOf(DocumentSaveRefusal);
+    expect(reused).toMatchObject({ status: 409, currentUpdatedAt: "1" });
+  });
+
   it("accepts the full id and a unique 12-character prefix, and refuses an ambiguous prefix", async () => {
     const full = await save(1, "0", "1", "Full");
     expect(full).toMatchObject({ updatedAt: "1", replayed: false });
