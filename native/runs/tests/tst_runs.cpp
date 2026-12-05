@@ -165,15 +165,27 @@ public:
         std::vector<std::string> updates;
         std::vector<std::string> graphs;
         bool ready = true;
+        bool throwOnSubmit = false;
+        // Runs inside canRun(), unlocked, so a test can hold a start() on the lane.
+        std::function<void()> onCanRun;
     };
     explicit ScriptedEngine(std::shared_ptr<Records> records) : m_records(std::move(records)) {}
     bool ready() const override {
         std::lock_guard lock(m_records->mutex);
         return m_records->ready;
     }
-    bool canRun(const std::string& graphJson) const override { return graphJson.find("Unsupported") == std::string::npos; }
+    bool canRun(const std::string& graphJson) const override {
+        std::function<void()> hook;
+        {
+            std::lock_guard lock(m_records->mutex);
+            hook = std::exchange(m_records->onCanRun, {});
+        }
+        if (hook) hook();
+        return graphJson.find("Unsupported") == std::string::npos;
+    }
     void submit(std::string jobId, std::string, std::string graphJson, std::string, Handler onMessage) override {
         std::lock_guard lock(m_records->mutex);
+        if (m_records->throwOnSubmit) throw std::runtime_error("submit failed");
         m_records->handlers[jobId] = std::move(onMessage);
         m_records->graphs.push_back(std::move(graphJson));
     }
@@ -366,6 +378,25 @@ public:
         if (n < 126) frame.push_back(static_cast<char>(n));
         else { frame.push_back(126); frame.push_back(static_cast<char>(n >> 8U)); frame.push_back(static_cast<char>(n & 0xffU)); }
         frame.append(reinterpret_cast<const char*>(bytes.value().view().data()), n);
+        std::lock_guard lock(m_mutex);
+        m_outbound.push_back(std::move(frame));
+    }
+    // Queues an unmasked text frame of any length.
+    void sendText(const std::string& text) {
+        std::string frame;
+        frame.push_back(static_cast<char>(0x81));
+        const auto n = text.size();
+        if (n < 126) {
+            frame.push_back(static_cast<char>(n));
+        } else if (n < 65536) {
+            frame.push_back(126);
+            frame.push_back(static_cast<char>(n >> 8U));
+            frame.push_back(static_cast<char>(n & 0xffU));
+        } else {
+            frame.push_back(127);
+            for (int i = 7; i >= 0; --i) frame.push_back(static_cast<char>((n >> (8U * static_cast<unsigned>(i))) & 0xffU));
+        }
+        frame += text;
         std::lock_guard lock(m_mutex);
         m_outbound.push_back(std::move(frame));
     }
@@ -782,6 +813,30 @@ void caseMsgPack() {
     ok.push_back(0x01);
     CHECK(!bad(ok));
     CHECK(!encodeMsgPack("{not json"));
+    // An array of millions of one-byte numbers fits the byte limit but not the node limit.
+    std::vector<std::uint8_t> wide{0xdd, 0x00, 0x50, 0x00, 0x00};
+    wide.resize(wide.size() + 0x500000, 0x01);
+    CHECK(bad(wide));
+}
+
+// A watcher dropped before a publish ends outside the hub's lock: its captures may call the backend.
+void caseHubDropReenters() {
+    FakeHarness h;
+    auto receiver = std::make_shared<QueueReceiver>();
+    struct Reenter {
+        Runs* runs;
+        std::shared_ptr<Receiver> on;
+        ~Reenter() { (void)runs->watch(on, [](const RunEvent&) {}); }
+    };
+    auto reenter = std::make_shared<Reenter>(Reenter{h.runs.get(), receiver});
+    auto sub = h.runs->watch(receiver, [reenter](const RunEvent&) {});
+    reenter.reset();
+    sub = {};
+    const auto id = startOne(h);
+    std::thread worker([&] { h.emit(id, R"({"type":"node_update","node_id":"n1"})"); });
+    const auto deadline = Clock::now() + 5s;
+    worker.join();
+    CHECK(Clock::now() < deadline);
 }
 
 void caseRunGraph() {
@@ -826,6 +881,88 @@ void caseLocalAdmits() {
     CHECK(!h.runs->admits(request()));
     (void)h.runs->shutdown(Clock::now() + 1s);
     std::filesystem::remove_all(dir);
+}
+
+// A shutdown that begins while start() admits the run leaves no job running.
+void caseLocalShutdownRace() {
+    LocalHarness h;
+    std::mutex gate;
+    std::condition_variable cv;
+    bool entered = false, release = false;
+    {
+        std::lock_guard lock(h.records->mutex);
+        h.records->onCanRun = [&] {
+            std::unique_lock lock(gate);
+            entered = true;
+            cv.notify_all();
+            cv.wait(lock, [&] { return release; });
+        };
+    }
+    auto started = h.runs->start(request());
+    {
+        std::unique_lock lock(gate);
+        CHECK(cv.wait_for(lock, 5s, [&] { return entered; }));
+    }
+    ShutdownStatus status = ShutdownStatus::TimedOut;
+    std::thread closer([&] { status = h.runs->shutdown(Clock::now() + 2s); });
+    std::this_thread::sleep_for(50ms);
+    {
+        std::lock_guard lock(gate);
+        release = true;
+    }
+    cv.notify_all();
+    closer.join();
+    auto result = waitOp(std::move(started));
+    CHECK(!result && result.error().code == Errc::Cancelled);
+    CHECK(status == ShutdownStatus::Complete);
+}
+
+// A runner that throws in submit() leaves no tracked job behind.
+void caseLocalSubmitThrows() {
+    LocalHarness h;
+    {
+        std::lock_guard lock(h.records->mutex);
+        h.records->throwOnSubmit = true;
+    }
+    auto result = waitOp(h.runs->start(request()));
+    CHECK(!result && result.error().code == Errc::Internal);
+    const auto begin = Clock::now();
+    CHECK(h.runs->shutdown(Clock::now() + 2s) == ShutdownStatus::Complete);
+    CHECK(Clock::now() - begin < 500ms);
+}
+
+// A cancel of a running job does not wait behind a start() on the lane.
+void caseLocalCancelNotBlocked() {
+    LocalHarness h;
+    const auto id = startOne(h);
+    std::mutex gate;
+    std::condition_variable cv;
+    bool entered = false, release = false;
+    {
+        std::lock_guard lock(h.records->mutex);
+        h.records->onCanRun = [&] {
+            std::unique_lock lock(gate);
+            entered = true;
+            cv.notify_all();
+            cv.wait_for(lock, 2s, [&] { return release; });
+        };
+    }
+    auto slow = h.runs->start(request());
+    {
+        std::unique_lock lock(gate);
+        CHECK(cv.wait_for(lock, 5s, [&] { return entered; }));
+    }
+    const auto begin = Clock::now();
+    auto cancelled = waitOp(h.runs->cancel(id));
+    const auto took = Clock::now() - begin;
+    {
+        std::lock_guard lock(gate);
+        release = true;
+    }
+    cv.notify_all();
+    CHECK(cancelled);
+    CHECK(took < 20ms);
+    CHECK(waitOp(std::move(slow)));
 }
 
 #ifdef NODETOOL_RUNS_GUEST_BUNDLE
@@ -898,6 +1035,32 @@ void caseServerWire() {
     CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
 }
 
+std::string lastOpenProject(const RunSocketServer& socket) {
+    std::string last;
+    for (const auto& f : socket.frames()) {
+        if (f.value("command", "") == "set_open_project") last = f["data"].value("project_id", "");
+    }
+    return last;
+}
+
+// setOpenProject races the open's own set_open_project: the server ends on the project open now.
+void caseServerOpenProjectRace() {
+    for (int i = 0; i < 20; ++i) {
+        RunSocketServer socket;
+        auto runs = openServer(socket);
+        // Called as the socket opens, so the open's snapshot may be the old project.
+        const auto deadline = Clock::now() + 5s;
+        while (socket.connections() < 1 && Clock::now() < deadline) std::this_thread::yield();
+        server::setOpenProject(*runs, "project-r");
+        auto receiver = std::make_shared<QueueReceiver>();
+        CHECK(waitLink(*runs, *receiver, LinkState::Ready));
+        CHECK(socket.waitFrame("set_open_project", [](const Json& d) { return d["project_id"] == "project-r"; }));
+        std::this_thread::sleep_for(30ms);
+        CHECK(lastOpenProject(socket) == "project-r");
+        CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
+    }
+}
+
 void caseServerOpenProject() {
     RunSocketServer socket;
     auto runs = openServer(socket);
@@ -905,6 +1068,9 @@ void caseServerOpenProject() {
     CHECK(waitLink(*runs, *receiver, LinkState::Ready));
     server::setOpenProject(*runs, "project-b");
     CHECK(socket.waitFrame("set_open_project", [](const Json& d) { return d["project_id"] == "project-b"; }));
+    // The open's own frame may race the call above: the last frame names the project open now.
+    std::this_thread::sleep_for(50ms);
+    CHECK(lastOpenProject(socket) == "project-b");
     // Every reopen sends the project again.
     socket.dropConnection();
     const auto deadline = Clock::now() + 5s;
@@ -918,9 +1084,79 @@ void caseServerOpenProject() {
         for (const auto& f : socket.frames()) sent += f.value("command", "") == "set_open_project" && f["data"]["project_id"] == "project-b";
         std::this_thread::sleep_for(5ms);
     }
-    CHECK(sent == 2);
+    CHECK(sent >= 2);
     server::setOpenProject(*runs, "personal:4");
     CHECK(socket.waitFrame("set_open_project", [](const Json& d) { return d["project_id"] == "default"; }));
+    CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
+}
+
+// Concurrent shutdowns join the supervisor once and agree on the outcome.
+void caseServerConcurrentShutdown() {
+    for (int i = 0; i < 20; ++i) {
+        RunSocketServer socket;
+        auto runs = openServer(socket);
+        auto receiver = std::make_shared<QueueReceiver>();
+        CHECK(waitLink(*runs, *receiver, LinkState::Ready));
+        ShutdownStatus a = ShutdownStatus::TimedOut, b = ShutdownStatus::TimedOut;
+        std::thread first([&] { a = runs->shutdown(Clock::now() + 1s); });
+        std::thread second([&] { b = runs->shutdown(Clock::now() + 1s); });
+        first.join();
+        second.join();
+        CHECK(a == ShutdownStatus::Complete && b == ShutdownStatus::Complete);
+    }
+}
+
+// A deeply nested text frame is dropped, and later frames still arrive.
+void caseServerDeepText() {
+    RunSocketServer socket;
+    auto runs = openServer(socket);
+    auto receiver = std::make_shared<QueueReceiver>();
+    CHECK(waitLink(*runs, *receiver, LinkState::Ready));
+    Collector events(*runs);
+    const int depth = 200000;
+    socket.sendText(R"({"type":"resource_change","event":"updated","resource_type":"workflow","resource":{"id":"w"},"ops":)" +
+                    std::string(depth, '[') + std::string(depth, ']') + "}");
+    socket.sendText(R"({"type":"system_stats","stats":{"cpu_percent":7}})");
+    CHECK(events.until([](const Json& e) { return e.value("type", "") == "system_stats"; }));
+    for (const auto& e : events.events) CHECK(e.value("type", "") != "resource_change");
+    CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
+}
+
+// A jitter function that calls back into the backend runs without its lock held.
+void caseServerJitterReenters() {
+    RunSocketServer socket;
+    socket.refuse(true);
+    std::atomic<Runs*> self{nullptr};
+    std::atomic<int> calls{0};
+    auto policy = fastPolicy(3);
+    policy.jitter = [&] {
+        if (auto* r = self.load()) server::setOpenProject(*r, "project-j" + std::to_string(calls.load()));
+        ++calls;
+        return 0.0;
+    };
+    auto runs = openServer(socket, policy);
+    self = runs.get();
+    auto receiver = std::make_shared<QueueReceiver>();
+    CHECK(waitLink(*runs, *receiver, LinkState::Down));
+    CHECK(calls.load() >= 1);
+    self = nullptr;
+    CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
+}
+
+// A settled job takes no cancel.
+void caseServerSettledCancel() {
+    RunSocketServer socket;
+    auto runs = openServer(socket);
+    auto receiver = std::make_shared<QueueReceiver>();
+    CHECK(waitLink(*runs, *receiver, LinkState::Ready));
+    Collector events(*runs);
+    auto id = waitOp(runs->start(request()));
+    CHECK(id);
+    CHECK(socket.waitFrame("run_job"));
+    socket.sendJson(R"({"type":"job_update","status":"completed","job_id":")" + id.value() + R"("})");
+    CHECK(events.until([](const Json& e) { return e.value("status", "") == "completed"; }));
+    auto late = waitOp(runs->cancel(id.value()));
+    CHECK(!late && late.error().code == Errc::NotFound);
     CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
 }
 
@@ -959,9 +1195,13 @@ void caseServerUntracked() {
 
 void run(const std::string& name) {
     if (name == "msgpack") return caseMsgPack();
+    if (name == "hub_drop_reenters") return caseHubDropReenters();
     if (name == "run_graph") return caseRunGraph();
 #ifdef NODETOOL_RUNS_TEST_LOCAL
     if (name == "local_admits") return caseLocalAdmits();
+    if (name == "local_shutdown_race") return caseLocalShutdownRace();
+    if (name == "local_submit_throws") return caseLocalSubmitThrows();
+    if (name == "local_cancel_not_blocked") return caseLocalCancelNotBlocked();
 #ifdef NODETOOL_RUNS_GUEST_BUNDLE
     if (name == "local_runner") return caseLocalRunner();
 #endif
@@ -971,6 +1211,11 @@ void run(const std::string& name) {
     if (name == "server_open_project") return caseServerOpenProject();
     if (name == "server_give_up") return caseServerGiveUp();
     if (name == "server_untracked") return caseServerUntracked();
+    if (name == "server_open_project_race") return caseServerOpenProjectRace();
+    if (name == "server_concurrent_shutdown") return caseServerConcurrentShutdown();
+    if (name == "server_deep_text") return caseServerDeepText();
+    if (name == "server_jitter_reenters") return caseServerJitterReenters();
+    if (name == "server_settled_cancel") return caseServerSettledCancel();
 #endif
     const auto underscore = name.find('_');
     if (underscore == std::string::npos) throw std::runtime_error("unknown case " + name);

@@ -174,39 +174,75 @@ public:
                 }
                 auto id = jobIdOf(request);
                 {
+                    // A shutdown that began during admits() cancels nothing it cannot see.
                     std::lock_guard lock(shared->mutex);
+                    if (shared->stopped) return detail::cancelledError();
                     shared->active.insert(id);
                 }
                 const std::string params = request.params.empty() ? std::string("{}") : textOf(request.params);
                 std::weak_ptr<Shared> weak = shared;
-                engine->submit(id, request.workflowId, std::move(graph.graph), params,
-                    [weak, id, workflowId = request.workflowId](const std::string& message, bool last) {
-                        auto target = weak.lock();
-                        if (!target) return;
-                        target->events.publish(RunEvent{id, bytesOf(stamp(message, id, workflowId))});
-                        if (!last) return;
-                        {
-                            std::lock_guard lock(target->mutex);
-                            target->active.erase(id);
-                        }
-                        target->finished.notify_all();
-                    });
+                const auto untrack = [&shared, &id] {
+                    {
+                        std::lock_guard lock(shared->mutex);
+                        shared->active.erase(id);
+                    }
+                    shared->finished.notify_all();
+                };
+                try {
+                    engine->submit(id, request.workflowId, std::move(graph.graph), params,
+                        [weak, id, workflowId = request.workflowId](const std::string& message, bool last) {
+                            auto target = weak.lock();
+                            if (!target) return;
+                            target->events.publish(RunEvent{id, bytesOf(stamp(message, id, workflowId))});
+                            if (!last) return;
+                            {
+                                std::lock_guard lock(target->mutex);
+                                target->active.erase(id);
+                            }
+                            target->finished.notify_all();
+                        });
+                } catch (const std::exception& e) {
+                    untrack();
+                    return Error{Errc::Internal, std::string("The runner refused the run: ") + e.what(), id};
+                } catch (...) {
+                    untrack();
+                    return Error{Errc::Internal, "The runner refused the run", id};
+                }
                 return id;
             });
     }
 
+    // A known job cancels on the calling thread: Engine::cancel is thread-safe, and a
+    // start() on the lane must not delay it. An unknown job may still wait on the lane
+    // for its start(), so its cancel queues behind it.
     Op<void> cancel(std::string jobId) override {
+        {
+            std::lock_guard lock(m_shared->mutex);
+            if (m_shared->stopped) return detail::ready<void>(detail::cancelledError());
+            if (!m_shared->active.contains(jobId)) return queuedCancel(std::move(jobId));
+        }
+        // The lock ends before cancel(): the engine delivers the job's last message inside it.
+        return detail::ready<void>(cancelNow(*m_engine, jobId));
+    }
+
+private:
+    static Result<void> cancelNow(Engine& engine, const std::string& jobId) {
+        if (!engine.cancel(jobId)) return Error{Errc::NotFound, "Unknown job ID", jobId};
+        return {};
+    }
+
+    Op<void> queuedCancel(std::string jobId) {
         return m_work->submit<void>(Priority::Interactive, [shared = m_shared, engine = m_engine, jobId = std::move(jobId)](std::stop_token) -> Result<void> {
             {
                 std::lock_guard lock(shared->mutex);
                 if (shared->stopped) return detail::cancelledError();
                 if (!shared->active.contains(jobId)) return Error{Errc::NotFound, "Unknown job ID", jobId};
             }
-            if (!engine->cancel(jobId)) return Error{Errc::NotFound, "Unknown job ID", jobId};
-            return {};
+            return cancelNow(*engine, jobId);
         });
     }
 
+public:
     Op<void> updateNode(std::string jobId, std::string nodeId, Bytes properties) override {
         return m_work->submit<void>(Priority::Interactive,
             [shared = m_shared, engine = m_engine, jobId = std::move(jobId), nodeId = std::move(nodeId), properties](std::stop_token) -> Result<void> {

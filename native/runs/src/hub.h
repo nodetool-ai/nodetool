@@ -2,7 +2,9 @@
 
 #include <nodetool/runs/runs.h>
 
+#include <algorithm>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <tuple>
@@ -44,9 +46,13 @@ public:
 
     void publish(A... args) {
         std::vector<std::shared_ptr<Watcher>> live;
+        // Expired watchers end after the unlock: their captures may call back into the backend.
+        std::vector<std::shared_ptr<Watcher>> expired;
         {
             std::lock_guard lock(mutex);
-            std::erase_if(watchers, [](const auto& w) { return w->life.expired(); });
+            const auto split = std::stable_partition(watchers.begin(), watchers.end(), [](const auto& w) { return !w->life.expired(); });
+            expired.assign(std::make_move_iterator(split), std::make_move_iterator(watchers.end()));
+            watchers.erase(split, watchers.end());
             live = watchers;
         }
         // One shared payload, so copying a queued delivery copies two pointers and cannot throw.

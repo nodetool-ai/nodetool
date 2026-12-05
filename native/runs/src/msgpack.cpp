@@ -16,6 +16,8 @@ using Json = nlohmann::json;
 
 constexpr std::size_t kMaxMessageBytes = std::size_t{32} * 1024 * 1024;
 constexpr int kMaxDepth = 64;
+// A 32 MiB frame of one-byte values would decode to tens of millions of nodes.
+constexpr std::size_t kMaxNodes = 4'000'000;
 
 void number(std::vector<std::byte>& b, std::uint64_t n, int size) {
     for (int i = size - 1; i >= 0; --i) b.push_back(static_cast<std::byte>((n >> (8U * static_cast<unsigned>(i))) & 0xffU));
@@ -91,6 +93,7 @@ public:
     std::span<const std::byte> b;
     std::size_t p = 0;
     bool ok = true;
+    std::size_t nodes = 0;
 
     std::uint64_t take(std::size_t n) {
         if (n > b.size() - p) { ok = false; return 0; }
@@ -100,7 +103,7 @@ public:
     }
 
     Json read(int depth = 0) {
-        if (depth > kMaxDepth || p >= b.size()) { ok = false; return {}; }
+        if (depth > kMaxDepth || p >= b.size() || ++nodes > kMaxNodes) { ok = false; return {}; }
         const auto c = static_cast<std::uint8_t>(take(1));
         std::uint64_t count = 0;
         enum { String, Array, Map } kind = String;

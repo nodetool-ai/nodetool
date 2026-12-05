@@ -27,9 +27,10 @@ Set `NODETOOL_RUNS_GUEST_BUNDLE` to a built `guest.bin` or `guest.js` (`node nat
 - `watch` delivers `RunEvent{jobId, message}` on the caller's `Receiver`. Both backends deliver JSON. A message that belongs to no run, such as `prediction`, `system_stats` or `resource_change`, has an empty `jobId`.
 - `watchLink` delivers the current `LinkState` and attempt at once, then each change.
 - `admits(request)`: the local backend admits a Personal run of a graph the runner supports whose assets are in the local store. The server backend admits while its socket is open.
-- `shutdown(deadline)` stops admission, so later calls fail with `Cancelled`. A second call returns the first outcome.
+- `cancel(jobId)` of a job the backend tracks completes on the calling thread, so a `start()` on the lane does not delay it. A cancel of a job the backend does not know yet queues behind its `start()`.
+- `shutdown(deadline)` stops admission, so later calls fail with `Cancelled`. Concurrent calls run one at a time, and a later call returns the first outcome.
 
-`include/nodetool/runs/msgpack.h` holds the run socket codec, a copy of the editor's `MsgPack.cpp` with the same limits: depth 64, UTF-8 strings, unique string keys, finite floats, and no `bin` or `ext` types. `include/nodetool/runs/reconnect_policy.h` is the web socket manager's reconnect schedule.
+`include/nodetool/runs/msgpack.h` holds the run socket codec, a copy of the editor's `MsgPack.cpp` with the same limits: depth 64, at most 4 million values, UTF-8 strings, unique string keys, finite floats, and no `bin` or `ext` types. `include/nodetool/runs/reconnect_policy.h` is the web socket manager's reconnect schedule.
 
 ### Local backend
 
@@ -39,7 +40,7 @@ The backend stamps `job_id` and `workflow_id` on runner messages that lack them.
 
 ### Server backend
 
-`server::open(ServerOptions)` opens `<baseUrl>/ws` at once. It sends a bearer token only over `wss://` or to a loopback host. Each open sends `set_open_project` and `reconnect_job` with `last_seq` for every run still in flight. Each reopen also tells the session's change feed to resync, because changes were missed while the socket was closed. Frames are MsgPack `{type, command, data}`, as the editor sends them. `run_job` carries the editor's `run_job_request`, with `project_id` only for a project other than Personal. A server `ping` gets a `pong`.
+`server::open(ServerOptions)` opens `<baseUrl>/ws` at once. It sends a bearer token only over `wss://` or to a loopback host. Each open sends `set_open_project` and `reconnect_job` with `last_seq` for every run still in flight. Each reopen also tells the session's change feed to resync, because changes were missed while the socket was closed. Frames are MsgPack `{type, command, data}`, as the editor sends them. `run_job` carries the editor's `run_job_request`, with `project_id` only for a project other than Personal. `run_job` carries `auth_token` only where the handshake sends the bearer token. A text frame that nests deeper than 64 levels is dropped. A server `ping` gets a `pong`. The reconnect policy's jitter function runs without the state lock held. A settled job keeps its record for the 256 most recent settled jobs and takes no cancel. `shutdown` waits for the supervisor thread only until the deadline, and a socket the supervisor replaces gets at most that deadline to close.
 
 The backend decodes MsgPack to JSON on the socket thread. It drops a job's frame whose `job_seq` is not above the last one, and marks a run finished on a settled `job_update` or `job_resumed`, on `job_resumed` with status `unknown`, and on a run-level `error`. With a shared `ServerSession`, the run socket becomes the change feed's external source: `resource_change` and `resource_resync` frames go to `ResourceChangeFeed::deliver` and `deliverResync`.
 
@@ -53,7 +54,7 @@ A close that the caller did not ask for schedules a retry by `ReconnectPolicy` a
 | Work `Lane(1)` | Shared by the facade and lane jobs, or passed in `options.work` so an owner can retry shutdown | Lane thread runs start, cancel and updateNode | `shutdown` shuts it down |
 | Local `Shared` state | The facade and lane jobs; runner callbacks hold it weakly | Runner worker thread publishes events | Last reference; it holds no engine, so a callback never destroys the runner on the runner's thread |
 | Local `Engine` and `gr::GraphRunner` | The facade and lane jobs by `std::shared_ptr`; the runner is also shared with its lanes and other windows | Lane thread and the runner's worker | Released by the facade on the owning thread |
-| Server `State` | The facade, lane jobs and the supervisor thread; socket handlers hold it weakly | `mutex` guards the socket, jobs, link state and project. The supervisor thread opens sockets. The socket thread decodes and publishes | `shutdown` stops the supervisor, shuts down the socket and the lane |
+| Server `State` | The facade, lane jobs and the supervisor thread; socket handlers hold it weakly | `mutex` guards the socket, jobs, link state and project. The supervisor thread opens sockets. The socket thread decodes and publishes | `shutdown` stops the supervisor, shuts down the socket and the lane. A supervisor still closing a stalled socket at the deadline is detached and reports `TimedOut` |
 | `net::WebSocket` | `State`, by `std::shared_ptr`, so senders can use it outside the mutex while a reconnect replaces it | Its own worker thread | Shut down on replace and on `shutdown` |
 
 `Subscription` owns a lifetime token. Queued deliveries check it, so a dropped subscription receives nothing more.

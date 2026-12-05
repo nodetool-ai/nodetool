@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include <condition_variable>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -58,6 +59,30 @@ std::optional<Endpoint> endpointOf(std::string_view baseUrl) {
     const bool loopback = nodetool::net::isLoopbackIpLiteral(host) || host == "localhost";
     return Endpoint{(https ? "wss://" : "ws://") + std::string(rest) + "/ws", https || loopback};
 }
+
+// Whether the JSON text nests at most `limit` arrays and objects. Text frames
+// skip decodeMsgPack's depth limit, and dump() and the receivers recurse.
+bool nestsWithin(std::string_view json, int limit) {
+    int depth = 0;
+    bool quoted = false;
+    for (std::size_t i = 0; i < json.size(); ++i) {
+        const char c = json[i];
+        if (quoted) {
+            if (c == '\\') ++i;
+            else if (c == '"') quoted = false;
+        } else if (c == '"') {
+            quoted = true;
+        } else if (c == '[' || c == '{') {
+            if (++depth > limit) return false;
+        } else if (c == ']' || c == '}') {
+            --depth;
+        }
+    }
+    return true;
+}
+
+// The most jobs that keep their record after they settle. A late frame of a pruned job still arrives.
+constexpr std::size_t kSettledJobs = 256;
 
 // The change feed event of a resource_change frame, as node-editor's forwardResourceChange builds it.
 std::optional<nodetool::session::ResourceChangeEvent> changeOf(const Json& event) {
@@ -118,16 +143,24 @@ struct State : std::enable_shared_from_this<State> {
     bool stopping = false;                         // guarded by mutex
     bool gaveUp = false;                           // guarded by mutex
     bool wasOpen = false;                          // guarded by mutex: a socket opened before
+    bool supervisorDone = false;                   // guarded by mutex: the supervisor thread returned
     int attempt = 0;                               // guarded by mutex
     std::optional<Clock::time_point> retryAt;      // guarded by mutex
     std::string openProject;                       // guarded by mutex
     std::map<std::string, Job> jobs;               // guarded by mutex
+    std::deque<std::string> settled;               // guarded by mutex: settled jobs, oldest first
+    std::optional<Clock::time_point> stopDeadline; // guarded by mutex: the deadline shutdown() was given
     std::mt19937 random{std::random_device{}()};   // guarded by mutex
     LinkState linkState = LinkState::Connecting;   // guarded by mutex
     int linkAttempt = 0;                           // guarded by mutex
 
     detail::Hub<const RunEvent&> events;
     detail::Hub<LinkState, int> link;
+    // Orders link publications with watchLink's initial state, so a new watcher
+    // sees every state after the one it starts from. Taken without mutex held.
+    std::mutex linkOrder;
+    LinkState publishedState = LinkState::Connecting;  // guarded by linkOrder
+    int publishedAttempt = 0;                          // guarded by linkOrder
 
     nodetool::session::ResourceChangeFeed* feed() const { return session ? &session->changeFeed() : nullptr; }
 
@@ -135,7 +168,12 @@ struct State : std::enable_shared_from_this<State> {
         linkState = state;
         linkAttempt = n;
         lock.unlock();
-        link.publish(state, n);
+        {
+            std::lock_guard order(linkOrder);
+            publishedState = state;
+            publishedAttempt = n;
+            link.publish(state, n);
+        }
         lock.lock();
     }
 
@@ -147,6 +185,21 @@ struct State : std::enable_shared_from_this<State> {
         if (!bytes) return bytes.error();
         if (!socket) return Error{Errc::Offline, "Connect before sending a run command", {}};
         return socket->sendBinary(bytes.value());
+    }
+
+    // How long a replaced socket may take to close: 500 ms, or less once shutdown() set a deadline.
+    Clock::time_point closeDeadline() {
+        std::lock_guard lock(mutex);
+        const auto soon = Clock::now() + std::chrono::milliseconds(500);
+        return stopDeadline && *stopDeadline < soon ? *stopDeadline : soon;
+    }
+
+    void markSettled(const std::string& id) {
+        settled.push_back(id);
+        while (settled.size() > kSettledJobs) {
+            jobs.erase(settled.front());
+            settled.pop_front();
+        }
     }
 
     static Json openProjectData(const std::string& projectId) {
@@ -170,8 +223,14 @@ struct State : std::enable_shared_from_this<State> {
             request.headers.push_back({"x-nodetool-client", "native-runs/0.1.0"});
             if (!token.empty() && endpoint->allowAuth) request.headers.push_back({"Authorization", "Bearer " + token});
             if (linkState != LinkState::Reconnecting) setLink(lock, LinkState::Connecting, 0);
+            if (stopping) {
+                opening = false;
+                lock.unlock();
+                if (old) (void)old->shutdown(closeDeadline());
+                return;
+            }
         }
-        if (old) (void)old->shutdown(Clock::now() + std::chrono::milliseconds(500));
+        if (old) (void)old->shutdown(closeDeadline());
         std::weak_ptr<State> weak = weak_from_this();
         nodetool::net::WsHandlers handlers;
         handlers.onOpen = [weak, gen](const nodetool::net::ResponseHead&) { if (auto s = weak.lock()) s->opened(gen); };
@@ -188,13 +247,14 @@ struct State : std::enable_shared_from_this<State> {
             else discard = socket;
         }
         cv.notify_all();
-        if (discard) (void)discard->shutdown(Clock::now() + std::chrono::milliseconds(500));
+        if (discard) (void)discard->shutdown(closeDeadline());
     }
 
     // Socket thread. Sends set_open_project and reconnect_job for every run still in flight.
     void opened(std::uint64_t gen) {
         std::vector<Result<Bytes>> frames;
         std::shared_ptr<nodetool::net::WebSocket> socket;
+        std::string project;
         bool resync = false;
         {
             std::unique_lock lock(mutex);
@@ -207,7 +267,8 @@ struct State : std::enable_shared_from_this<State> {
             gaveUp = false;
             resync = std::exchange(wasOpen, true);
             socket = ws;
-            frames.push_back(frame("set_open_project", openProjectData(openProject)));
+            project = openProject;
+            frames.push_back(frame("set_open_project", openProjectData(project)));
             for (const auto& [id, job] : jobs) {
                 // Like resumeInFlightJobs on the web, only runs still in flight resume.
                 if (job.terminal) continue;
@@ -219,6 +280,16 @@ struct State : std::enable_shared_from_this<State> {
         // resync. The first open missed nothing, and the watchers load on their own.
         if (auto* f = feed(); f && resync) f->deliverResync();
         for (const auto& bytes : frames) (void)send(socket, bytes);
+        // A setOpenProject() between the snapshot and the send above may have gone out
+        // first: the last frame must name the project open now.
+        while (true) {
+            {
+                std::lock_guard lock(mutex);
+                if (gen != generation || stopping || !connected || openProject == project) return;
+                project = openProject;
+            }
+            (void)send(socket, frame("set_open_project", openProjectData(project)));
+        }
     }
 
     // Socket thread. Decodes MsgPack to JSON here, so receivers get one format from both backends.
@@ -236,6 +307,7 @@ struct State : std::enable_shared_from_this<State> {
             json = std::move(decoded).value();
         } else {
             json = textOf(message.payload);
+            if (!nestsWithin(json, 64)) return;
         }
         Json event = Json::parse(json, nullptr, false);
         if (!event.is_object()) return;
@@ -267,6 +339,7 @@ struct State : std::enable_shared_from_this<State> {
                                             event["replay_count"].get<double>() > 0;
                 if ((lifecycle && settles(status) && !awaitingReplay) || (type == "job_resumed" && status == "unknown") ||
                     (type == "error" && text(event, "node_id").empty())) {
+                    if (!job.terminal) markSettled(id);
                     job.terminal = true;
                 }
             }
@@ -290,7 +363,16 @@ struct State : std::enable_shared_from_this<State> {
             return;
         }
         std::uniform_real_distribution<double> unit(0.0, 1.0);
-        const double jitter = policy.jitter ? policy.jitter() : unit(random);
+        double jitter = 0;
+        if (policy.jitter) {
+            // The embedder's function runs unlocked: it may call back into this backend.
+            lock.unlock();
+            jitter = policy.jitter();
+            lock.lock();
+            if (gen != generation || stopping) return;
+        } else {
+            jitter = unit(random);
+        }
         const int delay = policy.delayMs(attempt, jitter);
         ++attempt;
         retryAt = Clock::now() + std::chrono::milliseconds(delay);
@@ -321,7 +403,14 @@ struct State : std::enable_shared_from_this<State> {
 class ServerRuns final : public Runs {
 public:
     ServerRuns(std::shared_ptr<State> state, std::shared_ptr<Lane> work) : m_state(std::move(state)), m_work(std::move(work)) {
-        m_supervisor = std::jthread([state = m_state](std::stop_token stop) { state->supervise(stop); });
+        m_supervisor = std::jthread([state = m_state](std::stop_token stop) {
+            state->supervise(stop);
+            {
+                std::lock_guard lock(state->mutex);
+                state->supervisorDone = true;
+            }
+            state->cv.notify_all();
+        });
     }
     ~ServerRuns() override { (void)shutdown(Clock::now() + std::chrono::milliseconds(500)); }
     ServerRuns(const ServerRuns&) = delete;
@@ -349,7 +438,6 @@ public:
                       {"execution_strategy", "threaded"},
                       {"api_url", state->baseUrl},
                       {"user_id", state->userId},
-                      {"auth_token", state->token},
                       {"params", std::move(params)},
                       {"explicit_types", false},
                       {"concurrent", true},
@@ -358,6 +446,8 @@ public:
             // A request with a graph names its project itself, because the server
             // reads the workflow row only for a request without one.
             if (!isPersonalProject(request.projectId)) data["project_id"] = request.projectId;
+            // The token goes where the handshake's Authorization header goes: https or loopback.
+            if (state->endpoint && state->endpoint->allowAuth) data["auth_token"] = state->token;
             auto bytes = State::frame("run_job", std::move(data));
             std::shared_ptr<nodetool::net::WebSocket> socket;
             {
@@ -375,21 +465,34 @@ public:
         });
     }
 
+    // A known job cancels on the calling thread: sendBinary only queues the frame, and a
+    // start() on the lane must not delay it. An unknown job may still wait on the lane
+    // for its start(), so its cancel queues behind it.
     Op<void> cancel(std::string jobId) override {
-        return m_work->submit<void>(Priority::Interactive, [state = m_state, jobId = std::move(jobId)](std::stop_token) -> Result<void> {
-            std::shared_ptr<nodetool::net::WebSocket> socket;
-            std::string workflowId;
-            {
-                std::lock_guard lock(state->mutex);
-                if (state->stopping) return detail::cancelledError();
-                const auto it = state->jobs.find(jobId);
-                if (it == state->jobs.end()) return Error{Errc::NotFound, "Unknown job ID", jobId};
-                if (!state->connected) return Error{Errc::Offline, "Connect before sending a run command", {}};
-                workflowId = it->second.workflowId;
-                socket = state->ws;
+        {
+            std::lock_guard lock(m_state->mutex);
+            if (!m_state->stopping && !m_state->jobs.contains(jobId)) {
+                return m_work->submit<void>(Priority::Interactive, [state = m_state, jobId = std::move(jobId)](std::stop_token) {
+                    return cancelNow(*state, jobId);
+                });
             }
-            return state->send(socket, State::frame("cancel_job", Json{{"job_id", jobId}, {"workflow_id", workflowId}}));
-        });
+        }
+        return detail::ready<void>(cancelNow(*m_state, jobId));
+    }
+
+    static Result<void> cancelNow(State& state, const std::string& jobId) {
+        std::shared_ptr<nodetool::net::WebSocket> socket;
+        std::string workflowId;
+        {
+            std::lock_guard lock(state.mutex);
+            if (state.stopping) return detail::cancelledError();
+            const auto it = state.jobs.find(jobId);
+            if (it == state.jobs.end() || it->second.terminal) return Error{Errc::NotFound, "Unknown job ID", jobId};
+            if (!state.connected) return Error{Errc::Offline, "Connect before sending a run command", {}};
+            workflowId = it->second.workflowId;
+            socket = state.ws;
+        }
+        return state.send(socket, State::frame("cancel_job", Json{{"job_id", jobId}, {"workflow_id", workflowId}}));
     }
 
     Op<void> updateNode(std::string jobId, std::string nodeId, Bytes properties) override {
@@ -419,24 +522,23 @@ public:
     }
 
     Subscription watchLink(std::shared_ptr<Receiver> on, std::function<void(LinkState, int)> fn) override {
-        LinkState now;
-        int attempt = 0;
-        {
-            std::lock_guard lock(m_state->mutex);
-            now = m_state->linkState;
-            attempt = m_state->linkAttempt;
-        }
-        return m_state->link.addWith(std::move(on), std::move(fn), now, attempt);
+        // Under linkOrder, no publication falls between the state read and the registration,
+        // and the initial state is posted before any later one.
+        std::lock_guard order(m_state->linkOrder);
+        return m_state->link.addWith(std::move(on), std::move(fn), m_state->publishedState, m_state->publishedAttempt);
     }
 
     std::string_view backend() const noexcept override { return "server"; }
 
+    // Concurrent calls run one at a time; a later one returns the first outcome.
     ShutdownStatus shutdown(Clock::time_point deadline) override {
+        std::lock_guard once(m_shutdown);
         std::shared_ptr<nodetool::net::WebSocket> socket;
         {
             std::lock_guard lock(m_state->mutex);
             if (m_done) return m_status;
             m_state->stopping = true;
+            m_state->stopDeadline = deadline;
             socket = std::exchange(m_state->ws, nullptr);
             m_state->cv.notify_all();
         }
@@ -445,7 +547,17 @@ public:
         auto status = ShutdownStatus::Complete;
         if (m_supervisor.joinable()) {
             m_supervisor.request_stop();
-            m_supervisor.join();
+            // The supervisor may be closing a stalled socket: wait for it only until the deadline.
+            std::unique_lock lock(m_state->mutex);
+            if (m_state->cv.wait_until(lock, deadline, [&] { return m_state->supervisorDone; })) {
+                lock.unlock();
+                m_supervisor.join();
+            } else {
+                lock.unlock();
+                // It holds the state, so it ends on its own, after the closing socket's own deadline.
+                m_supervisor.detach();
+                status = ShutdownStatus::TimedOut;
+            }
         }
         if (socket && socket->shutdown(deadline) == ShutdownStatus::TimedOut) status = ShutdownStatus::TimedOut;
         if (m_work->shutdown(deadline) == ShutdownStatus::TimedOut) status = ShutdownStatus::TimedOut;
@@ -507,6 +619,7 @@ private:
     // Shared: an external owner can retry shutdown after this facade is gone.
     std::shared_ptr<Lane> m_work;
     std::jthread m_supervisor;
+    std::mutex m_shutdown;  // serializes shutdown()
     bool m_done = false;                                 // guarded by m_state->mutex
     ShutdownStatus m_status = ShutdownStatus::Complete;  // guarded by m_state->mutex
 };
