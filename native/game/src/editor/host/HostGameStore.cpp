@@ -294,7 +294,9 @@ void HostGameStore::load(const QString &location, bool recover, Done<GameStoreLo
         if (moved) {
           self->subscribe();
         }
-        if (!recover || self->draftDirectory_.isEmpty()) {
+        // A read-only store leaves the shared draft folder alone: the drafts
+        // there belong to the instance that holds the writer lock.
+        if (!recover || self->draftDirectory_.isEmpty() || !self->readOnlyReason_.isEmpty()) {
           done(std::move(result.value().load));
           return;
         }
@@ -517,8 +519,9 @@ void HostGameStore::dropPendingDraft() {
 void HostGameStore::discardDraft(Done<void> done) {
   dropPendingDraft();
   latestDraft_.reset();
+  const auto directory = readOnlyReason_.isEmpty() ? draftDirectory_ : QString();
   run<void>(
-      [directory = draftDirectory_, location = location_](std::stop_token) -> nodetool::Result<void> {
+      [directory, location = location_](std::stop_token) -> nodetool::Result<void> {
         removeDrafts(directory, location);
         return {};
       },

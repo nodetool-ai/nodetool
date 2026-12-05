@@ -258,9 +258,18 @@ private slots:
       return count;
     };
     const int before = sources();
+    // A draft another instance left in the shared draft folder.
+    const QString drafts = scratch.filePath(QStringLiteral("drafts"));
+    QVERIFY(QDir().mkpath(drafts));
+    const QString otherDraft = QDir(drafts).filePath(fixture.gameId + QStringLiteral(".1.draft.json"));
+    {
+      QFile file(otherDraft);
+      QVERIFY(file.open(QIODevice::WriteOnly));
+      file.write("{\"other\":true}");
+    }
     {
       EditorController editor;
-      auto store = std::make_unique<HostGameStore>(host, scratch.filePath(QStringLiteral("drafts")));
+      auto store = std::make_unique<HostGameStore>(host, drafts);
       store->setReadOnly(reason);
       editor.useStorage(std::move(store));
       QCOMPARE(editor.readOnlyNotice(), reason);
@@ -271,10 +280,13 @@ private slots:
       QVERIFY(!saveAndWait(editor));
       QVERIFY2(editor.diagnostic().contains(QStringLiteral("read-only")), qPrintable(editor.diagnostic()));
       QVERIFY(editor.dirty());
+      QSignalSpy closed(&editor, &EditorController::closeReady);
+      QVERIFY(editor.discardThenClose());
+      QVERIFY(closed.wait(10000) || closed.count() == 1);
     }
     QCOMPARE(sources(), before);
-    QVERIFY(!QDir(scratch.filePath(QStringLiteral("drafts"))).exists() ||
-            QDir(scratch.filePath(QStringLiteral("drafts"))).isEmpty());
+    // Read-only mode leaves the shared draft folder as it found it.
+    QCOMPARE(QDir(drafts).entryList(QDir::Files), QStringList{QFileInfo(otherDraft).fileName()});
     closeOffThread(std::move(host));
     closeOffThread(std::move(holder).value());
   }
