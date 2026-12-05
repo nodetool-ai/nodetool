@@ -1,6 +1,7 @@
 #include "WorkflowVersions.h"
 #include "host/EditorHost.h"
 #include "host/RowJson.h"
+#include <nodetool/documents/documents.h>
 #include <QJsonDocument> // json-boundary: tRPC HTTP wire codec and version preview formatting
 #include <QDateTime>
 #include <QHash>
@@ -12,6 +13,8 @@
 #include <QLocale>
 #include <QTimeZone>
 #include <algorithm>
+#include <span>
+#include <vector>
 #include <limits>
 #include <utility>
 namespace nodetool::node_editor {
@@ -173,7 +176,7 @@ void WorkflowVersions::createVersion(const QString &name) {
         if (!title.isEmpty()) {
             input.insert("name", title);
         }
-        request("versions.create", input, true, [this](QJsonObject data) { // json-boundary: tRPC wire values
+        request(nodetool::documents::VersionCall::Create, input, [this](QJsonObject data) { // json-boundary: tRPC wire values
             if (data["id"].toString().isEmpty() || !data["version"].isDouble()) {
                 m_error = tr("Invalid server response");
                 return;
@@ -409,10 +412,10 @@ void WorkflowVersions::reloadIfShowing(const QString &kind)
 
 void WorkflowVersions::deleteSelected() {
  if (!m_selected.valid) { return; }
- request("versions.delete", {{"version_id", m_selected.id}}, true, [this](QJsonObject) { reloadIfShowing("versions"); }); // json-boundary: tRPC wire values
+ request(nodetool::documents::VersionCall::Delete, {{"version_id", m_selected.id}}, [this](QJsonObject) { reloadIfShowing("versions"); }); // json-boundary: tRPC wire values
 }
 WorkflowVersions::WorkflowVersions(WorkflowSession *session, WorkflowDocument *document, QObject *parent)
- : QObject(parent), m_session(session), m_document(document), m_call(trpcCall(session->host())) {
+ : QObject(parent), m_session(session), m_document(document), m_documents(session->host() ? session->host()->documents() : nullptr) {
  connect(this, &WorkflowVersions::changed, this, [this] { m_diffValid = false; });
  m_clockTimer.setSingleShot(true);
  connect(&m_clockTimer, &QTimer::timeout, this, &WorkflowVersions::tickClock);
@@ -420,8 +423,8 @@ WorkflowVersions::WorkflowVersions(WorkflowSession *session, WorkflowDocument *d
  m_copiedTimer.setInterval(2000);
  connect(&m_copiedTimer, &QTimer::timeout, this, [this] { m_copied.clear(); emit copiedChanged(); });
  m_clock = m_now().toMSecsSinceEpoch();
- connect(session, &WorkflowSession::credentialsChanged, this, [this] { reset(); m_call = {}; });
- connect(session, &WorkflowSession::hostChanged, this, [this](const std::shared_ptr<EditorHost> &host) { m_call = trpcCall(host); });
+ connect(session, &WorkflowSession::credentialsChanged, this, [this] { reset(); m_documents = {}; });
+ connect(session, &WorkflowSession::hostChanged, this, [this](const std::shared_ptr<EditorHost> &host) { m_documents = host ? host->documents() : nullptr; });
  connect(session, &WorkflowSession::stateChanged, this, [this] {
   const auto id = available() ? m_session->workflow()["id"].toString() : QString{};
   if (id != m_id) { reset(); m_id = id; }
@@ -432,22 +435,30 @@ WorkflowVersions::WorkflowVersions(WorkflowSession *session, WorkflowDocument *d
  connect(session, &WorkflowSession::errorOccurred, this, [this](const QString &error) { m_error = error; emit changed(); });
 }
 void WorkflowVersions::reset() { ++m_epoch; m_selectAfterLoad.clear(); m_pendingLoad.clear(); m_clockTimer.stop(); m_tasks.clear(); m_busy = false; m_rows.clear(); m_selectedIndex = -1; m_compareIndex = -1; m_selected = {}; m_preview.clear(); m_error.clear(); emit changed(); }
-void WorkflowVersions::request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done) { // json-boundary: tRPC wire values
+void WorkflowVersions::request(nodetool::documents::VersionCall call, QJsonObject input, std::function<void(QJsonObject)> done) { // json-boundary: workflows.versions.* wire values
  if (m_busy) { return; }
  if (!available()) { m_error = tr("Save this local workflow to a server first."); emit changed(); return; }
  input.insert("id", m_id);
- if (!m_call) { m_error = tr("Connect to a server to see versions."); emit changed(); return; }
+ if (!m_documents) { m_error = tr("Connect to a server to see versions."); emit changed(); return; }
  m_busy = true; m_error.clear(); emit changed();
  const auto epoch = m_epoch;
- m_tasks.add(m_call("workflows." + procedure, input, mutation).then(m_receiver, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire value
+ const auto body = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: workflows.versions.* input
+ const auto view = std::as_bytes(std::span(body.constData(), static_cast<std::size_t>(body.size())));
+ m_tasks.add(m_documents->workflowVersions(call, nodetool::Bytes(std::vector<std::byte>(view.begin(), view.end()))).then(m_receiver, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<nodetool::Bytes> reply) {
   if (!self || epoch != self->m_epoch) { return; }
-  if (!data) {
-   const auto code = data.error().code;
+  if (!reply) {
+   const auto code = reply.error().code;
    self->m_error = code == nodetool::Errc::NotGranted ? tr("Permission denied. Versions require editor access.")
                  : code == nodetool::Errc::Corrupt ? tr("Invalid server response")
-                 : tr("Server request failed: ") + QString::fromStdString(data.error().message);
-  } else if (!data.value().isObject() && !data.value().isNull()) { self->m_error = tr("Invalid server response"); }
-  else { done(data.value().toObject()); }
+                 : tr("Server request failed: ") + QString::fromStdString(reply.error().message);
+  } else {
+   const auto bytes = reply.value().view();
+   const QByteArray text(reinterpret_cast<const char *>(bytes.data()), static_cast<qsizetype>(bytes.size())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+   const auto data = QJsonDocument::fromJson(text); // json-boundary: workflows.versions.* reply
+   // A null reply carries no data, as an object with no members.
+   if (!data.isObject() && text.trimmed() != "null") { self->m_error = tr("Invalid server response"); }
+   else { done(data.object()); }
+  }
   self->m_busy = false; emit self->changed();
   // A panel opened while this request ran asked for its own data. Fetch it now.
   if (!self->m_pendingLoad.isEmpty()) { self->load(std::exchange(self->m_pendingLoad, QString{})); }
@@ -459,7 +470,7 @@ void WorkflowVersions::load(const QString &kind) {
  m_pendingLoad.clear();
  if (kind == "metadata") { m_error = available() ? QString{} : tr("Save this local workflow to a server first."); emit changed(); return; }
  if (m_busy) { m_pendingLoad = kind; emit changed(); return; }
- request("versions.list", {}, false, [this, kind](QJsonObject data) { // json-boundary: tRPC wire values
+ request(nodetool::documents::VersionCall::List, {}, [this, kind](QJsonObject data) { // json-boundary: tRPC wire values
   // The reply is for a panel that is no longer shown. Its data must not replace the current panel's.
   if (m_panel != kind) { return; }
   {
@@ -502,7 +513,7 @@ void WorkflowVersions::restore(bool confirmDirty) {
  const bool autosave = m_session->autosaveEnabled(); m_session->setAutosaveEnabled(false);
  const auto epoch = m_epoch;
  m_session->setVersionRestoreBusy(true);
- request("versions.restore", {{"version", m_selected.version}}, true, [this, before](QJsonObject data) { // json-boundary: tRPC wire values
+ request(nodetool::documents::VersionCall::Restore, {{"version", m_selected.version}}, [this, before](QJsonObject data) { // json-boundary: tRPC wire values
   if (m_document->typedSnapshot() != before) { m_error = tr("Document changed during restore. Compare server sync before continuing."); m_session->refreshRemoteWorkflow(); return; }
   if (data["id"].toString() != before.id || data["updated_at"].toString().isEmpty() || !data["graph"].isObject()) { m_error = tr("Invalid restore response. Local work is preserved."); return; }
   const auto result = m_document->applyCommand({{"op", "replaceGraph"}, {"graph", data["graph"]}}, tr("Restore workflow version"));

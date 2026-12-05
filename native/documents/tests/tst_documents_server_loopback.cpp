@@ -280,6 +280,23 @@ Answer route(std::string_view method, std::string_view path, const Json& input) 
         }
         return {200, R"({"result":{"data":{"id":"t","projectId":"p","updatedAt":"2026-12-03T10:00:03.000Z"}}})"};
     }
+    if (method == "GET" && path == "/trpc/workflows.versions.list") {
+        if (jsonString(input, "id") == "denied") {
+            return {403,
+                    R"({"error":{"message":"Forbidden","code":-32003,"data":{"code":"FORBIDDEN","httpStatus":403}}})"};
+        }
+        return {200,
+                R"({"result":{"data":{"versions":[{"id":"v2","version":2,"name":"b"},{"id":"v1","version":1,"name":"a"}]}}})"};
+    }
+    if (method == "POST" && path == "/trpc/workflows.versions.create") {
+        return {200, R"({"result":{"data":{"id":"v3","version":3,"name":"c"}}})"};
+    }
+    if (method == "POST" && path == "/trpc/workflows.versions.restore") {
+        return {200, R"({"result":{"data":{"id":"w","updated_at":"2026-12-03T10:00:06.000Z","graph":{"nodes":[],"edges":[]}}}})"};
+    }
+    if (method == "POST" && path == "/trpc/workflows.versions.delete") {
+        return {200, R"({"result":{"data":{"ok":true}}})"};
+    }
     return {404, "{}"};
 }
 
@@ -825,7 +842,7 @@ void run(const std::string& name) {
     DocumentGrants grants;
     grants.ownerId = "u1";
     grants.readDocuments = grants.writeDocuments = {DocumentKind::Timeline};
-    if (name == "autosave") grants.writeDocuments.push_back(DocumentKind::Workflow);
+    if (name == "autosave" || name == "versions") grants.writeDocuments.push_back(DocumentKind::Workflow);
     auto opened = server::open(std::move(options), grants);
     CHECK(opened);
     auto docs = std::move(opened).value();
@@ -910,6 +927,29 @@ void run(const std::string& name) {
         CHECK(jsonString(sent, "editingInstance") == docs->instanceId());
         CHECK(sent.contains("fps") && sent["fps"].get<int>() == 30 && sent.contains("document") &&
               sent["document"].is_object());
+    } else if (name == "versions") {
+        const auto versions = [&](VersionCall call, std::string_view input) {
+            return docs->workflowVersions(call, jsonBytes(std::string(input).c_str())).wait();
+        };
+        auto listed = versions(VersionCall::List, R"({"id":"w"})");
+        CHECK(listed && Json::parse(textOf(listed.value()))["versions"].size() == 2);
+        auto byId = versions(VersionCall::Get, R"({"id":"w","version_id":"v1"})");
+        CHECK(byId && Json::parse(textOf(byId.value()))["name"] == "a");
+        auto byNumber = versions(VersionCall::Get, R"({"id":"w","version":2})");
+        CHECK(byNumber && Json::parse(textOf(byNumber.value()))["id"] == "v2");
+        auto missing = versions(VersionCall::Get, R"({"id":"w","version":9})");
+        CHECK(!missing && missing.error().code == Errc::NotFound);
+        auto denied = versions(VersionCall::List, R"({"id":"denied"})");
+        CHECK(!denied && denied.error().code == Errc::NotGranted);
+        auto created = versions(VersionCall::Create, R"({"id":"w","name":"c"})");
+        CHECK(created && Json::parse(textOf(created.value()))["version"] == 3);
+        CHECK(jsonString(router.last(), "name") == "c");
+        auto restored = versions(VersionCall::Restore, R"({"id":"w","version":1})");
+        CHECK(restored && Json::parse(textOf(restored.value()))["updated_at"] == "2026-12-03T10:00:06.000Z");
+        CHECK(router.last().value("version", 0) == 1);
+        auto deleted = versions(VersionCall::Delete, R"({"id":"w","version_id":"v1"})");
+        CHECK(deleted && Json::parse(textOf(deleted.value()))["ok"] == true);
+        CHECK(jsonString(router.last(), "version_id") == "v1");
     } else if (name == "crud") {
         auto loaded = docs->load(DocumentKind::Timeline, "t").wait();
         CHECK(loaded && loaded.value().revision.updatedAt == "2026-12-03T10:00:00.000Z" &&

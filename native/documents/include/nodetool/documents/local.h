@@ -98,6 +98,8 @@ public:
     Op<DocumentEnvelope> create(DocumentKind kind, Bytes input) override;
     Op<SaveResult> save(SaveRequest request) override;
     Op<void> remove(DocumentKind kind, std::string id) override;
+    // Runs the module's versions.<call> procedure. Unsupported when the bundle lacks it.
+    Op<Bytes> workflowVersions(VersionCall call, Bytes input) override;
 
     // Subscribes to in-process changes on Datastore::changes(), filtering by
     // WatchFilter and DocumentGrants, delivering DocumentEvents via Receiver.

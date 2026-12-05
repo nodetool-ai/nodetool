@@ -420,6 +420,61 @@ public:
         return op;
     }
 
+    // workflows.versions.* on the session, as EditorRpc calls them. The server
+    // has no get, so Get lists the versions and picks one.
+    Op<Bytes> workflowVersions(VersionCall call, Bytes input) override {
+        Completion<Bytes> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        const bool write = call != VersionCall::List && call != VersionCall::Get;
+        if (auto error = denied(*m_state, DocumentKind::Workflow, write)) {
+            completion.complete(*error);
+            return op;
+        }
+        const auto view = input.view();
+        Json body = Json::parse(std::string_view(reinterpret_cast<const char*>(view.data()), view.size()), nullptr,  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+                                false);
+        if (body.is_discarded() || !body.is_object()) {
+            completion.complete(Error{Errc::Invalid, "version input is not a JSON object", {}});
+            return op;
+        }
+        // The member that names the wanted version, for Get.
+        std::pair<std::string, Json> wanted;
+        if (call == VersionCall::Get) {
+            wanted = body.contains("version_id") ? std::pair<std::string, Json>{"id", body["version_id"]}
+                                                 : std::pair<std::string, Json>{"version", body.value("version", Json())};
+            body = Json{{"id", body.value("id", Json())}};
+        }
+        const std::string procedure =
+            "workflows.versions." + std::string(versionCallName(write ? call : VersionCall::List));
+        auto inner = m_state->session->callTrpc(procedure, body.dump(), write, Priority::Interactive,
+                                                completion.stopToken());
+        (void)std::move(inner).forward([completion, call, wanted = std::move(wanted)](Result<std::string> reply) {
+            if (!reply) {
+                completion.complete(reply.error());
+                return;
+            }
+            const Json data = Json::parse(reply.value(), nullptr, false);
+            if (data.is_discarded()) {
+                completion.complete(Error{Errc::Corrupt, "tRPC result.data is not JSON", {}});
+                return;
+            }
+            if (call != VersionCall::Get) {
+                completion.complete(jsonBytes(data));
+                return;
+            }
+            const Json versions = data.is_object() ? data.value("versions", Json::array()) : Json::array();
+            for (const auto& version : versions) {
+                if (version.is_object() && version.contains(wanted.first) && version[wanted.first] == wanted.second) {
+                    completion.complete(jsonBytes(version));
+                    return;
+                }
+            }
+            completion.complete(Error{Errc::NotFound, "Version not found", {}});
+        });
+        return op;
+    }
+
     Subscription watch(DocumentKind kind, std::string id, std::shared_ptr<Receiver> on,
                        std::function<void(const DocumentEvent&)> fn) override {
         if (!on || !fn) return {};

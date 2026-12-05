@@ -444,6 +444,89 @@ void workflowLocal(const Fixture& f) {
     CHECK(sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int(stmt, 0) >= 1);
 }
 
+// The version history of a workflow: create a named version, list and get it,
+// restore it over an edit, delete it, and remove the workflow.
+void versionsLocal(const Fixture& f) {
+    DocumentGrants g = grants();
+    g.projectId = f.projectId;
+    g.readDocuments.push_back(DocumentKind::Workflow);
+    g.writeDocuments.push_back(DocumentKind::Workflow);
+    auto opened = local::LocalDocuments::open(f.options, g);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+    const auto versions = [&](VersionCall call, const Json& input) {
+        auto reply = std::move(docs->workflowVersions(call, bytes(input.dump()))).wait();
+        if (!reply) {
+            std::fprintf(stderr, "%s: %s\n", std::string(versionCallName(call)).c_str(), reply.error().message.c_str());
+            return Result<Json>(reply.error());
+        }
+        return Result<Json>(Json::parse(text(reply.value())));
+    };
+    const Json graph{{"nodes", Json::array({{{"id", "v1"}, {"type", "nodetool.constant.String"}}})},
+                     {"edges", Json::array()}};
+    const std::string id(32, 'a');
+    auto created = std::move(docs->create(DocumentKind::Workflow,
+                                          bytes(Json{{"id", id}, {"name", "Versioned"}, {"graph", graph}}.dump())))
+                       .wait();
+    CHECK(created.has_value());
+    if (!created) return;
+
+    auto named = versions(VersionCall::Create, {{"id", id}, {"name", "first"}});
+    CHECK(named && named.value()["name"] == "first" && named.value()["graph"] == graph);
+    if (!named) return;
+    const auto versionId = named.value()["id"].get<std::string>();
+    const int number = named.value()["version"].get<int>();
+
+    auto listed = versions(VersionCall::List, {{"id", id}});
+    CHECK(listed && listed.value()["versions"].size() == 1 && listed.value()["versions"][0]["id"] == versionId);
+    auto got = versions(VersionCall::Get, {{"id", id}, {"version_id", versionId}});
+    CHECK(got && got.value()["version"] == number);
+    auto missing = versions(VersionCall::Get, {{"id", id}, {"version", 99}});
+    CHECK(!missing && missing.error().code == Errc::NotFound);
+    auto otherWorkflow = versions(VersionCall::List, {{"id", std::string(32, 'b')}});
+    CHECK(!otherWorkflow && otherWorkflow.error().code == Errc::NotFound);
+
+    const Json edited{{"nodes", Json::array({{{"id", "v2"}, {"type", "nodetool.constant.String"}}})},
+                      {"edges", Json::array()}};
+    auto saved = std::move(docs->save(SaveRequest{DocumentKind::Workflow, id, std::string(32, 'c'),
+                                                  created.value().revision,
+                                                  bytes(Json{{"name", "Versioned"}, {"graph", edited}}.dump()), {}, {}}))
+                     .wait();
+    CHECK(saved.has_value());
+    auto restored = versions(VersionCall::Restore, {{"id", id}, {"version", number}, {"editing_instance", "test"}});
+    CHECK(restored && restored.value()["id"] == id && restored.value()["graph"] == graph);
+    CHECK(restored && saved && restored.value()["updated_at"] != saved.value().revision.updatedAt);
+    auto loaded = std::move(docs->load(DocumentKind::Workflow, id)).wait();
+    CHECK(loaded && Json::parse(text(loaded.value().body))["workflow"]["graph"] == graph);
+    // The restore kept the edited graph as a checkpoint. The save before it
+    // kept the created graph, as a save from another editing instance does.
+    auto afterRestore = versions(VersionCall::List, {{"id", id}});
+    CHECK(afterRestore && afterRestore.value()["versions"].size() == 3 &&
+          afterRestore.value()["versions"][0]["graph"] == edited &&
+          afterRestore.value()["versions"][0]["save_type"] == "checkpoint");
+    auto noVersion = versions(VersionCall::Restore, {{"id", id}, {"version", 99}});
+    CHECK(!noVersion && noVersion.error().code == Errc::NotFound);
+
+    auto deleted = versions(VersionCall::Delete, {{"id", id}, {"version_id", versionId}});
+    CHECK(deleted && deleted.value()["ok"] == true);
+    auto afterDelete = versions(VersionCall::List, {{"id", id}});
+    CHECK(afterDelete && afterDelete.value()["versions"].size() == 2);
+    auto deletedAgain = versions(VersionCall::Delete, {{"id", id}, {"version_id", versionId}});
+    CHECK(!deletedAgain && deletedAgain.error().code == Errc::NotFound);
+
+    auto removed = std::move(docs->remove(DocumentKind::Workflow, id)).wait();
+    CHECK(removed.has_value());
+    if (!removed) std::fprintf(stderr, "remove: %s\n", removed.error().message.c_str());
+    auto gone = std::move(docs->load(DocumentKind::Workflow, id)).wait();
+    CHECK(!gone && gone.error().code == Errc::NotFound);
+    auto removedAgain = std::move(docs->remove(DocumentKind::Workflow, id)).wait();
+    CHECK(!removedAgain && removedAgain.error().code == Errc::NotFound);
+    auto timeline = std::move(docs->remove(DocumentKind::Timeline, f.timelineId)).wait();
+    CHECK(!timeline);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+}
+
 void lockContention(const Fixture& f) {
     // Production single-writer opt-out must not exist on LocalOptions, and WriteLane rejects unlocked WriterLock.
     CHECK(!HasRequireSingleWriterField<local::LocalOptions>);
@@ -1060,6 +1143,7 @@ int main(int argc, char** argv) try {
     else if (which == "validate") validateLocal(f);
     else if (which == "autosave") autosave(f);
     else if (which == "workflow") workflowLocal(f);
+    else if (which == "versions") versionsLocal(f);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", which.c_str());
         ++failures;

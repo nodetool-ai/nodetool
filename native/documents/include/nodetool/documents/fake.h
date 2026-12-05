@@ -34,6 +34,11 @@ public:
     // A held save waits on the work lane until release or a stop.
     void hold(bool on);
     void moveToProject(DocumentKind kind, const std::string& id, std::string projectId);
+    // The reply JSON of every later workflowVersions(call, ...). A call without
+    // a scripted reply fails with NotFound.
+    void scriptVersions(VersionCall call, std::string reply);
+    // "<call> <input JSON>" of every workflowVersions call, oldest first.
+    std::vector<std::string> versionCalls() const;
     // Delivers a document event to matching watch() subscribers on their receivers.
     void publish(DocumentEvent event);
 

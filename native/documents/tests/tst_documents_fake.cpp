@@ -247,6 +247,27 @@ void grants() {
 
 } // namespace
 
+// Scripted version replies: a scripted call answers its reply and records its
+// input, an unscripted one fails with NotFound, and a timeline grant gives none.
+void versions() {
+    Fixture f;
+    auto denied = f.docs->workflowVersions(VersionCall::List, bytes("{\"id\":\"w\"}")).wait();
+    require(!denied && denied.error().code == Errc::NotGranted, "versions need a workflow grant");
+    DocumentGrants grants;
+    grants.ownerId = "u1";
+    grants.readDocuments = grants.writeDocuments = {DocumentKind::Workflow};
+    auto docs = fake::make({std::make_shared<Lane>(1), "test", f.rows}, grants);
+    f.rows->scriptVersions(VersionCall::List, "{\"versions\":[]}");
+    auto listed = docs->workflowVersions(VersionCall::List, bytes("{\"id\":\"w\"}")).wait();
+    require(listed && text(listed.value()) == "{\"versions\":[]}", "list answers the scripted reply");
+    auto restored = docs->workflowVersions(VersionCall::Restore, bytes("{\"id\":\"w\",\"version\":1}")).wait();
+    require(!restored && restored.error().code == Errc::NotFound, "an unscripted call is NotFound");
+    const auto calls = f.rows->versionCalls();
+    require(calls.size() == 2 && calls[0] == "list {\"id\":\"w\"}" && calls[1] == "restore {\"id\":\"w\",\"version\":1}",
+            "calls are recorded in order");
+    (void)docs->shutdown(std::chrono::steady_clock::now() + 1s);
+}
+
 int main(int argc, char** argv) {
     try {
         const std::string_view name = argc > 1 ? argv[1] : "";
@@ -259,6 +280,7 @@ int main(int argc, char** argv) {
         else if (name == "watch") watch();
         else if (name == "grants") grants();
         else if (name == "autosave") autosave();
+        else if (name == "versions") versions();
         else throw std::runtime_error("unknown case");
         std::cout << "PASS documents_fake_" << name << '\n';
         return 0;

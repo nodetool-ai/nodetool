@@ -55,6 +55,8 @@ struct DocumentServer::State {
     std::optional<std::int64_t> rateLimit;
     bool held = false;
     unsigned saving = 0;
+    std::map<VersionCall, std::string> versionReplies;
+    std::vector<std::string> versionCalls;
     std::vector<ThreadRole> roles;
 
     static std::string name(unsigned revision) { return "r" + std::to_string(revision); }
@@ -190,6 +192,16 @@ void DocumentServer::moveToProject(DocumentKind kind, const std::string& id, std
     m_state->row(kind, id).projectId = std::move(projectId);
 }
 
+void DocumentServer::scriptVersions(VersionCall call, std::string reply) {
+    std::lock_guard lock(m_state->mutex);
+    m_state->versionReplies.insert_or_assign(call, std::move(reply));
+}
+
+std::vector<std::string> DocumentServer::versionCalls() const {
+    std::lock_guard lock(m_state->mutex);
+    return m_state->versionCalls;
+}
+
 void DocumentServer::publish(DocumentEvent event) { m_state->publish(std::move(event)); }
 
 std::size_t DocumentServer::writes(DocumentKind kind, const std::string& id) const {
@@ -269,6 +281,19 @@ public:
                 std::lock_guard lock(rows->mutex);
                 if (!rows->rows.erase({kind, id})) return Error{Errc::NotFound, "document not found", id};
                 return {};
+            });
+    }
+
+    Op<Bytes> workflowVersions(VersionCall call, Bytes input) override {
+        return m_work->submit<Bytes>(
+            Priority::Default, [session = m_session, rows = m_rows, call, input = std::move(input)](std::stop_token) -> Result<Bytes> {
+                const bool write = call != VersionCall::List && call != VersionCall::Get;
+                if (auto denied = check(*session, DocumentKind::Workflow, write)) return *denied;
+                std::lock_guard lock(rows->mutex);
+                rows->versionCalls.push_back(std::string(versionCallName(call)) + " " + DocumentServer::State::text(input));
+                const auto found = rows->versionReplies.find(call);
+                if (found == rows->versionReplies.end()) return Error{Errc::NotFound, "no scripted version reply", {}};
+                return DocumentServer::State::bytes(found->second);
             });
     }
 

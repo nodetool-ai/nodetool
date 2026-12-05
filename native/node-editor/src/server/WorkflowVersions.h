@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QTimer>
 #include "../host/HostCall.h"
+#include <nodetool/documents/documents.h>
 #include <nodetool/qt/receiver.h>
 #include <functional>
 namespace nodetool::node_editor {
@@ -90,12 +91,13 @@ private:
     // Loads a panel's data again after a mutation, unless another panel was opened since.
     void reloadIfShowing(const QString &kind);
     void selectVersionId(const QString &id);
- void request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done); // json-boundary: tRPC wire values
+ void request(nodetool::documents::VersionCall call, QJsonObject input, std::function<void(QJsonObject)> done); // json-boundary: workflows.versions.* wire values
  void reset();
  WorkflowSession *m_session;
  WorkflowDocument *m_document;
- // workflows.versions.* through the session's host (EditorRpc, A6). Null without one.
- TrpcCall m_call;
+ // The version history through the host's Documents: the server's
+ // workflows.versions.* or the local documents module. Null without a host.
+ std::shared_ptr<nodetool::documents::Documents> m_documents;
  QString m_id, m_error, m_preview;
  QString m_lockReason;
  mutable bool m_diffValid = false;

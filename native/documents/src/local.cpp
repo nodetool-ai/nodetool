@@ -484,6 +484,43 @@ Op<void> LocalDocuments::remove(DocumentKind kind, std::string id) {
     return op;
 }
 
+Op<Bytes> LocalDocuments::workflowVersions(VersionCall call, Bytes input) {
+    const bool write = call != VersionCall::List && call != VersionCall::Get;
+    const std::string procedure = "versions." + std::string(versionCallName(call));
+    std::string ownerId;
+    std::shared_ptr<ActiveOpGuard> guard;
+    {
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) {
+            return failed<Bytes>(Error{Errc::Cancelled, "Documents is shutting down", {}});
+        }
+        const bool ok = write ? granted(m_shared->grants.writeDocuments, DocumentKind::Workflow)
+                              : granted(m_shared->grants.readDocuments, DocumentKind::Workflow) ||
+                                    granted(m_shared->grants.writeDocuments, DocumentKind::Workflow);
+        if (!ok) {
+            return failed<Bytes>(Error{Errc::NotGranted, "document grant denied", write ? "writeDocuments" : "readDocuments"});
+        }
+        if (!m_shared->store->hasWriteProcedure(procedure)) {
+            return failed<Bytes>(Error{Errc::Unsupported, procedure + " is not in the local backend", {}});
+        }
+        ownerId = m_shared->grants.ownerId;
+        guard = beginActiveOpLocked(m_shared);
+    }
+    const Json body = Json::parse(textOf(input), nullptr, false);
+    if (body.is_discarded() || !body.is_object()) {
+        return failed<Bytes>(Error{Errc::Invalid, "version input is not a JSON object", {}});
+    }
+    Completion<Bytes> out;
+    auto op = out.operation();
+    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), procedure, body.dump(), Priority::Interactive,
+                                               m_shared->opsStop.get_token());
+    linkOp(std::move(callOp), std::move(out),
+           [guard = std::move(guard)](Result<Bytes> reply, Completion<Bytes> done) mutable {
+               done.complete(std::move(reply));
+           });
+    return op;
+}
+
 Subscription LocalDocuments::watch(WatchFilter filter, std::shared_ptr<Receiver> on, WatchCallback fn) {
     if (!on || !fn) return {};
     std::weak_ptr<Shared> weakShared = m_shared;
