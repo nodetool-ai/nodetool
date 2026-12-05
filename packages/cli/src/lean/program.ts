@@ -124,6 +124,14 @@ export function parsePageSize(value: string): number {
   }
   return size;
 }
+/** Parse `--port` as a whole number from 0 (any free port) to 65535, so an empty or mistyped value fails instead of binding a random port. */
+export function parseListenPort(value: string): number {
+  const port = /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
+  if (!Number.isInteger(port) || port > 65535) {
+    throw new Error(`--port (or PORT) must be a whole number from 0 to 65535 (got "${value}")`);
+  }
+  return port;
+}
 /**
  * An API path resolved under the server URL. The path is joined to the URL's
  * own path, so a server behind a reverse proxy at `https://host/nodetool`
@@ -533,7 +541,8 @@ export function createProgram(options: CliOptions = {}): Command {
         if (flags.json) { print({ model: flags.model, text, usage }); } else { output("\n"); }
       } finally { process.removeListener("SIGINT", abort); }
     });
-  program.command("serve").description("Start the minimal execution server. Needs SECRETS_MASTER_KEY and NODETOOL_API_TOKEN (or NODETOOL_TOKENS). It runs core nodes only: add pack features with NODETOOL_FEATURES=feature-id=package,..., or serve every installed pack with `nodetool server serve` (nodetool packs add cli-server --yes).").option("--host <host>", "Listen address", env.HOST ?? "127.0.0.1").option("--port <port>", "Listen port", env.PORT ?? "7777").action(async (flags: { host: string; port: string }) => {
+  program.command("serve").description("Start the minimal execution server. Needs SECRETS_MASTER_KEY and NODETOOL_API_TOKEN (or NODETOOL_TOKENS). It runs core nodes only: add pack features with NODETOOL_FEATURES=feature-id=package,..., or serve every installed pack with `nodetool server serve` (nodetool packs add cli-server --yes).").option("--host <host>", "Listen address", env.HOST?.trim() || "127.0.0.1").option("--port <port>", "Listen port, or 0 for any free port", env.PORT?.trim() || "7777").action(async (flags: { host: string; port: string }) => {
+    const port = parseListenPort(flags.port);
     const missing: string[] = [];
     let masterKey = "";
     let tokens: Record<string, string> = {};
@@ -563,7 +572,7 @@ export function createProgram(options: CliOptions = {}): Command {
     const close = (): void => { void app.close().catch(() => { process.exitCode = 1; }); };
     process.once("SIGINT", close); process.once("SIGTERM", close);
     try {
-      const url = await app.listen({ host: flags.host, port: Number(flags.port) });
+      const url = await app.listen({ host: flags.host, port });
       process.stderr.write(`NodeTool server ready at ${url}. Point clients at it with NODETOOL_API_URL=${url}. Stop it with Ctrl+C.\n`);
       print({ url });
     }
@@ -655,6 +664,31 @@ function commandPosition(argv: readonly string[]): { commandIndex: number; workf
   }
   return { commandIndex, workflowTrace };
 }
+/**
+ * True when `run`/`validate` names a JSON workflow made only of built-in core
+ * nodes and passes no flag the native command lacks. Such a file runs here
+ * even when cli-workflow is installed: its registry lacks core-only nodes such
+ * as openai.text.ChatComplete, so `nodetool nodes --example` failed there.
+ */
+export async function runsOnCoreHost(command: "run" | "validate", rest: readonly string[]): Promise<boolean> {
+  const positionals: string[] = [];
+  for (let index = 0; index < rest.length; index++) {
+    const argument = rest[index] ?? "";
+    if (command === "run" && argument === "--params") { index++; continue; }
+    if (command === "run" && argument.startsWith("--params=")) { continue; }
+    if (argument.startsWith("-")) { return false; }
+    positionals.push(argument);
+  }
+  const file = positionals[0];
+  if (positionals.length !== 1 || file === undefined) { return false; }
+  let document: unknown;
+  try { document = JSON.parse(await readFile(file, "utf8")); } catch { return false; }
+  const wrapper = z.object({ graph: z.unknown() }).passthrough().safeParse(document);
+  const graph = z.object({ nodes: z.array(z.object({ type: z.string() }).passthrough()).min(1) }).passthrough().safeParse(wrapper.success ? wrapper.data.graph : document);
+  if (!graph.success) { return false; }
+  const coreTypes = new Set(createCoreExecutionHost({}).nodeTypes());
+  return graph.data.nodes.every(node => coreTypes.has(node.type));
+}
 /** Dispatch native commands or one explicitly installed command feature. */
 export async function runCli(input: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): Promise<void> {
   const extracted = extractEnvFileFlag(input);
@@ -691,7 +725,7 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
   }
   // A JSON workflow may use nodes from installed packs, which only the
   // cli-workflow feature registers. Hand it the file when it is installed.
-  if ((command === "run" || command === "validate") && argv.slice(commandIndex + 1).some(argument => argument.endsWith(".json"))) {
+  if ((command === "run" || command === "validate") && argv.slice(commandIndex + 1).some(argument => argument.endsWith(".json")) && !(await runsOnCoreHost(command, argv.slice(commandIndex + 1)))) {
     const feature = await loadInstalledCommandFeature(import.meta.url, "cli-workflow").catch((error: Error) => {
       if (error instanceof CliFeatureNotInstalledError) { return null; }
       throw error;

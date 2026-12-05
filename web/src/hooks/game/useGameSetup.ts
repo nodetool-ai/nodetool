@@ -17,10 +17,7 @@ import {
 } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
-import {
-  reportSetupSaveError,
-  useWorkflowSettingsWriter
-} from "../workflow/useWorkflowSetup";
+import { useWorkflowSettingsWriter } from "../workflow/useWorkflowSetup";
 
 /** The whole game record, or null on a workflow that never went through it. */
 export const useGameSetupDocument = (workflowId: string): GameSetup | null =>
@@ -35,10 +32,6 @@ export const useGameSetupStage = (workflowId: string): GameSetupStage =>
       readGameSetup(state.getWorkflow(workflowId)?.settings)?.stage ?? "done"
   );
 
-/** True once the workflow row is in the manager, whatever it holds. */
-export const useGameWorkflowLoaded = (workflowId: string): boolean =>
-  useWorkflowManager((state) => state.getWorkflow(workflowId) !== undefined);
-
 export interface GameSetupWriter {
   /** Merge a patch and save it now. Rejects when the save fails. */
   setGame: (patch: Partial<GameSetup>) => Promise<void>;
@@ -49,15 +42,15 @@ export interface GameSetupWriter {
 }
 
 export const useGameSetupWriter = (workflowId: string): GameSetupWriter => {
-  const { write, edit } = useWorkflowSettingsWriter<Partial<GameSetup>>(
+  const { write, edit, report } = useWorkflowSettingsWriter<Partial<GameSetup>>(
     workflowId,
     writeGameSetup
   );
   const setGameQuietly = useCallback(
     (patch: Partial<GameSetup>) => {
-      write(patch).catch(reportSetupSaveError);
+      write(patch).catch(report);
     },
-    [write]
+    [report, write]
   );
   return { setGame: write, setGameQuietly, editGame: edit };
 };

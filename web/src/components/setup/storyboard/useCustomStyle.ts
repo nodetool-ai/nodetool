@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import { rpcRequest } from "../../../lib/websocket/rpcRequest";
@@ -36,10 +37,10 @@ export { MAX_STYLE_REFERENCES };
 /** What the reference picker offers. */
 export const STYLE_ACCEPT = "image/*";
 
-const readDataUri = (file: File): Promise<string> =>
+const readDataUri = (file: File, unreadable: string): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onerror = () => reject(new Error(`${file.name} could not be read.`));
+    reader.onerror = () => reject(new Error(unreadable));
     reader.onload = () => resolve(String(reader.result));
     reader.readAsDataURL(file);
   });
@@ -98,6 +99,7 @@ export interface CustomStyleResult {
 }
 
 export function useCustomStyle(boardId: string): CustomStyleResult {
+  const { t } = useTranslation();
   const [saving, setSaving] = useState(false);
   // `saving` reaches the dialog a render later than the click, so a second
   // press inside that window used to start a second model call, a second
@@ -130,13 +132,13 @@ export function useCustomStyle(boardId: string): CustomStyleResult {
       setError(null);
       const references = files.slice(0, MAX_STYLE_REFERENCES);
       if (references.length === 0) {
-        setError("Pick at least one reference image.");
+        setError(t("flowShell.style.pickReference"));
         return false;
       }
       const board = useStoryboardStore.getState().getBoard(boardId);
       const model = board?.directorModel;
       if (!model?.id) {
-        setError("Pick a model before adding a style.");
+        setError(t("flowShell.style.pickModel"));
         return false;
       }
 
@@ -147,7 +149,12 @@ export function useCustomStyle(boardId: string): CustomStyleResult {
       setSaving(true);
       setBoardSaving(boardId, true);
       try {
-        const uris = await Promise.all(references.map(readDataUri));
+        const uris = await Promise.all(references.map((file) =>
+            readDataUri(
+              file,
+              t("flowShell.style.fileUnreadable", { name: file.name })
+            )
+          ));
         const answer = await rpcRequest(
           "generate_text",
           {
@@ -182,7 +189,7 @@ export function useCustomStyle(boardId: string): CustomStyleResult {
           current
         );
         if (!draft) {
-          setError("The model did not describe these references.");
+          setError(t("flowShell.style.notDescribed"));
           return false;
         }
 
@@ -200,7 +207,7 @@ export function useCustomStyle(boardId: string): CustomStyleResult {
           return false;
         }
         if (!entity) {
-          setError("The style could not be saved.");
+          setError(t("flowShell.style.notSaved"));
           return false;
         }
         // The new entity is not in the query's cache yet, so it is handed to
@@ -214,7 +221,9 @@ export function useCustomStyle(boardId: string): CustomStyleResult {
           return false;
         }
         setError(
-          cause instanceof Error ? cause.message : "The style could not be made."
+          cause instanceof Error
+            ? cause.message
+            : t("flowShell.style.notMade")
         );
         return false;
       } finally {
@@ -228,7 +237,7 @@ export function useCustomStyle(boardId: string): CustomStyleResult {
         }
       }
     },
-    [boardId, entities, saveEntity]
+    [boardId, entities, saveEntity, t]
   );
 
   return {

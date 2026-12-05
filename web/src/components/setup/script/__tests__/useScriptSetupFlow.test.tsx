@@ -349,6 +349,12 @@ describe("useScriptSetupFlow", () => {
       "About $0.10 to voice 1 line. Word timing transcription is extra."
     );
     expect(formatCost(0, 1, 0, createAppI18n("en").t)).toBe("1 line to voice");
+  });
+
+  it("states a voice estimate below one cent instead of rounding it to nothing", () => {
+    expect(formatCost(0.003, 1, 1, createAppI18n("en").t)).toBe(
+      "About $0.003 to voice 1 line. Word timing transcription is extra."
+    );
     expect(formatCost(0, 0, 0, createAppI18n("en").t)).toBeUndefined();
   });
 

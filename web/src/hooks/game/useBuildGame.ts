@@ -35,7 +35,8 @@
  * host swaps), and a second click from a remounted step must not pay twice.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { bindAdventureArt, createAdventureGame } from "@nodetool-ai/game-runtime";
 import {
   findNativeGameTemplate,
@@ -52,7 +53,7 @@ import type {
 import { useGameAssistantKickoffStore } from "../../stores/game/GameAssistantKickoffStore";
 import { gameFinishPrompt } from "../../components/game/gameAssistantPrompt";
 import { newDocumentId } from "../../lib/newDocumentId";
-import { trpcClient } from "../../trpc/client";
+import { trpc, trpcClient } from "../../trpc/client";
 
 /** The game document each native template starts from, built from the design. */
 const TEMPLATE_DOCUMENTS: Record<
@@ -98,6 +99,8 @@ export interface BuildGameInput {
   drawnSlots?: Record<string, string>;
   /** Writes onto `settings.game`; the build records the game id with it. */
   setGame: (patch: Partial<GameSetup>) => Promise<void>;
+  /** Words the build's refusals in the creator's language. */
+  t: TFunction;
 }
 
 export interface BuildGameSlotFailure {
@@ -158,6 +161,41 @@ export const slotSource = (
   prompt: string
 ): string => `${model ? `${model.provider}:${model.id}` : "music"}\n${prompt}`;
 
+/** The prompt an image slot is drawn from, and what records it as drawn. */
+export const imageSlotSource = (
+  slot: GameSlotSpec,
+  design: GameDesign,
+  style: GameStyleChoice | null,
+  model: { provider: string; id: string }
+): { prompt: string; source: string } => {
+  const subject =
+    design.slot_prompts.find((entry) => entry.slot_id === slot.id)?.prompt ??
+    "";
+  const { prompt } = gameSlotPrompt(slot, subject, style, design.cast);
+  return { prompt, source: slotSource(model, prompt) };
+};
+
+/**
+ * The image slots a rebuild will draw: those whose model or prompt changed
+ * since they were drawn, and those whose art the game no longer holds. A
+ * first build draws them all. `heldSlots` is undefined until the game is
+ * read, and the record of what was drawn stands alone until then.
+ */
+export const gameSlotsToDraw = (
+  slots: readonly GameSlotSpec[],
+  design: GameDesign,
+  style: GameStyleChoice | null,
+  model: { provider: string; id: string },
+  drawnSlots: Record<string, string> | undefined,
+  heldSlots?: ReadonlySet<string>
+): GameSlotSpec[] =>
+  gameImageSlots(slots).filter(
+    (slot) =>
+      drawnSlots?.[slot.id] !==
+        imageSlotSource(slot, design, style, model).source ||
+      (heldSlots !== undefined && !heldSlots.has(slot.id))
+  );
+
 type AnyDocument = Awaited<
   ReturnType<typeof trpcClient.games.getDraft.query>
 >["document"];
@@ -166,6 +204,32 @@ type AnyDocument = Awaited<
 const isDrawn = (document: AnyDocument | null, slot: string): boolean => {
   const binding = document?.assets[slot];
   return binding !== undefined && !binding.assetId.startsWith("builtin:");
+};
+
+/**
+ * The slots of a built game that hold generated art. The creator can unbind
+ * art in the editor after a build, and a rebuild draws those slots again.
+ * Undefined until the game is read, and when there is no game yet.
+ */
+export const useGameHeldArt = (
+  gameId: string | undefined,
+  enabled: boolean
+): ReadonlySet<string> | undefined => {
+  const { data } = trpc.games.getDraft.useQuery(
+    { id: gameId ?? "" },
+    { enabled: enabled && gameId !== undefined, staleTime: 0 }
+  );
+  return useMemo(
+    () =>
+      data
+        ? new Set(
+            Object.keys(data.document.assets).filter((slot) =>
+              isDrawn(data.document, slot)
+            )
+          )
+        : undefined,
+    [data]
+  );
 };
 
 /**
@@ -212,7 +276,9 @@ const runBuild = async (
   const createDocument = template ? TEMPLATE_DOCUMENTS[template.id] : undefined;
   if (!template || !createDocument) {
     throw new Error(
-      `The built-in engine cannot build the ${input.template} template.`
+      input.t("flowShell.game.reasons.cannotBuild", {
+        template: input.template
+      })
     );
   }
 
@@ -262,18 +328,14 @@ const runBuild = async (
       total: slots.length + musicSlots.length
     };
     notify(build);
-    const subject =
-      input.design.slot_prompts.find((entry) => entry.slot_id === slot.id)
-        ?.prompt ?? "";
-    const { prompt } = gameSlotPrompt(
+    const { prompt, source } = imageSlotSource(
       slot,
-      subject,
+      input.design,
       input.style,
-      input.design.cast
+      input.imageModel
     );
     const request = gameSlotGenerationRequest(slot);
     const preparation = SLOT_PREPARATION[slot.id] ?? request.preparation;
-    const source = slotSource(input.imageModel, prompt);
     if (reuse(slot.id, source)) {
       continue;
     }
@@ -303,7 +365,9 @@ const runBuild = async (
   }
   if (slots.length > 0 && failures.length === slots.length) {
     throw new Error(
-      `No art was generated: ${failures[0]?.reason ?? "every slot failed"}`
+      input.t("flowShell.game.reasons.noArt", {
+        reason: failures[0]?.reason ?? ""
+      })
     );
   }
   // Music is a bonus: without a music model the level plays silent, and the

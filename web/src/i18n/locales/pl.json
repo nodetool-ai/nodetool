@@ -22608,7 +22608,20 @@
       "imageCount_one": "{{count}} obraz",
       "imageCount_few": "{{count}} obrazy",
       "imageCount_many": "{{count}} obrazów",
-      "imageCount_other": "{{count}} obrazy"
+      "imageCount_other": "{{count}} obrazy",
+      "reasons": {
+        "describeFirst": "Opisz grę, zanim ją zaprojektujesz.",
+        "noTemplate": "Wbudowany silnik nie ma szablonu {{template}}. Wybierz szablon powyżej.",
+        "canceled": "Projektowanie zostało anulowane.",
+        "setAside": "Brief lub szablon zmienił się podczas pisania projektu. Napisz projekt ponownie.",
+        "noDesign": "Projektant nie zwrócił projektu. Spróbuj ponownie lub wybierz inny model.",
+        "pickModel": "Wybierz model do projektu albo zacznij od jednego z przykładów.",
+        "cannotBuild": "Wbudowany silnik nie może zbudować szablonu {{template}}.",
+        "noArt": "Nie wygenerowano żadnej grafiki: {{reason}}"
+      },
+      "keepsArt": "Zachowuje narysowaną już grafikę i buduje poziom od nowa. Potem asystent dopracowuje go w edytorze.",
+      "redraws": "Rysuje {{images}} dla zmienionych części, zachowuje resztę i buduje poziom od nowa. Potem asystent dopracowuje go w edytorze.",
+      "redrawsPriced": "Rysuje {{images}} dla zmienionych części, około {{cost}}, zachowuje resztę i buduje poziom od nowa. Potem asystent dopracowuje go w edytorze."
     },
     "app": {
       "subline": "Opisz stronę, przejrzyj projekt, a potem zbuduj ją i przetestuj.",
@@ -22635,7 +22648,8 @@
         "connecting": "Podłączam Twoje workflow",
         "placing": "Rozmieszczam ekran i go podłączam",
         "testing": "Uruchamiam testy",
-        "testingAgain": "Ponownie uruchamiam testy"
+        "testingAgain": "Ponownie uruchamiam testy",
+        "installing": "Instaluję aplikację"
       }
     },
     "image": {
@@ -22694,7 +22708,8 @@
       "existingLines_one": "{{count}} istniejącą kwestię",
       "existingLines_few": "{{count}} istniejące kwestie",
       "existingLines_many": "{{count}} istniejących kwestii",
-      "existingLines_other": "{{count}} istniejące kwestie"
+      "existingLines_other": "{{count}} istniejące kwestie",
+      "voiceListFailed": "Nie udało się wczytać listy głosów."
     },
     "storyboard": {
       "pickDirector": "Wybierz model, który napisze scenariusz",
@@ -22802,7 +22817,33 @@
       "buildDetail": "Buduje, sprawdza i uruchamia raz",
       "retryModels": "Spróbuj ponownie odczytać modele powyżej",
       "connectEvery": "Podłącz dostawcę dla każdego modelu powyżej",
-      "building": "Buduję graf i uruchamiam go raz"
+      "building": "Buduję graf i uruchamiam go raz",
+      "categories": {
+        "contentPipeline": {
+          "title": "Potok treści",
+          "description": "Na wejściu tekst, na wyjściu napisany i sformatowany tekst."
+        },
+        "mediaBatch": {
+          "title": "Seria multimediów",
+          "description": "Ten sam render dla listy danych wejściowych."
+        },
+        "dataExtraction": {
+          "title": "Ekstrakcja danych",
+          "description": "Wyciąga ustrukturyzowane pola z dokumentów lub stron."
+        },
+        "researchAgent": {
+          "title": "Agent badawczy",
+          "description": "Agent, który wyszukuje, czyta i zdaje raport."
+        },
+        "triggerAutomation": {
+          "title": "Automatyzacja z wyzwalaczem",
+          "description": "Działa według harmonogramu lub po webhooku, bez nadzoru."
+        },
+        "chatApp": {
+          "title": "Aplikacja czatu",
+          "description": "Rozmowa oparta na Twoich danych."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Nie udało się otworzyć czatu naprawy: {{detail}}",
@@ -22810,7 +22851,87 @@
       "createAppFailed": "Nie udało się utworzyć mini aplikacji: {{detail}}",
       "gameCleanupFailed": "Gra została otwarta, ale nie udało się usunąć jej workflow konfiguracji: {{detail}}",
       "exampleCleanupFailed": "Przykład został otwarty, ale nie udało się usunąć pustego workflow „{{name}}”: {{detail}}",
-      "canvasReady": "Obszar roboczy jest gotowy. Zmień wejścia i uruchom go ponownie, gdy zechcesz."
+      "canvasReady": "Obszar roboczy jest gotowy. Zmień wejścia i uruchom go ponownie, gdy zechcesz.",
+      "setupSaveFailed": "Nie udało się zapisać konfiguracji: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Kontekst produkcji się zmienił. Wróć do planu, sprawdź go i przejdź do kroku Wygląd."
+    },
+    "host": {
+      "loadFailed": "Nie udało się wczytać tej konfiguracji. Sprawdź połączenie i spróbuj ponownie.",
+      "loadFailedSummary": "Nie udało się wczytać konfiguracji"
+    },
+    "imports": {
+      "unsupportedScript": "Nieobsługiwany typ pliku. Prześlij plik TXT, PDF, DOCX lub FDX.",
+      "unsupportedScreenplay": "Nieobsługiwany typ pliku. Prześlij plik PDF, DOCX lub FDX.",
+      "unreadable": "Nie udało się odczytać tego pliku.",
+      "tooLarge": "Plik jest za duży. Limit to {{limit}} MB.",
+      "noLines": "W tym pliku nie znaleziono żadnych kwestii.",
+      "subtitleUnreadable": "Nie udało się odczytać tego pliku napisów.",
+      "csvEmpty": "Ten plik CSV nie zawiera ujęć do zaimportowania.",
+      "csvUnreadable": "Nie udało się odczytać tego pliku CSV."
+    },
+    "style": {
+      "pickReference": "Wybierz co najmniej jeden obraz referencyjny.",
+      "pickModel": "Wybierz model, zanim dodasz styl.",
+      "notDescribed": "Model nie opisał tych referencji.",
+      "notSaved": "Nie udało się zapisać stylu.",
+      "notMade": "Nie udało się utworzyć stylu.",
+      "fileUnreadable": "Nie udało się odczytać pliku {{name}}."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Napisz brief przed reżyserowaniem.",
+        "pickModel": "Wybierz model przed reżyserowaniem.",
+        "inProgress": "Reżyser już pisze ten storyboard. Poczekaj, aż skończy, albo anuluj."
+      },
+      "script": {
+        "writeCanceled": "Pisanie zostało anulowane.",
+        "notOpen": "Ten skrypt nie jest otwarty.",
+        "briefFirst": "Napisz brief przed napisaniem skryptu.",
+        "pickModel": "Wybierz model przed napisaniem skryptu.",
+        "alreadyWriting": "Ten skrypt jest już pisany.",
+        "beingVoiced": "Ten skrypt jest właśnie udźwiękawiany. Napisz go ponownie po zakończeniu."
+      },
+      "plan": {
+        "setAside": "Brief, kategoria lub krok zmieniły się podczas pisania planu. Zaplanuj kroki ponownie.",
+        "describeFirst": "Opisz zadanie przed planowaniem.",
+        "canceled": "Planowanie zostało anulowane.",
+        "noPlan": "Planista nie zwrócił planu. Spróbuj ponownie albo edytuj kroki ręcznie.",
+        "connectProvider": "Połącz dostawcę, aby to zaplanować, albo zacznij od jednego z przykładów."
+      },
+      "beats": {
+        "describeFirst": "Napisz, o czym jest wideo, zanim zaplanujesz beaty.",
+        "inputsChanged": "Konfiguracja wideo zmieniła się podczas planowania beatów. Zaplanuj beaty ponownie.",
+        "inProgress": "Beaty są już planowane. Poczekaj na ten plan albo go anuluj.",
+        "canceled": "Plan został anulowany, zanim został napisany.",
+        "chooseFormat": "Wybierz format, zanim zaplanujesz beaty."
+      },
+      "refine": {
+        "describeFirst": "Opisz obraz, zanim dopracujesz brief.",
+        "noBrief": "Model nie zwrócił briefu. Spróbuj ponownie."
+      },
+      "build": {
+        "noOutput": "Uruchomienie testowe zakończyło się bez wyniku.",
+        "runFailed": "Uruchomienie testowe nie powiodło się.",
+        "canceled": "Budowa została anulowana.",
+        "noNodeError": "Żaden węzeł nie zgłosił błędu.",
+        "noJobId": "Uruchomienie testowe nie zwróciło identyfikatora zadania."
+      },
+      "upload": {
+        "notImage": "Nie udało się odczytać tego pliku jako obrazu.",
+        "noLayer": "Ten dokument nie ma warstwy, na której można umieścić obraz."
+      },
+      "generate": {
+        "planFirst": "Zaplanuj beaty przed wygenerowaniem wideo.",
+        "mismatch": "Przygotowane wideo nie odpowiada już sprawdzonemu planowi. Przygotuj je ponownie przed wysłaniem.",
+        "notSaved": "Nie udało się zapisać przygotowanego wideo. Nie wysłano żadnych żądań generowania.",
+        "sourceMissing": "Zaimportowanego źródła dla beatu {{beat}} nie ma już na osi czasu."
+      },
+      "imports": {
+        "noCues": "Ten plik napisów nie zawiera żadnych wpisów.",
+        "csvMissingColumns": "W tym pliku CSV brakuje kolumn: {{columns}}. Dodaj je i zaimportuj ponownie."
+      }
     }
   }
 }

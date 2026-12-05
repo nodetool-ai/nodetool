@@ -24,6 +24,7 @@ import {
   Text
 } from "../../ui_primitives";
 import type { BuildFromPlanResult } from "../../../hooks/workflow/useBuildFromPlan";
+import { refusalText } from "../refusalText";
 
 /** What each run mode leaves to do once the graph runs (PRD § 11.4). */
 const NEXT_STEP: Readonly<
@@ -237,7 +238,7 @@ const testRunLine = (result: BuildFromPlanResult, t: TFunction): LineState => {
       pill: t("pass3_15.landingChecklist.pills.failed"),
       detail: result.testRun.error
         ? t("pass3_15.landingChecklist.testRun.failedWithDetail", {
-            detail: result.testRun.error
+            detail: refusalText(result.testRun.error, t)
           })
         : t("pass3_15.landingChecklist.testRun.failed")
     };
@@ -254,7 +255,7 @@ const testRunLine = (result: BuildFromPlanResult, t: TFunction): LineState => {
       tone: "failed",
       pill: t("pass3_15.landingChecklist.pills.failed"),
       detail: t("pass3_15.landingChecklist.testRun.didNotStartWithDetail", {
-        detail: result.testRun.error
+        detail: refusalText(result.testRun.error, t)
       })
     };
   }

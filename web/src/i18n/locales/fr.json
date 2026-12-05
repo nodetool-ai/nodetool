@@ -22284,7 +22284,20 @@
       "gapArt": "ce que montre le graphisme {{slot}}",
       "imageCount_one": "{{count}} image",
       "imageCount_many": "{{count}} images",
-      "imageCount_other": "{{count}} images"
+      "imageCount_other": "{{count}} images",
+      "reasons": {
+        "describeFirst": "Décrivez le jeu avant de le concevoir.",
+        "noTemplate": "Le moteur intégré n'a pas de modèle {{template}}. Choisissez-en un ci-dessus.",
+        "canceled": "La conception a été annulée.",
+        "setAside": "Le brief ou le modèle a changé pendant la rédaction du design. Rédigez le design à nouveau.",
+        "noDesign": "Le concepteur n'a renvoyé aucun design. Réessayez ou choisissez un autre modèle.",
+        "pickModel": "Choisissez un modèle pour le concevoir ou partez de l'un des exemples.",
+        "cannotBuild": "Le moteur intégré ne peut pas créer le modèle {{template}}.",
+        "noArt": "Aucun visuel n'a été généré : {{reason}}"
+      },
+      "keepsArt": "Conserve les visuels déjà dessinés et recrée le niveau. L'assistant l'ajuste ensuite dans l'éditeur.",
+      "redraws": "Dessine {{images}} pour ce qui a changé, conserve le reste et recrée le niveau. L'assistant l'ajuste ensuite dans l'éditeur.",
+      "redrawsPriced": "Dessine {{images}} pour ce qui a changé, environ {{cost}}, conserve le reste et recrée le niveau. L'assistant l'ajuste ensuite dans l'éditeur."
     },
     "app": {
       "subline": "Décrivez la page, relisez son design, puis créez-la et testez-la.",
@@ -22311,7 +22324,8 @@
         "connecting": "Connexion de vos workflows",
         "placing": "Placement et connexion de l'écran",
         "testing": "Exécution des tests",
-        "testingAgain": "Nouvelle exécution des tests"
+        "testingAgain": "Nouvelle exécution des tests",
+        "installing": "Installation de l'app"
       }
     },
     "image": {
@@ -22368,7 +22382,8 @@
       "lineCount_other": "{{count}} lignes",
       "existingLines_one": "{{count}} ligne existante",
       "existingLines_many": "{{count}} lignes existantes",
-      "existingLines_other": "{{count}} lignes existantes"
+      "existingLines_other": "{{count}} lignes existantes",
+      "voiceListFailed": "Impossible de charger la liste des voix."
     },
     "storyboard": {
       "pickDirector": "Choisissez un modèle pour écrire le scénario",
@@ -22468,7 +22483,33 @@
       "buildDetail": "Le crée, le vérifie, puis l'exécute une fois",
       "retryModels": "Réessayez de lire les modèles ci-dessus",
       "connectEvery": "Connectez un fournisseur pour chaque modèle ci-dessus",
-      "building": "Création du graphe, puis une exécution"
+      "building": "Création du graphe, puis une exécution",
+      "categories": {
+        "contentPipeline": {
+          "title": "Pipeline de contenu",
+          "description": "Du texte en entrée, du texte rédigé et mis en forme en sortie."
+        },
+        "mediaBatch": {
+          "title": "Lot de médias",
+          "description": "Le même rendu appliqué à une liste d'entrées."
+        },
+        "dataExtraction": {
+          "title": "Extraction de données",
+          "description": "Extrait des champs structurés de documents ou de pages."
+        },
+        "researchAgent": {
+          "title": "Agent de recherche",
+          "description": "Un agent qui cherche, lit et rend compte."
+        },
+        "triggerAutomation": {
+          "title": "Automatisation sur déclencheur",
+          "description": "S'exécute selon un planning ou via un webhook, sans surveillance."
+        },
+        "chatApp": {
+          "title": "App de chat",
+          "description": "Une conversation qui s'appuie sur vos données."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Impossible d'ouvrir le chat de réparation : {{detail}}",
@@ -22476,7 +22517,87 @@
       "createAppFailed": "Impossible de créer la mini-app : {{detail}}",
       "gameCleanupFailed": "Votre jeu est ouvert, mais son workflow de configuration n'a pas pu être supprimé : {{detail}}",
       "exampleCleanupFailed": "L'exemple est ouvert, mais le workflow vide « {{name}} » n'a pas pu être supprimé : {{detail}}",
-      "canvasReady": "Le canevas est prêt. Modifiez ses entrées et relancez-le quand vous voulez."
+      "canvasReady": "Le canevas est prêt. Modifiez ses entrées et relancez-le quand vous voulez.",
+      "setupSaveFailed": "Impossible d'enregistrer votre configuration : {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Le contexte de production a changé. Revenez au plan, vérifiez-le, puis passez à Style."
+    },
+    "host": {
+      "loadFailed": "Impossible de charger cette configuration. Vérifiez votre connexion et réessayez.",
+      "loadFailedSummary": "Échec du chargement de la configuration"
+    },
+    "imports": {
+      "unsupportedScript": "Type de fichier non pris en charge. Importez un fichier TXT, PDF, DOCX ou FDX.",
+      "unsupportedScreenplay": "Type de fichier non pris en charge. Importez un fichier PDF, DOCX ou FDX.",
+      "unreadable": "Impossible de lire ce fichier.",
+      "tooLarge": "Le fichier est trop volumineux. La limite est de {{limit}} Mo.",
+      "noLines": "Aucune réplique n'a été trouvée dans ce fichier.",
+      "subtitleUnreadable": "Impossible de lire ce fichier de sous-titres.",
+      "csvEmpty": "Ce CSV ne contient aucun plan à importer.",
+      "csvUnreadable": "Impossible de lire ce CSV."
+    },
+    "style": {
+      "pickReference": "Choisissez au moins une image de référence.",
+      "pickModel": "Choisissez un modèle avant d'ajouter un style.",
+      "notDescribed": "Le modèle n'a pas décrit ces références.",
+      "notSaved": "Impossible d'enregistrer le style.",
+      "notMade": "Impossible de créer le style.",
+      "fileUnreadable": "Impossible de lire {{name}}."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Rédigez un brief avant de lancer la réalisation.",
+        "pickModel": "Choisissez un modèle avant de lancer la réalisation.",
+        "inProgress": "Le Réalisateur écrit déjà ce storyboard. Attendez qu'il termine ou annulez."
+      },
+      "script": {
+        "writeCanceled": "La rédaction a été annulée.",
+        "notOpen": "Ce script n'est pas ouvert.",
+        "briefFirst": "Rédigez un brief avant d'écrire le script.",
+        "pickModel": "Choisissez un modèle avant d'écrire le script.",
+        "alreadyWriting": "Ce script est déjà en cours de rédaction.",
+        "beingVoiced": "Ce script est en cours de doublage. Réécrivez-le une fois le doublage terminé."
+      },
+      "plan": {
+        "setAside": "Le brief, la catégorie ou l'étape a changé pendant la rédaction du plan. Planifiez les étapes à nouveau.",
+        "describeFirst": "Décrivez la tâche avant de planifier.",
+        "canceled": "La planification a été annulée.",
+        "noPlan": "Le planificateur n'a renvoyé aucun plan. Réessayez ou modifiez les étapes à la main.",
+        "connectProvider": "Connectez un fournisseur pour planifier ceci ou partez de l'un des exemples."
+      },
+      "beats": {
+        "describeFirst": "Décrivez la vidéo avant de planifier les beats.",
+        "inputsChanged": "La configuration de la vidéo a changé pendant la planification des beats. Planifiez-les à nouveau.",
+        "inProgress": "Les beats sont déjà en cours de planification. Attendez ce plan ou annulez-le.",
+        "canceled": "Le plan a été annulé avant d'être rédigé.",
+        "chooseFormat": "Choisissez un format avant de planifier les beats."
+      },
+      "refine": {
+        "describeFirst": "Décrivez l'image avant d'affiner le brief.",
+        "noBrief": "Le modèle n'a renvoyé aucun brief. Réessayez."
+      },
+      "build": {
+        "noOutput": "L'exécution de test s'est terminée sans produire de résultat.",
+        "runFailed": "L'exécution de test a échoué.",
+        "canceled": "La création a été annulée.",
+        "noNodeError": "Aucun nœud n'a signalé d'erreur.",
+        "noJobId": "L'exécution de test n'a renvoyé aucun identifiant de tâche."
+      },
+      "upload": {
+        "notImage": "Impossible de lire ce fichier comme une image.",
+        "noLayer": "Ce document n'a aucun calque où placer l'image."
+      },
+      "generate": {
+        "planFirst": "Planifiez les beats avant de générer la vidéo.",
+        "mismatch": "La vidéo préparée ne correspond plus au plan vérifié. Préparez-la à nouveau avant de l'envoyer.",
+        "notSaved": "Impossible d'enregistrer la vidéo préparée. Aucune demande de génération n'a été envoyée.",
+        "sourceMissing": "La source importée du beat {{beat}} n'est plus sur la timeline."
+      },
+      "imports": {
+        "noCues": "Ce fichier de sous-titres ne contient aucune entrée.",
+        "csvMissingColumns": "Il manque ces colonnes dans ce CSV : {{columns}}. Ajoutez-les et importez à nouveau."
+      }
     }
   }
 }

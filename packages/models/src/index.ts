@@ -581,9 +581,13 @@ export {
 export {
   DEFAULT_ANALYTICS_RETENTION_DAYS,
   pruneAnalyticsEvents,
+  recordAnalyticsDailyCount,
   recordAnalyticsEvents
 } from "./analytics-event.js";
-export type { AnalyticsEventInput } from "./analytics-event.js";
+export type {
+  AnalyticsDailyCountInput,
+  AnalyticsEventInput
+} from "./analytics-event.js";
 export { createBugReport } from "./bug-report.js";
 export type { BugReportRow, CreateBugReportInput } from "./bug-report.js";
 export {

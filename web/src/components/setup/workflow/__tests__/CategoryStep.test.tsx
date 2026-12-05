@@ -9,7 +9,13 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { PlannerModelFooterField } from "../CategoryStep";
+import { I18nextProvider } from "react-i18next";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createAppI18n } from "../../../../i18n/i18n";
+import {
+  PlannerModelFooterField,
+  WorkflowCategoryStep
+} from "../CategoryStep";
 
 // The picker's dialog, reduced to one selectable model.
 jest.mock("../../../model_menu/LanguageModelMenuDialog", () => ({
@@ -85,5 +91,24 @@ describe("PlannerModelFooterField", () => {
     expect(
       screen.getByRole("button", { name: /planner model/i })
     ).toBeInTheDocument();
+  });
+});
+
+describe("WorkflowCategoryStep", () => {
+  it("names the categories in the creator's language", () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ThemeProvider theme={mockTheme}>
+          <I18nextProvider i18n={createAppI18n("de")}>
+            <WorkflowCategoryStep selectedId={null} onSelect={jest.fn()} />
+          </I18nextProvider>
+        </ThemeProvider>
+      </QueryClientProvider>
+    );
+    expect(screen.getByText("Datenextraktion")).toBeInTheDocument();
+    expect(
+      screen.getByText("Ein Agent, der sucht, liest und berichtet.")
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Data extraction")).toBeNull();
   });
 });

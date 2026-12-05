@@ -17,6 +17,7 @@
  */
 
 import { useCallback, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { Screenplay } from "@nodetool-ai/protocol";
 
 import { restFetch } from "../../../lib/rest-fetch";
@@ -29,8 +30,6 @@ import { parseFdx } from "../../../lib/storyboard/parseFdx";
 export const SCRIPT_ACCEPT = ".pdf,.docx,.fdx,application/pdf";
 
 /** The § 7.6 wording for a file no importer reads. */
-const UNSUPPORTED = "Unsupported file type. Upload a PDF, DOCX or FDX.";
-
 /**
  * Mirrors `EXTRACT_TEXT_MAX_BYTES` on the route. Checked here so an oversize
  * file is refused before it is uploaded, as § 7.6 requires.
@@ -44,7 +43,10 @@ const isFdx = (file: File): boolean =>
  * The route's `{ code, detail }` body, or a status-only fallback. A body that
  * names a missing parser package also opens the install dialog.
  */
-async function extractionError(response: Response): Promise<string> {
+async function extractionError(
+  response: Response,
+  fallback: string
+): Promise<string> {
   try {
     const body: unknown = await response.json();
     if (
@@ -60,7 +62,7 @@ async function extractionError(response: Response): Promise<string> {
   } catch {
     // A body that is not JSON says nothing more than the status does.
   }
-  return `This file could not be read. ${UNSUPPORTED}`;
+  return fallback;
 }
 
 /** The board's setup stage, read when a file is picked and when it lands. */
@@ -76,15 +78,20 @@ export interface ScriptImportResult {
 }
 
 export function useScriptImport(boardId: string): ScriptImportResult {
+  const { t } = useTranslation();
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const importFile = useCallback(
     async (file: File): Promise<void> => {
       setError(null);
+      const unsupported = t("flowShell.imports.unsupportedScreenplay");
+      const unreadable = `${t("flowShell.imports.unreadable")} ${unsupported}`;
       if (file.size > SCRIPT_MAX_BYTES) {
         setError(
-          `File is too large. The limit is ${Math.floor(SCRIPT_MAX_BYTES / (1024 * 1024))} MB.`
+          t("flowShell.imports.tooLarge", {
+            limit: Math.floor(SCRIPT_MAX_BYTES / (1024 * 1024))
+          })
         );
         return;
       }
@@ -129,7 +136,7 @@ export function useScriptImport(boardId: string): ScriptImportResult {
           body: form
         });
         if (!response.ok) {
-          setError(await extractionError(response));
+          setError(await extractionError(response, unreadable));
           return;
         }
         const body: unknown = await response.json();
@@ -140,7 +147,7 @@ export function useScriptImport(boardId: string): ScriptImportResult {
             ? (body as { text: string }).text
             : "";
         if (text.trim() === "") {
-          setError(`This file could not be read. ${UNSUPPORTED}`);
+          setError(unreadable);
           return;
         }
         if (movedOn()) {
@@ -156,12 +163,12 @@ export function useScriptImport(boardId: string): ScriptImportResult {
           preserveWords: false
         });
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : UNSUPPORTED);
+        setError(cause instanceof Error ? cause.message : unsupported);
       } finally {
         setImporting(false);
       }
     },
-    [boardId]
+    [boardId, t]
   );
 
   const clearError = useCallback(() => setError(null), []);

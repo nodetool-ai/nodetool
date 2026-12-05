@@ -21960,7 +21960,20 @@
       "gapLooks": "{{name}}의 생김새",
       "gapArt": "{{slot}} 아트가 보여 줄 내용",
       "imageCount_one": "이미지 {{count}}개",
-      "imageCount_other": "이미지 {{count}}개"
+      "imageCount_other": "이미지 {{count}}개",
+      "reasons": {
+        "describeFirst": "디자인하기 전에 게임을 설명하세요.",
+        "noTemplate": "기본 엔진에는 {{template}} 템플릿이 없습니다. 위에서 하나를 고르세요.",
+        "canceled": "디자인이 취소되었습니다.",
+        "setAside": "디자인을 작성하는 동안 브리프나 템플릿이 변경되었습니다. 디자인을 다시 작성하세요.",
+        "noDesign": "디자이너가 디자인을 반환하지 않았습니다. 다시 시도하거나 다른 모델을 고르세요.",
+        "pickModel": "디자인할 모델을 고르거나 예시 중 하나로 시작하세요.",
+        "cannotBuild": "기본 엔진은 {{template}} 템플릿을 빌드할 수 없습니다.",
+        "noArt": "아트가 생성되지 않았습니다: {{reason}}"
+      },
+      "keepsArt": "이미 그린 아트를 유지하고 레벨을 다시 만듭니다. 그다음 어시스턴트가 에디터에서 다듬습니다.",
+      "redraws": "변경된 부분에 대해 {{images}}를 그리고 나머지는 유지하며 레벨을 다시 만듭니다. 그다음 어시스턴트가 에디터에서 다듬습니다.",
+      "redrawsPriced": "변경된 부분에 대해 {{images}}를 그리고(약 {{cost}}) 나머지는 유지하며 레벨을 다시 만듭니다. 그다음 어시스턴트가 에디터에서 다듬습니다."
     },
     "app": {
       "subline": "페이지를 설명하고 디자인을 검토한 다음 빌드하고 테스트 실행하세요.",
@@ -21987,7 +22000,8 @@
         "connecting": "워크플로 연결 중",
         "placing": "화면을 배치하고 연결하는 중",
         "testing": "테스트 실행 중",
-        "testingAgain": "테스트 다시 실행 중"
+        "testingAgain": "테스트 다시 실행 중",
+        "installing": "앱 설치 중"
       }
     },
     "image": {
@@ -22042,7 +22056,8 @@
       "lineCount_one": "{{count}}줄",
       "lineCount_other": "{{count}}줄",
       "existingLines_one": "기존 {{count}}줄",
-      "existingLines_other": "기존 {{count}}줄"
+      "existingLines_other": "기존 {{count}}줄",
+      "voiceListFailed": "음성 목록을 불러오지 못했습니다."
     },
     "storyboard": {
       "pickDirector": "시나리오를 쓸 모델을 고르세요",
@@ -22134,7 +22149,33 @@
       "buildDetail": "빌드하고 확인한 뒤 한 번 실행합니다",
       "retryModels": "위에서 모델을 다시 읽어 보세요",
       "connectEvery": "위의 모든 모델에 제공자를 연결하세요",
-      "building": "그래프를 빌드한 뒤 한 번 실행하는 중"
+      "building": "그래프를 빌드한 뒤 한 번 실행하는 중",
+      "categories": {
+        "contentPipeline": {
+          "title": "콘텐츠 파이프라인",
+          "description": "텍스트를 넣으면 작성되고 서식이 적용된 텍스트가 나옵니다."
+        },
+        "mediaBatch": {
+          "title": "미디어 일괄 처리",
+          "description": "입력 목록 전체에 같은 렌더를 적용합니다."
+        },
+        "dataExtraction": {
+          "title": "데이터 추출",
+          "description": "문서나 페이지에서 구조화된 필드를 추출합니다."
+        },
+        "researchAgent": {
+          "title": "리서치 에이전트",
+          "description": "검색하고 읽은 뒤 결과를 보고하는 에이전트입니다."
+        },
+        "triggerAutomation": {
+          "title": "트리거 자동화",
+          "description": "지켜보는 사람 없이 일정이나 웹훅에 따라 실행됩니다."
+        },
+        "chatApp": {
+          "title": "채팅 앱",
+          "description": "내 데이터를 기반으로 한 대화입니다."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "수리 채팅을 열지 못했습니다: {{detail}}",
@@ -22142,7 +22183,87 @@
       "createAppFailed": "미니 앱을 만들지 못했습니다: {{detail}}",
       "gameCleanupFailed": "게임을 열었지만 설정 워크플로를 삭제하지 못했습니다: {{detail}}",
       "exampleCleanupFailed": "예시를 열었지만 빈 워크플로 \"{{name}}\"을 삭제하지 못했습니다: {{detail}}",
-      "canvasReady": "캔버스가 준비되었습니다. 입력을 바꾸고 준비되면 다시 실행하세요."
+      "canvasReady": "캔버스가 준비되었습니다. 입력을 바꾸고 준비되면 다시 실행하세요.",
+      "setupSaveFailed": "설정을 저장하지 못했습니다: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "제작 컨텍스트가 변경되었습니다. 계획으로 돌아가 검토한 뒤 룩으로 계속하세요."
+    },
+    "host": {
+      "loadFailed": "이 설정을 불러오지 못했습니다. 연결을 확인하고 다시 시도하세요.",
+      "loadFailedSummary": "설정 불러오기 실패"
+    },
+    "imports": {
+      "unsupportedScript": "지원하지 않는 파일 형식입니다. TXT, PDF, DOCX 또는 FDX를 업로드하세요.",
+      "unsupportedScreenplay": "지원하지 않는 파일 형식입니다. PDF, DOCX 또는 FDX를 업로드하세요.",
+      "unreadable": "이 파일을 읽지 못했습니다.",
+      "tooLarge": "파일이 너무 큽니다. 한도는 {{limit}}MB입니다.",
+      "noLines": "이 파일에서 대사를 찾지 못했습니다.",
+      "subtitleUnreadable": "이 자막 파일을 읽지 못했습니다.",
+      "csvEmpty": "이 CSV에는 가져올 샷이 없습니다.",
+      "csvUnreadable": "이 CSV를 읽지 못했습니다."
+    },
+    "style": {
+      "pickReference": "참조 이미지를 하나 이상 고르세요.",
+      "pickModel": "스타일을 추가하기 전에 모델을 고르세요.",
+      "notDescribed": "모델이 이 참조를 설명하지 못했습니다.",
+      "notSaved": "스타일을 저장하지 못했습니다.",
+      "notMade": "스타일을 만들지 못했습니다.",
+      "fileUnreadable": "{{name}}을(를) 읽지 못했습니다."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "연출하기 전에 브리프를 작성하세요.",
+        "pickModel": "연출하기 전에 모델을 고르세요.",
+        "inProgress": "디렉터가 이미 이 스토리보드를 작성하고 있습니다. 끝날 때까지 기다리거나 취소하세요."
+      },
+      "script": {
+        "writeCanceled": "작성이 취소되었습니다.",
+        "notOpen": "이 스크립트가 열려 있지 않습니다.",
+        "briefFirst": "스크립트를 작성하기 전에 브리프를 작성하세요.",
+        "pickModel": "스크립트를 작성하기 전에 모델을 고르세요.",
+        "alreadyWriting": "이 스크립트는 이미 작성 중입니다.",
+        "beingVoiced": "이 스크립트는 음성 작업 중입니다. 음성 작업이 끝나면 다시 작성하세요."
+      },
+      "plan": {
+        "setAside": "계획을 작성하는 동안 브리프, 카테고리 또는 단계가 변경되었습니다. 단계를 다시 계획하세요.",
+        "describeFirst": "계획하기 전에 작업을 설명하세요.",
+        "canceled": "계획이 취소되었습니다.",
+        "noPlan": "플래너가 계획을 반환하지 않았습니다. 다시 시도하거나 단계를 직접 편집하세요.",
+        "connectProvider": "계획하려면 제공업체를 연결하거나 예시 중 하나로 시작하세요."
+      },
+      "beats": {
+        "describeFirst": "비트를 계획하기 전에 영상 내용을 작성하세요.",
+        "inputsChanged": "비트를 계획하는 동안 영상 설정이 변경되었습니다. 비트를 다시 계획하세요.",
+        "inProgress": "비트가 이미 계획되고 있습니다. 그 계획을 기다리거나 취소하세요.",
+        "canceled": "계획이 작성되기 전에 취소되었습니다.",
+        "chooseFormat": "비트를 계획하기 전에 형식을 고르세요."
+      },
+      "refine": {
+        "describeFirst": "브리프를 다듬기 전에 이미지를 설명하세요.",
+        "noBrief": "모델이 브리프를 반환하지 않았습니다. 다시 시도하세요."
+      },
+      "build": {
+        "noOutput": "테스트 실행이 출력 없이 완료되었습니다.",
+        "runFailed": "테스트 실행에 실패했습니다.",
+        "canceled": "빌드가 취소되었습니다.",
+        "noNodeError": "오류를 보고한 노드가 없습니다.",
+        "noJobId": "테스트 실행이 작업 ID를 반환하지 않았습니다."
+      },
+      "upload": {
+        "notImage": "해당 파일을 이미지로 읽지 못했습니다.",
+        "noLayer": "이 문서에는 이미지를 배치할 레이어가 없습니다."
+      },
+      "generate": {
+        "planFirst": "영상을 생성하기 전에 비트를 계획하세요.",
+        "mismatch": "준비된 영상이 검토한 계획과 더 이상 일치하지 않습니다. 제출하기 전에 다시 준비하세요.",
+        "notSaved": "준비된 영상을 저장하지 못했습니다. 생성 요청은 제출되지 않았습니다.",
+        "sourceMissing": "비트 {{beat}}의 가져온 소스가 더 이상 타임라인에 없습니다."
+      },
+      "imports": {
+        "noCues": "이 자막 파일에는 자막 항목이 없습니다.",
+        "csvMissingColumns": "이 CSV에 다음 열이 없습니다: {{columns}}. 추가한 뒤 다시 가져오세요."
+      }
     }
   }
 }

@@ -7,7 +7,10 @@ for consent, and how events travel and are stored. The code lives in
 
 ## Rules
 
-1. Nothing is sent until the person grants consent on that client.
+1. Nothing is sent until the person grants consent on that client. The one
+   exception is the [consent prompt count](#consent-prompt-count) in the web
+   clients: a record that the prompt was shown, with no ID, time or answer.
+   The desktop app sends nothing before consent.
 2. Events carry no account, organization, project, workflow, job or asset ID,
    and no IP address, hostname, port, path, URL or user agent.
 3. Every event name and property is declared in
@@ -49,9 +52,11 @@ implementation and stay off.
 
 - Web and desktop: Settings → Privacy has the switch, the list of what is and
   is not collected, and the recent events exactly as serialized. A small
-  non-modal card asks once: after the first successful workflow run, or in the
-  Cloud web app when Home first shows the first-run starters. Answering or
-  ignoring it records that it was asked.
+  non-modal card asks once: after the first successful workflow run, in the
+  Cloud web app when Home first shows the first-run starters, or after two
+  minutes of use in a session (time counts only while the window is visible
+  and focused). Answering or ignoring it records that it was asked, and the
+  timer never starts for someone already asked.
 - Cloud web app only: while the answer is pending, that session's events stay
   in memory. They are queued if the answer is yes and discarded if it is no,
   on reload, or when the page closes. They are never stored or sent before a
@@ -65,6 +70,33 @@ implementation and stay off.
 
 Revoking consent deletes the anonymous ID, the unsent queue and the session
 counters right away.
+
+### Consent prompt count
+
+A person who says no or ignores the card sends nothing, so consented events
+alone cannot give an opt-in rate. When the card appears in `cloud_web` or
+`local_web`, the client posts one record to
+`POST /api/analytics/v1/consent-prompt`, once per page load. The desktop app
+(`local_desktop`) sends nothing before consent, and the server rejects a
+record from it, so the opt-in rate covers the web clients only.
+
+```json
+{
+  "schemaVersion": 1,
+  "clientType": "cloud_web",
+  "appVersion": "0.8.4",
+  "platform": "web",
+  "viewport": "phone"
+}
+```
+
+It has no anonymous ID, session ID, time or answer, and the server rejects any
+other field. The server keeps only a daily count of these records, under the
+event name `consent_prompt_shown`. The opt-in rate is the sum of
+`consent_granted` events with `surface` `prompt` divided by the sum of
+`consent_prompt_shown` counts over the same days. The shape and its validator
+are in `packages/analytics/src/schema/consent-prompt.ts` and
+`validateConsentPromptShown`.
 
 ## Identity
 
@@ -101,6 +133,7 @@ Every event has this envelope. `timestamp` is truncated to the hour.
 | Event | Clients | Properties |
 |---|---|---|
 | `app_started` | web, desktop | none |
+| `consent_granted` | web, desktop | `surface` (`prompt`, `settings`) |
 | `cli_started` | CLI | `commandCategory` |
 | `workflow_created` | web, desktop | none |
 | `first_run_viewed` | web, desktop | `viewport` (`phone`, `tablet`, `desktop`) |
@@ -143,6 +176,7 @@ envelope requires a new `ANALYTICS_SCHEMA_VERSION`.
 
 ```
 web / desktop  ──POST same origin──▶  /api/analytics/v1/events  ──relay──▶  analytics endpoint
+web / desktop  ──POST same origin──▶  /api/analytics/v1/consent-prompt  ──relay──▶  analytics host
 CLI  ───────────────────POST───────────────────────────────────────────────▶  analytics endpoint
 backend ── in process ──▶ relay or store
 ```
@@ -158,6 +192,12 @@ backend ── in process ──▶ relay or store
     travels on.
   - ingest (`NODETOOL_ANALYTICS_INGEST=1`): stores the batch.
   - off (`NODETOOL_ANALYTICS_RELAY=0`): accepts and discards.
+- `POST /api/analytics/v1/consent-prompt` works the same way. In relay mode
+  it forwards the record to the same path on the host of
+  `NODETOOL_ANALYTICS_ENDPOINT`. A self-hosted or local web UI in the default
+  relay mode therefore contacts `api.nodetool.ai` once when the card appears,
+  before any answer. `NODETOOL_ANALYTICS_RELAY=0` stops it. The desktop app
+  never sends the record.
 - Clients batch up to 50 events, retry with backoff from 1 minute to 1 hour,
   and cap the offline queue at 500 events. The server refuses events older
   than 7 days.
@@ -169,7 +209,9 @@ Ingest writes two tables in `@nodetool-ai/models`:
 - `nodetool_analytics_events`: the raw envelope plus the day it was received.
   Rows are deleted after 30 days by a daily sweep.
 - `nodetool_analytics_daily`: counts per day, event, client type, platform,
-  app version and property set, with no IDs. These are kept.
+  app version and property set, with no IDs. These are kept. Consent prompt
+  records land only here, as `consent_prompt_shown` counted on the day they
+  were received.
 
 Neither table has a column for an IP address, header, user agent or account.
 Both have row-level security with no policy on PostgreSQL, so only the server
@@ -229,7 +271,7 @@ Read the result with these limits:
 | `DO_NOT_TRACK=1` | CLI, backend | Off, whatever consent says |
 | `NODETOOL_ANALYTICS_ENDPOINT` | CLI, server relay | Destination. Must be https (the CLI also accepts localhost http) |
 | `NODETOOL_ANALYTICS_INGEST=1` | server | Store batches instead of relaying |
-| `NODETOOL_ANALYTICS_RELAY=0` | server | Discard browser batches |
+| `NODETOOL_ANALYTICS_RELAY=0` | server | Discard browser batches and consent prompt records |
 | `NODETOOL_ANALYTICS_BACKEND=1` | cloud server | Emit `cloud_backend` execution events |
 
 Backend events are product analytics only. Latency, queue depth, worker health

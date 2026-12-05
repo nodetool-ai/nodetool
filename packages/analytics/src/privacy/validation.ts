@@ -8,6 +8,12 @@ import {
   type AnalyticsEventDefinition
 } from "../schema/events.js";
 import {
+  CONSENT_PROMPT_CLIENT_TYPES,
+  CONSENT_PROMPT_SHOWN_KEYS,
+  type ConsentPromptShown
+} from "../schema/consent-prompt.js";
+import { VIEWPORT_CLASSES } from "../schema/properties.js";
+import {
   ANALYTICS_SCHEMA_VERSION,
   ENVELOPE_KEYS,
   MAX_BATCH_EVENTS,
@@ -195,6 +201,41 @@ export function canonicalEnvelope(envelope: AnalyticsEnvelope): AnalyticsEnvelop
     platform: envelope.platform,
     properties
   };
+}
+
+/**
+ * Check a consent-prompt record. Exact keys and enum values only, so the one
+ * record sent without consent cannot carry anything else.
+ */
+export function validateConsentPromptShown(
+  value: unknown
+): ValidationResult<ConsentPromptShown> {
+  if (!isPlainObject(value)) return fail("prompt_not_object");
+  if (!hasExactKeys(value, CONSENT_PROMPT_SHOWN_KEYS)) {
+    return fail("prompt_keys_mismatch");
+  }
+  if (value["schemaVersion"] !== ANALYTICS_SCHEMA_VERSION) {
+    return fail("schema_version_unsupported");
+  }
+  const clientType = value["clientType"];
+  if (
+    !isAnalyticsClientType(clientType) ||
+    !CONSENT_PROMPT_CLIENT_TYPES.includes(clientType)
+  ) {
+    return fail("client_type_not_allowed");
+  }
+  const appVersion = value["appVersion"];
+  if (typeof appVersion !== "string" || !APP_VERSION.test(appVersion)) {
+    return fail("app_version_invalid");
+  }
+  if (!(ANALYTICS_PLATFORMS as readonly unknown[]).includes(value["platform"])) {
+    return fail("platform_unknown");
+  }
+  if (!(VIEWPORT_CLASSES as readonly unknown[]).includes(value["viewport"])) {
+    return fail("viewport_unknown");
+  }
+  // SAFETY: every key was checked above against its exact type or enum.
+  return { ok: true, value: value as typeof value & ConsentPromptShown };
 }
 
 /** Reduce any version string to the accepted shape, or `0.0.0`. Build metadata (`+...`) is dropped. */
