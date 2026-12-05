@@ -6615,13 +6615,14 @@
           }
         },
         "allTypes": {
-          "title": "Utforska alla typer av skapande",
+          "title": "Fler skapandetyper",
           "description": "Färdiga exempel, tomma dokument, 3D, spel, manus, högläsning med mera"
         },
         "recentProjects": {
           "heading": "Senaste projekten",
           "viewAll": "Se alla projekt",
-          "edited": "Redigerat {{time}}"
+          "edited": "Redigerat {{time}}",
+          "continue": "Fortsätt {{name}}"
         },
         "exploreExamples": {
           "heading": "Utforska exempel",
@@ -6678,6 +6679,11 @@
           "lead": "NodeTool är öppen källkod.",
           "star": "Ge en stjärna på GitHub",
           "discord": "Gå med i Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Beskriv bilden du vill ha",
+          "video": "Beskriv klippet du vill ha",
+          "audio": "Skriv texten som ska läsas upp"
         }
       }
     }
@@ -11011,7 +11017,8 @@
         "assets": "Tillgångar",
         "library": "Bibliotek",
         "more": "Mer",
-        "files": "Filer"
+        "files": "Filer",
+        "projectFiles": "Projektfiler"
       },
       "categoryDescriptions": {
         "documents": "Bläddra i alla dokument i det aktuella projektet.",
@@ -16304,7 +16311,8 @@
       "assets": "Tillgångar",
       "library": "Bibliotek",
       "more": "Mer",
-      "files": "Filer"
+      "files": "Filer",
+      "projectFiles": "Projektfiler"
     }
   },
   "i18n-next55": {
@@ -20694,7 +20702,8 @@
       "pasteIntoItself": "En mapp kan inte klistras in i sig själv eller i någon av sina undermappar.",
       "moveIntoItself": "En mapp kan inte flyttas in i sig själv eller en av dess undermappar.",
       "notAnAsset": "Den här filen finns inte bland projektets tillgångar och kan inte ändras här.",
-      "actionFailed": "Ändringen sparades inte: {{error}}"
+      "actionFailed": "Ändringen sparades inte: {{error}}",
+      "projectFiles": "Projektfiler"
     },
     "documentFile": {
       "invalidTitle": "Den här filen har ett fel",

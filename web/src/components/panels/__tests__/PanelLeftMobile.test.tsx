@@ -244,7 +244,7 @@ it("keeps the consolidated document tree and utility views in the mobile tab row
     [
       "Projects",
       "Chats",
-      "Files",
+      "Project files",
       "Library",
       "References",
       "Examples",
@@ -271,7 +271,7 @@ it("reaches files directly and utility pages through More", async () => {
   const user = userEvent.setup();
   renderPanel();
 
-  expect(screen.getByLabelText("Files")).toHaveAttribute(
+  expect(screen.getByLabelText("Project files")).toHaveAttribute(
     "aria-pressed",
     "true"
   );
@@ -290,7 +290,7 @@ it("reaches files directly and utility pages through More", async () => {
   expect(screen.queryByTestId("workflow-list")).not.toBeInTheDocument();
   expect(screen.queryByTestId("create-workflow")).not.toBeInTheDocument();
 
-  await user.click(screen.getByLabelText("Files"));
+  await user.click(screen.getByLabelText("Project files"));
   expect(screen.getByTestId("workspace-tree")).toBeInTheDocument();
   expect(screen.queryByText("Downloads")).not.toBeInTheDocument();
 });
@@ -342,7 +342,7 @@ it("switches the sheet to the view whose tab was tapped", async () => {
   );
   expect(screen.queryByTestId("create-chat")).not.toBeInTheDocument();
 
-  await user.click(screen.getByLabelText("Files"));
+  await user.click(screen.getByLabelText("Project files"));
   expect(usePanelStore.getState().panel.activeView).toBe("files");
   expect(screen.getByTestId("workspace-tree")).toBeInTheDocument();
 });
@@ -362,7 +362,7 @@ it("scopes the workspace tree to the active project", async () => {
   const user = userEvent.setup();
   renderPanel();
 
-  await user.click(screen.getByLabelText("Files"));
+  await user.click(screen.getByLabelText("Project files"));
   expect(screen.getByTestId("workspace-tree")).toHaveAttribute(
     "data-project-id",
     "project-a"
@@ -372,7 +372,7 @@ it("scopes the workspace tree to the active project", async () => {
 describe("project sections", () => {
   const sections = [
     { tab: "Chats", testId: "chat-list" },
-    { tab: "Files", testId: "workspace-tree" }
+    { tab: "Project files", testId: "workspace-tree" }
   ];
 
   it.each(sections)(

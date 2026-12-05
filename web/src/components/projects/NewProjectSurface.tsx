@@ -202,7 +202,7 @@ const PRIMARY_CREATION_IDS: readonly EntryFlowId[] = [
   "workflow"
 ];
 
-/** The rest, behind "Explore all creation types". */
+/** The rest, behind "More creation types". */
 const MORE_CREATION_IDS: readonly EntryFlowId[] = [
   "script",
   "speech",
@@ -224,14 +224,14 @@ const MODEL_CARD_ID = "model3d";
 /**
  * The examples card's id; it opens the Examples page on its Workflows tab.
  * UX research study 13: people who wanted something ready-made opened
- * "Explore all creation types" first, and the examples were not there.
+ * "More creation types" first, and the examples were not there.
  */
 const EXAMPLES_CARD_ID = "examples";
 
 /**
  * The blank document card; it opens the tab bar's "+ New" menu, which lists
  * every blank kind. Study 26 (I5, I11): people who wanted a blank document
- * opened "Explore all creation types" first, so the bar carries one after
+ * opened "More creation types" first, so the bar carries one after
  * Home's blank-document grid went (study 25, C1).
  */
 const BLANK_DOC_CARD_ID = "blank-document";
@@ -2590,7 +2590,13 @@ const NewProjectSurface = ({
                   label={t("pass3_32.projects.home.chatPromptLabel")}
                   hideLabel
                   inputRef={promptRef}
-                  placeholder={t("pass3_32.projects.home.promptPlaceholder")}
+                  // The mode chips change what the box asks for, so the
+                  // chosen mode shows where people type (study 26, C10).
+                  placeholder={
+                    goal === "chat"
+                      ? t("pass3_32.projects.home.promptPlaceholder")
+                      : t(`pass3_32.projects.home.goalPlaceholders.${goal}`)
+                  }
                   onChange={(event) => setPrompt(event.target.value)}
                   onKeyDown={handlePromptKeyDown}
                   slotProps={{ input: { disableUnderline: true } }}
@@ -2860,7 +2866,10 @@ const NewProjectSurface = ({
                       icon={item.icon}
                       label={t(`pass3_32.projects.home.goals.${item.goal}`)}
                       active={goal === item.goal}
-                      onClick={() => setGoal(item.goal)}
+                      onClick={() => {
+                        setGoal(item.goal);
+                        promptRef.current?.focus();
+                      }}
                     />
                   </Tooltip>
                 ))}

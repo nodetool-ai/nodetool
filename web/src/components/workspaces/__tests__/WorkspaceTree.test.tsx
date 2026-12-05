@@ -198,7 +198,7 @@ describe("WorkspaceTree", () => {
     await screen.findByText("notes.md");
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByText(/workspace/i)).not.toBeInTheDocument();
-    expect(screen.getByText("Files")).toBeInTheDocument();
+    expect(screen.getByText("Project files")).toBeInTheDocument();
   });
 
   it("follows the selected project to its own folder", async () => {

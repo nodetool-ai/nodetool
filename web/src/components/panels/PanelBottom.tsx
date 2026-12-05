@@ -47,6 +47,7 @@ import {
 } from "../version/VersionHistoryPanel";
 import { useCombo } from "../../stores/KeyPressedStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
+import { useOnboardingStore } from "../../stores/OnboardingStore";
 import {
   useWorkflowManager,
   useWorkflowManagerStore
@@ -182,18 +183,38 @@ const WORKFLOW_VIEWS: readonly BottomPanelView[] = ["versions", "trace"];
  * only while one is the active tab, or while their panel is the one open.
  * Workers are remote runners the server provisions, which the cloud refuses.
  */
+/**
+ * Run tools that mean nothing before anything has run. UX study 26: 15 of 15
+ * first looks could not explain Logs, Queue and Workers (study 25, C8).
+ */
+const RUN_TOOL_VIEWS: readonly BottomPanelView[] = ["logs", "queue", "workers"];
+
 export const statusBarViews = ({
   workflowActive,
   openView,
-  cloud
+  cloud,
+  hasRun = true,
+  hasMade = true
 }: {
   workflowActive: boolean;
   openView: BottomPanelView | null;
   cloud: boolean;
+  /** Something has run: Logs, Queue and Workers appear. */
+  hasRun?: boolean;
+  /** Something was made: Generations appears. */
+  hasMade?: boolean;
 }): BottomPanelView[] =>
   PANEL_VIEWS.filter((view) => {
     if (view === "workers" && cloud) {
       return false;
+    }
+    if (view !== openView) {
+      if (RUN_TOOL_VIEWS.includes(view) && !hasRun) {
+        return false;
+      }
+      if (view === "generations" && !hasMade) {
+        return false;
+      }
     }
     if (WORKFLOW_VIEWS.includes(view)) {
       return workflowActive || view === openView;
@@ -482,13 +503,20 @@ const PanelBottom: React.FC = () => {
     return tab?.type === "workflow";
   });
   const openView = isVisible ? activeView : null;
+  const firstResult = useOnboardingStore((state) => state.firstResult);
+  const onboardingDone = useOnboardingStore((state) => state.dismissed);
+  const hasJobs = (allJobs?.length ?? 0) > 0;
+  const hasRun = firstResult || onboardingDone || hasJobs;
+  const hasMade = hasRun || generatingCount > 0;
 
   const visibleTabs = useMemo<TabItem[]>(
     () =>
       statusBarViews({
         workflowActive,
         openView,
-        cloud: isCloudProfile()
+        cloud: isCloudProfile(),
+        hasRun,
+        hasMade
       }).map((view) => {
         const spec = VIEW_SPECS[view];
         return {
@@ -503,7 +531,7 @@ const PanelBottom: React.FC = () => {
                 : undefined
         };
       }),
-    [workflowActive, openView, queuedCount, generatingCount, t]
+    [workflowActive, openView, queuedCount, generatingCount, hasRun, hasMade, t]
   );
 
   useCombo(["Control", "Shift", "T"], () => handlePanelToggle("trace"), false);

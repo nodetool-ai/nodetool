@@ -6695,13 +6695,14 @@
           }
         },
         "allTypes": {
-          "title": "Explorez tous les types de création",
+          "title": "Plus de types de création",
           "description": "Exemples prêts à l'emploi, documents vides, 3D, jeux, scripts, lecture à voix haute et plus encore"
         },
         "recentProjects": {
           "heading": "Projets récents",
           "viewAll": "Voir tous les projets",
-          "edited": "{{time}} modifié"
+          "edited": "{{time}} modifié",
+          "continue": "Continuer {{name}}"
         },
         "exploreExamples": {
           "heading": "Explorer des exemples",
@@ -6763,6 +6764,11 @@
           "lead": "NodeTool est open source.",
           "star": "Mettre une étoile sur GitHub",
           "discord": "Rejoindre le Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Décrivez l'image que vous voulez",
+          "video": "Décrivez le clip que vous voulez",
+          "audio": "Saisissez le texte à lire à voix haute"
         }
       }
     }
@@ -11174,7 +11180,8 @@
         "assets": "Actifs",
         "library": "Bibliothèque",
         "more": "Plus",
-        "files": "Fichiers"
+        "files": "Fichiers",
+        "projectFiles": "Fichiers du projet"
       },
       "categoryDescriptions": {
         "documents": "Parcourez tous les documents du projet en cours.",
@@ -16579,7 +16586,8 @@
       "assets": "Actifs",
       "library": "Bibliothèque",
       "more": "Plus",
-      "files": "Fichiers"
+      "files": "Fichiers",
+      "projectFiles": "Fichiers du projet"
     }
   },
   "i18n-next55": {
@@ -21005,7 +21013,8 @@
       "pasteIntoItself": "Un dossier ne peut pas être collé dans lui-même ni dans l'un de ses sous-dossiers.",
       "moveIntoItself": "Un dossier ne peut pas être déplacé dans lui-même ni dans l'un de ses sous-dossiers.",
       "notAnAsset": "Ce fichier ne fait pas partie des ressources du projet et ne peut pas être modifié ici.",
-      "actionFailed": "La modification n'a pas été enregistrée : {{error}}"
+      "actionFailed": "La modification n'a pas été enregistrée : {{error}}",
+      "projectFiles": "Fichiers du projet"
     },
     "documentFile": {
       "invalidTitle": "Ce fichier contient une erreur",

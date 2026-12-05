@@ -1,12 +1,13 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Box, ToolbarIconButton, Tooltip } from "../ui_primitives";
+import { Box, RailButton, ToolbarIconButton, Tooltip } from "../ui_primitives";
 import type { TooltipProps } from "../ui_primitives";
 import {
   PROJECT_LIST_REF,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
+import { usePanelStore } from "../../stores/PanelStore";
 import { PROJECT_COLOR } from "./projectIdentity";
 
 const ProjectsIcon = ({ active }: { active: boolean }) => (
@@ -37,10 +38,13 @@ const ProjectsIcon = ({ active }: { active: boolean }) => (
  */
 const ProjectsRailButton = ({
   onSelect,
-  tooltipPlacement = "right-start"
+  tooltipPlacement = "right-start",
+  labelled = false
 }: {
   onSelect?: () => void;
   tooltipPlacement?: TooltipProps["placement"];
+  /** Icon over a visible label, as in the desktop rail. */
+  labelled?: boolean;
 }) => {
   const { t } = useTranslation();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
@@ -48,6 +52,10 @@ const ProjectsRailButton = ({
     const active = state.tabs.find((tab) => tab.id === state.activeTabId);
     return active?.type === "project" || active?.type === "project-list";
   });
+  // An open drawer's view is the selected rail item, so Projects does not
+  // look selected beside it (study 26, D11).
+  const panelVisible = usePanelStore((state) => state.panel.isVisible);
+  const selected = onProjectSurface && !panelVisible;
 
   const handleClick = useCallback(() => {
     openTab({
@@ -58,6 +66,18 @@ const ProjectsRailButton = ({
     });
     onSelect?.();
   }, [openTab, onSelect, t]);
+
+  if (labelled) {
+    return (
+      <RailButton
+        tabIndex={-1}
+        label={t("pass3_34.projects.rail.projects")}
+        active={selected}
+        onClick={handleClick}
+        icon={<ProjectsIcon active={selected} />}
+      />
+    );
+  }
 
   return (
     <Tooltip title={t("pass3_34.projects.rail.projects")} placement={tooltipPlacement}>

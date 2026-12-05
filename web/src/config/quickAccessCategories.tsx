@@ -221,7 +221,7 @@ const LEFT_PANEL_CATEGORY_BY_ID: Readonly<
   },
   files: {
     id: "files",
-    label: "Files",
+    label: "Project files",
     description: "Browse the files in the project folder.",
     docsTopic: "workspaces",
     icon: <FolderOutlinedIcon />

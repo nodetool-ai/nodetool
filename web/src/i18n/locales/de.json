@@ -6615,13 +6615,14 @@
           }
         },
         "allTypes": {
-          "title": "Alle Erstellungsarten ansehen",
+          "title": "Weitere Erstellungsarten",
           "description": "Fertige Beispiele, leere Dokumente, 3D, Spiele, Skripte, Vorlesen und mehr"
         },
         "recentProjects": {
           "heading": "Zuletzt bearbeitete Projekte",
           "viewAll": "Alle Projekte ansehen",
-          "edited": "Bearbeitet {{time}}"
+          "edited": "Bearbeitet {{time}}",
+          "continue": "Weiter mit {{name}}"
         },
         "exploreExamples": {
           "heading": "Beispiele entdecken",
@@ -6678,6 +6679,11 @@
           "lead": "NodeTool ist Open Source.",
           "star": "Auf GitHub einen Stern geben",
           "discord": "Dem Discord beitreten"
+        },
+        "goalPlaceholders": {
+          "image": "Beschreibe das Bild, das du möchtest",
+          "video": "Beschreibe den Clip, den du möchtest",
+          "audio": "Gib den Text ein, der vorgelesen werden soll"
         }
       }
     }
@@ -11011,7 +11017,8 @@
         "assets": "Assets",
         "library": "Bibliothek",
         "more": "Mehr",
-        "files": "Dateien"
+        "files": "Dateien",
+        "projectFiles": "Projektdateien"
       },
       "categoryDescriptions": {
         "documents": "Alle Dokumente im aktuellen Projekt durchsuchen.",
@@ -16304,7 +16311,8 @@
       "assets": "Assets",
       "library": "Bibliothek",
       "more": "Mehr",
-      "files": "Dateien"
+      "files": "Dateien",
+      "projectFiles": "Projektdateien"
     }
   },
   "i18n-next55": {
@@ -20694,7 +20702,8 @@
       "pasteIntoItself": "Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner eingefügt werden.",
       "moveIntoItself": "Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner verschoben werden.",
       "notAnAsset": "Diese Datei gehört nicht zu den Assets des Projekts und kann hier nicht geändert werden.",
-      "actionFailed": "Die Änderung wurde nicht gespeichert: {{error}}"
+      "actionFailed": "Die Änderung wurde nicht gespeichert: {{error}}",
+      "projectFiles": "Projektdateien"
     },
     "documentFile": {
       "invalidTitle": "Diese Datei hat einen Fehler",

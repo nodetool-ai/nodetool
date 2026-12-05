@@ -6615,13 +6615,14 @@
           }
         },
         "allTypes": {
-          "title": "すべての作成タイプを調べる",
+          "title": "その他の作成タイプ",
           "description": "既成のサンプル、空のドキュメント、3D、ゲーム、スクリプト、読み上げなど"
         },
         "recentProjects": {
           "heading": "最近のプロジェクト",
           "viewAll": "すべてのプロジェクトを見る",
-          "edited": "{{time}} を編集しました"
+          "edited": "{{time}} を編集しました",
+          "continue": "{{name}} を続ける"
         },
         "exploreExamples": {
           "heading": "例を調べる",
@@ -6678,6 +6679,11 @@
           "lead": "NodeTool はオープンソースです。",
           "star": "GitHub でスターを付ける",
           "discord": "Discord に参加"
+        },
+        "goalPlaceholders": {
+          "image": "作りたい画像を説明してください",
+          "video": "作りたい動画を説明してください",
+          "audio": "読み上げる文章を入力してください"
         }
       }
     }
@@ -11011,7 +11017,8 @@
         "assets": "アセット",
         "library": "図書館",
         "more": "もっと見る",
-        "files": "ファイル"
+        "files": "ファイル",
+        "projectFiles": "プロジェクトファイル"
       },
       "categoryDescriptions": {
         "documents": "現在のプロジェクト内のすべてのドキュメントを参照します。",
@@ -16304,7 +16311,8 @@
       "assets": "アセット",
       "library": "図書館",
       "more": "もっと見る",
-      "files": "ファイル"
+      "files": "ファイル",
+      "projectFiles": "プロジェクトファイル"
     }
   },
   "i18n-next55": {
@@ -20694,7 +20702,8 @@
       "pasteIntoItself": "フォルダーをそれ自身やそのサブフォルダーに貼り付けることはできません。",
       "moveIntoItself": "フォルダーをそれ自身やそのサブフォルダーに移動することはできません。",
       "notAnAsset": "このファイルはプロジェクトのアセットに含まれていないため、ここでは変更できません。",
-      "actionFailed": "変更は保存されませんでした: {{error}}"
+      "actionFailed": "変更は保存されませんでした: {{error}}",
+      "projectFiles": "プロジェクトファイル"
     },
     "documentFile": {
       "invalidTitle": "このファイルにはエラーがあります",

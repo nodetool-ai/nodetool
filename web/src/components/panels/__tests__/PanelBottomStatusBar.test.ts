@@ -49,6 +49,19 @@ describe("status bar tabs", () => {
     ).toContain("trace");
   });
 
+  // UX study 26: 15 of 15 first looks could not explain Logs, Queue and Workers.
+  it("hides the run tools until something has run, and Generations until something was made", () => {
+    expect(
+      statusBarViews({ workflowActive: false, openView: null, cloud: false, hasRun: false, hasMade: false })
+    ).toEqual([]);
+    expect(
+      statusBarViews({ workflowActive: false, openView: null, cloud: false, hasRun: false, hasMade: true })
+    ).toEqual(["generations"]);
+    expect(
+      statusBarViews({ workflowActive: false, openView: "logs", cloud: false, hasRun: false, hasMade: false })
+    ).toEqual(["logs"]);
+  });
+
   it("drops Workers on the cloud", () => {
     expect(
       statusBarViews({ workflowActive: true, openView: null, cloud: true })

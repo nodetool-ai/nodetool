@@ -66,7 +66,7 @@ first sessions. People ask the chat instead of scrolling.
 - "+ New" showed 4 of 12 blank documents at 1280 × 720 with no scroll cue
   (`study-1-I6`), and is still cut mid-row at 1280 × 800 (study 7
   defects).
-- A kind folded behind "Explore all creation types" is found when the bar's
+- A kind folded behind "More creation types" is found when the bar's
   subtitle names the person's word: "games" and "read aloud" were opened in
   3 of 3 each (`study-10-I2`). It is missed when a first-screen card
   matches better: 0 of 3 who wanted a picture per scene opened it, and all

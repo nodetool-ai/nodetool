@@ -6775,13 +6775,14 @@
           }
         },
         "allTypes": {
-          "title": "Poznaj wszystkie typy kreacji",
+          "title": "Więcej typów tworzenia",
           "description": "Gotowe przykłady, puste dokumenty, 3D, gry, skrypty, czytanie na głos i nie tylko"
         },
         "recentProjects": {
           "heading": "Najnowsze projekty",
           "viewAll": "Zobacz wszystkie projekty",
-          "edited": "Edytowano {{time}}"
+          "edited": "Edytowano {{time}}",
+          "continue": "Kontynuuj {{name}}"
         },
         "exploreExamples": {
           "heading": "Przeglądaj przykłady",
@@ -6848,6 +6849,11 @@
           "lead": "NodeTool jest open source.",
           "star": "Daj gwiazdkę na GitHubie",
           "discord": "Dołącz do Discorda"
+        },
+        "goalPlaceholders": {
+          "image": "Opisz obraz, który chcesz",
+          "video": "Opisz klip, który chcesz",
+          "audio": "Wpisz tekst do przeczytania na głos"
         }
       }
     }
@@ -11337,7 +11343,8 @@
         "assets": "Aktywa",
         "library": "Biblioteka",
         "more": "Więcej",
-        "files": "Pliki"
+        "files": "Pliki",
+        "projectFiles": "Pliki projektu"
       },
       "categoryDescriptions": {
         "documents": "Przeglądaj każdy dokument w bieżącym projekcie.",
@@ -16854,7 +16861,8 @@
       "assets": "Aktywa",
       "library": "Biblioteka",
       "more": "Więcej",
-      "files": "Pliki"
+      "files": "Pliki",
+      "projectFiles": "Pliki projektu"
     }
   },
   "i18n-next55": {
@@ -21316,7 +21324,8 @@
       "pasteIntoItself": "Folderu nie można wkleić do niego samego ani do żadnego z jego podfolderów.",
       "moveIntoItself": "Folderu nie można przenieść do niego samego ani do jego podfolderu.",
       "notAnAsset": "Ten plik nie należy do zasobów projektu, więc nie można go tutaj zmienić.",
-      "actionFailed": "Zmiana nie została zapisana: {{error}}"
+      "actionFailed": "Zmiana nie została zapisana: {{error}}",
+      "projectFiles": "Pliki projektu"
     },
     "documentFile": {
       "invalidTitle": "Ten plik zawiera błąd",

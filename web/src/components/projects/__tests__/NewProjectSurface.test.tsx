@@ -617,7 +617,7 @@ const renderSurface = (
       )
     }
   );
-  const moreFormats = screen.queryByRole("button", { name: /^Explore all creation types/ });
+  const moreFormats = screen.queryByRole("button", { name: /^More creation types/ });
   if (expandFormats && moreFormats) {
     fireEvent.click(moreFormats);
   }
@@ -1426,6 +1426,12 @@ describe("NewProjectSurface", () => {
         selector: "[aria-live='polite']"
       })
     ).toBeInTheDocument();
+    // Study 26: the picked mode shows in the box people type in.
+    expect(screen.getByLabelText("Chat prompt")).toHaveAttribute(
+      "placeholder",
+      "Describe the picture you want"
+    );
+    expect(screen.getByLabelText("Chat prompt")).toHaveFocus();
 
     await userEvent.click(screen.getByRole("button", { name: "Show all ways to start" }));
     expect(screen.getByRole("group", { name: "Start from a skill" })).toBeInTheDocument();
@@ -1464,7 +1470,7 @@ describe("NewProjectSurface", () => {
     expect(screen.getByRole("button", { name: /^Model · / })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "New project" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Create image / })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Explore all creation types/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^More creation types/ })).toBeInTheDocument();
     expect(screen.getByTestId("recent-projects")).toBeInTheDocument();
     expect(screen.getByTestId("current-project-documents")).toBeInTheDocument();
     expect(screen.getByTestId("recent-chats")).toBeInTheDocument();
@@ -1834,7 +1840,7 @@ describe("NewProjectSurface", () => {
       { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> }
     );
 
-    await userEvent.click(screen.getByRole("button", { name: /^Explore all creation types/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^More creation types/ }));
     await userEvent.click(screen.getByRole("button", { name: /^Create storyboard Plan scenes/ }));
 
     await waitFor(() => expect(openTab).toHaveBeenCalledWith(expect.objectContaining({ type: "guided-flow", setupTarget: expect.objectContaining({ kind: "storyboard" }) })));
@@ -2162,7 +2168,7 @@ describe("NewProjectSurface", () => {
     const user = userEvent.setup();
     renderSurface(null, false);
     const more = screen.getByRole("button", {
-      name: /^Explore all creation types .*games/
+      name: /^More creation types .*games/
     });
     expect(more).toHaveAttribute("aria-expanded", "false");
 
@@ -2775,7 +2781,7 @@ it("leads with five creation types and reveals the others on request", async () 
       ).toBeInTheDocument();
     }
     expect(within(cards).queryByRole("button", { name: /^Read aloud/ })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: /^Explore all creation types/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^More creation types/ }));
     for (const title of ["Script", "Read aloud", "Game", "Reference", "3D model"]) {
       expect(
         within(cards).getByRole("button", { name: new RegExp(`^${title} `) })
@@ -2790,7 +2796,7 @@ it("leads with five creation types and reveals the others on request", async () 
   // creation types first, and the examples were not among them.
   it("names the examples on the creation types bar and opens them from it", async () => {
     renderSurface(null, false);
-    const bar = screen.getByRole("button", { name: /^Explore all creation types/ });
+    const bar = screen.getByRole("button", { name: /^More creation types/ });
     expect(bar).toHaveTextContent("Ready-made examples");
     await userEvent.click(bar);
     const cards = screen.getByRole("group", { name: "Start with a guided flow" });
@@ -2808,7 +2814,7 @@ it("leads with five creation types and reveals the others on request", async () 
   it("names blank documents on the creation types bar and opens the + New menu from it", async () => {
     useNewTabMenuStore.getState().setOpen(false);
     renderSurface(null, false);
-    const bar = screen.getByRole("button", { name: /^Explore all creation types/ });
+    const bar = screen.getByRole("button", { name: /^More creation types/ });
     expect(bar).toHaveTextContent("blank documents");
     await userEvent.click(bar);
     const cards = screen.getByRole("group", { name: "Start with a guided flow" });

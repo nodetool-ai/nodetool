@@ -22,7 +22,7 @@ const renderSidebar = (
   );
 
 describe("QuickAccessSidebar", () => {
-  it("shows Chats, Files, Library, Entities, Examples, Nodes, and More", () => {
+  it("shows Chats, Project files, Library, Entities, Examples, Nodes, and More", () => {
     renderSidebar();
     expect(
       screen
@@ -30,7 +30,7 @@ describe("QuickAccessSidebar", () => {
         .map((button) => button.getAttribute("aria-label"))
     ).toEqual([
       "Chats",
-      "Files",
+      "Project files",
       "Library",
       "References",
       "Examples",
@@ -43,6 +43,24 @@ describe("QuickAccessSidebar", () => {
     expect(screen.queryByRole("button", { name: "Assets" })).toBeNull();
   });
 
+  it("shows each destination's label as visible text", () => {
+    renderSidebar();
+
+    for (const label of ["Chats", "Project files", "Library", "References", "Examples", "More"]) {
+      expect(screen.getByText(label, { exact: true })).toBeVisible();
+    }
+  });
+
+  it("marks only the open view selected", () => {
+    renderSidebar(jest.fn(), "nodes");
+
+    const pressed = screen
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-pressed") === "true");
+    expect(pressed.map((button) => button.getAttribute("aria-label"))).toEqual(["Nodes"]);
+    expect(screen.getByRole("button", { name: "Nodes" })).toHaveClass("active");
+  });
+
   it("marks Nodes active when the node panel is open", () => {
     renderSidebar(jest.fn(), "nodes");
 
@@ -50,7 +68,7 @@ describe("QuickAccessSidebar", () => {
       "aria-pressed",
       "true"
     );
-    expect(screen.getByRole("button", { name: "Files" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Project files" })).toHaveAttribute(
       "aria-pressed",
       "false"
     );
@@ -60,7 +78,7 @@ describe("QuickAccessSidebar", () => {
     renderSidebar(jest.fn(), "workflows", ["nodes"]);
 
     expect(screen.queryByRole("button", { name: "Nodes" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Files" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Project files" })).toBeVisible();
   });
 
   it("selects a view from any group", async () => {
@@ -69,7 +87,7 @@ describe("QuickAccessSidebar", () => {
     renderSidebar(onCategoryClick);
 
     await user.click(screen.getByRole("button", { name: "Chats" }));
-    await user.click(screen.getByRole("button", { name: "Files" }));
+    await user.click(screen.getByRole("button", { name: "Project files" }));
 
     expect(onCategoryClick).toHaveBeenNthCalledWith(1, "chats");
     expect(onCategoryClick).toHaveBeenNthCalledWith(2, "files");

@@ -16,6 +16,15 @@ import type {
   ProjectDocument
 } from "../components/projects/projectStatus";
 
+/** The document a project card resumes: the one edited last. */
+export const latestProjectDocument = (
+  documents: readonly ProjectDocument[]
+): ProjectDocument | undefined =>
+  documents.reduce<ProjectDocument | undefined>(
+    (newest, doc) => (!newest || doc.updatedAt > newest.updatedAt ? doc : newest),
+    undefined
+  );
+
 export const useResumeProject = (): ((detail: ProjectDetail) => void) => {
   const openProject = useOpenProject();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
@@ -46,11 +55,7 @@ export const useResumeProject = (): ((detail: ProjectDetail) => void) => {
         ) {
           return;
         }
-        const latest = documents.reduce<ProjectDocument | undefined>(
-          (newest, doc) =>
-            !newest || doc.updatedAt > newest.updatedAt ? doc : newest,
-          undefined
-        );
+        const latest = latestProjectDocument(documents);
         if (latest) {
           openTab({
             type: latest.type,

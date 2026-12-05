@@ -192,6 +192,7 @@ const styles = (
       "& .quick-access-top": {
         flex: 1,
         minHeight: 0,
+        paddingInline: getSpacingPx(SPACING.xs),
         overflowX: "hidden",
         overflowY: "auto",
         ...thinScrollbarStyles(theme)
@@ -199,6 +200,12 @@ const styles = (
 
       "& .quick-access-bottom, & .quick-access-group": {
         flexShrink: 0
+      },
+
+      // A labelled destination outside the quick-access list (Projects).
+      "& > .rail-button": {
+        width: "auto",
+        marginInline: getSpacingPx(SPACING.xs)
       },
 
       "& .MuiIconButton-root, .MuiButton-root": {
@@ -287,7 +294,7 @@ const VerticalToolbar = memo(function VerticalToolbar({
   return (
     <div className="vertical-toolbar">
       {showAppShortcuts && <AppShortcuts />}
-      {showProjects && <ProjectsRailButton />}
+      {showProjects && <ProjectsRailButton labelled />}
       <QuickAccessSidebar
         activeCategory={renderedActive}
         onCategoryClick={onViewChange}
@@ -850,9 +857,15 @@ const CATEGORY_TRANSLATION_KEYS: Partial<Record<LeftPanelView, string>> = {
   files: "files", library: "library", more: "more"
 };
 
+// Labels whose key differs from the description key: Files reads "Project
+// files" so it is not taken for the Library (study 26, A9).
+const CATEGORY_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
+  files: "projectFiles"
+};
+
 const categoryLabel = (id: LeftPanelView, fallback: string, t: ReturnType<typeof useTranslation>["t"]): string => {
-  const key = CATEGORY_TRANSLATION_KEYS[id];
-  return key ? t(`i18n-cont-panels-12.left.categories.${key}`) : fallback;
+  const key = CATEGORY_LABEL_KEYS[id] ?? CATEGORY_TRANSLATION_KEYS[id];
+  return key ? t(`i18n-cont-panels-12.left.categories.${key}`, { defaultValue: fallback }) : fallback;
 };
 
 const categoryDescription = (id: LeftPanelView, fallback: string, t: ReturnType<typeof useTranslation>["t"]): string => {
