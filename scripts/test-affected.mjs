@@ -133,7 +133,7 @@ export const PATH_CHECKS = [
     steps: [NATIVE_GAME_CHECK]
   },
   {
-    path: /^native\/(?:ui_primitives|files|media-player)\//,
+    path: /^native\/(?:ui_primitives|files|media-player|document-editor)\//,
     steps: [
       { label: "native UI: design contracts", command: "python3", args: ["native/ui_primitives/tools/check_design.py", "--strict"] },
       { label: "native UI: dependency boundaries", command: "python3", args: ["native/ui_primitives/tools/check_dependencies.py"] },
@@ -146,7 +146,7 @@ export const PATH_CHECKS = [
       { label: "native UI: performance ratchet", command: "python3", args: ["native/ui_primitives/tools/check_performance.py"] }
     ]
   },
-  { path: /^native\/(?:audio-io|core|datastore|documents|files|gpu-preview|graph-runner|jobs|kernels|legacy-server-client|media-player|media-store|model-picker|net|node-editor|protocol|providers|qt-bridge|realtime|rows|secrets|server-session|settings|storyboard|timeline|timeline-player)\//, steps: [NATIVE_CTEST] },
+  { path: /^native\/(?:audio-io|code-editor|core|datastore|document-editor|documents|files|gpu-preview|graph-runner|jobs|kernels|legacy-server-client|media-player|media-store|model-picker|net|node-editor|protocol|providers|qt-bridge|realtime|rows|secrets|server-session|settings|storyboard|timeline|timeline-player)\//, steps: [NATIVE_CTEST] },
   {
     path: /^native\/parity\//,
     steps: [

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(NodeToolDocumentEditor LANGUAGES CXX)
+    project(NodeToolDocumentEditor LANGUAGES C CXX)
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_CXX_EXTENSIONS OFF)
@@ -8,6 +8,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Svg)
     qt_standard_project_setup(REQUIRES 6.12)
 endif()
+
+option(NODETOOL_DOCUMENT_EDITOR_BUILD_HOST
+    "Build nodetool_document_editor_host adapter against native host stack" ON)
 
 if(NOT TARGET nodetool_ui_primitives)
     add_subdirectory(../ui_primitives ${CMAKE_CURRENT_BINARY_DIR}/ui_primitives EXCLUDE_FROM_ALL)
@@ -124,6 +127,72 @@ function(nodetool_use_document_editor target)
     set_property(TARGET ${target} PROPERTY NODETOOL_DOCUMENT_EDITOR_PLUGIN_IMPORTED TRUE)
 endfunction()
 
+if(NODETOOL_DOCUMENT_EDITOR_BUILD_HOST)
+    set(_doc_editor_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    if(NOT TARGET nodetool_core)
+        add_subdirectory(../core ${CMAKE_CURRENT_BINARY_DIR}/core EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_net)
+        add_subdirectory(../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_qt_bridge)
+        add_subdirectory(../qt-bridge ${CMAKE_CURRENT_BINARY_DIR}/qt-bridge EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_server_session)
+        add_subdirectory(../server-session ${CMAKE_CURRENT_BINARY_DIR}/server-session EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_datastore)
+        add_subdirectory(../datastore ${CMAKE_CURRENT_BINARY_DIR}/datastore EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_media_store)
+        add_subdirectory(../media-store ${CMAKE_CURRENT_BINARY_DIR}/media-store EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_documents)
+        set(NODETOOL_DOCUMENTS_BUILD_LOCAL ON)
+        set(NODETOOL_DOCUMENTS_BUILD_SERVER ON)
+        add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_rows)
+        set(NODETOOL_ROWS_BUILD_LOCAL ON)
+        set(NODETOOL_ROWS_BUILD_SERVER ON)
+        add_subdirectory(../rows ${CMAKE_CURRENT_BINARY_DIR}/rows EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_chat)
+        add_subdirectory(../chat ${CMAKE_CURRENT_BINARY_DIR}/chat EXCLUDE_FROM_ALL)
+    endif()
+    set(BUILD_TESTING "${_doc_editor_saved_build_testing}")
+
+    qt_add_library(nodetool_document_editor_host STATIC
+        src/host/DocumentEditorHost.h
+        src/host/DocumentEditorHost.cpp
+    )
+    target_include_directories(nodetool_document_editor_host PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    target_link_libraries(nodetool_document_editor_host PUBLIC
+        nodetool_document_editor
+        nodetool_chat
+        nodetool_core
+        nodetool_qt_bridge
+        nodetool_datastore
+        nodetool_server_session
+        nodetool_media_store
+        nodetool_documents
+        nodetool_documents_local
+        nodetool_documents_server
+        nodetool_rows
+        nodetool_rows_local
+        nodetool_rows_server
+        Qt6::Core
+    )
+    if(MSVC)
+        target_compile_options(nodetool_document_editor_host PRIVATE /W4)
+    else()
+        target_compile_options(nodetool_document_editor_host PRIVATE -Wall -Wextra)
+    endif()
+endif()
+
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     qt_add_executable(nodetool-document-editor-preview preview/main.cpp)
     qt_add_resources(nodetool-document-editor-preview document_editor_preview_qml
@@ -203,4 +272,35 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
     set_target_properties(tst_document_editor_qml PROPERTIES WIN32_EXECUTABLE FALSE)
     set_tests_properties(tst_document_editor_qml PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+    if(NODETOOL_DOCUMENT_EDITOR_BUILD_HOST)
+        find_package(Qt6 6.12 REQUIRED COMPONENTS Network WebSockets)
+        get_target_property(DOC_EDITOR_SERVICE_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
+        if(NOT DOC_EDITOR_SERVICE_MODULE_DIR)
+            set(DOC_EDITOR_SERVICE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/documents/modules")
+        endif()
+
+        qt_add_executable(tst_document_editor_host tests/tst_document_editor_host.cpp)
+        target_link_libraries(tst_document_editor_host PRIVATE
+            nodetool_document_editor_host
+            gr_sqlite
+            Qt6::Test
+            Qt6::Network
+            Qt6::WebSockets
+        )
+        target_compile_definitions(tst_document_editor_host PRIVATE
+            NODETOOL_DOCUMENTS_MODULE_DIR="${DOC_EDITOR_SERVICE_MODULE_DIR}"
+        )
+        add_dependencies(tst_document_editor_host documents_write_module_bundle)
+        if(MSVC)
+            target_compile_options(tst_document_editor_host PRIVATE /W4)
+        else()
+            target_compile_options(tst_document_editor_host PRIVATE -Wall -Wextra)
+        endif()
+        add_test(NAME tst_document_editor_host COMMAND tst_document_editor_host)
+        set_target_properties(tst_document_editor_host PROPERTIES WIN32_EXECUTABLE FALSE)
+        set_tests_properties(tst_document_editor_host PROPERTIES
+            TIMEOUT 60
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    endif()
 endif()

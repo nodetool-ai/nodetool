@@ -13,6 +13,13 @@ and its provisional milestone gates. [Audio I/O rules](audio-io/AGENTS.md) cover
 device layer that the realtime engine and the timeline player share. [Timeline player rules](timeline-player/AGENTS.md)
 cover the preview module that the timeline app and the node editor share.
 
+`native/document-editor/` holds the `NodeTool.DocumentEditor` Markdown editor
+QML module, the QtCore-only `nodetool_markdown_blocks` library (verified
+against `@nodetool-ai/protocol` by the Node/C++ oracle), and the
+`nodetool_document_editor_host` adapter connecting `DocumentController` and
+`DocumentSyncController` to `Documents`, `Rows`, `MediaStore`, and
+`ChatSession` without blocking the UI thread.
+
 [Core rules](core/AGENTS.md) cover the standalone async operation and lane primitives (`nodetool_core`).
 
 [Media store rules](media-store/AGENTS.md) cover media leases, byte readers, cache, partial range scheduling, and local, fake, and remote stores (`nodetool_media_store`).

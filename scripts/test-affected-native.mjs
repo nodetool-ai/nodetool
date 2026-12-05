@@ -229,6 +229,13 @@ export const PROJECTS = {
   chat: {
     dependsOn: ["providers", "secrets", "settings", "datastore", "documents", "net", "qt-bridge"]
   },
+  // The Markdown document editor builds ui_primitives and code-editor, and its
+  // host adapter builds documents, rows, media-store, datastore, server-session,
+  // net, qt-bridge and chat (native/document-editor/CMakeLists.txt).
+  "document-editor": {
+    dependsOn: ["documents", "rows", "media-store", "datastore", "server-session", "net", "qt-bridge", "chat"],
+    sharedDirs: ["native/ui_primitives", "native/code-editor"]
+  },
   // Account builds native/net for NetHttpTransport (native/account/CMakeLists.txt).
   account: { dependsOn: ["net"] },
   // Flat domain modules under native/: each is an independent CMake project.

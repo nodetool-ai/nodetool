@@ -152,16 +152,19 @@ private:
         const DocumentSaveResult &result,
         const MarkdownBlockDocument &savedDraft,
         quint64 savedEditVersion,
+        const QString &sentRevision,
         bool isFlush);
     void recoverFromCasConflict(
         const QString &latestUpdatedAt,
         const QString &latestMarkdown,
         const QString &conflictError,
+        const QString &sentRevision,
         bool isFlush);
     void finishCasRecovery(
         const QString &latestUpdatedAt,
         const QString &latestMarkdown,
         const QString &conflictError,
+        const QString &sentRevision,
         bool isFlush);
     void finishPendingFlushes(bool ok, const QString &error);
     void setSavingState(bool saving);

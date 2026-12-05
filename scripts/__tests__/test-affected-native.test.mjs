@@ -556,11 +556,18 @@ describe("Flat native domain modules", () => {
   it("selects server-session, media-store, documents, rows, settings, providers, chat, and timeline when server-session changes", () => {
     const names = affected(["native/server-session/src/session.cpp"]);
     expect(names).toEqual(
-      expect.arrayContaining(["server-session", "media-store", "documents", "rows", "settings", "providers", "chat", "timeline"])
+      expect.arrayContaining(["server-session", "media-store", "documents", "rows", "settings", "providers", "chat", "document-editor", "timeline"])
     );
     for (const other of ["core", "net", "datastore", "graph-runner", "account", "secrets"]) {
       expect(names).not.toContain(other);
     }
+  });
+
+  it("selects document-editor when document-editor, code-editor, documents, or chat changes", () => {
+    expect(affected(["native/document-editor/src/host/DocumentEditorHost.cpp"])).toEqual(["document-editor"]);
+    expect(affected(["native/code-editor/src/CodeDocumentHelper.cpp"])).toContain("document-editor");
+    expect(affected(["native/documents/src/local.cpp"])).toContain("document-editor");
+    expect(affected(["native/chat/src/runtime/ChatSession.cpp"])).toContain("document-editor");
   });
 
   it("selects account, graph-runner, server-session, chat, and dependent modules when net changes", () => {

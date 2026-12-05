@@ -200,14 +200,16 @@ void DocumentSyncController::startSave(bool isFlush) {
     setSavingState(true);
     setErrorState({});
 
+    const QString sentRevision = request.expectedUpdatedAt;
     QPointer<DocumentSyncController> self(this);
     m_saveCallback(
         request,
-        [self, draft, draftEditVersion, isFlush, generation](const DocumentSaveResult &result) {
+        [self, draft, draftEditVersion, sentRevision, isFlush, generation](
+            const DocumentSaveResult &result) {
             if (!self || self->m_generation != generation) {
                 return;
             }
-            self->handleSaveCompleted(result, draft, draftEditVersion, isFlush);
+            self->handleSaveCompleted(result, draft, draftEditVersion, sentRevision, isFlush);
         });
 }
 
@@ -215,6 +217,7 @@ void DocumentSyncController::handleSaveCompleted(
     const DocumentSaveResult &result,
     const MarkdownBlockDocument &savedDraft,
     quint64 savedEditVersion,
+    const QString &sentRevision,
     bool isFlush) {
     if (result.ok) {
         const bool wasDirty = isDirty();
@@ -256,7 +259,8 @@ void DocumentSyncController::handleSaveCompleted(
     if (result.conflict) {
         const QString errMsg =
             result.error.isEmpty() ? QStringLiteral("Document modified since last read") : result.error;
-        recoverFromCasConflict(result.updatedAt, result.latestMarkdown, errMsg, isFlush);
+        recoverFromCasConflict(
+            result.updatedAt, result.latestMarkdown, errMsg, sentRevision, isFlush);
         return;
     }
 
@@ -282,37 +286,40 @@ void DocumentSyncController::recoverFromCasConflict(
     const QString &latestUpdatedAt,
     const QString &latestMarkdown,
     const QString &conflictError,
+    const QString &sentRevision,
     bool isFlush) {
     if (!latestMarkdown.isNull() || !m_fetchLatestCallback) {
-        finishCasRecovery(latestUpdatedAt, latestMarkdown, conflictError, isFlush);
+        finishCasRecovery(latestUpdatedAt, latestMarkdown, conflictError, sentRevision, isFlush);
         return;
     }
 
     const quint64 generation = m_generation;
     QPointer<DocumentSyncController> self(this);
-    m_fetchLatestCallback([self, conflictError, isFlush, generation](const DocumentFetchResult &fetched) {
-        if (!self || self->m_generation != generation) {
-            return;
-        }
-        if (!fetched.ok) {
-            const QString err = fetched.error.isEmpty() ? conflictError : fetched.error;
-            self->setSavingState(false);
-            self->setErrorState(err);
-            emit self->saveFailed(err);
-            self->m_flushAfterInFlight = false;
-            self->finishPendingFlushes(false, err);
-            return;
-        }
-        self->finishCasRecovery(fetched.updatedAt, fetched.markdown, conflictError, isFlush);
-    });
+    m_fetchLatestCallback(
+        [self, conflictError, sentRevision, isFlush, generation](const DocumentFetchResult &fetched) {
+            if (!self || self->m_generation != generation) {
+                return;
+            }
+            if (!fetched.ok) {
+                const QString err = fetched.error.isEmpty() ? conflictError : fetched.error;
+                self->setSavingState(false);
+                self->setErrorState(err);
+                emit self->saveFailed(err);
+                self->m_flushAfterInFlight = false;
+                self->finishPendingFlushes(false, err);
+                return;
+            }
+            self->finishCasRecovery(
+                fetched.updatedAt, fetched.markdown, conflictError, sentRevision, isFlush);
+        });
 }
 
 void DocumentSyncController::finishCasRecovery(
     const QString &latestUpdatedAt,
     const QString &latestMarkdown,
     const QString &conflictError,
+    const QString &sentRevision,
     bool isFlush) {
-    const QString previousRevision = m_revision;
     setSavingState(false);
 
     if (!latestMarkdown.isNull()) {
@@ -338,7 +345,7 @@ void DocumentSyncController::finishCasRecovery(
     }
 
     ++m_casRecoveryCount;
-    const bool revisionAdvanced = !m_revision.isEmpty() && m_revision != previousRevision;
+    const bool revisionAdvanced = !m_revision.isEmpty() && m_revision != sentRevision;
     if (!revisionAdvanced || m_casRecoveryCount >= m_maxCasRecoveries) {
         setErrorState(conflictError);
         emit saveFailed(conflictError);
