@@ -213,6 +213,10 @@ if(BUILD_TESTING)
  target_link_libraries(node_editor_rpc_tests PRIVATE node_editor_host Qt6::Network Qt6::WebSockets Qt6::Test)
  add_test(NAME node_editor_rpc COMMAND node_editor_rpc_tests)
  set_tests_properties(node_editor_rpc PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+ qt_add_executable(node_editor_library_browser_rows_tests tests/host/LibraryBrowserRowsTest.cpp)
+ target_link_libraries(node_editor_library_browser_rows_tests PRIVATE node_editor_interfaces nodetool_rows_fake Qt6::Test)
+ add_test(NAME node_editor_library_browser_rows COMMAND node_editor_library_browser_rows_tests)
+ set_tests_properties(node_editor_library_browser_rows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 add_library(node_editor_core STATIC
  third_party/qtnodes/AbstractGraphModel.cpp third_party/qtnodes/AbstractGraphModel.hpp

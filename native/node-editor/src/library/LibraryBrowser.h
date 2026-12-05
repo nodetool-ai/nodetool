@@ -5,8 +5,19 @@
 #include <QPointer>
 #include <QUrl>
 #include <QVariantList>
+#include <QJsonArray>  // json-boundary: asset rows
+#include <QJsonObject> // json-boundary: tRPC and REST wire values
+
+#include <nodetool/core/result.h>
+#include <nodetool/qt/receiver.h>
+#include <nodetool/rows/rows.h>
+
+#include <functional>
+#include <memory>
+#include <vector>
 class QNetworkReply;
 namespace nodetool::node_editor {
+class EditorHost;
 // The account's asset library for the Library side panel: the rows of one
 // folder, in the shape that NodeTool.Media's AssetGrid and AssetItem read as
 // their `browser`. The editor window owns one per tab, and LibraryPanel.qml
@@ -29,10 +40,22 @@ class LibraryBrowser : public QObject {
   Q_PROPERTY(QString relinkError READ relinkError NOTIFY changed)
 public:
   explicit LibraryBrowser(QObject *parent = nullptr);
+  // Server without a host: the legacy HTTP path. Removed in A8.
   void configure(const QUrl &origin, const QString &token, const QString &userId);
+  // A server call with no Rows procedure. `method` is "GET" (tRPC query:
+  // assets.search), "POST" (tRPC mutation: assets.update, assets.relinkExternal)
+  // or "REST" (POST to a path: /api/assets). Completes with result.data, or the
+  // REST body. Injected, so the later move to nodetool_media_library (P4) needs
+  // no EditorRpc.
+  using Call = std::function<nodetool::Op<QJsonValue>(const QByteArray &method, const QString &name, const QJsonObject &input)>; // json-boundary: tRPC and REST wire values
+  // While a host is set, folder listings read Rows::listPage(Asset) and the
+  // rest goes to EditorRpc. Null returns to configure()'s path.
+  void setHost(const std::shared_ptr<EditorHost> &host);
+  // The seam setHost uses, with the account whose home folder the browser opens.
+  void setRows(std::shared_ptr<nodetool::rows::Rows> rows, Call call, const QString &userId);
   AssetListModel *assetModel() { return &model_; }
-  bool configured() const { return !origin_.isEmpty(); }
-  bool busy() const { return !list_.isNull(); }
+  bool configured() const { return !origin_.isEmpty() || rows_ != nullptr; }
+  bool busy() const { return !list_.isNull() || listing_; }
   QString error() const { return error_; }
   QString folderId() const { return folder_; }
   QVariantList breadcrumbs() const { return crumbs_; }
@@ -80,6 +103,9 @@ private:
   void list();
   bool filtered() const { return !search_.trimmed().isEmpty() || !type_.isEmpty() || !tag_.trimmed().isEmpty() || favorites_; }
   void filterChanged();
+  void apply(QJsonArray assets, bool global); // json-boundary: asset rows
+  // Runs a host call and delivers its result while the epoch holds.
+  void send(const QByteArray &method, const QString &name, const QJsonObject &input, std::function<void(nodetool::Result<QJsonValue>)> done); // json-boundary: tRPC and REST wire values
   AssetListModel model_;
   QNetworkAccessManager network_;
   QUrl origin_;
@@ -95,5 +121,16 @@ private:
   // The reply owns itself through deleteLater. A newer list replaces it.
   QPointer<QNetworkReply> list_;
   quint64 epoch_ = 0;
+  bool listing_ = false;
+  // The latest host listing; an older reply is dropped.
+  quint64 listSerial_ = 0;
+  // Shared with the host. Null without one.
+  std::shared_ptr<nodetool::rows::Rows> rows_;
+  Call call_;
+  // Owned. Delivers completions on this object's thread.
+  std::shared_ptr<nodetool::qt::Receiver> receiver_ = nodetool::qt::Receiver::create(this);
+  // In-flight host calls. Declared after receiver_, so destroyed first. Cleared when the epoch moves.
+  std::vector<nodetool::Task> tasks_;
+  nodetool::Task listTask_;
 };
 }
