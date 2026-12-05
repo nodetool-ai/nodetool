@@ -40,7 +40,12 @@ void GenerationHistory::setWorkflow(const QJsonObject &snapshot){ // json-bounda
 void GenerationHistory::selectNode(const QString &id){if(selectedNode_==id){return;}selectedNode_=id;emit changed();}
 void GenerationHistory::liveChanged(){emit changed();}
 void GenerationHistory::fail(const QString &message){loading_=false;error_=message;pending_.clear();hydrated_.clear();emit changed();}
+void GenerationHistory::expectHost(bool coming){
+  hostComing_=coming;
+  if(!coming){failWaiting(tr("Connect to a server to load generations."));}
+}
 void GenerationHistory::failWaiting(const QString &message){
+  hostComing_=false;
   if(rows_ || !pending_refresh_){return;}
   cancel();fail(message);
 }
@@ -67,7 +72,7 @@ void GenerationHistory::fetch(const QString &getUrl,quint64 epoch,std::function<
 }
 void GenerationHistory::refresh(){
   cancel();error_.clear();store_->replacePersisted(workflow_,{});
-  if(!rows_ || workflow_.isEmpty()){pending_refresh_=!rows_ && !workflow_.isEmpty();if(!pending_refresh_){error_=tr("Connect and open a saved workflow to load generations.");}emit changed();return;}
+  if(!rows_ || workflow_.isEmpty()){pending_refresh_=!rows_ && !workflow_.isEmpty() && hostComing_;if(!pending_refresh_){error_=tr("Connect and open a saved workflow to load generations.");}emit changed();return;}
   loading_=true;emit changed();const auto epoch=epoch_;
   nodetool::rows::ListOptions options;
   options.rawQueryJson=QJsonDocument(QJsonObject{{"workflow_id",workflow_},{"page_size",10000}}).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query

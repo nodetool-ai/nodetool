@@ -32,6 +32,9 @@ public:
   void setHost(const std::shared_ptr<EditorHost> &host);
   // Fails a list that waits for a host, as when the host did not open.
   void failWaiting(const QString &message);
+  // True while a host opens: a refresh without a host waits for it. Otherwise
+  // it fails at once. false fails a waiting refresh.
+  void expectHost(bool coming);
   // A GET of a path on the host's server (`external` false), or of an absolute
   // URL on another origin without credentials (`external` true). Completes
   // with the 2xx body.
@@ -80,6 +83,7 @@ private:
   Download download_;
   // Set by a refresh without a host. The host's arrival runs it.
   bool pending_refresh_ = false;
+  bool hostComing_ = false;
   QSet<QString> nodeIds_;
   QList<PendingAsset> pending_;
   ExecutionGenerations hydrated_;

@@ -128,6 +128,8 @@ public:
   // The services of the connected server and account, or null before the
   // host opens, after a disconnect and when the open failed (D8).
   std::shared_ptr<EditorHost> host() const { return m_host; }
+  // True from openHost until the host opens or fails.
+  bool hostOpening() const { return m_hostOpen.pending(); }
   Q_INVOKABLE void loadCatalog();
   Q_INVOKABLE void openWorkflow(const QString &id);
   Q_INVOKABLE void setSnapshot(const QJsonObject &snapshot); // json-boundary: persisted workflow wire snapshot

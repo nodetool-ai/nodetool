@@ -136,6 +136,7 @@ private slots:
   void loadBeforeAnyHostNeedsTheConstructorScope() {
     server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot"})");
     StoryDocumentSource source("scripts", QUrl("https://api.example"), "u1");
+    source.expectHost(true);
     QVERIFY(source.load("s1"));
     source.setDocuments(documents_, "https://other.example\ntok\nu1", "https://other.example\nu1");
     QVERIFY(!source.busy());
@@ -145,6 +146,7 @@ private slots:
 
   void hostFailureFailsAWaitingLoad() {
     StoryDocumentSource source("scripts");
+    source.expectHost(true);
     QVERIFY(source.load("s1"));
     QVERIFY(source.busy());
     source.failWaiting("Server connection failed: refused");
@@ -152,10 +154,22 @@ private slots:
     QCOMPARE(source.error(), QString("Server connection failed: refused"));
   }
 
+  void loadOfflineFailsAtOnce() {
+    StoryDocumentSource source("scripts");
+    QVERIFY(!source.load("s1"));
+    QVERIFY(!source.busy());
+    QVERIFY(!source.error().isEmpty());
+    source.expectHost(true);
+    QVERIFY(source.load("s1"));
+    source.expectHost(false);
+    QVERIFY(!source.busy());
+  }
+
   void loadWithoutAHostRunsOnArrival() {
     server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot"})");
     StoryDocumentSource source("scripts", QUrl("https://api.example"), "u1");
     QCOMPARE(source.draftScope(), QString("https://api.example\nu1"));
+    source.expectHost(true);
     QVERIFY(source.load("s1"));
     QVERIFY(source.busy());
     source.setDocuments(documents_);

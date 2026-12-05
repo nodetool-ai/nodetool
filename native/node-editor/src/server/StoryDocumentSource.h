@@ -41,6 +41,9 @@ public:
   void setDocuments(std::shared_ptr<nodetool::documents::Documents> documents, const QString &account = {}, const QString &scope = {});
   // Fails a load that waits for a host, as when the host did not open.
   void failWaiting(const QString &message);
+  // True while a host opens: a load without a host waits for it. Otherwise
+  // it fails at once. false fails a waiting load.
+  void expectHost(bool coming);
   QVariant result() const { return result_; }
   bool busy() const { return busy_; }
   QString error() const { return error_; }
@@ -73,6 +76,7 @@ private:
   QString note_;
   // The id of a load asked for before a host arrived.
   QString pendingLoad_;
+  bool hostComing_ = false;
   // The id of the load in flight, so a replaced host can run it again.
   QString loadingId_;
   // The id of the save in flight, so a replaced host can report it as lost.

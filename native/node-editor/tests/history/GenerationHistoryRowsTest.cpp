@@ -92,6 +92,7 @@ private slots:
     GenerationHistory history(&store);
     history.setRows(rows_, "one");
     history.setWorkflow(workflow());
+    history.expectHost(true);
     history.refresh();
     QTRY_VERIFY(!history.loading());
     QVERIFY(history.error().contains("scope"));
@@ -103,6 +104,7 @@ private slots:
     GenerationHistory history(&store);
     history.setRows(rows_, "one");
     history.setWorkflow(workflow());
+    history.expectHost(true);
     history.refresh();
     QTRY_VERIFY(!history.loading());
     QVERIFY(!history.error().isEmpty());
@@ -115,6 +117,7 @@ private slots:
     GenerationHistory history(&store);
     history.setRows(rows_, "one");
     history.setWorkflow(workflow());
+    history.expectHost(true);
     history.refresh();
     QTRY_VERIFY(server_->reading());
     history.setRows(rows_, "one"); // a new host: the stale read is dropped and the list reloads
@@ -129,6 +132,7 @@ private slots:
     ExecutionGenerationStore store;
     GenerationHistory history(&store);
     history.setWorkflow(workflow());
+    history.expectHost(true);
     history.refresh();
     QVERIFY(history.error().isEmpty());
     QCOMPARE(server_->reads(), std::size_t{0});
@@ -142,6 +146,7 @@ private slots:
     ExecutionGenerationStore store;
     GenerationHistory history(&store);
     history.setWorkflow(workflow());
+    history.expectHost(true);
     history.refresh();
     history.setRows(nullptr, "one");
     history.setRows(nullptr, "one");
@@ -149,10 +154,24 @@ private slots:
     QTRY_VERIFY(history.contains("node", "image"));
   }
 
+  void refreshOfflineFailsAtOnce() {
+    ExecutionGenerationStore store;
+    GenerationHistory history(&store);
+    history.setWorkflow(workflow());
+    history.refresh();
+    QVERIFY(!history.error().isEmpty());
+    history.expectHost(true);
+    history.refresh();
+    QVERIFY(history.error().isEmpty());
+    history.expectHost(false);
+    QVERIFY(!history.error().isEmpty());
+  }
+
   void hostFailureFailsAQueuedRefresh() {
     ExecutionGenerationStore store;
     GenerationHistory history(&store);
     history.setWorkflow(workflow());
+    history.expectHost(true);
     history.refresh();
     history.failWaiting("Server connection failed: refused");
     QCOMPARE(history.error(), QString("Server connection failed: refused"));
@@ -175,6 +194,7 @@ private slots:
       return op;
     }, QUrl("http://127.0.0.1:7777"));
     history.setWorkflow(workflow());
+    history.expectHost(true);
     history.refresh();
     QTRY_VERIFY(!history.loading());
     // The refused asset is skipped without a request, and the list still loads.
@@ -204,6 +224,7 @@ private slots:
       return op;
     }, QUrl("https://api.example"));
     history.setWorkflow(workflow());
+    history.expectHost(true);
     history.refresh();
     QTRY_VERIFY(!history.loading());
     QVERIFY2(history.error().isEmpty(), qPrintable(history.error()));

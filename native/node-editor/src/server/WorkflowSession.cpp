@@ -550,6 +550,7 @@ void WorkflowSession::disconnectFromServer() {
   clearConflict();
   m_autosaveState = "saved";
   m_history.reset();
+  m_history.expectHost(false);
   m_generations.clear();
   m_runMetadata = {};
   ++m_epoch;
@@ -662,6 +663,7 @@ void WorkflowSession::openHost() {
   // server without a token. A token over remote plain http:// stays refused,
   // and the status bar shows why.
   m_hostError.clear();
+  m_history.expectHost(true);
   const auto epoch = m_epoch;
   QPointer<WorkflowSession> self(this);
   // This socket carries the session's resource_change feed: the host opens no second /ws.

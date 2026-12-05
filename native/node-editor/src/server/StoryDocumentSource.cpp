@@ -56,7 +56,12 @@ void StoryDocumentSource::setDocuments(std::shared_ptr<nodetool::documents::Docu
     (void)loadDocument(std::exchange(pendingLoad_, {}));
   }
 }
+void StoryDocumentSource::expectHost(bool coming) {
+  hostComing_ = coming;
+  if (!coming) { failWaiting(tr("Connect to a server to open this document.")); }
+}
 void StoryDocumentSource::failWaiting(const QString &message) {
+  hostComing_ = false;
   if (documents_ || pendingLoad_.isEmpty()) { return; }
   pendingLoad_.clear();
   finish(message);
@@ -124,6 +129,11 @@ bool StoryDocumentSource::saveDocument(const QJsonObject &saved, QJsonObject bod
 bool StoryDocumentSource::load(const QString &id) {
   if (id.isEmpty()) { return false; }
   if (documents_) { return loadDocument(id); }
+  if (!hostComing_) {
+    error_ = tr("Connect to a server to open this document.");
+    emit changed();
+    return false;
+  }
   pendingLoad_ = id;
   busy_ = true;
   error_.clear();
