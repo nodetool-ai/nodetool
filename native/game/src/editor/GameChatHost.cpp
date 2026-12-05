@@ -1125,8 +1125,11 @@ QVariantMap GameChatHost::serializeLayoutState() const {
 
 QVariantList GameChatHost::serializeCommands(const QString &filter, bool enabledOnly) const {
   auto *reg = controller_.commandRegistry();
+  // Agents get a substring match in table order, so results stay predictable.
+  // The palette keeps its fuzzy ranking.
   const QString prevFilter = reg->filterText();
-  reg->setFilterText(filter);
+  reg->setFilterText({});
+  const QString query = filter.trimmed();
   QVariantList out;
   const int rows = reg->rowCount();
   out.reserve(rows);
@@ -1135,6 +1138,20 @@ QVariantList GameChatHost::serializeCommands(const QString &filter, bool enabled
     const bool enabled = reg->data(idx, commands::CommandRegistry::EnabledRole).toBool();
     if (enabledOnly && !enabled) {
       continue;
+    }
+    if (!query.isEmpty()) {
+      const bool matches = std::ranges::any_of(
+          std::initializer_list<int>{commands::CommandRegistry::LabelRole,
+                                     commands::CommandRegistry::CategoryRole,
+                                     commands::CommandRegistry::CommandIdRole,
+                                     commands::CommandRegistry::ShortcutRole,
+                                     commands::CommandRegistry::ShortcutDisplayRole},
+          [&](int role) {
+            return reg->data(idx, role).toString().contains(query, Qt::CaseInsensitive);
+          });
+      if (!matches) {
+        continue;
+      }
     }
     out.append(QVariantMap{
         {QStringLiteral("commandId"),
@@ -1156,7 +1173,9 @@ QVariantList GameChatHost::serializeCommands(const QString &filter, bool enabled
         {QStringLiteral("supports2D"), !reg->data(idx, commands::CommandRegistry::WhenRole)
                                             .toStringList()
                                             .contains(QString::fromLatin1(kGameContext3D))},
-        {QStringLiteral("supports3D"), true},
+        {QStringLiteral("supports3D"), !reg->data(idx, commands::CommandRegistry::WhenNotRole)
+                                            .toStringList()
+                                            .contains(QString::fromLatin1(kGameContext3D))},
         {QStringLiteral("enabled"), enabled},
     });
   }

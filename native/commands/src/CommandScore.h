@@ -1,6 +1,6 @@
 #pragma once
 // Fuzzy command scoring matching the web command palette's cmdk command-score
-// algorithm (node_modules/cmdk/dist/command-score). Pure stateless functions;
+// algorithm (the cmdk package's command-score). Pure stateless functions;
 // safe on any thread.
 #include <QString>
 #include <QStringList>

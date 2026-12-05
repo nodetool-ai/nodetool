@@ -469,6 +469,33 @@ private slots:
     const QVariantMap cmds = call(QStringLiteral("ui_game_list_commands"));
     QVERIFY(cmds.value(QStringLiteral("ok")).toBool());
     QVERIFY(cmds.value(QStringLiteral("commands")).toList().size() >= 25);
+    // The filter is a substring match in table order, not the palette's fuzzy rank.
+    const auto commandIds = [&](const QString &filter) {
+      QStringList ids;
+      const QVariantList list = call(QStringLiteral("ui_game_list_commands"),
+                                     {{QStringLiteral("filter"), filter}})
+                                    .value(QStringLiteral("commands"))
+                                    .toList();
+      for (const QVariant &entry : list) {
+        ids << entry.toMap().value(QStringLiteral("commandId")).toString();
+      }
+      return ids;
+    };
+    QStringList expectedTools;
+    for (const QString &id : commandIds(QString())) {
+      if (id.contains(QStringLiteral("tool."))) {
+        expectedTools << id;
+      }
+    }
+    QVERIFY(expectedTools.size() >= 2);
+    const QStringList toolIds = commandIds(QStringLiteral("tool."));
+    QVERIFY(toolIds.size() >= expectedTools.size());
+    const QStringList allIds = commandIds(QString());
+    for (qsizetype i = 1; i < toolIds.size(); ++i) {
+      const QStringList &all = allIds;
+      QVERIFY(all.indexOf(toolIds[i - 1]) < all.indexOf(toolIds[i]));
+    }
+    QVERIFY(commandIds(QStringLiteral("trtt")).isEmpty());
     QVERIFY(call(QStringLiteral("ui_game_run_command"),
                  {{QStringLiteral("command_id"), QStringLiteral("tool.rotate")}})
                 .value(QStringLiteral("ok"))
