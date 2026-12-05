@@ -26,8 +26,8 @@
  * `sharedDirs` count as part of it for
  * selection too: the timeline build compiles native/audio-io, native/ui_primitives,
  * native/chat, native/model-picker, native/storyboard and native/files and
- * runs their tests, and the node editor build compiles native/files and
- * native/workers. A
+ * runs their tests, and the node editor build compiles native/files,
+ * native/workers and native/code-editor. A
  * directory with `partOf` is never a project of its own, even when it declares
  * tests: it is built only inside the named project, which lists it in
  * `sharedDirs` (native/timeline-player inside the timeline build).
@@ -181,8 +181,9 @@ export const PROJECTS = {
       }
     ],
     bundleInputs: GUEST_INPUTS,
-    // The editor compiles native/files and native/workers through add_subdirectory and runs their tests.
-    sharedDirs: ["native/files", "native/workers"]
+    // The editor compiles native/files, native/workers and native/code-editor
+    // through add_subdirectory, and runs the tests of the first two.
+    sharedDirs: ["native/files", "native/workers", "native/code-editor"]
   },
   // The mixer's filters link native/kernels (native/timeline/CMakeLists.txt).
   // The timeline build compiles the shared directories through
