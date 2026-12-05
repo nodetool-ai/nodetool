@@ -50,6 +50,11 @@ std::string trimmedBase(const std::string &base) {
 
 } // namespace
 
+namespace {
+// Local mode has no server, so every server call is unsupported (A7e).
+Error localMode() { return Error{Errc::Unsupported, "Connect to a server to use this", "local"}; }
+} // namespace
+
 EditorRpc::EditorRpc(std::shared_ptr<nodetool::session::ServerSession> session)
     : m_session(std::move(session)), m_lane(std::make_shared<nodetool::Lane>(2)) {}
 
@@ -68,6 +73,7 @@ nodetool::Op<QJsonValue> EditorRpc::mutate(const QString &procedure, const QJson
 }
 
 nodetool::Op<QJsonValue> EditorRpc::trpc(const QString &procedure, const QJsonValue &input, bool mutation) {
+    if (!m_session) { return failed<QJsonValue>(localMode()); }
     if (!input.isNull() && !input.isUndefined() && !input.isObject()) {
         return failed<QJsonValue>(Error{Errc::Invalid, "tRPC input must be an object", procedure.toStdString()});
     }
@@ -104,6 +110,7 @@ nodetool::Op<QByteArray> EditorRpc::fetchExternalWith(const QUrl &parsed, qsizet
                                                       std::shared_ptr<const nodetool::net::EgressPolicy> egress) {
     // Without a policy the request would fall back to the session's, which may allow loopback.
     if (!egress) { return failed<QByteArray>(Error{Errc::Invalid, "external fetch needs an egress policy", {}}); }
+    if (!m_session) { return failed<QByteArray>(localMode()); }
     auto client = m_session->client();
     if (!client) { return failed<QByteArray>(Error{Errc::Cancelled, "session closed", {}}); }
     nodetool::net::Request request;
@@ -221,6 +228,7 @@ void dispatch(const std::shared_ptr<nodetool::session::ServerSession> &session, 
 
 nodetool::Op<QByteArray> EditorRpc::send(QByteArray method, QString path, QByteArray body, QByteArray contentType,
                                          QString filePath, QJsonObject json) {
+    if (!m_session) { return failed<QByteArray>(localMode()); }
     if (method != "GET" && method != "POST") {
         return failed<QByteArray>(Error{Errc::Unsupported, "EditorRpc sends GET or POST", method.toStdString()});
     }

@@ -2,18 +2,37 @@
 
 #include <nodetool/runs/server.h>
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QFileInfo>
 #include <QStandardPaths>
 
 #include <utility>
 
 namespace nodetool::node_editor {
+namespace {
+std::filesystem::path fsPath(const QString &path) {
+    const QByteArray utf8 = path.toUtf8();
+    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t *>(utf8.constData()),
+                                               static_cast<std::size_t>(utf8.size())));
+}
+// Whether `dir` holds the documents and reads module bundles.
+bool hasModules(const QString &dir) {
+    if (dir.isEmpty()) { return false; }
+    const QDir folder(dir);
+    for (const char *name : {"documents.bin", "documents.manifest.json", "reads.bin", "reads.manifest.json"}) {
+        if (!QFileInfo::exists(folder.filePath(QLatin1String(name)))) { return false; }
+    }
+    return true;
+}
+} // namespace
 
 EditorHost::EditorHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app,
                        std::shared_ptr<std::atomic<bool>> revoked, QUrl baseUrl, QString token, QString userId,
-                       std::shared_ptr<nodetool::runs::Runs> runs)
+                       std::shared_ptr<nodetool::runs::Runs> runs, QString writerLockError)
     : m_app(std::move(app)), m_rpc(std::make_unique<EditorRpc>(m_app->session())), m_revoked(std::move(revoked)),
-      m_baseUrl(std::move(baseUrl)), m_token(std::move(token)), m_userId(std::move(userId)), m_runs(std::move(runs)) {}
+      m_baseUrl(std::move(baseUrl)), m_token(std::move(token)), m_userId(std::move(userId)), m_runs(std::move(runs)),
+      m_writerLockError(std::move(writerLockError)) {}
 
 EditorHost::~EditorHost() { (void)shutdown(); }
 
@@ -65,9 +84,78 @@ nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::open(RemoteOptions opt
         }
         runs = std::move(server).value();
     }
-    auto owned = std::make_unique<EditorHost>(PrivateTag{}, std::move(opened).value(), std::move(revoked),
+    return share(std::make_unique<EditorHost>(PrivateTag{}, std::move(opened).value(), std::move(revoked),
                                               std::move(options.baseUrl), std::move(options.token),
-                                              std::move(options.userId), std::move(runs));
+                                              std::move(options.userId), std::move(runs)));
+}
+
+nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::openLocal(LocalOptions options) {
+    const QString dataDir = !options.dataDir.isEmpty()
+        ? options.dataDir
+        : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    if (!QDir().mkpath(dataDir)) {
+        return nodetool::Error{nodetool::Errc::Invalid, "cannot create the data folder", dataDir.toStdString()};
+    }
+    const QString moduleDir = !options.moduleDir.isEmpty()
+        ? options.moduleDir
+        : (QCoreApplication::instance() ? QCoreApplication::applicationDirPath() : QString());
+    if (!hasModules(moduleDir)) {
+        return nodetool::Error{nodetool::Errc::NotFound, "the documents and reads module bundles are missing",
+                               moduleDir.toStdString()};
+    }
+    const auto local = [&](bool readOnly) {
+        nodetool::app::LocalOptions appOptions;
+        appOptions.dataDir = fsPath(dataDir);
+        appOptions.userId = options.userId.toStdString();
+        appOptions.appName = "nodetool-node-editor";
+        appOptions.mediaRoots = options.mediaRoots;
+        appOptions.secretItems = options.secretItems;
+        appOptions.readOnly = readOnly;
+        appOptions.writeModuleDir = fsPath(moduleDir);
+        appOptions.readModuleDir = fsPath(moduleDir);
+        return appOptions;
+    };
+    // A first start has no database. The migration takes writer.lock, so it
+    // also fails with Errc::Busy while another app holds the writer role.
+    if (!QFileInfo::exists(QDir(dataDir).filePath(QStringLiteral("nodetool.sqlite3")))) {
+        nodetool::datastore::DatastoreOptions migration;
+        migration.dataDir = fsPath(dataDir);
+        migration.appName = "nodetool-node-editor";
+        migration.writeModuleDir = fsPath(moduleDir);
+        migration.projectFolders = {fsPath(dataDir)};
+        if (auto migrated = nodetool::datastore::Datastore::migrateDatabase(migration); !migrated) {
+            return migrated.error();
+        }
+    }
+    auto opened = nodetool::app::AppHost::openLocal(local(false));
+    QString lockError;
+    if (!opened && opened.error().code == nodetool::Errc::Busy) {
+        // The lock holder keeps the single writer role (architecture review T18).
+        lockError = nodetool::app::formatWriterLockError(opened.error(), fsPath(dataDir));
+        opened = nodetool::app::AppHost::openLocal(local(true));
+    }
+    if (!opened) {
+        return opened.error();
+    }
+    return share(std::make_unique<EditorHost>(PrivateTag{}, std::move(opened).value(),
+                                              std::make_shared<std::atomic<bool>>(false), QUrl(), QString(),
+                                              std::move(options.userId), nullptr, std::move(lockError)));
+}
+
+nodetool::Op<std::shared_ptr<EditorHost>> EditorHost::openLocalAsync(LocalOptions options) {
+    nodetool::Completion<std::shared_ptr<EditorHost>> completion;
+    auto op = completion.operation();
+    nodetool::app::detail::runOffUiThread([completion, options = std::move(options)]() mutable {
+        if (completion.stopToken().stop_requested()) {
+            completion.complete(nodetool::Error{nodetool::Errc::Cancelled, "cancelled", {}});
+            return;
+        }
+        completion.complete(openLocal(std::move(options)));
+    });
+    return op;
+}
+
+std::shared_ptr<EditorHost> EditorHost::share(std::unique_ptr<EditorHost> owned) {
     return std::shared_ptr<EditorHost>(owned.release(), [](EditorHost *raw) {
         std::unique_ptr<EditorHost> host(raw);
         nodetool::app::detail::runOffUiThread([host = std::shared_ptr<EditorHost>(std::move(host))]() mutable {

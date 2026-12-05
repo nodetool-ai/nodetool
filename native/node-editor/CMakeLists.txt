@@ -195,6 +195,11 @@ add_library(node_editor_host STATIC
  src/host/HostCall.cpp src/host/HostCall.h)
 target_include_directories(node_editor_host PUBLIC src)
 target_link_libraries(node_editor_host PUBLIC nodetool_runs_server nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core)
+# The documents and reads module bundles that local mode (A7) opens.
+get_target_property(_editor_documents_module_dir nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
+get_target_property(_editor_rows_module_dir nodetool_rows_local NODETOOL_ROWS_MODULE_DIR)
+set(_editor_module_files "${_editor_documents_module_dir}/documents.bin" "${_editor_documents_module_dir}/documents.manifest.json"
+    "${_editor_rows_module_dir}/reads.bin" "${_editor_rows_module_dir}/reads.manifest.json")
 # RunController: routes runs to the native/runs local and server backends.
 add_library(node_editor_run STATIC src/run/RunController.cpp src/run/RunController.h src/media/LocalMediaStore.h
  src/server/ActivityReads.cpp src/server/ActivityReads.h src/server/CatalogSource.cpp src/server/CatalogSource.h)
@@ -206,6 +211,20 @@ if(BUILD_TESTING)
  target_link_libraries(node_editor_rpc_tests PRIVATE node_editor_host Qt6::Network Qt6::WebSockets Qt6::Test)
  add_test(NAME node_editor_rpc COMMAND node_editor_rpc_tests)
  set_tests_properties(node_editor_rpc PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+ # EditorHost in local mode on a temporary data folder (A7).
+ set(_editor_test_module_dir "${CMAKE_CURRENT_BINARY_DIR}/editor-host-modules")
+ add_custom_command(OUTPUT "${_editor_test_module_dir}/documents.bin" "${_editor_test_module_dir}/reads.bin"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${_editor_test_module_dir}"
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_editor_module_files} "${_editor_test_module_dir}"
+  DEPENDS documents_write_module_bundle rows_read_module_bundle
+          "${_editor_documents_module_dir}/documents.bin" "${_editor_rows_module_dir}/reads.bin")
+ add_custom_target(node_editor_host_test_modules DEPENDS "${_editor_test_module_dir}/documents.bin" "${_editor_test_module_dir}/reads.bin")
+ qt_add_executable(node_editor_host_local_tests tests/host/EditorHostLocalTest.cpp)
+ target_link_libraries(node_editor_host_local_tests PRIVATE node_editor_host gr_sqlite Qt6::Test)
+ target_compile_definitions(node_editor_host_local_tests PRIVATE NODETOOL_EDITOR_MODULE_DIR="${_editor_test_module_dir}")
+ add_dependencies(node_editor_host_local_tests node_editor_host_test_modules)
+ add_test(NAME node_editor_host_local COMMAND node_editor_host_local_tests)
+ set_tests_properties(node_editor_host_local PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
  qt_add_executable(node_editor_child_source_loader_tests tests/host/ChildSourceLoaderTest.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h)
  target_link_libraries(node_editor_child_source_loader_tests PRIVATE node_editor_host nodetool_documents_fake Qt6::Test)
  add_test(NAME node_editor_child_source_loader COMMAND node_editor_child_source_loader_tests)
@@ -295,6 +314,19 @@ nodetool_stage_graph_runner_runtime(nodetool-node-editor)
 target_link_libraries(nodetool-node-editor PRIVATE node_editor_core)
 nodetool_use_ui_primitives(nodetool-node-editor)
 include(cmake/WindowsRuntime.cmake)
+# Local mode reads the module bundles beside the executable. Building them
+# needs node and the built packages (npm run build:packages).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../packages/document-services/dist")
+    set(_editor_stage_modules_default ON)
+else()
+    set(_editor_stage_modules_default OFF)
+endif()
+option(NODETOOL_NODE_EDITOR_STAGE_MODULES "Stage the local-mode module bundles beside nodetool-node-editor" ${_editor_stage_modules_default})
+if(NODETOOL_NODE_EDITOR_STAGE_MODULES)
+    add_dependencies(nodetool-node-editor documents_write_module_bundle rows_read_module_bundle)
+    add_custom_command(TARGET nodetool-node-editor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${_editor_module_files} "$<TARGET_FILE_DIR:nodetool-node-editor>")
+endif()
 target_link_libraries(node_editor_core PUBLIC node_editor_interfaces node_editor_qml node_editor_qmlplugin)
 qt_add_resources(node_editor_core editor_assets PREFIX /editor/resources BASE resources FILES resources/nodetool_48px.png)
 # The workflows the Examples menu opens. Each one runs in process on the local runner.

@@ -53,6 +53,10 @@ struct LocalOptions {
     std::string instanceId;
     // Names the app in writer.lock. Empty falls back to "nodetool".
     std::string appName;
+    // Opens without writer.lock and without the write module, on a read-only
+    // SQLite handle (DatastoreOptions::readOnly). Use it after openLocal
+    // failed with Errc::Busy: the lock holder keeps the single writer role.
+    bool readOnly = false;
     std::function<nodetool::Result<nodetool::media::local::ResolvedFile>(
         const nodetool::MediaRef&, nodetool::MediaUse, std::stop_token)>
         resolveAsset;

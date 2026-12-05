@@ -15,7 +15,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <memory>
+#include <vector>
 
 namespace nodetool::node_editor {
 
@@ -45,11 +47,34 @@ public:
         QString cacheRoot;
     };
 
+    // Local mode (A7): the shared AppHost on a data folder, with no server.
+    struct LocalOptions {
+        // Holds nodetool.sqlite3 and writer.lock. Empty uses the
+        // application's QStandardPaths::AppLocalDataLocation.
+        QString dataDir;
+        // Holds documents.bin, reads.bin and their manifests. Empty finds them
+        // beside the executable, as the build stages them.
+        QString moduleDir;
+        QString userId = QStringLiteral("1");
+        // Folders local media may come from, besides the data folder.
+        std::vector<std::filesystem::path> mediaRoots;
+        // The secret store. Null reads the OS keychain lazily, on the secrets
+        // worker. Tests pass nodetool::secrets::memoryItems().
+        std::shared_ptr<nodetool::SecretItems> secretItems;
+    };
+
     // Opens the remote services. It does no network I/O, but it starts worker
     // lanes, so call it off the UI thread (openAsync).
     static nodetool::Result<std::shared_ptr<EditorHost>> open(RemoteOptions options);
     // Runs open() on a helper thread. Deliver the result with Op::then.
     static nodetool::Op<std::shared_ptr<EditorHost>> openAsync(RemoteOptions options);
+    // Opens the local services. It creates and migrates the database when the
+    // data folder has none. When another app holds writer.lock, it opens
+    // read-only and writerLockError() holds formatWriterLockError's message.
+    // It blocks on SQLite and starts lanes, so call it off the UI thread
+    // (openLocalAsync). EditorRpc then fails every call with Errc::Unsupported.
+    static nodetool::Result<std::shared_ptr<EditorHost>> openLocal(LocalOptions options);
+    static nodetool::Op<std::shared_ptr<EditorHost>> openLocalAsync(LocalOptions options);
 
     ~EditorHost();
     EditorHost(const EditorHost &) = delete;
@@ -69,6 +94,12 @@ public:
     // RemoteOptions::runSocket. Shut down before the session.
     std::shared_ptr<nodetool::runs::Runs> runs() const noexcept { return m_runs; }
 
+    bool isLocal() const noexcept { return m_app->isLocal(); }
+    // Local mode only: another app holds the writer role, so saves fail.
+    bool readOnly() const noexcept { return !m_writerLockError.isEmpty(); }
+    // formatWriterLockError's message when the open fell back to read-only.
+    const QString &writerLockError() const noexcept { return m_writerLockError; }
+
     const QUrl &baseUrl() const noexcept { return m_baseUrl; }
     const QString &token() const noexcept { return m_token; }
     const QString &userId() const noexcept { return m_userId; }
@@ -87,10 +118,13 @@ public:
 
 private:
     struct PrivateTag {};
+    // Shares `owned` with a deleter that shuts it down off the UI thread.
+    static std::shared_ptr<EditorHost> share(std::unique_ptr<EditorHost> owned);
 
 public:
     EditorHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app, std::shared_ptr<std::atomic<bool>> revoked,
-               QUrl baseUrl, QString token, QString userId, std::shared_ptr<nodetool::runs::Runs> runs);
+               QUrl baseUrl, QString token, QString userId, std::shared_ptr<nodetool::runs::Runs> runs,
+               QString writerLockError = {});
 
 private:
     // Never null. Owned here; shared only with callers of the accessors.
@@ -105,6 +139,7 @@ private:
     // Owned here; shared with the RunController of the session that opened
     // this host. Shut down first, on the host's shutdown thread.
     const std::shared_ptr<nodetool::runs::Runs> m_runs;
+    const QString m_writerLockError;
 };
 
 } // namespace nodetool::node_editor

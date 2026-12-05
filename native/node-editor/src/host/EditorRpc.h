@@ -39,6 +39,7 @@ public:
     // Largest buffered REST reply, as the Qt client capped it.
     static constexpr std::size_t kMaxResponseBytes = std::size_t{32} << 20U;
 
+    // A null session is local mode: every call fails with Errc::Unsupported.
     explicit EditorRpc(std::shared_ptr<nodetool::session::ServerSession> session);
     ~EditorRpc();
     EditorRpc(const EditorRpc &) = delete;

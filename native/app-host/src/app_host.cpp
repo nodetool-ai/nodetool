@@ -568,6 +568,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
     }
     dsOpts.instanceId = options.instanceId;
     dsOpts.appName = options.appName.empty() ? std::string("nodetool") : options.appName;
+    dsOpts.readOnly = options.readOnly;
 
     auto openedStore = nodetool::datastore::Datastore::open(std::move(dsOpts));
     if (!openedStore) {
@@ -586,7 +587,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
 
     // If neither write nor read guest modules were configured, Datastore released its
     // transient startup lock; hold writer.lock directly for single-app exclusion.
-    if (!host->m_datastore->holdsWriterLock()) {
+    if (!options.readOnly && !host->m_datastore->holdsWriterLock()) {
         auto fallbackLock = nodetool::datastore::WriterLock::acquire(
             host->m_dataDir, std::string(host->m_datastore->instanceId()),
             options.appName.empty() ? std::string("nodetool") : options.appName);

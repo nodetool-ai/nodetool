@@ -441,25 +441,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   // Classes moved in A2 read only through the host. It opens after the
   // connect, and each runs the load it was asked for while it had none.
   connect(&session_, &node_editor::WorkflowSession::hostChanged, this, [this](const std::shared_ptr<node_editor::EditorHost> &host) {
-    previewAssets_.setHost(host);
-    assetPicker_.setHost(host);
-    documentPicker_.setHost(host);
-    node_editor::setProjectFolderHost(projectFolder_, host);
-    node_editor::setLibraryHost(library_, host);
-    browser_.setHost(host);
-    resourcePicker_.setHost(host);
-    childSources_.setHost(host);
-    mediaResolver_.setHost(host);
-    setup_.setHost(host);
-    node_editor::bindProjectFiles(projectFiles_, host);
-    node_editor::bindRunTrace(runTrace_, host);
-    // A trace panel opened before the host arrived loads now.
-    if (host && traceVisible()) { runTrace_.refresh(); }
-    if (host) { modelPicker_.setTransport(node_editor::trpcCall(host), host->session()->client()); }
-    host_ = host;
-    exampleGallery_.setHost(host);
-    if (examplesVisible()) { exampleGallery_.refresh(); }
-    syncPackSetup();
+    // A server host replaces local mode.
+    if (host) { localHost_.reset(); localDetail_.clear(); }
+    bindHost(host);
   });
   // Without a host the waiting loads would never finish, so they fail with the reason.
   connect(&session_, &node_editor::WorkflowSession::hostFailed, this, [this](const QString &message) {
@@ -1821,6 +1805,51 @@ void EditorWindow::syncRuntimePreviews() {
     }
   }
 }
+// Classes moved in A2 read only through the host. It opens after the
+// connect, or in local mode (openLocal), and each runs the load it was asked
+// for while it had none.
+void EditorWindow::bindHost(const std::shared_ptr<node_editor::EditorHost> &host) {
+  previewAssets_.setHost(host);
+  assetPicker_.setHost(host);
+  documentPicker_.setHost(host);
+  node_editor::setProjectFolderHost(projectFolder_, host);
+  node_editor::setLibraryHost(library_, host);
+  browser_.setHost(host);
+  resourcePicker_.setHost(host);
+  childSources_.setHost(host);
+  mediaResolver_.setHost(host);
+  // Pack setup has no local backend, so it keeps its "Connect to a server" state (A7e).
+  setup_.setHost(host && host->isLocal() ? nullptr : host);
+  node_editor::bindProjectFiles(projectFiles_, host);
+  node_editor::bindRunTrace(runTrace_, host);
+  // A trace panel opened before the host arrived loads now.
+  if (host && traceVisible()) { runTrace_.refresh(); }
+  if (host && host->session()) { modelPicker_.setTransport(node_editor::trpcCall(host), host->session()->client()); }
+  host_ = host;
+  exampleGallery_.setHost(host);
+  if (examplesVisible()) { exampleGallery_.refresh(); }
+  syncPackSetup();
+}
+void EditorWindow::openLocal(node_editor::EditorHost::LocalOptions options) {
+  if (!tabOwner_) { activeEditor_->openLocal(std::move(options)); return; }
+  localDetail_ = tr("Opening the local data folder");
+  syncChrome();
+  localOpen_ = node_editor::EditorHost::openLocalAsync(std::move(options))
+      .then(localReceiver_, [this](nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
+        if (!opened) {
+          localDetail_ = tr("Local data folder did not open: %1").arg(QString::fromStdString(opened.error().message));
+          syncChrome();
+          return;
+        }
+        const auto host = std::move(opened).value();
+        // A writer-lock failure opens read-only and names the other app (A7c).
+        localDetail_ = host->readOnly() ? host->writerLockError() : tr("Local data folder");
+        localHost_ = host;
+        bindHost(host);
+        syncChrome();
+        emit localHostOpened(host);
+      });
+}
 bool EditorWindow::browserVisible() const {
   if (!tabOwner_) { return activeEditor_->browserVisible(); } return browserDock_ && !browserDock_->isHidden(); }
 bool EditorWindow::filesVisible() const {
@@ -2812,6 +2841,7 @@ QString EditorWindow::connectionStatus() const {
 }
 QString EditorWindow::connectionDetail() const {
     if (!tabOwner_) { return activeEditor_->connectionDetail(); }
+    if (!localDetail_.isEmpty() && session_.serverUrl().isEmpty()) { return localDetail_; }
     return session_.connectionDetail();
 }
 int EditorWindow::nodeCount() const {

@@ -138,6 +138,10 @@ struct DatastoreOptions {
     std::string instanceId;
     // Application name recorded in `<dbDir>/writer.lock` for contention errors.
     std::string appName = "nodetool";
+    // Opens the read lane only, on a read-only SQLite handle, without
+    // `writer.lock`. Another app may hold the writer role meanwhile. Writes fail
+    // with Errc::NotGranted. Use it after `open` failed with Errc::Busy.
+    bool readOnly = false;
 };
 
 // Shared local SQLite datastore foundation owned by an app and shared across domain

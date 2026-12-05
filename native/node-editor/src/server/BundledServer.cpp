@@ -32,9 +32,9 @@ int freePort() {
     return probe.serverPort();
 }
 
-bool healthy(QNetworkAccessManager& network, const QUrl& url) {
+bool healthy(QNetworkAccessManager& network, const QUrl& url, int timeoutMs = 2000) {
     QNetworkRequest request(url.resolved(QUrl(QStringLiteral("/health"))));
-    request.setTransferTimeout(2000);
+    request.setTransferTimeout(timeoutMs);
     QNetworkReply* reply = network.get(request);
     QEventLoop wait;
     QObject::connect(reply, &QNetworkReply::finished, &wait, &QEventLoop::quit);
@@ -57,6 +57,11 @@ void stopOnQuit(QProcess* server) {
 }
 
 }  // namespace
+
+bool serverAnswers(const QUrl& url, int timeoutMs) {
+    QNetworkAccessManager network;
+    return healthy(network, url, timeoutMs);
+}
 
 QUrl startBundledServer(QString* error) {
     if (!qEnvironmentVariableIsEmpty("NODETOOL_SERVER_URL")) return {};

@@ -284,7 +284,9 @@ server URL (default `http://localhost:7777`) and an optional access token withou
 restarting. Tokens stay in memory and are never saved in preferences. Remote
 authentication requires HTTPS. Connection errors appear in the status bar.
 An interactive start connects to `http://localhost:7777` with `NODETOOL_TOKEN`
-unless `--server` names another server or `--offline` is given. Screenshot, dump,
+when that server answers `/health`, unless `--server` names another server or
+`--offline` is given. With no live server it opens local mode (below).
+`--offline` keeps its meaning: no storage at all. Screenshot, dump,
 save, and replay runs skip this default. Restored tabs that show a server workflow
 still reconnect to their own server.
 Use More → Reconnect to retry the current server, or Connect to change it.
@@ -320,6 +322,27 @@ hosts whatever the session's policy. The host opens for `https://`, for
 loopback `http://`, and for a remote `http://` server without a token. A token
 over remote plain `http://` is refused, and the status bar detail names the
 reason.
+
+Local mode (A7 of the
+[migration plan](../../docs/plans/native-apps/node-editor-migration.md)):
+`EditorHost::openLocal` opens `AppHost` on the data folder
+(`QStandardPaths::AppLocalDataLocation`). It creates and migrates
+`nodetool.sqlite3` on a first start. The `documents` and `reads` module
+bundles come from beside the executable, where the build stages them
+(`NODETOOL_NODE_EDITOR_STAGE_MODULES`, on when `packages/document-services/dist`
+exists). The editor holds `writer.lock`. When another app holds it, the host
+opens read-only (`DatastoreOptions::readOnly`) and the status bar shows
+`formatWriterLockError`. A live local server keeps the writer role, because
+the start picks remote mode whenever one answers. `EditorRpc` fails every call
+with `Errc::Unsupported` in local mode, so pack setup, workers, ComfyUI, the
+cloud account and generations keep their "Connect to a server" state.
+`EditorWindow::openLocal` owns the local host and binds the host panels
+(`bindHost`). It emits `localHostOpened`, which `WorkflowSession` must take
+as its host for workflow open and save. The local `documents` module has no
+`create` procedure yet, and a read-only host loads documents through
+`Rows::loadDocument`, because `Documents::load` runs on the write module.
+`node_editor_host_local` covers open, list, save, reload and the read-only
+second instance on a temporary folder with `secrets::memoryItems()`.
 
 Runs go through [native/runs](../runs/README.md). `EditorHost` opens the
 server backend on its `ServerSession` (`RemoteOptions::runSocket`), so the run

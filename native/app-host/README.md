@@ -5,7 +5,9 @@ uses. It has two modes:
 
 - **Local.** One `Datastore` on a data folder holds `writer.lock`. The local
   backends of `Documents`, `Rows`, `MediaStore`, `Settings` and `Secrets` use
-  it. No Node.js server is necessary.
+  it. No Node.js server is necessary. `LocalOptions::readOnly` opens without
+  `writer.lock` and without the write module, on a read-only SQLite handle,
+  for an app that found the lock held (`Errc::Busy`).
 - **Remote.** One `ServerSession` serves the server backends of the same
   services. A caller can lend its own session with
   `RemoteOptions::session`. `RemoteOptions::extraHeaders` goes to the
