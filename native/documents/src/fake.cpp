@@ -55,7 +55,10 @@ struct DocumentServer::State {
     unsigned saving = 0;
     std::vector<ThreadRole> roles;
 
-    static std::string name(unsigned revision) { return "r" + std::to_string(revision); }
+    // A native game revision is its integer document revision (R3). Other kinds use r<n>.
+    static std::string name(DocumentKind kind, unsigned revision) {
+        return kind == DocumentKind::NativeGame ? std::to_string(revision) : "r" + std::to_string(revision);
+    }
 
     static std::string text(const Bytes& bytes) {
         const auto view = bytes.view();
@@ -89,13 +92,13 @@ struct DocumentServer::State {
         }
         if (found == rows.end()) return Error{Errc::NotFound, "document is gone", request.id};
         auto& existing = found->second;
-        if (request.base.updatedAt != name(existing.revision)) {
-            return Error{Errc::Conflict, "document changed", name(existing.revision)};
+        if (request.base.updatedAt != name(request.kind, existing.revision)) {
+            return Error{Errc::Conflict, "document changed", name(request.kind, existing.revision)};
         }
         existing.body = text(request.body);
         ++existing.revision;
         ++existing.writes;
-        SaveResult result{{name(existing.revision), 0}, existing.projectId, false};
+        SaveResult result{{name(request.kind, existing.revision), 0}, existing.projectId, false};
         mutations.insert_or_assign(key, result);
         if (auto code = std::exchange(lose, std::nullopt)) return Error{*code, "scripted lost reply", {}, true};
         return result;
@@ -180,7 +183,7 @@ std::string DocumentServer::body(DocumentKind kind, const std::string& id) const
 
 std::string DocumentServer::revision(DocumentKind kind, const std::string& id) const {
     std::lock_guard lock(m_state->mutex);
-    return State::name(m_state->row(kind, id).revision);
+    return State::name(kind, m_state->row(kind, id).revision);
 }
 
 std::vector<ThreadRole> DocumentServer::saveRoles() const {
@@ -213,7 +216,7 @@ public:
                 std::lock_guard lock(rows->mutex);
                 auto found = rows->rows.find({kind, id});
                 if (found == rows->rows.end()) return Error{Errc::NotFound, "document not found", id};
-                return DocumentEnvelope{kind, id, {DocumentServer::State::name(found->second.revision), 0},
+                return DocumentEnvelope{kind, id, {DocumentServer::State::name(kind, found->second.revision), 0},
                                         DocumentServer::State::bytes(found->second.body)};
             });
     }
@@ -232,7 +235,7 @@ public:
                 const auto id = "doc" + std::to_string(rows->rows.size() + 1);
                 rows->rows.insert_or_assign(
                     {kind, id}, DocumentServer::State::Row{DocumentServer::State::text(input), std::move(projectId), 0, 0});
-                return DocumentEnvelope{kind, id, {"r0", 0}, input};
+                return DocumentEnvelope{kind, id, {DocumentServer::State::name(kind, 0), 0}, input};
             });
     }
 

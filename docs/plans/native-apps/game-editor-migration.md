@@ -94,8 +94,8 @@ Ownership and threads:
 | Code | Gap | Work | Step |
 |---|---|---|---|
 | G1 | No shared host composition (F11) | `native/app-host`, as node A1a describes | A3 |
-| G2 | No game document kind (F7) | Add `DocumentKind::NativeGame` to the interface, the fake, the server backend and the local backend. The server backend maps `load`, `create` and `save` to the `nativeGames` procedures. The `documents` service module gets the `nativeGames` slice of S10 | A3 |
-| G3 | `nativeGames.save` has no mutation id (F6). A lost acknowledgement turns a retry into a conflict | The S10 slice routes the save through `documents.save`, which replays a known mutation id | A3 |
+| G2 | No game document kind (F7) | Add `DocumentKind::NativeGame` to the interface, the fake, the server backend and the local backend. The server backend maps `load`, `create` and `save` to the `nativeGames` procedures. The `documents` service module gets the `nativeGames` slice of S10. R3 decision: `Revision::updatedAt` is the integer document revision as a decimal string, which the `games` row already stores in `current_revision`, and `schemaVersion` is 0. All three backends and `document_mutations` use it. The server backend sends `expectedRevision` from the base and reads the revision from the answered document. The candidate carries the revision it writes. `remove` is `Unsupported`, because `nativeGames` has no delete | A3 |
+| G3 | `nativeGames.save` has no mutation id (F6). A lost acknowledgement turns a retry into a conflict | The S10 slice routes the save through `documents.save`, which replays a known mutation id. Done: `documents.save` takes the kind `nativegame` and records its mutations in `document_mutations`. The router keeps its inputs and outputs (R2) and derives the mutation id from the game id, the base revision and the document, so a retry of the same payload replays. The local backend passes the Host's own mutation id | A3 |
 | G4 | No `MediaRef` form is proven for game assets under `games/<id>/assets/` | Verify whether `MediaRef::Kind::File` with a project grant resolves them. If not, add the resolution to the local and remote stores. Done: the local store resolves the absolute path under the project folder as it was. The remote store resolves `workspace://<workspaceId>/games/<id>/assets/<sha256>` through `GET /api/workspaces/<id>/download/<path>`, with the digest as the revision and `MediaGrants::projectId` as the grant | A3 |
 | G5 | No sanitizer CI for the editor (F10) | Add ASan+UBSan and TSan jobs for `game-editor-tests`, `game-chat-host-tests` and the new store tests | A0 |
 
@@ -286,12 +286,18 @@ definition of done applies only if a step touches `game_document`.
   without an extension, in the game's workspace. The manifest entry's `path`
   is `assets/<sha256>`, relative to `games/<id>`. The web-engine routes of
   `games.ts` add an extension. G4 covers both forms.
-- Whether the server emits a change event when `nativeGames.save` succeeds.
-  A4c needs one.
+- Answered: the server emits a change event when `nativeGames.save`
+  succeeds. It is a `game` resource change with the row's `updated_at`
+  timestamp, not the integer revision. The server backend's `watch` for
+  `NativeGame` therefore leaves the event revision empty, and A4c loads the
+  game to read the revision.
 - How the `nodetool game` CLI and the harness stage a game for the editor, and
   which of their flags the mode selection of A4g affects.
-- Whether the local `documents` module can store a kind whose body lives in
-  workspace files and not in a table column.
+- Answered: the local `documents` module can store a kind whose body lives in
+  workspace files. Its write guest has the `folders` need. It resolves the
+  game's workspace row to a granted folder, writes the source there and moves
+  the `games` row pointer in the transaction. A game whose workspace is not in
+  a granted folder cannot load or save.
 - Whether `ChatSession` accepts a `ServerSession` authorizer today, or only a
   URL and a token (A5a).
 - The editor's behavior under TSan.

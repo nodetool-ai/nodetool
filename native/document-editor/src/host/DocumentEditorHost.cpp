@@ -177,6 +177,8 @@ QString versionRouterFor(DocumentKind kind) {
         return QStringLiteral("image_document");
     case DocumentKind::Timeline:
         return QStringLiteral("timeline");
+    case DocumentKind::NativeGame:
+        break; // The document editor does not open games.
     }
     return QStringLiteral("script");
 }
@@ -1113,6 +1115,8 @@ nodetool::rows::Kind DocumentEditorHost::rowKindFor(DocumentKind kind) noexcept 
         return nodetool::rows::Kind::ImageDocument;
     case DocumentKind::Timeline:
         return nodetool::rows::Kind::Timeline;
+    case DocumentKind::NativeGame:
+        break; // Rows has no game kind.
     }
     return nodetool::rows::Kind::Script;
 }

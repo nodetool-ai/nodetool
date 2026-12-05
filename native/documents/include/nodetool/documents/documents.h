@@ -16,8 +16,10 @@
 namespace nodetool::documents {
 
 // Immutable values, safe to hand to another thread.
-enum class DocumentKind : std::uint8_t { Workflow, Script, Storyboard, ImageDocument, Timeline };
+enum class DocumentKind : std::uint8_t { Workflow, Script, Storyboard, ImageDocument, Timeline, NativeGame };
 
+// For NativeGame, updatedAt is the integer document revision as a decimal string
+// ("0", "1", ...) and schemaVersion is 0. Every backend uses this mapping.
 struct Revision {
     std::string updatedAt;
     int schemaVersion = 0;

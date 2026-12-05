@@ -235,6 +235,22 @@ struct Answer {
 };
 
 Answer route(std::string_view method, std::string_view path, const Json& input) {
+    // nativeGames answers the document itself. Its integer revision is the Documents revision.
+    if (method == "GET" && path == "/trpc/nativeGames.get") {
+        return {200, R"({"result":{"data":{"id":"g","revision":3,"title":"Game"}}})"};
+    }
+    if (method == "POST" && path == "/trpc/nativeGames.create") {
+        return {200, R"({"result":{"data":{"id":"new-g","revision":0,"title":"Created"}}})"};
+    }
+    if (method == "POST" && path == "/trpc/nativeGames.save") {
+        if (input.contains("expectedRevision") && input["expectedRevision"] == 2) {
+            return {409,
+                    R"({"error":{"message":"Native game revision changed. Current revision: 3. Reopen before retrying.","code":-32009,"data":{"code":"CONFLICT","httpStatus":409,"path":"nativeGames.save","apiCode":"ALREADY_EXISTS","zodError":null,"currentUpdatedAt":"3"}}})"};
+        }
+        // A retry after a lost reply replays on the server and answers the stored document.
+        Json reply{{"result", {{"data", input.contains("document") ? input["document"] : Json::object()}}}};
+        return {200, reply.dump()};
+    }
     if (method == "GET" && path == "/trpc/timeline.get") {
         if (jsonString(input, "id") == "gone") {
             return {404,
@@ -775,7 +791,45 @@ void run(const std::string& name) {
             .wait();
     };
 
-    if (name == "conflict") {
+    if (name == "native-game") {
+        DocumentGrants gameGrants;
+        gameGrants.ownerId = "u1";
+        gameGrants.readDocuments = gameGrants.writeDocuments = {DocumentKind::NativeGame};
+        server::ServerOptions gameOptions;
+        gameOptions.baseUrl = router.base();
+        auto gameOpened = server::open(std::move(gameOptions), gameGrants);
+        CHECK(gameOpened);
+        auto games = std::move(gameOpened).value();
+        auto loaded = games->load(DocumentKind::NativeGame, "g").wait();
+        CHECK(loaded && loaded.value().revision.updatedAt == "3");
+        CHECK(loaded && textOf(loaded.value().body).find("\"title\":\"Game\"") != std::string::npos);
+        auto created = games->create(DocumentKind::NativeGame, jsonBytes(R"({"projectId":"p","workspaceId":"w","document":{}})")).wait();
+        CHECK(created && created.value().id == "new-g" && created.value().revision.updatedAt == "0");
+        const auto gameSave = [&](std::string base) {
+            return games->save({DocumentKind::NativeGame, "g", std::string(kMutation), {std::move(base), 0},
+                                jsonBytes(R"({"document":{"id":"g","revision":4,"title":"Saved"}})"), {}}).wait();
+        };
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            // The second delivery is the retry of a save whose reply was lost.
+            auto saved = gameSave("3");
+            CHECK(saved && saved.value().revision.updatedAt == "4");
+            const auto sent = router.last();
+            CHECK(jsonString(sent, "id") == "g");
+            CHECK(sent.contains("expectedRevision") && sent["expectedRevision"].is_number_integer() &&
+                  sent["expectedRevision"].get<int>() == 3);
+            CHECK(sent.contains("document") && sent["document"].is_object());
+            CHECK(!sent.contains("baseUpdatedAt") && !sent.contains("mutationId") && !sent.contains("editingInstance"));
+        }
+        auto stale = gameSave("2");
+        CHECK(!stale && stale.error().code == Errc::Conflict && stale.error().subject == "3");
+        const int posts = router.postCount();
+        auto malformed = gameSave("r1");
+        CHECK(!malformed && malformed.error().code == Errc::Invalid);
+        CHECK(router.postCount() == posts);
+        auto removed = games->remove(DocumentKind::NativeGame, "g").wait();
+        CHECK(!removed && removed.error().code == Errc::Unsupported);
+        CHECK(games->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1)) == ShutdownStatus::Complete);
+    } else if (name == "conflict") {
         auto result = save("t", kMutation, "stale");
         CHECK(!result);
         CHECK(result.error().code == Errc::Conflict);
