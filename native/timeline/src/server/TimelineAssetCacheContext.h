@@ -1,6 +1,6 @@
 #pragma once
 
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "server/TimelineHostContext.h"
 
 #include <QQmlContext>

@@ -1,6 +1,6 @@
 #pragma once
 #include "model/TimelineModel.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include <nodetool/net/websocket.h>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -57,7 +57,7 @@ public:
   QVariantMap planningReview() const { return m_planningReview.toVariantMap(); }
   Q_INVOKABLE bool approvePlanning(bool approve);
   Q_INVOKABLE bool recoverPlanning();
-  using HistoryCall = std::function<nt::server::QueryResult(
+  using HistoryCall = std::function<nt::server::RpcResult(
       const QString &, const QJsonObject &)>;
   void setHistoryCall(HistoryCall call) { m_historyCall = std::move(call); }
   QVariantList threads() const { return m_threads.toVariantList(); }

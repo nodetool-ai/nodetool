@@ -11,7 +11,7 @@
 #include "preview/StandardHooks.h"
 #include "preview/SourcePool.h"
 #include "preview/StillImageSource.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "preview/SyntheticSource.h"
 #include "preview/hw/HwWindow.h"
 

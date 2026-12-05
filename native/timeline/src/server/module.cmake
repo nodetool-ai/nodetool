@@ -28,8 +28,8 @@ function(nt_server_tests)
         NT_COLOR_VERSION_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/../../packages/timeline/tests/fixtures/working-color-space-versions.json")
     add_dependencies(tst_colorspaceversion nodetool-timeline)
 
-    # Cache and client tests against an in-process HTTP server (no NodeTool server).
-    foreach(test_name tst_assetcache tst_serverclient tst_serveridentity tst_autosave)
+    # Autosave test against an in-process HTTP server (no NodeTool server).
+    foreach(test_name tst_autosave)
         nt_qt_test(${test_name} LIBS timeline_server Qt6::Test)
         set_tests_properties(${test_name} PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
@@ -39,8 +39,6 @@ function(nt_server_tests)
     nt_qt_test(bench_autosavehost LIBS timeline_server nodetool_documents_fake Qt6::Test
         SOURCES tests/tst_autosavehost.cpp DEFINES NT_AUTOSAVE_BENCH)
     set_tests_properties(bench_autosavehost PROPERTIES LABELS benchmark ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-    target_compile_definitions(tst_serverclient PRIVATE NT_TIMELINE_BINARY="$<TARGET_FILE:nodetool-timeline>")
-    add_dependencies(tst_serverclient nodetool-timeline)
     nt_qt_test(tst_timelinemedia LIBS nodetool_timeline_player_server Qt6::Test)
     nt_qt_test(tst_servertimelineloader LIBS nodetool_timeline_player_server Qt6::Test)
     set_tests_properties(tst_servertimelineloader PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -1,6 +1,5 @@
 #include "server/TimelineHost.h"
 
-#include "server/ServerClient.h"
 #include "server/sync/ResourceChangeClient.h"
 
 #include <nodetool/documents/local.h>
@@ -11,6 +10,7 @@
 #include <nodetool/rows/server.h>
 #include <nodetool/session/transport.h>
 
+#include <QCryptographicHash>
 #include <utility>
 
 namespace nt::server {
@@ -65,6 +65,26 @@ nodetool::ShutdownStatus worstStatus(nodetool::ShutdownStatus a, nodetool::Shutd
         return nodetool::ShutdownStatus::TimedOut;
     }
     return nodetool::ShutdownStatus::Complete;
+}
+
+std::vector<std::string> defaultKnownSecretNames() {
+    return {
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "FAL_KEY",
+        "REPLICATE_API_TOKEN",
+        "ELEVENLABS_API_KEY",
+        "HF_TOKEN",
+        "OPENROUTER_API_KEY",
+        "GROQ_API_KEY",
+        "DEEPSEEK_API_KEY",
+        "MISTRAL_API_KEY",
+        "XAI_API_KEY",
+        "KIE_API_KEY",
+        "HIGGSFIELD_API_KEY",
+        "RUNPOD_API_KEY",
+    };
 }
 
 }  // namespace
@@ -188,6 +208,22 @@ nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openLocal(LocalHos
     }
     host->m_media = std::shared_ptr<nodetool::MediaStore>(std::move(openedMedia).value());
 
+    if (host->m_datastore->hasWriteProcedure("settings.list")) {
+        host->m_settings = std::shared_ptr<nodetool::Settings>(
+            nodetool::settings::module(host->m_datastore->writeCaller()));
+    } else {
+        auto store = options.memorySettings ? std::move(options.memorySettings) : nodetool::settings::memoryStore();
+        host->m_settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::memory(std::move(store)));
+    }
+
+    auto secretItems = options.secretItems ? std::move(options.secretItems) : nodetool::secrets::keychainItems();
+    if (!secretItems) {
+        secretItems = nodetool::secrets::memoryItems();
+    }
+    auto secretNames = options.knownSecretNames.empty() ? defaultKnownSecretNames() : std::move(options.knownSecretNames);
+    host->m_secrets = std::shared_ptr<nodetool::Secrets>(
+        nodetool::secrets::local(std::move(secretItems), std::move(secretNames), std::move(options.secretChecker)));
+
     return host;
 }
 
@@ -199,10 +235,13 @@ nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openRemote(RemoteH
         if (!options.baseUrl.isValid() || options.baseUrl.host().isEmpty()) {
             return nodetool::Error{nodetool::Errc::Invalid, "Remote TimelineHost requires a valid server URL", "baseUrl"};
         }
-        const std::string accountKey =
-            options.accountKey.isEmpty()
-                ? ServerClient(options.baseUrl, options.token).userKey().toStdString()
-                : options.accountKey.toStdString();
+        const std::string accountKey = [&]() -> std::string {
+            if (!options.accountKey.isEmpty()) { return options.accountKey.toStdString(); }
+            if (options.token.isEmpty()) { return "1"; }
+            const QByteArray h =
+                QCryptographicHash::hash(options.token.toUtf8(), QCryptographicHash::Sha256).toHex().left(12);
+            return std::string("token-") + h.toStdString();
+        }();
 
         nodetool::session::SessionOptions sessionOpts;
         sessionOpts.baseUrl = options.baseUrl.toEncoded().toStdString();
@@ -261,6 +300,12 @@ nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openRemote(RemoteH
     }
     host->m_rows = std::shared_ptr<nodetool::rows::Rows>(std::move(openedRows).value());
 
+    host->m_settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::server(session));
+    host->m_secrets = std::shared_ptr<nodetool::Secrets>(nodetool::secrets::server(
+        [session](std::string procedure, std::string input, bool mutation) {
+            return session->callTrpc(std::move(procedure), std::move(input), mutation);
+        }));
+
     if (!options.cacheRoot.isEmpty()) {
         nodetool::media::remote::Options mediaOpts;
         mediaOpts.baseUrl = session->baseUrl();
@@ -312,6 +357,8 @@ nodetool::ShutdownStatus TimelineHost::shutdown(std::chrono::steady_clock::time_
     m_shutdownDone = true;
 
     nodetool::ShutdownStatus status = nodetool::ShutdownStatus::Complete;
+    m_secrets.reset();
+    m_settings.reset();
     if (m_media) {
         status = worstStatus(status, m_media->shutdown(deadline));
         m_media.reset();

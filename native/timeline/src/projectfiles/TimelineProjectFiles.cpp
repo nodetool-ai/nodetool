@@ -1,7 +1,7 @@
 #include "TimelineProjectFiles.h"
 
 #include "server/AutosaveController.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include "server/TimelineList/TimelineSession.h"
 #include "server/projectfolder/ProjectFolderState.h"
@@ -9,7 +9,7 @@
 #include <QJsonObject>
 
 void TimelineProjectFiles::LookupWorker::run() {
-    nt::server::ServerClient client(m_server, m_token, 10000);
+    nt::server::SessionRpcClient client(m_server, m_token, 10000);
     client.setExpectedInstance(m_expectedInstance);
     const auto response = client.query(QStringLiteral("projects.documentByFile"),
                                        {{"id", m_projectId}, {"path", m_path}});

@@ -1,6 +1,7 @@
 #include "app/CliModes.h"
 #include "server/BundledServer.h"
 #include "server/TimelineList/TimelineListController.h"
+#include "server/TimelineMediaHost.h"
 #include <QCommandLineParser>
 #include <QEventLoop>
 #include <QGuiApplication>
@@ -12,11 +13,17 @@
 
 namespace {
 nt::app::StartupResult showTimelines(QCoreApplication&, QCommandLineParser&) {
-    QString serverError;
-    if (nt::server::startBundledServer(&serverError).isEmpty() && !serverError.isEmpty()) {
-        std::fprintf(stderr, "error: %s\n", qPrintable(serverError));
+    auto activeHost = nt::server::activeTimelineHost();
+    if (!activeHost || !activeHost->isLocal()) {
+        QString serverError;
+        if (nt::server::startBundledServer(&serverError).isEmpty() && !serverError.isEmpty()) {
+            std::fprintf(stderr, "error: %s\n", qPrintable(serverError));
+        }
     }
     nt::server::TimelineListController controller;
+    if (activeHost && activeHost->isLocal()) {
+        controller.setHost(std::move(activeHost));
+    }
     QQuickView view;
     view.setTitle(QStringLiteral("Timelines"));
     view.setResizeMode(QQuickView::SizeRootObjectToView);

@@ -4,7 +4,7 @@
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
 #include "preview/hw/HwWindow.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "server/AutosaveController.h"
 #include "server/ServerTimelineProbe.h"
 #include "server/ServerSource.h"
@@ -80,9 +80,8 @@ int main(int argc, char** argv) {
     TimelineModel model;
     model.setTimeline(std::move(*opened.timeline));
     PlaybackClock clock;
-    const nt::server::ServerClient client(server, token);
-    const auto backup = QDir(cache.path()).filePath(nt::server::safePathPart(client.serverKey()) + u'/' +
-        nt::server::safePathPart(client.userKey()) + QStringLiteral("/timelines"));
+    const auto backup = QDir(cache.path()).filePath(nt::server::safePathPart(nt::server::serverKeyFor(server)) + u'/' +
+        nt::server::safePathPart(nt::server::userKeyFor({}, token)) + QStringLiteral("/timelines"));
     nt::server::AutosaveController save(cache, {server, token, id, backup,
         qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE")}, model.undoStack(),
         [&model] { return model.root(); }, base);

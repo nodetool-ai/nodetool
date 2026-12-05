@@ -980,7 +980,7 @@ int main(int argc, char** argv) {
     const auto cloudSource = nt::server::cloudTimelineSource();
     std::shared_ptr<nodetool::account::AccountSession> cloudSession;
     QString cloudToken;
-    nt::server::RequestAuthorizer cloudAuthorizer;
+    nt::server::RpcAuthorizer cloudAuthorizer;
     // The account of the cloud timeline's server, for the share dialog.
     // AccountServers owns it.
     nodetool::account::qt::AccountController* cloudAccount = nullptr;
@@ -1014,10 +1014,10 @@ int main(int argc, char** argv) {
         // sign-out in either app reaches a load that is still running.
         cloudAuthorizer = [session = cloudSession, accountStopped](std::stop_token stop) {
             if (accountStopped->load()) {
-                return nt::server::RequestAuthorization{{}, [] { return true; }, QString::fromStdString(session->accountId())};
+                return nt::server::RpcAuthorization{{}, [] { return true; }, QString::fromStdString(session->accountId())};
             }
             const nodetool::account::Authorization authorization = session->authorizeRequest(stop);
-            nt::server::RequestAuthorization out;
+            nt::server::RpcAuthorization out;
             if (authorization.status == nodetool::account::CredentialStatus::Ready) {
                 out.token = QString::fromStdString(authorization.accessToken);
             }

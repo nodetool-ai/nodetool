@@ -1,15 +1,25 @@
 #include "entities/EntityLibrary.h"
 #include "ai/catalog/ModelCatalog.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHostContext.h"
+#include "server/TimelineMediaHost.h"
 #include "assets/AssetImport.h"
+
+#include <nodetool/rows/rows.h>
+
 #include <QFileInfo>
 #include <QMimeDatabase>
+#include <QQmlEngine>
 #include <QRegularExpression>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QPointer>
 #include <QThread>
+
+#include <chrono>
+#include <string>
+#include <vector>
 
 namespace {
 constexpr auto markerKey = "nodetool_entity";
@@ -23,27 +33,115 @@ nt::server::SaveTarget targetFor(const QUrl& server, const QString& token) {
     }
     return target;
 }
-QString serverError(const nt::server::QueryResult& result) {
+QString serverError(const nt::server::RpcResult& result) {
     return result.error.message.isEmpty() ? QStringLiteral("The server did not answer.") : result.error.message;
 }
-QString projectFor(nt::server::ServerClient& client, QString project, const QString& timeline, QString& error) {
-    if (project.isEmpty() && !timeline.isEmpty()) {
-        const auto result = client.getTimeline(timeline);
-        if (!result.ok()) error = serverError(result);
-        else project = result.data.toObject().value("projectId").toString();
+QString hostError(const nodetool::Error& err) {
+    return err.message.empty() ? QStringLiteral("The server did not answer.") : QString::fromStdString(err.message);
+}
+QByteArray bytesToQByteArray(const nodetool::Bytes& bytes) {
+    const auto view = bytes.view();
+    return QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size()));
+}
+QJsonObject parseObject(const nodetool::Bytes& bytes) {
+    const auto doc = QJsonDocument::fromJson(bytesToQByteArray(bytes));
+    return doc.isObject() ? doc.object() : QJsonObject{};
+}
+QJsonArray parseArray(const nodetool::Bytes& bytes) {
+    const auto doc = QJsonDocument::fromJson(bytesToQByteArray(bytes));
+    return doc.isArray() ? doc.array() : QJsonArray{};
+}
+QJsonObject parseObject(const std::string& text) {
+    const auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(text));
+    return doc.isObject() ? doc.object() : QJsonObject{};
+}
+QString projectFor(const std::shared_ptr<nt::server::TimelineHost>& host, QString project, const QString& timeline,
+                   QString& error) {
+    if (project.isEmpty() && !timeline.isEmpty() && host && host->rows()) {
+        const auto result = host->rows()
+                                ->loadDocument(nodetool::rows::DocumentKind::Timeline, timeline.toStdString(),
+                                               nodetool::Priority::Interactive)
+                                .wait();
+        if (!result) error = hostError(result.error());
+        else project = parseObject(result.value()).value("projectId").toString();
     }
     return project.isEmpty() ? QStringLiteral("default") : project;
 }
 bool validMarker(const QJsonObject& asset) {
     return !nt::ai::catalogEntities(QJsonArray{asset}).isEmpty();
 }
-QString imageUrl(nt::server::ServerClient& client, const QJsonObject& asset) {
+QString imageUrl(const std::shared_ptr<nt::server::TimelineHost>& host, const QUrl& server, const QJsonObject& asset) {
     auto path = asset.value("thumb_url").toString();
     if (path.isEmpty()) path = asset.value("get_url").toString();
-    return path.isEmpty() ? QString{} : client.resolve(path).toString();
+    if (!path.isEmpty()) {
+        const QUrl parsed(path);
+        if (parsed.isValid() && (parsed.scheme() == u"file" || parsed.scheme() == u"http" || parsed.scheme() == u"https")) {
+            return parsed.toString();
+        }
+        return server.isEmpty() ? QString{} : server.resolved(parsed).toString();
+    }
+    if (host && host->isLocal() && host->media()) {
+        const QString id = asset.value("id").toString();
+        if (!id.isEmpty()) {
+            const nodetool::MediaRef ref{nodetool::MediaRef::Kind::Asset, id.toStdString()};
+            auto acquired =
+                host->media()->acquire(ref, {nodetool::MediaUse::Thumbnail, nodetool::Priority::Background}).wait();
+            if (acquired) {
+                const auto compat = host->media()->compatibilityPath(acquired.value());
+                if (!compat.empty()) {
+                    return QUrl::fromLocalFile(QString::fromStdString(compat.string())).toString();
+                }
+            }
+        }
+    }
+    return {};
 }
 }
 EntityLibrary::EntityLibrary(QObject* parent) : QObject(parent) {}
+EntityLibrary::~EntityLibrary() {
+    if (m_cachedHost) {
+        (void)m_cachedHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        m_cachedHost.reset();
+    }
+}
+void EntityLibrary::setHostForTest(std::shared_ptr<nt::server::TimelineHost> host) {
+    m_testHost = std::move(host);
+    reset();
+    reload();
+}
+std::shared_ptr<nt::server::TimelineHost> EntityLibrary::resolveHost() {
+    if (m_testHost) { return m_testHost; }
+    const auto target = targetFor(m_server, m_token);
+    if (m_server.isEmpty()) {
+        if (auto* engine = qmlEngine(this)) {
+            if (auto host = nt::server::timelineHost(engine)) { return host; }
+        }
+        if (auto active = nt::server::activeTimelineHost()) {
+            if (active->isLocal()) { return active; }
+            if (target.server.isEmpty() ||
+                (active->baseUrl() == target.server && active->token() == target.token &&
+                 active->expectedInstance() == target.expectedInstance)) {
+                return active;
+            }
+        }
+    }
+    if (target.server.isEmpty()) { return {}; }
+    const QString key = target.server.toString() + u'\n' + target.token + u'\n' + target.expectedInstance;
+    if (m_cachedHost && m_cachedHostKey == key) { return m_cachedHost; }
+    if (m_cachedHost) {
+        (void)m_cachedHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+        m_cachedHost.reset();
+    }
+    nt::server::RemoteHostOptions opts;
+    opts.baseUrl = target.server;
+    opts.token = target.token;
+    opts.expectedInstance = target.expectedInstance;
+    auto opened = nt::server::TimelineHost::openRemote(std::move(opts));
+    if (!opened) { return {}; }
+    m_cachedHost = std::move(opened).value();
+    m_cachedHostKey = key;
+    return m_cachedHost;
+}
 QString EntityLibrary::removedName() const {
     if (m_removed.isEmpty()) return {};
     const auto name = m_removed.last().marker.value("name").toString();
@@ -61,7 +159,13 @@ void EntityLibrary::resetForDocument(bool reloadNow) {
         reload();
     }
 }
-bool EntityLibrary::configured() const { return !targetFor(m_server, m_token).server.isEmpty(); }
+bool EntityLibrary::configured() const {
+    if (m_testHost || !targetFor(m_server, m_token).server.isEmpty()) { return true; }
+    if (auto* engine = qmlEngine(this)) {
+        if (nt::server::timelineHost(engine)) { return true; }
+    }
+    return nt::server::activeTimelineHost() != nullptr;
+}
 void EntityLibrary::reset() {
     ++m_scopeEpoch;
     m_loaded = false;
@@ -105,47 +209,75 @@ void EntityLibrary::load(bool images) {
     auto& loading = images ? m_imagesLoading : m_loading;
     error.clear();
     const auto target = targetFor(m_server, m_token);
-    loading = !target.server.isEmpty();
+    auto host = resolveHost();
+    loading = host != nullptr;
     if (!loading) error = QStringLiteral("Open a server timeline to use entities.");
     emit changed();
     if (!loading) { if (images) finishUpload(); return; }
     const auto project = m_projectId;
     const QPointer<EntityLibrary> guard(this);
     // native-rules #13: worker is not interrupted or joined when the owner is destroyed
-    auto* worker = QThread::create([guard, target, project, revision, images] {
-        nt::server::ServerClient client(target.server, target.token);
+    auto* worker = QThread::create([guard, host = std::move(host), target, project, revision, images] {
         QString error;
-        const auto scope = projectFor(client, project, target.timelineId, error);
+        const auto scope = projectFor(host, project, target.timelineId, error);
         QVariantList rows;
         QVariantMap urls;
         QHash<QString, QJsonObject> markers;
         if (error.isEmpty()) {
-            const auto response = client.query("assets.search", {{"query", ""}, {"page_size", images ? 500 : 1000}, {"project_id", scope}});
-            if (!response.ok()) error = serverError(response);
-            else {
-                const auto assets = response.data.toObject().value("assets").toArray();
+            QJsonArray assets;
+            if (host->session()) {
+                const QJsonObject query{{"query", ""}, {"page_size", images ? 500 : 1000}, {"project_id", scope}};
+                const auto encoded = QJsonDocument(query).toJson(QJsonDocument::Compact).toStdString();
+                const auto response =
+                    host->session()->callTrpc("assets.search", encoded, false, nodetool::Priority::Interactive).wait();
+                if (!response) error = hostError(response.error());
+                else assets = parseObject(response.value()).value("assets").toArray();
+            } else if (host->rows()) {
+                const QJsonObject query{{"project_id", scope}};
+                const auto encoded = QJsonDocument(query).toJson(QJsonDocument::Compact).toStdString();
+                const auto response =
+                    host->rows()->list(nodetool::rows::Kind::Asset, encoded, nodetool::Priority::Interactive).wait();
+                if (!response) error = hostError(response.error());
+                else assets = parseObject(response.value()).value("assets").toArray();
+            } else {
+                error = QStringLiteral("No asset host available.");
+            }
+            if (error.isEmpty()) {
+                const QUrl base = host->isRemote() ? host->baseUrl() : target.server;
                 QSet<QString> seen;
                 for (const auto& value : assets) {
                     const auto asset = value.toObject();
                     const auto id = asset.value("id").toString();
                     if (validMarker(asset)) markers.insert(id, asset.value("metadata").toObject().value(markerKey).toObject());
                     seen.insert(id);
-                    urls.insert(id, imageUrl(client, asset));
+                    urls.insert(id, imageUrl(host, base, asset));
                     if (images && asset.value("content_type").toString().startsWith("image/")) {
                         rows.append(QVariantMap{{"id", id}, {"name", asset.value("name").toString()},
                             {"url", urls.value(id)}, {"isEntity", validMarker(asset)}});
                     }
                 }
                 const auto entities = nt::ai::catalogEntities(assets);
-                std::vector<std::pair<QString, QJsonObject>> calls;
+                std::vector<std::string> missingIds;
                 for (const auto& value : entities) {
                     const auto id = value.toMap().value("referenceAssetId").toString();
-                    if (!seen.contains(id)) { seen.insert(id); urls.insert(id, QString{}); calls.emplace_back("assets.get", QJsonObject{{"id", id}}); }
+                    if (!id.isEmpty() && !seen.contains(id)) {
+                        seen.insert(id);
+                        urls.insert(id, QString{});
+                        missingIds.push_back(id.toStdString());
+                    }
                 }
-                for (const auto& result : client.queryAll(calls)) {
-                    if (!result.ok()) continue;
-                    const auto asset = result.data.toObject();
-                    urls.insert(asset.value("id").toString(), imageUrl(client, asset));
+                if (!missingIds.empty() && host->rows()) {
+                    const auto fetched =
+                        host->rows()->getMany(nodetool::rows::Kind::Asset, missingIds, nodetool::Priority::Default).wait();
+                    if (fetched) {
+                        for (const auto& entry : parseArray(fetched.value())) {
+                            const auto asset = entry.toObject();
+                            const auto id = asset.value("id").toString();
+                            if (!id.isEmpty()) {
+                                urls.insert(id, imageUrl(host, base, asset));
+                            }
+                        }
+                    }
                 }
                 if (!images) rows = entities;
             }
@@ -217,14 +349,15 @@ void EntityLibrary::write(const QVariantMap& draft, Write mode) {
     const auto epoch = m_scopeEpoch;
     const bool hasBaseline = mode == Write::Save && !creating && m_listedMarkers.contains(id);
     const auto baseline = m_listedMarkers.value(id);
+    auto host = resolveHost();
     const QPointer<EntityLibrary> guard(this);
     // native-rules #13: worker is not interrupted or joined when the owner is destroyed
-    auto* worker = QThread::create([guard, target, project, draft, id, creating, removing, mode, restoring, epoch, hasBaseline, baseline] {
-        nt::server::ServerClient client(target.server, target.token);
-        client.setExpectedInstance(target.expectedInstance);
+    auto* worker = QThread::create([guard, host = std::move(host), target, project, draft, id, creating, removing, mode, restoring, epoch, hasBaseline, baseline] {
+        nt::server::SessionRpcClient client(target.server, target.token, target.expectedInstance,
+                                            host ? host->session() : nullptr);
         QString error;
         QVariantMap entity;
-        const auto scope = creating ? projectFor(client, project, target.timelineId, error) : QString{};
+        const auto scope = creating ? projectFor(host, project, target.timelineId, error) : QString{};
         const auto prefix = mode == Write::Remove ? QStringLiteral("Could not remove this entity. ") :
             mode == Write::Restore ? QStringLiteral("Could not restore this entity. ") : QStringLiteral("Could not save this entity. ");
         if (!error.isEmpty()) error = prefix + error;
@@ -331,13 +464,14 @@ void EntityLibrary::uploadImages(const QList<QUrl>& files) {
     emit changed();
     const auto epoch = m_scopeEpoch;
     const auto project = m_projectId;
+    auto host = resolveHost();
     const QPointer<EntityLibrary> guard(this);
     // native-rules #13: worker is not interrupted or joined when the owner is destroyed
-    auto* worker = QThread::create([guard, target, project, epoch, files] {
-        nt::server::ServerClient client(target.server, target.token);
-        client.setExpectedInstance(target.expectedInstance);
+    auto* worker = QThread::create([guard, host = std::move(host), target, project, epoch, files] {
+        nt::server::SessionRpcClient client(target.server, target.token, target.expectedInstance,
+                                            host ? host->session() : nullptr);
         QString scopeError;
-        const auto scope = projectFor(client, project, target.timelineId, scopeError);
+        const auto scope = projectFor(host, project, target.timelineId, scopeError);
         QStringList ids, errors;
         for (const auto& url : files) {
             const auto file = url.toLocalFile();
@@ -351,7 +485,7 @@ void EntityLibrary::uploadImages(const QList<QUrl>& files) {
                 const auto result = nt::assets::importFile(client, file, {{"project_id", scope}});
                 if (result.ok()) { ids.append(result.asset.value("id").toString()); continue; }
                 error = result.error;
-                // importFile uses QueryResult::describe(), whose last suffix is a diagnostic code.
+                // importFile uses RpcResult::describe(), whose last suffix is a diagnostic code.
                 const auto http = QRegularExpression(QStringLiteral("^upload: HTTP [0-9]+: ([\\s\\S]*) \\([A-Z_]+\\)$")).match(error);
                 if (http.hasMatch()) {
                     const auto body = QJsonDocument::fromJson(http.captured(1).toUtf8()).object();
@@ -383,19 +517,27 @@ void EntityLibrary::resolveImages(const QStringList& ids) {
         if (!id.isEmpty() && !m_imageUrls.contains(id) && !wanted.contains(id)) wanted.append(id);
     }
     const auto target = targetFor(m_server, m_token);
-    if (wanted.isEmpty() || target.server.isEmpty()) return;
+    auto host = resolveHost();
+    if (wanted.isEmpty() || !host || !host->rows()) return;
     const auto epoch = m_scopeEpoch;
     const QPointer<EntityLibrary> guard(this);
     // native-rules #13: worker is not interrupted or joined when the owner is destroyed
-    auto* worker = QThread::create([guard, target, epoch, wanted] {
-        nt::server::ServerClient client(target.server, target.token);
-        std::vector<std::pair<QString, QJsonObject>> calls;
-        for (const auto& id : wanted) calls.emplace_back("assets.get", QJsonObject{{"id", id}});
+    auto* worker = QThread::create([guard, host = std::move(host), target, epoch, wanted] {
+        std::vector<std::string> wantedIds;
+        wantedIds.reserve(static_cast<std::size_t>(wanted.size()));
+        for (const auto& id : wanted) wantedIds.push_back(id.toStdString());
+        const QUrl base = host->isRemote() ? host->baseUrl() : target.server;
         QVariantMap urls;
-        for (const auto& result : client.queryAll(calls)) {
-            if (!result.ok()) continue;
-            const auto asset = result.data.toObject();
-            urls.insert(asset.value("id").toString(), imageUrl(client, asset));
+        const auto fetched =
+            host->rows()->getMany(nodetool::rows::Kind::Asset, wantedIds, nodetool::Priority::Default).wait();
+        if (fetched) {
+            for (const auto& entry : parseArray(fetched.value())) {
+                const auto asset = entry.toObject();
+                const auto id = asset.value("id").toString();
+                if (!id.isEmpty()) {
+                    urls.insert(id, imageUrl(host, base, asset));
+                }
+            }
         }
         if (!guard) return;
         QMetaObject::invokeMethod(guard, [guard, epoch, urls] {

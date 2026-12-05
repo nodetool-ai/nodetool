@@ -64,7 +64,7 @@ private slots:
         controller.m_plan.scriptId = "timeline";
         controller.m_plan.line = {{"id", "beat"}, {"text", "Hello"}};
         controller.m_state = "transcribing";
-        controller.setMediaResolver([audioPath, &resolutions](nt::server::ServerClient&, const QString&, const QJsonObject& asset, const QJsonObject& raw, nt::assets::MediaProtection& protection, quint64 generation) {
+        controller.setMediaResolver([audioPath, &resolutions](nt::server::SessionRpcClient&, const QString&, const QJsonObject& asset, const QJsonObject& raw, nt::assets::MediaProtection& protection, quint64 generation) {
             ++resolutions;
             nt::Clip media;
             media.mediaType = nt::MediaType::Audio;

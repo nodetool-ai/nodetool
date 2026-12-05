@@ -3,7 +3,9 @@
 #include "app/Preferences/Preferences.h"
 #include "model/TimelineJson.h"
 #include "server/ServerSource.h"
+#include "server/TimelineMediaHost.h"
 
+#include <QDir>
 #include <QFileInfo>
 #include <utility>
 
@@ -13,9 +15,9 @@ void TimelineSession::Loader::run() {
     result = openProbedServerTimeline(m_options);
 }
 
-TimelineSession::TimelineSession(TimelineModel& model, PlaybackClock& clock, AssetCacheRoot cache, bool cloudTimeline,
+TimelineSession::TimelineSession(TimelineModel& model, PlaybackClock& clock, QString cacheDir, bool cloudTimeline,
                                  QObject* parent)
-    : QObject(parent), m_model(model), m_clock(clock), m_cache(std::move(cache)), m_cloudTimeline(cloudTimeline) {
+    : QObject(parent), m_model(model), m_clock(clock), m_cacheDir(std::move(cacheDir)), m_cloudTimeline(cloudTimeline) {
     connect(&m_model, &TimelineModel::nameChanged, this, &TimelineSession::updateWindowTitle);
     connect(&m_model, &TimelineModel::documentReplaced, this, &TimelineSession::canSaveChanged);
     connect(&m_model, &TimelineModel::readOnlyChanged, this, &TimelineSession::canSaveChanged);
@@ -80,10 +82,29 @@ void TimelineSession::updateWindowTitle() {
 
 void TimelineSession::installAutosave(const SaveTarget& target, const QString& baseUpdatedAt) {
     m_autosave = std::make_unique<AutosaveController>(
-        m_cache, target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt);
+        AssetCacheRoot(m_cacheDir), target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt);
     connect(&m_model, &TimelineModel::commandSettled, m_autosave.get(), &AutosaveController::documentChanged);
     connect(m_autosave.get(), &AutosaveController::projectChanged, &m_model, &TimelineModel::setProjectId);
     // The Library's project check can also move the document (AssetBrowser::receive).
+    connect(&m_model, &TimelineModel::projectIdChanged, m_autosave.get(), &AutosaveController::syncOpenProject);
+    emit autosaveChanged();
+}
+
+void TimelineSession::installHostAutosave(std::shared_ptr<TimelineHost> host, const QString& timelineId,
+                                          const QString& baseUpdatedAt) {
+    SaveTarget target;
+    target.timelineId = timelineId;
+    if (host && host->isRemote()) {
+        target.server = host->baseUrl();
+        target.token = host->token();
+        target.expectedInstance = host->expectedInstance();
+    }
+    target.backupDir = QDir(m_cacheDir).filePath(QStringLiteral("local/timelines"));
+    target.host = std::move(host);
+    m_autosave = std::make_unique<AutosaveController>(
+        AssetCacheRoot(m_cacheDir), target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt);
+    connect(&m_model, &TimelineModel::commandSettled, m_autosave.get(), &AutosaveController::documentChanged);
+    connect(m_autosave.get(), &AutosaveController::projectChanged, &m_model, &TimelineModel::setProjectId);
     connect(&m_model, &TimelineModel::projectIdChanged, m_autosave.get(), &AutosaveController::syncOpenProject);
     emit autosaveChanged();
 }
@@ -149,9 +170,16 @@ bool TimelineSession::switchToServerTimeline(const QUrl& server, const QString& 
     ServerOpenOptions options;
     options.server = server;
     options.timelineId = timelineId;
-    options.cacheRoot = m_cache;
+    options.cacheRoot = AssetCacheRoot(m_cacheDir);
     options.token = token;
     options.expectedInstance = expectedInstance;
+    if (auto active = activeTimelineHost();
+        active && active->isRemote() && active->baseUrl() == server && active->token() == token &&
+        active->expectedInstance() == expectedInstance) {
+        options.documents = active->documents();
+        options.media = active->media();
+        options.session = active->session();
+    }
 
     m_switching = true;
     emit switchingChanged();
@@ -169,6 +197,58 @@ bool TimelineSession::switchToServerTimeline(const QUrl& server, const QString& 
                 m_loader.clear();
                 guard->deleteLater();
                 finishSwitch(server, timelineId, token, label, prefsGuard, std::move(opened));
+            });
+    loader->start();
+    return true;
+}
+
+bool TimelineSession::switchToHostTimeline(std::shared_ptr<TimelineHost> host, const QString& timelineId,
+                                           const QString& label, nt::app::Preferences* preferences) {
+    if (!canSwitchInPlace() || m_switching || !host || !host->documents() || timelineId.isEmpty()) {
+        return false;
+    }
+    if (host->isRemote()) {
+        return switchToServerTimeline(host->baseUrl(), timelineId, host->token(), host->expectedInstance(), label,
+                                      preferences);
+    }
+    if (!m_switchError.isEmpty()) {
+        m_switchError.clear();
+        emit switchErrorChanged();
+    }
+    if (m_model.timelineId() == timelineId && m_autosave) {
+        emit switched(timelineId);
+        return true;
+    }
+    if (m_autosave && !m_autosave->flushBeforeQuit(5000)) {
+        fail(QStringLiteral("Could not save the current timeline. %1").arg(m_autosave->lastError()));
+        return false;
+    }
+    if (m_flushLocal && !m_flushLocal()) {
+        fail(QStringLiteral("Could not save the current timeline."));
+        return false;
+    }
+
+    ServerOpenOptions options;
+    options.timelineId = timelineId;
+    options.cacheRoot = AssetCacheRoot(m_cacheDir);
+    options.documents = host->documents();
+    options.media = host->media();
+
+    m_switching = true;
+    emit switchingChanged();
+
+    auto* loader = new Loader(std::move(options), this);
+    m_loader = loader;
+    const QPointer<nt::app::Preferences> prefsGuard(preferences ? preferences : m_preferences.data());
+    connect(loader, &QThread::finished, this,
+            [this, guard = QPointer<Loader>(loader), host = std::move(host), timelineId, label, prefsGuard]() {
+                if (!guard) {
+                    return;
+                }
+                ServerOpenResult opened = std::move(guard->result);
+                m_loader.clear();
+                guard->deleteLater();
+                finishSwitch({}, timelineId, {}, label, prefsGuard, std::move(opened), host);
             });
     loader->start();
     return true;
@@ -241,7 +321,7 @@ bool TimelineSession::switchToLocalFile(const QString& filePath, nt::app::Prefer
 
 void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId, const QString& token,
                                    const QString& label, QPointer<nt::app::Preferences> preferences,
-                                   ServerOpenResult opened) {
+                                   ServerOpenResult opened, std::shared_ptr<TimelineHost> host) {
     if (!opened.timeline) {
         if (opened.unsupportedColorSpaceVersion) {
             fail(QStringLiteral("This timeline uses color version %1. This version of NodeTool supports up to version "
@@ -268,8 +348,12 @@ void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId
     m_clock.pause();
     teardownAutosave();
 
-    setActiveServerTarget(server, timelineId, token, m_cache.path());
-    writeLoaderReport(server, timelineId, opened.report);
+    if (host && host->isLocal()) {
+        clearActiveServerTarget();
+    } else {
+        setActiveServerTarget(server, timelineId, token, m_cacheDir);
+        writeLoaderReport(server, timelineId, opened.report);
+    }
 
     // Read-only stays with ProjectFolderState, as in switchToLocalFile().
     m_model.setMediaPlayhead(0.0);
@@ -280,7 +364,9 @@ void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId
     if (m_refreshMedia) {
         m_refreshMedia();
     }
-    if (const auto target = serverSaveTarget()) {
+    if (host && host->isLocal()) {
+        installHostAutosave(std::move(host), timelineId, m_model.timeline().document().updatedAtOr());
+    } else if (const auto target = serverSaveTarget()) {
         installAutosave(*target, m_model.timeline().document().updatedAtOr());
         if (preferences) {
             const QString title = !label.isEmpty() ? label : m_model.name();

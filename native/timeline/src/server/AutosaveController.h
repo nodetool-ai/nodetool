@@ -71,7 +71,6 @@
 // edit, preserving the loaded sequence row and save base. Even after server
 // acknowledgement the archive stays offered until explicit Discard.
 
-#include "server/ServerClient.h"
 #include "server/ServerTimeline.h"
 #include "server/sync/ResourceChangeClient.h"
 #include "server/sync/TimelineMerge.h"
@@ -109,8 +108,7 @@ struct SaveTarget {
     QString token;
     QString timelineId;
     QString backupDir;  // the folder that holds `<id>.json`, the raw backup of the last load
-    // When set, a save goes only to the server that answers with this
-    // instance token (ServerClient::setExpectedInstance).
+    // When set, a save goes only to the server that answers with this instance token.
     QString expectedInstance = {};
     // The Documents handle that saves. Empty: uses host->documents() or opens a server handle.
     // Shared because the app's other document users can hold the same handle.
@@ -300,7 +298,6 @@ private:
     QUndoStack* m_undo;
     DocumentFn m_document;
     QString m_base;
-    std::unique_ptr<ServerClient> m_client;  // reads and copy folder keys only, never a save
     // Shared with the app/engine host when wired through TimelineHost.
     std::shared_ptr<TimelineHost> m_host;
     // Shared across Documents and ResourceChangeClient in remote mode.
@@ -325,9 +322,12 @@ private:
     struct ExternalConflict {
         sync::MergeConflict unit;
         std::vector<nt::Clip> media;
-        std::vector<AssetCache::Lease> mediaLeases;
+        std::vector<AssetCacheRoot::Lease> mediaLeases;
+        // Shared with TimelineMedia bindings until the conflict is accepted or discarded.
+        std::shared_ptr<const nt::TimelineMedia> pendingMedia;
     };
     QList<ExternalConflict> m_externalConflicts;
+    std::vector<std::unique_ptr<nt::TimelineMediaBinding>> m_conflictMedia;
     QString m_externalState = QStringLiteral("idle");
     bool m_externalSync = true;
     bool m_fetching = false;
@@ -344,7 +344,7 @@ private:
     bool m_flushing = false;
     std::optional<QDeadlineTimer> m_quitDeadline;
     std::optional<nt::Timeline> m_fetched;
-    std::vector<AssetCache::Lease> m_fetchedLeases;
+    std::vector<AssetCacheRoot::Lease> m_fetchedLeases;
     QElapsedTimer m_fetchElapsed;
     int m_retryBaseMs = 1000;
     int m_retryAttempt = 0;

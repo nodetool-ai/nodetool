@@ -6,7 +6,7 @@
 #include <QScopeGuard>
 #include <QUndoStack>
 #include "ResourceChangeClient.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>

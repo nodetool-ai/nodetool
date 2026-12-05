@@ -3,10 +3,14 @@
 #include "model/DocumentFields.h"
 #include "model/TimelineJson.h"
 #include "server/FieldAudit.h"
-#include "server/ServerClient.h"
 #include "server/ServerTimelineMedia.h"
+#include <nodetool/documents/server.h>
+#include <nodetool/media/cache.h>
 #include <nodetool/media/remote.h>
+#include <nodetool/session/session.h>
+#include <nodetool/session/transport.h>
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -27,21 +31,7 @@
 namespace nt::server {
 namespace {
 
-
-QString extensionFor(const QUrl& url, const QString& contentType) {
-    const QString suffix = QFileInfo(url.path()).suffix().toLower();
-    if (!suffix.isEmpty() && suffix.size() <= 5) return suffix;
-    static const std::map<QString, QString> byType = {
-        {QStringLiteral("video/mp4"), QStringLiteral("mp4")},   {QStringLiteral("video/webm"), QStringLiteral("webm")},
-        {QStringLiteral("video/quicktime"), QStringLiteral("mov")}, {QStringLiteral("image/png"), QStringLiteral("png")},
-        {QStringLiteral("image/jpeg"), QStringLiteral("jpg")},  {QStringLiteral("image/webp"), QStringLiteral("webp")},
-        {QStringLiteral("audio/wav"), QStringLiteral("wav")},   {QStringLiteral("audio/mpeg"), QStringLiteral("mp3")},
-        {QStringLiteral("model/gltf-binary"), QStringLiteral("glb")},
-        {QStringLiteral("model/gltf+json"), QStringLiteral("gltf")},
-    };
-    const auto it = byType.find(contentType.toLower());
-    return it != byType.end() ? it->second : QStringLiteral("bin");
-}
+constexpr const char* kTimelineClientHeader = "native-timeline/0.1.0";
 
 // `currentAssetId` forms: a server asset id, `asset://<id>`, or a
 // `package://<pkg>/<path>` file that ships with a node package.
@@ -92,63 +82,86 @@ QString originalVersion(const QJsonObject& asset) {
     return QString::fromStdString(nodetool::media::cache::digest(revision));
 }
 
-std::optional<RemoteFile> originalFile(const ServerClient& client, const QJsonObject& asset, QString* why) {
-    if (asset.value(u"content_type").toString() == u"folder") {
-        *why = QStringLiteral("the asset is a folder");
-        return std::nullopt;
-    }
-    if (asset.value(u"offline").toBool(false)) {
-        *why = QStringLiteral("the asset's file is offline");
-        return std::nullopt;
-    }
-    const QString getUrl = asset.value(u"get_url").toString();
-    if (getUrl.isEmpty()) {
-        *why = QStringLiteral("the asset has no get_url");
-        return std::nullopt;
-    }
-    RemoteFile f;
-    f.url = client.resolve(getUrl);
-    f.version = originalVersion(asset);
-    f.expectedSize = asset.value(u"size").isDouble() ? static_cast<qint64>(asset.value(u"size").toDouble()) : -1;
-    f.ext = extensionFor(f.url, asset.value(u"content_type").toString());
-    return f;
-}
-
-std::optional<RemoteFile> proxyFile(const ServerClient& client, const QJsonObject& asset, QString* why) {
-    if (!asset.contains(u"proxy_status")) {
-        *why = QStringLiteral("no proxy on this server");
-        return std::nullopt;
-    }
-    const QString status = asset.value(u"proxy_status").toString();
-    if (status != u"ready") {
-        *why = status == u"queued" || status == u"running" ? QStringLiteral("proxy pending (%1)").arg(status)
-                                                            : QStringLiteral("proxy %1").arg(status);
-        return std::nullopt;
-    }
-    const QString proxyUrl = asset.value(u"proxy_url").toString();
-    if (proxyUrl.isEmpty()) {
-        *why = QStringLiteral("proxy ready but proxy_url is empty");
-        return std::nullopt;
-    }
-    RemoteFile f;
-    f.url = client.resolve(proxyUrl);
-    f.version = QUrlQuery(f.url).queryItemValue(QStringLiteral("v"));
-    if (f.version.isEmpty()) {
-        *why = QStringLiteral("proxy_url has no ?v= version");
-        return std::nullopt;
-    }
-    f.ext = extensionFor(f.url, QString());
-    return f;
-}
-
 namespace {
-// Caller worker only. Net completes an Op and never runs a nested event loop here.
-QueryResult readDocument(const ServerOpenOptions& options) {
+
+struct DocumentReadResult {
+    QJsonObject data;
+    QString code;
+    QString message;
+
+    bool ok() const { return code.isEmpty() && message.isEmpty(); }
+    QString describe() const {
+        if (ok()) { return {}; }
+        if (!message.isEmpty() && !code.isEmpty()) { return QStringLiteral("%1 (%2)").arg(message, code); }
+        return !message.isEmpty() ? message : code;
+    }
+};
+
+DocumentReadResult mapDocumentError(const nodetool::Error& error) {
+    DocumentReadResult failed;
+    switch (error.code) {
+    case nodetool::Errc::Cancelled: failed.code = QStringLiteral("CANCELLED"); break;
+    case nodetool::Errc::NotFound: failed.code = QStringLiteral("NOT_FOUND"); break;
+    case nodetool::Errc::Unauthorized: failed.code = QStringLiteral("UNAUTHORIZED"); break;
+    case nodetool::Errc::NotGranted: failed.code = QStringLiteral("FORBIDDEN"); break;
+    case nodetool::Errc::WrongServer: failed.code = QStringLiteral("WRONG_SERVER"); break;
+    case nodetool::Errc::Invalid: failed.code = QStringLiteral("BAD_REQUEST"); break;
+    case nodetool::Errc::SignedOut: failed.code = QStringLiteral("UNAUTHORIZED"); break;
+    default: failed.code = QStringLiteral("NETWORK"); break;
+    }
+    failed.message = QString::fromStdString(error.message);
+    return failed;
+}
+
+DocumentReadResult parseEnvelopeBody(const nodetool::documents::DocumentEnvelope& envelope) {
+    const auto view = envelope.body.view();
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(
+        QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size())), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        return {{}, QStringLiteral("CORRUPT"), QStringLiteral("invalid timeline JSON from Documents")};
+    }
+    return {doc.object(), {}, {}};
+}
+
+DocumentReadResult parseTrpcDocumentResponse(int status, const std::string& body) {
+    const QByteArray raw(body.data(), static_cast<qsizetype>(body.size()));
+    QJsonParseError err{};
+    const auto doc = QJsonDocument::fromJson(raw, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (status >= 200 && status < 300) {
+            return {{}, QStringLiteral("INVALID_JSON"), err.errorString()};
+        }
+        return {{}, QStringLiteral("HTTP_%1").arg(status), QStringLiteral("HTTP %1").arg(status)};
+    }
+    const QJsonObject root = doc.object();
+    if (root.contains(u"error")) {
+        const QJsonObject errObj = root.value(u"error").toObject();
+        const QJsonObject dataObj = errObj.value(u"data").toObject();
+        QString code = dataObj.value(u"code").toString();
+        if (code.isEmpty()) { code = QStringLiteral("HTTP_%1").arg(status); }
+        QString msg = errObj.value(u"message").toString();
+        if (msg.isEmpty()) { msg = QStringLiteral("HTTP %1").arg(status); }
+        return {{}, code, msg};
+    }
+    if (status < 200 || status >= 300) {
+        return {{}, QStringLiteral("HTTP_%1").arg(status), QStringLiteral("HTTP %1").arg(status)};
+    }
+    const QJsonValue data = root.value(u"result").toObject().value(u"data");
+    if (!data.isObject()) {
+        return {{}, QStringLiteral("INVALID_JSON"), QStringLiteral("missing tRPC result.data object")};
+    }
+    return {data.toObject(), {}, {}};
+}
+
+// Caller worker only. Reads the timeline document through Host Documents
+// (injected Local/Remote Documents facade or nodetool::documents::server), or
+// through an injected test media::remote::Transport. Never starts a nested Qt event loop.
+DocumentReadResult readDocument(const ServerOpenOptions& options, const RpcAuthorization& sessionAuth) {
     namespace h = nodetool;
+    namespace docs = nodetool::documents;
     namespace remote = nodetool::media::remote;
-    auto net = options.transport ? options.transport() : remote::makeNetTransport();
-    h::Completion<remote::Response> completion;
-    auto operation = completion.operation();
+
     std::stop_source stop;
     std::stop_callback stopped(options.stop, [&stop] { stop.request_stop(); });
     // Interruption remains supported for older QThread-owned loading callers.
@@ -162,15 +175,67 @@ QueryResult readDocument(const ServerOpenOptions& options) {
             (void)wake.wait_for(lock, monitorStop, std::chrono::milliseconds(5), [] { return false; });
         }
     });
+
+    if (options.documents) {
+        auto loaded = options.documents
+                          ->load(docs::DocumentKind::Timeline, options.timelineId.toStdString(), h::Priority::Interactive)
+                          .wait(stop.get_token());
+        interruption.request_stop();
+        if (!loaded) { return mapDocumentError(loaded.error()); }
+        return parseEnvelopeBody(loaded.value());
+    }
+
+    if (!options.transport) {
+        docs::server::ServerOptions docOpts;
+        docOpts.baseUrl = options.server.toEncoded().toStdString();
+        docOpts.token = options.token.toStdString();
+        docOpts.accountKey = !options.accountKey.isEmpty() ? options.accountKey.toStdString()
+                                                           : sessionAuth.accountKey.toStdString();
+        docOpts.expectedInstance = options.expectedInstance.toStdString();
+        docOpts.workThreads = 1;
+        docOpts.session = options.session;
+        if (options.authorizer) {
+            docOpts.authorizer = [sessionAuth](std::stop_token stopToken)
+                -> h::Result<nodetool::session::Authorization> {
+                if (stopToken.stop_requested()) { return h::detail::cancelled(); }
+                if (sessionAuth.signedOut && sessionAuth.signedOut()) {
+                    return h::Error{h::Errc::SignedOut, "account signed out", {}};
+                }
+                return nodetool::session::Authorization{sessionAuth.token.toStdString(), sessionAuth.signedOut};
+            };
+        }
+        docs::DocumentGrants grants;
+        grants.ownerId = docOpts.accountKey.empty() ? std::string("1") : docOpts.accountKey;
+        grants.readDocuments = {docs::DocumentKind::Timeline};
+        auto openedDocs = docs::server::open(std::move(docOpts), std::move(grants));
+        if (!openedDocs) {
+            interruption.request_stop();
+            return mapDocumentError(openedDocs.error());
+        }
+        auto docFacade = std::move(openedDocs).value();
+        auto loaded = docFacade
+                          ->load(docs::DocumentKind::Timeline, options.timelineId.toStdString(), h::Priority::Interactive)
+                          .wait(stop.get_token());
+        interruption.request_stop();
+        (void)docFacade->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+        if (!loaded) { return mapDocumentError(loaded.error()); }
+        return parseEnvelopeBody(loaded.value());
+    }
+
+    auto net = options.transport();
+    h::Completion<remote::Response> completion;
+    auto operation = completion.operation();
     auto url = options.server.resolved(QUrl("/trpc/timeline.get"));
     const auto json = QJsonDocument(QJsonObject{{"id", options.timelineId}}).toJson(QJsonDocument::Compact);
     url.setQuery("input=" + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(json))), QUrl::StrictMode);
-    remote::Request request{url.toEncoded().toStdString(), {{"x-nodetool-client", kClientHeader}}, h::Priority::Interactive};
-    auto authorization = options.authorizer ? options.authorizer(stop.get_token()) : RequestAuthorization{options.token, {}};
-    if (authorization.signedOut && authorization.signedOut()) { stop.request_stop(); }
-    if (!authorization.token.isEmpty()) { request.headers["authorization"] = "Bearer " + authorization.token.toStdString(); }
-    if (authorization.signedOut) {
-        net->watchSession(authorization.signedOut, [completion] { completion.cancel(); });
+    remote::Request request;
+    request.url = url.toEncoded().toStdString();
+    request.headers = {{"x-nodetool-client", kTimelineClientHeader}};
+    request.priority = h::Priority::Interactive;
+    if (sessionAuth.signedOut && sessionAuth.signedOut()) { stop.request_stop(); }
+    if (!sessionAuth.token.isEmpty()) { request.headers["authorization"] = "Bearer " + sessionAuth.token.toStdString(); }
+    if (sessionAuth.signedOut) {
+        net->watchSession(sessionAuth.signedOut, [completion] { completion.cancel(); });
     }
     net->send(std::move(request), {}, [completion](h::Result<remote::Response> response) mutable {
         completion.complete(std::move(response));
@@ -179,15 +244,11 @@ QueryResult readDocument(const ServerOpenOptions& options) {
     interruption.request_stop();
     (void)net->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
     if (!response) {
-        QueryResult failed;
-        failed.error.code = response.error().code == h::Errc::Cancelled ? "CANCELLED" : "NETWORK";
-        failed.error.message = QString::fromStdString(response.error().message);
-        return failed;
+        return {{},
+                response.error().code == h::Errc::Cancelled ? QStringLiteral("CANCELLED") : QStringLiteral("NETWORK"),
+                QString::fromStdString(response.error().message)};
     }
-    HttpResponse wire;
-    wire.status = response.value().status;
-    wire.body = QByteArray::fromStdString(response.value().body);
-    return parseTrpcResponse(wire);
+    return parseTrpcDocumentResponse(response.value().status, response.value().body);
 }
 } // namespace
 
@@ -197,15 +258,15 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     QElapsedTimer total;
     total.start();
     ServerOpenResult out;
-    const auto sessionAuth = options.authorizer ? options.authorizer(options.stop) : RequestAuthorization{options.token, {}};
-    ServerClient client(options.server, options.token);
-    client.setExpectedInstance(options.expectedInstance);
-    if (options.authorizer) { client.setAuthorizer([sessionAuth](std::stop_token) { return sessionAuth; }); }
+    const auto sessionAuth = options.authorizer ? options.authorizer(options.stop) : RpcAuthorization{options.token, {}};
+    const QString effectiveAccountKey = !options.accountKey.isEmpty() ? options.accountKey : sessionAuth.accountKey;
+    const QString sKey = serverKeyFor(options.server);
+    const QString uKey = userKeyFor(effectiveAccountKey, options.token);
     QJsonObject report{
         {QStringLiteral("source"),
          QJsonObject{{QStringLiteral("server"), options.server.toString()},
                      {QStringLiteral("timelineId"), options.timelineId},
-                     {QStringLiteral("user"), client.userKey()},
+                     {QStringLiteral("user"), uKey},
                      {QStringLiteral("cacheRoot"), options.cacheRoot.path()}}},
     };
     QJsonObject timings;
@@ -224,22 +285,20 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     if (sourceDocument) {
         raw = *sourceDocument;
     } else {
-        auto readOptions = options;
-        if (options.authorizer) { readOptions.authorizer = [sessionAuth](std::stop_token) { return sessionAuth; }; }
-        const QueryResult got = readDocument(readOptions);
+        const DocumentReadResult got = readDocument(options, sessionAuth);
         timings.insert(QStringLiteral("getMs"), static_cast<double>(step.elapsed()));
         if (!got.ok()) return fail(QStringLiteral("timeline.get: %1").arg(got.describe()));
-        raw = got.data.toObject();
+        raw = got.data;
     }
     const QByteArray rawBytes = QJsonDocument(raw).toJson(QJsonDocument::Compact);
 
     // D4: the raw document of the last load stays on disk next to the cache.
-    const QString userDir = QDir(options.cacheRoot.path())
-                                .filePath(safePathPart(client.serverKey()) + u'/' + safePathPart(client.userKey()));
-    const QString rawPath = QDir(userDir).filePath(QStringLiteral("timelines/%1.json").arg(safePathPart(options.timelineId)));
-    // Written to a temporary file and renamed into place, so a failure keeps
-    // the previous backup whole. A failure is reported, not a load error.
-    if (!sourceDocument) {
+    if (!sourceDocument && !options.cacheRoot.path().isEmpty()) {
+        const QString userDir = QDir(options.cacheRoot.path())
+                                    .filePath(safePathPart(sKey) + u'/' + safePathPart(uKey));
+        const QString rawPath = QDir(userDir).filePath(QStringLiteral("timelines/%1.json").arg(safePathPart(options.timelineId)));
+        // Written to a temporary file and renamed into place, so a failure keeps
+        // the previous backup whole. A failure is reported, not a load error.
         QString backupError;
         if (!QDir().mkpath(QFileInfo(rawPath).absolutePath())) {
             backupError = QStringLiteral("cannot create %1").arg(QFileInfo(rawPath).absolutePath());
@@ -343,33 +402,42 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
     for (auto& clip : tl.clips) {
         if (needsPicture(clip.mediaType)) { clip.mediaPath = "pending://" + clip.id; }
     }
-    nodetool::media::remote::Options mediaOptions;
-    mediaOptions.baseUrl = options.server.toEncoded().toStdString();
-    mediaOptions.token = options.token.toStdString();
-    mediaOptions.accountKey = options.accountKey.toStdString();
-    if (mediaOptions.accountKey.empty()) { mediaOptions.accountKey = sessionAuth.accountKey.toStdString(); }
-    mediaOptions.cacheRoot = options.cacheRoot.path().toStdString();
-    if (options.authorizer) {
-        mediaOptions.authorizer = [authorize = options.authorizer](std::stop_token stop)
-            -> nodetool::Result<nodetool::media::remote::Authorization> {
-            if (stop.stop_requested()) { return nodetool::detail::cancelled(); }
-            auto auth = authorize(stop);
-            return nodetool::media::remote::Authorization{auth.token.toStdString(), std::move(auth.signedOut)};
-        };
-    }
-    if (options.transport) { mediaOptions.transport = options.transport(); }
-    auto store = nodetool::media::remote::open(std::move(mediaOptions), {.readAssetMedia = true, .readPackageMedia = true});
     // The result and model binding can finish independently.
-    std::shared_ptr<nodetool::MediaStore> session;
-    if (store) {
-        session = shareMediaStore(std::move(store).value());
-    } else {
-        for (auto entry = assetsReport.begin(); entry != assetsReport.end(); ++entry) {
-            auto error = entry->toObject();
-            error.insert("state", "error");
-            error.insert("code", mediaErrorCode(store.error().code));
-            error.insert("error", QString::fromStdString(store.error().message));
-            *entry = error;
+    std::shared_ptr<nodetool::MediaStore> session = options.media;
+    if (!session) {
+        nodetool::media::remote::Options mediaOptions;
+        mediaOptions.baseUrl = options.server.toEncoded().toStdString();
+        mediaOptions.token = options.token.toStdString();
+        mediaOptions.accountKey = effectiveAccountKey.toStdString();
+        mediaOptions.cacheRoot = options.cacheRoot.path().toStdString();
+        if (options.authorizer) {
+            mediaOptions.authorizer = [authorize = options.authorizer](std::stop_token stop)
+                -> nodetool::Result<nodetool::media::remote::Authorization> {
+                if (stop.stop_requested()) { return nodetool::detail::cancelled(); }
+                auto auth = authorize(stop);
+                return nodetool::media::remote::Authorization{auth.token.toStdString(), std::move(auth.signedOut)};
+            };
+        }
+        if (options.transport) {
+            mediaOptions.transport = options.transport();
+        } else if (options.session) {
+            mediaOptions.transport = nodetool::session::makeTransport(
+                options.session->client(),
+                /*ownsClientShutdown=*/false,
+                std::chrono::seconds(30),
+                options.session->egressPolicy());
+        }
+        auto store = nodetool::media::remote::open(std::move(mediaOptions), {.readAssetMedia = true, .readPackageMedia = true});
+        if (store) {
+            session = shareMediaStore(std::move(store).value());
+        } else {
+            for (auto entry = assetsReport.begin(); entry != assetsReport.end(); ++entry) {
+                auto error = entry->toObject();
+                error.insert("state", "error");
+                error.insert("code", mediaErrorCode(store.error().code));
+                error.insert("error", QString::fromStdString(store.error().message));
+                *entry = error;
+            }
         }
     }
     timings.insert("metadataMs", 0);

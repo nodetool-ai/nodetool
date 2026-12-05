@@ -9,13 +9,17 @@
 #include "edit/targeting/TrackTargeting.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
-#include "server/ServerClient.h"
 #include "server/ServerSource.h"
 #include "server/TimelineAssetCacheContext.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
+
+#include <nodetool/media/remote.h>
 
 #include <QJsonArray>
 #include <QUndoStack>
 #include <algorithm>
+#include <chrono>
 
 using namespace nt::takes;
 
@@ -34,30 +38,58 @@ const QJsonObject* findClip(const nt::edit::ClipList& clips, const QString& id) 
 // A frame edge, so a cut made during playback lands where a frame starts.
 double frameEdge(double timeMs, double fps) { return nt::edit::frameStepMs(timeMs, 0, fps); }
 
-// Fetches a take's file through the server the timeline was read from, the
-// cloud server included.
-nt::Clip resolveFromServer(const QJsonObject& rawClip, const QString& assetId,
-                           const std::shared_ptr<nt::assets::MediaProtection>& protection) {
-    const auto source = nt::server::mediaSource();
+// Fetches a take's file through Host MediaStore (local datastore, active remote
+// TimelineHost, or cloud MediaSource via nodetool::media::remote).
+nt::Clip resolveFromHost(const QJsonObject& rawClip, const QString& assetId, const QString& cacheDir,
+                         const std::shared_ptr<nodetool::MediaStore>& activeMedia,
+                         const std::optional<nt::server::MediaSource>& source,
+                         const std::shared_ptr<nt::assets::MediaProtection>& protection) {
+    const QJsonObject asset{{QStringLiteral("id"), assetId}};
+    if (activeMedia) {
+        auto clip = nt::assets::resolveDroppedMedia(*activeMedia, asset, rawClip, cacheDir);
+        protection->pinLease(clip.media.picture);
+        protection->pinLease(clip.media.audio);
+        protection->pinLease(clip.media.original);
+        return clip;
+    }
     if (!source) { return {}; }
-    const auto client = source->client(10000);
-    const auto asset = client->getAsset(assetId);
-    if (!asset.ok()) { return {}; }
-    return nt::assets::resolveDroppedMedia(*client, asset.data.toObject(), rawClip, *protection,
-                                           protection->generation());
+    nodetool::media::remote::Options opts;
+    opts.baseUrl = source->server.toEncoded().toStdString();
+    opts.token = source->token.toStdString();
+    opts.cacheRoot = cacheDir.toStdString();
+    opts.workThreads = 1;
+    if (source->authorizer) {
+        opts.authorizer = [authorize = source->authorizer](std::stop_token stop)
+            -> nodetool::Result<nodetool::media::remote::Authorization> {
+            if (stop.stop_requested()) { return nodetool::detail::cancelled(); }
+            auto auth = authorize(stop);
+            return nodetool::media::remote::Authorization{auth.token.toStdString(), std::move(auth.signedOut)};
+        };
+    }
+    nodetool::MediaGrants grants;
+    grants.readAssetMedia = true;
+    grants.readPackageMedia = true;
+    auto opened = nodetool::media::remote::open(std::move(opts), std::move(grants));
+    if (!opened) { return {}; }
+    auto store = std::move(opened).value();
+    auto clip = nt::assets::resolveDroppedMedia(*store, asset, rawClip, cacheDir);
+    protection->pinLease(clip.media.picture);
+    protection->pinLease(clip.media.audio);
+    protection->pinLease(clip.media.original);
+    (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+    return clip;
 }
 }
 
-TakeSwitcher::TakeSwitcher(TimelineModel* model, const nt::server::AssetCacheRoot& cache) : QObject(model), m_model(model) {
+TakeSwitcher::TakeSwitcher(TimelineModel* model, QString cacheDir) : QObject(model), m_model(model) {
     setObjectName(QStringLiteral("takeSwitcher"));
     m_messageTimer.setSingleShot(true);
     m_messageTimer.setInterval(MESSAGE_MS);
     connect(&m_messageTimer, &QTimer::timeout, this, [this] { setMessage({}); });
     // The resolver and in-flight workers can outlive the switcher.
-    auto protection = std::make_shared<nt::assets::MediaProtection>(cache);
-    m_resolver = [protection](const QJsonObject& rawClip, const QString& assetId) {
-        return resolveFromServer(rawClip, assetId, protection);
-    };
+    auto protection = std::make_shared<nt::assets::MediaProtection>(cacheDir);
+    m_cacheDir = std::move(cacheDir);
+    m_protection = std::move(protection);
     if (model) {
         connect(model, &TimelineModel::documentReplaced, this, [this] {
             if (m_recording) {
@@ -92,12 +124,12 @@ TakeSwitcher* TakeSwitcher::forTimeline(TimelineModel* model) {
     return model->findChild<TakeSwitcher*>(QStringLiteral("takeSwitcher"), Qt::FindDirectChildrenOnly);
 }
 
-TakeSwitcher* TakeSwitcher::attach(TimelineModel& model, const nt::server::AssetCacheRoot& cache) {
+TakeSwitcher* TakeSwitcher::attach(TimelineModel& model, QString cacheDir) {
     if (auto* existing = forTimeline(&model)) {
         return existing;
     }
     // The model owns its switcher.
-    return new TakeSwitcher(&model, cache);
+    return new TakeSwitcher(&model, std::move(cacheDir)); // NOLINT(cppcoreguidelines-owning-memory): parented to model
 }
 
 void TakeSwitcher::setMessage(const QString& message) {
@@ -243,7 +275,16 @@ void TakeSwitcher::resolveNext() {
     if (m_worker || m_mediaQueue.isEmpty()) { return; }
     const auto request = m_mediaQueue.takeFirst();
     m_resolving = request.assetId;
-    const auto resolver = m_resolver;
+    auto resolver = m_resolver;
+    if (!resolver) {
+        const auto active = nt::server::activeTimelineHost();
+        const auto media = active ? active->media() : std::shared_ptr<nodetool::MediaStore>{};
+        const auto source = nt::server::mediaSource();
+        resolver = [cacheDir = m_cacheDir, media, source, protection = m_protection](
+                       const QJsonObject& rawClip, const QString& assetId) {
+            return resolveFromHost(rawClip, assetId, cacheDir, media, source, protection);
+        };
+    }
     const QPointer<TakeSwitcher> self(this);
     auto* thread = QThread::create([self, resolver, request] {
         const auto media = resolver(request.rawClip, request.assetId);
@@ -288,11 +329,11 @@ QString TakeSwitcher::mediaPath(const QString& assetId, bool audio) const {
 
 TakeInfo* TakeInfo::create(QQmlEngine* engine, QJSEngine*) {
     // The QML engine owns the singleton.
-    return new TakeInfo(nt::server::TimelineAssetCacheContext::require(engine), engine);
+    return new TakeInfo(nt::server::TimelineAssetCacheContext::require(engine).path(), engine); // NOLINT(cppcoreguidelines-owning-memory): parented to engine
 }
 
 TakeSwitcher* TakeInfo::switcherFor(TimelineModel* timeline) const {
-    return timeline ? TakeSwitcher::attach(*timeline, m_cache) : nullptr;
+    return timeline ? TakeSwitcher::attach(*timeline, m_cacheDir) : nullptr;
 }
 
 QString TakeInfo::badge(TimelineModel* timeline, const QString& clipId) const {

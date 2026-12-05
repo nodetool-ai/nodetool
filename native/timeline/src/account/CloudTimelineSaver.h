@@ -70,7 +70,7 @@ struct CloudTimelineOptions {
     // The access token, which names the media cache folder.
     QString accessToken;
     // Authorizes each request for the media of a draft through the account.
-    server::RequestAuthorizer authorizer;
+    server::RpcAuthorizer authorizer;
     // Tests only. Unset: the local server's draft store and NetHttpTransport.
     // Test barrier, called only on the serialization worker.
     std::function<void()> beforeSerialize;

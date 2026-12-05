@@ -13,8 +13,9 @@
 // lease delivery, so document-phase downloadMs and probeMs are zero.
 
 #include "model/TimelineTypes.h"
-#include "server/AssetCache.h"
-#include "server/ServerClient.h"
+#include "server/CacheRoot.h"
+#include <nodetool/documents/documents.h>
+#include <nodetool/media/media.h>
 #include <nodetool/media/remote.h>
 
 #include <QJsonObject>
@@ -22,9 +23,14 @@
 #include <QUrl>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace nodetool::session {
+class ServerSession;
+}
 
 namespace nt::server {
 
@@ -35,13 +41,18 @@ struct ServerOpenOptions {
     QString token;
     bool probeMedia = true;  // retained for callers. Decoders now probe after delivery.
     QString expectedInstance;
-    // Set for a cloud timeline: each request is authorized through the
-    // account (ServerClient::setAuthorizer).
-    RequestAuthorizer authorizer;
+    // Set for a cloud timeline: each request is authorized through the account.
+    RpcAuthorizer authorizer;
     QString accountKey = {};
     std::stop_token stop = {};
     // Supplies a fresh transport for document reads and for the media session.
     std::function<std::unique_ptr<nodetool::media::remote::Transport>()> transport = {};
+    // Optional shared Host handles (Local Datastore or Remote ServerSession).
+    // When supplied, openServerTimeline reads the document through `documents`
+    // and binds clip media directly to `media`.
+    std::shared_ptr<nodetool::documents::Documents> documents = {};
+    std::shared_ptr<nodetool::MediaStore> media = {};
+    std::shared_ptr<nodetool::session::ServerSession> session = {};
 };
 
 struct ServerOpenResult {
@@ -51,7 +62,7 @@ struct ServerOpenResult {
     QString unsupportedColorSpaceVersionText;
     QJsonObject report;   // the loader report, also on a load error
     QJsonObject currentReport() const { return timeline && timeline->pendingMedia ? timeline->pendingMedia->report() : report; }
-    std::vector<AssetCache::Lease> mediaLeases; // compatibility field, empty for deferred loads
+    std::vector<AssetCacheRoot::Lease> mediaLeases; // compatibility field, empty for deferred loads
 };
 
 // Compatibility probe signature. Deferred loads leave probing to the decoder.
@@ -71,11 +82,5 @@ QString assetIdForReference(const QString& reference);
 // The D33 version of an original: a hash of `updated_at`, `size` and
 // `content_type` from `assets.get`.
 QString originalVersion(const QJsonObject& asset);
-
-// The original's file, or nullopt with `why` (no get_url, offline, folder).
-std::optional<RemoteFile> originalFile(const ServerClient& client, const QJsonObject& asset, QString* why);
-// The proxy's file when `proxy_status` is ready and `proxy_url` has `?v=`,
-// else nullopt with `why` (for example "proxy pending (running)").
-std::optional<RemoteFile> proxyFile(const ServerClient& client, const QJsonObject& asset, QString* why);
 
 }  // namespace nt::server

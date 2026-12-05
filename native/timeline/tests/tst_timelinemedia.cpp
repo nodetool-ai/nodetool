@@ -327,44 +327,33 @@ private slots:
         QCOMPARE(host->pending.back().ref.id, std::string(32, 'a'));
         QCOMPARE(host->pending.back().request.use, h::MediaUse::Export);
     }
-    void compatibilitySharesHostPayload() {
+    void cacheRootPinsHostPayload() {
         QTemporaryDir directory;
-        h::media::cache::Cache cache({directory.path().toStdString(), "server", "user", 100});
+        h::media::cache::Cache cache({directory.path().toStdString(), "server", "user", 100, {}});
         const h::media::cache::Key key{"asset", h::MediaVariant::Original, "revision", "image/png", 7};
-        auto admission = cache.acquire(key);
-        QVERIFY(admission);
-        const QByteArray bytes("picture");
-        QVERIFY(admission.value().writer->append(std::as_bytes(std::span(bytes.constData(), std::size_t(7)))));
-        QVERIFY(admission.value().writer->publish());
+        {
+            auto admission = cache.acquire(key);
+            QVERIFY(admission);
+            const QByteArray bytes("picture");
+            QVERIFY(admission.value().writer->append(std::as_bytes(std::span(bytes.constData(), std::size_t(7)))));
+            QVERIFY(admission.value().writer->publish());
+        }
+        const QString payloadPath = QString::fromStdString(cache.pathFor(key).string());
+        QVERIFY(QFile::exists(payloadPath));
         const nt::server::AssetCacheRoot root(directory.path());
-        nt::server::AssetCache compatibility(root, "server", "user");
-        const nt::server::RemoteFile remote{QUrl("http://invalid.local/never-requested"), "revision", 7, "png"};
-        QCOMPARE(QFileInfo(compatibility.pathFor("asset", "original", remote)).canonicalFilePath().toStdString(), cache.pathFor(key).string());
-        const auto fetched = compatibility.fetch("asset", "original", remote);
-        QVERIFY2(fetched.ok(), qPrintable(fetched.error));
-        QVERIFY(fetched.hit);
-        QCOMPARE(QFileInfo(fetched.path).canonicalFilePath().toStdString(), cache.pathFor(key).string());
-        int payloads = 0;
-        QDirIterator entries(directory.path(), {"*.media"}, QDir::Files, QDirIterator::Subdirectories);
-        while (entries.hasNext()) { entries.next(); ++payloads; }
-        QCOMPARE(payloads, 1);
+        {
+            const auto lease = root.lease(payloadPath);
+            root.evict(1, {});
+            QVERIFY(QFile::exists(payloadPath));
+        }
         root.evict(1, {});
-        QVERIFY(QFile::exists(fetched.path));
+        QVERIFY(!QFile::exists(payloadPath));
     }
-    void compatibilityUsesStableAccount() {
-        QString token = "first";
-        bool signedOut = false;
-        nt::server::ServerClient client(QUrl("https://example.invalid"), token);
-        client.setAuthorizer([&token, &signedOut](std::stop_token) {
-            return nt::server::RequestAuthorization{token, [&signedOut] { return signedOut; }, "account"};
-        });
-        const auto key = client.userKey();
+    void userKeyUsesStableAccount() {
+        const auto key = nt::server::userKeyFor(QStringLiteral("account"), QStringLiteral("first"));
         QCOMPARE(key.toStdString(), "account-" + h::media::cache::digest("account").substr(0, 24));
-        token = "refreshed";
-        QCOMPARE(client.userKey(), key);
-        signedOut = true;
-        QCOMPARE(client.userKey(), key);
-        QVERIFY(client.cancelled());
+        QCOMPARE(nt::server::userKeyFor(QStringLiteral("account"), QStringLiteral("refreshed")), key);
+        QCOMPARE(nt::server::userKeyFor(QStringLiteral("account"), QString()), key);
     }
     void errorReportsCode() {
         // Test driver and media plan independently retain the scripted store.

@@ -1,6 +1,6 @@
 #include "entities/EntityLibrary.h"
 #include "TestHttpServer.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include <QJsonArray>
 #include <QEventLoop>
@@ -590,7 +590,7 @@ private slots:
             for (const auto& row : rows) if (row.toMap().value("id") == id) return row.toMap();
             return QVariantMap{};
         };
-        nt::server::ServerClient client{QUrl(base)};
+        nt::server::SessionRpcClient client{QUrl(base)};
         const auto metadata = [&] { return client.getAsset(first).data.toObject().value("metadata").toObject(); };
         EntityLibrary lib;
         // Creating a project moves loose assets to the personal project, so start where the image is.

@@ -1,6 +1,8 @@
 #pragma once
 #include "assets/TimelineMediaConsumer.h"
 #include "server/AutosaveController.h"
+#include "server/SessionRpc.h"
+#include "server/TimelineHost.h"
 #include "model/TimelineModel.h"
 #include "model/TrackWindowModel.h"
 #include "assets/AssetMedia.h"
@@ -54,7 +56,8 @@ public:
     explicit AssetBrowser(QObject* parent = nullptr);
     explicit AssetBrowser(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     ~AssetBrowser() override;
-    bool configured() const { return m_target.has_value(); }
+    void setHostForTest(std::shared_ptr<nt::server::TimelineHost> host);
+    bool configured() const;
     bool busy() const { return !m_thread.isNull(); }
     QString error() const { return m_error; }
     QVariantMap thumbnails() const { return m_thumbnails; }
@@ -143,10 +146,18 @@ private:
         // The project the server files the timeline under, when the work asked.
         std::optional<QString> project = {};
     };
-    void request(std::function<Result(nt::server::ServerClient&)> work,
+    struct RequestContext {
+        std::shared_ptr<nt::server::TimelineHost> host;
+        std::optional<nt::server::SaveTarget> target;
+        std::stop_token stop;
+        std::unique_ptr<nt::server::SessionRpcClient> client;
+        nt::server::SessionRpcClient* writeClient();
+    };
+    void request(std::function<Result(RequestContext&)> work,
                  std::function<void(const Result&)> done = {},
                  std::optional<quint64> documentEpoch = {},
                  std::shared_ptr<std::atomic_bool> queryCancel = {});
+    std::shared_ptr<nt::server::TimelineHost> resolveHost();
     void updateAsset(const QJsonObject& fields);
     QString projectId() const;
     QString timelineId() const;
@@ -178,6 +189,9 @@ private:
     QHash<QString, AudioSettlement> m_settlements;
     bool m_reconciling = false;
     std::optional<nt::server::SaveTarget> m_target;
+    std::shared_ptr<nt::server::TimelineHost> m_testHost;
+    std::shared_ptr<nt::server::TimelineHost> m_cachedHost;
+    QString m_cachedHostKey;
     QPointer<TimelineModel> m_timeline;
     QPointer<nt::server::AutosaveController> m_autosave;
     QString m_folderWorkspaceId;
@@ -209,10 +223,10 @@ private:
     QString m_folderId;
     QStringList m_folderPath;
     struct Request {
-        std::function<Result(nt::server::ServerClient&)> work;
+        std::function<Result(RequestContext&)> work;
         std::function<void(const Result&)> done;
         std::optional<quint64> documentEpoch;
-        // native-rules #1: std::shared_ptr atomic flag shared with a worker, no justification comment
+        // Shared with the worker thread so a newer query cancels the in-flight page loop.
         std::shared_ptr<std::atomic_bool> queryCancel;
     };
     std::deque<Request> m_requests;

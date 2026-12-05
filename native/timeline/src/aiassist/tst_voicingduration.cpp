@@ -8,7 +8,7 @@ class VoicingDurationTest : public QObject {
 private slots:
     void catalogMetadataAvoidsDownload() {
         TestHttpServer server;
-        nt::server::ServerClient client(server.base());
+        nt::server::SessionRpcClient client(server.base());
         QCOMPARE(nt::aiassist::voicingDurationMs(client, {{"id", "asset"}, {"duration", 2.5}}), 2500.0);
         QCOMPARE(server.requests().size(), size_t(0));
     }
@@ -19,9 +19,12 @@ private slots:
         const auto bytes = fixture.readAll();
         QVERIFY(!bytes.isEmpty());
         server.setFile("/generated.mp4", ServedFile(bytes));
-        nt::server::ServerClient client(server.base());
         const QJsonObject asset{{"id", QString(32, QChar(u'a'))}, {"duration", QJsonValue::Null}, {"content_type", "video/mp4"}, {"get_url", "/generated.mp4"}, {"size", bytes.size()}};
-        QCOMPARE(nt::aiassist::voicingDurationMs(client, asset), 1000.0);
+        const double ms = runOnTestWorker([&] {
+            nt::server::SessionRpcClient client(server.base());
+            return nt::aiassist::voicingDurationMs(client, asset);
+        });
+        QCOMPARE(ms, 1000.0);
         QVERIFY(server.countRequests("GET", "/generated.mp4") > 0);
     }
 };

@@ -8,7 +8,9 @@
 #include <nodetool/media/local.h>
 #include <nodetool/media/media.h>
 #include <nodetool/rows/rows.h>
+#include <nodetool/secrets/secrets.h>
 #include <nodetool/session/session.h>
+#include <nodetool/settings/settings.h>
 
 #include <QString>
 #include <QUrl>
@@ -55,6 +57,11 @@ struct LocalHostOptions {
     std::function<nodetool::Result<nodetool::media::local::ResolvedFile>(
         const nodetool::MediaRef&, std::stop_token)>
         resolvePackage;
+    // Optional Settings/Secrets overrides for local mode (tests or custom credential stores).
+    std::shared_ptr<nodetool::settings::MemoryStore> memorySettings;
+    std::shared_ptr<nodetool::SecretItems> secretItems;
+    std::vector<std::string> knownSecretNames;
+    nodetool::SecretChecker secretChecker;
 };
 
 // Immutable options for opening TimelineHost in Remote Server mode sharing one ServerSession.
@@ -102,6 +109,8 @@ public:
     const std::shared_ptr<nodetool::documents::Documents>& documents() const noexcept { return m_documents; }
     const std::shared_ptr<nodetool::rows::Rows>& rows() const noexcept { return m_rows; }
     const std::shared_ptr<nodetool::MediaStore>& media() const noexcept { return m_media; }
+    const std::shared_ptr<nodetool::Settings>& settings() const noexcept { return m_settings; }
+    const std::shared_ptr<nodetool::Secrets>& secrets() const noexcept { return m_secrets; }
 
     bool holdsWriterLock() const noexcept;
     const std::filesystem::path& dataDir() const noexcept { return m_dataDir; }
@@ -145,10 +154,12 @@ private:
     nodetool::datastore::WriterLock m_fallbackWriterLock;
     std::shared_ptr<nodetool::session::ServerSession> m_session;
 
-    // Domain facades (shared with QML/controllers such as AutosaveController and MediaHost).
+    // Domain facades (shared with QML/controllers such as AutosaveController, MediaHost, ProviderSettings).
     std::shared_ptr<nodetool::documents::Documents> m_documents;
     std::shared_ptr<nodetool::rows::Rows> m_rows;
     std::shared_ptr<nodetool::MediaStore> m_media;
+    std::shared_ptr<nodetool::Settings> m_settings;
+    std::shared_ptr<nodetool::Secrets> m_secrets;
 
     mutable std::mutex m_shutdownMutex;
     bool m_shutdownDone = false;  // guarded by m_shutdownMutex

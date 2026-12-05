@@ -4,6 +4,7 @@
 #include "assets/AssetMedia.h"
 #include "../../tests/TestHttpServer.h"
 #include "server/ServerTimelineMedia.h"
+#include "server/SessionRpc.h"
 #include <nodetool/media/remote.h>
 #include <QScopeGuard>
 #include "model/TimelineJson.h"
@@ -242,9 +243,9 @@ private slots:
         });
         QTemporaryDir dir;
         nt::assets::MediaProtection protection{nt::server::AssetCacheRoot(dir.path())};
-        nt::server::FetchResult result;
+        nt::assets::ResolvedMediaFile result;
         auto thread = std::unique_ptr<QThread>(QThread::create([&] {
-            nt::server::ServerClient client(http.base());
+            nt::server::SessionRpcClient client(http.base());
             result = nt::assets::resolveOriginalMedia(client, "asset", protection);
         }));
         const auto join = qScopeGuard([&] { thread->requestInterruption(); thread->wait(); });

@@ -1,16 +1,155 @@
 #include "assets/AssetMedia.h"
+
 #include "model/DocumentFields.h"
-#include "server/AssetCache.h"
-#include "server/ServerTimeline.h"
+#include "server/ServerTimelineMedia.h"
+
+#include <nodetool/media/remote.h>
+
 #include <QDir>
+#include <QPointer>
+#include <QThread>
+
+#include <array>
+#include <chrono>
+#include <condition_variable>
 #include <iterator>
+#include <mutex>
+#include <thread>
+#include <utility>
 
 namespace nt::assets {
+namespace {
+
+QString sanitizePart(const QString& input) {
+    QString out;
+    out.reserve(std::min<qsizetype>(input.size(), 64));
+    for (const QChar ch : input) {
+        if (out.size() >= 64) { break; }
+        const ushort u = ch.unicode();
+        const bool ok = (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') || (u >= '0' && u <= '9') ||
+                        u == '.' || u == '_' || u == '-';
+        out.append(ok ? ch : QChar('_'));
+    }
+    if (out.isEmpty() || out == u"." || out == u"..") { return QStringLiteral("_"); }
+    return out;
+}
+
+nodetool::MediaRef mediaRefFor(QString raw) {
+    raw = raw.trimmed();
+    if (raw.startsWith(u"package://")) {
+        return {nodetool::MediaRef::Kind::Package, raw.toStdString()};
+    }
+    if (raw.startsWith(u"asset://")) {
+        raw.remove(0, 8);
+    }
+    return {nodetool::MediaRef::Kind::Asset, raw.toStdString()};
+}
+
+struct AcquiredFile {
+    std::shared_ptr<const nodetool::MediaLease> lease;
+    std::string path;
+    QString error;
+    bool ok() const { return lease != nullptr && !path.empty(); }
+};
+
+AcquiredFile acquireComplete(nodetool::MediaStore& media, const nodetool::MediaRef& ref, nodetool::MediaUse use,
+                             std::stop_token stop) {
+    auto acquired = media.acquire(ref, {use, nodetool::Priority::Interactive}).wait(stop);
+    if (!acquired) {
+        return {{}, {}, QString::fromStdString(acquired.error().message)};
+    }
+    // Shared across Clip media handles and MediaProtection pins.
+    auto lease = std::make_shared<const nodetool::MediaLease>(std::move(acquired).value());
+    if (!lease->complete()) {
+        auto done = lease->whenComplete().wait(stop);
+        if (!done) {
+            return {{}, {}, QString::fromStdString(done.error().message)};
+        }
+    }
+    const auto compat = media.compatibilityPath(*lease);
+    if (compat.empty()) {
+        return {{}, {}, QStringLiteral("media lease has no local compatibility path")};
+    }
+    return {std::move(lease), compat.string(), {}};
+}
+
+// Bridges QThread::isInterruptionRequested() and optional SessionRpcClient cancellation
+// into a std::stop_source while running a MediaStore call on a worker thread.
+class WorkerStopBridge final {
+public:
+    WorkerStopBridge(std::stop_token external, std::function<bool()> cancelled = {})
+        : m_cancelled(std::move(cancelled)),
+          m_externalCallback(std::move(external), [this] { m_stop.request_stop(); }) {
+        const QPointer<QThread> caller(QThread::currentThread());
+        m_monitor = std::jthread([this, caller](std::stop_token monitorStop) {
+            std::mutex mutex;
+            std::condition_variable_any wake;
+            std::unique_lock lock(mutex);
+            while (!monitorStop.stop_requested() && !m_stop.stop_requested()) {
+                if ((caller && caller->isInterruptionRequested()) || (m_cancelled && m_cancelled())) {
+                    m_stop.request_stop();
+                    break;
+                }
+                (void)wake.wait_for(lock, monitorStop, std::chrono::milliseconds(10), [] { return false; });
+            }
+        });
+    }
+
+    ~WorkerStopBridge() { m_monitor.request_stop(); }
+    WorkerStopBridge(const WorkerStopBridge&) = delete;
+    WorkerStopBridge& operator=(const WorkerStopBridge&) = delete;
+
+    std::stop_token token() const noexcept { return m_stop.get_token(); }
+
+private:
+    std::stop_source m_stop;
+    std::function<bool()> m_cancelled;
+    std::stop_callback<std::function<void()>> m_externalCallback;
+    std::jthread m_monitor;
+};
+
+std::unique_ptr<nodetool::MediaStore> openRemoteStoreFor(const QUrl& base, const QString& token,
+                                                           const QString& accountKey, const QString& cacheDir) {
+    nodetool::media::remote::Options opts;
+    opts.baseUrl = base.toEncoded().toStdString();
+    opts.token = token.toStdString();
+    opts.accountKey = accountKey.toStdString();
+    opts.cacheRoot = cacheDir.toStdString();
+    opts.workThreads = 1;
+    nodetool::MediaGrants grants;
+    grants.ownerId = opts.accountKey;
+    grants.readAssetMedia = true;
+    grants.readPackageMedia = true;
+    auto opened = nodetool::media::remote::open(std::move(opts), std::move(grants));
+    if (!opened) { return nullptr; }
+    return std::move(opened).value();
+}
+
+}  // namespace
+
+MediaProtection::MediaProtection(QString cachePath, LeaseFn leaseFn, EvictFn evictFn)
+    : m_cachePath(std::move(cachePath)), m_leaseFn(std::move(leaseFn)), m_evictFn(std::move(evictFn)) {}
+
+void MediaProtection::evictIfConfigured(const QString& justFetched) const {
+    if (!m_evictFn) { return; }
+    bool ok = false;
+    const qint64 mb = qEnvironmentVariable("NODETOOL_TIMELINE_CACHE_BUDGET_MB").toLongLong(&ok);
+    const qint64 budget = ok ? mb * 1024 * 1024 : qint64(20) * 1024 * 1024 * 1024;
+    if (budget > 0) {
+        m_evictFn(budget, justFetched);
+    }
+}
+
+MediaProtection::Lease MediaProtection::makeLease(const QString& path) const {
+    if (m_leaseFn) { return m_leaseFn(path); }
+    return std::make_shared<const QString>(path);
+}
+
 void MediaProtection::reset(QSet<QString> paths) {
     std::map<QString, Lease> replacement;
     for (const auto& path : paths) {
         if (!path.isEmpty()) {
-            auto held = m_cache.lease(path);
+            auto held = makeLease(path);
             const QString key = *held;
             replacement.try_emplace(key, std::move(held));
         }
@@ -19,13 +158,14 @@ void MediaProtection::reset(QSet<QString> paths) {
     ++m_generation;
     m_paths.swap(replacement);
     m_fetched.clear();
+    m_mediaLeases.clear();
 }
 
 void MediaProtection::replaceCurrent(QSet<QString> paths) {
     std::map<QString, Lease> replacement;
     for (const auto& path : paths) {
         if (!path.isEmpty()) {
-            auto held = m_cache.lease(path);
+            auto held = makeLease(path);
             const QString key = *held;
             replacement.try_emplace(key, std::move(held));
         }
@@ -46,105 +186,163 @@ void MediaProtection::protect(const QString& path, std::optional<quint64> genera
     if (path.isEmpty()) { return; }
     const std::lock_guard lock(m_mutex);
     if (generation && *generation != m_generation) { return; }
-    auto held = m_cache.lease(path);
+    auto held = makeLease(path);
     const QString key = *held;
     if (!m_paths.contains(key) && !m_fetched.contains(key)) {
         m_fetched.emplace(key, std::move(held));
     }
 }
 
-std::vector<MediaProtection::Lease> MediaProtection::leasePaths(
-    const nt::server::AssetCacheRoot& cache, const QSet<QString>& paths) {
-    std::vector<Lease> leases;
-    leases.reserve(paths.size());
-    for (const auto& path : paths) {
-        if (!path.isEmpty()) leases.push_back(cache.lease(path));
+void MediaProtection::pinLease(std::shared_ptr<const nodetool::MediaLease> lease,
+                               std::optional<quint64> generation) {
+    if (!lease) { return; }
+    const std::lock_guard lock(m_mutex);
+    if (generation && *generation != m_generation) { return; }
+    m_mediaLeases.push_back(std::move(lease));
+}
+
+ResolvedMediaFile resolveOriginalMedia(nodetool::MediaStore& media, const QString& assetId, std::stop_token stop) {
+    if (assetId.isEmpty()) {
+        return {{}, QStringLiteral("missing asset id"), false, {}};
     }
-    return leases;
+    WorkerStopBridge bridge(stop);
+    const auto ref = mediaRefFor(assetId);
+    const std::array<nodetool::MediaRef, 1> refs{ref};
+    auto resolved = media.resolve(refs, nodetool::Priority::Interactive).wait(bridge.token());
+    if (!resolved) {
+        return {{}, QString::fromStdString(resolved.error().message), false, {}};
+    }
+    auto acquired = acquireComplete(media, ref, nodetool::MediaUse::Export, bridge.token());
+    if (!acquired.ok()) {
+        return {{}, acquired.error, false, {}};
+    }
+    return {QString::fromStdString(acquired.path), {}, false, std::move(acquired.lease)};
 }
 
-nt::server::FetchResult resolveOriginalMedia(nt::server::ServerClient& client,
-                                              const QString& assetId, MediaProtection& protection) {
-    const auto fresh = client.getAsset(assetId);
-    if (!fresh.ok()) { return {{}, fresh.describe()}; }
-    QString error;
-    const auto original = nt::server::originalFile(client, fresh.data.toObject(), &error);
-    if (!original) { return {{}, error}; }
-    nt::server::AssetCache cache(protection.cache(), client.serverKey(), client.userKey(),
-        [&client](QNetworkRequest& request) { client.decorate(request); }, [&client] { return client.cancelled(); });
-    const auto budget = cache.budgetBytes();
-    cache.setBudgetBytes(0);
-    const auto fetched = cache.fetch(assetId, "original", *original, [&]() -> std::optional<nt::server::RemoteFile> {
-        const auto rechecked = client.getAsset(assetId);
-        if (!rechecked.ok()) { return std::nullopt; }
-        QString why;
-        return nt::server::originalFile(client, rechecked.data.toObject(), &why);
-    }, [&](const QString& path) { protection.protect(path); });
-    if (fetched.ok() && !fetched.hit) { protection.cache().evict(budget, fetched.path); }
-    return fetched;
-}
+nt::Clip resolveDroppedMedia(nodetool::MediaStore& media, const QJsonObject& asset, const QJsonObject& raw,
+                             const QString& cacheDir, std::stop_token stop) {
+    nt::Clip clip;
+    clip.node = nt::doc::clipNode(raw);
+    const auto type = raw.value(u"mediaType").toString();
+    clip.mediaType = type == u"image"    ? nt::MediaType::Image
+                     : type == u"audio"  ? nt::MediaType::Audio
+                     : type == u"model3d" ? nt::MediaType::Model3d
+                                         : nt::MediaType::Video;
+    const bool picture = clip.mediaType == nt::MediaType::Video || clip.mediaType == nt::MediaType::Image ||
+                         clip.mediaType == nt::MediaType::Model3d;
+    const bool audio = clip.mediaType == nt::MediaType::Video || clip.mediaType == nt::MediaType::Audio;
+    const QString id = asset.value(u"id").toString();
 
-nt::Clip resolveDroppedMedia(nt::server::ServerClient& client,
-                             const QJsonObject& asset, const QJsonObject& raw, MediaProtection& protection,
-                             quint64 generation) {
-    nt::Clip media;
-    media.node = nt::doc::clipNode(raw);
-    const auto type = raw.value("mediaType").toString();
-    media.mediaType = type == "image" ? nt::MediaType::Image
-        : type == "audio" ? nt::MediaType::Audio
-        : type == "model3d" ? nt::MediaType::Model3d : nt::MediaType::Video;
-    const bool picture = media.mediaType == nt::MediaType::Video || media.mediaType == nt::MediaType::Image ||
-                         media.mediaType == nt::MediaType::Model3d;
-    const bool audio = media.mediaType == nt::MediaType::Video || media.mediaType == nt::MediaType::Audio;
-    const auto id = asset.value("id").toString();
-    nt::server::AssetCache cache(protection.cache(), client.serverKey(), client.userKey(),
-        [&client](QNetworkRequest& request) { client.decorate(request); }, [&client] { return client.cancelled(); });
-    const auto budget = cache.budgetBytes();
-    cache.setBudgetBytes(0);
-    const auto fetch = [&](const QString& variant, const nt::server::RemoteFile& file) {
-        const auto result = cache.fetch(id, variant, file,
-            [&]() -> std::optional<nt::server::RemoteFile> {
-                const auto fresh = client.getAsset(id);
-                if (!fresh.ok()) { return std::nullopt; }
-                QString why;
-                return variant == "proxy" ? nt::server::proxyFile(client, fresh.data.toObject(), &why)
-                                          : nt::server::originalFile(client, fresh.data.toObject(), &why);
-            }, [&](const QString& path) { protection.protect(path, generation); });
-        if (result.ok() && !result.hit) { protection.cache().evict(budget, result.path); }
-        return result;
-    };
-    QString why;
-    const auto original = nt::server::originalFile(client, asset, &why);
-    bool failed = !original;
-    if (original && picture) {
-        const auto proxy = media.mediaType == nt::MediaType::Video ? nt::server::proxyFile(client, asset, &why) : std::nullopt;
-        bool usedOriginal = !proxy;
-        auto fetched = proxy ? fetch("proxy", *proxy) : fetch("original", *original);
-        if (!fetched.ok() && proxy) {
-            fetched = fetch("original", *original);
-            usedOriginal = true;
+    WorkerStopBridge bridge(stop);
+    bool failed = id.isEmpty();
+    const auto ref = mediaRefFor(id);
+
+    if (!failed) {
+        const std::array<nodetool::MediaRef, 1> refs{ref};
+        auto resolved = media.resolve(refs, nodetool::Priority::Interactive).wait(bridge.token());
+        if (!resolved) { failed = true; }
+    }
+
+    if (!failed && picture) {
+        auto acquired = acquireComplete(media, ref, nodetool::MediaUse::Picture, bridge.token());
+        if (!acquired.ok()) {
+            acquired = acquireComplete(media, ref, nodetool::MediaUse::Export, bridge.token());
         }
-        failed = !fetched.ok();
-        media.mediaPath = fetched.path.toStdString();
-        if (usedOriginal) media.originalMediaPath = fetched.path.toStdString();
+        if (acquired.ok()) {
+            clip.mediaPath = acquired.path;
+            clip.media.picture = acquired.lease;
+            if (acquired.lease->variant() == nodetool::MediaVariant::Original ||
+                acquired.lease->variant() == nodetool::MediaVariant::Package) {
+                clip.originalMediaPath = acquired.path;
+                clip.media.original = acquired.lease;
+            }
+        } else {
+            failed = true;
+        }
     }
+
     if (!failed && audio) {
-        const auto fetched = fetch("original", *original);
-        failed = !fetched.ok();
-        media.audioPath = fetched.path.toStdString();
-        if (picture) media.originalMediaPath = fetched.path.toStdString();
-    } else if (!failed && picture && media.originalMediaPath.empty()) {
-        const auto fetched = fetch("original", *original);
-        failed = !fetched.ok();
-        media.originalMediaPath = fetched.path.toStdString();
-    }
-    if (failed) {
-        if (picture) {
-            media.mediaPath = QDir(protection.cache().path()).filePath("missing/" + nt::server::safePathPart(id)).toStdString();
+        auto acquired = acquireComplete(media, ref, nodetool::MediaUse::Audio, bridge.token());
+        if (!acquired.ok()) {
+            acquired = acquireComplete(media, ref, nodetool::MediaUse::Export, bridge.token());
         }
-        media.audioPath.clear();
-        media.originalMediaPath.clear();
+        if (acquired.ok()) {
+            clip.audioPath = acquired.path;
+            clip.media.audio = acquired.lease;
+            if (picture && clip.originalMediaPath.empty()) {
+                clip.originalMediaPath = acquired.path;
+                clip.media.original = acquired.lease;
+            }
+        } else {
+            failed = true;
+        }
+    } else if (!failed && picture && clip.originalMediaPath.empty()) {
+        auto acquired = acquireComplete(media, ref, nodetool::MediaUse::Export, bridge.token());
+        if (acquired.ok()) {
+            clip.originalMediaPath = acquired.path;
+            clip.media.original = acquired.lease;
+        } else {
+            failed = true;
+        }
     }
-    return media;
+
+    if (failed) {
+        if (picture && !cacheDir.isEmpty()) {
+            clip.mediaPath = QDir(cacheDir).filePath(QStringLiteral("missing/") + sanitizePart(id)).toStdString();
+        } else {
+            clip.mediaPath.clear();
+        }
+        clip.audioPath.clear();
+        clip.originalMediaPath.clear();
+        clip.media = {};
+    }
+    return clip;
 }
+
+ResolvedMediaFile resolveOriginalMediaFromRemote(const QUrl& base, const QString& token, const QString& accountKey,
+                                                 std::function<bool()> cancelled, const QString& assetId,
+                                                 MediaProtection& protection) {
+    auto store = openRemoteStoreFor(base, token, accountKey, protection.cachePath());
+    if (!store) {
+        return {{}, QStringLiteral("could not open remote media store"), false, {}};
+    }
+    WorkerStopBridge bridge({}, std::move(cancelled));
+    auto result = resolveOriginalMedia(*store, assetId, bridge.token());
+    if (result.ok()) {
+        protection.protect(result.path);
+        protection.pinLease(result.lease);
+        protection.evictIfConfigured(result.path);
+    }
+    (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+    return result;
 }
+
+nt::Clip resolveDroppedMediaFromRemote(const QUrl& base, const QString& token, const QString& accountKey,
+                                       std::function<bool()> cancelled, const QJsonObject& asset,
+                                       const QJsonObject& raw, MediaProtection& protection, quint64 generation) {
+    auto store = openRemoteStoreFor(base, token, accountKey, protection.cachePath());
+    if (!store) {
+        nt::Clip empty;
+        empty.node = nt::doc::clipNode(raw);
+        return empty;
+    }
+    WorkerStopBridge bridge({}, std::move(cancelled));
+    auto clip = resolveDroppedMedia(*store, asset, raw, protection.cachePath(), bridge.token());
+    if (!clip.mediaPath.empty()) { protection.protect(QString::fromStdString(clip.mediaPath), generation); }
+    if (!clip.audioPath.empty()) { protection.protect(QString::fromStdString(clip.audioPath), generation); }
+    if (!clip.originalMediaPath.empty()) {
+        protection.protect(QString::fromStdString(clip.originalMediaPath), generation);
+    }
+    protection.pinLease(clip.media.picture, generation);
+    protection.pinLease(clip.media.audio, generation);
+    protection.pinLease(clip.media.original, generation);
+    if (!clip.mediaPath.empty()) {
+        protection.evictIfConfigured(QString::fromStdString(clip.mediaPath));
+    } else if (!clip.audioPath.empty()) {
+        protection.evictIfConfigured(QString::fromStdString(clip.audioPath));
+    }
+    (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+    return clip;
+}
+
+}  // namespace nt::assets

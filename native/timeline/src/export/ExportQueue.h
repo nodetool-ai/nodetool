@@ -53,7 +53,7 @@ private:
         QString error;
         nt::exporting::Settings settings;
         QJsonObject snapshot;
-        std::vector<nt::server::AssetCache::Lease> leases;
+        std::vector<nt::server::AssetCacheRoot::Lease> leases;
         bool cancelRequested = false;
     };
     int findJob(const QString& id) const;

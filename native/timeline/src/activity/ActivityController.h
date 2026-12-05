@@ -1,13 +1,15 @@
 #pragma once
 #include "model/TimelineModel.h"
 #include "server/AutosaveController.h"
+#include "server/SessionRpc.h"
 #include <QPointer>
 #include <QThread>
 #include <QTimer>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <functional>
 
-// native-rules #9: used across threads (QThread worker) and declares no thread affinity at its top
+// UI thread only. Network requests run on a dedicated QThread worker with
+// results posted back to the UI thread via Qt::QueuedConnection.
 class ActivityController : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -22,7 +24,7 @@ class ActivityController : public QObject {
     // True while the panel is visible. Polling runs only then.
     Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged)
 public:
-    using Call = std::function<nt::server::QueryResult(bool, const QString&, const QJsonObject&)>;
+    using Call = std::function<nt::server::RpcResult(bool, const QString&, const QJsonObject&)>;
     explicit ActivityController(QObject* parent = nullptr);
     ~ActivityController() override;
     TimelineModel* timeline() const { return m_timeline; }

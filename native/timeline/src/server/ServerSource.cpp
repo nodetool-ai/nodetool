@@ -1,8 +1,8 @@
 #include "server/ServerSource.h"
 
-#include "server/AssetCache.h"
-#include "server/ServerClient.h"
+#include "server/CacheRoot.h"
 #include "server/ServerTimelineProbe.h"
+#include "server/SessionRpc.h"
 
 #include <QDir>
 #include <QFile>
@@ -35,7 +35,7 @@ struct Args {
     bool cloud = false;
     QString role;
     // Set with the token by setCloudToken.
-    RequestAuthorizer authorizer;
+    RpcAuthorizer authorizer;
     std::string label;  // the positional argument put into argv
 };
 
@@ -74,9 +74,8 @@ std::optional<SaveTarget> activeServerTargetFields() {
     t.timelineId = a.timeline;
     // Set by scripts/scratch-server.mjs: saves go only to that server instance.
     t.expectedInstance = qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
-    const ServerClient client(t.server, t.token);
-    t.backupDir = QDir(a.cacheDir).filePath(safePathPart(client.serverKey()) + u'/' + safePathPart(client.userKey()) +
-                                            QStringLiteral("/timelines"));
+    t.backupDir = QDir(a.cacheDir).filePath(safePathPart(serverKeyFor(t.server)) + u'/' +
+                                            safePathPart(userKeyFor({}, t.token)) + QStringLiteral("/timelines"));
     return t;
 }
 
@@ -181,8 +180,8 @@ bool listTimelinesRequested() { return args().active && args().list; }
 
 int listTimelinesMain() {
     const Args& a = args();
-    ServerClient client(QUrl(a.server), a.token);
-    const QueryResult r = client.listTimelines();
+    SessionRpcClient client(QUrl(a.server), a.token);
+    const RpcResult r = client.listTimelines();
     if (!r.ok()) {
         std::fprintf(stderr, "error: timeline.list: %s\n", qPrintable(r.describe()));
         return 1;
@@ -197,7 +196,7 @@ std::optional<CloudSource> cloudTimelineSource() {
     return CloudSource{QUrl(a.server), a.timeline, a.role};
 }
 
-void setCloudToken(const QString& token, RequestAuthorizer authorizer) {
+void setCloudToken(const QString& token, RpcAuthorizer authorizer) {
     if (!args().cloud) return;
     args().token = token;
     args().authorizer = std::move(authorizer);
@@ -211,8 +210,8 @@ QString timelineCacheDirectory() {
     return args().active ? args().cacheDir : defaultCacheDir();
 }
 
-std::unique_ptr<ServerClient> MediaSource::client(int timeoutMs) const {
-    auto result = std::make_unique<ServerClient>(server, token, timeoutMs);
+std::unique_ptr<SessionRpcClient> MediaSource::client(int timeoutMs) const {
+    auto result = std::make_unique<SessionRpcClient>(server, token, timeoutMs);
     result->setExpectedInstance(expectedInstance);
     if (authorizer) result->setAuthorizer(authorizer);
     return result;

@@ -1,5 +1,5 @@
 #include "ai/GenerationTransport.h"
-#include "server/ServerClient.h"
+#include "server/CacheRoot.h"
 
 #include <QJsonDocument>
 #include <QMetaObject>

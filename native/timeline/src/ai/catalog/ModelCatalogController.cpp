@@ -1,5 +1,5 @@
 #include "ai/catalog/ModelCatalogController.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include <QPointer>
 #include <QSettings>
@@ -13,7 +13,7 @@ ModelCatalogController::ModelCatalogController(QObject* parent) : Catalog(parent
         const auto server = guard->m_server;
         const auto token = guard->m_token;
         auto* worker = QThread::create([guard, server, token, procedure, input, done = std::move(done)]() mutable {
-            nt::server::ServerClient client(server, token);
+            nt::server::SessionRpcClient client(server, token);
             const auto result = client.query(procedure, input);
             if (!guard) return;
             QMetaObject::invokeMethod(guard, [guard, done = std::move(done), data = result.data,

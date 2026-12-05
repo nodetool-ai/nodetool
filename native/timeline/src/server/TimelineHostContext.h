@@ -6,6 +6,8 @@
 
 #include "server/TimelineHost.h"
 #include "server/TimelineMediaHost.h"
+#include <nodetool/secrets/secrets.h>
+#include <nodetool/settings/settings.h>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QString>
@@ -13,6 +15,9 @@
 #include <memory>
 
 namespace nt::server {
+
+using SettingsHostSource = std::function<std::shared_ptr<nodetool::Settings>()>;
+using SecretsHostSource = std::function<std::shared_ptr<nodetool::Secrets>()>;
 
 namespace detail {
 // UI thread only. The engine's root context owns this object.
@@ -25,6 +30,26 @@ private:
     const MediaHostSource m_source;
 };
 
+// UI thread only. The engine's root context owns this holder for Settings.
+class SettingsHostContext final : public QObject {
+public:
+    SettingsHostContext(SettingsHostSource source, QObject* parent) : QObject(parent), m_source(std::move(source)) {}
+    const SettingsHostSource& source() const { return m_source; }
+
+private:
+    const SettingsHostSource m_source;
+};
+
+// UI thread only. The engine's root context owns this holder for Secrets.
+class SecretsHostContext final : public QObject {
+public:
+    SecretsHostContext(SecretsHostSource source, QObject* parent) : QObject(parent), m_source(std::move(source)) {}
+    const SecretsHostSource& source() const { return m_source; }
+
+private:
+    const SecretsHostSource m_source;
+};
+
 // UI thread only. The engine's root context owns this holder for the unified
 // TimelineHost (Local Datastore or Remote ServerSession).
 class UnifiedHostContext final : public QObject {
@@ -34,12 +59,14 @@ public:
     const std::shared_ptr<TimelineHost>& host() const noexcept { return m_host; }
 
 private:
-    // Shared with controllers (AutosaveController, MediaHost) bound to this engine.
+    // Shared with controllers (AutosaveController, MediaHost, ProviderSettings) bound to this engine.
     std::shared_ptr<TimelineHost> m_host;
 };
 
 inline const QString kMediaHostProperty = QStringLiteral("timelineMediaHost");
 inline constexpr QLatin1StringView kTimelineHostProperty("timelineHost");
+inline constexpr QLatin1StringView kSettingsHostProperty("timelineSettingsHost");
+inline constexpr QLatin1StringView kSecretsHostProperty("timelineSecretsHost");
 }  // namespace detail
 
 // UI thread only. The engine's root context owns the holder. A second call
@@ -58,9 +85,57 @@ inline MediaHostSource mediaHost(QQmlEngine* engine) {
     return context->source();
 }
 
+inline void installSettingsHost(QQmlEngine& engine, SettingsHostSource source) {
+    auto* context = engine.rootContext();
+    const QString key(detail::kSettingsHostProperty);
+    if (auto* old = context->contextProperty(key).value<QObject*>()) { old->deleteLater(); }
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to the engine's root context
+    context->setContextProperty(key, new detail::SettingsHostContext(std::move(source), context));
+}
+
+inline void installSecretsHost(QQmlEngine& engine, SecretsHostSource source) {
+    auto* context = engine.rootContext();
+    const QString key(detail::kSecretsHostProperty);
+    if (auto* old = context->contextProperty(key).value<QObject*>()) { old->deleteLater(); }
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to the engine's root context
+    context->setContextProperty(key, new detail::SecretsHostContext(std::move(source), context));
+}
+
+inline std::shared_ptr<TimelineHost> timelineHost(QQmlEngine* engine) {
+    auto* context = engine ? dynamic_cast<detail::UnifiedHostContext*>(
+        engine->rootContext()->contextProperty(QString(detail::kTimelineHostProperty)).value<QObject*>()) : nullptr;
+    return context ? context->host() : std::shared_ptr<TimelineHost>{};
+}
+
+inline SettingsHostSource settingsHost(QQmlEngine* engine) {
+    auto* context = engine ? dynamic_cast<detail::SettingsHostContext*>(
+        engine->rootContext()->contextProperty(QString(detail::kSettingsHostProperty)).value<QObject*>()) : nullptr;
+    if (context) { return context->source(); }
+    if (auto host = timelineHost(engine)) {
+        return [host = std::move(host)] { return host->settings(); };
+    }
+    return [] {
+        auto host = activeTimelineHost();
+        return host ? host->settings() : std::shared_ptr<nodetool::Settings>{};
+    };
+}
+
+inline SecretsHostSource secretsHost(QQmlEngine* engine) {
+    auto* context = engine ? dynamic_cast<detail::SecretsHostContext*>(
+        engine->rootContext()->contextProperty(QString(detail::kSecretsHostProperty)).value<QObject*>()) : nullptr;
+    if (context) { return context->source(); }
+    if (auto host = timelineHost(engine)) {
+        return [host = std::move(host)] { return host->secrets(); };
+    }
+    return [] {
+        auto host = activeTimelineHost();
+        return host ? host->secrets() : std::shared_ptr<nodetool::Secrets>{};
+    };
+}
+
 // UI thread only. Installs the unified TimelineHost (Local Datastore or Remote
-// ServerSession) on `engine`'s root context and updates the MediaHost source to
-// read from it when `host` is non-null.
+// ServerSession) on `engine`'s root context and updates the MediaHost, Settings,
+// and Secrets sources to read from it when `host` is non-null.
 inline void installTimelineHost(QQmlEngine& engine, std::shared_ptr<TimelineHost> host) {
     auto* context = engine.rootContext();
     const QString key(detail::kTimelineHostProperty);
@@ -68,14 +143,10 @@ inline void installTimelineHost(QQmlEngine& engine, std::shared_ptr<TimelineHost
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to the engine's root context
     context->setContextProperty(key, new detail::UnifiedHostContext(host, context));
     if (host) {
-        installMediaHost(engine, mediaHostFor(std::move(host)));
+        installMediaHost(engine, mediaHostFor(host));
+        installSettingsHost(engine, [host] { return host->settings(); });
+        installSecretsHost(engine, [host] { return host->secrets(); });
     }
-}
-
-inline std::shared_ptr<TimelineHost> timelineHost(QQmlEngine* engine) {
-    auto* context = engine ? dynamic_cast<detail::UnifiedHostContext*>(
-        engine->rootContext()->contextProperty(QString(detail::kTimelineHostProperty)).value<QObject*>()) : nullptr;
-    return context ? context->host() : std::shared_ptr<TimelineHost>{};
 }
 
 }  // namespace nt::server

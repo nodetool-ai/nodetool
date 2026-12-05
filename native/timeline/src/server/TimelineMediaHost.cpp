@@ -1,6 +1,6 @@
 #include "server/TimelineMediaHost.h"
 
-#include "server/ServerClient.h"
+#include "server/CacheRoot.h"
 #include "server/ServerSource.h"
 #include "server/TimelineHost.h"
 
@@ -99,7 +99,7 @@ MediaHostSource serverMediaHost(QString cacheRoot) {
         RemoteHostOptions options;
         options.baseUrl = target->server;
         options.token = target->token;
-        options.accountKey = ServerClient(target->server, target->token).userKey();
+        options.accountKey = userKeyFor({}, target->token);
         options.expectedInstance = target->expectedInstance;
         options.cacheRoot = state->cacheRoot;
         auto opened = TimelineHost::openRemote(std::move(options));

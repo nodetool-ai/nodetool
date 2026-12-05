@@ -2,8 +2,8 @@
 #include "aiassist/AgentBridge.h"
 #include "aiassist/AssistDocument.h"
 #include "edit/ClipOps.h"
-#include "server/ServerClient.h"
 #include "server/ServerSource.h"
+#include "server/SessionRpc.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -789,7 +789,7 @@ QJsonObject AssistantSession::normalizePlanningReferences(
                "Open a server timeline to resolve production references."}};
     }
     transport = [target](const QString &procedure, const QJsonObject &input) {
-      nt::server::ServerClient client(target->server, target->token);
+      nt::server::SessionRpcClient client(target->server, target->token);
       client.setExpectedInstance(target->expectedInstance);
       return client.query(procedure, input);
     };
@@ -1548,7 +1548,7 @@ bool AssistantSession::queryHistory(const QString &procedure,
       return false;
     }
     transport = [target](const QString &name, const QJsonObject &data) {
-      nt::server::ServerClient server(target->server, target->token);
+      nt::server::SessionRpcClient server(target->server, target->token);
       return server.query(name, data);
     };
   }
@@ -1564,7 +1564,7 @@ bool AssistantSession::queryHistory(const QString &procedure,
                                   transport, procedure, input, append] {
     auto resolvedInput = input;
     auto effectiveProcedure = procedure;
-    nt::server::QueryResult response;
+    nt::server::RpcResult response;
     if (procedure == "threads.resolve") {
       QString cursor;
       QSet<QString> cursors;

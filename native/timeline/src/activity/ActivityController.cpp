@@ -1,5 +1,6 @@
 #include "ActivityController.h"
 #include "server/ServerSource.h"
+#include "server/SessionRpc.h"
 #include <QDateTime>
 #include <QJsonArray>
 #include <QSet>
@@ -99,7 +100,7 @@ void ActivityController::request(bool more, const QString& cancelId, const QStri
     if (!cancelId.isEmpty()) { for (const auto& row : m_rows) { if (row.toMap().value("id") == cancelId && row.toMap().value("source") == cancelSource) { cancelProcedure = row.toMap().value("source") == "Generation" ? "generations.cancel" : "jobs.cancel"; } } }
     const QPointer<ActivityController> guard(this);
     auto* worker = QThread::create([guard, target, project, epoch, call, more, jobCursor, generationCursor, cancelId, cancelProcedure, knownRows] {
-        nt::server::ServerClient client(target.server, target.token, 5000);
+        nt::server::SessionRpcClient client(target.server, target.token, 5000);
         client.setExpectedInstance(target.expectedInstance); client.setDeadlineMs(5000);
         const auto invoke = [&](bool write, const QString& procedure, const QJsonObject& input) { return call ? call(write, procedure, input) : write ? client.mutate(procedure, input) : client.query(procedure, input); };
         Result result;

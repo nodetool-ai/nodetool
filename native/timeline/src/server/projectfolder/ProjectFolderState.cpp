@@ -60,7 +60,7 @@ std::optional<ProjectFolderState::LocalProject> ProjectFolderState::findEnclosin
 }
 
 void ProjectFolderState::Worker::run() {
-    nt::server::ServerClient client(m_target.server, m_target.token, 10000);
+    nt::server::SessionRpcClient client(m_target.server, m_target.token, 10000);
     client.setExpectedInstance(m_target.expectedInstance);
     result = m_work(client);
 }
@@ -226,7 +226,7 @@ void ProjectFolderState::refresh() {
         return;
     }
     m_requestKey = documentKey();
-    run([project = documentProject(), timeline = documentTimeline()](nt::server::ServerClient& client) {
+    run([project = documentProject(), timeline = documentTimeline()](nt::server::SessionRpcClient& client) {
         Result result;
         const auto projects = client.query(QStringLiteral("projects.list"), {});
         if (!projects.ok()) {
@@ -263,7 +263,7 @@ void ProjectFolderState::locate(const QUrl& folder) {
     if (!m_target || busy() || !m_loaded) { return; }
     const auto path = folder.isLocalFile() ? folder.toLocalFile() : folder.toString();
     const auto project = m_projectId;
-    run([project, path](nt::server::ServerClient& client) {
+    run([project, path](nt::server::SessionRpcClient& client) {
         Result result;
         result.call = Call::Locate;
         const auto response = client.mutate(QStringLiteral("projects.relocate"), {{"project_id", project}, {"path", path}});
@@ -279,7 +279,7 @@ void ProjectFolderState::locate(const QUrl& folder) {
 
 void ProjectFolderState::restoreFile() {
     if (!m_target || busy() || documentTimeline().isEmpty()) { return; }
-    run([timeline = documentTimeline()](nt::server::ServerClient& client) {
+    run([timeline = documentTimeline()](nt::server::SessionRpcClient& client) {
         Result result;
         result.call = Call::Restore;
         const auto response = client.mutate(QStringLiteral("projects.restoreDocumentFile"),

@@ -5,6 +5,7 @@
 #include "app/Preferences/Preferences.h"
 #include "server/BundledServer.h"
 #include "server/ServerSource.h"
+#include "server/TimelineMediaHost.h"
 #include "server/projectfolder/ProjectFolderState.h"
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -24,6 +25,9 @@ SaveTarget listTarget() {
 }
 TimelineDocumentController::TimelineDocumentController(QObject* parent)
     : QObject(parent), m_list(listTarget().server, listTarget().token, listTarget().expectedInstance, this) {
+    if (auto active = activeTimelineHost(); active && active->isLocal()) {
+        m_list.setHost(std::move(active));
+    }
     connect(&m_list, &TimelineListController::openRequested, this, &TimelineDocumentController::switchTo);
 }
 TimelineDocumentController::~TimelineDocumentController() = default;
@@ -297,9 +301,12 @@ void TimelineDocumentController::switchTo(const QString& source) {
     if (switching() || !m_anchor || !m_anchor->window()) {
         return;
     }
+    const bool isLocalSource = source.startsWith(QStringLiteral("local://timeline/"));
     const QUrl url(source);
-    const auto id = url.fragment().sliced(QStringLiteral("timeline=").size());
-    const auto server = url.adjusted(QUrl::RemoveFragment);
+    const auto id = isLocalSource
+        ? source.sliced(QStringLiteral("local://timeline/").size())
+        : url.fragment().sliced(QStringLiteral("timeline=").size());
+    const auto server = isLocalSource ? QUrl{} : url.adjusted(QUrl::RemoveFragment);
     QString label = QStringLiteral("Untitled video");
     for (const auto& value : m_list.documents()) {
         const auto row = value.toMap();
@@ -307,6 +314,15 @@ void TimelineDocumentController::switchTo(const QString& source) {
             label = row.value("name").toString();
             break;
         }
+    }
+    if (isLocalSource && m_session && m_session->canSwitchInPlace() && m_list.host()) {
+        bind();
+        if (!m_error.isEmpty()) {
+            m_error.clear();
+            emit errorChanged();
+        }
+        m_session->switchToHostTimeline(m_list.host(), id, label, m_menus ? m_menus->preferences() : nullptr);
+        return;
     }
     if (m_session && m_session->canSwitchInPlace()) {
         bind();

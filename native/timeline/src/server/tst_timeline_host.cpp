@@ -126,6 +126,8 @@ private slots:
         QVERIFY(host->documents() != nullptr);
         QVERIFY(host->rows() != nullptr);
         QVERIFY(host->media() != nullptr);
+        QVERIFY(host->settings() != nullptr);
+        QVERIFY(host->secrets() != nullptr);
         QVERIFY(host->session() == nullptr);
         QVERIFY(host->createChangeClient(QStringLiteral("seq")) == nullptr);
         QCOMPARE(host->userId(), QStringLiteral("user-local"));
@@ -308,6 +310,8 @@ private slots:
         QVERIFY(host->documents() != nullptr);
         QVERIFY(host->rows() != nullptr);
         QVERIFY(host->media() != nullptr);
+        QVERIFY(host->settings() != nullptr);
+        QVERIFY(host->secrets() != nullptr);
 
         // 1. Rows query through the shared ServerSession.
         auto receiver = std::make_shared<SyncReceiver>();
@@ -383,6 +387,8 @@ private slots:
         installTimelineHost(engine, host);
         QCOMPARE(timelineHost(&engine), host);
         QCOMPARE(mediaHost(&engine)(), host->media());
+        QCOMPARE(settingsHost(&engine)(), host->settings());
+        QCOMPARE(secretsHost(&engine)(), host->secrets());
 
         // Existing tests can still override mediaHost via installMediaHost().
         bool overrideCalled = false;

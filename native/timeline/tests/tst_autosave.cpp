@@ -3,7 +3,7 @@
 // strip warning, the base rule, and the configurable autosave intervals.
 
 #include "server/AutosaveController.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "server/sync/DocumentApplier.h"
 #include "TestHttpServer.h"
 
@@ -18,6 +18,7 @@
 #include <QProcessEnvironment>
 #include <QScopeGuard>
 #include <QSemaphore>
+#include <QWebSocket>
 #include <QWebSocketServer>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -477,9 +478,8 @@ private slots:
                 QVERIFY(!m_save->dirty());
                 QCOMPARE(posts(), 0);
                 if (mode == "canonical-cache") {
-                    ServerClient client(m_http->base());
-                    QVERIFY(QFile::exists(m_dir.filePath("cache/" + safePathPart(client.serverKey()) + "/" +
-                        safePathPart(client.userKey()) + "/timelines/seq.json")));
+                    QVERIFY(QFile::exists(m_dir.filePath("cache/" + safePathPart(serverKeyFor(m_http->base())) + "/" +
+                        safePathPart(userKeyFor({}, {})) + "/timelines/seq.json")));
                 }
             }
         }
@@ -1070,10 +1070,9 @@ private slots:
         QTemporaryDir folder;
         QVERIFY(folder.isValid());
         SaveTarget target{m_http->base(), {}, "seq", folder.filePath("backup"), {}};
-        ServerClient client(target.server);
         const QString fallback = folder.filePath("fallback");
-        const QString namespaceDir = QDir(fallback).filePath(safePathPart(client.serverKey()) + u'/' +
-                                                           safePathPart(client.userKey()));
+        const QString namespaceDir = QDir(fallback).filePath(safePathPart(serverKeyFor(target.server)) + u'/' +
+                                                           safePathPart(userKeyFor({}, target.token)));
         QVERIFY(QDir().mkpath(namespaceDir));
         const QString fixed = QDir(namespaceDir).filePath("seq.recovery.json");
         QFile copy(fixed);
@@ -1915,9 +1914,8 @@ private slots:
         QVERIFY(!secondSave.flushBeforeQuit(2000));
         QVERIFY(firstSave.keptCopy() != secondSave.keptCopy());
         for (const auto& entry : {std::pair{&first, &firstSave}, std::pair{&second, &secondSave}}) {
-            ServerClient client(entry.first->server, entry.first->token);
-            const QString expected = QDir(fallback).filePath(safePathPart(client.serverKey()) + u'/' +
-                safePathPart(client.userKey()) + QStringLiteral("/seq.recovery.json"));
+            const QString expected = QDir(fallback).filePath(safePathPart(serverKeyFor(entry.first->server)) + u'/' +
+                safePathPart(userKeyFor({}, entry.first->token)) + QStringLiteral("/seq.recovery.json"));
             QCOMPARE(entry.second->keptCopy(), expected);
             QFile file(expected);
             QVERIFY(file.open(QIODevice::ReadOnly));

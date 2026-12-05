@@ -6,17 +6,21 @@
 #include "model/TimelineJson.h"
 #include "preview/FfmpegSource.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
+#include <nodetool/rows/rows.h>
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QThread>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <utility>
 
-SourceMonitor::SourceMonitor(const nt::server::AssetCacheRoot& cache, QObject* parent) : QObject(parent), m_model(new TimelineModel(this)),
-    m_clock(new PlaybackClock(this)), m_protection(std::make_shared<nt::assets::MediaProtection>(cache)),
+SourceMonitor::SourceMonitor(QString cacheDir, QObject* parent) : QObject(parent), m_model(new TimelineModel(this)),
+    m_clock(new PlaybackClock(this)), m_protection(std::make_shared<nt::assets::MediaProtection>(std::move(cacheDir))),
     m_silent(std::make_shared<const nt::Timeline>()) {
     connect(m_clock, &PlaybackClock::playingChanged, this, [this] {
         if (m_clock->playing()) {
@@ -70,7 +74,8 @@ void SourceMonitor::startOpen(const Request& request) {
     m_hasVideo = m_mediaType == "video";
     m_hasAudio = m_mediaType == "video" || m_mediaType == "audio";
     const auto target = nt::server::serverSaveTarget();
-    if (!request.local && !target) { m_error = "Connect to a server to preview this asset."; emit changed(); return; }
+    const auto activeHost = nt::server::activeTimelineHost();
+    if (!request.local && !target && !activeHost) { m_error = "Connect to a server to preview this asset."; emit changed(); return; }
     if (m_mediaType != "video" && m_mediaType != "audio" && m_mediaType != "image") {
         m_error = "This file could not be opened."; emit changed(); return;
     }
@@ -81,7 +86,7 @@ void SourceMonitor::startOpen(const Request& request) {
     const auto generation = protection->generation();
     const auto type = m_mediaType;
     const QPointer<SourceMonitor> self(this);
-    auto* worker = QThread::create([self, request, target, serial, protection, generation, type] {
+    auto* worker = QThread::create([self, request, target, activeHost, serial, protection, generation, type] {
         const auto interrupted = [] { return QThread::currentThread()->isInterruptionRequested(); };
         auto asset = QJsonObject::fromVariantMap(request.asset);
         QJsonObject clip{{"id", "sourceClip"}, {"trackId", "sourceTrack"}, {"name", asset.value("name").toString("Source")},
@@ -94,14 +99,39 @@ void SourceMonitor::startOpen(const Request& request) {
             media.mediaPath = request.mediaPath.toStdString(); media.audioPath = request.audioPath.toStdString();
             protection->protect(request.mediaPath, generation); protection->protect(request.audioPath, generation);
         } else if (!interrupted()) {
-            nt::server::ServerClient client(target->server, target->token, 10000);
-            client.setExpectedInstance(target->expectedInstance);
-            const auto result = client.getAsset(asset.value("id").toString());
-            if (result.ok() && !interrupted()) {
-                const auto fetched = result.data.toObject();
-                for (auto it = fetched.begin(); it != fetched.end(); ++it) { asset.insert(it.key(), it.value()); }
-
-                media = nt::assets::resolveDroppedMedia(client, asset, clip, *protection, generation);
+            std::shared_ptr<nt::server::TimelineHost> host = activeHost;
+            bool ownsHost = false;
+            if ((!host || (!host->isLocal() && target &&
+                           (host->baseUrl() != target->server || host->token() != target->token ||
+                            host->expectedInstance() != target->expectedInstance || !host->media()))) &&
+                target) {
+                nt::server::RemoteHostOptions opts;
+                opts.baseUrl = target->server;
+                opts.token = target->token;
+                opts.expectedInstance = target->expectedInstance;
+                opts.cacheRoot = protection->cachePath();
+                if (auto opened = nt::server::TimelineHost::openRemote(std::move(opts))) {
+                    host = std::move(opened).value();
+                    ownsHost = true;
+                }
+            }
+            if (host && host->rows() && host->media() && !interrupted()) {
+                const auto assetId = asset.value("id").toString();
+                const auto rowRes =
+                    host->rows()->get(nodetool::rows::Kind::Asset, assetId.toStdString(), nodetool::Priority::Interactive).wait();
+                if (rowRes && !interrupted()) {
+                    const auto view = rowRes.value().view();
+                    const auto fetched = QJsonDocument::fromJson(
+                        QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size()))).object();
+                    for (auto it = fetched.begin(); it != fetched.end(); ++it) { asset.insert(it.key(), it.value()); }
+                    media = nt::assets::resolveDroppedMedia(*host->media(), asset, clip, protection->cachePath());
+                    protection->pinLease(media.media.picture, generation);
+                    protection->pinLease(media.media.audio, generation);
+                    protection->pinLease(media.media.original, generation);
+                }
+            }
+            if (ownsHost && host) {
+                (void)host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
             }
         }
         if (interrupted()) { return; }

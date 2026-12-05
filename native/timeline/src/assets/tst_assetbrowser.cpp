@@ -146,7 +146,7 @@ private slots:
                                                                     : QJsonValue(QJsonObject{});
             return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", result}}}}).toJson();
         });
-        AssetBrowser browser;
+        AssetBrowser browser(m_testCache.root());
         browser.m_target = nt::server::SaveTarget{http.base(), {}, {}, {}, {}};
         QSignalSpy changed(&browser, &AssetBrowser::assetsChanged);
         browser.refresh();
@@ -268,6 +268,15 @@ private slots:
         QTemporaryDir cache;
         TestHttpServer http;
         http.setFile("/fresh.bin", ServedFile{QByteArray("source-media")});
+        const QJsonObject freshAsset{{"id", "0123456789abcdef0123456789abcdef"}, {"name", "Fresh"},
+            {"content_type", media + (media == "image" ? "/png" : media == "audio" ? "/wav" : "/mp4")},
+            {"get_url", "/fresh.bin"}, {"size", 12}, {"duration", 2}};
+        http.setJson([freshAsset](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", freshAsset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
         auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
             "tracks":[{"id":"v","type":"video","index":0},
                       {"id":"a","type":"audio","index":1}],"clips":[]})");
@@ -380,9 +389,10 @@ private slots:
         QLockFile held(dir.filePath("locked/.lock"));
         held.setStaleLockTime(0);
         QVERIFY(held.tryLock(0));
-        nt::assets::MediaProtection protection{nt::server::AssetCacheRoot(dir.path())};
+        const nt::server::AssetCacheRoot cache(dir.path());
+        nt::assets::MediaProtection protection{cache};
         protection.protect(QDir::current().relativeFilePath(paths[0]));
-        protection.cache().evict(budget, paths[4]);
+        cache.evict(budget, paths[4]);
         QCOMPARE(QFileInfo::exists(paths[2]), !evicted);
         for (const auto& path : paths) {
             if (path != paths[2]) { QVERIFY2(QFileInfo::exists(path), qPrintable(path)); }
@@ -420,13 +430,21 @@ private slots:
         http.setFile("/original.mp4", ServedFile{QByteArray(700000, 'o')});
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        nt::server::ServerClient client(http.base());
         nt::assets::MediaProtection protection{nt::server::AssetCacheRoot(dir.path())};
         const QJsonObject asset{{"id", "video"}, {"get_url", "/original.mp4"},
             {"size", 700000}, {"content_type", "video/mp4"},
             {"proxy_status", "ready"}, {"proxy_url", "/proxy.mp4?v=proxy1"}};
-        const auto media = nt::assets::resolveDroppedMedia(client, asset,
-            {{"id", "clip"}, {"mediaType", "video"}}, protection, protection.generation());
+        http.setJson([asset](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
+        const auto media = runOnTestWorker([&] {
+            nt::server::SessionRpcClient client(http.base());
+            return nt::assets::resolveDroppedMedia(client, asset,
+                {{"id", "clip"}, {"mediaType", "video"}}, protection, protection.generation());
+        });
         const QString preview = QString::fromStdString(media.mediaPath);
         const QString original = QString::fromStdString(media.originalMediaPath);
         QVERIFY(QFileInfo::exists(preview));
@@ -635,6 +653,14 @@ private slots:
         ServedFile download{QByteArray(700000, 'a')};
         download.chunkDelayMs = 10;
         http.setFile("/download.png", download);
+        http.setJson([](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                const QJsonObject asset{{"id", "download"}, {"get_url", "/download.png"},
+                    {"size", 700000}, {"content_type", "image/png"}};
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QStringList paths;
@@ -679,11 +705,21 @@ private slots:
         QCOMPARE(browser.m_requests.size(), size_t(1));
         auto request = std::move(browser.m_requests.front());
         browser.m_requests.clear();
+        const auto runOnWorker = [&browser](AssetBrowser::Request& req) {
+            auto host = browser.resolveHost();
+            const auto targetSnapshot = browser.m_target;
+            return runOnTestWorker([&req, host = std::move(host), targetSnapshot] {
+                AssetBrowser::RequestContext ctx{host, targetSnapshot, {}, nullptr};
+                return req.work(ctx);
+            });
+        };
         AssetBrowser::Result result;
         if (scenario == "running") {
-            auto worker = std::unique_ptr<QThread>(QThread::create([&request, &result, server = http.base()] {
-                nt::server::ServerClient client(server);
-                result = request.work(client);
+            auto host = browser.resolveHost();
+            const auto targetSnapshot = browser.m_target;
+            auto worker = std::unique_ptr<QThread>(QThread::create([&request, &result, host = std::move(host), targetSnapshot] {
+                AssetBrowser::RequestContext ctx{host, targetSnapshot, {}, nullptr};
+                result = request.work(ctx);
             }));
             const auto finishWorker = qScopeGuard([&worker] { worker->requestInterruption(); worker->wait(); });
             worker->start();
@@ -697,8 +733,7 @@ private slots:
             QVERIFY2(!QFileInfo::exists(paths[0]), "running fetch did not evict unprotected old media");
         } else {
             model.setTimeline(std::move(*second.timeline));
-            nt::server::ServerClient client(http.base());
-            result = request.work(client);
+            result = runOnWorker(request);
         }
         if (request.done) { request.done(result); }
         for (const auto& path : {paths[1], paths[2]}) {
@@ -714,8 +749,7 @@ private slots:
             queue();
             auto current = std::move(browser.m_requests.front());
             browser.m_requests.clear();
-            nt::server::ServerClient client(http.base());
-            const auto media = current.work(client);
+            const auto media = runOnWorker(current);
             QVERIFY(media.media);
             QVERIFY(QFileInfo::exists(QString::fromStdString(media.media->mediaPath)));
             QVERIFY(!QFileInfo::exists(paths[0]));
@@ -741,6 +775,19 @@ private slots:
         QVERIFY(http.base().port() > 0 && http.base().port() != 7777);
         http.setFile("/first.mp4", ServedFile{QByteArray(700000, 'a')});
         http.setFile("/second.wav", ServedFile{QByteArray(700000, 'b')});
+        http.setJson([scenario](const QByteArray& path, const QUrl& url) {
+            if (path == "/trpc/assets.get") {
+                const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+                const auto id = input.value("id").toString();
+                const QJsonObject asset = id == "first"
+                    ? QJsonObject{{"id", "first"}, {"get_url", "/first.mp4"}, {"size", 700000},
+                        {"content_type", scenario == "extracted-audio" ? "video/mp4" : "image/png"}}
+                    : QJsonObject{{"id", "second"}, {"get_url", "/second.wav"}, {"size", 700000},
+                        {"content_type", scenario == "extracted-audio" ? "audio/wav" : "image/png"}};
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,
@@ -779,9 +826,13 @@ private slots:
         queue("second", scenario == "extracted-audio" ? "audio" : "image", "/second.wav");
         auto requests = std::move(browser.m_requests);
         browser.m_thread.clear();
-        nt::server::ServerClient client(http.base());
+        auto host = browser.resolveHost();
+        const auto targetSnapshot = browser.m_target;
         for (auto& request : requests) {
-            const auto result = request.work(client);
+            const auto result = runOnTestWorker([&request, host, targetSnapshot] {
+                AssetBrowser::RequestContext ctx{host, targetSnapshot, {}, nullptr};
+                return request.work(ctx);
+            });
             QVERIFY(result.media);
             const auto path = QString::fromStdString(result.media->mediaType == nt::MediaType::Audio
                 ? result.media->audioPath : result.media->mediaPath);
@@ -804,6 +855,14 @@ private slots:
         TestHttpServer http;
         const QByteArray glb("glTF\x02\x00\x00\x00\x0c\x00\x00\x00", 12);
         http.setFile("/scene.glb", ServedFile(glb));
+        const QJsonObject asset{{"id", "m3d-asset"}, {"name", "scene.glb"}, {"get_url", "/scene.glb"},
+            {"size", glb.size()}, {"content_type", "model/gltf-binary"}};
+        http.setJson([asset](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
         auto parsed = nt::parseTimelineJson(R"({"fps":30,"width":640,"height":360,"tracks":[{"id":"v","type":"video","index":0}],"clips":[]})");
         QVERIFY(parsed.timeline);
         TimelineModel model;
@@ -816,14 +875,16 @@ private slots:
         browser.m_target = target;
         QThread occupiedWorker;
         browser.m_thread = &occupiedWorker;
-        const QJsonObject asset{{"id", "m3d-asset"}, {"name", "scene.glb"}, {"get_url", "/scene.glb"},
-            {"size", glb.size()}, {"content_type", "model/gltf-binary"}};
         QVERIFY(browser.drop(asset.toVariantMap(), "v", 0, "overlap", 0));
         QCOMPARE(browser.m_requests.size(), std::size_t{1});
         auto requests = std::move(browser.m_requests);
         browser.m_thread.clear();
-        nt::server::ServerClient client(http.base());
-        const auto result = requests.front().work(client);
+        auto host = browser.resolveHost();
+        const auto targetSnapshot = browser.m_target;
+        const auto result = runOnTestWorker([&requests, host, targetSnapshot] {
+            AssetBrowser::RequestContext ctx{host, targetSnapshot, {}, nullptr};
+            return requests.front().work(ctx);
+        });
         QVERIFY(result.media);
         QCOMPARE(result.media->mediaType, nt::MediaType::Model3d);
         QVERIFY(!result.media->mediaPath.empty());

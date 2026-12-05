@@ -1,4 +1,5 @@
 #pragma once
+#include "server/TimelineHost.h"
 #include <QJsonObject>
 #include <QHash>
 #include <QObject>
@@ -7,8 +8,9 @@
 #include <QVariantMap>
 #include <QSet>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <memory>
 
-// native-rules #9: used across threads (QThread workers post back) and declares no thread affinity at its top
+// UI thread only. Worker threads run Row/MediaStore queries and post results back via queued calls.
 class EntityLibrary : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -30,6 +32,8 @@ class EntityLibrary : public QObject {
     Q_PROPERTY(QString removedName READ removedName NOTIFY changed)
 public:
     explicit EntityLibrary(QObject* parent = nullptr);
+    ~EntityLibrary() override;
+    void setHostForTest(std::shared_ptr<nt::server::TimelineHost> host);
     QString projectId() const { return m_projectId; }
     void setProjectId(const QString& id);
     bool configured() const;
@@ -69,6 +73,7 @@ signals:
     void saved(const QVariantMap& entity);
     void removed(const QString& id);
 private:
+    std::shared_ptr<nt::server::TimelineHost> resolveHost();
     void reset();
     void load(bool images);
     void finishUpload();
@@ -79,6 +84,9 @@ private:
     bool m_uploading = false, m_uploadRefreshPending = false;
     QStringList m_uploadedIds;
     QUrl m_server;
+    std::shared_ptr<nt::server::TimelineHost> m_testHost;
+    std::shared_ptr<nt::server::TimelineHost> m_cachedHost;
+    QString m_cachedHostKey;
     QVariantList m_entities, m_images;
     QVariantMap m_imageUrls;
     struct Removed { QString id; QJsonObject marker; };

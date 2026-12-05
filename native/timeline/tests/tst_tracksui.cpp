@@ -36,7 +36,7 @@
 #include "ui/BenchMedia.h"
 #include "ui/MediaPreviews.h"
 #include "server/AutosaveController.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "TestHttpServer.h"
 #include "ui/RulerCanvas.h"
 #include "ui/TimelineGestureArea.h"

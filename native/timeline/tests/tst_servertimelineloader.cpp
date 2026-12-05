@@ -1,4 +1,4 @@
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "model/StaticTimelineSource.h"
 #include <nodetool/media/media.h>
 #include "server/ServerTimelineLoader.h"

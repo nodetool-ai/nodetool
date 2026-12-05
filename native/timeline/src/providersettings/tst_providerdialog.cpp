@@ -27,7 +27,7 @@ private slots:
         ProviderSettings controller;
         controller.setTargetForTest({QUrl("http://127.0.0.1:12345"), "fake-token", {}, {}, {}});
         controller.setCallForTest([&saves, &removals](bool, const QString& procedure, const QJsonObject&) {
-            nt::server::QueryResult result;
+            nt::server::RpcResult result;
             if (procedure == "settings.list") {
                 result.data = QJsonObject{{"settings", QJsonArray{
                     QJsonObject{{"env_var", "ALPHA_API_KEY"}, {"group", "Alpha"}, {"description", "Connect Alpha with your account key."}, {"is_secret", true}, {"value", "****"}},
@@ -40,7 +40,7 @@ private slots:
                     QJsonObject{{"provider", "beta"}, {"name", "Beta"}, {"configured", true}, {"keys", QJsonArray{"BETA_URL"}}}};
             } else if (procedure == "settings.secrets.list") {
                 result.data = QJsonObject{{"secrets", QJsonArray{QJsonObject{{"key", "ALPHA_API_KEY"}, {"id", "12345678901234567890123456789012"}, {"is_configured", true}}}}};
-            } else if (procedure == "settings.update") {
+            } else if (procedure == "settings.update" || procedure == "settings.secrets.upsert") {
                 ++saves;
                 result.data = QJsonObject{{"message", "Saved"}};
             } else if (procedure == "settings.secrets.delete") {

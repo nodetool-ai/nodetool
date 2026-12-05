@@ -1,6 +1,6 @@
 #include "aiassist/ScriptVoicing.h"
 #include "aiassist/VoicingDuration.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include <QDateTime>
 #include <QCryptographicHash>
@@ -159,12 +159,12 @@ void ScriptVoicing::persist(const QJsonObject& transcription) {
     const auto createdAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const QPointer<ScriptVoicing> self(this);
     auto worker = QThread::create([self, target, plan, assetId, lineId, generated, transcription, takeId, createdAt, epoch] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         client.setExpectedInstance(target.expectedInstance);
         auto asset = client.getAsset(assetId);
         const double duration = asset.ok() ? nt::aiassist::voicingDurationMs(client, asset.data.toObject()) : 0;
         const auto take = nt::aiassist::scriptVoiceTake(plan, assetId, duration, transcription, takeId, createdAt, generated);
-        nt::server::QueryResult saved;
+        nt::server::RpcResult saved;
         saved.error.message = "Could not save the new take.";
         for (int attempt = 0; attempt < 3 && !QThread::currentThread()->isInterruptionRequested(); ++attempt) {
             const auto loaded = client.query("scripts.get", {{"id", plan.scriptId}});

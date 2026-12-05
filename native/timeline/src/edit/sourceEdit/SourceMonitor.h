@@ -1,14 +1,15 @@
 #pragma once
-#include "server/AssetCache.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
 #include "assets/AssetMedia.h"
 #include "audio/AppAudio.h"
 #include <QPointer>
 #include <QSize>
+#include <QString>
 #include <QUrl>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <concepts>
 #include <optional>
 
 class QThread;
@@ -34,7 +35,13 @@ class SourceMonitor : public QObject {
     Q_PROPERTY(QSize frameSize READ frameSize NOTIFY changed)
     Q_PROPERTY(bool audible READ audible NOTIFY audibleChanged)
 public:
-    explicit SourceMonitor(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
+    explicit SourceMonitor(QString cacheDir, QObject* parent = nullptr);
+    template <typename CacheLike>
+        requires requires(const CacheLike& cache) {
+            { cache.path() } -> std::convertible_to<QString>;
+        }
+    explicit SourceMonitor(const CacheLike& cache, QObject* parent = nullptr)
+        : SourceMonitor(QString(cache.path()), parent) {}
     ~SourceMonitor() override;
     TimelineModel* timeline() const { return m_model; }
     PlaybackClock* clock() const { return m_clock; }

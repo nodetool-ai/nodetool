@@ -64,10 +64,10 @@ private slots:
         controller.setCall([&](bool, const QString& procedure, const QJsonObject& input) {
             called = procedure;
             if (procedure.endsWith(".list")) {
-                return nt::server::QueryResult{empty ? QJsonArray{} : QJsonArray{QJsonObject{{"id", resourceId}, {"name", "Listed document"}, {"updatedAt", "2000-01-01T00:00:00Z"}}}, {}};
+                return nt::server::RpcResult{empty ? QJsonArray{} : QJsonArray{QJsonObject{{"id", resourceId}, {"name", "Listed document"}, {"updatedAt", "2000-01-01T00:00:00Z"}}}, {}};
             }
             openedId = input.value("id").toString();
-            return nt::server::QueryResult{kind == "storyboards" ? board(resourceId) : QJsonObject{{"id", resourceId}, {"name", "Opening narration"}, {"document", QJsonObject{
+            return nt::server::RpcResult{kind == "storyboards" ? board(resourceId) : QJsonObject{{"id", resourceId}, {"name", "Opening narration"}, {"document", QJsonObject{
                 {"cast", QJsonArray{QJsonObject{{"id", "narrator"}, {"name", "Narrator"}}}},
                 {"sections", QJsonArray{QJsonObject{{"id", "intro"}, {"title", "Teaser"}, {"lines", QJsonArray{
                     QJsonObject{{"id", "line-one"}, {"speakerId", "narrator"}, {"text", "The convoy crossed the ridge."}},
@@ -158,13 +158,13 @@ private slots:
                     QJsonObject{{"id", other}, {"name", "Closing credits"}, {"updatedAt", "2000-01-01T00:00:00Z"}}};
                 if (input.contains("timelineId")) { rows = {}; }
                 if (input.contains("timelineId") && !linkedId.isEmpty()) { rows.append(QJsonObject{{"id", linkedId}, {"name", "Opening narration"}}); }
-                return nt::server::QueryResult{rows, {}};
+                return nt::server::RpcResult{rows, {}};
             }
             if (procedure == "scripts.update") {
                 linkedId = input.value("timelineId").isNull() ? QString() : input.value("id").toString();
-                return nt::server::QueryResult{script(input.value("id").toString(), "Opening narration"), {}};
+                return nt::server::RpcResult{script(input.value("id").toString(), "Opening narration"), {}};
             }
-            return nt::server::QueryResult{script(input.value("id").toString(), "Opening narration"), {}};
+            return nt::server::RpcResult{script(input.value("id").toString(), "Opening narration"), {}};
         };
         controller.setCall(call); picker.setCall(call);
         QQmlEngine engine;
@@ -230,10 +230,10 @@ private slots:
         auto document = stored.value("document").toObject(); document.insert("entityIds", QJsonArray{"character"}); stored.insert("document", document);
         controller.setCall([&](bool write, const QString& procedure, const QJsonObject& input) {
             called = procedure;
-            if (procedure == "scripts.list") { nt::server::QueryResult failure; failure.error.message = "Offline"; return failure; }
-            if (procedure == "assets.get") { return nt::server::QueryResult{QJsonObject{{"id", "character"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "Alice"}}}}}}, {}}; }
+            if (procedure == "scripts.list") { nt::server::RpcResult failure; failure.error.message = "Offline"; return failure; }
+            if (procedure == "assets.get") { return nt::server::RpcResult{QJsonObject{{"id", "character"}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "Alice"}}}}}}, {}}; }
             if (write) { ++writes; stored.insert("document", input.value("document")); stored.insert("updatedAt", "mounted-rev"); }
-            return nt::server::QueryResult{stored, {}};
+            return nt::server::RpcResult{stored, {}};
         });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
         QQmlEngine engine;
@@ -313,7 +313,7 @@ private slots:
         int writes = 0;
         controller.setCall([&](bool write, const QString&, const QJsonObject& input) {
             if (write) { ++writes; stored.insert("document", input.value("document")); stored.insert("updatedAt", "rev" + QString::number(writes + 1)); }
-            return nt::server::QueryResult{stored, {}};
+            return nt::server::RpcResult{stored, {}};
         });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
         QQmlEngine engine;
@@ -386,7 +386,7 @@ private slots:
         int writes = 0;
         controller.setCall([&](bool write, const QString&, const QJsonObject& input) {
             if (write) { ++writes; stored.insert("document", input.value("document")); if (input.contains("name")) { stored.insert("name", input.value("name")); } stored.insert("updatedAt", "rev" + QString::number(writes + 1)); }
-            return nt::server::QueryResult{stored, {}};
+            return nt::server::RpcResult{stored, {}};
         });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
         QQmlEngine engine;
@@ -437,7 +437,7 @@ private slots:
             {"id", "section"}, {"lines", QJsonArray{QJsonObject{{"id", "line"}, {"text", "Original"}}}}}}}}}};
         const QJsonObject entity{{"id", sharedId}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "Alice"}}}}}};
         controller.setCall([&](bool, const QString& procedure, const QJsonObject&) {
-            return nt::server::QueryResult{procedure == "scripts.get" ? script : procedure == "assets.get" ? entity : board(sharedId), {}};
+            return nt::server::RpcResult{procedure == "scripts.get" ? script : procedure == "assets.get" ? entity : board(sharedId), {}};
         });
         QVERIFY(controller.openScript(sharedId)); QTRY_VERIFY(!controller.busy());
         controller.setScriptLineDraft(sharedId, "line", "Retain this script draft"); QVERIFY(controller.scriptDirty());
@@ -458,7 +458,7 @@ private slots:
         AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
         const QJsonObject entity{{"id", sharedId}, {"metadata", QJsonObject{{"nodetool_entity", QJsonObject{{"kind", "character"}, {"name", "Alice"}}}}}};
         const QJsonObject script{{"id", sharedId}, {"document", QJsonObject{{"sections", QJsonArray{}}}}};
-        controller.setCall([&](bool, const QString& procedure, const QJsonObject&) { return nt::server::QueryResult{procedure == "assets.get" ? entity : procedure == "scripts.get" ? script : board(sharedId), {}}; });
+        controller.setCall([&](bool, const QString& procedure, const QJsonObject&) { return nt::server::RpcResult{procedure == "assets.get" ? entity : procedure == "scripts.get" ? script : board(sharedId), {}}; });
         QVERIFY(controller.openEntity(sharedId)); QTRY_VERIFY(!controller.busy());
         const auto entityBefore = controller.result(); controller.updateResource(board(sharedId, "rendered")); QCOMPARE(controller.result(), entityBefore);
         QVERIFY(controller.openScript(sharedId)); QTRY_VERIFY(!controller.busy());
@@ -474,7 +474,7 @@ private slots:
         auto document = QJsonObject{{"sections", QJsonArray{QJsonObject{{"id", "section"}, {"lines", QJsonArray{QJsonObject{{"id", lineId}, {"text", "Original"}}}}}}}};
         QJsonObject stored{{"id", scriptId}, {"timelineId", "timeline"}, {"updatedAt", "base"}, {"document", document}};
         int writes = 0;
-        controller.setCall([&](bool write, const QString&, const QJsonObject&) { if (write) { ++writes; } return nt::server::QueryResult{stored, {}}; });
+        controller.setCall([&](bool write, const QString&, const QJsonObject&) { if (write) { ++writes; } return nt::server::RpcResult{stored, {}}; });
         QVERIFY(controller.openScript(scriptId)); QTRY_VERIFY(!controller.busy());
         controller.setScriptLineDraft(scriptId, lineId, "Keep this text"); QVERIFY(controller.scriptDirty());
         stored.insert("document", QJsonObject{{"sections", QJsonArray{}}}); stored.insert("updatedAt", "remote");
@@ -495,8 +495,8 @@ private slots:
         QJsonObject stored{{"id", scriptId}, {"updatedAt", "base"}, {"document", QJsonObject{{"sections", QJsonArray{QJsonObject{{"id", "section"}, {"lines", QJsonArray{QJsonObject{{"id", lineId}, {"text", ""}}}}}}}}}};
         int writes = 0;
         controller.setCall([&](bool write, const QString&, const QJsonObject&) {
-            if (write) { ++writes; nt::server::QueryResult failure; failure.error.message = "Offline"; return failure; }
-            return nt::server::QueryResult{stored, {}};
+            if (write) { ++writes; nt::server::RpcResult failure; failure.error.message = "Offline"; return failure; }
+            return nt::server::RpcResult{stored, {}};
         });
         QVERIFY(controller.openScript(scriptId)); QTRY_VERIFY(!controller.busy());
         QVERIFY(controller.removeEmptyScriptLineForScript(scriptId, lineId, "")); QTRY_VERIFY(!controller.busy());
@@ -512,7 +512,7 @@ private slots:
         AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
         const QJsonObject script{{"id", "script"}, {"timelineId", "other-cut"}, {"updatedAt", "base"}, {"document", QJsonObject{{"sections", QJsonArray{}}}}};
         int calls = 0;
-        controller.setCall([&](bool, const QString&, const QJsonObject&) { ++calls; return nt::server::QueryResult{script, {}}; });
+        controller.setCall([&](bool, const QString&, const QJsonObject&) { ++calls; return nt::server::RpcResult{script, {}}; });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
         const auto before = model.documentObject();  // json-boundary: whole-document comparison
         QVERIFY(!controller.applyScriptRevision("script")); QCOMPARE(calls, 1);
@@ -533,7 +533,7 @@ private slots:
             {"cast", QJsonArray{QJsonObject{{"id", "speaker"}, {"name", "Alice"}}}}, {"sections", QJsonArray{}}}}};
         controller.setCall([&](bool write, const QString&, const QJsonObject& input) {
             if (write) { stored.insert("document", input.value("document")); stored.insert("updatedAt", "rev2"); }
-            return nt::server::QueryResult{stored, {}};
+            return nt::server::RpcResult{stored, {}};
         });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
         QCOMPARE(model.documentObject(), before); QCOMPARE(model.undoStack()->count(), 0);  // json-boundary: whole-document comparison
@@ -552,7 +552,7 @@ private slots:
         auto stored = board(); QJsonObject submitted; QString procedure;
         controller.setCall([&](bool write, const QString& name, const QJsonObject& input) {
             if (write) { procedure = name; submitted = input; stored.insert("document", input.value("document")); stored.insert("updatedAt", "rev2"); }
-            return nt::server::QueryResult{stored, {}};
+            return nt::server::RpcResult{stored, {}};
         });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
         const auto before = model.documentObject();  // json-boundary: whole-document comparison
@@ -570,7 +570,7 @@ private slots:
         TimelineModel second; second.setTimeline(timeline("other-timeline"));
         AssistController controller(m_testCache.root()); controller.setModel(&first); controller.setProperty("documentOnly", true);
         StoryWorkspace workspace; workspace.setController(&controller);
-        controller.setCall([](bool, const QString&, const QJsonObject& input) { return nt::server::QueryResult{board(input.value("id").toString()), {}}; });
+        controller.setCall([](bool, const QString&, const QJsonObject& input) { return nt::server::RpcResult{board(input.value("id").toString()), {}}; });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
         QVERIFY(workspace.patchShot("shot", "action", "Keep this draft"));
         QVERIFY(controller.openStoryboard("another-board")); QTRY_VERIFY(!controller.busy());
@@ -588,9 +588,9 @@ private slots:
         StoryWorkspace workspace; workspace.setController(&controller);
         bool fail = true; auto stored = board();
         controller.setCall([&](bool write, const QString&, const QJsonObject& input) {
-            if (write && fail) { nt::server::QueryResult failed; failed.error.message = "Offline"; return failed; }
+            if (write && fail) { nt::server::RpcResult failed; failed.error.message = "Offline"; return failed; }
             if (write) { stored.insert("document", input.value("document")); stored.insert("updatedAt", "rev2"); }
-            return nt::server::QueryResult{stored, {}};
+            return nt::server::RpcResult{stored, {}};
         });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
         QVERIFY(workspace.patchShot("shot", "action", "Retained")); QVERIFY(workspace.save()); QTRY_VERIFY(!controller.busy());
@@ -603,7 +603,7 @@ private slots:
         AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
         StoryWorkspace workspace; workspace.setController(&controller);
         auto stored = board(); int writes = 0;
-        controller.setCall([&](bool write, const QString&, const QJsonObject&) { if (write) { ++writes; } return nt::server::QueryResult{stored, {}}; });
+        controller.setCall([&](bool write, const QString&, const QJsonObject&) { if (write) { ++writes; } return nt::server::RpcResult{stored, {}}; });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
         QVERIFY(workspace.patchShot("shot", "action", "Local draft"));
         stored = board("board", "remote-revision");
@@ -622,7 +622,7 @@ private slots:
         controller.setCall([&](bool write, const QString& name, const QJsonObject& input) {
             if (name == "assets.get") { requestedId = input.value("id").toString(); }
             if (write) { procedure = name; submitted = input; stored.insert("metadata", input.value("metadata")); }
-            return nt::server::QueryResult{stored, {}};
+            return nt::server::RpcResult{stored, {}};
         });
         QVERIFY(controller.openEntity(entityId.left(12))); QTRY_VERIFY(!controller.busy());
         QCOMPARE(requestedId, entityId.left(12)); QCOMPARE(workspace.resource().value("id").toString(), entityId);
@@ -634,7 +634,7 @@ private slots:
     void jsonEditsRejectInvalidReferencesBeforeAnyWrite() {
         TimelineModel model; model.setTimeline(timeline()); AssistController controller(m_testCache.root()); controller.setModel(&model);
         StoryWorkspace workspace; workspace.setController(&controller);
-        controller.setCall([](bool, const QString&, const QJsonObject&) { return nt::server::QueryResult{board(), {}}; });
+        controller.setCall([](bool, const QString&, const QJsonObject&) { return nt::server::RpcResult{board(), {}}; });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
         QVERIFY(!workspace.patchJson("shot", "production.references", "[{bad]")); QVERIFY(!workspace.dirty());
         QVERIFY(!workspace.patchJson("shot", "production.references", "[{\"uri\":17}]")); QVERIFY(!workspace.dirty());
@@ -648,7 +648,7 @@ private slots:
         const QJsonObject script{{"id", sharedId}, {"updatedAt", "script-rev"}, {"document", QJsonObject{
             {"cast", QJsonArray{QJsonObject{{"id", "speaker"}, {"name", "Alice"}}}}, {"sections", QJsonArray{}}}}};
         controller.setCall([&](bool, const QString& procedure, const QJsonObject&) {
-            return nt::server::QueryResult{procedure == "scripts.get" ? script : board(sharedId), {}};
+            return nt::server::RpcResult{procedure == "scripts.get" ? script : board(sharedId), {}};
         });
         QVERIFY(controller.openStoryboard(sharedId)); QTRY_VERIFY(!controller.busy());
         QVERIFY(workspace.patchShot("shot", "action", "Board-only draft"));
@@ -674,7 +674,7 @@ private slots:
         AssistController controller(m_testCache.root()); controller.setModel(&model);
         QString called; QJsonObject payload;
         controller.setCall([&](bool, const QString& procedure, const QJsonObject& input) {
-            called = procedure; payload = input; return nt::server::QueryResult{QJsonArray{}, {}};
+            called = procedure; payload = input; return nt::server::RpcResult{QJsonArray{}, {}};
         });
         QVERIFY(controller.listContextResources("scripts", true)); QTRY_VERIFY(!controller.busy());
         QCOMPARE(called, QString("scripts.list"));
@@ -695,7 +695,7 @@ private slots:
         int writes = 0;
         controller.setCall([&](bool write, const QString&, const QJsonObject& input) {
             if (write) { ++writes; }
-            return nt::server::QueryResult{board(input.value("id").toString()), {}};
+            return nt::server::RpcResult{board(input.value("id").toString()), {}};
         });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
         const QString raw = "[{\"uri\": unfinished";

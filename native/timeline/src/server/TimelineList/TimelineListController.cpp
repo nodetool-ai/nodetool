@@ -1,32 +1,220 @@
 #include "TimelineListController.h"
-#include "model/TimelineJson.h"
 
+#include "model/TimelineJson.h"
 #include "music/MusicProject.h"
+#include "server/TimelineMediaHost.h"
+
+#include <nodetool/core/result.h>
+#include <nodetool/documents/documents.h>
+#include <nodetool/rows/rows.h>
 
 #include <QDateTime>
+#include <QEventLoop>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMetaObject>
+#include <QPointer>
+#include <QTimer>
 #include <QUuid>
+
 #include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace nt::server {
-TimelineListController::TimelineListController(QObject* parent)
-    : TimelineListController(QUrl(qEnvironmentVariable("NODETOOL_SERVER_URL", "http://localhost:7777")),
-          qEnvironmentVariable("NODETOOL_API_TOKEN"), qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE"), parent) {}
+namespace {
+
+class LoopReceiver final : public nodetool::Receiver {
+public:
+    explicit LoopReceiver(QEventLoop* loop) : m_loop(loop) {}
+    void post(std::function<void()> fn) override {
+        QPointer<QEventLoop> loop = m_loop;
+        if (!loop) { return; }
+        QMetaObject::invokeMethod(
+            loop,
+            [loop, fn = std::move(fn)]() mutable {
+                if (loop) { fn(); }
+            },
+            Qt::QueuedConnection);
+    }
+
+private:
+    QPointer<QEventLoop> m_loop;
+};
+
+template <class T>
+nodetool::Result<T> awaitOnUi(nodetool::Op<T> op, int timeoutMs = 30000) {
+    QEventLoop loop;
+    auto receiver = std::make_shared<LoopReceiver>(&loop);
+    std::optional<nodetool::Result<T>> outcome;
+    QTimer timer;
+    timer.setSingleShot(true);
+    QObject::connect(&timer, &QTimer::timeout, &loop, [&loop, &outcome] {
+        if (!outcome) {
+            outcome.emplace(nodetool::Error{nodetool::Errc::Timeout, "request timed out", {}, true});
+        }
+        loop.quit();
+    });
+    auto task = std::move(op).then(receiver, [&loop, &outcome](nodetool::Result<T> res) mutable {
+        if (!outcome) {
+            outcome.emplace(std::move(res));
+        }
+        loop.quit();
+    });
+    if (!outcome) {
+        timer.start(timeoutMs);
+        loop.exec();
+    }
+    timer.stop();
+    if (!outcome) {
+        return nodetool::Error{nodetool::Errc::Cancelled, "request cancelled", {}};
+    }
+    return std::move(*outcome);
+}
+
+nodetool::Bytes bytesOfJson(const QJsonObject& obj) {
+    const QByteArray encoded = QJsonDocument(obj).toJson(QJsonDocument::Compact);
+    std::vector<std::byte> raw(static_cast<std::size_t>(encoded.size()));
+    if (!raw.empty()) {
+        std::memcpy(raw.data(), encoded.constData(), raw.size());
+    }
+    return nodetool::Bytes(std::move(raw));
+}
+
+QByteArray bytesToQByteArray(const nodetool::Bytes& bytes) {
+    const auto view = bytes.view();
+    return QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size()));
+}
+
+QJsonDocument parseBytes(const nodetool::Bytes& bytes, bool* ok = nullptr) {
+    QJsonParseError err{};
+    auto doc = QJsonDocument::fromJson(bytesToQByteArray(bytes), &err);
+    if (ok) { *ok = (err.error == QJsonParseError::NoError && !doc.isNull()); }
+    return doc;
+}
+
+QJsonDocument parseStdString(const std::string& text, bool* ok = nullptr) {
+    QJsonParseError err{};
+    auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(text), &err);
+    if (ok) { *ok = (err.error == QJsonParseError::NoError && !doc.isNull()); }
+    return doc;
+}
+
+QString describeHostError(const nodetool::Error& error) {
+    if (error.code == nodetool::Errc::WrongServer) {
+        return error.message.empty()
+                   ? QStringLiteral("WRONG_SERVER")
+                   : QStringLiteral("%1 (WRONG_SERVER)").arg(QString::fromStdString(error.message));
+    }
+    if (!error.message.empty()) {
+        return QString::fromStdString(error.message);
+    }
+    switch (error.code) {
+    case nodetool::Errc::NotFound: return QStringLiteral("Not found");
+    case nodetool::Errc::Conflict: return QStringLiteral("Conflict");
+    case nodetool::Errc::Unauthorized: return QStringLiteral("Unauthorized");
+    case nodetool::Errc::NotGranted: return QStringLiteral("Forbidden");
+    case nodetool::Errc::WrongServer: return QStringLiteral("Wrong server");
+    case nodetool::Errc::Timeout: return QStringLiteral("Request timed out");
+    case nodetool::Errc::Offline: return QStringLiteral("Server unreachable");
+    default: return QStringLiteral("Request failed");
+    }
+}
+
+QJsonArray extractArray(const QJsonDocument& doc, const char* fallbackKey) {
+    if (doc.isArray()) { return doc.array(); }
+    if (doc.isObject()) {
+        const auto obj = doc.object();
+        if (obj.value(QLatin1String(fallbackKey)).isArray()) {
+            return obj.value(QLatin1String(fallbackKey)).toArray();
+        }
+        if (obj.value(u"items").isArray()) {
+            return obj.value(u"items").toArray();
+        }
+    }
+    return {};
+}
+
+}  // namespace
+
+TimelineListController::TimelineListController(QObject* parent) : QObject(parent) {
+    if (auto active = activeTimelineHost(); active && active->isLocal()) {
+        m_host = std::move(active);
+        return;
+    }
+    const QUrl server(qEnvironmentVariable("NODETOOL_SERVER_URL", QStringLiteral("http://localhost:7777")));
+    const QString token = qEnvironmentVariable("NODETOOL_API_TOKEN");
+    const QString instance = qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
+    m_server = server;
+    if (m_server.isValid() && !m_server.host().isEmpty() &&
+        (m_server.scheme() == u"http" || m_server.scheme() == u"https")) {
+        if (auto active = activeTimelineHost();
+            active && active->isRemote() && active->baseUrl() == m_server && active->token() == token &&
+            active->expectedInstance() == instance) {
+            m_host = std::move(active);
+            return;
+        }
+        RemoteHostOptions opts;
+        opts.baseUrl = m_server;
+        opts.token = token;
+        opts.expectedInstance = instance;
+        if (auto opened = TimelineHost::openRemote(std::move(opts))) {
+            m_host = std::move(opened).value();
+            m_ownsHostShutdown = true;
+        }
+    }
+}
+
+TimelineListController::TimelineListController(std::shared_ptr<TimelineHost> host, QObject* parent)
+    : QObject(parent), m_host(std::move(host)) {
+    if (m_host && m_host->isRemote()) {
+        m_server = m_host->baseUrl();
+    }
+}
 
 TimelineListController::TimelineListController(QUrl server, QString token, QString instance, QObject* parent)
     : QObject(parent), m_server(std::move(server)) {
     if (m_server.isValid() && !m_server.host().isEmpty() &&
-        (m_server.scheme() == "http" || m_server.scheme() == "https")) {
-        m_client = std::make_unique<ServerClient>(m_server, token);
-        m_client->setExpectedInstance(instance);
+        (m_server.scheme() == u"http" || m_server.scheme() == u"https")) {
+        RemoteHostOptions opts;
+        opts.baseUrl = m_server;
+        opts.token = std::move(token);
+        opts.expectedInstance = std::move(instance);
+        if (auto opened = TimelineHost::openRemote(std::move(opts))) {
+            m_host = std::move(opened).value();
+            m_ownsHostShutdown = true;
+        }
     }
+}
+
+TimelineListController::~TimelineListController() {
+    if (m_host && m_ownsHostShutdown) {
+        (void)m_host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+    }
+    m_host.reset();
+}
+
+void TimelineListController::setHost(std::shared_ptr<TimelineHost> host) {
+    if (m_host == host) { return; }
+    if (m_host && m_ownsHostShutdown) {
+        (void)m_host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+    }
+    m_host = std::move(host);
+    m_ownsHostShutdown = false;
+    m_server = (m_host && m_host->isRemote()) ? m_host->baseUrl() : QUrl{};
+    emit changed();
 }
 
 bool TimelineListController::begin() {
     if (m_busy) {
         return false;
     }
-    if (!m_client) {
+    if (!m_host || !m_host->rows() || !m_host->documents()) {
         finish(QStringLiteral("Configure NODETOOL_SERVER_URL to load timelines."));
         return false;
     }
@@ -44,7 +232,7 @@ void TimelineListController::finish(const QString& error) {
 
 QVariantMap TimelineListController::find(const QString& id) const {
     for (const auto& row : m_documents) {
-        if (row.toMap().value("id").toString() == id) {
+        if (row.toMap().value(QStringLiteral("id")).toString() == id) {
             return row.toMap();
         }
     }
@@ -92,20 +280,25 @@ QString TimelineListController::dateGroup(const QString& updatedAt) {
 }
 
 void TimelineListController::reloadDocuments() {
-    const auto result = m_client->listTimelines(m_projectId);
-    if (!result.ok()) {
-        m_error = result.describe();
+    nodetool::rows::ListOptions listOpts;
+    listOpts.projectId = m_projectId.toStdString();
+    const std::string query = nodetool::rows::serializeListOptions(nodetool::rows::Kind::Timeline, listOpts);
+    const auto result = awaitOnUi(
+        m_host->rows()->list(nodetool::rows::Kind::Timeline, query, nodetool::Priority::Interactive));
+    if (!result) {
+        m_error = describeHostError(result.error());
         return;
     }
     m_documents.clear();
-    for (const auto& value : result.data.toArray()) {
+    const auto rows = extractArray(parseBytes(result.value()), "timelines");
+    for (const auto& value : rows) {
         auto row = value.toObject().toVariantMap();
-        row.insert("group", dateGroup(row.value("updatedAt").toString()));
+        row.insert(QStringLiteral("group"), dateGroup(row.value(QStringLiteral("updatedAt")).toString()));
         m_documents.push_back(row);
     }
     std::stable_sort(m_documents.begin(), m_documents.end(), [](const QVariant& a, const QVariant& b) {
-        return QDateTime::fromString(a.toMap().value("updatedAt").toString(), Qt::ISODateWithMs) >
-               QDateTime::fromString(b.toMap().value("updatedAt").toString(), Qt::ISODateWithMs);
+        return QDateTime::fromString(a.toMap().value(QStringLiteral("updatedAt")).toString(), Qt::ISODateWithMs) >
+               QDateTime::fromString(b.toMap().value(QStringLiteral("updatedAt")).toString(), Qt::ISODateWithMs);
     });
 }
 
@@ -114,38 +307,50 @@ void TimelineListController::refresh() {
         return;
     }
     // Listing projects also resolves the user's Personal project, as on the web.
-    const auto projects = m_client->query(QStringLiteral("projects.list"), {});
-    if (!projects.ok()) {
-        finish(projects.describe());
+    const auto projectsRes = awaitOnUi(
+        m_host->rows()->list(nodetool::rows::Kind::Project, "{}", nodetool::Priority::Interactive));
+    if (!projectsRes) {
+        finish(describeHostError(projectsRes.error()));
         return;
     }
-    m_projects = projects.data.toArray().toVariantList();
+    m_projects = extractArray(parseBytes(projectsRes.value()), "projects").toVariantList();
     const QString desired = !m_projectId.isEmpty() ? m_projectId : m_preferredProjectId;
     const bool wantPersonal = desired.isEmpty() || desired == u"default";
     bool selected = false;
     QString personal;
     for (const auto& project : m_projects) {
         const auto row = project.toMap();
-        const auto id = row.value("id").toString();
+        const auto id = row.value(QStringLiteral("id")).toString();
         if (!wantPersonal && id == desired) {
             m_projectId = id;
             selected = true;
         }
-        if (row.value("isPersonal").toBool()) {
+        if (row.value(QStringLiteral("isPersonal")).toBool()) {
             personal = id;
         }
     }
     if (!selected && !wantPersonal) {
-        const auto archived = m_client->query(QStringLiteral("projects.archived"), {});
-        if (archived.ok()) {
-            for (const auto& value : archived.data.toArray()) {
-                const auto row = value.toObject().toVariantMap();
-                if (row.value("id").toString() == desired) {
-                    m_projects.push_back(row);
-                    m_projectId = desired;
-                    selected = true;
-                    break;
-                }
+        QJsonArray archivedRows;
+        if (m_host->session()) {
+            const auto archived =
+                awaitOnUi(m_host->session()->callTrpc("projects.archived", "{}", false, nodetool::Priority::Interactive));
+            if (archived) {
+                archivedRows = extractArray(parseStdString(archived.value()), "projects");
+            }
+        } else if (m_host->datastore() && m_host->datastore()->hasReadProcedure("projects.archived")) {
+            const auto archived =
+                awaitOnUi(m_host->datastore()->callRead("projects.archived", "{}", nodetool::Priority::Interactive));
+            if (archived) {
+                archivedRows = extractArray(parseBytes(archived.value()), "projects");
+            }
+        }
+        for (const auto& value : archivedRows) {
+            const auto row = value.toObject().toVariantMap();
+            if (row.value(QStringLiteral("id")).toString() == desired) {
+                m_projects.push_back(row);
+                m_projectId = desired;
+                selected = true;
+                break;
             }
         }
     }
@@ -182,7 +387,7 @@ void TimelineListController::setProjectId(const QString& id) {
         return;
     }
     const bool exists = std::any_of(m_projects.cbegin(), m_projects.cend(), [&id](const QVariant& project) {
-        return project.toMap().value("id").toString() == id;
+        return project.toMap().value(QStringLiteral("id")).toString() == id;
     });
     if (!exists) {
         return;
@@ -199,15 +404,20 @@ QVariantMap TimelineListController::createTimeline() {
     }
     // The web sends only these fields. The server supplies size, rate and empty tracks.
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
-    const auto result = m_client->mutate(QStringLiteral("timeline.create"),
-        {{"id", id}, {"name", "Untitled video"}, {"projectId", m_projectId}});
-    if (!result.ok()) {
-        finish(result.describe());
+    const QJsonObject input{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("name"), QStringLiteral("Untitled video")},
+        {QStringLiteral("projectId"), m_projectId},
+    };
+    const auto result = awaitOnUi(
+        m_host->documents()->create(nodetool::documents::DocumentKind::Timeline, bytesOfJson(input)));
+    if (!result) {
+        finish(describeHostError(result.error()));
         return {};
     }
     reloadDocuments();
     finish(m_error);
-    return result.data.toObject().toVariantMap();
+    return parseBytes(result.value().body).object().toVariantMap();
 }
 
 QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& values) {
@@ -219,12 +429,12 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
     // The project the timeline is created in: a new project folder, a chosen
     // project, or the selected one. The server writes the timeline's file into
     // that project's folder.
-    const auto newProjectName = values.value("newProjectName").toString().trimmed();
-    const auto newProjectLocation = values.value("newProjectLocation").toString().trimmed();
-    QString target = values.value("projectId").toString();
+    const auto newProjectName = values.value(QStringLiteral("newProjectName")).toString().trimmed();
+    const auto newProjectLocation = values.value(QStringLiteral("newProjectLocation")).toString().trimmed();
+    QString target = values.value(QStringLiteral("projectId")).toString();
     if (newProjectName.isEmpty() && !target.isEmpty() &&
         std::none_of(m_projects.cbegin(), m_projects.cend(),
-            [&target](const QVariant& project) { return project.toMap().value("id").toString() == target; })) {
+                     [&target](const QVariant& project) { return project.toMap().value(QStringLiteral("id")).toString() == target; })) {
         finish(QStringLiteral("The chosen project is not in the project list. Choose another project."));
         return {};
     }
@@ -235,57 +445,120 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
         return {};
     }
     if (!newProjectName.isEmpty()) {
-        QJsonObject input{{"name", newProjectName}};
+        QJsonObject input{{QStringLiteral("name"), newProjectName}};
         if (!newProjectLocation.isEmpty()) {
-            input.insert("location", newProjectLocation);
+            input.insert(QStringLiteral("location"), newProjectLocation);
         }
-        const auto project = m_client->mutate(QStringLiteral("projects.create"), input);
-        if (!project.ok()) {
-            finish(QStringLiteral("Could not create the project folder: %1").arg(project.describe()));
+        const std::string encoded = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
+        QJsonObject createdProject;
+        if (m_host->session()) {
+            const auto project = awaitOnUi(
+                m_host->session()->callTrpc("projects.create", encoded, true, nodetool::Priority::Interactive));
+            if (!project) {
+                finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
+                return {};
+            }
+            createdProject = parseStdString(project.value()).object();
+        } else if (m_host->datastore()) {
+            const auto project = awaitOnUi(
+                m_host->datastore()->callWrite("projects.create", encoded, nodetool::Priority::Interactive));
+            if (!project) {
+                finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
+                return {};
+            }
+            createdProject = parseBytes(project.value()).object();
+        } else {
+            finish(QStringLiteral("Could not create the project folder: no host backend."));
             return {};
         }
-        target = project.data.toObject().value("id").toString();
+        target = createdProject.value(u"id").toString();
         if (target.isEmpty()) {
             finish(QStringLiteral("Could not create the project folder: invalid server response."));
             return {};
         }
-        m_projects.push_back(project.data.toObject().toVariantMap());
+        m_projects.push_back(createdProject.toVariantMap());
     }
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
-    const auto created = m_client->mutate(QStringLiteral("timeline.create"),
-        {{"id", id}, {"name", "Untitled music"}, {"projectId", target}});
-    if (!created.ok()) {
-        finish(created.describe());
+    const QJsonObject createInput{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("name"), QStringLiteral("Untitled music")},
+        {QStringLiteral("projectId"), target},
+    };
+    const auto created = awaitOnUi(
+        m_host->documents()->create(nodetool::documents::DocumentKind::Timeline, bytesOfJson(createInput)));
+    if (!created) {
+        finish(describeHostError(created.error()));
         return {};
     }
+    const QJsonObject createdObj = parseBytes(created.value().body).object();
     // The create route takes no document, so the music fields follow as the first save.
-    const auto document = nt::music::musicProjectDocument(settings, [] { return QUuid::createUuid().toString(QUuid::Id128); });
-    const auto updated = m_client->mutate(QStringLiteral("timeline.update"),
-        {{"id", id}, {"baseUpdatedAt", created.data.toObject().value("updatedAt")}, {"document", document}});
-    if (!updated.ok()) {
-        finish(updated.describe());
+    const auto document =
+        nt::music::musicProjectDocument(settings, [] { return QUuid::createUuid().toString(QUuid::Id128); });
+    nodetool::documents::SaveRequest saveReq;
+    saveReq.kind = nodetool::documents::DocumentKind::Timeline;
+    saveReq.id = id.toStdString();
+    saveReq.mutationId = QUuid::createUuid().toString(QUuid::Id128).toStdString();
+    saveReq.base = created.value().revision;
+    if (saveReq.base.updatedAt.empty()) {
+        saveReq.base.updatedAt = createdObj.value(u"updatedAt").toString().toStdString();
+    }
+    saveReq.body = bytesOfJson(QJsonObject{{QStringLiteral("document"), document}});
+    const auto updated = awaitOnUi(m_host->documents()->save(std::move(saveReq)));
+    if (!updated) {
+        finish(describeHostError(updated.error()));
         return {};
     }
     // The list follows the timeline into its project, so openTimeline finds it.
     m_projectId = target;
     reloadDocuments();
     finish(m_error);
-    auto row = created.data.toObject().toVariantMap();
-    row.insert("projectId", target);
-    row.insert("updatedAt", updated.data.toObject().value("updatedAt").toVariant());
+    auto row = createdObj.toVariantMap();
+    row.insert(QStringLiteral("projectId"), target);
+    row.insert(QStringLiteral("updatedAt"), QString::fromStdString(updated.value().revision.updatedAt));
     return row;
 }
 
 bool TimelineListController::renameTimeline(const QString& id, const QString& name) {
     const auto trimmed = name.trimmed();
     const auto current = find(id);
-    if (trimmed.isEmpty() || current.isEmpty() || trimmed == current.value("name").toString() || !begin()) {
+    if (trimmed.isEmpty() || current.isEmpty() || trimmed == current.value(QStringLiteral("name")).toString() || !begin()) {
         return false;
     }
-    const auto result = m_client->mutate(QStringLiteral("timeline.update"), {{"id", id}, {"name", trimmed}});
-    if (!result.ok()) {
-        finish(result.describe());
-        return false;
+    const QJsonObject input{{QStringLiteral("id"), id}, {QStringLiteral("name"), trimmed}};
+    const std::string encoded = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
+    if (m_host->session()) {
+        const auto result =
+            awaitOnUi(m_host->session()->callTrpc("timeline.update", encoded, true, nodetool::Priority::Interactive));
+        if (!result) {
+            finish(describeHostError(result.error()));
+            return false;
+        }
+    } else if (m_host->datastore() && m_host->datastore()->hasWriteProcedure("timeline.update")) {
+        const auto result =
+            awaitOnUi(m_host->datastore()->callWrite("timeline.update", encoded, nodetool::Priority::Interactive));
+        if (!result) {
+            finish(describeHostError(result.error()));
+            return false;
+        }
+    } else {
+        const auto loaded = awaitOnUi(
+            m_host->documents()->load(nodetool::documents::DocumentKind::Timeline, id.toStdString(),
+                                      nodetool::Priority::Interactive));
+        if (!loaded) {
+            finish(describeHostError(loaded.error()));
+            return false;
+        }
+        nodetool::documents::SaveRequest saveReq;
+        saveReq.kind = nodetool::documents::DocumentKind::Timeline;
+        saveReq.id = id.toStdString();
+        saveReq.mutationId = QUuid::createUuid().toString(QUuid::Id128).toStdString();
+        saveReq.base = loaded.value().revision;
+        saveReq.body = bytesOfJson(QJsonObject{{QStringLiteral("name"), trimmed}});
+        const auto saved = awaitOnUi(m_host->documents()->save(std::move(saveReq)));
+        if (!saved) {
+            finish(describeHostError(saved.error()));
+            return false;
+        }
     }
     reloadDocuments();
     finish(m_error);
@@ -308,13 +581,14 @@ void TimelineListController::cancelDelete() {
 }
 
 bool TimelineListController::confirmDelete() {
-    const auto id = m_deleteTarget.value("id").toString();
+    const auto id = m_deleteTarget.value(QStringLiteral("id")).toString();
     if (id.isEmpty() || !begin()) {
         return false;
     }
-    const auto result = m_client->mutate(QStringLiteral("timeline.delete"), {{"id", id}});
-    if (!result.ok()) {
-        finish(result.describe());
+    const auto result = awaitOnUi(
+        m_host->documents()->remove(nodetool::documents::DocumentKind::Timeline, id.toStdString()));
+    if (!result) {
+        finish(describeHostError(result.error()));
         return false;
     }
     m_deleteTarget.clear();
@@ -327,24 +601,33 @@ QString TimelineListController::openTimeline(const QString& id) {
     if (m_busy || find(id).isEmpty() || !begin()) {
         return {};
     }
-    const auto fetched = m_client->getTimeline(id);
-    if (!fetched.ok()) {
-        finish(QStringLiteral("Could not open timeline: %1").arg(fetched.describe()));
+    const auto fetched = awaitOnUi(
+        m_host->documents()->load(nodetool::documents::DocumentKind::Timeline, id.toStdString(),
+                                  nodetool::Priority::Interactive));
+    if (!fetched) {
+        finish(QStringLiteral("Could not open timeline: %1").arg(describeHostError(fetched.error())));
         return {};
     }
-    if (!fetched.data.isObject()) {
+    bool ok = false;
+    const auto doc = parseBytes(fetched.value().body, &ok);
+    if (!ok || !doc.isObject()) {
         finish(QStringLiteral("Could not open timeline: invalid server response."));
         return {};
     }
-    const auto parsed = nt::parseTimeline(fetched.data.toObject());
+    const auto parsed = nt::parseTimeline(doc.object());
     if (!parsed.timeline && !parsed.unsupportedColorSpaceVersion) {
         finish(QStringLiteral("Could not open timeline: %1").arg(parsed.error));
         return {};
     }
     finish();
-    QUrl source = m_server;
-    source.setFragment(QStringLiteral("timeline=") + id);
-    const QString label = source.toString();
+    QString label;
+    if (m_host->isLocal()) {
+        label = QStringLiteral("local://timeline/") + id;
+    } else {
+        QUrl source = m_server;
+        source.setFragment(QStringLiteral("timeline=") + id);
+        label = source.toString();
+    }
     emit openRequested(label);
     return label;
 }

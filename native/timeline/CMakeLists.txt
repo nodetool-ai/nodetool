@@ -267,6 +267,19 @@ foreach(group core decode audio app ops qml qml_files qml_resources qml_includes
     get_property(NT_${group} GLOBAL PROPERTY NT_${group})
 endforeach()
 
+if(NOT TARGET nodetool_settings)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../settings ${CMAKE_CURRENT_BINARY_DIR}/settings EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
+if(NOT TARGET nodetool_secrets)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../secrets ${CMAKE_CURRENT_BINARY_DIR}/secrets EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
+
 option(NT_TIMELINE_SERVER_TESTS_ONLY "Configure the headless Host migration tests" OFF)
 if(NT_TIMELINE_SERVER_TESTS_ONLY)
     # Module callbacks below wire the application and its audio registrars.
@@ -285,10 +298,10 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     add_library(timeline_server STATIC ${NT_server})
     target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server
         nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
-        nodetool_media_store nodetool_server_session nodetool_net nodetool_account_server_token nodetool_timeline_audio
+        nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token nodetool_timeline_audio
         Qt6::Network Qt6::WebSockets)
     target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
-    foreach(test IN ITEMS tst_assetcache tst_serverclient tst_autosave)
+    foreach(test IN ITEMS tst_autosave)
         nt_qt_test(${test} LIBS timeline_server Qt6::Test)
         set_tests_properties(${test} PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endforeach()
@@ -481,7 +494,7 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Network WebSockets)
 add_library(timeline_server STATIC ${NT_server})
 target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode
     nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
-    nodetool_media_store nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
+    nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
     nodetool_timeline_player_server)
 target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
 # QML controllers include server headers, including their WebSocket types.

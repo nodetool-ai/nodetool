@@ -199,7 +199,7 @@ void FrameExporter::saveToLibrary(const QString& name, const QString& format, co
         const auto path = QDir(directory.path()).filePath(cleaned + (format == "png" ? ".png" : ".jpg"));
         result->error = writeImage(image, path, format);
         if (!result->error.isEmpty() || QThread::currentThread()->isInterruptionRequested()) { return; }
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         client.setExpectedInstance(target.expectedInstance);
         const auto imported = nt::assets::importFile(client, path, {{"project_id", project}, {"parent_id", folderId}});
         result->asset = imported.asset;

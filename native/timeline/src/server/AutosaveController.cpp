@@ -2,7 +2,7 @@
 #include "server/AutosaveController.h"
 #include "server/ServerTimelineMedia.h"
 #include "server/ServerTimelineProbe.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "server/TimelineHost.h"
 #include "server/TimelineMediaHost.h"
 #include "server/sync/DocumentApplier.h"
@@ -154,14 +154,14 @@ struct OpenedServerDocuments {
     std::shared_ptr<docs::Documents> documents;
 };
 
-OpenedServerDocuments openServerDocuments(const SaveTarget& target, const ServerClient& client) {
+OpenedServerDocuments openServerDocuments(const SaveTarget& target) {
     if (!target.server.isValid() || target.server.host().isEmpty()) {
         return {};
     }
     nodetool::session::SessionOptions sessionOpts;
     sessionOpts.baseUrl = target.server.toEncoded().toStdString();
     sessionOpts.token = target.token.toStdString();
-    sessionOpts.accountKey = client.userKey().toStdString();
+    sessionOpts.accountKey = userKeyFor({}, target.token).toStdString();
     sessionOpts.expectedInstance = target.expectedInstance.toStdString();
     auto createdSession = nodetool::session::ServerSession::create(std::move(sessionOpts));
     if (!createdSession) {
@@ -226,9 +226,7 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
       m_undo(undo),
       m_document(std::move(document)),
       m_base(std::move(baseUpdatedAt)),
-      m_client(std::make_unique<ServerClient>(m_target.server, m_target.token)),
       m_receiver(std::make_shared<QtReceiver>()) {
-    m_client->setExpectedInstance(m_target.expectedInstance);
     m_host = m_target.host;
     if (!m_host && !m_target.documents) {
         if (const auto active = activeTimelineHost()) {
@@ -248,7 +246,7 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
             m_documents = m_host->documents();
         }
     } else if (!m_documents) {
-        auto opened = openServerDocuments(m_target, *m_client);
+        auto opened = openServerDocuments(m_target);
         m_session = std::move(opened.session);
         m_documents = std::move(opened.documents);
     }
@@ -527,7 +525,7 @@ void AutosaveController::fetchExternal(bool recovery) {
     ++liveWorkers;
     auto* worker = QThread::create([options, result] {
         const auto finished = qScopeGuard([] { --liveWorkers; });
-        // openServerTimeline owns its ServerClient on this worker thread.
+        // openServerTimeline runs off the UI thread on this worker.
         *result = openProbedServerTimeline(options);
         NT_TSAN_RELEASE(result.get());
     });
@@ -665,7 +663,7 @@ bool AutosaveController::applyFetched() {
         if (conflict.id.isEmpty()) {
             conflict.id = conflict.kind;
         }
-        ExternalConflict candidate{conflict, {}, {}};
+        ExternalConflict candidate{conflict, {}, {}, resolved.pendingMedia};
         if (conflict.kind == u"document") {
             candidate.media = resolved.clips;
         } else if (conflict.kind == u"clip") {
@@ -740,7 +738,14 @@ bool AutosaveController::acceptExternalConflict(const QString& id, QObject* time
         if (!invoked || token == 0) {
             return false;
         }
+        auto pendingMedia = candidate.pendingMedia;
         m_externalConflicts.removeAt(i);
+        if (pendingMedia) {
+            QPointer<QObject> target(timeline);
+            m_conflictMedia.push_back(pendingMedia->bind(*timeline, [target](const nt::Clip& media) {
+                if (target) { sync::registerMedia(target.data(), media); }
+            }));
+        }
         emit stateChanged();
         return true;
     }
@@ -868,7 +873,7 @@ QString AutosaveController::fallbackSubdir() const {
         const QString user = m_host->userId().isEmpty() ? QStringLiteral("1") : m_host->userId();
         return QStringLiteral("local/") + safePathPart(user);
     }
-    return safePathPart(m_client->serverKey()) + u'/' + safePathPart(m_client->userKey());
+    return safePathPart(serverKeyFor(m_target.server)) + u'/' + safePathPart(userKeyFor({}, m_target.token));
 }
 
 QStringList AutosaveController::copyDirs() const {
@@ -1131,7 +1136,7 @@ host::Result<docs::SaveResult> AutosaveController::send(const PendingSave& pendi
 AutosaveController::Encoded AutosaveController::encodeOnWorker(const nt::schema::Root& root) {
     // The worker owns the promise and a copy of the root pointer. The nodes
     // are immutable, so it reads them with no lock (D8). This thread waits in
-    // an event loop, as ServerClient::mutate does, so edits can arrive.
+    // an event loop while awaiting completion, so edits can arrive.
     std::promise<Encoded> done;
     auto result = done.get_future();
     QEventLoop loop;

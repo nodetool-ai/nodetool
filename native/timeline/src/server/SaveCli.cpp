@@ -1,5 +1,4 @@
 #include "server/SaveCli.h"
-#include "server/ServerIdentity/ServerIdentity.h"
 
 #include "model/TimelineModel.h"
 #include "server/AutosaveController.h"
@@ -140,22 +139,6 @@ int saveCli(int argc, char** argv) {
         }
     }
 
-    if (parser.isSet(writeWaitOpt)) {
-        identity::setBeforeWriteHook([file = parser.value(writeWaitOpt)]() -> QString {
-            printLine(QJsonObject{{QStringLiteral("beforeWrite"), file}});
-            QElapsedTimer waited;
-            waited.start();
-            while (!QFileInfo::exists(file)) {
-                if (waited.elapsed() >= 120000) {
-                    return QStringLiteral("timed out waiting for %1").arg(file);
-                }
-                QEventLoop loop;
-                QTimer::singleShot(20, &loop, &QEventLoop::quit);
-                loop.exec();
-            }
-            return {};
-        });
-    }
     SaveResult r;
     if (parser.isSet(autoOpt)) {
         // The debounced save: the edits above started the 750 ms timer.
@@ -179,7 +162,6 @@ int saveCli(int argc, char** argv) {
     } else {
         r = save.saveNow();
     }
-    identity::setBeforeWriteHook({});
     out.insert(QStringLiteral("ok"), r.ok);
     out.insert(QStringLiteral("conflict"), r.conflict);
     out.insert(QStringLiteral("updatedAt"), r.updatedAt);

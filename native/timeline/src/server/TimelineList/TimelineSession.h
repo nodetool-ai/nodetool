@@ -10,9 +10,9 @@
 
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
-#include "server/AssetCache.h"
 #include "server/AutosaveController.h"
 #include "server/ServerTimelineProbe.h"
+#include "server/TimelineHost.h"
 
 #include <QObject>
 #include <QPointer>
@@ -21,6 +21,7 @@
 #include <QThread>
 #include <QUrl>
 
+#include <concepts>
 #include <functional>
 #include <memory>
 
@@ -39,8 +40,15 @@ class TimelineSession : public QObject {
     Q_PROPERTY(bool canSwitchInPlace READ canSwitchInPlace CONSTANT)
 
 public:
-    TimelineSession(TimelineModel& model, PlaybackClock& clock, AssetCacheRoot cache, bool cloudTimeline = false,
+    TimelineSession(TimelineModel& model, PlaybackClock& clock, QString cacheDir, bool cloudTimeline = false,
                     QObject* parent = nullptr);
+    template <typename CacheLike>
+        requires requires(const CacheLike& cache) {
+            { cache.path() } -> std::convertible_to<QString>;
+        }
+    TimelineSession(TimelineModel& model, PlaybackClock& clock, const CacheLike& cache, bool cloudTimeline = false,
+                    QObject* parent = nullptr)
+        : TimelineSession(model, clock, QString(cache.path()), cloudTimeline, parent) {}
     ~TimelineSession() override;
 
     void setWindow(QQuickWindow* window);
@@ -73,6 +81,10 @@ public:
     bool switchToServerTimeline(const QUrl& server, const QString& timelineId, const QString& token,
                                 const QString& expectedInstance, const QString& label,
                                 nt::app::Preferences* preferences = nullptr);
+    // Flushes the open document and switches to a timeline in the active local
+    // or remote TimelineHost via Documents + MediaStore.
+    bool switchToHostTimeline(std::shared_ptr<TimelineHost> host, const QString& timelineId, const QString& label,
+                              nt::app::Preferences* preferences = nullptr);
     // Flushes the open document and loads a local .timeline.json file in place.
     // On any failure, leaves the open document untouched and emits switchFailed().
     bool switchToLocalFile(const QString& filePath, nt::app::Preferences* preferences = nullptr);
@@ -99,15 +111,17 @@ private:
     };
 
     void installAutosave(const SaveTarget& target, const QString& baseUpdatedAt);
+    void installHostAutosave(std::shared_ptr<TimelineHost> host, const QString& timelineId, const QString& baseUpdatedAt);
     void teardownAutosave();
     void updateWindowTitle();
     void fail(const QString& error);
     void finishSwitch(const QUrl& server, const QString& timelineId, const QString& token, const QString& label,
-                      QPointer<nt::app::Preferences> preferences, ServerOpenResult opened);
+                      QPointer<nt::app::Preferences> preferences, ServerOpenResult opened,
+                      std::shared_ptr<TimelineHost> host = {});
 
     TimelineModel& m_model;
     PlaybackClock& m_clock;
-    AssetCacheRoot m_cache;
+    QString m_cacheDir;
     bool m_cloudTimeline = false;
     QPointer<QQuickWindow> m_window;
     QPointer<nt::app::Preferences> m_preferences;

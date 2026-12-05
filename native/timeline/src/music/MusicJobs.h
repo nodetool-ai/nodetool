@@ -55,7 +55,6 @@
 #include "ai/GenerationTransport.h"
 #include "model/TimelineTypes.h"
 #include "music/MusicBounce.h"
-#include "server/AssetCache.h"
 #include "server/AutosaveController.h"
 
 #include <QAbstractListModel>
