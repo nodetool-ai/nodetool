@@ -109,9 +109,12 @@ void AssetLibrary::list() {
     }
     self->apply(std::move(assets).value(), global);
   };
+  // A new listing supersedes the one in flight, so its request stops.
+  listTask_ = nodetool::Task{};
   if (global) {
     // Search has no Rows procedure; it goes to assets.search.
-    send("GET", "assets.search", input, [finish](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire value
+    if (!call_) { finish(nodetool::Error{nodetool::Errc::Unsupported, "not available on this server", {}}); return; }
+    listTask_ = call_("GET", "assets.search", input).then(receiver_, [finish](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire value
       if (!data) { finish(data.error()); return; }
       const auto object = data.value().toObject();
       if (!object.value("assets").isArray()) { finish(nodetool::Error{nodetool::Errc::Corrupt, "search reply has no assets", {}}); return; }

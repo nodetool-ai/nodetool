@@ -94,6 +94,27 @@ private slots:
     QCOMPARE(calls_.last(), (QPair<QByteArray, QString>{"GET", "assets.search"}));
   }
 
+  // A new search stops the request of the one it supersedes.
+  void newSearchStopsTheOldOne() {
+    QList<nodetool::Completion<QJsonValue>> held;
+    AssetLibrary library;
+    library.setRows(rows_, [&held](const QByteArray &, const QString &, const QJsonObject &) {
+      nodetool::Completion<QJsonValue> completion;
+      auto op = completion.operation();
+      held.append(completion);
+      return op;
+    }, "u1");
+    library.refresh();
+    QTRY_VERIFY(!library.busy());
+    library.setSearchText("c");
+    library.setSearchText("ca");
+    QCOMPARE(held.size(), 2);
+    QVERIFY(held[0].stopToken().stop_requested());
+    QVERIFY(!held[1].stopToken().stop_requested());
+    held[1].complete(QJsonValue(QJsonObject{{"assets", QJsonArray{QJsonObject{{"id", "hit"}, {"name", "cat.png"}, {"content_type", "image/png"}}}}}));
+    QTRY_COMPARE(library.assetModel()->rowCount(), 1);
+  }
+
   void writesUseTheInjectedCall() {
     AssetLibrary library;
     library.setRows(rows_, call(), "u1");
