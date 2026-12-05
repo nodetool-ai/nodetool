@@ -35,6 +35,7 @@ import * as indian from "../src/data/indianLanguagesPage.ts";
 import * as mcp from "../src/data/mcpPage.ts";
 import * as agents from "../src/data/agentsPage.ts";
 import * as marketing from "../src/data/marketingPage.ts";
+import adRecipes from "../src/data/adLibrary.json" with { type: "json" };
 import * as studio from "../src/data/studioPage.ts";
 import * as engines from "../src/data/gameEngineComparison.ts";
 
@@ -405,15 +406,11 @@ ${surfaceFaqMarkdown("agents")}`;
 function marketingMarkdown() {
   return `${marketing.MARKETING_LEAD}
 
-## One brief. Four deliverables.
+## Pick a video ad template.
 
-${marketing.CAMPAIGN_CASE.intro}
+${marketing.AD_LIBRARY_INTRO}
 
-- **Hero, 16:9**: ${marketing.CAMPAIGN_CASE.hero}
-- **Social, 1:1 and story, 9:16**: ${marketing.CAMPAIGN_CASE.formats}
-- **Revision**: ${marketing.CAMPAIGN_CASE.revisionNote} ${marketing.CAMPAIGN_CASE.revision}
-
-${marketing.CAMPAIGN_CASE.limitation} Follow the recipe at ${BASE_URL}/recipes/directed-campaign-kit.
+${adRecipes.map((ad) => `- [${ad.title}](${BASE_URL}${ad.route}): ${ad.objective}`).join("\n")}
 
 ## More for ad teams
 
