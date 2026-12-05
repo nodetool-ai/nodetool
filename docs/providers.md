@@ -91,6 +91,8 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [FAL](#fal) | ✅ | ✅ | ✅ | ✅ | | | |
 | [Replicate](#replicate) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
 | [ElevenLabs](#elevenlabs) | | | | ✅ | ✅³ | | |
+| [Deepgram](#deepgram) | | | | ✅ | ✅ | | |
+| [AssemblyAI](#assemblyai) | | | | ✅ | ✅ | | |
 | [Topaz](#topaz) | | ✅⁴ | | | | | |
 | [Reve](#reve) | | ✅ | | | | | |
 | [AtlasCloud](#atlascloud) | | ✅ | ✅ | ✅ | ✅ | | ✅ |
@@ -305,6 +307,14 @@ Replicate runs chat, image, video, and music, plus curated speech, transcription
 ### ElevenLabs
 
 ElevenLabs covers text-to-speech with a large voice and model catalog, and speech-to-text, plus realtime versions of both. Eleven Music composes, extends, and inpaints songs and separates stems (see [Music editing](#music-editing)). Cloud only, keyed by `ELEVENLABS_API_KEY`. See the [ElevenLabs provider guide](developer/providers/elevenlabs.md).
+
+### Deepgram
+
+Deepgram transcribes recorded audio with Nova-3, Nova-3 Medical, and Nova-2, and speaks text with the Aura-2 and Aura voices. Aura-2 has voices in English, Spanish, German, French, Italian, Dutch, and Japanese. Pick a voice such as `aura-2-thalia-en`, or pick only a language and get that language's first voice. Cloud only, keyed by `DEEPGRAM_API_KEY`.
+
+### AssemblyAI
+
+AssemblyAI transcribes recorded audio with AssemblyAI STT 3.7 and Universal-2, and speaks text with AssemblyAI TTS 1 in English, Spanish, German, Italian, Portuguese, and French. Transcription uploads the file, then waits for the queued transcript. Leave the language empty to detect it. Cloud only, keyed by `ASSEMBLYAI_API_KEY`.
 
 ### Topaz
 

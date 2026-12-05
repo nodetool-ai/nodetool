@@ -110,6 +110,8 @@ const SOURCE_PROVIDERS = {
   "voyage-provider.ts": "voyage",
   "jina-provider.ts": "jina",
   "elevenlabs-provider.ts": "elevenlabs",
+  "deepgram-provider.ts": "deepgram",
+  "assemblyai-provider.ts": "assemblyai",
   "reve-provider.ts": "reve",
   "dreamina-provider.ts": "dreamina",
   "meshy-provider.ts": "meshy",

@@ -251,6 +251,16 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.elevenlabs.io/v1/user",
     headers: (v) => ({ "xi-api-key": v })
   },
+  DEEPGRAM_API_KEY: {
+    label: "Deepgram",
+    url: () => "https://api.deepgram.com/v1/projects",
+    headers: (v) => ({ Authorization: `Token ${v}` })
+  },
+  ASSEMBLYAI_API_KEY: {
+    label: "AssemblyAI",
+    url: () => "https://api.assemblyai.com/v2/transcript?limit=1",
+    headers: (v) => ({ authorization: v })
+  },
   // Lists the account's pods: the same REST base the worker provider uses
   // (`packages/compute/src/providers/runpod-rest.ts`). Read-only.
   RUNPOD_API_KEY: {

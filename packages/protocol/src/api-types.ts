@@ -1301,6 +1301,8 @@ export const PROVIDER_IDS = {
   // card, and a provider id on cost records; the `lib.comfy` nodes call it.
   COMFY_CLOUD: "comfy_cloud",
   ELEVENLABS: "elevenlabs",
+  DEEPGRAM: "deepgram",
+  ASSEMBLYAI: "assemblyai",
   TOPAZ: "topaz",
   REVE: "reve",
   ATLASCLOUD: "atlascloud",

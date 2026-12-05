@@ -502,6 +502,22 @@ export const PROVIDER_META: ProviderMeta[] = [
     mono: true
   },
   {
+    key: "DEEPGRAM_API_KEY",
+    providerId: PROVIDER_IDS.DEEPGRAM,
+    name: "Deepgram",
+    description: "Nova speech-to-text and Aura text-to-speech voices.",
+    section: "media",
+    docsUrl: "https://developers.deepgram.com/"
+  },
+  {
+    key: "ASSEMBLYAI_API_KEY",
+    providerId: PROVIDER_IDS.ASSEMBLYAI,
+    name: "AssemblyAI",
+    description: "Speech-to-text in 99 languages and text-to-speech voices.",
+    section: "media",
+    docsUrl: "https://www.assemblyai.com/docs"
+  },
+  {
     key: "COMFY_API_KEY",
     providerId: PROVIDER_IDS.COMFY_CLOUD,
     name: "Comfy Cloud",

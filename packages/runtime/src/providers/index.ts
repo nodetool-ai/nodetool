@@ -90,6 +90,8 @@ import { NodetoolProvider } from "./nodetool-provider.js";
 import { KieProvider } from "./kie-provider.js";
 import { ComfyCloudProvider } from "./comfy-cloud-provider.js";
 import { ElevenLabsProvider } from "./elevenlabs-provider.js";
+import { DeepgramProvider } from "./deepgram-provider.js";
+import { AssemblyAIProvider } from "./assemblyai-provider.js";
 import { TopazProvider } from "./topaz-provider.js";
 import { ReveProvider } from "./reve-provider.js";
 import { AtlasCloudProvider } from "./atlascloud-provider.js";
@@ -412,6 +414,8 @@ export {
   atlasWebhookPendingCount
 } from "./atlascloud-webhook-registry.js";
 export { ElevenLabsProvider };
+export { DeepgramProvider };
+export { AssemblyAIProvider };
 export { TopazProvider };
 export { ReveProvider };
 export { AtlasCloudProvider };
@@ -766,6 +770,12 @@ registerBuiltinProvider(PROVIDER_IDS.COMFY_CLOUD, ComfyCloudProvider, {
 });
 registerBuiltinProvider(PROVIDER_IDS.ELEVENLABS, ElevenLabsProvider, {
   ELEVENLABS_API_KEY: ""
+});
+registerBuiltinProvider(PROVIDER_IDS.DEEPGRAM, DeepgramProvider, {
+  DEEPGRAM_API_KEY: ""
+});
+registerBuiltinProvider(PROVIDER_IDS.ASSEMBLYAI, AssemblyAIProvider, {
+  ASSEMBLYAI_API_KEY: ""
 });
 registerBuiltinProvider(PROVIDER_IDS.TOPAZ, TopazProvider, {
   TOPAZ_API_KEY: ""
