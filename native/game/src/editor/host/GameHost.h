@@ -66,9 +66,33 @@ private:
   bool shutdownDone_ = false; // guarded by shutdownMutex_
 };
 
+// Thread roles on the editor's private lanes (the store lanes and the asset
+// stage lane). A lane worker keeps the HostLane role the Lane gives it. These
+// lanes exist to block on host calls, and two helpers make that explicit:
+// awaitOp below waits on an Op without any role, and ScopedWorkerRole raises
+// the role to Worker for the extent of a scope that calls an API which checks
+// for it, such as ByteReader::read. Neither changes the role of a lane for
+// later jobs.
+
+// Restores the previous thread role on destruction. Use it in a lane job,
+// never on the UI thread.
+class ScopedWorkerRole {
+public:
+  ScopedWorkerRole() : previous_(nodetool::detail::threadRole()) { nodetool::setThreadRole(nodetool::ThreadRole::Worker); }
+  ~ScopedWorkerRole() { nodetool::setThreadRole(previous_); }
+  ScopedWorkerRole(const ScopedWorkerRole &) = delete;
+  ScopedWorkerRole &operator=(const ScopedWorkerRole &) = delete;
+
+private:
+  nodetool::ThreadRole previous_;
+};
+
 // Waits on `op` from a thread that may block, such as a private lane worker.
-// Op::wait requires the Worker thread role, which lane workers do not have. A
-// stop request cancels the operation and returns Errc::Cancelled.
+// Op::wait checks for the Worker role, which lane workers do not have, so
+// awaitOp uses Op::forward instead. forward is meant for module internals:
+// this is the editor's one use of it, and its callback only fulfils a promise,
+// which never blocks, as forward requires. A stop request cancels the
+// operation and returns Errc::Cancelled.
 template <class T> nodetool::Result<T> awaitOp(nodetool::Op<T> op, std::stop_token stop) {
   auto promise = std::make_shared<std::promise<nodetool::Result<T>>>();
   auto future = promise->get_future();

@@ -4859,8 +4859,14 @@ QString EditorController::prepareExternalPlayerDocument() {
   if (!document_) {
     throw Error("unavailable", "Open a game first");
   }
-  // The child resolves asset paths against the document's directory.
-  const QString dirPath = stage_->root().isEmpty() ? QDir::tempPath() : stage_->root();
+  // The child resolves asset paths against the document's directory: the
+  // pinned generation's directory in host mode. It may not exist yet when no
+  // asset was staged.
+  const QString pinned = stage_->pinnedRoot();
+  const QString dirPath = pinned.isEmpty() ? QDir::tempPath() : pinned;
+  if (!QDir().mkpath(dirPath)) {
+    throw Error("file_error", "Cannot create the external player folder");
+  }
   const QString shortId = QUuid::createUuid().toString(QUuid::Id128).left(12);
   const QString tempPath =
       QDir(dirPath).filePath(QStringLiteral(".nodetool-play-%1.json").arg(shortId));

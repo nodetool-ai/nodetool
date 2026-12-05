@@ -655,6 +655,24 @@ private slots:
     QCOMPARE(finished.at(0).at(0).toBool(), false);
     QCOMPARE(storedDocument(*server_).at("title").get<std::string>(), std::string("Theirs"));
   }
+
+  void externalPlayerFolderExistsWithoutAssets() {
+    QTemporaryDir session;
+    EditorController editor;
+    auto host = fakeHost(server_, "editor");
+    editor.useStorage(std::make_unique<HostGameStore>(host),
+                      std::make_unique<HostGameAssetStage>(host, session.path(), GameAssetRef{}));
+    editor.openDocumentTyped(fixture(), QString::fromLatin1(kGame));
+    QString path;
+    try {
+      path = editor.prepareExternalPlayerDocument();
+    } catch (const std::exception &e) {
+      QFAIL(e.what());
+    }
+    QVERIFY(QFile::exists(path));
+    QVERIFY(path.startsWith(session.path()));
+    QFile::remove(path);
+  }
 };
 
 QTEST_MAIN(HostGameStoreTest)

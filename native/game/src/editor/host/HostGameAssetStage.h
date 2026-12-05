@@ -1,6 +1,10 @@
 #pragma once
 #include "editor/host/GameAssetStage.h"
+#include <cstdint>
 #include <filesystem>
+#include <map>
+#include <stop_token>
+#include <string>
 #include <memory>
 #include <mutex>
 #include <nodetool/media/media.h>
@@ -36,50 +40,86 @@ GameAssetRef remoteGameAssetRef(std::function<std::string(const std::string &gam
 // Local: <projectFolder>/games/<gameId>/assets/<sha256>, an absolute path.
 GameAssetRef localGameAssetRef(std::filesystem::path projectFolder);
 
+// Lane worker only. Writes the leased bytes to `to` through a temporary file
+// and a rename, so a file already at `to`, such as a hard link into a cache,
+// is replaced and never written through. Returns the bytes copied.
+nodetool::Result<std::uint64_t> copyLeaseTo(const nodetool::MediaLease &lease, const std::filesystem::path &to,
+                                            std::stop_token stop);
+
 // Host mode (game-editor-migration A4e): acquires one MediaLease per manifest
-// entry and places its bytes at the entry path in a session directory,
-// <sessionRoot>/<gameId>. PreparedAssets then checks size and digest as in
-// file mode.
+// entry and places its bytes at the entry path in a directory of its own for
+// each generation, <sessionRoot>/<gameId>/g<generation>. A placed file is
+// never written again, so a generation directory stays valid while anything
+// holds it. An entry whose digest the previous generation placed is placed
+// from that file (R4). PreparedAssets then checks size and digest as in file
+// mode.
 //
-// Thread affinity, ownership and destruction: as GameAssetStage. The leases
-// of one generation live in a LeaseSet shared by the stage and its lane job.
-// The stage drops its reference when the generation ends (load, cancel, a
-// change of game, destruction). pin() hands the set to a holder that must
+// Thread affinity: as GameAssetStage. A Generation is shared by the stage
+// (UI thread) and its lane job. Its leases, placed files and counters are
+// guarded by its mutex.
+//
+// Ownership and destruction: the stage owns the current Generation and drops
+// it when the generation ends (load, cancel, a change of game, destruction).
+// The next lane job holds the previous Generation until its files were
+// reused, then drops it. pin() hands the Generation to a holder that must
 // keep the files valid longer, such as the external player until its child
-// exits (A4f).
+// exits (A4f). The last holder removes the generation directory, on whichever
+// thread drops it: the UI thread or the stage lane worker.
 class HostGameAssetStage final : public GameAssetStage {
   Q_OBJECT
 public:
-  // Thread-safe. The leases of one generation.
-  class LeaseSet {
+  // Thread-safe. The leases and placed files of one generation.
+  class Generation {
   public:
-    void add(nodetool::MediaLease lease) {
-      std::lock_guard lock(mutex_);
-      leases_.push_back(std::move(lease));
-    }
-    std::size_t size() const {
-      std::lock_guard lock(mutex_);
-      return leases_.size();
-    }
+    explicit Generation(std::filesystem::path dir, std::shared_ptr<Generation> previous)
+        : dir_(std::move(dir)), previous_(std::move(previous)) {}
+    ~Generation();
+    Generation(const Generation &) = delete;
+    Generation &operator=(const Generation &) = delete;
+
+    const std::filesystem::path &dir() const { return dir_; }
+    std::size_t size() const;
+    // Bytes copied because neither a clone nor a hard link worked (R4).
+    std::uint64_t copiedBytes() const;
+    // Entries placed from the previous generation's file of the same digest.
+    std::size_t reused() const;
+
+    // Lane worker only.
+    void add(nodetool::MediaLease lease);
+    void placed(const std::string &digest, std::filesystem::path file, std::uint64_t copied, bool reused);
+    std::filesystem::path fileOf(const std::string &digest) const;
+    std::shared_ptr<Generation> takePrevious();
 
   private:
+    const std::filesystem::path dir_;
     mutable std::mutex mutex_;
+    std::shared_ptr<Generation> previous_;
     std::vector<nodetool::MediaLease> leases_;
+    std::map<std::string, std::filesystem::path> files_;
+    std::uint64_t copiedBytes_ = 0;
+    std::size_t reused_ = 0;
   };
+  // The former name, kept for callers that only count leases.
+  using LeaseSet = Generation;
 
   HostGameAssetStage(std::shared_ptr<GameHost> host, QString sessionRoot, GameAssetRef refFor,
                      QObject *parent = nullptr);
   ~HostGameAssetStage() override;
 
-  // `location` is the game id.
+  // `location` is the game id. An id that is not 1 to 128 characters of
+  // [A-Za-z0-9_-] gives no root. Creates the root directory.
   void setLocation(const QString &location) override;
   void setHost(std::shared_ptr<GameHost> host);
 
   // Leases held for the current generation.
   std::size_t heldLeases() const { return current_ ? current_->size() : 0; }
-  // Keeps the current generation's leases alive while the holder lives.
+  // Bytes the current generation copied.
+  std::uint64_t copiedBytes() const { return current_ ? current_->copiedBytes() : 0; }
+  // Keeps the current generation's leases and directory alive while the holder lives.
   std::shared_ptr<const void> pin() const override { return current_; }
-  std::shared_ptr<const LeaseSet> pinLeases() const { return current_; }
+  std::shared_ptr<const Generation> pinLeases() const { return current_; }
+  // The current generation's directory, or the root before the first load.
+  QString pinnedRoot() const override;
 
 protected:
   Stager stager() const override;
@@ -91,7 +131,9 @@ private:
   QString gameId_;
   GameAssetRef refFor_;
   // Replaced by stager() on every load. Mutable because stager() is const.
-  mutable std::shared_ptr<LeaseSet> current_;
+  mutable std::shared_ptr<Generation> current_;
+  // The generation that ended last, kept so the next one can reuse its files.
+  mutable std::shared_ptr<Generation> previous_;
 };
 
 } // namespace nodetool::game

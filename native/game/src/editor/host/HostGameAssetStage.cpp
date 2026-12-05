@@ -1,5 +1,6 @@
 #include "editor/host/HostGameAssetStage.h"
 #include "editor/host/GameHost.h"
+#include "editor/host/HostGameStore.h"
 #include <QDir>
 #include <fstream>
 #include <system_error>
@@ -57,37 +58,53 @@ fs::path targetOf(const fs::path &root, const std::string &entryPath) {
   return root / relative;
 }
 
-// Lane worker only. Copies the leased bytes to `to` through a reader.
-nodetool::Result<void> copyLease(const nodetool::MediaLease &lease, const fs::path &to, std::stop_token stop) {
+} // namespace
+
+nodetool::Result<std::uint64_t> copyLeaseTo(const nodetool::MediaLease &lease, const fs::path &to,
+                                            std::stop_token stop) {
   auto reader = lease.openReader();
   if (!reader) {
     return nodetool::Error{nodetool::Errc::Internal, "The lease has no reader", {}};
   }
-  std::ofstream out(to, std::ios::binary | std::ios::trunc);
+  std::error_code ec;
+  fs::create_directories(to.parent_path(), ec);
+  // A new file beside the target, renamed over it at the end. Writing to the
+  // target itself would write through a hard link into a cache or server file.
+  fs::path temp = to;
+  temp += ".staging";
+  fs::remove(temp, ec);
+  const auto fail = [&temp](nodetool::Error error) -> nodetool::Result<std::uint64_t> {
+    std::error_code ignored;
+    fs::remove(temp, ignored);
+    return error;
+  };
+  std::ofstream out(temp, std::ios::binary | std::ios::trunc);
   if (!out) {
-    return nodetool::Error{nodetool::Errc::Internal, "Cannot write a staged asset", to.string()};
+    return fail(nodetool::Error{nodetool::Errc::Internal, "Cannot write a staged asset", to.string()});
   }
   std::vector<std::byte> buffer(256 * 1024);
   std::uint64_t offset = 0;
   while (offset < reader->size()) {
     auto read = reader->read(offset, buffer, stop);
     if (!read) {
-      return read.error();
+      return fail(read.error());
     }
     if (read.value() == 0) {
-      return nodetool::Error{nodetool::Errc::Corrupt, "A staged asset ended early", to.string()};
+      return fail(nodetool::Error{nodetool::Errc::Corrupt, "A staged asset ended early", to.string()});
     }
     out.write(reinterpret_cast<const char *>(buffer.data()), static_cast<std::streamsize>(read.value())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): raw bytes
     offset += read.value();
   }
   out.close();
   if (!out) {
-    return nodetool::Error{nodetool::Errc::Internal, "Cannot write a staged asset", to.string()};
+    return fail(nodetool::Error{nodetool::Errc::Internal, "Cannot write a staged asset", to.string()});
   }
-  return {};
+  fs::rename(temp, to, ec);
+  if (ec) {
+    return fail(nodetool::Error{nodetool::Errc::Internal, "Cannot place a staged asset: " + ec.message(), to.string()});
+  }
+  return offset;
 }
-
-} // namespace
 
 nodetool::Result<PlaceMethod> placeFile(const fs::path &from, const fs::path &to, PlaceOptions options) {
   std::error_code ec;
@@ -134,6 +151,51 @@ GameAssetRef localGameAssetRef(fs::path projectFolder) {
   };
 }
 
+HostGameAssetStage::Generation::~Generation() {
+  // The last holder ends the generation. No one reads its files any more.
+  std::error_code ec;
+  fs::remove_all(dir_, ec);
+}
+
+std::size_t HostGameAssetStage::Generation::size() const {
+  std::lock_guard lock(mutex_);
+  return leases_.size();
+}
+
+std::uint64_t HostGameAssetStage::Generation::copiedBytes() const {
+  std::lock_guard lock(mutex_);
+  return copiedBytes_;
+}
+
+std::size_t HostGameAssetStage::Generation::reused() const {
+  std::lock_guard lock(mutex_);
+  return reused_;
+}
+
+void HostGameAssetStage::Generation::add(nodetool::MediaLease lease) {
+  std::lock_guard lock(mutex_);
+  leases_.push_back(std::move(lease));
+}
+
+void HostGameAssetStage::Generation::placed(const std::string &digest, fs::path file, std::uint64_t copied,
+                                            bool reused) {
+  std::lock_guard lock(mutex_);
+  files_.insert_or_assign(digest, std::move(file));
+  copiedBytes_ += copied;
+  reused_ += reused ? 1 : 0;
+}
+
+fs::path HostGameAssetStage::Generation::fileOf(const std::string &digest) const {
+  std::lock_guard lock(mutex_);
+  const auto found = files_.find(digest);
+  return found == files_.end() ? fs::path() : found->second;
+}
+
+std::shared_ptr<HostGameAssetStage::Generation> HostGameAssetStage::Generation::takePrevious() {
+  std::lock_guard lock(mutex_);
+  return std::exchange(previous_, nullptr);
+}
+
 HostGameAssetStage::HostGameAssetStage(std::shared_ptr<GameHost> host, QString sessionRoot, GameAssetRef refFor,
                                        QObject *parent)
     : GameAssetStage(parent), host_(std::move(host)), sessionRoot_(std::move(sessionRoot)),
@@ -141,6 +203,7 @@ HostGameAssetStage::HostGameAssetStage(std::shared_ptr<GameHost> host, QString s
 
 HostGameAssetStage::~HostGameAssetStage() {
   current_.reset();
+  previous_.reset();
   GameHost::release(std::move(host_));
 }
 
@@ -149,7 +212,13 @@ void HostGameAssetStage::setLocation(const QString &location) {
     return;
   }
   gameId_ = location;
-  resetRoot(location.isEmpty() || sessionRoot_.isEmpty() ? QString{} : QDir(sessionRoot_).filePath(location));
+  QString root;
+  if (!sessionRoot_.isEmpty() && validGameId(location)) {
+    root = QDir(sessionRoot_).filePath(location);
+    // The external player writes its document here before any asset load.
+    QDir().mkpath(root);
+  }
+  resetRoot(std::move(root));
 }
 
 void HostGameAssetStage::setHost(std::shared_ptr<GameHost> host) {
@@ -157,26 +226,39 @@ void HostGameAssetStage::setHost(std::shared_ptr<GameHost> host) {
   GameHost::release(std::exchange(host_, std::move(host)));
 }
 
-void HostGameAssetStage::releaseGeneration() { current_.reset(); }
+void HostGameAssetStage::releaseGeneration() {
+  if (current_) {
+    previous_ = std::move(current_);
+  }
+}
+
+QString HostGameAssetStage::pinnedRoot() const {
+  return current_ ? QString::fromStdString(current_->dir().string()) : root();
+}
 
 GameAssetStage::Stager HostGameAssetStage::stager() const {
-  current_ = std::make_shared<LeaseSet>();
+  const fs::path dir = root().isEmpty() ? fs::path()
+                                        : fs::path(root().toStdString()) / ("g" + std::to_string(generation()));
+  current_ = std::make_shared<Generation>(dir, std::exchange(previous_, nullptr));
   return [media = host_ ? host_->media() : nullptr, refFor = refFor_, gameId = gameId_.toStdString(),
-          leases = current_](const std::vector<AssetManifestEntry> &manifest, StagedAssets current,
-                             std::stop_token stop) -> nodetool::Result<StagedAssets> {
+          generation = current_](const std::vector<AssetManifestEntry> &manifest, StagedAssets current,
+                                 std::stop_token stop) -> nodetool::Result<StagedAssets> {
+    // The previous generation is dropped here, on the lane worker, once its
+    // files are no longer needed for reuse.
+    auto previous = generation->takePrevious();
     if (manifest.empty()) {
       return current;
     }
-    // The stage lane is private and exists to block on media: ByteReader::read
-    // needs the Worker role, which a Lane thread does not have by default.
-    nodetool::setThreadRole(nodetool::ThreadRole::Worker);
-    if (current.root.isEmpty()) {
+    // ByteReader::read needs the Worker role. See ScopedWorkerRole.
+    const ScopedWorkerRole role;
+    if (current.root.isEmpty() || generation->dir().empty()) {
       return nodetool::Error{nodetool::Errc::Invalid, "Open a game before loading its assets", {}};
     }
     if (!media) {
       return nodetool::Error{nodetool::Errc::Offline, "The host has no media store", {}};
     }
-    const fs::path root = current.root.toStdString();
+    const fs::path root = generation->dir();
+    current.root = QString::fromStdString(root.string());
     for (const auto &entry : manifest) {
       if (stop.stop_requested()) {
         return nodetool::Error{nodetool::Errc::Cancelled, "asset load cancelled", {}};
@@ -201,23 +283,38 @@ GameAssetStage::Stager HostGameAssetStage::stager() const {
           return completed.error();
         }
       }
-      const auto source = media->compatibilityPath(lease.value());
-      if (!source.empty()) {
+      // A file this generation or the previous one placed for the digest.
+      fs::path known = entry.digest.empty() ? fs::path() : generation->fileOf(entry.digest);
+      if (known.empty() && previous && !entry.digest.empty()) {
+        known = previous->fileOf(entry.digest);
+      }
+      std::error_code ec;
+      std::uint64_t copied = 0;
+      bool reused = false;
+      if (!known.empty() && fs::is_regular_file(known, ec)) {
+        auto placed = placeFile(known, target);
+        if (!placed) {
+          return placed.error();
+        }
+        copied = placed.value() == PlaceMethod::Copy ? fs::file_size(target, ec) : 0;
+        reused = true;
+      } else if (const auto source = media->compatibilityPath(lease.value()); !source.empty()) {
         auto placed = placeFile(source, target);
         if (!placed) {
           return placed.error();
         }
+        copied = placed.value() == PlaceMethod::Copy ? fs::file_size(target, ec) : 0;
       } else {
-        std::error_code ec;
-        fs::create_directories(target.parent_path(), ec);
-        auto copied = copyLease(lease.value(), target, stop);
-        if (!copied) {
-          return copied.error();
+        auto written = copyLeaseTo(lease.value(), target, stop);
+        if (!written) {
+          return written.error();
         }
+        copied = written.value();
       }
+      generation->placed(entry.digest, target, copied, reused);
       // The lease pins the cache entry the placed file came from while the
-      // generation is current.
-      leases->add(std::move(lease).value());
+      // generation lives.
+      generation->add(std::move(lease).value());
     }
     return current;
   };

@@ -63,6 +63,9 @@ public:
   // Keeps the files of the current generation valid while the holder lives,
   // past the end of the generation. File mode needs none and returns null.
   virtual std::shared_ptr<const void> pin() const { return nullptr; }
+  // The directory whose files pin() keeps valid. The external player reads
+  // the document from there. File mode: the root.
+  virtual QString pinnedRoot() const { return root_; }
   // True while a load has not completed and was not cancelled.
   bool busy() const { return task_.pending(); }
 
