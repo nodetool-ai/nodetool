@@ -1,4 +1,5 @@
 #include <nodetool/session/session.h>
+#include <nodetool/core/stop_link.h>
 
 #include "egress_util.h"
 
@@ -107,35 +108,7 @@ net::ClientOptions makeSessionClientOptions(unsigned connections,
     return opts;
 }
 
-// Copyable stop-callback functor (no raw pointers).
-// Copies stop_source onto the stack before request_stop() so synchronous destruction of the
-// owning StopLink inside a downstream stop_callback never causes a use-after-free.
-struct ForwardStop {
-    std::stop_source target;
-    void operator()() const noexcept {
-        auto keepAlive = target;
-        keepAlive.request_stop();
-    }
-};
-
-// Thread-safe. Links up to four external stop tokens into one stop_source.
-// source is declared before stop_callbacks so callbacks deregister before source is destroyed.
-struct StopLink {
-    StopLink(std::stop_token a, std::stop_token b, std::stop_token c = {}, std::stop_token d = {})
-        : cbA(std::move(a), ForwardStop{source}),
-          cbB(std::move(b), ForwardStop{source}),
-          cbC(std::move(c), ForwardStop{source}),
-          cbD(std::move(d), ForwardStop{source}) {}
-    ~StopLink() = default;
-    StopLink(const StopLink&) = delete;
-    StopLink& operator=(const StopLink&) = delete;
-
-    std::stop_source source;
-    std::stop_callback<ForwardStop> cbA;
-    std::stop_callback<ForwardStop> cbB;
-    std::stop_callback<ForwardStop> cbC;
-    std::stop_callback<ForwardStop> cbD;
-};
+// StopLink and ForwardStop come from nodetool/core/stop_link.h.
 
 // Safe wrapper for signedOut(): catches all exceptions and fails closed (returns true).
 bool safeCallSignedOut(const std::function<bool()>& fn) noexcept {

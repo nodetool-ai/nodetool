@@ -753,6 +753,9 @@ void run(const std::string& name) {
         // Dropping a pending load stops its StopLink while the auth waiter callback destroys that
         // link: the forwarded stop must not run on a freed stop state. The authorizer parks until
         // the last waiter drops, so each drop provably reaches a parked waiter.
+        // What this proves: the stop reaches the parked waiter and nothing crashes under the
+        // sanitizers. Timing decides whether the link is destroyed inside the forwarded stop, so
+        // tst_core stop-link and stop-link-threads cover that order deterministically.
         auto waitFor = [](auto predicate) {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             while (!predicate()) {

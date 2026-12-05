@@ -913,6 +913,10 @@ void run(const std::string& name) {
         // Dropping a pending op stops its StopLink while the downstream callback may destroy that
         // link: the forwarded stop must not run on a freed stop state. Each phase proves that the
         // drop reached the parked stage instead of relying on a crash.
+        // What this proves: each drop reaches the parked auth, transfer or identity stage, the stop
+        // arrives there, and nothing crashes under the sanitizers. It does not prove that the
+        // downstream callback destroyed the link inside the forwarded stop: timing decides that.
+        // tst_core stop-link and stop-link-threads cover that order deterministically.
         auto waitFor = [](auto predicate) {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             while (!predicate()) {

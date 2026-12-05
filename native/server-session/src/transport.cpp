@@ -1,4 +1,5 @@
 #include <nodetool/session/transport.h>
+#include <nodetool/core/stop_link.h>
 
 #include "egress_util.h"
 
@@ -51,28 +52,7 @@ Bytes copyStringBytes(std::string_view text) {
     return copyBytes(std::as_bytes(std::span(text.data(), text.size())));
 }
 
-// Copyable stop-callback functor (no raw pointers).
-struct ForwardStop {
-    std::stop_source target;
-    void operator()() const noexcept {
-        auto keepAlive = target;
-        keepAlive.request_stop();
-    }
-};
-
-// Thread-safe. Links two external stop tokens into one stop_source.
-// source is declared before callbacks so callbacks deregister before source is destroyed.
-struct StopLink {
-    StopLink(std::stop_token a, std::stop_token b)
-        : first(std::move(a), ForwardStop{source}), second(std::move(b), ForwardStop{source}) {}
-    ~StopLink() = default;
-    StopLink(const StopLink&) = delete;
-    StopLink& operator=(const StopLink&) = delete;
-
-    std::stop_source source;
-    std::stop_callback<ForwardStop> first;
-    std::stop_callback<ForwardStop> second;
-};
+// StopLink and ForwardStop come from nodetool/core/stop_link.h.
 
 class StreamBridge;
 

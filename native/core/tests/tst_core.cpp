@@ -11,6 +11,7 @@
 #include <future>
 #include <iostream>
 #include <stdexcept>
+#include <thread>
 
 using namespace nodetool;
 using namespace std::chrono_literals;
@@ -278,6 +279,49 @@ void stopLinkDestroyedMidStop() {
         require(destroyed && !link, "downstream callback destroyed the link during the forwarded stop");
     }
 }
+// Two threads: a forwarded stop runs on one thread while a second thread drops the last reference
+// to the link, and two linked tokens fire at once. The destructor waits for the running forward,
+// so the downstream callback finishes before the link is gone, and the source stops exactly once.
+void stopLinkThreads() {
+    for (int round = 0; round < 50; ++round) {
+        std::stop_source a, b;
+        auto link = std::make_shared<StopLink>(a.get_token(), b.get_token());
+        std::promise<void> entered;
+        std::atomic<bool> release{false};
+        std::atomic<bool> finished{false};
+        std::stop_callback<std::function<void()>> downstream(link->source.get_token(), std::function<void()>([&] {
+            entered.set_value();
+            while (!release.load()) std::this_thread::yield();
+            finished = true;
+        }));
+        std::jthread stopper([&] { a.request_stop(); });
+        entered.get_future().wait();
+        std::atomic<bool> destroyed{false};
+        std::jthread dropper([&, held = std::move(link)]() mutable {
+            held.reset();
+            destroyed = true;
+        });
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+        require(!destroyed.load(), "the destructor waits for the running forwarded stop");
+        release = true;
+        dropper.join();
+        stopper.join();
+        require(finished.load() && destroyed.load(), "the forwarded stop finished before the link was destroyed");
+    }
+    for (int round = 0; round < 200; ++round) {
+        std::stop_source a, b;
+        StopLink link(a.get_token(), b.get_token());
+        std::atomic<int> stops{0};
+        std::stop_callback<std::function<void()>> downstream(link.source.get_token(), std::function<void()>([&] { ++stops; }));
+        std::atomic<bool> go{false};
+        std::jthread first([&] { while (!go.load()) std::this_thread::yield(); a.request_stop(); });
+        std::jthread second([&] { while (!go.load()) std::this_thread::yield(); b.request_stop(); });
+        go = true;
+        first.join();
+        second.join();
+        require(stops.load() == 1 && link.source.stop_requested(), "two tokens firing at once stop the source once");
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -285,7 +329,7 @@ int main(int argc, char** argv) {
         const std::string test = argc == 2 ? argv[1] : "all";
         const std::vector<std::pair<std::string, std::function<void()>>> tests = {
             {"callbacks", callbacks}, {"silence", silence}, {"cancel", cancel}, {"receiver", receiverGone},
-            {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}, {"lane-drop", laneDrop}, {"stop-link", stopLinkDestroyedMidStop}};
+            {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}, {"lane-drop", laneDrop}, {"stop-link", stopLinkDestroyedMidStop}, {"stop-link-threads", stopLinkThreads}};
         for (const auto& [name, run] : tests) if (test == "all" || test == name) { run(); std::cout << "PASS " << name << '\n'; }
         if (test == "task-thread") {
 #ifndef NDEBUG
