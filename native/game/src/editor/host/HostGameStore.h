@@ -36,7 +36,11 @@ class GameHost;
 // QPointer to the store and run on the UI thread.
 //
 // Ownership and destruction: EditorController owns the store. The store
-// shares the GameHost. setHost() and destruction drop the host reference
+// shares the GameHost. Documents::watch drives external changes (A4c): an
+// event from this instance is an echo and is dropped, an Updated event with
+// another revision emits changed(external), Deleted emits removed() and
+// blocks saves, and Resync (or an event without a revision, as the server
+// sends for native games) loads the game and compares the revision. setHost() and destruction drop the host reference
 // through GameHost::release, so neither blocks the UI thread. Destruction
 // silences every pending completion (pending_), drops the receiver and then stops the lane. A lane job still running finishes on the
 // retained worker with its own captures.
@@ -64,8 +68,10 @@ public:
 
   // The revision the next save compares against. Empty before a load.
   const std::string &baseRevision() const { return baseRevision_; }
-  // True after a save found the stored document deleted.
+  // True after the stored document was deleted. Every save then fails.
   bool deleted() const { return deleted_; }
+  // Watch events from this editor's own instance that were dropped.
+  int droppedEchoes() const { return droppedEchoes_; }
 
 private:
   struct Pending {
@@ -87,6 +93,10 @@ private:
   void run(std::function<nodetool::Result<T>(std::stop_token)> job, Done<T> done, bool hostBound);
   void fail(nodetool::Error error, Done<GameStoreSaved> done);
   void abortHostCalls();
+  void subscribe();
+  void onEvent(const nodetool::documents::DocumentEvent &event);
+  void checkRevision();
+  void markDeleted();
   std::string mutationIdFor(const schema::NativeGameDocument &document);
 
   std::shared_ptr<GameHost> host_;
@@ -95,12 +105,15 @@ private:
   bool deleted_ = false;
   std::optional<PendingMutation> pendingMutation_;
   std::uint64_t nextTask_ = 0;
+  int droppedEchoes_ = 0;
 
-  // Declaration order is destruction order in reverse: the tasks go first, then the receiver, then the lane.
+  // Declaration order is destruction order in reverse: the watch and the
+  // tasks go first, then the receiver, then the lane.
   std::unique_ptr<nodetool::Lane> lane_;
   // Shared because Op::then takes a shared receiver and holds it weakly.
   std::shared_ptr<nodetool::qt::Receiver> receiver_;
   std::map<std::uint64_t, Pending> pending_;
+  nodetool::Subscription watch_;
 };
 
 } // namespace nodetool::game

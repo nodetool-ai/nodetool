@@ -111,6 +111,7 @@ HostGameStore::HostGameStore(std::shared_ptr<GameHost> host, QObject *parent)
       receiver_(nodetool::qt::Receiver::create(this)) {}
 
 HostGameStore::~HostGameStore() {
+  watch_ = nodetool::Subscription{};
   pending_.clear();
   receiver_.reset();
   lane_->stop();
@@ -157,6 +158,7 @@ void HostGameStore::setLocation(const QString &location) {
   location_ = location;
   baseRevision_.clear();
   deleted_ = false;
+  subscribe();
 }
 
 void HostGameStore::load(const QString &location, bool recover, Done<GameStoreLoad> done) {
@@ -195,9 +197,13 @@ void HostGameStore::load(const QString &location, bool recover, Done<GameStoreLo
           if (self->location_ != result.value().load.location) {
             self->pendingMutation_.reset();
           }
+          const bool moved = self->location_ != result.value().load.location;
           self->location_ = result.value().load.location;
           self->baseRevision_ = result.value().revision;
           self->deleted_ = false;
+          if (moved) {
+            self->subscribe();
+          }
         }
         done(std::move(result.value().load));
       },
@@ -262,8 +268,7 @@ void HostGameStore::save(schema::NativeGameDocument document,
           } else if (result.error().code == nodetool::Errc::Conflict) {
             emit self->changed(location, true);
           } else if (result.error().code == nodetool::Errc::NotFound) {
-            self->deleted_ = true;
-            emit self->removed(location);
+            self->markDeleted();
           }
         }
         if (!result) {
@@ -318,8 +323,97 @@ void HostGameStore::abortHostCalls() {
 
 void HostGameStore::setHost(std::shared_ptr<GameHost> host) {
   abortHostCalls();
+  watch_ = nodetool::Subscription{};
   auto old = std::exchange(host_, std::move(host));
   GameHost::release(std::move(old));
+  subscribe();
+  // Changes made while the store had no connection arrive as no event.
+  if (!location_.isEmpty() && !baseRevision_.empty()) {
+    checkRevision();
+  }
+}
+
+void HostGameStore::subscribe() {
+  watch_ = nodetool::Subscription{};
+  auto documents = host_ ? host_->documents() : nullptr;
+  if (!documents || location_.isEmpty()) {
+    return;
+  }
+  QPointer<HostGameStore> self(this);
+  watch_ = documents->watch(DocumentKind::NativeGame, location_.toStdString(), receiver_,
+                            [self](const nodetool::documents::DocumentEvent &event) {
+                              if (self) {
+                                self->onEvent(event);
+                              }
+                            });
+}
+
+void HostGameStore::markDeleted() {
+  if (deleted_) {
+    return;
+  }
+  deleted_ = true;
+  pendingMutation_.reset();
+  emit removed(location_);
+}
+
+void HostGameStore::onEvent(const nodetool::documents::DocumentEvent &event) {
+  using nodetool::documents::ChangeEvent;
+  if (location_.isEmpty() || (!event.id.empty() && event.id != location_.toStdString())) {
+    return;
+  }
+  const auto documents = host_ ? host_->documents() : nullptr;
+  if (documents && !event.writerInstance.empty() && event.writerInstance == documents->instanceId()) {
+    ++droppedEchoes_;
+    return;
+  }
+  if (event.event == ChangeEvent::Deleted) {
+    markDeleted();
+    return;
+  }
+  if (event.event == ChangeEvent::Resync || event.revision.updatedAt.empty()) {
+    checkRevision();
+    return;
+  }
+  if (event.revision.updatedAt == baseRevision_) {
+    // The store already holds this revision: its own save, reported without a writer.
+    return;
+  }
+  emit changed(location_, true);
+}
+
+void HostGameStore::checkRevision() {
+  auto documents = host_ ? host_->documents() : nullptr;
+  const auto location = location_;
+  QPointer<HostGameStore> self(this);
+  // The lane keeps call order, so a running save lands before this load
+  // reads the revision.
+  run<std::string>(
+      [documents, id = location.toStdString()](std::stop_token stop) -> nodetool::Result<std::string> {
+        if (!documents) {
+          return nodetool::Error{nodetool::Errc::Offline, "No host is connected", {}};
+        }
+        auto envelope = awaitOp(documents->load(DocumentKind::NativeGame, id), stop);
+        if (!envelope) {
+          return envelope.error();
+        }
+        return envelope.value().revision.updatedAt;
+      },
+      [self, location](nodetool::Result<std::string> revision) {
+        if (!self || self->location_ != location) {
+          return;
+        }
+        if (!revision) {
+          if (revision.error().code == nodetool::Errc::NotFound) {
+            self->markDeleted();
+          }
+          return;
+        }
+        if (revision.value() != self->baseRevision_) {
+          emit self->changed(location, true);
+        }
+      },
+      true);
 }
 
 } // namespace nodetool::game

@@ -1,5 +1,7 @@
 #include "NativeGameJsonCodec.h"
 #include "document/Document.h"
+#include "editor/EditorController.h"
+#include "editor/host/GameAssetStage.h"
 #include "editor/host/GameHost.h"
 #include "editor/host/HostGameStore.h"
 #include <QElapsedTimer>
@@ -265,6 +267,87 @@ private slots:
     server_->hold(false);
     QTest::qWait(50);
     QVERIFY(!ran);
+  }
+
+  void echoIsDropped() {
+    HostGameStore store(fakeHost(server_, "editor"));
+    loadInto(store);
+    QSignalSpy changed(&store, &GameStore::changed);
+    server_->publish({DocumentKind::NativeGame, kGame, nodetool::documents::ChangeEvent::Updated, {"7", 0}, "editor", {}});
+    QTRY_COMPARE(store.droppedEchoes(), 1);
+    QCOMPARE(changed.size(), 0);
+    server_->publish({DocumentKind::NativeGame, kGame, nodetool::documents::ChangeEvent::Updated, {"7", 0}, "other", {}});
+    QTRY_COMPARE(changed.size(), 1);
+    QCOMPARE(changed.at(0).at(1).toBool(), true);
+  }
+
+  void ownRevisionWithoutWriterIsDropped() {
+    HostGameStore store(fakeHost(server_, "editor"));
+    loadInto(store);
+    QSignalSpy changed(&store, &GameStore::changed);
+    server_->publish({DocumentKind::NativeGame, kGame, nodetool::documents::ChangeEvent::Updated, {"0", 0}, {}, {}});
+    QTest::qWait(100);
+    QCOMPARE(changed.size(), 0);
+  }
+
+  void eventWithoutRevisionLoadsAndCompares() {
+    HostGameStore store(fakeHost(server_, "editor"));
+    loadInto(store);
+    QSignalSpy changed(&store, &GameStore::changed);
+    // The server sends native game events without a revision. Same revision: no change.
+    server_->publish({DocumentKind::NativeGame, kGame, nodetool::documents::ChangeEvent::Updated, {}, {}, {}});
+    QTest::qWait(150);
+    QCOMPARE(changed.size(), 0);
+    server_->writeConcurrently(DocumentKind::NativeGame, kGame, fixtureJson("Theirs", 1).dump());
+    server_->publish({DocumentKind::NativeGame, {}, nodetool::documents::ChangeEvent::Resync, {}, {}, {}});
+    QTRY_COMPARE(changed.size(), 1);
+  }
+
+  void deletionBlocksSaves() {
+    HostGameStore store(fakeHost(server_, "editor"));
+    loadInto(store);
+    QSignalSpy removed(&store, &GameStore::removed);
+    server_->publish({DocumentKind::NativeGame, kGame, nodetool::documents::ChangeEvent::Deleted, {}, "other", {}});
+    QTRY_COMPARE(removed.size(), 1);
+    QVERIFY(store.deleted());
+    Outcome<GameStoreSaved> saved;
+    store.save(fixture("Late"), std::nullopt, saved.sink());
+    QVERIFY(saved.wait());
+    QVERIFY(!saved.result->has_value());
+    QCOMPARE(saved.result->error().code, nodetool::Errc::NotFound);
+    QCOMPARE(server_->writes(DocumentKind::NativeGame, kGame), std::size_t(0));
+  }
+
+  void cleanEditorReloadsAnExternalChange() {
+    EditorController editor;
+    editor.useStorage(std::make_unique<HostGameStore>(fakeHost(server_, "editor")));
+    QSignalSpy opened(&editor, &EditorController::openFinished);
+    editor.open(QString::fromLatin1(kGame), true, {});
+    QTRY_COMPARE(opened.size(), 1);
+    QCOMPARE(opened.at(0).at(0).toBool(), true);
+    QVERIFY(!editor.dirty());
+    server_->writeConcurrently(DocumentKind::NativeGame, kGame, fixtureJson("Theirs", 1).dump());
+    server_->publish({DocumentKind::NativeGame, kGame, nodetool::documents::ChangeEvent::Updated, {"1", 0}, "other", {}});
+    QTRY_COMPARE(opened.size(), 2);
+    QCOMPARE(titleOf(editor.typedDocument()), std::string("Theirs"));
+    QCOMPARE(static_cast<HostGameStore *>(editor.store())->baseRevision(), std::string("1"));
+  }
+
+  void dirtyEditorShowsAConflict() {
+    EditorController editor;
+    editor.useStorage(std::make_unique<HostGameStore>(fakeHost(server_, "editor")));
+    QSignalSpy opened(&editor, &EditorController::openFinished);
+    editor.open(QString::fromLatin1(kGame), true, {});
+    QTRY_COMPARE(opened.size(), 1);
+    QVERIFY(editor.transact(QString::fromStdString(Json::array({{{"kind", "setTitle"}, {"title", "Mine"}}}).dump()),
+                            editor.revision()));
+    QVERIFY(editor.dirty());
+    server_->writeConcurrently(DocumentKind::NativeGame, kGame, fixtureJson("Theirs", 1).dump());
+    server_->publish({DocumentKind::NativeGame, kGame, nodetool::documents::ChangeEvent::Updated, {"1", 0}, "other", {}});
+    QTRY_VERIFY(editor.diagnostic().contains("changed in another editor"));
+    QVERIFY(editor.dirty());
+    QCOMPARE(titleOf(editor.typedDocument()), std::string("Mine"));
+    QCOMPARE(opened.size(), 1);
   }
 };
 

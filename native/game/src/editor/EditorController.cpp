@@ -924,6 +924,7 @@ std::string makeUniqueBehaviorId(const std::string &scriptId,
 EditorController::EditorController(QObject *parent)
     : QObject(parent), store_(std::make_unique<FileGameStore>()),
       stage_(std::make_unique<FileGameAssetStage>()) {
+  connectStore();
   registerGameCommands(commandRegistry_);
   setGameCommandContexts(commandRegistry_, false, false);
   consoleLogModel_.setKnownSources({QStringLiteral("validation"), QStringLiteral("runtime"),
@@ -1977,6 +1978,44 @@ Error storeFailure(const nodetool::Error &error) {
   }
 }
 } // namespace
+
+void EditorController::useStorage(std::unique_ptr<GameStore> store,
+                                  std::unique_ptr<GameAssetStage> stage) {
+  if (store) {
+    store_ = std::move(store);
+    connectStore();
+  }
+  if (stage) {
+    stage_ = std::move(stage);
+  }
+}
+
+void EditorController::connectStore() {
+  connect(store_.get(), &GameStore::changed, this, &EditorController::onStoreChanged);
+  connect(store_.get(), &GameStore::removed, this, &EditorController::onStoreRemoved);
+}
+
+void EditorController::onStoreChanged(const QString &location, bool external) {
+  // A save in flight reports a conflict itself.
+  if (!external || location != path_ || saving_ || !document_) {
+    return;
+  }
+  if (!dirty_) {
+    open(path_, false, {});
+    return;
+  }
+  fail(Error("conflict", "The game changed in another editor. Saving now reports a conflict. "
+                         "Reload to see the other edit."));
+  emit diagnosticChanged();
+}
+
+void EditorController::onStoreRemoved(const QString &location) {
+  if (location != path_) {
+    return;
+  }
+  fail(Error("conflict", "The game was deleted. Saving is blocked."));
+  emit diagnosticChanged();
+}
 
 bool EditorController::open(const QString &path, bool recover) {
   if (path.isEmpty()) {

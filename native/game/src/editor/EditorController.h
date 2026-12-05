@@ -178,6 +178,11 @@ public:
   explicit EditorController(QObject *parent = nullptr);
   ~EditorController() override;
   void openDocumentTyped(schema::NativeGameDocument document, QString path = {});
+  // Replaces the file store and stage with host-mode ones (A4). Call before
+  // the first open. A null stage keeps the current one.
+  void useStorage(std::unique_ptr<GameStore> store, std::unique_ptr<GameAssetStage> stage = {});
+  GameStore *store() const { return store_.get(); }
+  GameAssetStage *assetStage() const { return stage_.get(); }
   void openDocument(Json document, QString path = {});
   const schema::NativeGameDocument &typedDocument() const;
   // True when the current document's asset load delivered its result.
@@ -609,6 +614,9 @@ private:
   std::optional<schema::NativeGameDocument> savedBase_;
   // Owned storage seam. Its completions capture a QPointer to this object.
   std::unique_ptr<GameStore> store_;
+  void connectStore();
+  void onStoreChanged(const QString &location, bool external);
+  void onStoreRemoved(const QString &location);
   // UI thread. Owns the asset load lane. Destroyed with the controller, which
   // cancels a running load.
   std::unique_ptr<GameAssetStage> stage_;
