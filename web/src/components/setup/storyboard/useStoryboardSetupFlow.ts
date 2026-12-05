@@ -58,6 +58,7 @@ import {
 } from "../../../hooks/storyboard/directionFingerprint";
 import {
   productionAuthoringBlocker,
+  productionBlockerText,
   productionGenerationBlocker,
   productionReviewFingerprint,
   reviewFingerprintOf,
@@ -299,14 +300,16 @@ export const useStoryboardSetupFlow = ({
   const hasProductionContext =
     creativeContext !== undefined ||
     storyboardProductionOf(shots ?? []).length > 0;
-  const productionBlocker =
+  const productionBlocker = productionBlockerText(
     hasProductionContext && reviewFingerprintOf(screenplay) !== reviewKey
       ? REVIEW_REQUIRED
       : productionGenerationBlocker(
           shots ?? [],
           (creativeContext?.reference_bindings?.length ?? 0) > 0,
           "stills"
-        );
+        ),
+    t
+  );
 
   /**
    * Run the Director, keeping the screenplay it replaces so the review step
@@ -408,7 +411,7 @@ export const useStoryboardSetupFlow = ({
   ).length;
   const reviewBlockedReason =
     reviewError ??
-    productionAuthoringBlocker(shots ?? []) ??
+    productionBlockerText(productionAuthoringBlocker(shots ?? []), t) ??
     (!hasScreenplay
       ? t("flowShell.storyboard.writeOneShot")
       : emptyShots > 0
@@ -442,6 +445,8 @@ export const useStoryboardSetupFlow = ({
             (brief.trim().length > 0 || imported?.preserveWords === true
               ? directorModelReason
               : t("flowShell.storyboard.sentenceOrScript"))),
+        // Change flow discards this draft, so it waits for the file too.
+        holdNavigation: importingFile,
         pending: hasScreenplay ? undefined : directing,
         pendingLabel: cameraPass
           ? t("flowShell.storyboard.directing", {

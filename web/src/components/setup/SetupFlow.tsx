@@ -47,6 +47,7 @@ import type {
   SetupOperationContext,
   SetupStep
 } from "./types";
+import { refusalText } from "./refusalText";
 
 const GenerationEstimateLine = lazy(() =>
   import("./GenerationSummary").then((module) => ({
@@ -117,7 +118,7 @@ export function SetupFlow<Stage extends string>({
   onChangeFlow,
   readOnly = false
 }: SetupFlowProps<Stage>): React.ReactElement | null {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { labels, steps, stage, onStageChange } = config;
   const [busy, setBusy] = useState(false);
   // True only while the shell awaits the step's own `onAdvance`, the one run
@@ -258,7 +259,10 @@ export function SetupFlow<Stage extends string>({
       await onChangeFlow?.();
     } catch (cause) {
       setChangeFlowError(
-        cause instanceof Error ? cause.message : String(cause)
+        refusalText(
+          cause instanceof Error ? cause.message : String(cause),
+          t
+        )
       );
       // The dialog hands focus back to Change flow while the discard has it
       // disabled, so focus falls to the page. The step stays up, so it goes
@@ -374,7 +378,10 @@ export function SetupFlow<Stage extends string>({
         ) {
           return;
         }
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(refusalText(
+          cause instanceof Error ? cause.message : String(cause),
+          t
+        ));
       } finally {
         if (activeControllerRef.current === controller) {
           activeControllerRef.current = null;
@@ -449,7 +456,10 @@ export function SetupFlow<Stage extends string>({
       }
     } catch (cause) {
       if (isCurrent(origin)) {
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(refusalText(
+          cause instanceof Error ? cause.message : String(cause),
+          t
+        ));
       }
     } finally {
       setBusy(false);
@@ -927,7 +937,11 @@ export function SetupFlow<Stage extends string>({
       >
         <Text size="normal">
           {t("pass3_4.setupFlow.changeFlow.description", {
-            flow: labels.title.toLowerCase()
+            // The name sits mid-sentence, so it is lowercased, except in
+            // German, which capitalizes every noun.
+            flow: (i18n.language ?? "").startsWith("de")
+              ? labels.title
+              : labels.title.toLocaleLowerCase(i18n.language)
           })}
         </Text>
       </Dialog>

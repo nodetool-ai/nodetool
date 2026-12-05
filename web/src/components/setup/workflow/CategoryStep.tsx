@@ -13,7 +13,7 @@
  * disclosure.
  */
 
-import React, { memo } from "react";
+import React, { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { LanguageModelValue } from "../../../stores/ApiTypes";
 
@@ -57,12 +57,38 @@ export const PlannerModelFooterField: React.FC<
   );
 };
 
+/** Each shipped category's entry under `flowShell.workflow.categories`. */
+const CATEGORY_KEYS: Record<string, string> = {
+  "content-pipeline": "contentPipeline",
+  "media-batch": "mediaBatch",
+  "data-extraction": "dataExtraction",
+  "research-agent": "researchAgent",
+  "trigger-automation": "triggerAutomation",
+  "chat-app": "chatApp"
+};
+
 const CategoryStepInternal: React.FC<WorkflowCategoryStepProps> = ({
   selectedId,
   onSelect
 }) => {
   const { t } = useTranslation();
   const chosen = workflowCategory(selectedId ?? undefined);
+  const options = useMemo(
+    () =>
+      WORKFLOW_CATEGORIES.map((category) => {
+        const key = CATEGORY_KEYS[category.id];
+        return key
+          ? {
+              ...category,
+              title: t(`flowShell.workflow.categories.${key}.title`),
+              description: t(
+                `flowShell.workflow.categories.${key}.description`
+              )
+            }
+          : category;
+      }),
+    [t]
+  );
   return (
     <FlexColumn gap={GAP.comfortable}>
       <FlexColumn gap={GAP.tight}>
@@ -75,7 +101,7 @@ const CategoryStepInternal: React.FC<WorkflowCategoryStepProps> = ({
       </FlexColumn>
       <OptionCardGrid
         label={t("pass3_14.workflowSetup.category.gridLabel")}
-        options={WORKFLOW_CATEGORIES}
+        options={options}
         selectedId={selectedId}
         onSelect={onSelect}
       />

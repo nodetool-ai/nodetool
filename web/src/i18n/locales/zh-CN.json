@@ -21938,7 +21938,20 @@
       "gapLooks": "{{name}} 的外观",
       "gapArt": "美术 {{slot}} 展示的内容",
       "imageCount_one": "{{count}} 张图像",
-      "imageCount_other": "{{count}} 张图像"
+      "imageCount_other": "{{count}} 张图像",
+      "reasons": {
+        "describeFirst": "请先描述游戏，再进行设计。",
+        "noTemplate": "内置引擎没有 {{template}} 模板。请在上方选择一个。",
+        "canceled": "设计已取消。",
+        "setAside": "编写设计期间简介或模板发生了变化。请重新编写设计。",
+        "noDesign": "设计模型没有返回设计。请重试，或选择其他模型。",
+        "pickModel": "请选择用于设计的模型，或从示例开始。",
+        "cannotBuild": "内置引擎无法构建 {{template}} 模板。",
+        "noArt": "未生成任何美术素材：{{reason}}"
+      },
+      "keepsArt": "保留已绘制的美术素材并重新构建关卡。之后由助手在编辑器中调整。",
+      "redraws": "为有变化的部分绘制 {{images}}，保留其余素材，并重新构建关卡。之后由助手在编辑器中调整。",
+      "redrawsPriced": "为有变化的部分绘制 {{images}}，约 {{cost}}，保留其余素材，并重新构建关卡。之后由助手在编辑器中调整。"
     },
     "app": {
       "subline": "描述页面，查看设计，然后构建并试运行。",
@@ -21965,7 +21978,8 @@
         "connecting": "正在连接你的工作流",
         "placing": "正在布置并连接屏幕",
         "testing": "正在运行测试",
-        "testingAgain": "正在再次运行测试"
+        "testingAgain": "正在再次运行测试",
+        "installing": "正在安装应用"
       }
     },
     "image": {
@@ -22020,7 +22034,8 @@
       "lineCount_one": "{{count}} 行",
       "lineCount_other": "{{count}} 行",
       "existingLines_one": "{{count}} 行已有内容",
-      "existingLines_other": "{{count}} 行已有内容"
+      "existingLines_other": "{{count}} 行已有内容",
+      "voiceListFailed": "无法加载语音列表。"
     },
     "storyboard": {
       "pickDirector": "选择编写剧本的模型",
@@ -22112,7 +22127,33 @@
       "buildDetail": "构建、检查，然后运行一次",
       "retryModels": "请在上方重新读取模型",
       "connectEvery": "为上方每个模型连接提供方",
-      "building": "正在构建图，然后运行一次"
+      "building": "正在构建图，然后运行一次",
+      "categories": {
+        "contentPipeline": {
+          "title": "内容流水线",
+          "description": "输入文本，输出撰写并排版好的文本。"
+        },
+        "mediaBatch": {
+          "title": "媒体批处理",
+          "description": "对一组输入执行相同的渲染。"
+        },
+        "dataExtraction": {
+          "title": "数据提取",
+          "description": "从文档或网页中提取结构化字段。"
+        },
+        "researchAgent": {
+          "title": "研究智能体",
+          "description": "一个会搜索、阅读并汇报结果的智能体。"
+        },
+        "triggerAutomation": {
+          "title": "触发式自动化",
+          "description": "按计划或通过 webhook 运行，无需有人值守。"
+        },
+        "chatApp": {
+          "title": "聊天应用",
+          "description": "以你的数据为基础的对话。"
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "无法打开修复聊天：{{detail}}",
@@ -22120,7 +22161,87 @@
       "createAppFailed": "无法创建迷你应用：{{detail}}",
       "gameCleanupFailed": "已打开你的游戏，但无法删除其设置工作流：{{detail}}",
       "exampleCleanupFailed": "示例已打开，但无法删除空工作流“{{name}}”：{{detail}}",
-      "canvasReady": "画布已就绪。准备好后修改输入并再次运行。"
+      "canvasReady": "画布已就绪。准备好后修改输入并再次运行。",
+      "setupSaveFailed": "无法保存你的设置：{{detail}}"
+    },
+    "production": {
+      "reviewRequired": "制作上下文已更改。请返回计划，检查后再继续到风格。"
+    },
+    "host": {
+      "loadFailed": "无法加载此设置。请检查网络连接后重试。",
+      "loadFailedSummary": "设置加载失败"
+    },
+    "imports": {
+      "unsupportedScript": "不支持的文件类型。请上传 TXT、PDF、DOCX 或 FDX 文件。",
+      "unsupportedScreenplay": "不支持的文件类型。请上传 PDF、DOCX 或 FDX 文件。",
+      "unreadable": "无法读取此文件。",
+      "tooLarge": "文件过大。上限为 {{limit}} MB。",
+      "noLines": "此文件中未找到任何台词。",
+      "subtitleUnreadable": "无法读取此字幕文件。",
+      "csvEmpty": "此 CSV 中没有可导入的镜头。",
+      "csvUnreadable": "无法读取此 CSV。"
+    },
+    "style": {
+      "pickReference": "请至少选择一张参考图。",
+      "pickModel": "请先选择模型，再添加风格。",
+      "notDescribed": "模型没有描述这些参考图。",
+      "notSaved": "无法保存该风格。",
+      "notMade": "无法创建该风格。",
+      "fileUnreadable": "无法读取 {{name}}。"
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "请先撰写简介，再进行导演。",
+        "pickModel": "请先选择模型，再进行导演。",
+        "inProgress": "导演正在编写此故事板。请等待完成，或取消。"
+      },
+      "script": {
+        "writeCanceled": "写作已取消。",
+        "notOpen": "此脚本未打开。",
+        "briefFirst": "请先撰写简介，再编写脚本。",
+        "pickModel": "请先选择模型，再编写脚本。",
+        "alreadyWriting": "此脚本正在编写中。",
+        "beingVoiced": "此脚本正在配音。请在配音完成后再重新编写。"
+      },
+      "plan": {
+        "setAside": "编写计划期间简介、类别或步骤发生了变化。请重新规划步骤。",
+        "describeFirst": "请先描述任务，再进行规划。",
+        "canceled": "规划已取消。",
+        "noPlan": "规划模型没有返回计划。请重试，或手动编辑步骤。",
+        "connectProvider": "请连接提供商以进行规划，或从示例开始。"
+      },
+      "beats": {
+        "describeFirst": "请先写明视频内容，再规划节拍。",
+        "inputsChanged": "规划节拍期间视频设置发生了变化。请重新规划节拍。",
+        "inProgress": "节拍正在规划中。请等待该计划，或取消。",
+        "canceled": "计划在写出之前已被取消。",
+        "chooseFormat": "请先选择格式，再规划节拍。"
+      },
+      "refine": {
+        "describeFirst": "请先描述图像，再优化简介。",
+        "noBrief": "模型没有返回简介。请重试。"
+      },
+      "build": {
+        "noOutput": "测试运行已完成，但没有产生输出。",
+        "runFailed": "测试运行失败。",
+        "canceled": "构建已取消。",
+        "noNodeError": "没有节点报告错误。",
+        "noJobId": "测试运行没有返回作业 ID。"
+      },
+      "upload": {
+        "notImage": "无法将该文件读取为图像。",
+        "noLayer": "此文档没有可放置图像的图层。"
+      },
+      "generate": {
+        "planFirst": "请先规划节拍，再生成视频。",
+        "mismatch": "已准备的视频与已审核的计划不再一致。请在提交前重新准备。",
+        "notSaved": "无法保存已准备的视频。未提交任何生成请求。",
+        "sourceMissing": "节拍 {{beat}} 的导入素材已不在时间线上。"
+      },
+      "imports": {
+        "noCues": "此字幕文件中没有任何字幕条目。",
+        "csvMissingColumns": "此 CSV 缺少以下列：{{columns}}。请添加后重新导入。"
+      }
     }
   }
 }

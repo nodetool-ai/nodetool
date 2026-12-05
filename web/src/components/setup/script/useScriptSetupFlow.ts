@@ -12,6 +12,7 @@
 import { createElement, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { formatUsd } from "@nodetool-ai/model-pricing";
 import type {
   ScriptDocumentSchema,
   ScriptSetup,
@@ -121,17 +122,20 @@ export const formatCost = (
     return undefined;
   }
   const lines = linesLabel(lineCount, t);
+  // Two places from a cent up. Below that, the places the figure needs, so
+  // a real cost never reads as nothing.
+  const price = cost >= 0.01 ? "$" + cost.toFixed(2) : formatUsd(cost);
   if (cost <= 0) {
     return t("flowShell.script.cost.unpriced", { lines });
   }
   if (pricedLineCount < lineCount) {
     return t("flowShell.script.cost.partial", {
-      cost: `$${cost.toFixed(2)}`,
+      cost: price,
       priced: pricedLineCount,
       lines
     });
   }
-  return t("flowShell.script.cost.full", { cost: `$${cost.toFixed(2)}`, lines });
+  return t("flowShell.script.cost.full", { cost: price, lines });
 };
 
 export interface ScriptSetupFlowOptions {
@@ -343,6 +347,8 @@ export const useScriptSetupFlow = ({
         blockedReason: importingFile
           ? t("flowShell.script.readingFile")
           : t("flowShell.script.describeOrImport"),
+        // Change flow discards this draft, so it waits for the file too.
+        holdNavigation: importingFile,
         render: (context) =>
           createElement(IdeaStep, {
             scriptId,

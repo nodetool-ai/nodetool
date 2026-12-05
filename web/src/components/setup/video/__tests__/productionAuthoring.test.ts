@@ -1,6 +1,7 @@
 import { productionRequirement } from "@nodetool-ai/protocol";
 import { timelineSetup } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { storyboardDocument } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
+import { createAppI18n } from "../../../../i18n/i18n";
 import { createTimelineStore } from "../../../../stores/timeline/TimelineStore";
 import { readVideoSetupContext } from "../setupContext";
 import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
@@ -8,6 +9,8 @@ import {
   productionFields,
   productionPatch,
   productionAuthoringBlocker,
+  productionBlockerText,
+  REVIEW_REQUIRED,
   productionGenerationBlocker,
   productionReviewFingerprint,
   reviewFingerprintOf
@@ -235,4 +238,24 @@ it("ignores the fields later steps write onto reviewed shots and beats", () => {
       beats: [beat]
     })
   ).not.toBe(reviewed);
+});
+
+describe("productionBlockerText", () => {
+  it("states a production blocker in the creator's language", () => {
+    const de = createAppI18n("de").t;
+    expect(productionBlockerText(REVIEW_REQUIRED, de)).toBe(
+      "Der Produktionskontext hat sich geändert. Geh zurück zum Plan, prüfe ihn und fahre mit Look fort."
+    );
+    expect(productionBlockerText(REVIEW_REQUIRED, createAppI18n("en").t)).toBe(
+      REVIEW_REQUIRED
+    );
+  });
+
+  it("passes through no blocker and a reason it has no entry for", () => {
+    const t = createAppI18n("de").t;
+    expect(productionBlockerText(undefined, t)).toBeUndefined();
+    expect(productionBlockerText("Provider said no", t)).toBe(
+      "Provider said no"
+    );
+  });
 });

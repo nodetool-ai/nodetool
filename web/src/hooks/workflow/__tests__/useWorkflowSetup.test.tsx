@@ -28,18 +28,25 @@ const saveWorkflow = jest.fn(
       });
     })
 );
+let present = true;
+const fetchWorkflow = jest.fn(
+  async (_id: string, _options?: unknown): Promise<unknown> => undefined
+);
 const managerState = {
-  getWorkflow: () => ({ id: "w1", name: "W", settings, graph: null }),
+  getWorkflow: () =>
+    present ? { id: "w1", name: "W", settings, graph: null } : undefined,
+  fetchWorkflow,
   getNodeStore: () => undefined,
   updateWorkflow: jest.fn((workflow: { settings: unknown }) => {
     settings = workflow.settings as Record<string, unknown>;
   }),
   saveWorkflow
 };
+const mockStore = { getState: () => managerState };
 jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   useWorkflowManager: (selector: (state: unknown) => unknown) =>
     selector(managerState),
-  useWorkflowManagerStore: () => ({ getState: () => managerState })
+  useWorkflowManagerStore: () => mockStore
 }));
 
 const addNotification = jest.fn();
@@ -50,6 +57,7 @@ jest.mock("../../../stores/NotificationStore", () => ({
 import { readWorkflowSetup } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import {
   SETUP_EDIT_SAVE_DELAY_MS,
+  useSetupWorkflowLoad,
   useWorkflowSetupWriter
 } from "../useWorkflowSetup";
 
@@ -71,6 +79,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   settings = {};
+  present = true;
   inFlight = 0;
   maxInFlight = 0;
   releases.length = 0;
@@ -225,7 +234,7 @@ describe("useWorkflowSetupWriter", () => {
     expect(addNotification).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "error",
-        content: expect.stringContaining("conflict")
+        content: "Could not save your setup: conflict"
       })
     );
   });
@@ -241,5 +250,44 @@ describe("useWorkflowSetupWriter", () => {
     expect(
       readWorkflowSetup(saveWorkflow.mock.calls[0][0].settings)?.brief
     ).toBe("Summ");
+  });
+});
+
+describe("useSetupWorkflowLoad", () => {
+  it("is loaded when the workflow is in memory, with no fetch", () => {
+    const { result } = renderHook(() => useSetupWorkflowLoad("w1"));
+    expect(result.current.status).toBe("loaded");
+    expect(fetchWorkflow).not.toHaveBeenCalled();
+  });
+
+  it("fetches a workflow that is not in memory and waits for it", async () => {
+    present = false;
+    let finish: (value: unknown) => void = () => {};
+    fetchWorkflow.mockImplementationOnce(
+      () => new Promise((resolve) => (finish = resolve))
+    );
+    const { result, rerender } = renderHook(() => useSetupWorkflowLoad("w1"));
+    expect(result.current.status).toBe("loading");
+    expect(fetchWorkflow).toHaveBeenCalledWith("w1", { makeCurrent: false });
+
+    present = true;
+    await act(async () => finish({ id: "w1" }));
+    rerender();
+    expect(result.current.status).toBe("loaded");
+  });
+
+  it("reports a failed load and fetches again on retry", async () => {
+    present = false;
+    fetchWorkflow.mockResolvedValueOnce(undefined);
+    const { result } = renderHook(() => useSetupWorkflowLoad("w1"));
+    await settle();
+    expect(result.current.status).toBe("failed");
+
+    fetchWorkflow.mockRejectedValueOnce(new Error("offline"));
+    act(() => result.current.retry());
+    expect(result.current.status).toBe("loading");
+    expect(fetchWorkflow).toHaveBeenCalledTimes(2);
+    await settle();
+    expect(result.current.status).toBe("failed");
   });
 });

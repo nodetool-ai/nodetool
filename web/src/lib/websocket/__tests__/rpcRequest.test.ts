@@ -44,3 +44,35 @@ it("clears the timeout when a reply arrives", async () => {
   expect(jest.getTimerCount()).toBe(0);
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });
+
+// Dropping the wait alone left the provider call running and billed.
+it("cancels the server's render when a media request is aborted", async () => {
+  jest.mocked(globalWebSocketManager.subscribe).mockReturnValue(jest.fn());
+  const controller = new AbortController();
+  const result = rpcRequest("generate_media", {}, undefined, controller.signal);
+  const rejected = expect(result).rejects.toThrow("aborted");
+  await jest.advanceTimersByTimeAsync(0);
+  const id = jest.mocked(globalWebSocketManager.subscribe).mock.calls[0][0];
+
+  controller.abort();
+  await rejected;
+
+  expect(globalWebSocketManager.send).toHaveBeenCalledWith(
+    expect.objectContaining({
+      command: "cancel_generation",
+      data: { request_ids: [id] }
+    })
+  );
+});
+
+it("sends no cancel for an aborted request that renders nothing", async () => {
+  jest.mocked(globalWebSocketManager.subscribe).mockReturnValue(jest.fn());
+  const controller = new AbortController();
+  const result = rpcRequest("generate_text", {}, undefined, controller.signal);
+  const rejected = expect(result).rejects.toThrow("aborted");
+  await jest.advanceTimersByTimeAsync(0);
+  controller.abort();
+  await rejected;
+
+  expect(globalWebSocketManager.send).toHaveBeenCalledTimes(1);
+});

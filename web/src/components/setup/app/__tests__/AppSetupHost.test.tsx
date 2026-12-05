@@ -392,3 +392,30 @@ it("installs nothing when the build is canceled as it answers", async () => {
   expect(installApplicationBundle).not.toHaveBeenCalled();
   expect(onFinish).not.toHaveBeenCalled();
 });
+
+// Cancel during the install used to show "Canceled" while the app was still
+// added to the project and opened.
+it("offers no Cancel while the built app is installed", async () => {
+  buildApplication.mockResolvedValue({ bundle: { name: "Blurbs" }, name: "Blurbs" });
+  let finishInstall: () => void = () => {};
+  installApplicationBundle.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finishInstall = () => resolve({ id: "app-1", name: "Blurbs" });
+      })
+  );
+  renderHost(BRIEF);
+  await userEvent.click(button("Write the design"));
+  await userEvent.click(await screen.findByRole("button", {
+    name: "Continue to the build"
+  }));
+  await userEvent.click(await screen.findByRole("button", {
+    name: "Build your app"
+  }));
+
+  expect(await screen.findByText("Installing the app")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+
+  finishInstall();
+  await waitFor(() => expect(onFinish).toHaveBeenCalled());
+});

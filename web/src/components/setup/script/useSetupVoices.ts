@@ -8,6 +8,7 @@
  */
 
 import { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 
 import { trpc } from "../../../lib/trpc";
@@ -41,6 +42,7 @@ export interface SetupVoicesResult {
 }
 
 export function useSetupVoices(): SetupVoicesResult {
+  const { t } = useTranslation();
   const inStudio = useInStudio();
   const {
     data: models,
@@ -88,7 +90,7 @@ export function useSetupVoices(): SetupVoicesResult {
       !inStudio && isError
         ? error instanceof Error
           ? error.message
-          : "The voice list could not be loaded."
+          : t("flowShell.script.voiceListFailed")
         : null,
     retry,
     noProvider: !inStudio && !isLoading && !isError && voices.length === 0

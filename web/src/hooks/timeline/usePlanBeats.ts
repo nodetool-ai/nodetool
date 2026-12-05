@@ -19,6 +19,7 @@ import {
   useState,
   useSyncExternalStore
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   DIRECTOR_SYSTEM_PROMPT,
   SCREENPLAY_TOOL_DESCRIPTION,
@@ -55,6 +56,7 @@ import {
   productionRequirementsFrom,
   type CreativeContext
 } from "../storyboard/productionContext";
+import { refusalText } from "../../components/setup/refusalText";
 
 /** What asks the model. Injectable so the planner is testable without a socket. */
 export type PlanRequest = (
@@ -504,6 +506,7 @@ export interface UsePlanBeatsResult {
 }
 
 export function usePlanBeats(): UsePlanBeatsResult {
+  const { t } = useTranslation();
   const store = useTimelineStoreApi();
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -632,7 +635,12 @@ export function usePlanBeats(): UsePlanBeatsResult {
     [store]
   );
 
-  return { plan, cancel, planning: planning || runActive, error };
+  return {
+    plan,
+    cancel,
+    planning: planning || runActive,
+    error: refusalText(error, t)
+  };
 }
 
 export default usePlanBeats;

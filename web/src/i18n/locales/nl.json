@@ -21938,7 +21938,20 @@
       "gapLooks": "hoe {{name}} eruitziet",
       "gapArt": "wat de art {{slot}} toont",
       "imageCount_one": "{{count}} afbeelding",
-      "imageCount_other": "{{count}} afbeeldingen"
+      "imageCount_other": "{{count}} afbeeldingen",
+      "reasons": {
+        "describeFirst": "Beschrijf het spel voordat je het ontwerpt.",
+        "noTemplate": "De ingebouwde engine heeft geen sjabloon {{template}}. Kies er hierboven een.",
+        "canceled": "Het ontwerpen is geannuleerd.",
+        "setAside": "De briefing of het sjabloon is gewijzigd terwijl het ontwerp werd geschreven. Schrijf het ontwerp opnieuw.",
+        "noDesign": "De ontwerper gaf geen ontwerp terug. Probeer het opnieuw of kies een ander model.",
+        "pickModel": "Kies een model om dit te ontwerpen of begin met een van de voorbeelden.",
+        "cannotBuild": "De ingebouwde engine kan het sjabloon {{template}} niet bouwen.",
+        "noArt": "Er is geen artwork gegenereerd: {{reason}}"
+      },
+      "keepsArt": "Behoudt de artwork die al is getekend en bouwt het level opnieuw. Daarna stemt de assistent het af in de editor.",
+      "redraws": "Tekent {{images}} voor wat is gewijzigd, behoudt de rest en bouwt het level opnieuw. Daarna stemt de assistent het af in de editor.",
+      "redrawsPriced": "Tekent {{images}} voor wat is gewijzigd, ongeveer {{cost}}, behoudt de rest en bouwt het level opnieuw. Daarna stemt de assistent het af in de editor."
     },
     "app": {
       "subline": "Beschrijf de pagina, bekijk het ontwerp en bouw en test hem daarna.",
@@ -21965,7 +21978,8 @@
         "connecting": "Je workflows worden verbonden",
         "placing": "Scherm wordt geplaatst en verbonden",
         "testing": "Tests worden uitgevoerd",
-        "testingAgain": "Tests worden opnieuw uitgevoerd"
+        "testingAgain": "Tests worden opnieuw uitgevoerd",
+        "installing": "App wordt geïnstalleerd"
       }
     },
     "image": {
@@ -22020,7 +22034,8 @@
       "lineCount_one": "{{count}} regel",
       "lineCount_other": "{{count}} regels",
       "existingLines_one": "{{count}} bestaande regel",
-      "existingLines_other": "{{count}} bestaande regels"
+      "existingLines_other": "{{count}} bestaande regels",
+      "voiceListFailed": "De stemmenlijst kon niet worden geladen."
     },
     "storyboard": {
       "pickDirector": "Kies een model om het scenario te schrijven",
@@ -22112,7 +22127,33 @@
       "buildDetail": "Bouwt, controleert en voert hem één keer uit",
       "retryModels": "Probeer de modellen hierboven opnieuw te lezen",
       "connectEvery": "Verbind een provider voor elk model hierboven",
-      "building": "Graaf wordt gebouwd en één keer uitgevoerd"
+      "building": "Graaf wordt gebouwd en één keer uitgevoerd",
+      "categories": {
+        "contentPipeline": {
+          "title": "Contentpipeline",
+          "description": "Tekst erin, geschreven en opgemaakte tekst eruit."
+        },
+        "mediaBatch": {
+          "title": "Mediabatch",
+          "description": "Dezelfde render over een lijst met invoer."
+        },
+        "dataExtraction": {
+          "title": "Gegevensextractie",
+          "description": "Haalt gestructureerde velden uit documenten of pagina's."
+        },
+        "researchAgent": {
+          "title": "Onderzoeksagent",
+          "description": "Een agent die zoekt, leest en verslag uitbrengt."
+        },
+        "triggerAutomation": {
+          "title": "Automatisering met een trigger",
+          "description": "Draait volgens een schema of via een webhook, zonder dat iemand meekijkt."
+        },
+        "chatApp": {
+          "title": "Chat-app",
+          "description": "Een gesprek met jouw gegevens erachter."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "De reparatiechat kon niet worden geopend: {{detail}}",
@@ -22120,7 +22161,87 @@
       "createAppFailed": "De mini-app kon niet worden gemaakt: {{detail}}",
       "gameCleanupFailed": "Je game is geopend, maar de instellingsworkflow kon niet worden verwijderd: {{detail}}",
       "exampleCleanupFailed": "Het voorbeeld is geopend, maar de lege workflow ‘{{name}}’ kon niet worden verwijderd: {{detail}}",
-      "canvasReady": "Het canvas is klaar. Wijzig de invoer en voer het opnieuw uit wanneer je wilt."
+      "canvasReady": "Het canvas is klaar. Wijzig de invoer en voer het opnieuw uit wanneer je wilt.",
+      "setupSaveFailed": "Je configuratie kon niet worden opgeslagen: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "De productiecontext is gewijzigd. Ga terug naar het plan, controleer het en ga verder naar Stijl."
+    },
+    "host": {
+      "loadFailed": "Deze configuratie kon niet worden geladen. Controleer je verbinding en probeer het opnieuw.",
+      "loadFailedSummary": "Configuratie kon niet worden geladen"
+    },
+    "imports": {
+      "unsupportedScript": "Niet-ondersteund bestandstype. Upload een TXT, PDF, DOCX of FDX.",
+      "unsupportedScreenplay": "Niet-ondersteund bestandstype. Upload een PDF, DOCX of FDX.",
+      "unreadable": "Dit bestand kon niet worden gelezen.",
+      "tooLarge": "Het bestand is te groot. De limiet is {{limit}} MB.",
+      "noLines": "Er zijn geen regels gevonden in dit bestand.",
+      "subtitleUnreadable": "Dit ondertitelbestand kon niet worden gelezen.",
+      "csvEmpty": "Deze CSV bevat geen shots om te importeren.",
+      "csvUnreadable": "Deze CSV kon niet worden gelezen."
+    },
+    "style": {
+      "pickReference": "Kies minstens één referentiebeeld.",
+      "pickModel": "Kies een model voordat je een stijl toevoegt.",
+      "notDescribed": "Het model heeft deze referenties niet beschreven.",
+      "notSaved": "De stijl kon niet worden opgeslagen.",
+      "notMade": "De stijl kon niet worden gemaakt.",
+      "fileUnreadable": "{{name}} kon niet worden gelezen."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Schrijf een briefing voordat je regisseert.",
+        "pickModel": "Kies een model voordat je regisseert.",
+        "inProgress": "De Regisseur schrijft dit storyboard al. Wacht tot het klaar is of annuleer het."
+      },
+      "script": {
+        "writeCanceled": "Het schrijven is geannuleerd.",
+        "notOpen": "Dit script is niet geopend.",
+        "briefFirst": "Schrijf een briefing voordat je het script schrijft.",
+        "pickModel": "Kies een model voordat je het script schrijft.",
+        "alreadyWriting": "Dit script wordt al geschreven.",
+        "beingVoiced": "Dit script wordt ingesproken. Schrijf het opnieuw zodra het inspreken klaar is."
+      },
+      "plan": {
+        "setAside": "De briefing, de categorie of de stap is gewijzigd terwijl het plan werd geschreven. Plan de stappen opnieuw.",
+        "describeFirst": "Beschrijf de taak voordat je plant.",
+        "canceled": "Het plannen is geannuleerd.",
+        "noPlan": "De planner gaf geen plan terug. Probeer het opnieuw of bewerk de stappen handmatig.",
+        "connectProvider": "Verbind een provider om dit te plannen of begin met een van de voorbeelden."
+      },
+      "beats": {
+        "describeFirst": "Schrijf waar de video over gaat voordat je de beats plant.",
+        "inputsChanged": "De videoconfiguratie is gewijzigd terwijl de beats werden gepland. Plan de beats opnieuw.",
+        "inProgress": "De beats worden al gepland. Wacht op dat plan of annuleer het.",
+        "canceled": "Het plan is geannuleerd voordat het was geschreven.",
+        "chooseFormat": "Kies een formaat voordat je de beats plant."
+      },
+      "refine": {
+        "describeFirst": "Beschrijf de afbeelding voordat je de briefing verfijnt.",
+        "noBrief": "Het model gaf geen briefing terug. Probeer het opnieuw."
+      },
+      "build": {
+        "noOutput": "De testrun is voltooid zonder uitvoer.",
+        "runFailed": "De testrun is mislukt.",
+        "canceled": "De build is geannuleerd.",
+        "noNodeError": "Geen enkele node meldde een fout.",
+        "noJobId": "De testrun gaf geen job-id terug."
+      },
+      "upload": {
+        "notImage": "Dat bestand kon niet als afbeelding worden gelezen.",
+        "noLayer": "Dit document heeft geen laag om de afbeelding op te plaatsen."
+      },
+      "generate": {
+        "planFirst": "Plan de beats voordat je de video genereert.",
+        "mismatch": "De voorbereide video komt niet meer overeen met het gecontroleerde plan. Bereid hem opnieuw voor voordat je verzendt.",
+        "notSaved": "De voorbereide video kon niet worden opgeslagen. Er zijn geen generatieverzoeken verzonden.",
+        "sourceMissing": "De geïmporteerde bron voor beat {{beat}} staat niet meer op de tijdlijn."
+      },
+      "imports": {
+        "noCues": "Dit ondertitelbestand bevat geen regels.",
+        "csvMissingColumns": "In deze CSV ontbreken deze kolommen: {{columns}}. Voeg ze toe en importeer opnieuw."
+      }
     }
   }
 }

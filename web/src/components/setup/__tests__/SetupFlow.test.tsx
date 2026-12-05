@@ -3,7 +3,9 @@ import ReactDOM from "react-dom";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
+import { I18nextProvider } from "react-i18next";
 
+import { createAppI18n } from "../../../i18n/i18n";
 import mockTheme from "../../../__mocks__/themeMock";
 import { useBugReportStore } from "../../../stores/BugReportStore";
 import { PlanReview } from "../PlanReview";
@@ -920,6 +922,32 @@ describe("SetupFlow", () => {
       screen.getByRole("button", { name: "Discard and choose" })
     );
     expect(onChangeFlow).toHaveBeenCalledTimes(1);
+  });
+
+  // German nouns are capitalized, so the flow's name is not lowercased there.
+  it("keeps the flow noun capitalized in the German question", async () => {
+    const user = userEvent.setup();
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <I18nextProvider i18n={createAppI18n("de")}>
+          <SetupFlow<Stage>
+            config={{
+              labels: { title: "Spiel", subline: "" },
+              steps,
+              stage: "idea",
+              onStageChange: jest.fn()
+            }}
+            onChangeFlow={jest.fn()}
+          />
+        </I18nextProvider>
+      </ThemeProvider>
+    );
+
+    await user.click(screen.getByRole("button", { name: "Ablauf ändern" }));
+
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Dieser Spiel-Entwurf wird"
+    );
   });
 
   it("keeps the draft when the question is declined", async () => {
