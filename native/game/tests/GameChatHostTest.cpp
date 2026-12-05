@@ -369,6 +369,32 @@ private slots:
     GameHost::release(std::move(host));
   }
 
+  // A5c: file mode connects to the server of SessionOptions when it answers.
+  void fileModeConnectsWhenAServerAnswers() {
+    FakeChatServer server;
+    QVERIFY(server.listen());
+    nt::chat::ChatSession chat;
+    GameChatConnection connection(&chat);
+    connection.connectToServer(server.url(), QStringLiteral("file-mode-token"));
+    QCOMPARE(connection.state(), GameChatConnection::State::Server);
+    QTRY_COMPARE_WITH_TIMEOUT(chat.connectionStatus(), QStringLiteral("connected"), 10000);
+    QVERIFY(server.sawBearer("file-mode-token"));
+  }
+
+  // A5c: with no server the session keeps its disconnected state.
+  void fileModeWithoutAServerStaysDisconnected() {
+    QTcpServer probe;
+    QVERIFY(probe.listen(QHostAddress::LocalHost, 0));
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1").arg(probe.serverPort()));
+    probe.close();
+    nt::chat::ChatSession chat;
+    GameChatConnection connection(&chat);
+    connection.connectToServer(url, {});
+    QTest::qWait(1500);
+    QVERIFY(chat.connectionStatus() != QStringLiteral("connected"));
+    QTRY_COMPARE_WITH_TIMEOUT(chat.connectionStatus(), QStringLiteral("disconnected"), 10000);
+  }
+
   // A host that is already signed out never connects the chat.
   void signedOutHostDoesNotConnect() {
     FakeChatServer server;

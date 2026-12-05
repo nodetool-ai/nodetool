@@ -298,8 +298,11 @@ definition of done applies only if a step touches `game_document`.
   game's workspace row to a granted folder, writes the source there and moves
   the `games` row pointer in the transaction. A game whose workspace is not in
   a granted folder cannot load or save.
-- Whether `ChatSession` accepts a `ServerSession` authorizer today, or only a
-  URL and a token (A5a).
+- Answered: `ChatSession` takes only a URL and a token (A5a).
+  `GameChatConnection` asks the host's `ServerSession` for an authorization
+  off the UI thread and passes its token. A revocation or a sign-out
+  disconnects the chat. A token refreshed later does not reach a connected
+  chat until it connects again.
 - The editor's behavior under TSan.
 
 ## 9. Questions

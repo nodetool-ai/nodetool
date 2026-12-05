@@ -244,7 +244,9 @@ int main(int argc, char **argv) {
       // A5a: the host's server and authorizer. A sign-out disconnects the chat.
       chatConnection.connectToHost(chatHost.host);
     } else {
-      chatSession.connectToServer(sessionOptions.server, sessionOptions.token);
+      // A5c: file mode connects when a server answers, else the panel shows
+      // its disconnected state.
+      chatConnection.connectToServer(sessionOptions.server, sessionOptions.token);
     }
   }
 #endif
