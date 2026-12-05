@@ -29,8 +29,10 @@ class EditorHost;
 // Thread: UI thread only. Store waits and reads run on pool_, two private
 // worker threads.
 // Ownership: the window or test owns it. The cache entry of a store item holds
-// its MediaLease, so the store keeps the file while the entry lives. An entry
-// lives while a key leases it, and until makeRoom evicts it or clear() runs.
+// its MediaLease, so the store keeps the file while the entry lives. A store
+// entry ends when the last key that leases it releases it or resolves another
+// item. Other entries stay until makeRoom evicts them or clear() runs. Eviction
+// removes only files the cache owns, never the store's own file.
 class MediaResolver final : public nodetool::outputviews::MediaSource {
   Q_OBJECT
 public:
@@ -45,6 +47,10 @@ public:
     std::function<nodetool::Op<QByteArray>(const QString &url, qsizetype maxBytes)> fetchExternal;
     // A multipart POST of the file at `filePath` with `json` to `path`.
     std::function<nodetool::Op<QByteArray>(const QString &path, const QString &filePath, const QJsonObject &json)> upload; // json-boundary: asset upload metadata
+    // Places the store's file at `to` in the cache: a symbolic link, else a hard
+    // link, else a copy. Returns the bytes the cache spends, or -1 on failure.
+    // Empty uses that default. Tests bind a failing one.
+    std::function<qint64(const QString &from, const QString &to)> place;
   };
   explicit MediaResolver(QObject *parent = nullptr);
   ~MediaResolver() override;
@@ -85,6 +91,15 @@ private:
   // written for speed instead. Empty for any other identity.
   QByteArray savedLocalImage(const QString &identity) const;
   bool makeRoom(qint64 bytes);
+  // Leases `identity` to `key` alone and drops the identities the key held before.
+  void lease(const QString &key, const QString &identity);
+  // Drops the store entries in `identities` that no key leases, which ends their MediaLease.
+  void dropUnleased(const QSet<QString> &identities);
+  bool leased(const QString &identity) const;
+  // Removes the entry and, when the cache owns it, its file. False when the file stays.
+  bool drop(const QString &identity);
+  // Removes the key's upload and its temporary file.
+  void dropUpload(const QString &key);
   // Posts the file at `filePath` to /api/assets. A temporary file is removed
   // when the upload ends. live() is checked then, so a released key emits nothing.
   bool postAsset(const QString &key, const QString &filePath, bool temporary, const QString &name, const QString &mime,
@@ -96,8 +111,12 @@ private:
     qint64 bytes;
     quint64 used;
     QString contentType;
-    // Set for a store item. `url` is then a link in the cache to the store's file.
+    // Set for a store item. `url` is then a link or a copy in the cache, or the
+    // store's own file when the cache could not place one.
     std::shared_ptr<nodetool::MediaLease> lease;
+    // True when `url` is a file in the cache, which eviction may remove. The
+    // store's own file is never owned.
+    bool owned = true;
   };
   QQueue<PendingFetch> pending_;
   QHash<QString, CacheEntry> entries_;
@@ -115,5 +134,7 @@ private:
   QHash<QString, std::shared_ptr<nodetool::Task>> fetches_;
   QHash<QString, std::shared_ptr<nodetool::Task>> stores_;
   QHash<QString, std::shared_ptr<nodetool::Task>> uploads_;
+  // The temporary file of each upload by key.
+  QHash<QString, QString> uploadFiles_;
 };
 }

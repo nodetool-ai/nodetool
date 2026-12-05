@@ -82,19 +82,27 @@ Item {
     readonly property int position: player.position
     readonly property int duration: player.duration
     readonly property bool seekable: player.seekable
-    function reset() {
+    // The key whose lease keeps heldImage's file until the next item shows.
+    property string heldKey: ""
+    function releaseHeld() {
+        if (root.resolver && heldKey && heldKey !== resolverKey) root.resolver.release(heldKey)
+        heldKey = ""
+    }
+    function reset(keepHeld) {
         heldImage.source = ""
         const previousKey = resolverKey
         resolverKey = ""
         fitImage(); downloadDialog.close(); downloadStatus = ""; savingToAssets = false; zoom = 1; waveScroll = 0; volumeOpen = false; exitFullscreen()
         if (root.resolver && previousKey) root.resolver.cancel(previousKey)
         player.stop(); player.source = ""; video.clearFrame(); resolvedSource = ""
-        if (root.resolver && previousKey) root.resolver.release(previousKey)
+        releaseHeld()
+        if (keepHeld && previousKey) heldKey = previousKey
+        else if (root.resolver && previousKey) root.resolver.release(previousKey)
         failure = ""; resolving = false
     }
     function resolve() {
         const held = mediaKind === "image" && image.status === Image.Ready ? image.source : ""
-        reset()
+        reset(held.toString().length > 0)
         heldImage.source = held
         if (!locator || !root.resolver) return
         resolverKey = requestKey
@@ -126,6 +134,7 @@ Item {
         target: root.resolver
         function onResolved(key, url) {
             if (key !== root.resolverKey) return
+            root.releaseHeld()
             root.resolving = false
             root.resolvedSource = url
             if (root.mediaKind !== "image") player.source = url

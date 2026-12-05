@@ -18,6 +18,7 @@
 #include <QJsonDocument> // json-boundary: asset upload JSON I/O
 #include <QUrlQuery>
 #include <QUuid>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <nodetool/app_host/app_host.h>
@@ -30,6 +31,19 @@ constexpr qint64 CacheLimit = 128 * 1024 * 1024;
 bool httpUrl(const QUrl &url) {
   return url.isValid() && (url.scheme() == "http" || url.scheme() == "https") &&
          !url.host().isEmpty() && url.userInfo().isEmpty();
+}
+// A symbolic link, else a hard link, else a copy. std::filesystem makes a real
+// link on Windows too, where QFile::link writes a .lnk shortcut.
+qint64 placeInCache(const QString &from, const QString &to) {
+  const std::filesystem::path source(from.toStdU16String()), target(to.toStdU16String());
+  std::error_code error;
+  std::filesystem::create_symlink(source, target, error);
+  if (!error) { return 0; }
+  error.clear();
+  std::filesystem::create_hard_link(source, target, error);
+  if (!error) { return 0; }
+  if (!QFile::copy(from, to)) { QFile::remove(to); return -1; }
+  return QFileInfo(to).size();
 }
 }
 MediaResolver::MediaResolver(QObject *parent) : MediaSource(parent), pool_(std::make_shared<QThreadPool>()) { pool_->setMaxThreadCount(2); }
@@ -84,35 +98,63 @@ void MediaResolver::cancel(const QString &key) {
   identities_.remove(key);
   fetches_.remove(key);
   stores_.remove(key);
-  uploads_.remove(key);
-  QTimer::singleShot(0, this, [this] { drainFetches(); });
+  dropUpload(key);
+  QTimer::singleShot(0, this, [self = QPointer(this)] { if (self) { self->drainFetches(); } });
 }
-void MediaResolver::release(const QString &key) { leases_.remove(key); }
+void MediaResolver::dropUpload(const QString &key) {
+  uploads_.remove(key);
+  const auto file = uploadFiles_.take(key);
+  if (!file.isEmpty()) { QFile::remove(file); }
+}
+void MediaResolver::release(const QString &key) { dropUnleased(leases_.take(key)); }
+bool MediaResolver::leased(const QString &identity) const {
+  for (auto lease = leases_.cbegin(); lease != leases_.cend(); ++lease) {
+    if (lease->contains(identity)) { return true; }
+  }
+  return false;
+}
+void MediaResolver::lease(const QString &key, const QString &identity) {
+  auto previous = leases_.value(key);
+  previous.remove(identity);
+  leases_[key] = {identity};
+  dropUnleased(previous);
+}
+void MediaResolver::dropUnleased(const QSet<QString> &identities) {
+  // A store entry holds a MediaLease, an open file in the store, so it ends with its last key.
+  for (const auto &identity : identities) {
+    const auto entry = entries_.constFind(identity);
+    if (entry != entries_.cend() && entry->lease && !leased(identity)) { drop(identity); }
+  }
+}
+bool MediaResolver::drop(const QString &identity) {
+  const auto entry = entries_.find(identity);
+  if (entry == entries_.end()) { return true; }
+  const auto path = entry->url.toLocalFile();
+  if (entry->owned && !QFile::remove(path) && QFile::exists(path)) { return false; }
+  diskBytes_ -= entry->bytes;
+  entries_.erase(entry);
+  return true;
+}
 bool MediaResolver::useCached(const QString &key, quint64 serial, const QString &identity) {
   if (!current(key, serial)) { return false; }
   identities_[key] = identity;
   auto entry = entries_.find(identity);
   if (entry == entries_.end()) { return false; }
   entry->used = ++next_;
-  leases_[key].insert(identity);
-  emit resolved(key, entry->url);
+  const auto url = entry->url;
+  lease(key, identity);
+  emit resolved(key, url);
   return true;
 }
 bool MediaResolver::makeRoom(qint64 bytes) {
   while (entries_.size() >= 256 || diskBytes_ + bytes > CacheLimit) {
-    auto oldest = entries_.end();
-    for (auto it = entries_.begin(); it != entries_.end(); ++it) {
-      bool leased = false;
-      for (auto lease = leases_.cbegin(); lease != leases_.cend(); ++lease) {
-        if (lease->contains(it.key())) { leased = true; break; }
-      }
-      if (!leased && (oldest == entries_.end() || it->used < oldest->used)) { oldest = it; }
+    auto oldest = entries_.cend();
+    for (auto it = entries_.cbegin(); it != entries_.cend(); ++it) {
+      if (!leased(it.key()) && (oldest == entries_.cend() || it->used < oldest->used)) { oldest = it; }
     }
-    if (oldest == entries_.end()) { return false; }
-    // A store item's url is a link in the cache, so removing it leaves the store's file.
-    if (!QFile::remove(oldest->url.toLocalFile()) && !oldest->lease) { return false; }
-    diskBytes_ -= oldest->bytes;
-    entries_.erase(oldest);
+    if (oldest == entries_.cend()) { return false; }
+    // An entry the cache does not own keeps its file, which is the store's.
+    if (!drop(oldest.key())) { return false; }
   }
   return true;
 }
@@ -126,6 +168,7 @@ void MediaResolver::clear() {
   fetches_.clear();
   stores_.clear();
   uploads_.clear();
+  uploadFiles_.clear();
   if (cache_.isValid()) {
     for (const auto &name : QDir(cache_.path()).entryList(QDir::Files | QDir::System)) { QFile::remove(cache_.filePath(name)); }
   }
@@ -321,24 +364,30 @@ void MediaResolver::acquire(const QString &key, quint64 serial, int kind, const 
 void MediaResolver::adopt(const QString &key, quint64 serial, Stored stored) {
   if (!current(key, serial)) { return; }
   const auto identity = identities_.value(key);
+  // Another key resolved the same item first, so its entry serves this key too.
+  if (useCached(key, serial, identity)) { return; }
   if (stored.path.isEmpty()) {
     store(key, serial, stored.bytes, {}, stored.contentType);
     if (entries_.contains(identity)) { entries_[identity].lease = std::move(stored.lease); }
     return;
   }
+  if (!makeRoom(0)) { emit failed(key, "Preview cache limit reached. Close the workflow to release previews"); return; }
   // AVFoundation, the macOS media backend, identifies a file by its
   // extension, so QML gets a link with one to the store's file.
   QString link = stored.path;
+  qint64 spent = 0;
+  bool owned = false;
   if (cache_.isValid()) {
     QFile head(stored.path);
     const auto sniff = head.open(QIODevice::ReadOnly) ? head.read(4096) : QByteArray{};
     const auto candidate = cachePath(QFileInfo(stored.path).suffix(), stored.contentType, sniff);
-    if (QFile::link(stored.path, candidate)) { link = candidate; }
+    const auto placed = services_.place ? services_.place(stored.path, candidate) : placeInCache(stored.path, candidate);
+    if (placed >= 0) { link = candidate; spent = placed; owned = true; }
   }
-  if (!makeRoom(0)) { emit failed(key, "Preview cache limit reached. Close the workflow to release previews"); return; }
+  diskBytes_ += spent;
   const auto contentType = stored.contentType.isEmpty() ? QMimeDatabase().mimeTypeForFile(stored.path).name() : stored.contentType;
-  entries_.insert(identity, {QUrl::fromLocalFile(link), 0, ++next_, contentType, std::move(stored.lease)});
-  leases_[key].insert(identity);
+  entries_.insert(identity, {QUrl::fromLocalFile(link), spent, ++next_, contentType, std::move(stored.lease), owned});
+  lease(key, identity);
   emit resolved(key, QUrl::fromLocalFile(link));
 }
 void MediaResolver::drainFetches() {
@@ -496,7 +545,7 @@ bool MediaResolver::saveToAssets(const QString &key, const QString &requested, c
   if (QFileInfo(file).size() == 0) { emit assetSaveFailed(key, "Could not read the cached media"); return false; }
   const auto serial = serials_.value(key);
   return postAsset(key, file, temporary, suggestedFilename(key, requested, kind), mime,
-    [this, key, serial] { return current(key, serial); });
+    [self = QPointer(this), key, serial] { return self && self->current(key, serial); });
 }
 bool MediaResolver::saveText(const QString &key, const QString &text, const QUrl &destination) {
   QSaveFile output(destination.toLocalFile());
@@ -524,6 +573,7 @@ bool MediaResolver::postAsset(const QString &key, const QString &filePath, bool 
   const auto type = mime.isEmpty() ? QStringLiteral("application/octet-stream") : mime;
   auto task = std::make_shared<nodetool::Task>();
   uploads_.insert(key, task);
+  if (temporary) { uploadFiles_.insert(key, filePath); }
   *task = services_.upload("/api/assets", filePath, QJsonObject{{"name", name}, {"content_type", type}}) // json-boundary: asset upload metadata
     .then(receiver_, [self = QPointer(this), key, task = std::weak_ptr<nodetool::Task>(task), filePath, temporary, live = std::move(live)](nodetool::Result<QByteArray> reply) {
       if (temporary) { QFile::remove(filePath); }
@@ -533,7 +583,7 @@ bool MediaResolver::postAsset(const QString &key, const QString &filePath, bool 
       const auto current = key;
       const auto alive = live;
       const auto value = std::move(reply);
-      if (owner->uploads_.value(current) == task.lock()) { owner->uploads_.remove(current); }
+      if (owner->uploads_.value(current) == task.lock()) { owner->uploads_.remove(current); owner->uploadFiles_.remove(current); }
       if (!alive()) { return; }
       const auto id = value ? QJsonDocument::fromJson(value.value()).object().value("id").toString() : QString{}; // json-boundary: upload response decode
       if (id.isEmpty()) {
@@ -573,7 +623,7 @@ void MediaResolver::store(const QString &key, quint64 serial, const QByteArray &
   diskBytes_ += bytes.size();
   const auto identity = identities_.value(key);
   entries_.insert(identity, {QUrl::fromLocalFile(path), bytes.size(), ++next_, contentType.isEmpty() ? QMimeDatabase().mimeTypeForData(bytes).name() : contentType, {}});
-  leases_[key].insert(identity);
+  lease(key, identity);
   emit resolved(key, QUrl::fromLocalFile(path));
 }
 }

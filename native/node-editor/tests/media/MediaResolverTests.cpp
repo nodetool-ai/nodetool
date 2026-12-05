@@ -372,6 +372,87 @@ private slots:
   QVERIFY(QFile::exists(path));
   (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
  }
+ // Without a link, the entry names the store's own file, which eviction keeps.
+ void evictionKeepsTheStoreFileWithoutALink() {
+  QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const auto path = root.filePath("photo.png");
+  { QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("user-photo"); }
+  auto local = nodetool::media::local::open({}, [&] { nodetool::MediaGrants g; g.mediaRoots = {root.path().toStdString()}; return g; }());
+  QVERIFY(local);
+  std::shared_ptr<nodetool::MediaStore> store = std::move(local).value();
+  MediaResolver resolver;
+  MediaResolver::Services services{store, {}, {}, {}, {}};
+  services.place = [](const QString &, const QString &) -> qint64 { return -1; };
+  resolver.setServices(services);
+  QSignalSpy loaded(&resolver, &MediaResolver::resolved), failed(&resolver, &MediaResolver::failed);
+  resolver.resolve("photo", QUrl::fromLocalFile(path).toString());
+  QTRY_COMPARE(loaded.size() + failed.size(), 1);
+  QCOMPARE(failed.size(), 0);
+  // A second key resolves the same file while it is leased, then both release.
+  resolver.resolve("other", QUrl::fromLocalFile(path).toString());
+  QCOMPARE(loaded.size(), 2);
+  resolver.release("photo");
+  resolver.release("other");
+  for (int frame = 0; frame < 300; ++frame) {
+   resolver.resolve("frame", QVariantMap{{"data", QByteArray::number(frame)}});
+  }
+  QCOMPARE(failed.size(), 0);
+  QVERIFY(QFile::exists(path));
+  resolver.clear();
+  QVERIFY(QFile::exists(path));
+  (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+ }
+ // A store entry ends with its last key: a release or a resolve of another item
+ // removes the link, and two keys on one item share one link.
+ void storeEntriesEndWithTheirLastKey() {
+  QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const auto first = root.filePath("a.wav"), second = root.filePath("b.wav");
+  for (const auto &path : {first, second}) { QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("audio"); }
+  auto local = nodetool::media::local::open({}, [&] { nodetool::MediaGrants g; g.mediaRoots = {root.path().toStdString()}; return g; }());
+  QVERIFY(local);
+  std::shared_ptr<nodetool::MediaStore> store = std::move(local).value();
+  MediaResolver resolver;
+  resolver.setServices({store, {}, {}, {}, {}});
+  QSignalSpy loaded(&resolver, &MediaResolver::resolved), failed(&resolver, &MediaResolver::failed);
+  // Two keys acquire the same file at once and get one link.
+  resolver.resolve("left", QUrl::fromLocalFile(first).toString());
+  resolver.resolve("right", QUrl::fromLocalFile(first).toString());
+  QTRY_COMPARE(loaded.size() + failed.size(), 2);
+  QCOMPARE(failed.size(), 0);
+  const auto link = loaded[0][1].toUrl().toLocalFile();
+  QCOMPARE(loaded[1][1].toUrl().toLocalFile(), link);
+  QCOMPARE(QDir(QFileInfo(link).path()).entryList(QDir::Files | QDir::System).size(), 1);
+  resolver.release("left");
+  QVERIFY(QFileInfo(link).isSymLink());
+  // Resolving another item on the same key drops the first item's link.
+  resolver.resolve("right", QUrl::fromLocalFile(second).toString());
+  QTRY_COMPARE(loaded.size(), 3);
+  QVERIFY(!QFileInfo(link).isSymLink());
+  const auto next = loaded[2][1].toUrl().toLocalFile();
+  resolver.release("right");
+  QVERIFY(!QFileInfo(next).isSymLink());
+  QVERIFY(QFile::exists(first));
+  QVERIFY(QFile::exists(second));
+  (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+ }
+ // Cancelling an upload removes its temporary file.
+ void cancelledUploadRemovesItsFile() {
+  MediaResolver resolver;
+  QString uploaded;
+  nodetool::Completion<QByteArray> pending;
+  MediaResolver::Services services;
+  services.upload = [&](const QString &, const QString &filePath, const QJsonObject &) { // json-boundary: asset upload metadata
+   uploaded = filePath;
+   return pending.operation();
+  };
+  resolver.setServices(services);
+  QVERIFY(resolver.saveTextToAssets("text", "hello", "note.txt", "text/plain"));
+  QVERIFY(QFile::exists(uploaded));
+  resolver.cancel("text");
+  QVERIFY(!QFile::exists(uploaded));
+ }
 };
 QTEST_GUILESS_MAIN(Tests)
 #include "MediaResolverTests.moc"
