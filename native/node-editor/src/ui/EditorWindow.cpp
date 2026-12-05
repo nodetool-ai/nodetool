@@ -703,7 +703,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     return createNativeNode(metadata, position, document_.nodes(), properties);
   };
   canvasDrops_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasDrops_, &CanvasDropController::configure);
+  // An account change drops every transfer. The new host arrives through hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasDrops_, &CanvasDropController::cancelAll);
   connect(&session_, &node_editor::WorkflowSession::hostChanged, canvasDrops_, &CanvasDropController::setHost);
   canvasDrops_->setHost(session_.host());
   connect(this, &EditorWindow::documentEpochChanged, canvasDrops_, &CanvasDropController::cancelAll);

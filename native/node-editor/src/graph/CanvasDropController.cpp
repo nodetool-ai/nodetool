@@ -11,8 +11,7 @@
 #include <QJsonDocument> // json-boundary: QMimeData / tRPC / dropped JSON file parsing
 #include <QMimeData>
 #include <QMimeDatabase>
-#include <QNetworkCookieJar>
-#include <QNetworkReply>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QTimer>
 #include <QUrlQuery>
@@ -105,9 +104,19 @@ bool zoneTakes(const QString &target, const QString &kind) {
   const auto locked = target.section(QLatin1Char(':'), 1);
   return !kind.isEmpty() && (locked.isEmpty() || locked == kind);
 }
-QJsonObject trpcData(const QByteArray &bytes) { // json-boundary: tRPC HTTP response decode
-  auto data = QJsonDocument::fromJson(bytes).object()["result"].toObject()["data"].toObject(); // json-boundary: tRPC HTTP response decode
+QJsonObject trpcData(const QJsonValue &value) { // json-boundary: tRPC response decode
+  const auto data = value.toObject();
   return data["json"].isObject() ? data["json"].toObject() : data;
+}
+// The reason a call failed, as the HTTP status the messages showed before.
+QString reason(const nodetool::Error &error) {
+  switch (error.code) {
+  case nodetool::Errc::NotFound: return QStringLiteral("HTTP 404");
+  case nodetool::Errc::Conflict: return QStringLiteral("HTTP 409");
+  case nodetool::Errc::NotGranted: return QStringLiteral("HTTP 403");
+  case nodetool::Errc::Unauthorized: return QStringLiteral("HTTP 401");
+  default: return QString::fromStdString(error.message).left(200);
+  }
 }
 bool utf8(const QByteArray &bytes, QString &text) {
   const auto payload = bytes.startsWith(QByteArray::fromHex("efbbbf")) ? bytes.mid(3) : bytes;
@@ -160,7 +169,7 @@ QJsonValue dataframe(QString text) { // json-boundary: dynamic dataframe propert
 }
 }
 CanvasDropController::CanvasDropController(WorkflowGraphModel &model, CanvasSurface &canvas, QObject *parent)
-    : QObject(parent), model_(model), canvas_(canvas), uploader_(this), network_(this) {
+    : QObject(parent), model_(model), canvas_(canvas), uploader_(this) {
   canvas_.viewportWidget().setAcceptDrops(true); canvas_.viewportWidget().installEventFilter(this);
   connect(&uploader_, &node_editor::AssetPickerController::progress, this, [this](const QString &key, qint64 sent, qint64 total) {
     if (!transfers_.contains(key)) return; auto &row = transfers_[key]; row.sent = sent; row.total = total; emit changed();
@@ -183,11 +192,25 @@ QVariantList CanvasDropController::transfers() const {
   }
   return result;
 }
-void CanvasDropController::configure(const QUrl &origin, const QString &token, const QString &userId) {
-  cancelAll(); network_.clearAccessCache(); network_.setCookieJar(new QNetworkCookieJar(&network_));
-  origin_ = QUrl{}; token_.clear(); user_.clear();
-  const bool loopback = origin.host() == "localhost" || origin.host() == "127.0.0.1" || origin.host() == "::1";
-  if ((origin.scheme() == "http" || origin.scheme() == "https") && !origin.host().isEmpty() && origin.userInfo().isEmpty() && !origin.hasQuery() && !origin.hasFragment() && (origin.path().isEmpty() || origin.path() == "/") && (token.isEmpty() || origin.scheme() == "https" || loopback)) { origin_ = origin; token_ = token; user_ = userId; }
+void CanvasDropController::setHost(const std::shared_ptr<node_editor::EditorHost> &host) {
+  uploader_.setHost(host);
+  trpc_ = node_editor::trpcCall(host); rest_ = node_editor::restCall(host); fetch_ = {};
+  origin_ = host ? host->baseUrl() : QUrl{};
+  if (!host) return;
+  std::weak_ptr<node_editor::EditorHost> weak = host;
+  fetch_ = [weak](const QString &url, qsizetype maxBytes) -> nodetool::Op<QByteArray> {
+    auto live = weak.lock();
+    if (!live) return node_editor::rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+    return live->rpc().fetchExternal(url, maxBytes);
+  };
+}
+template<class T> void CanvasDropController::track(const QString &key, quint64 serial, nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done) {
+  const auto epoch = epoch_;
+  // Replacing or removing the task inside its own callback is safe: delivery moves the callback out first.
+  replies_.insert_or_assign(key, std::move(op).then(receiver_, [self = QPointer(this), key, epoch, serial, done = std::move(done)](nodetool::Result<T> result) {
+    if (!self || epoch != self->epoch_ || !self->transfers_.contains(key) || self->transfers_[key].serial != serial || self->transfers_[key].state == "cancelled") return;
+    done(std::move(result));
+  }));
 }
 void CanvasDropController::setTypedCatalog(QHash<QString, node_editor::schema::NodeMetadata> metadata) {
   catalog_ = std::move(metadata);
@@ -210,7 +233,7 @@ void CanvasDropController::cancelAll() {
 void CanvasDropController::cancel(const QString &key) {
   if (!transfers_.contains(key)) return;
   transfers_[key].state = "cancelled"; transfers_[key].serial = ++nextSerial_; transfers_[key].error.clear();
-  uploader_.cancel(key); const auto reply = replies_.take(key); if (reply) reply->abort(); emit changed();
+  uploader_.cancel(key); replies_.erase(key); emit changed();
 }
 void CanvasDropController::retry(const QString &key) {
   if (!transfers_.contains(key) || (transfers_[key].state != "failed" && transfers_[key].state != "cancelled")) return;
@@ -223,7 +246,7 @@ void CanvasDropController::fail(const QString &key, const QString &message) {
 bool CanvasDropController::accepts(const QMimeData *mime) const {
   // A document reference needs no upload, so it needs no server.
   if (!model_.readOnly() && !documentDrop(dragPayload(mime)).id.isEmpty()) return true;
-  if (origin_.isEmpty() || model_.readOnly()) return false;
+  if (!trpc_ || model_.readOnly()) return false;
   if (!assetIds(dragPayload(mime)).isEmpty() || !projectFileDrop(dragPayload(mime)).path.isEmpty()) return true;
   if (!mime->hasUrls() || mime->urls().isEmpty() || mime->urls().size() > 256) return false;
   for (const auto &url : mime->urls()) if (url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile()) return true;
@@ -390,7 +413,7 @@ void CanvasDropController::drop(const QMimeData *mime, const QPointF &position, 
 void CanvasDropController::start(const QString &key) {
   if (!transfers_.contains(key)) return;
   auto &row = transfers_[key]; row.serial = ++nextSerial_; row.error.clear(); row.sent = row.total = 0; row.hasValue = false;
-  if (origin_.isEmpty() || model_.readOnly()) { fail(key, tr("Connect to a server and enable graph editing before dropping files")); return; }
+  if (!trpc_ || model_.readOnly()) { fail(key, tr("Connect to a server and enable graph editing before dropping files")); return; }
   if (row.file.isEmpty()) {
     if (!row.projectPath.isEmpty() && isDocumentFile(row.projectPath)) lookupDocumentFile(key);
     else if (!row.projectPath.isEmpty() && row.assetId.isEmpty()) lookupProjectFile(key);
@@ -441,16 +464,10 @@ void CanvasDropController::fetchAsset(const QString &key) {
   auto &row = transfers_[key]; row.state = "loading";
   const auto requested = row.assetId; const auto serial = row.serial; emit changed();
   if (!transfers_.contains(key) || transfers_[key].serial != serial) return;
-  auto url = origin_.resolved(QUrl("/trpc/assets.get")); QUrlQuery query; query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", requested}}).toJson(QJsonDocument::Compact))); url.setQuery(query); // json-boundary: tRPC HTTP query input
-  QNetworkRequest request(url); request.setTransferTimeout(30000); request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-  nodetool::account::qt::attachServerToken(request, origin_, token_); request.setRawHeader("x-user-id", user_.toUtf8());
-  auto *reply = network_.get(request); replies_.insert(key, reply); const auto epoch = epoch_;
-  connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > 1024 * 1024) reply->abort(); });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, key, epoch, requested, serial] {
-    reply->deleteLater(); if (epoch != epoch_ || !transfers_.contains(key) || transfers_[key].serial != serial || transfers_[key].state == "cancelled") return; replies_.remove(key);
-    const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); const auto asset = trpcData(reply->readAll()); const auto id = asset["id"].toString();
+  track<QJsonValue>(key, serial, trpc_("assets.get", QJsonObject{{"id", requested}}, false), [this, key, requested](nodetool::Result<QJsonValue> reply) { // json-boundary: tRPC wire value
+    const auto asset = reply ? trpcData(reply.value()) : QJsonObject{}; const auto id = asset["id"].toString(); // json-boundary: tRPC wire value
     const bool prefix = requested.size() == 12 && QRegularExpression("^[0-9a-f]{32}$").match(id).hasMatch() && id.left(12) == requested;
-    if (reply->error() != QNetworkReply::NoError || status != 200 || id.isEmpty() || (id != requested && !prefix)) { fail(key, tr("Could not load the dropped asset (HTTP %1)").arg(status)); return; }
+    if (!reply || id.isEmpty() || (id != requested && !prefix)) { fail(key, tr("Could not load the dropped asset (%1)").arg(reply ? tr("wrong asset") : reason(reply.error()))); return; }
     auto &row = transfers_[key]; const auto kind = mediaKind(asset["content_type"].toString(), asset["name"].toString());
     if (kind.isEmpty() || (row.targetNode.isEmpty() ? !catalog_.contains(nodeType(kind)) : !zoneTakes(row.targetKind, kind)) || (!row.file.isEmpty() && kind != row.kind)) { fail(key, tr("The asset type is unsupported or does not match the dropped file")); return; }
     row.assetId = id; row.kind = kind; row.name = asset["name"].toString(id);
@@ -469,17 +486,9 @@ void CanvasDropController::lookupProjectFile(const QString &key) {
   const auto path = row.projectPath; const auto serial = row.serial; emit changed();
   if (!transfers_.contains(key) || transfers_[key].serial != serial) return;
   // assetOfFile in the web workspaceTreeActions.ts: the folder's assets, matched by workspace_path.
-  auto url = origin_.resolved(QUrl("/trpc/assets.list")); QUrlQuery query;
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"project_id", row.projectId}, {"parent_id", row.directoryId}}).toJson(QJsonDocument::Compact))); url.setQuery(query); // json-boundary: tRPC HTTP query input
-  QNetworkRequest request(url); request.setTransferTimeout(30000); request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-  request.setRawHeader("Authorization", "Bearer " + token_.toUtf8()); request.setRawHeader("x-user-id", user_.toUtf8());
-  auto *reply = network_.get(request); replies_.insert(key, reply); const auto epoch = epoch_;
-  connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > 16 * 1024 * 1024) reply->abort(); });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, key, epoch, path, serial] {
-    reply->deleteLater(); if (epoch != epoch_ || !transfers_.contains(key) || transfers_[key].serial != serial || transfers_[key].state == "cancelled") return; replies_.remove(key);
-    const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || status != 200) { fail(key, tr("Could not find the dropped file (HTTP %1)").arg(status)); return; }
-    for (const auto &value : trpcData(reply->readAll())["assets"].toArray()) {
+  track<QJsonValue>(key, serial, trpc_("assets.list", QJsonObject{{"project_id", row.projectId}, {"parent_id", row.directoryId}}, false), [this, key, path](nodetool::Result<QJsonValue> reply) { // json-boundary: tRPC wire value
+    if (!reply) { fail(key, tr("Could not find the dropped file (%1)").arg(reason(reply.error()))); return; }
+    for (const auto &value : trpcData(reply.value())["assets"].toArray()) {
       const auto asset = value.toObject();
       if (asset["workspace_path"].toString() == path && !asset["id"].toString().isEmpty()) {
         transfers_[key].assetId = asset["id"].toString(); fetchAsset(key); return;
@@ -495,17 +504,9 @@ void CanvasDropController::lookupDocumentFile(const QString &key) {
   const auto path = row.projectPath; const auto serial = row.serial; emit changed();
   if (!transfers_.contains(key) || transfers_[key].serial != serial) return;
   // projects.documentByFile resolves the file to its owner-scoped document row.
-  auto url = origin_.resolved(QUrl("/trpc/projects.documentByFile")); QUrlQuery query;
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"id", row.projectId}, {"path", path}}).toJson(QJsonDocument::Compact))); url.setQuery(query); // json-boundary: tRPC HTTP query input
-  QNetworkRequest request(url); request.setTransferTimeout(30000); request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-  request.setRawHeader("Authorization", "Bearer " + token_.toUtf8()); request.setRawHeader("x-user-id", user_.toUtf8());
-  auto *reply = network_.get(request); replies_.insert(key, reply); const auto epoch = epoch_;
-  connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > 1024 * 1024) reply->abort(); });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, key, epoch, path, serial] {
-    reply->deleteLater(); if (epoch != epoch_ || !transfers_.contains(key) || transfers_[key].serial != serial || transfers_[key].state == "cancelled") return; replies_.remove(key);
-    const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || status != 200) { fail(key, tr("Could not find the dropped file (HTTP %1)").arg(status)); return; }
-    const auto document = trpcData(reply->readAll());
+  track<QJsonValue>(key, serial, trpc_("projects.documentByFile", QJsonObject{{"id", row.projectId}, {"path", path}}, false), [this, key, path](nodetool::Result<QJsonValue> reply) { // json-boundary: tRPC wire value
+    if (!reply) { fail(key, tr("Could not find the dropped file (%1)").arg(reason(reply.error()))); return; }
+    const auto document = trpcData(reply.value());
     const auto [type, value] = documentFileConstant(document["type"].toString(), document["ref"].toString());
     const auto row = transfers_[key];
     if (documentZone(row.targetKind)) {
@@ -531,15 +532,13 @@ void CanvasDropController::lookupDocumentFile(const QString &key) {
 }
 void CanvasDropController::downloadText(const QString &key, const QUrl &url) {
   if (!url.isValid() || (url.scheme() != "http" && url.scheme() != "https") || !url.userInfo().isEmpty() || (origin_.scheme() == "https" && url.scheme() != "https")) { fail(key, tr("The asset has no supported content URL")); return; }
-  QNetworkRequest request(url); request.setTransferTimeout(30000); request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-  if (nodetool::account::qt::sameServerOrigin(url, origin_)) { nodetool::account::qt::attachServerToken(request, origin_, token_); request.setRawHeader("x-user-id", user_.toUtf8()); }
-  auto *reply = network_.get(request); replies_.insert(key, reply); const auto epoch = epoch_; const auto serial = transfers_[key].serial;
-  connect(reply, &QNetworkReply::readyRead, this, [reply] { if (reply->bytesAvailable() > TextLimit) reply->abort(); });
-  connect(reply, &QNetworkReply::finished, this, [this, reply, key, epoch, serial] {
-    const auto bytes = reply->readAll(); reply->deleteLater();
-    if (epoch != epoch_ || !transfers_.contains(key) || transfers_[key].serial != serial || transfers_[key].state == "cancelled") return; replies_.remove(key);
-    QString text; const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    if (reply->error() != QNetworkReply::NoError || status != 200 || bytes.size() > TextLimit || !utf8(bytes, text)) { fail(key, tr("Could not read the asset as UTF-8 text (HTTP %1)").arg(status)); return; }
+  // The server's own content goes through the session with its credentials, another origin without them.
+  auto op = nodetool::account::qt::sameServerOrigin(url, origin_)
+      ? rest_("GET", url.path(QUrl::FullyEncoded) + (url.hasQuery() ? "?" + url.query(QUrl::FullyEncoded) : QString{}), {})
+      : fetch_(url.toString(), TextLimit);
+  track<QByteArray>(key, transfers_[key].serial, std::move(op), [this, key](nodetool::Result<QByteArray> reply) {
+    QString text;
+    if (!reply || reply.value().size() > TextLimit || !utf8(reply.value(), text)) { fail(key, tr("Could not read the asset as UTF-8 text (%1)").arg(reply ? tr("not UTF-8") : reason(reply.error()))); return; }
     const auto value = transfers_[key].kind == "dataframe" ? dataframe(text) : QJsonValue(text); // json-boundary: opaque dropped property value
     if (value.isNull() || value.isUndefined()) { fail(key, tr("CSV asset is empty or malformed")); return; }
     finish(key, value);

@@ -12,8 +12,6 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1] / "src"
 TOKENS = re.compile(r"QNetworkAccessManager|QNetworkReply|QNetworkRequest|QWebSocket")
 ALLOWED = {
-    "graph/CanvasDropController.cpp",
-    "graph/CanvasDropController.h",
     "properties/ModelPickerController.cpp",
     "properties/ModelPickerController.h",
     "run/RunTraceController.cpp",

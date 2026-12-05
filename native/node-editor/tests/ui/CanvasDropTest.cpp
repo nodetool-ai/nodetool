@@ -90,23 +90,24 @@ public:
             assets[id] = response; status = uploadStatus;
             if (delayUpload) { pending.append({socket, response, status}); return; }
           } else if (target.startsWith("/trpc/assets.get")) {
-            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object(); const auto requested = input["id"].toString();
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object(); const auto requested = input["id"].toString();
             auto id = requested;
             if (requested.size() == 12) { QStringList matches; for (auto it = assets.begin(); it != assets.end(); ++it) if (it.key().left(12) == requested) matches.append(it.key()); if (matches.size() == 1) id = matches.first(); else status = 409; }
             auto asset = assets.value(id); if (asset.isEmpty() && status == 200) status = 404; if (assetStatus != 200) status = assetStatus;
             if (mismatchId) asset["id"] = "ffffffffffffffffffffffffffffffff";
             response = {{"result", QJsonObject{{"data", asset}}}};
+            if (status == 409) response = {{"error", QJsonObject{{"message", "ambiguous id"}, {"data", QJsonObject{{"code", "CONFLICT"}, {"httpStatus", 409}}}}}};
             if (delayAsset) { pending.append({socket, response, status}); return; }
           } else if (target.startsWith("/trpc/assets.list") || target.startsWith("/trpc/assets.search")) {
-            if (target.startsWith("/trpc/assets.list")) listInputs.append(QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object());
+            if (target.startsWith("/trpc/assets.list")) listInputs.append(QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object());
             response = {{"result", QJsonObject{{"data", QJsonObject{{"assets", listed}, {"next", QJsonValue::Null}}}}}};
           }
           else if (target.startsWith("/trpc/projects.documentByFile")) {
-            documentInputs.append(QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object());
+            documentInputs.append(QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object());
             response = {{"result", QJsonObject{{"data", documentByFile}}}};
           }
           else if (target.startsWith("/trpc/storyboards.get") || target.startsWith("/trpc/scripts.get")) {
-            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input").toUtf8()).object();
+            const auto input = QJsonDocument::fromJson(QUrlQuery(url).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
             const bool board = target.startsWith("/trpc/storyboards.get");
             documentGets.append(input["id"].toString());
             response = {{"result", QJsonObject{{"data", QJsonObject{{"id", input["id"]}, {"name", board ? "Launch" : "Pilot"}, {"updatedAt", "r1"},
@@ -193,7 +194,7 @@ private slots:
     QMimeData mime; mime.setUrls({QUrl::fromLocalFile(path)}); server.delayUpload = true;
     QVERIFY(drop(window, mime, point)); QTRY_COMPARE(server.uploads, 1); QVERIFY(window.document()->nodes().isEmpty()); QVERIFY(!controller(window)->transfers().isEmpty());
     QCOMPARE(server.uploadMetadata[0]["workflow_id"].toString(), QString("bound")); QCOMPARE(server.uploadMetadata[0]["parent_id"].toString(), QString("1"));
-    QVERIFY(server.requests.last().contains("Authorization: Bearer drop-token")); server.delayUpload = false; server.release();
+    QVERIFY(server.requests.last().toLower().contains("authorization: bearer drop-token")); server.delayUpload = false; server.release();
     QTRY_COMPARE(window.document()->nodes().size(), 1); const auto node = window.document()->nodes()[0].toObject();
     QCOMPARE(node["type"].toString(), QString("nodetool.constant.Image")); QCOMPARE(node["data"].toObject()["extra"].toString(), QString("kept"));
     const auto reference = node["data"].toObject()["value"].toObject(); const auto id = reference["asset_id"].toString(); QCOMPARE(id.size(), 32);
