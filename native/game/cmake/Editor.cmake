@@ -81,6 +81,8 @@ endif()
 add_library(game_editor_host STATIC
   src/editor/host/FileGameStore.cpp
   src/editor/host/FileGameStore.h
+  src/editor/host/GameAssetStage.cpp
+  src/editor/host/GameAssetStage.h
   src/editor/host/GameStore.h
   src/editor/host/UiReceiver.h)
 target_include_directories(game_editor_host PUBLIC src)
@@ -195,7 +197,10 @@ if(BUILD_TESTING)
   add_executable(game-store-tests tests/GameStoreTest.cpp)
   target_link_libraries(game-store-tests PRIVATE game_editor_model Qt6::Test)
   add_test(NAME native-game-store COMMAND game-store-tests)
-  set_tests_properties(native-game-store PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_executable(game-asset-stage-tests tests/GameAssetStageTest.cpp)
+  target_link_libraries(game-asset-stage-tests PRIVATE game_editor_host Qt6::Test)
+  add_test(NAME native-game-asset-stage COMMAND game-asset-stage-tests)
+  set_tests_properties(native-game-store native-game-asset-stage PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
   add_executable(game-editor-tests tests/EditorTest.cpp)
   target_link_libraries(game-editor-tests PRIVATE game_editor_model Qt6::Test)

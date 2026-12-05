@@ -250,13 +250,13 @@ jobs:
             -DGAME_BUILD_EDITOR=ON \
             -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX" \
             ${{ matrix.cmake_flags }}
-          cmake --build native/game/build-san --parallel 4 --target game-editor-tests game-chat-host-tests game-store-tests
+          cmake --build native/game/build-san --parallel 4 --target game-editor-tests game-chat-host-tests game-store-tests game-asset-stage-tests
       - name: Run editor tests under the sanitizer
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           export ${{ matrix.env_options }}
-          ctest --test-dir native/game/build-san --output-on-failure -R '^native-game-(editor|chat-host|store)$'
+          ctest --test-dir native/game/build-san --output-on-failure -R '^native-game-(editor|chat-host|store|asset-stage)$'
 
   editor-libraries:
     name: Editor libraries (commands, log panel)
