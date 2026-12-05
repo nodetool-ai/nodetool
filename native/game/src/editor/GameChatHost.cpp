@@ -3,7 +3,7 @@
 #include "AddableComponentModel.h"
 #include "AnimationGraphModel.h"
 #include "AssetBrowserModel.h"
-#include "ConsoleLogModel.h"
+#include "ConsoleTarget.h"
 #include "EditorController.h"
 #include "EntityTreeModel.h"
 #include "GameCommands.h"
@@ -1002,23 +1002,25 @@ QVariantMap GameChatHost::serializeConsole(int limit, bool includeValidation) co
   const int cap = std::clamp(limit, 1, kMaxConsoleRead);
   for (int i = 0; i < rows && entries.size() < cap; ++i) {
     const QModelIndex idx = model->index(i, 0);
-    const bool isVal = model->data(idx, ConsoleLogModel::IsValidationRole).toBool();
+    const bool isVal = model->data(idx, logpanel::LogModel::IsValidationRole).toBool();
     if (!includeValidation && isVal) {
       continue;
     }
+    const ConsoleTarget target =
+        ConsoleTarget::decode(model->data(idx, logpanel::LogModel::TargetIdRole).toString());
+    const QString label = model->data(idx, logpanel::LogModel::TargetLabelRole).toString();
     entries.append(QVariantMap{
-        {QStringLiteral("entryId"), model->data(idx, ConsoleLogModel::EntryIdRole).toInt()},
-        {QStringLiteral("level"), model->data(idx, ConsoleLogModel::LevelRole).toString()},
-        {QStringLiteral("source"), model->data(idx, ConsoleLogModel::SourceRole).toString()},
-        {QStringLiteral("message"), model->data(idx, ConsoleLogModel::MessageRole).toString()},
-        {QStringLiteral("sceneId"), model->data(idx, ConsoleLogModel::SceneIdRole).toString()},
-        {QStringLiteral("entityId"), model->data(idx, ConsoleLogModel::EntityIdRole).toString()},
-        {QStringLiteral("entityName"),
-         model->data(idx, ConsoleLogModel::EntityNameRole).toString()},
+        {QStringLiteral("entryId"), model->data(idx, logpanel::LogModel::EntryIdRole).toInt()},
+        {QStringLiteral("level"), model->data(idx, logpanel::LogModel::LevelRole).toString()},
+        {QStringLiteral("source"), model->data(idx, logpanel::LogModel::SourceRole).toString()},
+        {QStringLiteral("message"), model->data(idx, logpanel::LogModel::MessageRole).toString()},
+        {QStringLiteral("sceneId"), target.sceneId},
+        {QStringLiteral("entityId"), target.entityId},
+        {QStringLiteral("entityName"), label == target.entityId ? QString() : label},
         {QStringLiteral("firstTick"),
-         model->data(idx, ConsoleLogModel::FirstTickRole).toLongLong()},
-        {QStringLiteral("lastTick"), model->data(idx, ConsoleLogModel::LastTickRole).toLongLong()},
-        {QStringLiteral("repeatCount"), model->data(idx, ConsoleLogModel::RepeatCountRole).toInt()},
+         model->data(idx, logpanel::LogModel::FirstSequenceRole).toLongLong()},
+        {QStringLiteral("lastTick"), model->data(idx, logpanel::LogModel::LastSequenceRole).toLongLong()},
+        {QStringLiteral("repeatCount"), model->data(idx, logpanel::LogModel::RepeatCountRole).toInt()},
         {QStringLiteral("isValidation"), isVal},
     });
   }
@@ -3208,9 +3210,11 @@ QVariantMap GameChatHost::execConsole(const QVariantMap &args) {
     const qint64 tick = args.contains(QStringLiteral("tick"))
                             ? args.value(QStringLiteral("tick")).toLongLong()
                             : -1;
-    model->appendEntry(level, source, message, args.value(QStringLiteral("scene_id")).toString(),
-                       args.value(QStringLiteral("entity_id")).toString(),
-                       args.value(QStringLiteral("entity_name")).toString(), tick);
+    const QString entityId = args.value(QStringLiteral("entity_id")).toString();
+    model->appendEntry(
+        level, source, message,
+        ConsoleTarget::encodeId(args.value(QStringLiteral("scene_id")).toString(), entityId),
+        ConsoleTarget::label(entityId, args.value(QStringLiteral("entity_name")).toString()), tick);
     QVariantMap out = serializeConsole(20, true);
     out.insert(QStringLiteral("ok"), true);
     return out;

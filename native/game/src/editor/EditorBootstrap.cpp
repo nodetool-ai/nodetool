@@ -2,7 +2,6 @@
 #include "AddableComponentModel.h"
 #include "AnimationGraphModel.h"
 #include "AssetBrowserModel.h"
-#include "ConsoleLogModel.h"
 #include "EntityTreeModel.h"
 #include "GameAssetThumbnailProvider.h"
 #include "InspectorModel.h"
@@ -25,6 +24,7 @@
 #endif
 
 Q_IMPORT_QML_PLUGIN(NodeTool_GameEditorPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_LogPanelPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_CommandsPlugin)
 #if GAME_EDITOR_HAS_MEDIA_PLAYER
 Q_IMPORT_QML_PLUGIN(NodeTool_MediaPlayerPlugin)
@@ -65,8 +65,6 @@ void registerGameEditorTypes() {
                                                 "Provided by EditorController");
     qmlRegisterUncreatableType<AssetBrowserModel>("NodeTool.Game", 1, 0, "AssetBrowserModel",
                                                   "Provided by EditorController");
-    qmlRegisterUncreatableType<ConsoleLogModel>("NodeTool.Game", 1, 0, "ConsoleLogModel",
-                                                "Provided by EditorController");
     qmlRegisterUncreatableType<ProfilerSampleModel>("NodeTool.Game", 1, 0, "ProfilerSampleModel",
                                                     "Provided by EditorController");
     qmlRegisterUncreatableType<ParticleEmitterModel>("NodeTool.Game", 1, 0, "ParticleEmitterModel",

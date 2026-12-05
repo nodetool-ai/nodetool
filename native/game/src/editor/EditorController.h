@@ -2,7 +2,7 @@
 #include "AddableComponentModel.h"
 #include "AnimationGraphModel.h"
 #include "AssetBrowserModel.h"
-#include "ConsoleLogModel.h"
+#include "LogModel.h"
 #include "EntityTreeModel.h"
 #include "GameAssetThumbnailProvider.h"
 #include "GameCommands.h"
@@ -55,7 +55,7 @@ class EditorController final : public QObject {
                  CONSTANT)
   Q_PROPERTY(nodetool::game::ScriptListModel *scriptListModel READ scriptListModel CONSTANT)
   Q_PROPERTY(nodetool::game::AssetBrowserModel *assetBrowserModel READ assetBrowserModel CONSTANT)
-  Q_PROPERTY(nodetool::game::ConsoleLogModel *consoleLogModel READ consoleLogModel CONSTANT)
+  Q_PROPERTY(nodetool::logpanel::LogModel *consoleLogModel READ consoleLogModel CONSTANT)
   Q_PROPERTY(
       nodetool::game::ProfilerSampleModel *profilerSampleModel READ profilerSampleModel CONSTANT)
   Q_PROPERTY(
@@ -173,7 +173,7 @@ public:
   AddableComponentModel *addableComponentModel() noexcept { return &addableComponentModel_; }
   ScriptListModel *scriptListModel() noexcept { return &scriptListModel_; }
   AssetBrowserModel *assetBrowserModel() noexcept { return &assetBrowserModel_; }
-  ConsoleLogModel *consoleLogModel() noexcept { return &consoleLogModel_; }
+  logpanel::LogModel *consoleLogModel() noexcept { return &consoleLogModel_; }
   ProfilerSampleModel *profilerSampleModel() noexcept { return &profilerSampleModel_; }
   ParticleEmitterModel *particleEmitterModel() noexcept { return &particleEmitterModel_; }
   AnimationGraphModel *animationGraphModel() noexcept { return &animationGraphModel_; }
@@ -378,6 +378,8 @@ public:
   Q_INVOKABLE bool moveBehaviorScript(const QString &entityId, int fromIndex, int toIndex);
   Q_INVOKABLE bool isScriptAttachedToSelected(const QString &scriptId) const;
   Q_INVOKABLE void jumpToEntity(const QString &sceneId, const QString &entityId);
+  // Jumps to the entity that a console targetId names (see ConsoleTarget.h).
+  Q_INVOKABLE void jumpToConsoleTarget(const QString &targetId);
 
   // Scene, world, document settings & collision matrix
   Q_INVOKABLE bool editDocumentSetting(const QString &key, const QVariant &value);
@@ -469,7 +471,7 @@ private:
   AddableComponentModel addableComponentModel_;
   ScriptListModel scriptListModel_;
   AssetBrowserModel assetBrowserModel_;
-  ConsoleLogModel consoleLogModel_;
+  logpanel::LogModel consoleLogModel_;
   ProfilerSampleModel profilerSampleModel_;
   ParticleEmitterModel particleEmitterModel_;
   AnimationGraphModel animationGraphModel_;

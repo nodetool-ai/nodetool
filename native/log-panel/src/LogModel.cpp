@@ -1,9 +1,9 @@
-#include "ConsoleLogModel.h"
+#include "LogModel.h"
 #include <QList>
 #include <unordered_map>
 #include <unordered_set>
 
-namespace nodetool::game {
+namespace nodetool::logpanel {
 namespace {
 
 QString normalizeLevel(const QString &level) {
@@ -17,31 +17,53 @@ QString normalizeLevel(const QString &level) {
   return QStringLiteral("log");
 }
 
-QString normalizeSource(const QString &source) {
-  const QString lower = source.trimmed().toLower();
-  if (lower == QStringLiteral("validation") || lower == QStringLiteral("runtime") ||
-      lower == QStringLiteral("script") || lower == QStringLiteral("diagnostic") ||
-      lower == QStringLiteral("editor") || lower == QStringLiteral("build")) {
-    return lower;
-  }
-  return QStringLiteral("editor");
-}
-
-QString validationSignature(const QString &level, const QString &message, const QString &sceneId,
-                            const QString &entityId) {
-  return level + QLatin1Char('\x1f') + sceneId + QLatin1Char('\x1f') + entityId +
-         QLatin1Char('\x1f') + message;
+QString validationSignature(const QString &level, const QString &message,
+                            const QString &targetId) {
+  return level + QLatin1Char('\x1f') + targetId + QLatin1Char('\x1f') + message;
 }
 
 } // namespace
 
-ConsoleLogModel::ConsoleLogModel(QObject *parent) : QAbstractListModel(parent) {}
+LogModel::LogModel(QObject *parent) : QAbstractListModel(parent) {}
 
-int ConsoleLogModel::rowCount(const QModelIndex &parent) const {
+QString LogModel::normalizeSource(const QString &source) const {
+  const QString lower = source.trimmed().toLower();
+  if (lower.isEmpty()) {
+    return fallbackSource_;
+  }
+  if (knownSources_.isEmpty() || knownSources_.contains(lower)) {
+    return lower;
+  }
+  return fallbackSource_;
+}
+
+void LogModel::setKnownSources(const QStringList &sources) {
+  QStringList normalized;
+  normalized.reserve(sources.size());
+  for (const auto &source : sources) {
+    normalized.push_back(source.trimmed().toLower());
+  }
+  if (knownSources_ == normalized) {
+    return;
+  }
+  knownSources_ = std::move(normalized);
+  emit knownSourcesChanged();
+}
+
+void LogModel::setFallbackSource(const QString &source) {
+  const QString normalized = source.trimmed().toLower();
+  if (fallbackSource_ == normalized) {
+    return;
+  }
+  fallbackSource_ = normalized;
+  emit fallbackSourceChanged();
+}
+
+int LogModel::rowCount(const QModelIndex &parent) const {
   return parent.isValid() ? 0 : static_cast<int>(rows_.size());
 }
 
-QVariant ConsoleLogModel::data(const QModelIndex &index, int role) const {
+QVariant LogModel::data(const QModelIndex &index, int role) const {
   if (!index.isValid() || index.row() < 0 ||
       static_cast<std::size_t>(index.row()) >= rows_.size()) {
     return {};
@@ -57,16 +79,14 @@ QVariant ConsoleLogModel::data(const QModelIndex &index, int role) const {
     return row.level;
   case SourceRole:
     return row.source;
-  case SceneIdRole:
-    return row.sceneId;
-  case EntityIdRole:
-    return row.entityId;
-  case EntityNameRole:
-    return row.entityName;
-  case FirstTickRole:
-    return row.firstTick;
-  case LastTickRole:
-    return row.lastTick;
+  case TargetIdRole:
+    return row.targetId;
+  case TargetLabelRole:
+    return row.targetLabel;
+  case FirstSequenceRole:
+    return row.firstSequence;
+  case LastSequenceRole:
+    return row.lastSequence;
   case RepeatCountRole:
     return row.repeatCount;
   case IsValidationRole:
@@ -76,23 +96,22 @@ QVariant ConsoleLogModel::data(const QModelIndex &index, int role) const {
   }
 }
 
-QHash<int, QByteArray> ConsoleLogModel::roleNames() const {
+QHash<int, QByteArray> LogModel::roleNames() const {
   return {
       {EntryIdRole, QByteArrayLiteral("entryId")},
       {LevelRole, QByteArrayLiteral("level")},
       {SourceRole, QByteArrayLiteral("source")},
       {MessageRole, QByteArrayLiteral("message")},
-      {SceneIdRole, QByteArrayLiteral("sceneId")},
-      {EntityIdRole, QByteArrayLiteral("entityId")},
-      {EntityNameRole, QByteArrayLiteral("entityName")},
-      {FirstTickRole, QByteArrayLiteral("firstTick")},
-      {LastTickRole, QByteArrayLiteral("lastTick")},
+      {TargetIdRole, QByteArrayLiteral("targetId")},
+      {TargetLabelRole, QByteArrayLiteral("targetLabel")},
+      {FirstSequenceRole, QByteArrayLiteral("firstSequence")},
+      {LastSequenceRole, QByteArrayLiteral("lastSequence")},
       {RepeatCountRole, QByteArrayLiteral("repeatCount")},
       {IsValidationRole, QByteArrayLiteral("isValidation")},
   };
 }
 
-void ConsoleLogModel::setSearchText(const QString &text) {
+void LogModel::setSearchText(const QString &text) {
   if (searchText_ == text) {
     return;
   }
@@ -101,7 +120,7 @@ void ConsoleLogModel::setSearchText(const QString &text) {
   rebuildVisibleRows();
 }
 
-void ConsoleLogModel::setShowErrors(bool show) {
+void LogModel::setShowErrors(bool show) {
   if (showErrors_ == show) {
     return;
   }
@@ -110,7 +129,7 @@ void ConsoleLogModel::setShowErrors(bool show) {
   rebuildVisibleRows();
 }
 
-void ConsoleLogModel::setShowWarnings(bool show) {
+void LogModel::setShowWarnings(bool show) {
   if (showWarnings_ == show) {
     return;
   }
@@ -119,7 +138,7 @@ void ConsoleLogModel::setShowWarnings(bool show) {
   rebuildVisibleRows();
 }
 
-void ConsoleLogModel::setShowLogs(bool show) {
+void LogModel::setShowLogs(bool show) {
   if (showLogs_ == show) {
     return;
   }
@@ -128,13 +147,13 @@ void ConsoleLogModel::setShowLogs(bool show) {
   rebuildVisibleRows();
 }
 
-void ConsoleLogModel::setValidationDiagnostics(
-    const std::vector<ValidationDiagnostic> &diagnostics) {
+void LogModel::setPinnedDiagnostics(
+    const std::vector<PinnedDiagnostic> &diagnostics) {
   std::unordered_map<QString, int> existingIds;
   existingIds.reserve(validationEntries_.size());
   for (const auto &entry : validationEntries_) {
     existingIds.emplace(
-        validationSignature(entry.level, entry.message, entry.sceneId, entry.entityId),
+        validationSignature(entry.level, entry.message, entry.targetId),
         entry.entryId);
   }
 
@@ -143,7 +162,7 @@ void ConsoleLogModel::setValidationDiagnostics(
   std::unordered_map<QString, int> dupCounter;
   for (const auto &diag : diagnostics) {
     const QString normLevel = normalizeLevel(diag.level);
-    const QString sig = validationSignature(normLevel, diag.message, diag.sceneId, diag.entityId);
+    const QString sig = validationSignature(normLevel, diag.message, diag.targetId);
     const int occurrence = dupCounter[sig]++;
     int entryId = 0;
     if (occurrence == 0) {
@@ -160,11 +179,10 @@ void ConsoleLogModel::setValidationDiagnostics(
         .level = normLevel,
         .source = QStringLiteral("validation"),
         .message = diag.message,
-        .sceneId = diag.sceneId,
-        .entityId = diag.entityId,
-        .entityName = diag.entityName,
-        .firstTick = -1,
-        .lastTick = -1,
+        .targetId = diag.targetId,
+        .targetLabel = diag.targetLabel,
+        .firstSequence = -1,
+        .lastSequence = -1,
         .repeatCount = 1,
         .isValidation = true,
     });
@@ -175,7 +193,7 @@ void ConsoleLogModel::setValidationDiagnostics(
   rebuildVisibleRows();
 }
 
-void ConsoleLogModel::clearValidationDiagnostics() {
+void LogModel::clearPinnedDiagnostics() {
   if (validationEntries_.empty()) {
     return;
   }
@@ -184,24 +202,24 @@ void ConsoleLogModel::clearValidationDiagnostics() {
   rebuildVisibleRows();
 }
 
-void ConsoleLogModel::appendEntry(const QString &level, const QString &source,
-                                  const QString &message, const QString &sceneId,
-                                  const QString &entityId, const QString &entityName, qint64 tick) {
+void LogModel::appendEntry(const QString &level, const QString &source,
+                                  const QString &message, const QString &targetId,
+                           const QString &targetLabel, qint64 sequence) {
   const QString normLevel = normalizeLevel(level);
   const QString normSource = normalizeSource(source);
 
-  // Consecutive collapse rule: identical (level, source, message, sceneId, entityId) merges into
+  // Consecutive collapse rule: identical (level, source, message, targetId) merges into
   // the newest stored entry in place.
   if (!storedEntries_.empty()) {
     auto &last = storedEntries_.back();
     if (last.level == normLevel && last.source == normSource && last.message == message &&
-        last.sceneId == sceneId && last.entityId == entityId) {
+        last.targetId == targetId) {
       last.repeatCount += 1;
-      if (tick >= 0) {
-        last.lastTick = tick;
+      if (sequence >= 0) {
+        last.lastSequence = sequence;
       }
-      if (last.entityName.isEmpty() && !entityName.isEmpty()) {
-        last.entityName = entityName;
+      if (last.targetLabel.isEmpty() && !targetLabel.isEmpty()) {
+        last.targetLabel = targetLabel;
       }
       recomputeCounts();
 
@@ -213,13 +231,13 @@ void ConsoleLogModel::appendEntry(const QString &level, const QString &source,
           vis.repeatCount = last.repeatCount;
           changed.push_back(RepeatCountRole);
         }
-        if (vis.lastTick != last.lastTick) {
-          vis.lastTick = last.lastTick;
-          changed.push_back(LastTickRole);
+        if (vis.lastSequence != last.lastSequence) {
+          vis.lastSequence = last.lastSequence;
+          changed.push_back(LastSequenceRole);
         }
-        if (vis.entityName != last.entityName) {
-          vis.entityName = last.entityName;
-          changed.push_back(EntityNameRole);
+        if (vis.targetLabel != last.targetLabel) {
+          vis.targetLabel = last.targetLabel;
+          changed.push_back(TargetLabelRole);
         }
         if (!changed.isEmpty()) {
           const QModelIndex idx = index(static_cast<int>(rows_.size()) - 1, 0);
@@ -239,11 +257,10 @@ void ConsoleLogModel::appendEntry(const QString &level, const QString &source,
       .level = normLevel,
       .source = normSource,
       .message = message,
-      .sceneId = sceneId,
-      .entityId = entityId,
-      .entityName = entityName,
-      .firstTick = tick,
-      .lastTick = tick,
+      .targetId = targetId,
+      .targetLabel = targetLabel,
+      .firstSequence = sequence,
+      .lastSequence = sequence,
       .repeatCount = 1,
       .isValidation = false,
   };
@@ -283,7 +300,7 @@ void ConsoleLogModel::appendEntry(const QString &level, const QString &source,
   }
 }
 
-void ConsoleLogModel::clearStored() {
+void LogModel::clearStored() {
   if (storedEntries_.empty()) {
     return;
   }
@@ -292,7 +309,7 @@ void ConsoleLogModel::clearStored() {
   rebuildVisibleRows();
 }
 
-void ConsoleLogModel::clearAll() {
+void LogModel::clearAll() {
   if (storedEntries_.empty() && validationEntries_.empty()) {
     return;
   }
@@ -302,7 +319,7 @@ void ConsoleLogModel::clearAll() {
   rebuildVisibleRows();
 }
 
-bool ConsoleLogModel::matchesFilter(const Row &row) const {
+bool LogModel::matchesFilter(const Row &row) const {
   if (row.level == QStringLiteral("error") && !showErrors_) {
     return false;
   }
@@ -317,13 +334,12 @@ bool ConsoleLogModel::matchesFilter(const Row &row) const {
     return true;
   }
   return row.message.contains(query, Qt::CaseInsensitive) ||
-         row.entityId.contains(query, Qt::CaseInsensitive) ||
-         row.entityName.contains(query, Qt::CaseInsensitive) ||
-         row.sceneId.contains(query, Qt::CaseInsensitive) ||
+         row.targetLabel.contains(query, Qt::CaseInsensitive) ||
+         row.targetId.contains(query, Qt::CaseInsensitive) ||
          row.source.contains(query, Qt::CaseInsensitive);
 }
 
-void ConsoleLogModel::recomputeCounts() {
+void LogModel::recomputeCounts() {
   int errors = 0;
   int warnings = 0;
   int logs = 0;
@@ -350,7 +366,7 @@ void ConsoleLogModel::recomputeCounts() {
   }
 }
 
-void ConsoleLogModel::rebuildVisibleRows() {
+void LogModel::rebuildVisibleRows() {
   std::vector<Row> next;
   next.reserve(validationEntries_.size() + storedEntries_.size());
   for (const auto &row : validationEntries_) {
@@ -366,7 +382,7 @@ void ConsoleLogModel::rebuildVisibleRows() {
   applyDiff(std::move(next));
 }
 
-void ConsoleLogModel::applyDiff(std::vector<Row> next) {
+void LogModel::applyDiff(std::vector<Row> next) {
   const int oldCount = static_cast<int>(rows_.size());
 
   auto emitIfChanged = [this](int rowIdx, Row &cur, const Row &target) {
@@ -388,25 +404,21 @@ void ConsoleLogModel::applyDiff(std::vector<Row> next) {
       changed.push_back(MessageRole);
       changed.push_back(Qt::DisplayRole);
     }
-    if (cur.sceneId != target.sceneId) {
-      cur.sceneId = target.sceneId;
-      changed.push_back(SceneIdRole);
+    if (cur.targetId != target.targetId) {
+      cur.targetId = target.targetId;
+      changed.push_back(TargetIdRole);
     }
-    if (cur.entityId != target.entityId) {
-      cur.entityId = target.entityId;
-      changed.push_back(EntityIdRole);
+    if (cur.targetLabel != target.targetLabel) {
+      cur.targetLabel = target.targetLabel;
+      changed.push_back(TargetLabelRole);
     }
-    if (cur.entityName != target.entityName) {
-      cur.entityName = target.entityName;
-      changed.push_back(EntityNameRole);
+    if (cur.firstSequence != target.firstSequence) {
+      cur.firstSequence = target.firstSequence;
+      changed.push_back(FirstSequenceRole);
     }
-    if (cur.firstTick != target.firstTick) {
-      cur.firstTick = target.firstTick;
-      changed.push_back(FirstTickRole);
-    }
-    if (cur.lastTick != target.lastTick) {
-      cur.lastTick = target.lastTick;
-      changed.push_back(LastTickRole);
+    if (cur.lastSequence != target.lastSequence) {
+      cur.lastSequence = target.lastSequence;
+      changed.push_back(LastSequenceRole);
     }
     if (cur.repeatCount != target.repeatCount) {
       cur.repeatCount = target.repeatCount;
@@ -488,4 +500,4 @@ void ConsoleLogModel::applyDiff(std::vector<Row> next) {
   }
 }
 
-} // namespace nodetool::game
+} // namespace nodetool::logpanel

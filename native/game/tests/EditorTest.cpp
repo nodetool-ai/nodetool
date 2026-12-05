@@ -1,3 +1,4 @@
+#include "editor/ConsoleTarget.h"
 #include "editor/EditorController.h"
 #include "player/QtPlayerInput.h"
 #include <QDir>
@@ -1734,7 +1735,27 @@ private slots:
     QCOMPARE(assetsModel->rowCount(), 1);
     QCOMPARE(assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::ItemIdRole).toString(),
              QString("hero_tex"));
+    {
+      // NodeTool.Media AssetGrid reads rows through the asset role, get() and indexOf().
+      QCOMPARE(assetsModel->indexOf("hero_tex"), 0);
+      QCOMPARE(assetsModel->indexOf("missing"), -1);
+      QCOMPARE(assetsModel->indexOf(""), -1);
+      const QVariantMap asset =
+          assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::AssetRole).toMap();
+      QCOMPARE(asset.value("id").toString(), QString("hero_tex"));
+      QCOMPARE(asset.value("kind").toString(), QString("image"));
+      QCOMPARE(asset.value("content_type").toString(), QString("game/image"));
+      QCOMPARE(asset.value("thumb_url").toString(),
+               assetsModel->data(assetsModel->index(0, 0), AssetBrowserModel::ThumbnailUrlRole)
+                   .toUrl()
+                   .toString());
+      QCOMPARE(assetsModel->get("hero_tex"), asset);
+      QVERIFY(assetsModel->get("missing").isEmpty());
+      QCOMPARE(assetsModel->roleNames().value(AssetBrowserModel::AssetRole), QByteArray("asset"));
+    }
+    const int revisionBefore = assetsModel->revision();
     assetsModel->setKindFilter("");
+    QVERIFY(assetsModel->revision() > revisionBefore);
 
     assetsModel->setActiveTab("prefabs");
     QCOMPARE(assetsModel->rowCount(), 1);
@@ -1769,20 +1790,20 @@ private slots:
     // Mutating document after provider destruction must not dangle.
     QVERIFY(editor.editDocumentSetting("title", QString("After Thumbnail Provider")));
 
-    // 3. ConsoleLogModel validation diagnostics, consecutive collapse, filtering & clearStored
+    // 3. LogModel validation diagnostics, consecutive collapse, filtering & clearStored
     auto *console = editor.consoleLogModel();
     QCOMPARE(console->errorCount(), 0);
-    console->setValidationDiagnostics(
-        {{QStringLiteral("Missing mesh asset"), QStringLiteral("scene"), QStringLiteral("cube"),
+    console->setPinnedDiagnostics(
+        {{QStringLiteral("Missing mesh asset"), ConsoleTarget::encodeId("scene", "cube"),
           QStringLiteral("Cube"), QStringLiteral("error")}});
     QCOMPARE(console->errorCount(), 1);
-    console->appendEntry("warning", "script", "Low ammo", "scene", "cube", "Cube", 10);
-    console->appendEntry("warning", "script", "Low ammo", "scene", "cube", "Cube", 11);
-    console->appendEntry("log", "runtime", "Spawned", "scene", "cube", "Cube", 12);
+    console->appendEntry("warning", "script", "Low ammo", ConsoleTarget::encodeId("scene", "cube"), "Cube", 10);
+    console->appendEntry("warning", "script", "Low ammo", ConsoleTarget::encodeId("scene", "cube"), "Cube", 11);
+    console->appendEntry("log", "runtime", "Spawned", ConsoleTarget::encodeId("scene", "cube"), "Cube", 12);
     QCOMPARE(console->warningCount(), 2);
     QCOMPARE(console->logCount(), 1);
     QCOMPARE(console->rowCount(), 3); // 1 validation + 1 collapsed warning + 1 log
-    QCOMPARE(console->data(console->index(1, 0), ConsoleLogModel::RepeatCountRole).toInt(), 2);
+    QCOMPARE(console->data(console->index(1, 0), nodetool::logpanel::LogModel::RepeatCountRole).toInt(), 2);
     console->setShowLogs(false);
     QCOMPARE(console->rowCount(), 2);
     console->setSearchText("ammo");
@@ -1793,8 +1814,13 @@ private slots:
     QCOMPARE(console->warningCount(), 0);
     QCOMPARE(console->logCount(), 0);
     QCOMPARE(console->errorCount(), 1); // validation entry remains
-    console->clearValidationDiagnostics();
+    console->clearPinnedDiagnostics();
     QCOMPARE(console->totalCount(), 0);
+    const ConsoleTarget decoded = ConsoleTarget::decode(ConsoleTarget::encodeId("scene", "cube"));
+    QCOMPARE(decoded.sceneId, QStringLiteral("scene"));
+    QCOMPARE(decoded.entityId, QStringLiteral("cube"));
+    QCOMPARE(ConsoleTarget::label("cube", ""), QStringLiteral("cube"));
+    QVERIFY(ConsoleTarget::label("", "Cube").isEmpty());
 
     // 4. ProfilerSampleModel rolling window, capture mode, missing GPU timestamp, exportJson
     auto *profiler = editor.profilerSampleModel();

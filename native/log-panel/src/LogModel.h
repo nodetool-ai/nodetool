@@ -1,14 +1,24 @@
 #pragma once
 #include <QAbstractListModel>
 #include <QString>
+#include <QStringList>
+#include <QtQml/qqmlregistration.h>
 #include <deque>
 #include <vector>
 
-namespace nodetool::game {
+namespace nodetool::logpanel {
 
+// Grouped log entries with level filters, search, and pinned validation diagnostics.
+// An entry may name a target with an opaque targetId (the host decodes it) and a
+// display targetLabel. The sequence is a host-defined ordinal, such as a tick.
 // Thread affinity: Qt GUI thread only.
-class ConsoleLogModel final : public QAbstractListModel {
+class LogModel : public QAbstractListModel {
   Q_OBJECT
+  QML_ELEMENT
+  Q_PROPERTY(QStringList knownSources READ knownSources WRITE setKnownSources NOTIFY
+                 knownSourcesChanged)
+  Q_PROPERTY(QString fallbackSource READ fallbackSource WRITE setFallbackSource NOTIFY
+                 fallbackSourceChanged)
   Q_PROPERTY(QString searchText READ searchText WRITE setSearchText NOTIFY searchTextChanged)
   Q_PROPERTY(bool showErrors READ showErrors WRITE setShowErrors NOTIFY showErrorsChanged)
   Q_PROPERTY(bool showWarnings READ showWarnings WRITE setShowWarnings NOTIFY showWarningsChanged)
@@ -22,11 +32,10 @@ class ConsoleLogModel final : public QAbstractListModel {
 public:
   static constexpr std::size_t kMaxStoredGroups = 500;
 
-  struct ValidationDiagnostic {
+  struct PinnedDiagnostic {
     QString message;
-    QString sceneId;
-    QString entityId;
-    QString entityName;
+    QString targetId;
+    QString targetLabel;
     QString level = QStringLiteral("error");
   };
 
@@ -35,21 +44,28 @@ public:
     LevelRole,
     SourceRole,
     MessageRole,
-    SceneIdRole,
-    EntityIdRole,
-    EntityNameRole,
-    FirstTickRole,
-    LastTickRole,
+    TargetIdRole,
+    TargetLabelRole,
+    FirstSequenceRole,
+    LastSequenceRole,
     RepeatCountRole,
     IsValidationRole,
   };
   Q_ENUM(Roles)
 
-  explicit ConsoleLogModel(QObject *parent = nullptr);
+  explicit LogModel(QObject *parent = nullptr);
 
   int rowCount(const QModelIndex &parent = QModelIndex()) const override;
   QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
   QHash<int, QByteArray> roleNames() const override;
+
+  // Sources kept as given (lowercased). Any other source maps to fallbackSource.
+  // An empty list keeps every non-empty source.
+  QStringList knownSources() const { return knownSources_; }
+  void setKnownSources(const QStringList &sources);
+
+  QString fallbackSource() const { return fallbackSource_; }
+  void setFallbackSource(const QString &source);
 
   QString searchText() const { return searchText_; }
   void setSearchText(const QString &text);
@@ -69,16 +85,18 @@ public:
   int totalCount() const noexcept { return errorCount_ + warningCount_ + logCount_; }
   Q_INVOKABLE int count() const noexcept { return static_cast<int>(rows_.size()); }
 
-  void setValidationDiagnostics(const std::vector<ValidationDiagnostic> &diagnostics);
-  void clearValidationDiagnostics();
+  void setPinnedDiagnostics(const std::vector<PinnedDiagnostic> &diagnostics);
+  void clearPinnedDiagnostics();
 
   Q_INVOKABLE void appendEntry(const QString &level, const QString &source, const QString &message,
-                               const QString &sceneId = {}, const QString &entityId = {},
-                               const QString &entityName = {}, qint64 tick = -1);
+                               const QString &targetId = {}, const QString &targetLabel = {},
+                               qint64 sequence = -1);
   Q_INVOKABLE void clearStored();
   Q_INVOKABLE void clearAll();
 
 signals:
+  void knownSourcesChanged();
+  void fallbackSourceChanged();
   void searchTextChanged();
   void showErrorsChanged();
   void showWarningsChanged();
@@ -93,20 +111,22 @@ private:
     QString level;
     QString source;
     QString message;
-    QString sceneId;
-    QString entityId;
-    QString entityName;
-    qint64 firstTick = -1;
-    qint64 lastTick = -1;
+    QString targetId;
+    QString targetLabel;
+    qint64 firstSequence = -1;
+    qint64 lastSequence = -1;
     int repeatCount = 1;
     bool isValidation = false;
   };
 
+  QString normalizeSource(const QString &source) const;
   bool matchesFilter(const Row &row) const;
   void recomputeCounts();
   void rebuildVisibleRows();
   void applyDiff(std::vector<Row> next);
 
+  QStringList knownSources_;
+  QString fallbackSource_ = QStringLiteral("log");
   QString searchText_;
   bool showErrors_ = true;
   bool showWarnings_ = true;
@@ -121,4 +141,4 @@ private:
   std::vector<Row> rows_;
 };
 
-} // namespace nodetool::game
+} // namespace nodetool::logpanel

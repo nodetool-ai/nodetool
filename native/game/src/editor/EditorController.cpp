@@ -1,4 +1,5 @@
 #include "EditorController.h"
+#include "ConsoleTarget.h"
 #include "NativeGameComponents.h"
 #include "NativeGameJsonCodec.h"
 #include "NativeGameReflection.h"
@@ -32,6 +33,15 @@
 #include <vector>
 
 namespace nodetool::game {
+
+namespace {
+void appendConsoleEntry(logpanel::LogModel &model, const QString &level, const QString &source,
+                        const QString &message, const QString &sceneId, const QString &entityId,
+                        const QString &entityName, qint64 tick) {
+  model.appendEntry(level, source, message, ConsoleTarget::encodeId(sceneId, entityId),
+                    ConsoleTarget::label(entityId, entityName), tick);
+}
+} // namespace
 namespace {
 using AuthoredEntity = std::variant<schema::NativeGameEntity, schema::NativeGame2dEntity>;
 
@@ -913,6 +923,10 @@ std::string makeUniqueBehaviorId(const std::string &scriptId,
 EditorController::EditorController(QObject *parent) : QObject(parent) {
   registerGameCommands(commandRegistry_);
   setGameCommandContexts(commandRegistry_, false, false);
+  consoleLogModel_.setKnownSources({QStringLiteral("validation"), QStringLiteral("runtime"),
+                                    QStringLiteral("script"), QStringLiteral("diagnostic"),
+                                    QStringLiteral("editor"), QStringLiteral("build")});
+  consoleLogModel_.setFallbackSource(QStringLiteral("editor"));
   assetTimer_.setInterval(20);
   connect(&assetTimer_, &QTimer::timeout, this, [this] {
     if (!assetLoad_.valid() ||
@@ -1119,7 +1133,7 @@ void EditorController::halt() {
     diagnostic_ = QString::fromStdString(playbackError_);
     if (lastLoggedPlaybackError_ != diagnostic_) {
       lastLoggedPlaybackError_ = diagnostic_;
-      consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"), diagnostic_,
+      appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"), diagnostic_,
                                    activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
     }
   }
@@ -1174,7 +1188,7 @@ void EditorController::resume() {
               self->diagnostic_ = error;
               if (self->lastLoggedPlaybackError_ != error) {
                 self->lastLoggedPlaybackError_ = error;
-                self->consoleLogModel_.appendEntry(
+                appendConsoleEntry(self->consoleLogModel_, 
                     QStringLiteral("error"), QStringLiteral("runtime"), error, self->activeSceneId_,
                     {}, {}, static_cast<qint64>(self->currentTick()));
               }
@@ -1387,22 +1401,22 @@ std::unique_ptr<GameAssetThumbnailProvider> EditorController::createThumbnailPro
 
 void EditorController::syncValidationDiagnostics() {
   if (!document_) {
-    consoleLogModel_.clearValidationDiagnostics();
+    consoleLogModel_.clearPinnedDiagnostics();
     return;
   }
   try {
     (void)validateDocumentTyped(document_->typed());
-    consoleLogModel_.clearValidationDiagnostics();
+    consoleLogModel_.clearPinnedDiagnostics();
   } catch (const Error &err) {
-    ConsoleLogModel::ValidationDiagnostic diag;
+    logpanel::LogModel::PinnedDiagnostic diag;
     diag.message = QString::fromUtf8(err.what());
     diag.level = QStringLiteral("error");
-    consoleLogModel_.setValidationDiagnostics({std::move(diag)});
+    consoleLogModel_.setPinnedDiagnostics({std::move(diag)});
   } catch (const std::exception &err) {
-    ConsoleLogModel::ValidationDiagnostic diag;
+    logpanel::LogModel::PinnedDiagnostic diag;
     diag.message = QString::fromUtf8(err.what());
     diag.level = QStringLiteral("error");
-    consoleLogModel_.setValidationDiagnostics({std::move(diag)});
+    consoleLogModel_.setPinnedDiagnostics({std::move(diag)});
   }
 }
 
@@ -1552,7 +1566,7 @@ void EditorController::drainRuntimeLogsToConsole() {
         // Runtime-spawned entities may not exist in the authored document.
       }
     }
-    consoleLogModel_.appendEntry(entry.level, entry.source, entry.message, entry.sceneId,
+    appendConsoleEntry(consoleLogModel_, entry.level, entry.source, entry.message, entry.sceneId,
                                  entry.entityId, entry.entityName, entry.tick);
   }
 }
@@ -4019,7 +4033,7 @@ bool EditorController::step() {
     return true;
   } catch (const std::exception &e) {
     timer_.stop();
-    consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"),
+    appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"),
                                  QString::fromUtf8(e.what()), activeSceneId_, {}, {},
                                  static_cast<qint64>(currentTick()));
     return fail(e);
@@ -4676,7 +4690,7 @@ bool EditorController::launchExternalPlayer() {
                         : QStringLiteral("External player exited (%1): %2")
                               .arg(exitCode)
                               .arg(errOutput.left(240));
-                consoleLogModel_.appendEntry(QStringLiteral("warning"), QStringLiteral("runtime"),
+                appendConsoleEntry(consoleLogModel_, QStringLiteral("warning"), QStringLiteral("runtime"),
                                              msg, activeSceneId_, {}, {},
                                              static_cast<qint64>(currentTick()));
               }
@@ -4688,7 +4702,7 @@ bool EditorController::launchExternalPlayer() {
                 const QString msg =
                     QStringLiteral("External player failed: %1").arg(process->errorString());
                 diagnostic_ = msg;
-                consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"),
+                appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"),
                                              msg, activeSceneId_, {}, {},
                                              static_cast<qint64>(currentTick()));
                 emit diagnosticChanged();
@@ -4707,13 +4721,13 @@ bool EditorController::launchExternalPlayer() {
       cleanupRun();
       throw Error("runtime", ("Failed to launch external player: " + err.toStdString()));
     }
-    consoleLogModel_.appendEntry(
+    appendConsoleEntry(consoleLogModel_, 
         QStringLiteral("info"), QStringLiteral("runtime"),
         QStringLiteral("Launched external player (%1)").arg(QFileInfo(executable).fileName()),
         activeSceneId_, {}, {}, static_cast<qint64>(currentTick()));
     return true;
   } catch (const std::exception &e) {
-    consoleLogModel_.appendEntry(QStringLiteral("error"), QStringLiteral("runtime"),
+    appendConsoleEntry(consoleLogModel_, QStringLiteral("error"), QStringLiteral("runtime"),
                                  QString::fromUtf8(e.what()), activeSceneId_, {}, {},
                                  static_cast<qint64>(currentTick()));
     return fail(e);
@@ -5932,6 +5946,13 @@ bool EditorController::moveBehaviorScript(const QString &entityId, int fromIndex
   }
 }
 
+void EditorController::jumpToConsoleTarget(const QString &targetId) {
+  const ConsoleTarget target = ConsoleTarget::decode(targetId);
+  if (!target.entityId.isEmpty()) {
+    jumpToEntity(target.sceneId, target.entityId);
+  }
+}
+
 void EditorController::jumpToEntity(const QString &sceneId, const QString &entityId) {
   if (!sceneId.isEmpty() && sceneId != activeSceneId_) {
     selectScene(sceneId);
@@ -6561,7 +6582,7 @@ bool EditorController::runScriptDiagnostic(int seconds) {
                     .arg(static_cast<qulonglong>(completedTicks))
                     .arg(static_cast<qulonglong>(totalTicks))
                     .arg(elapsedMs, 0, 'f', 1);
-            self->consoleLogModel_.appendEntry(
+            appendConsoleEntry(self->consoleLogModel_, 
                 QStringLiteral("warning"), QStringLiteral("diagnostic"),
                 self->scriptDiagnosticSummary_, {}, {}, {}, static_cast<qint64>(completedTicks));
           } else if (!errorMsg.isEmpty()) {
@@ -6572,7 +6593,7 @@ bool EditorController::runScriptDiagnostic(int seconds) {
                     .arg(static_cast<qulonglong>(totalTicks))
                     .arg(elapsedMs, 0, 'f', 1)
                     .arg(errorMsg);
-            self->consoleLogModel_.appendEntry(
+            appendConsoleEntry(self->consoleLogModel_, 
                 QStringLiteral("error"), QStringLiteral("diagnostic"),
                 self->scriptDiagnosticSummary_, {}, {}, {}, static_cast<qint64>(completedTicks));
           } else {
@@ -6581,7 +6602,7 @@ bool EditorController::runScriptDiagnostic(int seconds) {
                     .arg(static_cast<qulonglong>(completedTicks))
                     .arg(boundedSeconds)
                     .arg(elapsedMs, 0, 'f', 1);
-            self->consoleLogModel_.appendEntry(QStringLiteral("log"), QStringLiteral("diagnostic"),
+            appendConsoleEntry(self->consoleLogModel_, QStringLiteral("log"), QStringLiteral("diagnostic"),
                                                self->scriptDiagnosticSummary_, {}, {}, {},
                                                static_cast<qint64>(completedTicks));
           }

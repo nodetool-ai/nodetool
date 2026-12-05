@@ -15,6 +15,12 @@ if(NOT TARGET nodetool_dock)
                    EXCLUDE_FROM_ALL)
 endif()
 
+if(NOT TARGET nodetool_log_panel)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../log-panel"
+                   "${CMAKE_CURRENT_BINARY_DIR}/log-panel"
+                   EXCLUDE_FROM_ALL)
+endif()
+
 if(NOT TARGET nodetool_commands)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../commands"
                    "${CMAKE_CURRENT_BINARY_DIR}/commands"
@@ -60,8 +66,7 @@ add_library(game_editor_model
   src/editor/AnimationGraphModel.h
   src/editor/AssetBrowserModel.cpp
   src/editor/AssetBrowserModel.h
-  src/editor/ConsoleLogModel.cpp
-  src/editor/ConsoleLogModel.h
+  src/editor/ConsoleTarget.h
   src/editor/EditorController.cpp
   src/editor/EditorController.h
   src/editor/EntityTreeModel.cpp
@@ -83,7 +88,7 @@ add_library(game_editor_model
   src/editor/ScriptListModel.cpp
   src/editor/ScriptListModel.h)
 target_include_directories(game_editor_model PUBLIC src)
-target_link_libraries(game_editor_model PUBLIC game_core game_render nodetool_commands Qt6::Network)
+target_link_libraries(game_editor_model PUBLIC game_core game_render nodetool_log_panel nodetool_commands Qt6::Network)
 if(GAME_EDITOR_HAS_MEDIA_PLAYER)
   target_compile_definitions(game_editor_model PUBLIC GAME_EDITOR_HAS_MEDIA_PLAYER=1)
 endif()
@@ -142,6 +147,7 @@ target_link_libraries(game_editor_qml PUBLIC
   nodetool_dock
   nodetool_code_editor
   nodetool_commandsplugin
+  nodetool_log_panelplugin
   Qt6::QuickControls2
   Qt6::QuickShapes)
 if(GAME_EDITOR_HAS_MEDIA_PLAYER)
