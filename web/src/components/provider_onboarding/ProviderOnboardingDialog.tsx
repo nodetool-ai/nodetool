@@ -20,7 +20,8 @@ import {
   directoryProviders,
   isChineseLanguage,
   mainlandChinaProviders,
-  providersForCapability
+  providersForCapability,
+  signInForCapability
 } from "./providerOnboardingCatalog";
 
 const ProviderOnboardingDialog: React.FC = () => {
@@ -60,16 +61,10 @@ const ProviderOnboardingDialog: React.FC = () => {
           ),
     [forStep, capability, chinaProviders]
   );
-  const groups = [
-    { title: t("batch2_7.providerOnboarding.signInGroup"), providers: providers.filter((p) => p.oauth) },
-    {
-      title: t("batch2_7.providerOnboarding.apiKeyGroup"),
-      providers: [...chinaProviders, ...providers.filter((p) => !p.oauth)]
-    }
-  ];
-  if (chinaFirst) {
-    groups.reverse();
-  }
+  // One row per provider: a subscription sign-in sits on its provider's row,
+  // so the key rows stay above the fold (review F4). In Chinese the mainland
+  // providers lead.
+  const listed = [...chinaProviders, ...providers];
   const showLocal = (isElectron || isLocalhost) &&
     (!capability || capability === "generate_message" || capability === "generate_embedding");
   const authFailureReason = !authFailure
@@ -104,29 +99,29 @@ const ProviderOnboardingDialog: React.FC = () => {
         <FlexColumn gap={SPACING.md}>
           <Text sx={{ maxWidth: "60ch" }}>
             {reason ?? authFailureReason ?? (forStep
-              ? t("batch2_7.providerOnboarding.stepPrompt")
+              ? configuredKeys.size > 0
+                ? t("batch2_7.providerOnboarding.stepPrompt")
+                : t("batch2_7.providerOnboarding.stepPromptNone")
               : capability
                 ? t("batch2_7.providerOnboarding.capabilityPrompt", { capability: t(`batch2_7.providerOnboarding.capabilities.${capability}`) })
                 : t("batch2_7.providerOnboarding.chooseProvider"))}
           </Text>
           <Caption size="small">{t("batch2_7.providerOnboarding.billing")}</Caption>
         </FlexColumn>
-        {groups.filter((group) => group.providers.length > 0).map((group) => (
-          <FlexColumn key={group.title} gap={SPACING.md}>
-            <Text component="h3" size="small">{group.title}</Text>
-            <FlexColumn sx={{ border: `1px solid ${theme.vars.palette.divider}`, borderRadius: BORDER_RADIUS.lg, overflow: "hidden" }}>
-              {group.providers.map((provider) => (
-                <ProviderOnboardingCard
-                  key={provider.id}
-                  provider={provider}
-                  configured={configuredKeys.has(provider.secretKey)}
-                  defaultExpanded={highlightSecretKey === provider.secretKey}
-                  onOpenSettings={handleOpenSettings}
-                />
-              ))}
-            </FlexColumn>
+        {listed.length > 0 && (
+          <FlexColumn sx={{ border: `1px solid ${theme.vars.palette.divider}`, borderRadius: BORDER_RADIUS.lg, overflow: "hidden" }}>
+            {listed.map((provider) => (
+              <ProviderOnboardingCard
+                key={provider.id}
+                provider={provider}
+                configured={configuredKeys.has(provider.secretKey)}
+                defaultExpanded={highlightSecretKey === provider.secretKey}
+                onOpenSettings={handleOpenSettings}
+                signIn={signInForCapability(provider, capability, stepCapabilities)}
+              />
+            ))}
           </FlexColumn>
-        ))}
+        )}
         <ProviderDirectory
           providers={moreProviders}
           configuredKeys={configuredKeys}

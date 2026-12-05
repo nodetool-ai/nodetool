@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Not every provider here offers {{capability}}. Check its docs before you add a key.",
       "setUpInSettings": "Set up in Settings",
       "credentialsRejected": "The run stopped because {{provider}} rejected the credentials. Reconnect it to continue.",
-      "credentialsRejectedUnknown": "The run stopped because the provider rejected the credentials. Reconnect it to continue."
+      "credentialsRejectedUnknown": "The run stopped because the provider rejected the credentials. Reconnect it to continue.",
+      "stepPromptNone": "Connect one of these providers to run this step."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways and hubs",
         "webSearch": "Web search",
         "computeAndLocal": "Compute and local",
-        "servicesAndAdvanced": "Services and advanced"
+        "servicesAndAdvanced": "Services and advanced",
+        "onThisComputer": "On this computer"
       },
       "seeModelsByProvider": "Browse available models by provider",
       "signInWith": "Sign in with {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Update",
       "updateSecretError": "Could not update API key: {{error}}",
       "updated": "Updated {{date}}",
-      "viewOffers": "View offers"
+      "viewOffers": "View offers",
+      "makes": "Makes {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "pictures",
+        "video": "video",
+        "voice": "voice",
+        "music": "music",
+        "3d": "3D",
+        "embeddings": "embeddings"
+      },
+      "localModels": {
+        "title": "Local models",
+        "description": "Download and manage models that run on this computer.",
+        "open": "Open local models"
+      }
     },
     "customProviders": {
       "addEndpoint": "Add endpoint",
@@ -4679,7 +4696,9 @@
           "transcription": "transcription",
           "music": "music",
           "embedding": "embedding"
-        }
+        },
+        "runsWith": "Runs with your {{provider}} account",
+        "oneModelFrom": "Needs {{article}} {{kind}} model from {{providers}}"
       },
       "tabs": {
         "apps": "Apps",
@@ -9557,7 +9576,9 @@
         "appearance": "Appearance",
         "execution": "Execution",
         "canvasNavigation": "Canvas & navigation",
-        "autosave": "Autosave & version history"
+        "autosave": "Autosave & version history",
+        "notifications": "Notifications",
+        "advanced": "Advanced"
       },
       "options": {
         "stable": "Stable",
@@ -13266,7 +13287,7 @@
     "noModelsYetDescription": "Download a local model or add an API key for a cloud provider.",
     "openSettings": "Open settings",
     "noModelsAvailable": "No models available",
-    "noModelsAvailableDescription": "Enable a provider in the sidebar or add an API key in settings.",
+    "noModelsAvailableDescription": "Connect a provider to see its models here.",
     "models": "Models",
     "disabledRightClickToEnable": "Disabled. Right-click to enable it",
     "addApiKeyRightClickForOptions": "Add an API key to use these models. Right-click for options",

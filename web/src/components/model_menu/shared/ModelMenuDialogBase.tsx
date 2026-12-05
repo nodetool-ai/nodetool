@@ -22,10 +22,7 @@ import {
   SPACING
 } from "../../ui_primitives";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
-import {
-  getProviderDisplayName,
-  isLocalProvider
-} from "../../../utils/providerDisplay";
+import { getProviderDisplayName } from "../../../utils/providerDisplay";
 import { capabilityForModelType, useModelProviderSetup } from "../../../hooks/useModelProviderSetup";
 import type { OnboardingCapability } from "../../../stores/ProviderOnboardingStore";
 import AddIcon from "@mui/icons-material/AddOutlined";
@@ -247,22 +244,25 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
 
   const listedProviders = modelData.providers ?? providersFromModels;
   const providers = useMemo(() => {
-    // A local provider with no models and nothing to install offers nothing
-    // to pick, such as a llama-server or Ollama that is not set up or not
-    // running. A cloud provider stays, because its empty state asks for a key.
-    // While models load, every provider stays, so the list does not jump.
+    // A provider with no models and nothing to install offers nothing to
+    // pick: a cloud provider without a key, or a llama-server or Ollama that
+    // is not running. The picker lists only the ones that can run now, and
+    // Settings > Models & providers connects the rest (review F2: 63
+    // providers listed for 2 models). The selected provider stays, so an
+    // open filter does not vanish under the cursor. While models load,
+    // every provider stays, so the list does not jump.
     const shown = listedProviders.filter(
       (provider) =>
         modelData.isLoading ||
-        !isLocalProvider(provider) ||
         providersWithModels.has(provider) ||
-        pendingInstalls.has(provider)
+        pendingInstalls.has(provider) ||
+        provider === selectedProvider
     );
     const missing = [...pendingInstalls.keys()].filter(
       (provider) => !shown.includes(provider)
     );
     return missing.length > 0 ? [...shown, ...missing] : shown;
-  }, [listedProviders, providersWithModels, pendingInstalls, modelData.isLoading]);
+  }, [listedProviders, providersWithModels, pendingInstalls, modelData.isLoading, selectedProvider]);
 
   const providerSetKey = useMemo(
     () => [...providersWithModels].sort().join("|"),

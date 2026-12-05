@@ -1823,7 +1823,8 @@
       "directoryCapabilityNote": "No todos los proveedores aquí ofrecen {{capability}}. Consulte sus documentos antes de agregar una clave.",
       "setUpInSettings": "Configurar en Configuración",
       "credentialsRejected": "La ejecución se detuvo porque {{provider}} rechazó las credenciales. Vuelve a conectarlo para continuar.",
-      "credentialsRejectedUnknown": "La ejecución se detuvo porque el proveedor rechazó las credenciales. Vuelve a conectarlo para continuar."
+      "credentialsRejectedUnknown": "La ejecución se detuvo porque el proveedor rechazó las credenciales. Vuelve a conectarlo para continuar.",
+      "stepPromptNone": "Conecta uno de estos proveedores para ejecutar este paso."
     }
   },
   "batch2_8": {},
@@ -2605,7 +2606,8 @@
         "gatewaysAndHubs": "Puertas de enlace y centros",
         "webSearch": "búsqueda web",
         "computeAndLocal": "Computación y local",
-        "servicesAndAdvanced": "Servicios y avanzados"
+        "servicesAndAdvanced": "Servicios y avanzados",
+        "onThisComputer": "En este ordenador"
       },
       "seeModelsByProvider": "Explorar modelos disponibles por proveedor",
       "signInWith": "Iniciar sesión con {{provider}}",
@@ -2618,7 +2620,22 @@
       "update": "Actualizar",
       "updateSecretError": "No se pudo actualizar la clave API: {{error}}",
       "updated": "Actualizado {{date}}",
-      "viewOffers": "Ver ofertas"
+      "viewOffers": "Ver ofertas",
+      "makes": "Crea {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "imágenes",
+        "video": "vídeo",
+        "voice": "voz",
+        "music": "música",
+        "3d": "3D",
+        "embeddings": "embeddings"
+      },
+      "localModels": {
+        "title": "Modelos locales",
+        "description": "Descarga y gestiona modelos que se ejecutan en este ordenador.",
+        "open": "Abrir modelos locales"
+      }
     },
     "customProviders": {
       "addEndpoint": "Agregar punto final",
@@ -4744,7 +4761,9 @@
           "transcription": "transcripción",
           "music": "musica",
           "embedding": "incrustar"
-        }
+        },
+        "runsWith": "Funciona con tu cuenta de {{provider}}",
+        "oneModelFrom": "Necesita un modelo de {{kind}} {{article}}de {{providers}}"
       },
       "tabs": {
         "apps": "Aplicaciones",
@@ -9700,7 +9719,9 @@
         "appearance": "Apariencia",
         "execution": "Ejecución",
         "canvasNavigation": "Lienzo y navegación",
-        "autosave": "Autoguardado e historial de versiones"
+        "autosave": "Autoguardado e historial de versiones",
+        "notifications": "Notificaciones",
+        "advanced": "Avanzado"
       },
       "options": {
         "stable": "Estable",
@@ -13465,7 +13486,7 @@
     "noModelsYetDescription": "Descargue un modelo local o agregue una clave API para un proveedor de nube.",
     "openSettings": "Abrir configuración",
     "noModelsAvailable": "No hay modelos disponibles",
-    "noModelsAvailableDescription": "Habilite un proveedor en la barra lateral o agregue una clave API en la configuración.",
+    "noModelsAvailableDescription": "Conecta un proveedor para ver sus modelos aquí.",
     "models": "Modelos",
     "disabledRightClickToEnable": "Discapacitado. Haga clic derecho para habilitarlo",
     "addApiKeyRightClickForOptions": "Agregue una clave API para usar estos modelos. Haga clic derecho para ver opciones",

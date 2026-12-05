@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "ここのすべてのプロバイダーが {{capability}} を提供しているわけではありません。キーを追加する前にドキュメントを確認してください。",
       "setUpInSettings": "設定で設定する",
       "credentialsRejected": "{{provider}} が認証情報を拒否したため、実行が停止しました。続けるには再接続してください。",
-      "credentialsRejectedUnknown": "プロバイダーが認証情報を拒否したため、実行が停止しました。続けるには再接続してください。"
+      "credentialsRejectedUnknown": "プロバイダーが認証情報を拒否したため、実行が停止しました。続けるには再接続してください。",
+      "stepPromptNone": "この手順を実行するには、次のいずれかのプロバイダーを接続してください。"
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "ゲートウェイとハブ",
         "webSearch": "ウェブ検索",
         "computeAndLocal": "コンピューティングとローカル",
-        "servicesAndAdvanced": "サービスと高度な"
+        "servicesAndAdvanced": "サービスと高度な",
+        "onThisComputer": "このコンピューター"
       },
       "seeModelsByProvider": "プロバイダーごとに利用可能なモデルを参照する",
       "signInWith": "{{provider}} でサインインします",
@@ -2596,7 +2598,22 @@
       "update": "アップデート",
       "updateSecretError": "API キーを更新できませんでした: {{error}}",
       "updated": "{{date}} を更新しました",
-      "viewOffers": "オファーを見る"
+      "viewOffers": "オファーを見る",
+      "makes": "作成: {{list}}",
+      "makesKinds": {
+        "chat": "チャット",
+        "pictures": "画像",
+        "video": "動画",
+        "voice": "音声",
+        "music": "音楽",
+        "3d": "3D",
+        "embeddings": "埋め込み"
+      },
+      "localModels": {
+        "title": "ローカルモデル",
+        "description": "このコンピューターで動くモデルをダウンロードして管理します。",
+        "open": "ローカルモデルを開く"
+      }
     },
     "customProviders": {
       "addEndpoint": "エンドポイントの追加",
@@ -4679,7 +4696,9 @@
           "transcription": "転写",
           "music": "音楽",
           "embedding": "埋め込み"
-        }
+        },
+        "runsWith": "{{provider}} アカウントで実行できます",
+        "oneModelFrom": "{{providers}} の{{article}}{{kind}}モデルが必要です"
       },
       "tabs": {
         "apps": "アプリ",
@@ -9557,7 +9576,9 @@
         "appearance": "外観",
         "execution": "実行",
         "canvasNavigation": "キャンバスとナビゲーション",
-        "autosave": "自動保存とバージョン履歴"
+        "autosave": "自動保存とバージョン履歴",
+        "notifications": "通知",
+        "advanced": "詳細設定"
       },
       "options": {
         "stable": "安定した",
@@ -13266,7 +13287,7 @@
     "noModelsYetDescription": "ローカル モデルをダウンロードするか、クラウド プロバイダーの API キーを追加します。",
     "openSettings": "設定を開く",
     "noModelsAvailable": "利用可能なモデルはありません",
-    "noModelsAvailableDescription": "サイドバーでプロバイダーを有効にするか、設定で API キーを追加します。",
+    "noModelsAvailableDescription": "プロバイダーを接続すると、ここにモデルが表示されます。",
     "models": "モデル",
     "disabledRightClickToEnable": "無効。右クリックで有効にします",
     "addApiKeyRightClickForOptions": "これらのモデルを使用するには、API キーを追加します。右クリックしてオプションを表示します",

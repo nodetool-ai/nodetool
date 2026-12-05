@@ -147,6 +147,7 @@ describe("local providers without models", () => {
     const sidebar = within(screen.getByRole("navigation", { name: "Model sources" }));
     expect(sidebar.getByText("llama.cpp")).toBeInTheDocument();
     expect(sidebar.queryByText("llama-server")).toBeNull();
-    expect(sidebar.getByText("OpenAI")).toBeInTheDocument();
+    // A cloud provider with no models is hidden too (review F2).
+    expect(sidebar.queryByText("OpenAI")).toBeNull();
   });
 });

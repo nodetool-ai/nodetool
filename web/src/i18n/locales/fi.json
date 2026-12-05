@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Kaikki tämän luettelon palveluntarjoajat eivät tarjoa ominaisuutta {{capability}}. Tarkista sen dokumentaatio ennen kuin lisäät avaimen.",
       "setUpInSettings": "Määritä Asetuksissa",
       "credentialsRejected": "Ajo pysähtyi, koska {{provider}} hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi.",
-      "credentialsRejectedUnknown": "Ajo pysähtyi, koska palveluntarjoaja hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi."
+      "credentialsRejectedUnknown": "Ajo pysähtyi, koska palveluntarjoaja hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi.",
+      "stepPromptNone": "Yhdistä jokin näistä palveluntarjoajista suorittaaksesi tämän vaiheen."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Yhdyskäytävät ja keskittimet",
         "webSearch": "Verkkohaku",
         "computeAndLocal": "Laskenta ja paikalliset",
-        "servicesAndAdvanced": "Palvelut ja lisäasetukset"
+        "servicesAndAdvanced": "Palvelut ja lisäasetukset",
+        "onThisComputer": "Tällä tietokoneella"
       },
       "seeModelsByProvider": "Selaa saatavilla olevia malleja palveluntarjoajittain",
       "signInWith": "Kirjaudu palvelulla {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Päivitä",
       "updateSecretError": "API-avaimen päivitys epäonnistui: {{error}}",
       "updated": "Päivitetty {{date}}",
-      "viewOffers": "Näytä tarjoukset"
+      "viewOffers": "Näytä tarjoukset",
+      "makes": "Tekee: {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "kuvat",
+        "video": "video",
+        "voice": "puhe",
+        "music": "musiikki",
+        "3d": "3D",
+        "embeddings": "upotukset"
+      },
+      "localModels": {
+        "title": "Paikalliset mallit",
+        "description": "Lataa ja hallitse malleja, jotka toimivat tällä tietokoneella.",
+        "open": "Avaa paikalliset mallit"
+      }
     },
     "customProviders": {
       "addEndpoint": "Lisää päätepiste",
@@ -4679,7 +4696,9 @@
           "transcription": "litterointi",
           "music": "musiikki",
           "embedding": "upotus"
-        }
+        },
+        "runsWith": "Toimii {{provider}}-tililläsi",
+        "oneModelFrom": "Tarvitsee {{article}}{{kind}}mallin palvelusta {{providers}}"
       },
       "tabs": {
         "apps": "Sovellukset",
@@ -9557,7 +9576,9 @@
         "appearance": "Ulkoasu",
         "execution": "Suoritus",
         "canvasNavigation": "Kangas ja navigointi",
-        "autosave": "Automaattitallennus ja versiohistoria"
+        "autosave": "Automaattitallennus ja versiohistoria",
+        "notifications": "Ilmoitukset",
+        "advanced": "Lisäasetukset"
       },
       "options": {
         "stable": "Vakaa",
@@ -13266,7 +13287,7 @@
     "noModelsYetDescription": "Lataa paikallinen malli tai lisää pilvipalveluntarjoajan API-avain.",
     "openSettings": "Avaa asetukset",
     "noModelsAvailable": "Malleja ei ole saatavilla",
-    "noModelsAvailableDescription": "Ota palveluntarjoaja käyttöön sivupalkissa tai lisää API-avain asetuksissa.",
+    "noModelsAvailableDescription": "Yhdistä palveluntarjoaja nähdäksesi sen mallit täällä.",
     "models": "Mallit",
     "disabledRightClickToEnable": "Poistettu käytöstä. Ota käyttöön napsauttamalla hiiren oikealla",
     "addApiKeyRightClickForOptions": "Lisää API-avain, jotta voit käyttää näitä malleja. Lisää vaihtoehtoja hiiren oikealla",

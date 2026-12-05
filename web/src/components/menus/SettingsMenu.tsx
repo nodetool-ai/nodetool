@@ -22,7 +22,8 @@ import {
   Box,
   TabGroup,
   SPACING,
-  DocsHelpLink
+  DocsHelpLink,
+  CollapsibleSection
 } from "../ui_primitives";
 import type { DocsTopic } from "../../config/docsLinks";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
@@ -34,17 +35,12 @@ import FoldersSettings from "./FoldersSettingsMenu";
 import AboutMenu from "./AboutMenu";
 import PrivacyMenu from "./PrivacyMenu";
 import MarketingEmailSettings from "../settings/MarketingEmailSettings";
-import {
-  APIKeysTabContent,
-  APIKeysRightSidebar,
-  SecurityNotice
-} from "./APIKeysTab";
+import { APIKeysTabContent, SecurityNotice } from "./APIKeysTab";
 import {
   getDisplayedSettingGroups
 } from "./RemoteSettingsMenu";
 import ServerNumberSetting from "./ServerNumberSetting";
 import { getAboutSidebarSections } from "./aboutSidebarUtils";
-import DefaultModelsMenu from "./DefaultModelsMenu";
 import MCPSettingsMenu from "./MCPSettingsMenu";
 import BrowserExtensionSettingsMenu from "./BrowserExtensionSettingsMenu";
 import VaultsSettings from "./VaultsSettings";
@@ -176,6 +172,20 @@ const SearchItem = React.memo(function SearchItem({
   );
 });
 
+/** Integrations leaves these to the Models & providers tab. */
+const LOCAL_SERVER_SECTIONS: ReadonlyArray<string> = ["local-model-servers"];
+
+/**
+ * General sections behind the "Advanced" fold. A person who makes pictures
+ * needs Appearance and nothing else on General (review F3).
+ */
+const ADVANCED_SECTION_IDS: ReadonlySet<string> = new Set([
+  "editor",
+  "execution",
+  "canvas-navigation",
+  "autosave"
+]);
+
 function SettingsPage() {
   const { t } = useTranslation();
   const session = useAuth((state) => state.session);
@@ -261,7 +271,9 @@ function SettingsPage() {
     [search]
   );
 
-  const [activeSection, setActiveSection] = useState("editor");
+  const [activeSection, setActiveSection] = useState("appearance");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const showAdvanced = advancedOpen || search.length > 0;
   // Section ids still visible under the current search, so the sidebar only
   // lists sections the content panel actually shows. Null when not searching.
   const [visibleSectionIds, setVisibleSectionIds] =
@@ -509,9 +521,17 @@ function SettingsPage() {
 
   const scrollToSection = (sectionId: string) => {
     setActiveSection(sectionId);
-    skipScrollSpyUntilRef.current = Date.now() + 500;
+    // A folded section is opened first, and the scroll waits for the fold.
+    const opensFold = ADVANCED_SECTION_IDS.has(sectionId) && !showAdvanced;
+    if (opensFold) {
+      setAdvancedOpen(true);
+    }
+    skipScrollSpyUntilRef.current = Date.now() + (opensFold ? 900 : 500);
 
-    requestAnimationFrame(() => {
+    const schedule = opensFold
+      ? (fn: () => void) => window.setTimeout(fn, 350)
+      : (fn: () => void) => requestAnimationFrame(fn);
+    schedule(() => {
       const container = settingsContentRef.current;
       if (!container) {
         return;
@@ -546,26 +566,26 @@ function SettingsPage() {
     {
       category: "Workspace",
       items: [
-        { id: "editor", label: "Editor" },
+        { id: "appearance", label: "Appearance" },
+        {
+          id: "notifications",
+          label: t("screens4_6.settings.sections.notifications")
+        },
         ...(isElectron ? [{ id: "updates", label: "Updates" }] : []),
         ...(isElectron ? [{ id: "vaults", label: "Vaults" }] : []),
         ...(isElectron && window.api?.cloudAccount
           ? [{ id: "cloud-account", label: "Cloud account" }]
-          : []),
-        { id: "appearance", label: "Appearance" }
+          : [])
       ]
     },
     {
-      category: "Workflow",
+      category: t("screens4_6.settings.sections.advanced"),
       items: [
+        { id: "editor", label: "Editor" },
         { id: "execution", label: "Execution" },
         { id: "canvas-navigation", label: "Canvas & navigation" },
-        { id: "default-models", label: "Default models" }
+        { id: "autosave", label: "Autosave & version history" }
       ]
-    },
-    {
-      category: "History",
-      items: [{ id: "autosave", label: "Autosave & version history" }]
     }
   ];
 
@@ -582,7 +602,7 @@ function SettingsPage() {
   const integrationsSidebarSections = useMemo(() => {
     // Folders are host paths, which the cloud neither shows nor accepts.
     const configItems = [
-      ...getDisplayedSettingGroups(remoteSettings ?? []),
+      ...getDisplayedSettingGroups(remoteSettings ?? [], LOCAL_SERVER_SECTIONS),
       ...(isCloudProfile() ? [] : [{ id: "folders", label: "Folders" }])
     ];
     return [
@@ -821,21 +841,72 @@ function SettingsPage() {
                   </Caption>
                   <div className="general-settings">
                     <div className="settings-section">
-                      <Text size="big" id="editor" className="settings-heading">
-                        {t("i18n-next115.settings.editorHeading")}
+                      <Text
+                        size="big"
+                        id="appearance"
+                        className="settings-heading"
+                      >
+                        {t("screens4_6.settings.sections.appearance")}
                       </Text>
+                      <SearchItem search={search} keywords="language English Chinese 简体中文 语言 appearance">
+                        <LanguageSetting />
+                      </SearchItem>
+                      {resolvedThemeMode && (
+                        <SearchItem
+                          search={search}
+                          keywords="appearance theme dark light mode colors contrast readability"
+                        >
+                          <SelectField
+                            label={t("screens4_6.settings.appearance.theme.label")}
+                            value={resolvedThemeMode}
+                            onChange={handleThemeModeChange}
+                            options={themeModeOptions}
+                            description={t("screens4_6.settings.appearance.theme.description")}
+                          />
+                        </SearchItem>
+                      )}
                       <SearchItem
                         search={search}
-                        keywords="editor workspace select nodes on drag selection"
+                        keywords="appearance theme contrast soft dim dimmed brightness background colors readability eye strain"
                       >
-                        <LabeledSwitch
-                          label={t("screens4_6.settings.editor.selectNodesOnDrag.label")}
-                          checked={!!settings.selectNodesOnDrag}
-                          onChange={handleSelectNodesOnDragChange}
-                          description={t("screens4_6.settings.editor.selectNodesOnDrag.description")}
+                        <SelectField
+                          label={t("screens4_6.settings.appearance.contrast.label")}
+                          value={settings.themeContrast}
+                          onChange={handleThemeContrastChange}
+                          options={THEME_CONTRAST_OPTIONS}
+                          description={t("screens4_6.settings.appearance.contrast.description")}
                         />
                       </SearchItem>
+                      <SearchItem
+                        search={search}
+                        keywords="appearance text size font size zoom larger smaller bigger readability accessibility"
+                      >
+                        <SelectField
+                          label={t("screens4_6.settings.appearance.textSize.label")}
+                          value={settings.textSize}
+                          onChange={handleTextSizeChange}
+                          options={TEXT_SIZE_OPTIONS}
+                          description={t("screens4_6.settings.appearance.textSize.description")}
+                        />
+                      </SearchItem>
+                      <SearchItem
+                        search={search}
+                        keywords="appearance time format 12h 24h"
+                      >
+                        <SelectField
+                          label={t("screens4_6.settings.appearance.timeFormat.label")}
+                          value={settings.timeFormat}
+                          onChange={handleTimeFormatChange}
+                          options={timeFormatOptions}
+                          description={t("screens4_6.settings.appearance.timeFormat.description")}
+                        />
+                      </SearchItem>
+                    </div>
 
+                    <div className="settings-section">
+                      <Text size="big" id="notifications" className="settings-heading">
+                        {t("screens4_6.settings.sections.notifications")}
+                      </Text>
                       {isElectron && (
                         <SearchItem
                           search={search}
@@ -925,67 +996,32 @@ function SettingsPage() {
                         <CloudAccountSettings />
                       )}
 
+                    <CollapsibleSection
+                      className="settings-advanced"
+                      title={
+                        <Text size="big" component="h2">
+                          {t("screens4_6.settings.sections.advanced")}
+                        </Text>
+                      }
+                      open={showAdvanced}
+                      onToggle={setAdvancedOpen}
+                    >
                     <div className="settings-section">
-                      <Text
-                        size="big"
-                        id="appearance"
-                        className="settings-heading"
-                      >
-                        {t("screens4_6.settings.sections.appearance")}
+                      <Text size="big" id="editor" className="settings-heading">
+                        {t("i18n-next115.settings.editorHeading")}
                       </Text>
-                      <SearchItem search={search} keywords="language English Chinese 简体中文 语言 appearance">
-                        <LanguageSetting />
-                      </SearchItem>
-                      {resolvedThemeMode && (
-                        <SearchItem
-                          search={search}
-                          keywords="appearance theme dark light mode colors contrast readability"
-                        >
-                          <SelectField
-                            label={t("screens4_6.settings.appearance.theme.label")}
-                            value={resolvedThemeMode}
-                            onChange={handleThemeModeChange}
-                            options={themeModeOptions}
-                            description={t("screens4_6.settings.appearance.theme.description")}
-                          />
-                        </SearchItem>
-                      )}
                       <SearchItem
                         search={search}
-                        keywords="appearance theme contrast soft dim dimmed brightness background colors readability eye strain"
+                        keywords="editor workspace select nodes on drag selection"
                       >
-                        <SelectField
-                          label={t("screens4_6.settings.appearance.contrast.label")}
-                          value={settings.themeContrast}
-                          onChange={handleThemeContrastChange}
-                          options={THEME_CONTRAST_OPTIONS}
-                          description={t("screens4_6.settings.appearance.contrast.description")}
+                        <LabeledSwitch
+                          label={t("screens4_6.settings.editor.selectNodesOnDrag.label")}
+                          checked={!!settings.selectNodesOnDrag}
+                          onChange={handleSelectNodesOnDragChange}
+                          description={t("screens4_6.settings.editor.selectNodesOnDrag.description")}
                         />
                       </SearchItem>
-                      <SearchItem
-                        search={search}
-                        keywords="appearance text size font size zoom larger smaller bigger readability accessibility"
-                      >
-                        <SelectField
-                          label={t("screens4_6.settings.appearance.textSize.label")}
-                          value={settings.textSize}
-                          onChange={handleTextSizeChange}
-                          options={TEXT_SIZE_OPTIONS}
-                          description={t("screens4_6.settings.appearance.textSize.description")}
-                        />
-                      </SearchItem>
-                      <SearchItem
-                        search={search}
-                        keywords="appearance time format 12h 24h"
-                      >
-                        <SelectField
-                          label={t("screens4_6.settings.appearance.timeFormat.label")}
-                          value={settings.timeFormat}
-                          onChange={handleTimeFormatChange}
-                          options={timeFormatOptions}
-                          description={t("screens4_6.settings.appearance.timeFormat.description")}
-                        />
-                      </SearchItem>
+
                     </div>
 
                     <div className="settings-section">
@@ -1167,10 +1203,6 @@ function SettingsPage() {
                       </SearchItem>
                     </div>
 
-                    {generalMatches("ai default models provider") && (
-                      <DefaultModelsMenu />
-                    )}
-
                     <div className="settings-section">
                       <Text
                         size="big"
@@ -1247,6 +1279,7 @@ function SettingsPage() {
                         "autosave version history storage database cleanup limits runs compact"
                       ) && <StorageHistorySettings />}
                     </div>
+                    </CollapsibleSection>
                   </div>
                 </TabPanel>
 
@@ -1265,7 +1298,11 @@ function SettingsPage() {
 
                 <TabPanel section="integrations" current={section}>
                   <div className="integrations-settings">
-                  <RemoteSettingsMenuComponent search={searchTerm} />
+                  {/* Local model servers moved to Models & providers (review F1). */}
+                  <RemoteSettingsMenuComponent
+                    search={searchTerm}
+                    exclude={LOCAL_SERVER_SECTIONS}
+                  />
 
                   {!isCloudProfile() &&
                     matchesSearch(
@@ -1399,9 +1436,6 @@ function SettingsPage() {
                 </TabPanel>
               </div>
 
-              {section === "providers" && !isCompact && (
-                <APIKeysRightSidebar />
-              )}
             </div>
           </div>
       </Box>

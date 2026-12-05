@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Niet elke aanbieder hier biedt {{capability}} aan. Controleer de documentatie voordat u een sleutel toevoegt.",
       "setUpInSettings": "Instellen in Instellingen",
       "credentialsRejected": "De run is gestopt omdat {{provider}} de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan.",
-      "credentialsRejectedUnknown": "De run is gestopt omdat de provider de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan."
+      "credentialsRejectedUnknown": "De run is gestopt omdat de provider de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan.",
+      "stepPromptNone": "Verbind een van deze providers om deze stap uit te voeren."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways en hubs",
         "webSearch": "Zoeken op internet",
         "computeAndLocal": "Computer en lokaal",
-        "servicesAndAdvanced": "Diensten en geavanceerd"
+        "servicesAndAdvanced": "Diensten en geavanceerd",
+        "onThisComputer": "Op deze computer"
       },
       "seeModelsByProvider": "Bekijk de beschikbare modellen per aanbieder",
       "signInWith": "Meld u aan met {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Bijwerken",
       "updateSecretError": "Kan API-sleutel niet updaten: {{error}}",
       "updated": "{{date}} bijgewerkt",
-      "viewOffers": "Bekijk aanbiedingen"
+      "viewOffers": "Bekijk aanbiedingen",
+      "makes": "Maakt {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "afbeeldingen",
+        "video": "video",
+        "voice": "spraak",
+        "music": "muziek",
+        "3d": "3D",
+        "embeddings": "embeddings"
+      },
+      "localModels": {
+        "title": "Lokale modellen",
+        "description": "Download en beheer modellen die op deze computer draaien.",
+        "open": "Lokale modellen openen"
+      }
     },
     "customProviders": {
       "addEndpoint": "Eindpunt toevoegen",
@@ -4679,7 +4696,9 @@
           "transcription": "transcriptie",
           "music": "muziek",
           "embedding": "inbedden"
-        }
+        },
+        "runsWith": "Werkt met je {{provider}}-account",
+        "oneModelFrom": "Vereist een {{article}}{{kind}}model van {{providers}}"
       },
       "tabs": {
         "apps": "Apps",
@@ -9557,7 +9576,9 @@
         "appearance": "Uiterlijk",
         "execution": "Uitvoering",
         "canvasNavigation": "Canvas en navigatie",
-        "autosave": "Automatisch opslaan en versiegeschiedenis"
+        "autosave": "Automatisch opslaan en versiegeschiedenis",
+        "notifications": "Meldingen",
+        "advanced": "Geavanceerd"
       },
       "options": {
         "stable": "Stabiel",
@@ -13266,7 +13287,7 @@
     "noModelsYetDescription": "Download een lokaal model of voeg een API-sleutel toe voor een cloudprovider.",
     "openSettings": "Instellingen openen",
     "noModelsAvailable": "Geen modellen beschikbaar",
-    "noModelsAvailableDescription": "Schakel een provider in de zijbalk in of voeg een API-sleutel toe in de instellingen.",
+    "noModelsAvailableDescription": "Verbind een provider om de modellen hier te zien.",
     "models": "Modellen",
     "disabledRightClickToEnable": "Uitgeschakeld. Klik met de rechtermuisknop om dit in te schakelen",
     "addApiKeyRightClickForOptions": "Voeg een API-sleutel toe om deze modellen te gebruiken. Klik met de rechtermuisknop voor opties",

@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Inte alla leverantörer här erbjuder {{capability}}. Kontrollera dess dokument innan du lägger till en nyckel.",
       "setUpInSettings": "Ställ in i Inställningar",
       "credentialsRejected": "Körningen stoppades eftersom {{provider}} avvisade inloggningsuppgifterna. Anslut igen för att fortsätta.",
-      "credentialsRejectedUnknown": "Körningen stoppades eftersom leverantören avvisade inloggningsuppgifterna. Anslut igen för att fortsätta."
+      "credentialsRejectedUnknown": "Körningen stoppades eftersom leverantören avvisade inloggningsuppgifterna. Anslut igen för att fortsätta.",
+      "stepPromptNone": "Anslut en av de här leverantörerna för att köra det här steget."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways och nav",
         "webSearch": "Webbsökning",
         "computeAndLocal": "Beräkna och lokalt",
-        "servicesAndAdvanced": "Tjänster och avancerade"
+        "servicesAndAdvanced": "Tjänster och avancerade",
+        "onThisComputer": "På den här datorn"
       },
       "seeModelsByProvider": "Bläddra bland tillgängliga modeller efter leverantör",
       "signInWith": "Logga in med {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Uppdatering",
       "updateSecretError": "Kunde inte uppdatera API-nyckeln: {{error}}",
       "updated": "Uppdaterad {{date}}",
-      "viewOffers": "Se erbjudanden"
+      "viewOffers": "Se erbjudanden",
+      "makes": "Skapar {{list}}",
+      "makesKinds": {
+        "chat": "chatt",
+        "pictures": "bilder",
+        "video": "video",
+        "voice": "röst",
+        "music": "musik",
+        "3d": "3D",
+        "embeddings": "inbäddningar"
+      },
+      "localModels": {
+        "title": "Lokala modeller",
+        "description": "Ladda ned och hantera modeller som körs på den här datorn.",
+        "open": "Öppna lokala modeller"
+      }
     },
     "customProviders": {
       "addEndpoint": "Lägg till slutpunkt",
@@ -4679,7 +4696,9 @@
           "transcription": "transkription",
           "music": "musik",
           "embedding": "inbäddning"
-        }
+        },
+        "runsWith": "Körs med ditt {{provider}}-konto",
+        "oneModelFrom": "Behöver {{article}}{{kind}}modell från {{providers}}"
       },
       "tabs": {
         "apps": "Appar",
@@ -9557,7 +9576,9 @@
         "appearance": "Utseende",
         "execution": "Utförande",
         "canvasNavigation": "Canvas & navigering",
-        "autosave": "Autospara och versionshistorik"
+        "autosave": "Autospara och versionshistorik",
+        "notifications": "Aviseringar",
+        "advanced": "Avancerat"
       },
       "options": {
         "stable": "Stabil",
@@ -13266,7 +13287,7 @@
     "noModelsYetDescription": "Ladda ner en lokal modell eller lägg till en API-nyckel för en molnleverantör.",
     "openSettings": "Öppna inställningar",
     "noModelsAvailable": "Inga modeller tillgängliga",
-    "noModelsAvailableDescription": "Aktivera en leverantör i sidofältet eller lägg till en API-nyckel i inställningarna.",
+    "noModelsAvailableDescription": "Anslut en leverantör för att se dess modeller här.",
     "models": "Modeller",
     "disabledRightClickToEnable": "Inaktiverad. Högerklicka för att aktivera det",
     "addApiKeyRightClickForOptions": "Lägg till en API-nyckel för att använda dessa modeller. Högerklicka för alternativ",
