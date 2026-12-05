@@ -1655,6 +1655,13 @@ nodetool game native editor edit-request.json --socket /path/to/editor.sock --js
 | `export <file>` | Required `--out`. `--target desktop` is the default and uses the installed runtime or `--build-dir`. `--target web` uses the installed browser runtime profile. Both verify prepared manifests before atomic publication. |
 | `editor <request>` | Sends a validated operation to a user-local live editor socket. The editor's shared revision and transaction rules apply. |
 
+The editor behind that socket is the `game-editor` binary. It opens a JSON file
+by path, or a game by id with `--game-id <id>`. With `--game-id` it uses
+`--server <url>` when given, else a server that answers on
+`NODETOOL_SERVER_URL`, else local data from `--data-dir <path>` and the
+repeatable `--project-folder <path>`. See
+[Game editor modes](../native/game/README.md#game-editor-modes).
+
 Two more variables apply to the native engine:
 
 | Variable | Effect |

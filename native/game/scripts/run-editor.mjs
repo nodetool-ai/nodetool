@@ -3,7 +3,9 @@
 //   npm run game-editor [-- path/to/game.json] [--theme dark|light] [--size WxH]
 //
 // Pass --no-build before app arguments to skip incremental CMake compilation.
-// Pass --server URL --game-id ID when built with -DGAME_EDITOR_CHAT=ON.
+// Pass --game-id ID to open a game from a server or local data, with
+// --server URL, --data-dir PATH or --project-folder PATH. See "Game editor
+// modes" in native/game/README.md.
 //
 // The first run configures native/game/build with Ninja, GAME_BUILD_PLAYER=ON,
 // GAME_BUILD_EDITOR=ON, and Qt 6.12 from CMAKE_PREFIX_PATH, ~/qt/6.12.*, or

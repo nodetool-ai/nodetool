@@ -98,6 +98,7 @@ This table is the single canonical CMake target contract for `native/game/`.
 | Scripting | `game_scripts` | `game_document`, `game_luau` (`Luau.Common`/`Ast`/`Bytecode`/`Compiler`/`VM` + allowlisted desktop `Luau.CodeGen`) | Qt, Jolt, `game_core`, `game_scene` |
 | Simulation runtime | `game_core` | `game_scene`, `game_document`, `game_physics`, `game_presentation`, `game_scripts`, `game_assets` | Qt, `game_render` |
 | Service & browser bridge | `game_service`, `game_browser_bridge` | `game_core`, `game_boundary_json` | Qt, `game_render` |
+| Editor host seam | `game_editor_host` (`src/editor/host`: `GameStore`, `GameAssetStage`, `GameHost`, mode selection, file helpers) | `game_core`, `nodetool_core`, `nodetool_net`, `nodetool_server_session`, `nodetool_documents`, `nodetool_media_store`, `nodetool_app_host`, Qt6 `Core`/`Network`, SQLite (read-only snapshot and workspace lookup) | Qt Quick, QML, `game_render` |
 | Desktop render & editor | `game_render`, `game_editor_model` | `game_types`, `game_assets`, Qt6 (`Core`/`Gui`/`Quick`/`Qml`), plus `game_core`/`game_render`/`game_boundary_json` in `game_editor_model` only | `nlohmann_json` in `game_render`, `game_scene` in `game_editor_model` |
 
 ### Known Layer and JSON Cleanups Still Open

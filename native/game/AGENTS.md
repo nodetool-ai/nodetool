@@ -61,6 +61,22 @@ conform to these architecture and design specifications:
     isolated `build-<agent-id>`, shared `_deps`, `ccache`). Clean up temporary
     `build-<agent-id>` directories when done.
 
+## Game Editor Modes
+
+`game-editor` runs in file mode (a JSON path), host remote mode, or host local
+mode (`--game-id`, with `--server`, `--data-dir` and `--project-folder`). The
+modes, the probe, the draft folder, read-only mode and the
+`exportConflictDraft` socket command are described in
+[Game editor modes](README.md#game-editor-modes).
+
+- Editor code outside `src/editor/host` names no file or network class.
+  `native/game/tests/check_editor_io.py` enforces this with an empty
+  allowlist. Put new file and path helpers in `src/editor/host/EditorFiles.h`.
+- A read-only `HostGameStore` never writes, renames or removes a file in the
+  draft folder.
+- The external player gets `EditorController::externalPlayerEnvironment`.
+  Add a new secret variable name there.
+
 ## Definition of Done
 
 Before claiming completion or merging changes under `native/game/`:

@@ -1839,7 +1839,7 @@ instruments, vst-host, ui_primitives, parity, realtime and gpu-preview.
 | node-editor | `/ws` runs, `/api/nodes/metadata`, `/api/workflows*`, `/api/assets`, `jobs.*`, `runs.*`, `models.*`, `packs.*`, `settings.*`, `settings.secrets.*`, ComfyUI routes | Runs, Files (catalog), Rows, Documents, Secrets, Settings, Media | `documents`, `library`, `settings` | Runs need the server `/ws`. Node metadata comes from the server. Graph runner is not wired in | M11, M12, M15, M16 |
 | model-picker | `models.*` (all catalog lists, `rankedKeys`, `huggingfaceCacheStatus`), `settings.providerCatalog` | Providers, Files (catalog), Secrets | `providers` | The whole catalog comes from the server | M12, M16 |
 | files | `/api/workspaces/`, `/api/assets` | Files, Rows, Media | `library` | Listing goes through the server | M11, M16 |
-| game | None found. `Scene3D.cpp:1210` uses an `AssetCache` | Media, Documents | `documents` (`nativeGames`) | The asset path is unclear without a closer read | M7, S10 |
+| game | Host mode through `GameHost`: Documents for the game, Media for its assets, the ServerSession in remote mode and Secrets in local mode ([game-editor-migration.md](game-editor-migration.md)). File mode reads JSON files | Media, Documents, Secrets | `documents` (`nativeGames`) | The `projectId` and `replayed` fields of the server `nativeGames` save (N6) | S10 |
 | account | Cloud `workflows.*`, `timeline.*`, `assets.collect`, `/api/sync/capabilities` | Server backend only | None | Cloud by design | None |
 | account-helper | None | None | None | None | None |
 | script, storyboard | Documents through the timeline's Host. `ScriptAuthoring.cpp:105` builds a URL only | Documents, Rows | `documents` | None found | M5, M6 |

@@ -247,6 +247,32 @@ Done when: Release, ASan+UBSan and TSan runs of the editor tests pass, and
 `node native/game/scripts/check-layer-boundaries.mjs` passes with the new
 layer.
 
+Status: items 1 and 2 are done. `check_editor_io.py` has an empty allowlist,
+and the file helpers moved to `src/editor/host/EditorFiles.h`. The README
+section [Game editor modes](../../../native/game/README.md#game-editor-modes)
+describes the modes, the flags, the drafts, read-only mode and
+`exportConflictDraft`. The Release editor tests and the layer check pass.
+
+Open items:
+
+1. No TSan run of the editor tests yet. The Done-when condition above is not
+   met until it passes.
+2. `ChatSession` does not refresh the server token. A token that expires
+   during a session disconnects the assistant.
+3. The chat polls the sign-out state every 1 s, because `ServerSession` has no
+   sign-out event.
+4. `provider-guest.js` is not packaged with the editor. An installed editor in
+   local mode has no provider guest.
+5. Local mode does not follow `DB_PATH` or `DATABASE_URL`. It opens
+   `nodetool.sqlite3` in the data folder only.
+6. The `nlohmann_json` version pin of `graph-runner` is still open.
+7. Jolt RTTI: the `-fno-rtti` setting of `World.cpp` is still open.
+8. Server side, N6: the `nativeGames` save does not answer `projectId` and
+   `replayed`.
+9. A1 ports left out: the node editor `CommandMenu` and the timeline
+   `ShortcutsSheet`.
+10. A3: the property field row is not started.
+
 ## 6. Verification
 
 After each sub-step:
