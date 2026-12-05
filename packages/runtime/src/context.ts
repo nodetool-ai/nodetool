@@ -64,7 +64,11 @@ import {
   isRecord,
   isString
 } from "@nodetool-ai/protocol";
-import { getNodeBuiltinSync, readPackageMedia } from "@nodetool-ai/config";
+import {
+  getNodeBuiltinSync,
+  readPackageMedia,
+  stripTrailingSlashes
+} from "@nodetool-ai/config";
 import type { StorageAdapter, StorageEntry } from "@nodetool-ai/storage";
 import type {
   AssetCreateParamsLike,
@@ -3252,7 +3256,7 @@ export class ProcessingContext implements RuntimeNodeContext {
       this.environment.NODETOOL_API_URL ??
       safeProcessEnv().NODETOOL_API_URL ??
       "http://localhost:7777";
-    return url.replace(/\/+$/, "");
+    return stripTrailingSlashes(url);
   }
 
   private downloadAssetFile(url: string): Promise<Uint8Array> {
