@@ -12,6 +12,7 @@ import {
 } from "../code-gen/sandbox-manifest.js";
 import { extractApiReferences } from "../code-gen/sandbox-prompt.js";
 import { NODETOOL_PRODUCT_KNOWLEDGE } from "../prompts/product-knowledge.js";
+import { CONTEXT_CONTROL_PROMPT_SECTION } from "./context-control.js";
 import { NODETOOL_API_SECTION_HEADER } from "./nodetool-api.js";
 import {
   renderFocusedToolCatalog,
@@ -454,6 +455,7 @@ export function buildCodeActSystemPrompt(
       ? actionContractChat(chatUnavailableBridges(manifest), boundedFanout)
       : actionContractStep(boundedFanout)
   );
+  sections.push(CONTEXT_CONTROL_PROMPT_SECTION);
   if (variant === "chat") {
     sections.push(CHAT_COMPLETION);
   } else {

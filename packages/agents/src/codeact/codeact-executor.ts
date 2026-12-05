@@ -97,6 +97,13 @@ import {
   executeCodeMessage
 } from "./execute-code-contract.js";
 import { searchTools } from "../tools/tool-search.js";
+import {
+  ContextEditor,
+  EDIT_CONTEXT_INPUT_SCHEMA,
+  EDIT_CONTEXT_TOOL_DESCRIPTION,
+  EDIT_CONTEXT_TOOL_NAME,
+  actionTimeoutMs
+} from "./context-control.js";
 import { buildCodeActSystemPrompt } from "./prompt.js";
 import { actionLineOffset, annotateFailure } from "./action-diagnostics.js";
 import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
@@ -1037,8 +1044,12 @@ export class CodeActExecutor {
           const outcome = await runInSandbox({
             code: `${effectivePrelude}\n${code}`,
             context: this.context,
-            timeoutMs:
-              this.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS,
+            // The model picks each action's limit (`timeout_seconds`); the
+            // host's limit is the fallback when it names none.
+            timeoutMs: actionTimeoutMs(
+              args,
+              this.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS
+            ),
             // The linked controller, not the caller's raw signal: it fires
             // for the caller's cancellation *and* for a deadline that expires
             // mid-action, which is the only way an in-flight program is
@@ -1189,7 +1200,17 @@ export class CodeActExecutor {
       );
     };
 
-    const providerTools = [
+    // The model's edits to its own context, applied before each request, and
+    // the meter line on every tool result (`context-control.ts`).
+    const contextEditor = new ContextEditor({ provider: this.provider });
+    const unmeteredTools = [
+      {
+        name: EDIT_CONTEXT_TOOL_NAME,
+        description: EDIT_CONTEXT_TOOL_DESCRIPTION,
+        inputSchema: EDIT_CONTEXT_INPUT_SCHEMA,
+        execute: async (args: Record<string, unknown>) =>
+          contextEditor.queue(args)
+      },
       {
         name: EXECUTE_CODE_TOOL_NAME,
         description:
@@ -1206,6 +1227,15 @@ export class CodeActExecutor {
         context: this.context
       })
     ];
+    const providerTools = unmeteredTools.map((tool) => {
+      const execute = tool.execute;
+      if (!execute) return tool;
+      return {
+        ...tool,
+        execute: async (args: Record<string, unknown>, toolCallId?: string) =>
+          contextEditor.stamp(await execute(args, toolCallId), toolCallId ?? "?")
+      };
+    });
 
     // Whether the last generation round used up its iteration budget, as
     // opposed to the model ending its turn on its own. Only the first case is
@@ -1239,6 +1269,7 @@ export class CodeActExecutor {
           sequentialTools: true,
           workspaceDir: this.context.workspaceDir ?? undefined,
           resolveMedia: mediaResolverFor(this.context),
+          rewriteMessages: (messages) => contextEditor.rewrite(messages),
           signal: abort.signal
         };
         if (this.turnBudget) loopArgs.turnBudget = this.turnBudget;

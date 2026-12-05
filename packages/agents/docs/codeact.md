@@ -16,6 +16,22 @@ and `return` is the observation only. A step action runs with no guest
 gated capabilities, the same rule the chat session's actions run under. Design
 and the research it follows (CodeAct, ICML 2024): docs/codeact-design.md.
 
+- The model controls three things about its own run, after Microsoft
+  Research's [FreeHand](https://microsoft.github.io/FreeHand/) harness
+  (`src/codeact/context-control.ts`). `execute_code` takes a required
+  `timeout_seconds` (1 to 3600), so one action can wait on a long job instead
+  of polling across actions. The host's `actionTimeoutMs` applies only when a
+  call names none. `edit_context` drops or rewrites earlier tool results by
+  call id, or replaces everything before a call with the model's own summary.
+  `ContextEditor.rewrite` applies the edits through the provider loop's
+  `rewriteMessages` hook, so they change what is sent and never what was
+  stored. Every tool result carries a meter (call id, turn, size of the last
+  request, tokens, cost, elapsed time): a `meter` field in a JSON result, a
+  last line otherwise, and none on a result with image blocks. The meter is
+  part of the stored result, so the next chat turn's request keeps the cached
+  prefix. A provider that keeps the conversation on its backend (Claude Agent
+  SDK, OpenAI Responses) does not run the hook, so edits do nothing there.
+  Automatic compaction is unchanged.
 - `CodeActExecutor` keeps the message contract, memory writes, and failure
   semantics the step loop has always had — consumers work unchanged. Bridged
   tool calls surface as `tool_call_update` events (ids `codeact_<n>`).

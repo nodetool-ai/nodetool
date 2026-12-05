@@ -86,6 +86,7 @@ import {
   EXECUTE_CODE_INPUT_SCHEMA,
   EXECUTE_CODE_TOOL_NAME
 } from "./execute-code-contract.js";
+import { actionTimeoutMs } from "./context-control.js";
 import {
   GRAPH_MODEL_PRELUDE,
   GRAPH_MODEL_TOOL_NAMES,
@@ -735,7 +736,10 @@ export function createChatCodeActSession(
 
     const sandboxOptions: RunSandboxOptions = {
       code: `${effectivePrelude}\n${code}`,
-      timeoutMs: options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS,
+      timeoutMs: actionTimeoutMs(
+        args,
+        options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS
+      ),
       signal: options.signal,
       clock: options.clock,
       limits: { maxFetchCalls: 0 },

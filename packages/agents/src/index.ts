@@ -374,6 +374,15 @@ export {
 export type { CodeActExecutorOptions } from "./codeact/codeact-executor.js";
 export { buildCodeActSystemPrompt } from "./codeact/prompt.js";
 export {
+  ContextEditor,
+  EDIT_CONTEXT_INPUT_SCHEMA,
+  EDIT_CONTEXT_TOOL_DESCRIPTION,
+  EDIT_CONTEXT_TOOL_NAME,
+  actionTimeoutMs,
+  formatMeterLine
+} from "./codeact/context-control.js";
+export type { MeterSnapshot } from "./codeact/context-control.js";
+export {
   MCP_GUEST_CONTRACT,
   MCP_LOCAL_WORKFLOW_SECTION,
   MCP_SERVER_INSTRUCTIONS,
