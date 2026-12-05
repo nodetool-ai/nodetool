@@ -113,6 +113,15 @@ concurrency:
 
 env:
   QT_VERSION: "6.12.0"
+  # The pinned libraries of native/graph-runner, which the app host builds
+  # with the timeline. The values match native-graph-runner.yml.
+  VIPS_VERSION: "8.18.7"
+  VIPS_SHA256: 5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94
+  WEBP_VERSION: "1.6.0"
+  WEBP_SHA256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+  TESSERACT_VERSION: "5.5.3"
+  TESSERACT_SHA256: 9218e62793116d42a9f6d14cd9348518b27f382096eea3d0f2d1a24616bb5884
+  DEPS_PREFIX: /opt/nt-graph-runner-deps
   NT_NO_HW_DECODE: "1"
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 2G
@@ -269,6 +278,12 @@ jobs:
 
       - name: Set up native dependencies
         uses: ./.github/actions/setup-native-timeline
+
+      # libvips, libwebp and Tesseract at the versions native/graph-runner
+      # pins. The action builds them on Linux only.
+      - name: Pinned graph runner dependencies
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/graph-runner-deps
 
       # sccache on the shared R2 bucket keeps every object across pull
       # requests and branches. Without the R2 secrets (fork pull requests),
@@ -642,6 +657,12 @@ jobs:
       # frees disk, then installs Qt and builds the LGPL FFmpeg.
       - name: Set up native dependencies
         uses: ./.github/actions/setup-native-timeline
+
+      # libvips, libwebp and Tesseract at the versions native/graph-runner
+      # pins. The action builds them on Linux only.
+      - name: Pinned graph runner dependencies
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/graph-runner-deps
 
       # Without a cache the ASan build takes about 70 minutes. Without the R2
       # secrets, only base branch runs save the Actions cache, so the pull
