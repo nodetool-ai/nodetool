@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "यहां हर प्रदाता को नहीं प्रदान करता है {{capability}}इससे पहले कि आप एक कुंजी जोड़ने के लिए अपने दस्तावेज़ की जाँच करें।",
       "setUpInSettings": "सेटिंग में सेट करें",
       "credentialsRejected": "रन रुक गया क्योंकि {{provider}} ने क्रेडेंशियल अस्वीकार कर दिए। जारी रखने के लिए इसे फिर से जोड़ें।",
-      "credentialsRejectedUnknown": "रन रुक गया क्योंकि प्रदाता ने क्रेडेंशियल अस्वीकार कर दिए। जारी रखने के लिए इसे फिर से जोड़ें।"
+      "credentialsRejectedUnknown": "रन रुक गया क्योंकि प्रदाता ने क्रेडेंशियल अस्वीकार कर दिए। जारी रखने के लिए इसे फिर से जोड़ें।",
+      "stepPromptNone": "इस चरण को चलाने के लिए इनमें से किसी एक प्रदाता को कनेक्ट करें।"
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "गेटवे और हब",
         "webSearch": "वेब खोज",
         "computeAndLocal": "Compute and local",
-        "servicesAndAdvanced": "सेवाएं और उन्नत"
+        "servicesAndAdvanced": "सेवाएं और उन्नत",
+        "onThisComputer": "इस कंप्यूटर पर"
       },
       "seeModelsByProvider": "प्रदाता द्वारा उपलब्ध मॉडल ब्राउज़ करें",
       "signInWith": "साइन इन करें {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "अपडेट",
       "updateSecretError": "एपीआई कुंजी अद्यतन नहीं कर सकता: {{error}}",
       "updated": "अद्यतन {{date}}",
-      "viewOffers": "प्रस्ताव देखें"
+      "viewOffers": "प्रस्ताव देखें",
+      "makes": "बनाता है: {{list}}",
+      "makesKinds": {
+        "chat": "चैट",
+        "pictures": "चित्र",
+        "video": "वीडियो",
+        "voice": "आवाज़",
+        "music": "संगीत",
+        "3d": "3D",
+        "embeddings": "एम्बेडिंग"
+      },
+      "localModels": {
+        "title": "स्थानीय मॉडल",
+        "description": "इस कंप्यूटर पर चलने वाले मॉडल डाउनलोड और प्रबंधित करें।",
+        "open": "स्थानीय मॉडल खोलें"
+      }
     },
     "customProviders": {
       "addEndpoint": "समापन बिंदु जोड़ें",
@@ -4683,7 +4700,9 @@
           "transcription": "प्रतिलेखन",
           "music": "संगीत",
           "embedding": "एम्बेडिंग"
-        }
+        },
+        "runsWith": "आपके {{provider}} खाते से चलता है",
+        "oneModelFrom": "{{providers}} से {{article}}{{kind}} मॉडल आवश्यक"
       },
       "tabs": {
         "apps": "ऐप्स",
@@ -6553,6 +6572,7 @@
         "newProjectHint": "इसे एक नई परियोजना में शुरू करें, जिसका नाम आपके प्रॉम्प्ट के नाम पर रखा गया है",
         "newProjectError": "परियोजना का निर्माण नहीं कर सका: {{error}}",
         "blankDocument": "रिक्त दस्तावेज़",
+        "blankDocumentHint": "खाली पेज से दस्तावेज़, स्केच, टाइमलाइन या वर्कफ़्लो",
         "blankDocumentDescription": "- किसी भी परियोजना के बाहर एक ढीला टैब के रूप में खुलता है",
         "browseExamples": "उदाहरण ब्राउज़ करें",
         "tutorials": "ट्यूटोरियल",
@@ -6618,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "सभी प्रकार के निर्माण का अन्वेषण करें",
-          "description": "रेडी-निर्मित उदाहरण, 3 डी, गेम, स्क्रिप्ट, पढ़ें aloud and more"
+          "title": "और निर्माण प्रकार",
+          "description": "रेडी-निर्मित उदाहरण, खाली दस्तावेज़, 3 डी, गेम, स्क्रिप्ट, पढ़ें aloud and more"
         },
         "recentProjects": {
           "heading": "हाल ही में परियोजनाओं",
           "viewAll": "सभी परियोजनाओं को देखें",
-          "edited": "संपादित {{time}}"
+          "edited": "संपादित {{time}}",
+          "continue": "{{name}} जारी रखें"
         },
         "exploreExamples": {
           "heading": "उदाहरणों का अन्वेषण करें",
@@ -6673,12 +6694,19 @@
         },
         "showAllWays": "शुरू करने के सभी तरीके दिखाएँ",
         "showAllWaysHint": "स्टूडियो, स्किल, तैयार उदाहरण, आपके प्रोजेक्ट और खाली दस्तावेज़",
+        "showAllWaysHintFirstRun": "स्टूडियो, स्किल, तैयार उदाहरण और आपके प्रोजेक्ट",
+        "showAllWaysHintReturning": "स्टूडियो, स्किल और तैयार उदाहरण",
         "needHelp": "NodeTool में नए हैं? एक ट्यूटोरियल देखें, या ऐसा उदाहरण खोलें जो जैसा है वैसा चलता है।",
         "community": {
           "label": "समुदाय",
           "lead": "NodeTool ओपन सोर्स है।",
           "star": "GitHub पर स्टार दें",
           "discord": "Discord से जुड़ें"
+        },
+        "goalPlaceholders": {
+          "image": "वह तस्वीर बताएं जो आप चाहते हैं",
+          "video": "वह क्लिप बताएं जो आप चाहते हैं",
+          "audio": "ज़ोर से पढ़ने के लिए शब्द लिखें"
         }
       }
     }
@@ -9573,7 +9601,9 @@
         "appearance": "दिखावट",
         "execution": "निष्पादन",
         "canvasNavigation": "कैनवास और नेविगेशन",
-        "autosave": "Autosave and version history"
+        "autosave": "Autosave and version history",
+        "notifications": "सूचनाएँ",
+        "advanced": "उन्नत"
       },
       "options": {
         "stable": "स्थिर",
@@ -11025,7 +11055,8 @@
         "assets": "संपत्ति",
         "library": "पुस्तकालय",
         "more": "अधिक",
-        "files": "फ़ाइलें"
+        "files": "फ़ाइलें",
+        "projectFiles": "प्रोजेक्ट फ़ाइलें"
       },
       "categoryDescriptions": {
         "documents": "वर्तमान परियोजना में प्रत्येक दस्तावेज़ को ब्राउज़ करें।",
@@ -13283,7 +13314,7 @@
     "noModelsYetDescription": "एक स्थानीय मॉडल डाउनलोड करें या क्लाउड प्रदाता के लिए API कुंजी जोड़ें।",
     "openSettings": "सेटिंग्स खोलें",
     "noModelsAvailable": "उपलब्ध नहीं है",
-    "noModelsAvailableDescription": "साइडबार में एक प्रदाता को सक्षम करें या सेटिंग्स में API कुंजी जोड़ें।",
+    "noModelsAvailableDescription": "यहाँ मॉडल देखने के लिए किसी प्रदाता को कनेक्ट करें।",
     "models": "मॉडल",
     "disabledRightClickToEnable": "अक्षम करें. इसे सक्षम करने के लिए राइट-क्लिक करें",
     "addApiKeyRightClickForOptions": "इन मॉडलों का उपयोग करने के लिए API कुंजी जोड़ें। विकल्पों के लिए राइट-क्लिक करें",
@@ -16344,7 +16375,8 @@
       "assets": "संपत्ति",
       "library": "पुस्तकालय",
       "more": "अधिक",
-      "files": "फ़ाइलें"
+      "files": "फ़ाइलें",
+      "projectFiles": "प्रोजेक्ट फ़ाइलें"
     }
   },
   "i18n-next55": {
@@ -20742,7 +20774,8 @@
       "pasteIntoItself": "किसी फ़ोल्डर को उसी में या उसके किसी सबफ़ोल्डर में पेस्ट नहीं किया जा सकता।",
       "moveIntoItself": "फ़ोल्डर को स्वयं में या उसके किसी उप-फ़ोल्डर में नहीं ले जाया जा सकता।",
       "notAnAsset": "यह फ़ाइल प्रोजेक्ट के एसेट में नहीं है, इसलिए इसे यहाँ बदला नहीं जा सकता।",
-      "actionFailed": "बदलाव सहेजा नहीं गया: {{error}}"
+      "actionFailed": "बदलाव सहेजा नहीं गया: {{error}}",
+      "projectFiles": "प्रोजेक्ट फ़ाइलें"
     },
     "documentFile": {
       "invalidTitle": "इस फ़ाइल में त्रुटि है",

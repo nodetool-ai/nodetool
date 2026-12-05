@@ -1837,7 +1837,8 @@
       "directoryCapabilityNote": "Nie każdy dostawca tutaj oferuje {{capability}}. Zanim dodasz klucz, sprawdź jego dokumentację.",
       "setUpInSettings": "Skonfiguruj w Ustawieniach",
       "credentialsRejected": "Uruchomienie zatrzymało się, ponieważ {{provider}} odrzucił dane uwierzytelniające. Połącz go ponownie, aby kontynuować.",
-      "credentialsRejectedUnknown": "Uruchomienie zatrzymało się, ponieważ dostawca odrzucił dane uwierzytelniające. Połącz go ponownie, aby kontynuować."
+      "credentialsRejectedUnknown": "Uruchomienie zatrzymało się, ponieważ dostawca odrzucił dane uwierzytelniające. Połącz go ponownie, aby kontynuować.",
+      "stepPromptNone": "Połącz jednego z tych dostawców, aby uruchomić ten krok."
     }
   },
   "batch2_8": {},
@@ -2627,7 +2628,8 @@
         "gatewaysAndHubs": "Bramy i koncentratory",
         "webSearch": "Wyszukiwanie w Internecie",
         "computeAndLocal": "Obliczeniowe i lokalne",
-        "servicesAndAdvanced": "Usługi i zaawansowane"
+        "servicesAndAdvanced": "Usługi i zaawansowane",
+        "onThisComputer": "Na tym komputerze"
       },
       "seeModelsByProvider": "Przeglądaj dostępne modele według dostawcy",
       "signInWith": "Zaloguj się za pomocą {{provider}}",
@@ -2640,7 +2642,22 @@
       "update": "Aktualizacja",
       "updateSecretError": "Nie można zaktualizować klucza API: {{error}}",
       "updated": "Zaktualizowano {{date}}",
-      "viewOffers": "Zobacz oferty"
+      "viewOffers": "Zobacz oferty",
+      "makes": "Tworzy: {{list}}",
+      "makesKinds": {
+        "chat": "czat",
+        "pictures": "obrazy",
+        "video": "wideo",
+        "voice": "głos",
+        "music": "muzykę",
+        "3d": "3D",
+        "embeddings": "embeddingi"
+      },
+      "localModels": {
+        "title": "Modele lokalne",
+        "description": "Pobieraj modele działające na tym komputerze i zarządzaj nimi.",
+        "open": "Otwórz modele lokalne"
+      }
     },
     "customProviders": {
       "addEndpoint": "Dodaj punkt końcowy",
@@ -4813,7 +4830,9 @@
           "transcription": "transkrypcja",
           "music": "muzyka",
           "embedding": "osadzanie"
-        }
+        },
+        "runsWith": "Działa z Twoim kontem {{provider}}",
+        "oneModelFrom": "Wymaga modelu {{article}}{{kind}} od {{providers}}"
       },
       "tabs": {
         "apps": "Aplikacje",
@@ -6713,6 +6732,7 @@
         "newProjectHint": "Rozpocznij to w nowym projekcie o nazwie odpowiadającej Twojemu monitowi",
         "newProjectError": "Nie można utworzyć projektu: {{error}}",
         "blankDocument": "Pusty dokument",
+        "blankDocumentHint": "Dokument, szkic, oś czasu lub przepływ pracy od pustej strony",
         "blankDocumentDescription": "— otwiera się jako osobna karta, poza dowolnym projektem",
         "browseExamples": "Przeglądaj przykłady",
         "tutorials": "Poradniki",
@@ -6778,13 +6798,14 @@
           }
         },
         "allTypes": {
-          "title": "Poznaj wszystkie typy kreacji",
-          "description": "Gotowe przykłady, 3D, gry, skrypty, czytanie na głos i nie tylko"
+          "title": "Więcej typów tworzenia",
+          "description": "Gotowe przykłady, puste dokumenty, 3D, gry, skrypty, czytanie na głos i nie tylko"
         },
         "recentProjects": {
           "heading": "Najnowsze projekty",
           "viewAll": "Zobacz wszystkie projekty",
-          "edited": "Edytowano {{time}}"
+          "edited": "Edytowano {{time}}",
+          "continue": "Kontynuuj {{name}}"
         },
         "exploreExamples": {
           "heading": "Przeglądaj przykłady",
@@ -6843,12 +6864,19 @@
         },
         "showAllWays": "Pokaż wszystkie sposoby rozpoczęcia",
         "showAllWaysHint": "Studia, umiejętności, gotowe przykłady, twoje projekty i puste dokumenty",
+        "showAllWaysHintFirstRun": "Studia, umiejętności, gotowe przykłady i twoje projekty",
+        "showAllWaysHintReturning": "Studia, umiejętności i gotowe przykłady",
         "needHelp": "Nowy w NodeTool? Obejrzyj samouczek lub otwórz przykład, który działa od razu.",
         "community": {
           "label": "Społeczność",
           "lead": "NodeTool jest open source.",
           "star": "Daj gwiazdkę na GitHubie",
           "discord": "Dołącz do Discorda"
+        },
+        "goalPlaceholders": {
+          "image": "Opisz obraz, który chcesz",
+          "video": "Opisz klip, który chcesz",
+          "audio": "Wpisz tekst do przeczytania na głos"
         }
       }
     }
@@ -9859,7 +9887,9 @@
         "appearance": "Wygląd",
         "execution": "Wykonanie",
         "canvasNavigation": "Płótno i nawigacja",
-        "autosave": "Automatyczne zapisywanie i historia wersji"
+        "autosave": "Automatyczne zapisywanie i historia wersji",
+        "notifications": "Powiadomienia",
+        "advanced": "Zaawansowane"
       },
       "options": {
         "stable": "Stabilny",
@@ -11351,7 +11381,8 @@
         "assets": "Aktywa",
         "library": "Biblioteka",
         "more": "Więcej",
-        "files": "Pliki"
+        "files": "Pliki",
+        "projectFiles": "Pliki projektu"
       },
       "categoryDescriptions": {
         "documents": "Przeglądaj każdy dokument w bieżącym projekcie.",
@@ -13681,7 +13712,7 @@
     "noModelsYetDescription": "Pobierz model lokalny lub dodaj klucz API dla dostawcy usług w chmurze.",
     "openSettings": "Otwórz ustawienia",
     "noModelsAvailable": "Brak dostępnych modeli",
-    "noModelsAvailableDescription": "Włącz dostawcę na pasku bocznym lub dodaj klucz API w ustawieniach.",
+    "noModelsAvailableDescription": "Połącz dostawcę, aby zobaczyć tutaj jego modele.",
     "models": "Modele",
     "disabledRightClickToEnable": "Niepełnosprawny. Kliknij prawym przyciskiem myszy, aby to włączyć",
     "addApiKeyRightClickForOptions": "Dodaj klucz API, aby korzystać z tych modeli. Kliknij prawym przyciskiem myszy, aby wyświetlić opcje",
@@ -16896,7 +16927,8 @@
       "assets": "Aktywa",
       "library": "Biblioteka",
       "more": "Więcej",
-      "files": "Pliki"
+      "files": "Pliki",
+      "projectFiles": "Pliki projektu"
     }
   },
   "i18n-next55": {
@@ -21366,7 +21398,8 @@
       "pasteIntoItself": "Folderu nie można wkleić do niego samego ani do żadnego z jego podfolderów.",
       "moveIntoItself": "Folderu nie można przenieść do niego samego ani do jego podfolderu.",
       "notAnAsset": "Ten plik nie należy do zasobów projektu, więc nie można go tutaj zmienić.",
-      "actionFailed": "Zmiana nie została zapisana: {{error}}"
+      "actionFailed": "Zmiana nie została zapisana: {{error}}",
+      "projectFiles": "Pliki projektu"
     },
     "documentFile": {
       "invalidTitle": "Ten plik zawiera błąd",

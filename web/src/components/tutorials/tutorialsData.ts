@@ -1,5 +1,5 @@
 /**
- * Tutorials shown on the Tutorials page and the logo menu. Each is a
+ * Tutorials shown on the Tutorials page and the More panel. Each is a
  * pre-rendered MP4 + poster produced by the Remotion harness in `demo/`, and
  * the videos stream from the
  * documentation site, which serves the same files to

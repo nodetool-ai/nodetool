@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Nicht jeder Anbieter hier bietet {{capability}}. Prüfe seine Dokumentation, bevor du einen Schlüssel hinzufügst.",
       "setUpInSettings": "In den Einstellungen einrichten",
       "credentialsRejected": "Der Lauf wurde gestoppt, weil {{provider}} die Zugangsdaten abgelehnt hat. Verbinde den Anbieter erneut, um fortzufahren.",
-      "credentialsRejectedUnknown": "Der Lauf wurde gestoppt, weil der Anbieter die Zugangsdaten abgelehnt hat. Verbinde ihn erneut, um fortzufahren."
+      "credentialsRejectedUnknown": "Der Lauf wurde gestoppt, weil der Anbieter die Zugangsdaten abgelehnt hat. Verbinde ihn erneut, um fortzufahren.",
+      "stepPromptNone": "Verbinde einen dieser Anbieter, um diesen Schritt auszuführen."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways und Hubs",
         "webSearch": "Websuche",
         "computeAndLocal": "Rechenleistung und lokal",
-        "servicesAndAdvanced": "Dienste und Erweitert"
+        "servicesAndAdvanced": "Dienste und Erweitert",
+        "onThisComputer": "Auf diesem Computer"
       },
       "seeModelsByProvider": "Verfügbare Modelle nach Anbieter durchsuchen",
       "signInWith": "Bei {{provider}} anmelden",
@@ -2596,7 +2598,22 @@
       "update": "Aktualisieren",
       "updateSecretError": "API-Schlüssel konnte nicht aktualisiert werden: {{error}}",
       "updated": "Aktualisiert am {{date}}",
-      "viewOffers": "Angebote ansehen"
+      "viewOffers": "Angebote ansehen",
+      "makes": "Erstellt {{list}}",
+      "makesKinds": {
+        "chat": "Chat",
+        "pictures": "Bilder",
+        "video": "Videos",
+        "voice": "Sprache",
+        "music": "Musik",
+        "3d": "3D",
+        "embeddings": "Embeddings"
+      },
+      "localModels": {
+        "title": "Lokale Modelle",
+        "description": "Modelle herunterladen und verwalten, die auf diesem Computer laufen.",
+        "open": "Lokale Modelle öffnen"
+      }
     },
     "customProviders": {
       "addEndpoint": "Endpunkt hinzufügen",
@@ -4683,7 +4700,9 @@
           "transcription": "Transkriptions",
           "music": "Musik",
           "embedding": "Einbettungs"
-        }
+        },
+        "runsWith": "Läuft mit deinem {{provider}}-Konto",
+        "oneModelFrom": "{{article}}{{kind}}-Modell von {{providers}} erforderlich"
       },
       "tabs": {
         "apps": "Apps",
@@ -6553,6 +6572,7 @@
         "newProjectHint": "In einem neuen Projekt starten, benannt nach deinem Prompt",
         "newProjectError": "Das Projekt konnte nicht erstellt werden: {{error}}",
         "blankDocument": "Leeres Dokument",
+        "blankDocumentHint": "Ein Dokument, eine Skizze, eine Timeline oder ein Workflow, von einer leeren Seite",
         "blankDocumentDescription": "— wird als lose Registerkarte außerhalb eines Projekts geöffnet",
         "browseExamples": "Beispiele durchsuchen",
         "tutorials": "Tutorials",
@@ -6618,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "Alle Erstellungsarten ansehen",
-          "description": "Fertige Beispiele, 3D, Spiele, Skripte, Vorlesen und mehr"
+          "title": "Weitere Erstellungsarten",
+          "description": "Fertige Beispiele, leere Dokumente, 3D, Spiele, Skripte, Vorlesen und mehr"
         },
         "recentProjects": {
           "heading": "Zuletzt bearbeitete Projekte",
           "viewAll": "Alle Projekte ansehen",
-          "edited": "Bearbeitet {{time}}"
+          "edited": "Bearbeitet {{time}}",
+          "continue": "Weiter mit {{name}}"
         },
         "exploreExamples": {
           "heading": "Beispiele entdecken",
@@ -6673,12 +6694,19 @@
         },
         "showAllWays": "Alle Startmöglichkeiten zeigen",
         "showAllWaysHint": "Studios, Skills, fertige Beispiele, deine Projekte und leere Dokumente",
+        "showAllWaysHintFirstRun": "Studios, Skills, fertige Beispiele und deine Projekte",
+        "showAllWaysHintReturning": "Studios, Skills und fertige Beispiele",
         "needHelp": "Neu bei NodeTool? Sieh dir ein Tutorial an oder öffne ein Beispiel, das sofort läuft.",
         "community": {
           "label": "Community",
           "lead": "NodeTool ist Open Source.",
           "star": "Auf GitHub einen Stern geben",
           "discord": "Dem Discord beitreten"
+        },
+        "goalPlaceholders": {
+          "image": "Beschreibe das Bild, das du möchtest",
+          "video": "Beschreibe den Clip, den du möchtest",
+          "audio": "Gib den Text ein, der vorgelesen werden soll"
         }
       }
     }
@@ -9573,7 +9601,9 @@
         "appearance": "Darstellung",
         "execution": "Ausführung",
         "canvasNavigation": "Canvas und Navigation",
-        "autosave": "Automatisches Speichern und Versionsverlauf"
+        "autosave": "Automatisches Speichern und Versionsverlauf",
+        "notifications": "Benachrichtigungen",
+        "advanced": "Erweitert"
       },
       "options": {
         "stable": "Stabil",
@@ -11025,7 +11055,8 @@
         "assets": "Assets",
         "library": "Bibliothek",
         "more": "Mehr",
-        "files": "Dateien"
+        "files": "Dateien",
+        "projectFiles": "Projektdateien"
       },
       "categoryDescriptions": {
         "documents": "Alle Dokumente im aktuellen Projekt durchsuchen.",
@@ -13283,7 +13314,7 @@
     "noModelsYetDescription": "Lade ein lokales Modell herunter oder füge einen API-Schlüssel für einen Cloud-Anbieter hinzu.",
     "openSettings": "Einstellungen öffnen",
     "noModelsAvailable": "Keine Modelle verfügbar",
-    "noModelsAvailableDescription": "Aktiviere einen Anbieter in der Seitenleiste oder füge in den Einstellungen einen API-Schlüssel hinzu.",
+    "noModelsAvailableDescription": "Verbinde einen Anbieter, um seine Modelle hier zu sehen.",
     "models": "Modelle",
     "disabledRightClickToEnable": "Deaktiviert. Rechtsklick zum Aktivieren",
     "addApiKeyRightClickForOptions": "Füge einen API-Schlüssel hinzu, um diese Modelle zu verwenden. Rechtsklick für Optionen",
@@ -16344,7 +16375,8 @@
       "assets": "Assets",
       "library": "Bibliothek",
       "more": "Mehr",
-      "files": "Dateien"
+      "files": "Dateien",
+      "projectFiles": "Projektdateien"
     }
   },
   "i18n-next55": {
@@ -20742,7 +20774,8 @@
       "pasteIntoItself": "Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner eingefügt werden.",
       "moveIntoItself": "Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner verschoben werden.",
       "notAnAsset": "Diese Datei gehört nicht zu den Assets des Projekts und kann hier nicht geändert werden.",
-      "actionFailed": "Die Änderung wurde nicht gespeichert: {{error}}"
+      "actionFailed": "Die Änderung wurde nicht gespeichert: {{error}}",
+      "projectFiles": "Projektdateien"
     },
     "documentFile": {
       "invalidTitle": "Diese Datei hat einen Fehler",

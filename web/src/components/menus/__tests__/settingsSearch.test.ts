@@ -46,8 +46,10 @@ describe("tabHasMatches", () => {
     expect(tabHasMatches("general", "mcp")).toBe(false);
   });
 
-  it("finds the ComfyUI address on Integrations, where its field is", () => {
-    expect(tabHasMatches("integrations", "ComfyUI")).toBe(true);
+  // The local model servers, ComfyUI's address among them, moved to
+  // "On this computer" on Models & providers (review F1).
+  it("finds the ComfyUI address on Models & providers, where its field is", () => {
+    expect(tabHasMatches("providers", "ComfyUI")).toBe(true);
   });
 });
 

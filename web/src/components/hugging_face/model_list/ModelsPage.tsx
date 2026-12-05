@@ -6,7 +6,7 @@ import ModelListIndex from "./ModelListIndex";
 import SystemLoadReadout from "./SystemLoadReadout";
 
 /**
- * Full-screen Model Manager page. Reachable from the logo menu; wraps the
+ * Full-screen Model Manager page. Reachable from the More panel; wraps the
  * model list in the shared manager chrome (header + back button).
  */
 const ModelsPage: React.FC = () => {

@@ -74,7 +74,12 @@ const MODEL_TYPE_CONFIG = [
   }
 ] as const;
 
-function DefaultModelsMenu() {
+interface DefaultModelsMenuProps {
+  /** False when a surrounding fold already names the list. */
+  showHeading?: boolean;
+}
+
+function DefaultModelsMenu({ showHeading = true }: DefaultModelsMenuProps) {
   const { t } = useTranslation();
   const defaults = useModelPreferencesStore((s) => s.defaults);
   const setDefault = useModelPreferencesStore((s) => s.setDefault);
@@ -82,9 +87,11 @@ function DefaultModelsMenu() {
 
   return (
     <div>
-      <Text size="big" id="default-models" className="settings-heading">
-        {t("screens4_3.defaultModels.heading")}
-      </Text>
+      {showHeading && (
+        <Text size="big" id="default-models" className="settings-heading">
+          {t("screens4_3.defaultModels.heading")}
+        </Text>
+      )}
       <Text className="description" sx={{ mb: 2 }}>
         {t("screens4_3.defaultModels.description")}
       </Text>

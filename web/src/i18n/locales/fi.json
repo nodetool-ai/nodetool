@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Kaikki tämän luettelon palveluntarjoajat eivät tarjoa ominaisuutta {{capability}}. Tarkista sen dokumentaatio ennen kuin lisäät avaimen.",
       "setUpInSettings": "Määritä Asetuksissa",
       "credentialsRejected": "Ajo pysähtyi, koska {{provider}} hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi.",
-      "credentialsRejectedUnknown": "Ajo pysähtyi, koska palveluntarjoaja hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi."
+      "credentialsRejectedUnknown": "Ajo pysähtyi, koska palveluntarjoaja hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi.",
+      "stepPromptNone": "Yhdistä jokin näistä palveluntarjoajista suorittaaksesi tämän vaiheen."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Yhdyskäytävät ja keskittimet",
         "webSearch": "Verkkohaku",
         "computeAndLocal": "Laskenta ja paikalliset",
-        "servicesAndAdvanced": "Palvelut ja lisäasetukset"
+        "servicesAndAdvanced": "Palvelut ja lisäasetukset",
+        "onThisComputer": "Tällä tietokoneella"
       },
       "seeModelsByProvider": "Selaa saatavilla olevia malleja palveluntarjoajittain",
       "signInWith": "Kirjaudu palvelulla {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Päivitä",
       "updateSecretError": "API-avaimen päivitys epäonnistui: {{error}}",
       "updated": "Päivitetty {{date}}",
-      "viewOffers": "Näytä tarjoukset"
+      "viewOffers": "Näytä tarjoukset",
+      "makes": "Tekee: {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "kuvat",
+        "video": "video",
+        "voice": "puhe",
+        "music": "musiikki",
+        "3d": "3D",
+        "embeddings": "upotukset"
+      },
+      "localModels": {
+        "title": "Paikalliset mallit",
+        "description": "Lataa ja hallitse malleja, jotka toimivat tällä tietokoneella.",
+        "open": "Avaa paikalliset mallit"
+      }
     },
     "customProviders": {
       "addEndpoint": "Lisää päätepiste",
@@ -4683,7 +4700,9 @@
           "transcription": "litterointi",
           "music": "musiikki",
           "embedding": "upotus"
-        }
+        },
+        "runsWith": "Toimii {{provider}}-tililläsi",
+        "oneModelFrom": "Tarvitsee {{article}}{{kind}}mallin palvelusta {{providers}}"
       },
       "tabs": {
         "apps": "Sovellukset",
@@ -6553,6 +6572,7 @@
         "newProjectHint": "Aloita tämä uudessa projektissa, joka nimetään kehotteesi mukaan",
         "newProjectError": "Projektia ei voitu luoda: {{error}}",
         "blankDocument": "Tyhjä dokumentti",
+        "blankDocumentHint": "Dokumentti, luonnos, aikajana tai työnkulku tyhjältä sivulta",
         "blankDocumentDescription": "— avautuu irralliseksi välilehdeksi, minkään projektin ulkopuolelle",
         "browseExamples": "Selaa esimerkkejä",
         "tutorials": "Opetusohjelmat",
@@ -6618,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "Tutustu kaikkiin luontityyppeihin",
-          "description": "Valmiit esimerkit, 3D, pelit, käsikirjoitukset, ääneen luku ja paljon muuta"
+          "title": "Lisää luontityyppejä",
+          "description": "Valmiit esimerkit, tyhjät dokumentit, 3D, pelit, käsikirjoitukset, ääneen luku ja paljon muuta"
         },
         "recentProjects": {
           "heading": "Viimeisimmät projektit",
           "viewAll": "Näytä kaikki projektit",
-          "edited": "Muokattu {{time}}"
+          "edited": "Muokattu {{time}}",
+          "continue": "Jatka: {{name}}"
         },
         "exploreExamples": {
           "heading": "Tutustu esimerkkeihin",
@@ -6673,12 +6694,19 @@
         },
         "showAllWays": "Näytä kaikki aloitustavat",
         "showAllWaysHint": "Studiot, taidot, valmiit esimerkit, projektisi ja tyhjät dokumentit",
+        "showAllWaysHintFirstRun": "Studiot, taidot, valmiit esimerkit ja projektisi",
+        "showAllWaysHintReturning": "Studiot, taidot ja valmiit esimerkit",
         "needHelp": "Uusi NodeToolissa? Katso opetusvideo tai avaa esimerkki, joka toimii sellaisenaan.",
         "community": {
           "label": "Yhteisö",
           "lead": "NodeTool on avointa lähdekoodia.",
           "star": "Anna tähti GitHubissa",
           "discord": "Liity Discordiin"
+        },
+        "goalPlaceholders": {
+          "image": "Kuvaile haluamasi kuva",
+          "video": "Kuvaile haluamasi video",
+          "audio": "Kirjoita ääneen luettava teksti"
         }
       }
     }
@@ -9573,7 +9601,9 @@
         "appearance": "Ulkoasu",
         "execution": "Suoritus",
         "canvasNavigation": "Kangas ja navigointi",
-        "autosave": "Automaattitallennus ja versiohistoria"
+        "autosave": "Automaattitallennus ja versiohistoria",
+        "notifications": "Ilmoitukset",
+        "advanced": "Lisäasetukset"
       },
       "options": {
         "stable": "Vakaa",
@@ -11025,7 +11055,8 @@
         "assets": "Aineistot",
         "library": "Kirjasto",
         "more": "Lisää",
-        "files": "Tiedostot"
+        "files": "Tiedostot",
+        "projectFiles": "Projektin tiedostot"
       },
       "categoryDescriptions": {
         "documents": "Selaa nykyisen projektin kaikkia dokumentteja.",
@@ -13283,7 +13314,7 @@
     "noModelsYetDescription": "Lataa paikallinen malli tai lisää pilvipalveluntarjoajan API-avain.",
     "openSettings": "Avaa asetukset",
     "noModelsAvailable": "Malleja ei ole saatavilla",
-    "noModelsAvailableDescription": "Ota palveluntarjoaja käyttöön sivupalkissa tai lisää API-avain asetuksissa.",
+    "noModelsAvailableDescription": "Yhdistä palveluntarjoaja nähdäksesi sen mallit täällä.",
     "models": "Mallit",
     "disabledRightClickToEnable": "Poistettu käytöstä. Ota käyttöön napsauttamalla hiiren oikealla",
     "addApiKeyRightClickForOptions": "Lisää API-avain, jotta voit käyttää näitä malleja. Lisää vaihtoehtoja hiiren oikealla",
@@ -16344,7 +16375,8 @@
       "assets": "Aineistot",
       "library": "Kirjasto",
       "more": "Lisää",
-      "files": "Tiedostot"
+      "files": "Tiedostot",
+      "projectFiles": "Projektin tiedostot"
     }
   },
   "i18n-next55": {
@@ -20742,7 +20774,8 @@
       "pasteIntoItself": "Kansiota ei voi liittää itseensä tai johonkin sen alikansioista.",
       "moveIntoItself": "Kansiota ei voi siirtää itseensä tai sen alikansioon.",
       "notAnAsset": "Tämä tiedosto ei kuulu projektin resursseihin, joten sitä ei voi muuttaa täällä.",
-      "actionFailed": "Muutosta ei tallennettu: {{error}}"
+      "actionFailed": "Muutosta ei tallennettu: {{error}}",
+      "projectFiles": "Projektin tiedostot"
     },
     "documentFile": {
       "invalidTitle": "Tässä tiedostossa on virhe",

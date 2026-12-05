@@ -145,8 +145,8 @@ describe("providerDisplay", () => {
       expect(formatGenericProviderName("triposr")).toBe("TripoSR");
       expect(formatGenericProviderName("shap_e")).toBe("Shap-E");
       expect(formatGenericProviderName("point_e")).toBe("Point-E");
-      expect(formatGenericProviderName("meshy")).toBe("Meshy AI");
-      expect(formatGenericProviderName("rodin")).toBe("Rodin AI");
+      expect(formatGenericProviderName("meshy")).toBe("Meshy");
+      expect(formatGenericProviderName("rodin")).toBe("Rodin");
       expect(formatGenericProviderName("mlx")).toBe("MLX");
     });
 
@@ -156,16 +156,16 @@ describe("providerDisplay", () => {
       expect(formatGenericProviderName("GOOGLE")).toBe("Gemini");
     });
 
-    it("should handle special case for Z.AI", () => {
-      expect(formatGenericProviderName("zai-org")).toBe("Z.AI");
-      expect(formatGenericProviderName("zai_org")).toBe("Z.AI");
-      expect(formatGenericProviderName("zai")).toBe("Z.AI");
+    it("should handle special case for Z.ai", () => {
+      expect(formatGenericProviderName("zai-org")).toBe("Z.ai");
+      expect(formatGenericProviderName("zai_org")).toBe("Z.ai");
+      expect(formatGenericProviderName("zai")).toBe("Z.ai");
     });
 
     it("should handle special case for Moonshot (Kimi)", () => {
-      expect(formatGenericProviderName("moonshot")).toBe("Moonshot AI");
-      expect(formatGenericProviderName("Moonshot")).toBe("Moonshot AI");
-      expect(formatGenericProviderName("kimi")).toBe("Moonshot AI");
+      expect(formatGenericProviderName("moonshot")).toBe("Kimi");
+      expect(formatGenericProviderName("Moonshot")).toBe("Kimi");
+      expect(formatGenericProviderName("kimi")).toBe("Kimi");
     });
 
     it("should handle special case for Sarvam", () => {
@@ -178,10 +178,21 @@ describe("providerDisplay", () => {
       expect(formatGenericProviderName("llamacpp")).toBe("llama-server");
     });
 
-    it("should handle FAL AI variants", () => {
-      expect(formatGenericProviderName("fal_ai")).toBe("FAL AI");
-      expect(formatGenericProviderName("fal-ai")).toBe("FAL AI");
-      expect(formatGenericProviderName("falai")).toBe("FAL AI");
+    it("should handle FAL variants", () => {
+      expect(formatGenericProviderName("fal_ai")).toBe("FAL");
+      expect(formatGenericProviderName("fal-ai")).toBe("FAL");
+      expect(formatGenericProviderName("falai")).toBe("FAL");
+      expect(formatGenericProviderName("fal")).toBe("FAL");
+    });
+
+    // Review F2: the picker names a provider as its Settings card does.
+    it("names providers as the Settings provider cards do", () => {
+      expect(formatGenericProviderName("openrouter")).toBe("OpenRouter");
+      expect(formatGenericProviderName("xai")).toBe("xAI");
+      expect(formatGenericProviderName("bfl")).toBe("Black Forest Labs");
+      expect(formatGenericProviderName("kie")).toBe("Kie.ai");
+      expect(formatGenericProviderName("gemini_vertex")).toBe("Gemini (Google Cloud)");
+      expect(formatGenericProviderName("comfy_cloud")).toBe("Comfy Cloud");
     });
 
     it("should handle ElevenLabs variants", () => {
