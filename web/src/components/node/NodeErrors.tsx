@@ -14,6 +14,7 @@ import {
 import useLogsStore, { nodeLogKey } from "../../stores/LogStore";
 import useWorkflowRunsStore from "../../stores/WorkflowRunsStore";
 import { useBottomPanelStore } from "../../stores/BottomPanelStore";
+import useTraceStore from "../../stores/TraceStore";
 import { useNodeError } from "../../hooks/nodes/useNodeExecState";
 import { useRunInspection } from "../../hooks/useRunInspection";
 import { useChatAboutNodes } from "../../hooks/nodes/useChatAboutNodes";
@@ -173,7 +174,8 @@ const NodeErrorsImpl: React.FC<{
       });
       return;
     }
-    setBottomPanelView("logs");
+    useTraceStore.getState().setView("logs");
+    setBottomPanelView("activity");
     setBottomPanelVisibility(true);
   }, [
     focusedJobId,

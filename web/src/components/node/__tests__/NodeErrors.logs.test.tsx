@@ -28,7 +28,7 @@ describe("NodeErrors log filtering", () => {
       ...state,
       panel: {
         ...state.panel,
-        activeView: "trace",
+        activeView: "versions",
         isVisible: false
       }
     }));
@@ -36,7 +36,7 @@ describe("NodeErrors log filtering", () => {
     jest.mocked(useNodeStoreRef).mockReturnValue(createNodeStore());
   });
 
-  it("opens Logs with the failing workflow, run, and node selected", async () => {
+  it("opens Activity's logs with the failing workflow, run, and node selected", async () => {
     const user = userEvent.setup();
     render(
       <ThemeProvider theme={mockTheme}>
@@ -59,7 +59,7 @@ describe("NodeErrors log filtering", () => {
       view: "logs"
     });
     expect(useBottomPanelStore.getState().panel).toMatchObject({
-      activeView: "logs",
+      activeView: "activity",
       isVisible: true
     });
   });

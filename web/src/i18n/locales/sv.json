@@ -9626,7 +9626,8 @@
           "productAnalytics": "Produktanalys",
           "whatIsCollected": "Vad som samlas in",
           "diagnostics": "Diagnostik",
-          "recentEvents": "Senaste händelserna"
+          "recentEvents": "Senaste händelserna",
+          "rentedGpus": "Hyrda GPU:er"
         }
       },
       "editor": {
@@ -14511,7 +14512,8 @@
         "connected": "Ansluten",
         "connecting": "Ansluter",
         "offline": "Offline",
-        "idle": "Inaktiv"
+        "idle": "Inaktiv",
+        "reconnecting": "Ansluter igen…"
       },
       "views": "Nedre panelvyer",
       "workflowStats": "Arbetsflödesstatistik",
@@ -14520,7 +14522,26 @@
       "edges_one": "kant",
       "edges_other": "kanter",
       "cpu": "cpu",
-      "memory": "mem"
+      "memory": "mem",
+      "activity": {
+        "title": "Aktivitet",
+        "tooltip": "Körningar och genereringar från den här sessionen",
+        "running": "Körs · {{count}}",
+        "failed": "Misslyckades · {{count}}",
+        "done": "Klar",
+        "listLabel": "Körningar och genereringar",
+        "filterLabel": "Filtrera aktivitet",
+        "filter": {
+          "all": "Alla",
+          "running": "Körs",
+          "failed": "Misslyckade"
+        },
+        "runs": "Arbetsflödeskörningar",
+        "media": "Bilder, video och ljud",
+        "emptyTitle": "Inget har körts än",
+        "emptyDescription": "Körningar och genereringar du startar visas här.",
+        "details": "Detaljer"
+      }
     }
   },
   "i18n-next34": {
@@ -14749,7 +14770,8 @@
   "i18n-next29": {
     "page": {
       "title": "Modellchef",
-      "subtitle": "Bläddra, ladda ner och hantera modeller"
+      "subtitle": "Bläddra, ladda ner och hantera modeller",
+      "systemLoad": "Den här datorn: CPU {{cpu}} % · Minne {{memory}}"
     },
     "search": {
       "placeholder": "Sök efter modeller"

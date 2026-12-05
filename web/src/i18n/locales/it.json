@@ -9770,7 +9770,8 @@
           "productAnalytics": "Analisi del prodotto",
           "whatIsCollected": "Cosa viene raccolto",
           "diagnostics": "Diagnostica",
-          "recentEvents": "Eventi recenti"
+          "recentEvents": "Eventi recenti",
+          "rentedGpus": "GPU noleggiate"
         }
       },
       "editor": {
@@ -14754,7 +14755,8 @@
         "connected": "Connesso",
         "connecting": "Connessione",
         "offline": "Non in linea",
-        "idle": "Inattivo"
+        "idle": "Inattivo",
+        "reconnecting": "Riconnessione…"
       },
       "views": "Viste del pannello inferiore",
       "workflowStats": "Statistiche del flusso di lavoro",
@@ -14765,7 +14767,26 @@
       "cpu": "CPU",
       "memory": "mem",
       "nodes_many": "nodi",
-      "edges_many": "bordi"
+      "edges_many": "bordi",
+      "activity": {
+        "title": "Attività",
+        "tooltip": "Esecuzioni e generazioni di questa sessione",
+        "running": "In corso · {{count}}",
+        "failed": "Non riuscite · {{count}}",
+        "done": "Fatto",
+        "listLabel": "Esecuzioni e generazioni",
+        "filterLabel": "Filtra attività",
+        "filter": {
+          "all": "Tutto",
+          "running": "In corso",
+          "failed": "Non riuscite"
+        },
+        "runs": "Esecuzioni dei workflow",
+        "media": "Immagini, video e audio",
+        "emptyTitle": "Non è stato ancora eseguito nulla",
+        "emptyDescription": "Qui compaiono le esecuzioni e le generazioni che avvii.",
+        "details": "Dettagli"
+      }
     }
   },
   "i18n-next34": {
@@ -14996,7 +15017,8 @@
   "i18n-next29": {
     "page": {
       "title": "Responsabile modello",
-      "subtitle": "Sfoglia, scarica e gestisci i modelli"
+      "subtitle": "Sfoglia, scarica e gestisci i modelli",
+      "systemLoad": "Questo computer: CPU {{cpu}}% · Memoria {{memory}}"
     },
     "search": {
       "placeholder": "Cerca modelli"
