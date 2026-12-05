@@ -11,6 +11,7 @@ const mockCreateWorkflow = jest.fn();
 const mockOpenTab = jest.fn();
 const mockNoteStarter = jest.fn();
 const mockNoteViewed = jest.fn();
+const mockReadiness = jest.fn();
 
 jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
   useCreateStoryboard: () => ({ mutateAsync: mockCreateStoryboard })
@@ -27,6 +28,10 @@ jest.mock("../../../stores/WorkspaceTabsStore", () => ({
 jest.mock("../../../lib/analytics", () => ({
   noteStarterSelected: (...args: unknown[]) => mockNoteStarter(...args),
   noteFirstRunViewed: () => mockNoteViewed()
+}));
+
+jest.mock("../../../hooks/useHasConfiguredProvider", () => ({
+  useLanguageProviderReadiness: () => mockReadiness()
 }));
 
 import FirstRunStarters from "../FirstRunStarters";
@@ -54,6 +59,27 @@ describe("FirstRunStarters", () => {
       projectId: "personal-project"
     });
     mockCreateWorkflow.mockResolvedValue({ id: "wf-1", name: "Copy" });
+    mockReadiness.mockReturnValue({ ready: true, loading: false });
+  });
+
+  it("promises no free model or one-press run when no model is connected", async () => {
+    mockReadiness.mockReturnValue({ ready: false, loading: false });
+    const onTry = renderStarters();
+    expect(screen.queryByText(/free default model/)).toBeNull();
+    expect(screen.queryByText(/Press Run/)).toBeNull();
+    expect(screen.getByText(/Needs an AI model/)).toBeInTheDocument();
+    expect(screen.getByText(/Runs once a model is connected/)).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Connect a model and send" })
+    );
+    expect(onTry).toHaveBeenCalled();
+  });
+
+  it("keeps the ready wording while the model catalog loads", () => {
+    mockReadiness.mockReturnValue({ ready: false, loading: true });
+    renderStarters();
+    expect(screen.getByText(/free default model/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send it" })).toBeInTheDocument();
   });
 
   it("records the view once and sends the filled-in first task", async () => {

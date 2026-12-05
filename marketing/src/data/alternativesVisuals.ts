@@ -126,8 +126,8 @@ const AUTOMATION_STAGES: AlternativeVisualSet["stages"] = [
 
 const VISUALS: Record<string, AlternativeVisualSet> = {
   "Node editor": {
-    headline: "Beyond the node graph.",
-    subline: "Create with AI agents, refine with visual editors, and finish in an editable production workspace.",
+    headline: "A node graph, plus a storyboard and a timeline.",
+    subline: "The agent builds the graph. The result opens in editors for shots, layers, and cuts.",
     stagesHeading: "From node graph to finished project",
     stagesIntro: "The workflow canvas is one editor of several. The storyboard and timeline work on the same project.",
     stages: FILM_STAGES,
@@ -201,7 +201,7 @@ const VISUALS: Record<string, AlternativeVisualSet> = {
     heroReel: NODES_HERO_REEL,
   },
   "Local language model runtime": {
-    headline: "Local models, beyond chat.",
+    headline: "Local models in agents and media workflows.",
     subline: "Run models through Ollama, MLX, or llama.cpp, then use them in agents, document search, and image, video, and music workflows.",
     stagesHeading: "From a local model to a workflow",
     stagesIntro: "Chat is one way in. The same models can run inside agents and multi-step workflows.",

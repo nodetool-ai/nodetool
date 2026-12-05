@@ -63,7 +63,15 @@ const providerName = (id: string) => PROVIDER_DISPLAY[id]?.name ?? id;
 const selectClass =
   "min-w-0 flex-1 rounded-lg bg-slate-950/70 border border-slate-700 px-3 py-2 text-sm text-slate-200 focus-ring";
 
-export default function ByokCalculator() {
+interface ByokCalculatorProps {
+  /**
+   * Adds the credit-plan column. Only the `/alternatives/figma-weave` page
+   * sets it: a named product stays off `/pricing` (NARRATIVE.md).
+   */
+  compare?: boolean;
+}
+
+export default function ByokCalculator({ compare = false }: ByokCalculatorProps) {
   const [images, setImages] = useState(750);
   const [clips, setClips] = useState(24);
   const [voiceMinutes, setVoiceMinutes] = useState(120);
@@ -131,12 +139,16 @@ export default function ByokCalculator() {
             id="byok-calculator-title"
             className="text-3xl md:text-5xl font-bold tracking-tight text-white mb-6"
           >
-            The same model, priced twice
+            {compare
+              ? "The same model, priced twice"
+              : "What a month costs on your own keys"}
           </h2>
           <p className="text-lg text-slate-300">
-            NodeTool bills you nothing per generation — you hold the keys and
-            pay each provider its list price. Set a workload and compare it with
-            the same models bought as {WEAVE_SOURCE.name} credits.
+            NodeTool bills you nothing per generation. You hold the keys and
+            pay each provider its list price.{" "}
+            {compare
+              ? `Set a workload and compare it with the same models bought as ${WEAVE_SOURCE.name} credits.`
+              : "Set a workload and see the month's bill."}
           </p>
         </div>
 
@@ -250,8 +262,9 @@ export default function ByokCalculator() {
                   </span>
                 </label>
                 <p className="mt-2 text-sm text-slate-500">
-                  A provider bills the second, a credit plan bills the clip — so
-                  the length matters to one side and not the other.
+                  {compare
+                    ? "A provider bills the second and a credit plan bills the clip, so the length matters to one side and not the other."
+                    : "A provider bills video by the second, so the clip length sets the price."}
                 </p>
               </li>
 
@@ -300,8 +313,9 @@ export default function ByokCalculator() {
                 </div>
                 <p className="mt-2 text-sm text-slate-500">
                   Narration minutes, billed by character (~{CHARS_PER_MINUTE} per
-                  minute). {WEAVE_SOURCE.name} has no voice model, so this line
-                  has nothing to compare against.
+                  minute).
+                  {compare &&
+                    ` ${WEAVE_SOURCE.name} has no voice model, so this line has nothing to compare against.`}
                 </p>
               </li>
             </ul>
@@ -354,7 +368,7 @@ export default function ByokCalculator() {
             </ul>
 
             {/* The same two models, bought as credits. */}
-            {weave && (
+            {compare && weave && (
               <div className="mt-8 border-t border-slate-800 pt-6">
                 <p className="text-sm uppercase tracking-widest text-slate-400">
                   The same models on {WEAVE_SOURCE.name}
@@ -422,20 +436,35 @@ export default function ByokCalculator() {
             <p className="mt-8 flex items-start gap-2 text-xs text-slate-500">
               <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden />
               <span>
-                The picker holds the {CALCULATOR_PAIRS.length} models
-                {" "}{WEAVE_SOURCE.name} sells that Kie or AtlasCloud also
-                serves, so both columns price the same model. Its other{" "}
-                {unpairedCount} are left out because neither provider carries
-                them. {PRICING_ATTRIBUTION}, updated{" "}
+                {compare ? (
+                  <>
+                    The picker holds the {CALCULATOR_PAIRS.length} models{" "}
+                    {WEAVE_SOURCE.name} sells that Kie.ai or AtlasCloud also
+                    serves, so both columns price the same model. Its other{" "}
+                    {unpairedCount} are left out because neither provider
+                    carries them.{" "}
+                  </>
+                ) : (
+                  <>
+                    The picker holds {CALCULATOR_PAIRS.length} image and video
+                    models served by Kie.ai or AtlasCloud.{" "}
+                  </>
+                )}
+                {PRICING_ATTRIBUTION}, updated{" "}
                 {new Date(PRICING_UPDATED_AT).toISOString().slice(0, 10)}.{" "}
-                <a
-                  href={WEAVE_SOURCE.url}
-                  rel="nofollow noopener"
-                  className="underline hover:text-slate-300"
-                >
-                  {WEAVE_SOURCE.name} plans
-                </a>{" "}
-                read {WEAVE_SOURCE.readOn}. Local models through Ollama, MLX,
+                {compare && (
+                  <>
+                    <a
+                      href={WEAVE_SOURCE.url}
+                      rel="nofollow noopener"
+                      className="underline hover:text-slate-300"
+                    >
+                      {WEAVE_SOURCE.name} plans
+                    </a>{" "}
+                    read {WEAVE_SOURCE.readOn}.{" "}
+                  </>
+                )}
+                Local models through Ollama, MLX,
                 and llama.cpp cost nothing per call.
               </span>
             </p>

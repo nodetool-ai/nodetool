@@ -1806,7 +1806,8 @@
         "text_to_video": "génération vidéo",
         "generate_embedding": "intégrations",
         "text_to_3d": "Génération 3D",
-        "image_to_3d": "Génération 3D à partir d'images"
+        "image_to_3d": "Génération 3D à partir d'images",
+        "lip_sync": "vidéo avec synchronisation labiale"
       },
       "stepPrompt": "Aucun de vos fournisseurs connectés ne peut effectuer cette étape. Connectez-en un pour l'utiliser.",
       "welcomeIntro": "Choisissez celui qui est le plus simple. Un seul suffit pour démarrer et vous pouvez en ajouter d’autres à tout moment dans les paramètres.",
@@ -1820,7 +1821,9 @@
       "searchProviders": "Fournisseurs de recherche",
       "noProviderMatch": "Aucun de ces fournisseurs {{count}} ne correspond à « {{query}} ». Les paramètres répertorient également les serveurs locaux et les fournisseurs personnalisés.",
       "directoryCapabilityNote": "Tous les fournisseurs ici ne proposent pas {{capability}}. Vérifiez sa documentation avant d'ajouter une clé.",
-      "setUpInSettings": "Configurer dans les paramètres"
+      "setUpInSettings": "Configurer dans les paramètres",
+      "credentialsRejected": "L'exécution s'est arrêtée car {{provider}} a rejeté les identifiants. Reconnectez-le pour continuer.",
+      "credentialsRejectedUnknown": "L'exécution s'est arrêtée car le fournisseur a rejeté les identifiants. Reconnectez-le pour continuer."
     }
   },
   "batch2_8": {},
@@ -9414,6 +9417,8 @@
         "Que l'application a démarré, qu'un workflow a été créé ou qu'un workflow s'est exécuté.",
         "Pour une exécution : locale ou cloud, le nœud compte comme une plage (par exemple 6 à 20), la durée comme une plage et pour une panne, une catégorie telle que fournisseur ou délai d'attente.",
         "Pour une première session : que les choix de démarrage ont été affichés, celui qui a été choisi, le type du premier résultat (comme chat ou storyboard) avec le temps pour y arriver sous forme de plage, et la classe d'écran (téléphone, tablette ou ordinateur).",
+        "Les types d’onglets, de pages et de panneaux ouverts pendant une session, comme une timeline, les Réglages ou l’inspecteur, chacun compté une fois par session. Jamais quel document ou quel projet.",
+        "Qu'un montage a été exporté ou qu'un lien de partage a été créé, avec le type de document et le format de fichier, jamais son nom ni son contenu.",
         "Un identifiant aléatoire conservé dans ce navigateur qui change tous les 30 jours, et un identifiant aléatoire pour cette session."
       ],
       "never": "Jamais",
@@ -14871,9 +14876,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Configuré",
+        "configured": "Enregistrée",
         "verified": "Vérifié",
-        "unavailable": "Indisponible",
+        "unavailable": "Non vérifiée",
         "rejected": "Rejeté"
       },
       "connected": "{{provider}} connecté",
@@ -20896,7 +20901,9 @@
       "label": "Votre premier prompt",
       "prompt": "Donne-moi trois idées de vidéo de 30 secondes sur un renard sous la première neige, une ligne chacune.",
       "hint": "Répond en quelques secondes avec le modèle gratuit par défaut.",
-      "action": "Envoyer"
+      "action": "Envoyer",
+      "hintConnect": "Nécessite un modèle d'IA. Vous en connectez un à l'étape suivante.",
+      "actionConnect": "Connecter un modèle et envoyer"
     },
     "game": {
       "title": "Créer un petit jeu",
@@ -20909,7 +20916,8 @@
     },
     "template": {
       "title": "Lancer un modèle",
-      "description": "Un texte publicitaire en trois tons, le produit déjà saisi. Appuyez sur Exécuter."
+      "description": "Un texte publicitaire en trois tons, le produit déjà saisi. Appuyez sur Exécuter.",
+      "descriptionConnect": "Un texte publicitaire en trois tons, le produit déjà saisi. S'exécute dès qu'un modèle est connecté."
     },
     "opening": "Ouverture…",
     "startFailed": "Impossible d'ouvrir l'exemple : {{error}}"
@@ -22032,5 +22040,19 @@
       "promptOnly": "Ce modèle n'accepte pas de vidéo de référence. Le rendu gris n'est pas envoyé, et le mouvement de caméra est ajouté au prompt sous forme de texte : {{move}}",
       "tooLong": "Le blockout dure {{blockout}} s et ce modèle produit des prises de {{max}} s au plus. La prise ne suit que le début du mouvement de caméra. Raccourcissez le clip 3D pour qu'il tienne."
     }
+  },
+  "oauth": {
+    "connecting": "Connexion à {{provider}}…",
+    "connected": "Connexion à {{provider}} réussie",
+    "checkFailed": "Impossible de vérifier la connexion à {{provider}}",
+    "listenerStillOpen": "Connexion interrompue. L'écouteur de rappel local se fermera à son expiration.",
+    "startFailed": "Impossible de démarrer la connexion à {{provider}}",
+    "completeFailed": "Impossible de terminer la connexion à {{provider}}",
+    "timedOut": "La connexion a expiré. Veuillez réessayer.",
+    "failed": "Échec de la connexion. Veuillez réessayer.",
+    "cancelled": "Cette connexion a été annulée. Veuillez recommencer.",
+    "expired": "La connexion a expiré. Veuillez recommencer.",
+    "disconnected": "Déconnecté de {{provider}}",
+    "disconnectFailed": "Impossible de se déconnecter de {{provider}}"
   }
 }

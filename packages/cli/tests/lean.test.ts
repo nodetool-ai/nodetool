@@ -27,9 +27,17 @@ describe("lean execution CLI", () => {
   it.each([["--trace-file", "trace.json"], ["--trace-stdout", "json"], ["--no-trace-stdout"]])("routes workflow tracing flags %s to its explicit command feature", async (...flags) => {
     const run = vi.fn(async (_argv: readonly string[]) => {});
     vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
-    const argv = ["node", "nodetool", ...flags, "run", "workflow.json", "--json"];
+    const argv = ["node", "nodetool", ...flags, "run", "workflow.json", "--params", "{}", "--json"];
     await runCli(argv);
     expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-workflow");
+    // The feature's `run` takes authored source only: a JSON file goes to `workflows run`.
+    expect(run).toHaveBeenCalledWith([...flags, "workflows", "run", "workflow.json", "--params", "{}", "--json"]);
+  });
+  it("keeps a traced authored-source run on the feature's `run` command", async () => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    const argv = ["node", "nodetool", "--trace-file", "trace.json", "run", "flow.ts"];
+    await runCli(argv);
     expect(run).toHaveBeenCalledWith(argv.slice(2));
   });
   it("reports system info and credential presence without exposing values", async () => {

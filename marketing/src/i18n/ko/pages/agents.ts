@@ -47,7 +47,7 @@ export const agents: LocalizedPageContent = {
         "파싱되지 않거나, 정의되지 않은 이름을 읽거나, 출력을 설정하지 않은 코드 노드",
         "이 설치에서 찾을 수 없는 프로바이더 키",
       ],
-      links: [{ label: "Claude Code, Codex, Cursor는 명령어 하나로 연결됩니다", href: "/mcp" }],
+      links: [{ label: "Claude Code, Codex, OpenCode는 명령어 하나로 연결됩니다", href: "/mcp" }],
     },
     {
       kind: "cards",

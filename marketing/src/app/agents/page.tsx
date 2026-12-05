@@ -16,7 +16,6 @@ import {
   CONTROLS,
   LOOP_STAGES,
   VALIDATION_CHECKS,
-  VALIDATION_NOTE,
 } from "@/data/agentsPage";
 
 const CONTROL_ICONS = {
@@ -47,7 +46,7 @@ function SectionHeader({
   id: string;
   eyebrow: string;
   title: string;
-  body: string;
+  body?: string;
 }) {
   return (
     <header className="max-w-3xl">
@@ -60,7 +59,9 @@ function SectionHeader({
       >
         {title}
       </h2>
-      <p className="mt-4 text-lg leading-relaxed text-slate-300">{body}</p>
+      {body && (
+        <p className="mt-4 text-lg leading-relaxed text-slate-300">{body}</p>
+      )}
     </header>
   );
 }
@@ -167,7 +168,6 @@ export default function AgentsPage() {
               id="agent-validation-title"
               eyebrow="Before the paid call"
               title="The graph is checked before it runs."
-              body={VALIDATION_NOTE}
             />
           </div>
           <div className="min-w-0 lg:col-span-7">
@@ -190,8 +190,9 @@ export default function AgentsPage() {
               </ul>
             </div>
             <p className="mt-5 text-sm leading-relaxed text-slate-300">
-              Connecting Claude Code, Codex, or Cursor is one command. The
-              setup, the CLI, and the HTTP API are on the{" "}
+              One command connects Claude Code, Codex, or OpenCode. Cursor and
+              other clients take a pasted config block. The setup, the CLI, and
+              the HTTP API are on the{" "}
               <a
                 href="/developers#connect-agent"
                 className="text-blue-300 underline decoration-blue-300/40 underline-offset-4 hover:text-blue-200 focus-ring"
@@ -230,9 +231,9 @@ export default function AgentsPage() {
         <div className="mx-auto max-w-7xl px-6 lg:px-8">
           <SectionHeader
             id="agent-control-title"
-            eyebrow="Your limits"
-            title="Every step is on the record."
-            body="Read what the agent did, and take the work back at any point."
+            eyebrow="Your control"
+            title="Take the work back at any point."
+            body="Each chat keeps a log, and you set how much the agent may do on its own."
           />
           <ul className="mt-12 grid overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/40 md:grid-cols-3">
             {CONTROLS.map(({ id, title, body }) => {

@@ -7,7 +7,7 @@ product: NodeTool
 ---
 # NodeTool, the Open-Source Creative Harness
 
-Give the agent tools to create and edit images, video, audio and workflows. Use NodeTool’s built-in agent, or connect Claude Code, Codex or Cursor through MCP. Inspect its work and take over whenever you need to.
+NodeTool gives an agent the tools and editors to make images, video, audio, and workflows, and logs every step. Use the built-in agent, or connect Claude Code, Codex, or OpenCode over MCP. Take over whenever you want.
 
 ## Build. Validate. Run. Inspect. Repair.
 
@@ -21,7 +21,7 @@ A chat assistant answers once and stops. Inside the harness, the agent works on 
 
 ## The graph is checked before it runs
 
-Validation catches errors before the workflow makes paid model calls. `validate_workflow` reports:
+`validate_workflow` reports:
 
 - Unknown node types
 - Required properties left empty, and models never selected
@@ -43,9 +43,9 @@ The agent edits the same documents you open in Studio. When it stops, the work i
 - **Games**: Places entities, writes their behaviors, generates the art, and play-tests the level.
 - **Apps**: Places the widgets, binds them to a workflow, and checks that the app runs.
 
-## Every step is on the record
+## Take the work back at any point
 
-Read what the agent did, and take the work back at any point.
+Each chat keeps a log, and you set how much the agent may do on its own.
 
 - **A full record**: Read each tool call with its arguments, result, and error. Find the step that went wrong.
 - **Take over at any time**: Stop the agent, change a node yourself, and hand the work back. It reads the graph as you left it.
@@ -59,7 +59,7 @@ Each chat has a permission mode. Reading and searching run in every mode. The mo
 - **Default**: Reads run on their own. You approve each action that changes, generates, or calls out before it runs.
 - **Auto**: The agent works without asking. Every tool call still goes into the log.
 
-Connect Claude Code, Codex, or Cursor with one command. The setup, the CLI, and the HTTP API are at https://nodetool.ai/developers.md.
+One command connects Claude Code, Codex, or OpenCode. Cursor and other clients take a pasted config block. The setup, the CLI, and the HTTP API are at https://nodetool.ai/developers.md.
 
 ## Questions
 
@@ -71,6 +71,6 @@ The agent edits the same projects you open in NodeTool, including storyboards, t
 
 A creative harness gives an AI agent tools, editors, model access and a record of its actions. NodeTool provides these to its built-in agent and coding agents connected through **MCP**. Their work is saved as projects and workflows you can edit.
 
-### What is a planning agent?
+### What can't the agent do?
 
-A planning agent takes a goal, breaks it into steps, picks a model or tool for each step, and works through them in order, adjusting as it goes. In NodeTool an agent is a block on the canvas, so its results feed into the rest of your workflow.
+A Claude plan runs chat and the agent only, so images and video need a ChatGPT or Gemini plan or a provider key. Validation checks the graph, not the quality of a result, so you still review each take. Plan runs count against the plan's own limits.

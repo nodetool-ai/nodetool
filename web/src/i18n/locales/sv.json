@@ -1792,7 +1792,8 @@
         "text_to_video": "videogenerering",
         "generate_embedding": "inbäddningar",
         "text_to_3d": "3D generation",
-        "image_to_3d": "3D-generering från bilder"
+        "image_to_3d": "3D-generering från bilder",
+        "lip_sync": "läppsynkad video"
       },
       "stepPrompt": "Ingen av dina anslutna leverantörer kan göra detta steg. Anslut en av dessa för att använda den.",
       "welcomeIntro": "Välj det som är lättast. Det räcker med en för att starta, och du kan lägga till fler när som helst i Inställningar.",
@@ -1806,7 +1807,9 @@
       "searchProviders": "Sök leverantörer",
       "noProviderMatch": "Ingen av dessa {{count}}-leverantörer matchar \"{{query}}\". Inställningar listar också lokala servrar och anpassade leverantörer.",
       "directoryCapabilityNote": "Inte alla leverantörer här erbjuder {{capability}}. Kontrollera dess dokument innan du lägger till en nyckel.",
-      "setUpInSettings": "Ställ in i Inställningar"
+      "setUpInSettings": "Ställ in i Inställningar",
+      "credentialsRejected": "Körningen stoppades eftersom {{provider}} avvisade inloggningsuppgifterna. Anslut igen för att fortsätta.",
+      "credentialsRejectedUnknown": "Körningen stoppades eftersom leverantören avvisade inloggningsuppgifterna. Anslut igen för att fortsätta."
     }
   },
   "batch2_8": {},
@@ -9276,6 +9279,8 @@
         "Att appen startade, ett arbetsflöde skapades eller ett arbetsflöde kördes.",
         "För en körning: lokal eller moln, noden räknas som ett intervall (som 6–20), varaktigheten som ett intervall och för ett misslyckande en kategori som leverantör eller timeout.",
         "För en första session: att startvalen visades, vilket som valdes, typen av det första resultatet (som chatt eller storyboard) med tiden dit som ett intervall och skärmklassen (telefon, surfplatta eller dator).",
+        "Vilka typer av flikar, sidor och paneler som öppnades under en session, till exempel en tidslinje, Inställningar eller inspektören, var och en räknad en gång per session. Aldrig vilket dokument eller projekt.",
+        "Att ett klipp exporterades eller att en delningslänk skapades, med dokumenttyp och filformat, aldrig namn eller innehåll.",
         "Ett slumpmässigt ID sparat i den här webbläsaren som ändras var 30:e dag, och ett slumpmässigt ID för denna session."
       ],
       "never": "Aldrig",
@@ -14626,9 +14631,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Konfigurerad",
+        "configured": "Sparad",
         "verified": "Verifierad",
-        "unavailable": "Ej tillgänglig",
+        "unavailable": "Inte kontrollerad",
         "rejected": "Avvisad"
       },
       "connected": "{{provider}} ansluten",
@@ -20585,7 +20590,9 @@
       "label": "Din första prompt",
       "prompt": "Ge mig tre idéer till en 30-sekunders video om en räv i den första snön, en rad var.",
       "hint": "Svarar på sekunder med den kostnadsfria standardmodellen.",
-      "action": "Skicka"
+      "action": "Skicka",
+      "hintConnect": "Kräver en AI-modell. Du ansluter en i nästa steg.",
+      "actionConnect": "Anslut en modell och skicka"
     },
     "game": {
       "title": "Gör ett litet spel",
@@ -20598,7 +20605,8 @@
     },
     "template": {
       "title": "Kör en mall",
-      "description": "Reklamtext i tre tonlägen, med produkten redan ifylld. Tryck på Kör."
+      "description": "Reklamtext i tre tonlägen, med produkten redan ifylld. Tryck på Kör.",
+      "descriptionConnect": "Reklamtext i tre tonlägen, med produkten redan ifylld. Körs när en modell är ansluten."
     },
     "opening": "Öppnar…",
     "startFailed": "Det gick inte att öppna startern: {{error}}"
@@ -21714,5 +21722,19 @@
       "promptOnly": "Den här modellen tar inte emot en referensvideo. Den grå renderingen skickas inte, och kamerarörelsen läggs till i prompten som text: {{move}}",
       "tooLong": "Blockouten är {{blockout}} s lång, och den här modellen gör tagningar på högst {{max}} s. Tagningen följer bara början av kamerarörelsen. Korta 3D-klippet så att det ryms."
     }
+  },
+  "oauth": {
+    "connecting": "Ansluter till {{provider}}…",
+    "connected": "Ansluten till {{provider}}",
+    "checkFailed": "Det gick inte att kontrollera anslutningen till {{provider}}",
+    "listenerStillOpen": "Inloggningen stoppades. Den lokala callback-lyssnaren stängs när den löper ut.",
+    "startFailed": "Det gick inte att starta inloggningen till {{provider}}",
+    "completeFailed": "Det gick inte att slutföra inloggningen till {{provider}}",
+    "timedOut": "Inloggningen tog för lång tid. Försök igen.",
+    "failed": "Inloggningen misslyckades. Försök igen.",
+    "cancelled": "Den här inloggningen avbröts. Börja om.",
+    "expired": "Inloggningen har gått ut. Börja om.",
+    "disconnected": "Frånkopplad från {{provider}}",
+    "disconnectFailed": "Det gick inte att koppla från {{provider}}"
   }
 }

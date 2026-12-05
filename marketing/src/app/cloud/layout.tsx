@@ -4,7 +4,7 @@ import { languageAlternates } from "@/i18n/routes";
 
 const TITLE = "NodeTool Cloud (Alpha) | The NodeTool workspace in your browser";
 const DESCRIPTION =
-  "Evaluate the NodeTool workspace in a browser with agents, editable project surfaces, hosted storage, and remote providers. Cloud is an alpha preview; use Studio for production work.";
+  "Try NodeTool in your browser without installing it. The same agent and editors, with projects stored online. Cloud is in alpha. Use Studio for paid work.";
 
 export const metadata: Metadata = {
   title: TITLE,

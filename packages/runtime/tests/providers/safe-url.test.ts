@@ -256,6 +256,8 @@ describe("safeFetch", () => {
       headers: {
         Authorization: "Bearer token",
         "X-Goog-Api-Key": "gemini-secret",
+        "api-key": "azure-secret",
+        "Ocp-Apim-Subscription-Key": "speech-secret",
         "X-Trace": "keep-me"
       }
     });
@@ -263,6 +265,8 @@ describe("safeFetch", () => {
     const headers = new Headers(secondInit.headers ?? undefined);
     expect(headers.get("authorization")).toBeNull();
     expect(headers.get("x-goog-api-key")).toBeNull();
+    expect(headers.get("api-key")).toBeNull();
+    expect(headers.get("ocp-apim-subscription-key")).toBeNull();
     expect(headers.get("x-trace")).toBe("keep-me");
     expect(secondInit.body).toBeUndefined();
   });

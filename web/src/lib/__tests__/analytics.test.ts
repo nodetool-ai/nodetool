@@ -30,7 +30,9 @@ import {
   getProductAnalytics,
   initProductAnalytics,
   isConsentPromptRequested,
+  noteCutExported,
   noteFirstRunViewed,
+  noteShareLinkCreated,
   noteStarterSelected,
   noteWorkflowRunFinished,
   noteWorkflowRunStarted,
@@ -95,6 +97,28 @@ describe("consent", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(client?.recentEvents()).toEqual([]);
     expect(window.localStorage.getItem(analyticsStorageKeys("local_web").queue)).toBeNull();
+  });
+
+  it("reports an export and a share link by kind only", async () => {
+    const fetchMock = okFetch();
+    const client = initProductAnalytics({ fetch: fetchMock });
+    await client?.ready;
+    await client?.setConsent("productAnalytics", "granted");
+    noteCutExported("timeline", "premiere_xml");
+    noteShareLinkCreated("storyboard", "viewer");
+    await client?.flush({ force: true });
+    const events = sentBatches(fetchMock).flatMap((batch) => batch.events);
+    expect(
+      events
+        .filter((event) => event.event !== "app_started")
+        .map((event) => [event.event, event.properties])
+    ).toEqual([
+      ["cut_exported", { documentKind: "timeline", format: "premiere_xml", viewport: "desktop" }],
+      [
+        "share_link_created",
+        { documentKind: "storyboard", role: "viewer", viewport: "desktop" }
+      ]
+    ]);
   });
 
   it("sends typed, bucketed events to its own server once granted", async () => {

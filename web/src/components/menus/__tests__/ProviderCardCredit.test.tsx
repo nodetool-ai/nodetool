@@ -73,7 +73,8 @@ describe("ProviderCard credit line", () => {
         callbackUrl: null,
         isSubmittingManual: false,
         submitManualCode: jest.fn(),
-        cancelManual: jest.fn()
+        cancelManual: jest.fn(),
+        error: null
       });
   });
 

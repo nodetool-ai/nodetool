@@ -1519,7 +1519,7 @@ export const competitors: Competitor[] = [
       accent: "violet",
       subtitle: "Open source and your own keys — no credits, no hand-picked list of models, no lock-in.",
     },
-    competitorTagline: "Closed SaaS canvas, now Figma Weave",
+    competitorTagline: "Hosted AI canvas, now Figma Weave",
     rows: [
       { label: "Pricing model", competitor: "Credits", nodetool: "Your keys, provider prices" },
       { label: "Models", competitor: "Hand-picked list", nodetool: "Every provider" },
