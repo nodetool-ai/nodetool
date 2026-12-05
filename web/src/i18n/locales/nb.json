@@ -3641,7 +3641,8 @@
           "prop": "Prop",
           "style": "Stil"
         },
-        "retakeImage": "Nytt bilde av {{name}}"
+        "retakeImage": "Nytt bilde av {{name}}",
+        "newPicture": "Nytt bilde"
       },
       "genre": {
         "shotCount_one": "{{count}} skudd",

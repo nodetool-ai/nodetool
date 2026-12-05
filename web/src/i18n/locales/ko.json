@@ -3641,7 +3641,8 @@
           "prop": "소품",
           "style": "스타일"
         },
-        "retakeImage": "{{name}}의 새 사진"
+        "retakeImage": "{{name}}의 새 사진",
+        "newPicture": "새 사진"
       },
       "genre": {
         "shotCount_one": "{{count}} 샷",

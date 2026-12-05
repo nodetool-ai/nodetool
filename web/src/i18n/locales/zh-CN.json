@@ -3641,7 +3641,8 @@
           "prop": "道具",
           "style": "风格"
         },
-        "retakeImage": "{{name}} 的新图片"
+        "retakeImage": "{{name}} 的新图片",
+        "newPicture": "新图片"
       },
       "genre": {
         "shotCount_one": "{{count}} 个镜头",

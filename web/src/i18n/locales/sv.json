@@ -3641,7 +3641,8 @@
           "prop": "Prop",
           "style": "Stil"
         },
-        "retakeImage": "Ny bild på {{name}}"
+        "retakeImage": "Ny bild på {{name}}",
+        "newPicture": "Ny bild"
       },
       "genre": {
         "shotCount_one": "{{count}} skott",

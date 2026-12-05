@@ -3641,7 +3641,8 @@
           "prop": "Requisite",
           "style": "Stil"
         },
-        "retakeImage": "Neues Bild von {{name}}"
+        "retakeImage": "Neues Bild von {{name}}",
+        "newPicture": "Neues Bild"
       },
       "genre": {
         "shotCount_one": "{{count}} Einstellung",

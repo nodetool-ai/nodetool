@@ -3702,6 +3702,7 @@
           "style": "Styl"
         },
         "retakeImage": "Nowe zdjęcie {{name}}",
+        "newPicture": "Nowe zdjęcie",
         "selectedCount_few": "{{count}} wybrane do tego scenorysu",
         "selectedCount_many": "{{count}} wybranych do tego scenorysu"
       },
