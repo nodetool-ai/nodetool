@@ -13062,11 +13062,13 @@
       "dawMode": "DAWモード",
       "editorLayout": "エディタのレイアウト",
       "exportForPremiere": "Premiere Pro 用にエクスポート",
+      "exportForFinalCut": "Final Cut Pro / Resolve 用にエクスポート",
       "exportMediaZip": "メディアのエクスポート (.zip)",
       "exportProjectZip": "プロジェクトをエクスポート (.zip)",
       "exportVideo": "ビデオのエクスポート",
       "exporting": "エクスポート中…",
       "exportingForPremiere": "プレミア用にエクスポート中…",
+      "exportingForFinalCut": "Final Cut 用にエクスポート中…",
       "exportingMedia": "メディアをエクスポート中…",
       "hideSidePanel": "サイドパネルを隠す",
       "hideTranscript": "トランスクリプトを非表示にする",
@@ -14127,11 +14129,14 @@
         "label": {
           "bundle": "プロジェクトのダウンロード",
           "premiere": "プレミアエクスポート",
+          "fcpxml": "Final Cut エクスポート",
           "media": "メディアのエクスポート"
         },
         "failed": "エクスポートに失敗しました",
         "exportingVideo": "ビデオのエクスポート",
-        "timelineFailed": "タイムラインのエクスポートに失敗しました"
+        "timelineFailed": "タイムラインのエクスポートに失敗しました",
+        "fcpxmlWarnings_one": "Final Cut エクスポートをダウンロードしました。 {{count}} クリップには注意が必要です。zip 内のexport-report.txtを参照してください。",
+        "fcpxmlWarnings_other": "Final Cut エクスポートをダウンロードしました。 {{count}} クリップには注意が必要です。zip 内のexport-report.txtを参照してください。"
       }
     },
     "jobs": {

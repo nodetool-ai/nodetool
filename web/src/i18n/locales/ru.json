@@ -13458,11 +13458,13 @@
       "dawMode": "Режим DAW",
       "editorLayout": "Макет редактора",
       "exportForPremiere": "Экспорт для Premiere Pro",
+      "exportForFinalCut": "Экспорт для Final Cut Pro / Resolve",
       "exportMediaZip": "Экспорт медиа (.zip)",
       "exportProjectZip": "Экспорт проекта (.zip)",
       "exportVideo": "Экспорт видео",
       "exporting": "Экспорт…",
       "exportingForPremiere": "Экспорт для Premiere…",
+      "exportingForFinalCut": "Экспорт для Final Cut…",
       "exportingMedia": "Экспорт медиа…",
       "hideSidePanel": "Скрыть боковую панель",
       "hideTranscript": "Скрыть расшифровку",
@@ -14595,11 +14597,16 @@
         "label": {
           "bundle": "Скачивание проекта",
           "premiere": "Экспорт для Premiere",
+          "fcpxml": "Экспорт для Final Cut",
           "media": "Экспорт медиафайлов"
         },
         "failed": "Ошибка экспорта",
         "exportingVideo": "Экспорт видео",
-        "timelineFailed": "Не удалось экспортировать таймлайн"
+        "timelineFailed": "Не удалось экспортировать таймлайн",
+        "fcpxmlWarnings_one": "Экспорт для Final Cut скачан. {{count}} клип требует внимания, см. export-report.txt в архиве zip.",
+        "fcpxmlWarnings_few": "Экспорт для Final Cut скачан. {{count}} клипа требуют внимания, см. export-report.txt в архиве zip.",
+        "fcpxmlWarnings_many": "Экспорт для Final Cut скачан. {{count}} клипов требуют внимания, см. export-report.txt в архиве zip.",
+        "fcpxmlWarnings_other": "Экспорт для Final Cut скачан. {{count}} клипа требуют внимания, см. export-report.txt в архиве zip."
       }
     },
     "jobs": {

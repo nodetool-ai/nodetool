@@ -13260,11 +13260,13 @@
       "dawMode": "Mode DAW",
       "editorLayout": "Disposition de l'éditeur",
       "exportForPremiere": "Exporter pour Premiere Pro",
+      "exportForFinalCut": "Exporter pour Final Cut Pro / Resolve",
       "exportMediaZip": "Exporter le média (.zip)",
       "exportProjectZip": "Exporter le projet (.zip)",
       "exportVideo": "Exporter la vidéo",
       "exporting": "Exporter…",
       "exportingForPremiere": "Exportation pour Premiere…",
+      "exportingForFinalCut": "Exportation pour Final Cut…",
       "exportingMedia": "Exporter des médias…",
       "hideSidePanel": "Masquer le panneau latéral",
       "hideTranscript": "Masquer la transcription",
@@ -14359,13 +14361,17 @@
         "label": {
           "bundle": "Téléchargement du projet",
           "premiere": "Première exportation",
+          "fcpxml": "Exportation Final Cut",
           "media": "Exportation de médias"
         },
         "failed": "Échec de l'exportation",
         "exportingVideo": "Exportation de vidéo",
         "timelineFailed": "Échec de l'exportation de la chronologie",
         "mediaMissing_many": "Média téléchargé. Les fichiers {{count}} n'étaient pas disponibles et ont été laissés de côté.",
-        "premiereWarnings_many": "Exportation Premiere téléchargée. Les clips {{count}} nécessitent votre attention, voir export-report.txt dans le zip."
+        "premiereWarnings_many": "Exportation Premiere téléchargée. Les clips {{count}} nécessitent votre attention, voir export-report.txt dans le zip.",
+        "fcpxmlWarnings_one": "Exportation Final Cut téléchargée. Le clip {{count}} nécessite votre attention, voir export-report.txt dans le zip.",
+        "fcpxmlWarnings_other": "Exportation Final Cut téléchargée. Les clips {{count}} nécessitent votre attention, voir export-report.txt dans le zip.",
+        "fcpxmlWarnings_many": "Exportation Final Cut téléchargée. Les clips {{count}} nécessitent votre attention, voir export-report.txt dans le zip."
       }
     },
     "jobs": {

@@ -13062,11 +13062,13 @@
       "dawMode": "DAW 模式",
       "editorLayout": "编辑器布局",
       "exportForPremiere": "导出到 Premiere Pro",
+      "exportForFinalCut": "导出到 Final Cut Pro / Resolve",
       "exportMediaZip": "导出媒体（.zip）",
       "exportProjectZip": "导出项目（.zip）",
       "exportVideo": "导出视频",
       "exporting": "正在导出…",
       "exportingForPremiere": "正在导出到 Premiere…",
+      "exportingForFinalCut": "正在导出到 Final Cut…",
       "exportingMedia": "正在导出媒体…",
       "hideSidePanel": "隐藏侧边栏",
       "hideTranscript": "隐藏转录文本",
@@ -14127,11 +14129,14 @@
         "label": {
           "bundle": "项目下载",
           "premiere": "Premiere 导出",
+          "fcpxml": "Final Cut 导出",
           "media": "媒体导出"
         },
         "failed": "导出失败",
         "exportingVideo": "正在导出视频",
-        "timelineFailed": "时间线导出失败"
+        "timelineFailed": "时间线导出失败",
+        "fcpxmlWarnings_one": "Final Cut 导出已下载。{{count}} 个片段需要处理，请查看压缩包中的 export-report.txt。",
+        "fcpxmlWarnings_other": "Final Cut 导出已下载。{{count}} 个片段需要处理，请查看压缩包中的 export-report.txt。"
       }
     },
     "jobs": {

@@ -13062,11 +13062,13 @@
       "dawMode": "DW मोड",
       "editorLayout": "संपादक लेआउट",
       "exportForPremiere": "प्रीमियर प्रो के लिए निर्यात",
+      "exportForFinalCut": "Final Cut Pro / Resolve के लिए निर्यात",
       "exportMediaZip": "निर्यात मीडिया (.zip)",
       "exportProjectZip": "निर्यात परियोजना (.zip)",
       "exportVideo": "वीडियो निर्यात करें",
       "exporting": "निर्यात करना",
       "exportingForPremiere": "प्रीमियर के लिए निर्यात ...",
+      "exportingForFinalCut": "Final Cut के लिए निर्यात हो रहा है…",
       "exportingMedia": "मीडिया निर्यात करना",
       "hideSidePanel": "साइड पैनल छुपाएं",
       "hideTranscript": "छुपाना",
@@ -14127,11 +14129,14 @@
         "label": {
           "bundle": "परियोजना डाउनलोड",
           "premiere": "प्रीमियर निर्यात",
+          "fcpxml": "Final Cut निर्यात",
           "media": "मीडिया निर्यात"
         },
         "failed": "निर्यात विफल",
         "exportingVideo": "वीडियो निर्यात करना",
-        "timelineFailed": "समयरेखा निर्यात विफल"
+        "timelineFailed": "समयरेखा निर्यात विफल",
+        "fcpxmlWarnings_one": "Final Cut निर्यात डाउनलोड हो गया। {{count}} क्लिप को ध्यान देने की जरूरत है, ज़िप में निर्यात-report.txt देखें।",
+        "fcpxmlWarnings_other": "Final Cut निर्यात डाउनलोड हो गया। {{count}} क्लिप को ध्यान देने की जरूरत है, ज़िप में निर्यात-report.txt देखें।"
       }
     },
     "jobs": {

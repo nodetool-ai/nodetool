@@ -13062,11 +13062,13 @@
       "dawMode": "DAW-läge",
       "editorLayout": "Editor layout",
       "exportForPremiere": "Exportera för Premiere Pro",
+      "exportForFinalCut": "Exportera för Final Cut Pro / Resolve",
       "exportMediaZip": "Exportera media (.zip)",
       "exportProjectZip": "Exportera projekt (.zip)",
       "exportVideo": "Exportera video",
       "exporting": "Exporterar...",
       "exportingForPremiere": "Exporterar för Premiere...",
+      "exportingForFinalCut": "Exporterar för Final Cut…",
       "exportingMedia": "Exporterar media...",
       "hideSidePanel": "Dölj sidopanelen",
       "hideTranscript": "Dölj avskrift",
@@ -14127,11 +14129,14 @@
         "label": {
           "bundle": "Projekt nedladdning",
           "premiere": "Premiärexport",
+          "fcpxml": "Final Cut-export",
           "media": "Mediaexport"
         },
         "failed": "Exporten misslyckades",
         "exportingVideo": "Exporterar video",
-        "timelineFailed": "Tidslinjeexport misslyckades"
+        "timelineFailed": "Tidslinjeexport misslyckades",
+        "fcpxmlWarnings_one": "Final Cut-export har laddats ned. {{count}} klipp behöver uppmärksamhet, se export-report.txt i zip.",
+        "fcpxmlWarnings_other": "Final Cut-export har laddats ned. {{count}} klipp behöver uppmärksamhet, se export-report.txt i zip."
       }
     },
     "jobs": {
