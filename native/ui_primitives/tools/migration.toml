@@ -5690,3 +5690,213 @@ test_host = "game-editor-gesture-tests"
 test_scope = "interaction"
 qml_callers = ["native/game/qml/EditorContent.qml"]
 replacement = "NodeTool.UiPrimitives + QtQuick.Shapes: Ui.Select, Ui.NumberField, Ui.Toggle, Ui.Chip, Ui.TextField, Ui.EditorButton, Shape"
+
+[[file]]
+path = "native/document-editor/qml/DocumentBlockCanvas.qml"
+category = "chrome"
+controls = ["Rectangle", "ListView", "Ui.ScrollBar", "DocumentTextBlock", "DocumentCodeBlock", "DocumentTableBlock", "DocumentEmbedBlock", "DocumentRawBlock", "Ui.Separator"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml", "native/document-editor/qml/DocumentSnapshotViewer.qml"]
+replacement = "NodeTool.UiPrimitives: virtualized block canvas using Ui.ScrollBar and typed block delegates"
+
+[[file]]
+path = "native/document-editor/qml/DocumentChangesBar.qml"
+category = "chrome"
+controls = ["Rectangle", "ListView", "Ui.Text", "Ui.EditorButton", "Ui.Chip", "Ui.Separator"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: expandable change marks bar with per-block revert and dismiss"
+
+[[file]]
+path = "native/document-editor/qml/DocumentCodeBlock.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.TextField", "Ui.EditorButton", "CodeEditor"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentBlockCanvas.qml"]
+replacement = "NodeTool.UiPrimitives + NodeTool.CodeEditor: fenced code block delegate"
+
+[[file]]
+path = "native/document-editor/qml/DocumentDisplayControls.qml"
+category = "chrome"
+controls = ["RowLayout", "Ui.ToolbarIconButton", "Ui.EditorButton", "Ui.SegmentedControl"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: zoom and paper theme controls"
+
+[[file]]
+path = "native/document-editor/qml/DocumentEditor.qml"
+category = "chrome"
+controls = ["Rectangle", "DocumentTitleHeader", "DocumentToolbar", "DocumentDisplayControls", "DocumentBlockCanvas", "CodeEditor", "DocumentSidePanel", "DocumentProposalPanel", "DocumentChangesBar", "DocumentSnapshotsList", "DocumentSnapshotViewer", "DocumentInsertLinkPopover", "DocumentSelectionAssistPopover", "DocumentSaveAsDialog", "DocumentEmbedDialog", "GoogleDocImportDialog", "Ui.SegmentedControl", "Ui.Banner", "Ui.EditorButton", "Ui.ToolbarIconButton", "Shortcut"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.UiPrimitives + NodeTool.CodeEditor: root Markdown document editor shell"
+
+[[file]]
+path = "native/document-editor/qml/DocumentEmbedBlock.qml"
+category = "chrome"
+controls = ["Rectangle", "Image", "Loader", "Ui.Text", "Ui.Chip", "Ui.EditorButton"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentBlockCanvas.qml"]
+replacement = "NodeTool.UiPrimitives: media and resource embed card with host-injected loaders"
+
+[[file]]
+path = "native/document-editor/qml/DocumentEmbedDialog.qml"
+category = "chrome"
+controls = ["Ui.Dialog", "Ui.SegmentedControl", "Loader", "Ui.TextField", "Ui.EditorButton", "Ui.Text"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: tabbed embed picker dialog"
+
+[[file]]
+path = "native/document-editor/qml/DocumentInsertLinkPopover.qml"
+category = "chrome"
+controls = ["Ui.Popover", "Ui.TextField", "Ui.EditorButton", "Ui.Text"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: inline link editor popover"
+
+[[file]]
+path = "native/document-editor/qml/DocumentOutlinePanel.qml"
+category = "chrome"
+controls = ["ColumnLayout", "ListView", "Ui.ListRow", "Ui.SegmentedControl", "Ui.EmptyState", "Ui.ScrollBar"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentSidePanel.qml"]
+replacement = "NodeTool.UiPrimitives: document and snapshot heading outline list"
+
+[[file]]
+path = "native/document-editor/qml/DocumentProposalPanel.qml"
+category = "chrome"
+controls = ["Rectangle", "ListView", "Ui.Text", "Ui.TextArea", "Ui.EditorButton", "Ui.Banner", "Ui.Dialog", "Ui.ScrollBar"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: staged agent proposal diff, edit, and conflict review panel"
+
+[[file]]
+path = "native/document-editor/qml/DocumentRawBlock.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.Chip", "Ui.EditorButton", "Ui.TextArea"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentBlockCanvas.qml"]
+replacement = "NodeTool.UiPrimitives: preserved raw Markdown block card"
+
+[[file]]
+path = "native/document-editor/qml/DocumentSaveAsDialog.qml"
+category = "chrome"
+controls = ["Ui.Dialog", "Ui.Select", "Ui.TextField", "Ui.Text", "Ui.EditorButton"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: export Save As format and destination dialog"
+
+[[file]]
+path = "native/document-editor/qml/DocumentSelectionAssistPopover.qml"
+category = "chrome"
+controls = ["Ui.Popover", "Ui.TextField", "Ui.TextArea", "Ui.EditorButton", "Ui.BusyIndicator", "Ui.Banner", "Ui.Text"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: inline selection AI assist popover"
+
+[[file]]
+path = "native/document-editor/qml/DocumentSidePanel.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.SegmentedControl", "Ui.Toggle", "Ui.EmptyState", "Loader", "DocumentOutlinePanel", "Ui.Separator"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: tabbed chat and outline side panel"
+
+[[file]]
+path = "native/document-editor/qml/DocumentSnapshotsList.qml"
+category = "chrome"
+controls = ["Rectangle", "ListView", "Ui.PanelHeader", "Ui.ListRow", "Ui.EditorButton", "Ui.Dialog", "Ui.TextField", "Ui.EmptyState", "Ui.ScrollBar"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: document version history list with rename, restore, and delete dialogs"
+
+[[file]]
+path = "native/document-editor/qml/DocumentSnapshotViewer.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.PanelHeader", "Ui.EditorButton", "Ui.EmptyState", "DocumentBlockCanvas"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: read-only snapshot comparison viewer"
+
+[[file]]
+path = "native/document-editor/qml/DocumentTableBlock.qml"
+category = "chrome"
+controls = ["Rectangle", "GridLayout", "Repeater", "Ui.TextField", "Ui.EditorButton"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentBlockCanvas.qml"]
+replacement = "NodeTool.UiPrimitives: GFM table cell grid editor"
+
+[[file]]
+path = "native/document-editor/qml/DocumentTextBlock.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.TextArea", "Ui.CheckBox", "Ui.ToolbarIconButton", "BlockRichTextHelper"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentBlockCanvas.qml"]
+replacement = "NodeTool.UiPrimitives: formatted Markdown text block with BlockRichTextHelper"
+
+[[file]]
+path = "native/document-editor/qml/DocumentTitleHeader.qml"
+category = "chrome"
+controls = ["RowLayout", "Ui.ListRow", "Ui.TextField", "Ui.Chip"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: click-to-rename document title header"
+
+[[file]]
+path = "native/document-editor/qml/DocumentToolbar.qml"
+category = "chrome"
+controls = ["Flow", "Ui.ToolbarIconButton", "Ui.EditorButton", "Ui.Separator"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: formatting toolbar"
+
+[[file]]
+path = "native/document-editor/qml/GoogleDocImportDialog.qml"
+category = "chrome"
+controls = ["Ui.Dialog", "Ui.TextField", "Ui.Text", "Ui.EditorButton"]
+signals = []
+test_host = "tst_document_editor_qml"
+test_scope = "interaction"
+qml_callers = ["native/document-editor/qml/DocumentEditor.qml"]
+replacement = "NodeTool.UiPrimitives: Google Doc URL or ID import dialog"

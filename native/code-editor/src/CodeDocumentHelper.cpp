@@ -1,5 +1,6 @@
 #include "CodeDocumentHelper.h"
 
+#include <QFont>
 #include <QHash>
 #include <QRegularExpression>
 #include <QSet>
@@ -18,6 +19,384 @@ constexpr int kStateTemplateString = 2;
 constexpr int kStateLuaBlockCommentBase = 10;
 constexpr int kStateLuaLongStringBase = 100;
 constexpr int kMaxLuaLongEquals = 80;
+constexpr int kStateMarkdownFrontmatter = 200;
+constexpr int kStateMarkdownBacktickFenceBase = 300;
+constexpr int kStateMarkdownTildeFenceBase = 400;
+constexpr int kMaxMarkdownFenceLen = 80;
+constexpr int kMaxMarkdownInlineDepth = 3;
+
+bool isMarkdownBacktickFenceState(int state) {
+    return state >= kStateMarkdownBacktickFenceBase &&
+           state <= kStateMarkdownBacktickFenceBase + kMaxMarkdownFenceLen;
+}
+
+bool isMarkdownTildeFenceState(int state) {
+    return state >= kStateMarkdownTildeFenceBase &&
+           state <= kStateMarkdownTildeFenceBase + kMaxMarkdownFenceLen;
+}
+
+bool isHorizontalWhitespace(QChar ch) {
+    return ch == QLatin1Char(' ') || ch == QLatin1Char('\t');
+}
+
+bool isYamlFrontmatterDelimiter(const QString &text, QLatin1StringView marker) {
+    if (!text.startsWith(marker)) {
+        return false;
+    }
+    for (qsizetype i = marker.size(); i < text.size(); ++i) {
+        if (!isHorizontalWhitespace(text[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool parseMarkdownFenceOpen(const QString &text, QChar &fenceChar, int &fenceLen, qsizetype &fenceEnd) {
+    qsizetype pos = 0;
+    while (pos < text.size() && pos < 3 && text[pos] == QLatin1Char(' ')) {
+        ++pos;
+    }
+    if (pos >= text.size()) {
+        return false;
+    }
+    const QChar ch = text[pos];
+    if (ch != QLatin1Char('`') && ch != QLatin1Char('~')) {
+        return false;
+    }
+    qsizetype end = pos;
+    while (end < text.size() && text[end] == ch) {
+        ++end;
+    }
+    const qsizetype count = end - pos;
+    if (count < 3) {
+        return false;
+    }
+    if (ch == QLatin1Char('`')) {
+        for (qsizetype i = end; i < text.size(); ++i) {
+            if (text[i] == QLatin1Char('`')) {
+                return false;
+            }
+        }
+    }
+    fenceChar = ch;
+    fenceLen = static_cast<int>(std::min<qsizetype>(count, kMaxMarkdownFenceLen));
+    fenceEnd = end;
+    return true;
+}
+
+bool isMarkdownFenceClose(const QString &text, QChar fenceChar, int minFenceLen) {
+    qsizetype pos = 0;
+    while (pos < text.size() && pos < 3 && text[pos] == QLatin1Char(' ')) {
+        ++pos;
+    }
+    qsizetype count = 0;
+    while (pos < text.size() && text[pos] == fenceChar) {
+        ++pos;
+        ++count;
+    }
+    if (count < minFenceLen) {
+        return false;
+    }
+    while (pos < text.size()) {
+        if (!isHorizontalWhitespace(text[pos])) {
+            return false;
+        }
+        ++pos;
+    }
+    return true;
+}
+
+bool isMarkdownHorizontalRule(const QString &text) {
+    qsizetype pos = 0;
+    while (pos < text.size() && pos < 3 && text[pos] == QLatin1Char(' ')) {
+        ++pos;
+    }
+    if (pos >= text.size()) {
+        return false;
+    }
+    const QChar marker = text[pos];
+    if (marker != QLatin1Char('-') && marker != QLatin1Char('*') && marker != QLatin1Char('_')) {
+        return false;
+    }
+    int count = 0;
+    for (qsizetype i = pos; i < text.size(); ++i) {
+        if (text[i] == marker) {
+            ++count;
+        } else if (!isHorizontalWhitespace(text[i])) {
+            return false;
+        }
+    }
+    return count >= 3;
+}
+
+bool parseMarkdownAtxHeading(const QString &text, qsizetype &contentStart) {
+    qsizetype pos = 0;
+    while (pos < text.size() && pos < 3 && text[pos] == QLatin1Char(' ')) {
+        ++pos;
+    }
+    qsizetype hashes = 0;
+    while (pos + hashes < text.size() && text[pos + hashes] == QLatin1Char('#')) {
+        ++hashes;
+    }
+    if (hashes < 1 || hashes > 6) {
+        return false;
+    }
+    const qsizetype afterHashes = pos + hashes;
+    if (afterHashes < text.size() && !isHorizontalWhitespace(text[afterHashes])) {
+        return false;
+    }
+    contentStart = afterHashes;
+    while (contentStart < text.size() && isHorizontalWhitespace(text[contentStart])) {
+        ++contentStart;
+    }
+    return true;
+}
+
+bool parseMarkdownBlockquote(const QString &text, qsizetype &contentStart) {
+    qsizetype pos = 0;
+    while (pos < text.size() && pos < 3 && text[pos] == QLatin1Char(' ')) {
+        ++pos;
+    }
+    if (pos >= text.size() || text[pos] != QLatin1Char('>')) {
+        return false;
+    }
+    while (pos < text.size()) {
+        qsizetype spaces = 0;
+        while (pos + spaces < text.size() && spaces < 3 && text[pos + spaces] == QLatin1Char(' ')) {
+            ++spaces;
+        }
+        if (pos + spaces < text.size() && text[pos + spaces] == QLatin1Char('>')) {
+            pos += spaces + 1;
+            if (pos < text.size() && isHorizontalWhitespace(text[pos])) {
+                ++pos;
+            }
+            continue;
+        }
+        break;
+    }
+    contentStart = pos;
+    return true;
+}
+
+struct MarkdownListMatch {
+    qsizetype markerStart = 0;
+    qsizetype markerLen = 0;
+    qsizetype checkboxStart = -1;
+    qsizetype checkboxLen = 0;
+    qsizetype contentStart = 0;
+};
+
+bool parseMarkdownListItem(const QString &text, MarkdownListMatch &out) {
+    qsizetype pos = 0;
+    while (pos < text.size() && isHorizontalWhitespace(text[pos])) {
+        ++pos;
+    }
+    if (pos >= text.size()) {
+        return false;
+    }
+    qsizetype markerEnd = pos + 1;
+    const QChar ch = text[pos];
+    if (ch == QLatin1Char('-') || ch == QLatin1Char('*') || ch == QLatin1Char('+')) {
+        // Unordered list marker is a single character.
+    } else if (ch.isDigit()) {
+        qsizetype digits = 0;
+        while (pos + digits < text.size() && digits < 9 && text[pos + digits].isDigit()) {
+            ++digits;
+        }
+        if (pos + digits < text.size() &&
+            (text[pos + digits] == QLatin1Char('.') || text[pos + digits] == QLatin1Char(')'))) {
+            markerEnd = pos + digits + 1;
+        } else {
+            return false;
+        }
+    } else {
+        return false;
+    }
+
+    if (markerEnd < text.size() && !isHorizontalWhitespace(text[markerEnd])) {
+        return false;
+    }
+
+    out.markerStart = pos;
+    out.markerLen = markerEnd - pos;
+    out.checkboxStart = -1;
+    out.checkboxLen = 0;
+
+    qsizetype afterMarker = markerEnd;
+    while (afterMarker < text.size() && isHorizontalWhitespace(text[afterMarker])) {
+        ++afterMarker;
+    }
+
+    if (afterMarker + 3 <= text.size() && text[afterMarker] == QLatin1Char('[') &&
+        text[afterMarker + 2] == QLatin1Char(']') &&
+        (text[afterMarker + 1] == QLatin1Char(' ') || text[afterMarker + 1] == QLatin1Char('x') ||
+         text[afterMarker + 1] == QLatin1Char('X')) &&
+        (afterMarker + 3 == text.size() || isHorizontalWhitespace(text[afterMarker + 3]))) {
+        out.checkboxStart = afterMarker;
+        out.checkboxLen = 3;
+        afterMarker += 3;
+        while (afterMarker < text.size() && isHorizontalWhitespace(text[afterMarker])) {
+            ++afterMarker;
+        }
+    }
+
+    out.contentStart = afterMarker;
+    return true;
+}
+
+qsizetype findClosingBacktickRun(const QString &text, qsizetype from, qsizetype end, qsizetype tickCount) {
+    qsizetype j = from;
+    while (j < end) {
+        if (text[j] == QLatin1Char('`')) {
+            qsizetype run = 0;
+            while (j + run < end && text[j + run] == QLatin1Char('`')) {
+                ++run;
+            }
+            if (run == tickCount) {
+                return j;
+            }
+            j += run;
+            continue;
+        }
+        ++j;
+    }
+    return -1;
+}
+
+bool findMarkdownLinkOrImage(const QString &text, qsizetype start, qsizetype end,
+                             qsizetype &bracketOpen, qsizetype &bracketClose,
+                             qsizetype &parenOpen, qsizetype &parenClose) {
+    const bool isImage = (text[start] == QLatin1Char('!'));
+    bracketOpen = isImage ? start + 1 : start;
+    if (bracketOpen >= end || text[bracketOpen] != QLatin1Char('[')) {
+        return false;
+    }
+
+    int bracketDepth = 0;
+    bracketClose = -1;
+    for (qsizetype j = bracketOpen + 1; j < end; ++j) {
+        if (text[j] == QLatin1Char('\\') && j + 1 < end) {
+            ++j;
+            continue;
+        }
+        if (text[j] == QLatin1Char('`')) {
+            qsizetype tickRun = 0;
+            while (j + tickRun < end && text[j + tickRun] == QLatin1Char('`')) {
+                ++tickRun;
+            }
+            const qsizetype closeTick = findClosingBacktickRun(text, j + tickRun, end, tickRun);
+            if (closeTick >= 0) {
+                j = closeTick + tickRun - 1;
+                continue;
+            }
+            j += tickRun - 1;
+            continue;
+        }
+        if (text[j] == QLatin1Char('[')) {
+            ++bracketDepth;
+        } else if (text[j] == QLatin1Char(']')) {
+            if (bracketDepth == 0) {
+                bracketClose = j;
+                break;
+            }
+            --bracketDepth;
+        }
+    }
+    if (bracketClose < 0 || bracketClose + 1 >= end || text[bracketClose + 1] != QLatin1Char('(')) {
+        return false;
+    }
+
+    parenOpen = bracketClose + 1;
+    int parenDepth = 0;
+    parenClose = -1;
+    for (qsizetype j = parenOpen + 1; j < end; ++j) {
+        if (text[j] == QLatin1Char('\\') && j + 1 < end) {
+            ++j;
+            continue;
+        }
+        if (text[j] == QLatin1Char('(')) {
+            ++parenDepth;
+        } else if (text[j] == QLatin1Char(')')) {
+            if (parenDepth == 0) {
+                parenClose = j;
+                break;
+            }
+            --parenDepth;
+        }
+    }
+    return parenClose >= 0;
+}
+
+qsizetype findMarkdownStrikethroughClose(const QString &text, qsizetype from, qsizetype end) {
+    for (qsizetype j = from; j + 1 < end; ++j) {
+        if (text[j] == QLatin1Char('\\') && j + 1 < end) {
+            ++j;
+            continue;
+        }
+        if (text[j] == QLatin1Char('`')) {
+            qsizetype tickRun = 0;
+            while (j + tickRun < end && text[j + tickRun] == QLatin1Char('`')) {
+                ++tickRun;
+            }
+            const qsizetype closeTick = findClosingBacktickRun(text, j + tickRun, end, tickRun);
+            if (closeTick >= 0) {
+                j = closeTick + tickRun - 1;
+                continue;
+            }
+            j += tickRun - 1;
+            continue;
+        }
+        if (text[j] == QLatin1Char('~')) {
+            qsizetype run = 0;
+            while (j + run < end && text[j + run] == QLatin1Char('~')) {
+                ++run;
+            }
+            if (run == 2 && j > from && !text[j - 1].isSpace()) {
+                return j;
+            }
+            j += run - 1;
+        }
+    }
+    return -1;
+}
+
+qsizetype findMarkdownEmphasisClose(const QString &text, qsizetype from, qsizetype end,
+                                    QChar delim, qsizetype runLen) {
+    for (qsizetype j = from; j < end; ++j) {
+        if (text[j] == QLatin1Char('\\') && j + 1 < end) {
+            ++j;
+            continue;
+        }
+        if (text[j] == QLatin1Char('`')) {
+            qsizetype tickRun = 0;
+            while (j + tickRun < end && text[j + tickRun] == QLatin1Char('`')) {
+                ++tickRun;
+            }
+            const qsizetype closeTick = findClosingBacktickRun(text, j + tickRun, end, tickRun);
+            if (closeTick >= 0) {
+                j = closeTick + tickRun - 1;
+                continue;
+            }
+            j += tickRun - 1;
+            continue;
+        }
+        if (text[j] == delim) {
+            qsizetype run = 0;
+            while (j + run < end && text[j + run] == delim) {
+                ++run;
+            }
+            if (run >= runLen && j > from && !text[j - 1].isSpace()) {
+                const qsizetype closeStart = j + (run - runLen);
+                const qsizetype closeEnd = closeStart + runLen;
+                if (delim != QLatin1Char('_') || closeEnd >= text.size() || !text[closeEnd].isLetterOrNumber()) {
+                    return closeStart;
+                }
+            }
+            j += run - 1;
+        }
+    }
+    return -1;
+}
 
 QString luaLongCloser(int eqCount) {
     return QLatin1Char(']') + QString(eqCount, QLatin1Char('=')) + QLatin1Char(']');
@@ -232,12 +611,22 @@ public:
 
 protected:
     void highlightBlock(const QString &text) override {
-        if (m_family.isEmpty() || text.isEmpty()) {
+        if (m_family.isEmpty()) {
             setCurrentBlockState(kStateNormal);
             return;
         }
 
         const CodeDocumentHelper::Palette colours = CodeDocumentHelper::syntaxPalette(m_dark);
+        if (m_family == QLatin1StringView("markdown")) {
+            highlightMarkdownBlock(text, colours);
+            return;
+        }
+
+        if (text.isEmpty()) {
+            setCurrentBlockState(kStateNormal);
+            return;
+        }
+
         auto paint = [this](qsizetype start, qsizetype length, const QColor &colour) {
             if (length <= 0) {
                 return;
@@ -485,6 +874,275 @@ private:
         }
     }
 
+    void paintStyled(qsizetype start, qsizetype length, const QColor &colour,
+                     bool bold = false, bool italic = false, bool strikeOut = false) {
+        if (length <= 0) {
+            return;
+        }
+        QTextCharFormat format;
+        format.setForeground(colour);
+        if (bold) {
+            format.setFontWeight(QFont::Bold);
+        }
+        if (italic) {
+            format.setFontItalic(true);
+        }
+        if (strikeOut) {
+            format.setFontStrikeOut(true);
+        }
+        setFormat(static_cast<int>(start), static_cast<int>(length), format);
+    }
+
+    void highlightYamlFrontmatterLine(const QString &text, const CodeDocumentHelper::Palette &colours) {
+        qsizetype pos = 0;
+        while (pos < text.size() && isHorizontalWhitespace(text[pos])) {
+            ++pos;
+        }
+        if (pos >= text.size()) {
+            return;
+        }
+        if (text[pos] == QLatin1Char('#')) {
+            paintStyled(pos, text.size() - pos, colours.comment);
+            return;
+        }
+        if (text[pos] == QLatin1Char('-') && pos + 1 < text.size() && isHorizontalWhitespace(text[pos + 1])) {
+            paintStyled(pos, 1, colours.number);
+            qsizetype valStart = pos + 1;
+            while (valStart < text.size() && isHorizontalWhitespace(text[valStart])) {
+                ++valStart;
+            }
+            if (valStart < text.size()) {
+                paintStyled(valStart, text.size() - valStart, colours.string);
+            }
+            return;
+        }
+        static const QRegularExpression yamlKeyValue(QStringLiteral(R"(^(\s*)([A-Za-z0-9_.-]+)(\s*:)(.*)$)"));
+        const auto match = yamlKeyValue.match(text);
+        if (match.hasMatch()) {
+            paintStyled(match.capturedStart(2), match.capturedLength(2), colours.key);
+            paintStyled(match.capturedStart(3), match.capturedLength(3), colours.comment);
+            const qsizetype valueStart = match.capturedStart(4);
+            const QStringView valueView = QStringView(text).mid(valueStart);
+            qsizetype lead = 0;
+            while (lead < valueView.size() && isHorizontalWhitespace(valueView[lead])) {
+                ++lead;
+            }
+            if (lead < valueView.size()) {
+                const qsizetype start = valueStart + lead;
+                const QColor valueColour = text[start] == QLatin1Char('#') ? colours.comment : colours.string;
+                paintStyled(start, text.size() - start, valueColour);
+            }
+            return;
+        }
+        paintStyled(pos, text.size() - pos, colours.comment);
+    }
+
+    void highlightMarkdownInline(const QString &text, qsizetype start, qsizetype end,
+                                 const CodeDocumentHelper::Palette &colours,
+                                 bool baseBold, bool baseItalic, int depth = 0) {
+        qsizetype i = start;
+        while (i < end) {
+            const QChar ch = text[i];
+
+            if (ch == QLatin1Char('\\') && i + 1 < end) {
+                i += 2;
+                continue;
+            }
+
+            if (ch == QLatin1Char('`')) {
+                qsizetype tickRun = 0;
+                while (i + tickRun < end && text[i + tickRun] == QLatin1Char('`')) {
+                    ++tickRun;
+                }
+                const qsizetype closeTick = findClosingBacktickRun(text, i + tickRun, end, tickRun);
+                if (closeTick >= 0) {
+                    const qsizetype spanEnd = closeTick + tickRun;
+                    paintStyled(i, spanEnd - i, colours.string, baseBold, baseItalic);
+                    i = spanEnd;
+                    continue;
+                }
+                i += tickRun;
+                continue;
+            }
+
+            if (ch == QLatin1Char('[') || (ch == QLatin1Char('!') && i + 1 < end && text[i + 1] == QLatin1Char('['))) {
+                qsizetype bracketOpen = -1;
+                qsizetype bracketClose = -1;
+                qsizetype parenOpen = -1;
+                qsizetype parenClose = -1;
+                if (findMarkdownLinkOrImage(text, i, end, bracketOpen, bracketClose, parenOpen, parenClose)) {
+                    if (ch == QLatin1Char('!')) {
+                        paintStyled(i, 1, colours.keyword, baseBold, baseItalic);
+                    }
+                    paintStyled(bracketOpen, bracketClose - bracketOpen + 1, colours.function, baseBold, baseItalic);
+                    paintStyled(parenOpen, parenClose - parenOpen + 1, colours.builtin, baseBold, baseItalic);
+                    i = parenClose + 1;
+                    continue;
+                }
+                ++i;
+                continue;
+            }
+
+            if (ch == QLatin1Char('~')) {
+                qsizetype tildeRun = 0;
+                while (i + tildeRun < end && text[i + tildeRun] == QLatin1Char('~')) {
+                    ++tildeRun;
+                }
+                if (tildeRun == 2 && i + 2 < end && !text[i + 2].isSpace()) {
+                    const qsizetype closePos = findMarkdownStrikethroughClose(text, i + 2, end);
+                    if (closePos >= 0) {
+                        const qsizetype spanEnd = closePos + 2;
+                        paintStyled(i, spanEnd - i, colours.comment, baseBold, baseItalic, true);
+                        i = spanEnd;
+                        continue;
+                    }
+                }
+                i += tildeRun;
+                continue;
+            }
+
+            if (ch == QLatin1Char('*') || ch == QLatin1Char('_')) {
+                qsizetype runLen = 0;
+                while (i + runLen < end && text[i + runLen] == ch) {
+                    ++runLen;
+                }
+                if (runLen >= 1 && runLen <= 3 && i + runLen < end && !text[i + runLen].isSpace()) {
+                    const bool intrawordUnderscore =
+                        ch == QLatin1Char('_') && i > 0 && text[i - 1].isLetterOrNumber();
+                    if (!intrawordUnderscore) {
+                        const qsizetype closePos = findMarkdownEmphasisClose(text, i + runLen, end, ch, runLen);
+                        if (closePos >= 0) {
+                            const qsizetype spanEnd = closePos + runLen;
+                            const bool isBold = baseBold || runLen >= 2;
+                            const bool isItalic = baseItalic || runLen == 1 || runLen == 3;
+                            const QColor colour = runLen >= 2 ? colours.number : colours.keyword;
+                            paintStyled(i, spanEnd - i, colour, isBold, isItalic);
+                            if (depth < kMaxMarkdownInlineDepth && closePos > i + runLen) {
+                                highlightMarkdownInline(text, i + runLen, closePos, colours,
+                                                        isBold, isItalic, depth + 1);
+                            }
+                            i = spanEnd;
+                            continue;
+                        }
+                    }
+                }
+                i += runLen;
+                continue;
+            }
+
+            ++i;
+        }
+    }
+
+    void highlightMarkdownBlock(const QString &text, const CodeDocumentHelper::Palette &colours) {
+        const int prevState = previousBlockState();
+
+        // Continue YAML frontmatter started on block 0.
+        if (prevState == kStateMarkdownFrontmatter) {
+            if (text.isEmpty()) {
+                setCurrentBlockState(kStateMarkdownFrontmatter);
+                return;
+            }
+            if (isYamlFrontmatterDelimiter(text, QLatin1StringView("---")) ||
+                isYamlFrontmatterDelimiter(text, QLatin1StringView("..."))) {
+                paintStyled(0, text.size(), colours.comment);
+                setCurrentBlockState(kStateNormal);
+                return;
+            }
+            highlightYamlFrontmatterLine(text, colours);
+            setCurrentBlockState(kStateMarkdownFrontmatter);
+            return;
+        }
+
+        // Continue fenced code blocks (backtick or tilde), matching fence char and minimum length.
+        if (isMarkdownBacktickFenceState(prevState) || isMarkdownTildeFenceState(prevState)) {
+            if (text.isEmpty()) {
+                setCurrentBlockState(prevState);
+                return;
+            }
+            const bool isBacktick = isMarkdownBacktickFenceState(prevState);
+            const QChar fenceChar = isBacktick ? QLatin1Char('`') : QLatin1Char('~');
+            const int fenceLen = prevState - (isBacktick ? kStateMarkdownBacktickFenceBase
+                                                         : kStateMarkdownTildeFenceBase);
+            if (isMarkdownFenceClose(text, fenceChar, fenceLen)) {
+                paintStyled(0, text.size(), colours.comment);
+                setCurrentBlockState(kStateNormal);
+                return;
+            }
+            paintStyled(0, text.size(), colours.string);
+            setCurrentBlockState(prevState);
+            return;
+        }
+
+        setCurrentBlockState(kStateNormal);
+        if (text.isEmpty()) {
+            return;
+        }
+
+        // YAML frontmatter opener at block 0.
+        if (currentBlock().blockNumber() == 0 &&
+            isYamlFrontmatterDelimiter(text, QLatin1StringView("---"))) {
+            paintStyled(0, text.size(), colours.comment);
+            setCurrentBlockState(kStateMarkdownFrontmatter);
+            return;
+        }
+
+        // Fenced code block opener (``` or ~~~).
+        QChar fenceChar;
+        int fenceLen = 0;
+        qsizetype fenceEnd = 0;
+        if (parseMarkdownFenceOpen(text, fenceChar, fenceLen, fenceEnd)) {
+            paintStyled(0, fenceEnd, colours.comment);
+            if (fenceEnd < text.size()) {
+                paintStyled(fenceEnd, text.size() - fenceEnd, colours.builtin);
+            }
+            const int base = fenceChar == QLatin1Char('`') ? kStateMarkdownBacktickFenceBase
+                                                           : kStateMarkdownTildeFenceBase;
+            setCurrentBlockState(base + fenceLen);
+            return;
+        }
+
+        // ATX headings (# through ######).
+        qsizetype contentStart = 0;
+        if (parseMarkdownAtxHeading(text, contentStart)) {
+            paintStyled(0, text.size(), colours.key, true, false);
+            if (contentStart < text.size()) {
+                highlightMarkdownInline(text, contentStart, text.size(), colours, true, false);
+            }
+            return;
+        }
+
+        // Horizontal rules (---, ***, ___), checked before list markers.
+        if (isMarkdownHorizontalRule(text)) {
+            paintStyled(0, text.size(), colours.comment);
+            return;
+        }
+
+        // Blockquotes (>).
+        if (parseMarkdownBlockquote(text, contentStart)) {
+            paintStyled(0, text.size(), colours.comment, false, true);
+            if (contentStart < text.size()) {
+                highlightMarkdownInline(text, contentStart, text.size(), colours, false, true);
+            }
+            return;
+        }
+
+        // List markers (-, *, +, 1.) and optional GFM task checkboxes ([ ], [x], [X]).
+        MarkdownListMatch listMatch;
+        if (parseMarkdownListItem(text, listMatch)) {
+            paintStyled(listMatch.markerStart, listMatch.markerLen, colours.number);
+            if (listMatch.checkboxStart >= 0) {
+                paintStyled(listMatch.checkboxStart, listMatch.checkboxLen, colours.keyword);
+            }
+            if (listMatch.contentStart < text.size()) {
+                highlightMarkdownInline(text, listMatch.contentStart, text.size(), colours, false, false);
+            }
+            return;
+        }
+
+        highlightMarkdownInline(text, 0, text.size(), colours, false, false);
+    }
+
     QString m_family = QStringLiteral("javascript");
     bool m_dark = true;
 };
@@ -528,6 +1186,8 @@ QString CodeDocumentHelper::languageFamily(const QString &language) {
         {QStringLiteral("hpp"), QStringLiteral("cpp")},
         {QStringLiteral("lua"), QStringLiteral("luau")},
         {QStringLiteral("luau"), QStringLiteral("luau")},
+        {QStringLiteral("markdown"), QStringLiteral("markdown")},
+        {QStringLiteral("md"), QStringLiteral("markdown")},
         {QStringLiteral("plain"), QString()},
         {QStringLiteral("text"), QString()},
     };
