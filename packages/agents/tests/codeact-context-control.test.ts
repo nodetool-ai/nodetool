@@ -56,12 +56,23 @@ describe("action timeouts", () => {
 
   it("describes timeouts, edit_context and the meter in the existing prompt", () => {
     for (const variant of ["step", "chat"] as const) {
-      const prompt = buildCodeActSystemPrompt({ tools: [], variant });
+      const prompt = buildCodeActSystemPrompt({
+        tools: [],
+        variant,
+        contextEditing: true
+      });
       expect(prompt).toContain("# CodeAct Execution");
       expect(prompt).toContain("# Timeouts and context");
       expect(prompt).toContain("timeout_seconds");
       expect(prompt).toContain("edit_context");
     }
+  });
+
+  it("describes only timeouts to a host that offers no edit_context", () => {
+    const prompt = buildCodeActSystemPrompt({ tools: [], variant: "chat" });
+    expect(prompt).toContain("timeout_seconds");
+    expect(prompt).not.toContain("edit_context");
+    expect(prompt).not.toContain("meter");
   });
 });
 

@@ -31,7 +31,11 @@ and the research it follows (CodeAct, ICML 2024): docs/codeact-design.md.
   part of the stored result, so the next chat turn's request keeps the cached
   prefix. A provider that keeps the conversation on its backend (Claude Agent
   SDK, OpenAI Responses) does not run the hook, so edits do nothing there.
-  Automatic compaction is unchanged.
+  The step executor and the chat turn offer `edit_context` and the meter and
+  pass `contextEditing: true`, so the prompt describes them. The MCP server
+  and the CLI chat tool offer neither, and their prompt describes only
+  `timeout_seconds`, which is optional on MCP. Automatic compaction is
+  unchanged.
 - `CodeActExecutor` keeps the message contract, memory writes, and failure
   semantics the step loop has always had — consumers work unchanged. Bridged
   tool calls surface as `tool_call_update` events (ids `codeact_<n>`).

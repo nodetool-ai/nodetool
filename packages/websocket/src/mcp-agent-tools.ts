@@ -1436,7 +1436,15 @@ export function registerAgentMcpTools(
   //
   // `description` follows `risk`: it is the text an approval dialog asks the
   // user about, and this surface never opens one.
-  const optionalOnMcp = new Set(["title", "risk", "description"]);
+  //
+  // `timeout_seconds` is optional for the same reason as `title`: a client
+  // that leaves it out gets the session's own action timeout.
+  const optionalOnMcp = new Set([
+    "title",
+    "risk",
+    "description",
+    "timeout_seconds"
+  ]);
   const actionSchema = session.providerTool.inputSchema;
   const actionShape = jsonSchemaToZodShape({
     ...actionSchema,

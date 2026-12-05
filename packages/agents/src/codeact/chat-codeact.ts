@@ -139,6 +139,11 @@ export interface ChatCodeActSessionOptions {
   actionTimeoutMs?: number;
   /** Tool calls one action may consume. Default 50. */
   maxToolCallsPerAction?: number;
+  /**
+   * The host offers `edit_context` and stamps the meter on tool results
+   * through a `ContextEditor`, so the prompt describes both. Default false.
+   */
+  contextEditing?: boolean;
   /** Tools documented in full; defaults to {@link CODEACT_RESIDENT_TOOL_NAMES}. */
   residentToolNames?: Iterable<string>;
   /**
@@ -594,6 +599,7 @@ export function createChatCodeActSession(
     deferredTools: deferred,
     graftedSpecifiers,
     variant: "chat",
+    contextEditing: options.contextEditing === true,
     directToolNames: options.directToolNames
       ? [...options.directToolNames]
       : undefined,

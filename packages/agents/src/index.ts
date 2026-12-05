@@ -379,6 +379,7 @@ export {
   EDIT_CONTEXT_TOOL_DESCRIPTION,
   EDIT_CONTEXT_TOOL_NAME,
   actionTimeoutMs,
+  contextControlPromptSection,
   formatMeterLine
 } from "./codeact/context-control.js";
 export type { MeterSnapshot } from "./codeact/context-control.js";

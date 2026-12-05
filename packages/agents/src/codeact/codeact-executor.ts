@@ -723,6 +723,7 @@ export class CodeActExecutor {
       graftedSpecifiers: this.graftedSpecifiers,
       resultSchema: this.resultSchema,
       preamble: opts.systemPrompt,
+      contextEditing: true,
       directToolNames: this.coreTools.map((t) => t.name),
       extraSections,
       packageLines: packagePromptLines(

@@ -2726,6 +2726,7 @@ export class ChatTurnHandler {
           allSchemas.map((schema) => schema.name)
         ),
         turnNamespace: focusNamespace(uiContext),
+        contextEditing: true,
         context: ctx,
         signal,
         clock: codeactClock,

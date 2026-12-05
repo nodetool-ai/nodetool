@@ -96,20 +96,32 @@ export const EDIT_CONTEXT_TOOL_DESCRIPTION =
   "or replace everything before a call with your own summary. Applies " +
   "before the next request.";
 
-/** The prompt section that describes action timeouts, `edit_context` and the meter. */
-export const CONTEXT_CONTROL_PROMPT_SECTION = `# Timeouts and context
-
-- Each \`execute_code\` call sets \`timeout_seconds\` \
-(${MIN_ACTION_TIMEOUT_SECONDS}-${MAX_ACTION_TIMEOUT_SECONDS}). Give a program \
-that waits on a long job enough time to finish in one action instead of \
-polling across actions.
-- \`edit_context\` edits this conversation before the next request. Drop or \
-shorten tool results you no longer need by call id, or replace everything \
-before a call with a summary you write. A smaller context keeps you focused \
-and costs less.
-- Each tool result ends with a meter (a \`meter\` field in a JSON result): \
-its call id, the turn, the size \
-of the last request, tokens (cached share) and cost so far, and elapsed time.`;
+/**
+ * The prompt section on action timeouts and, where the host offers
+ * `edit_context` and stamps the meter (`editing`), on both of those. A host
+ * that offers neither, such as the MCP server and the CLI chat tool, gets the
+ * timeout line alone.
+ */
+export function contextControlPromptSection(editing: boolean): string {
+  const lines = [
+    `- Each \`execute_code\` call sets \`timeout_seconds\` ` +
+      `(${MIN_ACTION_TIMEOUT_SECONDS}-${MAX_ACTION_TIMEOUT_SECONDS}). Give a ` +
+      `program that waits on a long job enough time to finish in one action ` +
+      `instead of polling across actions.`
+  ];
+  if (editing) {
+    lines.push(
+      "- `edit_context` edits this conversation before the next request. " +
+        "Drop or shorten tool results you no longer need by call id, or " +
+        "replace everything before a call with a summary you write. A " +
+        "smaller context keeps you focused and costs less.",
+      "- Each tool result ends with a meter (a `meter` field in a JSON " +
+        "result): its call id, the turn, the size of the last request, " +
+        "tokens (cached share) and cost so far, and elapsed time."
+    );
+  }
+  return `# Timeouts and context\n\n${lines.join("\n")}`;
+}
 
 /** What the meter reports. */
 export interface MeterSnapshot {
