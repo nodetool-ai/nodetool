@@ -12,12 +12,13 @@ class MoogNoise
 public:
     void prepare(uint32_t seedVal = 0x5A17C301u) noexcept
     {
-        rng_.seed(seedVal);
+        initialSeed_ = seedVal;
         reset();
     }
 
     void reset() noexcept
     {
+        rng_.seed(initialSeed_);
         b0_ = b1_ = b2_ = b3_ = b4_ = b5_ = b6_ = 0.0f;
     }
 
@@ -28,19 +29,20 @@ public:
             return white * 0.85f;
 
         // Paul Kellet economy/accurate pinking filter (-3 dB/octave)
-        b0_ = 0.99886f * b0_ + white * 0.0555179f;
-        b1_ = 0.99332f * b1_ + white * 0.0750759f;
-        b2_ = 0.96900f * b2_ + white * 0.1538520f;
-        b3_ = 0.86650f * b3_ + white * 0.3104856f;
-        b4_ = 0.55000f * b4_ + white * 0.5329522f;
-        b5_ = -0.7616f * b5_ - white * 0.0168980f;
+        b0_ = flushDenormal(0.99886f * b0_ + white * 0.0555179f);
+        b1_ = flushDenormal(0.99332f * b1_ + white * 0.0750759f);
+        b2_ = flushDenormal(0.96900f * b2_ + white * 0.1538520f);
+        b3_ = flushDenormal(0.86650f * b3_ + white * 0.3104856f);
+        b4_ = flushDenormal(0.55000f * b4_ + white * 0.5329522f);
+        b5_ = flushDenormal(-0.7616f * b5_ - white * 0.0168980f);
         const float pink = (b0_ + b1_ + b2_ + b3_ + b4_ + b5_ + b6_ + white * 0.5362f) * 0.18f;
-        b6_ = white * 0.115926f;
+        b6_ = flushDenormal(white * 0.115926f);
         return clampf(pink, -1.5f, 1.5f);
     }
 
 private:
     FastRng rng_;
+    uint32_t initialSeed_ = 0x5A17C301u;
     float b0_ = 0.0f, b1_ = 0.0f, b2_ = 0.0f, b3_ = 0.0f, b4_ = 0.0f, b5_ = 0.0f, b6_ = 0.0f;
 };
 
@@ -81,6 +83,7 @@ public:
         // Gentle analog cable/preamp low-pass in the overload feedback loop (~11 kHz)
         // prevents ultrasonic fizz and produces thick analog midrange growl
         fbLpCoeff_ = 1.0f - std::exp(static_cast<float>(-kTwoPi * std::min(11000.0, sampleRate_ * 0.35) / sampleRate_));
+        ledDecayCoeff_ = std::exp(static_cast<float>(-1.0 / (0.0052 * sampleRate_)));
         reset();
     }
 
@@ -123,7 +126,7 @@ public:
         // Measure overload indicator intensity (lights up smoothly when sum enters CP3 clipping zone)
         const float absSum = std::fabs(sum);
         const float ledTarget = clampf((absSum - 0.85f) * 0.95f, 0.0f, 1.0f);
-        overloadLed_ = std::max(ledTarget, overloadLed_ * 0.996f);
+        overloadLed_ = flushDenormal(std::max(ledTarget, overloadLed_ * ledDecayCoeff_));
 
         // Classic CP3 Discrete Transistor Asymmetric Soft-Clipping Stage:
         // Positive and negative half-cycles clip slightly asymmetrically, generating warm 2nd + 3rd harmonics
@@ -136,21 +139,19 @@ public:
 private:
     static inline float cp3Saturate(float x) noexcept
     {
-        // Asymmetric discrete differential transistor pair approximation
-        // Clean and linear for |x| < 0.35, rich asymmetrical saturation for |x| > 0.55
-        constexpr float bias = 0.11f;
-        const float shifted = x + bias;
-        // Slightly firmer compression on positive rail, softer knee on negative rail
-        const float asym = (shifted >= 0.0f)
-                               ? fastTanh(shifted * 1.12f)
-                               : fastTanh(shifted * 0.94f) * 1.06f;
-        // Subtract DC bias offset analytically
-        constexpr float zeroOffset = 0.12257f; // tanh(0.11 * 1.12)
+        // C1-smooth asymmetric discrete differential transistor pair curve:
+        // Zero slope kink (no piecewise split), strictly monotonic, passes through (0, 0).
+        // Positive rail compresses slightly sooner than negative rail -> warm 2nd + 3rd harmonics.
+        constexpr float kBias = 0.11f;
+        constexpr float kDrive = 1.06f;
+        const float zeroOffset = fastTanh(kDrive * kBias);
+        const float asym = fastTanh(kDrive * (x + kBias));
         return (asym - zeroOffset) * 1.18f;
     }
 
     double sampleRate_ = 48000.0;
     float fbLpCoeff_ = 0.5f;
+    float ledDecayCoeff_ = 0.996f;
     float fbLpState_ = 0.0f;
     float overloadLed_ = 0.0f;
     DcBlocker dcBlock_;

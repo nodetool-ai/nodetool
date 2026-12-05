@@ -402,10 +402,6 @@ export function playingSteps(
   return out;
 }
 
-/** Ticks one step of the pattern grid lasts. */
-export const patternStepTicks = (pattern: Pick<StepPattern, "stepRate">): number =>
-  stepRateTicks(pattern.stepRate);
-
 // ── Op builders (1-based steps) ────────────────────────────────────────────
 
 const oneBased = (steps: readonly number[]): number[] =>
@@ -553,21 +549,6 @@ export function sharedDeltaValues(
   const d = Math.max(min - lo, Math.min(max - hi, isDeviceValue(row, mode) ? delta : Math.round(delta)));
   const out = new Map<number, number>();
   steps.forEach((s, i) => out.set(s, current[i]! + d));
-  return out;
-}
-
-/** Relative inspector edit on a mixed selection (`*` field, p. 754). */
-export function relativeValues(
-  row: StepRow,
-  steps: readonly number[],
-  mode: StepEditMode,
-  delta: number
-): Map<number, number> {
-  const { min, max } = modeRange(row, mode);
-  const out = new Map<number, number>();
-  for (const s of steps) {
-    out.set(s, Math.max(min, Math.min(max, stepModeValue(row, s, mode) + delta)));
-  }
   return out;
 }
 

@@ -7,12 +7,12 @@ export const contentDates: {
 } = {
   "routes": {
     "/agents": {
-      "date": "2026-11-30",
-      "hash": "5a884b654269fb46"
+      "date": "2026-12-05",
+      "hash": "17799746a356610d"
     },
     "/marketing": {
-      "date": "2026-11-21",
-      "hash": "9588275884052993"
+      "date": "2026-12-05",
+      "hash": "525a1df378019fc8"
     },
     "/gamedev": {
       "date": "2026-11-26",
@@ -31,20 +31,20 @@ export const contentDates: {
       "hash": "62fbc4f03b37e1be"
     },
     "/mcp": {
-      "date": "2026-11-21",
-      "hash": "2bbb613b0f51816d"
+      "date": "2026-12-05",
+      "hash": "4bbbaf8de790092e"
     },
     "/indian-languages": {
       "date": "2026-12-01",
       "hash": "be686cd6f5c7d508"
     },
     "/developers": {
-      "date": "2026-11-09",
-      "hash": "f6cbe1983f0825ce"
+      "date": "2026-12-05",
+      "hash": "bf3b4fe235442841"
     },
     "/studio": {
-      "date": "2026-12-01",
-      "hash": "ebde266c53471ef3"
+      "date": "2026-12-05",
+      "hash": "7c6bd74af52c0843"
     },
     "/storyboards": {
       "date": "2026-11-21",

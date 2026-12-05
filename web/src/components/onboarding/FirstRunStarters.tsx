@@ -29,6 +29,7 @@ import {
   Text
 } from "../ui_primitives";
 import { noteFirstRunViewed, noteStarterSelected } from "../../lib/analytics";
+import { useLanguageProviderReadiness } from "../../hooks/useHasConfiguredProvider";
 import { useFirstRunStarters, type FirstRunCardId } from "./useFirstRunStarters";
 
 export interface FirstRunStartersProps {
@@ -58,6 +59,11 @@ const CARD_MIN_WIDTH = 240;
 const FirstRunStarters: React.FC<FirstRunStartersProps> = ({ onTryFirstTask, busy = false }) => {
   const { t } = useTranslation();
   const { start, starting } = useFirstRunStarters();
+  // A key-less install has no model to answer with, so the copy must not
+  // promise one (study-23-I4). While the catalog loads, keep the promise: an
+  // account with a model should not see the setup wording flash.
+  const readiness = useLanguageProviderReadiness();
+  const needsModel = !readiness.ready && !readiness.loading;
 
   useEffect(() => {
     noteFirstRunViewed();
@@ -68,13 +74,16 @@ const FirstRunStarters: React.FC<FirstRunStartersProps> = ({ onTryFirstTask, bus
       CARD_IDS.map((id) => ({
         id,
         title: t(`firstRun.${id}.title`),
-        description: t(`firstRun.${id}.description`),
+        description:
+          id === "template" && needsModel
+            ? t("firstRun.template.descriptionConnect")
+            : t(`firstRun.${id}.description`),
         meta: starting === id ? t("firstRun.opening") : undefined,
         icon: CARD_ICONS[id],
         accent: CARD_ACCENTS[id],
         disabled: starting !== null && starting !== id
       })),
-    [starting, t]
+    [starting, needsModel, t]
   );
 
   const firstPrompt = t("firstRun.firstTask.prompt");
@@ -108,7 +117,11 @@ const FirstRunStarters: React.FC<FirstRunStartersProps> = ({ onTryFirstTask, bus
         <FlexColumn gap={GAP.micro} sx={{ flex: 1, minWidth: 0 }}>
           <Caption color="secondary">{t("firstRun.firstTask.label")}</Caption>
           <Text component="q">{firstPrompt}</Text>
-          <Caption color="muted">{t("firstRun.firstTask.hint")}</Caption>
+          <Caption color="muted">
+            {needsModel
+              ? t("firstRun.firstTask.hintConnect")
+              : t("firstRun.firstTask.hint")}
+          </Caption>
         </FlexColumn>
         <EditorButton
           variant="contained"
@@ -119,7 +132,9 @@ const FirstRunStarters: React.FC<FirstRunStartersProps> = ({ onTryFirstTask, bus
           }}
           sx={{ flexShrink: 0 }}
         >
-          {t("firstRun.firstTask.action")}
+          {needsModel
+            ? t("firstRun.firstTask.actionConnect")
+            : t("firstRun.firstTask.action")}
         </EditorButton>
       </FlexRow>
 

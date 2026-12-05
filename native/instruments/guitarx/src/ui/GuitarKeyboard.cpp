@@ -120,9 +120,7 @@ void GuitarKeyboard::paint(juce::Graphics& g)
 
         if (down)
         {
-            juce::ColourGradient grad(Palette::sunburstAmber, kr.getX(), kr.getY(),
-                                      Palette::brushedGold, kr.getX(), kr.getBottom(), false);
-            g.setGradientFill(grad);
+            g.setColour(juce::Colour(0xFFFF7A00));
         }
         else
         {
@@ -133,6 +131,11 @@ void GuitarKeyboard::paint(juce::Graphics& g)
         g.fillRoundedRectangle(kr, 3.0f);
         g.setColour(juce::Colour(0xFF28211B).withAlpha(0.75f));
         g.drawRoundedRectangle(kr, 3.0f, 0.8f);
+        if (down)
+        {
+            g.setColour(juce::Colour(0xFFFFE9A8));
+            g.drawRoundedRectangle(kr.reduced(1.0f), 3.0f, 2.0f);
+        }
 
         // Octave & guitar range markers (E2, C3, C4, C5, C6, E6)
         if (k.midiNote == 40 || k.midiNote == 48 || k.midiNote == 60 || k.midiNote == 72 || k.midiNote == 84 || k.midiNote == 88)
@@ -154,10 +157,12 @@ void GuitarKeyboard::paint(juce::Graphics& g)
 
         if (down)
         {
-            g.setColour(Palette::sunburstRed.brighter(0.25f));
+            g.setColour(juce::Colour(0xFFFF7A00).withAlpha(0.45f));
+            g.fillRoundedRectangle(kr.expanded(2.0f), 3.5f);
+            g.setColour(juce::Colour(0xFFFF7A00));
             g.fillRoundedRectangle(kr, 2.5f);
-            g.setColour(Palette::sunburstAmber);
-            g.drawRoundedRectangle(kr, 2.5f, 1.0f);
+            g.setColour(juce::Colour(0xFFFFE9A8));
+            g.drawRoundedRectangle(kr.reduced(0.5f), 2.5f, 2.0f);
         }
         else
         {

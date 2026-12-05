@@ -1,11 +1,13 @@
 import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawn } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as nodeImport from "../src/node-import.js";
 import { setWan2GPCatalogStatus, readWan2GPCatalog } from "../src/wan2gp-helper.js";
+import { recordWan2GPServer } from "../src/wan2gp-server-record.js";
 import {
   WAN2GP_COMMIT,
   WAN2GP_VERSION,
@@ -269,6 +271,28 @@ describe.skipIf(process.platform === "win32")("Wan2GP runtime", () => {
     expect(status.commit).toBe(WAN2GP_COMMIT);
     expect((await readdir(installDir)).sort()).toEqual(["ckpts", "current.json", WAN2GP_COMMIT.slice(0, 12)].sort());
     expect(await readFile(join(status.sourceDir!, "ckpts", "model.safetensors"), "utf8")).toBe("weights");
+  });
+
+  it("stops the running server before it replaces the release", async () => {
+    const root = await tempDir();
+    const installDir = join(root, "wan2gp");
+    const { python } = await fakePython(root);
+    await installWan2GP({ installDir, platform: "linux", python, uv: "/usr/bin/uv", fetchImpl: serve(archive(WAN2GP_COMMIT)) });
+    const server = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const stopped = new Promise<string | null>((resolve) => server.once("exit", (_code, signal) => resolve(signal)));
+    await recordWan2GPServer(installDir, server.pid!);
+    const events: Wan2GPInstallEvent[] = [];
+    // A repair: the same release again.
+    await installWan2GP({
+      installDir,
+      platform: "linux",
+      python,
+      uv: "/usr/bin/uv",
+      fetchImpl: serve(archive(WAN2GP_COMMIT)),
+      onEvent: (event) => events.push(event)
+    });
+    expect(await stopped).toBe("SIGTERM");
+    expect(events).toContainEqual({ type: "log", line: "Stopped the running Wan2GP server" });
   });
 
   it("reports the installer's own error and leaves nothing current", async () => {

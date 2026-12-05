@@ -70,7 +70,7 @@ public:
             for (int s = 0; s < drumx::GroovePattern::kNumSteps; ++s) {
                 auto cellR = juce::Rectangle<float>(rowR.getX() + s * stepW, rowR.getY(), stepW, rowR.getHeight())
                                  .reduced(2.0f, 1.8f);
-                const auto& cell = engine.activePattern.steps[v][s];
+                const auto cell = engine.getStepCell(v, s);
                 bool beatAlt = ((s / 4) % 2 == 1);
                 bool curPlay = isPlaying && (s == playStep);
 
@@ -119,7 +119,7 @@ public:
             return;
         }
 
-        auto& cell = engine.activePattern.steps[v][s];
+        auto cell = engine.getStepCell(v, s);
         if (e.mods.isRightButtonDown()) {
             if (!cell.active) {
                 cell.active = true;
@@ -135,6 +135,7 @@ public:
             dragStartVel = cell.velocity;
             didToggleOn = cell.active;
         }
+        engine.setStepCell(v, s, cell);
         repaint();
     }
 
@@ -142,9 +143,10 @@ public:
         if (dragVoice < 0 || dragStep < 0) return;
         float dy = dragStartY - e.position.y;
         if (std::fabs(dy) > 4.0f) {
-            auto& cell = engine.activePattern.steps[dragVoice][dragStep];
+            auto cell = engine.getStepCell(dragVoice, dragStep);
             cell.active = true;
             cell.velocity = drumx::clampf(dragStartVel + dy * 0.012f, 0.18f, 1.0f);
+            engine.setStepCell(dragVoice, dragStep, cell);
             repaint();
         }
     }

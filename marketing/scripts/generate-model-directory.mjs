@@ -119,6 +119,7 @@ const SOURCE_PROVIDERS = {
   "vgenv-provider.ts": "vgenv",
   "toapis-provider.ts": "toapis",
   "kling-provider.ts": "kling",
+  "bfl-provider.ts": "bfl",
   "openrouter-provider.ts": "openrouter",
   "requesty-provider.ts": "requesty",
   "opper-provider.ts": "opper",

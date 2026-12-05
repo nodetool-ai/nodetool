@@ -20,9 +20,11 @@ import {
   classifySqliteTarget,
   resolveCanonicalDbLocation,
   tryAcquireWriterLockDetailed,
+  type TryAcquireWriterLockOptions,
   type WriterLockHandle,
   type WriterLockLossControl
 } from "@nodetool-ai/config/writer-lock";
+import { hasErrnoCode, isCallable } from "./predicates.js";
 
 /** Local single-user id used across the TS stack. */
 export const LOCAL_USER_ID = "1";
@@ -62,8 +64,8 @@ let pendingSetup: PendingLocalSetup | null = null;
 let forceTerminateRequested = false;
 let setupGeneration = 0;
 
-function isEsrchError(err: unknown): boolean {
-  return (err as NodeJS.ErrnoException | null)?.code === "ESRCH";
+function isEsrchError(cause: unknown): boolean {
+  return hasErrnoCode(cause) && cause.code === "ESRCH";
 }
 
 function registerExitCleanup(): void {
@@ -164,9 +166,9 @@ async function teardownLocalDb(options: {
       options.forceTerminate || forceTerminateRequested || control !== null;
     if (shouldForce) {
       try {
-        if (control && typeof control.terminateLostHelper === "function") {
+        if (control && isCallable(control.terminateLostHelper)) {
           await control.terminateLostHelper();
-        } else if (lock && typeof lock.terminateLostHelper === "function") {
+        } else if (lock && isCallable(lock.terminateLostHelper)) {
           await lock.terminateLostHelper();
         } else if (lock) {
           await lock.release();
@@ -230,11 +232,9 @@ async function handleUnexpectedLocalWriterLockLoss(
   // `closeLocalDb()`, forcefully terminating any still-live/stopped helper
   // AFTER SQLite closes and permitting command exit ONLY after confirmed
   // helper exit (`ESRCH` or `exit`/`close` observed).
-  await teardownLocalDb({
-    reason,
-    forceTerminate: true,
-    ...(control ? { control } : {})
-  });
+  await teardownLocalDb(
+    control ? { reason, forceTerminate: true, control } : { reason, forceTerminate: true }
+  );
   if (activeOnUnexpectedLockLossExit === onExit) {
     activeOnUnexpectedLockLossExit = null;
   }
@@ -271,8 +271,7 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
     activeOnUnexpectedLockLossExit = options.onUnexpectedLockLossExit;
   }
   if (dbOpenReady === null) {
-    let attempt!: Promise<void>;
-    attempt = (async () => {
+    const attempt: Promise<void> = (async () => {
       localWriterLockLost = false;
       let resolveBodyDone!: () => void;
       const bodyDone = new Promise<void>((res) => {
@@ -306,14 +305,15 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
             const location = await resolveCanonicalDbLocation(targetSpec.rawDiskPath);
             assertNotCancelled("before acquiring writer.lock");
             effectiveDbPath = location.dbPath;
-            const lockAttempt = await tryAcquireWriterLockDetailed(location.dbDir, {
+            const lockOptions: TryAcquireWriterLockOptions = {
               instanceId: `cli-local:${process.pid}`,
               appName: "nodetool-cli",
-              ...(options.rpcTimeoutMs !== undefined
-                ? { rpcTimeoutMs: options.rpcTimeoutMs }
-                : {}),
               onLost: handleUnexpectedLocalWriterLockLoss
-            });
+            };
+            if (options.rpcTimeoutMs !== undefined) {
+              lockOptions.rpcTimeoutMs = options.rpcTimeoutMs;
+            }
+            const lockAttempt = await tryAcquireWriterLockDetailed(location.dbDir, lockOptions);
             if (lockAttempt.status === "busy") {
               throw new WriterLockBusyError(lockAttempt.lockPath, lockAttempt.holder);
             }
@@ -326,7 +326,7 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
             localWriterLockLost ||
             (acquiredLock !== null &&
               (acquiredLock.isLost ||
-                (typeof acquiredLock.isAliveSync === "function" && !acquiredLock.isAliveSync())));
+                (isCallable(acquiredLock.isAliveSync) && !acquiredLock.isAliveSync())));
           const assertLockHealthySync = (stage: string): void => {
             assertNotCancelled(stage);
             if (isLockLost()) {
@@ -335,7 +335,7 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
           };
           const assertLockHealthyAsync = async (stage: string): Promise<void> => {
             assertLockHealthySync(stage);
-            if (acquiredLock !== null && typeof acquiredLock.verifyAlive === "function") {
+            if (acquiredLock !== null && isCallable(acquiredLock.verifyAlive)) {
               const alive = await acquiredLock.verifyAlive();
               if (!alive) {
                 localWriterLockLost = true;
@@ -472,8 +472,7 @@ export function setupLocalDb(options: SetupLocalDbOptions = {}): Promise<void> {
   }
   if (ready === null) {
     const myGeneration = setupGeneration;
-    let attempt!: Promise<void>;
-    attempt = (async () => {
+    const attempt: Promise<void> = (async () => {
       await openLocalSqliteDb(options);
       if (setupGeneration !== myGeneration || localWriterLockLost || !localDbOpened) {
         throw new Error(

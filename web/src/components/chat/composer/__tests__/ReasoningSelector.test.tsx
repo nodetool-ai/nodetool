@@ -48,6 +48,15 @@ describe("ReasoningSelector", () => {
     });
   });
 
+  it("selects maximum reasoning for MiniMax M4", async () => {
+    const user = userEvent.setup();
+    renderSelector("minimax", "MiniMax-M4");
+    await user.click(screen.getByRole("button", { name: "Default" }));
+    expect(await screen.findAllByRole("menuitemradio")).toHaveLength(6);
+    await user.click(screen.getByRole("menuitemradio", { name: /Maximum/ }));
+    expect(useGlobalChatStore.getState().reasoningEffort).toBe("max");
+  });
+
   it("offers Extra high only for a model that takes it", async () => {
     const user = userEvent.setup();
     const { unmount } = renderSelector("gemini", "gemini-4-hydrogen");

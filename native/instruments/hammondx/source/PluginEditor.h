@@ -90,7 +90,7 @@ private:
     LabeledKnob masterKnob_;
 
     // Interactive playable B-3 waterfall keyboard
-    juce::MidiKeyboardComponent keyboard_;
+    LitMidiKeyboard keyboard_;
 
     // Stereo meter state
     float uiMeterL_ = 0.0f;

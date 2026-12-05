@@ -31,6 +31,8 @@ namespace strata::dsp
         SampleBank();
 
         std::shared_ptr<const SampleData> getSample(int index) const;
+        // Wait-free, lock-free audio-thread accessor (zero shared_ptr refcount or delete on audio thread)
+        const SampleData* getSampleRaw(int index) const noexcept;
         bool loadUserSample(const juce::File& file, juce::String& errorOut);
         bool hasUserSample() const noexcept { return userSampleLoaded.load(); }
         juce::String getUserSampleName() const;
@@ -38,6 +40,11 @@ namespace strata::dsp
     private:
         std::array<std::shared_ptr<const SampleData>, kNumFactorySources> factorySamples;
         std::shared_ptr<const SampleData> userSample;
+        std::vector<std::shared_ptr<const SampleData>> retiredUserSamples;
+        std::atomic<const SampleData*> userSampleRaw { nullptr };
+        // Hazard pointer: the sample the audio thread is using. loadUserSample frees a retired
+        // sample on the message thread only when it differs from this pointer.
+        mutable std::atomic<const SampleData*> audioHazard { nullptr };
         mutable juce::SpinLock userLock;
         std::atomic<bool> userSampleLoaded { false };
         juce::AudioFormatManager formatManager;

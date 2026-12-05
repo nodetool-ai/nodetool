@@ -21,6 +21,7 @@ import {
   deferToQueue,
   fullCiPlan,
   harnessGateNeeded,
+  harnessGateNeedsGameWorker,
   lockfileWorkspaces,
   shardOf
 } from "../ci-plan.mjs";
@@ -88,7 +89,8 @@ const PACKAGES = [
 ];
 
 const gateNeeded = (files) => harnessGateNeeded(files, registry, changedFiles);
-const plan = (files) => buildCiPlan(files, PACKAGES, computeAffected, gateNeeded);
+const gateGameWorker = (files) => harnessGateNeedsGameWorker(files, registry);
+const plan = (files) => buildCiPlan(files, PACKAGES, computeAffected, gateNeeded, null, gateGameWorker);
 
 describe("buildCiPlan", () => {
   it("runs only web's related tests for a web/src-only change", () => {
@@ -114,6 +116,7 @@ describe("buildCiPlan", () => {
       // The registry maps web/src only to the expensive `debug` selfcheck,
       // which the gate skips without --expensive.
       harness_gate: false,
+      harness_gate_game_worker: false,
       turbo_affected: true
     });
   });
@@ -346,6 +349,30 @@ describe("buildCiPlan", () => {
     expect(plan(["scripts/validate-examples.mjs"]).typecheck).toBe(true);
     expect(plan(["packages/storage/src/index.ts"]).typecheck).toBe(true);
     expect(fullCiPlan().typecheck).toBe(true);
+  });
+
+  it("builds the native game worker for the harness gate only when a selected selfcheck spawns it", () => {
+    // The game editor selects `game-flow`, and the 3D editor selects
+    // `capability-suites` through the model3d surface. Both run agent and game
+    // runtime suites that spawn native/game/build/game-worker.
+    for (const file of [
+      "web/src/components/game/shell/GameEditorShell.tsx",
+      "web/src/components/model_editor/Model3DEditor.tsx"
+    ]) {
+      const p = plan([file]);
+      expect(p.harness_gate, file).toBe(true);
+      expect(p.harness_gate_game_worker, file).toBe(true);
+    }
+    // `repo-scripts` runs `npm run test:scripts`, which needs no worker.
+    const scriptsOnly = plan(["scripts/crap-score.mjs"]);
+    expect(scriptsOnly.harness_gate).toBe(true);
+    expect(scriptsOnly.harness_gate_game_worker).toBe(false);
+    // Prose selects no selfcheck.
+    expect(plan(["docs/index.md"]).harness_gate_game_worker).toBe(false);
+    // A global gate file selects every selfcheck, the game suites among them.
+    expect(gateGameWorker(["package-lock.json"])).toBe(true);
+    // Without a predicate the gate leg always builds it.
+    expect(buildCiPlan(["web/src/a.ts"], PACKAGES, computeAffected).harness_gate_game_worker).toBe(true);
   });
 
   it("runs the harness gate whenever it would run a check or fail", () => {

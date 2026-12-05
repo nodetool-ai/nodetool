@@ -3,6 +3,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "StrataLookAndFeel.h"
 #include <array>
+#include <atomic>
 
 namespace strata::ui
 {
@@ -33,6 +34,7 @@ namespace strata::ui
         bool keyStateChanged(bool isKeyDown) override;
 
         void shiftOctave(int delta);
+        void setHostHeldNotes(const std::array<std::atomic<bool>, 128>* notes) noexcept { hostHeldNotes = notes; }
         int getBaseOctave() const noexcept { return baseMidiNote / 12 - 1; }
 
     private:
@@ -48,6 +50,13 @@ namespace strata::ui
         static constexpr int kTotalKeys    = 49;
 
         juce::MidiKeyboardState& keyboardState;
+        const std::array<std::atomic<bool>, 128>* hostHeldNotes = nullptr;
+        bool isNoteActive(int note) const noexcept
+        {
+            if (keyboardState.isNoteOnForChannels(0xFFFF, note)) return true;
+            return hostHeldNotes != nullptr && note >= 0 && note < 128
+                && (*hostHeldNotes)[static_cast<size_t>(note)].load(std::memory_order_relaxed);
+        }
         int baseMidiNote = 36; // C2..C6 default visible range (QWERTY maps to C3..E4)
         int qwertyOctaveOffset = 1; // +1 octave above baseMidiNote (C3 default)
 

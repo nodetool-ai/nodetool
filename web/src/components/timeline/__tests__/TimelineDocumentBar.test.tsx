@@ -50,6 +50,19 @@ describe("TimelineDocumentBar overflow menu", () => {
     expect(onExportPremiere).toHaveBeenCalledTimes(1);
   });
 
+  it("offers the Final Cut Pro and Resolve export in the overflow menu", async () => {
+    const onExportFinalCut = jest.fn();
+    renderTopBar({ onExportFinalCut });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "More timeline actions" })
+    );
+    await userEvent.click(
+      await screen.findByText("Export for Final Cut Pro / Resolve")
+    );
+    expect(onExportFinalCut).toHaveBeenCalledTimes(1);
+  });
+
   it("offers the media export in the overflow menu", async () => {
     const onExportMedia = jest.fn();
     renderTopBar({ onExportMedia });

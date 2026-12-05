@@ -31,6 +31,7 @@ public:
         sampleRate = std::max(8000.0, newSampleRate);
         voiceIndex = voiceIdx;
         cal = dsp::getVoiceCalibration(voiceIdx);
+        stealFadeCoeff = std::exp(-4.60517 / (0.003 * sampleRate)); // ~3 ms anti-click fadeout
 
         dco.prepare(sampleRate, 0x19820000ULL + static_cast<uint64_t>(voiceIdx * 7919));
         dco.randomizePhase();
@@ -53,6 +54,8 @@ public:
         velocity = 1.0f;
         ageCounter = 0;
         unisonDetuneCents = 0.0;
+        lastOutput = 0.0f;
+        stealFadeResidual = 0.0;
 
         dco.reset();
         hpf.reset();
@@ -69,15 +72,28 @@ public:
                    double prevPitchNote) noexcept
     {
         const bool wasIdle = !isActive();
+        const bool isSteal = (!wasIdle && midiNote != note);
+
+        if (isSteal)
+        {
+            // Capture current voice output into a ~3 ms anti-click exponential fadeout residual
+            // and restart envelopes cleanly for the newly stolen note (zero step discontinuity).
+            stealFadeResidual = std::clamp(stealFadeResidual + static_cast<double>(lastOutput), -1.5, 1.5);
+            env.reset();
+            gateEnv.reset();
+            vcf.reset();
+            hpf.reset();
+        }
+
         active = true;
         keyHeld = true;
         sustained = false;
         midiNote = note;
         targetPitchNote = static_cast<double>(note);
 
-        if (wasIdle && !hadPreviousPitch)
+        if ((wasIdle || isSteal) && !hadPreviousPitch)
             currentPitchNote = targetPitchNote;
-        else if (wasIdle && hadPreviousPitch)
+        else if ((wasIdle || isSteal) && hadPreviousPitch)
             currentPitchNote = prevPitchNote;
 
         velocity = std::clamp(vel, 0.05f, 1.0f);
@@ -124,6 +140,11 @@ public:
         gateEnv.noteOff();
     }
 
+    void setHpfMode(int mode, bool immediate = false) noexcept
+    {
+        hpf.setMode(mode, immediate);
+    }
+
     inline float processSample(const JunoParamValues& p,
                                double lfoValue,
                                double pitchBendNormalized, // [-1, +1]
@@ -155,9 +176,11 @@ public:
         const bool vcaIsGate = (p.vcaMode == 1);
         const double vcaEnv = vcaIsGate ? gateVal : envVal;
 
-        if (!keyHeld && !sustained && vcaEnv <= 1.0e-5 && !env.isActive() && !gateEnv.isActive())
+        if (!keyHeld && !sustained && vcaEnv <= 1.0e-5 && !env.isActive() && !gateEnv.isActive() && std::abs(stealFadeResidual) < 1.0e-6)
         {
             active = false;
+            lastOutput = 0.0f;
+            stealFadeResidual = 0.0;
             return 0.0f;
         }
 
@@ -261,7 +284,14 @@ public:
         const float rawVca = static_cast<float>(vcfOut * vcaEnv * vcaLevelGain * vcaVelGain * voiceCalGain);
 
         // Generous BA662 ±15V linear headroom (clean on chords, soft-knee only when pushed very hot)
-        return dsp::warmAnalogClip(rawVca * 0.78f);
+        float voiceOut = dsp::warmAnalogClip(rawVca * 0.78f);
+        if (stealFadeResidual != 0.0)
+        {
+            voiceOut += static_cast<float>(stealFadeResidual);
+            stealFadeResidual = dsp::flushDenormal(stealFadeResidual * stealFadeCoeff);
+        }
+        lastOutput = voiceOut;
+        return voiceOut;
     }
 
     bool isActive() const noexcept { return active; }
@@ -292,6 +322,9 @@ private:
     float velocity = 1.0f;
     uint64_t ageCounter = 0;
     double unisonDetuneCents = 0.0;
+    float lastOutput = 0.0f;
+    double stealFadeResidual = 0.0;
+    double stealFadeCoeff = 0.96;
 };
 
 } // namespace junox

@@ -12,7 +12,7 @@ A share link carries a permission level, and opening it gives the visitor that l
 > Sharing requires a hosted or multi-user server where each person signs in with their own account. It is not useful on a single-user local install, where you are always the owner.
 {: .callout-note}
 
-Opening a share link requires being signed in to the server. The one exception is a public link, which anyone can open to view the workflow without an account. For setting up accounts, see [Authentication](authentication.md) and [Supabase Deployment](supabase-deployment.md).
+Opening a share link requires being signed in to the server. The exceptions are a workflow's public link and a storyboard's review link, which anyone can open without an account. For setting up accounts, see [Authentication](authentication.md) and [Supabase Deployment](supabase-deployment.md).
 
 ## Permission levels
 
@@ -78,12 +78,27 @@ Storyboards, scripts, timelines, sketches, apps and JS scripts use the same view
 
 These differences apply:
 
-- There is no public link.
+- There is no public link. A storyboard has a [review link](#storyboard-review-links) instead.
 - Opening a link adds you as a collaborator and opens the document in the workspace, read-only for a viewer.
 - A viewer can open the document and its version history. An editor can also save changes, create versions and restore them. Only the owner can delete the document, delete versions, publish an app, or manage its budget and deployment.
 - A collaborator can open the owner's images, video and audio that the document refers to directly, and nothing else in the owner's library.
 
 Deleting a document removes its links and everyone's access.
+
+## Storyboard review links
+
+A review link plays a storyboard to anyone who has it, without an account. Use it to send a board to a client or collaborator who has no login on your server.
+
+1. Open the storyboard's share dialog and click **Copy review link**.
+2. Send the copied `/review/…` address.
+
+The page shows one shot at a time in board order: the shot's clip, or its still when it has no clip, with its scene and shot number and its description. The reviewer pages with **Previous shot** and **Next shot**, the arrow keys, a swipe, or the filmstrip. **Autoplay** advances for them. Shots without a picture read "Not rendered yet".
+
+The reviewer cannot change anything and sees nothing about the owner. The link reaches only the current still and clip of each shot. Earlier takes, prompts, notes, entities, and the rest of your library stay private. A shot that uses motion graphics shows its still without the graphics layer.
+
+The page follows the board, so later edits appear the next time the link is opened. The link is listed under **Active links** as **Review link**. Click **Revoke** to stop it. The page then shows "This storyboard is not available". Minting a review link needs the same account permission as a workflow's public link.
+
+Review links have no comments and no **Duplicate** action, and they exist for storyboards only.
 
 ## Shared with me
 

@@ -96,7 +96,13 @@ const PacketSchema = z.object({
    * a national firewall. Every request to one (or a subdomain) fails as a
    * network error, and the private log records it.
    */
-  blockedHosts: z.array(z.string()).default([])
+  blockedHosts: z.array(z.string()).default([]),
+  /**
+   * Browser storage a returning person already has, such as onboarding
+   * progress, written to the entry origin's localStorage before the first
+   * page load. A key the page has already set is left alone.
+   */
+  localStorage: z.record(z.string(), z.string()).default({})
 });
 type Packet = z.infer<typeof PacketSchema>;
 
@@ -226,6 +232,22 @@ class BrowserSession implements ParticipantSurface {
           await this.privateLog("blocked-host", { url: route.request().url() });
           await route.abort("connectionfailed");
         }
+      );
+    }
+    const stored = this.packet.localStorage;
+    if (Object.keys(stored).length > 0) {
+      await this.context.addInitScript(
+        ({ origin, entries }: { origin: string; entries: Record<string, string> }) => {
+          if (window.location.origin !== origin) {
+            return;
+          }
+          for (const [key, value] of Object.entries(entries)) {
+            if (window.localStorage.getItem(key) === null) {
+              window.localStorage.setItem(key, value);
+            }
+          }
+        },
+        { origin: new URL(this.packet.entryUrl).origin, entries: stored }
       );
     }
     await installOriginGuard(this.context, this.packet.allowedOrigins, async (url) => {
@@ -559,7 +581,7 @@ async function main(): Promise<void> {
       sessionId: packet.sessionId,
       kind: packet.kind,
       packet,
-      browser: { engine: "chromium", viewport: packet.viewport, deviceScaleFactor: 1, locale: packet.locale, timezoneId: packet.timezoneId, blockedHosts: packet.blockedHosts, freshContext: true }
+      browser: { engine: "chromium", viewport: packet.viewport, deviceScaleFactor: 1, locale: packet.locale, timezoneId: packet.timezoneId, blockedHosts: packet.blockedHosts, localStorageKeys: Object.keys(packet.localStorage), freshContext: true }
     },
     summary: () => ({ browserMs: session.browserMs })
   });

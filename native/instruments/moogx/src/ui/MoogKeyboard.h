@@ -22,6 +22,9 @@ public:
     std::function<void(int midiNote, float velocity)> onNoteOn;
     std::function<void(int midiNote)> onNoteOff;
 
+    // Optional lock-free query of host-held notes, read directly at paint time
+    std::function<bool(int midiNote)> isNoteHeldProvider;
+
     void paint(juce::Graphics& g) override;
     void resized() override;
     void mouseDown(const juce::MouseEvent& e) override;

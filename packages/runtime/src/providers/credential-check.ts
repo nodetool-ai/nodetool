@@ -210,6 +210,13 @@ const PROBES: Record<string, CredentialProbe> = {
     headers: (v) => ({ Authorization: `Bearer ${v}` }),
     region: { setting: "KLING_REGION", values: ["international", "china"] }
   },
+  // GET /v1/credits reads the balance and is free to call
+  // (https://docs.bfl.ai/api-reference/get-the-users-credits.md).
+  BFL_API_KEY: {
+    label: "Black Forest Labs",
+    url: () => "https://api.bfl.ai/v1/credits",
+    headers: (v) => ({ "x-key": v })
+  },
   BYTEPLUS_ARK_API_KEY: {
     label: "BytePlus",
     url: (_v, settings) => `${resolveBytePlusBaseURL(settings.BYTEPLUS_ARK_BASE_URL)}/models`,

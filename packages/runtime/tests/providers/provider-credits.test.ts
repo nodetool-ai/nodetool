@@ -147,6 +147,15 @@ describe("fetchProviderCredit", () => {
     expect(credit?.remaining).toBe(5);
   });
 
+  it("reads the Black Forest Labs credit balance with the x-key header", async () => {
+    const { credit, fetchImpl } = await read("bfl", { credits: 1250 });
+    expect(credit).toMatchObject({ state: "available", remaining: 1250, unit: "credits" });
+    const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("https://api.bfl.ai/v1/credits");
+    expect(init.headers).toMatchObject({ "x-key": "key-123" });
+    expect((await read("bfl", { credits: 0 })).credit?.state).toBe("exhausted");
+  });
+
   it("answers null for a provider without an endpoint, and never throws", async () => {
     const fetchImpl = vi.fn().mockRejectedValue(new Error("boom"));
     expect(await fetchProviderCredit("openai", "k", { fetchImpl: fetchImpl as unknown as typeof fetch })).toBeNull();
@@ -156,7 +165,7 @@ describe("fetchProviderCredit", () => {
 
   it("covers the providers the findings table lists", () => {
     expect(creditEndpointProviderIds().sort()).toEqual([
-      "atlascloud", "comfy_cloud", "deepseek", "elevenlabs", "evolink", "fal_ai",
+      "atlascloud", "bfl", "comfy_cloud", "deepseek", "elevenlabs", "evolink", "fal_ai",
       "kie", "meshy", "moonshot", "openrouter", "topaz"
     ]);
   });

@@ -1792,7 +1792,8 @@
         "text_to_video": "videogenerering",
         "generate_embedding": "innebygginger",
         "text_to_3d": "3D generasjon",
-        "image_to_3d": "3D-generering fra bilder"
+        "image_to_3d": "3D-generering fra bilder",
+        "lip_sync": "leppesynkronisert video"
       },
       "stepPrompt": "Ingen av de tilkoblede leverandørene dine kan gjøre dette trinnet. Koble til en av disse for å bruke den.",
       "welcomeIntro": "Velg det som er lettest. En er nok til å starte, og du kan legge til flere når som helst i Innstillinger.",
@@ -1806,7 +1807,9 @@
       "searchProviders": "Søkeleverandører",
       "noProviderMatch": "Ingen av disse {{count}}-leverandørene samsvarer med \"{{query}}\". Innstillinger viser også lokale servere og tilpassede leverandører.",
       "directoryCapabilityNote": "Ikke alle tilbydere her tilbyr {{capability}}. Sjekk dokumentene før du legger til en nøkkel.",
-      "setUpInSettings": "Sett opp i Innstillinger"
+      "setUpInSettings": "Sett opp i Innstillinger",
+      "credentialsRejected": "Kjøringen stoppet fordi {{provider}} avviste legitimasjonen. Koble til på nytt for å fortsette.",
+      "credentialsRejectedUnknown": "Kjøringen stoppet fordi leverandøren avviste legitimasjonen. Koble til på nytt for å fortsette."
     }
   },
   "batch2_8": {},
@@ -3641,7 +3644,8 @@
           "prop": "Prop",
           "style": "Stil"
         },
-        "retakeImage": "Nytt bilde av {{name}}"
+        "retakeImage": "Nytt bilde av {{name}}",
+        "newPicture": "Nytt bilde"
       },
       "genre": {
         "shotCount_one": "{{count}} skudd",
@@ -9272,6 +9276,8 @@
         "At appen startet, en arbeidsflyt ble opprettet eller en arbeidsflyt kjørte.",
         "For en kjøring: lokal eller sky, teller noden som en rekkevidde (for eksempel 6–20), varigheten som en rekkevidde, og for en feil en kategori som leverandør eller tidsavbrudd.",
         "For en første økt: at startvalgene ble vist, hvilket som ble valgt, typen av det første resultatet (som chat eller storyboard) med tiden dit som et intervall, og skjermklassen (telefon, nettbrett eller datamaskin).",
+        "Hvilke typer faner, sider og paneler som ble åpnet i en økt, for eksempel en tidslinje, Innstillinger eller inspektøren, hver telt én gang per økt. Aldri hvilket dokument eller prosjekt.",
+        "At et klipp ble eksportert eller en delingslenke ble opprettet, med dokumenttype og filformat, aldri navn eller innhold.",
         "En tilfeldig ID lagret i denne nettleseren som endres hver 30. dag, og en tilfeldig ID for denne økten."
       ],
       "never": "Aldri",
@@ -13060,11 +13066,13 @@
       "dawMode": "DAW-modus",
       "editorLayout": "Editor layout",
       "exportForPremiere": "Eksporter for Premiere Pro",
+      "exportForFinalCut": "Eksporter for Final Cut Pro / Resolve",
       "exportMediaZip": "Eksporter media (.zip)",
       "exportProjectZip": "Eksporter prosjekt (.zip)",
       "exportVideo": "Eksporter video",
       "exporting": "Eksporterer …",
       "exportingForPremiere": "Eksporterer for Premiere …",
+      "exportingForFinalCut": "Eksporterer for Final Cut…",
       "exportingMedia": "Eksporterer media …",
       "hideSidePanel": "Skjul sidepanelet",
       "hideTranscript": "Skjul transkripsjon",
@@ -14125,11 +14133,14 @@
         "label": {
           "bundle": "Last ned prosjektet",
           "premiere": "Premiere eksport",
+          "fcpxml": "Final Cut-eksport",
           "media": "Medieeksport"
         },
         "failed": "Eksporten mislyktes",
         "exportingVideo": "Eksporterer video",
-        "timelineFailed": "Eksport av tidslinje mislyktes"
+        "timelineFailed": "Eksport av tidslinje mislyktes",
+        "fcpxmlWarnings_one": "Final Cut-eksport lastet ned. {{count}} klipp trenger oppmerksomhet, se export-report.txt i zip.",
+        "fcpxmlWarnings_other": "Final Cut-eksport lastet ned. {{count}} klipp trenger oppmerksomhet, se export-report.txt i zip."
       }
     },
     "jobs": {
@@ -14622,9 +14633,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Konfigurert",
+        "configured": "Lagret",
         "verified": "Verifisert",
-        "unavailable": "Utilgjengelig",
+        "unavailable": "Ikke sjekket",
         "rejected": "Avvist"
       },
       "connected": "{{provider}} tilkoblet",
@@ -18711,7 +18722,9 @@
         "high": "Høy",
         "highDescription": "Grunner lengst. Tregere og koster mer.",
         "xhigh": "Svært høy",
-        "xhighDescription": "Resonnerer lengst av alle. Tregest og dyrest.",
+        "xhighDescription": "Resonnerer mer enn på høyt nivå.",
+        "max": "Maksimalt",
+        "maxDescription": "Modellens høyeste resonneringsnivå.",
         "level": "Resonnementnivå",
         "title": "Resonnement",
         "titleWithLevel": "Begrunnelse: {{level}}"
@@ -19555,6 +19568,14 @@
     "description": "Alle som er logget på denne serveren og åpner en visnings- eller redigeringskobling, får rollen tildelt den koblingen. Seere kan åpne dokumentet. Redaktører kan også lagre endringer. Bare du kan slette den eller endre hvem som har tilgang. Å tilbakekalle en kobling stopper nye personer fra å bli med. Folk som allerede ble med, forblir oppført nedenfor.",
     "shareAction": "Del...",
     "shareNamed": "Del {{name}}",
+    "review": {
+      "role": "Gjennomgangslenke",
+      "copyLink": "Kopier gjennomgangslenke",
+      "description": "En gjennomgangslenke spiller av storyboardet for alle som har den, uten konto. De ser bildene og beskrivelsene og kan ikke endre noe.",
+      "loading": "Laster inn storyboard",
+      "unavailableTitle": "Dette storyboardet er ikke tilgjengelig",
+      "unavailableDescription": "Gjennomgangslenken er ugyldig eller trukket tilbake. Be avsenderen om en ny."
+    },
     "accept": {
       "invalidLink": "Denne delingslenken er ugyldig eller har blitt opphevet. Be dokumenteieren om et nytt.",
       "goToWorkspace": "Gå til arbeidsområdet",
@@ -20579,7 +20600,9 @@
       "label": "Din første prompt",
       "prompt": "Gi meg tre ideer til en 30-sekunders video om en rev i den første snøen, én linje hver.",
       "hint": "Svarer på sekunder med den gratis standardmodellen.",
-      "action": "Send"
+      "action": "Send",
+      "hintConnect": "Trenger en KI-modell. Du kobler til en i neste trinn.",
+      "actionConnect": "Koble til en modell og send"
     },
     "game": {
       "title": "Lag et lite spill",
@@ -20592,7 +20615,8 @@
     },
     "template": {
       "title": "Kjør en mal",
-      "description": "Reklametekst i tre tonefall, med produktet allerede fylt ut. Trykk Kjør."
+      "description": "Reklametekst i tre tonefall, med produktet allerede fylt ut. Trykk Kjør.",
+      "descriptionConnect": "Reklametekst i tre tonefall, med produktet allerede fylt ut. Kjører når en modell er koblet til."
     },
     "opening": "Åpner…",
     "startFailed": "Kunne ikke åpne starteren: {{error}}"
@@ -21708,5 +21732,19 @@
       "promptOnly": "Denne modellen tar ikke imot en referansevideo. Den grå renderingen sendes ikke, og kamerabevegelsen legges til i prompten som tekst: {{move}}",
       "tooLong": "Blockouten varer {{blockout}} s, og denne modellen lager opptak på høyst {{max}} s. Opptaket følger bare starten av kamerabevegelsen. Forkort 3D-klippet så det passer."
     }
+  },
+  "oauth": {
+    "connecting": "Kobler til {{provider}}…",
+    "connected": "Koblet til {{provider}}",
+    "checkFailed": "Kunne ikke sjekke tilkoblingen til {{provider}}",
+    "listenerStillOpen": "Påloggingen ble stoppet. Den lokale callback-lytteren lukkes når den utløper.",
+    "startFailed": "Kunne ikke starte pålogging til {{provider}}",
+    "completeFailed": "Kunne ikke fullføre påloggingen til {{provider}}",
+    "timedOut": "Påloggingen ble tidsavbrutt. Prøv igjen.",
+    "failed": "Påloggingen mislyktes. Prøv igjen.",
+    "cancelled": "Denne påloggingen ble avbrutt. Start på nytt.",
+    "expired": "Påloggingen utløp. Start på nytt.",
+    "disconnected": "Koblet fra {{provider}}",
+    "disconnectFailed": "Kunne ikke koble fra {{provider}}"
   }
 }

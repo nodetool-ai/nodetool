@@ -4,17 +4,30 @@
  *
  * Same model as workflow sharing (`useWorkflowSharing`): the owner mints
  * role-scoped links, and anyone signed in who redeems one becomes a
- * collaborator. There is no public link for these kinds. Backed by the
- * `documentSharing.*` tRPC procedures.
+ * collaborator. A storyboard also has a review link (role `public`): anyone
+ * plays the board read-only through it, without an account. Backed by the
+ * `documentSharing.*` tRPC procedures, and by the unauthenticated
+ * `GET /api/shared-storyboards/:token` for the review read.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { documentSharing } from "@nodetool-ai/protocol/api-schemas";
 import { trpcClient } from "../trpc/client";
 import type {
   CollaboratorRole,
-  ShareOptionsPatch
+  ShareOptionsPatch,
+  ShareRole
 } from "./useWorkflowSharing";
+import { noteShareLinkCreated } from "../lib/analytics";
 import { shareLinkOrigin } from "../lib/cloud/cloudWindow";
+import { BASE_URL } from "../stores/BASE_URL";
+import {
+  asResolvedMediaUrl,
+  type ResolvedMediaUrl
+} from "../utils/resolveMediaUri";
+
+export type PublicSharedStoryboard = documentSharing.PublicSharedStoryboard;
+export type PublicSharedStoryboardShot =
+  documentSharing.PublicSharedStoryboardShot;
 
 export type SharedDocumentType = documentSharing.SharedDocumentTypeValue;
 
@@ -45,9 +58,63 @@ export const documentsSharedWithMeQueryKey = [
   "shared-with-me"
 ] as const;
 
-/** The URL a document share link opens: the page that redeems it. */
-export const documentShareUrlForToken = (token: string): string =>
-  `${shareLinkOrigin()}/share/document/${token}`;
+/** Document kinds that have a review link. */
+export const hasReviewLink = (type: string): boolean => type === "storyboard";
+
+/**
+ * The URL a document share link opens: a review link goes to the read-only
+ * play-through, any other role to the page that redeems it into a grant.
+ */
+export const documentShareUrlForToken = (
+  token: string,
+  role: ShareRole = "viewer"
+): string =>
+  role === "public"
+    ? `${shareLinkOrigin()}/review/${token}`
+    : `${shareLinkOrigin()}/share/document/${token}`;
+
+export const publicSharedStoryboardQueryKey = (token: string) =>
+  ["storyboards", "review-link", token] as const;
+
+/**
+ * A storyboard behind a review link. Plain `fetch` rather than tRPC: the page
+ * opens without an account, and only this REST route is exempt from auth.
+ */
+export const fetchPublicSharedStoryboard = async (
+  token: string
+): Promise<PublicSharedStoryboard> => {
+  const response = await fetch(
+    `${BASE_URL}/api/shared-storyboards/${encodeURIComponent(token)}`
+  );
+  if (!response.ok) {
+    throw new Error("This storyboard is not available");
+  }
+  return (await response.json()) as PublicSharedStoryboard;
+};
+
+export const usePublicSharedStoryboard = (token: string | undefined) =>
+  useQuery({
+    queryKey: publicSharedStoryboardQueryKey(token ?? ""),
+    queryFn: () => fetchPublicSharedStoryboard(token as string),
+    enabled: !!token,
+    staleTime: 30 * 1000,
+    retry: false
+  });
+
+/**
+ * The still or clip of one shot behind a review link. The server resolves the
+ * shot's stored picture itself, so this URL is already renderable.
+ */
+export const publicShotMediaUrl = (
+  token: string,
+  shotId: string,
+  slot: "still" | "clip"
+): ResolvedMediaUrl | "" =>
+  asResolvedMediaUrl(
+    `${BASE_URL}/api/shared-storyboards/${encodeURIComponent(
+      token
+    )}/shots/${encodeURIComponent(shotId)}/${slot}`
+  ) ?? "";
 
 /** Collaborators and links, for the owner's share dialog. */
 export const useDocumentSharing = (
@@ -76,9 +143,12 @@ export const useDocumentSharing = (
   const ref = () => target as SharedDocumentTarget;
 
   const createLink = useMutation({
-    mutationFn: (role: CollaboratorRole) =>
+    mutationFn: (role: ShareRole) =>
       trpcClient.documentSharing.createLink.mutate({ ...ref(), role }),
-    onSuccess: invalidate
+    onSuccess: (_link, role) => {
+      noteShareLinkCreated(ref().type, role);
+      invalidate();
+    }
   });
 
   const revokeLink = useMutation({

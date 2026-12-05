@@ -17,18 +17,27 @@ enum class TextureType : int {
 class HorrorTexture {
 public:
     void prepare(double sr, uint32_t rngSeed = 0xD1B54A35u) {
-        sampleRate = static_cast<float>(sr);
-        rng.seed(rngSeed);
-        chaos.reset(1.73f);
+        sampleRate = static_cast<float>(std::max(sr, 8000.0));
+        initialSeed = rngSeed;
+        pinkP0 = static_cast<float>(std::exp(-6.283185307179586 * 16.5 / static_cast<double>(sampleRate)));
+        pinkP1 = static_cast<float>(std::exp(-6.283185307179586 * 265.0 / static_cast<double>(sampleRate)));
+        pinkP2 = static_cast<float>(std::exp(-6.283185307179586 * 3945.0 / static_cast<double>(sampleRate)));
+        pinkG0 = 0.0990460f * (1.0f - pinkP0) / (1.0f - 0.99765f);
+        pinkG1 = 0.2965164f * (1.0f - pinkP1) / (1.0f - 0.96300f);
+        pinkG2 = 1.0526913f * (1.0f - pinkP2) / (1.0f - 0.57000f);
+        chaos.prepare(sampleRate, 1.73f);
         dcL.prepare(sampleRate);
         dcR.prepare(sampleRate);
         reset();
     }
 
     void reset() noexcept {
+        rng.seed(initialSeed);
+        chaos.reset();
         pinkB0 = pinkB1 = pinkB2 = 0.0f;
         pinkR0 = pinkR1 = pinkR2 = 0.0f;
         geigerEnv = 0.0f;
+        geigerPan = 0.5f;
         humPhase = 0.0f;
         for (auto& f : formantL) f.reset();
         for (auto& f : formantR) f.reset();
@@ -53,17 +62,17 @@ public:
 
         chaos.step(0.28f + sloshWarp * 1.6f + dread * 0.9f, sampleRate);
 
-        // Decorrelated stereo pink-ish noise
+        // Decorrelated stereo SR-invariant pink noise
         const float wL = rng.nextBipolar();
         const float wR = rng.nextBipolar();
-        pinkB0 = 0.99765f * pinkB0 + wL * 0.0990460f;
-        pinkB1 = 0.96300f * pinkB1 + wL * 0.2965164f;
-        pinkB2 = 0.57000f * pinkB2 + wL * 1.0526913f;
+        pinkB0 = flushDenormal(pinkP0 * pinkB0 + wL * pinkG0);
+        pinkB1 = flushDenormal(pinkP1 * pinkB1 + wL * pinkG1);
+        pinkB2 = flushDenormal(pinkP2 * pinkB2 + wL * pinkG2);
         const float pinkL = (pinkB0 + pinkB1 + pinkB2 + wL * 0.1848f) * 0.22f;
 
-        pinkR0 = 0.99765f * pinkR0 + wR * 0.0990460f;
-        pinkR1 = 0.96300f * pinkR1 + wR * 0.2965164f;
-        pinkR2 = 0.57000f * pinkR2 + wR * 0.2965164f;
+        pinkR0 = flushDenormal(pinkP0 * pinkR0 + wR * pinkG0);
+        pinkR1 = flushDenormal(pinkP1 * pinkR1 + wR * pinkG1);
+        pinkR2 = flushDenormal(pinkP2 * pinkR2 + wR * pinkG2);
         const float pinkR = (pinkR0 + pinkR1 + pinkR2 + wR * 0.1848f) * 0.22f;
 
         if ((updateCounter & 15) == 0) {
@@ -155,13 +164,16 @@ public:
             }
         }
 
-        // Subtle eerie microtonal spectral cluster ghosts (blooms with Dissonance & Dread)
+        // Subtle eerie microtonal spectral cluster ghosts (constexpr ratios -> zero per-sample pow()!)
         const float clusterAmt = (0.08f + effDiss * 0.26f) * (0.35f + dread * 0.65f);
         float clusterBase = clampf(anchorFreqHz * 2.0f, 180.0f, 1200.0f);
-        static constexpr std::array<float, 4> kClusterSemitones = { 0.32f, 1.08f, 5.88f, 6.22f };
+        // Exact precomputed 2^(semi/12) for { 0.32, 1.08, 5.88, 6.22 } semitones
+        static constexpr std::array<float, 4> kClusterRatios = {
+            1.0186552f, 1.0643702f, 1.4044449f, 1.4322977f
+        };
         float clL = 0.0f, clR = 0.0f;
         for (int i = 0; i < 4; ++i) {
-            const float f = clampf(clusterBase * std::pow(2.0f, kClusterSemitones[static_cast<size_t>(i)] / 12.0f)
+            const float f = clampf(clusterBase * kClusterRatios[static_cast<size_t>(i)]
                                    * (1.0f + chaos.getX() * 0.008f * ((i & 1) ? 1.0f : -1.0f)),
                                    60.0f, sampleRate * 0.40f);
             float& p = clusterPhase[static_cast<size_t>(i)];
@@ -177,6 +189,9 @@ public:
 
 private:
     float sampleRate = 48000.0f;
+    uint32_t initialSeed = 0xD1B54A35u;
+    float pinkP0 = 0.99765f, pinkP1 = 0.96300f, pinkP2 = 0.57000f;
+    float pinkG0 = 0.0990460f, pinkG1 = 0.2965164f, pinkG2 = 1.0526913f;
     float pinkB0 = 0.0f, pinkB1 = 0.0f, pinkB2 = 0.0f;
     float pinkR0 = 0.0f, pinkR1 = 0.0f, pinkR2 = 0.0f;
     float geigerEnv = 0.0f;

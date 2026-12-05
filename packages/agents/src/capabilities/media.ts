@@ -2067,7 +2067,7 @@ const understandVideo: CapabilityExport = {
         : DEFAULT_UNDERSTAND_VIDEO_TOKENS;
 
     try {
-      const native = await run.context.providerSupportsVideoInput(m.provider);
+      const native = await run.context.providerSupportsVideoInput(m.provider, m.model);
       const text = await judgeCall(
         run.context,
         m,

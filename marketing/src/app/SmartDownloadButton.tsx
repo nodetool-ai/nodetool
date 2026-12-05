@@ -26,7 +26,7 @@ interface SmartDownloadButtonProps {
 export const SmartDownloadButton = ({
   classNameOverride,
   icon,
-  labelPrefix = "Download NodeTool",
+  labelPrefix = "Download Studio",
   source,
   starter,
   placement = "other",

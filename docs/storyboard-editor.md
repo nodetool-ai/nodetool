@@ -188,6 +188,7 @@ When a render fails, **Retry N failed** appears under the document bar. It retri
 ## Slideshow and preview
 
 - **Slideshow** (in ⋮) opens a fullscreen player. It shows each shot's clip or still with its caption. Use the left and right arrow keys or **Previous shot** and **Next shot**. **Autoplay** advances for you, and **Edit shot** jumps to the editor. Unrendered shots read "Not rendered yet".
+- To show the board to someone without an account, send a [review link](workflow-sharing.md#storyboard-review-links). It plays the same shots read-only.
 - **Preview** in the document bar plays the board's shots in sequence in place of the grid. **Board** returns to the grid. A board with no still or clip yet says so.
 
 ---

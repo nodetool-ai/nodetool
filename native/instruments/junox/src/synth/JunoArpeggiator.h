@@ -3,14 +3,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <functional>
-#include <vector>
+#include <cstddef>
 
 namespace junox
 {
 
 /**
- * Authentic Roland Juno-60 Hardware Arpeggiator.
+ * Authentic Roland Juno-60 Hardware Arpeggiator (Allocation-Free RT-Safe).
  *
  * Features:
  * - Modes: UP (0), UP&DOWN (1), DOWN (2)
@@ -18,11 +17,14 @@ namespace junox
  * - HOLD latch memory: releasing keys keeps notes cycling; playing a new chord
  *   after releasing all keys replaces the latched set.
  * - Free-running rate (1.5 Hz .. 25 Hz) or DAW Host Tempo Sync.
+ * - Zero heap allocations: fixed-capacity std::array buffers + template callbacks.
  */
 class JunoArpeggiator
 {
 public:
-    using NoteCallback = std::function<void(int midiNote, float velocity)>;
+    static constexpr size_t kMaxHeldNotes = 64;
+    static constexpr size_t kMaxExpandedNotes = kMaxHeldNotes * 3;
+    static constexpr size_t kMaxSequenceNotes = kMaxExpandedNotes * 2;
 
     void prepare(double newSampleRate) noexcept
     {
@@ -32,9 +34,9 @@ public:
 
     void reset() noexcept
     {
-        heldNotes.clear();
-        latchedNotes.clear();
-        sequence.clear();
+        heldCount = 0;
+        latchedCount = 0;
+        sequenceCount = 0;
         stepIndex = 0;
         phaseSamples = 0.0;
         currentlySoundingNote = -1;
@@ -42,7 +44,8 @@ public:
         allKeysReleasedSinceLatch = true;
     }
 
-    void setEnabled(bool shouldEnable, const NoteCallback& onNoteOff)
+    template <typename OnNoteOff>
+    void setEnabled(bool shouldEnable, OnNoteOff&& onNoteOff) noexcept
     {
         if (enabled == shouldEnable)
             return;
@@ -66,7 +69,8 @@ public:
         }
     }
 
-    void setHold(bool shouldHold, const NoteCallback& onNoteOff)
+    template <typename OnNoteOff>
+    void setHold(bool shouldHold, OnNoteOff&& onNoteOff) noexcept
     {
         if (hold == shouldHold)
             return;
@@ -75,9 +79,9 @@ public:
         if (!hold)
         {
             // Release latched notes that are not physically held
-            latchedNotes = heldNotes;
+            copyNotes(heldNotes, heldCount, latchedNotes, latchedCount);
             rebuildSequence();
-            if (sequence.empty() && currentlySoundingNote >= 0)
+            if (sequenceCount == 0 && currentlySoundingNote >= 0)
             {
                 onNoteOff(currentlySoundingNote, 0.0f);
                 currentlySoundingNote = -1;
@@ -85,13 +89,13 @@ public:
         }
         else
         {
-            latchedNotes = heldNotes;
-            allKeysReleasedSinceLatch = heldNotes.empty();
+            copyNotes(heldNotes, heldCount, latchedNotes, latchedCount);
+            allKeysReleasedSinceLatch = (heldCount == 0);
             rebuildSequence();
         }
     }
 
-    void setModeAndRange(int newMode, int newRange)
+    void setModeAndRange(int newMode, int newRange) noexcept
     {
         const int clampedMode = std::clamp(newMode, 0, 2);
         const int clampedRange = std::clamp(newRange, 0, 2);
@@ -103,37 +107,33 @@ public:
         }
     }
 
-    void noteOn(int midiNote, float velocity)
+    void noteOn(int midiNote, float velocity) noexcept
     {
         lastVelocity = std::clamp(velocity, 0.05f, 1.0f);
 
-        if (hold && allKeysReleasedSinceLatch && heldNotes.empty())
+        if (hold && allKeysReleasedSinceLatch && heldCount == 0)
         {
             // Starting a fresh chord while HOLD is on clears the old latch
-            latchedNotes.clear();
+            latchedCount = 0;
             stepIndex = 0;
             phaseSamples = 0.0;
         }
         allKeysReleasedSinceLatch = false;
 
-        if (std::find(heldNotes.begin(), heldNotes.end(), midiNote) == heldNotes.end())
-            heldNotes.push_back(midiNote);
-        std::sort(heldNotes.begin(), heldNotes.end());
+        insertSortedUnique(heldNotes, heldCount, midiNote);
 
         if (hold)
         {
-            if (std::find(latchedNotes.begin(), latchedNotes.end(), midiNote) == latchedNotes.end())
-                latchedNotes.push_back(midiNote);
-            std::sort(latchedNotes.begin(), latchedNotes.end());
+            insertSortedUnique(latchedNotes, latchedCount, midiNote);
         }
         else
         {
-            latchedNotes = heldNotes;
+            copyNotes(heldNotes, heldCount, latchedNotes, latchedCount);
         }
 
-        const bool wasEmpty = sequence.empty();
+        const bool wasEmpty = (sequenceCount == 0);
         rebuildSequence();
-        if (wasEmpty && !sequence.empty())
+        if (wasEmpty && sequenceCount > 0)
         {
             stepIndex = 0;
             // Trigger immediately on next sample!
@@ -141,18 +141,19 @@ public:
         }
     }
 
-    void noteOff(int midiNote, const NoteCallback& onNoteOff)
+    template <typename OnNoteOff>
+    void noteOff(int midiNote, OnNoteOff&& onNoteOff) noexcept
     {
-        heldNotes.erase(std::remove(heldNotes.begin(), heldNotes.end(), midiNote), heldNotes.end());
+        removeNote(heldNotes, heldCount, midiNote);
 
-        if (heldNotes.empty())
+        if (heldCount == 0)
             allKeysReleasedSinceLatch = true;
 
         if (!hold)
         {
-            latchedNotes = heldNotes;
+            copyNotes(heldNotes, heldCount, latchedNotes, latchedCount);
             rebuildSequence();
-            if (sequence.empty() && currentlySoundingNote >= 0)
+            if (sequenceCount == 0 && currentlySoundingNote >= 0)
             {
                 onNoteOff(currentlySoundingNote, 0.0f);
                 currentlySoundingNote = -1;
@@ -160,11 +161,12 @@ public:
         }
     }
 
-    void clearAll(const NoteCallback& onNoteOff)
+    template <typename OnNoteOff>
+    void clearAll(OnNoteOff&& onNoteOff) noexcept
     {
-        heldNotes.clear();
-        latchedNotes.clear();
-        sequence.clear();
+        heldCount = 0;
+        latchedCount = 0;
+        sequenceCount = 0;
         if (currentlySoundingNote >= 0)
         {
             onNoteOff(currentlySoundingNote, 0.0f);
@@ -175,13 +177,14 @@ public:
     }
 
     // Advance one sample; invokes onNoteOn / onNoteOff when step boundaries occur
+    template <typename OnNoteOn, typename OnNoteOff>
     void processSample(float rateSlider,
                        bool hostSync,
                        double hostBpm,
-                       const NoteCallback& onNoteOn,
-                       const NoteCallback& onNoteOff)
+                       OnNoteOn&& onNoteOn,
+                       OnNoteOff&& onNoteOff) noexcept
     {
-        if (!enabled || sequence.empty())
+        if (!enabled || sequenceCount == 0)
             return;
 
         const double stepHz = computeStepHz(rateSlider, hostSync, hostBpm);
@@ -197,11 +200,11 @@ public:
                 currentlySoundingNote = -1;
             }
 
-            if (stepIndex >= static_cast<int>(sequence.size()))
+            if (stepIndex >= static_cast<int>(sequenceCount))
                 stepIndex = 0;
 
             const int note = sequence[static_cast<size_t>(stepIndex)];
-            stepIndex = (stepIndex + 1) % static_cast<int>(sequence.size());
+            stepIndex = (stepIndex + 1) % static_cast<int>(sequenceCount);
             phaseSamples = 0.0;
 
             currentlySoundingNote = note;
@@ -218,10 +221,48 @@ public:
 
     bool isEnabled() const noexcept { return enabled; }
     bool isHoldEnabled() const noexcept { return hold; }
-    bool hasActiveNotes() const noexcept { return !sequence.empty(); }
+    bool hasActiveNotes() const noexcept { return sequenceCount > 0; }
     int getCurrentNote() const noexcept { return currentlySoundingNote; }
 
 private:
+    static void insertSortedUnique(std::array<int, kMaxHeldNotes>& arr, size_t& count, int note) noexcept
+    {
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (arr[i] == note)
+                return;
+        }
+        if (count >= kMaxHeldNotes)
+            return;
+        size_t pos = count;
+        while (pos > 0 && arr[pos - 1] > note)
+        {
+            arr[pos] = arr[pos - 1];
+            --pos;
+        }
+        arr[pos] = note;
+        ++count;
+    }
+
+    static void removeNote(std::array<int, kMaxHeldNotes>& arr, size_t& count, int note) noexcept
+    {
+        size_t out = 0;
+        for (size_t i = 0; i < count; ++i)
+        {
+            if (arr[i] != note)
+                arr[out++] = arr[i];
+        }
+        count = out;
+    }
+
+    static void copyNotes(const std::array<int, kMaxHeldNotes>& src, size_t srcCount,
+                          std::array<int, kMaxHeldNotes>& dst, size_t& dstCount) noexcept
+    {
+        for (size_t i = 0; i < srcCount; ++i)
+            dst[i] = src[i];
+        dstCount = srcCount;
+    }
+
     static double computeStepHz(float rateSlider, bool hostSync, double hostBpm) noexcept
     {
         const double x = std::clamp(static_cast<double>(rateSlider), 0.0, 1.0);
@@ -240,52 +281,55 @@ private:
         return (bpm / 60.0) / kBeatsPerStep[static_cast<size_t>(idx)];
     }
 
-    void rebuildSequence()
+    void rebuildSequence() noexcept
     {
-        sequence.clear();
+        sequenceCount = 0;
         const auto& base = hold ? latchedNotes : heldNotes;
-        if (base.empty())
+        const size_t baseCount = hold ? latchedCount : heldCount;
+        if (baseCount == 0)
             return;
 
-        // Expand across 1, 2, or 3 octaves
-        std::vector<int> expanded;
-        expanded.reserve(base.size() * static_cast<size_t>(range + 1));
+        // Expand across 1, 2, or 3 octaves in fixed-capacity stack buffer
+        std::array<int, kMaxExpandedNotes> expanded{};
+        size_t expandedCount = 0;
         for (int oct = 0; oct <= range; ++oct)
         {
-            for (int n : base)
+            for (size_t i = 0; i < baseCount; ++i)
             {
-                const int shifted = n + oct * 12;
-                if (shifted <= 127)
-                    expanded.push_back(shifted);
+                const int shifted = base[i] + oct * 12;
+                if (shifted <= 127 && expandedCount < kMaxExpandedNotes)
+                    expanded[expandedCount++] = shifted;
             }
         }
 
-        if (expanded.empty())
+        if (expandedCount == 0)
             return;
 
         if (mode == 0) // UP
         {
-            sequence = expanded;
+            for (size_t i = 0; i < expandedCount; ++i)
+                sequence[sequenceCount++] = expanded[i];
         }
         else if (mode == 2) // DOWN
         {
-            sequence.assign(expanded.rbegin(), expanded.rend());
+            for (size_t i = expandedCount; i > 0; --i)
+                sequence[sequenceCount++] = expanded[i - 1];
         }
         else // UP & DOWN
         {
-            sequence = expanded;
-            if (expanded.size() > 2)
+            for (size_t i = 0; i < expandedCount; ++i)
+                sequence[sequenceCount++] = expanded[i];
+            if (expandedCount > 2)
             {
-                for (int i = static_cast<int>(expanded.size()) - 2; i >= 1; --i)
-                    sequence.push_back(expanded[static_cast<size_t>(i)]);
-            }
-            else if (expanded.size() == 2)
-            {
-                // 2 notes naturally bounce A, B, A, B
+                for (size_t i = expandedCount - 2; i >= 1; --i)
+                {
+                    if (sequenceCount < kMaxSequenceNotes)
+                        sequence[sequenceCount++] = expanded[i];
+                }
             }
         }
 
-        if (stepIndex >= static_cast<int>(sequence.size()))
+        if (stepIndex >= static_cast<int>(sequenceCount))
             stepIndex = 0;
     }
 
@@ -295,9 +339,12 @@ private:
     int mode = 0;
     int range = 0;
 
-    std::vector<int> heldNotes;
-    std::vector<int> latchedNotes;
-    std::vector<int> sequence;
+    std::array<int, kMaxHeldNotes> heldNotes{};
+    size_t heldCount = 0;
+    std::array<int, kMaxHeldNotes> latchedNotes{};
+    size_t latchedCount = 0;
+    std::array<int, kMaxSequenceNotes> sequence{};
+    size_t sequenceCount = 0;
 
     int stepIndex = 0;
     double phaseSamples = 0.0;

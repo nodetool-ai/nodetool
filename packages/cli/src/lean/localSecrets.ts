@@ -14,6 +14,7 @@ import {
   type WriterLockHandle
 } from "@nodetool-ai/config/writer-lock";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
+import { isCallable, isNonNullObject } from "./predicates.js";
 
 type Repository = ReturnType<typeof createSqliteRepository>;
 
@@ -68,12 +69,8 @@ export class SecretStoreLockLostError extends Error {
     this.name = "SecretStoreLockLostError";
   }
 
-  static [Symbol.hasInstance](instance: unknown): boolean {
-    return (
-      typeof instance === "object" &&
-      instance !== null &&
-      SECRET_STORE_LOCK_LOST_BRAND in instance
-    );
+  static [Symbol.hasInstance]<T>(instance: T): boolean {
+    return isNonNullObject(instance) && SECRET_STORE_LOCK_LOST_BRAND in instance;
   }
 }
 
@@ -446,7 +443,7 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
 
   const assertLockHealthy = (stage: string): void => {
     const anyLost = acquiredLocks.some(
-      lock => lock.isLost || (typeof lock.isAliveSync === "function" && !lock.isAliveSync())
+      lock => lock.isLost || (isCallable(lock.isAliveSync) && !lock.isAliveSync())
     );
     if (lockLostReason !== null || lockLossController.signal.aborted || anyLost) {
       if (!lockLossController.signal.aborted) {
@@ -460,7 +457,7 @@ export async function withLocalSecretStore<T>(options: LocalSecretStoreOptions &
   const assertLockHealthyAsync = async (stage: string): Promise<void> => {
     assertLockHealthy(stage);
     for (const lock of acquiredLocks) {
-      if (typeof lock.verifyAlive === "function") {
+      if (isCallable(lock.verifyAlive)) {
         const alive = await lock.verifyAlive();
         if (!alive) {
           if (lockLostReason === null) {

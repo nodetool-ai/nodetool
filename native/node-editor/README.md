@@ -7,6 +7,21 @@ window. `WorkflowDocument` owns editing, canonical NodeTool JSON and undo histor
 viewport navigation, hit testing and capture. [QuickCanvas](src/ui/QuickCanvas.h)
 hosts the scene in the window.
 
+**Sections:** [Targets and dependencies](#targets-and-dependencies) · [Presentation](#presentation) · [Build and run](#build-and-run) · [Application menu](#application-menu) · [Examples](#examples) · [Local runs](#local-runs) · [Project folders](#project-folders) · [Interaction](#interaction) · [Headless use](#headless-use) · [Acceptance gaps](#acceptance-gaps) · [Live backend verification](#live-backend-verification) · [Compare presentation with the web editor](#compare-presentation-with-the-web-editor) · [Property picker verification](#property-picker-verification)
+
+## Targets and dependencies
+
+| Target | Kind | Role |
+|---|---|---|
+| `nodetool-node-editor` | Executable | Desktop app (`src/main.cpp`); set `-DNT_MACOS_BUNDLE=ON` for a macOS `.app` bundle |
+| `node_editor_core` | Static library | `WorkflowDocument`, Quick canvas/scene, server session, media views, `EditorWindow`, and vendored QtNodes model headers |
+| `node_editor_qml` | QML module | `NodeTool.NodeEditor` (`qml/*.qml`, shared account QML from `../account/qt/qml`, `TypeIcons` and `OutputStyle` singletons) |
+| `node_editor_interfaces` | Static library | Narrow `QObject` panel interfaces (`src/interfaces/`), catalog search, and browser models |
+| `node_editor_schema` | Static library | Generated immutable C++ schema (`immer`; regenerate with `npm run generate:node-editor-cpp`) |
+| `node_editor_output_values` | Static library | Typed run output value types shared by `RunOutputModel`, `MediaResolver`, and QML |
+
+The build integrates sibling native modules: [`ui_primitives`](../ui_primitives/README.md), [`model-picker`](../model-picker/README.md), [`media`](../media/README.md), [`media-player`](../media-player/README.md), [`files`](../files/README.md), [`storyboard`](../storyboard/README.md), [`script`](../script/README.md), [`chat`](../chat/README.md), [`account`](../account/README.md), [`graph-runner`](../graph-runner/README.md) (private to `node_editor_core`), and [`parity`](../parity/README.md) (`NODETOOL_PARITY_HOST=ON` by default). Configure with `-DNODETOOL_NODE_EDITOR_COMPONENTS_ONLY=ON` to build only `node_editor_interfaces`, `node_editor_qml`, `chat`, and the parity host with Qt alone.
+
 ## Presentation
 
 The editor follows the web workflow editor's layout, colors, and geometry. A
@@ -57,8 +72,9 @@ and models, and the asset library takes
 The property editors take the media resolver and the pickers from
 [`PropertyHost`](src/interfaces/PropertyHost.h), and the media and output views
 take the resolver from their parent.
-[Component interfaces](docs/component-interfaces.md) tracks which panels still
-read a root context property.
+[Component interfaces](docs/component-interfaces.md) documents the panel
+interface inventory; `scripts/component-interfaces.mjs --check` verifies that
+no QML file reads a root context property.
 
 ## Build and run
 
@@ -247,11 +263,13 @@ host lanes 2 s to finish a running native job. If one is still running, the
 editor prints a warning and exits with `std::quick_exit`, so static destructors
 never run under a live job.
 
-CMake also fetches QuickJS-ng and nlohmann/json for the runner. Supply
-`-DFETCHCONTENT_SOURCE_DIR_QUICKJS` and `-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON`
-for offline builds. The `node_editor_local_run` test loads
-`native/graph-runner/build/guest.js`. Build it first with
-`node native/graph-runner/guest/build.mjs`, or point the
+For the in-process runner, CMake fetches QuickJS-ng, nlohmann/json, the SQLite
+and sqlite-vec amalgamations, stb_image, wgpu-native (unless
+`-DNODETOOL_GRAPH_RUNNER_GPU=OFF`), and Wasmtime (unless `WASMTIME_ROOT` is
+set); see [graph runner build dependencies](../graph-runner/README.md#build)
+and supply `FETCHCONTENT_SOURCE_DIR_*` overrides for offline builds. The
+`node_editor_local_run` test loads `native/graph-runner/build/guest.js`. Build
+it first with `node native/graph-runner/guest/build.mjs`, or point the
 `NODETOOL_GUEST_BUNDLE` CMake variable at another bundle.
 
 ```sh
@@ -375,9 +393,11 @@ unknown metadata. File-picker/drop batches append once after all uploads succeed
 A failed batch leaves property references unchanged, and successful uploads remain
 in the library. Metadata-declared static append lists stay editable while
 connected. Other connected fields remain locked. Model properties open the shared model picker with search, provider
-groups, favorites, recents, provider restrictions, and node task filters. Language, embedding, image, video,
-TTS, ASR, music, audio-to-audio, rerank, and `hf.*` fields are selectable. Other model types remain preserved
-without a selector. Workflow single/list fields offer authorized selection,
+groups, favorites, recents, provider restrictions, node task filters, provider
+setup rows, recommended downloads, Ollama pulls, and download progress over
+`/ws/download`. Language, embedding, image, video, TTS, ASR, music,
+audio-to-audio, rerank, `llama_model`, `model_3d_model`, `hf.*`, and `tjs.*`
+fields are selectable. Other model types remain preserved without a selector. Workflow single/list fields offer authorized selection,
 loaded-page search, pagination, missing-target checks, and list ordering/removal.
 Collection fields select the caller's visible collection names. Existing wrapper
 metadata survives selection, undo, and reopen. In the I/O
@@ -447,16 +467,18 @@ a node before capture, and `--theme` takes `dark` or `light`.
 
 Presentation parity is measured per component, not claimed for the whole app. The
 [comparison guide](../../docs/native-node-editor-visual-comparison.md#known-deviations)
-lists the differences that remain. This is an initial editor, not full web
-parity. Specialized subgraph editing, live execution and branch overlays,
-grouped history thumbnails and the single-view history pager remain deferred. Existing unsupported data is preserved by the document
-module. The inspector provides scalar and supported structured editors, image/audio/video
-asset pickers, and model selection. Media recording, crop/trim,
-internal library drag payloads, connected upstream-list previews, legacy nested-list
-flattening, 3D, llama.cpp, and Transformers.js model fields, provider setup,
-and model download/install progress remain unavailable. In-card editing currently
-covers scalar properties. Model, media, workflow, collection, list, dictionary,
-record, and JSON controls remain in the inspector. See the [parity checklist](docs/parity.md) for supported authoring, browsing, runtime, and media behavior. There is no application menu yet.
+lists the differences that remain. This is an initial editor, not full web parity. Live execution and branch
+overlays, grouped history thumbnails and the single-view history pager remain
+deferred. Existing unsupported data is preserved by the document module. The
+inspector provides scalar, structured, table, color, image-size, code,
+media-parameter, path/file, tool-list, resource/document, 3D-asset,
+image/audio/video asset, and model editors. Media recording, crop/trim,
+internal library drag payloads, connected upstream-list previews, and legacy
+nested-list flattening remain unavailable. In-card editing currently covers
+scalar properties. Model, media, workflow, collection, list, dictionary,
+record, and JSON controls remain in the inspector. See the
+[parity checklist](docs/parity.md) for supported authoring, browsing, runtime,
+and media behavior.
 
 Offscreen tests cover QML panel creation, metadata defaults, typed connection
 commands, document history, file round trips, and pointer movement as one undo
@@ -501,7 +523,7 @@ Complete successful-reconnect acceptance, inferred Code ports, dedicated canvas
 add-variable targets, full Agent-control presentation, value/code convenience
 actions remain outside these subsets.
 [NodeCreation](src/graph/NodeCreation.h) shares metadata defaults, property
-overrides, unique input names, rich-preview and bespoke creation sizes, optional
+overrides, unique input names, rich-preview and per-type creation sizes, optional
 model pins, and palette Concat starters across creation entry points. The
 output-side picker also applies receiving-name and metadata-style rules.
 [NodeCreationTest](tests/graph/NodeCreationTest.cpp) checks this policy and
@@ -532,7 +554,9 @@ limit applies to offscreen tiles, including foreground tiles. Polish paints
 visible tiles first regardless of that limit, keeps queued edits in order
 across frames and keeps the old tiles visible until a replacement grid is ready.
 A running card repaints only its ring and status text, and a model reset keeps
-the cards on screen. The app uses the software backend. Each live card editor or media
+the cards on screen. Offscreen tests and software-fallback runs use the
+software backend; interactive launches use Qt's default RHI backend (see
+[Composition](#composition)). Each live card editor or media
 player follows its card through a [CardOverlay](src/canvas/CardOverlay.h).
 Software draws individual tiles while a card overlay is visible so Quick
 can interleave cards and their controls. The toolbar, picker, mini-map,
@@ -604,7 +628,7 @@ Host-level identity and local-path behavior are covered by the UI tests.
 
 ## Compare presentation with the web editor
 
-The [visual comparison harness](../../docs/native-node-editor-visual-comparison.md)
+The [visual comparison tool](../../docs/native-node-editor-visual-comparison.md)
 captures matching production controls and graph elements in both themes. Its
 report compares colors, borders, typography, and spacing and links each case
 to its owning source. Differences are diagnostic until explicitly checked.
@@ -631,8 +655,13 @@ single/list selection and collection names against deterministic authenticated
 HTTP fixtures. It covers workflow pagination and missing targets, ordered list
 changes, preserved wrapper metadata, empty/error responses, cancellation, undo,
 and reopen. Run `ctest --test-dir <build> -R node_editor_resource_picker
---output-on-failure`. Tool lists, folder/document/entity selectors, and
-document-specific create/open flows remain unavailable.
+--output-on-failure`. [RemainingPropertyTest](tests/ui/RemainingPropertyTest.cpp)
+(`node_editor_remaining_property`) covers document assets, font/folder/entity
+selectors, file and folder paths, tool lists, and media parameters.
+[DocumentPropertyTest](tests/ui/DocumentPropertyTest.cpp)
+(`node_editor_document_property`) covers document references (`sketch`,
+`timeline`, `script`, `storyboard`, `application`, `jsscript`) and 3D model
+properties.
 
 [PropertyPickerHostTest](tests/models/PropertyPickerHostTest.cpp) renders populated
 media-list and generic-asset inspectors in dark/light and wide/narrow layouts.
@@ -645,10 +674,9 @@ after replacing a workflow with the same node IDs.
 [PresentationPropertyTest](tests/models/PresentationPropertyTest.cpp) verifies
 color and image-size values, custom controls, canceled/invalid drafts, metadata
 defaults, connected descriptors, undo, and reopen. It also checks the mirrored
-preset data against the web source. The host property test exercises real
-keyboard commits and dark/light wide/narrow captures. Font, media-parameter,
-file/path, and folder-path editors remain unavailable, as do the web color
-modal's saved swatches/history, harmony/contrast tools, eyedropper, and gradients.
+preset data against the web source. The host property test exercises real keyboard commits and dark/light
+wide/narrow captures. The web color modal's saved swatches/history,
+harmony/contrast tools, eyedropper, and gradients remain unavailable.
 
 Inspector field delegates persist across value updates. Their identity and
 workflow/credential epochs cancel stale drafts and queued commands when the

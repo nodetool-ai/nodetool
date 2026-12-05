@@ -47,7 +47,7 @@ export const agents: LocalizedPageContent = {
         "无法解析、读取未定义名称或没有设置输出的代码节点",
         "本机找不到的服务商密钥",
       ],
-      links: [{ label: "连接 Claude Code、Codex 或 Cursor 只需一条命令", href: "/mcp" }],
+      links: [{ label: "连接 Claude Code、Codex 或 OpenCode 只需一条命令", href: "/mcp" }],
     },
     {
       kind: "cards",

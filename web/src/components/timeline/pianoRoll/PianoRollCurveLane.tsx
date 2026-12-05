@@ -31,8 +31,6 @@ import {
   type LaneCurve
 } from "./pianoRollLanes";
 
-/** Height of the lane's drawing area. */
-export const CURVE_LANE_HEIGHT_PX = 56;
 const POINT_HALF_PX = 3;
 /** The distance a press on a point travels before it becomes a drag. */
 const DRAG_THRESHOLD_PX = 3;

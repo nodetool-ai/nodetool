@@ -132,6 +132,7 @@ import VideoModelSelect from "../properties/VideoModelSelect";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import { useEntities } from "../../serverState/useEntities";
+import { noteCutExported } from "../../lib/analytics";
 import { boardRenderContext } from "../../lib/storyboard/boardRenderContext";
 import { exportStoryboardZip } from "../../utils/storyboardZip";
 import { flushStoryboardSave } from "../../hooks/storyboard/storyboardSaveRegistry";
@@ -178,6 +179,7 @@ import ShotInspector from "./ShotInspector";
 import StoryboardEntitiesField from "./StoryboardEntitiesField";
 import { sceneDropTarget } from "./sceneDrop";
 import { isShotNavigationKey, navigateShots } from "./shotOrder";
+import { runRenderBatch } from "../../hooks/storyboard/renderBatchQueue";
 import { isAssemblableShot } from "./assembleTimeline";
 import {
   getRememberedModel,
@@ -1092,11 +1094,21 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     setImageModel(boardId, stillSelection);
     setRenderDialog(null);
     const batchId = crypto.randomUUID();
-    for (const shot of pendingStills) {
-      void generateKeyframe(boardId, shot, stillSelection, batchId).catch(
-        () => undefined
-      );
-    }
+    void runRenderBatch(
+      "keyframe",
+      pendingStills.map((shot) => shot.id),
+      async (shotId) => {
+        // Read when its turn comes: a shot edited or removed while it waited
+        // renders as it stands now, or not at all.
+        const shot = useStoryboardStore
+          .getState()
+          .getBoard(boardId)
+          ?.shots.find((candidate) => candidate.id === shotId);
+        if (shot) {
+          await generateKeyframe(boardId, shot, stillSelection, batchId);
+        }
+      }
+    );
   }, [pendingStills, generateKeyframe, boardId, stillSelection, setImageModel]);
   const handleGenerateAllClips = useCallback(() => {
     if (clipModelTasks.some((task) => !clipSelections[task])) {
@@ -1108,10 +1120,24 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
     }
     setRenderDialog(null);
     const batchId = crypto.randomUUID();
-    for (const shot of pendingClips) {
-      const model = clipSelections[clipTaskForShot(shot)];
-      void generateClip(boardId, shot, model, batchId).catch(() => undefined);
-    }
+    void runRenderBatch(
+      "clip",
+      pendingClips.map((shot) => shot.id),
+      async (shotId) => {
+        const shot = useStoryboardStore
+          .getState()
+          .getBoard(boardId)
+          ?.shots.find((candidate) => candidate.id === shotId);
+        if (shot) {
+          await generateClip(
+            boardId,
+            shot,
+            clipSelections[clipTaskForShot(shot)],
+            batchId
+          );
+        }
+      }
+    );
   }, [
     pendingClips,
     generateClip,
@@ -1167,6 +1193,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           }
         }
         await exportStoryboardZip(boardId, title || "storyboard");
+        noteCutExported("storyboard", "media_zip");
       } catch (error) {
         useNotificationStore.getState().addNotification({
           type: "error",

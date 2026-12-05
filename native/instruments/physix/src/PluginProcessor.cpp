@@ -6,6 +6,24 @@ PhysixPianoAudioProcessor::PhysixPianoAudioProcessor()
     : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts_(*this, nullptr, "PHYSIX_PARAMS", createParameterLayout())
 {
+    pParadigm_        = apvts_.getRawParameterValue("paradigm");
+    pWgInterp_        = apvts_.getRawParameterValue("wgInterp");
+    pHammerStiffness_ = apvts_.getRawParameterValue("hammerStiffness");
+    pHammerNonlin_    = apvts_.getRawParameterValue("hammerNonlin");
+    pHammerHyst_      = apvts_.getRawParameterValue("hammerHyst");
+    pStrikePos_       = apvts_.getRawParameterValue("strikePos");
+    pInharmonicity_   = apvts_.getRawParameterValue("inharmonicity");
+    pAirDamping_      = apvts_.getRawParameterValue("airDamping");
+    pViscoLoss_       = apvts_.getRawParameterValue("viscoLoss");
+    pUnisonDetune_    = apvts_.getRawParameterValue("unisonDetune");
+    pFdtdOversample_  = apvts_.getRawParameterValue("fdtdOversample");
+    pBoardMix_        = apvts_.getRawParameterValue("boardMix");
+    pBoardDecay_      = apvts_.getRawParameterValue("boardDecay");
+    pSympathetic_     = apvts_.getRawParameterValue("sympathetic");
+    pSustain_         = apvts_.getRawParameterValue("sustain");
+    pIrEnabled_       = apvts_.getRawParameterValue("irEnabled");
+    pMasterGain_      = apvts_.getRawParameterValue("masterGain");
+
     loadDefaultSpruceIR();
     setCurrentProgram(0);
 }
@@ -87,26 +105,27 @@ physix::PianoParams PhysixPianoAudioProcessor::readCurrentParams() const
 {
     physix::PianoParams p;
     p.paradigm = static_cast<physix::SynthesisParadigm>(
-        static_cast<int>(apvts_.getRawParameterValue("paradigm")->load()));
+        static_cast<int>(pParadigm_->load(std::memory_order_relaxed)));
     p.wgInterp = static_cast<physix::WaveguideInterp>(
-        static_cast<int>(apvts_.getRawParameterValue("wgInterp")->load()));
+        static_cast<int>(pWgInterp_->load(std::memory_order_relaxed)));
 
-    p.hammerStiffness    = static_cast<double>(apvts_.getRawParameterValue("hammerStiffness")->load());
-    p.hammerNonlinearity = static_cast<double>(apvts_.getRawParameterValue("hammerNonlin")->load());
-    p.hammerHysteresis   = static_cast<double>(apvts_.getRawParameterValue("hammerHyst")->load());
-    p.strikePosition     = static_cast<double>(apvts_.getRawParameterValue("strikePos")->load());
+    p.hammerStiffness    = static_cast<double>(pHammerStiffness_->load(std::memory_order_relaxed));
+    p.hammerNonlinearity = static_cast<double>(pHammerNonlin_->load(std::memory_order_relaxed));
+    p.hammerHysteresis   = static_cast<double>(pHammerHyst_->load(std::memory_order_relaxed));
+    p.strikePosition     = static_cast<double>(pStrikePos_->load(std::memory_order_relaxed));
 
-    p.inharmonicityScale = static_cast<double>(apvts_.getRawParameterValue("inharmonicity")->load());
-    p.airDamping         = static_cast<double>(apvts_.getRawParameterValue("airDamping")->load());
-    p.viscoelasticLoss   = static_cast<double>(apvts_.getRawParameterValue("viscoLoss")->load());
-    p.unisonDetuneCents  = static_cast<double>(apvts_.getRawParameterValue("unisonDetune")->load());
-    p.fdtdOversample2x   = apvts_.getRawParameterValue("fdtdOversample")->load() > 0.5f;
+    p.inharmonicityScale = static_cast<double>(pInharmonicity_->load(std::memory_order_relaxed));
+    p.airDamping         = static_cast<double>(pAirDamping_->load(std::memory_order_relaxed));
+    p.viscoelasticLoss   = static_cast<double>(pViscoLoss_->load(std::memory_order_relaxed));
+    p.unisonDetuneCents  = static_cast<double>(pUnisonDetune_->load(std::memory_order_relaxed));
+    p.fdtdOversample2x   = pFdtdOversample_->load(std::memory_order_relaxed) > 0.5f;
 
-    p.soundboardMix      = static_cast<double>(apvts_.getRawParameterValue("boardMix")->load());
-    p.soundboardDecay    = static_cast<double>(apvts_.getRawParameterValue("boardDecay")->load());
-    p.sympatheticLevel   = static_cast<double>(apvts_.getRawParameterValue("sympathetic")->load());
-    p.sustainPedal       = (apvts_.getRawParameterValue("sustain")->load() > 0.5f) || midiSustainDown_.load();
-    p.masterGain         = static_cast<double>(apvts_.getRawParameterValue("masterGain")->load());
+    p.soundboardMix      = static_cast<double>(pBoardMix_->load(std::memory_order_relaxed));
+    p.soundboardDecay    = static_cast<double>(pBoardDecay_->load(std::memory_order_relaxed));
+    p.sympatheticLevel   = static_cast<double>(pSympathetic_->load(std::memory_order_relaxed));
+    p.sustainPedal       = (pSustain_->load(std::memory_order_relaxed) > 0.5f)
+                           || midiSustainDown_.load(std::memory_order_relaxed);
+    p.masterGain         = static_cast<double>(pMasterGain_->load(std::memory_order_relaxed));
     return p;
 }
 
@@ -243,6 +262,9 @@ void PhysixPianoAudioProcessor::prepareToPlay(double sampleRate, int samplesPerB
     convScratch_.setSize(2, std::max(1, samplesPerBlock), false, true, true);
     sympScratch_.setSize(2, std::max(1, samplesPerBlock), false, true, true);
     sympPedalEnv_ = 0.0f;
+#if !NT_JUCE_IN_PROCESS
+    setLatencySamples(static_cast<int>(std::max(soundboardConv_.getLatency(), sympatheticConv_.getLatency())));
+#endif
 }
 
 void PhysixPianoAudioProcessor::releaseResources()
@@ -264,10 +286,12 @@ void PhysixPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
     const int numSamples  = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
+    if (numSamples <= 0 || numChannels <= 0)
+        return;
 
-    // Inject MIDI file player events before keyboardState_ so the on-screen keys light up!
+    // Extract MIDI file player events into fixed-size array (lock-free, zero allocations)
 #if !NT_JUCE_IN_PROCESS
-    midiPlayer_.processBlock(midiMessages, numSamples, getSampleRate());
+    midiPlayer_.processBlock(midiPlayerEvents_, numSamples, getSampleRate());
 #endif
 
     // Merge on-screen keyboard events into midiMessages
@@ -284,9 +308,36 @@ void PhysixPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
 
     auto midiIt = midiMessages.begin();
     const auto midiEnd = midiMessages.end();
+    int playerIdx = 0;
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
+        while (playerIdx < midiPlayerEvents_.count
+               && midiPlayerEvents_.events[static_cast<size_t>(playerIdx)].sampleOffset <= sample)
+        {
+            const auto& ev = midiPlayerEvents_.events[static_cast<size_t>(playerIdx++)];
+            if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOn)
+            {
+                synth_.noteOn(ev.noteOrCCVal, static_cast<double>(ev.velocity01));
+            }
+            else if (ev.kind == physix::MidiFilePlayer::EventKind::NoteOff)
+            {
+                synth_.noteOff(ev.noteOrCCVal);
+            }
+            else if (ev.kind == physix::MidiFilePlayer::EventKind::SustainCC64)
+            {
+                const bool down = ev.noteOrCCVal >= 64;
+                midiSustainDown_.store(down, std::memory_order_relaxed);
+                const bool uiSustain = pSustain_->load(std::memory_order_relaxed) > 0.5f;
+                synth_.setSustainPedal(down || uiSustain);
+            }
+            else if (ev.kind == physix::MidiFilePlayer::EventKind::AllNotesOff)
+            {
+                midiSustainDown_.store(false, std::memory_order_relaxed);
+                synth_.allNotesOff();
+            }
+        }
+
         while (midiIt != midiEnd && (*midiIt).samplePosition <= sample)
         {
             const auto msg = (*midiIt).getMessage();
@@ -301,94 +352,98 @@ void PhysixPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
             else if (msg.isController() && msg.getControllerNumber() == 64)
             {
                 const bool down = msg.getControllerValue() >= 64;
-                midiSustainDown_.store(down);
-                const bool uiSustain = apvts_.getRawParameterValue("sustain")->load() > 0.5f;
+                midiSustainDown_.store(down, std::memory_order_relaxed);
+                const bool uiSustain = pSustain_->load(std::memory_order_relaxed) > 0.5f;
                 synth_.setSustainPedal(down || uiSustain);
             }
-            else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+            else if (msg.isAllSoundOff())
             {
-                midiSustainDown_.store(false);
+                midiSustainDown_.store(false, std::memory_order_relaxed);
+                // CC120: silence voices, body and tails immediately.
                 synth_.reset();
+                soundboardConv_.reset();
+                sympatheticConv_.reset();
+            }
+            else if (msg.isAllNotesOff())
+            {
+                midiSustainDown_.store(false, std::memory_order_relaxed);
+                synth_.allNotesOff();
             }
             ++midiIt;
         }
 
         float l = 0.0f, r = 0.0f;
         synth_.renderSample(l, r);
-        left[sample] = l;
         if (right != nullptr)
+        {
+            left[sample]  = l;
             right[sample] = r;
+        }
+        else
+        {
+            left[sample] = 0.5f * (l + r);
+        }
     }
 
-    // Apply dual partitioned convolution:
-    //  1. 2D Spruce Soundboard (or custom) IR
-    //  2. 88-String Sympathetic Harp IR (blooms smoothly when sustain pedal is pressed)
-    const bool irOn = apvts_.getRawParameterValue("irEnabled")->load() > 0.5f;
-    if (irOn && numChannels >= 2
-        && numSamples <= convScratch_.getNumSamples()
-        && numSamples <= sympScratch_.getNumSamples())
+    // Apply dual partitioned convolution (sub-blocked so oversized host buffers never drop convolution):
+    const bool irOn = pIrEnabled_->load(std::memory_order_relaxed) > 0.5f;
+    const int scratchCap = std::min(convScratch_.getNumSamples(), sympScratch_.getNumSamples());
+    if (irOn && numChannels >= 2 && scratchCap > 0)
     {
-        // In Commuted mode, the soundboard IR already excites the string waveguide before the string,
-        // so bypass post-string soundboard convolution (avoid double-convolving!) while keeping the
-        // 88-string Sympathetic Harp IR active!
         const bool isCommuted = (params.paradigm == physix::SynthesisParadigm::Commuted);
         const float wetBoard  = isCommuted ? 0.0f : static_cast<float>(std::clamp(params.soundboardMix, 0.0, 1.0));
-        // Keep strong dry metallic steel-wire clarity alongside the warm 2D spruce soundboard IR
         const float dryBoard  = isCommuted ? 1.0f : (1.0f - 0.32f * wetBoard);
         const float sympKnob  = static_cast<float>(std::clamp(params.sympatheticLevel, 0.0, 1.0));
 
-        // 1. Soundboard IR (skipped in Commuted mode)
-        if (!isCommuted)
-        {
-            convScratch_.copyFrom(0, 0, buffer, 0, 0, numSamples);
-            convScratch_.copyFrom(1, 0, buffer, 1, 0, numSamples);
-            juce::dsp::AudioBlock<float> convBlock(convScratch_.getArrayOfWritePointers(), 2, static_cast<size_t>(numSamples));
-            juce::dsp::ProcessContextReplacing<float> ctx(convBlock);
-            soundboardConv_.process(ctx);
-        }
-
-        // 2. 88-String Sympathetic Harp IR
-        sympScratch_.copyFrom(0, 0, buffer, 0, 0, numSamples);
-        sympScratch_.copyFrom(1, 0, buffer, 1, 0, numSamples);
-        {
-            juce::dsp::AudioBlock<float> sympBlock(sympScratch_.getArrayOfWritePointers(), 2, static_cast<size_t>(numSamples));
-            juce::dsp::ProcessContextReplacing<float> ctx(sympBlock);
-            sympatheticConv_.process(ctx);
-        }
-
-        const bool sustainNow   = (apvts_.getRawParameterValue("sustain")->load() > 0.5f) || midiSustainDown_.load();
-        const float sympTarget  = sustainNow ? 0.72f : 0.03f; // crisp damped piano when pedal up; open harp bloom when pedal down
+        const bool sustainNow   = (pSustain_->load(std::memory_order_relaxed) > 0.5f)
+                                  || midiSustainDown_.load(std::memory_order_relaxed);
+        const float sympTarget  = sustainNow ? 0.72f : 0.03f;
         const float envAlpha    = 1.0f - std::exp(-1.0f / static_cast<float>(std::max(1.0, 0.035 * getSampleRate())));
 
-        const auto* convL = convScratch_.getReadPointer(0);
-        const auto* convR = convScratch_.getReadPointer(1);
-        const auto* sympL = sympScratch_.getReadPointer(0);
-        const auto* sympR = sympScratch_.getReadPointer(1);
-
-        for (int i = 0; i < numSamples; ++i)
+        for (int offset = 0; offset < numSamples; offset += scratchCap)
         {
-            sympPedalEnv_ += envAlpha * (sympTarget - sympPedalEnv_);
-            const float sympGain = sympKnob * sympPedalEnv_ * 0.42f;
+            const int chunk = std::min(scratchCap, numSamples - offset);
 
-            left[i]  = dryBoard * left[i]  + wetBoard * convL[i] * 0.85f + sympGain * sympL[i];
-            right[i] = dryBoard * right[i] + wetBoard * convR[i] * 0.85f + sympGain * sympR[i];
+            if (!isCommuted)
+            {
+                convScratch_.copyFrom(0, 0, buffer, 0, offset, chunk);
+                convScratch_.copyFrom(1, 0, buffer, 1, offset, chunk);
+                juce::dsp::AudioBlock<float> convBlock(convScratch_.getArrayOfWritePointers(), 2, static_cast<size_t>(chunk));
+                juce::dsp::ProcessContextReplacing<float> ctx(convBlock);
+                soundboardConv_.process(ctx);
+            }
+
+            sympScratch_.copyFrom(0, 0, buffer, 0, offset, chunk);
+            sympScratch_.copyFrom(1, 0, buffer, 1, offset, chunk);
+            {
+                juce::dsp::AudioBlock<float> sympBlock(sympScratch_.getArrayOfWritePointers(), 2, static_cast<size_t>(chunk));
+                juce::dsp::ProcessContextReplacing<float> ctx(sympBlock);
+                sympatheticConv_.process(ctx);
+            }
+
+            const auto* convL = convScratch_.getReadPointer(0);
+            const auto* convR = convScratch_.getReadPointer(1);
+            const auto* sympL = sympScratch_.getReadPointer(0);
+            const auto* sympR = sympScratch_.getReadPointer(1);
+
+            for (int i = 0; i < chunk; ++i)
+            {
+                sympPedalEnv_ += envAlpha * (sympTarget - sympPedalEnv_);
+                const float sympGain = sympKnob * sympPedalEnv_ * 0.42f;
+
+                left[offset + i]  = dryBoard * left[offset + i]  + wetBoard * convL[i] * 0.85f + sympGain * sympL[i];
+                right[offset + i] = dryBoard * right[offset + i] + wetBoard * convR[i] * 0.85f + sympGain * sympR[i];
+            }
         }
     }
 
-    // Non-blocking try_lock to publish telemetry to GUI thread
-#if !NT_JUCE_IN_PROCESS
-    if (telemetryMutex_.try_lock())
-    {
-        latestTelemetry_ = synth_.captureTelemetry();
-        telemetryMutex_.unlock();
-    }
-#endif
+    // Wait-free triple-buffered telemetry publish to GUI thread (zero locks)
+    telemetryBuffer_.publish(synth_.captureTelemetry());
 }
 
 physix::SynthTelemetry PhysixPianoAudioProcessor::getTelemetrySnapshot() const
 {
-    std::lock_guard<std::mutex> lock(telemetryMutex_);
-    return latestTelemetry_;
+    return telemetryBuffer_.read();
 }
 
 void PhysixPianoAudioProcessor::setCurrentProgram(int index)
@@ -441,14 +496,20 @@ juce::AudioProcessorEditor* PhysixPianoAudioProcessor::createEditor()
 void PhysixPianoAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     if (auto xml = apvts_.copyState().createXml())
+    {
+        xml->setAttribute("schemaVersion", 1);
         copyXmlToBinary(*xml, destData);
+    }
 }
 
 void PhysixPianoAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
-        if (xml->hasTagName(apvts_.state.getType()))
+    {
+        const int schemaVersion = xml->getIntAttribute("schemaVersion", 1);
+        if (schemaVersion >= 1 && xml->hasTagName(apvts_.state.getType()))
             apvts_.replaceState(juce::ValueTree::fromXml(*xml));
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

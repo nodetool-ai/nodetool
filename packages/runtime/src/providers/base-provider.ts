@@ -375,6 +375,10 @@ export abstract class BaseProvider {
     return false;
   }
 
+  supportsVideoInputForModel(_model: string): boolean {
+    return this.supportsVideoInput;
+  }
+
   setMessageEmitter(fn: (msg: unknown) => void): void {
     this._emitMessage = fn;
   }
@@ -621,7 +625,7 @@ export abstract class BaseProvider {
     model: string;
     signal?: AbortSignal;
   }): Promise<Message[]> {
-    if (this.supportsVideoInput || !videoFrameFallbackEnabled()) {
+    if (this.supportsVideoInputForModel(args.model) || !videoFrameFallbackEnabled()) {
       return args.messages;
     }
     // Returns the same array when nothing carries video, which is every call

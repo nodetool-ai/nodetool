@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PercussionParams.h"
+#include "../../../src/dsp/DspSafety.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -73,7 +74,14 @@ public:
     void prepare(double sampleRate, uint32_t seed = 0x13579BDFu) noexcept
     {
         fs_ = std::max(8000.0, sampleRate);
-        rngState_ = seed ? seed : 0x13579BDFu;
+        // SR-invariant modal energy envelope (~0.58ms attack, ~8.3ms release; matches 0.035/0.0025 @ 48k)
+        energyAttAlpha_ = 1.0 - std::exp(-1.0 / (0.000585 * fs_));
+        energyRelAlpha_ = 1.0 - std::exp(-1.0 / (0.00832 * fs_));
+        wireDcPole_     = physix_rt::dcPoleFromCutoff(25.0, fs_);
+        declickPole_    = physix_rt::expDecayPole(0.005, fs_);
+        chokePole_      = physix_rt::expDecayPole(0.020, fs_);
+        initialSeed_    = seed ? seed : 0x13579BDFu;
+        rngState_       = initialSeed_;
         reset();
     }
 
@@ -109,7 +117,24 @@ public:
         pitchGlideCents_  = 0.0;
         glideRatio_       = 1.0;
         strikeVel_        = 0.0;
+        wireDcXL_         = 0.0;
+        wireDcYL_         = 0.0;
+        wireDcXR_         = 0.0;
+        wireDcYR_         = 0.0;
+        lastOutL_         = 0.0;
+        lastOutR_         = 0.0;
+        declickL_         = 0.0;
+        declickR_         = 0.0;
+        choking_          = false;
+        chokeEnv_         = 1.0;
         active_           = false;
+        rngState_         = initialSeed_;
+    }
+
+    void forceDamp() noexcept
+    {
+        if (active_)
+            choking_ = true;
     }
 
     void trigger(int midiNote, double velocity01, const PercParams& p) noexcept
@@ -170,12 +195,24 @@ public:
         contactAmp_      = (1.10 * velCurve) / pulseArea;
         contactClickAmp_ = 0.18 * effHard * std::pow(vel, 1.45);
 
-        // Mild decay of residual state on retrigger (avoids DC thump while allowing natural ring overlap!)
+        // Smooth anti-click retrigger/voice-steal: capture previous output into 5 ms decay residual
+        // and reset modal states cleanly (no 55% instant step discontinuity!)
+        if (active_)
+        {
+            declickL_ += lastOutL_;
+            declickR_ += lastOutR_;
+        }
         for (auto& m : modes_)
         {
-            m.s1 *= 0.45;
-            m.s2 *= 0.45;
+            m.s1 = 0.0;
+            m.s2 = 0.0;
+            m.lastDisp = 0.0;
+            m.energy   = 0.0;
         }
+        tube_.s1  = 0.0; tube_.s2  = 0.0;
+        tube2_.s1 = 0.0; tube2_.s2 = 0.0;
+        choking_  = false;
+        chokeEnv_ = 1.0;
 
         // Randomize motor starting phase slightly for natural stereo vibraphone movement
         if (motorPhase_ == 0.0)
@@ -194,6 +231,7 @@ public:
             auto& m = modes_[static_cast<size_t>(k)];
             const double warpedRatio = std::pow(std::max(0.2, m.rawRatio), 1.0 + 0.32 * warp);
             m.baseFreq = std::clamp(baseFreq_ * warpedRatio, 18.0, 0.43 * fs_);
+            m.baseG    = std::tan(kPi * m.baseFreq / fs_);
             // Scale decay Q inversely with global damping
             const double dampScale = 0.32 + 2.4 * damp;
             m.baseQ = std::clamp(m.nominalQ / dampScale, 4.0, 1800.0);
@@ -239,8 +277,7 @@ public:
             glideDepth = 0.025 * nonlinAmt;      // Subtle bar/bell large-amplitude hardening
 
         const double energyDrive = std::tanh(smoothEnergy_ * 1.15);
-        glideRatio_      = 1.0 + glideDepth * energyDrive;
-        pitchGlideCents_ = 1200.0 * std::log2(glideRatio_);
+        glideRatio_ = 1.0 + glideDepth * energyDrive;
 
         // 3. Nonlinear Foppl-von Karman u^3 energy cascade from low modes -> upper shimmering modes
         double uLow = 0.0;
@@ -281,11 +318,14 @@ public:
             if (m.inactive)
                 continue;
 
-            // Instantaneous frequency with von Karman tension glide
-            // Higher modes experience slightly stronger tension stretch on thin plates
-            const double modeGlide = 1.0 + (glideRatio_ - 1.0) * (1.0 + 0.018 * static_cast<double>(k));
-            const double fInst     = std::clamp(m.baseFreq * modeGlide, 18.0, 0.43 * fs_);
-            const double g         = std::tan(kPi * fInst / fs_);
+            // Instantaneous frequency with von Karman tension glide; reuse cached baseG when steady
+            double g = m.baseG;
+            if (std::abs(glideRatio_ - 1.0) > 1.0e-5)
+            {
+                const double modeGlide = 1.0 + (glideRatio_ - 1.0) * (1.0 + 0.018 * static_cast<double>(k));
+                const double fInst     = std::clamp(m.baseFreq * modeGlide, 18.0, 0.43 * fs_);
+                g = std::tan(kPi * fInst / fs_);
+            }
             const double invQ      = (1.0 / m.baseQ) + (k < 6 ? lowTransferDamp : 0.0);
             const double a1        = 1.0 / (1.0 + g * (g + invQ));
             const double a2        = g * a1;
@@ -310,8 +350,8 @@ public:
             const double v3 = uIn - m.s2;
             const double v1 = a1 * m.s1 + a2 * v3;           // Bandpass = modal velocity
             const double v2 = m.s2 + a2 * m.s1 + a3 * v3;    // Lowpass  = modal displacement (quadrature)
-            m.s1 = 2.0 * v1 - m.s1;
-            m.s2 = 2.0 * v2 - m.s2;
+            m.s1 = physix_rt::flushDenormal(2.0 * v1 - m.s1);
+            m.s2 = physix_rt::flushDenormal(2.0 * v2 - m.s2);
 
             // Lyapunov safety guard against any numerical extreme
             if (!std::isfinite(m.s1) || !std::isfinite(m.s2))
@@ -344,10 +384,11 @@ public:
                 headDisp += v2 * m.headWeight;
         }
 
-        // Track instantaneous smoothed modal energy
+        // Track instantaneous smoothed modal energy (SR-invariant: ~0.6ms attack / ~8.3ms release)
         totalEnergy_ = instEnergy;
-        const double eAlpha = (instEnergy > smoothEnergy_) ? 0.035 : 0.0025;
+        const double eAlpha = (instEnergy > smoothEnergy_) ? energyAttAlpha_ : energyRelAlpha_;
         smoothEnergy_ += eAlpha * (instEnergy - smoothEnergy_);
+        if (std::abs(smoothEnergy_) < 1.0e-24) smoothEnergy_ = 0.0;
 
         // 5. Coupled Helmholtz Resonator Tube / Kettle Cavity / Shell Body
         double resOut = 0.0;
@@ -380,12 +421,11 @@ public:
         if (snareMix > 1.0e-4)
         {
             // Delay head displacement through drum shell air column (~0.45 ms) to bottom resonant head
-            const int delaySamples = std::clamp(static_cast<int>(0.00045 * fs_), 1, kBotDelaySize - 2);
+            const uint32_t delaySamples = static_cast<uint32_t>(std::clamp(static_cast<int>(std::lround(0.00045 * fs_)), 1, kBotDelaySize - 2));
             botDelay_[static_cast<size_t>(botDelayIdx_)] = headDisp;
-            int rIdx = botDelayIdx_ - delaySamples;
-            if (rIdx < 0) rIdx += kBotDelaySize;
+            const uint32_t rIdx = (static_cast<uint32_t>(botDelayIdx_) - delaySamples) & kBotDelayMask;
             const double botDisp = botDelay_[static_cast<size_t>(rIdx)];
-            if (++botDelayIdx_ >= kBotDelaySize) botDelayIdx_ = 0;
+            botDelayIdx_ = static_cast<int>((static_cast<uint32_t>(botDelayIdx_) + 1u) & kBotDelayMask);
 
             // Advance 4 unilateral mass-spring snare wire clusters
             const double dt = 1.0 / fs_;
@@ -423,27 +463,66 @@ public:
                 if (j & 1) wireR += wireSig;
                 else       wireL += wireSig;
             }
-            // Cross-blend slightly for realistic stereo snare bed
-            const double wL = wireL * 0.78 + wireR * 0.22;
-            const double wR = wireR * 0.78 + wireL * 0.22;
-            wireL = wL * snareMix * 0.85;
-            wireR = wR * snareMix * 0.85;
+            // Cross-blend slightly for realistic stereo snare bed + SR-invariant DC blocker
+            const double wL = (wireL * 0.78 + wireR * 0.22) * snareMix * 0.85;
+            const double wR = (wireR * 0.78 + wireL * 0.22) * snareMix * 0.85;
+            const double hpWL = physix_rt::flushDenormal(wL - wireDcXL_ + wireDcPole_ * wireDcYL_);
+            wireDcXL_ = wL;
+            wireDcYL_ = hpWL;
+            const double hpWR = physix_rt::flushDenormal(wR - wireDcXR_ + wireDcPole_ * wireDcYR_);
+            wireDcXR_ = wR;
+            wireDcYR_ = hpWR;
+            wireL = hpWL;
+            wireR = hpWR;
         }
 
         // Mix modal radiation + coupled resonator + snare wire bed
         const double resGain = resMix * 0.42;
-        outL = sumL + resOut * resGain * 0.96 + wireL;
-        outR = sumR + resOut * resGain * 1.04 + wireR;
+        double rawL = sumL + resOut * resGain * 0.96 + wireL;
+        double rawR = sumR + resOut * resGain * 1.04 + wireR;
+
+        if (choking_)
+        {
+            rawL *= chokeEnv_;
+            rawR *= chokeEnv_;
+            chokeEnv_ *= chokePole_;
+            if (chokeEnv_ < 1.0e-5)
+            {
+                reset();
+                outL = 0.0;
+                outR = 0.0;
+                return;
+            }
+        }
+
+        if (std::abs(declickL_) > 1.0e-7 || std::abs(declickR_) > 1.0e-7)
+        {
+            rawL += declickL_;
+            rawR += declickR_;
+            declickL_ *= declickPole_;
+            declickR_ *= declickPole_;
+        }
+        else
+        {
+            declickL_ = 0.0;
+            declickR_ = 0.0;
+        }
+
+        lastOutL_ = rawL;
+        lastOutR_ = rawR;
+        outL = rawL;
+        outR = rawR;
 
         // Check voice silence for automatic deactivation
-        if (contactSamples_ >= contactLength_ && totalEnergy_ < 1.0e-9 && smoothEnergy_ < 1.0e-8)
+        if (contactSamples_ >= contactLength_ && totalEnergy_ < 1.0e-9 && smoothEnergy_ < 1.0e-8
+            && std::abs(declickL_) < 1.0e-7 && std::abs(declickR_) < 1.0e-7)
             active_ = false;
     }
 
     bool   isActive() const noexcept          { return active_; }
     int    getMidiNote() const noexcept       { return midiNote_; }
     double getTotalEnergy() const noexcept    { return smoothEnergy_; }
-    double getPitchGlideCents() const noexcept { return pitchGlideCents_; }
+    double getPitchGlideCents() const noexcept { return 1200.0 * std::log2(std::max(1.0e-6, glideRatio_)); }
 
     void copyModeEnergies(std::array<float, 24>& dst) const noexcept
     {
@@ -469,6 +548,7 @@ private:
         double headWeight    = 0.0;
         double s1            = 0.0;
         double s2            = 0.0;
+        double baseG         = 0.05;
         double lastDisp      = 0.0;
         double energy        = 0.0;
         bool   inactive      = false;
@@ -501,8 +581,8 @@ private:
         const double v3 = in - f.s2;
         const double v1 = f.a1 * f.s1 + f.a2 * v3;
         const double v2 = f.s2 + f.a2 * f.s1 + f.a3 * v3;
-        f.s1 = 2.0 * v1 - f.s1;
-        f.s2 = 2.0 * v2 - f.s2;
+        f.s1 = physix_rt::flushDenormal(2.0 * v1 - f.s1);
+        f.s2 = physix_rt::flushDenormal(2.0 * v2 - f.s2);
         if (!std::isfinite(f.s1) || !std::isfinite(f.s2))
         {
             f.s1 = 0.0;
@@ -847,6 +927,7 @@ private:
             m.baseFreq = freq;
             m.nominalQ = nomQ;
             m.baseQ    = std::clamp(nomQ / dampScale, 4.0, 1800.0);
+            m.baseG    = std::tan(kPi * std::clamp(freq, 18.0, 0.43 * fs_) / fs_);
 
             if (freq >= 0.435 * fs_ || freq < 16.0)
             {
@@ -884,11 +965,28 @@ private:
         return 2.0 * nextRand01() - 1.0;
     }
 
-    static constexpr int kBotDelaySize = 64;
+    static constexpr int kBotDelaySize = 256;
+    static constexpr uint32_t kBotDelayMask = 255u;
 
     double       fs_              = 48000.0;
+    double       energyAttAlpha_  = 0.035;
+    double       energyRelAlpha_  = 0.0025;
+    double       wireDcPole_      = 0.9967;
+    double       declickPole_     = 0.9958;
+    double       chokePole_       = 0.9989;
+    uint32_t     initialSeed_     = 0x13579BDFu;
     uint32_t     rngState_        = 0x13579BDFu;
     bool         active_          = false;
+    bool         choking_         = false;
+    double       chokeEnv_        = 1.0;
+    double       wireDcXL_        = 0.0;
+    double       wireDcYL_        = 0.0;
+    double       wireDcXR_        = 0.0;
+    double       wireDcYR_        = 0.0;
+    double       lastOutL_        = 0.0;
+    double       lastOutR_        = 0.0;
+    double       declickL_        = 0.0;
+    double       declickR_        = 0.0;
     int          midiNote_        = 60;
     PercGeometry geometry_        = PercGeometry::MarimbaBar;
     double       baseFreq_        = 261.625565;

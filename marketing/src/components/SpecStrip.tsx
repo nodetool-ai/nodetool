@@ -23,7 +23,7 @@ export const SPEC_ITEMS = {
   },
   models: {
     term: "Models",
-    value: "Hosted models on your own keys, local models through Ollama and MLX",
+    value: "Hosted models on your own keys, local models through Ollama, MLX, and llama.cpp",
     href: "/models",
   },
   cost: {

@@ -65,7 +65,12 @@ bool assetHasTag(const nodetool::rows::Asset& asset, const QString& tag) {
     if (!asset.metadata.has_value()) { return false; }
     const auto it = asset.metadata->find("tags");
     if (it == asset.metadata->end() || it->second.isNull()) { return false; }
-    const nlohmann::json parsed = nlohmann::json::parse(it->second.raw, nullptr, false);
+    nlohmann::json parsed;
+    try {
+        parsed = nodetool::protocol::assets::toJson(it->second);
+    } catch (const nlohmann::json::exception&) {
+        return false;
+    }
     if (!parsed.is_array()) { return false; }
     for (const auto& entry : parsed) {
         if (entry.is_string() && QString::fromStdString(entry.get<std::string>()).compare(tag, Qt::CaseInsensitive) == 0) {

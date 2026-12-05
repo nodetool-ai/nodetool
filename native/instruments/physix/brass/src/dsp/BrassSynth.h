@@ -1,6 +1,7 @@
 #pragma once
 
 #include "WebsterHornBore.h"
+#include "../../../src/dsp/DspSafety.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -106,7 +107,7 @@ public:
             write_[i]   = 0;
             lp_[i]      = 0.0;
             gain_[i]    = std::pow(10.0, -3.0 * (kDelayMs[i] * 0.001) / targetRt60);
-            lpCoeff_[i] = 0.22 + 0.032 * static_cast<double>(i);
+            lpCoeff_[i] = physix_rt::fdnLpFromRef48k(0.22 + 0.032 * static_cast<double>(i), fs_);
         }
         warmAlpha_ = 1.0 - std::exp(-kTwoPi * std::min(6200.0, 0.42 * fs_) / fs_);
         reset();
@@ -133,7 +134,7 @@ public:
             int rIdx = write_[i] - delays_[i];
             if (rIdx < 0) rIdx += size;
             const double d = buf_[i][static_cast<size_t>(rIdx)];
-            lp_[i] = (1.0 - lpCoeff_[i]) * d + lpCoeff_[i] * lp_[i];
+            lp_[i] = physix_rt::flushDenormal((1.0 - lpCoeff_[i]) * d + lpCoeff_[i] * lp_[i]);
             x[i]   = lp_[i] * gain_[i];
         }
 
@@ -162,8 +163,8 @@ public:
             else       hallR += mixed * sign;
         }
 
-        warmL_ += warmAlpha_ * (hallL - warmL_);
-        warmR_ += warmAlpha_ * (hallR - warmR_);
+        warmL_ = physix_rt::flushDenormal(warmL_ + warmAlpha_ * (hallL - warmL_));
+        warmR_ = physix_rt::flushDenormal(warmR_ + warmAlpha_ * (hallR - warmR_));
 
         const double mix = std::clamp(roomMix, 0.0, 1.0);
         outL = inL + mix * warmL_ * 0.62;
@@ -198,6 +199,9 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
+        declickPole_   = physix_rt::expDecayPole(0.005, fs_);
+        ensembleAlpha_ = physix_rt::expSmoothAlpha(0.020, fs_);
+        cachedSpread_  = -1.0;
 
         // 3-player brass desk profiles: center principal + flanking section players
         static constexpr std::array<BrassPlayerProfile, kPlayersPerVoice> kBaseProfiles = {{
@@ -227,16 +231,27 @@ public:
         for (auto& v : voices_)
         {
             v.active        = false;
+            v.keyHeld       = false;
+            v.sustained     = false;
             v.midiNote      = -1;
             v.age           = 0;
             v.silentSamples = 0;
+            v.lastOutL      = 0.0;
+            v.lastOutR      = 0.0;
+            v.declickL      = 0.0;
+            v.declickR      = 0.0;
             for (auto& pl : v.players)
                 pl.reset();
         }
         hall_.reset();
-        lastPlayedF0_ = 0.0;
-        scopeIdx_     = 0;
-        histIdx_      = 0;
+        sustainPedal_    = false;
+        ensembleWeight_  = computeEnsembleTarget(params_.ensembleSpread);
+        lastPlayedF0_    = 0.0;
+        sampleClock_     = 0;
+        lastNoteOnClock_ = 0;
+        lastVoiceIdx_    = 0;
+        scopeIdx_        = 0;
+        histIdx_         = 0;
         scopeRing_.fill(0.0f);
         pressureRing_.fill(0.0f);
         lipRing_.fill(0.0f);
@@ -244,7 +259,46 @@ public:
 
     void setParameters(const BrassParams& p) noexcept
     {
+        bool anyActive = false;
+        for (const auto& v : voices_)
+            if (v.active) { anyActive = true; break; }
         params_ = p;
+        if (!anyActive)
+            ensembleWeight_ = computeEnsembleTarget(params_.ensembleSpread);
+    }
+
+    void setSustainPedal(bool down) noexcept
+    {
+        if (sustainPedal_ == down)
+            return;
+        sustainPedal_ = down;
+        if (!down)
+        {
+            for (auto& v : voices_)
+            {
+                if (v.active && v.sustained && !v.keyHeld)
+                {
+                    v.sustained = false;
+                    for (auto& pl : v.players)
+                        pl.noteOff();
+                }
+            }
+        }
+    }
+
+    void allNotesOff() noexcept
+    {
+        sustainPedal_ = false;
+        for (auto& v : voices_)
+        {
+            if (v.active)
+            {
+                v.keyHeld   = false;
+                v.sustained = false;
+                for (auto& pl : v.players)
+                    pl.noteOff();
+            }
+        }
     }
 
     void noteOn(int midiNote, double velocity01)
@@ -284,7 +338,15 @@ public:
         }
 
         auto& v = voices_[static_cast<size_t>(idx)];
+        const bool stealing = v.active && (v.midiNote != midiNote);
+        if (stealing)
+        {
+            v.declickL += v.lastOutL;
+            v.declickR += v.lastOutR;
+        }
         v.active        = true;
+        v.keyHeld       = true;
+        v.sustained     = false;
         v.midiNote      = midiNote;
         v.age           = 0;
         v.silentSamples = 0;
@@ -307,6 +369,7 @@ public:
             case WindInstrument::Flute:      sectionCenter = 0.48; break;
         }
         v.sectionPanCenter = sectionCenter;
+        updateVoicePan(v, std::clamp(params_.ensembleSpread, 0.0, 1.0));
 
         // Portamento only for melodic lines: notes that start together (a chord)
         // must not glide from each other's pitch.
@@ -323,9 +386,22 @@ public:
     void noteOff(int midiNote)
     {
         for (auto& v : voices_)
+        {
             if (v.active && v.midiNote == midiNote)
-                for (auto& pl : v.players)
-                    pl.noteOff();
+            {
+                v.keyHeld = false;
+                if (sustainPedal_)
+                {
+                    v.sustained = true;
+                }
+                else
+                {
+                    v.sustained = false;
+                    for (auto& pl : v.players)
+                        pl.noteOff();
+                }
+            }
+        }
     }
 
     void renderSample(float& outL, float& outR) noexcept
@@ -333,10 +409,21 @@ public:
         ++sampleClock_;
         double stageL = 0.0;
         double stageR = 0.0;
-        const double spread    = std::clamp(params_.ensembleSpread, 0.0, 1.0);
-        const bool   soloMode  = (spread < 0.25);
-        const int    numActive = soloMode ? 1 : kPlayersPerVoice;
-        const double normGain  = soloMode ? 0.92 : 0.58; // ~ 1 / sqrt(3)
+        const double spread = std::clamp(params_.ensembleSpread, 0.0, 1.0);
+        if (std::abs(spread - cachedSpread_) > 1.0e-5)
+        {
+            cachedSpread_ = spread;
+            for (auto& v : voices_)
+                updateVoicePan(v, spread);
+        }
+
+        // Smooth solo <-> 3-player ensemble crossfade across ensembleSpread in [0.15 .. 0.35] (zero click at 0.25!)
+        const double ensTarget = computeEnsembleTarget(spread);
+        ensembleWeight_ += ensembleAlpha_ * (ensTarget - ensembleWeight_);
+        const bool   runFlankers = (ensembleWeight_ > 1.0e-5);
+        const int    numActive   = runFlankers ? kPlayersPerVoice : 1;
+        const double leadGain    = 0.92 + ensembleWeight_ * (0.58 - 0.92);
+        const double flankGain   = ensembleWeight_ * 0.58;
 
         for (auto& v : voices_)
         {
@@ -347,10 +434,13 @@ public:
             bool   anyHeld   = false;
             double maxEnv    = 0.0;
             double maxEnergy = 0.0;
+            double vL        = 0.0;
+            double vR        = 0.0;
 
             for (int pi = 0; pi < numActive; ++pi)
             {
-                auto& pl = v.players[static_cast<size_t>(pi)];
+                const size_t psi = static_cast<size_t>(pi);
+                auto& pl = v.players[psi];
                 const double s = pl.step(params_);
                 if (!std::isfinite(s))
                 {
@@ -358,18 +448,31 @@ public:
                     continue;
                 }
 
-                const double playerOffset = (pl.getPan() - 0.5) * 0.72 * spread;
-                const double pan  = std::clamp(v.sectionPanCenter + playerOffset, 0.08, 0.92);
-                const double panL = std::cos(pan * 0.5 * kPi);
-                const double panR = std::sin(pan * 0.5 * kPi);
-
-                stageL += s * normGain * panL;
-                stageR += s * normGain * panR;
+                const double pGain = (pi == 0) ? leadGain : flankGain;
+                vL += s * pGain * v.panL[psi];
+                vR += s * pGain * v.panR[psi];
 
                 anyHeld   = anyHeld || pl.isHeld();
                 maxEnv    = std::max(maxEnv, pl.getBreathEnv());
                 maxEnergy = std::max(maxEnergy, pl.getEnergy());
             }
+
+            if (std::abs(v.declickL) > 1.0e-7 || std::abs(v.declickR) > 1.0e-7)
+            {
+                vL += v.declickL;
+                vR += v.declickR;
+                v.declickL *= declickPole_;
+                v.declickR *= declickPole_;
+            }
+            else
+            {
+                v.declickL = 0.0;
+                v.declickR = 0.0;
+            }
+            v.lastOutL = vL;
+            v.lastOutR = vR;
+            stageL += vL;
+            stageR += vR;
 
             if (!anyHeld && maxEnv < 1.0e-3 && maxEnergy < 1.0e-8)
             {
@@ -438,14 +541,43 @@ private:
     struct Voice
     {
         bool     active           = false;
+        bool     keyHeld          = false;
+        bool     sustained        = false;
         int      midiNote         = -1;
         uint64_t age              = 0;
         uint64_t silentSamples    = 0;
         double   sectionPanCenter = 0.50;
+        double   lastOutL         = 0.0;
+        double   lastOutR         = 0.0;
+        double   declickL         = 0.0;
+        double   declickR         = 0.0;
+        std::array<double, kPlayersPerVoice> panL{};
+        std::array<double, kPlayersPerVoice> panR{};
         std::array<WebsterHornBore, kPlayersPerVoice> players;
     };
 
-    double      fs_           = 48000.0;
+    static double computeEnsembleTarget(double spread) noexcept
+    {
+        return std::clamp((spread - 0.15) / 0.20, 0.0, 1.0);
+    }
+
+    static void updateVoicePan(Voice& v, double spread) noexcept
+    {
+        for (size_t pi = 0; pi < kPlayersPerVoice; ++pi)
+        {
+            const double playerOffset = (v.players[pi].getPan() - 0.5) * 0.72 * spread;
+            const double pan = std::clamp(v.sectionPanCenter + playerOffset, 0.08, 0.92);
+            v.panL[pi] = std::cos(pan * 0.5 * kPi);
+            v.panR[pi] = std::sin(pan * 0.5 * kPi);
+        }
+    }
+
+    double      fs_             = 48000.0;
+    double      declickPole_    = 0.9958;
+    double      ensembleAlpha_  = 0.001;
+    double      ensembleWeight_ = 1.0;
+    double      cachedSpread_   = -1.0;
+    bool        sustainPedal_   = false;
     BrassParams params_{};
     std::array<Voice, kMaxVoices> voices_{};
     BrassConcertHallFdn hall_;

@@ -16,6 +16,7 @@
  */
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
 
+import { blankStoryboardFields } from "../../stores/storyboard/StoryboardStore";
 import { PROVIDER_IDS } from "../../stores/ApiTypes";
 import { STORYBOARD_STILLS } from "../assets/storyboardStills";
 import {
@@ -125,20 +126,9 @@ const screenplay: Screenplay = {
 };
 
 const BOARD: StoryboardCastDoc = {
-  screenplay: null,
-  shots: [],
+  ...blankStoryboardFields(),
   title: "SCRAPHEART — Desert Chase (Teaser)",
-  brief: "A 24-second chase teaser: a blown blower, a stolen car, one way out.",
-  style: "",
-  entityIds: [],
-  aspectRatio: "16:9",
-  setupStage: "done",
-  genre: "",
-  directorModel: null,
-  imageModel: null,
-  videoModel: null,
-  activeShotId: null,
-  timelineId: null
+  brief: "A 24-second chase teaser: a blown blower, a stolen car, one way out."
 };
 
 const ANSWER = [

@@ -52,7 +52,7 @@ private:
     dxxx::OutputFxPanelComponent outputFxPanel_;
 
     // Authentic 61-Key Yamaha DX7 Keyboard (C2 .. C7)
-    juce::MidiKeyboardComponent keyboard_;
+    LitMidiKeyboard keyboard_;
 
     std::unique_ptr<juce::FileChooser> syxChooser_;
 

@@ -165,6 +165,7 @@ MoogXAudioProcessorEditor::MoogXAudioProcessorEditor(MoogXAudioProcessor& p)
             param->setValueNotifyingHost(v);
     };
 
+    keyboard_.isNoteHeldProvider = [this](int note) { return processor_.isNoteHeldForUi(note); };
     keyboard_.onNoteOn = [this](int note, float vel) {
         processor_.injectUiNoteOn(note, vel);
     };
@@ -177,7 +178,7 @@ MoogXAudioProcessorEditor::MoogXAudioProcessorEditor(MoogXAudioProcessor& p)
 
     setSize(kEditorWidth, kEditorHeight);
     refreshVisualState();
-    startTimerHz(30);
+    startTimerHz(60);
 }
 
 MoogXAudioProcessorEditor::~MoogXAudioProcessorEditor()
@@ -323,7 +324,7 @@ void MoogXAudioProcessorEditor::refreshVisualState()
 
     // Sync 44-key keyboard active MIDI highlights
     for (int n = ui::MoogKeyboard::kStartNote; n <= ui::MoogKeyboard::kEndNote; ++n)
-        keyboard_.setExternalNoteState(n, synth.isMidiNoteHeld(n));
+        keyboard_.setExternalNoteState(n, processor_.isNoteHeldForUi(n));
 
     if (presetBox_.getSelectedItemIndex() != processor_.getCurrentPresetIndex())
         updatePresetCombo();

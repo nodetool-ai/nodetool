@@ -1806,7 +1806,8 @@
         "text_to_video": "geração de vídeo",
         "generate_embedding": "incorporações",
         "text_to_3d": "Geração 3D",
-        "image_to_3d": "Geração 3D a partir de imagens"
+        "image_to_3d": "Geração 3D a partir de imagens",
+        "lip_sync": "vídeo com sincronização labial"
       },
       "stepPrompt": "Nenhum dos seus provedores conectados pode realizar esta etapa. Conecte um deles para usá-lo.",
       "welcomeIntro": "Escolha o que for mais fácil. Um é suficiente para começar e você pode adicionar mais a qualquer momento nas Configurações.",
@@ -1820,7 +1821,9 @@
       "searchProviders": "Provedores de pesquisa",
       "noProviderMatch": "Nenhum desses provedores {{count}} corresponde a “{{query}}”. As configurações também listam servidores locais e provedores personalizados.",
       "directoryCapabilityNote": "Nem todo provedor aqui oferece {{capability}}. Verifique seus documentos antes de adicionar uma chave.",
-      "setUpInSettings": "Configurar em Configurações"
+      "setUpInSettings": "Configurar em Configurações",
+      "credentialsRejected": "A execução parou porque {{provider}} rejeitou as credenciais. Reconecte para continuar.",
+      "credentialsRejectedUnknown": "A execução parou porque o provedor rejeitou as credenciais. Reconecte para continuar."
     }
   },
   "batch2_8": {},
@@ -3672,6 +3675,7 @@
           "style": "Estilo"
         },
         "retakeImage": "Nova foto de {{name}}",
+        "newPicture": "Nova foto",
         "selectedCount_many": "{{count}} selecionado para este storyboard"
       },
       "genre": {
@@ -9410,6 +9414,8 @@
         "Que o aplicativo foi iniciado, um fluxo de trabalho foi criado ou um fluxo de trabalho foi executado.",
         "Para uma execução: local ou nuvem, o nó conta como um intervalo (como 6–20), a duração como um intervalo e, para uma falha, uma categoria como provedor ou tempo limite.",
         "Em uma primeira sessão: que as opções iniciais foram mostradas, qual foi escolhida, o tipo do primeiro resultado (como chat ou storyboard) com o tempo até ele como intervalo e a classe de tela (telefone, tablet ou desktop).",
+        "Que tipos de abas, páginas e painéis foram abertos numa sessão, como uma linha do tempo, Configurações ou o inspetor, cada um contado uma vez por sessão. Nunca qual documento ou projeto.",
+        "Que um corte foi exportado ou que um link de compartilhamento foi criado, com o tipo de documento e o formato do arquivo, nunca o nome ou o conteúdo.",
         "Um ID aleatório mantido neste navegador que muda a cada 30 dias e um ID aleatório para esta sessão."
       ],
       "never": "Nunca",
@@ -13258,11 +13264,13 @@
       "dawMode": "Modo DAW",
       "editorLayout": "Layout do editor",
       "exportForPremiere": "Exportar para Premiere Pro",
+      "exportForFinalCut": "Exportar para Final Cut Pro / Resolve",
       "exportMediaZip": "Exportar mídia (.zip)",
       "exportProjectZip": "Exportar projeto (.zip)",
       "exportVideo": "Exportar vídeo",
       "exporting": "Exportando…",
       "exportingForPremiere": "Exportando para Premiere…",
+      "exportingForFinalCut": "Exportando para Final Cut…",
       "exportingMedia": "Exportando mídia…",
       "hideSidePanel": "Ocultar painel lateral",
       "hideTranscript": "Ocultar transcrição",
@@ -14357,13 +14365,17 @@
         "label": {
           "bundle": "Baixar projeto",
           "premiere": "Exportação de estreia",
+          "fcpxml": "Exportação para Final Cut",
           "media": "Exportação de mídia"
         },
         "failed": "Falha na exportação",
         "exportingVideo": "Exportando vídeo",
         "timelineFailed": "Falha na exportação da linha do tempo",
         "mediaMissing_many": "Mídia baixada. Os arquivos {{count}} não estavam disponíveis e foram deixados de fora.",
-        "premiereWarnings_many": "Exportação de estreia baixada. Os clipes {{count}} precisam de atenção, consulte export-report.txt no zip."
+        "premiereWarnings_many": "Exportação de estreia baixada. Os clipes {{count}} precisam de atenção, consulte export-report.txt no zip.",
+        "fcpxmlWarnings_one": "Exportação para Final Cut baixada. O clipe {{count}} precisa de atenção, consulte export-report.txt no zip.",
+        "fcpxmlWarnings_other": "Exportação para Final Cut baixada. Os clipes {{count}} precisam de atenção, consulte export-report.txt no zip.",
+        "fcpxmlWarnings_many": "Exportação para Final Cut baixada. Os clipes {{count}} precisam de atenção, consulte export-report.txt no zip."
       }
     },
     "jobs": {
@@ -14867,9 +14879,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Configurado",
+        "configured": "Salva",
         "verified": "Verificado",
-        "unavailable": "Indisponível",
+        "unavailable": "Não verificada",
         "rejected": "Rejeitado"
       },
       "connected": "{{provider}} conectado",
@@ -19015,7 +19027,9 @@
         "high": "Alto",
         "highDescription": "Razões mais longas. Mais lento e custa mais.",
         "xhigh": "Muito alto",
-        "xhighDescription": "Raciocina por mais tempo. O mais lento e o mais caro.",
+        "xhighDescription": "Raciocina mais do que no nível alto.",
+        "max": "Máximo",
+        "maxDescription": "O nível de raciocínio mais alto deste modelo.",
         "level": "Nível de raciocínio",
         "title": "Raciocínio",
         "titleWithLevel": "Raciocínio: {{level}}"
@@ -19865,6 +19879,14 @@
     "description": "Qualquer pessoa conectada a este servidor que abra um link de visualização ou edição recebe a função atribuída a esse link. Os visualizadores podem abrir o documento. Os editores também podem salvar alterações. Somente você pode excluí-lo ou alterar quem tem acesso. A revogação de um link impede a adesão de novas pessoas. As pessoas que já aderiram permanecem listadas abaixo.",
     "shareAction": "Compartilhe…",
     "shareNamed": "Compartilhe {{name}}",
+    "review": {
+      "role": "Link de revisão",
+      "copyLink": "Copiar link de revisão",
+      "description": "Um link de revisão reproduz o storyboard para qualquer pessoa que o tenha, sem conta. Ela vê os planos e as descrições e não pode alterar nada.",
+      "loading": "Carregando storyboard",
+      "unavailableTitle": "Este storyboard não está disponível",
+      "unavailableDescription": "O link de revisão é inválido ou foi revogado. Peça um novo a quem o enviou."
+    },
     "accept": {
       "invalidLink": "Este link de compartilhamento é inválido ou foi revogado. Peça ao proprietário do documento um novo.",
       "goToWorkspace": "Ir para o espaço de trabalho",
@@ -20890,7 +20912,9 @@
       "label": "Seu primeiro prompt",
       "prompt": "Me dê três ideias para um vídeo de 30 segundos sobre uma raposa na primeira neve, uma linha cada.",
       "hint": "Responde em segundos com o modelo gratuito padrão.",
-      "action": "Enviar"
+      "action": "Enviar",
+      "hintConnect": "Precisa de um modelo de IA. Você conecta um na próxima etapa.",
+      "actionConnect": "Conectar um modelo e enviar"
     },
     "game": {
       "title": "Faça um jogo pequeno",
@@ -20903,7 +20927,8 @@
     },
     "template": {
       "title": "Execute um modelo",
-      "description": "Textos publicitários em três tons, com o produto já preenchido. Pressione Executar."
+      "description": "Textos publicitários em três tons, com o produto já preenchido. Pressione Executar.",
+      "descriptionConnect": "Textos publicitários em três tons, com o produto já preenchido. Funciona assim que um modelo estiver conectado."
     },
     "opening": "Abrindo…",
     "startFailed": "Não foi possível abrir o exemplo: {{error}}"
@@ -22026,5 +22051,19 @@
       "promptOnly": "Este modelo não aceita um vídeo de referência. O render cinza não é enviado, e o movimento de câmera é adicionado ao prompt como texto: {{move}}",
       "tooLong": "O blockout dura {{blockout}} s e este modelo gera takes de no máximo {{max}} s. O take segue apenas o início do movimento de câmara. Encurte o clipe 3D para caber."
     }
+  },
+  "oauth": {
+    "connecting": "Conectando a {{provider}}…",
+    "connected": "Conectado a {{provider}} com sucesso",
+    "checkFailed": "Não foi possível verificar a conexão com {{provider}}",
+    "listenerStillOpen": "Login interrompido. O listener de callback local será fechado quando expirar.",
+    "startFailed": "Não foi possível iniciar o login em {{provider}}",
+    "completeFailed": "Não foi possível concluir o login em {{provider}}",
+    "timedOut": "O login expirou. Tente novamente.",
+    "failed": "Falha no login. Tente novamente.",
+    "cancelled": "Este login foi cancelado. Comece novamente.",
+    "expired": "O login expirou. Comece novamente.",
+    "disconnected": "Desconectado de {{provider}}",
+    "disconnectFailed": "Não foi possível desconectar de {{provider}}"
   }
 }

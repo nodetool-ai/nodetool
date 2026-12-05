@@ -35,8 +35,15 @@ namespace strata::dsp
         void prepare(double sampleRate, int maxBlockSize);
         void reset();
         void process(juce::AudioBuffer<float>& buffer, const EffectsParams& params);
+        void processSlice(juce::AudioBuffer<float>& buffer, const EffectsParams& params,
+                          int startSample, int numSamples);
 
     private:
+        static inline float flushDenormal(float x) noexcept
+        {
+            return (std::abs(x) < 1.0e-20f || !std::isfinite(x)) ? 0.0f : x;
+        }
+
         struct DelayLine
         {
             std::vector<float> buf;
@@ -47,7 +54,7 @@ namespace strata::dsp
             void clear();
             inline void push(float x) noexcept
             {
-                buf[static_cast<size_t>(writePos)] = x;
+                buf[static_cast<size_t>(writePos)] = flushDenormal(x);
                 writePos = (writePos + 1) & mask;
             }
             inline float readLinear(float delaySamples) const noexcept
@@ -78,9 +85,9 @@ namespace strata::dsp
             inline float process(float x) noexcept
             {
                 const float delayed = line.readLinear(delaySamples);
-                const float v = x - coeff * delayed;
+                const float v = flushDenormal(x - coeff * delayed);
                 line.push(v);
-                return delayed + coeff * v;
+                return flushDenormal(delayed + coeff * v);
             }
         };
 
@@ -93,6 +100,8 @@ namespace strata::dsp
             float windowSamples = 2048.0f;
             float hpState = 0.0f;
             float lpState = 0.0f;
+            float hpAlpha = 0.045f;
+            float lpAlpha = 0.38f;
 
             void init(double sr);
             void clear();
@@ -102,6 +111,13 @@ namespace strata::dsp
         static constexpr int kNumFdnLines = 8;
 
         double sampleRate = 48000.0;
+
+        // Precomputed SR-invariant 1-pole filter coefficients
+        float delaySmoothAlpha = 0.0015f;
+        float delayLpAlpha = 0.36f;
+        float delayHpAlpha = 0.012f;
+        float fdnHpAlpha = 0.0035f;
+        float shimmerDcAlpha = 0.01f;
 
         // Tape warmth
         DelayLine tapeL, tapeR;

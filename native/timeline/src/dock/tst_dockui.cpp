@@ -211,20 +211,25 @@ private slots:
         QVERIFY(e.show("ai"));
         auto* panel = named(e.root(), "aiPanel"); QVERIFY(panel);
         QTRY_VERIFY(panel->isVisible());
+        // The panel holds the toolbar's Generate form, so it is never empty: with no clip
+        // selected it offers a new clip at the playhead.
         auto* empty = named(panel, "aiPanelEmpty"); QVERIFY(empty);
-        QVERIFY(empty->isVisible());
-        QCOMPARE(empty->property("title").toString(), QString("No clip selected"));
+        QVERIFY(!empty->isVisible());
+        auto* slot = named(panel, "aiPanelGenerateSlot"); QVERIFY(slot);
+        QTRY_VERIFY(named(slot, "generateForm"));
+        QTRY_VERIFY(named(slot, "generateForm")->isVisible());
+        QVERIFY(named(slot, "generationPrompt"));
+        // A picture clip adds its clip tools to the form and the tracking tools below it.
         e.gestures()->setSelection({"picture"});
-        QTRY_VERIFY(!empty->isVisible());
-        auto* section = named(panel, "inspectorAiSection"); QVERIFY(section);
-        QVERIFY(section->isVisible());
-        QTRY_VERIFY(named(section, "inspectorReviewTakes"));
+        QTRY_VERIFY(named(slot, "clipAiOperation") && named(slot, "clipAiOperation")->isVisible());
         QVERIFY(named(panel, "inspectorReframe"));
         QVERIFY(!named(named(e.root(), "timelineInspector"), "inspectorAiSection"));
         QVERIFY(e.grab(panel, "ai-video-clip"));
+        // A sound clip has no clip tools, and the new-clip form stays.
         e.gestures()->setSelection({"sound"});
-        QTRY_VERIFY(empty->isVisible());
-        QCOMPARE(empty->property("title").toString(), QString("No AI tools for this clip"));
+        QTRY_VERIFY(!named(slot, "clipAiOperation")->isVisible());
+        QVERIFY(named(slot, "generateForm")->isVisible());
+        QVERIFY(!empty->isVisible());
     }
     void reviewHidesTheNewPanels() {
         PanelEditor e;

@@ -47,7 +47,7 @@ export default function CloudWaitlist() {
         role="status"
         className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-5 py-4 text-sm font-medium text-emerald-200"
       >
-        You&apos;re on the list. We&apos;ll be in touch as Cloud opens up.
+        You&apos;re on the list. We&apos;ll email you when Cloud access or pricing changes.
       </p>
     );
   }
@@ -56,7 +56,7 @@ export default function CloudWaitlist() {
     <form
       onSubmit={onSubmit}
       className="flex w-full flex-col gap-3 sm:flex-row"
-      aria-label="Join the NodeTool Cloud waitlist"
+      aria-label="Get NodeTool Cloud updates by email"
     >
       <label htmlFor="cloud-waitlist-email" className="sr-only">
         Email address
@@ -76,7 +76,7 @@ export default function CloudWaitlist() {
         disabled={status === "submitting"}
         className="inline-flex items-center justify-center rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-900/40 transition-all hover:bg-blue-500 focus-ring disabled:opacity-60"
       >
-        {status === "submitting" ? "Joining…" : "Join the waitlist"}
+        {status === "submitting" ? "Sending…" : "Get updates"}
       </button>
       {status === "error" && (
         <p role="alert" className="text-sm text-rose-300 sm:basis-full">

@@ -4,17 +4,20 @@ The timeline preview, shared by the [timeline app](../timeline/README.md) and
 the native node editor. The
 [plan](../../docs/plans/timeline-player/plan.md) moves it here in steps.
 
+**Sections:** [Libraries](#libraries) · [QML module](#qml-module) · [Player](#player) · [Hardware decode](#hardware-decode) · [Fonts](#fonts) · [Standard hooks](#standard-hooks) · [Audio](#audio) · [Server loader](#server-loader) · [Build](#build) · [Dependency check](#dependency-check)
+
 ## Libraries
 
 | Target | Dependencies | Contents |
 |---|---|---|
-| `nodetool_timeline_scene` | Qt Core, Yoga, [`nodetool_audio_io`](../audio-io/README.md) | The document types (`model/TimelineTypes.h`), `TimelineJson`, `TimelineSource`, `StaticTimelineSource`, `TimelineDocumentLoader`, `scene/`, the motion headers, `SceneEval`, `SceneHooks`, crop and reframe evaluation, picture automation, `TransitionResolver`, `CaptionCues` and `CpuUsage`. `AudioClockFeed` comes from `nodetool_audio_io` |
-| `nodetool_timeline_decode` | `nodetool_timeline_scene`, Qt Gui and GuiPrivate (QRhi), FFmpeg, HarfBuzz, FreeType, the platform's hardware decode libraries | The media sources and their pools (`FfmpegSource`, `SourcePool`, `FrameCache`, `SurfacePool`, `RetireQueue`), the hardware interop (`preview/hw/`), the layer and compose hook registries, the effects, render2d and the effect shaders (`shaders/effects/`) |
-| `nodetool_timeline_effects_registrar`, `nodetool_timeline_render2d_registrar`, `nodetool_timeline_playback_registrar` | `nodetool_timeline_decode` or `nodetool_timeline_audio` | Object libraries that register the [standard hooks](#standard-hooks) for the process lifetime |
-| `nodetool_timeline_audio` | `nodetool_timeline_scene` (with `nodetool_audio_io`), FFmpeg, `nodetool_kernels`, platform audio libraries | The playback engine, mixer, audio sources, shuttle stretch, effects, mix and output-device hooks, time-remapped audio, mixer automation, and loudness processing |
+| `nodetool_timeline_scene` | Qt Core, `immer`, Yoga, [`nodetool_audio_io`](../audio-io/README.md) | The document types (`model/TimelineTypes.h`, `model/generated/TimelineSchema.*`), `TimelineJson`, `TimelineSource`, `StaticTimelineSource`, `TimelineDocumentLoader`, `scene/`, the motion headers, `SceneEval`, `SceneHooks`, crop and reframe evaluation, picture automation, `TransitionResolver`, `render3d/` scene loaders and math (`GltfLoader`, `MeshoptDecode`, `PoseEvaluator`, `CameraMath`), `CaptionCues` and `CpuUsage`. `AudioClockFeed` comes from `nodetool_audio_io` |
+| `nodetool_timeline_media_io` | [`nodetool_media_store`](../media-store/README.md), FFmpeg, Qt Core | `LeaseIo` and `acquireLocalInput` (`src/media/LeaseIo.*`), which adapt `MediaStore` byte readers to FFmpeg `AVIOContext` |
+| `nodetool_timeline_decode` | `nodetool_timeline_scene`, `nodetool_timeline_media_io`, Qt Gui and GuiPrivate (QRhi), FFmpeg, HarfBuzz, FreeType, the platform's hardware decode libraries | The media sources and their pools (`FfmpegSource`, `SourcePool`, `FrameCache`, `SurfacePool`, `RetireQueue`), the hardware interop (`preview/hw/`), the layer and compose hook registries, the effects, `render2d`, `render3d` (`Model3dSource`, `Model3dRenderer`, `Model3dCache`), and the effect and 3D shaders (`shaders/effects/`, `shaders/render3d/`) |
+| `nodetool_timeline_effects_registrar`, `nodetool_timeline_render2d_registrar`, `nodetool_timeline_render3d_registrar`, `nodetool_timeline_playback_registrar` | `nodetool_timeline_decode` or `nodetool_timeline_audio` | Object libraries that register the [standard hooks](#standard-hooks) for the process lifetime |
+| `nodetool_timeline_audio` | `nodetool_timeline_scene` (with `nodetool_audio_io`), `nodetool_timeline_media_io`, FFmpeg, [`nodetool_kernels`](../kernels/README.md), platform audio libraries | The playback engine, mixer, audio sources, shuttle stretch, effects (including Fable DSP), mix and output-device hooks, time-remapped audio, mixer automation, ducking, and loudness processing |
 | `nodetool_timeline_hooks` | `nodetool_timeline_decode`, `nodetool_timeline_audio` | Explicit [standard hook](#standard-hooks) registration for hosts with or without QML |
-| `nodetool_timeline_player`, `nodetool_timeline_playerplugin` | `nodetool_timeline_decode`, `nodetool_timeline_audio`, `nodetool_ui_primitives`, Qt Qml and Quick | The [QML module](#qml-module) `NodeTool.TimelinePlayer`: `PlaybackClock`, `PreviewCompositor`, `HwWindow`, the composite shaders (`shaders/`), `TimelinePlayerController` and `TimelinePlayer.qml` |
-| `nodetool_timeline_player_server` | Qt Network, `nodetool_timeline_scene`, `nodetool_media_store`, `nodetool_documents_server`, `nodetool_legacy_server_client` | `ServerTimelineLoader`, tRPC, media resolution and cache leases |
+| `nodetool_timeline_player`, `nodetool_timeline_playerplugin` | `nodetool_timeline_decode`, `nodetool_timeline_audio`, `nodetool_timeline_hooks`, [`nodetool_ui_primitives`](../ui_primitives/README.md), Qt Gui, GuiPrivate, Qml and Quick | The [QML module](#qml-module) `NodeTool.TimelinePlayer`: `PlaybackClock`, `PreviewCompositor`, `HwWindow`, the composite shaders (`shaders/`), `TimelinePlayerController` and `TimelinePlayer.qml` |
+| `nodetool_timeline_player_server` | Qt Network, `nodetool_timeline_scene`, [`nodetool_media_store`](../media-store/README.md), [`nodetool_documents_server`](../documents/README.md) | `ServerTimelineLoader`, `openServerTimeline`, `AssetCacheRoot`, `FieldAudit`, document loading through `nodetool_documents_server`, and deferred media resolution and cache leases through `nodetool_media_store` |
 | `yogacore` | none | [Yoga 3.2.1](third_party/yoga/README.md), the flex layout engine, unchanged |
 
 `src/` keeps the folder layout of `native/timeline/src`. Both projects put
@@ -24,8 +27,9 @@ either one.
 The scene sources compile without fused multiply-add (`-ffp-contract=off`), so
 they round as the web's JavaScript does.
 
-`nodetool_timeline_decode` carries the effect shaders as Qt resources, so every
-executable that links it can load `:/effects/*.qsb`.
+`nodetool_timeline_decode` carries the effect and 3D shaders as Qt resources,
+so every executable that links it can load `:/effects/*.qsb` and
+`:/render3d/*.qsb`.
 
 ## QML module
 
@@ -174,12 +178,15 @@ Timeline documents use these registrations:
   stages and blend modes.
 - `render2d::registerRender2dHooks()` installs the text measurer and the text,
   shape and caption raster sources and styles.
+- `render3d::registerRender3dHooks()` installs the 3D model layer decorator and
+  the `model3d` layer source.
 - `registerPlaybackHooks()` installs crop and dynamic reframe, picture and
   mixer automation, and the voice expanders for time-remapped and looped audio.
 
-Link the three registrar object libraries for process-lifetime registration,
-as the timeline app does. Effects and render2d install at QGuiApplication
-startup. Playback hooks also work for headless mix and scene evaluation.
+Link the four registrar object libraries for process-lifetime registration,
+as the timeline app does. Effects, render2d and render3d install at
+`QCoreApplication` startup. Playback hooks install via static initialization
+and also work for headless mix and scene evaluation.
 
 A host can instead call `nt::registerStandardHooks()` once on the UI thread
 after constructing `QGuiApplication`. Link `nodetool_timeline_hooks` in a
@@ -189,8 +196,9 @@ call skips complete groups and leaves their ownership with the original
 registrar or handle. Move construction transfers the registrations.
 
 `nt::missingStandardHooks()` names absent hooks.
-`tst_standardhooks` and `tst_standardhooks_explicit` cover both entry points
-with a remapped mix, track automation and a dynamic crop.
+`tst_standardhooks`, `tst_standardhooks_explicit` and
+`tst_standardhooks_effects_first` cover both entry points and partial startup
+registration with a remapped mix, track automation and a dynamic crop.
 `tst_playbackhooks_render` verifies crop and opacity in captured frames.
 
 ## Audio
@@ -212,9 +220,11 @@ Miniaudio's license is at the end of
 ## Server loader
 
 Create a host-owned `nt::server::ServerLoaderWorkers` on the UI thread after
-the application. Pass it to each `ServerTimelineLoader`. The owner drains
-workers at `QCoreApplication::aboutToQuit` and on destruction. Keep it alive
-until all loaders are gone and destroy it before the application.
+the application. Pass it to each `ServerTimelineLoader` along with either
+server credentials and a cache directory (`AssetCacheRoot` or path string) or
+shared `nodetool::documents::Documents` and `nodetool::MediaStore` handles. The
+owner drains workers at `QCoreApplication::aboutToQuit` and on destruction.
+Keep it alive until all loaders are gone and destroy it before the application.
 Shutdown is permanent. A host that runs `exec()` again needs a new owner.
 
 Destroying a loader requests interruption and returns immediately. The
@@ -243,27 +253,36 @@ also reports media progress and per-clip `pending`, `ready`, or `error` state
 with its Host error code. `downloadsBeforeDocument` is zero. Media probes
 run in the decoders after lease delivery.
 
-`server/AssetCache.h` forwards to the compatibility API in
-`nodetool_legacy_server_client`. M7 readers retain Range resume in compatibility
-staging files, and publish completed payloads through `nodetool_media_store`.
-Both APIs use the same completed files and OS lease pins. Compatibility
-paths are available to existing path readers. New decoders use leases.
-`ServerClient` retains its writes and instance proof through its forwarding
-header. Its wire implementation lives in `nodetool_legacy_server_client`.
+`openServerTimeline` reads documents through an injected `Documents` facade or
+`nodetool::documents::server::open` (`nodetool_documents_server`) and binds
+clip media to `nodetool_media_store`, without starting a nested Qt event loop.
+`src/server/CacheRoot.h` defines `AssetCacheRoot` for Qt-Network-free cache
+root paths, in-process lease pins, eviction, and `serverKeyFor`/`userKeyFor`
+keys; completed payloads use `MediaStore`'s `.media` files and `.pin` locks.
 
 ## Build
 
 The timeline build adds this directory with `add_subdirectory`. It links
-`nodetool_timeline_scene` into `timeline_core`, `nodetool_timeline_decode`
-into `timeline_decode`, `nodetool_timeline_audio` into `timeline_audio`, and
-`nodetool_timeline_player` into its QML module `timeline_qml`.
-The module requires CMake 3.28 and adds `native/kernels` if
-`nodetool_kernels` is missing, including in standalone builds. Build and test from the timeline build:
+`nodetool_timeline_scene` and `nodetool_timeline_media_io` into
+`timeline_core`, `nodetool_timeline_decode` into `timeline_decode`,
+`nodetool_timeline_audio` into `timeline_audio`, `nodetool_timeline_player`
+into its QML module `timeline_qml`, and `nodetool_timeline_player_server` into
+`timeline_server`. The module requires CMake 3.28, C++20, and Qt 6.12 (pinned
+below 6.13 for the private QRhi API), and automatically adds `native/audio-io`,
+`native/media-store`, `native/kernels`, `native/ui_primitives`, and
+`native/documents` when those targets are absent, including in standalone
+builds. Build and test from the timeline build:
 
 ```bash
-cmake --build native/timeline/build --target nodetool_timeline_decode tst_cpuusage tst_standardhooks tst_standardhooks_explicit tst_shuttlestretch
-ctest --test-dir native/timeline/build -R '^(tst_cpuusage|tst_standardhooks|tst_standardhooks_explicit|tst_shuttlestretch)$'
+cmake --build native/timeline/build --target nodetool_timeline_decode tst_cpuusage tst_standardhooks tst_standardhooks_explicit tst_standardhooks_effects_first tst_shuttlestretch
+ctest --test-dir native/timeline/build -R '^(tst_cpuusage|tst_standardhooks|tst_standardhooks_explicit|tst_standardhooks_effects_first|tst_shuttlestretch)$'
 ```
+
+Audio DSP and loudness targets in this module (`tst_audioeffects`,
+`tst_fabledynamics`, `tst_fablecolortime`, `tst_ducking`, `tst_liveloudness`,
+`tst_loudness`, `tst_loudnessengine`, `tst_shuttlestretch`) run offscreen via
+CTest. `tools/lease-bench.cpp` builds the manual `lease-bench` executable for
+comparing path and lease decode throughput.
 
 `tst_timelineplayer` covers the controller and `TimelinePlayer.qml` offscreen
 on the software scene graph with a fake loader. `tst_timelineplayer_render`

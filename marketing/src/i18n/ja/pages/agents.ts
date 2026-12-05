@@ -46,7 +46,7 @@ export const agents: LocalizedPageContent = {
         "構文エラーがある、未定義の名前を参照している、出力を設定していないCodeノード",
         "このインストールで見つからないプロバイダーキー",
       ],
-      links: [{ label: "Claude Code、Codex、Cursorは一つのコマンドでつなげます", href: "/mcp" }],
+      links: [{ label: "Claude Code、Codex、OpenCodeは一つのコマンドでつなげます", href: "/mcp" }],
     },
     {
       kind: "cards",

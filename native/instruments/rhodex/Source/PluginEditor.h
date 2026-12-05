@@ -10,6 +10,42 @@
 #include <memory>
 #include <vector>
 
+// MidiKeyboardComponent that also lights keys held by host MIDI, with a vivid solid highlight.
+class RhodexKeyboardComponent : public juce::MidiKeyboardComponent {
+public:
+    RhodexKeyboardComponent(juce::MidiKeyboardState& s, const std::array<std::atomic<bool>, 128>& host)
+        : juce::MidiKeyboardComponent(s, juce::MidiKeyboardComponent::horizontalKeyboard), hostNotes(host) {}
+
+    void drawWhiteNote(int note, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver,
+                       juce::Colour lineColour, juce::Colour textColour) override {
+        isDown = isDown || isHostDown(note);
+        juce::MidiKeyboardComponent::drawWhiteNote(note, g, area, false, isOver && ! isDown, lineColour, textColour);
+        if (isDown) drawPressed(g, area);
+    }
+
+    void drawBlackNote(int note, juce::Graphics& g, juce::Rectangle<float> area, bool isDown, bool isOver,
+                       juce::Colour fill) override {
+        isDown = isDown || isHostDown(note);
+        juce::MidiKeyboardComponent::drawBlackNote(note, g, area, false, isOver && ! isDown, fill);
+        if (isDown) drawPressed(g, area);
+    }
+
+private:
+    bool isHostDown(int note) const noexcept {
+        return note >= 0 && note < 128 && hostNotes[static_cast<size_t>(note)].load(std::memory_order_relaxed);
+    }
+
+    static void drawPressed(juce::Graphics& g, juce::Rectangle<float> area) {
+        const auto r = area.reduced(0.5f);
+        g.setColour(juce::Colour(0xFFFF9800)); // fully saturated amber accent
+        g.fillRect(r);
+        g.setColour(juce::Colours::white);
+        g.drawRect(r.reduced(0.5f), 2.0f);
+    }
+
+    const std::array<std::atomic<bool>, 128>& hostNotes;
+};
+
 class RhodexAudioProcessorEditor : public juce::AudioProcessorEditor,
                                    private juce::Timer {
 public:
@@ -79,7 +115,7 @@ private:
     LabeledKnob reverbMixKnob, reverbSizeKnob, reverbDampKnob;
 
     // Interactive playable keyboard
-    juce::MidiKeyboardComponent keyboardComponent;
+    RhodexKeyboardComponent keyboardComponent;
 
     // Layout section rectangles for clean vintage framing in paint()
     juce::Rectangle<int> headerRect;

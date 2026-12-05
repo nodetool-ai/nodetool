@@ -273,7 +273,7 @@ private:
         QString mutationId;
         QString base;
         nt::schema::Root root;  // the captured root
-        QJsonObject raw;  // its full sequence
+        QJsonObject sequence;  // its full sequence
         QByteArray body;  // its saveContent as JSON
         std::vector<std::string> assetRefs;  // deduplicated sorted 32-hex refs from preflight
     };

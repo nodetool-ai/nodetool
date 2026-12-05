@@ -417,12 +417,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     inputSource: "operator",
     schemes: ["https"],
     authScope:
-      "The user's Azure OpenAI key; safeFetch strips the api-key and Authorization headers on a cross-origin hop.",
+      "The user's Azure OpenAI or Foundry key, sent as api-key or Ocp-Apim-Subscription-Key; safeFetch strips both and Authorization on a cross-origin hop.",
     redirects: "checked-per-hop",
     dnsRebinding: "deployment-egress",
     policy: "guarded",
     guardedBy: ["safeFetch"],
-    note: "The user's own Azure resource endpoint. Under the cloud profile every request goes through safeFetch; a local install may reach a private (Private Link) endpoint and uses the global fetch."
+    note: "The user's own Azure resource endpoint, plus the same resource's services.ai.azure.com and cognitiveservices.azure.com hosts and <region>.tts.speech.microsoft.com for MAI models (azure-mai.ts, called with this provider's fetch). Under the cloud profile every request goes through safeFetch; a local install may reach a private (Private Link) endpoint and uses the global fetch."
   },
   guardedSafeFetch(
     "packages/runtime/src/providers/bedrock-provider.ts",
@@ -552,6 +552,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "Kling AI video and image result downloads",
     "provider-response",
     "Task result URLs are screened; create and poll use the fixed API host picked by KLING_REGION."
+  ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/bfl-provider.ts",
+    "Black Forest Labs FLUX image and video result downloads",
+    "provider-response",
+    "result.sample URLs are screened; submit uses api.bfl.ai, and the returned polling_url is followed only when it is https on a bfl.ai host, else get_result on api.bfl.ai."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/byteplus-provider.ts",

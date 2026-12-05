@@ -12,6 +12,8 @@ describe("share links", () => {
       const { documentShareUrlForToken } = jest.requireActual("../useDocumentSharing");
       const { shareUrlForToken } = jest.requireActual("../useWorkflowSharing");
       expect(documentShareUrlForToken("tok")).toBe("https://nt.example/share/document/tok");
+      expect(documentShareUrlForToken("tok", "editor")).toBe("https://nt.example/share/document/tok");
+      expect(documentShareUrlForToken("tok", "public")).toBe("https://nt.example/review/tok");
       expect(shareUrlForToken("tok", "editor")).toBe("https://nt.example/share/tok");
       expect(shareUrlForToken("tok", "public")).toBe("https://nt.example/view/tok");
     });

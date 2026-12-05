@@ -11,11 +11,12 @@ English · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한�
 **Films · agent · node workflows**
 
 **The open-source AI studio you actually control.** Storyboard, generate, and
-cut video on a live timeline backed by editable node graphs. Run local models
-or your own API keys at list price.
+cut video on a timeline where every shot can be redone on its own. Pay
+providers their list price on your own API keys, or run text and image models
+locally.
 
 **[Download NodeTool Studio](https://github.com/nodetool-ai/nodetool/releases/latest)** ·
-**[Try in your browser](https://app.nodetool.ai)** (alpha) ·
+**[Try Cloud (alpha)](https://app.nodetool.ai)** ·
 **[Quick start](#first-run-in-studio)** ·
 **[Documentation](https://docs.nodetool.ai/)** · **[MCP setup](#mcp)** ·
 **[Contribute](#contributing)**

@@ -40,6 +40,9 @@ WorldXAudioProcessorEditor::WorldXAudioProcessorEditor(WorldXAudioProcessor& p)
         refreshVisualState();
     };
 
+    prevPresetBtn.setWantsKeyboardFocus(false);
+    presetBox.setWantsKeyboardFocus(false);
+    nextPresetBtn.setWantsKeyboardFocus(false);
     addAndMakeVisible(prevPresetBtn);
     addAndMakeVisible(presetBox);
     addAndMakeVisible(nextPresetBtn);
@@ -57,6 +60,9 @@ WorldXAudioProcessorEditor::WorldXAudioProcessorEditor(WorldXAudioProcessor& p)
     rootBox.addItemList({"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}, 1);
     spaceBox.addItemList({"Chamber", "Temple", "Canyon"}, 1);
 
+    scaleBox.setWantsKeyboardFocus(false);
+    rootBox.setWantsKeyboardFocus(false);
+    spaceBox.setWantsKeyboardFocus(false);
     addAndMakeVisible(scaleBox);
     addAndMakeVisible(rootBox);
     addAndMakeVisible(spaceBox);
@@ -91,6 +97,7 @@ WorldXAudioProcessorEditor::WorldXAudioProcessorEditor(WorldXAudioProcessor& p)
     glideKnob        = std::make_unique<ui::WorldKnob>(apvts, param::glideSec,     "GLIDE", ui::WorldKnob::Format::Milliseconds);
 
     legatoBtn.setClickingTogglesState(true);
+    legatoBtn.setWantsKeyboardFocus(false);
     legatoAttach = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, param::legatoMode, legatoBtn);
 
     addAndMakeVisible(*expressionKnob);
@@ -122,20 +129,67 @@ WorldXAudioProcessorEditor::WorldXAudioProcessorEditor(WorldXAudioProcessor& p)
     addAndMakeVisible(*echoTimeKnob);
     addAndMakeVisible(*echoFeedbackKnob);
 
-    // Bottom 5-Octave Keyboard
+    // Bottom 5-Octave Keyboard (mouse + computer QWERTY musical typing)
     keyboard.onNoteOn = [this](int note, float vel) { processor.triggerUiNoteOn(note, vel); };
     keyboard.onNoteOff = [this](int note) { processor.triggerUiNoteOff(note); };
+    keyboard.setShowKeyHints(processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone);
     addAndMakeVisible(keyboard);
+
+    // Computer-keyboard (QWERTY) playing exists only in the standalone wrapper.
+    // In a plug-in host the editor must not take focus or swallow letter keys.
+    if (processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+    {
+        setWantsKeyboardFocus(true);
+        setMouseClickGrabsKeyboardFocus(true);
+        addKeyListener(&keyboard);
+    }
 
     setSize(1200, 720);
     refreshVisualState();
     startTimerHz(30);
+    requestStandaloneKeyboardFocus();
 }
 
 WorldXAudioProcessorEditor::~WorldXAudioProcessorEditor()
 {
     stopTimer();
+    removeKeyListener(&keyboard);
+    keyboard.releaseAllComputerKeys();
     setLookAndFeel(nullptr);
+}
+
+void WorldXAudioProcessorEditor::mouseDown(const juce::MouseEvent&)
+{
+    if (processor.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
+        grabKeyboardFocus();
+}
+
+void WorldXAudioProcessorEditor::visibilityChanged()
+{
+    requestStandaloneKeyboardFocus();
+}
+
+void WorldXAudioProcessorEditor::parentHierarchyChanged()
+{
+    requestStandaloneKeyboardFocus();
+}
+
+void WorldXAudioProcessorEditor::focusLost(FocusChangeType)
+{
+    keyboard.releaseAllComputerKeys();
+}
+
+void WorldXAudioProcessorEditor::requestStandaloneKeyboardFocus()
+{
+    if (processor.wrapperType != juce::AudioProcessor::wrapperType_Standalone || !isShowing())
+        return;
+
+    juce::Component::SafePointer<WorldXAudioProcessorEditor> safeThis(this);
+    juce::MessageManager::callAsync([safeThis]
+    {
+        if (safeThis != nullptr && safeThis->isShowing())
+            safeThis->grabKeyboardFocus();
+    });
 }
 
 void WorldXAudioProcessorEditor::updateInstrumentSpecificLabels(InstrumentType inst)
@@ -243,6 +297,9 @@ void WorldXAudioProcessorEditor::refreshVisualState()
 
 void WorldXAudioProcessorEditor::timerCallback()
 {
+    if (keyboard.hasHeldComputerKeys() && (!isShowing() || !hasKeyboardFocus(true)))
+        keyboard.releaseAllComputerKeys();
+
     refreshVisualState();
 }
 

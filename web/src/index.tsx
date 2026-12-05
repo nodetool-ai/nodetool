@@ -53,6 +53,7 @@ import useAuth from "./stores/useAuth";
 import { isLocalhost } from "./lib/env";
 import { loadRuntimeConfig, isAuthRequired } from "./lib/runtimeConfig";
 import { initProductAnalytics } from "./lib/analytics";
+import { startSurfaceAnalytics } from "./lib/surfaceAnalytics";
 import { initSupabaseFromConfig } from "./lib/supabaseClient";
 import { initKeyListeners } from "./stores/KeyPressedStore";
 import { isCloudWindow } from "./lib/cloud/cloudWindow";
@@ -116,6 +117,9 @@ const AcceptSharePage = React.lazy(
 );
 const AcceptDocumentSharePage = React.lazy(
   () => import("./components/sharing/AcceptDocumentSharePage")
+);
+const StoryboardReviewPage = React.lazy(
+  () => import("./components/storyboard/StoryboardReviewPage")
 );
 const PublicWorkflowPage = React.lazy(
   () => import("./components/workflows/PublicWorkflowPage")
@@ -323,6 +327,17 @@ function getRoutes() {
       element: (
         <React.Suspense fallback={<LoadingSpinner />}>
           <PublicWorkflowPage />
+        </React.Suspense>
+      )
+    },
+    {
+      // A storyboard behind a review link. Outside `ProtectedRoute` like
+      // `/view/:token`: whoever has the link plays the board without an
+      // account, read-only.
+      path: "/review/:token",
+      element: (
+        <React.Suspense fallback={<LoadingSpinner />}>
+          <StoryboardReviewPage />
         </React.Suspense>
       )
     },
@@ -942,6 +957,7 @@ const configReady = loadRuntimeConfig().then((config) => {
   startOpenProjectSignal();
   // Opt-in analytics: sends nothing until Settings → Privacy grants consent.
   initProductAnalytics();
+  startSurfaceAnalytics();
   return config;
 });
 configReady.catch((err) => console.error(err));

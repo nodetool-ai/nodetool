@@ -39,6 +39,7 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "vgenv", name: "VGenV", credentials: ["VGENV_API_KEY"] },
   { id: "toapis", name: "ToAPIs", credentials: ["TOAPIS_API_KEY"] },
   { id: "kling", name: "Kling AI", credentials: ["KLING_API_KEY"] },
+  { id: "bfl", name: "Black Forest Labs", credentials: ["BFL_API_KEY"] },
   { id: "aki", name: "AKI", credentials: ["AKI_API_KEY"] },
   { id: "meshy", name: "Meshy", credentials: ["MESHY_API_KEY"] },
   { id: "rodin", name: "Rodin", credentials: ["RODIN_API_KEY"] },

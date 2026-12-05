@@ -107,4 +107,35 @@ describe("ToolApprovalCard", () => {
     await user.click(screen.getByRole("button", { name: "Deny" }));
     expect(onResolve).toHaveBeenCalledWith("appr_1", "deny");
   });
+
+  it("states the price and shows the whole prompt for a media generation", () => {
+    renderCard({
+      toolName: "animate_image",
+      category: "write",
+      message: "Animating image with fal_ai:wan/v2.6/image-to-video",
+      description: undefined,
+      args: {
+        provider: "fal_ai",
+        model: "wan/v2.6/image-to-video",
+        prompt: "The fox turns and runs into the fog.",
+        duration_seconds: 5,
+        resolution: "720p"
+      }
+    });
+    expect(screen.getByText("Estimated cost $0.5")).toBeInTheDocument();
+    expect(
+      screen.getByText("The fox turns and runs into the fog.")
+    ).toBeInTheDocument();
+  });
+
+  it("states no price when the catalog has none", () => {
+    renderCard({
+      toolName: "animate_image",
+      category: "write",
+      description: undefined,
+      args: { provider: "fal_ai", model: "nobody/ships-this", prompt: "A fox." }
+    });
+    expect(screen.queryByText(/Estimated cost/)).not.toBeInTheDocument();
+    expect(screen.getByText("A fox.")).toBeInTheDocument();
+  });
 });

@@ -7,7 +7,8 @@ using namespace hammondx;
 HammondXEditor::HammondXEditor(HammondXProcessor& p)
     : AudioProcessorEditor(&p),
       processor_(p),
-      keyboard_(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard)
+      keyboard_(p.getKeyboardState(), juce::MidiKeyboardComponent::horizontalKeyboard,
+                p.getHostHeldNotes(), Palette::amberGlow, juce::Colour(0xFFFFF4D6))
 {
     setLookAndFeel(&lookAndFeel_);
 
@@ -152,7 +153,9 @@ void HammondXEditor::syncFromProcessor() {
 }
 
 void HammondXEditor::timerCallback() {
+    processor_.flushPendingMidiCcToHost();
     syncFromProcessor();
+    keyboard_.pollHostNotes();
     repaint(getWidth() - 180, 14, 155, 32);
 }
 

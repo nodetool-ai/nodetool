@@ -153,6 +153,27 @@ export function isPublicSharedWorkflowRequest(
 }
 
 /**
+ * The reads behind a storyboard's review link: the board, and the current
+ * still or clip of one of its shots. The token is the credential, as for a
+ * workflow's public link. Only these two GET shapes qualify.
+ */
+export function isPublicSharedStoryboardRequest(
+  pathname: string,
+  method: string
+): boolean {
+  const prefix = "/api/shared-storyboards/";
+  if (method !== "GET" || !pathname.startsWith(prefix)) return false;
+  const segments = pathname.slice(prefix.length).split("/");
+  if (segments.some((segment) => segment === "")) return false;
+  if (segments.length === 1) return true;
+  return (
+    segments.length === 4 &&
+    segments[1] === "shots" &&
+    (segments[3] === "still" || segments[3] === "clip")
+  );
+}
+
+/**
  * The fal callback authenticates itself with the provider's Ed25519
  * signature. Only POSTs to the exact callback shape are exempt; neighbouring
  * provider routes and arbitrary path suffixes remain behind session auth.
@@ -237,6 +258,7 @@ export function isPublicAuthExemptRoute(
     isPublicWorkflowMetadataRequest(pathname, method) ||
     isPublicAppDeploymentRequest(pathname, method) ||
     isPublicSharedWorkflowRequest(pathname, method) ||
+    isPublicSharedStoryboardRequest(pathname, method) ||
     isPublicGamePlayRequest(pathname, method) ||
     isPublicFalWebhookRequest(pathname, method) ||
     isPublicAtlasCloudWebhookRequest(pathname, method) ||

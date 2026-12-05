@@ -40,7 +40,7 @@ breaks a rule here fixes the rule or the page in the same PR.
 | `/agents` | The agent works inside the same editors and records as you, and the harness catches its mistakes. | The failed-run-and-repair session, the build-validate-run-inspect-repair loop, what validation reports, the permission modes | MCP install, CLI, HTTP API (linked to `/developers`), film production pitch, plan and key explanations |
 | `/studio` | The desktop app: every editor, and the project stays on your computer. | The seven-editor tour (its storyboard panel shows a shot edited by hand), the agent redoing one shot while the cut stays (`ProjectSection`), the films that open as timelines, the read-only timeline editor demo, local models and setup | The still-versus-clip cost example (homepage), plan and key explanations, ad and recipe catalogues |
 | `/node-based-workflows` | A graph you can check before a paid run, and run again. | The node reel, the node editor demo with sample results, the node-by-node walkthrough | Plan explanation, Studio facts |
-| `/marketing` | One brief becomes a campaign, with a bounded revision. | Three rendered ads from the ad library in the hero, then the Directed Campaign Kit run: hero, square, story, one revision note | The full ad library, storyboards, recipes, other workflows (linked) |
+| `/marketing` | Short social ads you open and edit, from a library of templates. | Three rendered ads from the ad library in the hero, then every ad library template as a playable card | Ad detail pages, storyboards, recipes, other workflows (linked) |
 | `/developers` | Programmatic use: MCP, CLI, HTTP, and a real asset pipeline. | The sprite session with filenames and terminal output, the MCP install, the run endpoint | The harness loop and validation (`/agents`), filmmaking copy, plan explanation |
 | `/solutions/local-first` | A workflow that runs on a local model with the network off. | The Private Assistant run on Ollama, the model memory table, what stays local and what stops offline | Film production, the editor tour, plan explanation, hosted model lists |
 | `/indian-languages` | Voice, transcribe and caption in Indian languages on a Sarvam key. | The Sarvam voice and transcription language lists, the script-to-captions steps, the dub and vertical-cut templates | Plan and key explanations (one line links `/pricing`), the film pitch, model lists |
@@ -53,9 +53,9 @@ breaks a rule here fixes the rule or the page in the same PR.
 Six blocks, in order:
 
 1. **The overview.** The `<h1>` is "The open-source AI studio you actually
-   control." The subhead names storyboard, generate, and cut on a live
-   timeline backed by node graphs, on local models or your own keys at list
-   price. Under Download, one line says the agent can also run on a ChatGPT or
+   control." The subhead names storyboard, generate, and cut on a
+   timeline where every shot can be redone on its own, at provider list price
+   on your own keys, with local models for text and images. Under Download, one line says the agent can also run on a ChatGPT or
    Claude plan in Studio, and a trust line names AGPL-3.0, the desktop
    platforms, and list prices on your keys. Then the hero
    reel and three linked cards for films, the agent, and the live timeline
@@ -88,6 +88,9 @@ One template renders every `/alternatives/<slug>` page. It keeps:
 - the three product stages,
 - one feature table, introduced by the short answer that answer engines lift,
 - the cost and preset tables where the record has them,
+- on `/alternatives/figma-weave` only, the calculator in its `compare` mode
+  (own keys against the credit plans). `/pricing` shows the same calculator
+  without the named column,
 - one paragraph under "When <tool> is the better choice",
 - the short list of alternatives (it matches the page title and the ItemList
   schema), and the FAQ.
