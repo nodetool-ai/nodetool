@@ -114,6 +114,10 @@ interface PendingApproval {
   /** Plain-sentence account of the call; empty when the caller sent none. */
   description: string;
   args: Record<string, unknown>;
+  /** The call asks even in Auto, so switching to Auto does not answer it. */
+  asksInAuto: boolean;
+  /** An Always allow answer is not saved for this call. */
+  alwaysAsk: boolean;
 }
 
 /** Server → client tool-approval request payload. */
@@ -126,6 +130,13 @@ interface ToolApprovalRequest {
   message: string;
   description?: string;
   args: Record<string, unknown>;
+  /**
+   * The call asks even in Auto (an escalation, or a tool that always asks),
+   * so switching to Auto leaves it for the user to answer.
+   */
+  asks_in_auto?: boolean;
+  /** An Always allow answer is not saved for this call; the card hides it. */
+  always_ask?: boolean;
 }
 
 /** A step of a proposed agent plan, as serialized on the wire. */
@@ -435,6 +446,20 @@ export interface GlobalChatState {
 /** A 32-hex message id, the shape the server mints and accepts from a client. */
 const newMessageId = (): string => crypto.randomUUID().replace(/-/g, "");
 
+/** Why an Edit or Retry stopped: the message left the live conversation. */
+const STALE_VERSION_MESSAGE =
+  "This message is in an earlier version of the conversation. The current version is shown now.";
+
+/** Whether the server stores `messageId`, live or in an earlier version. */
+async function isStoredMessage(messageId: string): Promise<boolean> {
+  try {
+    await trpcClient.messages.get.query({ id: messageId });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** A `fetchThreads` call arrived while one was loading. */
 let threadsRefetchQueued = false;
 
@@ -669,7 +694,12 @@ const useGlobalChatStore = create<GlobalChatState>()(
         const pendingIds =
           mode === "auto" && threadId
             ? Object.entries(get().pendingApprovals)
-                .filter(([, approval]) => approval.thread_id === threadId)
+                // A prompt that asks even in Auto (a host path setting, an
+                // Apify actor, a model download) stays for the user to answer.
+                .filter(
+                  ([, approval]) =>
+                    approval.thread_id === threadId && !approval.asksInAuto
+                )
                 .map(([approvalId]) => approvalId)
             : [];
         set((state) => ({
@@ -702,7 +732,9 @@ const useGlobalChatStore = create<GlobalChatState>()(
               category: req.category,
               message: req.message,
               description: req.description ?? "",
-              args: req.args
+              args: req.args,
+              asksInAuto: req.asks_in_auto === true || req.always_ask === true,
+              alwaysAsk: req.always_ask === true
             }
           }
         })),
@@ -1536,6 +1568,14 @@ const useGlobalChatStore = create<GlobalChatState>()(
           // created, has nothing stored to rewind: the cache is all there is.
           if (!isTRPCErrorWithCode(error, ApiErrorCode.NOT_FOUND)) {
             throw error;
+          }
+          // The server also answers NOT_FOUND for a message that is stored
+          // but sits in an earlier version: another tab or the desktop app
+          // switched versions. Trimming the cache then would hide turns the
+          // server still holds, so show the live conversation instead.
+          if (await isStoredMessage(messageId)) {
+            await get().loadMessages(threadId);
+            throw new Error(STALE_VERSION_MESSAGE);
           }
         }
         set((state) => {

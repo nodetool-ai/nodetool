@@ -59,7 +59,9 @@ events retain their original payloads.
 `tool_approval_request` and `plan_approval_request` carry authoritative
 `approval_id` values. Replies use `tool_approval_response` with `allow`
 (once), `allow_always` (saved for the user) or `deny`, or `plan_approval_response` with `approve` or `reject` and optional
-`feedback`. Secret values never travel in a secret-request response. A
+`feedback`. A `tool_approval_request` with `asks_in_auto` asks even in auto
+mode, so switching to auto must not answer it. One with `always_ask` is never
+saved as a rule, so the card offers no Always allow. Secret values never travel in a secret-request response. A
 `secret_request_response` reports only `saved` or `declined` after a separate
 settings write.
 

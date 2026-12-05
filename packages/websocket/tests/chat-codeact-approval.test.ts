@@ -16,6 +16,7 @@ import {
   type WebSocketConnection,
   type WebSocketReceiveFrame
 } from "../src/websocket-client-session.js";
+import { setToolRule } from "../src/tool-permission-rules.js";
 import { borrowedLoopBudgetMembers } from "./chat-turn-test-harness.js";
 
 class MockWS implements WebSocketConnection {
@@ -58,14 +59,19 @@ const sentMsgs = (ws: MockWS): Record<string, unknown>[] =>
   ws.sentBytes.map((b) => unpack(b) as Record<string, unknown>);
 
 /** Yields one `execute_code` call on the first round, then plain text. */
-function codeActProvider(code: string, risk: "low" | "high" = "low") {
+function codeActProvider(
+  code: string,
+  risk: "low" | "high" = "low",
+  everyTurn = false
+) {
   let round = 0;
   return async () =>
     ({
       provider: "mock",
       async *generateMessages() {},
       async *generateMessagesTraced() {
-        if (round++ === 0) {
+        // everyTurn: a tool round, then a text round, for each message.
+        if ((everyTurn ? round++ % 2 : round++) === 0) {
           yield {
             id: "tc1",
             name: "execute_code",
@@ -457,5 +463,61 @@ describe("codeact permission prompts", () => {
     );
     const rule = rows.find((row) => row.key === "tool_permissions.always_allow");
     expect(JSON.parse(rule?.value ?? "[]")).not.toContain("set_setting");
+    // The card asks even in auto and cannot be saved: the client must not
+    // answer it when the user switches to auto, and offers no Always allow.
+    expect(request).toMatchObject({ asks_in_auto: true, always_ask: true });
+  }, 60_000);
+
+  it("asks again in an open chat once the user sets the tool back to Ask", async () => {
+    initTestDb();
+    const code =
+      'import { write_file } from "@nodetool-ai/sandbox-nodetool/files";\n' +
+      `const r = await write_file({ file_path: "note.txt", content: "hi" });\n` +
+      `return { wrote: String(r) };`;
+    const ws = new MockWS();
+    const runner = new WebSocketClientSession({
+      resolveExecutor: noop,
+      resolveProvider: codeActProvider(code, "low", true)
+    });
+    await runner.connect(ws);
+    void runner.receiveMessages();
+    const send = () =>
+      void runner.handleCommand({
+        command: "chat_message",
+        data: {
+          thread_id: "t-ask-again",
+          content: "write a note",
+          provider: "mock",
+          model: "m",
+          permission_mode: "default"
+        }
+      });
+    const requests = () =>
+      sentMsgs(ws).filter((m) => m.type === "tool_approval_request");
+    const toolRows = () =>
+      sentMsgs(ws).filter((m) => m.type === "message" && m.role === "tool");
+
+    send();
+    const first = await waitFor(() => requests()[0]);
+    // An ordinary write: Auto would not ask, and Always allow is saved.
+    expect(first).toMatchObject({ asks_in_auto: false, always_ask: false });
+    ws.push({
+      type: "websocket.receive",
+      bytes: pack({
+        type: "tool_approval_response",
+        approval_id: first.approval_id,
+        decision: "allow_always"
+      })
+    } as WebSocketReceiveFrame);
+    await waitFor(() => toolRows()[0]);
+    await waitFor(() =>
+      sentMsgs(ws).find((m) => m.type === "chunk" && m.done === true)
+    );
+
+    await setToolRule("1", "write_file", "ask");
+    send();
+    const second = await waitFor(() => requests()[1]);
+    expect(second).toMatchObject({ tool_name: "write_file" });
+    await runner.disconnect();
   }, 60_000);
 });

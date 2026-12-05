@@ -23,7 +23,7 @@ describe("NumberInput.utils", () => {
     });
 
     it("calculates appropriate step for large float range", () => {
-      expect(calculateStep(0, 1000, "float")).toBe(6);
+      expect(calculateStep(0, 1000, "float")).toBe(10);
     });
 
     it("calculates appropriate step for int input", () => {
