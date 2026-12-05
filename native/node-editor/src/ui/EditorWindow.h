@@ -48,6 +48,7 @@
 #include "properties/ModelPickerController.h"
 #include "properties/AssetPickerController.h"
 #include "properties/ResourcePickerController.h"
+#include "ui/ChildSourceLoader.h"
 #include "properties/DocumentPickerController.h"
 #include "server/WorkflowBrowser.h"
 #include "library/LibraryBrowser.h"
@@ -987,6 +988,8 @@ private:
   node_editor::ModelPickerController modelPicker_;
   node_editor::AssetPickerController assetPicker_;
   node_editor::ResourcePickerController resourcePicker_;
+  // Loads the source a Workflow or App node runs, through this tab's host.
+  node_editor::ChildSourceLoader childSources_;
     node_editor::DocumentPickerController documentPicker_;
   QDockWidget *outputDock_ = nullptr;
   WorkflowGraphModel model_;

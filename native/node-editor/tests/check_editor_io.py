@@ -37,7 +37,6 @@ ALLOWED = {
     "server/WorkflowSession.h",
     "server/WorkflowVersions.cpp",
     "server/WorkflowVersions.h",
-    "ui/ChildSourceLoader.cpp",
     "ui/EditorChatTools.cpp",
     "ui/EditorTabs.cpp",
 }

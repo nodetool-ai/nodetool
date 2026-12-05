@@ -213,6 +213,9 @@ if(BUILD_TESTING)
  target_link_libraries(node_editor_rpc_tests PRIVATE node_editor_host Qt6::Network Qt6::WebSockets Qt6::Test)
  add_test(NAME node_editor_rpc COMMAND node_editor_rpc_tests)
  set_tests_properties(node_editor_rpc PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+ qt_add_executable(node_editor_child_source_loader_tests tests/host/ChildSourceLoaderTest.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h)
+ target_link_libraries(node_editor_child_source_loader_tests PRIVATE node_editor_host nodetool_documents_fake Qt6::Test)
+ add_test(NAME node_editor_child_source_loader COMMAND node_editor_child_source_loader_tests)
  qt_add_executable(node_editor_library_browser_rows_tests tests/host/LibraryBrowserRowsTest.cpp)
  target_link_libraries(node_editor_library_browser_rows_tests PRIVATE node_editor_interfaces nodetool_rows_fake Qt6::Test)
  add_test(NAME node_editor_library_browser_rows COMMAND node_editor_library_browser_rows_tests)
@@ -288,7 +291,7 @@ add_library(node_editor_core STATIC
  src/media/Model3DView.cpp src/media/Model3DView.h
  src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
  src/ui/EditorChat.cpp src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
- src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
+ src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h src/ui/EditorChildSources.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
  src/ui/CanvasCapture.cpp src/ui/CanvasCapture.h
  src/ui/CanvasOverlay.h src/ui/CanvasSurface.h
  src/ui/QuickCanvas.cpp src/ui/QuickCanvas.h)
