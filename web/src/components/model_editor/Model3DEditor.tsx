@@ -258,6 +258,31 @@ const styles = (theme: Theme) =>
       flex: 1,
       minHeight: 0
     },
+    // Phones have no room for three columns: the viewport goes on top and the
+    // Scene and Inspector panels follow it in one scrolling column.
+    [theme.breakpoints.down("sm")]: {
+      ".editor-body": {
+        flexDirection: "column",
+        overflowY: "auto"
+      },
+      ".editor-body > .canvas-wrap": {
+        order: -1,
+        flex: "0 0 auto",
+        height: "55vh"
+      },
+      ".editor-body > .side-panel.left, .editor-body > .side-panel.right": {
+        width: "100%",
+        height: "auto",
+        borderLeft: "none",
+        borderRight: "none",
+        borderTop: `1px solid ${theme.vars.palette.divider}`
+      },
+      // The camera bar is wider than a phone; it scrolls instead of clipping.
+      ".viewport-hud": {
+        right: getSpacingPx(SPACING.md),
+        overflowX: "auto"
+      }
+    },
     ".side-panel": {
       flexShrink: 0,
       minHeight: 0,
