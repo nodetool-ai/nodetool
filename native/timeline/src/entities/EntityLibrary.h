@@ -1,4 +1,5 @@
 #pragma once
+#include "EntitySource.h"
 #include "server/TimelineHost.h"
 #include <QJsonObject>
 #include <QHash>
@@ -11,68 +12,45 @@
 #include <memory>
 #include <stop_token>
 
+// The timeline's EntitySource over its TimelineHost: asset rows, the session RPC and the media store.
 // UI thread only. Worker threads run Row/MediaStore queries and post results back via queued calls.
-class EntityLibrary : public QObject {
+class EntityLibrary : public EntitySource {
     Q_OBJECT
     QML_ELEMENT
     Q_PROPERTY(QString projectId READ projectId WRITE setProjectId NOTIFY changed)
-    Q_PROPERTY(bool configured READ configured NOTIFY changed)
-    Q_PROPERTY(QVariantList entities READ entities NOTIFY entitiesChanged)
-    Q_PROPERTY(QVariantMap imageUrls READ imageUrls NOTIFY imageUrlsChanged)
-    Q_PROPERTY(QVariantList images READ images NOTIFY imagesChanged)
-    Q_PROPERTY(bool loading READ loading NOTIFY changed)
-    Q_PROPERTY(bool imagesLoading READ imagesLoading NOTIFY changed)
-    Q_PROPERTY(bool uploading READ uploading NOTIFY changed)
-    Q_PROPERTY(QString uploadError READ uploadError NOTIFY changed)
-    Q_PROPERTY(bool saving READ saving NOTIFY changed)
-    Q_PROPERTY(QString error READ error NOTIFY changed)
-    Q_PROPERTY(QString imagesError READ imagesError NOTIFY changed)
-    Q_PROPERTY(QString saveError READ saveError NOTIFY changed)
-    Q_PROPERTY(QString actionError READ actionError NOTIFY changed)
-    Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
-    Q_PROPERTY(QString removedName READ removedName NOTIFY changed)
 public:
     explicit EntityLibrary(QObject* parent = nullptr);
     ~EntityLibrary() override;
     void setHostForTest(std::shared_ptr<nt::server::TimelineHost> host);
     QString projectId() const { return m_projectId; }
     void setProjectId(const QString& id);
-    bool configured() const;
-    QVariantList entities() const { return m_entities; }
-    QVariantMap imageUrls() const { return m_imageUrls; }
-    QVariantList images() const { return m_images; }
-    bool loading() const { return m_loading; }
-    bool imagesLoading() const { return m_imagesLoading; }
-    bool uploading() const { return m_uploading; }
-    QString uploadError() const { return m_uploadError; }
-    Q_INVOKABLE void uploadImages(const QList<QUrl>& files);
-    // Fetches the thumbnails of images outside the listed scope, such as new pictures, into imageUrls.
-    Q_INVOKABLE void resolveImages(const QStringList& ids);
-    bool saving() const { return m_saving; }
-    QString error() const { return m_error; }
-    QString imagesError() const { return m_imagesError; }
-    QString saveError() const { return m_saveError; }
-    QString actionError() const { return m_actionError; }
-    bool canUndo() const { return !m_removed.isEmpty(); }
-    QString removedName() const;
-    Q_INVOKABLE void clearActionError();
-    Q_INVOKABLE void ensureLoaded();
-    Q_INVOKABLE void resetForDocument(bool reloadNow = false);
+    bool configured() const override;
+    QVariantList entities() const override { return m_entities; }
+    QVariantMap imageUrls() const override { return m_imageUrls; }
+    QVariantList images() const override { return m_images; }
+    bool loading() const override { return m_loading; }
+    bool imagesLoading() const override { return m_imagesLoading; }
+    bool uploading() const override { return m_uploading; }
+    QString uploadError() const override { return m_uploadError; }
+    void uploadImages(const QList<QUrl>& files) override;
+    void resolveImages(const QStringList& ids) override;
+    bool saving() const override { return m_saving; }
+    QString error() const override { return m_error; }
+    QString imagesError() const override { return m_imagesError; }
+    QString saveError() const override { return m_saveError; }
+    QString actionError() const override { return m_actionError; }
+    bool canUndo() const override { return !m_removed.isEmpty(); }
+    QString removedName() const override;
+    void clearActionError() override;
+    void ensureLoaded() override;
+    void resetForDocument(bool reloadNow = false) override;
     Q_INVOKABLE void configure(const QUrl& server, const QString& token = {});
-    Q_INVOKABLE void reload();
-    Q_INVOKABLE void loadImages();
-    Q_INVOKABLE void save(const QVariantMap& draft);
-    Q_INVOKABLE void remove(const QString& id);
-    Q_INVOKABLE void undoRemove();
-    Q_INVOKABLE void dismissRemoved();
-signals:
-    void changed();
-    void entitiesChanged();
-    void imagesChanged();
-    void imageUrlsChanged();
-    void imagesUploaded(const QStringList& ids);
-    void saved(const QVariantMap& entity);
-    void removed(const QString& id);
+    void reload() override;
+    void loadImages() override;
+    void save(const QVariantMap& draft) override;
+    void remove(const QString& id) override;
+    void undoRemove() override;
+    void dismissRemoved() override;
 private:
     std::shared_ptr<nt::server::TimelineHost> resolveHost();
     void cancelWork();

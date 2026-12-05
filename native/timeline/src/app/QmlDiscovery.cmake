@@ -132,16 +132,7 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/color/ScopeGrid.qml
         qml/color/ScopeTile.qml
         qml/color/ScopesPanel.qml
-        qml/dock/DockCanvas.qml
-        qml/dock/DockGroup.qml
-        qml/dock/DockLayout.js
-        qml/dock/DockLayoutMenu.qml
-        qml/dock/DockPanelHeader.qml
-        qml/dock/DockRegionView.qml
-        qml/dock/DockResizeHandle.qml
-        qml/dock/DockTabStrip.qml
-        qml/dock/StablePanelHost.qml
-        qml/dock/TimelineTracksPanel.qml
+        qml/TimelineTracksPanel.qml
         qml/effectcontrols/EffectControlsDiamond.qml
         qml/effectcontrols/EffectControlsGraph.qml
         qml/effectcontrols/EffectControlsGroup.qml
@@ -155,7 +146,6 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/effects/EffectsPanel.qml
         qml/effects/EffectsPanelRow.qml
         qml/entities/EntityAssistPopover.qml
-        qml/entities/EntityEditorDialog.qml
         qml/entities/EntityPanel.qml
         qml/entities/EntityReferenceDialog.qml
         qml/export/ExportFramePanel.qml

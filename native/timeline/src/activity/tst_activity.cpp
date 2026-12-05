@@ -1,8 +1,10 @@
 #include "model/DocumentEdit.h"
 #include "ActivityController.h"
+#include "ActivityRows.h"
 #include "local/LocalActivity.h"
 #include <QQmlEngine>
 #include <QQmlComponent>
+#include <QQmlListReference>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QJsonArray>
@@ -13,6 +15,7 @@
 #include <QJsonDocument>
 #include <QSet>
 #include <atomic>
+#include <tuple>
 
 class ActivityTest : public QObject {
     Q_OBJECT
@@ -53,8 +56,16 @@ private slots:
             QVERIFY(controller);
             QCOMPARE(controller->timeline(), model.get());
             QVERIFY(!controller->connected());
+            auto* local = qobject_cast<LocalActivity*>(panel->property("localController").value<QObject*>());
+            QVERIFY(local);
+            QCOMPARE(local->timeline(), model.get());
+            const QQmlListReference sources(panel, "sources");
+            QCOMPARE(sources.count(), 2);
+            QCOMPARE(sources.at(0), local);
+            QCOMPARE(sources.at(1), controller);
         }
-        if (!retained) { model.release(); }
+        // QML deleted the model: drop the dangling pointer instead of deleting it twice.
+        if (!retained) { std::ignore = model.release(); }
         QVERIFY(retained);
         QCOMPARE(ownership, QJSEngine::CppOwnership);
     }
@@ -116,16 +127,16 @@ private slots:
         QVERIFY(!controller.polling());
     }
     void costsAndStates() {
-        auto job = ActivityController::jobRow({{"id", "0123456789abcdef0123456789abcdef"}, {"status", "running"}, {"cost", 0}});
+        auto job = nodetool::activity::jobRow(QJsonObject{{"id", "0123456789abcdef0123456789abcdef"}, {"status", "running"}, {"cost", 0}});
         QCOMPARE(job.value("cost").toString(), "0 (currency not reported)");
         QCOMPARE(job.value("progress").toDouble(), -1.0);
         QVERIFY(job.value("cancellable").toBool());
         QCOMPARE(job.value("id").toString().size(), 32);
-        auto generation = ActivityController::generationRow({{"generation_id", "full-id"}, {"status", "running"}, {"cost", 2.4}, {"currency", "EUR"}, {"quantity", 3}, {"billing_unit", "seconds"}, {"price_source", "provider_reported"}, {"cancellation_requested", true}});
+        auto generation = nodetool::activity::generationRow(QJsonObject{{"generation_id", "full-id"}, {"status", "running"}, {"cost", 2.4}, {"currency", "EUR"}, {"quantity", 3}, {"billing_unit", "seconds"}, {"price_source", "provider_reported"}, {"cancellation_requested", true}});
         QCOMPARE(generation.value("cost").toString(), "2.4 EUR (provider_reported) · 3 seconds");
         QVERIFY(!generation.value("cancellable").toBool());
-        QCOMPARE(ActivityController::generationRow({{"cost", 1}}).value("cost").toString(), "Not reported");
-        QCOMPARE(ActivityController::jobRow({{"cost", -1}}).value("cost").toString(), "Not reported");
+        QCOMPARE(nodetool::activity::generationRow(QJsonObject{{"cost", 1}}).value("cost").toString(), "Not reported");
+        QCOMPARE(nodetool::activity::jobRow(QJsonObject{{"cost", -1}}).value("cost").toString(), "Not reported");
     }
     void paginationSurvivesPollingAndLargeProxyList() {
         TimelineModel model; nt::Timeline document; document.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "project-a"}})); model.setTimeline(document);

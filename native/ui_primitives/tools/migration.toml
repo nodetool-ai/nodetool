@@ -929,7 +929,7 @@ controls = []
 signals = []
 test_host = "tst_tracksui"
 test_scope = "build/import"
-qml_callers = ["native/timeline/qml/DocumentBar.qml", "native/timeline/qml/Inspector/AudioSection.qml", "native/timeline/qml/Inspector/KeyframeClipDiamonds.qml", "native/timeline/qml/Inspector/ReframeCrop.qml", "native/timeline/qml/Inspector/ReframeSection.qml", "native/timeline/qml/Inspector/SpeedTimeRemap.qml", "native/timeline/qml/TimelineDocumentActions.qml", "native/timeline/qml/Tracks/Clip.qml", "native/timeline/qml/Tracks/ClipBody.qml", "native/timeline/qml/Tracks/Playhead.qml", "native/timeline/qml/Tracks/ShortcutsSheet.qml", "native/timeline/qml/Tracks/TimeRuler.qml", "native/timeline/qml/Tracks/TimelineScrollbar.qml", "native/timeline/qml/Tracks/TracksRegion.qml", "native/timeline/qml/Tracks/automation/AutomationAddLaneHeader.qml", "native/timeline/qml/assets/AssetDropOverlay.qml", "native/timeline/qml/assets/AssetExplorer.qml", "native/timeline/qml/dock/DockCanvas.qml", "native/timeline/qml/dock/DockLayoutMenu.qml", "native/timeline/qml/preview/PreviewArea.qml", "native/timeline/qml/storyworkspace/StoryWorkspaceEditor.qml"]
+qml_callers = ["native/timeline/qml/DocumentBar.qml", "native/timeline/qml/Inspector/AudioSection.qml", "native/timeline/qml/Inspector/KeyframeClipDiamonds.qml", "native/timeline/qml/Inspector/ReframeCrop.qml", "native/timeline/qml/Inspector/ReframeSection.qml", "native/timeline/qml/Inspector/SpeedTimeRemap.qml", "native/timeline/qml/TimelineDocumentActions.qml", "native/timeline/qml/Tracks/Clip.qml", "native/timeline/qml/Tracks/ClipBody.qml", "native/timeline/qml/Tracks/Playhead.qml", "native/timeline/qml/Tracks/ShortcutsSheet.qml", "native/timeline/qml/Tracks/TimeRuler.qml", "native/timeline/qml/Tracks/TimelineScrollbar.qml", "native/timeline/qml/Tracks/TracksRegion.qml", "native/timeline/qml/Tracks/automation/AutomationAddLaneHeader.qml", "native/timeline/qml/assets/AssetDropOverlay.qml", "native/timeline/qml/assets/AssetExplorer.qml", "native/timeline/qml/preview/PreviewArea.qml", "native/timeline/qml/storyworkspace/StoryWorkspaceEditor.qml"]
 replacement = "Timeline-specific geometry and stacking scaled by Ui.Theme.uiScale"
 
 [[file]]
@@ -1129,7 +1129,7 @@ controls = ["Ui.ToolbarIconButton"]
 signals = []
 test_host = "tst_tracksui"
 test_scope = "build/import"
-qml_callers = ["native/timeline/qml/DocumentBar.qml", "native/timeline/qml/ProjectSettingsDialog.qml", "native/timeline/qml/SaveBanners.qml", "native/timeline/qml/TimelineDocumentActions.qml", "native/timeline/qml/TimelineEditor.qml", "native/timeline/qml/Tracks/ShortcutsSheet.qml", "native/timeline/qml/Tracks/ToolToggle.qml", "native/timeline/qml/Tracks/TracksRegion.qml", "native/timeline/qml/dock/DockLayoutMenu.qml", "native/timeline/qml/dock/DockTabStrip.qml", "native/timeline/src/edit/tracks/TestHeaderAction.qml", "native/timeline/src/ui/Tempo/TempoToolbar.qml"]
+qml_callers = ["native/timeline/qml/DocumentBar.qml", "native/timeline/qml/ProjectSettingsDialog.qml", "native/timeline/qml/SaveBanners.qml", "native/timeline/qml/TimelineDocumentActions.qml", "native/timeline/qml/TimelineEditor.qml", "native/timeline/qml/Tracks/ShortcutsSheet.qml", "native/timeline/qml/Tracks/ToolToggle.qml", "native/timeline/qml/Tracks/TracksRegion.qml", "native/timeline/src/edit/tracks/TestHeaderAction.qml", "native/timeline/src/ui/Tempo/TempoToolbar.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.ToolbarIconButton"
 
 [[file]]
@@ -1209,7 +1209,7 @@ controls = ["Rectangle", "ToolToggle", "TimelineAddButton", "TimelineOptionsButt
 signals = ["shortcutsRequested"]
 test_host = "tst_tracksui"
 test_scope = "interaction"
-qml_callers = ["native/timeline/qml/dock/TimelineTracksPanel.qml"]
+qml_callers = ["native/timeline/qml/TimelineTracksPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.TextField"
 
 [[file]]
@@ -1275,12 +1275,32 @@ replacement = "Domain state and edit behavior; presentation lives in shared Ui c
 [[file]]
 path = "native/timeline/qml/activity/ActivityPanel.qml"
 category = "chrome"
-controls = ["Ui.Surface", "Ui.Text", "Ui.EditorButton", "Ui.TextField", "Ui.Select", "ListView", "Ui.ScrollBar", "Ui.TextArea", "Ui.Progress"]
+controls = ["Activity.ActivityPanel", "ActivityController", "LocalActivity"]
 signals = []
-test_host = "tst_activitypanel"
+test_host = "tst_activity"
 test_scope = "build/import"
 qml_callers = []
-replacement = "NodeTool.UiPrimitives: Ui.Surface, Ui.Text, Ui.EditorButton, Ui.TextField, Ui.Select, Ui.ScrollBar, Ui.TextArea, Ui.Progress"
+replacement = "NodeTool.Activity: ActivityPanel"
+
+[[file]]
+path = "native/activity/qml/ActivityPanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "ActivityModel", "Ui.Text", "Ui.ToolbarIconButton", "Ui.TextField", "Ui.Select", "Ui.Banner", "ListView", "Ui.ScrollBar", "ActivityRow", "Ui.BusyIndicator", "Ui.Icon", "Ui.EditorButton"]
+signals = []
+test_host = "tst_activity_panel"
+test_scope = "interaction"
+qml_callers = ["native/timeline/qml/activity/ActivityPanel.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Surface, Ui.Text, Ui.ToolbarIconButton, Ui.TextField, Ui.Select, Ui.Banner, Ui.ScrollBar, Ui.BusyIndicator, Ui.Icon, Ui.EditorButton"
+
+[[file]]
+path = "native/activity/qml/ActivityRow.qml"
+category = "chrome"
+controls = ["Rectangle", "Ui.BusyIndicator", "Ui.Icon", "Ui.StatusDot", "Ui.Text", "Ui.Progress", "Ui.TextArea", "Ui.EditorButton"]
+signals = ["cancelRequested"]
+test_host = "tst_activity_panel"
+test_scope = "interaction"
+qml_callers = ["native/activity/qml/ActivityPanel.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.BusyIndicator, Ui.Icon, Ui.StatusDot, Ui.Text, Ui.Progress, Ui.TextArea, Ui.EditorButton"
 
 [[file]]
 path = "native/timeline/qml/ai/AiPanel.qml"
@@ -1543,87 +1563,7 @@ qml_callers = ["native/timeline/qml/audio/AudioPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.Status, Ui.Select, Ui.EditorButton"
 
 [[file]]
-path = "native/timeline/qml/dock/DockCanvas.qml"
-category = "chrome"
-controls = ["DockRegionView", "Rectangle"]
-signals = []
-test_host = "tst_dockui"
-test_scope = "build/import"
-qml_callers = ["native/timeline/qml/TimelineEditor.qml"]
-replacement = "Feature composition through migrated native Ui wrappers"
-
-[[file]]
-path = "native/timeline/qml/dock/DockGroup.qml"
-category = "chrome"
-controls = ["Rectangle", "DockPanelHeader", "Ui.ContextMenu", "Ui.MenuItem", "Controls.MenuSeparator", "Ui.Separator"]
-signals = []
-test_host = "tst_dockui"
-test_scope = "interaction"
-qml_callers = ["native/timeline/qml/dock/DockRegionView.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.ContextMenu, Ui.MenuItem, Ui.Separator"
-
-[[file]]
-path = "native/timeline/qml/dock/DockLayoutMenu.qml"
-category = "chrome"
-controls = ["ToolButton", "Ui.ContextMenu", "Ui.MenuItem", "Controls.MenuSeparator", "Ui.Separator"]
-signals = []
-test_host = "tst_dockui"
-test_scope = "build/import"
-qml_callers = ["native/timeline/qml/TimelineEditor.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.ContextMenu, Ui.MenuItem, Ui.Separator"
-
-[[file]]
-path = "native/timeline/qml/dock/DockPanelHeader.qml"
-category = "chrome"
-controls = ["Ui.Text", "Ui.Separator"]
-signals = []
-test_host = "tst_dockui"
-test_scope = "build/import"
-qml_callers = ["native/timeline/qml/dock/DockGroup.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.Separator"
-
-[[file]]
-path = "native/timeline/qml/dock/DockRegionView.qml"
-category = "chrome"
-controls = []
-signals = []
-test_host = "tst_dockui"
-test_scope = "build/import"
-qml_callers = ["native/timeline/qml/dock/DockCanvas.qml"]
-replacement = "Dock region layout composition; hosted controls use Ui primitives"
-
-[[file]]
-path = "native/timeline/qml/dock/DockResizeHandle.qml"
-category = "chrome"
-controls = ["Rectangle", "MouseArea"]
-signals = ["resizeStarted", "resizeRequested", "resizeFinished"]
-test_host = "tst_dockui"
-test_scope = "interaction: live region/group resize, release persistence, Escape rollback"
-qml_callers = ["native/timeline/qml/dock/DockCanvas.qml", "native/timeline/qml/dock/DockRegionView.qml"]
-replacement = "Dock resize gesture geometry with Ui.Theme and Ui.Metrics tokens"
-
-[[file]]
-path = "native/timeline/qml/dock/DockTabStrip.qml"
-category = "chrome"
-controls = ["Rectangle", "Flickable", "Ui.Text", "MouseArea", "Ui.ToolbarIconButton", "ToolButton"]
-signals = []
-test_host = "tst_dockui"
-test_scope = "interaction"
-qml_callers = ["native/timeline/qml/dock/DockGroup.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.ToolbarIconButton"
-
-[[file]]
-path = "native/timeline/qml/dock/StablePanelHost.qml"
-category = "chrome"
-controls = []
-signals = []
-test_host = "tst_dockui"
-test_scope = "build/import"
-qml_callers = ["native/timeline/qml/TimelineEditor.qml", "native/timeline/src/app/PanelSlot.qml"]
-replacement = "Retained dock item and layout composition; hosted controls use Ui primitives"
-
-[[file]]
-path = "native/timeline/qml/dock/TimelineTracksPanel.qml"
+path = "native/timeline/qml/TimelineTracksPanel.qml"
 category = "chrome"
 controls = []
 signals = ["shortcutsRequested"]
@@ -1637,19 +1577,19 @@ path = "native/entities/qml/EntityCard.qml"
 category = "chrome"
 controls = ["Rectangle", "HoverHandler", "Image", "Column", "Ui.Icon", "Ui.Text", "Ui.ToolbarIconButton", "MouseArea", "NumberAnimation", "Ui.ContextMenu", "Ui.MenuItem"]
 signals = ["editRequested", "removeRequested"]
-test_host = "tst_entitypanel"
+test_host = "tst_entity_panel"
 test_scope = "interaction"
-qml_callers = ["native/timeline/qml/entities/EntityPanel.qml"]
+qml_callers = ["native/entities/qml/EntityPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Icon, Ui.Text, Ui.ToolbarIconButton, Ui.ContextMenu, Ui.MenuItem"
 
 [[file]]
-path = "native/timeline/qml/entities/EntityEditorDialog.qml"
+path = "native/entities/qml/EntityEditorDialog.qml"
 category = "chrome"
 controls = ["Ui.Dialog", "Ui.Banner", "Flickable", "Ui.ScrollBar", "GridLayout", "Ui.Text", "Ui.EditorButton", "Ui.ToolbarIconButton", "Ui.TextField", "Ui.TextArea", "Rectangle", "Image"]
-signals = ["changeImageRequested"]
-test_host = "tst_entitypanel"
+signals = ["changeImageRequested", "newPictureRequested"]
+test_host = "tst_entity_panel"
 test_scope = "interaction"
-qml_callers = ["native/timeline/qml/entities/EntityPanel.qml"]
+qml_callers = ["native/entities/qml/EntityPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Dialog, Ui.Banner, Ui.ScrollBar, Ui.Text, Ui.EditorButton, Ui.TextField, Ui.TextArea"
 
 [[file]]
@@ -1657,20 +1597,30 @@ path = "native/entities/qml/EntityImagePickerDialog.qml"
 category = "chrome"
 controls = ["Ui.Dialog", "Ui.BusyIndicator", "Ui.Banner", "Ui.EmptyState", "GridView", "Ui.ScrollBar", "Rectangle", "HoverHandler", "MouseArea", "Image", "Ui.Text", "Ui.EditorButton", "FileDialog"]
 signals = ["picked"]
-test_host = "tst_entitypanel"
+test_host = "tst_entity_panel"
 test_scope = "interaction"
-qml_callers = ["native/timeline/qml/entities/EntityPanel.qml"]
+qml_callers = ["native/entities/qml/EntityPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Dialog, Ui.BusyIndicator, Ui.Banner, Ui.EmptyState, Ui.ScrollBar, Ui.Text, Ui.EditorButton"
 
 [[file]]
 path = "native/timeline/qml/entities/EntityPanel.qml"
 category = "chrome"
-controls = ["Ui.Surface", "LibraryButton", "Ui.Text", "Ui.BusyIndicator", "Ui.Banner", "Ui.ToolbarIconButton", "Ui.EmptyState", "GridView", "Ui.ScrollBar", "EntityCard", "EntityEditorDialog", "EntityImagePickerDialog"]
+controls = ["Entities.EntityPanel", "EntityLibrary", "EntityAssist", "EntityReferenceDialog", "EntityAssistPopover"]
 signals = []
 test_host = "tst_entitypanel"
 test_scope = "interaction"
 qml_callers = []
-replacement = "NodeTool.UiPrimitives: Ui.Surface, Ui.Text, Ui.BusyIndicator, Ui.Banner, Ui.ToolbarIconButton, Ui.EmptyState, Ui.ScrollBar"
+replacement = "NodeTool.Entities: EntityPanel"
+
+[[file]]
+path = "native/entities/qml/EntityPanel.qml"
+category = "chrome"
+controls = ["Ui.Surface", "Ui.EditorButton", "Ui.TextField", "Ui.Text", "Ui.MenuButton", "Ui.ContextMenu", "Ui.MenuItem", "Ui.BusyIndicator", "Ui.Banner", "Ui.ToolbarIconButton", "Ui.EmptyState", "GridView", "Ui.ScrollBar", "EntityCard", "EntityEditorDialog", "EntityImagePickerDialog"]
+signals = ["entitiesEdited"]
+test_host = "tst_entity_panel"
+test_scope = "interaction"
+qml_callers = ["native/timeline/qml/entities/EntityPanel.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Surface, Ui.EditorButton, Ui.TextField, Ui.Text, Ui.MenuButton, Ui.ContextMenu, Ui.MenuItem, Ui.BusyIndicator, Ui.Banner, Ui.ToolbarIconButton, Ui.EmptyState, Ui.ScrollBar"
 
 [[file]]
 path = "native/timeline/qml/entities/EntityAssistPopover.qml"
@@ -1679,7 +1629,7 @@ controls = ["Ui.Popover", "ModelCatalogController", "ColumnLayout", "Ui.Icon", "
 signals = ["applied"]
 test_host = "tst_entitypanel"
 test_scope = "interaction"
-qml_callers = ["native/timeline/qml/entities/EntityEditorDialog.qml"]
+qml_callers = ["native/timeline/qml/entities/EntityPanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Popover, Ui.Icon, Ui.Text, Ui.ToolbarIconButton, Ui.ScrollBar, Ui.TextArea, Ui.EditorButton, Ui.BusyIndicator, Ui.TextField, Ui.Banner"
 
 [[file]]
@@ -2125,11 +2075,21 @@ replacement = "TimelineVisuals/TimelineMetrics for editor geometry; Ui controls 
 [[file]]
 path = "native/timeline/qml/providersettings/ProviderSettingsDialog.qml"
 category = "chrome"
-controls = ["Ui.Dialog", "Shortcut", "Ui.BusyIndicator", "Ui.Text", "Ui.EditorButton", "Ui.Select", "ScrollView", "Ui.TextField"]
+controls = ["Providers.ProviderSettingsDialog", "TimelineProviderSource"]
 signals = []
-test_host = "tst_providerdialog"
-test_scope = "interaction"
+test_host = "tst_appshell"
+test_scope = "build/import"
 qml_callers = ["native/timeline/qml/Preferences/AppShell.qml"]
+replacement = "NodeTool.ProviderSettings: ProviderSettingsDialog"
+
+[[file]]
+path = "native/provider-settings/qml/ProviderSettingsDialog.qml"
+category = "chrome"
+controls = ["Ui.Dialog", "ProviderSettings", "Shortcut", "Ui.BusyIndicator", "Ui.Text", "Ui.EditorButton", "Ui.Select", "ScrollView", "Ui.TextField"]
+signals = []
+test_host = "tst_provider_settings_dialog"
+test_scope = "interaction"
+qml_callers = ["native/timeline/qml/providersettings/ProviderSettingsDialog.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Dialog, Ui.BusyIndicator, Ui.Text, Ui.EditorButton, Ui.Select, Ui.TextField"
 
 [[file]]
@@ -4673,7 +4633,7 @@ controls = ["QtObject", "Timer"]
 signals = []
 test_host = "media-tests"
 test_scope = "build/import"
-qml_callers = ["native/media/qml/AssetGrid.qml", "native/timeline/qml/entities/EntityPanel.qml", "native/entities/qml/EntityImagePickerDialog.qml"]
+qml_callers = ["native/media/qml/AssetGrid.qml", "native/entities/qml/EntityPanel.qml", "native/entities/qml/EntityImagePickerDialog.qml"]
 replacement = "Column-change window for grid glides using Ui.Metrics and Ui.Theme.reducedMotion"
 
 [[file]]
@@ -4683,7 +4643,7 @@ controls = ["Item", "Translate", "Connections", "NumberAnimation"]
 signals = []
 test_host = "media-tests"
 test_scope = "build/import"
-qml_callers = ["native/media/qml/AssetGrid.qml", "native/timeline/qml/entities/EntityPanel.qml", "native/entities/qml/EntityImagePickerDialog.qml"]
+qml_callers = ["native/media/qml/AssetGrid.qml", "native/entities/qml/EntityPanel.qml", "native/entities/qml/EntityImagePickerDialog.qml"]
 replacement = "Tile offset animation for grid reflows using Ui.Metrics"
 
 [[file]]
@@ -4703,7 +4663,7 @@ controls = ["QtObject"]
 signals = []
 test_host = "entities-tests"
 test_scope = "build/import"
-qml_callers = ["native/entities/qml/EntityCard.qml", "native/timeline/qml/entities/EntityEditorDialog.qml"]
+qml_callers = ["native/entities/qml/EntityCard.qml", "native/entities/qml/EntityEditorDialog.qml", "native/entities/qml/EntityPanel.qml"]
 replacement = "Entity kind labels and icons"
 
 [[exception]]

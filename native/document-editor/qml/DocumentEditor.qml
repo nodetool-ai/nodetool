@@ -429,6 +429,9 @@ Rectangle {
                     accessibleName: qsTr("Markdown source editor")
                     onValuePreviewed: v => root.controller.setSourceMarkdown(v)
                     onValueCommitted: v => root.controller.setSourceMarkdown(v)
+                    externalHistory: true
+                    onUndoRequested: if (root.controller.canUndo) root.controller.undo()
+                    onRedoRequested: if (root.controller.canRedo) root.controller.redo()
                 }
             }
 

@@ -1,12 +1,14 @@
 import QtQuick
 import QtTest
 import NodeTool.Timeline
+import NodeTool.Dock
 
 Item {
     id: host
     width: 900
     height: 600
-    DockLayoutStore { id: store }
+    TimelineDockStore { id: store }
+    Component { id: canvasComponent; DockCanvas {} }
     TestCase {
         name: "DockTabTitles"
         when: windowShown
@@ -24,13 +26,9 @@ Item {
             const title = "A long descriptive panel title ".repeat(8)
             const registry = [{id: "program", title: title}, {id: "tracks", title: "Tracks"}]
             store.registerPanels(registry)
-            const component = Qt.createComponent("../../../../qml/dock/DockCanvas.qml")
-            compare(component.status, Component.Ready, component.errorString())
-            const dock = createTemporaryObject(component, host, {
-                store: store, registry: registry, availableIds: ["program", "tracks"],
-                width: host.width, height: host.height
-            })
-            verify(dock, component.errorString())
+            store.setAvailableIds(["program", "tracks"])
+            const dock = createTemporaryObject(canvasComponent, host, {store: store, width: host.width, height: host.height})
+            verify(dock)
             const tab = findChild(dock, "dockTab_program")
             verify(tab)
             verify(waitForRendering(tab))
@@ -48,7 +46,7 @@ Item {
             for (let i = 0; i < 20 && !tab.activeFocus; ++i) keyClick(Qt.Key_Tab)
             verify(tab.activeFocus)
             tryVerify(() => tip.visible, 1500)
-            dock.registry = [{id: "program", title: "Short"}, {id: "tracks", title: "Tracks"}]
+            store.registerPanels([{id: "program", title: "Short"}, {id: "tracks", title: "Tracks"}])
             tryVerify(() => !tip.visible)
             dock.destroy()
             wait(0)

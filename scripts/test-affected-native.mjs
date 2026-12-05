@@ -188,10 +188,11 @@ export const PROJECTS = {
   // as a file under native/timeline/ does.
   timeline: {
     // timeline-player builds media-store, documents and legacy-server-client,
-    // native/timeline builds documents, rows and protocol,
+    // native/timeline builds documents, rows, protocol, activity, provider-settings and entities,
     // native/chat builds providers, secrets, settings, datastore, documents and qt-bridge,
-    // and media-store/documents/settings bring in server-session and net.
-    dependsOn: ["kernels", "media-store", "documents", "rows", "protocol", "datastore", "server-session", "net", "providers", "secrets", "settings", "qt-bridge"],
+    // media-store/documents/settings bring in server-session and net,
+    // and TimelineHost wraps app-host.
+    dependsOn: ["app-host", "kernels", "media-store", "documents", "rows", "protocol", "datastore", "server-session", "net", "providers", "secrets", "settings", "qt-bridge", "activity", "provider-settings", "entities"],
     sharedDirs: [
       "native/timeline-player",
       "native/legacy-server-client",
@@ -236,6 +237,25 @@ export const PROJECTS = {
     dependsOn: ["documents", "rows", "media-store", "datastore", "server-session", "net", "qt-bridge", "chat"],
     sharedDirs: ["native/ui_primitives", "native/code-editor"]
   },
+  // The Activity panel builds nodetool_rows and ui_primitives through
+  // add_subdirectory, and its tests load the primitives' QML
+  // (native/activity/CMakeLists.txt).
+  activity: {
+    dependsOn: ["rows"],
+    sharedDirs: ["native/ui_primitives"]
+  },
+  // The provider settings dialog builds settings, secrets and ui_primitives
+  // through add_subdirectory, and its tests load the primitives' QML
+  // (native/provider-settings/CMakeLists.txt).
+  "provider-settings": {
+    dependsOn: ["settings", "secrets"],
+    sharedDirs: ["native/ui_primitives"]
+  },
+  // The entity panel builds ui_primitives and media through add_subdirectory,
+  // and its tests load their QML (native/entities/CMakeLists.txt).
+  entities: {
+    sharedDirs: ["native/ui_primitives", "native/media"]
+  },
   // Account builds native/net for NetHttpTransport (native/account/CMakeLists.txt).
   account: { dependsOn: ["net"] },
   // Flat domain modules under native/: each is an independent CMake project.
@@ -246,6 +266,12 @@ export const PROJECTS = {
   },
   net: { dependsOn: ["core"] },
   "qt-bridge": { dependsOn: ["core"] },
+  // The shared host composition builds the local and server backends of
+  // documents and rows, media-store, settings and secrets (native/app-host/CMakeLists.txt).
+  "app-host": {
+    dependsOn: ["core", "datastore", "documents", "rows", "media-store", "settings", "secrets", "account",
+      "server-session", "net", "protocol", "graph-runner"]
+  },
   datastore: {
     dependsOn: ["core", "graph-runner"],
     guestInputs: DOCUMENTS_GUEST_INPUTS,

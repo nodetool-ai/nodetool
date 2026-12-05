@@ -16,6 +16,10 @@ Item {
     // Session-only side collapse state: a layout epoch reset or reveal restores it.
     property bool leftCollapsed: false
     property bool rightCollapsed: false
+    // Session-only: panels the host leaves out of the current layout without changing it.
+    property list<string> suppressedIds: []
+    // Popup type for the dock's menus. -1 keeps the Ui.ContextMenu default.
+    property int menuPopupType: -1
     readonly property bool hasLeftLayout: root.layoutRevision >= 0 && root.store.regionHasVisiblePanels("left")
     readonly property bool hasRightLayout: root.layoutRevision >= 0 && root.store.regionHasVisiblePanels("right")
     readonly property bool hasBottomLayout: root.layoutRevision >= 0 && root.store.regionHasVisiblePanels("bottom")
@@ -107,7 +111,16 @@ Item {
     function groupIdAt(item: Item): string {
         return slotReg.groupIdAtItem(root, item)
     }
+    function activePanelOfGroup(groupId: string): string {
+        return store.activePanelOfGroup(groupId)
+    }
+    function groupIdOfPanel(panelId: string): string {
+        return store.groupIdOfPanel(panelId)
+    }
     function revealPanel(panelId: string): bool {
+        if (!store.canShowPanel(panelId)) {
+            return false
+        }
         store.revealPanel(panelId)
         if (!store.isPanelShown(panelId)) {
             return false
@@ -166,6 +179,11 @@ Item {
         }
     }
 
+    Binding {
+        target: root.store
+        property: "suppressedIds"
+        value: root.suppressedIds
+    }
     DockSlotRegistry {
         id: slotReg
     }

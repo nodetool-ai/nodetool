@@ -90,11 +90,20 @@ endif()
 if(NOT TARGET nodetool_ui_primitives)
     add_subdirectory(../ui_primitives ${CMAKE_CURRENT_BINARY_DIR}/ui_primitives)
 endif()
+if(NOT TARGET nodetool_dock)
+    add_subdirectory(../dock ${CMAKE_CURRENT_BINARY_DIR}/dock EXCLUDE_FROM_ALL)
+endif()
+# The Activity panel (NodeTool.Activity). Its timeline sources live in src/activity.
+if(NOT TARGET nodetool_activity)
+    add_subdirectory(../activity ${CMAKE_CURRENT_BINARY_DIR}/activity EXCLUDE_FROM_ALL)
+endif()
 if(NOT TARGET nodetool_timeline_scene)
     add_subdirectory(../timeline-player ${CMAKE_CURRENT_BINARY_DIR}/timeline-player)
 endif()
 get_target_property(NT_UI_IMPORT_PATH nodetool_ui_primitives BINARY_DIR)
 get_target_property(NT_PLAYER_IMPORT_PATH nodetool_timeline_player BINARY_DIR)
+get_target_property(NT_DOCK_IMPORT_PATH nodetool_dock BINARY_DIR)
+get_target_property(NT_ACTIVITY_IMPORT_PATH nodetool_activity BINARY_DIR)
 get_target_property(NT_PLAYER_DECODE_DEFINITIONS nodetool_timeline_decode INTERFACE_COMPILE_DEFINITIONS)
 # The startup registrars of the standard preview hooks: each executable that
 # renders with those hooks compiles them in (timeline-player README).
@@ -156,12 +165,10 @@ function(nt_tests callback)
     set_property(GLOBAL APPEND PROPERTY NT_test_callbacks ${callback})
 endfunction()
 set(NT_MODULES
-    qml/dock/module.cmake
     qml/menus/module.cmake
     src/account/module.cmake
     src/activity/local/module.cmake
     src/activity/module.cmake
-    src/activity/ui/module.cmake
     src/ai/catalog/module.cmake
     src/ai/module.cmake
     src/aiassist/module.cmake
@@ -185,6 +192,7 @@ set(NT_MODULES
     src/chat/module.cmake
     src/color/module.cmake
     src/colorpanel/module.cmake
+    src/dock/module.cmake
     src/edit/audioroles/module.cmake
     src/edit/clipaudio/module.cmake
     src/edit/clipboard/module.cmake
@@ -279,6 +287,18 @@ if(NOT TARGET nodetool_secrets)
     add_subdirectory(../secrets ${CMAKE_CURRENT_BINARY_DIR}/secrets EXCLUDE_FROM_ALL)
     set(BUILD_TESTING "${_nt_saved_build_testing}")
 endif()
+if(NOT TARGET nodetool_app_host)
+    set(_nt_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../app-host ${CMAKE_CURRENT_BINARY_DIR}/app-host EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_nt_saved_build_testing}")
+endif()
+# The provider settings dialog (NodeTool.ProviderSettings). Its timeline source
+# lives in src/providersettings.
+if(NOT TARGET nodetool_provider_settings)
+    add_subdirectory(../provider-settings ${CMAKE_CURRENT_BINARY_DIR}/provider-settings EXCLUDE_FROM_ALL)
+endif()
+get_target_property(NT_PROVIDER_SETTINGS_IMPORT_PATH nodetool_provider_settings BINARY_DIR)
 
 option(NT_TIMELINE_SERVER_TESTS_ONLY "Configure the headless Host migration tests" OFF)
 if(NT_TIMELINE_SERVER_TESTS_ONLY)
@@ -299,7 +319,7 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server
         nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
         nodetool_protocol_rows nodetool_protocol_timeline
-        nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token nodetool_timeline_audio
+        nodetool_app_host nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token nodetool_timeline_audio
         Qt6::Network Qt6::WebSockets)
     target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
     foreach(test IN ITEMS tst_autosave)
@@ -446,7 +466,7 @@ qt_add_qml_module(timeline_qml
     # TimelineModel. The QML files import it.
     DEPENDENCIES NodeTool.TimelinePlayer
     # Where qmlcachegen and qmllint find that module's qmldir and types.
-    IMPORT_PATH ${NT_PLAYER_IMPORT_PATH} ${NT_UI_IMPORT_PATH}
+    IMPORT_PATH ${NT_PLAYER_IMPORT_PATH} ${NT_UI_IMPORT_PATH} ${NT_DOCK_IMPORT_PATH} ${NT_ACTIVITY_IMPORT_PATH} ${NT_PROVIDER_SETTINGS_IMPORT_PATH}
     QML_FILES ${NT_qml_files}
     RESOURCES ${NT_qml_resources}
     SOURCES ${NT_qml})
@@ -454,7 +474,7 @@ list(REMOVE_DUPLICATES NT_qml_includes)
 target_include_directories(timeline_qml PUBLIC src/model src/playback src/preview src/ui src/edit ${NT_qml_includes})
 target_link_libraries(timeline_qml PRIVATE Qt6::QuickPrivate)
 target_link_libraries(timeline_qml PUBLIC nt_juce_editor nt_fablesynth_ui)
-target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio
+target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio nodetool_dock nodetool_activity nodetool_provider_settings
     nodetool_model_picker nodetool_media nodetool_files nodetool_entities nodetool_storyboard nodetool_chat nodetool_account_qt Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
 
 function(nt_add_timeline_qml target)
@@ -470,6 +490,9 @@ function(nt_add_timeline_qml target)
     list(REMOVE_ITEM host_sources ${NT_qml})
     set_property(TARGET ${target} PROPERTY SOURCES "${host_sources}")
     nodetool_use_ui_primitives(${target})
+    nodetool_use_dock(${target})
+    nodetool_use_activity(${target})
+    nodetool_use_provider_settings(${target})
     target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,timeline_qml>"
         nodetool_timeline_playerplugin nodetool_model_pickerplugin nodetool_mediaplugin nodetool_filesplugin nodetool_entitiesplugin nodetool_storyboardplugin nodetool_chatplugin)
 endfunction()
@@ -496,7 +519,7 @@ add_library(timeline_server STATIC ${NT_server})
 target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode
     nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
     nodetool_protocol_rows nodetool_protocol_timeline
-    nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
+    nodetool_app_host nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
     nodetool_timeline_player_server)
 target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
 # QML controllers include server headers, including their WebSocket types.

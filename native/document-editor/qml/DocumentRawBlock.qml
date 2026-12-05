@@ -17,6 +17,32 @@ Ui.Surface {
     property bool readOnly: false
     property bool editing: false
 
+    // Undo/Redo always act on the document history. A pending field draft is
+    // committed first, so it becomes the step that Undo reverts.
+    function routeHistoryKey(event, field): void {
+        const redo = event.matches(StandardKey.Redo)
+        if (!redo && !event.matches(StandardKey.Undo)) {
+            return
+        }
+        if (field && field.editing) {
+            field.finishEdit()
+        }
+        if (redo) {
+            root.redoDocument()
+        } else {
+            root.undoDocument()
+        }
+        event.accepted = true
+    }
+
+    function undoDocument(): void {
+        if (root.controller.canUndo) root.controller.undo()
+    }
+
+    function redoDocument(): void {
+        if (root.controller.canRedo) root.controller.redo()
+    }
+
     readonly property string kindLabel: {
         if (root.kind === "front_matter") return qsTr("Frontmatter")
         if (root.kind === "html") return qsTr("HTML")
@@ -88,6 +114,7 @@ Ui.Surface {
             role: Ui.Typography.MonoCode
             value: root.sourceText
             accessibleName: qsTr("Edit %1").arg(root.kindLabel)
+            Keys.onPressed: event => root.routeHistoryKey(event, rawEditor)
             onValueCommitted: nextText => {
                 if (!root.readOnly) {
                     root.blocks.updateBlockSource(root.blockRow, nextText)

@@ -4,15 +4,20 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
+import { build } from 'esbuild';
 
 const binary = process.argv[2];
 assert.ok(binary, 'Pass the native timeline executable');
 const temporary = mkdtempSync(path.join(tmpdir(), 'nodetool-activity-smoke-'));
 try {
-  const model = vm.createContext({});
-  vm.runInContext(readFileSync(new URL('../../qml/dock/DockLayout.js', import.meta.url), 'utf8').replace('.pragma library', ''), model);
-  const layout = model.createLayout('Review');
+  // The web Review preset, which dock-conformance.mjs proves equal to the native one.
+  const root = fileURLToPath(new URL('../../../../', import.meta.url)).replaceAll('\\', '/');
+  const bundled = await build({
+    stdin: { contents: `export * from '${root}/web/src/stores/timeline/TimelineDockLayout.ts';`, resolveDir: root },
+    bundle: true, platform: 'node', format: 'esm', write: false
+  });
+  const { timelineDockLayoutModel } = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
+  const layout = timelineDockLayoutModel.createLayout('Review');
   layout.regions.bottom[0].panels.push('activity');
   layout.regions.bottom[0].activePanelId = 'activity';
   const settings = JSON.stringify({ workspace: 'Review', workspaces: { Review: layout } });

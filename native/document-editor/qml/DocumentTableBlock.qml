@@ -17,6 +17,32 @@ Ui.Surface {
     required property int tableColumnCount
     property bool readOnly: false
 
+    // Undo/Redo always act on the document history. A pending field draft is
+    // committed first, so it becomes the step that Undo reverts.
+    function routeHistoryKey(event, field): void {
+        const redo = event.matches(StandardKey.Redo)
+        if (!redo && !event.matches(StandardKey.Undo)) {
+            return
+        }
+        if (field && field.editing) {
+            field.finishEdit()
+        }
+        if (redo) {
+            root.redoDocument()
+        } else {
+            root.undoDocument()
+        }
+        event.accepted = true
+    }
+
+    function undoDocument(): void {
+        if (root.controller.canUndo) root.controller.undo()
+    }
+
+    function redoDocument(): void {
+        if (root.controller.canRedo) root.controller.redo()
+    }
+
     variant: Ui.Surface.Panel
     implicitHeight: tableColumn.implicitHeight + Ui.Metrics.md + Ui.Metrics.md
 
@@ -137,6 +163,7 @@ Ui.Surface {
                                 accessibleName: qsTr("Table row %1 column %2")
                                     .arg(gridRow.rowIdx + 1)
                                     .arg(cellFrame.colIdx + 1)
+                                Keys.onPressed: event => root.routeHistoryKey(event, cellField)
                                 onActiveFocusChanged: {
                                     if (activeFocus && !root.readOnly) {
                                         root.controller.setActiveBlock(root.blockRow)
