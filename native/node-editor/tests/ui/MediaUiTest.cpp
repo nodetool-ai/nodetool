@@ -218,6 +218,37 @@ private:
     }
   }
 private slots:
+  // The resolver's lease on a store item lives as long as the QML item that asked for it:
+  // destroying a MediaPreview releases its key.
+  void previewDestructionReleasesItsLease() {
+    MediaResolver resolver;
+    QQmlEngine engine;
+    QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
+    QTRY_VERIFY_WITH_TIMEOUT(component.status() != QQmlComponent::Loading, 5000);
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    QImage image(4, 4, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(image.save(&buffer, "PNG"));
+    nodetool::node_editor::testmedia::FakeMedia media;
+    const QString assetId = "0123456789abcdef0123456789abcdef";
+    media.put({nodetool::MediaRef::Kind::Asset, assetId.toStdString()}, bytes, "image/png");
+    resolver.setServices({media.store, {}, {}, {}, {}});
+    const QVariant source(QVariantMap{{"type", "image"}, {"asset_id", assetId}});
+    QSignalSpy resolved(&resolver, &MediaResolver::resolved);
+    std::unique_ptr<QObject> preview(component.createWithInitialProperties(
+      {{"resolver", QVariant::fromValue<QObject *>(&resolver)}, {"mediaKind", "image"}, {"locator", source}}));
+    QVERIFY2(preview, qPrintable(component.errorString()));
+    QTRY_COMPARE(resolved.count(), 1);
+    const auto key = preview->property("resolverKey").toString();
+    QVERIFY(!key.isEmpty());
+    QCOMPARE(resolver.resolvedBytes(key), bytes);
+    preview.reset();
+    // Component.onDestruction released the key: the resolver no longer holds its bytes.
+    QVERIFY(resolver.resolvedBytes(key).isEmpty());
+  }
   void audioZoomMinimapAndDownload() {
     const auto bytes = wav(60);
     const auto source = "data:audio/wav;base64," + QString::fromLatin1(bytes.toBase64());
