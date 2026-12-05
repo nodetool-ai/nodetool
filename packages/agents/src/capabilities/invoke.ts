@@ -17,6 +17,7 @@ import {
   decidePermission,
   grantsStandingApproval,
   isPreapproved,
+  type ApprovalRequest,
   type PermissionCategory
 } from "../tools/tool-permissions.js";
 import { validateCapabilityArgs, withSnakeCaseAliases } from "./args.js";
@@ -308,17 +309,20 @@ async function invokeCapabilityImpl(
     return runImpl(run, entry, args, category);
   }
 
-  const answer = await offTheClock(run.gate, () =>
-    run.gate.requestApproval({
-      toolName: spec.name,
-      category,
-      args: Tool.stripMessage(args),
-      ...(spec.ruleKey ? { ruleKey } : {}),
-      message: resolveCapabilityMessage(spec, {
-        ...args,
-        _message: rawArgs["_message"]
-      })
+  const request: ApprovalRequest = {
+    toolName: spec.name,
+    category,
+    args: Tool.stripMessage(args),
+    message: resolveCapabilityMessage(spec, {
+      ...args,
+      _message: rawArgs["_message"]
     })
+  };
+  // Only a capability that narrows the key sends one, so every other request
+  // stays identical to the Tool path's.
+  if (spec.ruleKey) request.ruleKey = ruleKey;
+  const answer = await offTheClock(run.gate, () =>
+    run.gate.requestApproval(request)
   );
 
   if (answer === "deny") {
