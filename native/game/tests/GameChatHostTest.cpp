@@ -538,6 +538,15 @@ private slots:
     QTRY_COMPARE_WITH_TIMEOUT(ioDone.count(), 3, 10000);
     QVERIFY(ioDone.at(2).at(1).toMap().value(QStringLiteral("discarded")).toBool());
 
+    // editor.save through run_command also answers when the write lands (D9).
+    const QVariantMap commandSave = call(QStringLiteral("ui_game_run_command"),
+                                         {{QStringLiteral("command_id"), QStringLiteral("editor.save")}},
+                                         QStringLiteral("command-save-call"));
+    QVERIFY(commandSave.value(QStringLiteral("deferred")).toBool());
+    QTRY_COMPARE_WITH_TIMEOUT(ioDone.count(), 4, 10000);
+    QCOMPARE(ioDone.at(3).at(0).toString(), QStringLiteral("command-save-call"));
+    QVERIFY(ioDone.at(3).at(1).toMap().value(QStringLiteral("ok")).toBool());
+
     // Commands & shortcuts.
     const QVariantMap cmds = call(QStringLiteral("ui_game_list_commands"));
     QVERIFY(cmds.value(QStringLiteral("ok")).toBool());

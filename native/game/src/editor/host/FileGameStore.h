@@ -21,9 +21,9 @@ class UiReceiver;
 // Completions capture a QPointer to the store and run on the UI thread.
 //
 // Ownership and destruction: EditorController owns the store. Destruction
-// silences every pending completion first (tasks_), then drops the receiver,
-// then stops the lane: queued jobs are dropped, a running write finishes on
-// the retained worker.
+// first submits a waiting draft and waits up to 10 s until the lane ran every
+// queued write, so no requested write is lost at exit. Then it silences every
+// pending completion (tasks_), drops the receiver and stops the lane.
 class FileGameStore final : public GameStore {
   Q_OBJECT
 public:
@@ -52,6 +52,9 @@ private:
   template <class T, class F> void run(F work, Done<T> done);
   void dropPendingDraft();
   void submitDraft();
+  // Writes the waiting draft outside the coalescing chain. The lane keeps
+  // call order, so it lands after any draft in flight.
+  void submitWaitingDraftNow();
 
   QString location_;
   // Advances on every location change, so a late saveAs cannot adopt a stale path.

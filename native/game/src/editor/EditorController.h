@@ -448,6 +448,12 @@ public:
   Q_INVOKABLE void setAction(const QString &action, bool active);
   Q_INVOKABLE void clearPlayInputs();
   Q_INVOKABLE bool discardDraft();
+  // The close dialog's actions. Each emits closeReady once its own save or
+  // discard finished, with whether the window may close.
+  Q_INVOKABLE bool saveThenClose();
+  Q_INVOKABLE bool discardThenClose();
+  // Emits idleForClose once no save runs or waits, so a close can proceed.
+  Q_INVOKABLE void requestCloseWhenIdle();
 
 signals:
   void changed();
@@ -458,6 +464,8 @@ signals:
   void saveStateChanged();
   void openFinished(bool ok);
   void saveFinished(bool ok);
+  void closeReady(bool ok);
+  void idleForClose();
   void diagnosticChanged();
   void viewportSettingsChanged();
   void cameraChanged();
@@ -605,6 +613,8 @@ private:
     std::vector<std::function<void(bool)>> done;
   };
   std::optional<QueuedSave> queuedSave_;
+  // Waiting for requestCloseWhenIdle.
+  bool closeWhenIdle_ = false;
   // Set only while dispatch(request, done) runs: the save branch takes it.
   std::function<void(bool)> *rpcSaveDone_ = nullptr;
   // RPC requests whose answer waits for a save, with the sockets that asked.
@@ -656,6 +666,8 @@ private:
   void publish();
   void draft();
   bool fail(const std::exception &error);
+  // Validates a save request. Fails with a diagnostic when it cannot start.
+  bool canStartSave(const QString &requested);
   void startSave(const QString &requested, std::vector<std::function<void(bool)>> done);
   void finishSave(const nodetool::Result<GameStoreSaved> &result, quint64 generation,
                   const schema::NativeGameDocument &saved,

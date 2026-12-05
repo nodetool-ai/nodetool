@@ -15,8 +15,6 @@ Item {
 
     required property EditorController editor
     property bool closingConfirmed: false
-    // "save" or "discard" while the window waits for that operation to close.
-    property string closeAfter: ""
     property bool saveFeedback: false
     property string conflictMessage: ""
     property string lastExportedProfileJson: ""
@@ -58,17 +56,18 @@ Item {
                 toast.show(qsTr("Saved"))
             }
             root.saveFeedback = false
-            if (root.closeAfter === "save") {
-                root.closeAfter = ""
-                if (ok) {
-                    root.closeWindowNow()
-                }
+        }
+        // The close dialog's own save or discard finished.
+        function onCloseReady(ok: bool): void {
+            if (ok) {
+                root.closeWindowNow()
             }
         }
-        function onOpenFinished(ok: bool): void {
-            if (root.closeAfter === "discard") {
-                root.closeAfter = ""
-                root.closeWindowNow()
+        // A close waited for a running save. Try again: a dirty document
+        // opens the dialog, a clean one closes.
+        function onIdleForClose(): void {
+            if (root.Window.window) {
+                root.Window.window.close()
             }
         }
     }
@@ -608,11 +607,7 @@ Item {
                     onClicked: {
                         closeDialog.close()
                         // The window closes once the draft is gone and the saved file is shown.
-                        if (root.editor.discardDraft()) {
-                            root.closeAfter = "discard"
-                        } else {
-                            root.closeWindowNow()
-                        }
+                        root.editor.discardThenClose()
                     }
                 }
 
@@ -621,8 +616,7 @@ Item {
                     text: qsTr("Save")
                     variant: Ui.EditorButton.Primary
                     onClicked: {
-                        if (root.editor.save()) {
-                            root.closeAfter = "save"
+                        if (root.editor.saveThenClose()) {
                             closeDialog.close()
                         }
                     }

@@ -2,6 +2,7 @@
 #include "NativeGameJsonCodec.h"
 #include "editor/EditorController.h"
 #include "editor/host/FileGameStore.h"
+#include "editor/host/UiReceiver.h"
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -370,9 +371,124 @@ private slots:
       FileGameStore store;
       store.saveAs(dir.filePath("game.json"), fixture(),
                    [&called](nodetool::Result<GameStoreSaved>) { called = true; });
+      // Destruction drains the lane, so this completion is already queued
+      // on the UI thread when the store dies.
     }
+    QVERIFY(QFile::exists(dir.filePath("game.json")));
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     QCoreApplication::processEvents();
     QVERIFY(!called);
+  }
+
+  void destructionFinishesQueuedWrites() {
+    QTemporaryDir dir;
+    {
+      FileGameStore store;
+      store.saveAs(dir.filePath("a.json"), fixture("A"), [](auto) {});
+      store.saveAs(dir.filePath("b.json"), fixture("B"), [](auto) {});
+      store.setLocation(dir.filePath("b.json"));
+      store.writeDraft(fixture("B draft"), [](auto) {});
+      store.writeDraft(fixture("B draft 2"), [](auto) {});
+    }
+    QCOMPARE(titleOnDisk(dir.filePath("a.json")), std::string("A"));
+    QCOMPARE(titleOnDisk(dir.filePath("b.json")), std::string("B"));
+    QCOMPARE(titleOnDisk(FileGameStore::draftPathFor(dir.filePath("b.json"))),
+             std::string("B draft 2"));
+  }
+
+  void setLocationKeepsTheOldLocationsNewestDraft() {
+    QTemporaryDir dir;
+    const auto pathA = dir.filePath("a.json");
+    const auto pathB = dir.filePath("b.json");
+    FileGameStore store;
+    store.setLocation(pathA);
+    Outcome<void> a1;
+    Outcome<void> a2;
+    Outcome<void> b1;
+    store.writeDraft(fixture("A1"), a1.sink());
+    store.writeDraft(fixture("A2"), a2.sink());
+    store.setLocation(pathB);
+    store.writeDraft(fixture("B1"), b1.sink());
+    QVERIFY(a1.wait());
+    QVERIFY(a2.wait());
+    QVERIFY(b1.wait());
+    QVERIFY(bool(*a2.result));
+    QVERIFY(bool(*b1.result));
+    QCOMPARE(titleOnDisk(FileGameStore::draftPathFor(pathA)), std::string("A2"));
+    QCOMPARE(titleOnDisk(FileGameStore::draftPathFor(pathB)), std::string("B1"));
+  }
+
+  void receiverSurvivesDestructionFromAPostedFunction() {
+    auto receiver = std::make_unique<UiReceiver>();
+    int later = 0;
+    receiver->post([&receiver] { receiver.reset(); });
+    receiver->post([&later] { ++later; });
+    QCoreApplication::processEvents();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    QCoreApplication::processEvents();
+    QVERIFY(!receiver);
+    // Functions queued behind the destruction are dropped.
+    QCOMPARE(later, 0);
+  }
+
+  void saveThenCloseWaitsForItsOwnSave() {
+    QTemporaryDir dir;
+    const auto path = dir.filePath("game.json");
+    EditorController editor;
+    editor.openDocument(fixtureJson("First"));
+    QSignalSpy finished(&editor, &EditorController::saveFinished);
+    QSignalSpy closeReady(&editor, &EditorController::closeReady);
+    QVERIFY(editor.save(path));
+    QVERIFY(editor.transact(setTitle("Second"), editor.revision()));
+    // The dialog's save queues behind the running one.
+    std::vector<qsizetype> closeReadyAtFinish;
+    connect(&editor, &EditorController::saveFinished, &editor,
+            [&] { closeReadyAtFinish.push_back(closeReady.count()); });
+    QVERIFY(editor.saveThenClose());
+    QTRY_COMPARE_WITH_TIMEOUT(closeReady.count(), 1, 10000);
+    // The running save finished first, and the close did not follow it.
+    QCOMPARE(closeReadyAtFinish, (std::vector<qsizetype>{0, 0}));
+    QVERIFY(closeReady.at(0).at(0).toBool());
+    QCOMPARE(finished.count(), 2);
+    QCOMPARE(titleOnDisk(path), std::string("Second"));
+  }
+
+  void discardThenCloseReportsFailure() {
+    {
+      // A document without a location has no draft: the window may close.
+      EditorController editor;
+      editor.openDocument(fixtureJson("Memory"));
+      QSignalSpy closeReady(&editor, &EditorController::closeReady);
+      QVERIFY(editor.discardThenClose());
+      QTRY_COMPARE_WITH_TIMEOUT(closeReady.count(), 1, 10000);
+      QVERIFY(closeReady.at(0).at(0).toBool());
+    }
+    // The saved file is gone, so showing it again fails: the window stays.
+    QTemporaryDir dir;
+    const auto path = dir.filePath("game.json");
+    EditorController editor;
+    editor.openDocument(fixtureJson("Saved"));
+    QVERIFY(saveAndWait(editor, path));
+    QVERIFY(QFile::remove(path));
+    QSignalSpy closeReady(&editor, &EditorController::closeReady);
+    QVERIFY(editor.discardThenClose());
+    QTRY_COMPARE_WITH_TIMEOUT(closeReady.count(), 1, 10000);
+    QVERIFY(!closeReady.at(0).at(0).toBool());
+  }
+
+  void whenIdleWaitsForTheRunningSave() {
+    QTemporaryDir dir;
+    const auto path = dir.filePath("game.json");
+    EditorController editor;
+    editor.openDocument(fixtureJson("Saving"));
+    QVERIFY(editor.save(path));
+    QSignalSpy idle(&editor, &EditorController::idleForClose);
+    editor.requestCloseWhenIdle();
+    QCOMPARE(idle.count(), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(idle.count(), 1, 10000);
+    QVERIFY(!editor.saving());
+    QVERIFY(QFile::exists(path));
   }
 };
 

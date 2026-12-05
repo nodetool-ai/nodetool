@@ -652,6 +652,24 @@ private slots:
     }
     QVERIFY(QFile::exists(savePath));
     QVERIFY(!editor.dirty());
+
+    // A reused ID with another payload while the first request waits gets a
+    // conflict. A later replay still gets the first request's answer.
+    const auto save2 =
+        Json{{"requestId", "socket-save-2"}, {"operation", "save"}, {"path", savePath.toStdString()}};
+    auto other = save2;
+    other["path"] = dir.filePath("other.json").toStdString();
+    socket.write(QByteArray::fromStdString(save2.dump()) + '\n');
+    socket.write(QByteArray::fromStdString(other.dump()) + '\n');
+    socket.flush();
+    received.clear();
+    QTRY_VERIFY_WITH_TIMEOUT((received += socket.readAll()).count('\n') >= 2, 10000);
+    socket.write(QByteArray::fromStdString(save2.dump()) + '\n');
+    socket.flush();
+    received.clear();
+    QTRY_VERIFY_WITH_TIMEOUT((received += socket.readAll()).count('\n') >= 1, 10000);
+    const auto replay = Json::parse(received.split('\n').front().toStdString());
+    QCOMPARE(replay.at("status").get<std::string>(), std::string("ok"));
   }
   void schemaDrivenInspectorFieldsAndEdits() {
     auto doc = fixture();

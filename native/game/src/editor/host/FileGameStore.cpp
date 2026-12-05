@@ -8,6 +8,8 @@
 #include <QPointer>
 #include <QSaveFile>
 #include <algorithm>
+#include <chrono>
+#include <future>
 #include <nodetool/core/lane.h>
 
 namespace nodetool::game {
@@ -93,7 +95,18 @@ FileGameStore::FileGameStore(QObject *parent)
     : GameStore(parent), lane_(std::make_unique<nodetool::Lane>(1)),
       receiver_(std::make_shared<UiReceiver>()) {}
 
-FileGameStore::~FileGameStore() = default;
+FileGameStore::~FileGameStore() {
+  // Writes the user asked for must land before the process can exit. Submit
+  // the waiting draft, then wait until the lane ran every queued job. The
+  // completions stay queued on this thread and die with the receiver.
+  submitWaitingDraftNow();
+  auto drained = std::make_shared<std::promise<void>>();
+  auto done = drained->get_future();
+  if (lane_->post(nodetool::Priority::Interactive,
+                  [drained](std::stop_token) { drained->set_value(); })) {
+    done.wait_for(std::chrono::seconds(10));
+  }
+}
 
 QString FileGameStore::draftPathFor(const QString &location) {
   return location + QStringLiteral(".draft.json");
@@ -229,18 +242,40 @@ void FileGameStore::writeDraft(schema::NativeGameDocument document, Done<void> d
     run<void>([]() -> nodetool::Result<void> { return {}; }, std::move(done));
     return;
   }
-  // A newer draft replaces the waiting one, also across a location change:
-  // the editor shows one document, and its draft is the one worth keeping.
+  // A newer draft replaces the waiting one of the same location. A draft
+  // still waiting for another location is that document's newest unsaved
+  // state, so it is written there first.
+  if (pendingDraft_ && pendingDraft_->location != location_) {
+    submitWaitingDraftNow();
+  }
   if (!pendingDraft_) {
     pendingDraft_.emplace(PendingDraft{.location = location_, .document = std::move(document)});
   } else {
-    pendingDraft_->location = location_;
     pendingDraft_->document = std::move(document);
   }
   pendingDraft_->done.push_back(std::move(done));
   if (!draftInFlight_) {
     submitDraft();
   }
+}
+
+void FileGameStore::submitWaitingDraftNow() {
+  if (!pendingDraft_) {
+    return;
+  }
+  auto draft = std::move(*pendingDraft_);
+  pendingDraft_.reset();
+  run<void>(
+      [path = draftPathFor(draft.location),
+       document = std::move(draft.document)]() -> nodetool::Result<void> {
+        writeDocumentJson(path, schema::toJson(document));
+        return {};
+      },
+      [waiting = std::move(draft.done)](nodetool::Result<void> result) {
+        for (const auto &done : waiting) {
+          done(result);
+        }
+      });
 }
 
 void FileGameStore::submitDraft() {

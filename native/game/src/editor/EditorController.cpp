@@ -974,6 +974,12 @@ EditorController::EditorController(QObject *parent)
           return;
         }
         while (buffer->contains('\n')) {
+          // answerRpc disconnects a client whose answers back up. Drop the
+          // rest of its lines then, instead of running them unanswered.
+          if (socket->state() != QLocalSocket::ConnectedState) {
+            buffer->clear();
+            return;
+          }
           const auto end = buffer->indexOf('\n');
           const auto line = buffer->left(end);
           buffer->remove(0, end + 1);
@@ -1060,7 +1066,9 @@ void EditorController::answerRpc(QLocalSocket *socket, const Json &request,
       requestBytes_ -= requests_[old].first.dump().size() + requests_[old].second.dump().size();
       requests_.erase(old);
     }
-    if (size <= 16 * 1024 * 1024 && !requests_.contains(id)) {
+    // While the first request with this ID waits, an answer to a reuse (a
+    // conflict) must not take the ID's cache slot from the first answer.
+    if (size <= 16 * 1024 * 1024 && !requests_.contains(id) && !pendingRequests_.contains(id)) {
       requests_[id] = {request, response};
       requestOrder_.push_back(id);
       requestBytes_ += size;
@@ -2013,7 +2021,7 @@ void EditorController::open(const QString &path, bool recover, std::function<voi
                });
 }
 
-bool EditorController::save(const QString &requested) {
+bool EditorController::canStartSave(const QString &requested) {
   try {
     (void)typedDocument();
     // A save that waits for a running one uses the path that save sets.
@@ -2022,6 +2030,13 @@ bool EditorController::save(const QString &requested) {
     }
   } catch (const std::exception &e) {
     return fail(e);
+  }
+  return true;
+}
+
+bool EditorController::save(const QString &requested) {
+  if (!canStartSave(requested)) {
+    return false;
   }
   save(requested, {});
   return true;
@@ -2118,6 +2133,10 @@ void EditorController::finishSave(const nodetool::Result<GameStoreSaved> &result
     queuedSave_.reset();
     startSave(next.path, std::move(next.done));
   }
+  if (closeWhenIdle_ && !saving_) {
+    closeWhenIdle_ = false;
+    emit idleForClose();
+  }
 }
 
 void EditorController::draft() {
@@ -2143,6 +2162,47 @@ bool EditorController::discardDraft() {
   return true;
 }
 
+bool EditorController::saveThenClose() {
+  if (!canStartSave(QString{})) {
+    return false;
+  }
+  // The callback belongs to this save, also when it waits behind another.
+  QPointer<EditorController> self(this);
+  save(QString{}, [self](bool ok) {
+    if (self) {
+      emit self->closeReady(ok);
+    }
+  });
+  return true;
+}
+
+bool EditorController::discardThenClose() {
+  QPointer<EditorController> self(this);
+  if (path_.isEmpty()) {
+    // No stored document and no draft: nothing to discard.
+    QTimer::singleShot(0, this, [self] {
+      if (self) {
+        emit self->closeReady(true);
+      }
+    });
+    return true;
+  }
+  discardDraft([self](bool ok) {
+    if (self) {
+      emit self->closeReady(ok);
+    }
+  });
+  return true;
+}
+
+void EditorController::requestCloseWhenIdle() {
+  if (!saving_ && !queuedSave_) {
+    emit idleForClose();
+    return;
+  }
+  closeWhenIdle_ = true;
+}
+
 void EditorController::discardDraft(std::function<void(bool)> done) {
   QPointer<EditorController> self(this);
   store_->discardDraft([self, done = std::move(done)](nodetool::Result<void> result) mutable {
@@ -2153,6 +2213,8 @@ void EditorController::discardDraft(std::function<void(bool)> done) {
       if (!result) {
         self->fail(storeFailure(result.error()));
       }
+      // Listeners that wait for the reopen learn that none follows.
+      emit self->openFinished(false);
       if (done) {
         done(false);
       }
@@ -4702,7 +4764,15 @@ QString EditorController::prepareExternalPlayerDocument() {
   // A fresh, unique file that the child reads after this returns.
   QFile file(tempPath);
   const auto bytes = QByteArray::fromStdString(document().dump(2));
-  if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) || file.write(bytes) != bytes.size()) {
+  if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+    throw Error("file_error", "Cannot write the external player document");
+  }
+  // A short write only shows at flush or close. The child must not read a
+  // truncated document.
+  const bool written = file.write(bytes) == bytes.size() && file.flush();
+  file.close();
+  if (!written || file.error() != QFileDevice::NoError) {
+    file.remove();
     throw Error("file_error", "Cannot write the external player document");
   }
   return tempPath;

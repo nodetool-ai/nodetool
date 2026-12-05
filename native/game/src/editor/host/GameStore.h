@@ -41,8 +41,8 @@ public:
   // The document the store reads and writes. Empty until a load or saveAs
   // succeeds, or until setLocation.
   virtual QString location() const = 0;
-  // Adopts a location for a document the editor opened from memory. Pending
-  // draft writes for the old location are dropped.
+  // Adopts a location for a document the editor opened from memory. A draft
+  // still waiting for the old location is written there, not dropped.
   virtual void setLocation(const QString &location) = 0;
 
   // Reads the document at `location`. With `recover`, a draft that belongs to

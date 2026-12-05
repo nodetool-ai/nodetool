@@ -1267,7 +1267,7 @@ QVariantMap GameChatHost::execute(const QString &name, const QVariantMap &args,
     return execListCommands(args);
   }
   if (name == QStringLiteral("ui_game_run_command")) {
-    return execRunCommand(args);
+    return execRunCommand(args, callId);
   }
   if (name == QStringLiteral("ui_game_shortcuts")) {
     return execShortcuts(args);
@@ -3494,7 +3494,7 @@ QVariantMap GameChatHost::execListCommands(const QVariantMap &args) {
   };
 }
 
-QVariantMap GameChatHost::execRunCommand(const QVariantMap &args) {
+QVariantMap GameChatHost::execRunCommand(const QVariantMap &args, const QString &callId) {
   const QString commandId = args.value(QStringLiteral("command_id")).toString().trimmed();
   if (commandId.isEmpty()) {
     return failure(QStringLiteral("command_id is required."));
@@ -3509,6 +3509,12 @@ QVariantMap GameChatHost::execRunCommand(const QVariantMap &args) {
   if (!exists) {
     return failure(QStringLiteral("Command is not available in the current editor mode: %1")
                        .arg(commandId));
+  }
+
+  // editor.save answers when the write lands (game-editor-migration D9),
+  // also through the shell's command.
+  if (commandId == QStringLiteral("editor.save")) {
+    return execDocumentIo({{QStringLiteral("action"), QStringLiteral("save")}}, callId);
   }
 
   if (QObject *shell = controller_.shellRoot()) {

@@ -98,7 +98,7 @@ private:
   QVariantMap execProfiler(const QVariantMap &args);
   QVariantMap execLayout(const QVariantMap &args);
   QVariantMap execListCommands(const QVariantMap &args);
-  QVariantMap execRunCommand(const QVariantMap &args);
+  QVariantMap execRunCommand(const QVariantMap &args, const QString &callId);
   QVariantMap execShortcuts(const QVariantMap &args);
 
   QVariantMap captureViewportNow(const QString &target, int width, bool restoreOverlays,
