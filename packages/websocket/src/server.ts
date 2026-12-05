@@ -253,6 +253,7 @@ import appRunsRoutes from "./routes/app-runs.js";
 import runSpansRoutes from "./routes/run-spans.js";
 import publicAppRoutes from "./routes/public-apps.js";
 import publicSharedWorkflowRoutes from "./routes/public-shared-workflows.js";
+import publicSharedStoryboardRoutes from "./routes/public-shared-storyboards.js";
 import { appDeploymentsEnabled } from "./lib/app-deployment-service.js";
 import accountRoutes from "./routes/account.js";
 import jsScriptsRoutes from "./routes/js-scripts.js";
@@ -1988,6 +1989,9 @@ await app.register(runSpansRoutes);
   await app.register(applicationsRoutes, routeOpts);
 await app.register(publicAppRoutes, { appSessionSigningKey });
 await app.register(publicSharedWorkflowRoutes);
+await app.register(publicSharedStoryboardRoutes, {
+  packageAssetsRoots: apiOptions.packageAssetsRoots
+});
 await app.register(jsScriptsRoutes, routeOpts);
 await app.register(timelineAnimationRoutes, routeOpts);
 await app.register(timelineAudioBakeRoutes, routeOpts);

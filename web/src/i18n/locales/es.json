@@ -19869,6 +19869,14 @@
     "description": "Cualquier persona que haya iniciado sesión en este servidor y abra un enlace para ver o editar obtiene la función asignada a ese enlace. Los espectadores pueden abrir el documento. Los editores también pueden guardar los cambios. Sólo tú puedes eliminarlo o cambiar quién tiene acceso. Revocar un enlace impide que se unan nuevas personas. Las personas que ya se unieron permanecen en la lista a continuación.",
     "shareAction": "Comparte…",
     "shareNamed": "Compartir {{name}}",
+    "review": {
+      "role": "Enlace de revisión",
+      "copyLink": "Copiar enlace de revisión",
+      "description": "Un enlace de revisión reproduce el storyboard para cualquiera que lo tenga, sin cuenta. Ve los planos y sus descripciones y no puede cambiar nada.",
+      "loading": "Cargando storyboard",
+      "unavailableTitle": "Este storyboard no está disponible",
+      "unavailableDescription": "El enlace de revisión no es válido o ha sido revocado. Pide uno nuevo a quien te lo envió."
+    },
     "accept": {
       "invalidLink": "Este enlace para compartir no es válido o ha sido revocado. Solicite uno nuevo al propietario del documento.",
       "goToWorkspace": "Ir al espacio de trabajo",

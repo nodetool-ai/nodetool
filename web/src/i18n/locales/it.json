@@ -19869,6 +19869,14 @@
     "description": "Chiunque abbia effettuato l'accesso a questo server e apra un collegamento di visualizzazione o modifica ottiene il ruolo assegnato a quel collegamento. I visualizzatori possono aprire il documento. Gli editor possono anche salvare le modifiche. Solo tu puoi eliminarlo o modificare chi ha accesso. La revoca di un collegamento impedisce a nuove persone di unirsi. Le persone che hanno già aderito rimangono elencate di seguito.",
     "shareAction": "Condividi…",
     "shareNamed": "Condividi {{name}}",
+    "review": {
+      "role": "Link di revisione",
+      "copyLink": "Copia link di revisione",
+      "description": "Un link di revisione riproduce lo storyboard per chiunque lo abbia, senza account. Vede le inquadrature e le loro descrizioni e non può modificare nulla.",
+      "loading": "Caricamento dello storyboard",
+      "unavailableTitle": "Questo storyboard non è disponibile",
+      "unavailableDescription": "Il link di revisione non è valido o è stato revocato. Chiedine uno nuovo a chi te lo ha inviato."
+    },
     "accept": {
       "invalidLink": "Questo collegamento di condivisione non è valido o è stato revocato. Chiedine uno nuovo al proprietario del documento.",
       "goToWorkspace": "Vai all'area di lavoro",

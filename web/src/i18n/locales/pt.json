@@ -19869,6 +19869,14 @@
     "description": "Qualquer pessoa conectada a este servidor que abra um link de visualização ou edição recebe a função atribuída a esse link. Os visualizadores podem abrir o documento. Os editores também podem salvar alterações. Somente você pode excluí-lo ou alterar quem tem acesso. A revogação de um link impede a adesão de novas pessoas. As pessoas que já aderiram permanecem listadas abaixo.",
     "shareAction": "Compartilhe…",
     "shareNamed": "Compartilhe {{name}}",
+    "review": {
+      "role": "Link de revisão",
+      "copyLink": "Copiar link de revisão",
+      "description": "Um link de revisão reproduz o storyboard para qualquer pessoa que o tenha, sem conta. Ela vê os planos e as descrições e não pode alterar nada.",
+      "loading": "Carregando storyboard",
+      "unavailableTitle": "Este storyboard não está disponível",
+      "unavailableDescription": "O link de revisão é inválido ou foi revogado. Peça um novo a quem o enviou."
+    },
     "accept": {
       "invalidLink": "Este link de compartilhamento é inválido ou foi revogado. Peça ao proprietário do documento um novo.",
       "goToWorkspace": "Ir para o espaço de trabalho",

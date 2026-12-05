@@ -19559,6 +19559,14 @@
     "description": "Alle som er logget på denne serveren og åpner en visnings- eller redigeringskobling, får rollen tildelt den koblingen. Seere kan åpne dokumentet. Redaktører kan også lagre endringer. Bare du kan slette den eller endre hvem som har tilgang. Å tilbakekalle en kobling stopper nye personer fra å bli med. Folk som allerede ble med, forblir oppført nedenfor.",
     "shareAction": "Del...",
     "shareNamed": "Del {{name}}",
+    "review": {
+      "role": "Gjennomgangslenke",
+      "copyLink": "Kopier gjennomgangslenke",
+      "description": "En gjennomgangslenke spiller av storyboardet for alle som har den, uten konto. De ser bildene og beskrivelsene og kan ikke endre noe.",
+      "loading": "Laster inn storyboard",
+      "unavailableTitle": "Dette storyboardet er ikke tilgjengelig",
+      "unavailableDescription": "Gjennomgangslenken er ugyldig eller trukket tilbake. Be avsenderen om en ny."
+    },
     "accept": {
       "invalidLink": "Denne delingslenken er ugyldig eller har blitt opphevet. Be dokumenteieren om et nytt.",
       "goToWorkspace": "Gå til arbeidsområdet",
