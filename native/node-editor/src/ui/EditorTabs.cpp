@@ -1277,7 +1277,7 @@ void nodetool::EditorWindow::syncPackSetup() {
   for (const auto &value : document_.nodes()) {
     types.append(value.toObject()["type"].toString());
   }
-  packSetup()->configure(packOrigin_, packToken_, packUser_);
+  packSetup()->setHost(session_.host());
   comfyBackend()->configure(packOrigin_, packToken_, packUser_);
   packSetup()->setNodeTypes(types);
 }

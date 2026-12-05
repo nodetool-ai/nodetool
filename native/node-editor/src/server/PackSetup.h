@@ -1,6 +1,8 @@
 #pragma once
-#include <QJsonObject> // json-boundary: tRPC HTTP wire boundary
-#include <QNetworkAccessManager>
+#include "../host/HostCall.h"
+#include <QJsonObject> // json-boundary: tRPC wire values
+#include <nodetool/qt/receiver.h>
+#include <nodetool/secrets/secrets.h>
 #include <QSet>
 #include <QTimer>
 #include <QUrl>
@@ -21,6 +23,11 @@ struct SecretEntry {
     bool configured = false;
     bool operator==(const SecretEntry &) const = default;
 };
+// Built-in packs and the provider keys they need. Packs go to EditorRpc
+// (packs.*), keys to Secrets::list (A4 of
+// docs/plans/native-apps/node-editor-migration.md).
+//
+// UI thread only. Replies arrive on the UI thread through m_receiver.
 class PackSetup : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantList packs READ packs NOTIFY changed)
@@ -45,7 +52,10 @@ public:
     QStringList secretKeys() const;
     bool showNodesWithoutKey() const { return showNodesWithoutKey_; }
     void setShowNodesWithoutKey(bool show);
-    void configure(const QUrl &origin, const QString &token, const QString &user);
+    // Replaces the services with the host's. The same host is a no-op. Null leaves none.
+    void setHost(const std::shared_ptr<EditorHost> &host);
+    // The seam setHost uses. Tests pass memory secrets and a scripted call.
+    void setServices(QUrl origin, std::shared_ptr<nodetool::Secrets> secrets, TrpcCall call);
     void setNodeTypes(const QStringList &types);
     void activeEditorChanged() { sync(); }
     Q_INVOKABLE void refreshSecrets();
@@ -57,12 +67,15 @@ signals:
     void registryRefreshRequested();
 private:
     void sync();
-    void request(const QString &route, const QJsonObject &body, bool mutation, // json-boundary: tRPC HTTP wire boundary
-                 std::function<void(QJsonObject)> done); // json-boundary: tRPC HTTP wire boundary
-    QNetworkAccessManager network_;
+    void request(const QString &route, const QJsonObject &body, bool mutation, // json-boundary: tRPC wire values
+                 std::function<void(QJsonObject)> done); // json-boundary: tRPC wire values
     QTimer secretTimer_;
     QUrl origin_;
-    QString token_, user_, error_;
+    QString error_;
+    // Shared with the host. Null without one.
+    std::shared_ptr<nodetool::Secrets> secretStore_;
+    TrpcCall call_;
+    std::weak_ptr<EditorHost> host_;
     QVector<BuiltinPack> packs_;
     QVector<SecretEntry> secrets_;
     // Cached because QML asks for every catalog namespace on each refresh.
@@ -72,5 +85,8 @@ private:
     bool secretsLoaded_ = false;
     bool showNodesWithoutKey_ = false;
     quint64 epoch_ = 0;
+    std::shared_ptr<nodetool::qt::Receiver> receiver_ = nodetool::qt::Receiver::create(this);
+    // Declared after receiver_, so destroyed first.
+    HostTasks tasks_;
 };
 }

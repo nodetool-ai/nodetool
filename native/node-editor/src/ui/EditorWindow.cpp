@@ -444,6 +444,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     browser_.setHost(host);
     resourcePicker_.setHost(host);
     childSources_.setHost(host);
+    syncPackSetup();
   });
   // Without a host the waiting loads would never finish, so they fail with the reason.
   connect(&session_, &node_editor::WorkflowSession::hostFailed, this, [this](const QString &message) {
