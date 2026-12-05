@@ -2,7 +2,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
-import GenerationsPanel, { orderGenerations } from "../GenerationsPanel";
+import ActivityPanel, { orderGenerations } from "../ActivityPanel";
+import type { Job } from "../../../../stores/ApiTypes";
 import {
   useGenerationActivityStore,
   type GenerationActivity
@@ -10,6 +11,27 @@ import {
 import { useWorkspaceTabsStore } from "../../../../stores/WorkspaceTabsStore";
 import { cancelGeneration } from "../../../../hooks/useGenerationActivityTracking";
 import { useLastModelStore } from "../../../../stores/lastModelStore";
+
+let mockJobs: Job[] = [];
+jest.mock("../../../../hooks/useRunningJobs", () => ({
+  useRunningJobs: () => ({ data: mockJobs, isLoading: false })
+}));
+
+// Each run renders as a plain row: these tests cover the panel's merging and
+// filtering, not JobItem itself.
+jest.mock("../../jobs/JobItem", () => ({
+  __esModule: true,
+  default: ({ job }: { job: { id: string; status: string } }) => (
+    <div data-testid="job-row" data-status={job.status}>
+      {job.id}
+    </div>
+  )
+}));
+
+jest.mock("../../TracePanel", () => ({
+  __esModule: true,
+  default: ({ view }: { view: string }) => <div data-testid="details">{view}</div>
+}));
 
 jest.mock("../../../../hooks/useGenerationActivityTracking", () => ({
   cancelGeneration: jest.fn().mockResolvedValue(undefined)
@@ -49,15 +71,26 @@ const seed = (...items: GenerationActivity[]) =>
     generations: Object.fromEntries(items.map((item) => [item.id, item]))
   });
 
+const job = (id: string, status: string, extra: Partial<Job> = {}): Job =>
+  ({
+    id,
+    user_id: "u",
+    job_type: "workflow",
+    workflow_id: "wf",
+    status,
+    started_at: null,
+    ...extra
+  }) as Job;
+
 const renderPanel = () =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <GenerationsPanel />
+      <ActivityPanel workflowId={null} />
     </ThemeProvider>
   );
 
 const tileTitles = () =>
-  within(screen.getByRole("list", { name: "Generations" }))
+  within(screen.getByRole("list", { name: "Images, video and audio" }))
     .getAllByRole("listitem")
     .map((item) => item.textContent ?? "");
 
@@ -78,15 +111,62 @@ describe("orderGenerations", () => {
   });
 });
 
-describe("GenerationsPanel", () => {
+describe("ActivityPanel", () => {
   beforeEach(() => {
+    mockJobs = [];
     useGenerationActivityStore.setState({ generations: {} });
     jest.mocked(cancelGeneration).mockClear();
   });
 
-  it("explains what shows here before anything was generated", () => {
+  it("explains what shows here before anything ran", () => {
     renderPanel();
-    expect(screen.getByText("No generations yet")).toBeInTheDocument();
+    expect(screen.getByText("Nothing has run yet")).toBeInTheDocument();
+  });
+
+  it("lists workflow runs and generations in one panel", () => {
+    mockJobs = [job("run-1", "completed")];
+    seed(generation("a"));
+    renderPanel();
+    expect(screen.getByRole("list", { name: "Workflow runs" })).toHaveTextContent("run-1");
+    expect(tileTitles()[0]).toContain("prompt a");
+  });
+
+  it("counts running and failed work across runs and generations", async () => {
+    mockJobs = [
+      job("run-live", "running"),
+      job("run-bad", "failed", { error: "Boom" }),
+      job("run-ok", "completed")
+    ];
+    seed(generation("a"), generation("b", { status: "failed", endedAt: 3 }));
+    renderPanel();
+    expect(screen.getByRole("button", { name: "All 5" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Running 2" }));
+    expect(screen.getAllByTestId("job-row").map((row) => row.textContent)).toEqual(["run-live"]);
+    expect(tileTitles()).toHaveLength(1);
+    await userEvent.click(screen.getByRole("button", { name: "Failed 2" }));
+    expect(screen.getAllByTestId("job-row").map((row) => row.textContent)).toEqual(["run-bad"]);
+  });
+
+  it("puts running runs first, then the newest finished", () => {
+    mockJobs = [
+      job("old", "completed", { finished_at: "2026-12-01T10:00:00Z" }),
+      job("live", "running", { started_at: "2026-11-30T10:00:00Z" }),
+      job("new", "completed", { finished_at: "2026-12-05T10:00:00Z" })
+    ];
+    renderPanel();
+    expect(screen.getAllByTestId("job-row").map((row) => row.textContent)).toEqual([
+      "live",
+      "new",
+      "old"
+    ]);
+  });
+
+  it("switches the run details between logs and trace", async () => {
+    renderPanel();
+    await userEvent.click(screen.getByRole("button", { name: "Logs" }));
+    expect(screen.getByTestId("details")).toHaveTextContent("logs");
+    await userEvent.click(screen.getByRole("button", { name: "Trace" }));
+    expect(screen.getByTestId("details")).toHaveTextContent("trace");
   });
 
   it("lists generations from every surface with where they were made", () => {

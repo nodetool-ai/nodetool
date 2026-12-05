@@ -178,8 +178,8 @@ const styles = (
       zIndex: Z_INDEX.raised,
       backgroundColor: theme.vars.palette.background.default,
       borderRight: `1px solid ${theme.vars.palette.divider}`,
-      paddingTop: getSpacingPx(SPACING.micro),
-      paddingBottom: getSpacingPx(SPACING.lg), // was 10px
+      paddingTop: getSpacingPx(SPACING.xs),
+      paddingBottom: getSpacingPx(SPACING.md),
 
       "& .quick-access-top": {
         flex: 1,

@@ -4,88 +4,150 @@
       {
         "id": "raw",
         "type": "nodetool.constant.String",
-        "data": { "value": "  hello nodetool  " }
+        "data": {
+          "value": "  hello nodetool  "
+        }
       },
       {
         "id": "trim",
-        "type": "nodetool.text.TrimWhitespace",
-        "data": { "trim_start": true, "trim_end": true }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "const text = String(inputs.text ?? \"\");\nconst trimStart = inputs.trim_start === undefined ? true : Boolean(inputs.trim_start);\nconst trimEnd = inputs.trim_end === undefined ? true : Boolean(inputs.trim_end);\nconst started = trimStart ? text.trimStart() : text;\nreturn { output: trimEnd ? started.trimEnd() : started };"
+        },
+        "dynamic_properties": {
+          "trim_start": true,
+          "trim_end": true
+        }
       },
-      { "id": "upper", "type": "nodetool.text.ToUppercase" },
-      { "id": "capitalize", "type": "nodetool.text.CapitalizeText" },
+      {
+        "id": "upper",
+        "type": "nodetool.code.Code",
+        "properties": {
+          "code": "return { output: inputs.text.toUpperCase() };"
+        }
+      },
+      {
+        "id": "capitalize",
+        "type": "nodetool.code.Code",
+        "properties": {
+          "code": "return { output: inputs.text.charAt(0).toUpperCase() + inputs.text.slice(1).toLowerCase() };"
+        }
+      },
       {
         "id": "starts",
-        "type": "nodetool.text.StartsWith",
-        "data": { "prefix": "hello" }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "return { output: inputs.text.startsWith(inputs.prefix) };"
+        },
+        "dynamic_properties": {
+          "prefix": "hello"
+        }
       },
       {
         "id": "ends",
-        "type": "nodetool.text.EndsWith",
-        "data": { "suffix": "tool" }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "return { output: inputs.text.endsWith(inputs.suffix) };"
+        },
+        "dynamic_properties": {
+          "suffix": "tool"
+        }
       },
       {
         "id": "index",
-        "type": "nodetool.text.IndexOf",
-        "data": { "substring": "node", "case_sensitive": true }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "const text = String(inputs.text ?? \"\");\nconst substring = String(inputs.substring ?? \"\");\nconst caseSensitive = inputs.case_sensitive === undefined ? true : Boolean(inputs.case_sensitive);\nreturn {\n  output: caseSensitive\n    ? text.indexOf(substring)\n    : text.toLowerCase().indexOf(substring.toLowerCase())\n};"
+        },
+        "dynamic_properties": {
+          "substring": "node",
+          "case_sensitive": true
+        }
       },
       {
         "id": "length",
-        "type": "nodetool.text.HasLength",
-        "data": { "exact_length": 14 }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "const minLength = Number(inputs.min_length ?? 0);\nconst maxLength = Number(inputs.max_length ?? 0);\nconst exactLength = Number(inputs.exact_length ?? 0);\nconst len = String(inputs.text ?? \"\").length;\nif (exactLength > 0) return { output: len === exactLength };\nif (minLength > 0 && len < minLength) return { output: false };\nif (maxLength > 0 && len > maxLength) return { output: false };\nreturn { output: true };"
+        },
+        "dynamic_properties": {
+          "exact_length": 14
+        }
       },
       {
         "id": "slice",
-        "type": "nodetool.text.Extract",
-        "data": { "start": 6, "end": 14 }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "const end = Number(inputs.end ?? 0);\nreturn { output: inputs.text.slice(inputs.start, end === 0 ? undefined : end) };"
+        },
+        "dynamic_properties": {
+          "start": 6,
+          "end": 14
+        }
       },
-
       {
         "id": "out_trimmed",
         "type": "nodetool.output.Output",
         "name": "trimmed",
-        "data": { "name": "trimmed" }
+        "data": {
+          "name": "trimmed"
+        }
       },
       {
         "id": "out_upper",
         "type": "nodetool.output.Output",
         "name": "upper",
-        "data": { "name": "upper" }
+        "data": {
+          "name": "upper"
+        }
       },
       {
         "id": "out_capitalized",
         "type": "nodetool.output.Output",
         "name": "capitalized",
-        "data": { "name": "capitalized" }
+        "data": {
+          "name": "capitalized"
+        }
       },
       {
         "id": "out_starts",
         "type": "nodetool.output.Output",
         "name": "starts_with_hello",
-        "data": { "name": "starts_with_hello" }
+        "data": {
+          "name": "starts_with_hello"
+        }
       },
       {
         "id": "out_ends",
         "type": "nodetool.output.Output",
         "name": "ends_with_tool",
-        "data": { "name": "ends_with_tool" }
+        "data": {
+          "name": "ends_with_tool"
+        }
       },
       {
         "id": "out_index",
         "type": "nodetool.output.Output",
         "name": "index_of_node",
-        "data": { "name": "index_of_node" }
+        "data": {
+          "name": "index_of_node"
+        }
       },
       {
         "id": "out_length",
         "type": "nodetool.output.Output",
         "name": "has_length_14",
-        "data": { "name": "has_length_14" }
+        "data": {
+          "name": "has_length_14"
+        }
       },
       {
         "id": "out_slice",
         "type": "nodetool.output.Output",
         "name": "slice_6_14",
-        "data": { "name": "slice_6_14" }
+        "data": {
+          "name": "slice_6_14"
+        }
       }
     ],
     "edges": [
@@ -145,7 +207,6 @@
         "target": "slice",
         "targetHandle": "text"
       },
-
       {
         "id": "e_out_trimmed",
         "source": "trim",

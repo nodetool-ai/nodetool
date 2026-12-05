@@ -218,6 +218,16 @@ describe("models list-hf", () => {
     expect(searchHfHub.mock.calls[0]![0]).toMatchObject({ endpoint: "https://hf-mirror.com" });
   });
 
+  it.each(["5abc", "1.5", "0", ""])("rejects --limit %j instead of reading part of it", async (limit) => {
+    const program = await buildProgram();
+    const { exitCode, stderr } = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "models", "list-hf", "qwen2", "--limit", limit])
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("--limit must be an integer");
+    expect(searchHfHub).not.toHaveBeenCalled();
+  });
+
   it("exits(1) when searchHfHub throws", async () => {
     searchHfHub.mockRejectedValueOnce(new Error("Unknown model type 'foo'"));
     const program = await buildProgram();

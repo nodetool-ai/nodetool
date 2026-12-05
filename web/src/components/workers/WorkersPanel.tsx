@@ -74,6 +74,11 @@ function readNumberField(
   return typeof val === "number" && Number.isFinite(val) ? val : null;
 }
 
+const embeddedStyles = css({
+  "&": { height: "auto" },
+  ".workers-body": { overflowY: "visible", paddingInline: 0 }
+});
+
 const panelStyles =
   css({
     "&": {
@@ -734,7 +739,15 @@ interface OrphanWarning {
   estimatedCostUsd: number;
 }
 
-const WorkersPanel: React.FC = () => {
+export interface WorkersPanelProps {
+  /**
+   * Shown inside Settings under its own heading: no title of its own, and the
+   * page scrolls instead of the panel.
+   */
+  embedded?: boolean;
+}
+
+const WorkersPanel: React.FC<WorkersPanelProps> = ({ embedded = false }) => {
   const { t, i18n } = useTranslation();
   const {
     profiles,
@@ -958,9 +971,13 @@ const WorkersPanel: React.FC = () => {
   }, [reconcile, t]);
 
   return (
-    <FlexColumn gap={0} fullHeight css={panelStyles}>
+    <FlexColumn
+      gap={0}
+      fullHeight={!embedded}
+      css={[panelStyles, embedded && embeddedStyles]}
+    >
       <PanelHeader
-        title={t("screens4_8.workers.panelTitle")}
+        title={embedded ? undefined : t("screens4_8.workers.panelTitle")}
         count={
           shownInstances.length > 0
             ? formatRate(totalCost, i18n.language, t)

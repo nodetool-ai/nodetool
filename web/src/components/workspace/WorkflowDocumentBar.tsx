@@ -20,6 +20,7 @@ import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomi
 import DataObjectOutlinedIcon from "@mui/icons-material/DataObjectOutlined";
 import TerminalIcon from "@mui/icons-material/Terminal";
 import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
+import HistoryIcon from "@mui/icons-material/History";
 
 import { useNodes, useTemporalNodes } from "../../contexts/NodeContext";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
@@ -30,6 +31,7 @@ import { useCanvasConversation } from "../../hooks/useCanvasConversation";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import { useMiniMapStore } from "../../stores/MiniMapStore";
 import { useRightPanelStore } from "../../stores/RightPanelStore";
+import { useBottomPanelStore } from "../../stores/BottomPanelStore";
 import useCanvasChatDockStore from "../../stores/CanvasChatDockStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
@@ -131,6 +133,18 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
   const { openWorkflowApp, hasApp, isPending: isAppPending } = useWorkflowApp();
   const { convertToJsScript, downloadNodeScript, isExporting } =
     useWorkflowScriptExport();
+
+  // Version history used to be a status bar tab on every workflow. It lives
+  // with the workflow's other actions now, like a document's snapshots.
+  const openVersionHistory = useCallback(() => {
+    const bottomPanel = useBottomPanelStore.getState();
+    // A closed panel keeps only the collapsed sliver's height.
+    if (bottomPanel.panel.panelSize < 200) {
+      bottomPanel.setSize(320);
+    }
+    bottomPanel.setActiveView("versions");
+    bottomPanel.setVisibility(true);
+  }, []);
 
   const downloadJson = useCallback(() => {
     const blob = new Blob([workflowJSON()], { type: "application/json" });
@@ -237,6 +251,15 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
               onClick={() => {
                 close();
                 void openWorkflowApp();
+              }}
+            />,
+            <MenuItemPrimitive
+              key="versions"
+              label={t("documentEditor.versions.toggle")}
+              icon={<HistoryIcon fontSize="small" />}
+              onClick={() => {
+                close();
+                openVersionHistory();
               }}
             />,
             <MenuItemPrimitive

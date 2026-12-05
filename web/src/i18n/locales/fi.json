@@ -9653,7 +9653,8 @@
           "productAnalytics": "Tuoteanalytiikka",
           "whatIsCollected": "Mitä kerätään",
           "diagnostics": "Diagnostiikka",
-          "recentEvents": "Viimeisimmät tapahtumat"
+          "recentEvents": "Viimeisimmät tapahtumat",
+          "rentedGpus": "Vuokratut GPU:t"
         }
       },
       "editor": {
@@ -14538,7 +14539,8 @@
         "connected": "Yhdistetty",
         "connecting": "Yhdistetään",
         "offline": "Ei yhteyttä",
-        "idle": "Joutilas"
+        "idle": "Joutilas",
+        "reconnecting": "Yhdistetään uudelleen…"
       },
       "views": "Alapaneelin näkymät",
       "workflowStats": "Työnkulun tilastot",
@@ -14547,7 +14549,26 @@
       "edges_one": "yhteys",
       "edges_other": "yhteyttä",
       "cpu": "suoritin",
-      "memory": "muisti"
+      "memory": "muisti",
+      "activity": {
+        "title": "Toiminta",
+        "tooltip": "Tämän istunnon ajot ja generoinnit",
+        "running": "Käynnissä · {{count}}",
+        "failed": "Epäonnistui · {{count}}",
+        "done": "Valmis",
+        "listLabel": "Ajot ja generoinnit",
+        "filterLabel": "Suodata toimintaa",
+        "filter": {
+          "all": "Kaikki",
+          "running": "Käynnissä",
+          "failed": "Epäonnistuneet"
+        },
+        "runs": "Työnkulkujen ajot",
+        "media": "Kuvat, video ja ääni",
+        "emptyTitle": "Mitään ei ole vielä ajettu",
+        "emptyDescription": "Aloittamasi ajot ja generoinnit näkyvät tässä.",
+        "details": "Tiedot"
+      }
     }
   },
   "i18n-next34": {
@@ -14776,7 +14797,8 @@
   "i18n-next29": {
     "page": {
       "title": "Mallien hallinta",
-      "subtitle": "Selaa, lataa ja hallitse malleja"
+      "subtitle": "Selaa, lataa ja hallitse malleja",
+      "systemLoad": "Tämä tietokone: CPU {{cpu}} % · Muisti {{memory}}"
     },
     "search": {
       "placeholder": "Hae malleja"

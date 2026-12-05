@@ -21,7 +21,7 @@ import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import type { Layer } from "./types";
 import { summarizeLayerImageReference } from "./types";
-import { getLayerDataImageUrl } from "./serialization";
+import { getLayerThumbnailLocator } from "./serialization";
 import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
 import {
   FlexColumn,
@@ -154,7 +154,7 @@ const LayerItem: React.FC<LayerItemProps> = ({
   const isGroup = layer.type === "group";
   // Whether the layer has a thumbnail at all; `ResponsiveImage` resolves the
   // locator itself, since a raw `asset://` is not a path any <img> can load.
-  const layerImage = isGroup ? null : getLayerDataImageUrl(layer.data);
+  const layerImage = isGroup ? null : getLayerThumbnailLocator(layer);
   const thumbnailSrc = useResolvedMediaUri(layerImage) ?? null;
   const isLayerGenerating =
     bindingStatus === "queued" || bindingStatus === "generating";

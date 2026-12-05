@@ -9653,7 +9653,8 @@
           "productAnalytics": "제품 분석",
           "whatIsCollected": "수집되는 내용",
           "diagnostics": "진단",
-          "recentEvents": "최근 이벤트"
+          "recentEvents": "최근 이벤트",
+          "rentedGpus": "대여한 GPU"
         }
       },
       "editor": {
@@ -14538,7 +14539,8 @@
         "connected": "연결됨",
         "connecting": "연결 중",
         "offline": "오프라인",
-        "idle": "유휴"
+        "idle": "유휴",
+        "reconnecting": "다시 연결하는 중…"
       },
       "views": "하단 패널 보기",
       "workflowStats": "워크플로 통계",
@@ -14547,7 +14549,26 @@
       "edges_one": "가장자리",
       "edges_other": "가장자리",
       "cpu": "CPU",
-      "memory": "기억"
+      "memory": "기억",
+      "activity": {
+        "title": "활동",
+        "tooltip": "이번 세션의 실행과 생성",
+        "running": "실행 중 · {{count}}",
+        "failed": "실패 · {{count}}",
+        "done": "완료",
+        "listLabel": "실행과 생성",
+        "filterLabel": "활동 필터",
+        "filter": {
+          "all": "전체",
+          "running": "실행 중",
+          "failed": "실패"
+        },
+        "runs": "워크플로 실행",
+        "media": "이미지, 동영상, 오디오",
+        "emptyTitle": "아직 실행한 것이 없습니다",
+        "emptyDescription": "시작한 실행과 생성이 여기에 표시됩니다.",
+        "details": "세부 정보"
+      }
     }
   },
   "i18n-next34": {
@@ -14776,7 +14797,8 @@
   "i18n-next29": {
     "page": {
       "title": "모델 관리자",
-      "subtitle": "모델 탐색, 다운로드 및 관리"
+      "subtitle": "모델 탐색, 다운로드 및 관리",
+      "systemLoad": "이 컴퓨터: CPU {{cpu}}% · 메모리 {{memory}}"
     },
     "search": {
       "placeholder": "모델 검색"

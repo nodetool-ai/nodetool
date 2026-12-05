@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import { PageLayout, ICON_SIZE } from "../../ui_primitives";
 import ModelListIndex from "./ModelListIndex";
+import SystemLoadReadout from "./SystemLoadReadout";
 
 /**
  * Full-screen Model Manager page. Reachable from the More panel; wraps the
@@ -16,6 +17,7 @@ const ModelsPage: React.FC = () => {
       title={t("i18n-next29.page.title")}
       subtitle={t("i18n-next29.page.subtitle")}
       docsTopic="modelsManager"
+      actions={<SystemLoadReadout />}
       padded={false}
     >
       <ModelListIndex />

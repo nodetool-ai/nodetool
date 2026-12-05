@@ -24,6 +24,7 @@ const makeStoreState = (notifications: Notification[]) => ({
 });
 
 jest.mock("../../../stores/NotificationStore", () => ({
+  ...jest.requireActual("../../../stores/NotificationStore"),
   useNotificationStore: jest.fn()
 }));
 

@@ -15,6 +15,7 @@ import { IS_NODE, getNodeBuiltinSync } from "./node-import.js";
 
 type PathApi = {
   join: (...parts: string[]) => string;
+  isAbsolute: (path: string) => boolean;
 };
 type OsApi = { homedir: () => string };
 type UrlApi = { fileURLToPath: (url: string | URL) => string };
@@ -39,6 +40,20 @@ const fileURLToPath = (url: string | URL): string =>
   urlLib ? urlLib.fileURLToPath(url) : notOnNode("fileURLToPath");
 
 /**
+ * A base directory variable such as `XDG_DATA_HOME` or `APPDATA`, or undefined
+ * when it is blank. The XDG spec also ignores a relative `XDG_*` value. Using
+ * one as is resolved the data directory against the working directory.
+ */
+function baseDirVariable(env: PathEnv, name: string): string | undefined {
+  const value = env[name]?.trim();
+  if (!value) return undefined;
+  if (name.startsWith("XDG_") && !(pathLib ? pathLib.isAbsolute(value) : false)) {
+    return undefined;
+  }
+  return value;
+}
+
+/**
  * Base directory for all Nodetool user data.
  *
  * Must match Python's get_system_data_path() in nodetool-core so both
@@ -52,13 +67,13 @@ export function getNodetoolDataDir(overrides?: PathEnv): string {
   const env = overrides ?? process.env;
   if (process.platform === "win32") {
     return join(
-      env["APPDATA"] ?? join(homedir(), "AppData", "Roaming"),
+      baseDirVariable(env, "APPDATA") ?? join(homedir(), "AppData", "Roaming"),
       "nodetool"
     );
   }
   // macOS and Linux: use XDG standard to match Python side
   return join(
-    env["XDG_DATA_HOME"] ?? join(homedir(), ".local", "share"),
+    baseDirVariable(env, "XDG_DATA_HOME") ?? join(homedir(), ".local", "share"),
     "nodetool"
   );
 }
@@ -273,13 +288,13 @@ export function getNodetoolCacheDir(): string {
   if (override) return override;
   if (process.platform === "win32") {
     return join(
-      process.env["LOCALAPPDATA"] ?? join(homedir(), "AppData", "Local"),
+      baseDirVariable(process.env, "LOCALAPPDATA") ?? join(homedir(), "AppData", "Local"),
       "nodetool",
       "cache"
     );
   }
   return join(
-    process.env["XDG_CACHE_HOME"] ?? join(homedir(), ".cache"),
+    baseDirVariable(process.env, "XDG_CACHE_HOME") ?? join(homedir(), ".cache"),
     "nodetool"
   );
 }

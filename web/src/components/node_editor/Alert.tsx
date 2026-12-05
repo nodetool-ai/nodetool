@@ -17,6 +17,7 @@ import { TransitionGroup, CSSTransition } from "react-transition-group";
 
 import {
   useNotificationStore,
+  showsToast,
   Notification
 } from "../../stores/NotificationStore";
 import { useRightPanelStore } from "../../stores/RightPanelStore";
@@ -278,7 +279,7 @@ const Alert: React.FC<AlertProps> = memo(({ inspectorShown = false }) => {
     const lastDisplayedDate = new Date(lastDisplayedTimestamp || 0);
     const newNotifications = notifications.filter(
       (notification) =>
-        notification.alert &&
+        showsToast(notification) &&
         new Date(notification.timestamp) > lastDisplayedDate
     );
 

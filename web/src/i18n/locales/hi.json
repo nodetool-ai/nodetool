@@ -9653,7 +9653,8 @@
           "productAnalytics": "उत्पाद विश्लेषण",
           "whatIsCollected": "क्या एकत्र किया जाता है?",
           "diagnostics": "निदान",
-          "recentEvents": "हाल के घटनाक्रम"
+          "recentEvents": "हाल के घटनाक्रम",
+          "rentedGpus": "किराए के GPU"
         }
       },
       "editor": {
@@ -14538,7 +14539,8 @@
         "connected": "कनेक्ट",
         "connecting": "कनेक्ट करना",
         "offline": "ऑफलाइन",
-        "idle": "आइडल"
+        "idle": "आइडल",
+        "reconnecting": "फिर से कनेक्ट हो रहा है…"
       },
       "views": "नीचे पैनल दृष्टिकोण",
       "workflowStats": "वर्कफ़्लो आँकड़े",
@@ -14547,7 +14549,26 @@
       "edges_one": "किनारे",
       "edges_other": "किनारे",
       "cpu": "सीपीयू",
-      "memory": "मेम"
+      "memory": "मेम",
+      "activity": {
+        "title": "गतिविधि",
+        "tooltip": "इस सत्र के रन और जनरेशन",
+        "running": "चल रहा है · {{count}}",
+        "failed": "विफल · {{count}}",
+        "done": "पूरा",
+        "listLabel": "रन और जनरेशन",
+        "filterLabel": "गतिविधि फ़िल्टर करें",
+        "filter": {
+          "all": "सभी",
+          "running": "चल रहे",
+          "failed": "विफल"
+        },
+        "runs": "वर्कफ़्लो रन",
+        "media": "चित्र, वीडियो और ऑडियो",
+        "emptyTitle": "अभी तक कुछ नहीं चला",
+        "emptyDescription": "आपके शुरू किए रन और जनरेशन यहाँ दिखते हैं।",
+        "details": "विवरण"
+      }
     }
   },
   "i18n-next34": {
@@ -14776,7 +14797,8 @@
   "i18n-next29": {
     "page": {
       "title": "मॉडल मैनेजर",
-      "subtitle": "मॉडल ब्राउज़ करें, डाउनलोड करें और प्रबंधित करें"
+      "subtitle": "मॉडल ब्राउज़ करें, डाउनलोड करें और प्रबंधित करें",
+      "systemLoad": "यह कंप्यूटर: CPU {{cpu}}% · मेमोरी {{memory}}"
     },
     "search": {
       "placeholder": "खोज मॉडल"

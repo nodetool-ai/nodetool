@@ -1,6 +1,7 @@
 import { act } from "@testing-library/react";
 import {
   useNotificationStore,
+  showsToast,
   NotificationType
 } from "../NotificationStore";
 
@@ -436,3 +437,20 @@ describe("NotificationStore", () => {
   });
 });
 
+describe("showsToast", () => {
+  // UX study 26 D10: "Snapshot saved" showed only as a dot on the bell.
+  it("toasts errors, warnings and confirmations by default", () => {
+    expect(showsToast({ type: "error" })).toBe(true);
+    expect(showsToast({ type: "warning" })).toBe(true);
+    expect(showsToast({ type: "success" })).toBe(true);
+  });
+
+  it("keeps other kinds in the bell unless asked", () => {
+    expect(showsToast({ type: "info" })).toBe(false);
+    expect(showsToast({ type: "info", alert: true })).toBe(true);
+  });
+
+  it("lets a caller keep background news out of a toast", () => {
+    expect(showsToast({ type: "error", alert: false })).toBe(false);
+  });
+});

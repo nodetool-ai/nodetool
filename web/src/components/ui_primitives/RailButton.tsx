@@ -19,7 +19,14 @@ import { ButtonBase } from "@mui/material";
 import type { SxProps, Theme } from "@mui/material/styles";
 
 import { getSpacingPx, SPACING } from "./spacing";
-import { BORDER_RADIUS, MOTION, TYPOGRAPHY, reducedMotion } from "./tokens";
+import {
+  BORDER_RADIUS,
+  CONTROL,
+  FONT_WEIGHT,
+  MOTION,
+  TYPOGRAPHY,
+  reducedMotion
+} from "./tokens";
 import { focusRing } from "./selectionStyles";
 import { editorClassNames, cn } from "../editor_ui/editorUtils";
 
@@ -57,30 +64,47 @@ export const RailButton = memo(
             gap: getSpacingPx(SPACING.micro),
             flexShrink: 0,
             width: "100%",
-            padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.xs)}`,
+            padding: `${getSpacingPx(SPACING.xs)} 0`,
             borderRadius: BORDER_RADIUS.lg,
             color: active
               ? theme.vars.palette.text.primary
               : theme.vars.palette.text.secondary,
-            backgroundColor: active
-              ? theme.vars.palette.action.selected
-              : "transparent",
-            transition: `${MOTION.background}, color ${MOTION.fast}`,
+            backgroundColor: "transparent",
+            transition: `color ${MOTION.fast}`,
             ...reducedMotion({ transition: MOTION.none }),
+            // The selection and hover fill sit on a pill around the glyph,
+            // so the label stays on the rail background.
             "& .rail-button-icon": {
               display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: getSpacingPx(SPACING.xxl),
+              height: CONTROL.height.md,
+              borderRadius: BORDER_RADIUS.pill,
               color: active ? theme.vars.palette.primary.main : "inherit",
+              backgroundColor: active
+                ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.16)`
+                : "transparent",
+              transition: `${MOTION.background}, ${MOTION.transform}`,
+              ...reducedMotion({ transition: MOTION.none }),
               // The glyph size the icon-only rail buttons draw.
               "& svg": { fontSize: "var(--fontSizeBig)" }
             },
             "&:hover": {
               color: theme.vars.palette.text.primary,
-              backgroundColor: active
-                ? theme.vars.palette.action.selected
-                : theme.vars.palette.action.hover
+              backgroundColor: "transparent",
+              "& .rail-button-icon": {
+                backgroundColor: active
+                  ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.22)`
+                  : theme.vars.palette.action.hover
+              }
+            },
+            "&:active .rail-button-icon": {
+              transform: "scale(0.94)"
             },
             "& .rail-button-label": {
               ...TYPOGRAPHY.sans.caption,
+              fontWeight: active ? FONT_WEIGHT.medium : FONT_WEIGHT.normal,
               maxWidth: "100%",
               textAlign: "center",
               // A long translation wraps to a second line, then clips.

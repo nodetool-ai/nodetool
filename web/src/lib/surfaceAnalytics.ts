@@ -141,12 +141,8 @@ const PANEL_BY_LEFT_VIEW = {
 } as const satisfies Record<LeftPanelView, Panel>;
 
 const PANEL_BY_BOTTOM_VIEW = {
-  logs: "logs",
-  queue: "queue",
-  generations: "generations",
-  workers: "workers",
-  versions: "versions",
-  trace: "trace"
+  activity: "activity",
+  versions: "versions"
 } as const satisfies Record<BottomPanelView, Panel>;
 
 const reportPanel = (panel: Panel): void => {

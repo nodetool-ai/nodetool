@@ -9653,7 +9653,8 @@
           "productAnalytics": "产品分析",
           "whatIsCollected": "收集的数据",
           "diagnostics": "诊断",
-          "recentEvents": "最近事件"
+          "recentEvents": "最近事件",
+          "rentedGpus": "租用的 GPU"
         }
       },
       "editor": {
@@ -14538,7 +14539,8 @@
         "connected": "已连接",
         "connecting": "连接中",
         "offline": "离线",
-        "idle": "空闲"
+        "idle": "空闲",
+        "reconnecting": "正在重新连接…"
       },
       "views": "底部面板视图",
       "workflowStats": "工作流统计",
@@ -14547,7 +14549,26 @@
       "edges_one": "边",
       "edges_other": "边",
       "cpu": "CPU",
-      "memory": "内存"
+      "memory": "内存",
+      "activity": {
+        "title": "活动",
+        "tooltip": "本次会话的运行和生成",
+        "running": "运行中 · {{count}}",
+        "failed": "失败 · {{count}}",
+        "done": "完成",
+        "listLabel": "运行和生成",
+        "filterLabel": "筛选活动",
+        "filter": {
+          "all": "全部",
+          "running": "运行中",
+          "failed": "失败"
+        },
+        "runs": "工作流运行",
+        "media": "图片、视频和音频",
+        "emptyTitle": "还没有运行任何内容",
+        "emptyDescription": "你启动的运行和生成会显示在这里。",
+        "details": "详情"
+      }
     }
   },
   "i18n-next34": {
@@ -14776,7 +14797,8 @@
   "i18n-next29": {
     "page": {
       "title": "模型管理器",
-      "subtitle": "浏览、下载和管理模型"
+      "subtitle": "浏览、下载和管理模型",
+      "systemLoad": "本机：CPU {{cpu}}% · 内存 {{memory}}"
     },
     "search": {
       "placeholder": "搜索模型"

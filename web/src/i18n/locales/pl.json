@@ -9941,7 +9941,8 @@
           "productAnalytics": "Analityka produktu",
           "whatIsCollected": "Co jest zbierane",
           "diagnostics": "Diagnostyka",
-          "recentEvents": "Ostatnie wydarzenia"
+          "recentEvents": "Ostatnie wydarzenia",
+          "rentedGpus": "Wynajęte GPU"
         }
       },
       "editor": {
@@ -15024,7 +15025,8 @@
         "connected": "Połączono",
         "connecting": "Łączenie",
         "offline": "Nieaktywny",
-        "idle": "Bezczynny"
+        "idle": "Bezczynny",
+        "reconnecting": "Ponowne łączenie…"
       },
       "views": "Widoki panelu dolnego",
       "workflowStats": "Statystyki przepływu pracy",
@@ -15037,7 +15039,26 @@
       "nodes_few": "węzły",
       "nodes_many": "węzły",
       "edges_few": "krawędzie",
-      "edges_many": "krawędzie"
+      "edges_many": "krawędzie",
+      "activity": {
+        "title": "Aktywność",
+        "tooltip": "Uruchomienia i generacje z tej sesji",
+        "running": "W toku · {{count}}",
+        "failed": "Nieudane · {{count}}",
+        "done": "Gotowe",
+        "listLabel": "Uruchomienia i generacje",
+        "filterLabel": "Filtruj aktywność",
+        "filter": {
+          "all": "Wszystko",
+          "running": "W toku",
+          "failed": "Nieudane"
+        },
+        "runs": "Uruchomienia przepływów",
+        "media": "Obrazy, wideo i dźwięk",
+        "emptyTitle": "Nic jeszcze nie zostało uruchomione",
+        "emptyDescription": "Tutaj pojawiają się uruchomienia i generacje, które rozpoczniesz.",
+        "details": "Szczegóły"
+      }
     }
   },
   "i18n-next34": {
@@ -15270,7 +15291,8 @@
   "i18n-next29": {
     "page": {
       "title": "Menedżer modeli",
-      "subtitle": "Przeglądaj, pobieraj i zarządzaj modelami"
+      "subtitle": "Przeglądaj, pobieraj i zarządzaj modelami",
+      "systemLoad": "Ten komputer: CPU {{cpu}}% · Pamięć {{memory}}"
     },
     "search": {
       "placeholder": "Wyszukaj modele"

@@ -395,14 +395,24 @@ const moveToProject: CapabilityExport = {
             "Other documents reference this item, so it cannot move. Copy it into the destination project instead."
         };
       }
-      const moved = await models.moveDocumentToProject(
+      // The assets only this document uses move with it.
+      const { moveDocumentWithAssets } = await import(
+        "@nodetool-ai/asset-services/move-document-with-assets"
+      );
+      const { moved, movedAssetIds } = await moveDocumentWithAssets(
         userId,
         type,
         fullId,
         target.id
       );
       if (!moved) return { error: `${type} ${itemId} was not found.` };
-      return { moved: true, type, id: fullId, project_id: target.id };
+      return {
+        moved: true,
+        type,
+        id: fullId,
+        project_id: target.id,
+        moved_asset_ids: movedAssetIds
+      };
     } catch (error) {
       return {
         error: error instanceof Error ? error.message : String(error)
