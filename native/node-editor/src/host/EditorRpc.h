@@ -11,10 +11,15 @@
 #include <QJsonObject> // json-boundary: tRPC and REST wire values
 #include <QJsonValue>  // json-boundary: tRPC and REST wire values
 #include <QString>
+#include <QUrl>
 
 #include <chrono>
 #include <cstddef>
 #include <memory>
+
+namespace nodetool::net {
+class EgressPolicy;
+}
 
 namespace nodetool::node_editor {
 
@@ -47,10 +52,17 @@ public:
     // `method` is GET or POST. Completes with the body of a 2xx reply.
     nodetool::Op<QByteArray> rest(const QByteArray &method, const QString &path, const QByteArray &body = {});
 
-    // A GET of an absolute http(s) URL off the session's server, such as a signed
-    // storage URL, without credentials: no session header and no token. It
-    // follows no redirect and fails when the body exceeds `maxBytes`.
+    // A GET of an absolute https:// URL off the session's server, such as a
+    // signed storage URL, without credentials: no session header, no extra
+    // header and no token. It uses its own public-https egress policy, never
+    // the session's, so it refuses loopback, private and link-local hosts and
+    // resolved peers. It follows no redirect and fails when the body exceeds
+    // `maxBytes`.
     nodetool::Op<QByteArray> fetchExternal(const QString &url, qsizetype maxBytes);
+    // fetchExternal after the URL check, with `egress` in place of the public
+    // policy. Public for tests, which serve on loopback.
+    nodetool::Op<QByteArray> fetchExternalWith(const QUrl &url, qsizetype maxBytes,
+                                               std::shared_ptr<const nodetool::net::EgressPolicy> egress);
 
     // A multipart POST to `path` with the file at `filePath` as part "file"
     // and `json` as part "json". Completes with the body of a 2xx reply.

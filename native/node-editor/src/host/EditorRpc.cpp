@@ -1,5 +1,6 @@
 #include "EditorRpc.h"
 
+#include <nodetool/net/egress.h>
 #include <nodetool/session/transport.h>
 
 #include <QFile>
@@ -92,15 +93,22 @@ nodetool::Op<QByteArray> EditorRpc::rest(const QByteArray &method, const QString
 
 nodetool::Op<QByteArray> EditorRpc::fetchExternal(const QString &url, qsizetype maxBytes) {
     const QUrl parsed(url);
-    if (!parsed.isValid() || (parsed.scheme() != "http" && parsed.scheme() != "https") || parsed.host().isEmpty() ||
-        !parsed.userInfo().isEmpty()) {
-        return failed<QByteArray>(Error{Errc::Invalid, "external URL must be http(s) without user info", {}});
+    if (!parsed.isValid() || parsed.scheme() != "https" || parsed.host().isEmpty() || !parsed.userInfo().isEmpty()) {
+        return failed<QByteArray>(Error{Errc::Invalid, "external URL must be https:// without user info", {}});
     }
+    return fetchExternalWith(parsed, maxBytes, nodetool::net::EgressPolicy::publicHttps());
+}
+
+nodetool::Op<QByteArray> EditorRpc::fetchExternalWith(const QUrl &parsed, qsizetype maxBytes,
+                                                      std::shared_ptr<const nodetool::net::EgressPolicy> egress) {
     auto client = m_session->client();
     if (!client) { return failed<QByteArray>(Error{Errc::Cancelled, "session closed", {}}); }
     nodetool::net::Request request;
     request.url = parsed.toString(QUrl::FullyEncoded).toStdString();
     request.priority = nodetool::Priority::Interactive;
+    // The per-request policy replaces the session's, so a loopback session cannot widen it.
+    // It refuses private, loopback and link-local hosts, and checks each resolved peer address.
+    request.egress = std::move(egress);
     request.publicOnly = true;
     request.credentialFreeProbe = true;
     request.maxRedirects = 0;

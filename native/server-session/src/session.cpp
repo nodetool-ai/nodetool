@@ -190,17 +190,21 @@ bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept {
     });
 }
 
-// Adds the session's extra headers to each request, then forwards to `inner`.
+// Adds the session's extra headers to each request for the session's own origin,
+// then forwards to `inner`. A request to any other origin gets none.
 class HeaderTransport final : public Transport {
 public:
-    HeaderTransport(std::shared_ptr<Transport> inner, std::vector<std::pair<std::string, std::string>> headers)
-        : m_inner(std::move(inner)), m_headers(std::move(headers)) {}
+    HeaderTransport(std::shared_ptr<Transport> inner, std::string baseOrigin,
+                    std::vector<std::pair<std::string, std::string>> headers)
+        : m_inner(std::move(inner)), m_baseOrigin(std::move(baseOrigin)), m_headers(std::move(headers)) {}
     void send(Request request, Sink sink, Reply reply, std::stop_token stop) override {
-        for (const auto& [name, value] : m_headers) {
-            const bool present = std::any_of(request.headers.begin(), request.headers.end(), [&](const auto& entry) {
-                return equalsIgnoreCaseAscii(entry.first, name);
-            });
-            if (!present) request.headers.emplace(name, value);
+        if (nodetool::net::originOf(request.url) == m_baseOrigin) {
+            for (const auto& [name, value] : m_headers) {
+                const bool present = std::any_of(request.headers.begin(), request.headers.end(), [&](const auto& entry) {
+                    return equalsIgnoreCaseAscii(entry.first, name);
+                });
+                if (!present) request.headers.emplace(name, value);
+            }
         }
         m_inner->send(std::move(request), std::move(sink), std::move(reply), std::move(stop));
     }
@@ -215,15 +219,27 @@ public:
 
 private:
     const std::shared_ptr<Transport> m_inner;
+    const std::string m_baseOrigin;
     const std::vector<std::pair<std::string, std::string>> m_headers;
 };
 
+// RFC 7230 tchar.
+bool isTokenChar(char c) noexcept {
+    const auto u = static_cast<unsigned char>(c);
+    if (std::isalnum(u)) return true;
+    return std::string_view("!#$%&'*+-.^_`|~").find(c) != std::string_view::npos;
+}
+
 bool validExtraHeader(const std::pair<std::string, std::string>& header) {
-    const auto bad = [](const std::string& text) {
-        return text.find_first_of(std::string_view("\r\n\0", 3)) != std::string::npos;
-    };
-    return !header.first.empty() && !bad(header.first) && !bad(header.second) &&
-           !equalsIgnoreCaseAscii(header.first, "authorization") && !equalsIgnoreCaseAscii(header.first, "cookie");
+    const auto& [name, value] = header;
+    if (name.empty() || !std::all_of(name.begin(), name.end(), isTokenChar)) return false;
+    if (value.find_first_of(std::string_view("\r\n\0", 3)) != std::string::npos) return false;
+    for (const std::string_view reserved : {"authorization", "proxy-authorization", "host", "content-length",
+                                            "transfer-encoding", "connection", "cookie"}) {
+        if (equalsIgnoreCaseAscii(name, reserved)) return false;
+    }
+    constexpr std::string_view prefix = "x-nodetool-";
+    return !(name.size() >= prefix.size() && equalsIgnoreCaseAscii(std::string_view(name).substr(0, prefix.size()), prefix));
 }
 
 } // namespace
@@ -922,7 +938,7 @@ Result<std::shared_ptr<ServerSession>> ServerSession::createImpl(
                       makeTransport(client, /*ownsClientShutdown=*/false, options.streamInactivityTimeout,
                                     sessionEgress));
         if (!options.extraHeaders.empty()) {
-            transport = std::make_shared<HeaderTransport>(std::move(transport), options.extraHeaders);
+            transport = std::make_shared<HeaderTransport>(std::move(transport), origin, options.extraHeaders);
         }
         auto auth = std::make_shared<AuthCoordinator>(options.authorizer, options.token, transport);
         return std::make_shared<ServerSession>(

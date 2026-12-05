@@ -290,8 +290,14 @@ disconnect. When the host does not open, it emits `hostFailed(message)`, and
 to the host. A disconnect or a new Connect revokes the old host's session,
 so its requests fail as signed out. The token, from `NODETOOL_TOKEN` or the
 status bar, is the session's authorizer. When the host has a user id, its
-session sends `x-user-id` on every request (`SessionOptions::extraHeaders`),
-as the Qt clients did, so a server without tokens reads the right account. The host opens for `https://`, for
+session adds `x-user-id` (`SessionOptions::extraHeaders`) to each `Transport`
+request for the host's own origin, to match the old Qt clients. The full
+server ignores a client `x-user-id` and reads the account from the token.
+Requests sent through `session->client()` (pinned rows and document calls,
+and `EditorRpc::fetchExternal`) and the `/ws` feed send no extra header.
+`EditorRpc::fetchExternal` downloads only `https://` URLs, with its own
+public-https egress policy, so it refuses loopback, private and link-local
+hosts whatever the session's policy. The host opens for `https://`, for
 loopback `http://`, and for a remote `http://` server without a token. A token
 over remote plain `http://` is refused, and the status bar detail names the
 reason.

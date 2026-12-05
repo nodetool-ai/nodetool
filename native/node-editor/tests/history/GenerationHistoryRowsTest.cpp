@@ -106,6 +106,50 @@ private slots:
     QVERIFY(history.error().isEmpty());
   }
 
+  void queuedRefreshSurvivesRepeatedNullHosts() {
+    server_->put(rows::Kind::Asset, "image", imageRow("image"));
+    ExecutionGenerationStore store;
+    GenerationHistory history(&store);
+    history.setWorkflow(workflow());
+    history.refresh();
+    history.setRows(nullptr, "one");
+    history.setRows(nullptr, "one");
+    history.setRows(rows_, "one");
+    QTRY_VERIFY(history.contains("node", "image"));
+  }
+
+  void hostFailureFailsAQueuedRefresh() {
+    ExecutionGenerationStore store;
+    GenerationHistory history(&store);
+    history.setWorkflow(workflow());
+    history.refresh();
+    history.failWaiting("Server connection failed: refused");
+    QCOMPARE(history.error(), QString("Server connection failed: refused"));
+    history.setRows(rows_, "one");
+    QTest::qWait(50);
+    QCOMPARE(server_->reads(), std::size_t{0});
+  }
+
+  void plainHttpOnAnotherOriginIsRefused() {
+    server_->put(rows::Kind::Asset, "text",
+                 QJsonDocument(QJsonObject{{"id", "text"}, {"user_id", "one"}, {"workflow_id", "workflow"}, {"node_id", "node"}, {"job_id", "job"}, {"name", "t.txt"}, {"content_type", "text/plain"}, {"created_at", "2026-11-05T00:00:00.000Z"}, {"get_url", "http://10.0.0.5/t.txt"}}).toJson().toStdString());
+    int calls = 0;
+    ExecutionGenerationStore store;
+    GenerationHistory history(&store);
+    history.setRows(rows_, "one", [&calls](const QString &, bool) {
+      ++calls;
+      nodetool::Completion<QByteArray> completion;
+      auto op = completion.operation();
+      completion.complete(QByteArray("hello"));
+      return op;
+    }, QUrl("http://127.0.0.1:7777"));
+    history.setWorkflow(workflow());
+    history.refresh();
+    QTRY_VERIFY(!history.loading());
+    QVERIFY(!history.error().isEmpty());
+    QCOMPARE(calls, 0);
+  }
+
   void refreshWithoutAWorkflowAsksToConnect() {
     ExecutionGenerationStore store;
     GenerationHistory history(&store);

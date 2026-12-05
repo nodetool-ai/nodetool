@@ -25,11 +25,13 @@ public:
   void reset();
   // Lists the workflow's assets through the host's Rows and downloads text and
   // JSON outputs through EditorRpc::rest on the host's server, or through
-  // EditorRpc::fetchExternal without credentials for another http(s) origin,
-  // such as a signed storage URL. A refresh asked for without a host runs when
+  // EditorRpc::fetchExternal without credentials for another https:// origin,
+  // such as a signed storage URL. Plain http:// on another origin is refused. A refresh asked for without a host runs when
   // the host arrives, with no error while it waits. A host of another account
   // clears the store.
   void setHost(const std::shared_ptr<EditorHost> &host);
+  // Fails a list that waits for a host, as when the host did not open.
+  void failWaiting(const QString &message);
   // A GET of a path on the host's server (`external` false), or of an absolute
   // URL on another origin without credentials (`external` true). Completes
   // with the 2xx body.

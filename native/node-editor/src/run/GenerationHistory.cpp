@@ -40,14 +40,19 @@ void GenerationHistory::setWorkflow(const QJsonObject &snapshot){ // json-bounda
 void GenerationHistory::selectNode(const QString &id){if(selectedNode_==id){return;}selectedNode_=id;emit changed();}
 void GenerationHistory::liveChanged(){emit changed();}
 void GenerationHistory::fail(const QString &message){loading_=false;error_=message;pending_.clear();hydrated_.clear();emit changed();}
+void GenerationHistory::failWaiting(const QString &message){
+  if(rows_ || !pending_refresh_){return;}
+  cancel();fail(message);
+}
 void GenerationHistory::fetch(const QString &getUrl,quint64 epoch,std::function<void(QByteArray)> done){
   // A relative /api/ path or an absolute URL on the host's origin goes to the host's server with
-  // its credentials. Another http(s) origin, such as a signed storage URL, downloads without them.
+  // its credentials. Another https:// origin, such as a signed storage URL, downloads without them
+  // through the public-address policy. Plain http:// on another origin is refused.
   QUrl url(getUrl);QString path;bool external=false;
   const auto port=[](const QUrl &value){return value.port(value.scheme()=="https"?443:80);};
   if(url.isRelative() && url.path().startsWith("/api/") && !getUrl.startsWith("//")){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority);}
   else if(url.isValid() && !base_.isEmpty() && url.userInfo().isEmpty() && url.scheme()==base_.scheme() && url.host()==base_.host() && port(url)==port(base_)){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority|QUrl::RemoveFragment);}
-  else if(url.isValid() && (url.scheme()=="https" || (url.scheme()=="http" && base_.scheme()!="https")) && !url.host().isEmpty() && url.userInfo().isEmpty()){path=url.toString(QUrl::RemoveFragment);external=true;}
+  else if(url.isValid() && url.scheme()=="https" && !url.host().isEmpty() && url.userInfo().isEmpty()){path=url.toString(QUrl::RemoveFragment);external=true;}
   if(path.isEmpty() || !download_){fail(tr("Generation asset has no supported download URL"));return;}
   downloadTask_=download_(path,external).then(receiver_,[self=QPointer(this),epoch,done=std::move(done)](nodetool::Result<QByteArray> body){
     if(!self || epoch!=self->epoch_){return;}
@@ -112,6 +117,8 @@ void GenerationHistory::setRows(std::shared_ptr<nodetool::rows::Rows> rows,const
   cancel();rows_=std::move(rows);download_=std::move(download);base_=base;
   if(rows_){user_=userId;}
   if(again && rows_ && !workflow_.isEmpty()){refresh();return;}
+  // Without a host the list stays queued, also across repeated null hosts.
+  if(again && !rows_ && !workflow_.isEmpty()){pending_refresh_=true;}
   emit changed();
 }
 void GenerationHistory::hydrateNext(quint64 epoch){

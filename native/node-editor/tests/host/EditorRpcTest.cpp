@@ -6,7 +6,11 @@
 #include "properties/ResourcePickerController.h"
 #include "../ui/FakeRunServer.h"
 
+#include <nodetool/net/egress.h>
 #include <nodetool/qt/receiver.h>
+
+#include <QTcpServer>
+#include <QTcpSocket>
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -47,6 +51,40 @@ std::shared_ptr<EditorHost> openHost(QObject *context, const QUrl &url, const QS
     return std::move(opened).value();
 }
 
+// Answers every connection with `reply` and keeps the request bytes.
+class RawServer final : public QObject {
+public:
+    explicit RawServer(QByteArray reply) : m_reply(std::move(reply)) {
+        connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            while (auto *socket = m_server.nextPendingConnection()) {
+                ++connections;
+                connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                    received += socket->readAll();
+                    if (received.contains("\r\n\r\n")) {
+                        socket->write(m_reply);
+                        socket->disconnectFromHost();
+                    }
+                });
+            }
+        });
+        m_server.listen(QHostAddress::LocalHost);
+    }
+    QUrl url(const QString &scheme = QStringLiteral("http")) const {
+        return QUrl(QStringLiteral("%1://127.0.0.1:%2/file.json").arg(scheme).arg(m_server.serverPort()));
+    }
+    QByteArray received;
+    int connections = 0;
+
+private:
+    QTcpServer m_server;
+    QByteArray m_reply;
+};
+
+QByteArray httpReply(const QByteArray &status, const QByteArray &body, const QByteArray &extra = {}) {
+    return "HTTP/1.1 " + status + "\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n" + extra +
+           "Connection: close\r\n\r\n" + body;
+}
+
 } // namespace
 
 class EditorRpcTest final : public QObject {
@@ -64,6 +102,62 @@ private slots:
         QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("   ")), QByteArray("upload"));
         QCOMPARE(nodetool::node_editor::multipartFilename(QString()), QByteArray("upload"));
         QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("clip \u00e9.png")), QStringLiteral("clip \u00e9.png").toUtf8());
+    }
+
+    void fetchExternalRefusesBadUrls() {
+        FakeRunServer server;
+        auto host = openHost(this, server.url());
+        QVERIFY(host);
+        for (const auto &url : {QStringLiteral("http://example.com/a"), QStringLiteral("ftp://example.com/a"),
+                                QStringLiteral("https://user:pw@example.com/a"), QStringLiteral("/api/a")}) {
+            auto result = await(this, host->rpc().fetchExternal(url, 1024));
+            QVERIFY2(!result && result.error().code == nodetool::Errc::Invalid, qPrintable(url));
+        }
+    }
+
+    void fetchExternalRefusesPrivateAddresses() {
+        // The session is loopback with a token, so its own policy would allow 127.0.0.1.
+        FakeRunServer server;
+        auto host = openHost(this, server.url(), QStringLiteral("secret-token"));
+        QVERIFY(host);
+        RawServer raw(httpReply("200 OK", "{}"));
+        const QStringList urls{raw.url(QStringLiteral("https")).toString(),
+                               QStringLiteral("https://localhost:%1/a").arg(raw.url().port()),
+                               QStringLiteral("https://169.254.169.254/latest/meta-data"),
+                               QStringLiteral("https://10.0.0.1/a"), QStringLiteral("https://[::1]/a")};
+        for (const auto &url : urls) {
+            auto result = await(this, host->rpc().fetchExternal(url, 1024));
+            QVERIFY2(!result && result.error().code == nodetool::Errc::NotGranted, qPrintable(url));
+        }
+        QCOMPARE(raw.connections, 0);
+    }
+
+    void fetchExternalSendsNoCredentials() {
+        FakeRunServer server;
+        auto host = openHost(this, server.url(), QStringLiteral("secret-token"));
+        QVERIFY(host);
+        RawServer raw(httpReply("200 OK", "{\"ok\":true}"));
+        auto result = await(this, host->rpc().fetchExternalWith(raw.url(), 1024, nodetool::net::EgressPolicy::loopbackOnly()));
+        QVERIFY2(result.has_value(), result ? "" : result.error().message.c_str());
+        QCOMPARE(result.value(), QByteArray("{\"ok\":true}"));
+        const auto request = raw.received.toLower();
+        QVERIFY(!request.contains("authorization"));
+        QVERIFY(!request.contains("secret-token"));
+        QVERIFY(!request.contains("x-user-id"));
+        QVERIFY(!request.contains("cookie"));
+    }
+
+    void fetchExternalRefusesRedirectsAndLargeBodies() {
+        FakeRunServer server;
+        auto host = openHost(this, server.url());
+        QVERIFY(host);
+        RawServer redirect(httpReply("302 Found", "", "Location: http://127.0.0.1:9/other\r\n"));
+        auto moved = await(this, host->rpc().fetchExternalWith(redirect.url(), 1024, nodetool::net::EgressPolicy::loopbackOnly()));
+        QVERIFY(!moved);
+        QCOMPARE(redirect.connections, 1);
+        RawServer large(httpReply("200 OK", QByteArray(4096, 'x')));
+        auto big = await(this, host->rpc().fetchExternalWith(large.url(), 1024, nodetool::net::EgressPolicy::loopbackOnly()));
+        QVERIFY(!big);
     }
 
     void queryReturnsTrpcData() {

@@ -4383,7 +4383,7 @@ void testSessionExtraHeaders() {
     auto seen = std::make_shared<std::vector<std::map<std::string, std::string>>>();
     SessionOptions opts;
     opts.baseUrl = "http://127.0.0.1:9";
-    opts.extraHeaders = {{"x-user-id", "owner"}, {"x-nodetool-client", "ignored"}};
+    opts.extraHeaders = {{"x-user-id", "owner"}, {"X-Trace", "t1"}};
     opts.transport = std::make_unique<RecordingTransport>(seen);
     auto created = ServerSession::create(std::move(opts));
     CHECK(created);
@@ -4397,12 +4397,24 @@ void testSessionExtraHeaders() {
     CHECK(seen->size() == 2);
     CHECK(seen->at(0).at("x-user-id") == "owner");
     // A header the request already sets wins, whatever its case.
-    CHECK(seen->at(0).at("x-nodetool-client") == "native-session/0.1.0");
+    CHECK(seen->at(0).at("X-Trace") == "t1");
     CHECK(seen->at(1).count("x-user-id") == 0 && seen->at(1).at("X-User-Id") == "caller");
+    // A request to another origin gets no extra header.
+    std::promise<Result<Response>> other;
+    session->transport().send(Request{"https://storage.example/a", {}}, [&](Result<Response> r) {
+        other.set_value(std::move(r));
+    }, {});
+    CHECK(other.get_future().get());
+    CHECK(seen->size() == 3);
+    CHECK(seen->at(2).count("x-user-id") == 0 && seen->at(2).count("X-Trace") == 0);
     CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
 
     for (const auto& bad : std::vector<std::pair<std::string, std::string>>{
-             {"Authorization", "Bearer x"}, {"cookie", "a=b"}, {"x-user-id", "a\r\nx: y"}, {"", "v"}}) {
+             {"Authorization", "Bearer x"}, {"cookie", "a=b"}, {"x-user-id", "a\r\nx: y"}, {"", "v"},
+             {"x-user-id", std::string("a\0b", 3)}, {"PROXY-Authorization", "x"}, {"Host", "h"},
+             {"content-length", "1"}, {"Transfer-Encoding", "chunked"}, {"connection", "close"},
+             {"X-NodeTool-Client", "x"}, {"x-user-id:", "v"}, {"x user", "v"}, {" x-user-id", "v"},
+             {"x-user-id\t", "v"}, {"a(b)", "v"}}) {
         SessionOptions refused;
         refused.baseUrl = "http://127.0.0.1:9";
         refused.extraHeaders = {bad};

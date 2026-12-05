@@ -43,9 +43,11 @@ struct SessionOptions {
     std::string token;
     std::string accountKey;
     std::string expectedInstance;
-    // Headers added to every Transport request that does not set the same name, such as
-    // x-user-id for a server without tokens. Names are matched without case. create() refuses
-    // an authorization or cookie name and CR, LF or NUL in a name or value.
+    // Headers added to each Transport request for the base origin that does not set the same
+    // name, such as x-user-id. Names are matched without case. Requests through client() and the
+    // /ws feed get none. create() refuses a name that is not an RFC 7230 token, Authorization,
+    // Proxy-Authorization, Host, Content-Length, Transfer-Encoding, Connection, Cookie and
+    // x-nodetool-*, and a value with CR, LF or NUL.
     std::vector<std::pair<std::string, std::string>> extraHeaders;
     unsigned connections = 6;
     std::chrono::milliseconds streamInactivityTimeout = std::chrono::seconds(30);
