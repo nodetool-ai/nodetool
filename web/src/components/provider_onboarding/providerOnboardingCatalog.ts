@@ -69,6 +69,27 @@ export interface OnboardingProvider {
   freeTier?: string;
   /** Highlighted as an easy first choice. */
   recommended?: boolean;
+  /**
+   * A subscription sign-in offered on this provider's row, next to its API
+   * key, such as ChatGPT on the OpenAI row. One row per provider kept the key
+   * rows above the fold at 1280 × 720 (review F4, study-15-R2).
+   */
+  signIn?: OnboardingSignIn;
+  /**
+   * The provider whose row offers this sign-in. The connect dialog leaves
+   * the entry out and shows the sign-in on that row instead.
+   */
+  mergedInto?: string;
+}
+
+export interface OnboardingSignIn {
+  oauth: "openai" | "claude";
+  /** The plan people sign in with, as the button names it. */
+  account: string;
+  /** What the sign-in serves. A step outside these offers the key only. */
+  capabilities: readonly OnboardingCapability[];
+  /** The sign-in finishes on the server's loopback listener. */
+  localOnly?: boolean;
 }
 
 /**
@@ -92,6 +113,11 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     icon: openaiIcon,
     mono: true,
     tagline: "GPT for chat, plus image, speech, and embeddings.",
+    signIn: {
+      oauth: "openai",
+      account: "ChatGPT",
+      capabilities: ["generate_message", "text_to_image"]
+    },
     capabilities: [
       "generate_message",
       "text_to_image",
@@ -115,6 +141,7 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     mono: true,
     oauth: "openai",
     oauthOnly: true,
+    mergedInto: "openai",
     tagline: "Use your ChatGPT Plus or Pro plan for chat and images. No API key.",
     // The `codex` provider also generates images (GPT Image) on the plan.
     capabilities: ["generate_message", "text_to_image"],
@@ -135,6 +162,7 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     oauth: "claude",
     oauthOnly: true,
     localOnly: true,
+    mergedInto: "anthropic",
     tagline: "Use a Claude Pro or Max subscription — no API key.",
     capabilities: ["generate_message"],
     keyUrl: "https://claude.com/pricing",
@@ -170,6 +198,12 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
     mono: true,
     tagline: "Claude models for reasoning, writing, and agents.",
     capabilities: ["generate_message"],
+    signIn: {
+      oauth: "claude",
+      account: "Claude",
+      capabilities: ["generate_message"],
+      localOnly: true
+    },
     keyUrl: "https://console.anthropic.com/settings/keys",
     pricingUrl: "https://www.anthropic.com/pricing#api",
     costHint: "Pay per token, ~$0.25–$15 per 1M tokens depending on the model.",
@@ -282,6 +316,31 @@ export const ONBOARDING_PROVIDERS: OnboardingProvider[] = [
   }
 ];
 
+/**
+ * The sign-in a provider row offers for this capability and step, if any.
+ * Signing in to ChatGPT cannot make speech, so a speech step offers the
+ * OpenAI key only.
+ */
+export const signInForCapability = (
+  provider: OnboardingProvider,
+  capability?: OnboardingCapability,
+  stepCapabilities?: readonly string[]
+): OnboardingSignIn | undefined => {
+  const signIn = provider.signIn;
+  if (!signIn || (signIn.localOnly && !isLocalhost && !isElectron)) {
+    return undefined;
+  }
+  const serves = (need: string) =>
+    (signIn.capabilities as readonly string[]).includes(need);
+  if (capability && !serves(capability)) {
+    return undefined;
+  }
+  if (stepCapabilities?.length && !stepCapabilities.some(serves)) {
+    return undefined;
+  }
+  return signIn;
+};
+
 /** Human-readable label for a required capability, for the dialog subtitle. */
 export const CAPABILITY_LABELS = {
   generate_message: "chat and language models",
@@ -313,7 +372,9 @@ export const providersForCapability = (
   capability?: OnboardingCapability,
   stepCapabilities?: readonly string[]
 ): OnboardingProvider[] => {
-  const available = ONBOARDING_PROVIDERS.filter(isOnboardingProviderAvailable);
+  const available = ONBOARDING_PROVIDERS.filter(
+    (provider) => isOnboardingProviderAvailable(provider) && !provider.mergedInto
+  );
   const forCapability = capability
     ? available.filter((p) => p.capabilities.includes(capability))
     : available;

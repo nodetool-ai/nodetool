@@ -28,7 +28,6 @@ jest.mock("../APIKeysTab", () => ({
   APIKeysTabContent: ({ searchTerm }: { searchTerm?: string }) => (
     <div>providers {searchTerm}</div>
   ),
-  APIKeysRightSidebar: () => null,
   SecurityNotice: () => null
 }));
 jest.mock("../DefaultModelsMenu", () => ({

@@ -173,7 +173,8 @@ const partitionByMetaSection = (
  * Servers, matching the panel layout.
  */
 export const getDisplayedSettingGroups = (
-  settings: SettingWithValue[]
+  settings: SettingWithValue[],
+  exclude: ReadonlyArray<string> = []
 ): DisplayedGroup[] => {
   const visibleGroups = new Map<string, SettingWithValue[]>();
   for (const setting of settings) {
@@ -197,7 +198,7 @@ export const getDisplayedSettingGroups = (
   );
   const result: DisplayedGroup[] = [];
   for (const section of META_SECTION_GROUPS) {
-    if (presentKeys.has(section.key)) {
+    if (presentKeys.has(section.key) && !exclude.includes(section.key)) {
       result.push({ id: section.key, label: section.label });
     }
     // SearchProviderSection always renders alongside the registry list, so
@@ -355,6 +356,10 @@ SettingItem.displayName = "SettingItem";
 
 interface RemoteSettingsProps {
   search?: string;
+  /** Render only these meta-sections (by key), and no search picker. */
+  only?: ReadonlyArray<string>;
+  /** Leave out these meta-sections (by key). */
+  exclude?: ReadonlyArray<string>;
 }
 
 /**
@@ -376,7 +381,7 @@ const settingMatches = (setting: SettingWithValue, search: string): boolean =>
     search
   );
 
-const RemoteSettings = ({ search = "" }: RemoteSettingsProps) => {
+const RemoteSettings = ({ search = "", only, exclude }: RemoteSettingsProps) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const updateSettings = useRemoteSettingsStore((state) => state.updateSettings);
@@ -457,12 +462,15 @@ const RemoteSettings = ({ search = "" }: RemoteSettingsProps) => {
       });
     }
     return new Map(
-      partitionByMetaSection(visibleGroups).map((section) => [
-        section.key,
-        section
-      ])
+      partitionByMetaSection(visibleGroups)
+        .filter(
+          (section) =>
+            (!only || only.includes(section.key)) &&
+            !(exclude ?? []).includes(section.key)
+        )
+        .map((section) => [section.key, section])
     );
-  }, [settingsByGroup]);
+  }, [settingsByGroup, only, exclude]);
 
   const hasVisibleSettings = sectionsMap.size > 0;
 
@@ -563,7 +571,7 @@ const RemoteSettings = ({ search = "" }: RemoteSettingsProps) => {
 
   return (
     <>
-      {isLoading && (
+      {isLoading && !only && (
         <LoadingSpinner text={t("screens4_5.remoteSettings.loading")} />
       )}
       {isSuccess && hasVisibleSettings && (
@@ -620,7 +628,7 @@ const RemoteSettings = ({ search = "" }: RemoteSettingsProps) => {
                       )}
                     </div>
                   )}
-                  {section.key === "local-model-servers" && data && (
+                  {section.key === "local-model-servers" && data && !only && (
                     <SearchProviderSection
                       settingValues={settingValues}
                       onChange={handleChange}
@@ -656,7 +664,7 @@ const RemoteSettings = ({ search = "" }: RemoteSettingsProps) => {
           </div>
         </div>
       )}
-      {isSuccess && !hasVisibleSettings && (
+      {isSuccess && !hasVisibleSettings && !only && (
         <EmptyState variant="no-data" size="small" title={t("screens4_5.remoteSettings.empty")} />
       )}
     </>

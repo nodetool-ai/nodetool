@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Nicht jeder Anbieter hier bietet {{capability}}. Prüfe seine Dokumentation, bevor du einen Schlüssel hinzufügst.",
       "setUpInSettings": "In den Einstellungen einrichten",
       "credentialsRejected": "Der Lauf wurde gestoppt, weil {{provider}} die Zugangsdaten abgelehnt hat. Verbinde den Anbieter erneut, um fortzufahren.",
-      "credentialsRejectedUnknown": "Der Lauf wurde gestoppt, weil der Anbieter die Zugangsdaten abgelehnt hat. Verbinde ihn erneut, um fortzufahren."
+      "credentialsRejectedUnknown": "Der Lauf wurde gestoppt, weil der Anbieter die Zugangsdaten abgelehnt hat. Verbinde ihn erneut, um fortzufahren.",
+      "stepPromptNone": "Verbinde einen dieser Anbieter, um diesen Schritt auszuführen."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways und Hubs",
         "webSearch": "Websuche",
         "computeAndLocal": "Rechenleistung und lokal",
-        "servicesAndAdvanced": "Dienste und Erweitert"
+        "servicesAndAdvanced": "Dienste und Erweitert",
+        "onThisComputer": "Auf diesem Computer"
       },
       "seeModelsByProvider": "Verfügbare Modelle nach Anbieter durchsuchen",
       "signInWith": "Bei {{provider}} anmelden",
@@ -2596,7 +2598,22 @@
       "update": "Aktualisieren",
       "updateSecretError": "API-Schlüssel konnte nicht aktualisiert werden: {{error}}",
       "updated": "Aktualisiert am {{date}}",
-      "viewOffers": "Angebote ansehen"
+      "viewOffers": "Angebote ansehen",
+      "makes": "Erstellt {{list}}",
+      "makesKinds": {
+        "chat": "Chat",
+        "pictures": "Bilder",
+        "video": "Videos",
+        "voice": "Sprache",
+        "music": "Musik",
+        "3d": "3D",
+        "embeddings": "Embeddings"
+      },
+      "localModels": {
+        "title": "Lokale Modelle",
+        "description": "Modelle herunterladen und verwalten, die auf diesem Computer laufen.",
+        "open": "Lokale Modelle öffnen"
+      }
     },
     "customProviders": {
       "addEndpoint": "Endpunkt hinzufügen",
@@ -4683,7 +4700,9 @@
           "transcription": "Transkriptions",
           "music": "Musik",
           "embedding": "Einbettungs"
-        }
+        },
+        "runsWith": "Läuft mit deinem {{provider}}-Konto",
+        "oneModelFrom": "{{article}}{{kind}}-Modell von {{providers}} erforderlich"
       },
       "tabs": {
         "apps": "Apps",
@@ -9573,7 +9592,9 @@
         "appearance": "Darstellung",
         "execution": "Ausführung",
         "canvasNavigation": "Canvas und Navigation",
-        "autosave": "Automatisches Speichern und Versionsverlauf"
+        "autosave": "Automatisches Speichern und Versionsverlauf",
+        "notifications": "Benachrichtigungen",
+        "advanced": "Erweitert"
       },
       "options": {
         "stable": "Stabil",
@@ -13282,7 +13303,7 @@
     "noModelsYetDescription": "Lade ein lokales Modell herunter oder füge einen API-Schlüssel für einen Cloud-Anbieter hinzu.",
     "openSettings": "Einstellungen öffnen",
     "noModelsAvailable": "Keine Modelle verfügbar",
-    "noModelsAvailableDescription": "Aktiviere einen Anbieter in der Seitenleiste oder füge in den Einstellungen einen API-Schlüssel hinzu.",
+    "noModelsAvailableDescription": "Verbinde einen Anbieter, um seine Modelle hier zu sehen.",
     "models": "Modelle",
     "disabledRightClickToEnable": "Deaktiviert. Rechtsklick zum Aktivieren",
     "addApiKeyRightClickForOptions": "Füge einen API-Schlüssel hinzu, um diese Modelle zu verwenden. Rechtsklick für Optionen",

@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Ikke alle tilbydere her tilbyr {{capability}}. Sjekk dokumentene før du legger til en nøkkel.",
       "setUpInSettings": "Sett opp i Innstillinger",
       "credentialsRejected": "Kjøringen stoppet fordi {{provider}} avviste legitimasjonen. Koble til på nytt for å fortsette.",
-      "credentialsRejectedUnknown": "Kjøringen stoppet fordi leverandøren avviste legitimasjonen. Koble til på nytt for å fortsette."
+      "credentialsRejectedUnknown": "Kjøringen stoppet fordi leverandøren avviste legitimasjonen. Koble til på nytt for å fortsette.",
+      "stepPromptNone": "Koble til en av disse leverandørene for å kjøre dette trinnet."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gatewayer og huber",
         "webSearch": "Nettsøk",
         "computeAndLocal": "Beregn og lokal",
-        "servicesAndAdvanced": "Tjenester og avansert"
+        "servicesAndAdvanced": "Tjenester og avansert",
+        "onThisComputer": "På denne datamaskinen"
       },
       "seeModelsByProvider": "Bla gjennom tilgjengelige modeller etter leverandør",
       "signInWith": "Logg på med {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Oppdater",
       "updateSecretError": "Kunne ikke oppdatere API-nøkkel: {{error}}",
       "updated": "Oppdatert {{date}}",
-      "viewOffers": "Se tilbud"
+      "viewOffers": "Se tilbud",
+      "makes": "Lager {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "bilder",
+        "video": "video",
+        "voice": "tale",
+        "music": "musikk",
+        "3d": "3D",
+        "embeddings": "embeddinger"
+      },
+      "localModels": {
+        "title": "Lokale modeller",
+        "description": "Last ned og administrer modeller som kjører på denne datamaskinen.",
+        "open": "Åpne lokale modeller"
+      }
     },
     "customProviders": {
       "addEndpoint": "Legg til endepunkt",
@@ -4683,7 +4700,9 @@
           "transcription": "transkripsjon",
           "music": "musikk",
           "embedding": "innebygging"
-        }
+        },
+        "runsWith": "Kjører med {{provider}}-kontoen din",
+        "oneModelFrom": "Trenger {{article}}{{kind}}modell fra {{providers}}"
       },
       "tabs": {
         "apps": "Apper",
@@ -9573,7 +9592,9 @@
         "appearance": "Utseende",
         "execution": "Utførelse",
         "canvasNavigation": "Lerret og navigasjon",
-        "autosave": "Autolagring og versjonshistorikk"
+        "autosave": "Autolagring og versjonshistorikk",
+        "notifications": "Varsler",
+        "advanced": "Avansert"
       },
       "options": {
         "stable": "Stabil",
@@ -13282,7 +13303,7 @@
     "noModelsYetDescription": "Last ned en lokal modell eller legg til en API-nøkkel for en skyleverandør.",
     "openSettings": "Åpne innstillinger",
     "noModelsAvailable": "Ingen modeller tilgjengelig",
-    "noModelsAvailableDescription": "Aktiver en leverandør i sidefeltet eller legg til en API-nøkkel i innstillingene.",
+    "noModelsAvailableDescription": "Koble til en leverandør for å se modellene her.",
     "models": "Modeller",
     "disabledRightClickToEnable": "Deaktivert. Høyreklikk for å aktivere den",
     "addApiKeyRightClickForOptions": "Legg til en API-nøkkel for å bruke disse modellene. Høyreklikk for alternativer",

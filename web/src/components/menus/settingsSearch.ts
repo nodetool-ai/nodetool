@@ -37,6 +37,26 @@ export function matchesSearch(keywords: string, search: string): boolean {
   return keywords.toLowerCase().includes(query);
 }
 
+/** Finds the Default models fold on the Models & providers tab. */
+export const DEFAULT_MODELS_KEYWORDS =
+  "default models provider language image upscale remove background embedding tts asr speech video code";
+
+/**
+ * Finds the "On this computer" group on the Models & providers tab: the local
+ * model manager and the local model server addresses.
+ */
+export const LOCAL_MODELS_KEYWORDS =
+  "on this computer local models model manager download ollama vllm llamacpp llama.cpp lmstudio whisper comfyui comfy server worker gguf";
+
+/** True when the search is empty or any keyword string contains it. */
+export const matchesAnyKeywords = (
+  keywords: readonly string[],
+  search: string
+): boolean => {
+  const query = search.trim().toLowerCase();
+  return !query || keywords.some((words) => words.toLowerCase().includes(query));
+};
+
 const GENERAL_KEYWORDS = [
   "language english chinese 简体中文 语言 appearance",
   "select nodes on drag selection editor workspace",
@@ -56,7 +76,6 @@ const GENERAL_KEYWORDS = [
   "grid snap align nodes",
   "grid snap precision",
   "connection snap range",
-  "default models provider language image embedding tts asr video code",
   "autosave version history interval minutes enable",
   "save before running checkpoint",
   "save on window close",
@@ -73,7 +92,6 @@ const INTEGRATION_KEYWORDS = [
   "mcp servers claude desktop",
   "browser extension chrome",
   "search provider serp brave serpapi",
-  "local model servers ollama vllm llamacpp lmstudio comfyui comfy server worker",
   "provider options zai kie",
   "other hf endpoint hugging face huggingface mirror 镜像 hf-mirror 下载 download",
   "region 地域 区域 china mainland 中国大陆 国内 dashscope 阿里云 百炼 通义 kimi 月之暗面 minimax 海螺 kling 可灵",
@@ -110,9 +128,14 @@ export function tabHasMatches(tab: SettingsSection, search: string): boolean {
     case "general":
       return GENERAL_KEYWORDS.some((keywords) => keywords.includes(query));
     case "providers":
-      return PROVIDER_META.some(
-        (provider) =>
-          isProviderAvailable(provider) && providerMatchesSearch(provider, query)
+      return (
+        matchesAnyKeywords([DEFAULT_MODELS_KEYWORDS, LOCAL_MODELS_KEYWORDS], query) ||
+        PROVIDER_META.some(
+          (provider) =>
+            provider.section !== "search" &&
+            isProviderAvailable(provider) &&
+            providerMatchesSearch(provider, query)
+        )
       );
     case "integrations":
       return INTEGRATION_KEYWORDS.some((keywords) => keywords.includes(query));

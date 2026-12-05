@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "यहां हर प्रदाता को नहीं प्रदान करता है {{capability}}इससे पहले कि आप एक कुंजी जोड़ने के लिए अपने दस्तावेज़ की जाँच करें।",
       "setUpInSettings": "सेटिंग में सेट करें",
       "credentialsRejected": "रन रुक गया क्योंकि {{provider}} ने क्रेडेंशियल अस्वीकार कर दिए। जारी रखने के लिए इसे फिर से जोड़ें।",
-      "credentialsRejectedUnknown": "रन रुक गया क्योंकि प्रदाता ने क्रेडेंशियल अस्वीकार कर दिए। जारी रखने के लिए इसे फिर से जोड़ें।"
+      "credentialsRejectedUnknown": "रन रुक गया क्योंकि प्रदाता ने क्रेडेंशियल अस्वीकार कर दिए। जारी रखने के लिए इसे फिर से जोड़ें।",
+      "stepPromptNone": "इस चरण को चलाने के लिए इनमें से किसी एक प्रदाता को कनेक्ट करें।"
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "गेटवे और हब",
         "webSearch": "वेब खोज",
         "computeAndLocal": "Compute and local",
-        "servicesAndAdvanced": "सेवाएं और उन्नत"
+        "servicesAndAdvanced": "सेवाएं और उन्नत",
+        "onThisComputer": "इस कंप्यूटर पर"
       },
       "seeModelsByProvider": "प्रदाता द्वारा उपलब्ध मॉडल ब्राउज़ करें",
       "signInWith": "साइन इन करें {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "अपडेट",
       "updateSecretError": "एपीआई कुंजी अद्यतन नहीं कर सकता: {{error}}",
       "updated": "अद्यतन {{date}}",
-      "viewOffers": "प्रस्ताव देखें"
+      "viewOffers": "प्रस्ताव देखें",
+      "makes": "बनाता है: {{list}}",
+      "makesKinds": {
+        "chat": "चैट",
+        "pictures": "चित्र",
+        "video": "वीडियो",
+        "voice": "आवाज़",
+        "music": "संगीत",
+        "3d": "3D",
+        "embeddings": "एम्बेडिंग"
+      },
+      "localModels": {
+        "title": "स्थानीय मॉडल",
+        "description": "इस कंप्यूटर पर चलने वाले मॉडल डाउनलोड और प्रबंधित करें।",
+        "open": "स्थानीय मॉडल खोलें"
+      }
     },
     "customProviders": {
       "addEndpoint": "समापन बिंदु जोड़ें",
@@ -4683,7 +4700,9 @@
           "transcription": "प्रतिलेखन",
           "music": "संगीत",
           "embedding": "एम्बेडिंग"
-        }
+        },
+        "runsWith": "आपके {{provider}} खाते से चलता है",
+        "oneModelFrom": "{{providers}} से {{article}}{{kind}} मॉडल आवश्यक"
       },
       "tabs": {
         "apps": "ऐप्स",
@@ -9573,7 +9592,9 @@
         "appearance": "दिखावट",
         "execution": "निष्पादन",
         "canvasNavigation": "कैनवास और नेविगेशन",
-        "autosave": "Autosave and version history"
+        "autosave": "Autosave and version history",
+        "notifications": "सूचनाएँ",
+        "advanced": "उन्नत"
       },
       "options": {
         "stable": "स्थिर",
@@ -13282,7 +13303,7 @@
     "noModelsYetDescription": "एक स्थानीय मॉडल डाउनलोड करें या क्लाउड प्रदाता के लिए API कुंजी जोड़ें।",
     "openSettings": "सेटिंग्स खोलें",
     "noModelsAvailable": "उपलब्ध नहीं है",
-    "noModelsAvailableDescription": "साइडबार में एक प्रदाता को सक्षम करें या सेटिंग्स में API कुंजी जोड़ें।",
+    "noModelsAvailableDescription": "यहाँ मॉडल देखने के लिए किसी प्रदाता को कनेक्ट करें।",
     "models": "मॉडल",
     "disabledRightClickToEnable": "अक्षम करें. इसे सक्षम करने के लिए राइट-क्लिक करें",
     "addApiKeyRightClickForOptions": "इन मॉडलों का उपयोग करने के लिए API कुंजी जोड़ें। विकल्पों के लिए राइट-क्लिक करें",

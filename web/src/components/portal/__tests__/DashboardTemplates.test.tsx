@@ -164,7 +164,7 @@ describe("DashboardTemplates", () => {
     });
     expect(within(row).getByText(/Inputs: Source image \(required\)/)).toBeInTheDocument();
     expect(
-      within(row).getByText(/Provider\/model: FAL AI \/ model-1/)
+      within(row).getByText(/Provider\/model: FAL \/ model-1/)
     ).toBeInTheDocument();
     expect(within(row).getByText("Execution: Provider-hosted")).toBeInTheDocument();
     expect(within(row).getByText("Required setup: FAL_API_KEY")).toBeInTheDocument();

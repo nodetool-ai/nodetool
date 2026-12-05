@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "여기의 모든 프로바이더가 {{capability}}을 제공하는 것은 아닙니다. 키를 추가하기 전에 해당 문서를 확인하세요.",
       "setUpInSettings": "설정에서 설정하세요",
       "credentialsRejected": "{{provider}}에서 자격 증명을 거부하여 실행이 중지되었습니다. 계속하려면 다시 연결하세요.",
-      "credentialsRejectedUnknown": "프로바이더에서 자격 증명을 거부하여 실행이 중지되었습니다. 계속하려면 다시 연결하세요."
+      "credentialsRejectedUnknown": "프로바이더에서 자격 증명을 거부하여 실행이 중지되었습니다. 계속하려면 다시 연결하세요.",
+      "stepPromptNone": "이 단계를 실행하려면 다음 프로바이더 중 하나를 연결하세요."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "게이트웨이 및 허브",
         "webSearch": "웹 검색",
         "computeAndLocal": "컴퓨팅 및 로컬",
-        "servicesAndAdvanced": "서비스 및 고급"
+        "servicesAndAdvanced": "서비스 및 고급",
+        "onThisComputer": "이 컴퓨터"
       },
       "seeModelsByProvider": "제공업체별로 사용 가능한 모델 찾아보기",
       "signInWith": "{{provider}}로 로그인",
@@ -2596,7 +2598,22 @@
       "update": "업데이트",
       "updateSecretError": "API 키를 업데이트할 수 없습니다: {{error}}",
       "updated": "{{date}} 업데이트됨",
-      "viewOffers": "제안 보기"
+      "viewOffers": "제안 보기",
+      "makes": "생성: {{list}}",
+      "makesKinds": {
+        "chat": "채팅",
+        "pictures": "이미지",
+        "video": "동영상",
+        "voice": "음성",
+        "music": "음악",
+        "3d": "3D",
+        "embeddings": "임베딩"
+      },
+      "localModels": {
+        "title": "로컬 모델",
+        "description": "이 컴퓨터에서 실행되는 모델을 다운로드하고 관리합니다.",
+        "open": "로컬 모델 열기"
+      }
     },
     "customProviders": {
       "addEndpoint": "엔드포인트 추가",
@@ -4683,7 +4700,9 @@
           "transcription": "전사",
           "music": "음악",
           "embedding": "삽입"
-        }
+        },
+        "runsWith": "{{provider}} 계정으로 실행됩니다",
+        "oneModelFrom": "{{providers}}의 {{article}}{{kind}} 모델이 필요합니다"
       },
       "tabs": {
         "apps": "앱",
@@ -9573,7 +9592,9 @@
         "appearance": "외관",
         "execution": "실행",
         "canvasNavigation": "캔버스 및 탐색",
-        "autosave": "자동 저장 및 버전 기록"
+        "autosave": "자동 저장 및 버전 기록",
+        "notifications": "알림",
+        "advanced": "고급"
       },
       "options": {
         "stable": "안정적",
@@ -13282,7 +13303,7 @@
     "noModelsYetDescription": "로컬 모델을 다운로드하거나 클라우드 프로바이더용 API 키를 추가하세요.",
     "openSettings": "설정 열기",
     "noModelsAvailable": "사용 가능한 모델이 없습니다.",
-    "noModelsAvailableDescription": "사이드바에서 프로바이더를 활성화하거나 설정에서 API 키를 추가하세요.",
+    "noModelsAvailableDescription": "프로바이더를 연결하면 여기에 모델이 표시됩니다.",
     "models": "모델",
     "disabledRightClickToEnable": "비활성화되었습니다. 활성화하려면 마우스 오른쪽 버튼을 클릭하세요.",
     "addApiKeyRightClickForOptions": "이러한 모델을 사용하려면 API 키를 추가하세요. 옵션을 보려면 마우스 오른쪽 버튼을 클릭하세요.",

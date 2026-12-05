@@ -1837,7 +1837,8 @@
       "directoryCapabilityNote": "Nie każdy dostawca tutaj oferuje {{capability}}. Zanim dodasz klucz, sprawdź jego dokumentację.",
       "setUpInSettings": "Skonfiguruj w Ustawieniach",
       "credentialsRejected": "Uruchomienie zatrzymało się, ponieważ {{provider}} odrzucił dane uwierzytelniające. Połącz go ponownie, aby kontynuować.",
-      "credentialsRejectedUnknown": "Uruchomienie zatrzymało się, ponieważ dostawca odrzucił dane uwierzytelniające. Połącz go ponownie, aby kontynuować."
+      "credentialsRejectedUnknown": "Uruchomienie zatrzymało się, ponieważ dostawca odrzucił dane uwierzytelniające. Połącz go ponownie, aby kontynuować.",
+      "stepPromptNone": "Połącz jednego z tych dostawców, aby uruchomić ten krok."
     }
   },
   "batch2_8": {},
@@ -2627,7 +2628,8 @@
         "gatewaysAndHubs": "Bramy i koncentratory",
         "webSearch": "Wyszukiwanie w Internecie",
         "computeAndLocal": "Obliczeniowe i lokalne",
-        "servicesAndAdvanced": "Usługi i zaawansowane"
+        "servicesAndAdvanced": "Usługi i zaawansowane",
+        "onThisComputer": "Na tym komputerze"
       },
       "seeModelsByProvider": "Przeglądaj dostępne modele według dostawcy",
       "signInWith": "Zaloguj się za pomocą {{provider}}",
@@ -2640,7 +2642,22 @@
       "update": "Aktualizacja",
       "updateSecretError": "Nie można zaktualizować klucza API: {{error}}",
       "updated": "Zaktualizowano {{date}}",
-      "viewOffers": "Zobacz oferty"
+      "viewOffers": "Zobacz oferty",
+      "makes": "Tworzy: {{list}}",
+      "makesKinds": {
+        "chat": "czat",
+        "pictures": "obrazy",
+        "video": "wideo",
+        "voice": "głos",
+        "music": "muzykę",
+        "3d": "3D",
+        "embeddings": "embeddingi"
+      },
+      "localModels": {
+        "title": "Modele lokalne",
+        "description": "Pobieraj modele działające na tym komputerze i zarządzaj nimi.",
+        "open": "Otwórz modele lokalne"
+      }
     },
     "customProviders": {
       "addEndpoint": "Dodaj punkt końcowy",
@@ -4813,7 +4830,9 @@
           "transcription": "transkrypcja",
           "music": "muzyka",
           "embedding": "osadzanie"
-        }
+        },
+        "runsWith": "Działa z Twoim kontem {{provider}}",
+        "oneModelFrom": "Wymaga modelu {{article}}{{kind}} od {{providers}}"
       },
       "tabs": {
         "apps": "Aplikacje",
@@ -9859,7 +9878,9 @@
         "appearance": "Wygląd",
         "execution": "Wykonanie",
         "canvasNavigation": "Płótno i nawigacja",
-        "autosave": "Automatyczne zapisywanie i historia wersji"
+        "autosave": "Automatyczne zapisywanie i historia wersji",
+        "notifications": "Powiadomienia",
+        "advanced": "Zaawansowane"
       },
       "options": {
         "stable": "Stabilny",
@@ -13680,7 +13701,7 @@
     "noModelsYetDescription": "Pobierz model lokalny lub dodaj klucz API dla dostawcy usług w chmurze.",
     "openSettings": "Otwórz ustawienia",
     "noModelsAvailable": "Brak dostępnych modeli",
-    "noModelsAvailableDescription": "Włącz dostawcę na pasku bocznym lub dodaj klucz API w ustawieniach.",
+    "noModelsAvailableDescription": "Połącz dostawcę, aby zobaczyć tutaj jego modele.",
     "models": "Modele",
     "disabledRightClickToEnable": "Niepełnosprawny. Kliknij prawym przyciskiem myszy, aby to włączyć",
     "addApiKeyRightClickForOptions": "Dodaj klucz API, aby korzystać z tych modeli. Kliknij prawym przyciskiem myszy, aby wyświetlić opcje",

@@ -45,12 +45,27 @@ import azureColorIcon from "../../icons/providers/azure-color.svg";
 import bedrockColorIcon from "../../icons/providers/bedrock-color.svg";
 
 
+/** A kind of result a provider makes, as a provider row names it. */
+export type ProviderMake =
+  | "chat"
+  | "pictures"
+  | "video"
+  | "voice"
+  | "music"
+  | "3d"
+  | "embeddings";
+
 export interface ProviderMeta {
   key: string;
   name: string;
   description: string;
   section: "popular" | "language" | "media" | "gateways" | "search" | "compute" | "advanced";
-  tag?: string;
+  /**
+   * What the provider makes, in the words a provider row shows ("Makes chat,
+   * pictures and video"). Unset for services that make nothing, such as web
+   * search, GPU rental and tracing.
+   */
+  makes?: readonly ProviderMake[];
   docsUrl: string;
   icon?: string;
   /** Mono (single-color black) icon — needs inversion in dark mode to be visible. */
@@ -157,6 +172,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Antigravity",
     description: "Use your Google Antigravity account for language models. No API key needed.",
     section: "language",
+    makes: ["chat"],
     docsUrl: "https://antigravity.google/docs/cli/install/",
     icon: googleColorIcon,
     localOnly: true
@@ -167,6 +183,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "GitHub Copilot",
     description: "Use your GitHub Copilot account for language models. No API key needed.",
     section: "language",
+    makes: ["chat"],
     docsUrl: "https://docs.github.com/copilot/concepts/agents/about-copilot-cli",
     icon: githubIcon,
     mono: true,
@@ -178,7 +195,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "OpenAI",
     description: "GPT models, images, embeddings, and more.",
     section: "popular",
-    tag: "Popular",
+    makes: ["chat", "pictures", "video", "voice"],
     docsUrl: "https://platform.openai.com/docs",
     icon: openaiIcon,
     mono: true,
@@ -194,6 +211,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Claude Code",
     description: "Use a Claude Pro or Max subscription instead of API credits.",
     section: "popular",
+    makes: ["chat"],
     docsUrl: "https://code.claude.com/docs/en/overview",
     icon: anthropicIcon,
     mono: true,
@@ -208,6 +226,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Anthropic",
     description: "Claude models for advanced reasoning.",
     section: "popular",
+    makes: ["chat"],
     docsUrl: "https://docs.anthropic.com",
     icon: anthropicIcon,
     mono: true
@@ -218,6 +237,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "OpenRouter",
     description: "Access multiple AI models through one API.",
     section: "popular",
+    makes: ["chat", "pictures"],
     docsUrl: "https://openrouter.ai/docs",
     icon: openrouterIcon,
     mono: true
@@ -228,6 +248,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Gemini",
     description: "Google Gemini AI models and services.",
     section: "popular",
+    makes: ["chat", "pictures", "video", "voice"],
     docsUrl: "https://ai.google.dev/docs",
     icon: geminiColorIcon
   },
@@ -240,6 +261,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Gemini (Google Cloud)",
     description: "Gemini on Vertex AI, billed to your Google Cloud project.",
     section: "popular",
+    makes: ["chat", "pictures", "video"],
     docsUrl: "https://cloud.google.com/vertex-ai/generative-ai/docs/start/gcp-auth",
     icon: geminiColorIcon,
     note: "Paste a service account key or a Vertex AI API key. On this computer you can instead run `gcloud auth application-default login` and leave both empty.",
@@ -256,6 +278,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Groq",
     description: "Ultra-fast LLM inference on LPU hardware.",
     section: "language",
+    makes: ["chat", "voice"],
     docsUrl: "https://console.groq.com/docs",
     icon: groqIcon,
     mono: true
@@ -266,6 +289,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Mistral",
     description: "Mistral AI models and embeddings.",
     section: "language",
+    makes: ["chat", "embeddings"],
     docsUrl: "https://docs.mistral.ai/",
     icon: mistralColorIcon
   },
@@ -275,6 +299,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "DeepSeek",
     description: "State-of-the-art open models.",
     section: "language",
+    makes: ["chat"],
     docsUrl: "https://platform.deepseek.com/docs",
     icon: deepseekColorIcon,
     aliases: ["深度求索"],
@@ -286,6 +311,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "xAI",
     description: "Grok models via xAI's API.",
     section: "language",
+    makes: ["chat", "pictures", "video"],
     docsUrl: "https://docs.x.ai/",
     icon: xaiIcon,
     mono: true
@@ -296,6 +322,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Azure OpenAI",
     description: "OpenAI models deployed on Azure or Microsoft Foundry.",
     section: "language",
+    makes: ["chat", "pictures", "voice"],
     docsUrl: "https://learn.microsoft.com/azure/ai-foundry/openai/",
     icon: azureColorIcon,
     note: "List deployment names separated by commas, e.g. gpt-5.5, gpt-image-2.",
@@ -312,6 +339,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Amazon Bedrock",
     description: "Claude, Llama, Mistral, Nova and image models on AWS.",
     section: "language",
+    makes: ["chat", "pictures"],
     docsUrl: "https://docs.aws.amazon.com/bedrock/",
     icon: bedrockColorIcon,
     fields: [
@@ -326,6 +354,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Meta AI",
     description: "Meta's Muse Spark models for agentic and coding work.",
     section: "language",
+    makes: ["chat"],
     docsUrl: "https://dev.meta.ai/docs/overview",
     icon: metaColorIcon
   },
@@ -335,6 +364,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Cerebras",
     description: "Fast LLM inference on Cerebras hardware.",
     section: "language",
+    makes: ["chat"],
     docsUrl: "https://docs.cerebras.ai/",
     icon: cerebrasColorIcon
   },
@@ -344,6 +374,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Together AI",
     description: "Open-source models through Together API.",
     section: "language",
+    makes: ["chat", "pictures"],
     docsUrl: "https://docs.together.ai/",
     icon: togetherColorIcon
   },
@@ -353,6 +384,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Kimi",
     description: "Moonshot AI models via Kimi API.",
     section: "language",
+    makes: ["chat"],
     docsUrl: "https://platform.moonshot.cn/docs",
     icon: moonshotIcon,
     mono: true,
@@ -366,6 +398,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     description:
       "Indian-language chat, Bulbul text-to-speech, and Saaras speech-to-text.",
     section: "language",
+    makes: ["chat", "voice"],
     docsUrl: "https://docs.sarvam.ai/"
   },
   {
@@ -374,6 +407,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Z.ai",
     description: "GLM chat, GLM-Image, CogVideoX video and GLM-ASR.",
     section: "language",
+    makes: ["chat", "pictures", "video", "voice"],
     docsUrl: "https://docs.z.ai/",
     icon: zhipuColorIcon,
     aliases: ["智谱", "智谱清言", "Zhipu", "ChatGLM", "BigModel"],
@@ -386,6 +420,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "MiniMax",
     description: "MiniMax AI models.",
     section: "language",
+    makes: ["chat", "pictures", "video", "voice", "music"],
     docsUrl: "https://platform.minimax.chat/",
     icon: minimaxColorIcon,
     aliases: ["海螺", "稀宇", "Hailuo"],
@@ -398,6 +433,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Alibaba Cloud",
     description: "Qwen chat, Qwen-Image, Wan video, and Qwen TTS via Alibaba Cloud Model Studio.",
     section: "language",
+    makes: ["chat", "pictures", "video", "voice"],
     docsUrl: "https://www.alibabacloud.com/help/en/model-studio/",
     icon: alibabacloudColorIcon,
     aliases: [
@@ -420,15 +456,17 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "BytePlus",
     description: "Seed chat, Seedream images, and Seedance video via BytePlus ModelArk.",
     section: "language",
+    makes: ["chat", "pictures", "video"],
     docsUrl: "https://docs.byteplus.com/en/docs/ModelArk/",
     media: true
   },
   {
     key: "HF_TOKEN",
     providerId: PROVIDER_IDS.HUGGINGFACE,
-    name: "HuggingFace",
+    name: "Hugging Face",
     description: "Inference providers and model hub access.",
     section: "language",
+    makes: ["chat", "pictures", "voice"],
     docsUrl: "https://huggingface.co/docs",
     icon: huggingfaceColorIcon,
     oauth: "hf",
@@ -441,6 +479,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Cohere",
     description: "Embed v4 text embeddings and reranking.",
     section: "language",
+    makes: ["embeddings"],
     docsUrl: "https://docs.cohere.com/",
     icon: cohereColorIcon
   },
@@ -450,6 +489,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Jina AI",
     description: "Jina embeddings and reranker models.",
     section: "language",
+    makes: ["embeddings"],
     docsUrl: "https://jina.ai/",
     icon: jinaIcon,
     mono: true
@@ -460,6 +500,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "AssetFeed",
     description: "Text embeddings.",
     section: "language",
+    makes: ["embeddings"],
     docsUrl: "https://assetfeed.com/models/embeddings",
     icon: assetfeedIcon
   },
@@ -469,6 +510,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Voyage AI",
     description: "High-quality text and multimodal embeddings.",
     section: "language",
+    makes: ["embeddings"],
     docsUrl: "https://docs.voyageai.com/",
     icon: voyageColorIcon
   },
@@ -478,6 +520,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "FAL",
     description: "Serverless AI image and video generation.",
     section: "media",
+    makes: ["pictures", "video", "voice", "music", "3d"],
     docsUrl: "https://fal.ai/docs",
     icon: falColorIcon,
     note: 'For exact cost tracking, use an admin key (fal.ai dashboard → Keys → scope "Admin"). NodeTool reads each request\'s actual billing from FAL; a standard key only yields estimates.'
@@ -488,6 +531,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Replicate",
     description: "Run models on Replicate's cloud infrastructure.",
     section: "media",
+    makes: ["pictures", "video", "voice", "music"],
     docsUrl: "https://replicate.com/docs",
     icon: replicateIcon,
     mono: true
@@ -498,6 +542,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "ElevenLabs",
     description: "High-quality text-to-speech services.",
     section: "media",
+    makes: ["voice", "music"],
     docsUrl: "https://elevenlabs.io/docs",
     icon: elevenlabsIcon,
     mono: true
@@ -525,6 +570,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     description:
       "Image, video, speech and chat models through the Comfy Router, and ComfyUI workflows on Comfy's hosted GPUs, with one key.",
     section: "media",
+    makes: ["pictures", "video", "voice", "chat"],
     docsUrl: "https://platform.comfy.org",
     icon: comfyuiIcon,
     mono: true
@@ -535,6 +581,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Topaz",
     description: "Topaz Labs image and video enhancement.",
     section: "media",
+    makes: ["pictures", "video"],
     docsUrl: "https://developer.topazlabs.com/",
     icon: topazlabsIcon,
     mono: true
@@ -545,6 +592,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "AtlasCloud",
     description: "Chat, image, and video models behind one key.",
     section: "gateways",
+    makes: ["chat", "pictures", "video"],
     docsUrl: "https://www.atlascloud.ai/",
     icon: atlascloudIcon
   },
@@ -554,6 +602,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Higgsfield",
     description: "Curated image and video generation models.",
     section: "media",
+    makes: ["pictures", "video"],
     docsUrl: "https://docs.higgsfield.ai/",
     fields: [
       { key: "HIGGSFIELD_API_KEY_ID", label: "API key ID", secret: true },
@@ -573,6 +622,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "vgenv",
     description: "MiniMax H3 text, image, and reference video generation.",
     section: "media",
+    makes: ["chat", "pictures", "video"],
     docsUrl: "https://vgenv.com/developers/docs"
   },
   {
@@ -581,6 +631,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "ToAPIs",
     description: "GPT Image generation and editing, and Seedance 2 video.",
     section: "media",
+    makes: ["pictures", "video"],
     docsUrl: "https://docs.toapis.com/"
   },
   {
@@ -589,6 +640,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Kling AI",
     description: "Kling 4.0, 3.0, O1, and 2.6 video, and Kling Image 3.0 and O1.",
     section: "media",
+    makes: ["pictures", "video"],
     docsUrl: "https://kling.ai/document-api/api/get-started/authentication",
     aliases: ["可灵"]
   },
@@ -598,6 +650,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Black Forest Labs",
     description: "FLUX 3 Video, FLUX 3.1 and FLUX 3 Image, FLUX.2, and FLUX.1 Kontext.",
     section: "media",
+    makes: ["pictures", "video"],
     docsUrl: "https://docs.bfl.ai/quick_start/get_started",
     aliases: ["BFL", "FLUX"]
   },
@@ -607,6 +660,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Reve",
     description: "Image creation, editing, and remix with strong prompt adherence.",
     section: "media",
+    makes: ["pictures"],
     docsUrl: "https://api.reve.com/"
   },
   {
@@ -615,6 +669,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Meshy",
     description: "3D model generation.",
     section: "media",
+    makes: ["3d"],
     docsUrl: "https://docs.meshy.ai/",
     icon: meshyColorIcon
   },
@@ -624,6 +679,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Rodin",
     description: "Rodin AI 3D model generation.",
     section: "media",
+    makes: ["3d"],
     docsUrl: "https://hyperhuman.deemos.com/"
   },
   {
@@ -632,6 +688,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Evolink",
     description: "GPT, Claude, Gemini, DeepSeek and more through one gateway.",
     section: "gateways",
+    makes: ["chat", "pictures", "video"],
     docsUrl: "https://docs.evolink.ai",
     icon: evolinkIcon
   },
@@ -641,6 +698,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "GMI Cloud",
     description: "Open-weight LLMs through GMI's OpenAI-compatible API.",
     section: "gateways",
+    makes: ["chat"],
     docsUrl: "https://docs.gmicloud.ai/",
     icon: gmiIcon
   },
@@ -650,6 +708,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "AKI",
     description: "AKI.IO AI Model Hub.",
     section: "gateways",
+    makes: ["chat", "pictures"],
     docsUrl: "https://aki.io/"
   },
   {
@@ -658,6 +717,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Kie.ai",
     description: "Kie.ai unified model access.",
     section: "gateways",
+    makes: ["pictures", "video", "music"],
     docsUrl: "https://kie.ai/"
   },
   {
@@ -666,6 +726,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Requesty",
     description: "Access multiple AI models through one OpenAI-compatible router.",
     section: "gateways",
+    makes: ["chat"],
     docsUrl: "https://docs.requesty.ai"
   },
   {
@@ -674,6 +735,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Opper",
     description: "Access multiple AI models through one EU-hosted OpenAI-compatible gateway.",
     section: "gateways",
+    makes: ["chat"],
     docsUrl: "https://docs.opper.ai"
   },
   {
@@ -682,6 +744,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Cheaper Inference",
     description: "Access multiple AI models through one OpenAI-compatible gateway.",
     section: "gateways",
+    makes: ["chat"],
     docsUrl: "https://cheaperinference.com/docs"
   },
   {
@@ -690,6 +753,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "API Route",
     description: "Use hosted chat models through an OpenAI-compatible API.",
     section: "gateways",
+    makes: ["chat"],
     docsUrl: "https://www.api-route.com/docs/quickstart"
   },
   {
@@ -698,6 +762,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Runcrate",
     description: "Use open-weight chat models through an OpenAI-compatible API.",
     section: "gateways",
+    makes: ["chat"],
     docsUrl: "https://runcrate.ai/docs/models/overview"
   },
   {
@@ -706,6 +771,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Standard Compute",
     description: "Use open and frontier chat models through an OpenAI-compatible gateway.",
     section: "gateways",
+    makes: ["chat"],
     docsUrl: "https://docs.standardcompute.com"
   },
   {
@@ -714,6 +780,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "UberLLM",
     description: "Chat and image models on one key through an OpenAI-compatible gateway.",
     section: "gateways",
+    makes: ["chat", "pictures"],
     docsUrl: "https://uberllm.dev/docs"
   },
   {
@@ -722,6 +789,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "Morse",
     description: "Use uncensored and standard open-weight chat models through a private, OpenAI-compatible API.",
     section: "gateways",
+    makes: ["chat"],
     docsUrl: "https://trymorse.ai/inference/docs"
   },
   {
@@ -773,16 +841,13 @@ export const PROVIDER_META: ProviderMeta[] = [
   {
     key: "VERDA_CLIENT_ID",
     name: "Verda",
-    description: "Cloud API client id for renting GPU instances as workers.",
+    description: "Cloud API client id and secret for renting GPU instances as workers.",
     section: "compute",
-    docsUrl: "https://docs.verda.com/welcome-to-verda/api-credentials/"
-  },
-  {
-    key: "VERDA_CLIENT_SECRET",
-    name: "Verda (secret)",
-    description: "Cloud API client secret, paired with the Verda client id.",
-    section: "compute",
-    docsUrl: "https://docs.verda.com/welcome-to-verda/api-credentials/"
+    docsUrl: "https://docs.verda.com/welcome-to-verda/api-credentials/",
+    fields: [
+      { key: "VERDA_CLIENT_ID", label: "Client ID" },
+      { key: "VERDA_CLIENT_SECRET", label: "Client secret", secret: true }
+    ]
   },
   {
     key: "LLAMA_API_KEY",
@@ -790,6 +855,7 @@ export const PROVIDER_META: ProviderMeta[] = [
     name: "llama.cpp",
     description: "Bearer auth for a local llama-server instance.",
     section: "compute",
+    makes: ["chat"],
     docsUrl: "https://github.com/ggml-org/llama.cpp"
   },
   {

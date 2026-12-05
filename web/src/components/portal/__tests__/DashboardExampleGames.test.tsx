@@ -6,6 +6,16 @@ import mockTheme from "../../../__mocks__/themeMock";
 import DashboardExampleGames from "../DashboardExampleGames";
 import useOnboardingStore from "../../../stores/OnboardingStore";
 
+// The needs pill reads connected keys. These tests have no query client.
+jest.mock("../../../hooks/useSecrets", () => ({
+  useSecrets: () => ({
+    secrets: [],
+    isLoading: false,
+    isSuccess: true,
+    isApiKeySet: () => false
+  })
+}));
+
 const openTab = jest.fn();
 const navigate = jest.fn();
 const mutate = jest.fn();
