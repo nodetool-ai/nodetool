@@ -16,6 +16,11 @@
 #include "server/projectfolder/ProjectFolderState.h"
 
 #include <QDir>
+#include <QFile>
+#include <QHttpMultiPart>
+#include <QJsonDocument>
+#include <QNetworkReply>
+#include <QUrlQuery>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -46,12 +51,114 @@ void TimelineProjectFiles::LookupWorker::run() {
     timelineName = doc.value(u"name").toString();
 }
 
+namespace {
+constexpr qint64 kResponseLimit = 16 * 1024 * 1024;
+
+QNetworkRequest authorized(QUrl url, const QString& token) {
+    QNetworkRequest request(url);
+    request.setTransferTimeout(30000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    if (!token.isEmpty()) { request.setRawHeader("Authorization", "Bearer " + token.toUtf8()); }
+    return request;
+}
+
+// Reads a finished reply: its body, or the tRPC error message or "HTTP <status>".
+void finish(QNetworkReply* reply, const std::function<void(const QByteArray&, const QString&)>& done) {
+    reply->deleteLater();
+    const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const auto body = reply->readAll();
+    if (reply->error() == QNetworkReply::NoError && status >= 200 && status < 300) {
+        done(body, {});
+        return;
+    }
+    auto failure = QJsonDocument::fromJson(body).object().value(u"error").toObject();
+    if (failure.value(u"json").isObject()) { failure = failure.value(u"json").toObject(); }
+    const auto message = failure.value(u"message").toString();
+    done({}, message.isEmpty() ? QStringLiteral("HTTP %1").arg(status) : message);
+}
+
+void watch(QNetworkReply* reply, std::function<void(const QByteArray&, const QString&)> done) {
+    QObject::connect(reply, &QNetworkReply::readyRead, reply, [reply] {
+        if (reply->bytesAvailable() > kResponseLimit) { reply->abort(); }
+    });
+    QObject::connect(reply, &QNetworkReply::finished, reply, [reply, done = std::move(done)] { finish(reply, done); });
+}
+}  // namespace
+
+// The tree's server calls over m_network with the timeline server's token.
+void TimelineProjectFiles::configureFiles(const QUrl& origin, const QString& token) {
+    using Backend = nodetool::files::ProjectFiles::Backend;
+    m_network.clearAccessCache();
+    if (origin.isEmpty()) {
+        m_files.setBackend(origin, {});
+        return;
+    }
+    auto* network = &m_network;
+    Backend backend;
+    backend.trpc = [network, origin, token](const QString& procedure, const QJsonObject& input, bool mutation,
+                                            Backend::JsonReply reply) {
+        auto url = origin.resolved(QUrl(QStringLiteral("/trpc/") + procedure));
+        const auto json = QJsonDocument(input).toJson(QJsonDocument::Compact);
+        QNetworkReply* sent = nullptr;
+        if (mutation) {
+            auto request = authorized(url, token);
+            request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+            sent = network->post(request, json);
+        } else {
+            QUrlQuery query;
+            query.addQueryItem(QStringLiteral("input"), QString::fromUtf8(json));
+            url.setQuery(query);
+            sent = network->get(authorized(url, token));
+        }
+        watch(sent, [reply = std::move(reply)](const QByteArray& body, const QString& error) {
+            if (!error.isEmpty()) {
+                reply({}, error);
+                return;
+            }
+            QJsonValue data = QJsonDocument::fromJson(body).object().value(u"result").toObject().value(u"data");
+            if (data.isObject() && data.toObject().contains(u"json")) { data = data.toObject().value(u"json"); }
+            reply(data, {});
+        });
+    };
+    backend.download = [network, origin, token](const QString& path, Backend::BytesReply reply) {
+        auto url = origin;
+        url.setPath(path, QUrl::TolerantMode);
+        url.setQuery(QString());
+        watch(network->get(authorized(url, token)), std::move(reply));
+    };
+    backend.upload = [network, origin, token](const QString& localFile, const QJsonObject& json,
+                                              Backend::BytesReply reply) {
+        auto multipart = std::make_unique<QHttpMultiPart>(QHttpMultiPart::FormDataType);
+        auto* file = new QFile(localFile, multipart.get());  // The multipart owns the file.
+        if (!file->open(QIODevice::ReadOnly)) {
+            reply({}, file->errorString());
+            return;
+        }
+        QHttpPart metadata;
+        metadata.setHeader(QNetworkRequest::ContentDispositionHeader, "form-data; name=\"json\"");
+        metadata.setBody(QJsonDocument(json).toJson(QJsonDocument::Compact));
+        multipart->append(metadata);
+        QHttpPart data;
+        data.setHeader(QNetworkRequest::ContentTypeHeader, json.value(u"content_type").toString());
+        // The file name is metadata. A fixed multipart filename avoids header injection.
+        data.setHeader(QNetworkRequest::ContentDispositionHeader, "form-data; name=\"file\"; filename=\"upload\"");
+        data.setBodyDevice(file);
+        multipart->append(data);
+        auto request = authorized(origin.resolved(QUrl(QStringLiteral("/api/assets"))), token);
+        request.setTransferTimeout(0);
+        auto* sent = network->post(request, multipart.get());
+        multipart.release()->setParent(sent);  // The reply owns the multipart from here.
+        watch(sent, std::move(reply));
+    };
+    m_files.setBackend(origin, std::move(backend));
+}
+
 TimelineProjectFiles::TimelineProjectFiles(QObject* parent) : QObject(parent) {
     // A fixture timeline has no server, so the tree shows that it has no folder.
     if (const auto target = nt::server::serverSaveTarget()) {
         m_configuredOrigin = target->server;
         m_configuredToken = target->token;
-        m_files.configure(target->server, target->token, {});
+        configureFiles(target->server, target->token);
     }
     connect(&m_files, &nodetool::files::ProjectFiles::openFileRequested, this, &TimelineProjectFiles::openFile);
 }
@@ -232,7 +339,7 @@ void TimelineProjectFiles::syncFolder() {
         && (m_folder->serverUrl() != m_configuredOrigin || m_folder->serverToken() != m_configuredToken)) {
         m_configuredOrigin = m_folder->serverUrl();
         m_configuredToken = m_folder->serverToken();
-        m_files.configure(m_configuredOrigin, m_configuredToken, {});
+        configureFiles(m_configuredOrigin, m_configuredToken);
     }
     if (m_folder->configured() && !m_folder->loaded() && m_folder->busy()) {
         m_files.setFolderResolving(true);

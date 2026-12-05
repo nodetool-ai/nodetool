@@ -289,6 +289,7 @@ add_library(node_editor_core STATIC
  src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
  src/ui/EditorChat.cpp src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
  src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h src/ui/EditorChildSources.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
+ src/host/PanelBindings.cpp src/host/PanelBindings.h
  src/ui/CanvasCapture.cpp src/ui/CanvasCapture.h
  src/ui/CanvasOverlay.h src/ui/CanvasSurface.h
  src/ui/QuickCanvas.cpp src/ui/QuickCanvas.h)

@@ -8,6 +8,7 @@
 #include "graph/CardBodies.h"
 #include "document/GroupIntoSubgraph.h"
 #include "InspectorClearance.h"
+#include "host/PanelBindings.h"
 #include <QDateTime>
 #include <QAbstractAnimation>
 #include <QEasingCurve>
@@ -425,7 +426,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     // session reports no null host for it.
     browser_.setHost(nullptr);
     browser_.expectHost(!origin.isEmpty());
-    projectFiles_.configure(origin, token, userId);
+    // The tree lists once the new host opens (bindProjectFiles below).
+    projectFiles_.setBackend(origin, {});
     exampleGallery_.setHost(nullptr);
     library_.setHost(nullptr);
     projectFolder_.setHost(nullptr);
@@ -448,6 +450,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     childSources_.setHost(host);
     mediaResolver_.setHost(host);
     setup_.setHost(host);
+    node_editor::bindProjectFiles(projectFiles_, host);
     host_ = host;
     exampleGallery_.setHost(host);
     if (examplesVisible()) { exampleGallery_.refresh(); }
