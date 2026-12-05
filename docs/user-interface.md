@@ -31,7 +31,7 @@ The other app pages are in the **More** panel on the left rail: **Tutorials**,
 workspace tab. **More** also holds **Favorite Nodes**, **Recent Nodes**,
 **Workflow Settings**, and **Skills**.
 
-The left rail's direct icons are **Chats**, **Files**, **Library**,
+The left rail's labelled buttons are **Chats**, **Project files**, **Library**,
 **References**, **Examples**, and **Nodes**. **Examples** opens the Examples
 page as a workspace tab.
 
@@ -42,7 +42,7 @@ The [mobile app](mobile-app.md) has its own Chat, Mini-Apps, and Graph Editor. T
 A project is a folder that holds the documents and media of one job, such as a
 board, a script, a cut, or the key art. In the desktop app it is a real folder on
 your disk, `~/NodeTool/<project name>` by default. On NodeTool Cloud it is a
-folder in cloud storage. The **Files** section of the left panel shows it. The
+folder in cloud storage. The **Project files** section of the left panel shows it. The
 **Project** selector at the left of the tab bar switches the active project, and
 new documents land in it as files.
 

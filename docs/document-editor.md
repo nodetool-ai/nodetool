@@ -19,10 +19,10 @@ A document is a Markdown file in a project folder. The document editor shows it 
 | Route | What it does |
 |---|---|
 | **+ New → New document** | Creates `Untitled.md` in the open project and opens it with the caret in the page. |
-| Files panel, right-click a folder → **New document** | Creates the file inside that folder and opens it. |
+| Project files panel, right-click a folder → **New document** | Creates the file inside that folder and opens it. |
 | **+ New → Import document…** | Picks a `.docx`, `.pdf`, `.html`, `.htm` or `.txt` file and makes a Markdown document from it. |
 | **+ New → Import Google Doc…** | Takes a Google Doc link and imports it. |
-| Right-click a file → **Import as document** | In the Files panel or the asset library. Makes a new document beside the file and leaves the file unchanged. |
+| Right-click a file → **Import as document** | In the Project files panel or the asset library. Makes a new document beside the file and leaves the file unchanged. |
 | Open any `.md` file | Every Markdown file in a project opens in this editor. `.txt`, JSON, YAML and CSV files keep their editors (see [Text and SVG Documents](text-and-svg-documents.md)). |
 | Chat or an agent | Ask the assistant to create a document. See [Ask the assistant](#ask-the-assistant). |
 
@@ -77,7 +77,7 @@ The **Insert media** button opens a dialog with these tabs:
 | **Timeline** | A timeline | A player that follows later edits, with **Open timeline** |
 | **Voice script** | A voice script | Each line with its speaker, direction and current take, with **Open script** |
 
-You can also drop or paste files from your computer, which saves them to `assets/` beside the document. Assets from the asset panel, files from the Files panel, shots from a timeline's storyboard panel and timelines from the timeline list embed where you drop them.
+You can also drop or paste files from your computer, which saves them to `assets/` beside the document. Assets from the asset panel, files from the Project files panel, shots from a timeline's storyboard panel and timelines from the timeline list embed where you drop them.
 
 Every embed is saved as a Markdown image line, so the file still reads in any other Markdown editor. Media from the project is saved as a path relative to the document.
 
@@ -168,7 +168,7 @@ To move the text of a String node into a document, right-click the node and choo
 
 | What you see | Cause and fix |
 |---|---|
-| "The document could not be loaded." | The file is missing or unreadable. Check it in the Files panel. |
+| "The document could not be loaded." | The file is missing or unreadable. Check it in the Project files panel. |
 | A save error in the document bar | Click retry. Your text stays in the editor until a save succeeds. |
 | "Pick a model in the chat first." | The selection prompt has no model. Pick one in the assistant's model menu. |
 | "The document changed before the proposal was applied." | You edited during the accept. Review the updated diff and accept again. |
