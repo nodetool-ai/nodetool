@@ -169,6 +169,8 @@ WorkflowSession::WorkflowSession(QObject *parent)
   connect(&m_store, &WorkflowStore::saved, this, [this] { syncStore(); emit saved(m_id); });
   connect(&m_store, &WorkflowStore::conflict, this, [this] { syncStore(); emit saveConflict(m_id); });
   connect(&m_store, &WorkflowStore::failed, this, &WorkflowSession::errorOccurred);
+  // A failed open keeps the bound workflow, so a later reload is not an open.
+  connect(&m_store, &WorkflowStore::openFailed, this, [this] { m_opening = false; });
   connect(&m_runs, &RunController::localReadyChanged, this, &WorkflowSession::stateChanged);
   connect(&m_runs, &RunController::linkChanged, this, &WorkflowSession::linkChanged);
   connect(&m_runs, &RunController::retryScheduled, this, &WorkflowSession::reconnectScheduled);
@@ -377,6 +379,8 @@ void WorkflowSession::disconnectFromServer() {
   // A replaced host signs out: its in-flight and later requests fail. The
   // deleter retires it on a helper thread.
   m_hostOpen = nodetool::Task{};
+  m_readOnlyLoad = nodetool::Task{};
+  m_opening = false;
   m_hostError.clear();
   const bool hadHost = m_host != nullptr;
   if (m_host) {
@@ -590,12 +594,12 @@ void WorkflowSession::openReadOnly(const QString &id) {
   auto rows = m_host ? m_host->rows() : nullptr;
   if (!rows) { emit errorOccurred(QStringLiteral("The local data folder is not open")); return; }
   const auto edit = m_edit;
+  const auto epoch = m_epoch;
   m_readOnlyLoad = rows->loadDocument(nodetool::rows::DocumentKind::Workflow, id.toStdString())
-      .then(m_hostReceiver, [self = QPointer(this), edit](nodetool::Result<nodetool::Bytes> loaded) {
-        if (!self) { return; }
+      .then(m_hostReceiver, [self = QPointer(this), edit, epoch](nodetool::Result<nodetool::Bytes> loaded) {
+        // A host change or an edit made while the load ran keeps the current document, and its failure is stale.
+        if (!self || self->m_epoch != epoch || self->m_edit != edit) { return; }
         if (!loaded) { emit self->errorOccurred(QString::fromStdString(loaded.error().message)); return; }
-        // An edit made while the load ran keeps the local document.
-        if (self->m_edit != edit) { return; }
         const auto view = loaded.value().view();
         auto object = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), qsizetype(view.size()))).object(); // json-boundary: workflow row
         if (object["workflow"].isObject()) { object = object["workflow"].toObject(); }

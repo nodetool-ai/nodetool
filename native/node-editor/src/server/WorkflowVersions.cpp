@@ -439,6 +439,8 @@ void WorkflowVersions::request(nodetool::documents::VersionCall call, QJsonObjec
  if (m_busy) { return; }
  if (!available()) { m_error = tr("Save this local workflow to a server first."); emit changed(); return; }
  input.insert("id", m_id);
+ // A local host binds without hostChanged, so the session's host fills an empty binding.
+ if (!m_documents && m_session->host()) { m_documents = m_session->host()->documents(); }
  if (!m_documents) { m_error = tr("Connect to a server to see versions."); emit changed(); return; }
  m_busy = true; m_error.clear(); emit changed();
  const auto epoch = m_epoch;

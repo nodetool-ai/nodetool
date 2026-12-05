@@ -1,7 +1,9 @@
 #pragma once
 #include <QJsonObject> // json-boundary: workflow document bodies
 #include <QList>
+#include <QDeadlineTimer>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QTimer>
 #include <functional>
@@ -89,6 +91,8 @@ signals:
   void saved(QString revision);
   void conflict();
   void failed(QString message);
+  // An open() failed, after failed(). The bound document stays as it was.
+  void openFailed();
   // An ops merge produced this snapshot. The caller applies its graph.
   void merged(QJsonObject snapshot); // json-boundary: workflow snapshot
 
@@ -103,6 +107,10 @@ private:
   bool writable() const;
   void pull();
   void afterSave();
+  // Starts the autosave after the debounce, or after a rate limit window that is still open.
+  void scheduleAutosave();
+  // Ends the comparison, creation and sync of the bound document.
+  void dropRemoteWork();
 
   std::shared_ptr<nodetool::documents::Documents> m_documents;
   Merge m_merge;
@@ -120,6 +128,16 @@ private:
   QList<std::function<void(bool)>> m_waitingCheckpoints;
   quint64 m_edit = 0;
   quint64 m_epoch = 0;
+  // Counts open() calls. A load answers only the latest one.
+  quint64 m_openSerial = 0;
+  int m_autosaveDelay = 2000;
+  // The end of the server's rate limit window. Autosaves wait for it.
+  QDeadlineTimer m_busyUntil;
+  // The checkpoint callback of the save in flight.
+  std::function<void(bool)> m_saveDone;
+  // Every Documents instance this store wrote through. An event from one is our own echo,
+  // also when a host switch replaced that instance during the save.
+  QSet<QString> m_writerInstances;
   // The last payload sent and its mutationId. A retry of the same payload on
   // the same base reuses the id, so a lost acknowledgement replays.
   QByteArray m_sentBody;

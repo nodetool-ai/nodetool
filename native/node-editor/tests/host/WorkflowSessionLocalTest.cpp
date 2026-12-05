@@ -3,7 +3,9 @@
 // read-only load when another instance holds the writer lock, and an open
 // asked for before the local host opens.
 #include "host/EditorHost.h"
+#include "document/WorkflowDocument.h"
 #include "server/WorkflowSession.h"
+#include "server/WorkflowVersions.h"
 
 #include <nodetool/secrets/secrets.h>
 
@@ -157,6 +159,52 @@ private slots:
         QTest::qWait(50);
         QCOMPARE(saved.count(), 0);
         QVERIFY(writer->app().holdsWriterLock());
+    }
+
+    // Versions made before the local host binds read through it, without hostChanged.
+    void versionsReadTheLocalHost() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QVERIFY(prepare(dir.path()));
+        WorkflowSession session;
+        WorkflowDocument document;
+        WorkflowVersions versions(&session, &document);
+        QSignalSpy opened(&session, &WorkflowSession::workflowOpened);
+        auto host = open(dir.path());
+        QVERIFY(host);
+        session.setLocalHost(host);
+        session.openWorkflow(kId);
+        QTRY_COMPARE(opened.count(), 1);
+        versions.load(QStringLiteral("versions"));
+        QTRY_VERIFY(!versions.busy());
+        QVERIFY2(!versions.error().contains(QStringLiteral("Connect to a server")), qPrintable(versions.error()));
+    }
+
+    // A failed open keeps the open workflow bound and saving.
+    void failedOpenKeepsTheWorkflow() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QVERIFY(prepare(dir.path()));
+        auto host = open(dir.path());
+        QVERIFY(host);
+        WorkflowSession session;
+        QSignalSpy opened(&session, &WorkflowSession::workflowOpened);
+        QSignalSpy errors(&session, &WorkflowSession::errorOccurred);
+        QSignalSpy saved(&session, &WorkflowSession::saved);
+        session.setAutosaveDelay(1);
+        session.setLocalHost(host);
+        session.openWorkflow(kId);
+        QTRY_COMPARE(opened.count(), 1);
+        session.openWorkflow(QStringLiteral("ffffffffffffffffffffffffffffffff"));
+        QTRY_COMPARE(errors.count(), 1);
+        QVERIFY(session.serverBound());
+        auto edited = session.workflow();
+        auto graph = edited["graph"].toObject();
+        graph["nodes"] = QJsonArray{QJsonObject{{"id", "n2"}, {"type", "nodetool.constant.String"}}};
+        edited["graph"] = graph;
+        session.setSnapshot(edited);
+        session.documentChanged();
+        QTRY_VERIFY_WITH_TIMEOUT(saved.count() >= 1, 10000);
+        QCOMPARE(session.workflow()["id"].toString(), kId);
+        QCOMPARE(opened.count(), 1);
     }
 };
 
