@@ -489,8 +489,26 @@ export const settingsStyles = (theme: Theme): CSSObject => ({
     ".sticky-header": {
       padding: `0 ${getSpacingPx(SPACING.md)}`
     },
+    // Six tabs do not fit a phone row, and a sideways scroll hid half of
+    // them. They wrap onto a second row instead, so every section shows.
+    // The sliding indicator follows one row only, so the selected tab
+    // draws its own underline.
     ".settings-tabs": {
-      marginBottom: `${getSpacingPx(SPACING.md)}`
+      marginBottom: `${getSpacingPx(SPACING.md)}`,
+      "& .MuiTabs-flexContainer": {
+        flexWrap: "wrap"
+      },
+      "& .MuiTabs-indicator": {
+        display: "none"
+      },
+      "& .MuiTab-root": {
+        minWidth: 0,
+        minHeight: "44px",
+        padding: `0 ${getSpacingPx(SPACING.md)}`
+      },
+      "& .MuiTab-root.Mui-selected": {
+        boxShadow: "inset 0 -3px 0 var(--palette-primary-main)"
+      }
     },
     ".settings-content": {
       padding: `0 ${getSpacingPx(SPACING.md)}`,
