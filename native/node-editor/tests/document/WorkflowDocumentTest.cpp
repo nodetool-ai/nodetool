@@ -1,3 +1,4 @@
+#include "document/ConnectionTypes.h"
 #include "document/WorkflowDocument.h"
 #include <QJsonDocument>
 #include <QElapsedTimer>
@@ -21,6 +22,19 @@ static QStringList edgesInto(const WorkflowDocument &document, const QString &ha
 class WorkflowDocumentTest final : public QObject {
     Q_OBJECT
 private slots:
+    void controlWireEdgeReadsTypedEdgeType() {
+        // edge_type decodes into its typed field, so a check of extras alone never sees it.
+        const auto typed = schema::GraphEdge::fromJson(QJsonDocument::fromJson(
+            R"({"id":"e","source":"agent","sourceHandle":"out","target":"t","targetHandle":"in","edge_type":"control"})").object());
+        QVERIFY(!typed.extras.contains(QStringLiteral("edge_type")));
+        QVERIFY(isControlWireEdge(typed));
+        const auto legacy = schema::GraphEdge::fromJson(QJsonDocument::fromJson(
+            R"({"source":"a","sourceHandle":"o","target":"t","targetHandle":"i","data":{"edge_type":"control"}})").object());
+        QVERIFY(isControlWireEdge(legacy));
+        const auto data = schema::GraphEdge::fromJson(QJsonDocument::fromJson(
+            R"({"source":"a","sourceHandle":"o","target":"t","targetHandle":"i","edge_type":"data"})").object());
+        QVERIFY(!isControlWireEdge(data));
+    }
     void connectingHiddenInputExposesItAsOneUndoStep() {
         WorkflowDocument document;
         const QJsonObject type{{"type","str"}};
