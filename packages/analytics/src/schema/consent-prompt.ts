@@ -1,5 +1,4 @@
 import type { AnalyticsClientType, AnalyticsPlatform } from "./clients.js";
-import { GUI_CLIENT_TYPES } from "./clients.js";
 import { ANALYTICS_SCHEMA_VERSION } from "./envelope.js";
 import type { ViewportClass } from "./properties.js";
 
@@ -29,8 +28,14 @@ export const CONSENT_PROMPT_SHOWN_KEYS = [
   "viewport"
 ] as const satisfies readonly (keyof ConsentPromptShown)[];
 
-/** Only the clients that show the prompt may report it. */
-export const CONSENT_PROMPT_CLIENT_TYPES: readonly AnalyticsClientType[] = GUI_CLIENT_TYPES;
+/**
+ * The web clients that may report a shown prompt. The desktop app sends
+ * nothing at all before consent, so `local_desktop` is not accepted.
+ */
+export const CONSENT_PROMPT_CLIENT_TYPES: readonly AnalyticsClientType[] = [
+  "cloud_web",
+  "local_web"
+];
 
 /** The path for {@link ConsentPromptShown}, relative to a server or the analytics host. */
 export const ANALYTICS_CONSENT_PROMPT_PATH = "/api/analytics/v1/consent-prompt";

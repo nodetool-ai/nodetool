@@ -329,6 +329,15 @@ describe("consent prompt count", () => {
     });
   });
 
+  it("sends nothing from the desktop app", async () => {
+    mockIsElectron = true;
+    const fetchMock = okFetch();
+    const client = initProductAnalytics({ store: createMemoryAnalyticsStore(), fetch: fetchMock });
+    await client?.ready;
+    noteConsentPromptShown();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("sends nothing before init", () => {
     const original = globalThis.fetch;
     const fetchMock = okFetch();

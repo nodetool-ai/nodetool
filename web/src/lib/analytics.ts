@@ -4,12 +4,14 @@
  * or locally served web UI (`local_web`). See docs/analytics.md.
  *
  * Nothing is sent until the person turns product analytics on in Settings →
- * Privacy, with one exception: when the consent prompt appears, an ID-less
- * count of that is sent (`noteConsentPromptShown`). Consent, the anonymous ID
- * and the unsent queue live in this browser's storage under a key per client
- * type, so they are never tied to an account, never change at sign-in or
- * sign-out, and never carry over between Cloud, local web and desktop. Events go same-origin to the app's own server
- * (`/api/analytics/v1/events`), which validates them and relays only the body.
+ * Privacy, with one exception on the web clients: when the consent prompt
+ * appears, an ID-less count of that is sent (`noteConsentPromptShown`). The
+ * desktop app sends nothing before consent. Consent, the anonymous ID and the
+ * unsent queue live in this browser's storage under a key per client type, so
+ * they are never tied to an account, never change at sign-in or sign-out, and
+ * never carry over between Cloud, local web and desktop. Events go same-origin
+ * to the app's own server (`/api/analytics/v1/events`), which validates them
+ * and relays only the body.
  *
  * Analytics never affects the product: every function here swallows its own
  * errors.
@@ -18,6 +20,7 @@ import {
   ANALYTICS_CONSENT_PROMPT_PATH,
   ANALYTICS_INGEST_PATH,
   ANALYTICS_SCHEMA_VERSION,
+  CONSENT_PROMPT_CLIENT_TYPES,
   bucketDuration,
   bucketNodeCount,
   bucketViewport,
@@ -226,15 +229,19 @@ const stopConsentPromptUsageTimer = (): void => {
 
 let consentPromptShownNoted = false;
 
+const canReportConsentPrompt = (clientType: AnalyticsClientType): boolean =>
+  CONSENT_PROMPT_CLIENT_TYPES.includes(clientType);
+
 /**
- * The consent prompt appeared. Sends the one record allowed without consent:
- * client type, app version, platform and viewport, with no ID, time or
- * answer. The server counts it per day, so the share of people who said yes
+ * The consent prompt appeared. On the web clients, sends the one record
+ * allowed without consent: client type, app version, platform and viewport,
+ * with no ID, time or answer. The desktop app sends nothing. The server counts it per day, so the share of people who said yes
  * can be worked out. Sent once per page load.
  */
 export const noteConsentPromptShown = (): void => {
   try {
-    if (consentPromptShownNoted || !client) {
+    // The desktop app sends nothing before consent, not even this count.
+    if (consentPromptShownNoted || !client || !canReportConsentPrompt(client.clientType)) {
       return;
     }
     consentPromptShownNoted = true;

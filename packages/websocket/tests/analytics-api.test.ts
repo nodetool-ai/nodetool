@@ -217,9 +217,9 @@ const PROMPT_PATH = "/api/analytics/v1/consent-prompt";
 
 const prompt = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
   schemaVersion: 1,
-  clientType: "local_desktop",
+  clientType: "local_web",
   appVersion: "0.8.4",
-  platform: "macos",
+  platform: "web",
   viewport: "desktop",
   ...overrides
 });
@@ -272,6 +272,7 @@ describe("POST /api/analytics/v1/consent-prompt", () => {
       prompt({ sessionId: "6fa459ea-ee8a-4ca4-894e-db77e160355e" }),
       prompt({ answer: "denied" }),
       prompt({ clientType: "npm_cli" }),
+      prompt({ clientType: "local_desktop", platform: "macos" }),
       prompt({ viewport: "1440x900" }),
       prompt({ schemaVersion: 2 }),
       { schemaVersion: 1, events: [] }
@@ -343,8 +344,8 @@ describe("consent prompt storage", () => {
     expect(daily[0]).toMatchObject({
       day: "2026-10-17",
       event: "consent_prompt_shown",
-      client_type: "local_desktop",
-      platform: "macos",
+      client_type: "local_web",
+      platform: "web",
       app_version: "0.8.4",
       properties: JSON.stringify({ viewport: "desktop" }),
       count: 2

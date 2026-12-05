@@ -342,6 +342,10 @@ describe("validateConsentPromptShown", () => {
     expect(promptReason([])).toBe("prompt_not_object");
     expect(promptReason(prompt({ schemaVersion: 2 }))).toBe("schema_version_unsupported");
     expect(promptReason(prompt({ clientType: "npm_cli" }))).toBe("client_type_not_allowed");
+    // The desktop app sends nothing before consent.
+    expect(promptReason(prompt({ clientType: "local_desktop", platform: "macos" }))).toBe(
+      "client_type_not_allowed"
+    );
     expect(promptReason(prompt({ appVersion: "latest" }))).toBe("app_version_invalid");
     expect(promptReason(prompt({ platform: "amiga" }))).toBe("platform_unknown");
     expect(promptReason(prompt({ viewport: "1440x900" }))).toBe("viewport_unknown");

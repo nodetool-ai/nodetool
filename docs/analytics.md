@@ -8,8 +8,9 @@ for consent, and how events travel and are stored. The code lives in
 ## Rules
 
 1. Nothing is sent until the person grants consent on that client. The one
-   exception is the [consent prompt count](#consent-prompt-count): a record
-   that the prompt was shown, with no ID, time or answer.
+   exception is the [consent prompt count](#consent-prompt-count) in the web
+   clients: a record that the prompt was shown, with no ID, time or answer.
+   The desktop app sends nothing before consent.
 2. Events carry no account, organization, project, workflow, job or asset ID,
    and no IP address, hostname, port, path, URL or user agent.
 3. Every event name and property is declared in
@@ -73,8 +74,11 @@ counters right away.
 ### Consent prompt count
 
 A person who says no or ignores the card sends nothing, so consented events
-alone cannot give an opt-in rate. When the card appears, the client posts one
-record to `POST /api/analytics/v1/consent-prompt`, once per page load:
+alone cannot give an opt-in rate. When the card appears in `cloud_web` or
+`local_web`, the client posts one record to
+`POST /api/analytics/v1/consent-prompt`, once per page load. The desktop app
+(`local_desktop`) sends nothing before consent, and the server rejects a
+record from it, so the opt-in rate covers the web clients only.
 
 ```json
 {
@@ -189,9 +193,10 @@ backend ── in process ──▶ relay or store
   - off (`NODETOOL_ANALYTICS_RELAY=0`): accepts and discards.
 - `POST /api/analytics/v1/consent-prompt` works the same way. In relay mode
   it forwards the record to the same path on the host of
-  `NODETOOL_ANALYTICS_ENDPOINT`. A desktop app or local server in the default
+  `NODETOOL_ANALYTICS_ENDPOINT`. A self-hosted or local web UI in the default
   relay mode therefore contacts `api.nodetool.ai` once when the card appears,
-  before any answer. `NODETOOL_ANALYTICS_RELAY=0` stops it.
+  before any answer. `NODETOOL_ANALYTICS_RELAY=0` stops it. The desktop app
+  never sends the record.
 - Clients batch up to 50 events, retry with backoff from 1 minute to 1 hour,
   and cap the offline queue at 500 events. The server refuses events older
   than 7 days.
