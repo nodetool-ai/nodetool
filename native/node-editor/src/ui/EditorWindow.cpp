@@ -509,6 +509,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&runOutput_, &node_editor::RunOutputModel::changed, this, syncRunOutput);
   connect(&runState_, &node_editor::RunState::selectRunRequested, this, [this](const QString &runId) { shownRunOutput_->selectRun(runId); });
   connect(&runState_, &node_editor::RunState::clearOutputRequested, this, [this] { shownRunOutput_->clear(); });
+  // Local mode: the window's local host serves this session's open and save (A7).
+  connect(this, &EditorWindow::localHostOpened, &session_, &node_editor::WorkflowSession::setLocalHost);
   connect(runState_.jobs(), &nodetool::activity::JobQueue::cancelRequested, &session_, &node_editor::WorkflowSession::cancelJob);
   connect(runState_.jobs(), &nodetool::activity::JobQueue::reportJobRequested, this, &EditorWindow::reportJob);
   connect(runState_.jobs(), &nodetool::activity::JobQueue::openJobWorkflowRequested, this, &EditorWindow::openWorkflow);

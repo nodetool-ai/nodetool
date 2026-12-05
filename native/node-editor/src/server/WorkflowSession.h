@@ -129,6 +129,11 @@ public:
   std::shared_ptr<EditorHost> host() const { return m_host; }
   // True from openHost until the host opens or fails.
   bool hostOpening() const { return m_hostOpen.pending(); }
+  // Local mode (A7): binds the local host for workflow open and save, with no
+  // hostChanged. Activity reads stay offline and the catalog comes from the
+  // guest snapshot. A read-only host (writer lock held elsewhere) loads
+  // through Rows::loadDocument and refuses saves.
+  void setLocalHost(std::shared_ptr<EditorHost> host);
   Q_INVOKABLE void loadCatalog();
   Q_INVOKABLE void openWorkflow(const QString &id);
   Q_INVOKABLE void setSnapshot(const QJsonObject &snapshot); // json-boundary: persisted workflow wire snapshot
@@ -297,6 +302,9 @@ private:
   bool m_linkWasUp = false;
   // Why the EditorHost did not open for this connect, or empty.
   QString m_hostError;
+  // The read-only local load in flight. Declared after m_hostReceiver.
+  nodetool::Task m_readOnlyLoad;
+  void openReadOnly(const QString &id);
   int m_reconnectAttempt = 0;
 };
 } // namespace nodetool::node_editor

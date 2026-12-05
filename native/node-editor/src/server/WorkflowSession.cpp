@@ -563,6 +563,41 @@ void WorkflowSession::providerCredits(const QString &provider, std::function<voi
 void WorkflowSession::falPricingEstimate(const QString &endpointId, std::function<void(QJsonObject, QString)> done) { // json-boundary: REST fal pricing wire response
   m_activity.falPricingEstimate(endpointId, std::move(done));
 }
+void WorkflowSession::setLocalHost(std::shared_ptr<EditorHost> host) {
+  if (!host || !m_base.isEmpty()) { return; }
+  m_host = std::move(host);
+  m_hostError.clear();
+  m_activity.setCalls({}, {});
+  m_catalogSource.setRest({});
+  if (!m_host->readOnly()) { m_store.setDocuments(m_host->documents()); }
+  if (!m_pendingOpen.isEmpty()) { openWorkflow(std::exchange(m_pendingOpen, QString{})); }
+  if (std::exchange(m_saveWhenHost, false)) { save(); }
+  loadCatalog();
+  emit stateChanged();
+}
+void WorkflowSession::openReadOnly(const QString &id) {
+  auto rows = m_host ? m_host->rows() : nullptr;
+  if (!rows) { emit errorOccurred(QStringLiteral("The local data folder is not open")); return; }
+  const auto edit = m_edit;
+  m_readOnlyLoad = rows->loadDocument(nodetool::rows::DocumentKind::Workflow, id.toStdString())
+      .then(m_hostReceiver, [self = QPointer(this), edit](nodetool::Result<nodetool::Bytes> loaded) {
+        if (!self) { return; }
+        if (!loaded) { emit self->errorOccurred(QString::fromStdString(loaded.error().message)); return; }
+        // An edit made while the load ran keeps the local document.
+        if (self->m_edit != edit) { return; }
+        const auto view = loaded.value().view();
+        auto object = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), qsizetype(view.size()))).object(); // json-boundary: workflow row
+        if (object["workflow"].isObject()) { object = object["workflow"].toObject(); }
+        if (object.isEmpty()) { emit self->errorOccurred(QStringLiteral("Invalid workflow row")); return; }
+        self->m_workflow = object;
+        ++self->m_edit;
+        self->m_snapshotEdit = self->m_edit;
+        self->m_dirty = false;
+        emit self->workflowOpened();
+        emit self->workflowChanged();
+        emit self->stateChanged();
+      });
+}
 void WorkflowSession::loadCatalog() {
   // A chosen server whose host did not open has no catalog. Without a server
   // the guest's node type snapshot gives one (A7d).
@@ -581,6 +616,10 @@ void WorkflowSession::openWorkflow(const QString &id) {
     }
     m_pendingOpen = id;
     m_openEdit = m_edit;
+    return;
+  }
+  if (m_host->readOnly()) {
+    openReadOnly(id);
     return;
   }
   m_pendingOpen.clear();
@@ -670,6 +709,10 @@ void WorkflowSession::setSnapshot(const QJsonObject &snapshot) { // json-boundar
 }
 void WorkflowSession::save() {
   if (m_saving) {
+    return;
+  }
+  if (m_host && m_host->readOnly()) {
+    emit errorOccurred(m_host->writerLockError());
     return;
   }
   if (remoteLoading()) {
