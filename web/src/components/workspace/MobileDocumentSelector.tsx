@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
+import DriveFileRenameOutlineOutlinedIcon from "@mui/icons-material/DriveFileRenameOutlineOutlined";
 
 import type {
   WorkspaceTab,
@@ -25,7 +26,10 @@ import {
   SPACING,
   StatusDot,
   getSpacingPx,
-  EmptyState
+  EmptyState,
+  InlineEditableText,
+  CONTROL,
+  TYPOGRAPHY
 } from "../ui_primitives";
 import { PROJECT_HOME_GLYPH, tabDisplayTitle } from "./tabTypeIdentity";
 import { PROJECT_COLOR } from "../projects/projectIdentity";
@@ -40,6 +44,10 @@ interface MobileDocumentSelectorProps {
   onActivate: (tabId: string) => void;
   onClose: (tab: WorkspaceTab) => void;
   onCloseAll: () => void;
+  /** Whether a document of this type can be renamed. */
+  canRename?: (tab: WorkspaceTab) => boolean;
+  /** Renames a document. Phones have no tabs, so the sheet is where renaming happens. */
+  onRename?: (tab: WorkspaceTab, name: string) => void;
 }
 
 const ROW_SX = {
@@ -105,6 +113,12 @@ const sheetStyles = () =>
       flexShrink: 0,
       width: "44px",
       height: "44px"
+    },
+    "& .rename-field": {
+      minHeight: "44px",
+      display: "flex",
+      alignItems: "center",
+      padding: `0 ${getSpacingPx(SPACING.xl)}`
     }
   });
 
@@ -149,20 +163,39 @@ const MobileDocumentSelector = ({
   homeIsActive = false,
   onActivate,
   onClose,
-  onCloseAll
+  onCloseAll,
+  canRename,
+  onRename
 }: MobileDocumentSelectorProps) => {
   const { t } = useTranslation();
   const theme = useTheme();
   const buttonStyles = useMemo(() => styles(theme), [theme]);
   const listStyles = useMemo(() => sheetStyles(), []);
   const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
 
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.id === activeTabId) ?? null,
     [tabs, activeTabId]
   );
 
-  const closeSheet = useCallback(() => setOpen(false), []);
+  const closeSheet = useCallback(() => {
+    setOpen(false);
+    setRenaming(false);
+  }, []);
+
+  const renameActive =
+    activeTab && onRename && (canRename?.(activeTab) ?? true) ? activeTab : null;
+
+  const handleRename = useCallback(
+    (name: string) => {
+      setRenaming(false);
+      if (renameActive && onRename) {
+        onRename(renameActive, name);
+      }
+    },
+    [onRename, renameActive]
+  );
 
   const handleSelect = useCallback(
     (tabId: string) => {
@@ -264,6 +297,44 @@ const MobileDocumentSelector = ({
               </ListItemRow>
             ))}
           </ListGroup>
+          {renameActive && (
+            <>
+              <Divider />
+              {renaming ? (
+                <div className="rename-field">
+                  <InlineEditableText
+                    value={renameActive.title}
+                    editing
+                    onEditingChange={setRenaming}
+                    onCommit={handleRename}
+                    selectOnFocus
+                    ariaLabel={t("i18n-next103.documentBar.rename")}
+                    sx={{
+                      ...TYPOGRAPHY.sans.body,
+                      width: "100%",
+                      minHeight: CONTROL.height.lg,
+                      px: SPACING.md,
+                      border: 1,
+                      borderColor: "primary.main",
+                      borderRadius: BORDER_RADIUS.md
+                    }}
+                  />
+                </div>
+              ) : (
+                <ListGroup compact flush>
+                  <ListItemRow
+                    disablePadding
+                    className="rename-document"
+                    onClick={() => setRenaming(true)}
+                    buttonSx={ROW_SX}
+                    icon={<DriveFileRenameOutlineOutlinedIcon fontSize="small" aria-hidden />}
+                    primary={t("pass3_33.projects.documentCard.rename")}
+                    secondary={tabDisplayTitle(renameActive, t)}
+                  />
+                </ListGroup>
+              )}
+            </>
+          )}
           {tabs.length > 1 && (
             <>
               <Divider />

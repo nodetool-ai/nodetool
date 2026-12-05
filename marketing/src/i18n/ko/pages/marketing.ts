@@ -18,30 +18,15 @@ export const marketing: LocalizedPageContent = {
     {
       kind: "catalog",
       id: "ads",
-      title: "광고 템플릿 {adCount}개 중 일부입니다. 모두 편집 가능한 NodeTool 타임라인에서 렌더링했습니다.",
-      intro: "브랜드, 카피, 수치는 모두 가상입니다.",
+      title: "영상 광고 템플릿을 고르세요. {adCount}개 모두 편집 가능한 NodeTool 타임라인에서 렌더링했습니다.",
+      intro: "모든 템플릿에는 비트, 길이, 카피 분량이 정해져 있습니다. 하나를 열어 비트별로 확인한 뒤, NodeTool에서 내 이미지, 로고, 카피로 만들 수 있습니다. 브랜드, 카피, 수치는 모두 가상입니다.",
       source: "adLibrary",
-      slugs: ["kinetic-offer-wall", "benefit-led-dashboard-punch-in", "binary-choice-participation-card", "result-seen-through-the-product"],
-      link: { label: "모든 템플릿 보기", href: "/ad-library" },
-    },
-    {
-      kind: "steps",
-      id: "campaign",
-      title: "브리프 하나, 마케팅 소재 한 세트, 수정 한 번.",
-      intro: "연출형 캠페인 키트 가이드를 실제로 실행한 사례입니다. 컵은 가상의 데모 제품이므로, 게시하기 전에 생성된 제품의 형태와 재질을 실제 브랜드 레퍼런스와 비교하세요.",
-      steps: [
-        { title: "히어로, 16:9", body: "GPT Image 2.5가 브리프로 히어로를 렌더링했습니다. 물 위의 코발트색 플랫폼, 호박색 일출, 왼쪽의 카피를 넣을 깨끗한 공간입니다." },
-        { title: "소셜 1:1과 스토리 9:16", body: "짝이 되는 편집 모델이 포맷마다 히어로의 구도를 다시 잡았고, 컵, 세트, 색 보정을 유지하라는 지시를 받았습니다. 정사각형은 왼쪽 위의 카피 공간을 유지하고, 스토리는 위쪽 3분의 1을 비워 둡니다." },
-        { title: "수정", body: "\"물보라를 절반쯤 줄이고 왼쪽의 깨끗한 짙은 파란색 카피 공간을 넓혀 주세요.\" 편집 모델은 제품, 세트, 팔레트, 카메라를 유지하라는 지시를 받았기 때문에 물보라와 카피 공간만 달라졌습니다." },
-      ],
-      links: [{ label: "단계별로 따라 하기", href: "/recipes/directed-campaign-kit" }],
     },
     {
       kind: "cards",
       id: "more",
       title: "광고 팀을 위한 더 많은 자료",
       cards: [
-        { title: "광고 템플릿 라이브러리", body: "비트, 타이밍, 카피 분량, 렌더링된 예시가 있는 세로형 짧은 광고 템플릿입니다.", link: { label: "열기", href: "/ad-library" } },
         { title: "예제 스토리보드", body: "완성된 광고 영상과 그것을 만든 모든 샷.", link: { label: "열기", href: "/storyboards" } },
         { title: "단계별 가이드", body: "캠페인 키트, UGC 영상, 제품 광고 영상, 제품 카탈로그 이미지를 단계별로.", link: { label: "열기", href: "/recipes" } },
         { title: "사진 한 장으로 제품 영상", body: "브리프와 제품 사진이 16:9 제품 영상이 되고, 다음 제품에도 다시 실행할 수 있습니다.", link: { label: "열기", href: "/use-cases/product-video" } },
@@ -78,7 +63,7 @@ export const marketing: LocalizedPageContent = {
     ],
   },
   closing: {
-    title: "다음 제품에 이 키트를 돌려 보세요.",
-    body: "macOS, Windows, Linux용 무료 오픈소스 스튜디오를 내려받아 연출형 캠페인 키트를 여세요.",
+    title: "다음 광고를 템플릿으로 만들어 보세요.",
+    body: "macOS, Windows, Linux용 무료 오픈소스 스튜디오를 내려받아 원하는 광고 템플릿을 미니 앱으로 여세요.",
   },
 };

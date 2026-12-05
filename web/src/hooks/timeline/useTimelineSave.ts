@@ -61,8 +61,7 @@ export async function persistTimelineDocument(
     editingInstance: editingInstanceFor("timeline", state.sequenceId),
     document: buildTimelineDocumentPayload(sent)
   });
-  const updatedAt = (response as { updatedAt?: unknown } | undefined)
-    ?.updatedAt;
+  const updatedAt = response?.updatedAt;
   if (
     isString(updatedAt) &&
     store.getState().sequenceId === state.sequenceId &&

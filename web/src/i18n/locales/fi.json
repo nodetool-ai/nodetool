@@ -3032,7 +3032,8 @@
         "blankImageFailed": "Tyhjän kuvan renderöinti epäonnistui",
         "blankStart": "Tyhjää referenssiä ei voitu aloittaa: {{detail}}",
         "referenceRequired": "Valitse kuva ennen referenssin luomista.",
-        "createdEntityUnreadable": "Referenssiä ei voitu lukea luomisen jälkeen."
+        "createdEntityUnreadable": "Referenssiä ei voitu lukea luomisen jälkeen.",
+        "blankStartSummary": "Tyhjän referenssin aloittaminen epäonnistui"
       },
       "steps": {
         "details": {
@@ -3136,7 +3137,8 @@
           "takesLabel": "Otot",
           "takeLabel": "Otto {{number}}",
           "keepLook": "Säilytä nykyinen ulkoasu",
-          "keepLookDescription": "Muokkaa nykyistä kuvaa sen sijaan, että piirrettäisiin pelkästä kehotteesta, jotta sama henkilö tai paikka pysyy tunnistettavana."
+          "keepLookDescription": "Muokkaa nykyistä kuvaa sen sijaan, että piirrettäisiin pelkästä kehotteesta, jotta sama henkilö tai paikka pysyy tunnistettavana.",
+          "closeStillBills": "Sulkeminen lopettaa vain odottamisen. Palveluntarjoaja voi silti viimeistellä kuvan ja veloittaa siitä."
         },
         "modelHelper": {
           "choose": "Valitse kuvamalli referenssin generointiin.",
@@ -3645,7 +3647,8 @@
           "style": "Tyyli"
         },
         "retakeImage": "Uusi kuva: {{name}}",
-        "newPicture": "Uusi kuva"
+        "newPicture": "Uusi kuva",
+        "findStale": "Käsikirjoitus muuttui haun aikana. Etsi elementit uudelleen uudelle versiolle."
       },
       "genre": {
         "shotCount_one": "{{count}} otos",
@@ -3933,7 +3936,8 @@
         "noProvider": "Mikään palveluntarjoaja ei tarjoa kielimallia. Lisää avain asetuksissa.",
         "modelLabel": "Malli",
         "loadingProviders": "Luetaan palveluntarjoajia…",
-        "modelPlaceholder": "Malli tahdeille"
+        "modelPlaceholder": "Malli tahdeille",
+        "planUsesStored": "Suunnitelma käyttää yhä mallia {{model}}, joka valittiin aiemmin."
       },
       "format": {
         "title": "Valitse videopohja",
@@ -7347,7 +7351,9 @@
       "legacy": {
         "title": "Vanha pelimääritys",
         "description": "Tämä määritys käytti poistettua Godot-työnkulkua. Sen lähdetiedostot ja generoidut aineistot ovat edelleen käytettävissä. Luo natiivipeli rakentaaksesi sen pelattavuuden uudelleen.",
-        "createNative": "Luo natiivipeli"
+        "createNative": "Luo natiivipeli",
+        "createFailed": "Natiivipelin luominen epäonnistui",
+        "creating": "Luodaan peliäsi"
       }
     }
   },
@@ -7440,7 +7446,11 @@
           "normal": "Normaali (4 terveyttä)",
           "hard": "Vaikea (3 terveyttä, nopeat viholliset, enemmän vaaroja)"
         },
-        "musicHint": "Luodaan silmukkaraidaksi, kun musiikkimalli on käytettävissä. Muuten taso pelataan ilman musiikkia."
+        "musicHint": "Luodaan silmukkaraidaksi, kun musiikkimalli on käytettävissä. Muuten taso pelataan ilman musiikkia.",
+        "missing": {
+          "title": "Suunnitelmaa ei vielä ole",
+          "description": "Palaa mallivaiheeseen ja kirjoita suunnitelma."
+        }
       },
       "look": {
         "title": "Valitse ulkoasu",
@@ -7477,7 +7487,13 @@
           "pixelModern": "Kylläinen moderni pikseligrafiikka, värilliset ääriviivat ja reunavalo.",
           "painted2d": "Käsin maalattu guassi, näkyvä sivellintekstuuri eikä ääriviivoja."
         },
-        "animationFrames": "{{name}} ({{count}} kuvaa)"
+        "animationFrames": "{{name}} ({{count}} kuvaa)",
+        "stylesFailed": "Taidetyylejä ei voitu ladata. Yritä uudelleen tai rakenna ilman tyyliä.",
+        "stylesFailedSummary": "Pelin taidetyylien lataus epäonnistui",
+        "buildFailed": "Rakennus pysähtyi: {{detail}}",
+        "buildFailedSummary": "Pelin rakentaminen epäonnistui",
+        "noImageProvider": "Kuvapalveluntarjoajaa ei ole yhdistetty. Yhdistä sellainen grafiikan piirtämiseksi. Suunnitelmasi on tallennettu työnkulkuun.",
+        "connectReason": "Yhdistä kuvia tekevä palveluntarjoaja pelisi grafiikan piirtämiseksi."
       }
     }
   },
@@ -21740,5 +21756,310 @@
     "expired": "Kirjautuminen vanheni. Aloita uudelleen.",
     "disconnected": "Yhteys palveluun {{provider}} katkaistu",
     "disconnectFailed": "Yhteyden katkaisu palveluun {{provider}} epäonnistui"
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Nimetön sovellus"
+    },
+    "idea": {
+      "title": "Mitä sovelluksen pitäisi tehdä?",
+      "description": "Kerro, mitä käyttäjä kirjoittaa tai valitsee, mitä painike tekee ja mitä hän saa takaisin. Kirjoitamme suunnitelman, jota voit muokata, ja rakennamme ja testaamme sen.",
+      "briefLabel": "Sovellus",
+      "briefPlaceholder": "Sivu, jolle liitän asiakkaan sähköpostin, painan painiketta ja saan kohteliaan vastauksen lähetettäväksi",
+      "blank": {
+        "title": "Aloita tyhjästä sovelluksesta",
+        "description": "Ohita suunnitelma ja sijoita widgetit itse"
+      },
+      "creating": "Sovellustasi luodaan",
+      "blankFailed": "Tyhjän sovelluksen luominen epäonnistui",
+      "examples": {
+        "triage": "Sivu, jolle liitän asiakkaan viestin, painan Luokittele ja näen, onko kyse viasta, laskutuksesta vai ominaisuuspyynnöstä, yhden rivin perustelulla",
+        "recipe": "Liitän reseptin ja valitsen, kuinka monelle kokkaan, ja sovellus laskee ainesmäärät sille määrälle",
+        "flashcards": "Liitän luentomuistiinpanoni ja saan kymmenen opettelukorttia taulukkona, kysymys toisella ja vastaus toisella puolella"
+      },
+      "notEditable": "Ei muokattavissa",
+      "alternativesLabel": "Muita tapoja aloittaa"
+    },
+    "review": {
+      "description": "Muokkaa mitä tahansa ennen rakentamista. Mitään ei ole vielä rakennettu.",
+      "designFailed": "Sovelluksen suunnittelu epäonnistui",
+      "streams": "Striimaa tuloksensa",
+      "whatItDoes": "Mitä se tekee",
+      "takes": "Ottaa: {{fields}}.",
+      "gives": "Palauttaa: {{fields}}.",
+      "bound": "Suorittaa työnkulun, joka sinulla jo on.",
+      "appSection": "Sovellus",
+      "operationsSection": "Mitä se suorittaa",
+      "operationsDescription": "Jokaisesta tulee työnkulku näytön taakse. Kerro selkokielellä, mitä sen pitäisi tehdä.",
+      "screenSection": "Näytöllä",
+      "screenDescription": "Kunkin osan näyttämä teksti sijoitusjärjestyksessä.",
+      "testsHeading": "Miten se testataan",
+      "testsDescription": "Rakennus ajaa nämä ennen kuin mitään asennetaan. Sovellusta, joka ei läpäise jotakin niistä, ei asenneta.",
+      "interaction": {
+        "press": "paina {{name}}",
+        "change": "muuta {{name}}",
+        "fill": "täytä {{name}}",
+        "run": "suorita {{name}}",
+        "then": ", sitten ",
+        "open": "avaa sovellus",
+        "withChecks": "{{actions}}; kohteessa {{checks}} täytyy näkyä tulos.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Tarkista suunnitelma",
+      "redesign": "Suunnittele uudelleen",
+      "redesigning": "Suunnitellaan uudelleen",
+      "cancelRedesign": "Peruuta",
+      "titleField": "Nimi"
+    },
+    "build": {
+      "heading": "Rakenna sovellus",
+      "description": "Rakennus noudattaa tarkistamaasi suunnitelmaa. Projektiisi ei lisätä mitään ennen kuin jokainen testi menee läpi.",
+      "nameLabel": "Sovelluksen nimi",
+      "stepsHeading": "Mitä rakennus tekee",
+      "namePlaceholder": "Nimetön sovellus",
+      "plan_one": "Suunnittele {{count}} työnkulku sen kuvauksesta",
+      "plan_other": "Suunnittele {{count}} työnkulkua niiden kuvauksista",
+      "connect_one": "Yhdistä {{count}} olemassa oleva työnkulku",
+      "connect_other": "Yhdistä {{count}} olemassa olevaa työnkulkua",
+      "place_one": "Sijoita {{count}} osa näytölle ja yhdistä se",
+      "place_other": "Sijoita {{count}} osaa näytölle ja yhdistä ne",
+      "test_one": "Aja {{count}} testi ja korjaa epäonnistuneet kohdat",
+      "test_other": "Aja {{count}} testiä ja korjaa epäonnistuneet kohdat"
+    }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Kuva",
+      "storyboard": "Kuvakäsikirjoitus",
+      "video": "Video",
+      "script": "Käsikirjoitus",
+      "workflow": "Työnkulku",
+      "game": "Peli",
+      "app": "Sovellus"
+    },
+    "common": {
+      "idea": "Idea",
+      "design": "Suunnitelma",
+      "build": "Rakenna",
+      "look": "Ulkoasu",
+      "brief": "Ohje",
+      "continue": "Jatka",
+      "continueToDesign": "Jatka suunnitelmaasi",
+      "writeDesign": "Kirjoita suunnitelma",
+      "writingDesign": "Suunnitelmaa kirjoitetaan",
+      "designUnchanged": "Suunnitelmasi ei ole muuttunut, joten se säilyy.",
+      "finishDesignFirst": "Viimeistele ensin suunnitelma",
+      "writeGaps": "Kirjoita {{gaps}}",
+      "gapTitle": "otsikko",
+      "gapDesign": "suunnitelma",
+      "connectProviderModel": "Yhdistä palveluntarjoaja mallin valitsemiseksi"
+    },
+    "game": {
+      "redesignResult": "Suunnittele uudelleen kirjoittaa ideastasi uuden suunnitelman",
+      "redesignNext": "Se korvaa kaikki yllä olevat kentät, myös muokkauksesi.",
+      "creatingGame": "Peliäsi luodaan",
+      "describeGame": "Kuvaile peliäsi",
+      "redesign": "Suunnittele peli uudelleen",
+      "pickTemplate": "Valitse malli",
+      "pickDesigner": "Valitse suunnittelumalli tai käytä yhtä esimerkki-ideoista",
+      "designResult": "Kirjoita suunnitelma: lähtöasetelma, miten peliä pelataan, hahmot ja mitä kukin grafiikka esittää",
+      "designNext": "Tarkista ja muokkaa sitä seuraavaksi. Mitään ei piirretä ennen viimeistä vaihetta.",
+      "continueToLook": "Jatka ulkoasuun",
+      "redesigning": "Peliä suunnitellaan uudelleen",
+      "buildGame": "Rakenna peli",
+      "draws": "Piirtää {{images}} ja rakentaa pelattavan kentän. Avustaja hioo sen sitten editorissa.",
+      "drawsPriced": "Piirtää {{images}} noin {{cost}} hintaan ja rakentaa pelattavan kentän. Avustaja hioo sen sitten editorissa.",
+      "pickImageModel": "Valitse kuvamalli",
+      "nameGame": "Nimeä pelisi",
+      "composing": "Musiikkia sävelletään ({{done}}/{{total}})",
+      "drawing": "Piirretään: {{label}} ({{done}}/{{total}})",
+      "canceled": "Rakennus pysäytettiin. Aloitettu peli jää projektiisi tähän mennessä piirrettyine grafiikoineen, ja uusi rakennus piirtää vain puuttuvat tai muuttuneet osat.",
+      "gapLooks": "miltä {{name}} näyttää",
+      "gapArt": "mitä grafiikka {{slot}} esittää",
+      "imageCount_one": "{{count}} kuva",
+      "imageCount_other": "{{count}} kuvaa"
+    },
+    "app": {
+      "subline": "Kuvaile sivu, tarkista sen suunnitelma ja rakenna ja testaa se.",
+      "redesign": "Suunnittele sovellus uudelleen",
+      "creatingApp": "Sovellustasi luodaan",
+      "describeFirst": "Kuvaile ensin sovellus",
+      "designResult": "Kirjoita suunnitelma: sovelluksen työnkulut, mitä näytöllä on ja mitkä testit sen on läpäistävä",
+      "designNext": "Tarkista ja muokkaa sitä seuraavaksi. Mitään ei rakenneta ennen viimeistä vaihetta.",
+      "continueToBuild": "Jatka rakentamiseen",
+      "redesigning": "Sovellusta suunnitellaan uudelleen",
+      "redesignResult": "Suunnittele uudelleen kirjoittaa kuvauksestasi uuden suunnitelman",
+      "redesignNext": "Se korvaa kaiken alla olevan, myös muokkauksesi.",
+      "buildApp": "Rakenna sovellus",
+      "buildDetail": "Suunnittelee työnkulut, sijoittaa näytön ja testaa sen, enintään {{cap}}",
+      "nameApp": "Nimeä sovelluksesi",
+      "installFailed": "Sovellus läpäisi testinsä, mutta sen lisääminen projektiin epäonnistui: {{detail}}",
+      "gapOperation": "mitä {{name}} tekee",
+      "gapLabel": "nimiö kohteelle {{widget}}",
+      "gapDuplicate": "eri nimiö toiselle kohteelle ”{{label}}”",
+      "pending": {
+        "starting": "Rakennus käynnistyy",
+        "fixing": "Korjataan testiajon löydöksiä",
+        "planning": "Työnkulkuja suunnitellaan",
+        "connecting": "Työnkulkujasi yhdistetään",
+        "placing": "Näyttöä sijoitetaan ja yhdistetään",
+        "testing": "Testejä ajetaan",
+        "testingAgain": "Testejä ajetaan uudelleen"
+      }
+    },
+    "image": {
+      "noBrief": "Malli ei palauttanut ohjetta.",
+      "refineResult": "Laajenna lauseesi viiden kentän ohjeeksi, jota voit muokata",
+      "refineNext": "Luet ja korjaat ohjeen seuraavaksi. Tässä ei lisätä tasoa eikä renderöidä kuvaa.",
+      "reRefineResult": "Tarkenna uudelleen kirjoittaa muokkauksistasi uuden ohjeen",
+      "reRefineNext": "Se korvaa viisi yllä olevaa kenttää. Kuvaa ei renderöidä ennen kuin generoit.",
+      "generate": "Generoi kuva",
+      "describeOrUpload": "Kuvaile kuva tai lataa muokattava kuva",
+      "readingFile": "Tiedostoasi luetaan",
+      "stepByStep": "Tarkenna vaihe vaiheelta",
+      "continueToBrief": "Jatka ohjeeseen",
+      "refineBrief": "Tarkenna ohjetta",
+      "pickUseCase": "Valitse kuvan käyttötarkoitus",
+      "refining": "Ohjetta tarkennetaan",
+      "continueToLook": "Jatka ulkoasuun",
+      "writeBeforeLook": "Kirjoita, mitä kuva esittää, ennen kuin valitset ulkoasun"
+    },
+    "script": {
+      "voicingLive": "Tätä käsikirjoitusta ääninäytellään jo",
+      "cost": {
+        "unpriced": "{{lines}} ääninäyteltävänä",
+        "partial": "Noin {{cost}} {{priced}}/{{lines}} osalta, loput ilman hintaa. Sanojen ajoituksen litterointi maksaa erikseen.",
+        "full": "Noin {{cost}}, kun ääninäytellään {{lines}}. Sanojen ajoituksen litterointi maksaa erikseen."
+      },
+      "writerNoScript": "Kirjoittaja ei palauttanut käsikirjoitusta.",
+      "unassigned": "Valitse puhuja: {{lines}}. Repliikkiä ilman puhujaa ei ääninäytellä.",
+      "est": {
+        "reimport": "Valmistele {{lines}} uudelleen tuonnistasi, jolloin tarkistuksen muokkaukset korvataan",
+        "import": "Valmistele {{lines}} sanojasi muuttamatta",
+        "rewrite": "Kirjoita {{lines}} uudelleen noin {{seconds}} sekunnin puheeksi, muokkauksesi taustatietona",
+        "write": "Kirjoita tekstikäsikirjoitus noin {{seconds}} sekunnin puheeksi",
+        "next": "Tarkista ja muokkaa repliikit seuraavaksi. Äänet valitaan ja ääni luodaan erikseen Äänet-vaiheessa."
+      },
+      "format": "Muoto",
+      "voices": "Äänet",
+      "readingFile": "Tiedostoasi luetaan",
+      "describeOrImport": "Kuvaile, mitä kirjoitetaan, tai tuo käsikirjoituksesi",
+      "rewrite": "Kirjoita uudelleen",
+      "writeScript": "Kirjoita käsikirjoitus",
+      "continueToReview": "Jatka tarkistukseen",
+      "pickFormat": "Valitse käsikirjoituksen muoto",
+      "pickWriter": "Valitse kirjoittajamalli",
+      "writing": "Käsikirjoitustasi kirjoitetaan",
+      "rewriting": "Käsikirjoitustasi kirjoitetaan uudelleen",
+      "continueToVoices": "Jatka ääniin",
+      "addLine": "Lisää vähintään yksi repliikki",
+      "emptyLine": "Jokainen repliikki tarvitsee sanoja, tai poista se",
+      "voiceScript": "Ääninäyttele käsikirjoitus",
+      "chooseVoice": "Valitse ääni jokaiselle puhujalle",
+      "lineCount_one": "{{count}} repliikki",
+      "lineCount_other": "{{count}} repliikkiä",
+      "existingLines_one": "{{count}} olemassa oleva repliikki",
+      "existingLines_other": "{{count}} olemassa olevaa repliikkiä"
+    },
+    "storyboard": {
+      "pickDirector": "Valitse malli kirjoittamaan käsikirjoitus",
+      "writeOneShot": "Kirjoita vähintään yksi otos",
+      "writeShots": "Kirjoita otokset",
+      "readingFile": "Tiedostoasi luetaan",
+      "sentenceOrScript": "Kirjoita lause tai tuo oma käsikirjoituksesi",
+      "directing": "Ohjataan {{shots}}",
+      "writingShots": "Kirjoitetaan {{shots}}",
+      "rewritingShots": "Kirjoitetaan uudelleen {{shots}}",
+      "next": "Tarkista ja muokkaa kohtaukset ja otokset seuraavaksi. Still-kuvia ei renderöidä ennen Ulkoasu-vaihetta.",
+      "chooseGenre": "Valitse ensin lajityyppi",
+      "directorNoScreenplay": "Ohjaaja ei palauttanut käsikirjoitusta.",
+      "story": "Tarina",
+      "continueToScreenplay": "Jatka käsikirjoitukseesi",
+      "redirect": "Ohjaa käsikirjoitus uudelleen",
+      "generateScreenplay": "Luo käsikirjoitus",
+      "setUpReferences": "Määritä viitteet",
+      "saving": "Käsikirjoitustasi tallennetaan",
+      "references": "Viitteet",
+      "chooseLook": "Valitse ulkoasu",
+      "selectReference": "Valitse viite jatkaaksesi",
+      "skipReferences": "Ohita viitteet",
+      "generateStoryboard": "Luo kuvakäsikirjoitus",
+      "shotCount_one": "{{count}} otos",
+      "shotCount_other": "{{count}} otosta",
+      "emptyShots_one": "Kuvaile otos, jonka toimintarivi on tyhjä",
+      "emptyShots_other": "Kuvaile {{count}} otosta, joiden toimintarivi on tyhjä",
+      "screenplayResult_one": "Kirjoita {{count}} otoksen käsikirjoitus, jota voit muokata tekstinä",
+      "screenplayResult_other": "Kirjoita {{count}} otoksen käsikirjoitus, jota voit muokata tekstinä",
+      "cameraResult_one": "Lisää kamera-ohjeet {{count}} otoksen käsikirjoitukseesi",
+      "cameraResult_other": "Lisää kamera-ohjeet {{count}} otoksen käsikirjoitukseesi",
+      "creatingReferences_one": "Luodaan viitettä",
+      "creatingReferences_other": "Luodaan {{count}} viitettä"
+    },
+    "video": {
+      "draft": "Luonnostele tahdit",
+      "replanNext": "Muokattu suunnitelmasi ohjaa uusia tahteja, jotka korvaavat nämä.",
+      "uploading": "Mediaasi ladataan",
+      "sayWhat": "Kerro, mitä mediastasi tehdään",
+      "describeOrMedia": "Kuvaile video tai tuo omaa mediaa",
+      "beats": "Tahdit",
+      "continueToBeats": "Jatka tahteihin",
+      "replan": "Suunnittele tahdit uudelleen",
+      "plan": "Suunnittele tahdit",
+      "pickTemplate": "Valitse videomalli",
+      "loadingModels": "Ladataan malleja, jotka voivat luonnostella tahdit",
+      "modelListFailed": "Malliluetteloa ei voitu lukea",
+      "noLanguageProvider": "Mikään palveluntarjoaja ei tarjoa kielimallia",
+      "pickModel": "Valitse malli luonnostelemaan tahdit",
+      "inputsChanged": "Syötteesi ovat muuttuneet suunnitelman luonnostelun jälkeen. Muokattu suunnitelmasi ohjaa uusia tahteja.",
+      "reviewNext": "Tarkista tahdit ja ajoitus. Media valitaan myöhemmin Ulkoasu-vaiheessa.",
+      "planning": "Tahteja suunnitellaan",
+      "continueToLook": "Jatka ulkoasuun",
+      "planFirst": "Suunnittele ensin tahdit, tarkistettavaa ei vielä ole",
+      "replanning": "Tahteja suunnitellaan uudelleen",
+      "generateVideo": "Luo video",
+      "beingPlanned": "Tahteja suunnitellaan",
+      "draftCount_one": "Luonnostele {{count}} tahti",
+      "draftCount_other": "Luonnostele {{count}} tahtia",
+      "draftPerClip_one": "Luonnostele {{count}} tahti, yksi leikettä kohden",
+      "draftPerClip_other": "Luonnostele {{count}} tahtia, yksi leikettä kohden",
+      "fillBeats_one": "Täytä {{count}} tahti: jokainen tahti tarvitsee kuvauksen ja keston",
+      "fillBeats_other": "Täytä {{count}} tahtia: jokainen tahti tarvitsee kuvauksen ja keston"
+    },
+    "workflow": {
+      "readingFile": "Tiedostoasi luetaan",
+      "copyingExample": "Esimerkkiä kopioidaan",
+      "pickExample": "Valitse esimerkki tai palaa ideaasi",
+      "describeTask": "Kuvaile tehtävä",
+      "plan": "Suunnitelma",
+      "continueToPlan": "Jatka suunnitelmaasi",
+      "replan": "Suunnittele vaiheet uudelleen",
+      "planSteps": "Suunnittele vaiheet",
+      "pickCategory": "Valitse työnkulun luokka",
+      "pickPlanner": "Valitse suunnittelumalli tai käytä valmista esimerkkiä",
+      "planResult": "Luonnostele suunnitelma syötteistä, käsittelyvaiheista ja tulosteista ja tarkista se (enintään {{rounds}} suunnittelijakutsua)",
+      "planNext": "Tarkista seuraavaksi ehdotetut solmut ja tarvittavat mallit. Rakenna sijoittaa solmut myöhemmin. Tämä napsautus ei suorita työnkulkua.",
+      "planUnchanged": "Suunnitelmasi ei ole muuttunut, joten se säilyy.",
+      "checking": "Suunnitelmaa tarkistetaan",
+      "planning": "Vaiheita suunnitellaan",
+      "continueToSetup": "Jatka asetuksiin",
+      "replanning": "Vaiheita suunnitellaan uudelleen",
+      "addStep": "Lisää suunnitelmaan vaihe",
+      "nameSteps": "Anna jokaiselle vaiheelle ja tulosteelle nimi",
+      "readingModels": "Luetaan palveluntarjoajiesi malleja",
+      "resolveMissing": "Ratkaise puuttuvat solmut tai mallien palveluntarjoajat yllä",
+      "buildWorkflow": "Rakenna työnkulku",
+      "buildDetail": "Rakentaa, tarkistaa ja suorittaa kerran",
+      "retryModels": "Yritä lukea mallit uudelleen yllä",
+      "connectEvery": "Yhdistä palveluntarjoaja jokaiselle yllä olevalle mallille",
+      "building": "Rakennetaan graafia ja suoritetaan se kerran"
+    },
+    "notices": {
+      "repairChatFailed": "Korjauskeskustelua ei voitu avata: {{detail}}",
+      "repairChatTitle": "Työnkulun korjaus",
+      "createAppFailed": "Miniapin luonti epäonnistui: {{detail}}",
+      "gameCleanupFailed": "Peli avattiin, mutta sen asetustyönkulkua ei voitu poistaa: {{detail}}",
+      "exampleCleanupFailed": "Esimerkki avattiin, mutta tyhjää työnkulkua ”{{name}}” ei voitu poistaa: {{detail}}",
+      "canvasReady": "Kanvaasi on valmis. Muuta syötteitä ja suorita uudelleen, kun olet valmis."
+    }
   }
 }

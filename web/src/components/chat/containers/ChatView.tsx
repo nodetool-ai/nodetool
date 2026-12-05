@@ -142,7 +142,13 @@ const styles = (theme: Theme) =>
     // little above centre so the composer sits at eye height.
     ".chat-main.empty-centered": {
       justifyContent: "center",
-      paddingBottom: "12vh"
+      paddingBottom: "12vh",
+      // A phone keeps the composer at the bottom, where the thumb reaches
+      // and where it stays once the first message is sent.
+      [theme.breakpoints.down("sm")]: {
+        justifyContent: "flex-end",
+        paddingBottom: 0
+      }
     },
     ".chat-main.empty-centered .chat-thread-container": {
       flex: "0 1 auto",

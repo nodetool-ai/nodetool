@@ -62,8 +62,10 @@ export function plannedClipFields(
     // they have a destination but no paid video request.
     const requestedTakes = beat.production?.requested_take_count;
     const takeCount =
-      Number.isInteger(requestedTakes) && (requestedTakes ?? 0) > 0
-        ? (requestedTakes as number)
+      requestedTakes !== undefined &&
+      Number.isInteger(requestedTakes) &&
+      requestedTakes > 0
+        ? requestedTakes
         : 1;
     if (!beat.source_clip_id) {
       fields.push(

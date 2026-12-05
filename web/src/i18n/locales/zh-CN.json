@@ -3032,7 +3032,8 @@
         "blankImageFailed": "无法生成空白图像",
         "blankStart": "无法新建空白参考：{{detail}}",
         "referenceRequired": "创建参考前请先选择一张图片。",
-        "createdEntityUnreadable": "参考创建后无法读取。"
+        "createdEntityUnreadable": "参考创建后无法读取。",
+        "blankStartSummary": "创建空白参考失败"
       },
       "steps": {
         "details": {
@@ -3136,7 +3137,8 @@
           "takesLabel": "版本数",
           "takeLabel": "版本 {{number}}",
           "keepLook": "保留当前外观",
-          "keepLookDescription": "在当前图片基础上编辑，而不是仅根据提示词绘制，使同一人物或地点保持可辨认。"
+          "keepLookDescription": "在当前图片基础上编辑，而不是仅根据提示词绘制，使同一人物或地点保持可辨认。",
+          "closeStillBills": "关闭只会停止等待。提供商仍可能完成此次生成并收费。"
         },
         "modelHelper": {
           "choose": "选择图像模型以生成参考图像。",
@@ -3645,7 +3647,8 @@
           "style": "风格"
         },
         "retakeImage": "{{name}} 的新图片",
-        "newPicture": "新图片"
+        "newPicture": "新图片",
+        "findStale": "查找期间剧本已更改。请为新版本重新查找。"
       },
       "genre": {
         "shotCount_one": "{{count}} 个镜头",
@@ -3933,7 +3936,8 @@
         "noProvider": "没有可用的语言模型服务商。请在设置中添加密钥。",
         "modelLabel": "模型",
         "loadingProviders": "正在读取服务商…",
-        "modelPlaceholder": "节拍规划模型"
+        "modelPlaceholder": "节拍规划模型",
+        "planUsesStored": "规划仍使用之前选择的模型 {{model}}。"
       },
       "format": {
         "title": "选择视频模板",
@@ -7347,7 +7351,9 @@
       "legacy": {
         "title": "旧版游戏设置",
         "description": "此设置使用了已移除的 Godot 工作流。源文件和生成的素材仍然可用。创建原生游戏以重新构建玩法。",
-        "createNative": "创建原生游戏"
+        "createNative": "创建原生游戏",
+        "createFailed": "创建原生游戏失败",
+        "creating": "正在创建游戏"
       }
     }
   },
@@ -7440,7 +7446,11 @@
           "normal": "普通（4 点生命）",
           "hard": "困难（3 点生命，敌人更快，陷阱更多）"
         },
-        "musicHint": "有可用的音乐模型时会生成循环音轨，否则关卡没有音乐。"
+        "musicHint": "有可用的音乐模型时会生成循环音轨，否则关卡没有音乐。",
+        "missing": {
+          "title": "还没有设计",
+          "description": "返回模板步骤并生成设计。"
+        }
       },
       "look": {
         "title": "选择画风",
@@ -7477,7 +7487,13 @@
           "pixelModern": "高饱和现代像素美术，搭配彩色描边和轮廓光。",
           "painted2d": "手绘水粉画风，可见笔触纹理且没有描边。"
         },
-        "animationFrames": "{{name}}（{{count}} 帧）"
+        "animationFrames": "{{name}}（{{count}} 帧）",
+        "stylesFailed": "无法加载美术风格。可以重试，或不使用风格直接构建。",
+        "stylesFailedSummary": "加载游戏美术风格失败",
+        "buildFailed": "构建已停止：{{detail}}",
+        "buildFailedSummary": "构建游戏失败",
+        "noImageProvider": "尚未连接图像提供方。连接一个即可绘制美术。你的设计已保存在工作流中。",
+        "connectReason": "连接一个能生成图像的提供方来绘制你的游戏美术。"
       }
     }
   },
@@ -21740,5 +21756,310 @@
     "expired": "登录已过期，请重新开始。",
     "disconnected": "已断开 {{provider}}",
     "disconnectFailed": "无法断开 {{provider}}"
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "未命名应用"
+    },
+    "idea": {
+      "title": "这个应用要做什么？",
+      "description": "说明用户输入或选择什么、按钮做什么、以及会得到什么。我们会写出一份可编辑的设计，然后构建并测试。",
+      "briefLabel": "应用",
+      "briefPlaceholder": "一个页面：我粘贴客户邮件，按下按钮，就得到一封可发送的礼貌回复",
+      "blank": {
+        "title": "从空白应用开始",
+        "description": "跳过设计，自己放置组件"
+      },
+      "creating": "正在创建你的应用",
+      "blankFailed": "创建空白应用失败",
+      "examples": {
+        "triage": "一个页面：我粘贴客户消息，按下“分类”，就能看到它是缺陷、账单问题还是功能请求，并附一行理由",
+        "recipe": "我粘贴一份食谱并选择用餐人数，应用按这个人数重新计算食材用量",
+        "flashcards": "我粘贴课堂笔记，得到一张包含十张记忆卡片的表格，一边是问题，一边是答案"
+      },
+      "notEditable": "不可编辑",
+      "alternativesLabel": "其他开始方式"
+    },
+    "review": {
+      "description": "构建前可以修改任何内容。目前还没有构建任何东西。",
+      "designFailed": "设计应用失败",
+      "streams": "流式输出结果",
+      "whatItDoes": "它做什么",
+      "takes": "接收：{{fields}}。",
+      "gives": "返回：{{fields}}。",
+      "bound": "运行你已有的工作流。",
+      "appSection": "应用",
+      "operationsSection": "它运行什么",
+      "operationsDescription": "每一项都会成为界面背后的一个工作流。用平实的话说明它该做什么。",
+      "screenSection": "界面上",
+      "screenDescription": "每个部分显示的标签，按放置顺序排列。",
+      "testsHeading": "如何测试",
+      "testsDescription": "构建会在安装任何内容之前运行这些测试。有一项未通过的应用不会被安装。",
+      "interaction": {
+        "press": "按下“{{name}}”",
+        "change": "更改“{{name}}”",
+        "fill": "填写“{{name}}”",
+        "run": "运行“{{name}}”",
+        "then": "，然后",
+        "open": "打开应用",
+        "withChecks": "{{actions}}；“{{checks}}”必须显示结果。",
+        "withoutChecks": "{{actions}}。"
+      },
+      "heading": "审核设计",
+      "redesign": "重新设计",
+      "redesigning": "正在重新设计",
+      "cancelRedesign": "取消",
+      "titleField": "标题"
+    },
+    "build": {
+      "heading": "构建应用",
+      "description": "构建会按照你审阅过的设计进行。所有测试通过之前，不会向你的项目添加任何内容。",
+      "nameLabel": "应用名称",
+      "stepsHeading": "构建会做什么",
+      "namePlaceholder": "未命名应用",
+      "plan_one": "根据描述规划 {{count}} 个工作流",
+      "plan_other": "根据描述规划 {{count}} 个工作流",
+      "connect_one": "连接 {{count}} 个已有的工作流",
+      "connect_other": "连接 {{count}} 个已有的工作流",
+      "place_one": "在界面上放置 {{count}} 个部分并连接",
+      "place_other": "在界面上放置 {{count}} 个部分并连接",
+      "test_one": "运行 {{count}} 项测试，并修复未通过的部分",
+      "test_other": "运行 {{count}} 项测试，并修复未通过的部分"
+    }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "图像",
+      "storyboard": "故事板",
+      "video": "视频",
+      "script": "脚本",
+      "workflow": "工作流",
+      "game": "游戏",
+      "app": "应用"
+    },
+    "common": {
+      "idea": "创意",
+      "design": "设计",
+      "build": "构建",
+      "look": "风格",
+      "brief": "简报",
+      "continue": "继续",
+      "continueToDesign": "继续查看你的设计",
+      "writeDesign": "编写设计",
+      "writingDesign": "正在编写设计",
+      "designUnchanged": "你的设计没有变化，因此会保留。",
+      "finishDesignFirst": "请先完成设计",
+      "writeGaps": "请填写：{{gaps}}",
+      "gapTitle": "标题",
+      "gapDesign": "设计",
+      "connectProviderModel": "连接提供方以选择模型"
+    },
+    "game": {
+      "redesignResult": "重新设计会根据你的创意写出新设计",
+      "redesignNext": "它会替换上方所有字段，包括你的修改。",
+      "creatingGame": "正在创建你的游戏",
+      "describeGame": "描述你的游戏",
+      "redesign": "重新设计游戏",
+      "pickTemplate": "选择模板",
+      "pickDesigner": "选择设计模型，或使用一个示例创意",
+      "designResult": "编写设计：前提、玩法、角色以及每张美术图展示的内容",
+      "designNext": "接下来可以查看和编辑。最后一步之前不会绘制任何内容。",
+      "continueToLook": "继续选择风格",
+      "redesigning": "正在重新设计游戏",
+      "buildGame": "构建你的游戏",
+      "draws": "绘制 {{images}}，并构建一个可玩关卡。之后由助手在编辑器中调整。",
+      "drawsPriced": "绘制 {{images}}，约 {{cost}}，并构建一个可玩关卡。之后由助手在编辑器中调整。",
+      "pickImageModel": "选择图像模型",
+      "nameGame": "为你的游戏命名",
+      "composing": "正在作曲（{{done}}/{{total}}）",
+      "drawing": "正在绘制 {{label}}（{{done}}/{{total}}）",
+      "canceled": "构建已停止。已开始的游戏会保留在项目中，包含目前已绘制的美术；再次构建只会绘制缺失或已更改的部分。",
+      "gapLooks": "{{name}} 的外观",
+      "gapArt": "美术 {{slot}} 展示的内容",
+      "imageCount_one": "{{count}} 张图像",
+      "imageCount_other": "{{count}} 张图像"
+    },
+    "app": {
+      "subline": "描述页面，查看设计，然后构建并试运行。",
+      "redesign": "重新设计应用",
+      "creatingApp": "正在创建你的应用",
+      "describeFirst": "请先描述应用",
+      "designResult": "编写设计：应用运行的工作流、屏幕上的内容以及必须通过的测试",
+      "designNext": "接下来可以查看和编辑。最后一步之前不会构建任何内容。",
+      "continueToBuild": "继续构建",
+      "redesigning": "正在重新设计应用",
+      "redesignResult": "重新设计会根据你的描述写出新设计",
+      "redesignNext": "它会替换下方所有内容，包括你的修改。",
+      "buildApp": "构建你的应用",
+      "buildDetail": "规划工作流、布置屏幕并试运行，最多 {{cap}}",
+      "nameApp": "为你的应用命名",
+      "installFailed": "应用已通过测试，但添加到项目时失败：{{detail}}",
+      "gapOperation": "{{name}} 的作用",
+      "gapLabel": "{{widget}} 的标签",
+      "gapDuplicate": "第二个“{{label}}”的不同标签",
+      "pending": {
+        "starting": "正在开始构建",
+        "fixing": "正在修复试运行发现的问题",
+        "planning": "正在规划工作流",
+        "connecting": "正在连接你的工作流",
+        "placing": "正在布置并连接屏幕",
+        "testing": "正在运行测试",
+        "testingAgain": "正在再次运行测试"
+      }
+    },
+    "image": {
+      "noBrief": "模型没有返回简报。",
+      "refineResult": "将你的句子扩展为可编辑的五字段简报",
+      "refineNext": "接下来你会阅读并修改简报。这里不会添加图层，也不会渲染图像。",
+      "reRefineResult": "重新细化会根据你的修改写出新简报",
+      "reRefineNext": "它会替换上方的五个字段。在你生成之前不会渲染图像。",
+      "generate": "生成你的图像",
+      "describeOrUpload": "描述图像，或上传一张进行编辑",
+      "readingFile": "正在读取你的文件",
+      "stepByStep": "逐步细化",
+      "continueToBrief": "继续查看简报",
+      "refineBrief": "细化简报",
+      "pickUseCase": "选择图像用途",
+      "refining": "正在细化简报",
+      "continueToLook": "继续选择风格",
+      "writeBeforeLook": "选择风格前，先写出图像展示的内容"
+    },
+    "script": {
+      "voicingLive": "此脚本正在配音",
+      "cost": {
+        "unpriced": "{{lines}}待配音",
+        "partial": "{{lines}}中的 {{priced}} 行约 {{cost}}，其余未定价。逐字计时转写另计。",
+        "full": "为 {{lines}}配音约 {{cost}}。逐字计时转写另计。"
+      },
+      "writerNoScript": "编写模型没有返回脚本。",
+      "unassigned": "请为 {{lines}}选择说话人。没有说话人的行不会配音。",
+      "est": {
+        "reimport": "根据导入内容重新准备 {{lines}}，替换审阅中的修改",
+        "import": "准备 {{lines}}，保留你的文字",
+        "rewrite": "将你的 {{lines}}改写为约 {{seconds}} 秒的语音，并以你的修改为参考",
+        "write": "编写约 {{seconds}} 秒语音的文本脚本",
+        "next": "接下来查看并编辑各行。在“声音”中单独选择声音并生成音频。"
+      },
+      "format": "格式",
+      "voices": "声音",
+      "readingFile": "正在读取你的文件",
+      "describeOrImport": "描述要写什么，或导入你的脚本",
+      "rewrite": "重写",
+      "writeScript": "编写脚本",
+      "continueToReview": "继续审阅",
+      "pickFormat": "选择脚本格式",
+      "pickWriter": "选择编写模型",
+      "writing": "正在编写你的脚本",
+      "rewriting": "正在重写你的脚本",
+      "continueToVoices": "继续选择声音",
+      "addLine": "请至少添加一行脚本",
+      "emptyLine": "每行都需要文字，否则请删除",
+      "voiceScript": "为脚本配音",
+      "chooseVoice": "为每位说话人选择声音",
+      "lineCount_one": "{{count}} 行",
+      "lineCount_other": "{{count}} 行",
+      "existingLines_one": "{{count}} 行已有内容",
+      "existingLines_other": "{{count}} 行已有内容"
+    },
+    "storyboard": {
+      "pickDirector": "选择编写剧本的模型",
+      "writeOneShot": "请至少写一个镜头",
+      "writeShots": "编写镜头",
+      "readingFile": "正在读取你的文件",
+      "sentenceOrScript": "写一句话，或带上你自己的剧本",
+      "directing": "正在导演 {{shots}}",
+      "writingShots": "正在编写 {{shots}}",
+      "rewritingShots": "正在重写 {{shots}}",
+      "next": "接下来查看并编辑场景和镜头。在“风格”步骤之前不会渲染静帧。",
+      "chooseGenre": "先选择类型",
+      "directorNoScreenplay": "导演没有返回剧本。",
+      "story": "故事",
+      "continueToScreenplay": "继续查看你的剧本",
+      "redirect": "重新导演你的剧本",
+      "generateScreenplay": "生成剧本",
+      "setUpReferences": "设置参考",
+      "saving": "正在保存你的剧本",
+      "references": "参考",
+      "chooseLook": "选择风格",
+      "selectReference": "选择一个参考以继续",
+      "skipReferences": "跳过参考",
+      "generateStoryboard": "生成你的故事板",
+      "shotCount_one": "{{count}} 个镜头",
+      "shotCount_other": "{{count}} 个镜头",
+      "emptyShots_one": "请描述动作行为空的镜头",
+      "emptyShots_other": "请描述动作行为空的 {{count}} 个镜头",
+      "screenplayResult_one": "编写一个可作为文本编辑的 {{count}} 镜头剧本",
+      "screenplayResult_other": "编写一个可作为文本编辑的 {{count}} 镜头剧本",
+      "cameraResult_one": "为你的 {{count}} 镜头剧本添加镜头调度",
+      "cameraResult_other": "为你的 {{count}} 镜头剧本添加镜头调度",
+      "creatingReferences_one": "正在创建参考",
+      "creatingReferences_other": "正在创建 {{count}} 个参考"
+    },
+    "video": {
+      "draft": "起草节拍",
+      "replanNext": "你编辑过的计划会指导新节拍，新节拍将替换这些。",
+      "uploading": "正在上传你的媒体",
+      "sayWhat": "说说要用你的媒体做什么",
+      "describeOrMedia": "描述视频，或带上你自己的媒体",
+      "beats": "节拍",
+      "continueToBeats": "继续查看节拍",
+      "replan": "重新规划节拍",
+      "plan": "规划节拍",
+      "pickTemplate": "选择视频模板",
+      "loadingModels": "正在加载可以起草节拍的模型",
+      "modelListFailed": "无法读取模型列表",
+      "noLanguageProvider": "没有提供方提供语言模型",
+      "pickModel": "选择起草节拍的模型",
+      "inputsChanged": "自起草此计划以来你的输入已更改。你编辑过的计划会指导新节拍。",
+      "reviewNext": "查看节拍和时间。媒体稍后在“风格”中处理。",
+      "planning": "正在规划节拍",
+      "continueToLook": "继续选择风格",
+      "planFirst": "请先规划节拍，目前还没有可审阅的内容",
+      "replanning": "正在重新规划节拍",
+      "generateVideo": "生成你的视频",
+      "beingPlanned": "节拍正在规划中",
+      "draftCount_one": "起草 {{count}} 个节拍",
+      "draftCount_other": "起草 {{count}} 个节拍",
+      "draftPerClip_one": "起草 {{count}} 个节拍，每个片段一个",
+      "draftPerClip_other": "起草 {{count}} 个节拍，每个片段一个",
+      "fillBeats_one": "请填写 {{count}} 个节拍：每个节拍都需要描述和时长",
+      "fillBeats_other": "请填写 {{count}} 个节拍：每个节拍都需要描述和时长"
+    },
+    "workflow": {
+      "readingFile": "正在读取你的文件",
+      "copyingExample": "正在复制示例",
+      "pickExample": "选择一个示例，或回到你的创意",
+      "describeTask": "描述任务",
+      "plan": "计划",
+      "continueToPlan": "继续查看你的计划",
+      "replan": "重新规划步骤",
+      "planSteps": "规划步骤",
+      "pickCategory": "选择工作流类别",
+      "pickPlanner": "选择规划模型，或使用内置示例",
+      "planResult": "起草包含输入、处理步骤和输出的计划，然后检查（最多 {{rounds}} 次规划调用）",
+      "planNext": "接下来查看建议的节点和所需模型。构建会在之后放置节点。这次点击不会运行工作流。",
+      "planUnchanged": "你的计划没有变化，因此会保留。",
+      "checking": "正在检查计划",
+      "planning": "正在规划步骤",
+      "continueToSetup": "继续设置",
+      "replanning": "正在重新规划步骤",
+      "addStep": "添加一个计划步骤",
+      "nameSteps": "为每个步骤和输出命名",
+      "readingModels": "正在读取你的提供方提供的模型",
+      "resolveMissing": "解决上方缺失的节点或模型提供方",
+      "buildWorkflow": "构建你的工作流",
+      "buildDetail": "构建、检查，然后运行一次",
+      "retryModels": "请在上方重新读取模型",
+      "connectEvery": "为上方每个模型连接提供方",
+      "building": "正在构建图，然后运行一次"
+    },
+    "notices": {
+      "repairChatFailed": "无法打开修复聊天：{{detail}}",
+      "repairChatTitle": "工作流修复",
+      "createAppFailed": "无法创建迷你应用：{{detail}}",
+      "gameCleanupFailed": "已打开你的游戏，但无法删除其设置工作流：{{detail}}",
+      "exampleCleanupFailed": "示例已打开，但无法删除空工作流“{{name}}”：{{detail}}",
+      "canvasReady": "画布已就绪。准备好后修改输入并再次运行。"
+    }
   }
 }

@@ -31,6 +31,8 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "kie", name: "Kie", credentials: ["KIE_API_KEY"] },
   { id: "comfy_cloud", name: "Comfy Cloud", credentials: ["COMFY_API_KEY"] },
   { id: "elevenlabs", name: "ElevenLabs", credentials: ["ELEVENLABS_API_KEY"] },
+  { id: "deepgram", name: "Deepgram", credentials: ["DEEPGRAM_API_KEY"] },
+  { id: "assemblyai", name: "AssemblyAI", credentials: ["ASSEMBLYAI_API_KEY"] },
   { id: "topaz", name: "Topaz Labs", credentials: ["TOPAZ_API_KEY"] },
   { id: "reve", name: "Reve", credentials: ["REVE_API_KEY"] },
   { id: "atlascloud", name: "AtlasCloud", credentials: ["ATLASCLOUD_API_KEY"] },

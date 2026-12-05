@@ -317,6 +317,7 @@ export const GenerateReferenceDialog = ({
           : generating || !prompt.trim() || !model?.id || !model.provider
       }
       isLoading={generating}
+      actionButtonsProps={{ cancelableWhileLoading: true }}
     >
       <FlexColumn gap={GAP.comfortable}>
         {choosing ? (
@@ -497,6 +498,13 @@ export const GenerateReferenceDialog = ({
               {t("i18n-cont-setup-05.entity.reference.generate.progress")}
             </Caption>
           </FlexRow>
+        ) : null}
+        {/* Closing aborts the request, not the provider's job, which can
+            still finish and bill. */}
+        {generating ? (
+          <Caption color="secondary">
+            {t("i18n-cont-setup-05.entity.reference.generate.closeStillBills")}
+          </Caption>
         ) : null}
       </FlexColumn>
     </Dialog>

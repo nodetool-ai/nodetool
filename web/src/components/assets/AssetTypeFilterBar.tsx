@@ -4,7 +4,7 @@ import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
 import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
 import useAssets from "../../serverState/useAssets";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
-import { Box, Chip, EditorButton, FlexRow, SPACING } from "../ui_primitives";
+import { Box, Chip, CONTROL, EditorButton, FlexRow, SPACING } from "../ui_primitives";
 import { ASSET_GROUP_KEYS, AssetGroupKey } from "./assetGridUtils";
 import { AssetGroupIcon } from "./assetGroupIcons";
 import { assetTypeLabel } from "./assetTypeLabels";
@@ -80,7 +80,16 @@ const AssetTypeFilterBar: React.FC = () => {
       align="center"
       gap={SPACING.xs}
       wrap
-      sx={{ px: SPACING.md, pt: SPACING.sm, flexShrink: 0 }}
+      sx={{
+        px: SPACING.md,
+        pt: SPACING.sm,
+        flexShrink: 0,
+        // The compact chips are 24px tall, too small to hit with a finger.
+        "@media (pointer: coarse)": {
+          rowGap: SPACING.sm,
+          "& .MuiChip-root": { height: CONTROL.height.md }
+        }
+      }}
     >
       <Chip
         compact

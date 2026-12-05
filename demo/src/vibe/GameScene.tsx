@@ -1,7 +1,7 @@
 import React from "react";
-import { AbsoluteFill, Img, random, staticFile, useCurrentFrame } from "remotion";
-import { Glow, backOut, clamp01, easeOut } from "./fx";
-import { COLOR, FONT, HEIGHT, WIDTH } from "./theme";
+import { AbsoluteFill, Img, random, staticFile } from "remotion";
+import { Glow, clamp01, easeOut } from "./fx";
+import { COLOR, FONT, HEIGHT, WIDTH, useDesignFrame } from "./theme";
 
 /**
  * A side-scrolling render of the Kindle level made from the game's own
@@ -123,15 +123,15 @@ export function GameScene({
   beacon = 0,
   props = WORLD_PROPS,
 }: GameSceneProps): React.JSX.Element {
-  const frame = useCurrentFrame();
+  const frame = useDesignFrame();
   const b = build ?? 1e6;
-  const appear = (from: number, len = 10): number => easeOut((b - from) / len);
+  const appear = (from: number, len = 18): number => easeOut((b - from) / len);
 
   const skyT = appear(0, 14);
   const farT = appear(10);
   const midT = appear(18);
   const vinesT = appear(56);
-  const heroT = appear(100, 8);
+  const heroT = appear(100, 16);
 
   const heroFrame = heroLift > 4 ? (heroRising ? 6 : 7) : heroRunning ? 2 + (Math.floor(frame / 4) % 4) : Math.floor(frame / 22) % 2;
   const columns = Math.ceil(WIDTH / TILE) + 2;
@@ -142,10 +142,10 @@ export function GameScene({
       <AbsoluteFill style={{ opacity: skyT, transform: `scale(${1.12 - 0.04 * skyT})` }}>
         <Img src={staticFile("vibe/g-sky.jpg")} style={{ width: WIDTH, height: HEIGHT, objectFit: "cover", transform: `translateX(${-((camX * 0.03) % 60)}px)` }} />
       </AbsoluteFill>
-      <div style={{ position: "absolute", inset: 0, transform: `translateY(${(1 - farT) * 300}px)`, opacity: farT }}>
+      <div style={{ position: "absolute", inset: 0, transform: `translateY(${(1 - farT) * 80}px)`, opacity: farT }}>
         <Layer src="vibe/g-far.webp" w={3630 * 1.25} h={600} bottom={GROUND_Y + 40} factor={0.18} camX={camX} />
       </div>
-      <div style={{ position: "absolute", inset: 0, transform: `translateY(${(1 - midT) * 400}px)`, opacity: midT }}>
+      <div style={{ position: "absolute", inset: 0, transform: `translateY(${(1 - midT) * 100}px)`, opacity: midT }}>
         <Layer src="vibe/g-mid.webp" w={3438 * 1.2} h={691} bottom={GROUND_Y + 60} factor={0.42} camX={camX} />
       </div>
 
@@ -153,7 +153,7 @@ export function GameScene({
       {Array.from({ length: columns }, (_, i) => {
         const col = firstCol + i;
         const x = col * TILE - camX;
-        const t = appear(26 + i * 1.1, 8);
+        const t = appear(26 + i * 1.1, 14);
         if (t <= 0) return null;
         return (
           <div
@@ -161,7 +161,7 @@ export function GameScene({
             style={{
               position: "absolute",
               left: x,
-              top: GROUND_Y + (1 - t) * -500,
+              top: GROUND_Y + (1 - t) * 60,
               width: TILE + 1,
               height: HEIGHT - GROUND_Y,
               opacity: t,
@@ -186,14 +186,14 @@ export function GameScene({
         const art = PROP_ART[p.kind];
         const sx = p.x - camX;
         if (sx < -400 || sx > WIDTH + 400) return null;
-        const t = backOut((b - 60 - i * 3) / 10, 1.8);
+        const t = easeOut((b - 60 - i * 3) / 18);
         if (b < 60 + i * 3) return null;
         const baseY = (p.y ?? GROUND_Y) - art.h;
         const bob = p.kind === "lift" ? Math.sin((frame + i * 20) / 18) * 10 : 0;
         const crawl = p.kind === "crawler" ? Math.sin((frame + i * 13) / 10) * 30 : 0;
         const lit = p.kind === "brazier" && p.x < litBefore;
         return (
-          <div key={i} style={{ position: "absolute", left: sx + crawl, top: baseY + bob - (1 - t) * 400, width: art.w, height: art.h }}>
+          <div key={i} style={{ position: "absolute", left: sx + crawl, top: baseY + bob + (1 - t) * 50, width: art.w, height: art.h, opacity: t }}>
             {lit || (p.kind === "beacon" && beacon > 0) ? (
               <>
                 <Glow size={440} strength={p.kind === "beacon" ? 0.7 * beacon : 0.55} style={{ left: art.w / 2 - 220, top: -200 }} />
@@ -222,7 +222,7 @@ export function GameScene({
         const tt = clamp01((frame - e.takenAt) / 10);
         if (taken && tt >= 1) return null;
         return (
-          <div key={i} style={{ position: "absolute", left: sx - 48, top: e.y - 48 + Math.sin((frame + i * 9) / 7) * 8, transform: `scale(${taken ? 1 + tt * 2 : 1})`, opacity: taken ? 1 - tt : 1 }}>
+          <div key={i} style={{ position: "absolute", left: sx - 48, top: e.y - 48 + Math.sin((frame + i * 9) / 7) * 8, transform: `scale(${taken ? 1 + tt * 0.6 : 1})`, opacity: taken ? 1 - tt : 1 }}>
             <Glow size={176} strength={0.55} style={{ left: -40, top: -40 }} />
             <Sprite src="vibe/g-ember.webp" frame={Math.floor((frame + i) / 5)} frames={4} size={96} />
           </div>
@@ -236,7 +236,8 @@ export function GameScene({
             position: "absolute",
             left: HERO_SCREEN_X - HERO_SIZE / 2,
             top: GROUND_Y - HERO_SIZE + 18 - heroLift,
-            transform: `scale(${backOut(heroT, 2.5)})`,
+            opacity: heroT,
+            transform: `translateY(${(1 - heroT) * 30}px)`,
           }}
         >
           <Glow size={520} strength={0.45} style={{ left: -175, top: -175 }} />
@@ -261,7 +262,7 @@ export function GameScene({
       ) : null}
 
       {/* Foreground vines */}
-      <div style={{ position: "absolute", inset: 0, transform: `translateY(${(1 - vinesT) * -400}px)`, opacity: vinesT }}>
+      <div style={{ position: "absolute", inset: 0, transform: `translateY(${(1 - vinesT) * -80}px)`, opacity: vinesT }}>
         <Layer src="vibe/g-vines.webp" w={1644 * 1.3} h={416} top={-20} factor={1.25} camX={camX} />
       </div>
 

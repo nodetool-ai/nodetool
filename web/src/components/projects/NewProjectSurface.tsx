@@ -2177,14 +2177,15 @@ const NewProjectSurface = ({
         addNotification({
           type: "warning",
           alert: true,
-          content: `The example opened, but the empty workflow "${placeholder.name}" could not be removed: ${
-            error instanceof Error ? error.message : String(error)
-          }`
+          content: t("flowShell.notices.exampleCleanupFailed", {
+            name: placeholder.name,
+            detail: error instanceof Error ? error.message : String(error)
+          })
         });
       }
       return copy.id;
     },
-    [addNotification, applySetupTarget, createWorkflow]
+    [addNotification, applySetupTarget, createWorkflow, t]
   );
 
   /**

@@ -1047,4 +1047,22 @@ describe("useStoryboardSetupFlow", () => {
       expect([stage, body.props.readOnly]).toEqual([stage, true]);
     }
   });
+
+  it("holds the genre skip until there is a brief to write from", () => {
+    useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "idea" });
+    useStoryboardStore.getState().setDirectorModel(BOARD_ID, DIRECTOR);
+    renderFlow();
+    expect(
+      screen.getByRole("button", { name: "Choose a genre first" })
+    ).toBeDisabled();
+
+    act(() =>
+      useStoryboardStore
+        .getState()
+        .setSetup(BOARD_ID, { brief: "a lamp at night" })
+    );
+    expect(
+      screen.getByRole("button", { name: "Choose a genre first" })
+    ).toBeEnabled();
+  });
 });

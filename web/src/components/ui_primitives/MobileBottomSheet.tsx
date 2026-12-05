@@ -29,6 +29,8 @@ export interface MobileBottomSheetProps {
   title?: React.ReactNode;
   /** Optional secondary row under the title (e.g. a tab rail) */
   headerExtras?: React.ReactNode;
+  /** Optional actions in the title row, before the close button (e.g. a create button) */
+  headerActions?: React.ReactNode;
   /** Max height of the sheet. Accepts any CSS size value. */
   maxHeight?: string;
   /** Content rendered in the scrollable body area. */
@@ -72,6 +74,7 @@ const getSx = (theme: Theme, maxHeight: string): SxProps<Theme> => ({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: getSpacingPx(SPACING.md),
     padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
     borderBottom: `1px solid ${theme.vars.palette.divider}`,
     flexShrink: 0
@@ -122,6 +125,7 @@ const MobileBottomSheetInternal: React.FC<MobileBottomSheetProps> = ({
   onOpen,
   title,
   headerExtras,
+  headerActions,
   maxHeight = "80vh",
   children,
   showDragHandle = true,
@@ -157,9 +161,10 @@ const MobileBottomSheetInternal: React.FC<MobileBottomSheetProps> = ({
       )}
       {title && (
         <FlexRow className="sheet-header" align="center">
-          <Text size="big" weight={600} sx={{ lineHeight: 1.2 }}>
+          <Text size="big" weight={600} sx={{ lineHeight: 1.2, flex: 1, minWidth: 0 }}>
             {title}
           </Text>
+          {headerActions}
           {showClose && (
             <CloseButton
               onClick={onClose}

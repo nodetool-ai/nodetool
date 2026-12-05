@@ -5,11 +5,11 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { Box, Typography, Button } from "@mui/material";
-import InboxIcon from "@mui/icons-material/Inbox";
-import SearchOffIcon from "@mui/icons-material/SearchOff";
-import FolderOffIcon from "@mui/icons-material/FolderOff";
-import CloudOffIcon from "@mui/icons-material/CloudOff";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import InboxIcon from "@mui/icons-material/InboxOutlined";
+import SearchOffIcon from "@mui/icons-material/SearchOffOutlined";
+import FolderOffIcon from "@mui/icons-material/FolderOffOutlined";
+import CloudOffIcon from "@mui/icons-material/CloudOffOutlined";
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlineOutlined";
 import { SPACING, getSpacingPx } from "./spacing";
 import { TYPOGRAPHY } from "./tokens";
 
@@ -38,6 +38,11 @@ const styles = (theme: Theme, size: EmptyStateSize) =>
     },
     ".empty-title": {
       ...(size === "small" ? TYPOGRAPHY.sans.label : TYPOGRAPHY.sans.title),
+      // The theme's h5/h6 variants are eyebrows (uppercase, tracked, with
+      // heading margins). An empty-state title is a sentence-case heading.
+      textTransform: "none",
+      letterSpacing: "normal",
+      margin: 0,
       color: theme.vars.palette.text.primary
     },
     ".empty-description": {

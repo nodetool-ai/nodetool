@@ -765,8 +765,7 @@ function SettingsPage() {
                 tabs={settingsTabs}
                 value={section}
                 onChange={handleSectionChange}
-                variant={isMobile ? "scrollable" : "standard"}
-                scrollButtons={false}
+                variant="standard"
                 size="small"
               />
             </div>

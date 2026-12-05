@@ -1,5 +1,6 @@
 import { renderHook, act } from "@testing-library/react";
 import { stub } from "../../test-utils/doubles";
+import { mockCoarsePointer } from "../../test-utils/matchMedia";
 import { useMessageQueue } from "../useMessageQueue";
 import { MessageContent } from "../../stores/ApiTypes";
 
@@ -13,18 +14,6 @@ describe("useMessageQueue", () => {
     })
   };
 
-  const mockPointer = (coarse: boolean) => {
-    window.matchMedia = jest.fn((query: string) => stub<MediaQueryList>({
-      matches: query.includes("pointer: coarse") ? coarse : false,
-      media: query,
-      onchange: null,
-      addListener: jest.fn(),
-      removeListener: jest.fn(),
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-      dispatchEvent: jest.fn()
-    }));
-  };
   const originalMatchMedia = window.matchMedia;
 
   const createMockContent = (text: string): MessageContent[] => [
@@ -182,7 +171,7 @@ describe("useMessageQueue", () => {
     });
 
     it("blurs the textarea after sending on a touch device", () => {
-      mockPointer(true);
+      mockCoarsePointer(true);
 
       const { result } = renderHook(() =>
         useMessageQueue({

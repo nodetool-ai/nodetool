@@ -295,16 +295,64 @@ describe("runStdinMode — slash commands without wsUrl", () => {
   beforeEach(captureIO);
   afterEach(releaseIO);
 
-  it("writes 'Slash commands require --url' to stderr", async () => {
+  it("names --url for a WebSocket-only command", async () => {
+    _nextLines = ["/status"];
+    await runStdinMode({
+      provider: "openai",
+      model: "gpt-4o",
+      workspaceDir: "/tmp"
+    });
+    expect(stderrLines.join("")).toContain("/status requires --url");
+  });
+
+  it("answers /help with the commands direct mode accepts", async () => {
     _nextLines = ["/help"];
     await runStdinMode({
       provider: "openai",
       model: "gpt-4o",
       workspaceDir: "/tmp"
     });
-    expect(stderrLines.some((s) => s.includes("Slash commands require"))).toBe(
-      true
-    );
+    const help = stdoutLines.join("");
+    expect(help).toContain("/compact");
+    expect(help).not.toContain("/run");
+  });
+
+  it("compacts the conversation with /compact and keeps only the summary", async () => {
+    const { processChat } = await import("@nodetool-ai/chat");
+    const { createProvider } = await import("@nodetool-ai/cli-providers");
+    const prompts: string[] = [];
+    vi.mocked(createProvider).mockResolvedValueOnce({
+      id: "openai",
+      async *generateMessagesTraced(request: {
+        messages: Array<{ content: string }>;
+      }) {
+        prompts.push(request.messages[0]!.content);
+        yield { type: "chunk", content: "SUMMARY" };
+      }
+    } as never);
+    const seen: unknown[][] = [];
+    vi.mocked(processChat).mockImplementation(async (options) => {
+      seen.push([...options.messages]);
+      options.messages.push(
+        { role: "user", content: options.userInput },
+        { role: "assistant", content: "reply" }
+      );
+      return options.messages;
+    });
+    _nextLines = ["first question", "/compact keep the file names", "next"];
+    try {
+      await expect(
+        runStdinMode({ provider: "openai", model: "gpt-4o", workspaceDir: "/tmp" })
+      ).resolves.toBe(0);
+    } finally {
+      vi.mocked(processChat).mockReset();
+    }
+    expect(prompts[0]).toContain("keep the file names");
+    expect(prompts[0]).toContain("first question");
+    expect(stderrLines.join("")).toContain("Conversation compacted");
+    // The next turn starts from the summary, not the full exchange.
+    expect(JSON.stringify(seen[1])).toContain("SUMMARY");
+    expect(JSON.stringify(seen[1])).not.toContain("first question");
   });
 });
 
@@ -432,6 +480,23 @@ describe("runStdinMode — /status command", () => {
       wsUrl: "ws://test"
     });
     expect(_mockGetStatusSpy).toHaveBeenCalledWith(undefined);
+  });
+});
+
+describe("runStdinMode — /compact over WebSocket", () => {
+  beforeEach(captureIO);
+  afterEach(releaseIO);
+
+  it("says the server keeps remote context instead of 'Unknown command'", async () => {
+    _nextLines = ["/compact"];
+    await runStdinMode({
+      provider: "openai",
+      model: "gpt-4o",
+      workspaceDir: "/tmp",
+      wsUrl: "ws://test"
+    });
+    expect(stderrLines.join("")).toContain("The server keeps remote context");
+    expect(stderrLines.join("")).not.toContain("Unknown command");
   });
 });
 
@@ -606,6 +671,34 @@ describe("runStdinMode — /run command", () => {
       wsUrl: "ws://test"
     });
     expect(stderrLines.some((s) => s.includes("Usage:"))).toBe(true);
+  });
+
+  it("passes JSON params through with the spacing inside their strings", async () => {
+    const { WebSocketChatClient } = await import("../src/websocket-client.js");
+    const runJob = vi.spyOn(WebSocketChatClient.prototype, "runJob");
+    _nextLines = ['/run wf1 {"text": "two  spaces"}'];
+    await runStdinMode({
+      provider: "openai",
+      model: "gpt-4o",
+      workspaceDir: "/tmp",
+      wsUrl: "ws://test"
+    });
+    expect(runJob).toHaveBeenCalledWith({
+      workflowId: "wf1",
+      params: { text: "two  spaces" }
+    });
+  });
+
+  it("refuses params that are not a JSON object", async () => {
+    _nextLines = ["/run wf1 [1, 2]"];
+    await runStdinMode({
+      provider: "openai",
+      model: "gpt-4o",
+      workspaceDir: "/tmp",
+      wsUrl: "ws://test"
+    });
+    expect(stderrLines.join("")).toContain("Params must be a JSON object");
+    expect(stderrLines.join("")).not.toContain("Running workflow");
   });
 
   it("writes invalid JSON error when params are malformed", async () => {

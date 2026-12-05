@@ -248,8 +248,19 @@ describe("models list-hf-all", () => {
     );
     expect(listAllHfModels).toHaveBeenCalledWith({
       limit: 3,
-      repoOnly: true
+      repoOnly: true,
+      endpoint: "https://huggingface.co"
     });
+  });
+
+  it("lists from the Hub mirror saved in Settings", async () => {
+    storedSettings.set("HF_ENDPOINT", "https://hf-mirror.com");
+    listAllHfModels.mockResolvedValueOnce([]);
+    const program = await buildProgram();
+    await captureOutput(() =>
+      program.parseAsync(["node", "cli", "models", "list-hf-all"])
+    );
+    expect(listAllHfModels.mock.calls[0]![0]).toMatchObject({ endpoint: "https://hf-mirror.com" });
   });
 });
 

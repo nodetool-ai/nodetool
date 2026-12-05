@@ -852,10 +852,9 @@ export function subscribeDirectGen(
   };
 
   const settle = (msg: DirectGenRpcResponse) => {
-    const assetIds = Array.isArray(msg.result?.asset_ids)
-      ? (msg.result!.asset_ids as unknown[]).filter(
-          (v): v is string => typeof v === "string"
-        )
+    const rawAssetIds = msg.result?.asset_ids;
+    const assetIds = Array.isArray(rawAssetIds)
+      ? rawAssetIds.filter((v): v is string => typeof v === "string")
       : [];
     const outcome = {
       assetIds,
@@ -898,6 +897,9 @@ export function subscribeDirectGen(
 
   unsubscribe = globalWebSocketManager.subscribe(requestId, (msg) => {
     if (msg.type !== "rpc_response") return;
+    // SAFETY: the subscription is keyed by this request's id, and the server
+    // answers a direct-gen request with the `rpc_response` frame that
+    // `DirectGenRpcResponse` describes.
     settle(msg as DirectGenRpcResponse);
   });
   if (watchUntil !== undefined) {

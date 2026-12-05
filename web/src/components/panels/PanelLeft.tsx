@@ -5,7 +5,6 @@ import type { Theme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
 import {
   BORDER_RADIUS,
-  Box,
   FlexColumn,
   FlexRow,
   MOTION,
@@ -972,11 +971,11 @@ const MobilePanelLeft: React.FC<{
                 />
               ))}
             </FlexRow>
-
-            <Box sx={{ flex: 1 }} />
-            {CreateAction && <CreateAction projectId={projectId} />}
           </div>
         }
+        // In the title row, not at the end of the tab rail, where a phone
+        // scrolled it out of sight.
+        headerActions={CreateAction && <CreateAction projectId={projectId} />}
       >
         <FlexColumn
           sx={{

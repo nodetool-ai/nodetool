@@ -1,4 +1,4 @@
-import { stub } from "../../../test-utils/doubles";
+import { mockMatchMedia } from "../../../test-utils/matchMedia";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
@@ -40,16 +40,7 @@ jest.mock("../../../stores/WorkspaceTabsStore", () => ({
 
 /** Drive MUI's useMediaQuery: only max-width queries match on "narrow". */
 const setViewport = (narrow: boolean) => {
-  window.matchMedia = jest.fn((query: string) => stub<MediaQueryList>({
-    matches: narrow && MAX_WIDTH_QUERY.test(query),
-    media: query,
-    onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn()
-  }));
+  mockMatchMedia((query) => narrow && MAX_WIDTH_QUERY.test(query));
 };
 
 const renderPage = () =>

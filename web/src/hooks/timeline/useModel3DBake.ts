@@ -67,11 +67,11 @@ export interface Model3DBakeResult {
 const IDLE: Model3DBakeState = { clipId: null, progress: null, error: null };
 
 /** Decode the node's inline video output into bytes. */
-function videoBytesOf(output: unknown): Uint8Array | null {
+function videoBytesOf(output: unknown): Uint8Array<ArrayBuffer> | null {
   if (!isObjectLike(output)) return null;
-  const video = (output as Record<string, unknown>)["video"];
+  const video = output["video"];
   if (!isObjectLike(video)) return null;
-  const data = (video as Record<string, unknown>)["data"];
+  const data = video["data"];
   if (!isString(data) || data.length === 0) return null;
   const binary = atob(data);
   const bytes = new Uint8Array(binary.length);
@@ -201,7 +201,7 @@ export function useModel3DBake(): UseModel3DBakeResult {
         const extension = alpha ? "webm" : "mp4";
         const name = `${clip.name || "clip"}-bake.${extension}`;
         const stored = await createAsset(
-          new File([bytes as BlobPart], name, {
+          new File([bytes], name, {
             type: alpha ? "video/webm" : "video/mp4"
           })
         );

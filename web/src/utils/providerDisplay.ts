@@ -175,6 +175,12 @@ export const formatGenericProviderName = (provider?: string): string => {
   if (providerLower === "sarvam") {
     return "Sarvam AI";
   }
+  if (providerLower === "deepgram") {
+    return "Deepgram";
+  }
+  if (providerLower === "assemblyai") {
+    return "AssemblyAI";
+  }
   if (providerLower === "minimax") {
     return "MiniMax";
   }
@@ -365,6 +371,12 @@ export const getProviderUrl = (provider?: string): string | null => {
   }
   if (providerLower === "sarvam") {
     return "https://www.sarvam.ai";
+  }
+  if (providerLower === "deepgram") {
+    return "https://console.deepgram.com";
+  }
+  if (providerLower === "assemblyai") {
+    return "https://www.assemblyai.com/dashboard";
   }
   if (providerLower.includes("minimax")) {
     return "https://platform.minimax.io";

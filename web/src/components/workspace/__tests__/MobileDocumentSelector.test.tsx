@@ -71,6 +71,23 @@ describe("MobileDocumentSelector", () => {
     expect(screen.getByText("2 open")).toBeInTheDocument();
   });
 
+  it("renames the active document from the sheet", async () => {
+    const onRename = jest.fn();
+    renderSelector({ onRename, canRename: () => true });
+    const user = await openSheet();
+    await user.click(screen.getByRole("button", { name: /^Rename/ }));
+    const field = screen.getByRole("textbox", { name: "Document name" });
+    await user.clear(field);
+    await user.type(field, "Gamma{Enter}");
+    expect(onRename).toHaveBeenCalledWith(TABS[0], "Gamma");
+  });
+
+  it("offers no rename for a document type that cannot be renamed", async () => {
+    renderSelector({ onRename: jest.fn(), canRename: () => false });
+    await openSheet();
+    expect(screen.queryByRole("button", { name: /^Rename/ })).toBeNull();
+  });
+
   it("switches documents from the sheet", async () => {
     const props = renderSelector();
     const user = await openSheet();

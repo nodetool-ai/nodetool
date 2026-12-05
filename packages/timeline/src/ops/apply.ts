@@ -4135,7 +4135,9 @@ const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
     const previous = scope.state.setup;
     scope.state.setup = {
       ...previous,
-      stage: "review",
+      // A finished sequence is in the editor. A new plan updates its beats
+      // and leaves it there rather than reopening the guided review.
+      stage: previous?.stage === "done" ? "done" : "review",
       brief: previous?.brief ?? "",
       format: previous?.format,
       voiceover: previous?.voiceover,
