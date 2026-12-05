@@ -686,8 +686,8 @@ struct ServerSession::AuthCoordinator : std::enable_shared_from_this<AuthCoordin
             combined);
         std::unique_lock lock(waitState->mutex);
         (void)waitState->cv.wait(lock, combined, [&] { return waitState->result.has_value(); });
-        if (waitState->result.has_value()) {
-            return std::move(*waitState->result);
+        if (auto& result = waitState->result) {
+            return std::move(*result);
         }
         if (isRevoked()) {
             return Error{Errc::SignedOut, "account signed out", {}};

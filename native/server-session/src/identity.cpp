@@ -396,7 +396,8 @@ Op<Response> pinnedIdentityExchangeImpl(nodetool::net::Client& client,
             if (hasConnectionClose) {
                 return Error{Errc::Offline, "server connection closed before request", {}, true};
             }
-            if (state->deadline && Clock::now() >= *state->deadline) {
+            const std::optional<Clock::time_point> deadline = state->deadline;
+            if (deadline && Clock::now() >= *deadline) {
                 return Error{Errc::Timeout, "server request timed out", {}, true};
             }
 
@@ -408,10 +409,10 @@ Op<Response> pinnedIdentityExchangeImpl(nodetool::net::Client& client,
             step2.maxRedirects = 0;
             step2.maxResponseBytes =
                 req.maxResponseBytes > 0 ? static_cast<std::uint64_t>(req.maxResponseBytes) : kMaxResponseBytes;
-            if (state->deadline) {
-                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(*state->deadline - Clock::now());
+            if (deadline) {
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(*deadline - Clock::now());
                 const auto clamped = std::max(std::chrono::milliseconds(1), left);
-                step2.deadline = *state->deadline;
+                step2.deadline = deadline;
                 step2.connectTimeout = clamped;
                 step2.timeout = clamped;
             }

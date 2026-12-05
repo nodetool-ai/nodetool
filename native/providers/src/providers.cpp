@@ -229,8 +229,9 @@ Result<std::span<const ChatChunk>> ChatStream::next(std::stop_token stop) {
 
 Result<ChatEnd> ChatStream::end() const {
     std::lock_guard lock(m_state->mutex);
-    if (!m_state->end) return Error{Errc::Invalid, "the chat turn has not ended", {}};
-    return *m_state->end;
+    const auto& end = m_state->end;
+    if (!end) return Error{Errc::Invalid, "the chat turn has not ended", {}};
+    return *end;
 }
 
 Task ChatStream::then(std::shared_ptr<Receiver> on, std::function<void(std::span<const ChatChunk>)> chunks,

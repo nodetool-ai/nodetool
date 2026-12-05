@@ -2407,11 +2407,11 @@ Result<ResponseHead> ResponseStream::waitHeaders(std::stop_token stop) {
     (void)m_state->changed.wait(lock, stop, [&] {
         return m_state->head.has_value() || m_state->ended;
     });
-    if (m_state->head.has_value()) {
-        return *m_state->head;
+    if (const auto& head = m_state->head) {
+        return *head;
     }
-    if (m_state->error.has_value()) {
-        return *m_state->error;
+    if (const auto& error = m_state->error) {
+        return *error;
     }
     if (stop.stop_requested()) {
         lock.unlock();
@@ -2448,8 +2448,8 @@ Result<Bytes> ResponseStream::read(std::stop_token stop) {
             lock.unlock();
             m_state->cancel();
             return nodetool::detail::cancelled();
-        } else if (m_state->error.has_value()) {
-            return *m_state->error;
+        } else if (const auto& error = m_state->error) {
+            return *error;
         } else {
             return Bytes{};  // Clean EOF
         }
