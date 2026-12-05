@@ -3260,7 +3260,12 @@ private:
             }
 
             if (req.path == "/ws/partial-write-ping" || req.path == "/ws/partial-write-close") {
-                int rcvBuf = 4096;
+                // The buffer stays larger than one loopback segment (64 KiB on Linux). A smaller
+                // one, set after the handshake, makes Linux drop segments that the client sent
+                // into the window it saw before, and the drain then waits on retransmit timers.
+                // The cap also stops receive autotuning, so the 8 MiB frame is always in flight
+                // when the server replies.
+                int rcvBuf = 128 * 1024;
                 (void)::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcvBuf), sizeof(rcvBuf));
                 // Wait for the client's 2-byte "go" trigger frame, then stop reading briefly so
                 // the client's large binary frame fills the loopback socket buffers mid-frame.
@@ -5474,7 +5479,9 @@ void testWsPartialWriteOrder() {
     LoopbackWsServer server;
     Client client;
 
-    constexpr std::size_t kBigSize = std::size_t{4} * 1024U * 1024U;
+    // Larger than the send and receive buffers of a loopback socket together (Linux lets
+    // the send buffer grow to 8 MiB), so the frame is partly written when the peer replies.
+    constexpr std::size_t kBigSize = std::size_t{8} * 1024U * 1024U;
     std::vector<std::byte> bigPayload(kBigSize);
     for (std::size_t i = 0; i < kBigSize; ++i) {
         bigPayload[i] = static_cast<std::byte>((i * 31U + 7U) & 0xFFU);
@@ -5492,8 +5499,8 @@ void testWsPartialWriteOrder() {
         return true;
     };
 
-    // 1) Server sends Ping while 4 MiB binary frame is partially written -> server must receive
-    //    the complete, uncorrupted 4 MiB binary frame first, followed by Pong("p1").
+    // 1) Server sends Ping while 8 MiB binary frame is partially written -> server must receive
+    //    the complete, uncorrupted 8 MiB binary frame first, followed by Pong("p1").
     {
         server.clearRecordedFrames();
         std::mutex mu;
@@ -5544,8 +5551,8 @@ void testWsPartialWriteOrder() {
         require(ws.shutdown(Clock::now() + 3s) == ShutdownStatus::Complete, "A1R-11: ping shutdown failed");
     }
 
-    // 2) Server sends Close(1000, "peer-close") while 4 MiB binary frame is partially written
-    //    and another frame is queued behind it -> server receives complete 4 MiB binary frame
+    // 2) Server sends Close(1000, "peer-close") while 8 MiB binary frame is partially written
+    //    and another frame is queued behind it -> server receives complete 8 MiB binary frame
     //    then Close(1000), NEVER the dropped trailing frame; client receives onClose(1000).
     {
         server.clearRecordedFrames();
