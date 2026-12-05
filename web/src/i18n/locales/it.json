@@ -22198,6 +22198,62 @@
         "testing": "Esecuzione dei test",
         "testingAgain": "Nuova esecuzione dei test"
       }
+    },
+    "image": {
+      "noBrief": "Il modello non ha restituito un brief.",
+      "refineResult": "Espandi la frase in un brief di cinque campi modificabile",
+      "refineNext": "Poi leggi e correggi il brief. Qui non viene aggiunto alcun livello né generata alcuna immagine.",
+      "reRefineResult": "Rifinisci di nuovo scrive un nuovo brief dalle tue modifiche",
+      "reRefineNext": "Sostituisce i cinque campi sopra. Nessuna immagine viene generata finché non lo chiedi.",
+      "generate": "Genera la tua immagine",
+      "describeOrUpload": "Descrivi l'immagine o caricane una da modificare",
+      "readingFile": "Lettura del file",
+      "stepByStep": "Rifinisci passo dopo passo",
+      "continueToBrief": "Continua con il brief",
+      "refineBrief": "Rifinisci il brief",
+      "pickUseCase": "Scegli un uso per l'immagine",
+      "refining": "Rifinitura del brief",
+      "continueToLook": "Continua con lo stile",
+      "writeBeforeLook": "Scrivi cosa mostra l'immagine prima di scegliere lo stile"
+    },
+    "script": {
+      "voicingLive": "Questo copione è già in fase di doppiaggio",
+      "cost": {
+        "unpriced": "{{lines}} da doppiare",
+        "partial": "Circa {{cost}} per {{priced}} di {{lines}}, il resto senza prezzo. La trascrizione per il timing delle parole è a parte.",
+        "full": "Circa {{cost}} per doppiare {{lines}}. La trascrizione per il timing delle parole è a parte."
+      },
+      "writerNoScript": "Il modello autore non ha restituito un copione.",
+      "unassigned": "Scegli chi dice {{lines}}. Una battuta senza interprete non viene doppiata.",
+      "est": {
+        "reimport": "Preparare di nuovo {{lines}} dall'importazione, sostituendo le modifiche della revisione",
+        "import": "Preparare {{lines}}, mantenendo le tue parole",
+        "rewrite": "Riscrivere le tue {{lines}} per circa {{seconds}} secondi di parlato, con le tue modifiche come contesto",
+        "write": "Scrivere un copione per circa {{seconds}} secondi di parlato",
+        "next": "Poi rivedi e modifichi le battute. Voci e audio si scelgono a parte, in Voci."
+      },
+      "format": "Formato",
+      "voices": "Voci",
+      "readingFile": "Lettura del file",
+      "describeOrImport": "Descrivi cosa scrivere o importa il tuo copione",
+      "rewrite": "Riscrivi",
+      "writeScript": "Scrivi il copione",
+      "continueToReview": "Continua con la revisione",
+      "pickFormat": "Scegli un formato di copione",
+      "pickWriter": "Scegli un modello autore",
+      "writing": "Scrittura del copione",
+      "rewriting": "Riscrittura del copione",
+      "continueToVoices": "Continua con le voci",
+      "addLine": "Aggiungi almeno una battuta",
+      "emptyLine": "Ogni battuta ha bisogno di testo, altrimenti eliminala",
+      "voiceScript": "Doppia il copione",
+      "chooseVoice": "Scegli una voce per ogni interprete",
+      "lineCount_one": "{{count}} battuta",
+      "lineCount_many": "{{count}} battute",
+      "lineCount_other": "{{count}} battute",
+      "existingLines_one": "{{count}} battuta esistente",
+      "existingLines_many": "{{count}} battute esistenti",
+      "existingLines_other": "{{count}} battute esistenti"
     }
   }
 }

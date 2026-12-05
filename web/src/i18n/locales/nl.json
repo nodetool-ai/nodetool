@@ -21875,6 +21875,60 @@
         "testing": "Tests worden uitgevoerd",
         "testingAgain": "Tests worden opnieuw uitgevoerd"
       }
+    },
+    "image": {
+      "noBrief": "Het model gaf geen briefing terug.",
+      "refineResult": "Werk je zin uit tot een briefing met vijf velden die je kunt bewerken",
+      "refineNext": "Daarna lees en verbeter je de briefing. Hier wordt geen laag toegevoegd en geen afbeelding gerenderd.",
+      "reRefineResult": "Opnieuw verfijnen schrijft een nieuwe briefing op basis van je wijzigingen",
+      "reRefineNext": "Het vervangt de vijf velden hierboven. Er wordt pas een afbeelding gerenderd als je genereert.",
+      "generate": "Genereer je afbeelding",
+      "describeOrUpload": "Beschrijf de afbeelding of upload er een om te bewerken",
+      "readingFile": "Je bestand wordt gelezen",
+      "stepByStep": "Stap voor stap verfijnen",
+      "continueToBrief": "Verder naar de briefing",
+      "refineBrief": "Briefing verfijnen",
+      "pickUseCase": "Kies een toepassing voor de afbeelding",
+      "refining": "Briefing wordt verfijnd",
+      "continueToLook": "Verder naar de stijl",
+      "writeBeforeLook": "Schrijf wat de afbeelding toont voordat je de stijl kiest"
+    },
+    "script": {
+      "voicingLive": "Dit script wordt al ingesproken",
+      "cost": {
+        "unpriced": "{{lines}} om in te spreken",
+        "partial": "Ongeveer {{cost}} voor {{priced}} van {{lines}}, de rest zonder prijs. Transcriptie voor de woordtiming kost extra.",
+        "full": "Ongeveer {{cost}} om {{lines}} in te spreken. Transcriptie voor de woordtiming kost extra."
+      },
+      "writerNoScript": "Het schrijfmodel gaf geen script terug.",
+      "unassigned": "Kies een spreker voor {{lines}}. Een regel zonder spreker wordt niet ingesproken.",
+      "est": {
+        "reimport": "{{lines}} opnieuw voorbereiden uit je import, waarbij wijzigingen uit de controle worden vervangen",
+        "import": "{{lines}} voorbereiden, met behoud van je woorden",
+        "rewrite": "Je {{lines}} herschrijven voor ongeveer {{seconds}} seconden spraak, met je wijzigingen als context",
+        "write": "Een script schrijven voor ongeveer {{seconds}} seconden spraak",
+        "next": "Daarna bekijk en bewerk je de regels. Stemmen kies je en audio maak je apart bij Stemmen."
+      },
+      "format": "Indeling",
+      "voices": "Stemmen",
+      "readingFile": "Je bestand wordt gelezen",
+      "describeOrImport": "Beschrijf wat er geschreven moet worden of importeer je script",
+      "rewrite": "Herschrijven",
+      "writeScript": "Schrijf het script",
+      "continueToReview": "Verder naar de controle",
+      "pickFormat": "Kies een scriptindeling",
+      "pickWriter": "Kies een schrijfmodel",
+      "writing": "Je script wordt geschreven",
+      "rewriting": "Je script wordt herschreven",
+      "continueToVoices": "Verder naar de stemmen",
+      "addLine": "Voeg minstens één regel toe",
+      "emptyLine": "Elke regel heeft tekst nodig, of verwijder hem",
+      "voiceScript": "Spreek je script in",
+      "chooseVoice": "Kies een stem voor elke spreker",
+      "lineCount_one": "{{count}} regel",
+      "lineCount_other": "{{count}} regels",
+      "existingLines_one": "{{count}} bestaande regel",
+      "existingLines_other": "{{count}} bestaande regels"
     }
   }
 }

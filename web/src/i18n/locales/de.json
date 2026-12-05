@@ -21875,6 +21875,60 @@
         "testing": "Tests laufen",
         "testingAgain": "Tests laufen erneut"
       }
+    },
+    "image": {
+      "noBrief": "Das Modell hat kein Briefing geliefert.",
+      "refineResult": "Deinen Satz zu einem bearbeitbaren Briefing mit fünf Feldern ausbauen",
+      "refineNext": "Danach liest und korrigierst du das Briefing. Hier wird keine Ebene hinzugefügt und kein Bild gerendert.",
+      "reRefineResult": "Erneut verfeinern schreibt aus deinen Änderungen ein neues Briefing",
+      "reRefineNext": "Er ersetzt die fünf Felder oben. Ein Bild wird erst beim Generieren gerendert.",
+      "generate": "Bild generieren",
+      "describeOrUpload": "Beschreibe das Bild oder lade eines zum Bearbeiten hoch",
+      "readingFile": "Deine Datei wird gelesen",
+      "stepByStep": "Schritt für Schritt verfeinern",
+      "continueToBrief": "Weiter zum Briefing",
+      "refineBrief": "Briefing verfeinern",
+      "pickUseCase": "Wähle einen Einsatzzweck für das Bild",
+      "refining": "Briefing wird verfeinert",
+      "continueToLook": "Weiter zum Look",
+      "writeBeforeLook": "Schreibe, was das Bild zeigt, bevor du den Look wählst"
+    },
+    "script": {
+      "voicingLive": "Dieses Skript wird bereits vertont",
+      "cost": {
+        "unpriced": "{{lines}} zu vertonen",
+        "partial": "Etwa {{cost}} für {{priced}} von {{lines}}, der Rest ohne Preis. Die Transkription für das Wort-Timing kostet extra.",
+        "full": "Etwa {{cost}}, um {{lines}} zu vertonen. Die Transkription für das Wort-Timing kostet extra."
+      },
+      "writerNoScript": "Der Autor hat kein Skript geliefert.",
+      "unassigned": "Wähle einen Sprecher für {{lines}}. Zeilen ohne Sprecher werden nicht vertont.",
+      "est": {
+        "reimport": "{{lines}} erneut aus deinem Import vorbereiten und Änderungen aus der Prüfung ersetzen",
+        "import": "{{lines}} vorbereiten und deine Worte behalten",
+        "rewrite": "Deine {{lines}} für etwa {{seconds}} Sekunden Sprechzeit neu schreiben, mit deinen Änderungen als Kontext",
+        "write": "Ein Textskript für etwa {{seconds}} Sekunden Sprechzeit schreiben",
+        "next": "Danach prüfst und bearbeitest du die Zeilen. Stimmen wählst du und Audio erzeugst du separat unter Stimmen."
+      },
+      "format": "Format",
+      "voices": "Stimmen",
+      "readingFile": "Deine Datei wird gelesen",
+      "describeOrImport": "Beschreibe, was geschrieben werden soll, oder importiere dein Skript",
+      "rewrite": "Neu schreiben",
+      "writeScript": "Skript schreiben",
+      "continueToReview": "Weiter zur Prüfung",
+      "pickFormat": "Wähle ein Skriptformat",
+      "pickWriter": "Wähle ein Schreibmodell",
+      "writing": "Dein Skript wird geschrieben",
+      "rewriting": "Dein Skript wird neu geschrieben",
+      "continueToVoices": "Weiter zu den Stimmen",
+      "addLine": "Füge mindestens eine Skriptzeile hinzu",
+      "emptyLine": "Jede Zeile braucht Text, oder entferne sie",
+      "voiceScript": "Skript vertonen",
+      "chooseVoice": "Wähle eine Stimme für jeden Sprecher",
+      "lineCount_one": "{{count}} Zeile",
+      "lineCount_other": "{{count}} Zeilen",
+      "existingLines_one": "{{count}} vorhandene Zeile",
+      "existingLines_other": "{{count}} vorhandene Zeilen"
     }
   }
 }

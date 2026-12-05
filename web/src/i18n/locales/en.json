@@ -21875,6 +21875,60 @@
         "testing": "Running the tests",
         "testingAgain": "Running the tests again"
       }
+    },
+    "image": {
+      "noBrief": "The model did not return a brief.",
+      "refineResult": "Expand your sentence into a five-field brief you can edit",
+      "refineNext": "You read and fix the brief next. No layer is added and no image is rendered here.",
+      "reRefineResult": "Re-refine writes a new brief from your edits",
+      "reRefineNext": "It replaces the five fields above. No image is rendered until you generate.",
+      "generate": "Generate your image",
+      "describeOrUpload": "Describe the image, or upload one to edit",
+      "readingFile": "Reading your file",
+      "stepByStep": "Refine step by step",
+      "continueToBrief": "Continue to the brief",
+      "refineBrief": "Refine the brief",
+      "pickUseCase": "Pick an image use case",
+      "refining": "Refining the brief",
+      "continueToLook": "Continue to look",
+      "writeBeforeLook": "Write what the image shows before choosing the look"
+    },
+    "script": {
+      "voicingLive": "This script is already being voiced",
+      "cost": {
+        "unpriced": "{{lines}} to voice",
+        "partial": "About {{cost}} for {{priced}} of {{lines}}, the rest unpriced. Word timing transcription is extra.",
+        "full": "About {{cost}} to voice {{lines}}. Word timing transcription is extra."
+      },
+      "writerNoScript": "The writer did not return a script.",
+      "unassigned": "Pick a speaker for {{lines}}. A line with no speaker is not voiced.",
+      "est": {
+        "reimport": "Prepare {{lines}} again from your import, replacing edits made in the review",
+        "import": "Prepare {{lines}}, keeping your words",
+        "rewrite": "Rewrite your {{lines}} for about {{seconds}} seconds of speech, keeping your edits as context",
+        "write": "Write a text script for about {{seconds}} seconds of speech",
+        "next": "Review and edit the lines next. Choose voices and generate audio separately in Voices."
+      },
+      "format": "Format",
+      "voices": "Voices",
+      "readingFile": "Reading your file",
+      "describeOrImport": "Describe what to write, or import your script",
+      "rewrite": "Rewrite",
+      "writeScript": "Write the script",
+      "continueToReview": "Continue to review",
+      "pickFormat": "Pick a script format",
+      "pickWriter": "Pick a writer model",
+      "writing": "Writing your script",
+      "rewriting": "Rewriting your script",
+      "continueToVoices": "Continue to voices",
+      "addLine": "Add at least one script line",
+      "emptyLine": "Every line needs words, or remove it",
+      "voiceScript": "Voice your script",
+      "chooseVoice": "Choose a voice for every speaker",
+      "lineCount_one": "{{count}} line",
+      "lineCount_other": "{{count}} lines",
+      "existingLines_one": "{{count}} existing line",
+      "existingLines_other": "{{count}} existing lines"
     }
   }
 }

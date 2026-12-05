@@ -21875,6 +21875,60 @@
         "testing": "테스트 실행 중",
         "testingAgain": "테스트 다시 실행 중"
       }
+    },
+    "image": {
+      "noBrief": "모델이 브리프를 반환하지 않았습니다.",
+      "refineResult": "문장을 수정 가능한 5개 필드 브리프로 확장합니다",
+      "refineNext": "다음에 브리프를 읽고 고칩니다. 여기서는 레이어를 추가하거나 이미지를 렌더링하지 않습니다.",
+      "reRefineResult": "다시 다듬기는 수정 내용으로 새 브리프를 작성합니다",
+      "reRefineNext": "위의 다섯 필드를 바꿉니다. 생성하기 전에는 이미지를 렌더링하지 않습니다.",
+      "generate": "이미지 생성",
+      "describeOrUpload": "이미지를 설명하거나 편집할 이미지를 올리세요",
+      "readingFile": "파일을 읽는 중",
+      "stepByStep": "단계별로 다듬기",
+      "continueToBrief": "브리프로 계속",
+      "refineBrief": "브리프 다듬기",
+      "pickUseCase": "이미지 용도를 고르세요",
+      "refining": "브리프를 다듬는 중",
+      "continueToLook": "룩으로 계속",
+      "writeBeforeLook": "룩을 고르기 전에 이미지가 보여 줄 내용을 쓰세요"
+    },
+    "script": {
+      "voicingLive": "이 스크립트는 이미 음성 생성 중입니다",
+      "cost": {
+        "unpriced": "음성으로 만들 {{lines}}",
+        "partial": "{{lines}} 중 {{priced}}줄에 약 {{cost}}, 나머지는 가격 미정입니다. 단어 타이밍 전사는 별도입니다.",
+        "full": "{{lines}} 음성 생성에 약 {{cost}}. 단어 타이밍 전사는 별도입니다."
+      },
+      "writerNoScript": "작성 모델이 스크립트를 반환하지 않았습니다.",
+      "unassigned": "{{lines}}의 화자를 고르세요. 화자가 없는 줄은 음성으로 만들지 않습니다.",
+      "est": {
+        "reimport": "가져온 내용에서 {{lines}}을 다시 준비하고 검토 중 수정한 내용을 바꿉니다",
+        "import": "문구를 그대로 두고 {{lines}}을 준비합니다",
+        "rewrite": "수정 내용을 참고해 {{lines}}을 약 {{seconds}}초 분량으로 다시 씁니다",
+        "write": "약 {{seconds}}초 분량의 텍스트 스크립트를 씁니다",
+        "next": "다음에 줄을 검토하고 수정합니다. 목소리 선택과 오디오 생성은 목소리 단계에서 따로 합니다."
+      },
+      "format": "형식",
+      "voices": "목소리",
+      "readingFile": "파일을 읽는 중",
+      "describeOrImport": "쓸 내용을 설명하거나 스크립트를 가져오세요",
+      "rewrite": "다시 쓰기",
+      "writeScript": "스크립트 작성",
+      "continueToReview": "검토로 계속",
+      "pickFormat": "스크립트 형식을 고르세요",
+      "pickWriter": "작성 모델을 고르세요",
+      "writing": "스크립트 작성 중",
+      "rewriting": "스크립트를 다시 쓰는 중",
+      "continueToVoices": "목소리로 계속",
+      "addLine": "스크립트 줄을 하나 이상 추가하세요",
+      "emptyLine": "모든 줄에 문구가 있어야 하며, 없으면 삭제하세요",
+      "voiceScript": "스크립트 음성 생성",
+      "chooseVoice": "모든 화자의 목소리를 고르세요",
+      "lineCount_one": "{{count}}줄",
+      "lineCount_other": "{{count}}줄",
+      "existingLines_one": "기존 {{count}}줄",
+      "existingLines_other": "기존 {{count}}줄"
     }
   }
 }

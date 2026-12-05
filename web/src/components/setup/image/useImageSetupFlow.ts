@@ -9,6 +9,7 @@
  */
 
 import { createElement, useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   composeImagePrompt,
   type SketchSetupStage
@@ -48,7 +49,6 @@ export const useImageSetupStage = (): SketchSetupStage =>
  * The flow's name, above the stepper. Each step body carries its own heading,
  * so this says what is being made and no more.
  */
-const FLOW_LABELS = { title: "Image" } as const;
 
 export interface ImageSetupFlowOptions {
   /**
@@ -96,6 +96,8 @@ export const useImageSetupFlow = ({
   // who reaches the review with the brief they already had.
   const [reviewError, setReviewError] = useState<string | null>(null);
   const upload = useUploadFirstLayer(onFinish);
+  const { t } = useTranslation();
+  const labels = useMemo(() => ({ title: t("flowShell.titles.image") }), [t]);
   const look = useLookStep();
 
   // A failed Re-refine belongs to the visit that asked for it. Coming back to
@@ -118,10 +120,10 @@ export const useImageSetupFlow = ({
       setReviewError(null);
       const outcome = await expandBrief(context?.signal);
       if (!outcome.ok) {
-        throw new Error(outcome.error ?? "The model did not return a brief.");
+        throw new Error(outcome.error ?? t("flowShell.image.noBrief"));
       }
     },
-    [expandBrief]
+    [expandBrief, t]
   );
 
   // The review's fields are the creator's draft, so another pass polishes
@@ -150,15 +152,15 @@ export const useImageSetupFlow = ({
     () =>
       refineModel
         ? {
-            result: "Expand your sentence into a five-field brief you can edit",
-            next: "You read and fix the brief next. No layer is added and no image is rendered here.",
+            result: t("flowShell.image.refineResult"),
+            next: t("flowShell.image.refineNext"),
             model: refineModel,
             brief,
             maxOutputTokens: REFINE_BRIEF_MAX_TOKENS,
             extraInputTokens: referenceCount * IMAGE_INPUT_TOKENS
           }
         : undefined,
-    [brief, referenceCount, refineModel]
+    [brief, referenceCount, refineModel, t]
   );
   // Re-refine also sends the five edited fields back as context. The brief
   // exists by now, so the copy describes a second pass, not the first one.
@@ -167,12 +169,12 @@ export const useImageSetupFlow = ({
       refineSummary && refined
         ? {
             ...refineSummary,
-            result: "Re-refine writes a new brief from your edits",
-            next: "It replaces the five fields above. No image is rendered until you generate.",
+            result: t("flowShell.image.reRefineResult"),
+            next: t("flowShell.image.reRefineNext"),
             brief: `${brief}\n${Object.values(refined).join("\n")}`
           }
         : refineSummary,
-    [brief, refineSummary, refined]
+    [brief, refineSummary, refined, t]
   );
 
   // PRD § 10.3 renders `composeImagePrompt`, so an empty one is an empty
@@ -190,17 +192,17 @@ export const useImageSetupFlow = ({
         // settings` is the way into size and style afterwards. The step-by-step
         // path (use case, refined brief, look) is the secondary action.
         stage: "idea",
-        label: "Idea",
-        primaryLabel: "Generate your image",
+        label: t("flowShell.common.idea"),
+        primaryLabel: t("flowShell.image.generate"),
         canAdvance: hasBrief && look.modelReady,
         blockedReason: hasBrief
           ? look.blockedReason
-          : "Describe the image, or upload one to edit",
+          : t("flowShell.image.describeOrUpload"),
         primaryDetail: look.primaryDetail,
         // An upload finishes the flow when it lands, so the step waits for it
         // rather than racing it to the next step (F17).
         pending: upload.uploading,
-        pendingLabel: "Reading your file",
+        pendingLabel: t("flowShell.image.readingFile"),
         onCancel: upload.cancel,
         footerControls: (context) =>
           createElement(ImageModelFooterField, {
@@ -219,7 +221,7 @@ export const useImageSetupFlow = ({
           });
           return false;
         },
-        skipLabel: "Refine step by step",
+        skipLabel: t("flowShell.image.stepByStep"),
         onSkip: () => undefined,
         // The refinement it leads to is written from the brief.
         canSkip: hasBrief
@@ -228,14 +230,14 @@ export const useImageSetupFlow = ({
         // Use case and review are both step 2, so they collapse into one
         // stepper entry (PRD § 6.2).
         stage: "useCase",
-        label: "Brief",
+        label: t("flowShell.common.brief"),
         primaryLabel: briefIsCurrent
-          ? "Continue to the brief"
-          : "Refine the brief",
+          ? t("flowShell.image.continueToBrief")
+          : t("flowShell.image.refineBrief"),
         canAdvance: (useCase ?? "").length > 0,
-        blockedReason: "Pick an image use case",
+        blockedReason: t("flowShell.image.pickUseCase"),
         pending: refining,
-        pendingLabel: "Refining the brief",
+        pendingLabel: t("flowShell.image.refining"),
         generation: briefIsCurrent ? undefined : refineSummary,
         footerControls: (context) =>
           createElement(BriefModelFooterField, { readOnly: context.readOnly }),
@@ -247,15 +249,15 @@ export const useImageSetupFlow = ({
       },
       {
         stage: "review",
-        label: "Brief",
-        primaryLabel: "Continue to look",
+        label: t("flowShell.common.brief"),
+        primaryLabel: t("flowShell.image.continueToLook"),
         canAdvance: promptIsWritable,
-        blockedReason: "Write what the image shows before choosing the look",
+        blockedReason: t("flowShell.image.writeBeforeLook"),
         // The review's own `Re-refine` is a second call on the same brief.
         // The shell reads it too, so nothing moves the creator on while the
         // brief they are reading is being replaced (F2).
         pending: refining,
-        pendingLabel: "Refining the brief",
+        pendingLabel: t("flowShell.image.refining"),
         onCancel: cancel,
         render: () =>
           createElement(ReviewStep, {
@@ -269,8 +271,8 @@ export const useImageSetupFlow = ({
       },
       {
         stage: "look",
-        label: "Look",
-        primaryLabel: "Generate your image",
+        label: t("flowShell.common.look"),
+        primaryLabel: t("flowShell.image.generate"),
         canAdvance: look.canAdvance,
         blockedReason: look.blockedReason,
         primaryDetail: look.primaryDetail,
@@ -303,13 +305,14 @@ export const useImageSetupFlow = ({
       refining,
       reviewError,
       startBlank,
+      t,
       upload,
       useCase
     ]
   );
 
   return {
-    config: { labels: FLOW_LABELS, steps, stage, onStageChange },
+    config: { labels, steps, stage, onStageChange },
     look
   };
 };

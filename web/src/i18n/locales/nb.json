@@ -21875,6 +21875,60 @@
         "testing": "Kjører testene",
         "testingAgain": "Kjører testene på nytt"
       }
+    },
+    "image": {
+      "noBrief": "Modellen returnerte ingen brief.",
+      "refineResult": "Utvid setningen til en brief med fem felt som du kan redigere",
+      "refineNext": "Deretter leser og retter du briefen. Her legges det ikke til noe lag, og ingen bilder gjengis.",
+      "reRefineResult": "Finjuster på nytt skriver en ny brief ut fra endringene dine",
+      "reRefineNext": "Den erstatter de fem feltene over. Ingen bilder gjengis før du genererer.",
+      "generate": "Generer bildet ditt",
+      "describeOrUpload": "Beskriv bildet, eller last opp et for å redigere",
+      "readingFile": "Leser filen din",
+      "stepByStep": "Finjuster steg for steg",
+      "continueToBrief": "Fortsett til briefen",
+      "refineBrief": "Finjuster briefen",
+      "pickUseCase": "Velg et bruksområde for bildet",
+      "refining": "Finjusterer briefen",
+      "continueToLook": "Fortsett til stilen",
+      "writeBeforeLook": "Skriv hva bildet viser før du velger stil"
+    },
+    "script": {
+      "voicingLive": "Dette manuset blir allerede lest inn",
+      "cost": {
+        "unpriced": "{{lines}} å lese inn",
+        "partial": "Omtrent {{cost}} for {{priced}} av {{lines}}, resten uten pris. Transkripsjon for ordtiming koster ekstra.",
+        "full": "Omtrent {{cost}} for å lese inn {{lines}}. Transkripsjon for ordtiming koster ekstra."
+      },
+      "writerNoScript": "Skribentmodellen returnerte ikke noe manus.",
+      "unassigned": "Velg taler for {{lines}}. En replikk uten taler leses ikke inn.",
+      "est": {
+        "reimport": "Klargjør {{lines}} på nytt fra importen, og erstatt endringene fra gjennomgangen",
+        "import": "Klargjør {{lines}}, og behold ordene dine",
+        "rewrite": "Skriv om {{lines}} til omtrent {{seconds}} sekunder tale, med endringene dine som kontekst",
+        "write": "Skriv et manus for omtrent {{seconds}} sekunder tale",
+        "next": "Se gjennom og rediger replikkene etterpå. Stemmer velges og lyd genereres separat under Stemmer."
+      },
+      "format": "Format",
+      "voices": "Stemmer",
+      "readingFile": "Leser filen din",
+      "describeOrImport": "Beskriv hva som skal skrives, eller importer manuset ditt",
+      "rewrite": "Skriv om",
+      "writeScript": "Skriv manuset",
+      "continueToReview": "Fortsett til gjennomgangen",
+      "pickFormat": "Velg et manusformat",
+      "pickWriter": "Velg en skribentmodell",
+      "writing": "Skriver manuset ditt",
+      "rewriting": "Skriver om manuset ditt",
+      "continueToVoices": "Fortsett til stemmene",
+      "addLine": "Legg til minst én replikk",
+      "emptyLine": "Hver replikk trenger tekst, ellers fjern den",
+      "voiceScript": "Les inn manuset ditt",
+      "chooseVoice": "Velg en stemme for hver taler",
+      "lineCount_one": "{{count}} replikk",
+      "lineCount_other": "{{count}} replikker",
+      "existingLines_one": "{{count}} eksisterende replikk",
+      "existingLines_other": "{{count}} eksisterende replikker"
     }
   }
 }

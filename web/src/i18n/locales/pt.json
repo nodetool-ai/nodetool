@@ -22198,6 +22198,62 @@
         "testing": "A executar os testes",
         "testingAgain": "A executar os testes de novo"
       }
+    },
+    "image": {
+      "noBrief": "O modelo não devolveu um brief.",
+      "refineResult": "Expandir a sua frase num brief de cinco campos que pode editar",
+      "refineNext": "A seguir lê e corrige o brief. Aqui não é adicionada nenhuma camada nem gerada nenhuma imagem.",
+      "reRefineResult": "Refinar de novo escreve um novo brief a partir das suas alterações",
+      "reRefineNext": "Substitui os cinco campos acima. Nenhuma imagem é gerada até a pedir.",
+      "generate": "Gerar a sua imagem",
+      "describeOrUpload": "Descreva a imagem ou carregue uma para editar",
+      "readingFile": "A ler o seu ficheiro",
+      "stepByStep": "Refinar passo a passo",
+      "continueToBrief": "Continuar para o brief",
+      "refineBrief": "Refinar o brief",
+      "pickUseCase": "Escolha uma utilização para a imagem",
+      "refining": "A refinar o brief",
+      "continueToLook": "Continuar para o estilo",
+      "writeBeforeLook": "Escreva o que a imagem mostra antes de escolher o estilo"
+    },
+    "script": {
+      "voicingLive": "Este guião já está a ser locutado",
+      "cost": {
+        "unpriced": "{{lines}} por locutar",
+        "partial": "Cerca de {{cost}} por {{priced}} de {{lines}}, o resto sem preço. A transcrição para a sincronização de palavras é paga à parte.",
+        "full": "Cerca de {{cost}} para locutar {{lines}}. A transcrição para a sincronização de palavras é paga à parte."
+      },
+      "writerNoScript": "O modelo redator não devolveu um guião.",
+      "unassigned": "Escolha quem diz {{lines}}. Uma linha sem orador não é locutada.",
+      "est": {
+        "reimport": "Preparar de novo {{lines}} a partir da importação, substituindo as alterações da revisão",
+        "import": "Preparar {{lines}}, mantendo as suas palavras",
+        "rewrite": "Reescrever as suas {{lines}} para cerca de {{seconds}} segundos de fala, com as suas alterações como contexto",
+        "write": "Escrever um guião para cerca de {{seconds}} segundos de fala",
+        "next": "A seguir revê e edita as linhas. As vozes escolhem-se e o áudio gera-se à parte, em Vozes."
+      },
+      "format": "Formato",
+      "voices": "Vozes",
+      "readingFile": "A ler o seu ficheiro",
+      "describeOrImport": "Descreva o que escrever ou importe o seu guião",
+      "rewrite": "Reescrever",
+      "writeScript": "Escrever o guião",
+      "continueToReview": "Continuar para a revisão",
+      "pickFormat": "Escolha um formato de guião",
+      "pickWriter": "Escolha um modelo redator",
+      "writing": "A escrever o seu guião",
+      "rewriting": "A reescrever o seu guião",
+      "continueToVoices": "Continuar para as vozes",
+      "addLine": "Adicione pelo menos uma linha",
+      "emptyLine": "Cada linha precisa de texto, ou remova-a",
+      "voiceScript": "Locutar o seu guião",
+      "chooseVoice": "Escolha uma voz para cada orador",
+      "lineCount_one": "{{count}} linha",
+      "lineCount_many": "{{count}} linhas",
+      "lineCount_other": "{{count}} linhas",
+      "existingLines_one": "{{count}} linha existente",
+      "existingLines_many": "{{count}} linhas existentes",
+      "existingLines_other": "{{count}} linhas existentes"
     }
   }
 }

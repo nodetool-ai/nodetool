@@ -22198,6 +22198,62 @@
         "testing": "Ejecutando las pruebas",
         "testingAgain": "Ejecutando las pruebas de nuevo"
       }
+    },
+    "image": {
+      "noBrief": "El modelo no devolvió un brief.",
+      "refineResult": "Amplía tu frase en un brief de cinco campos que puedes editar",
+      "refineNext": "Después lees y corriges el brief. Aquí no se añade ninguna capa ni se genera ninguna imagen.",
+      "reRefineResult": "Refinar de nuevo escribe un brief nuevo a partir de tus cambios",
+      "reRefineNext": "Sustituye los cinco campos de arriba. No se genera ninguna imagen hasta que lo pidas.",
+      "generate": "Generar tu imagen",
+      "describeOrUpload": "Describe la imagen o sube una para editarla",
+      "readingFile": "Leyendo tu archivo",
+      "stepByStep": "Refinar paso a paso",
+      "continueToBrief": "Continuar al brief",
+      "refineBrief": "Refinar el brief",
+      "pickUseCase": "Elige un uso para la imagen",
+      "refining": "Refinando el brief",
+      "continueToLook": "Continuar al estilo",
+      "writeBeforeLook": "Escribe qué muestra la imagen antes de elegir el estilo"
+    },
+    "script": {
+      "voicingLive": "Este guion ya se está locutando",
+      "cost": {
+        "unpriced": "{{lines}} por locutar",
+        "partial": "Unos {{cost}} por {{priced}} de {{lines}}, el resto sin precio. La transcripción para la sincronización de palabras se cobra aparte.",
+        "full": "Unos {{cost}} por locutar {{lines}}. La transcripción para la sincronización de palabras se cobra aparte."
+      },
+      "writerNoScript": "El modelo redactor no devolvió un guion.",
+      "unassigned": "Elige quién dice {{lines}}. Una línea sin hablante no se locuta.",
+      "est": {
+        "reimport": "Preparar de nuevo {{lines}} desde tu importación, sustituyendo los cambios de la revisión",
+        "import": "Preparar {{lines}}, conservando tus palabras",
+        "rewrite": "Reescribir tus {{lines}} para unos {{seconds}} segundos de voz, con tus cambios como contexto",
+        "write": "Escribir un guion para unos {{seconds}} segundos de voz",
+        "next": "Después revisas y editas las líneas. Las voces se eligen y el audio se genera aparte, en Voces."
+      },
+      "format": "Formato",
+      "voices": "Voces",
+      "readingFile": "Leyendo tu archivo",
+      "describeOrImport": "Describe qué escribir o importa tu guion",
+      "rewrite": "Reescribir",
+      "writeScript": "Escribir el guion",
+      "continueToReview": "Continuar a la revisión",
+      "pickFormat": "Elige un formato de guion",
+      "pickWriter": "Elige un modelo redactor",
+      "writing": "Escribiendo tu guion",
+      "rewriting": "Reescribiendo tu guion",
+      "continueToVoices": "Continuar a las voces",
+      "addLine": "Añade al menos una línea",
+      "emptyLine": "Cada línea necesita texto, o elimínala",
+      "voiceScript": "Locutar tu guion",
+      "chooseVoice": "Elige una voz para cada hablante",
+      "lineCount_one": "{{count}} línea",
+      "lineCount_many": "{{count}} líneas",
+      "lineCount_other": "{{count}} líneas",
+      "existingLines_one": "{{count}} línea existente",
+      "existingLines_many": "{{count}} líneas existentes",
+      "existingLines_other": "{{count}} líneas existentes"
     }
   }
 }

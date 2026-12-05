@@ -22521,6 +22521,64 @@
         "testing": "Uruchamiam testy",
         "testingAgain": "Ponownie uruchamiam testy"
       }
+    },
+    "image": {
+      "noBrief": "Model nie zwrócił briefu.",
+      "refineResult": "Rozwiń zdanie w brief z pięcioma polami do edycji",
+      "refineNext": "Potem przeczytasz i poprawisz brief. Tu nie jest dodawana warstwa ani renderowany obraz.",
+      "reRefineResult": "Dopracuj ponownie pisze nowy brief na podstawie Twoich zmian",
+      "reRefineNext": "Zastępuje pięć pól powyżej. Obraz nie jest renderowany, dopóki go nie wygenerujesz.",
+      "generate": "Wygeneruj obraz",
+      "describeOrUpload": "Opisz obraz albo prześlij go do edycji",
+      "readingFile": "Wczytuję plik",
+      "stepByStep": "Dopracuj krok po kroku",
+      "continueToBrief": "Przejdź do briefu",
+      "refineBrief": "Dopracuj brief",
+      "pickUseCase": "Wybierz zastosowanie obrazu",
+      "refining": "Dopracowuję brief",
+      "continueToLook": "Przejdź do wyglądu",
+      "writeBeforeLook": "Napisz, co pokazuje obraz, zanim wybierzesz wygląd"
+    },
+    "script": {
+      "voicingLive": "Ten scenariusz jest już udźwiękawiany",
+      "cost": {
+        "unpriced": "{{lines}} do udźwiękowienia",
+        "partial": "Około {{cost}} za {{priced}} z {{lines}}, reszta bez ceny. Transkrypcja do synchronizacji słów jest płatna osobno.",
+        "full": "Około {{cost}} za udźwiękowienie: {{lines}}. Transkrypcja do synchronizacji słów jest płatna osobno."
+      },
+      "writerNoScript": "Model piszący nie zwrócił scenariusza.",
+      "unassigned": "Wybierz mówiącego: {{lines}}. Kwestia bez mówiącego nie zostanie udźwiękowiona.",
+      "est": {
+        "reimport": "Ponownie przygotować {{lines}} z importu, zastępując zmiany z przeglądu",
+        "import": "Przygotować {{lines}}, zachowując Twoje słowa",
+        "rewrite": "Przepisać {{lines}} na około {{seconds}} sekund mowy, z Twoimi zmianami jako kontekstem",
+        "write": "Napisać scenariusz na około {{seconds}} sekund mowy",
+        "next": "Potem przejrzysz i poprawisz kwestie. Głosy wybierasz i audio generujesz osobno w kroku Głosy."
+      },
+      "format": "Format",
+      "voices": "Głosy",
+      "readingFile": "Wczytuję plik",
+      "describeOrImport": "Opisz, co napisać, albo zaimportuj scenariusz",
+      "rewrite": "Przepisz",
+      "writeScript": "Napisz scenariusz",
+      "continueToReview": "Przejdź do przeglądu",
+      "pickFormat": "Wybierz format scenariusza",
+      "pickWriter": "Wybierz model piszący",
+      "writing": "Piszę scenariusz",
+      "rewriting": "Przepisuję scenariusz",
+      "continueToVoices": "Przejdź do głosów",
+      "addLine": "Dodaj co najmniej jedną kwestię",
+      "emptyLine": "Każda kwestia musi mieć tekst, inaczej ją usuń",
+      "voiceScript": "Udźwiękowij scenariusz",
+      "chooseVoice": "Wybierz głos dla każdego mówiącego",
+      "lineCount_one": "{{count}} kwestia",
+      "lineCount_few": "{{count}} kwestie",
+      "lineCount_many": "{{count}} kwestii",
+      "lineCount_other": "{{count}} kwestie",
+      "existingLines_one": "{{count}} istniejącą kwestię",
+      "existingLines_few": "{{count}} istniejące kwestie",
+      "existingLines_many": "{{count}} istniejących kwestii",
+      "existingLines_other": "{{count}} istniejące kwestie"
     }
   }
 }

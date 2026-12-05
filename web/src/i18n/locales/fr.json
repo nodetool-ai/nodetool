@@ -22198,6 +22198,62 @@
         "testing": "Exécution des tests",
         "testingAgain": "Nouvelle exécution des tests"
       }
+    },
+    "image": {
+      "noBrief": "Le modèle n'a pas renvoyé de brief.",
+      "refineResult": "Développer votre phrase en un brief de cinq champs modifiable",
+      "refineNext": "Vous lirez et corrigerez ensuite le brief. Aucun calque n'est ajouté et aucune image n'est générée ici.",
+      "reRefineResult": "Affiner à nouveau rédige un nouveau brief à partir de vos modifications",
+      "reRefineNext": "Il remplace les cinq champs ci-dessus. Aucune image n'est générée avant que vous ne lanciez la génération.",
+      "generate": "Générer votre image",
+      "describeOrUpload": "Décrivez l'image ou importez-en une à modifier",
+      "readingFile": "Lecture de votre fichier",
+      "stepByStep": "Affiner étape par étape",
+      "continueToBrief": "Continuer vers le brief",
+      "refineBrief": "Affiner le brief",
+      "pickUseCase": "Choisissez un usage pour l'image",
+      "refining": "Affinage du brief",
+      "continueToLook": "Continuer vers le style",
+      "writeBeforeLook": "Indiquez ce que montre l'image avant de choisir le style"
+    },
+    "script": {
+      "voicingLive": "Ce script est déjà en cours de doublage",
+      "cost": {
+        "unpriced": "{{lines}} à doubler",
+        "partial": "Environ {{cost}} pour {{priced}} sur {{lines}}, le reste sans prix. La transcription pour le minutage des mots est en plus.",
+        "full": "Environ {{cost}} pour doubler {{lines}}. La transcription pour le minutage des mots est en plus."
+      },
+      "writerNoScript": "Le modèle rédacteur n'a pas renvoyé de script.",
+      "unassigned": "Choisissez qui dit {{lines}}. Une ligne sans locuteur n'est pas doublée.",
+      "est": {
+        "reimport": "Préparer à nouveau {{lines}} depuis votre import, en remplaçant les modifications de la relecture",
+        "import": "Préparer {{lines}}, en gardant vos mots",
+        "rewrite": "Réécrire vos {{lines}} pour environ {{seconds}} secondes de parole, en gardant vos modifications comme contexte",
+        "write": "Rédiger un script pour environ {{seconds}} secondes de parole",
+        "next": "Vous relirez et modifierez ensuite les lignes. Les voix et l'audio se choisissent à part, dans Voix."
+      },
+      "format": "Format",
+      "voices": "Voix",
+      "readingFile": "Lecture de votre fichier",
+      "describeOrImport": "Décrivez ce qu'il faut écrire ou importez votre script",
+      "rewrite": "Réécrire",
+      "writeScript": "Rédiger le script",
+      "continueToReview": "Continuer vers la relecture",
+      "pickFormat": "Choisissez un format de script",
+      "pickWriter": "Choisissez un modèle rédacteur",
+      "writing": "Rédaction de votre script",
+      "rewriting": "Réécriture de votre script",
+      "continueToVoices": "Continuer vers les voix",
+      "addLine": "Ajoutez au moins une ligne",
+      "emptyLine": "Chaque ligne a besoin de texte, sinon supprimez-la",
+      "voiceScript": "Doubler votre script",
+      "chooseVoice": "Choisissez une voix pour chaque locuteur",
+      "lineCount_one": "{{count}} ligne",
+      "lineCount_many": "{{count}} lignes",
+      "lineCount_other": "{{count}} lignes",
+      "existingLines_one": "{{count}} ligne existante",
+      "existingLines_many": "{{count}} lignes existantes",
+      "existingLines_other": "{{count}} lignes existantes"
     }
   }
 }

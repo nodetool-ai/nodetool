@@ -10,6 +10,8 @@
  */
 
 import { createElement, useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import type {
   ScriptDocumentSchema,
   ScriptSetup,
@@ -100,14 +102,8 @@ export const newScriptSetupDocument = (
  * The flow's name, above the stepper. Each step body carries its own heading
  * and subline (PRD § 9.1–9.3), so this says what is being made and no more.
  */
-const FLOW_LABELS = { title: "Script" } as const;
-
-const VOICING_LIVE = "This script is already being voiced";
-
-const TRANSCRIPTION_EXTRA = "Word timing transcription is extra.";
-
-const linesLabel = (count: number): string =>
-  `${count} ${count === 1 ? "line" : "lines"}`;
+const linesLabel = (count: number, t: TFunction): string =>
+  t("flowShell.script.lineCount", { count });
 
 /**
  * The Voices step's cost line. A figure covers only the lines that priced, so
@@ -118,18 +114,24 @@ const linesLabel = (count: number): string =>
 export const formatCost = (
   cost: number,
   lineCount: number,
-  pricedLineCount: number
+  pricedLineCount: number,
+  t: TFunction
 ): string | undefined => {
   if (lineCount === 0) {
     return undefined;
   }
+  const lines = linesLabel(lineCount, t);
   if (cost <= 0) {
-    return `${linesLabel(lineCount)} to voice`;
+    return t("flowShell.script.cost.unpriced", { lines });
   }
   if (pricedLineCount < lineCount) {
-    return `About $${cost.toFixed(2)} for ${pricedLineCount} of ${linesLabel(lineCount)}, the rest unpriced. ${TRANSCRIPTION_EXTRA}`;
+    return t("flowShell.script.cost.partial", {
+      cost: `$${cost.toFixed(2)}`,
+      priced: pricedLineCount,
+      lines
+    });
   }
-  return `About $${cost.toFixed(2)} to voice ${linesLabel(lineCount)}. ${TRANSCRIPTION_EXTRA}`;
+  return t("flowShell.script.cost.full", { cost: `$${cost.toFixed(2)}`, lines });
 };
 
 export interface ScriptSetupFlowOptions {
@@ -145,6 +147,8 @@ export const useScriptSetupFlow = ({
   scriptId,
   onFinish
 }: ScriptSetupFlowOptions): SetupFlowConfig<ScriptSetupStage> => {
+  const { t } = useTranslation();
+  const labels = useMemo(() => ({ title: t("flowShell.titles.script") }), [t]);
   const stage = useScriptSetupStage(scriptId);
   const [formatError, setFormatError] = useState<string | null>(null);
   // A file still being read lands on the script after Continue would have
@@ -252,11 +256,11 @@ export const useScriptSetupFlow = ({
       const written = await write(scriptId, { rewrite, signal });
       if (!written) {
         throw new Error(
-          writeErrorRef.current ?? "The writer did not return a script."
+          writeErrorRef.current ?? t("flowShell.script.writerNoScript")
         );
       }
     },
-    [scriptId, write, writeErrorRef]
+    [scriptId, t, write, writeErrorRef]
   );
 
   // A refused rewrite shows its reason on the review through `writeError`.
@@ -266,9 +270,9 @@ export const useScriptSetupFlow = ({
 
   const unassignedReason =
     unassignedLines > 0
-      ? `Pick a speaker for ${unassignedLines} ${
-          unassignedLines === 1 ? "line" : "lines"
-        }. A line with no speaker is not voiced.`
+      ? t("flowShell.script.unassigned", {
+          lines: linesLabel(unassignedLines, t)
+        })
       : undefined;
 
   // What the format step's button is about to spend, when it spends anything.
@@ -281,12 +285,23 @@ export const useScriptSetupFlow = ({
             generation: {
               result: imported
                 ? hasLines
-                  ? `Prepare ${linesLabel(imported.lines.length)} again from your import, replacing edits made in the review`
-                  : `Prepare ${imported.lines.length} existing ${imported.lines.length === 1 ? "line" : "lines"}, keeping your words`
+                  ? t("flowShell.script.est.reimport", {
+                      lines: linesLabel(imported.lines.length, t)
+                    })
+                  : t("flowShell.script.est.import", {
+                      lines: t("flowShell.script.existingLines", {
+                        count: imported.lines.length
+                      })
+                    })
                 : hasLines
-                  ? `Rewrite your ${linesLabel(lineCount)} for about ${setup?.length_seconds ?? 60} seconds of speech, keeping your edits as context`
-                  : `Write a text script for about ${setup?.length_seconds ?? 60} seconds of speech`,
-              next: "Review and edit the lines next. Choose voices and generate audio separately in Voices.",
+                  ? t("flowShell.script.est.rewrite", {
+                      lines: linesLabel(lineCount, t),
+                      seconds: setup?.length_seconds ?? 60
+                    })
+                  : t("flowShell.script.est.write", {
+                      seconds: setup?.length_seconds ?? 60
+                    }),
+              next: t("flowShell.script.est.next"),
               model: writerModel,
               // The call sends the imported words, or the script it rewrites,
               // along with the brief, so the estimate prices them too.
@@ -309,6 +324,7 @@ export const useScriptSetupFlow = ({
       needsWrite,
       setup?.brief,
       setup?.length_seconds,
+      t,
       writerModel
     ]
   );
@@ -317,16 +333,16 @@ export const useScriptSetupFlow = ({
     () => [
       {
         stage: "idea",
-        label: "Idea",
-        primaryLabel: "Continue",
+        label: t("flowShell.common.idea"),
+        primaryLabel: t("flowShell.common.continue"),
         // Imported words are enough on their own: they say what the script is,
         // and the brief beside them is a note for the attribution pass (F3).
         canAdvance:
           !importingFile &&
           ((setup?.brief.trim().length ?? 0) > 0 || imported !== null),
         blockedReason: importingFile
-          ? "Reading your file"
-          : "Describe what to write, or import your script",
+          ? t("flowShell.script.readingFile")
+          : t("flowShell.script.describeOrImport"),
         render: (context) =>
           createElement(IdeaStep, {
             scriptId,
@@ -341,25 +357,27 @@ export const useScriptSetupFlow = ({
         // Format and review are both step 2, so they collapse to one stepper
         // entry (PRD § 6.2).
         stage: "format",
-        label: "Format",
+        label: t("flowShell.script.format"),
         primaryLabel: needsWrite
           ? hasLines
-            ? "Rewrite"
-            : "Write the script"
-          : "Continue to review",
+            ? t("flowShell.script.rewrite")
+            : t("flowShell.script.writeScript")
+          : t("flowShell.script.continueToReview"),
         canAdvance:
           formatError === null &&
           (setup?.format ?? "") !== "" &&
           (!needsModel || Boolean(writerModel?.id)),
         blockedReason:
           formatError ??
-          (!setup?.format ? "Pick a script format" : "Pick a writer model"),
+          (!setup?.format
+            ? t("flowShell.script.pickFormat")
+            : t("flowShell.script.pickWriter")),
         // No model runs when the script already answers these inputs, so
         // nothing is estimated either (PRD § 6.2) — the step carries no
         // `generation` at all rather than an empty one.
         ...writeEstimate,
         pending: writing,
-        pendingLabel: "Writing your script",
+        pendingLabel: t("flowShell.script.writing"),
         footerControls: (context) =>
           createElement(WriterModelFooterField, {
             scriptId,
@@ -386,21 +404,21 @@ export const useScriptSetupFlow = ({
       },
       {
         stage: "review",
-        label: "Format",
-        primaryLabel: "Continue to voices",
+        label: t("flowShell.script.format"),
+        primaryLabel: t("flowShell.script.continueToVoices"),
         // Empty lines produce no take and no audio, so they are caught before
         // the creator pays for the rest of the script (F20).
         canAdvance: hasLines && !hasEmptyLine && unassignedLines === 0,
         blockedReason: !hasLines
-          ? "Add at least one script line"
+          ? t("flowShell.script.addLine")
           : hasEmptyLine
-            ? "Every line needs words, or remove it"
+            ? t("flowShell.script.emptyLine")
             : unassignedReason,
         // `Rewrite` runs outside the shell's primary button, so the shell has
         // to read its wait: the creator cannot move on to voices while the
         // lines they are reading are being replaced (F2).
         pending: writing,
-        pendingLabel: "Rewriting your script",
+        pendingLabel: t("flowShell.script.rewriting"),
         onCancel: cancel,
         render: (context) =>
           createElement(ReviewStep, {
@@ -414,27 +432,28 @@ export const useScriptSetupFlow = ({
       },
       {
         stage: "voices",
-        label: "Voices",
-        primaryLabel: "Voice your script",
+        label: t("flowShell.script.voices"),
+        primaryLabel: t("flowShell.script.voiceScript"),
         canAdvance:
           !voicingLive &&
           castNeedingVoice === 0 &&
           hasLines &&
           unassignedLines === 0,
         blockedReason: voicingLive
-          ? VOICING_LIVE
+          ? t("flowShell.script.voicingLive")
           : !hasLines
-            ? "Add at least one script line"
-            : (unassignedReason ?? "Choose a voice for every speaker"),
+            ? t("flowShell.script.addLine")
+            : (unassignedReason ?? t("flowShell.script.chooseVoice")),
         // A write the agent started replaces the cast and the lines, so the
         // voices picked now and the lines voiced now would be thrown away.
         pending: writing,
-        pendingLabel: "Writing your script",
+        pendingLabel: t("flowShell.script.writing"),
         onCancel: cancel,
         primaryDetail: formatCost(
           cost.cost,
           cost.lineCount,
-          cost.pricedLineCount
+          cost.pricedLineCount,
+          t
         ),
         render: (context) =>
           createElement(VoicesStep, {
@@ -448,7 +467,7 @@ export const useScriptSetupFlow = ({
           // Checked before the record is written: a refused run must not
           // reset the progress of the run that is going.
           if (isVoicingLive(scriptId)) {
-            throw new Error(`${VOICING_LIVE}.`);
+            throw new Error(`${t("flowShell.script.voicingLive")}.`);
           }
           // Queued, then opened, then completed: `voiceAll` moves the record to
           // `running` and finally to `completed` with the lines that failed, so
@@ -506,11 +525,12 @@ export const useScriptSetupFlow = ({
       unassignedLines,
       unassignedReason,
       voicingLive,
+      t,
       writeError
     ]
   );
 
-  return { labels: FLOW_LABELS, steps, stage, onStageChange };
+  return { labels, steps, stage, onStageChange };
 };
 
 export default useScriptSetupFlow;

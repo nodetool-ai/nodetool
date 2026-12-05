@@ -21875,6 +21875,60 @@
         "testing": "Testejä ajetaan",
         "testingAgain": "Testejä ajetaan uudelleen"
       }
+    },
+    "image": {
+      "noBrief": "Malli ei palauttanut ohjetta.",
+      "refineResult": "Laajenna lauseesi viiden kentän ohjeeksi, jota voit muokata",
+      "refineNext": "Luet ja korjaat ohjeen seuraavaksi. Tässä ei lisätä tasoa eikä renderöidä kuvaa.",
+      "reRefineResult": "Tarkenna uudelleen kirjoittaa muokkauksistasi uuden ohjeen",
+      "reRefineNext": "Se korvaa viisi yllä olevaa kenttää. Kuvaa ei renderöidä ennen kuin generoit.",
+      "generate": "Generoi kuva",
+      "describeOrUpload": "Kuvaile kuva tai lataa muokattava kuva",
+      "readingFile": "Tiedostoasi luetaan",
+      "stepByStep": "Tarkenna vaihe vaiheelta",
+      "continueToBrief": "Jatka ohjeeseen",
+      "refineBrief": "Tarkenna ohjetta",
+      "pickUseCase": "Valitse kuvan käyttötarkoitus",
+      "refining": "Ohjetta tarkennetaan",
+      "continueToLook": "Jatka ulkoasuun",
+      "writeBeforeLook": "Kirjoita, mitä kuva esittää, ennen kuin valitset ulkoasun"
+    },
+    "script": {
+      "voicingLive": "Tätä käsikirjoitusta ääninäytellään jo",
+      "cost": {
+        "unpriced": "{{lines}} ääninäyteltävänä",
+        "partial": "Noin {{cost}} {{priced}}/{{lines}} osalta, loput ilman hintaa. Sanojen ajoituksen litterointi maksaa erikseen.",
+        "full": "Noin {{cost}}, kun ääninäytellään {{lines}}. Sanojen ajoituksen litterointi maksaa erikseen."
+      },
+      "writerNoScript": "Kirjoittaja ei palauttanut käsikirjoitusta.",
+      "unassigned": "Valitse puhuja: {{lines}}. Repliikkiä ilman puhujaa ei ääninäytellä.",
+      "est": {
+        "reimport": "Valmistele {{lines}} uudelleen tuonnistasi, jolloin tarkistuksen muokkaukset korvataan",
+        "import": "Valmistele {{lines}} sanojasi muuttamatta",
+        "rewrite": "Kirjoita {{lines}} uudelleen noin {{seconds}} sekunnin puheeksi, muokkauksesi taustatietona",
+        "write": "Kirjoita tekstikäsikirjoitus noin {{seconds}} sekunnin puheeksi",
+        "next": "Tarkista ja muokkaa repliikit seuraavaksi. Äänet valitaan ja ääni luodaan erikseen Äänet-vaiheessa."
+      },
+      "format": "Muoto",
+      "voices": "Äänet",
+      "readingFile": "Tiedostoasi luetaan",
+      "describeOrImport": "Kuvaile, mitä kirjoitetaan, tai tuo käsikirjoituksesi",
+      "rewrite": "Kirjoita uudelleen",
+      "writeScript": "Kirjoita käsikirjoitus",
+      "continueToReview": "Jatka tarkistukseen",
+      "pickFormat": "Valitse käsikirjoituksen muoto",
+      "pickWriter": "Valitse kirjoittajamalli",
+      "writing": "Käsikirjoitustasi kirjoitetaan",
+      "rewriting": "Käsikirjoitustasi kirjoitetaan uudelleen",
+      "continueToVoices": "Jatka ääniin",
+      "addLine": "Lisää vähintään yksi repliikki",
+      "emptyLine": "Jokainen repliikki tarvitsee sanoja, tai poista se",
+      "voiceScript": "Ääninäyttele käsikirjoitus",
+      "chooseVoice": "Valitse ääni jokaiselle puhujalle",
+      "lineCount_one": "{{count}} repliikki",
+      "lineCount_other": "{{count}} repliikkiä",
+      "existingLines_one": "{{count}} olemassa oleva repliikki",
+      "existingLines_other": "{{count}} olemassa olevaa repliikkiä"
     }
   }
 }

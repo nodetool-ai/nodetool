@@ -21875,6 +21875,60 @@
         "testing": "テストを実行中",
         "testingAgain": "テストを再実行中"
       }
+    },
+    "image": {
+      "noBrief": "モデルがブリーフを返しませんでした。",
+      "refineResult": "文を編集できる5項目のブリーフに広げます",
+      "refineNext": "次にブリーフを読んで直します。ここではレイヤーを追加せず、画像も生成しません。",
+      "reRefineResult": "再調整すると、編集内容から新しいブリーフを書きます",
+      "reRefineNext": "上の5項目を置き換えます。生成するまで画像は作りません。",
+      "generate": "画像を生成",
+      "describeOrUpload": "画像を説明するか、編集する画像をアップロードしてください",
+      "readingFile": "ファイルを読み込み中",
+      "stepByStep": "段階的に調整",
+      "continueToBrief": "ブリーフへ進む",
+      "refineBrief": "ブリーフを調整",
+      "pickUseCase": "画像の用途を選んでください",
+      "refining": "ブリーフを調整中",
+      "continueToLook": "ルックへ進む",
+      "writeBeforeLook": "ルックを選ぶ前に、画像に描くものを書いてください"
+    },
+    "script": {
+      "voicingLive": "この台本はすでに音声化中です",
+      "cost": {
+        "unpriced": "音声化する {{lines}}",
+        "partial": "{{lines}}のうち {{priced}} 行で約 {{cost}}、残りは価格未設定です。単語タイミングの文字起こしは別料金です。",
+        "full": "{{lines}}の音声化で約 {{cost}}。単語タイミングの文字起こしは別料金です。"
+      },
+      "writerNoScript": "執筆モデルが台本を返しませんでした。",
+      "unassigned": "{{lines}}の話者を選んでください。話者のない行は音声化しません。",
+      "est": {
+        "reimport": "インポートから {{lines}}を準備し直し、確認での編集を置き換えます",
+        "import": "言葉はそのままで {{lines}}を準備します",
+        "rewrite": "編集内容を参考に、{{lines}}を約 {{seconds}} 秒の音声分に書き直します",
+        "write": "約 {{seconds}} 秒分の台本を書きます",
+        "next": "次に各行を確認して編集します。声の選択と音声の生成は「声」で別に行います。"
+      },
+      "format": "形式",
+      "voices": "声",
+      "readingFile": "ファイルを読み込み中",
+      "describeOrImport": "書く内容を説明するか、台本をインポートしてください",
+      "rewrite": "書き直す",
+      "writeScript": "台本を書く",
+      "continueToReview": "確認へ進む",
+      "pickFormat": "台本の形式を選んでください",
+      "pickWriter": "執筆モデルを選んでください",
+      "writing": "台本を作成中",
+      "rewriting": "台本を書き直し中",
+      "continueToVoices": "声へ進む",
+      "addLine": "台本の行を1つ以上追加してください",
+      "emptyLine": "各行に言葉を入れるか、その行を削除してください",
+      "voiceScript": "台本を音声化",
+      "chooseVoice": "話者ごとに声を選んでください",
+      "lineCount_one": "{{count}} 行",
+      "lineCount_other": "{{count}} 行",
+      "existingLines_one": "既存の {{count}} 行",
+      "existingLines_other": "既存の {{count}} 行"
     }
   }
 }

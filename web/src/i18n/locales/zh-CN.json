@@ -21875,6 +21875,60 @@
         "testing": "正在运行测试",
         "testingAgain": "正在再次运行测试"
       }
+    },
+    "image": {
+      "noBrief": "模型没有返回简报。",
+      "refineResult": "将你的句子扩展为可编辑的五字段简报",
+      "refineNext": "接下来你会阅读并修改简报。这里不会添加图层，也不会渲染图像。",
+      "reRefineResult": "重新细化会根据你的修改写出新简报",
+      "reRefineNext": "它会替换上方的五个字段。在你生成之前不会渲染图像。",
+      "generate": "生成你的图像",
+      "describeOrUpload": "描述图像，或上传一张进行编辑",
+      "readingFile": "正在读取你的文件",
+      "stepByStep": "逐步细化",
+      "continueToBrief": "继续查看简报",
+      "refineBrief": "细化简报",
+      "pickUseCase": "选择图像用途",
+      "refining": "正在细化简报",
+      "continueToLook": "继续选择风格",
+      "writeBeforeLook": "选择风格前，先写出图像展示的内容"
+    },
+    "script": {
+      "voicingLive": "此脚本正在配音",
+      "cost": {
+        "unpriced": "{{lines}}待配音",
+        "partial": "{{lines}}中的 {{priced}} 行约 {{cost}}，其余未定价。逐字计时转写另计。",
+        "full": "为 {{lines}}配音约 {{cost}}。逐字计时转写另计。"
+      },
+      "writerNoScript": "编写模型没有返回脚本。",
+      "unassigned": "请为 {{lines}}选择说话人。没有说话人的行不会配音。",
+      "est": {
+        "reimport": "根据导入内容重新准备 {{lines}}，替换审阅中的修改",
+        "import": "准备 {{lines}}，保留你的文字",
+        "rewrite": "将你的 {{lines}}改写为约 {{seconds}} 秒的语音，并以你的修改为参考",
+        "write": "编写约 {{seconds}} 秒语音的文本脚本",
+        "next": "接下来查看并编辑各行。在“声音”中单独选择声音并生成音频。"
+      },
+      "format": "格式",
+      "voices": "声音",
+      "readingFile": "正在读取你的文件",
+      "describeOrImport": "描述要写什么，或导入你的脚本",
+      "rewrite": "重写",
+      "writeScript": "编写脚本",
+      "continueToReview": "继续审阅",
+      "pickFormat": "选择脚本格式",
+      "pickWriter": "选择编写模型",
+      "writing": "正在编写你的脚本",
+      "rewriting": "正在重写你的脚本",
+      "continueToVoices": "继续选择声音",
+      "addLine": "请至少添加一行脚本",
+      "emptyLine": "每行都需要文字，否则请删除",
+      "voiceScript": "为脚本配音",
+      "chooseVoice": "为每位说话人选择声音",
+      "lineCount_one": "{{count}} 行",
+      "lineCount_other": "{{count}} 行",
+      "existingLines_one": "{{count}} 行已有内容",
+      "existingLines_other": "{{count}} 行已有内容"
     }
   }
 }
