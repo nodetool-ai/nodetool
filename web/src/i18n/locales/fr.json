@@ -9410,6 +9410,7 @@
         "Que l'application a démarré, qu'un workflow a été créé ou qu'un workflow s'est exécuté.",
         "Pour une exécution : locale ou cloud, le nœud compte comme une plage (par exemple 6 à 20), la durée comme une plage et pour une panne, une catégorie telle que fournisseur ou délai d'attente.",
         "Pour une première session : que les choix de démarrage ont été affichés, celui qui a été choisi, le type du premier résultat (comme chat ou storyboard) avec le temps pour y arriver sous forme de plage, et la classe d'écran (téléphone, tablette ou ordinateur).",
+        "Les types d’onglets, de pages et de panneaux ouverts pendant une session, comme une timeline, les Réglages ou l’inspecteur, chacun compté une fois par session. Jamais quel document ou quel projet.",
         "Un identifiant aléatoire conservé dans ce navigateur qui change tous les 30 jours, et un identifiant aléatoire pour cette session."
       ],
       "never": "Jamais",

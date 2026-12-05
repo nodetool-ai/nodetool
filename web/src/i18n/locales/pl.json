@@ -9548,6 +9548,7 @@
         "Czy aplikacja została uruchomiona, utworzono przepływ pracy lub uruchomiono przepływ pracy.",
         "W przypadku uruchomienia: lokalnego lub w chmurze, liczba węzłów jako zakres (np. 6–20), czas trwania jako zakres, a w przypadku awarii jako kategoria, np. dostawca lub limit czasu.",
         "W pierwszej sesji: że pokazano propozycje na start, którą wybrano, rodzaj pierwszego wyniku (na przykład czat lub storyboard) z czasem do niego jako przedziałem oraz klasę ekranu (telefon, tablet lub komputer).",
+        "Jakie rodzaje kart, stron i paneli otwarto w sesji, na przykład oś czasu, Ustawienia lub inspektor, każdy liczony raz na sesję. Nigdy który dokument ani projekt.",
         "Losowy identyfikator przechowywany w tej przeglądarce, który zmienia się co 30 dni, oraz losowy identyfikator dla tej sesji."
       ],
       "never": "Nigdy",

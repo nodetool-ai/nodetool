@@ -4,7 +4,9 @@ import {
   type AnalyticsClientType
 } from "./clients.js";
 import {
+  APP_PAGES,
   COMMAND_CATEGORIES,
+  DOCUMENT_KINDS,
   COUNT_BUCKETS,
   DURATION_BUCKETS,
   ERROR_CATEGORIES,
@@ -12,6 +14,7 @@ import {
   FEATURES,
   FIRST_RUN_STARTERS,
   NODE_COUNT_BUCKETS,
+  PANELS,
   VIEWPORT_CLASSES
 } from "./properties.js";
 
@@ -63,6 +66,26 @@ export const ANALYTICS_EVENTS = {
       durationBucket: DURATION_BUCKETS,
       viewport: VIEWPORT_CLASSES
     }
+  },
+  /**
+   * A workspace tab of this kind became the active tab. This and the next two
+   * events are sent at most once per surface per session, so their count is a
+   * count of sessions that opened the surface, not of clicks. A tab or panel
+   * restored at launch is not reported until it is opened again.
+   */
+  document_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { documentKind: DOCUMENT_KINDS, viewport: VIEWPORT_CLASSES }
+  },
+  /** An app page tab (Settings, Costs, Model manager, ...) became active. */
+  page_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { page: APP_PAGES, viewport: VIEWPORT_CLASSES }
+  },
+  /** A left panel view, a bottom panel view or the inspector was shown. */
+  panel_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { panel: PANELS, viewport: VIEWPORT_CLASSES }
   },
   workflow_run: {
     clients: INTERACTIVE_CLIENT_TYPES,

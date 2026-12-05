@@ -9410,6 +9410,7 @@
         "Que o aplicativo foi iniciado, um fluxo de trabalho foi criado ou um fluxo de trabalho foi executado.",
         "Para uma execução: local ou nuvem, o nó conta como um intervalo (como 6–20), a duração como um intervalo e, para uma falha, uma categoria como provedor ou tempo limite.",
         "Em uma primeira sessão: que as opções iniciais foram mostradas, qual foi escolhida, o tipo do primeiro resultado (como chat ou storyboard) com o tempo até ele como intervalo e a classe de tela (telefone, tablet ou desktop).",
+        "Que tipos de abas, páginas e painéis foram abertos numa sessão, como uma linha do tempo, Configurações ou o inspetor, cada um contado uma vez por sessão. Nunca qual documento ou projeto.",
         "Um ID aleatório mantido neste navegador que muda a cada 30 dias e um ID aleatório para esta sessão."
       ],
       "never": "Nunca",

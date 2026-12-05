@@ -9272,6 +9272,7 @@
         "Että sovellus käynnistyi, työnkulku luotiin tai työnkulku suoritettiin.",
         "Ajosta: paikallinen vai pilvi, solmujen määrä välinä (esim. 6–20), kesto välinä ja epäonnistumisesta luokka, kuten palveluntarjoaja tai aikakatkaisu.",
         "Ensimmäisessä istunnossa: että aloitusvaihtoehdot näytettiin, mikä niistä valittiin, ensimmäisen tuloksen laji (kuten keskustelu tai kuvakäsikirjoitus) ja siihen kulunut aika vaihteluvälinä sekä näyttöluokka (puhelin, tabletti tai tietokone).",
+        "Mitä välilehti-, sivu- ja paneelityyppejä istunnossa avattiin, kuten aikajana, Asetukset tai tarkastelupaneeli, kukin laskettuna kerran istuntoa kohden. Ei koskaan sitä, mikä dokumentti tai projekti.",
         "Tähän selaimeen tallennettu satunnainen tunniste, joka vaihtuu 30 päivän välein, sekä tämän istunnon satunnainen tunniste."
       ],
       "never": "Ei koskaan",

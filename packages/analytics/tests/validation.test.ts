@@ -143,6 +143,33 @@ describe("validateEnvelope", () => {
     ).toBe("event_not_allowed_for_client");
   });
 
+  it("accepts surface opens by kind and rejects anything else in them", () => {
+    const opened = (event: string, properties: Record<string, unknown>) =>
+      reason(envelope({ event, properties }));
+    expect(opened("document_opened", { documentKind: "timeline", viewport: "desktop" })).toBe("ok");
+    expect(opened("page_opened", { page: "settings", viewport: "phone" })).toBe("ok");
+    expect(opened("panel_opened", { panel: "inspector", viewport: "tablet" })).toBe("ok");
+    expect(opened("page_opened", { page: "/settings/secrets", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:page"
+    );
+    expect(
+      opened("document_opened", {
+        documentKind: "workflow",
+        viewport: "desktop",
+        documentId: "0123456789abcdef0123456789abcdef"
+      })
+    ).toBe("properties_keys_mismatch");
+    expect(
+      reason(
+        envelope({
+          event: "panel_opened",
+          clientType: "npm_cli",
+          properties: { panel: "logs", viewport: "desktop" }
+        })
+      )
+    ).toBe("event_not_allowed_for_client");
+  });
+
   it("only accepts hour-truncated timestamps", () => {
     expect(reason(envelope({ timestamp: "2026-10-17T21:13:07.000Z" }))).toBe(
       "timestamp_invalid"
