@@ -80,7 +80,7 @@ public:
     // Switches the feed to an external source: subscribe() never opens a socket, and the owner of
     // another /ws connection feeds events through deliver() and deliverResync(). Call it before
     // the first subscribe(). Returns false, and changes nothing, when the feed already started its
-    // own socket. Idempotent. Safe to call from any thread.
+    // own socket or the session is pinned (expectedInstance set). Idempotent. Safe to call from any thread.
     bool useExternalSource();
 
     // External source only: delivers one resource_change through the same filtered, coalescing
