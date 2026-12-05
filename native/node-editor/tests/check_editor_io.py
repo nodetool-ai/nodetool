@@ -27,8 +27,6 @@ ALLOWED = {
     "server/BundledServer.cpp",
     "server/ComfyBackend.cpp",
     "server/ComfyBackend.h",
-    "server/SetupController.cpp",
-    "server/SetupController.h",
     "server/WorkflowSession.cpp",
     "server/WorkflowSession.h",
     "server/WorkflowVersions.cpp",

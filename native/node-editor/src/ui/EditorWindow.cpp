@@ -248,7 +248,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     QTimer::singleShot(0, this, &EditorWindow::refreshChildReferences);
   });
   installComfy();
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &setup_, &node_editor::SetupController::configure);
+  // A new Connect resets the setup state. The host it opens arrives through hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] { setup_.setHost(nullptr); });
   // Every prediction a run on this socket reports reaches the shared Generations list.
   connect(&session_, &node_editor::WorkflowSession::predictionReceived, this, [this](const QJsonObject &message) { // json-boundary: prediction wire signal
     generationActivity()->ingestPrediction(message, QDateTime::currentMSecsSinceEpoch());
@@ -444,6 +445,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     browser_.setHost(host);
     resourcePicker_.setHost(host);
     childSources_.setHost(host);
+    setup_.setHost(host);
     syncPackSetup();
   });
   // Without a host the waiting loads would never finish, so they fail with the reason.
