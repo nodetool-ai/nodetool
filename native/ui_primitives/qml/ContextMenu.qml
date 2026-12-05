@@ -11,7 +11,7 @@ Basic.Menu {
         target: root.popupAnchor
         function onVisibleChanged() { if (root.popupAnchor && !root.popupAnchor.visible) root.close() }
     }
-    parent: Basic.Overlay.overlay
+    parent: popupAnchor ? popupAnchor.Basic.Overlay.overlay : Basic.Overlay.overlay
     padding: Metrics.xs
     // A menu taller than the window scrolls inside it.
     margins: 0
@@ -85,24 +85,45 @@ Basic.Menu {
             }
         }
     }
+    function resolveHost(item) {
+        if (parent) return parent
+        if (item && item.Basic.Overlay.overlay) {
+            parent = item.Basic.Overlay.overlay
+            return parent
+        }
+        if (item && item.Window.window && item.Window.window.contentItem) {
+            parent = item.Window.window.contentItem
+            return parent
+        }
+        return null
+    }
     function openAt(item) {
         popupAnchor = item
         returnFocusTo = item
+        const host = resolveHost(item)
         open()
         measureItems()
-        const point = item.mapToItem(parent, 0, item.height)
-        x = Math.max(0, Math.min(point.x, parent.width - width))
-        y = Math.max(0, Math.min(point.y + height <= parent.height ? point.y : point.y - item.height - height, parent.height - height))
+        if (!host || !item) return
+        const point = item.mapToItem(host, 0, item.height)
+        x = Math.max(0, Math.min(point.x, Math.max(0, host.width - width)))
+        y = Math.max(0, Math.min(point.y + height <= host.height ? point.y : point.y - item.height - height, Math.max(0, host.height - height)))
     }
     // Opens at a point of `item`, as a right-click on it wants. The window keeps the whole menu.
     function popupAt(item, itemX, itemY) {
         popupAnchor = item
         returnFocusTo = null
+        const host = resolveHost(item)
+        if (host && item) {
+            const point = item.mapToItem(host, itemX, itemY)
+            x = Math.max(0, Math.min(point.x, Math.max(0, host.width - implicitWidth)))
+            y = Math.max(0, Math.min(point.y, Math.max(0, host.height - implicitHeight)))
+        }
         open()
         measureItems()
-        const point = item.mapToItem(parent, itemX, itemY)
-        x = Math.max(0, Math.min(point.x, parent.width - width))
-        y = Math.max(0, Math.min(point.y, parent.height - height))
+        if (!host || !item) return
+        const point = item.mapToItem(host, itemX, itemY)
+        x = Math.max(0, Math.min(point.x, Math.max(0, host.width - width)))
+        y = Math.max(0, Math.min(point.y, Math.max(0, host.height - height)))
     }
     delegate: Ui.MenuItem {}
 

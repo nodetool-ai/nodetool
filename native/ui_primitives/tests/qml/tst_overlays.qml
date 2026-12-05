@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic as Basic
 import QtTest
 import NodeTool.UiPrimitives as Ui
 
@@ -298,6 +299,28 @@ TestCase {
         dataMenu.close()
         tryVerify(() => !dataMenu.visible)
         compare(dataMenu.returnFocusTo, null)
+    }
+    Component {
+        id: dynamicMenuComponent
+        Ui.ContextMenu {
+            popupType: Basic.Popup.Item
+            entries: [{ id: "one", label: "One" }]
+        }
+    }
+    Item { id: dynamicAnchor; x: 110; y: 80; width: 120; height: 60 }
+    function test_dynamicContextMenuPopupAtLandsAtCursor() {
+        const dynamicMenu = dynamicMenuComponent.createObject(dynamicAnchor)
+        verify(dynamicMenu !== null)
+        dynamicMenu.popupAt(dynamicAnchor, 35, 25)
+        tryVerify(() => dynamicMenu.opened)
+        verify(dynamicMenu.parent !== null)
+        const expected = dynamicAnchor.mapToItem(dynamicMenu.parent, 35, 25)
+        verify(Math.abs(dynamicMenu.x - Math.min(expected.x, dynamicMenu.parent.width - dynamicMenu.width)) <= 1)
+        verify(Math.abs(dynamicMenu.y - Math.min(expected.y, dynamicMenu.parent.height - dynamicMenu.height)) <= 1)
+        verify(dynamicMenu.x > 50 && dynamicMenu.y > 50)
+        dynamicMenu.close()
+        tryVerify(() => !dynamicMenu.visible)
+        dynamicMenu.destroy()
     }
     Component { id: lazyMenuComponent; Ui.ContextMenu {} }
     Component { id: lazyRowComponent; Ui.MenuItem { text: "A late populated, wide menu action" } }

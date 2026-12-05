@@ -131,7 +131,9 @@ release.
 a numeric `value`, `displayValue`, `unit`, `from`, `to`, `stepSize`, `integer`,
 `minDecimals`, `showSlider`, `showSteppers`, and `scrubbable`. Fields
 also accept `accessibleName`, `readOnly`, `enabled`, `valid`, `errorText`, and
-`density`. TextField accepts `suffix`. All emit `editStarted()`,
+`density`. TextField accepts `suffix`, and `swatch` with `swatchColor` for a
+color swatch at the leading edge. A Compact TextArea tightens its vertical
+padding. A field border lifts on hover. All emit `editStarted()`,
 `valuePreviewed(value)`, `valueCommitted(value)`, and `editCanceled()`.
 `NumberField.previewWhileTyping` defaults to true. Set it to false to defer
 typed drafts until commit while retaining arrow-key, stepper, and scrub previews.
