@@ -14,6 +14,7 @@ import {
 } from "@nodetool-ai/runtime";
 
 import { asJson, printTable } from "@nodetool-ai/cli-common/commands/output";
+import { parseNumericOption } from "@nodetool-ai/cli-common/numeric-options";
 
 // ---------------------------------------------------------------------------
 // Category filters
@@ -106,14 +107,15 @@ function modelRow(m: ModelRowInput) {
 // Registration
 // ---------------------------------------------------------------------------
 
+/** parseInt read "5abc" as 5 and "1.5" as 1: a limit must be a whole number. */
 function parseLimit(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw === "") return undefined;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    console.error(`Invalid --limit value: ${raw}`);
+  if (raw === undefined) return undefined;
+  try {
+    return parseNumericOption(raw, "--limit", { integer: true, min: 1 });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
-  return parsed;
 }
 
 export function registerRecommendedCommand(models: Command): void {
