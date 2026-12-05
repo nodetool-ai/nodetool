@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -29,52 +30,80 @@
 namespace nt::server {
 namespace {
 
+// Thread-safe post onto the constructing UI thread via an owned QObject anchor.
+// Workers never touch QPointer or stack-allocated QEventLoop objects directly.
 class LoopReceiver final : public nodetool::Receiver {
 public:
-    explicit LoopReceiver(QEventLoop* loop) : m_loop(loop) {}
+    LoopReceiver() : m_anchor(std::make_unique<QObject>().release()) {}  // released into m_anchor, freed by deleteLater
+    ~LoopReceiver() override {
+        if (m_anchor) {
+            m_anchor->deleteLater();
+        }
+    }
+    LoopReceiver(const LoopReceiver&) = delete;
+    LoopReceiver& operator=(const LoopReceiver&) = delete;
+
+    void close() {
+        std::lock_guard lock(m_mutex);
+        m_closed = true;
+    }
+
     void post(std::function<void()> fn) override {
-        QPointer<QEventLoop> loop = m_loop;
-        if (!loop) { return; }
-        QMetaObject::invokeMethod(
-            loop,
-            [loop, fn = std::move(fn)]() mutable {
-                if (loop) { fn(); }
-            },
-            Qt::QueuedConnection);
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_closed) { return; }
+        }
+        QMetaObject::invokeMethod(m_anchor, std::move(fn), Qt::QueuedConnection);
     }
 
 private:
-    QPointer<QEventLoop> m_loop;
+    QObject* m_anchor;  // owned: deleted through deleteLater on the UI thread in ~LoopReceiver()
+    std::mutex m_mutex;
+    bool m_closed = false;  // guarded by m_mutex
 };
 
 template <class T>
 nodetool::Result<T> awaitOnUi(nodetool::Op<T> op, int timeoutMs = 30000) {
+    struct AwaitState {
+        QPointer<QEventLoop> loop;
+        std::optional<nodetool::Result<T>> outcome;
+    };
     QEventLoop loop;
-    auto receiver = std::make_shared<LoopReceiver>(&loop);
-    std::optional<nodetool::Result<T>> outcome;
+    // Shared between the UI event loop and queued completion callbacks so late
+    // deliveries after timeout/return never touch destroyed stack frames.
+    auto state = std::make_shared<AwaitState>();
+    state->loop = &loop;
+    auto receiver = std::make_shared<LoopReceiver>();
     QTimer timer;
     timer.setSingleShot(true);
-    QObject::connect(&timer, &QTimer::timeout, &loop, [&loop, &outcome] {
-        if (!outcome) {
-            outcome.emplace(nodetool::Error{nodetool::Errc::Timeout, "request timed out", {}, true});
+    QObject::connect(&timer, &QTimer::timeout, &loop, [state] {
+        if (!state->outcome) {
+            state->outcome.emplace(nodetool::Error{nodetool::Errc::Timeout, "request timed out", {}, true});
         }
-        loop.quit();
-    });
-    auto task = std::move(op).then(receiver, [&loop, &outcome](nodetool::Result<T> res) mutable {
-        if (!outcome) {
-            outcome.emplace(std::move(res));
+        if (state->loop) {
+            state->loop->quit();
         }
-        loop.quit();
     });
-    if (!outcome) {
+    auto task = std::move(op).then(receiver, [state](nodetool::Result<T> res) mutable {
+        if (!state->loop) { return; }
+        if (!state->outcome) {
+            state->outcome.emplace(std::move(res));
+        }
+        state->loop->quit();
+    });
+    if (!state->outcome) {
         timer.start(timeoutMs);
         loop.exec();
     }
     timer.stop();
-    if (!outcome) {
+    // Cancel in-flight task and detach receiver before destroying stack QEventLoop.
+    task = {};
+    receiver->close();
+    state->loop.clear();
+    if (!state->outcome) {
         return nodetool::Error{nodetool::Errc::Cancelled, "request cancelled", {}};
     }
-    return std::move(*outcome);
+    return std::move(*state->outcome);
 }
 
 nodetool::Bytes bytesOfJson(const QJsonObject& obj) {
@@ -194,7 +223,7 @@ TimelineListController::TimelineListController(QUrl server, QString token, QStri
 
 TimelineListController::~TimelineListController() {
     if (m_host && m_ownsHostShutdown) {
-        (void)m_host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        retireTimelineHostAsync(std::move(m_host));
     }
     m_host.reset();
 }
@@ -202,12 +231,33 @@ TimelineListController::~TimelineListController() {
 void TimelineListController::setHost(std::shared_ptr<TimelineHost> host) {
     if (m_host == host) { return; }
     if (m_host && m_ownsHostShutdown) {
-        (void)m_host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        retireTimelineHostAsync(std::move(m_host));
     }
     m_host = std::move(host);
     m_ownsHostShutdown = false;
     m_server = (m_host && m_host->isRemote()) ? m_host->baseUrl() : QUrl{};
     emit changed();
+}
+
+bool TimelineListController::canCreateTimeline() const {
+    if (!m_host) { return false; }
+    if (m_host->isRemote()) { return true; }
+    const auto ds = m_host->datastore();
+    return ds != nullptr && ds->hasWriteProcedure("create");
+}
+
+bool TimelineListController::canDeleteTimeline() const {
+    if (!m_host) { return false; }
+    if (m_host->isRemote()) { return true; }
+    const auto ds = m_host->datastore();
+    return ds != nullptr && ds->hasWriteProcedure("remove");
+}
+
+bool TimelineListController::canCreateProject() const {
+    if (!m_host) { return false; }
+    if (m_host->isRemote()) { return true; }
+    const auto ds = m_host->datastore();
+    return ds != nullptr && ds->hasWriteProcedure("projects.create");
 }
 
 bool TimelineListController::begin() {
@@ -313,41 +363,50 @@ void TimelineListController::refresh() {
         finish(describeHostError(projectsRes.error()));
         return;
     }
-    m_projects = extractArray(parseBytes(projectsRes.value()), "projects").toVariantList();
+    m_projects.clear();
+    const auto rawProjects = extractArray(parseBytes(projectsRes.value()), "projects");
     const QString desired = !m_projectId.isEmpty() ? m_projectId : m_preferredProjectId;
     const bool wantPersonal = desired.isEmpty() || desired == u"default";
     bool selected = false;
     QString personal;
-    for (const auto& project : m_projects) {
-        const auto row = project.toMap();
+    for (const auto& projectVal : rawProjects) {
+        auto row = projectVal.toObject().toVariantMap();
         const auto id = row.value(QStringLiteral("id")).toString();
+        const bool isPersonal = row.value(QStringLiteral("isPersonal")).toBool() ||
+                                row.value(QStringLiteral("kind")).toString() == u"personal";
+        if (isPersonal) {
+            row.insert(QStringLiteral("isPersonal"), true);
+            personal = id;
+        }
         if (!wantPersonal && id == desired) {
             m_projectId = id;
             selected = true;
         }
-        if (row.value(QStringLiteral("isPersonal")).toBool()) {
-            personal = id;
-        }
+        m_projects.push_back(std::move(row));
     }
     if (!selected && !wantPersonal) {
         QJsonArray archivedRows;
-        if (m_host->session()) {
+        if (auto sess = m_host->session()) {
             const auto archived =
-                awaitOnUi(m_host->session()->callTrpc("projects.archived", "{}", false, nodetool::Priority::Interactive));
+                awaitOnUi(sess->callTrpc("projects.archived", "{}", false, nodetool::Priority::Interactive));
             if (archived) {
                 archivedRows = extractArray(parseStdString(archived.value()), "projects");
             }
-        } else if (m_host->datastore() && m_host->datastore()->hasReadProcedure("projects.archived")) {
+        } else if (auto rows = m_host->rows()) {
             const auto archived =
-                awaitOnUi(m_host->datastore()->callRead("projects.archived", "{}", nodetool::Priority::Interactive));
+                awaitOnUi(rows->list(nodetool::rows::Kind::Project, R"({"archived":true})",
+                                     nodetool::Priority::Interactive));
             if (archived) {
                 archivedRows = extractArray(parseBytes(archived.value()), "projects");
             }
         }
         for (const auto& value : archivedRows) {
-            const auto row = value.toObject().toVariantMap();
+            auto row = value.toObject().toVariantMap();
+            if (row.value(QStringLiteral("kind")).toString() == u"personal") {
+                row.insert(QStringLiteral("isPersonal"), true);
+            }
             if (row.value(QStringLiteral("id")).toString() == desired) {
-                m_projects.push_back(row);
+                m_projects.push_back(std::move(row));
                 m_projectId = desired;
                 selected = true;
                 break;
@@ -399,6 +458,10 @@ void TimelineListController::setProjectId(const QString& id) {
 }
 
 QVariantMap TimelineListController::createTimeline() {
+    if (!canCreateTimeline()) {
+        finish(QStringLiteral("Creating timelines is not supported in this local datastore."));
+        return {};
+    }
     if (m_projectId.isEmpty() || !begin()) {
         return {};
     }
@@ -431,6 +494,14 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
     // that project's folder.
     const auto newProjectName = values.value(QStringLiteral("newProjectName")).toString().trimmed();
     const auto newProjectLocation = values.value(QStringLiteral("newProjectLocation")).toString().trimmed();
+    if (!canCreateTimeline()) {
+        finish(QStringLiteral("Creating timelines is not supported in this local datastore."));
+        return {};
+    }
+    if (!newProjectName.isEmpty() && !canCreateProject()) {
+        finish(QStringLiteral("Creating projects is not supported in this local datastore."));
+        return {};
+    }
     QString target = values.value(QStringLiteral("projectId")).toString();
     if (newProjectName.isEmpty() && !target.isEmpty() &&
         std::none_of(m_projects.cbegin(), m_projects.cend(),
@@ -566,7 +637,7 @@ bool TimelineListController::renameTimeline(const QString& id, const QString& na
 }
 
 void TimelineListController::requestDelete(const QString& id) {
-    if (m_busy) {
+    if (m_busy || !canDeleteTimeline()) {
         return;
     }
     m_deleteTarget = find(id);
@@ -581,6 +652,11 @@ void TimelineListController::cancelDelete() {
 }
 
 bool TimelineListController::confirmDelete() {
+    if (!canDeleteTimeline()) {
+        m_deleteTarget.clear();
+        finish(QStringLiteral("Deleting timelines is not supported in this local datastore."));
+        return false;
+    }
     const auto id = m_deleteTarget.value(QStringLiteral("id")).toString();
     if (id.isEmpty() || !begin()) {
         return false;

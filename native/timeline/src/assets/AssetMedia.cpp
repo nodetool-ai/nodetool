@@ -1,20 +1,19 @@
 #include "assets/AssetMedia.h"
 
 #include "model/DocumentFields.h"
+#include "server/CacheRoot.h"
 #include "server/ServerTimelineMedia.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
+#include "server/WorkerStopBridge.h"
 
 #include <nodetool/media/remote.h>
 
 #include <QDir>
-#include <QPointer>
-#include <QThread>
 
 #include <array>
 #include <chrono>
-#include <condition_variable>
 #include <iterator>
-#include <mutex>
-#include <thread>
 #include <utility>
 
 namespace nt::assets {
@@ -73,47 +72,13 @@ AcquiredFile acquireComplete(nodetool::MediaStore& media, const nodetool::MediaR
     return {std::move(lease), compat.string(), {}};
 }
 
-// Bridges QThread::isInterruptionRequested() and optional SessionRpcClient cancellation
-// into a std::stop_source while running a MediaStore call on a worker thread.
-class WorkerStopBridge final {
-public:
-    WorkerStopBridge(std::stop_token external, std::function<bool()> cancelled = {})
-        : m_cancelled(std::move(cancelled)),
-          m_externalCallback(std::move(external), [this] { m_stop.request_stop(); }) {
-        const QPointer<QThread> caller(QThread::currentThread());
-        m_monitor = std::jthread([this, caller](std::stop_token monitorStop) {
-            std::mutex mutex;
-            std::condition_variable_any wake;
-            std::unique_lock lock(mutex);
-            while (!monitorStop.stop_requested() && !m_stop.stop_requested()) {
-                if ((caller && caller->isInterruptionRequested()) || (m_cancelled && m_cancelled())) {
-                    m_stop.request_stop();
-                    break;
-                }
-                (void)wake.wait_for(lock, monitorStop, std::chrono::milliseconds(10), [] { return false; });
-            }
-        });
-    }
-
-    ~WorkerStopBridge() { m_monitor.request_stop(); }
-    WorkerStopBridge(const WorkerStopBridge&) = delete;
-    WorkerStopBridge& operator=(const WorkerStopBridge&) = delete;
-
-    std::stop_token token() const noexcept { return m_stop.get_token(); }
-
-private:
-    std::stop_source m_stop;
-    std::function<bool()> m_cancelled;
-    std::stop_callback<std::function<void()>> m_externalCallback;
-    std::jthread m_monitor;
-};
-
-std::unique_ptr<nodetool::MediaStore> openRemoteStoreFor(const QUrl& base, const QString& token,
-                                                           const QString& accountKey, const QString& cacheDir) {
+std::shared_ptr<nodetool::MediaStore> openRemoteStoreFor(const QUrl& base, const QString& token,
+                                                         const QString& accountKey, const QString& cacheDir) {
     nodetool::media::remote::Options opts;
     opts.baseUrl = base.toEncoded().toStdString();
     opts.token = token.toStdString();
-    opts.accountKey = accountKey.toStdString();
+    opts.accountKey = !accountKey.isEmpty() ? accountKey.toStdString()
+                                            : nt::server::userKeyFor({}, token).toStdString();
     opts.cacheRoot = cacheDir.toStdString();
     opts.workThreads = 1;
     nodetool::MediaGrants grants;
@@ -122,10 +87,35 @@ std::unique_ptr<nodetool::MediaStore> openRemoteStoreFor(const QUrl& base, const
     grants.readPackageMedia = true;
     auto opened = nodetool::media::remote::open(std::move(opts), std::move(grants));
     if (!opened) { return nullptr; }
-    return std::move(opened).value();
+    return nt::server::shareMediaStore(std::move(opened).value());
 }
 
 }  // namespace
+
+std::shared_ptr<const nodetool::MediaLease> bindLeaseToStore(
+    std::shared_ptr<const nodetool::MediaLease> lease,
+    std::shared_ptr<nodetool::MediaStore> store) {
+    if (!lease || !store) {
+        return lease;
+    }
+    struct LeaseAndStore {
+        // Declared before `lease` so `lease` is destroyed first while `store` is still alive.
+        std::shared_ptr<nodetool::MediaStore> store;
+        std::shared_ptr<const nodetool::MediaLease> lease;
+    };
+    // Shared across clips, decoders, and MediaProtection pins so the MediaStore shuts down
+    // asynchronously only after every lease consumer has finished reading.
+    auto holder = std::make_shared<LeaseAndStore>(LeaseAndStore{std::move(store), std::move(lease)});
+    const nodetool::MediaLease* ptr = holder->lease.get();
+    return std::shared_ptr<const nodetool::MediaLease>(std::move(holder), ptr);
+}
+
+void bindClipLeasesToStore(nt::Clip& clip, const std::shared_ptr<nodetool::MediaStore>& store) {
+    if (!store) { return; }
+    clip.media.picture = bindLeaseToStore(std::move(clip.media.picture), store);
+    clip.media.audio = bindLeaseToStore(std::move(clip.media.audio), store);
+    clip.media.original = bindLeaseToStore(std::move(clip.media.original), store);
+}
 
 MediaProtection::MediaProtection(QString cachePath, LeaseFn leaseFn, EvictFn evictFn)
     : m_cachePath(std::move(cachePath)), m_leaseFn(std::move(leaseFn)), m_evictFn(std::move(evictFn)) {}
@@ -205,7 +195,7 @@ ResolvedMediaFile resolveOriginalMedia(nodetool::MediaStore& media, const QStrin
     if (assetId.isEmpty()) {
         return {{}, QStringLiteral("missing asset id"), false, {}};
     }
-    WorkerStopBridge bridge(stop);
+    nt::server::WorkerStopBridge bridge(stop);
     const auto ref = mediaRefFor(assetId);
     const std::array<nodetool::MediaRef, 1> refs{ref};
     auto resolved = media.resolve(refs, nodetool::Priority::Interactive).wait(bridge.token());
@@ -233,7 +223,7 @@ nt::Clip resolveDroppedMedia(nodetool::MediaStore& media, const QJsonObject& ass
     const bool audio = clip.mediaType == nt::MediaType::Video || clip.mediaType == nt::MediaType::Audio;
     const QString id = asset.value(u"id").toString();
 
-    WorkerStopBridge bridge(stop);
+    nt::server::WorkerStopBridge bridge(stop);
     bool failed = id.isEmpty();
     const auto ref = mediaRefFor(id);
 
@@ -306,14 +296,15 @@ ResolvedMediaFile resolveOriginalMediaFromRemote(const QUrl& base, const QString
     if (!store) {
         return {{}, QStringLiteral("could not open remote media store"), false, {}};
     }
-    WorkerStopBridge bridge({}, std::move(cancelled));
+    nt::server::WorkerStopBridge bridge({}, std::move(cancelled));
     auto result = resolveOriginalMedia(*store, assetId, bridge.token());
     if (result.ok()) {
+        // Keep the shareMediaStore-wrapped store alive until every lease consumer drops it.
+        result.lease = bindLeaseToStore(std::move(result.lease), store);
         protection.protect(result.path);
         protection.pinLease(result.lease);
         protection.evictIfConfigured(result.path);
     }
-    (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
     return result;
 }
 
@@ -326,8 +317,11 @@ nt::Clip resolveDroppedMediaFromRemote(const QUrl& base, const QString& token, c
         empty.node = nt::doc::clipNode(raw);
         return empty;
     }
-    WorkerStopBridge bridge({}, std::move(cancelled));
+    nt::server::WorkerStopBridge bridge({}, std::move(cancelled));
     auto clip = resolveDroppedMedia(*store, asset, raw, protection.cachePath(), bridge.token());
+    // Bind clip leases to `store` so playback reads succeed without cancelled-lease errors,
+    // and `store` shuts down asynchronously via shareMediaStore on last lease drop.
+    bindClipLeasesToStore(clip, store);
     if (!clip.mediaPath.empty()) { protection.protect(QString::fromStdString(clip.mediaPath), generation); }
     if (!clip.audioPath.empty()) { protection.protect(QString::fromStdString(clip.audioPath), generation); }
     if (!clip.originalMediaPath.empty()) {
@@ -341,7 +335,6 @@ nt::Clip resolveDroppedMediaFromRemote(const QUrl& base, const QString& token, c
     } else if (!clip.audioPath.empty()) {
         protection.evictIfConfigured(QString::fromStdString(clip.audioPath));
     }
-    (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
     return clip;
 }
 

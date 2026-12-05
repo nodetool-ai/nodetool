@@ -9,7 +9,9 @@
 #include "edit/targeting/TrackTargeting.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
+#include "server/CacheRoot.h"
 #include "server/ServerSource.h"
+#include "server/ServerTimelineMedia.h"
 #include "server/TimelineAssetCacheContext.h"
 #include "server/TimelineHost.h"
 #include "server/TimelineMediaHost.h"
@@ -47,15 +49,24 @@ nt::Clip resolveFromHost(const QJsonObject& rawClip, const QString& assetId, con
     const QJsonObject asset{{QStringLiteral("id"), assetId}};
     if (activeMedia) {
         auto clip = nt::assets::resolveDroppedMedia(*activeMedia, asset, rawClip, cacheDir);
+        nt::assets::bindClipLeasesToStore(clip, activeMedia);
         protection->pinLease(clip.media.picture);
         protection->pinLease(clip.media.audio);
         protection->pinLease(clip.media.original);
         return clip;
     }
     if (!source) { return {}; }
+    QString accountKey;
+    if (source->authorizer) {
+        accountKey = source->authorizer({}).accountKey;
+    }
+    if (accountKey.isEmpty()) {
+        accountKey = nt::server::userKeyFor({}, source->token);
+    }
     nodetool::media::remote::Options opts;
     opts.baseUrl = source->server.toEncoded().toStdString();
     opts.token = source->token.toStdString();
+    opts.accountKey = accountKey.toStdString();
     opts.cacheRoot = cacheDir.toStdString();
     opts.workThreads = 1;
     if (source->authorizer) {
@@ -67,16 +78,17 @@ nt::Clip resolveFromHost(const QJsonObject& rawClip, const QString& assetId, con
         };
     }
     nodetool::MediaGrants grants;
+    grants.ownerId = opts.accountKey;
     grants.readAssetMedia = true;
     grants.readPackageMedia = true;
     auto opened = nodetool::media::remote::open(std::move(opts), std::move(grants));
     if (!opened) { return {}; }
-    auto store = std::move(opened).value();
+    auto store = nt::server::shareMediaStore(std::move(opened).value());
     auto clip = nt::assets::resolveDroppedMedia(*store, asset, rawClip, cacheDir);
+    nt::assets::bindClipLeasesToStore(clip, store);
     protection->pinLease(clip.media.picture);
     protection->pinLease(clip.media.audio);
     protection->pinLease(clip.media.original);
-    (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
     return clip;
 }
 }
@@ -278,9 +290,15 @@ void TakeSwitcher::resolveNext() {
     auto resolver = m_resolver;
     if (!resolver) {
         const auto active = nt::server::activeTimelineHost();
-        const auto media = active ? active->media() : std::shared_ptr<nodetool::MediaStore>{};
         const auto source = nt::server::mediaSource();
-        resolver = [cacheDir = m_cacheDir, media, source, protection = m_protection](
+        std::shared_ptr<nodetool::MediaStore> media;
+        if (active) {
+            if (active->isLocal() || !source ||
+                nt::server::hostMatchesRemoteTarget(*active, source->server, source->token, source->expectedInstance)) {
+                media = active->media();
+            }
+        }
+        resolver = [cacheDir = m_cacheDir, media = std::move(media), source, protection = m_protection](
                        const QJsonObject& rawClip, const QString& assetId) {
             return resolveFromHost(rawClip, assetId, cacheDir, media, source, protection);
         };

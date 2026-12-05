@@ -1,5 +1,11 @@
 #include "ProviderSettings.h"
+#include "server/ServerSource.h"
+#include "server/TimelineAssetCacheContext.h"
+#include "server/TimelineHostContext.h"
+#include "server/TimelineMediaHost.h"
 #include <QtTest>
+#include <QQmlEngine>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include "../../tests/TestHttpServer.h"
 #include <QFile>
@@ -211,6 +217,195 @@ private slots:
         QTRY_VERIFY(!settings.busy());
         QTRY_VERIFY(!settings.fields().first().toMap().value("configured").toBool());
         QVERIFY(!settings.fields().first().toMap().value("removable").toBool());
+    }
+
+    void saveBreaksRunSecretsReferenceCycle() {
+        auto memSettings = nodetool::settings::memoryStore();
+        auto settingsFacade = std::shared_ptr<nodetool::Settings>(nodetool::settings::memory(memSettings));
+        auto memItems = nodetool::secrets::memoryItems();
+        auto secretsFacade = std::shared_ptr<nodetool::Secrets>(
+            nodetool::secrets::local(memItems, {"OPENAI_API_KEY"}));
+        const std::weak_ptr<nodetool::Secrets> weakSecrets = secretsFacade;
+
+        {
+            ProviderSettings ui;
+            ui.setBackendsForTest(settingsFacade, secretsFacade);
+            ui.reload();
+            QTRY_VERIFY(!ui.busy());
+            QTRY_COMPARE(ui.fields().size(), 1);
+            ui.draft("OPENAI_API_KEY", "sk-ephemeral-secret");
+            ui.save();
+            QTRY_VERIFY(!ui.busy());
+            QTRY_VERIFY(!ui.dirty());
+        }
+        settingsFacade.reset();
+        secretsFacade.reset();
+        QCoreApplication::processEvents();
+        // AT-4 / FT-3: No strong cycle in runSecrets retains the Secrets backend or plaintext keys.
+        QTRY_VERIFY_WITH_TIMEOUT(weakSecrets.expired(), 2000);
+    }
+
+    void remoteSwitchNotPinnedToStartupHost() {
+        QTemporaryDir cacheDir;
+        QVERIFY(cacheDir.isValid());
+        TestHttpServer serverA;
+        TestHttpServer serverB;
+        const auto envelope = [](const QJsonValue& data) {
+            return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", data}}}}).toJson(QJsonDocument::Compact);
+        };
+        const auto wireServer = [&envelope](TestHttpServer& srv, const QString& label) {
+            srv.setJson([label, &envelope](const QByteArray& path, const QUrl&) {
+                if (path == "/trpc/settings.list") {
+                    return envelope(QJsonObject{{"settings", QJsonArray{QJsonObject{
+                        {"env_var", label + "_KEY"}, {"group", label}, {"is_secret", true}, {"value", "****"}}}}});
+                }
+                if (path == "/trpc/settings.secrets.list") {
+                    return envelope(QJsonObject{{"secrets", QJsonArray{QJsonObject{
+                        {"id", "11111111111111111111111111111111"}, {"key", label + "_KEY"}, {"is_configured", true}}}}});
+                }
+                if (path == "/trpc/settings.providerCatalog") {
+                    return envelope(QJsonArray{QJsonObject{
+                        {"provider", label.toLower()}, {"name", label}, {"configured", true},
+                        {"keys", QJsonArray{label + "_KEY"}}}});
+                }
+                return envelope(QJsonObject{});
+            });
+        };
+        wireServer(serverA, QStringLiteral("Alpha"));
+        wireServer(serverB, QStringLiteral("Beta"));
+
+        nt::server::RemoteHostOptions optsA;
+        optsA.baseUrl = serverA.base();
+        optsA.token = QStringLiteral("tok-a");
+        optsA.cacheRoot = cacheDir.path();
+        auto openedA = nt::server::TimelineHost::openRemote(std::move(optsA));
+        QVERIFY2(openedA.has_value(), openedA ? "" : openedA.error().message.c_str());
+        auto hostA = std::move(openedA).value();
+
+        const auto cleanup = qScopeGuard([&] {
+            nt::server::clearActiveServerTarget();
+            nt::server::clearActiveTimelineHost();
+            (void)hostA->shutdown();
+        });
+
+        nt::server::setActiveTimelineHost(hostA);
+        nt::server::setActiveServerTarget(serverA.base(), QStringLiteral("tl-a"), QStringLiteral("tok-a"),
+                                          cacheDir.path());
+
+        QQmlEngine engine;
+        nt::server::TimelineAssetCacheContext::install(engine, nt::server::AssetCacheRoot(cacheDir.path()));
+        nt::server::installTimelineHost(engine, hostA);
+
+        // MediaHost in remote mode must NOT be pinned to hostA when target switches to serverB.
+        const auto mediaBefore = nt::server::mediaHost(&engine)();
+        QCOMPARE(mediaBefore, hostA->media());
+
+        ProviderSettings settings;
+        QQmlEngine::setContextForObject(&settings, engine.rootContext());
+        settings.reload();
+        QTRY_VERIFY(!settings.busy());
+        QTRY_COMPARE(settings.groups(), QStringList{"Alpha"});
+        settings.draft("Alpha_KEY", "unsaved-a");
+        QVERIFY(settings.dirty());
+
+        // Switch target in-place to Server B while startup hostA is still installed.
+        nt::server::setActiveServerTarget(serverB.base(), QStringLiteral("tl-b"), QStringLiteral("tok-b"),
+                                          cacheDir.path());
+        const auto mediaAfter = nt::server::mediaHost(&engine)();
+        QVERIFY(mediaAfter != nullptr);
+        QVERIFY(mediaAfter != hostA->media());
+
+        // ProviderSettings detects the target switch, invalidates cached drafts, and reloads from Server B.
+        settings.reload();
+        QTRY_VERIFY(!settings.busy());
+        QVERIFY(!settings.dirty());
+        QTRY_COMPARE(settings.groups(), QStringList{"Beta"});
+        QVERIFY(serverB.countRequests("GET", "/trpc/settings.list") >= 1);
+    }
+
+    void higgsfieldRequiresBothKeyIdAndKeySecret() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        {
+            QFile db(dir.filePath("nodetool.sqlite3"));
+            QVERIFY(db.open(QIODevice::WriteOnly));
+        }
+        nt::server::LocalHostOptions opts;
+        const QByteArray utf8 = dir.path().toUtf8();
+        opts.dataDir = std::filesystem::path(
+            std::u8string_view(reinterpret_cast<const char8_t*>(utf8.constData()), static_cast<std::size_t>(utf8.size())));
+        opts.memorySettings = nodetool::settings::memoryStore();
+        opts.secretItems = nodetool::secrets::memoryItems();
+        auto opened = nt::server::TimelineHost::openLocal(std::move(opts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        const auto cleanup = qScopeGuard([&] { (void)host->shutdown(); });
+
+        ProviderSettings settings;
+        settings.setHostForTest(host);
+        settings.reload();
+        QTRY_VERIFY(!settings.busy());
+        QVERIFY(settings.groups().contains(QStringLiteral("Higgsfield")));
+        settings.selectGroup(QStringLiteral("Higgsfield"));
+
+        QStringList fieldKeys;
+        for (const auto& f : settings.fields()) {
+            fieldKeys << f.toMap().value("key").toString();
+        }
+        QVERIFY(fieldKeys.contains(QStringLiteral("HIGGSFIELD_API_KEY_ID")));
+        QVERIFY(fieldKeys.contains(QStringLiteral("HIGGSFIELD_API_KEY_SECRET")));
+        QVERIFY(!fieldKeys.contains(QStringLiteral("HIGGSFIELD_API_KEY")));
+
+        const auto higgsfieldConfigured = [&]() {
+            for (const auto& p : settings.providers()) {
+                const auto map = p.toMap();
+                if (map.value("provider").toString() == u"higgsfield") {
+                    return map.value("configured").toBool();
+                }
+            }
+            return false;
+        };
+        QVERIFY(!higgsfieldConfigured());
+
+        // Setting ONLY HIGGSFIELD_API_KEY_ID must NOT mark Higgsfield configured.
+        settings.draft("HIGGSFIELD_API_KEY_ID", "hf-id-123");
+        settings.save();
+        QTRY_VERIFY(!settings.busy());
+        QTRY_VERIFY(!settings.dirty());
+        QVERIFY(!higgsfieldConfigured());
+
+        // Setting BOTH HIGGSFIELD_API_KEY_ID and HIGGSFIELD_API_KEY_SECRET marks Higgsfield configured.
+        settings.draft("HIGGSFIELD_API_KEY_SECRET", "hf-sec-456");
+        settings.save();
+        QTRY_VERIFY(!settings.busy());
+        QTRY_VERIFY(!settings.dirty());
+        QTRY_VERIFY(higgsfieldConfigured());
+    }
+
+    void localUnavailableKeychainSurfacesPersistenceError() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        {
+            QFile db(dir.filePath("nodetool.sqlite3"));
+            QVERIFY(db.open(QIODevice::WriteOnly));
+        }
+        nt::server::LocalHostOptions opts;
+        const QByteArray utf8 = dir.path().toUtf8();
+        opts.dataDir = std::filesystem::path(
+            std::u8string_view(reinterpret_cast<const char8_t*>(utf8.constData()), static_cast<std::size_t>(utf8.size())));
+        opts.memorySettings = nodetool::settings::memoryStore();
+        opts.keychainFactory = []() -> std::shared_ptr<nodetool::SecretItems> { return nullptr; };
+        auto opened = nt::server::TimelineHost::openLocal(std::move(opts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        const auto cleanup = qScopeGuard([&] { (void)host->shutdown(); });
+
+        ProviderSettings settings;
+        settings.setHostForTest(host);
+        settings.reload();
+        QTRY_VERIFY(!settings.busy());
+        QVERIFY2(settings.message().contains(QStringLiteral("keychain"), Qt::CaseInsensitive),
+                 qPrintable(settings.message()));
     }
 };
 QTEST_GUILESS_MAIN(ProviderSettingsTest)

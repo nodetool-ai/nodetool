@@ -1,6 +1,8 @@
 #include "motion/mattes/MatteResolver.h"
 #include "model/TimelineModel.h"
+#include "server/CacheRoot.h"
 #include "server/ServerTimeline.h"
+#include "server/ServerTimelineMedia.h"
 #include "server/TimelineHost.h"
 #include "server/TimelineMediaHost.h"
 #include <nodetool/media/remote.h>
@@ -77,22 +79,34 @@ void MatteResolver::next() {
     auto result = std::make_shared<nt::Clip>();
     const auto source = m_source;
     const auto activeHost = nt::server::activeTimelineHost();
-    auto* worker = QThread::create([source, activeHost, lookupId, protection = m_protection, protectionGeneration, result] {
+    std::shared_ptr<nodetool::MediaStore> activeMedia;
+    if (activeHost &&
+        (activeHost->isLocal() ||
+         nt::server::hostMatchesRemoteTarget(*activeHost, source.server, source.token, source.expectedInstance))) {
+        activeMedia = activeHost->media();
+    }
+    auto* worker = QThread::create([source, activeMedia = std::move(activeMedia), lookupId, protection = m_protection, protectionGeneration, result] {
         if (protection->generation() != protectionGeneration || QThread::currentThread()->isInterruptionRequested()) return;
         const QJsonObject asset{{QStringLiteral("id"), lookupId}};
         const QJsonObject rawClip{{QStringLiteral("mediaType"), QStringLiteral("image")}};
-        if (activeHost && activeHost->media() &&
-            (activeHost->isLocal() ||
-             (activeHost->baseUrl() == source.server && activeHost->token() == source.token &&
-              activeHost->expectedInstance() == source.expectedInstance))) {
-            *result = nt::assets::resolveDroppedMedia(*activeHost->media(), asset, rawClip, protection->cachePath());
+        if (activeMedia) {
+            *result = nt::assets::resolveDroppedMedia(*activeMedia, asset, rawClip, protection->cachePath());
+            nt::assets::bindClipLeasesToStore(*result, activeMedia);
             protection->pinLease(result->media.picture, protectionGeneration);
             protection->pinLease(result->media.original, protectionGeneration);
             return;
         }
+        QString accountKey;
+        if (source.authorizer) {
+            accountKey = source.authorizer({}).accountKey;
+        }
+        if (accountKey.isEmpty()) {
+            accountKey = nt::server::userKeyFor({}, source.token);
+        }
         nodetool::media::remote::Options opts;
         opts.baseUrl = source.server.toEncoded().toStdString();
         opts.token = source.token.toStdString();
+        opts.accountKey = accountKey.toStdString();
         opts.cacheRoot = protection->cachePath().toStdString();
         opts.workThreads = 1;
         if (source.authorizer) {
@@ -104,15 +118,16 @@ void MatteResolver::next() {
             };
         }
         nodetool::MediaGrants grants;
+        grants.ownerId = opts.accountKey;
         grants.readAssetMedia = true;
         grants.readPackageMedia = true;
         auto opened = nodetool::media::remote::open(std::move(opts), std::move(grants));
         if (!opened) return;
-        auto store = std::move(opened).value();
+        auto store = nt::server::shareMediaStore(std::move(opened).value());
         *result = nt::assets::resolveDroppedMedia(*store, asset, rawClip, protection->cachePath());
+        nt::assets::bindClipLeasesToStore(*result, store);
         protection->pinLease(result->media.picture, protectionGeneration);
         protection->pinLease(result->media.original, protectionGeneration);
-        (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
     });
     worker->setParent(this);
     m_worker = worker;

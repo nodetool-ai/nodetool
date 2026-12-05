@@ -1,14 +1,20 @@
 #include "app/startup/LocalDatastoreStartup.h"
+#include "assets/AssetMedia.h"
 #include "server/AutosaveController.h"
 #include "server/BundledServer.h"
+#include "server/ServerSource.h"
+#include "server/SessionRpc.h"
 #include "server/TimelineHost.h"
 #include "server/TimelineHostContext.h"
 #include "server/TimelineMediaHost.h"
 #include "server/sync/ResourceChangeClient.h"
 #include "TestHttpServer.h"
+#include "TrickleHttpServer.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
 #include <QJsonArray>
@@ -23,6 +29,8 @@
 #include <QWebSocket>
 #include <QWebSocketServer>
 
+#include <sqlite3.h>
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -31,6 +39,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -407,6 +416,450 @@ private slots:
         clearActiveTimelineHost();
 
         QCOMPARE(host->shutdown(), nodetool::ShutdownStatus::Complete);
+    }
+
+    void sessionRpcStreamingUploadDirectAndPinned() {
+        TestHttpServer http;
+        http.setFile("/ready", ServedFile("{}"));
+        http.setInstanceSecret("pinned-secret");
+        http.setPost([](const QByteArray&, const QByteArray&) {
+            return QByteArray(R"({"id":"uploaded-1","name":"big.bin"})");
+        });
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString filePath = dir.filePath(QStringLiteral("big.bin"));
+        // 192 KiB > 64 KiB upload chunk cap so BodyReader streams across multiple chunks.
+        QByteArray payload(qsizetype{192} * 1024, '\0');
+        for (qsizetype i = 0; i < payload.size(); ++i) {
+            payload[i] = static_cast<char>((static_cast<unsigned>(i) * 31U + 7U) & 0xffU);
+        }
+        {
+            QFile f(filePath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(payload), payload.size());
+        }
+
+        // Direct streaming upload.
+        const auto directRes = runOnTestWorker([&] {
+            SessionRpcClient client(http.base(), QStringLiteral("tok"));
+            return client.upload(QJsonObject{{QStringLiteral("name"), QStringLiteral("big.bin")}}, filePath,
+                                 QStringLiteral("application/octet-stream"));
+        });
+        QVERIFY2(directRes.ok(), qPrintable(directRes.describe()));
+        QCOMPARE(directRes.data.toObject().value(u"id").toString(), QStringLiteral("uploaded-1"));
+        QCOMPARE(http.countRequests("POST", "/api/assets"), 1);
+        const auto directReq = http.requests().back();
+        QCOMPARE(directReq.headers.value("authorization"), QByteArray("Bearer tok"));
+        QVERIFY(directReq.headers.value("content-type").startsWith("multipart/form-data; boundary="));
+        QVERIFY(directReq.body.contains(payload));
+        QVERIFY(directReq.body.contains(R"("name":"big.bin")"));
+
+        // Pinned-instance streaming upload.
+        http.clearRequests();
+        const auto pinnedRes = runOnTestWorker([&] {
+            SessionRpcClient client(http.base(), QStringLiteral("tok"));
+            client.setExpectedInstance(QStringLiteral("pinned-secret"));
+            return client.upload(QJsonObject{{QStringLiteral("name"), QStringLiteral("big.bin")}}, filePath,
+                                 QStringLiteral("application/octet-stream"));
+        });
+        QVERIFY2(pinnedRes.ok(), qPrintable(pinnedRes.describe()));
+        QCOMPARE(http.countRequests("GET", "/ready"), 1);
+        QCOMPARE(http.countRequests("POST", "/api/assets"), 1);
+        QVERIFY(http.requests().back().body.contains(payload));
+
+        // Wrong expectedInstance aborts on /ready before uploading any file bytes.
+        http.clearRequests();
+        const auto wrongRes = runOnTestWorker([&] {
+            SessionRpcClient client(http.base(), QStringLiteral("tok"));
+            client.setExpectedInstance(QStringLiteral("wrong-secret"));
+            return client.upload(QJsonObject{{QStringLiteral("name"), QStringLiteral("big.bin")}}, filePath,
+                                 QStringLiteral("application/octet-stream"));
+        });
+        QVERIFY(!wrongRes.ok());
+        QCOMPARE(wrongRes.error.code, QStringLiteral("WRONG_SERVER"));
+        QCOMPARE(http.countRequests("GET", "/ready"), 1);
+        QCOMPARE(http.countRequests("POST", "/api/assets"), 0);
+    }
+
+    void sessionRpcDownloadCapAndErrorTruncation() {
+        TestHttpServer http;
+        ServedFile errPage(QByteArray(qsizetype{128} * 1024, 'E'));
+        errPage.status = 500;
+        http.setFile("/big-error", errPage);
+        http.setFile("/ok-body", ServedFile(QByteArray(qsizetype{32} * 1024, 'K')));
+
+        // Default bulk download cap must exceed net::kDefaultMaxResponseBytes (512 MiB).
+        {
+            SessionRpcClient client(http.base());
+            QVERIFY(client.maxDownloadBytes() > nodetool::net::kDefaultMaxResponseBytes);
+        }
+
+        // Non-2xx error body is truncated to 64 KiB.
+        const auto errResp = runOnTestWorker([&] {
+            SessionRpcClient client(http.base());
+            QBuffer sink;
+            sink.open(QIODevice::WriteOnly);
+            return client.download(QStringLiteral("/big-error"), sink);
+        });
+        QCOMPARE(errResp.status, 500);
+        QVERIFY(errResp.networkError.isEmpty());
+        QCOMPARE(errResp.body.size(), qsizetype(65536));
+
+        // Explicit custom download cap rejects bodies larger than the cap.
+        const auto capResp = runOnTestWorker([&] {
+            SessionRpcClient client(http.base());
+            client.setMaxDownloadBytes(4096);
+            QBuffer sink;
+            sink.open(QIODevice::WriteOnly);
+            return client.download(QStringLiteral("/ok-body"), sink);
+        });
+        QVERIFY(!capResp.networkError.isEmpty());
+    }
+
+    void sessionRpcDeadlineAndStallTimeout() {
+        // 1. Positive deadlineMs terminates a trickling server with TIMEOUT even while bytes arrive.
+        {
+            TrickleHttpServer trickle(3000, {}, true, true);
+            QElapsedTimer elapsed;
+            elapsed.start();
+            const auto res = runOnTestWorker([&] {
+                SessionRpcClient client(trickle.base(), {}, 5000);
+                client.setDeadlineMs(150);
+                return client.query(QStringLiteral("assets.search"), {});
+            });
+            QVERIFY(!res.ok());
+            QCOMPARE(res.error.code, QStringLiteral("TIMEOUT"));
+            QVERIFY2(elapsed.elapsed() < 2000, qPrintable(QString::number(elapsed.elapsed())));
+        }
+
+        // 2. deadlineMs == 0 disables total elapsed cap while inactivity timeout (timeoutMs) still catches stalls.
+        {
+            TrickleHttpServer stalled(3000, {}, false, true);
+            const auto queryRes = runOnTestWorker([&] {
+                SessionRpcClient client(stalled.base(), {}, 80);
+                client.setDeadlineMs(0);
+                return client.query(QStringLiteral("assets.search"), {});
+            });
+            QVERIFY(!queryRes.ok());
+            QCOMPARE(queryRes.error.code, QStringLiteral("TIMEOUT"));
+
+            const auto dlRes = runOnTestWorker([&] {
+                SessionRpcClient client(stalled.base(), {}, 80);
+                client.setDeadlineMs(0);
+                QBuffer sink;
+                sink.open(QIODevice::WriteOnly);
+                return client.download(QStringLiteral("/stall"), sink);
+            });
+            QCOMPARE(dlRes.networkErrorCode, QStringLiteral("TIMEOUT"));
+        }
+
+        // 3. deadlineMs == 0 with active streaming transfer succeeds past a short span without premature cutoff.
+        {
+            TestHttpServer http;
+            ServedFile slow(QByteArray(qsizetype{32} * 1024, 'A'));
+            slow.chunkDelayMs = 20;
+            http.setFile("/slow-ok", slow);
+            QByteArray received;
+            const auto dlRes = runOnTestWorker([&] {
+                SessionRpcClient client(http.base(), {}, 5000);
+                client.setDeadlineMs(0);
+                QBuffer sink(&received);
+                sink.open(QIODevice::WriteOnly);
+                return client.download(QStringLiteral("/slow-ok"), sink);
+            });
+            QCOMPARE(dlRes.status, 200);
+            QVERIFY(dlRes.networkError.isEmpty());
+            QCOMPARE(received.size(), qsizetype(32 * 1024));
+        }
+    }
+
+    void concurrentAccessorsAndDeferredAsyncShutdown() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(createEmptyDatabaseFile(dir.filePath(QStringLiteral("nodetool.sqlite3"))));
+
+        LocalHostOptions opts;
+        opts.dataDir = toFsPath(dir.path());
+        auto opened = TimelineHost::openLocal(std::move(opts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+
+        std::atomic<bool> stopReaders{false};
+        std::vector<std::jthread> readers;
+        for (int i = 0; i < 4; ++i) {
+            readers.emplace_back([host, &stopReaders] {
+                while (!stopReaders.load(std::memory_order_acquire)) {
+                    auto r = host->rows();
+                    auto m = host->media();
+                    auto d = host->documents();
+                    auto ds = host->datastore();
+                    auto s = host->settings();
+                    auto k = host->secrets();
+                    Q_UNUSED(r);
+                    Q_UNUSED(m);
+                    Q_UNUSED(d);
+                    Q_UNUSED(ds);
+                    Q_UNUSED(s);
+                    Q_UNUSED(k);
+                }
+            });
+        }
+        QTest::qWait(25);
+        QCOMPARE(host->shutdown(), nodetool::ShutdownStatus::Complete);
+        stopReaders.store(true, std::memory_order_release);
+        readers.clear();
+        QVERIFY(host->rows() == nullptr);
+        QVERIFY(host->media() == nullptr);
+        QVERIFY(host->documents() == nullptr);
+
+        // Deferred async retirement returns promptly on UI thread and releases writer.lock asynchronously.
+        LocalHostOptions opts2;
+        opts2.dataDir = toFsPath(dir.path());
+        auto opened2 = TimelineHost::openLocal(std::move(opts2));
+        QVERIFY2(opened2.has_value(), opened2 ? "" : opened2.error().message.c_str());
+        auto host2 = std::move(opened2).value();
+        const std::weak_ptr<TimelineHost> weakHost = host2;
+        QVERIFY(host2->holdsWriterLock());
+        retireTimelineHostAsync(std::move(host2));
+        QTRY_VERIFY_WITH_TIMEOUT(weakHost.expired(), 5000);
+    }
+
+    void localResolveAssetPackageAndNonVolatileKeychain() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(createEmptyDatabaseFile(dir.filePath(QStringLiteral("nodetool.sqlite3"))));
+
+        // Populate local asset (original, proxy, thumb) and package files.
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("assets/user-a"))));
+        QVERIFY(QDir().mkpath(dir.filePath(QStringLiteral("packages/demo/audio"))));
+        const auto writeText = [](const QString& path, const QByteArray& content) {
+            QFile f(path);
+            if (!f.open(QIODevice::WriteOnly)) { return false; }
+            return f.write(content) == content.size();
+        };
+        QVERIFY(writeText(dir.filePath(QStringLiteral("assets/user-a/asset123.mp4")), "orig-video"));
+        QVERIFY(writeText(dir.filePath(QStringLiteral("assets/user-a/asset123_proxy.mp4")), "proxy-video"));
+        QVERIFY(writeText(dir.filePath(QStringLiteral("assets/user-a/asset123_thumb.jpg")), "thumb-jpg"));
+        QVERIFY(writeText(dir.filePath(QStringLiteral("packages/demo/audio/click.wav")), "pkg-wav"));
+
+        std::atomic<int> keychainProbes{0};
+        LocalHostOptions opts;
+        opts.dataDir = toFsPath(dir.path());
+        opts.userId = "user-a";
+        opts.keychainFactory = [&keychainProbes]() -> std::shared_ptr<nodetool::SecretItems> {
+            keychainProbes.fetch_add(1, std::memory_order_relaxed);
+            return nullptr;  // Simulate unavailable OS keychain.
+        };
+        auto opened = TimelineHost::openLocal(std::move(opts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+
+        // AT-14: openLocal() MUST NOT probe the OS keychain synchronously on the GUI thread.
+        QCOMPARE(keychainProbes.load(std::memory_order_relaxed), 0);
+
+        // AT-14: Unavailable OS keychain returns a clear persistence error (never silently falls back to MemoryItems).
+        const auto setRes = runOnTestWorker([&] {
+            return host->secrets()->set("OPENAI_API_KEY", "sk-test").wait();
+        });
+        QVERIFY(!setRes.has_value());
+        QCOMPARE(setRes.error().code, nodetool::Errc::Unsupported);
+        QCOMPARE(setRes.error().subject, std::string("keychain"));
+        QCOMPARE(keychainProbes.load(std::memory_order_relaxed), 1);
+
+        // AT-8: Default resolveAsset resolves proxy (Picture), original (Export), and thumbnail (Thumbnail).
+        const auto media = host->media();
+        QVERIFY(media != nullptr);
+        const auto picLease = runOnTestWorker([&] {
+            return media->acquire({nodetool::MediaRef::Kind::Asset, "asset123"},
+                                  {nodetool::MediaUse::Picture, nodetool::Priority::Interactive})
+                .wait();
+        });
+        QVERIFY2(picLease.has_value(), picLease ? "" : picLease.error().message.c_str());
+        QCOMPARE(picLease.value().variant(), nodetool::MediaVariant::Proxy);
+
+        const auto expLease = runOnTestWorker([&] {
+            return media->acquire({nodetool::MediaRef::Kind::Asset, "asset123"},
+                                  {nodetool::MediaUse::Export, nodetool::Priority::Interactive})
+                .wait();
+        });
+        QVERIFY2(expLease.has_value(), expLease ? "" : expLease.error().message.c_str());
+        QCOMPARE(expLease.value().variant(), nodetool::MediaVariant::Original);
+
+        const auto thumbLease = runOnTestWorker([&] {
+            return media->acquire({nodetool::MediaRef::Kind::Asset, "asset123"},
+                                  {nodetool::MediaUse::Thumbnail, nodetool::Priority::Interactive})
+                .wait();
+        });
+        QVERIFY2(thumbLease.has_value(), thumbLease ? "" : thumbLease.error().message.c_str());
+        QCOMPARE(thumbLease.value().variant(), nodetool::MediaVariant::Thumbnail);
+
+        // AT-8: Default resolvePackage resolves package://<pkg>/<path> and rejects traversal.
+        const auto pkgLease = runOnTestWorker([&] {
+            return media->acquire({nodetool::MediaRef::Kind::Package, "package://demo/audio/click.wav"},
+                                  {nodetool::MediaUse::Audio, nodetool::Priority::Interactive})
+                .wait();
+        });
+        QVERIFY2(pkgLease.has_value(), pkgLease ? "" : pkgLease.error().message.c_str());
+        QCOMPARE(pkgLease.value().variant(), nodetool::MediaVariant::Package);
+
+        const auto badPkg = runOnTestWorker([&] {
+            return media->acquire({nodetool::MediaRef::Kind::Package, "package://demo/../nodetool.sqlite3"},
+                                  {nodetool::MediaUse::Audio, nodetool::Priority::Interactive})
+                .wait();
+        });
+        QVERIFY(!badPkg.has_value());
+
+        QCOMPARE(host->shutdown(), nodetool::ShutdownStatus::Complete);
+    }
+
+    void localTimelineUriAndPerDatastoreAutosaveScoping() {
+        QTemporaryDir dirA;
+        QTemporaryDir dirB;
+        QTemporaryDir cacheDir;
+        QVERIFY(dirA.isValid() && dirB.isValid() && cacheDir.isValid());
+
+        const auto migrateAndSeed = [](const QString& folder, const QString& timelineId) -> bool {
+            nodetool::datastore::DatastoreOptions dsOpts;
+            dsOpts.dataDir = toFsPath(folder);
+            // Discover shipped documents.bin from repo build output.
+            std::filesystem::path probe = toFsPath(QCoreApplication::applicationDirPath());
+            for (int depth = 0; depth < 6 && !probe.empty(); ++depth) {
+                const auto candidate = probe / "native" / "datastore" / "build" / "modules";
+                if (std::filesystem::is_regular_file(candidate / "documents.bin")) {
+                    dsOpts.writeModuleDir = candidate;
+                    break;
+                }
+                const auto candidate2 = probe / "datastore" / "build" / "modules";
+                if (std::filesystem::is_regular_file(candidate2 / "documents.bin")) {
+                    dsOpts.writeModuleDir = candidate2;
+                    break;
+                }
+                probe = probe.parent_path();
+            }
+            if (dsOpts.writeModuleDir.empty()) { return false; }
+            dsOpts.projectFolders = {dsOpts.dataDir};
+            if (!nodetool::datastore::Datastore::migrateDatabase(dsOpts)) { return false; }
+
+            sqlite3* db = nullptr;
+            const QString dbPath = QDir(folder).filePath(QStringLiteral("nodetool.sqlite3"));
+            if (sqlite3_open(dbPath.toUtf8().constData(), &db) != SQLITE_OK) { return false; }
+            const auto closeDb = qScopeGuard([db] { sqlite3_close(db); });
+            const QByteArray docJson =
+                QJsonDocument(QJsonObject{{QStringLiteral("id"), timelineId},
+                                          {QStringLiteral("projectId"), QStringLiteral("personal:user-a")},
+                                          {QStringLiteral("name"), QStringLiteral("Local Cut")},
+                                          {QStringLiteral("fps"), 30},
+                                          {QStringLiteral("width"), 1920},
+                                          {QStringLiteral("height"), 1080},
+                                          {QStringLiteral("tracks"), QJsonArray{}},
+                                          {QStringLiteral("clips"), QJsonArray{}},
+                                          {QStringLiteral("markers"), QJsonArray{}}})
+                    .toJson(QJsonDocument::Compact);
+            const QString sql = QStringLiteral(
+                "INSERT INTO timeline_sequences "
+                "(id, user_id, project_id, name, fps, width, height, duration_ms, document, created_at, updated_at) "
+                "VALUES (?1, 'user-a', 'personal:user-a', 'Local Cut', 30, 1920, 1080, 0, ?2, "
+                "'2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z')");
+            sqlite3_stmt* stmt = nullptr;
+            if (sqlite3_prepare_v2(db, sql.toUtf8().constData(), -1, &stmt, nullptr) != SQLITE_OK) { return false; }
+            sqlite3_bind_text(stmt, 1, timelineId.toUtf8().constData(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(stmt, 2, docJson.constData(), -1, SQLITE_TRANSIENT);
+            const bool ok = (sqlite3_step(stmt) == SQLITE_DONE);
+            sqlite3_finalize(stmt);
+            return ok;
+        };
+
+        const QString timelineId = QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        QVERIFY(migrateAndSeed(dirA.path(), timelineId));
+        QVERIFY(migrateAndSeed(dirB.path(), timelineId));
+
+        LocalHostOptions optsA;
+        optsA.dataDir = toFsPath(dirA.path());
+        optsA.userId = "user-a";
+        auto openedA = TimelineHost::openLocal(std::move(optsA));
+        QVERIFY2(openedA.has_value(), openedA ? "" : openedA.error().message.c_str());
+        auto hostA = std::move(openedA).value();
+
+        LocalHostOptions optsB;
+        optsB.dataDir = toFsPath(dirB.path());
+        optsB.userId = "user-a";
+        auto openedB = TimelineHost::openLocal(std::move(optsB));
+        QVERIFY2(openedB.has_value(), openedB ? "" : openedB.error().message.c_str());
+        auto hostB = std::move(openedB).value();
+
+        // AT-10: Two distinct datastores produce distinct canonical datastore keys and autosave subdirs.
+        QVERIFY(localDatastoreKey(*hostA) != localDatastoreKey(*hostB));
+        QVERIFY(localAutosaveSubdir(*hostA) != localAutosaveSubdir(*hostB));
+        QVERIFY(localAutosaveSubdir(*hostA).startsWith(QStringLiteral("local/")));
+        QVERIFY(localAutosaveSubdir(*hostA).endsWith(QStringLiteral("/user-a")));
+
+        // AT-6: loadTimelineSource resolves local://timeline/<id> through active local host and scopes raw backup.
+        setActiveTimelineHost(hostA);
+        const auto parsed = loadTimelineSource(QStringLiteral("local://timeline/") + timelineId,
+                                               AssetCacheRoot(cacheDir.path()));
+        clearActiveTimelineHost();
+        QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
+        if (!parsed.timeline) {
+            return;
+        }
+        QCOMPARE(parsed.timeline->document().idOr(), timelineId);
+        QCOMPARE(parsed.timeline->document().nameOr(), QStringLiteral("Local Cut"));
+        const QString expectedRaw = QDir(cacheDir.path())
+                                        .filePath(localAutosaveSubdir(*hostA) + QStringLiteral("/timelines/") +
+                                                  timelineId + QStringLiteral(".json"));
+        QVERIFY2(QFileInfo::exists(expectedRaw), qPrintable(expectedRaw));
+
+        QCOMPARE(hostA->shutdown(), nodetool::ShutdownStatus::Complete);
+        QCOMPARE(hostB->shutdown(), nodetool::ShutdownStatus::Complete);
+    }
+
+    void remoteDroppedMediaLeaseSurvivesAfterReturn() {
+        TestHttpServer http;
+        const QByteArray payload("fake-image-payload-bytes");
+        http.setFile("/media/img.png", ServedFile(payload));
+        http.setJson([&](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(
+                           QJsonObject{
+                               {QStringLiteral("result"),
+                                QJsonObject{{QStringLiteral("data"),
+                                             QJsonObject{{QStringLiteral("id"), QStringLiteral("img1")},
+                                                         {QStringLiteral("user_id"), QStringLiteral("1")},
+                                                         {QStringLiteral("content_type"), QStringLiteral("image/png")},
+                                                         {QStringLiteral("size"), payload.size()},
+                                                         {QStringLiteral("updated_at"),
+                                                          QStringLiteral("2026-10-01T00:00:00.000Z")},
+                                                         {QStringLiteral("get_url"), QStringLiteral("/media/img.png")}}}}}})
+                    .toJson(QJsonDocument::Compact);
+            }
+            return QByteArray("{}");
+        });
+
+        QTemporaryDir cacheDir;
+        QVERIFY(cacheDir.isValid());
+        nt::assets::MediaProtection protection(cacheDir.path());
+        const QJsonObject asset{{QStringLiteral("id"), QStringLiteral("img1")},
+                                {QStringLiteral("content_type"), QStringLiteral("image/png")}};
+        const QJsonObject rawClip{{QStringLiteral("id"), QStringLiteral("c1")},
+                                  {QStringLiteral("mediaType"), QStringLiteral("image")},
+                                  {QStringLiteral("currentAssetId"), QStringLiteral("img1")}};
+
+        const auto clip = runOnTestWorker([&] {
+            return nt::assets::resolveDroppedMediaFromRemote(
+                http.base(), {}, QStringLiteral("1"), [] { return false; }, asset, rawClip, protection, 0);
+        });
+        QVERIFY(!clip.mediaPath.empty());
+        QVERIFY(clip.media.picture != nullptr);
+
+        // AT-5: Lease must remain readable AFTER resolveDroppedMediaFromRemote() returns.
+        auto reader = clip.media.picture->openReader();
+        QVERIFY(reader != nullptr);
+        std::vector<std::byte> buf(static_cast<std::size_t>(payload.size()));
+        const auto readRes = reader->read(0, buf);
+        QVERIFY2(readRes.has_value(), readRes ? "" : readRes.error().message.c_str());
+        QCOMPARE(readRes.value(), static_cast<std::size_t>(payload.size()));
+        QCOMPARE(QByteArray(reinterpret_cast<const char*>(buf.data()), static_cast<qsizetype>(buf.size())), payload);
     }
 };
 

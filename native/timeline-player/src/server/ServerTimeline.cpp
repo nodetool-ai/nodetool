@@ -294,8 +294,10 @@ static ServerOpenResult openServerTimelineImpl(const ServerOpenOptions& options,
 
     // D4: the raw document of the last load stays on disk next to the cache.
     if (!sourceDocument && !options.cacheRoot.path().isEmpty()) {
-        const QString userDir = QDir(options.cacheRoot.path())
-                                    .filePath(safePathPart(sKey) + u'/' + safePathPart(uKey));
+        const QString subdir = !options.rawBackupSubdir.isEmpty()
+                                   ? options.rawBackupSubdir
+                                   : (safePathPart(sKey) + u'/' + safePathPart(uKey));
+        const QString userDir = QDir(options.cacheRoot.path()).filePath(subdir);
         const QString rawPath = QDir(userDir).filePath(QStringLiteral("timelines/%1.json").arg(safePathPart(options.timelineId)));
         // Written to a temporary file and renamed into place, so a failure keeps
         // the previous backup whole. A failure is reported, not a load error.

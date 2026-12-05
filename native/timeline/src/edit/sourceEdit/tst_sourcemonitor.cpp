@@ -1,8 +1,13 @@
 #include "../../../tests/TestAssetCacheRoot.h"
+#include "../../../tests/TrickleHttpServer.h"
 #include "SourceMonitor.h"
 #include "model/TimelineModel.h"
 #include "preview/layers/TestStill.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 #include <QtTest>
+#include <QElapsedTimer>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QFile>
 #include <QDataStream>
@@ -157,6 +162,44 @@ private slots:
         monitor.openLocal(video, numbered, {}); QVERIFY(!monitor.clock()->playing()); monitor.close(); QTest::qWait(100); QVERIFY(!monitor.ready());
         { SourceMonitor destroyed(m_testCache.root()); destroyed.openLocal(video, numbered, {}); }
         monitor.open(video); QVERIFY(!monitor.ready()); QCOMPARE(monitor.error(), QString("Connect to a server to preview this asset."));
+    }
+
+    void closeAndDestroyCancelBlockedMetadataLookup() {
+        TrickleHttpServer stalled(5000, {}, false, true);
+        nt::server::RemoteHostOptions opts;
+        opts.baseUrl = stalled.base();
+        opts.cacheRoot = m_testCache.root().path();
+        auto opened = nt::server::TimelineHost::openRemote(std::move(opts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        nt::server::setActiveTimelineHost(host);
+        const auto cleanup = qScopeGuard([&] {
+            nt::server::clearActiveTimelineHost();
+            (void)host->shutdown();
+        });
+
+        // 1. close() cancels the blocked rows->get() wait promptly.
+        {
+            SourceMonitor monitor(m_testCache.root());
+            monitor.open(video);
+            QTRY_VERIFY_WITH_TIMEOUT(stalled.requests() >= 1, 3000);
+            QElapsedTimer elapsed;
+            elapsed.start();
+            monitor.close();
+            QTRY_VERIFY_WITH_TIMEOUT(!monitor.busy(), 2000);
+            QVERIFY2(elapsed.elapsed() < 2000, qPrintable(QString::number(elapsed.elapsed())));
+        }
+
+        // 2. Destroying SourceMonitor while blocked cancels promptly without hanging the GUI thread.
+        const int beforeReqs = stalled.requests();
+        QElapsedTimer destroyElapsed;
+        {
+            SourceMonitor monitor(m_testCache.root());
+            monitor.open(video);
+            QTRY_VERIFY_WITH_TIMEOUT(stalled.requests() > beforeReqs, 3000);
+            destroyElapsed.start();
+        }
+        QVERIFY2(destroyElapsed.elapsed() < 2000, qPrintable(QString::number(destroyElapsed.elapsed())));
     }
 };
 QTEST_MAIN(TestSourceMonitor)

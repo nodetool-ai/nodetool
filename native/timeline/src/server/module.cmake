@@ -18,6 +18,7 @@ nt_sources(server
     src/server/TimelineHostContext.h
     src/server/TimelineMediaHost.h
     src/server/TimelineMediaHost.cpp
+    src/server/WorkerStopBridge.h
 )
 
 function(nt_server_tests)

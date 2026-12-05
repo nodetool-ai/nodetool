@@ -772,6 +772,8 @@ int main(int argc, char** argv) {
     nt::app::limitQmlGcStep();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
+    app.setApplicationName(QStringLiteral("nodetool-timeline"));
+    app.setApplicationVersion(QStringLiteral(NT_APP_VERSION));
     nt::StillImageSource::prepareImagePlugins();
     // Shared with QML context, AutosaveController, and MediaHost for the window's lifetime.
     std::shared_ptr<nt::server::TimelineHost> activeHost;
@@ -801,8 +803,6 @@ int main(int argc, char** argv) {
         QQmlDebuggingEnabler::startTcpDebugServer(port, QQmlDebuggingEnabler::DoNotWaitForClient);
     }
     nt::render2d::loadTimelineFonts();
-    app.setApplicationName(QStringLiteral("nodetool-timeline"));
-    app.setApplicationVersion(QStringLiteral(NT_APP_VERSION));
     // The user step pattern library (SQ44): saved patterns and templates as JSON files.
     nt::midi::setUserStepPatternLibraryRoot(
         nt::midi::stepPatternLibraryRootForAppData(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
@@ -1244,7 +1244,12 @@ int main(int argc, char** argv) {
             }
         }
     }
-    session.attachInitialServer(loaded.timeline->document().updatedAtOr());
+    if (source.startsWith(QStringLiteral("local://timeline/")) && activeHost && activeHost->isLocal()) {
+        session.attachInitialHost(activeHost, source.sliced(QStringLiteral("local://timeline/").size()),
+                                  loaded.timeline->document().updatedAtOr());
+    } else {
+        session.attachInitialServer(loaded.timeline->document().updatedAtOr());
+    }
     if (!session.autosaveController() && allowLocalSave && QFileInfo(source).isFile()) {
         attachLocal(source);
     }

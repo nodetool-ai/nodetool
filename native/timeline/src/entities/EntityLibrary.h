@@ -9,6 +9,7 @@
 #include <QSet>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <memory>
+#include <stop_token>
 
 // UI thread only. Worker threads run Row/MediaStore queries and post results back via queued calls.
 class EntityLibrary : public QObject {
@@ -74,6 +75,7 @@ signals:
     void removed(const QString& id);
 private:
     std::shared_ptr<nt::server::TimelineHost> resolveHost();
+    void cancelWork();
     void reset();
     void load(bool images);
     void finishUpload();
@@ -87,6 +89,8 @@ private:
     std::shared_ptr<nt::server::TimelineHost> m_testHost;
     std::shared_ptr<nt::server::TimelineHost> m_cachedHost;
     QString m_cachedHostKey;
+    // Shared with worker threads so reset/reconfigure/destructor cancels in-flight row/session calls.
+    std::shared_ptr<std::stop_source> m_workStop;
     QVariantList m_entities, m_images;
     QVariantMap m_imageUrls;
     struct Removed { QString id; QJsonObject marker; };

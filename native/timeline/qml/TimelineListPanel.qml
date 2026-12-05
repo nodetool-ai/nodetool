@@ -221,7 +221,11 @@ Rectangle {
         Ui.ContextMenu {
             id: contextMenu
             Ui.MenuItem { text: "Rename"; onTriggered: panel.editingId = panel.menuId }
-            Ui.MenuItem { text: "Delete"; onTriggered: { if (panel.listController) panel.listController.requestDelete(panel.menuId) } }
+            Ui.MenuItem {
+                text: "Delete"
+                enabled: !panel.listController || panel.listController.canDeleteTimeline
+                onTriggered: { if (panel.listController) panel.listController.requestDelete(panel.menuId) }
+            }
         }
     }
     Item {
@@ -257,14 +261,14 @@ Rectangle {
                 iconName: "piano"
                 accessibleLabel: "New music project"
                 description: "A timeline with a bar ruler, four role tracks and the music panel"
-                enabled: root.controller && !root.controller.busy && !!root.controller.projectId
+                enabled: root.controller && !root.controller.busy && !!root.controller.projectId && root.controller.canCreateTimeline
                 onClicked: { musicDialog.returnFocusTo = createMusic; musicDialog.open() }
             }
             ProjectSettingsDialog.TimelineListButton {
                 objectName: "createTimeline"
                 iconName: "add"
                 accessibleLabel: "New timeline"
-                enabled: root.controller && !root.controller.busy && !!root.controller.projectId
+                enabled: root.controller && !root.controller.busy && !!root.controller.projectId && root.controller.canCreateTimeline
                 onClicked: {
                     const created = root.controller.createTimeline()
                     if (created.id) root.controller.openTimeline(created.id)

@@ -12,6 +12,10 @@
 namespace nt::server {
 
 class TimelineHost;
+struct SaveTarget;
+
+// Returns true iff `host` is local OR is a remote host matching `target`'s (server, token, expectedInstance).
+bool matchesTarget(const TimelineHost& host, const SaveTarget& target);
 
 // UI thread only. Returns the MediaStore for the active host (Local Datastore
 // or Remote ServerSession), or null when no host is connected.

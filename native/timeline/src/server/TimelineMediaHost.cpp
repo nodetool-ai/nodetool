@@ -37,14 +37,19 @@ struct ServerMediaState {
     QString key;
     // Shared with consumers that outlive this cached handle.
     std::shared_ptr<TimelineHost> host;
+
+    ~ServerMediaState() {
+        if (host) {
+            retireTimelineHostAsync(std::move(host));
+        }
+    }
 };
 
-bool matchesSaveTarget(const TimelineHost& host, const SaveTarget& target) {
-    return host.isRemote() && host.baseUrl() == target.server && host.token() == target.token &&
-           host.expectedInstance() == target.expectedInstance;
-}
-
 }  // namespace
+
+bool matchesTarget(const TimelineHost& host, const SaveTarget& target) {
+    return host.isLocal() || hostMatchesRemoteTarget(host, target.server, target.token, target.expectedInstance);
+}
 
 void setActiveTimelineHost(std::shared_ptr<TimelineHost> host) {
     auto* app = QCoreApplication::instance();
@@ -86,10 +91,7 @@ MediaHostSource serverMediaHost(QString cacheRoot) {
         Q_ASSERT(QThread::isMainThread());
         const auto target = serverSaveTarget();
         if (auto active = activeTimelineHost()) {
-            if (active->isLocal()) {
-                return active->media();
-            }
-            if (!target || matchesSaveTarget(*active, *target)) {
+            if (active->isLocal() || !target || matchesTarget(*active, *target)) {
                 return active->media();
             }
         }
@@ -104,6 +106,9 @@ MediaHostSource serverMediaHost(QString cacheRoot) {
         options.cacheRoot = state->cacheRoot;
         auto opened = TimelineHost::openRemote(std::move(options));
         if (!opened) { return {}; }
+        if (state->host) {
+            retireTimelineHostAsync(std::move(state->host));
+        }
         state->key = key;
         state->host = std::move(opened).value();
         return state->host->media();

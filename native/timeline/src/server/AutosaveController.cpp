@@ -870,8 +870,7 @@ void AutosaveController::debounceExpired() {
 
 QString AutosaveController::fallbackSubdir() const {
     if (m_host && m_host->isLocal()) {
-        const QString user = m_host->userId().isEmpty() ? QStringLiteral("1") : m_host->userId();
-        return QStringLiteral("local/") + safePathPart(user);
+        return localAutosaveSubdir(*m_host);
     }
     return safePathPart(serverKeyFor(m_target.server)) + u'/' + safePathPart(userKeyFor({}, m_target.token));
 }

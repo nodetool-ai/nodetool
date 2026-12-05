@@ -65,6 +65,9 @@ public:
 
     // Attaches the initial AutosaveController when serverSaveTarget() is set.
     void attachInitialServer(const QString& baseUpdatedAt);
+    // Attaches host-backed autosave when starting directly on a local://timeline/<id> URI.
+    void attachInitialHost(std::shared_ptr<TimelineHost> host, const QString& timelineId,
+                           const QString& baseUpdatedAt);
 
     Q_INVOKABLE nt::server::SaveDocumentResult saveDocument();
 

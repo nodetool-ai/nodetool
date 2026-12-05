@@ -8,6 +8,7 @@
 #include "server/ServerSource.h"
 #include "server/TimelineHost.h"
 #include "server/TimelineMediaHost.h"
+#include "server/WorkerStopBridge.h"
 #include <nodetool/rows/rows.h>
 #include <QCoreApplication>
 #include <QDir>
@@ -34,6 +35,7 @@ SourceMonitor::SourceMonitor(QString cacheDir, QObject* parent) : QObject(parent
     connect(m_clock, &PlaybackClock::rateChanged, this, &SourceMonitor::updateAudio);
 }
 SourceMonitor::~SourceMonitor() {
+    if (m_openStop) { m_openStop->request_stop(); }
     if (m_worker) { m_worker->requestInterruption(); m_worker->wait(); }
     m_clock->pause(); m_audio.reset();
 }
@@ -56,6 +58,7 @@ void SourceMonitor::setProgramClock(PlaybackClock* clock) {
 }
 void SourceMonitor::close() {
     ++m_serial; m_clock->pause(); m_audio.reset(); m_model->close();
+    if (m_openStop) { m_openStop->request_stop(); }
     if (m_worker) { m_worker->requestInterruption(); }
     m_pending.reset(); m_protection->reset({});
     m_ready = false; m_busy = false; m_error.clear(); m_mediaType.clear();
@@ -85,9 +88,17 @@ void SourceMonitor::startOpen(const Request& request) {
     const auto protection = m_protection;
     const auto generation = protection->generation();
     const auto type = m_mediaType;
+    // Shared between the UI thread (close/~SourceMonitor) and the worker's stop bridge.
+    auto openStop = std::make_shared<std::stop_source>();
+    m_openStop = openStop;
+    const std::stop_token openToken = openStop->get_token();
     const QPointer<SourceMonitor> self(this);
-    auto* worker = QThread::create([self, request, target, activeHost, serial, protection, generation, type] {
-        const auto interrupted = [] { return QThread::currentThread()->isInterruptionRequested(); };
+    auto* worker = QThread::create([self, request, target, activeHost, serial, protection, generation, type, openToken] {
+        nt::server::WorkerStopBridge stopBridge(openToken);
+        const auto stopToken = stopBridge.token();
+        const auto interrupted = [stopToken] {
+            return stopToken.stop_requested() || QThread::currentThread()->isInterruptionRequested();
+        };
         auto asset = QJsonObject::fromVariantMap(request.asset);
         QJsonObject clip{{"id", "sourceClip"}, {"trackId", "sourceTrack"}, {"name", asset.value("name").toString("Source")},
             {"mediaType", type}, {"sourceType", "imported"}, {"status", "generated"}, {"startMs", 0},
@@ -101,10 +112,9 @@ void SourceMonitor::startOpen(const Request& request) {
         } else if (!interrupted()) {
             std::shared_ptr<nt::server::TimelineHost> host = activeHost;
             bool ownsHost = false;
-            if ((!host || (!host->isLocal() && target &&
-                           (host->baseUrl() != target->server || host->token() != target->token ||
-                            host->expectedInstance() != target->expectedInstance || !host->media()))) &&
-                target) {
+            const bool activeMatches = host && (host->isLocal() || !target ||
+                                                (nt::server::matchesTarget(*host, *target) && host->media() != nullptr));
+            if (!activeMatches && target) {
                 nt::server::RemoteHostOptions opts;
                 opts.baseUrl = target->server;
                 opts.token = target->token;
@@ -115,23 +125,29 @@ void SourceMonitor::startOpen(const Request& request) {
                     ownsHost = true;
                 }
             }
-            if (host && host->rows() && host->media() && !interrupted()) {
+            const auto rows = host ? host->rows() : nullptr;
+            const auto mediaStore = host ? host->media() : nullptr;
+            if (rows && mediaStore && !interrupted()) {
                 const auto assetId = asset.value("id").toString();
                 const auto rowRes =
-                    host->rows()->get(nodetool::rows::Kind::Asset, assetId.toStdString(), nodetool::Priority::Interactive).wait();
+                    rows->get(nodetool::rows::Kind::Asset, assetId.toStdString(), nodetool::Priority::Interactive)
+                        .wait(stopToken);
                 if (rowRes && !interrupted()) {
                     const auto view = rowRes.value().view();
                     const auto fetched = QJsonDocument::fromJson(
                         QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size()))).object();
                     for (auto it = fetched.begin(); it != fetched.end(); ++it) { asset.insert(it.key(), it.value()); }
-                    media = nt::assets::resolveDroppedMedia(*host->media(), asset, clip, protection->cachePath());
+                    media = nt::assets::resolveDroppedMedia(*mediaStore, asset, clip, protection->cachePath(), stopToken);
+                    // Bind leases to `mediaStore` (wrapped via shareMediaStore) so retiring `host`
+                    // never cancels active SourceMonitor playback leases.
+                    nt::assets::bindClipLeasesToStore(media, mediaStore);
                     protection->pinLease(media.media.picture, generation);
                     protection->pinLease(media.media.audio, generation);
                     protection->pinLease(media.media.original, generation);
                 }
             }
             if (ownsHost && host) {
-                (void)host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+                nt::server::retireTimelineHostAsync(std::move(host));
             }
         }
         if (interrupted()) { return; }

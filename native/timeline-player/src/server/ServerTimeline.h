@@ -53,6 +53,9 @@ struct ServerOpenOptions {
     std::shared_ptr<nodetool::documents::Documents> documents = {};
     std::shared_ptr<nodetool::MediaStore> media = {};
     std::shared_ptr<nodetool::session::ServerSession> session = {};
+    // Optional relative backup namespace (e.g. "local/<dbHash>/<userId>") used for
+    // the last-load raw document backup instead of "<serverKey>/<userKey>".
+    QString rawBackupSubdir = {};
 };
 
 struct ServerOpenResult {

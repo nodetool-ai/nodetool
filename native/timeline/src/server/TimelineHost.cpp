@@ -1,5 +1,7 @@
 #include "server/TimelineHost.h"
 
+#include "server/CacheRoot.h"
+#include "server/ServerTimelineMedia.h"
 #include "server/sync/ResourceChangeClient.h"
 
 #include <nodetool/documents/local.h>
@@ -10,11 +12,25 @@
 #include <nodetool/rows/server.h>
 #include <nodetool/session/transport.h>
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QThread>
+#include <QUrl>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <mutex>
+#include <optional>
+#include <string_view>
 #include <utility>
 
 namespace nt::server {
 namespace {
+
+namespace fs = std::filesystem;
 
 nodetool::documents::DocumentGrants allDocumentGrants(const std::string& ownerId) {
     using nodetool::documents::DocumentKind;
@@ -82,10 +98,313 @@ std::vector<std::string> defaultKnownSecretNames() {
         "MISTRAL_API_KEY",
         "XAI_API_KEY",
         "KIE_API_KEY",
-        "HIGGSFIELD_API_KEY",
+        "HIGGSFIELD_API_KEY_ID",
+        "HIGGSFIELD_API_KEY_SECRET",
         "RUNPOD_API_KEY",
     };
 }
+
+fs::path toFsPath(const QString& path) {
+    if (path.isEmpty()) {
+        return {};
+    }
+    const QByteArray utf8 = path.toUtf8();
+    return fs::path(
+        std::u8string_view(reinterpret_cast<const char8_t*>(utf8.constData()), static_cast<std::size_t>(utf8.size())));
+}
+
+std::string toLowerAscii(std::string_view text) {
+    std::string out(text);
+    std::ranges::transform(out, out.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    return out;
+}
+
+bool isSafeSinglePathComponent(std::string_view name) noexcept {
+    if (name.empty() || name == "." || name == "..") {
+        return false;
+    }
+    for (const char ch : name) {
+        if (ch == '/' || ch == '\\' || ch == '\0') {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool hasPathWithinRoot(const fs::path& candidate, const fs::path& root) {
+    if (candidate.empty() || root.empty()) {
+        return false;
+    }
+    auto cIt = candidate.begin();
+    auto rIt = root.begin();
+    for (; rIt != root.end(); ++rIt, ++cIt) {
+        if (cIt == candidate.end() || *cIt != *rIt) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isWithinAuthorizedRoots(const fs::path& canonicalPath, const std::vector<fs::path>& canonicalRoots) {
+    for (const auto& root : canonicalRoots) {
+        if (hasPathWithinRoot(canonicalPath, root)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string inferContentTypeFromExtension(const fs::path& filePath) {
+    const std::string ext = toLowerAscii(filePath.extension().string());
+    if (ext == ".mp4" || ext == ".m4v") { return "video/mp4"; }
+    if (ext == ".webm") { return "video/webm"; }
+    if (ext == ".mov") { return "video/quicktime"; }
+    if (ext == ".avi") { return "video/x-msvideo"; }
+    if (ext == ".mkv") { return "video/x-matroska"; }
+    if (ext == ".wav") { return "audio/wav"; }
+    if (ext == ".mp3") { return "audio/mpeg"; }
+    if (ext == ".ogg") { return "audio/ogg"; }
+    if (ext == ".flac") { return "audio/flac"; }
+    if (ext == ".m4a") { return "audio/mp4"; }
+    if (ext == ".aac") { return "audio/aac"; }
+    if (ext == ".png") { return "image/png"; }
+    if (ext == ".jpg" || ext == ".jpeg") { return "image/jpeg"; }
+    if (ext == ".webp") { return "image/webp"; }
+    if (ext == ".gif") { return "image/gif"; }
+    if (ext == ".svg") { return "image/svg+xml"; }
+    if (ext == ".glb") { return "model/gltf-binary"; }
+    if (ext == ".gltf") { return "model/gltf+json"; }
+    return "application/octet-stream";
+}
+
+std::string extensionForContentType(std::string_view contentType) {
+    const std::string lower = toLowerAscii(contentType);
+    if (lower == "video/mp4") { return ".mp4"; }
+    if (lower == "video/webm") { return ".webm"; }
+    if (lower == "video/quicktime") { return ".mov"; }
+    if (lower == "audio/wav" || lower == "audio/x-wav") { return ".wav"; }
+    if (lower == "audio/mpeg" || lower == "audio/mp3") { return ".mp3"; }
+    if (lower == "audio/ogg") { return ".ogg"; }
+    if (lower == "audio/flac" || lower == "audio/x-flac") { return ".flac"; }
+    if (lower == "audio/aac") { return ".aac"; }
+    if (lower == "audio/mp4" || lower == "audio/x-m4a") { return ".m4a"; }
+    if (lower == "image/png") { return ".png"; }
+    if (lower == "image/jpeg" || lower == "image/jpg") { return ".jpg"; }
+    if (lower == "image/webp") { return ".webp"; }
+    if (lower == "image/gif") { return ".gif"; }
+    if (lower == "image/svg+xml") { return ".svg"; }
+    if (lower == "model/gltf-binary") { return ".glb"; }
+    if (lower == "model/gltf+json") { return ".gltf"; }
+    return {};
+}
+
+bool moduleDirHasFiles(const fs::path& dir, const char* binName, const char* manifestName) {
+    std::error_code ec;
+    return !dir.empty() && fs::is_regular_file(dir / binName, ec) && !ec &&
+           fs::is_regular_file(dir / manifestName, ec) && !ec;
+}
+
+fs::path discoverModuleDir(const char* binName, const char* manifestName) {
+    std::vector<fs::path> candidates;
+    if (QCoreApplication::instance()) {
+        const fs::path appDir = toFsPath(QCoreApplication::applicationDirPath());
+        if (!appDir.empty()) {
+            candidates.push_back(appDir);
+            candidates.push_back(appDir / "modules");
+            candidates.push_back(appDir / ".." / "Resources" / "modules");
+            fs::path probe = appDir;
+            for (int depth = 0; depth < 6 && !probe.empty(); ++depth) {
+                candidates.push_back(probe / "native" / "datastore" / "build" / "modules");
+                candidates.push_back(probe / "datastore" / "build" / "modules");
+                const fs::path parent = probe.parent_path();
+                if (parent == probe) {
+                    break;
+                }
+                probe = parent;
+            }
+        }
+    }
+    std::error_code ec;
+    const fs::path cwd = fs::current_path(ec);
+    if (!ec && !cwd.empty()) {
+        candidates.push_back(cwd / "native" / "datastore" / "build" / "modules");
+        candidates.push_back(cwd / "datastore" / "build" / "modules");
+    }
+    for (const auto& candidate : candidates) {
+        if (moduleDirHasFiles(candidate, binName, manifestName)) {
+            std::error_code canonEc;
+            const fs::path canon = fs::weakly_canonical(candidate, canonEc);
+            return canonEc ? candidate.lexically_normal() : canon;
+        }
+    }
+    return {};
+}
+
+std::optional<fs::path> resolveRegularFileInRoots(const fs::path& candidate,
+                                                  const std::vector<fs::path>& canonicalRoots) {
+    std::error_code ec;
+    if (candidate.empty() || !fs::is_regular_file(candidate, ec) || ec) {
+        return std::nullopt;
+    }
+    const fs::path canonical = fs::canonical(candidate, ec);
+    if (ec || !isWithinAuthorizedRoots(canonical, canonicalRoots)) {
+        return std::nullopt;
+    }
+    return canonical;
+}
+
+std::optional<fs::path> findAssetFileByStemInDir(const fs::path& dir, std::string_view assetId,
+                                                 const std::vector<fs::path>& canonicalRoots) {
+    std::error_code ec;
+    if (!fs::is_directory(dir, ec) || ec) {
+        return std::nullopt;
+    }
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        if (ec) {
+            break;
+        }
+        if (!entry.is_regular_file(ec) || ec) {
+            continue;
+        }
+        const std::string fileName = entry.path().filename().string();
+        if (fileName == assetId ||
+            (fileName.size() > assetId.size() + 1 && fileName.starts_with(assetId) &&
+             fileName[assetId.size()] == '.')) {
+            if (auto resolved = resolveRegularFileInRoots(entry.path(), canonicalRoots)) {
+                return resolved;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+// Thread-safe lazy Secrets backend that never probes the OS keychain on the GUI thread
+// and never falls back to volatile MemoryItems when the durable keychain is unavailable.
+class LazyKeychainSecrets final : public nodetool::Secrets {
+public:
+    LazyKeychainSecrets(std::vector<std::string> names, nodetool::SecretChecker checker,
+                        std::function<std::shared_ptr<nodetool::SecretItems>()> factory)
+        : m_state(std::make_shared<State>(std::move(names), std::move(checker), std::move(factory))) {}
+
+    ~LazyKeychainSecrets() override {
+        if (m_state && m_state->lane) {
+            (void)m_state->lane->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        }
+    }
+    LazyKeychainSecrets(const LazyKeychainSecrets&) = delete;
+    LazyKeychainSecrets& operator=(const LazyKeychainSecrets&) = delete;
+
+    nodetool::Op<std::vector<nodetool::SecretInfo>> list() override {
+        return m_state->lane->submit<std::vector<nodetool::SecretInfo>>(
+            nodetool::Priority::Interactive,
+            [state = m_state](std::stop_token stop) -> nodetool::Result<std::vector<nodetool::SecretInfo>> {
+                auto inner = state->ensureInner();
+                if (!inner) {
+                    return inner.error();
+                }
+                return inner.value()->list().wait(stop);
+            });
+    }
+
+    nodetool::Op<void> set(std::string name, std::string value) override {
+        return m_state->lane->submit<void>(
+            nodetool::Priority::Interactive,
+            [state = m_state, name = std::move(name), value = std::move(value)](
+                std::stop_token stop) mutable -> nodetool::Result<void> {
+                auto inner = state->ensureInner();
+                if (!inner) {
+                    return inner.error();
+                }
+                return inner.value()->set(std::move(name), std::move(value)).wait(stop);
+            });
+    }
+
+    nodetool::Op<void> remove(std::string name) override {
+        return m_state->lane->submit<void>(
+            nodetool::Priority::Interactive,
+            [state = m_state, name = std::move(name)](std::stop_token stop) mutable -> nodetool::Result<void> {
+                auto inner = state->ensureInner();
+                if (!inner) {
+                    return inner.error();
+                }
+                return inner.value()->remove(std::move(name)).wait(stop);
+            });
+    }
+
+    nodetool::Op<nodetool::SecretCheck> check(std::string name) override {
+        return m_state->lane->submit<nodetool::SecretCheck>(
+            nodetool::Priority::Interactive,
+            [state = m_state, name = std::move(name)](
+                std::stop_token stop) mutable -> nodetool::Result<nodetool::SecretCheck> {
+                auto inner = state->ensureInner();
+                if (!inner) {
+                    return inner.error();
+                }
+                return inner.value()->check(std::move(name)).wait(stop);
+            });
+    }
+
+    std::shared_ptr<nodetool::SecretSource> source() override {
+        class LazySource final : public nodetool::SecretSource {
+        public:
+            explicit LazySource(std::shared_ptr<State> state) : m_state(std::move(state)) {}
+            std::optional<std::string> read(std::string_view name) override {
+                auto inner = m_state->ensureInner();
+                if (!inner || !inner.value()->source()) {
+                    return std::nullopt;
+                }
+                return inner.value()->source()->read(name);
+            }
+        private:
+            // Shared with LazyKeychainSecrets because provider hosts may hold SecretSource independently.
+            std::shared_ptr<State> m_state;
+        };
+        return std::make_shared<LazySource>(m_state);
+    }
+
+private:
+    // Thread-safe: mutex guards probed and inner.
+    struct State {
+        State(std::vector<std::string> namesIn, nodetool::SecretChecker checkerIn,
+              std::function<std::shared_ptr<nodetool::SecretItems>()> factoryIn)
+            : names(std::move(namesIn)),
+              checker(std::move(checkerIn)),
+              factory(std::move(factoryIn)),
+              lane(std::make_shared<nodetool::Lane>(1)) {}
+
+        nodetool::Result<std::shared_ptr<nodetool::Secrets>> ensureInner() {
+            std::lock_guard lock(mutex);
+            if (!probed) {
+                probed = true;
+                auto items = factory ? factory() : nodetool::secrets::keychainItems();
+                if (items) {
+                    inner = std::shared_ptr<nodetool::Secrets>(
+                        nodetool::secrets::local(std::move(items), names, checker));
+                }
+            }
+            if (!inner) {
+                return nodetool::Error{
+                    nodetool::Errc::Unsupported,
+                    "The OS keychain is unavailable. Provider credentials cannot be saved durably.",
+                    "keychain",
+                };
+            }
+            return inner;
+        }
+
+        const std::vector<std::string> names;
+        const nodetool::SecretChecker checker;
+        const std::function<std::shared_ptr<nodetool::SecretItems>()> factory;
+        // Shared with submitted worker closures and LazySource.
+        std::shared_ptr<nodetool::Lane> lane;
+        std::mutex mutex;
+        bool probed = false;  // guarded by mutex
+        std::shared_ptr<nodetool::Secrets> inner;  // guarded by mutex
+    };
+
+    // Shared with queued Lane jobs and LazySource handles.
+    std::shared_ptr<State> m_state;
+};
 
 }  // namespace
 
@@ -109,21 +428,104 @@ QString formatWriterLockError(const nodetool::Error& error, const std::filesyste
                : QString::fromStdString(error.message);
 }
 
+void retireTimelineHostAsync(std::shared_ptr<TimelineHost> host) {
+    if (!host) {
+        return;
+    }
+    auto* app = QCoreApplication::instance();
+    if (!app) {
+        (void)host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        return;
+    }
+    auto* thread = QThread::create([owned = std::move(host)]() mutable {  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+        (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        owned.reset();
+    });
+    QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->moveToThread(app->thread());
+    QObject::connect(app, &QObject::destroyed, thread, [thread] { thread->wait(); }, Qt::DirectConnection);
+    thread->start();
+}
+
+bool hostMatchesRemoteTarget(const TimelineHost& host, const QUrl& baseUrl, const QString& token,
+                             const QString& expectedInstance) {
+    return host.isRemote() && host.baseUrl() == baseUrl && host.token() == token &&
+           host.expectedInstance() == expectedInstance;
+}
+
+QString localDatastoreKey(const TimelineHost& host) {
+    const fs::path rawPath = !host.databasePath().empty() ? host.databasePath() : host.dataDir();
+    std::error_code ec;
+    const fs::path canonical = rawPath.empty() ? fs::path{} : fs::weakly_canonical(rawPath, ec);
+    const fs::path resolved = (ec || canonical.empty()) ? rawPath.lexically_normal() : canonical;
+    const auto utf8 = resolved.u8string();
+    const QByteArray bytes(reinterpret_cast<const char*>(utf8.data()), static_cast<qsizetype>(utf8.size()));
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex().left(16));
+}
+
+QString localAutosaveSubdir(const TimelineHost& host) {
+    const QString user = host.userId().isEmpty() ? QStringLiteral("1") : host.userId();
+    return QStringLiteral("local/") + localDatastoreKey(host) + QLatin1Char('/') + safePathPart(user);
+}
+
 TimelineHost::TimelineHost(PrivateTag, HostMode mode) : m_mode(mode) {}
 
 TimelineHost::~TimelineHost() {
     (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
 }
 
+std::shared_ptr<nodetool::datastore::Datastore> TimelineHost::datastore() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_datastore;
+}
+
+std::shared_ptr<nodetool::session::ServerSession> TimelineHost::session() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_session;
+}
+
+std::shared_ptr<nodetool::documents::Documents> TimelineHost::documents() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_documents;
+}
+
+std::shared_ptr<nodetool::rows::Rows> TimelineHost::rows() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_rows;
+}
+
+std::shared_ptr<nodetool::MediaStore> TimelineHost::media() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_media;
+}
+
+std::shared_ptr<nodetool::Settings> TimelineHost::settings() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_settings;
+}
+
+std::shared_ptr<nodetool::Secrets> TimelineHost::secrets() const noexcept {
+    std::scoped_lock lock(m_shutdownMutex);
+    return m_secrets;
+}
+
 bool TimelineHost::holdsWriterLock() const noexcept {
     if (m_mode != HostMode::Local) { return false; }
+    std::scoped_lock lock(m_shutdownMutex);
     return (m_datastore && m_datastore->holdsWriterLock()) || m_fallbackWriterLock.isLocked();
 }
 
 nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openLocal(LocalHostOptions options) {
     const std::string userId = options.userId.empty() ? std::string("1") : options.userId;
-    const std::filesystem::path lockDir =
+    const fs::path lockDir =
         !options.database.empty() ? options.database.parent_path() : options.dataDir;
+
+    if (options.writeModuleDir.empty() && options.writeBytecode.empty()) {
+        options.writeModuleDir = discoverModuleDir("documents.bin", "documents.manifest.json");
+    }
+    if (options.readModuleDir.empty() && options.readBytecode.empty()) {
+        options.readModuleDir = discoverModuleDir("reads.bin", "reads.manifest.json");
+    }
 
     nodetool::datastore::DatastoreOptions dsOpts;
     dsOpts.dataDir = options.dataDir;
@@ -136,6 +538,9 @@ nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openLocal(LocalHos
     dsOpts.readManifest = std::move(options.readManifest);
     dsOpts.userId = userId;
     dsOpts.projectFolders = options.projectFolders;
+    if (dsOpts.projectFolders.empty() && !lockDir.empty()) {
+        dsOpts.projectFolders.push_back(lockDir);
+    }
     dsOpts.instanceId = options.instanceId;
     dsOpts.appName = options.appName.empty() ? std::string("nodetool-timeline") : options.appName;
 
@@ -150,7 +555,8 @@ nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openLocal(LocalHos
 
     auto host = std::make_shared<TimelineHost>(PrivateTag{}, HostMode::Local);
     host->m_datastore = std::move(openedStore).value();
-    host->m_dataDir = lockDir.empty() ? host->m_datastore->databasePath().parent_path() : lockDir;
+    host->m_databasePath = host->m_datastore->databasePath();
+    host->m_dataDir = lockDir.empty() ? host->m_databasePath.parent_path() : lockDir;
     host->m_userId = QString::fromStdString(userId);
 
     // If neither write nor read guest modules were configured, Datastore released its
@@ -186,10 +592,6 @@ nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openLocal(LocalHos
     }
     host->m_rows = std::shared_ptr<nodetool::rows::Rows>(std::move(openedRows).value());
 
-    nodetool::media::local::Options mediaOpts;
-    mediaOpts.workThreads = 2;
-    mediaOpts.resolveAsset = std::move(options.resolveAsset);
-    mediaOpts.resolvePackage = std::move(options.resolvePackage);
     nodetool::MediaGrants mediaGrants;
     mediaGrants.ownerId = userId;
     mediaGrants.readAssetMedia = true;
@@ -201,12 +603,272 @@ nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openLocal(LocalHos
     if (!host->m_dataDir.empty()) {
         mediaGrants.mediaRoots.push_back(host->m_dataDir);
     }
+    const QString envAssetDir = !qEnvironmentVariable("ASSET_FOLDER").isEmpty()
+                                    ? qEnvironmentVariable("ASSET_FOLDER")
+                                    : qEnvironmentVariable("STORAGE_PATH");
+    fs::path envAssetRoot;
+    if (!envAssetDir.isEmpty()) {
+        envAssetRoot = toFsPath(envAssetDir);
+        mediaGrants.mediaRoots.push_back(envAssetRoot);
+    }
+
+    std::vector<fs::path> canonicalRoots;
+    canonicalRoots.reserve(mediaGrants.mediaRoots.size());
+    for (const auto& root : mediaGrants.mediaRoots) {
+        if (root.empty()) {
+            continue;
+        }
+        std::error_code ec;
+        const fs::path canon = fs::weakly_canonical(root, ec);
+        canonicalRoots.push_back((ec || canon.empty()) ? root.lexically_normal() : canon);
+    }
+
+    std::vector<fs::path> assetSearchRoots;
+    if (!envAssetRoot.empty()) {
+        assetSearchRoots.push_back(envAssetRoot);
+    }
+    if (!host->m_dataDir.empty()) {
+        assetSearchRoots.push_back(host->m_dataDir / "assets");
+        assetSearchRoots.push_back(host->m_dataDir / "media");
+        assetSearchRoots.push_back(host->m_dataDir);
+    }
+    for (const auto& folder : options.projectFolders) {
+        assetSearchRoots.push_back(folder);
+    }
+
+    std::vector<fs::path> packageSearchRoots;
+    if (!host->m_dataDir.empty()) {
+        packageSearchRoots.push_back(host->m_dataDir / "packages");
+        packageSearchRoots.push_back(host->m_dataDir / "assets" / "packages");
+    }
+    for (const auto& root : canonicalRoots) {
+        packageSearchRoots.push_back(root / "packages");
+        packageSearchRoots.push_back(root);
+    }
+
+    nodetool::media::local::Options mediaOpts;
+    mediaOpts.workThreads = 2;
+    if (options.resolveAsset) {
+        mediaOpts.resolveAsset = std::move(options.resolveAsset);
+    } else {
+        struct LocalAssetResolveConfig {
+            std::weak_ptr<nodetool::rows::Rows> weakRows;
+            std::weak_ptr<nodetool::datastore::Datastore> weakStore;
+            std::string userId;
+            std::vector<fs::path> assetSearchRoots;
+            std::vector<fs::path> canonicalRoots;
+        };
+        // Shared so the std::function resolver captures one handle with noexcept copy/move.
+        auto resolveCfg = std::make_shared<LocalAssetResolveConfig>(LocalAssetResolveConfig{
+            .weakRows = host->m_rows,
+            .weakStore = host->m_datastore,
+            .userId = userId,
+            .assetSearchRoots = std::move(assetSearchRoots),
+            .canonicalRoots = canonicalRoots,
+        });
+        mediaOpts.resolveAsset = [resolveCfg](
+                                     const nodetool::MediaRef& ref, nodetool::MediaUse use,
+                                     std::stop_token stop) -> nodetool::Result<nodetool::media::local::ResolvedFile> {
+            const auto& weakRows = resolveCfg->weakRows;
+            const auto& weakStore = resolveCfg->weakStore;
+            const auto& userId = resolveCfg->userId;
+            const auto& assetSearchRoots = resolveCfg->assetSearchRoots;
+            const auto& canonicalRoots = resolveCfg->canonicalRoots;
+            if (stop.stop_requested()) {
+                return nodetool::detail::cancelled();
+            }
+            if (!isSafeSinglePathComponent(ref.id)) {
+                return nodetool::Error{nodetool::Errc::Invalid, "invalid local asset id", ref.id};
+            }
+
+            std::string owner = userId;
+            std::string contentType;
+            std::string fileNameHint;
+            std::vector<fs::path> explicitPaths;
+
+            if (auto rows = weakRows.lock()) {
+                auto store = weakStore.lock();
+                if (!store || store->hasReadProcedure("assets.get")) {
+                    auto rowRes = rows->get(nodetool::rows::Kind::Asset, ref.id, nodetool::Priority::Interactive)
+                                      .wait(stop);
+                    if (stop.stop_requested()) {
+                        return nodetool::detail::cancelled();
+                    }
+                    if (rowRes) {
+                        const auto view = rowRes.value().view();
+                        const QJsonDocument doc = QJsonDocument::fromJson(
+                            QByteArray(reinterpret_cast<const char*>(view.data()), static_cast<qsizetype>(view.size())));
+                        if (doc.isObject()) {
+                            const QJsonObject obj = doc.object();
+                            if (const QString uid = obj.value(u"user_id").toString(); !uid.isEmpty()) {
+                                owner = uid.toStdString();
+                            }
+                            contentType = obj.value(u"content_type").toString().toStdString();
+                            fileNameHint = obj.value(u"name").toString().toStdString();
+                            for (const char* key : {"local_path", "file_path", "source_path", "path", "get_url"}) {
+                                const QString raw = obj.value(QLatin1String(key)).toString();
+                                if (raw.isEmpty()) {
+                                    continue;
+                                }
+                                if (raw.startsWith(u"file://")) {
+                                    const QString local = QUrl(raw).toLocalFile();
+                                    if (!local.isEmpty()) {
+                                        explicitPaths.push_back(toFsPath(local));
+                                    }
+                                } else {
+                                    const fs::path p = toFsPath(raw);
+                                    if (p.is_absolute()) {
+                                        explicitPaths.push_back(p);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            const auto checkVariant = [&](const fs::path& candidate, nodetool::MediaVariant variant,
+                                          std::string ct) -> std::optional<nodetool::media::local::ResolvedFile> {
+                if (auto resolved = resolveRegularFileInRoots(candidate, canonicalRoots)) {
+                    if (ct.empty()) {
+                        ct = inferContentTypeFromExtension(*resolved);
+                    }
+                    return nodetool::media::local::ResolvedFile{std::move(*resolved), variant, std::move(ct)};
+                }
+                return std::nullopt;
+            };
+
+            std::vector<fs::path> candidateDirs;
+            for (const auto& base : assetSearchRoots) {
+                if (!owner.empty() && isSafeSinglePathComponent(owner)) {
+                    candidateDirs.push_back(base / owner);
+                }
+                candidateDirs.push_back(base);
+            }
+
+            if (use == nodetool::MediaUse::Thumbnail) {
+                for (const auto& dir : candidateDirs) {
+                    if (auto hit = checkVariant(dir / (ref.id + "_thumb.jpg"), nodetool::MediaVariant::Thumbnail,
+                                                "image/jpeg")) {
+                        return *hit;
+                    }
+                    if (auto hit = checkVariant(dir / (ref.id + "_thumb.png"), nodetool::MediaVariant::Thumbnail,
+                                                "image/png")) {
+                        return *hit;
+                    }
+                }
+            }
+
+            if (use == nodetool::MediaUse::Picture) {
+                for (const auto& dir : candidateDirs) {
+                    if (auto hit = checkVariant(dir / (ref.id + "_proxy.mp4"), nodetool::MediaVariant::Proxy,
+                                                "video/mp4")) {
+                        return *hit;
+                    }
+                    if (auto hit = checkVariant(dir / (ref.id + "_proxy.webm"), nodetool::MediaVariant::Proxy,
+                                                "video/webm")) {
+                        return *hit;
+                    }
+                }
+            }
+
+            for (const auto& explicitPath : explicitPaths) {
+                if (auto hit = checkVariant(explicitPath, nodetool::MediaVariant::Original, contentType)) {
+                    return *hit;
+                }
+            }
+
+            const std::string extFromType = extensionForContentType(contentType);
+            const std::string extFromName = fs::path(fileNameHint).extension().string();
+            for (const auto& dir : candidateDirs) {
+                if (!extFromType.empty()) {
+                    if (auto hit = checkVariant(dir / (ref.id + extFromType), nodetool::MediaVariant::Original,
+                                                contentType)) {
+                        return *hit;
+                    }
+                }
+                if (!extFromName.empty() && extFromName != extFromType) {
+                    if (auto hit = checkVariant(dir / (ref.id + extFromName), nodetool::MediaVariant::Original,
+                                                contentType)) {
+                        return *hit;
+                    }
+                }
+                if (auto hit = checkVariant(dir / ref.id, nodetool::MediaVariant::Original, contentType)) {
+                    return *hit;
+                }
+                if (auto scanned = findAssetFileByStemInDir(dir, ref.id, canonicalRoots)) {
+                    std::string ct = contentType.empty() ? inferContentTypeFromExtension(*scanned) : contentType;
+                    return nodetool::media::local::ResolvedFile{std::move(*scanned), nodetool::MediaVariant::Original,
+                                                                std::move(ct)};
+                }
+            }
+
+            return nodetool::Error{nodetool::Errc::NotFound, "local asset file not found", ref.id};
+        };
+    }
+
+    if (options.resolvePackage) {
+        mediaOpts.resolvePackage = std::move(options.resolvePackage);
+    } else {
+        mediaOpts.resolvePackage = [packageSearchRoots, canonicalRoots](
+                                       const nodetool::MediaRef& ref,
+                                       std::stop_token stop) -> nodetool::Result<nodetool::media::local::ResolvedFile> {
+            if (stop.stop_requested()) {
+                return nodetool::detail::cancelled();
+            }
+            constexpr std::string_view kPrefix = "package://";
+            std::string_view tail = ref.id;
+            if (tail.starts_with(kPrefix)) {
+                tail.remove_prefix(kPrefix.size());
+            }
+            const auto slash = tail.find('/');
+            if (slash == std::string_view::npos || slash == 0 || slash + 1 >= tail.size()) {
+                return nodetool::Error{nodetool::Errc::Invalid, "invalid package URI", ref.id};
+            }
+            const std::string_view pkg = tail.substr(0, slash);
+            const std::string_view rel = tail.substr(slash + 1);
+            if (!isSafeSinglePathComponent(pkg)) {
+                return nodetool::Error{nodetool::Errc::Invalid, "invalid package name", ref.id};
+            }
+            fs::path relPath;
+            std::size_t pos = 0;
+            while (pos <= rel.size()) {
+                const auto next = rel.find('/', pos);
+                const std::string_view part =
+                    (next == std::string_view::npos) ? rel.substr(pos) : rel.substr(pos, next - pos);
+                if (!isSafeSinglePathComponent(part)) {
+                    return nodetool::Error{nodetool::Errc::Invalid, "invalid package asset path", ref.id};
+                }
+                relPath /= fs::path(std::string(part));
+                if (next == std::string_view::npos) {
+                    break;
+                }
+                pos = next + 1;
+            }
+
+            for (const auto& base : packageSearchRoots) {
+                const std::array<fs::path, 2> candidates = {
+                    base / std::string(pkg) / relPath,
+                    base / std::string(pkg) / "assets" / relPath,
+                };
+                for (const auto& candidate : candidates) {
+                    if (auto resolved = resolveRegularFileInRoots(candidate, canonicalRoots)) {
+                        std::string ct = inferContentTypeFromExtension(*resolved);
+                        return nodetool::media::local::ResolvedFile{std::move(*resolved),
+                                                                    nodetool::MediaVariant::Package, std::move(ct)};
+                    }
+                }
+            }
+            return nodetool::Error{nodetool::Errc::NotFound, "local package media not found", ref.id};
+        };
+    }
+
     auto openedMedia = nodetool::media::local::open(std::move(mediaOpts), std::move(mediaGrants));
     if (!openedMedia) {
         (void)host->shutdown();
         return openedMedia.error();
     }
-    host->m_media = std::shared_ptr<nodetool::MediaStore>(std::move(openedMedia).value());
+    host->m_media = shareMediaStore(std::move(openedMedia).value());
 
     if (host->m_datastore->hasWriteProcedure("settings.list")) {
         host->m_settings = std::shared_ptr<nodetool::Settings>(
@@ -216,13 +878,16 @@ nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openLocal(LocalHos
         host->m_settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::memory(std::move(store)));
     }
 
-    auto secretItems = options.secretItems ? std::move(options.secretItems) : nodetool::secrets::keychainItems();
-    if (!secretItems) {
-        secretItems = nodetool::secrets::memoryItems();
-    }
     auto secretNames = options.knownSecretNames.empty() ? defaultKnownSecretNames() : std::move(options.knownSecretNames);
-    host->m_secrets = std::shared_ptr<nodetool::Secrets>(
-        nodetool::secrets::local(std::move(secretItems), std::move(secretNames), std::move(options.secretChecker)));
+    if (options.secretItems) {
+        host->m_secrets = std::shared_ptr<nodetool::Secrets>(
+            nodetool::secrets::local(std::move(options.secretItems), std::move(secretNames),
+                                     std::move(options.secretChecker)));
+    } else {
+        // Never probe the OS keychain synchronously on the GUI thread or silently substitute volatile MemoryItems.
+        host->m_secrets = std::make_shared<LazyKeychainSecrets>(
+            std::move(secretNames), std::move(options.secretChecker), std::move(options.keychainFactory));
+    }
 
     return host;
 }
@@ -329,7 +994,7 @@ nodetool::Result<std::shared_ptr<TimelineHost>> TimelineHost::openRemote(RemoteH
             (void)host->shutdown();
             return openedMedia.error();
         }
-        host->m_media = std::shared_ptr<nodetool::MediaStore>(std::move(openedMedia).value());
+        host->m_media = shareMediaStore(std::move(openedMedia).value());
     }
 
     return host;
@@ -340,47 +1005,67 @@ std::unique_ptr<sync::ResourceChangeClient> TimelineHost::createChangeClient(
     const QUrl& overrideUrl,
     const QString& resourceType,
     QObject* parent) const {
-    if (m_mode != HostMode::Remote || !m_session) {
+    auto activeSession = session();
+    if (m_mode != HostMode::Remote || !activeSession) {
         return nullptr;
     }
     const QUrl base = overrideUrl.isEmpty() ? m_baseUrl : overrideUrl;
     auto client = std::make_unique<sync::ResourceChangeClient>(base, timelineId, m_token, resourceType, parent);
-    client->setSession(m_session);
+    client->setSession(std::move(activeSession));
     return client;
 }
 
 nodetool::ShutdownStatus TimelineHost::shutdown(std::chrono::steady_clock::time_point deadline) {
-    std::lock_guard lock(m_shutdownMutex);
-    if (m_shutdownDone) {
-        return nodetool::ShutdownStatus::Complete;
+    std::shared_ptr<nodetool::Secrets> secretsHandle;
+    std::shared_ptr<nodetool::Settings> settingsHandle;
+    std::shared_ptr<nodetool::MediaStore> mediaHandle;
+    std::shared_ptr<nodetool::rows::Rows> rowsHandle;
+    std::shared_ptr<nodetool::documents::Documents> documentsHandle;
+    std::shared_ptr<nodetool::datastore::Datastore> datastoreHandle;
+    nodetool::datastore::WriterLock fallbackLock;
+    std::shared_ptr<nodetool::session::ServerSession> sessionHandle;
+    bool ownsSession = false;
+    {
+        std::scoped_lock lock(m_shutdownMutex);
+        if (m_shutdownDone) {
+            return nodetool::ShutdownStatus::Complete;
+        }
+        m_shutdownDone = true;
+        secretsHandle = std::move(m_secrets);
+        settingsHandle = std::move(m_settings);
+        mediaHandle = std::move(m_media);
+        rowsHandle = std::move(m_rows);
+        documentsHandle = std::move(m_documents);
+        datastoreHandle = std::move(m_datastore);
+        fallbackLock = std::move(m_fallbackWriterLock);
+        sessionHandle = std::move(m_session);
+        ownsSession = m_ownsSessionShutdown;
     }
-    m_shutdownDone = true;
 
     nodetool::ShutdownStatus status = nodetool::ShutdownStatus::Complete;
-    m_secrets.reset();
-    m_settings.reset();
-    if (m_media) {
-        status = worstStatus(status, m_media->shutdown(deadline));
-        m_media.reset();
+    secretsHandle.reset();
+    settingsHandle.reset();
+    // MediaStore is wrapped via shareMediaStore so active playback/reader consumers keep it
+    // alive until their last lease drops, and its custom deleter shuts it down off the UI thread.
+    mediaHandle.reset();
+    if (rowsHandle) {
+        status = worstStatus(status, rowsHandle->shutdown(deadline));
+        rowsHandle.reset();
     }
-    if (m_rows) {
-        status = worstStatus(status, m_rows->shutdown(deadline));
-        m_rows.reset();
+    if (documentsHandle) {
+        status = worstStatus(status, documentsHandle->shutdown(deadline));
+        documentsHandle.reset();
     }
-    if (m_documents) {
-        status = worstStatus(status, m_documents->shutdown(deadline));
-        m_documents.reset();
+    if (datastoreHandle) {
+        status = worstStatus(status, datastoreHandle->shutdown(deadline));
+        datastoreHandle.reset();
     }
-    if (m_datastore) {
-        status = worstStatus(status, m_datastore->shutdown(deadline));
-        m_datastore.reset();
-    }
-    m_fallbackWriterLock.release();
-    if (m_session) {
-        if (m_ownsSessionShutdown) {
-            status = worstStatus(status, m_session->shutdown(deadline));
+    fallbackLock.release();
+    if (sessionHandle) {
+        if (ownsSession) {
+            status = worstStatus(status, sessionHandle->shutdown(deadline));
         }
-        m_session.reset();
+        sessionHandle.reset();
     }
     return status;
 }

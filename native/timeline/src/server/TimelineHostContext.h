@@ -111,7 +111,7 @@ inline SettingsHostSource settingsHost(QQmlEngine* engine) {
     auto* context = engine ? dynamic_cast<detail::SettingsHostContext*>(
         engine->rootContext()->contextProperty(QString(detail::kSettingsHostProperty)).value<QObject*>()) : nullptr;
     if (context) { return context->source(); }
-    if (auto host = timelineHost(engine)) {
+    if (auto host = timelineHost(engine); host && host->isLocal()) {
         return [host = std::move(host)] { return host->settings(); };
     }
     return [] {
@@ -124,7 +124,7 @@ inline SecretsHostSource secretsHost(QQmlEngine* engine) {
     auto* context = engine ? dynamic_cast<detail::SecretsHostContext*>(
         engine->rootContext()->contextProperty(QString(detail::kSecretsHostProperty)).value<QObject*>()) : nullptr;
     if (context) { return context->source(); }
-    if (auto host = timelineHost(engine)) {
+    if (auto host = timelineHost(engine); host && host->isLocal()) {
         return [host = std::move(host)] { return host->secrets(); };
     }
     return [] {
@@ -134,15 +134,17 @@ inline SecretsHostSource secretsHost(QQmlEngine* engine) {
 }
 
 // UI thread only. Installs the unified TimelineHost (Local Datastore or Remote
-// ServerSession) on `engine`'s root context and updates the MediaHost, Settings,
-// and Secrets sources to read from it when `host` is non-null.
+// ServerSession) on `engine`'s root context. Pins MediaHost, Settings, and
+// Secrets to `host` ONLY in Local mode; in Remote mode, dynamic serverMediaHost
+// and target-based resolution remain active so in-place server switches take
+// effect immediately.
 inline void installTimelineHost(QQmlEngine& engine, std::shared_ptr<TimelineHost> host) {
     auto* context = engine.rootContext();
     const QString key(detail::kTimelineHostProperty);
     if (auto* old = context->contextProperty(key).value<QObject*>()) { old->deleteLater(); }
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to the engine's root context
     context->setContextProperty(key, new detail::UnifiedHostContext(host, context));
-    if (host) {
+    if (host && host->isLocal()) {
         installMediaHost(engine, mediaHostFor(host));
         installSettingsHost(engine, [host] { return host->settings(); });
         installSecretsHost(engine, [host] { return host->secrets(); });

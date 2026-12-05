@@ -23,24 +23,26 @@ struct LocalProviderMeta {
     const char* providerId;
     const char* providerName;
     const char* description;
+    bool requireAllSecrets = false;
 };
 
 constexpr LocalProviderMeta kLocalProviders[] = {
-    {"OPENAI_API_KEY", "openai", "OpenAI", "API key for OpenAI models."},
-    {"ANTHROPIC_API_KEY", "anthropic", "Anthropic", "API key for Anthropic Claude models."},
-    {"GEMINI_API_KEY", "gemini", "Google Gemini", "API key for Google Gemini models."},
-    {"FAL_KEY", "fal", "Fal", "API key for Fal media generation."},
-    {"REPLICATE_API_TOKEN", "replicate", "Replicate", "API token for Replicate models."},
-    {"ELEVENLABS_API_KEY", "elevenlabs", "ElevenLabs", "API key for ElevenLabs voice and audio."},
-    {"HF_TOKEN", "huggingface", "Hugging Face", "Access token for Hugging Face models."},
-    {"OPENROUTER_API_KEY", "openrouter", "OpenRouter", "API key for OpenRouter."},
-    {"GROQ_API_KEY", "groq", "Groq", "API key for Groq."},
-    {"DEEPSEEK_API_KEY", "deepseek", "DeepSeek", "API key for DeepSeek."},
-    {"MISTRAL_API_KEY", "mistral", "Mistral", "API key for Mistral."},
-    {"XAI_API_KEY", "xai", "xAI", "API key for xAI Grok models."},
-    {"KIE_API_KEY", "kie", "Kie", "API key for Kie media models."},
-    {"HIGGSFIELD_API_KEY", "higgsfield", "Higgsfield", "API key for Higgsfield."},
-    {"RUNPOD_API_KEY", "runpod", "Runpod", "API key for Runpod."},
+    {"OPENAI_API_KEY", "openai", "OpenAI", "API key for OpenAI models.", false},
+    {"ANTHROPIC_API_KEY", "anthropic", "Anthropic", "API key for Anthropic Claude models.", false},
+    {"GEMINI_API_KEY", "gemini", "Google Gemini", "API key for Google Gemini models.", false},
+    {"FAL_KEY", "fal", "Fal", "API key for Fal media generation.", false},
+    {"REPLICATE_API_TOKEN", "replicate", "Replicate", "API token for Replicate models.", false},
+    {"ELEVENLABS_API_KEY", "elevenlabs", "ElevenLabs", "API key for ElevenLabs voice and audio.", false},
+    {"HF_TOKEN", "huggingface", "Hugging Face", "Access token for Hugging Face models.", false},
+    {"OPENROUTER_API_KEY", "openrouter", "OpenRouter", "API key for OpenRouter.", false},
+    {"GROQ_API_KEY", "groq", "Groq", "API key for Groq.", false},
+    {"DEEPSEEK_API_KEY", "deepseek", "DeepSeek", "API key for DeepSeek.", false},
+    {"MISTRAL_API_KEY", "mistral", "Mistral", "API key for Mistral.", false},
+    {"XAI_API_KEY", "xai", "xAI", "API key for xAI Grok models.", false},
+    {"KIE_API_KEY", "kie", "Kie", "API key for Kie media models.", false},
+    {"HIGGSFIELD_API_KEY_ID", "higgsfield", "Higgsfield", "API key ID for Higgsfield.", true},
+    {"HIGGSFIELD_API_KEY_SECRET", "higgsfield", "Higgsfield", "API key secret for Higgsfield.", true},
+    {"RUNPOD_API_KEY", "runpod", "Runpod", "API key for Runpod.", false},
 };
 
 const LocalProviderMeta* findLocalMeta(const QString& key) {
@@ -98,10 +100,18 @@ QJsonValue parseJsonValue(const std::string& text, bool* ok) {
 
 }  // namespace
 
-// Thread-safe receiver that marshals backend lane completions onto ProviderSettings's UI thread.
+// Thread-safe receiver that marshals backend lane completions onto ProviderSettings's UI thread
+// via a receiver-owned QObject anchor. Workers never read QPointer or touch ProviderSettings*.
 class ProviderSettings::UiReceiver final : public nodetool::Receiver {
 public:
-    explicit UiReceiver(ProviderSettings* owner) : m_owner(owner) {}
+    UiReceiver() : m_anchor(std::make_unique<QObject>().release()) {}  // released into m_anchor, freed by deleteLater
+    ~UiReceiver() override {
+        if (m_anchor) {
+            m_anchor->deleteLater();
+        }
+    }
+    UiReceiver(const UiReceiver&) = delete;
+    UiReceiver& operator=(const UiReceiver&) = delete;
 
     void close() {
         std::lock_guard lock(m_mutex);
@@ -109,29 +119,21 @@ public:
     }
 
     void post(std::function<void()> fn) override {
-        QPointer<ProviderSettings> owner;
         {
             std::lock_guard lock(m_mutex);
             if (m_closed) { return; }
-            owner = m_owner;
         }
-        if (!owner) { return; }
-        QMetaObject::invokeMethod(
-            owner,
-            [owner, fn = std::move(fn)]() mutable {
-                if (owner) { fn(); }
-            },
-            Qt::QueuedConnection);
+        QMetaObject::invokeMethod(m_anchor, std::move(fn), Qt::QueuedConnection);
     }
 
 private:
+    QObject* m_anchor;  // owned: deleted through deleteLater on the UI thread in ~UiReceiver()
     std::mutex m_mutex;
-    QPointer<ProviderSettings> m_owner;  // guarded by m_mutex
-    bool m_closed = false;               // guarded by m_mutex
+    bool m_closed = false;  // guarded by m_mutex
 };
 
 ProviderSettings::ProviderSettings(QObject* parent)
-    : QObject(parent), m_receiver(std::make_shared<UiReceiver>(this)) {
+    : QObject(parent), m_receiver(std::make_shared<UiReceiver>()) {
     m_contextTimer.setInterval(250);
     connect(&m_contextTimer, &QTimer::timeout, this, [this] { syncContext(); });
     m_contextTimer.start();
@@ -148,7 +150,7 @@ ProviderSettings::~ProviderSettings() {
         m_testLane.reset();
     }
     if (m_remoteHost) {
-        (void)m_remoteHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        nt::server::retireTimelineHostAsync(std::move(m_remoteHost));
         m_remoteHost.reset();
     }
 }
@@ -211,7 +213,13 @@ QString ProviderSettings::contextFingerprint() const {
     if (m_testTarget) {
         return QStringLiteral("target:%1").arg(targetFingerprint(*m_testTarget));
     }
-    if (auto host = nt::server::timelineHost(qmlEngine(this))) {
+    const auto target = currentTarget();
+    auto hostMatchesCurrent = [&target](const std::shared_ptr<nt::server::TimelineHost>& host) {
+        if (!host) { return false; }
+        if (host->isLocal()) { return true; }
+        return !target || nt::server::matchesTarget(*host, *target);
+    };
+    if (auto host = nt::server::timelineHost(qmlEngine(this)); hostMatchesCurrent(host)) {
         if (host->isLocal()) {
             const auto dirUtf8 = host->dataDir().u8string();
             const QString dir = QString::fromUtf8(reinterpret_cast<const char*>(dirUtf8.data()),
@@ -221,7 +229,7 @@ QString ProviderSettings::contextFingerprint() const {
         return QStringLiteral("remote:%1\n%2\n%3")
             .arg(host->baseUrl().toString(), host->token(), host->expectedInstance());
     }
-    if (auto host = nt::server::activeTimelineHost()) {
+    if (auto host = nt::server::activeTimelineHost(); hostMatchesCurrent(host)) {
         if (host->isLocal()) {
             const auto dirUtf8 = host->dataDir().u8string();
             const QString dir = QString::fromUtf8(reinterpret_cast<const char*>(dirUtf8.data()),
@@ -231,7 +239,7 @@ QString ProviderSettings::contextFingerprint() const {
         return QStringLiteral("remote:%1\n%2\n%3")
             .arg(host->baseUrl().toString(), host->token(), host->expectedInstance());
     }
-    if (const auto target = currentTarget()) {
+    if (target) {
         return QStringLiteral("target:%1").arg(targetFingerprint(*target));
     }
     return {};
@@ -242,6 +250,11 @@ bool ProviderSettings::syncContext() {
     if (nextKey == m_contextKey) { return false; }
     ++m_epoch;
     cancelTasks();
+    if (m_remoteHost) {
+        nt::server::retireTimelineHostAsync(std::move(m_remoteHost));
+        m_remoteHost.reset();
+        m_remoteHostKey.clear();
+    }
     m_contextKey = nextKey;
     m_busy = false;
     m_settings = {};
@@ -310,35 +323,43 @@ ProviderSettings::ActiveBackends ProviderSettings::resolveBackends() {
         return resolveFromHost(m_testHost);
     }
 
+    const auto target = currentTarget();
+    auto hostMatchesCurrent = [&target](const std::shared_ptr<nt::server::TimelineHost>& host) {
+        if (!host) { return false; }
+        if (host->isLocal()) { return true; }
+        return !target || nt::server::matchesTarget(*host, *target);
+    };
+
     if (!m_testTarget) {
         if (auto* engine = qmlEngine(this)) {
-            if (auto host = nt::server::timelineHost(engine)) {
+            if (auto host = nt::server::timelineHost(engine); hostMatchesCurrent(host)) {
                 return resolveFromHost(host);
             }
-            auto settingsSrc = nt::server::settingsHost(engine);
-            auto secretsSrc = nt::server::secretsHost(engine);
-            auto s = settingsSrc ? settingsSrc() : nullptr;
-            auto k = secretsSrc ? secretsSrc() : nullptr;
-            if (s && k) {
-                out.settings = std::move(s);
-                out.secrets = std::move(k);
-                out.localMode = true;
-                return out;
+            if (!target) {
+                auto settingsSrc = nt::server::settingsHost(engine);
+                auto secretsSrc = nt::server::secretsHost(engine);
+                auto s = settingsSrc ? settingsSrc() : nullptr;
+                auto k = secretsSrc ? secretsSrc() : nullptr;
+                if (s && k) {
+                    out.settings = std::move(s);
+                    out.secrets = std::move(k);
+                    out.localMode = true;
+                    return out;
+                }
             }
         }
-        if (auto host = nt::server::activeTimelineHost()) {
+        if (auto host = nt::server::activeTimelineHost(); hostMatchesCurrent(host)) {
             return resolveFromHost(host);
         }
     }
 
-    const auto target = currentTarget();
     if (!target) {
         return out;
     }
     const QString key = targetFingerprint(*target);
     if (!m_remoteHost || m_remoteHostKey != key) {
         if (m_remoteHost) {
-            (void)m_remoteHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
+            nt::server::retireTimelineHostAsync(std::move(m_remoteHost));
             m_remoteHost.reset();
         }
         nt::server::RemoteHostOptions opts;
@@ -395,6 +416,9 @@ void ProviderSettings::failError(const nodetool::Error& error, const QString& pr
         m_message = QStringLiteral("This account cannot update provider settings. Check your sign-in and permissions, then retry.");
     } else if (error.code == nodetool::Errc::NotFound && procedure == u"settings.providerCatalog") {
         m_message = QStringLiteral("This server does not support provider setup. Update NodeTool on the server and retry.");
+    } else if (error.code == nodetool::Errc::Unsupported && error.subject == "keychain") {
+        m_message = QStringLiteral(
+            "The OS keychain is unavailable. Provider credentials cannot be saved durably on this computer.");
     } else {
         m_message = QStringLiteral("Provider request failed. Check the server connection and permissions, then retry.");
     }
@@ -517,7 +541,10 @@ void ProviderSettings::applyLoadedCatalog(const QJsonArray& settingsRows,
         struct GroupEntry {
             QString providerId;
             QStringList keys;
-            bool configured = false;
+            bool requireAllSecrets = false;
+            int totalSecrets = 0;
+            int configuredSecrets = 0;
+            bool anyConfigured = false;
         };
         QMap<QString, GroupEntry> grouped;
         for (const auto& item : m_settings) {
@@ -533,22 +560,35 @@ void ProviderSettings::applyLoadedCatalog(const QJsonArray& settingsRows,
             if (entry.providerId.isEmpty()) {
                 entry.providerId = meta ? QString::fromLatin1(meta->providerId) : groupName.toLower();
             }
+            if (meta && meta->requireAllSecrets) {
+                entry.requireAllSecrets = true;
+            }
             if (!entry.keys.contains(key)) {
                 entry.keys.append(key);
             }
             const bool isSecret = row.value(u"is_secret").toBool();
             const bool isConfigured = isSecret ? m_secrets.value(key).toObject().value(u"is_configured").toBool()
                                                : !row.value(u"value").toString().isEmpty();
-            entry.configured = entry.configured || isConfigured;
+            if (isSecret) {
+                ++entry.totalSecrets;
+                if (isConfigured) {
+                    ++entry.configuredSecrets;
+                }
+            }
+            entry.anyConfigured = entry.anyConfigured || isConfigured;
         }
         for (auto it = grouped.cbegin(); it != grouped.cend(); ++it) {
+            const bool configured = it.value().requireAllSecrets
+                                        ? (it.value().totalSecrets > 0 &&
+                                           it.value().configuredSecrets == it.value().totalSecrets)
+                                        : it.value().anyConfigured;
             m_groups.append(it.key());
             m_groupKeys.insert(it.key(), it.value().keys);
             m_providerIds.insert(it.key(), it.value().providerId);
             m_providers.append(QVariantMap{
                 {QStringLiteral("name"), it.key()},
                 {QStringLiteral("provider"), it.value().providerId},
-                {QStringLiteral("configured"), it.value().configured},
+                {QStringLiteral("configured"), configured},
             });
         }
     }
@@ -752,10 +792,14 @@ void ProviderSettings::save() {
     const quint64 epoch = m_epoch;
     const QPointer<ProviderSettings> guard(this);
 
+    // Shared only across the active continuation chain; the stored lambda captures a weak_ptr
+    // so plaintext secrets and backend handles are released immediately on completion, error, or cancel.
     auto runSecrets = std::make_shared<std::function<void(std::size_t)>>();
+    const std::weak_ptr<std::function<void(std::size_t)>> weakRunSecrets = runSecrets;
     *runSecrets = [guard, epoch, backends, secretUpdates = std::move(secretUpdates),
-                   runSecrets](std::size_t index) mutable {
-        if (!guard) { return; }
+                   weakRunSecrets](std::size_t index) mutable {
+        auto self = weakRunSecrets.lock();
+        if (!self || !guard) { return; }
         guard->syncContext();
         if (guard->m_epoch != epoch) { return; }
         if (index >= secretUpdates.size()) {
@@ -769,7 +813,7 @@ void ProviderSettings::save() {
         auto [key, value] = secretUpdates[index];
         guard->m_tasks.push_back(backends.secrets->set(std::move(key), std::move(value))
                                      .then(guard->m_receiver,
-                                           [guard, epoch, index, runSecrets](nodetool::Result<void> res) {
+                                           [guard, epoch, index, next = std::move(self)](nodetool::Result<void> res) mutable {
                                                if (!guard) { return; }
                                                guard->syncContext();
                                                if (guard->m_epoch != epoch) { return; }
@@ -779,13 +823,13 @@ void ProviderSettings::save() {
                                                    emit guard->changed();
                                                    return;
                                                }
-                                               (*runSecrets)(index + 1);
+                                               (*next)(index + 1);
                                            }));
     };
 
     if (!settingUpdates.empty()) {
         m_tasks.push_back(backends.settings->update(std::move(settingUpdates))
-                              .then(m_receiver, [guard, epoch, runSecrets](nodetool::Result<void> res) {
+                              .then(m_receiver, [guard, epoch, next = std::move(runSecrets)](nodetool::Result<void> res) mutable {
                                   if (!guard) { return; }
                                   guard->syncContext();
                                   if (guard->m_epoch != epoch) { return; }
@@ -795,10 +839,11 @@ void ProviderSettings::save() {
                                       emit guard->changed();
                                       return;
                                   }
-                                  (*runSecrets)(0);
+                                  (*next)(0);
                               }));
     } else {
-        (*runSecrets)(0);
+        auto entry = std::move(runSecrets);
+        (*entry)(0);
     }
 }
 

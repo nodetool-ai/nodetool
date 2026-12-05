@@ -11,9 +11,12 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <concepts>
 #include <optional>
+#include <stop_token>
 
 class QThread;
-// native-rules #9: owns a QThread worker whose lambda touches shared state, no thread affinity comment
+// UI thread only. Background asset metadata lookup and media acquisition run on
+// one worker QThread at a time, cancelled cooperatively via m_openStop and
+// QThread::requestInterruption() in close() and ~SourceMonitor().
 class SourceMonitor : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -106,6 +109,8 @@ private:
     std::shared_ptr<const nt::Timeline> m_silent;
     std::unique_ptr<nt::audio::AppAudio> m_audio;
     double m_recordSeconds = 0;
+    // Shared with the active worker so close() and ~SourceMonitor() cancel blocked waits immediately.
+    std::shared_ptr<std::stop_source> m_openStop;
     // native-rules #1: raw owning QThread* (QThread::create), owner is only implied by setParent and deleteLater
     QThread* m_worker = nullptr;
     std::optional<Request> m_pending;

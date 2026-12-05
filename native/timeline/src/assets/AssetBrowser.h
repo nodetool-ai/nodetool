@@ -148,9 +148,28 @@ private:
     };
     struct RequestContext {
         std::shared_ptr<nt::server::TimelineHost> host;
+        // Strong service handles captured on the UI thread before launching the worker.
+        std::shared_ptr<nodetool::rows::Rows> rows;
+        std::shared_ptr<nodetool::MediaStore> media;
+        std::shared_ptr<nodetool::session::ServerSession> session;
+        bool isLocal = false;
+        QString localUserId;
         std::optional<nt::server::SaveTarget> target;
         std::stop_token stop;
         std::unique_ptr<nt::server::SessionRpcClient> client;
+        RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
+                       std::optional<nt::server::SaveTarget> targetValue,
+                       std::stop_token stopToken = {},
+                       std::unique_ptr<nt::server::SessionRpcClient> clientValue = nullptr);
+        RequestContext(std::shared_ptr<nt::server::TimelineHost> hostValue,
+                       std::shared_ptr<nodetool::rows::Rows> rowsValue,
+                       std::shared_ptr<nodetool::MediaStore> mediaValue,
+                       std::shared_ptr<nodetool::session::ServerSession> sessionValue,
+                       bool isLocalValue,
+                       QString localUserIdValue,
+                       std::optional<nt::server::SaveTarget> targetValue,
+                       std::stop_token stopToken = {},
+                       std::unique_ptr<nt::server::SessionRpcClient> clientValue = nullptr);
         nt::server::SessionRpcClient* writeClient();
     };
     void request(std::function<Result(RequestContext&)> work,

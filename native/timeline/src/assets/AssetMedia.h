@@ -92,6 +92,16 @@ private:
     quint64 m_generation = 0;
 };
 
+// Binds a MediaLease's lifetime to the shared MediaStore that produced it so
+// the store stays alive (and never cancels the lease) until the last reference
+// to this lease drops.
+std::shared_ptr<const nodetool::MediaLease> bindLeaseToStore(
+    std::shared_ptr<const nodetool::MediaLease> lease,
+    std::shared_ptr<nodetool::MediaStore> store);
+
+// Binds every non-null lease on `clip.media` to `store`.
+void bindClipLeasesToStore(nt::Clip& clip, const std::shared_ptr<nodetool::MediaStore>& store);
+
 // Host MediaStore-backed media acquisition (works in Local Datastore and Remote modes).
 ResolvedMediaFile resolveOriginalMedia(nodetool::MediaStore& media, const QString& assetId,
                                        std::stop_token stop = {});

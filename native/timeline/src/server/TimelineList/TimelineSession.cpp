@@ -98,8 +98,12 @@ void TimelineSession::installHostAutosave(std::shared_ptr<TimelineHost> host, co
         target.server = host->baseUrl();
         target.token = host->token();
         target.expectedInstance = host->expectedInstance();
+        target.backupDir = QDir(m_cacheDir).filePath(
+            safePathPart(serverKeyFor(target.server)) + u'/' + safePathPart(userKeyFor({}, target.token)) +
+            QStringLiteral("/timelines"));
+    } else if (host && host->isLocal()) {
+        target.backupDir = QDir(m_cacheDir).filePath(localAutosaveSubdir(*host) + QStringLiteral("/timelines"));
     }
-    target.backupDir = QDir(m_cacheDir).filePath(QStringLiteral("local/timelines"));
     target.host = std::move(host);
     m_autosave = std::make_unique<AutosaveController>(
         AssetCacheRoot(m_cacheDir), target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt);
@@ -129,6 +133,15 @@ void TimelineSession::attachInitialServer(const QString& baseUpdatedAt) {
     if (const auto target = serverSaveTarget()) {
         installAutosave(*target, baseUpdatedAt);
     }
+}
+
+void TimelineSession::attachInitialHost(std::shared_ptr<TimelineHost> host, const QString& timelineId,
+                                        const QString& baseUpdatedAt) {
+    if (m_cloudTimeline || !host || timelineId.isEmpty()) {
+        return;
+    }
+    teardownAutosave();
+    installHostAutosave(std::move(host), timelineId, baseUpdatedAt);
 }
 
 void TimelineSession::fail(const QString& error) {
@@ -233,6 +246,7 @@ bool TimelineSession::switchToHostTimeline(std::shared_ptr<TimelineHost> host, c
     options.cacheRoot = AssetCacheRoot(m_cacheDir);
     options.documents = host->documents();
     options.media = host->media();
+    options.rawBackupSubdir = localAutosaveSubdir(*host);
 
     m_switching = true;
     emit switchingChanged();

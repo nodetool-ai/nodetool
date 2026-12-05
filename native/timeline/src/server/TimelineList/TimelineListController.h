@@ -21,6 +21,9 @@ class TimelineListController : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(QVariantMap deleteTarget READ deleteTarget NOTIFY changed)
+    Q_PROPERTY(bool canCreateTimeline READ canCreateTimeline NOTIFY changed)
+    Q_PROPERTY(bool canDeleteTimeline READ canDeleteTimeline NOTIFY changed)
+    Q_PROPERTY(bool canCreateProject READ canCreateProject NOTIFY changed)
 public:
     explicit TimelineListController(QObject* parent = nullptr);
     explicit TimelineListController(std::shared_ptr<TimelineHost> host, QObject* parent = nullptr);
@@ -37,6 +40,9 @@ public:
     QString error() const { return m_error; }
     bool busy() const { return m_busy; }
     QVariantMap deleteTarget() const { return m_deleteTarget; }
+    bool canCreateTimeline() const;
+    bool canDeleteTimeline() const;
+    bool canCreateProject() const;
     void setProjectId(const QString& id);
     // The project the open timeline sits in, used on initial refresh and after
     // resetProjectSelection(). Empty or "default" resolves to Personal.

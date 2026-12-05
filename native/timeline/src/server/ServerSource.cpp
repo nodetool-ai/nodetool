@@ -3,6 +3,8 @@
 #include "server/CacheRoot.h"
 #include "server/ServerTimelineProbe.h"
 #include "server/SessionRpc.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 
 #include <QDir>
 #include <QFile>
@@ -274,6 +276,38 @@ void writeLoaderReport(const QUrl& server, const QString& timelineId, const QJso
 }
 
 ParseResult loadTimelineSource(const QString& source, const AssetCacheRoot& cache) {
+    static constexpr QLatin1StringView kLocalTimelinePrefix("local://timeline/");
+    if (source.startsWith(kLocalTimelinePrefix)) {
+        const QString timelineId = source.sliced(kLocalTimelinePrefix.size());
+        ParseResult result;
+        if (timelineId.isEmpty()) {
+            result.error = QStringLiteral("Local timeline URI is missing a timeline ID.");
+            return result;
+        }
+        auto host = activeTimelineHost();
+        auto docs = host ? host->documents() : nullptr;
+        if (!host || !host->isLocal() || !docs) {
+            result.error = QStringLiteral("Open a local datastore to load %1.").arg(source);
+            return result;
+        }
+        loadedSource().reset();
+        ServerOpenOptions options;
+        options.timelineId = timelineId;
+        options.cacheRoot = cache;
+        options.documents = std::move(docs);
+        options.media = host->media();
+        options.rawBackupSubdir = localAutosaveSubdir(*host);
+        ServerOpenResult opened = openProbedServerTimeline(options);
+        if (!opened.timeline) {
+            result.error = opened.error;
+            result.unsupportedColorSpaceVersion = opened.unsupportedColorSpaceVersion;
+            result.unsupportedColorSpaceVersionText = opened.unsupportedColorSpaceVersionText;
+            return result;
+        }
+        result.timeline = std::move(opened.timeline);
+        return result;
+    }
+
     Args selected = args();
     if (!selected.active || source.toStdString() != selected.label) {
         QUrl url(source);
