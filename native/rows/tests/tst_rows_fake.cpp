@@ -1,6 +1,7 @@
 // Verify header compiles cleanly when Qt's `emit` macro is active (N-4).
 #define emit
 #include <nodetool/rows/fake.h>
+#include <nodetool/rows/typed.h>
 #undef emit
 
 #include <chrono>
@@ -189,6 +190,127 @@ void shutdownCase() {
     require(!result && result.error().code == Errc::Cancelled, "held read is Cancelled");
 }
 
+void typedCase() {
+    auto server = std::make_shared<fake::RowServer>();
+    RowGrants grants;
+    grants.ownerId = "u1";
+    grants.projectId = "p1";
+    grants.readRows = {Kind::Asset, Kind::Project, Kind::Job, Kind::Thread, Kind::Message};
+    auto rows = fake::make({std::make_shared<Lane>(2), "fake-typed", server}, grants);
+
+    server->put(Kind::Asset, "a1",
+                R"({"id":"a1","user_id":"u1","name":"clip.mp4","content_type":"video/mp4","created_at":"2026-12-01T00:00:00Z","project_id":"p1","proxy_status":"ready"})",
+                "p1");
+    server->put(Kind::Asset, "a2",
+                R"({"id":"a2","user_id":"u1","name":"still.png","content_type":"image/png","created_at":"2026-12-01T00:00:01Z","project_id":"p1"})",
+                "p1");
+    server->put(Kind::Project, "p1",
+                R"({"id":"p1","name":"Launch Spot","kind":"spot","isPersonal":false,"archivedAt":null,"threadId":null,"folder":null,"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:02Z"})",
+                "p1");
+    server->put(Kind::Job, "j1",
+                R"({"id":"j1","user_id":"u1","project_id":"p1","job_type":"workflow","status":"completed","workflow_id":"wf1","name":"Render"})",
+                "p1");
+    server->put(Kind::Thread, "th1",
+                R"({"id":"th1","user_id":"u1","project_id":"p1","title":"Main chat","kind":"chat","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:03Z"})",
+                "p1");
+    server->put(Kind::Message, "m1",
+                R"({"type":"message","id":"m1","user_id":"u1","thread_id":"th1","role":"assistant","content":"Hello from fake","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:04Z"})",
+                "p1");
+
+    // Asset & AssetPage (FakeRows {"items":[...],"next_cursor":"1"})
+    auto rawAsset = rows->get(Kind::Asset, "a1").wait();
+    require(bool(rawAsset), "get asset succeeds");
+    auto asset = decodeAsset(rawAsset.value());
+    require(asset && asset.value().id == "a1" && asset.value().name == "clip.mp4" &&
+                asset.value().proxy_status == protocol::assets::VideoProxyStatus::Ready,
+            "decodeAsset decodes FakeRows payload");
+
+    ListOptions assetOpts;
+    assetOpts.projectId = "p1";
+    assetOpts.limit = 1;
+    auto rawAssetPage = rows->listPage(Kind::Asset, assetOpts).wait();
+    require(bool(rawAssetPage), "listPage asset succeeds");
+    auto assetPage = decodeAssetPage(rawAssetPage.value());
+    require(assetPage && assetPage.value().assets.size() == 1 && assetPage.value().assets[0].id == "a1" &&
+                assetPage.value().next == std::optional<std::string>{"1"},
+            "decodeAssetPage decodes FakeRows page and cursor");
+
+    // Project & ProjectPage
+    auto rawProject = rows->get(Kind::Project, "p1").wait();
+    require(bool(rawProject), "get project succeeds");
+    auto project = decodeProject(rawProject.value());
+    require(project && project.value().id == "p1" && project.value().name == "Launch Spot" &&
+                !project.value().isPersonal,
+            "decodeProject decodes FakeRows payload");
+
+    auto rawProjectPage = rows->listPage(Kind::Project, {}).wait();
+    require(bool(rawProjectPage), "listPage project succeeds");
+    auto projectPage = decodeProjectPage(rawProjectPage.value());
+    require(projectPage && projectPage.value().projects.size() == 1 && projectPage.value().projects[0].id == "p1",
+            "decodeProjectPage decodes FakeRows page");
+
+    // Job & JobPage
+    auto rawJob = rows->get(Kind::Job, "j1").wait();
+    require(bool(rawJob), "get job succeeds");
+    auto job = decodeJob(rawJob.value());
+    require(job && job.value().id == "j1" && job.value().status == "completed" && job.value().workflow_id == "wf1",
+            "decodeJob decodes FakeRows payload");
+
+    auto rawJobPage = rows->listPage(Kind::Job, {}).wait();
+    require(bool(rawJobPage), "listPage job succeeds");
+    auto jobPage = decodeJobPage(rawJobPage.value());
+    require(jobPage && jobPage.value().jobs.size() == 1 && jobPage.value().jobs[0].id == "j1",
+            "decodeJobPage decodes FakeRows page");
+
+    // Thread & ThreadPage
+    auto rawThread = rows->get(Kind::Thread, "th1").wait();
+    require(bool(rawThread), "get thread succeeds");
+    auto thread = decodeThread(rawThread.value());
+    require(thread && thread.value().id == "th1" && thread.value().title == std::optional<std::string>{"Main chat"} &&
+                thread.value().kind == protocol::threads::ThreadKind::Chat,
+            "decodeThread decodes FakeRows payload");
+
+    auto rawThreadPage = rows->listPage(Kind::Thread, {}).wait();
+    require(bool(rawThreadPage), "listPage thread succeeds");
+    auto threadPage = decodeThreadPage(rawThreadPage.value());
+    require(threadPage && threadPage.value().threads.size() == 1 && threadPage.value().threads[0].id == "th1",
+            "decodeThreadPage decodes FakeRows page");
+
+    // Message & MessagePage
+    auto rawMsg = rows->get(Kind::Message, "m1").wait();
+    require(bool(rawMsg), "get message succeeds");
+    auto msg = decodeMessage(rawMsg.value());
+    require(bool(msg) && msg.value().id == "m1" && msg.value().role == "assistant",
+            "decodeMessage decodes FakeRows metadata");
+    const auto& msgContent = msg.value().content;
+    require(msgContent.has_value(), "decodeMessage decodes FakeRows content");
+    if (msgContent.has_value()) {
+        require(std::holds_alternative<std::string>(*msgContent) &&
+                    std::get<std::string>(*msgContent) == "Hello from fake",
+                "decodeMessage decodes FakeRows payload");
+    }
+
+    auto rawMsgPage = rows->listPage(Kind::Message, {}).wait();
+    require(bool(rawMsgPage), "listPage message succeeds");
+    auto msgPage = decodeMessagePage(rawMsgPage.value());
+    require(msgPage && msgPage.value().messages.size() == 1 && msgPage.value().messages[0].id == "m1",
+            "decodeMessagePage decodes FakeRows page");
+
+    // Missing row ("null") -> NotFound; malformed / wrong type -> Corrupt
+    auto missing = rows->get(Kind::Asset, "absent").wait();
+    require(bool(missing), "missing get returns null bytes");
+    auto decodedMissing = decodeAsset(missing.value());
+    require(!decodedMissing && decodedMissing.error().code == Errc::NotFound, "null decodes as NotFound");
+
+    auto corruptJson = decodeAsset("{not-json");
+    require(!corruptJson && corruptJson.error().code == Errc::Corrupt, "invalid JSON decodes as Corrupt");
+
+    auto wrongRoot = decodeAssetPage(R"({"wrongKey":[]})");
+    require(!wrongRoot && wrongRoot.error().code == Errc::Corrupt, "missing items array decodes as Corrupt");
+
+    require(rows->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "shutdown completes");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -202,6 +324,7 @@ int main(int argc, char** argv) {
         else if (name == "grants") grantsCase();
         else if (name == "watch") watchCase();
         else if (name == "shutdown") shutdownCase();
+        else if (name == "typed") typedCase();
         else throw std::runtime_error("unknown case");
         std::cout << "PASS rows_fake_" << name << '\n';
         return 0;

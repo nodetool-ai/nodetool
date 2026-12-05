@@ -26,5 +26,9 @@ insert("nodetool_assets", { id: hex(1), user_id: userId, name: "loose-default.pn
 insert("nodetool_assets", { id: hex(2), user_id: userId, name: "loose-empty.png", content_type: "image/png", project_id: "", parent_id: userId, created_at: "2026-12-01T00:00:02.000Z" });
 insert("nodetool_assets", { id: hex(3), user_id: "someone-else", name: "other.png", content_type: "image/png", project_id: "default", parent_id: "someone-else", created_at: "2026-12-01T00:00:03.000Z" });
 insert("nodetool_workflows", { id: hex(4), user_id: userId, name: "Loose workflow", project_id: "default", access: "private" });
+insert("projects", { id: hex(5), user_id: userId, name: "Demo Project", kind: "spot", created_at: "2026-12-01T00:00:04.000Z", updated_at: "2026-12-01T00:00:05.000Z" });
+insert("nodetool_jobs", { id: hex(6), user_id: userId, workflow_id: hex(4), project_id: hex(5), job_type: "workflow", status: "completed", name: "Local Render", created_at: "2026-12-01T00:00:06.000Z", updated_at: "2026-12-01T00:00:07.000Z" });
+insert("nodetool_threads", { id: hex(7), user_id: userId, project_id: hex(5), title: "Local Thread", kind: "chat", created_at: "2026-12-01T00:00:08.000Z", updated_at: "2026-12-01T00:00:09.000Z" });
+insert("nodetool_messages", { id: hex(8), user_id: userId, thread_id: hex(7), role: "assistant", content: JSON.stringify("Hello local"), created_at: "2026-12-01T00:00:10.000Z" });
 await closeDb();
 console.log(JSON.stringify({ database, userId }));

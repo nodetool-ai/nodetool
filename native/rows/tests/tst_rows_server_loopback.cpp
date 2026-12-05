@@ -1,6 +1,7 @@
 // Server Rows against a loopback server answering in the NodeTool tRPC wire format.
 #include <nodetool/documents/server.h>
 #include <nodetool/rows/server.h>
+#include <nodetool/rows/typed.h>
 #include <nodetool/session/session.h>
 
 #include <nlohmann/json.hpp>
@@ -277,6 +278,46 @@ Answer route(std::string_view path, const Json& input) {
     }
     if (path == "/trpc/timeline.get") {
         return {200, R"({"result":{"data":{"id":"t1","fps":24}}})"};
+    }
+    if (path == "/trpc/projects.get") {
+        if (jsonString(input, "id") == "p1") {
+            return {200,
+                    R"({"result":{"data":{"id":"p1","name":"Server Project","kind":"spot","isPersonal":false,"archivedAt":null,"threadId":"th1","folder":null,"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:01Z"}}})"};
+        }
+        return {404, R"({"error":{"message":"Project not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
+    }
+    if (path == "/trpc/projects.list") {
+        return {200,
+                R"({"result":{"data":[{"id":"p1","name":"Server Project","kind":"spot","isPersonal":false,"archivedAt":null,"threadId":"th1","folder":null,"createdAt":"2026-12-01T00:00:00Z","updatedAt":"2026-12-01T00:00:01Z"}]}})"};
+    }
+    if (path == "/trpc/jobs.get") {
+        if (jsonString(input, "id") == "j1") {
+            return {200,
+                    R"({"result":{"data":{"id":"j1","user_id":"u1","project_id":"p1","job_type":"workflow","status":"running","workflow_id":"wf1","name":"Server Job"}}})"};
+        }
+        return {404, R"({"error":{"message":"Job not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
+    }
+    if (path == "/trpc/threads.get") {
+        if (jsonString(input, "id") == "th1") {
+            return {200,
+                    R"({"result":{"data":{"id":"th1","user_id":"u1","project_id":"p1","title":"Server Thread","kind":"create","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:02Z"}}})"};
+        }
+        return {404, R"({"error":{"message":"Thread not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
+    }
+    if (path == "/trpc/threads.list") {
+        return {200,
+                R"({"result":{"data":{"threads":[{"id":"th1","user_id":"u1","project_id":"p1","title":"Server Thread","kind":"create","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:02Z"}],"next":"th-next"}}})"};
+    }
+    if (path == "/trpc/messages.get") {
+        if (jsonString(input, "id") == "m1") {
+            return {200,
+                    R"({"result":{"data":{"type":"message","id":"m1","user_id":"u1","thread_id":"th1","role":"user","content":"Hello server","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:03Z"}}})"};
+        }
+        return {404, R"({"error":{"message":"Message not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
+    }
+    if (path == "/trpc/messages.list") {
+        return {200,
+                R"({"result":{"data":{"messages":[{"type":"message","id":"m1","user_id":"u1","thread_id":"th1","role":"user","content":"Hello server","created_at":"2026-12-01T00:00:00Z","updated_at":"2026-12-01T00:00:03Z"}],"next":"m-next"}}})"};
     }
     return {404, R"({"error":{"message":"Not found","data":{"code":"NOT_FOUND","httpStatus":404}}})"};
 }
@@ -954,6 +995,12 @@ void run(const std::string& name) {
     if (name == "listpage") {
         grants.readRows.push_back(Kind::Job);
     }
+    if (name == "typed") {
+        grants.readRows.push_back(Kind::Project);
+        grants.readRows.push_back(Kind::Job);
+        grants.readRows.push_back(Kind::Thread);
+        grants.readRows.push_back(Kind::Message);
+    }
     grants.readDocuments = {DocumentKind::Workflow, DocumentKind::Timeline};
     auto opened = server::open(std::move(options), grants);
     CHECK(opened);
@@ -1109,6 +1156,89 @@ void run(const std::string& name) {
         auto res = std::move(op).wait();
         CHECK(!res && res.error().code == Errc::Cancelled);
         return;
+    } else if (name == "typed") {
+        // Asset + AssetPage + missing -> NotFound
+        auto rawAsset = rows->get(Kind::Asset, "a1").wait();
+        CHECK(rawAsset);
+        auto asset = decodeAsset(rawAsset.value());
+        CHECK(asset && asset.value().id == "a1" && asset.value().name == "one.png");
+
+        auto rawMissing = rows->get(Kind::Asset, "missing").wait();
+        CHECK(rawMissing);
+        auto missing = decodeAsset(rawMissing.value());
+        CHECK(!missing && missing.error().code == Errc::NotFound);
+
+        ListOptions assetOpts;
+        assetOpts.projectId = "p1";
+        assetOpts.limit = 1;
+        auto rawAssetPage = rows->listPage(Kind::Asset, assetOpts).wait();
+        CHECK(rawAssetPage);
+        auto assetPage = decodeAssetPage(rawAssetPage.value());
+        CHECK(assetPage && assetPage.value().assets.size() == 1 && assetPage.value().assets[0].id == "a1" &&
+              assetPage.value().next == std::optional<std::string>{"c1"});
+
+        // Project + ProjectPage
+        auto rawProject = rows->get(Kind::Project, "p1").wait();
+        CHECK(rawProject);
+        auto project = decodeProject(rawProject.value());
+        CHECK(project && project.value().id == "p1" && project.value().name == "Server Project" &&
+              project.value().threadId == std::optional<std::string>{"th1"});
+
+        auto rawProjectPage = rows->listPage(Kind::Project, {}).wait();
+        CHECK(rawProjectPage);
+        auto projectPage = decodeProjectPage(rawProjectPage.value());
+        CHECK(projectPage && projectPage.value().projects.size() == 1 &&
+              projectPage.value().projects[0].name == "Server Project");
+
+        // Job + JobPage
+        auto rawJob = rows->get(Kind::Job, "j1").wait();
+        CHECK(rawJob);
+        auto job = decodeJob(rawJob.value());
+        CHECK(job && job.value().id == "j1" && job.value().status == "running" &&
+              job.value().name == std::optional<std::string>{"Server Job"});
+
+        ListOptions jobOpts;
+        jobOpts.projectId = "p1";
+        jobOpts.limit = 1;
+        auto rawJobPage = rows->listPage(Kind::Job, jobOpts).wait();
+        CHECK(rawJobPage);
+        auto jobPage = decodeJobPage(rawJobPage.value());
+        CHECK(jobPage && jobPage.value().jobs.size() == 1 && jobPage.value().jobs[0].id == "j1" &&
+              jobPage.value().next_start_key == std::optional<std::string>{"j1"});
+
+        // Thread + ThreadPage
+        auto rawThread = rows->get(Kind::Thread, "th1").wait();
+        CHECK(rawThread);
+        auto thread = decodeThread(rawThread.value());
+        CHECK(thread && thread.value().id == "th1" &&
+              thread.value().title == std::optional<std::string>{"Server Thread"} &&
+              thread.value().kind == protocol::threads::ThreadKind::Create);
+
+        auto rawThreadPage = rows->listPage(Kind::Thread, {}).wait();
+        CHECK(rawThreadPage);
+        auto threadPage = decodeThreadPage(rawThreadPage.value());
+        CHECK(threadPage && threadPage.value().threads.size() == 1 && threadPage.value().threads[0].id == "th1" &&
+              threadPage.value().next == std::optional<std::string>{"th-next"});
+
+        // Message + MessagePage
+        auto rawMsg = rows->get(Kind::Message, "m1").wait();
+        CHECK(rawMsg);
+        auto msg = decodeMessage(rawMsg.value());
+        CHECK(bool(msg) && msg.value().id == "m1" && msg.value().role == "user");
+        if (msg) {
+            const auto& content = msg.value().content;
+            CHECK(content.has_value());
+            if (content.has_value()) {
+                CHECK(std::holds_alternative<std::string>(*content) &&
+                      std::get<std::string>(*content) == "Hello server");
+            }
+        }
+
+        auto rawMsgPage = rows->listPage(Kind::Message, {}).wait();
+        CHECK(rawMsgPage);
+        auto msgPage = decodeMessagePage(rawMsgPage.value());
+        CHECK(msgPage && msgPage.value().messages.size() == 1 && msgPage.value().messages[0].id == "m1" &&
+              msgPage.value().next == std::optional<std::string>{"m-next"});
     } else {
         throw std::runtime_error("unknown case");
     }

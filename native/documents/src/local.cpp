@@ -1,5 +1,7 @@
 #include <nodetool/documents/local.h>
 
+#include "timeline_validation.h"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -83,6 +85,11 @@ Result<std::string> buildLocalSaveInput(const SaveRequest& request) {
     input["baseUpdatedAt"] = request.base.updatedAt;
     input["mutationId"] = request.mutationId;
     input["editingInstance"] = request.editingInstance;
+    if (request.kind == DocumentKind::Timeline) {
+        if (auto valid = detail::validateTimelineUpdateJson(input); !valid) {
+            return valid.error();
+        }
+    }
     return input.dump();
 }
 
@@ -186,6 +193,15 @@ Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared,
     if (request.editingInstance.empty()) {
         request.editingInstance = std::string(shared->store->instanceId());
     }
+    {
+        std::lock_guard lock(shared->mutex);
+        if (shared->shuttingDown) {
+            return failed<SaveResult>(Error{Errc::Cancelled, "Documents is shutting down", {}});
+        }
+        if (!granted(shared->grants.writeDocuments, request.kind)) {
+            return failed<SaveResult>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
+        }
+    }
     auto inputJson = buildLocalSaveInput(request);
     if (!inputJson) return failed<SaveResult>(inputJson.error());
 
@@ -195,9 +211,6 @@ Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared,
         std::lock_guard lock(shared->mutex);
         if (shared->shuttingDown) {
             return failed<SaveResult>(Error{Errc::Cancelled, "Documents is shutting down", {}});
-        }
-        if (!granted(shared->grants.writeDocuments, request.kind)) {
-            return failed<SaveResult>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
         }
         ownerId = shared->grants.ownerId;
         guard = beginActiveOpLocked(shared);

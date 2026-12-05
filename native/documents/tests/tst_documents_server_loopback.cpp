@@ -771,7 +771,7 @@ void run(const std::string& name) {
     auto save = [&](std::string id, std::string_view mutation, std::string base) {
         return docs
             ->save({DocumentKind::Timeline, std::move(id), std::string(mutation), {std::move(base), 0},
-                    jsonBytes(R"({"document":{"clips":[]},"fps":30})"), {}})
+                    jsonBytes(R"({"document":{"tracks":[],"clips":[],"markers":[]},"fps":30})"), {}})
             .wait();
     };
 
@@ -789,6 +789,27 @@ void run(const std::string& name) {
         CHECK(result.error().subject == "document.clips[0].extra,document.tempo.swing");
         CHECK((result.error().unknownFields ==
                std::vector<std::string>{"document.clips[0].extra", "document.tempo.swing"}));
+    } else if (name == "validate-unknownfields") {
+        // Fails fast in C++ before any HTTP request reaches the loopback server.
+        auto result =
+            docs->save({DocumentKind::Timeline, "t", std::string(kMutation), {"r0", 0},
+                        jsonBytes(R"({"document":{"tracks":[],"clips":[],"markers":[],"extraServerField":1}})"), {}})
+                .wait();
+        CHECK(!result && result.error().code == Errc::Invalid);
+        CHECK(result.error().subject == "document.extraServerField");
+        CHECK((result.error().unknownFields == std::vector<std::string>{"document.extraServerField"}));
+        CHECK(result.error().message ==
+              "The document has fields the schema does not declare: document.extraServerField. Nothing was saved.");
+        CHECK(router.postCount() == 0);
+    } else if (name == "validate-invalid") {
+        // Missing required `tracks` inside `document` fails fast in C++ with zero HTTP requests.
+        auto result =
+            docs->save({DocumentKind::Timeline, "t", std::string(kMutation), {"r0", 0},
+                        jsonBytes(R"({"document":{"clips":[],"markers":[]}})"), {}})
+                .wait();
+        CHECK(!result && result.error().code == Errc::Invalid);
+        CHECK(result.error().unknownFields.empty());
+        CHECK(router.postCount() == 0);
     } else if (name == "replayed") {
         auto result = save("t", kReplayed, "r0");
         CHECK(result);

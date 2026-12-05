@@ -75,6 +75,26 @@ std::string_view documentKindName(DocumentKind kind) noexcept;
 std::string_view saveKindName(DocumentKind kind) noexcept;
 std::string_view trpcRouterName(DocumentKind kind) noexcept;
 
+// Native C++ strict timeline validation backed by nodetool_protocol_timeline
+// (Qt-free, QuickJS-free, stateless, thread-safe).
+//
+// When a strict timeline document contains undeclared keys, returns:
+//   Error{Errc::Invalid, message, commaJoinedPaths, false, unknownFields}
+// matching the Zod/tRPC UNKNOWN_FIELDS error contract.
+Result<void> validateTimelineSaveInput(std::string_view inputJson);
+Result<void> validateTimelineSaveInput(std::span<const std::byte> inputJson);
+Result<void> validateTimelineDocument(std::string_view documentJson);
+Result<void> validateTimelineDocument(std::span<const std::byte> documentJson);
+Result<void> validateSaveRequest(const SaveRequest& request);
+
+// Single-pass C++ JSON asset reference scanner backed by nodetool::protocol::refsOf
+// (mirrors packages/protocol/src/closure.ts refsOf without QuickJS).
+// Returns deduplicated, lexicographically sorted 32-hex asset IDs. Stateless and thread-safe.
+std::vector<std::string> refsOf(std::string_view json);
+std::vector<std::string> refsOf(std::span<const std::byte> json);
+std::vector<std::string> refsOf(const Bytes& bytes);
+std::vector<std::string> refsOf(const DocumentEnvelope& envelope);
+
 // Specialized by the app for its generated document type:
 //   static constexpr DocumentKind kind = ...;
 //   static Result<Doc> decode(std::span<const std::byte> json);

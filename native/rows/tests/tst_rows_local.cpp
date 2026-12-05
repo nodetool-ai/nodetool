@@ -7,9 +7,11 @@
 //   tst_rows_local grants        LocalRows opens at once, reads rows, refuses ungranted kinds
 //   tst_rows_local watch         LocalRows::watch receives mapped RowEvents and stops on unsubscribe
 //   tst_rows_local cross_domain  LocalDocuments::save on shared Datastore delivers live RowEvent to LocalRows::watch
+//   tst_rows_local typed         typed.h decodes LocalRows payloads for Asset/Project/Job/Thread/Message
 #include <nodetool/datastore/datastore.h>
 #include <nodetool/documents/local.h>
 #include <nodetool/rows/local.h>
+#include <nodetool/rows/typed.h>
 
 #include <nlohmann/json.hpp>
 #include <fcntl.h>
@@ -684,6 +686,126 @@ void crossDomain(const Fixture& f) {
     }
 }
 
+void typedLocal(const Fixture& f) {
+    auto rows = openAll(f);
+    if (!rows) return;
+
+    const std::string assetId = "00000000000000000000000000000001";
+    const std::string foreignAssetId = "00000000000000000000000000000003";
+    const std::string projectId = "00000000000000000000000000000005";
+    const std::string jobId = "00000000000000000000000000000006";
+    const std::string threadId = "00000000000000000000000000000007";
+    const std::string messageId = "00000000000000000000000000000008";
+
+    // Asset + AssetPage + missing ("null" -> NotFound)
+    auto rawAsset = std::move(rows->get(Kind::Asset, assetId, Priority::Interactive)).wait();
+    CHECK(rawAsset.has_value());
+    if (rawAsset) {
+        auto decoded = decodeAsset(rawAsset.value());
+        CHECK(decoded && decoded.value().id == assetId && decoded.value().name == "loose-default.png" &&
+              decoded.value().project_id == std::optional<std::string>{"personal:u1"});
+    }
+    auto foreignAsset = std::move(rows->get(Kind::Asset, foreignAssetId, Priority::Interactive)).wait();
+    CHECK(foreignAsset.has_value());
+    if (foreignAsset) {
+        auto decoded = decodeAsset(foreignAsset.value());
+        CHECK(!decoded && decoded.error().code == Errc::NotFound);
+    }
+    ListOptions assetOpts;
+    assetOpts.projectId = "personal:u1";
+    assetOpts.limit = 1;
+    auto rawAssetPage = std::move(rows->listPage(Kind::Asset, assetOpts, Priority::Interactive)).wait();
+    CHECK(rawAssetPage.has_value());
+    if (rawAssetPage) {
+        auto page = decodeAssetPage(rawAssetPage.value());
+        CHECK(bool(page) && page.value().assets.size() == 1);
+        if (page) {
+            const auto& next = page.value().next;
+            CHECK(next.has_value());
+            if (next.has_value()) { CHECK(*next == rawAssetPage.value().nextCursor); }
+        }
+    }
+
+    // Project + ProjectPage (LocalRows snake_case model row normalized to ProjectResponse)
+    auto rawProject = std::move(rows->get(Kind::Project, projectId, Priority::Interactive)).wait();
+    CHECK(rawProject.has_value());
+    if (rawProject) {
+        auto decoded = decodeProject(rawProject.value());
+        CHECK(decoded && decoded.value().id == projectId && decoded.value().name == "Demo Project" &&
+              decoded.value().kind == "spot" && !decoded.value().isPersonal &&
+              decoded.value().createdAt == "2026-12-01T00:00:04.000Z" &&
+              decoded.value().updatedAt == "2026-12-01T00:00:05.000Z");
+    }
+    auto rawProjectPage = std::move(rows->listPage(Kind::Project, {}, Priority::Interactive)).wait();
+    CHECK(rawProjectPage.has_value());
+    if (rawProjectPage) {
+        auto page = decodeProjectPage(rawProjectPage.value());
+        CHECK(page && page.value().projects.size() == 1 && page.value().projects[0].id == projectId);
+    }
+
+    // Job + JobPage
+    auto rawJob = std::move(rows->get(Kind::Job, jobId, Priority::Interactive)).wait();
+    CHECK(rawJob.has_value());
+    if (rawJob) {
+        auto decoded = decodeJob(rawJob.value());
+        CHECK(decoded && decoded.value().id == jobId && decoded.value().status == "completed" &&
+              decoded.value().name == std::optional<std::string>{"Local Render"});
+    }
+    ListOptions jobOpts;
+    jobOpts.projectId = projectId;
+    auto rawJobPage = std::move(rows->listPage(Kind::Job, jobOpts, Priority::Interactive)).wait();
+    CHECK(rawJobPage.has_value());
+    if (rawJobPage) {
+        auto page = decodeJobPage(rawJobPage.value());
+        CHECK(page && page.value().jobs.size() == 1 && page.value().jobs[0].id == jobId);
+    }
+
+    // Thread + ThreadPage
+    auto rawThread = std::move(rows->get(Kind::Thread, threadId, Priority::Interactive)).wait();
+    CHECK(rawThread.has_value());
+    if (rawThread) {
+        auto decoded = decodeThread(rawThread.value());
+        CHECK(decoded && decoded.value().id == threadId &&
+              decoded.value().title == std::optional<std::string>{"Local Thread"} &&
+              decoded.value().kind == protocol::threads::ThreadKind::Chat);
+    }
+    ListOptions threadOpts;
+    threadOpts.projectId = projectId;
+    auto rawThreadPage = std::move(rows->listPage(Kind::Thread, threadOpts, Priority::Interactive)).wait();
+    CHECK(rawThreadPage.has_value());
+    if (rawThreadPage) {
+        auto page = decodeThreadPage(rawThreadPage.value());
+        CHECK(page && page.value().threads.size() == 1 && page.value().threads[0].id == threadId);
+    }
+
+    // Message + MessagePage
+    auto rawMsg = std::move(rows->get(Kind::Message, messageId, Priority::Interactive)).wait();
+    CHECK(rawMsg.has_value());
+    if (rawMsg) {
+        auto decoded = decodeMessage(rawMsg.value());
+        CHECK(bool(decoded) && decoded.value().id == messageId && decoded.value().thread_id == threadId &&
+              decoded.value().role == "assistant");
+        if (decoded) {
+            const auto& content = decoded.value().content;
+            CHECK(content.has_value());
+            if (content.has_value()) {
+                CHECK(std::holds_alternative<std::string>(*content) &&
+                      std::get<std::string>(*content) == "Hello local");
+            }
+        }
+    }
+    ListOptions msgOpts;
+    msgOpts.rawQueryJson = R"({"thread_id":")" + threadId + R"("})";
+    auto rawMsgPage = std::move(rows->listPage(Kind::Message, msgOpts, Priority::Interactive)).wait();
+    CHECK(rawMsgPage.has_value());
+    if (rawMsgPage) {
+        auto page = decodeMessagePage(rawMsgPage.value());
+        CHECK(page && page.value().messages.size() == 1 && page.value().messages[0].id == messageId);
+    }
+
+    CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -696,6 +818,7 @@ int main(int argc, char** argv) try {
     if (which == "grants") grants(f);
     if (which == "watch") watchLocal(f);
     if (which == "cross_domain") crossDomain(f);
+    if (which == "typed") typedLocal(f);
     fs::remove_all(f.dir);
     std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);
     return failures == 0 ? 0 : 1;

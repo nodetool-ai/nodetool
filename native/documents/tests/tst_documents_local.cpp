@@ -5,6 +5,7 @@
 //   tst_documents_local create    migrateDatabase makes a new database that opens with local writes on
 //   tst_documents_local lock      in-process & cross-process contention and crash recovery
 //   tst_documents_local watch     in-process ChangeBus watch delivery for Created/Updated/Deleted
+//   tst_documents_local validate  C++ strict timeline validation + refsOf parity on LocalDocuments
 #include <nodetool/datastore/datastore.h>
 #include <nodetool/documents/local.h>
 #include <nodetool/documents/writer_lock.h>
@@ -777,6 +778,95 @@ void watchLocal(const Fixture& f) {
     }
 }
 
+void validateLocal(const Fixture& f) {
+    auto opened = local::LocalDocuments::open(f.options, grants());
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+
+    // 1. Unknown field inside strict timeline document fails fast in C++ with exact unknownFields,
+    //    without writing to SQLite or the project folder.
+    const std::string beforeFile = projectFile(f);
+    const std::string unknownBody =
+        Json{{"document",
+              {{"tracks", Json::array()},
+               {"clips", Json::array()},
+               {"markers", Json::array()},
+               {"unexpectedExtraKey", 123}}}}
+            .dump();
+    auto rejected =
+        std::move(docs->save(SaveRequest{DocumentKind::Timeline, f.timelineId, std::string(32, '1'),
+                                         {f.updatedAt, 0}, bytes(unknownBody), {}}))
+            .wait();
+    CHECK(!rejected.has_value());
+    if (!rejected) {
+        CHECK(rejected.error().code == Errc::Invalid);
+        CHECK(rejected.error().subject == "document.unexpectedExtraKey");
+        CHECK((rejected.error().unknownFields == std::vector<std::string>{"document.unexpectedExtraKey"}));
+        CHECK(rejected.error().message ==
+              "The document has fields the schema does not declare: document.unexpectedExtraKey. Nothing was saved.");
+    }
+    CHECK(projectFile(f) == beforeFile);
+
+    // 2. Non-unknown-field schema failure (missing required `tracks`) fails fast with empty unknownFields.
+    const std::string badSchemaBody = Json{{"document", {{"clips", Json::array()}, {"markers", Json::array()}}}}.dump();
+    auto badSchema =
+        std::move(docs->save(SaveRequest{DocumentKind::Timeline, f.timelineId, std::string(32, '2'),
+                                         {f.updatedAt, 0}, bytes(badSchemaBody), {}}))
+            .wait();
+    CHECK(!badSchema.has_value());
+    if (!badSchema) {
+        CHECK(badSchema.error().code == Errc::Invalid);
+        CHECK(badSchema.error().unknownFields.empty());
+    }
+
+    // 3. Valid timeline save with asset reference passes C++ validation, commits, and refsOf extracts the asset ID.
+    const std::string assetId = "0123456789abcdef0123456789abcdef";
+    const std::string validBody =
+        Json{{"document",
+              {{"tracks", Json::array({{{"id", "t1"},
+                                        {"name", "V1"},
+                                        {"type", "video"},
+                                        {"index", 0},
+                                        {"visible", true},
+                                        {"locked", false}}})},
+               {"clips", Json::array({{{"id", "c1"},
+                                       {"trackId", "t1"},
+                                       {"name", "Shot 1"},
+                                       {"startMs", 0},
+                                       {"durationMs", 1000},
+                                       {"mediaType", "video"},
+                                       {"sourceType", "imported"},
+                                       {"status", "generated"},
+                                       {"locked", false},
+                                       {"versions", Json::array({{{"id", "v1"},
+                                                                  {"jobId", "j1"},
+                                                                  {"workflowUpdatedAt", "2026-12-01T00:00:00Z"},
+                                                                  {"dependencyHash", "h1"},
+                                                                  {"paramOverridesSnapshot", Json::object()},
+                                                                  {"status", "success"},
+                                                                  {"assetId", assetId},
+                                                                  {"createdAt", "2026-12-01T00:00:00Z"}}})}}})},
+               {"markers", Json::array()}}}}
+            .dump();
+    auto saved =
+        std::move(docs->save(SaveRequest{DocumentKind::Timeline, f.timelineId, std::string(32, '3'),
+                                         {f.updatedAt, 0}, bytes(validBody), {}}))
+            .wait();
+    CHECK(saved.has_value());
+    if (!saved) {
+        std::fprintf(stderr, "valid timeline save failed: %s\n", saved.error().message.c_str());
+        return;
+    }
+
+    auto loaded = std::move(docs->load(DocumentKind::Timeline, f.timelineId)).wait();
+    CHECK(loaded.has_value());
+    if (loaded) {
+        CHECK((refsOf(loaded.value()) == std::vector<std::string>{assetId}));
+    }
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -789,6 +879,7 @@ int main(int argc, char** argv) try {
     else if (which == "create") create(f);
     else if (which == "lock") lockContention(f);
     else if (which == "watch") watchLocal(f);
+    else if (which == "validate") validateLocal(f);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", which.c_str());
         ++failures;
