@@ -159,7 +159,7 @@ struct State : std::enable_shared_from_this<State> {
         nodetool::net::WsRequest request;
         {
             std::unique_lock lock(mutex);
-            if (stopping || connected || opening) return;
+            if (stopping || connected || opening || !endpoint) return;
             opening = true;
             retryAt.reset();
             gen = ++generation;
@@ -320,6 +320,8 @@ public:
         m_supervisor = std::jthread([state = m_state](std::stop_token stop) { state->supervise(stop); });
     }
     ~ServerRuns() override { (void)shutdown(Clock::now() + std::chrono::milliseconds(500)); }
+    ServerRuns(const ServerRuns&) = delete;
+    ServerRuns& operator=(const ServerRuns&) = delete;
 
     State& state() { return *m_state; }
 

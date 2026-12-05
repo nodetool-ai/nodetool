@@ -5,6 +5,8 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -47,10 +49,12 @@ public:
             std::erase_if(watchers, [](const auto& w) { return w->life.expired(); });
             live = watchers;
         }
+        // One shared payload, so copying a queued delivery copies two pointers and cannot throw.
+        auto payload = std::make_shared<const std::tuple<std::decay_t<A>...>>(std::move(args)...);
         for (const auto& w : live) {
             if (!w->on) continue;
-            w->on->post([w, args...] {
-                if (w->life.lock()) w->fn(args...);
+            w->on->post([w, payload] {
+                if (w->life.lock()) std::apply(w->fn, *payload);
             });
         }
     }

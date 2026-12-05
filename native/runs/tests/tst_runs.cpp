@@ -261,12 +261,12 @@ std::array<std::uint8_t, 20> sha1(std::string_view input) {
     const std::uint64_t bits = static_cast<std::uint64_t>(msg.size()) * 8U;
     msg.push_back(0x80U);
     while (msg.size() % 64U != 56U) msg.push_back(0);
-    for (int i = 7; i >= 0; --i) msg.push_back(static_cast<std::uint8_t>(bits >> (i * 8)));
+    for (int i = 7; i >= 0; --i) msg.push_back(static_cast<std::uint8_t>(bits >> (static_cast<unsigned>(i) * 8U)));
     for (std::size_t chunk = 0; chunk < msg.size(); chunk += 64U) {
         std::array<std::uint32_t, 80> w{};
         for (std::size_t i = 0; i < 16; ++i) {
             const auto o = chunk + i * 4;
-            w[i] = (std::uint32_t(msg[o]) << 24) | (std::uint32_t(msg[o + 1]) << 16) | (std::uint32_t(msg[o + 2]) << 8) | msg[o + 3];
+            w[i] = (std::uint32_t(msg[o]) << 24U) | (std::uint32_t(msg[o + 1]) << 16U) | (std::uint32_t(msg[o + 2]) << 8U) | std::uint32_t(msg[o + 3]);
         }
         for (std::size_t i = 16; i < 80; ++i) w[i] = std::rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
         auto [a, b, c, d, e] = h;
@@ -290,12 +290,12 @@ std::string base64(std::span<const std::uint8_t> data) {
     static constexpr char kTab[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
     for (std::size_t i = 0; i < data.size(); i += 3) {
-        const std::uint32_t t = (std::uint32_t(data[i]) << 16) | (i + 1 < data.size() ? std::uint32_t(data[i + 1]) << 8 : 0U) |
-                                (i + 2 < data.size() ? data[i + 2] : 0U);
-        out.push_back(kTab[(t >> 18) & 63]);
-        out.push_back(kTab[(t >> 12) & 63]);
-        out.push_back(i + 1 < data.size() ? kTab[(t >> 6) & 63] : '=');
-        out.push_back(i + 2 < data.size() ? kTab[t & 63] : '=');
+        const std::uint32_t t = (std::uint32_t(data[i]) << 16U) | (i + 1 < data.size() ? std::uint32_t(data[i + 1]) << 8U : 0U) |
+                                (i + 2 < data.size() ? std::uint32_t(data[i + 2]) : 0U);
+        out.push_back(kTab[(t >> 18U) & 63U]);
+        out.push_back(kTab[(t >> 12U) & 63U]);
+        out.push_back(i + 1 < data.size() ? kTab[(t >> 6U) & 63U] : '=');
+        out.push_back(i + 2 < data.size() ? kTab[t & 63U] : '=');
     }
     return out;
 }
@@ -364,7 +364,7 @@ public:
         frame.push_back(static_cast<char>(0x82));
         const auto n = bytes.value().size();
         if (n < 126) frame.push_back(static_cast<char>(n));
-        else { frame.push_back(126); frame.push_back(static_cast<char>(n >> 8)); frame.push_back(static_cast<char>(n & 0xff)); }
+        else { frame.push_back(126); frame.push_back(static_cast<char>(n >> 8U)); frame.push_back(static_cast<char>(n & 0xffU)); }
         frame.append(reinterpret_cast<const char*>(bytes.value().view().data()), n);
         std::lock_guard lock(m_mutex);
         m_outbound.push_back(std::move(frame));
@@ -475,12 +475,12 @@ private:
         std::size_t at = 2;
         if (len == 126) {
             if (buffer.size() < 4) return false;
-            len = (std::size_t(std::uint8_t(buffer[2])) << 8) | std::uint8_t(buffer[3]);
+            len = (std::size_t(std::uint8_t(buffer[2])) << 8U) | std::uint8_t(buffer[3]);
             at = 4;
         } else if (len == 127) {
             if (buffer.size() < 10) return false;
             len = 0;
-            for (int i = 0; i < 8; ++i) len = (len << 8) | std::uint8_t(buffer[2 + i]);
+            for (int i = 0; i < 8; ++i) len = (len << 8U) | std::uint8_t(buffer[2 + i]);
             at = 10;
         }
         if (buffer.size() < at + 4 + len) return false;
@@ -567,6 +567,8 @@ public:
         // The backend goes first: it closes its socket before the loopback server joins.
         if (runs) (void)runs->shutdown(Clock::now() + 1s);
     }
+    ServerHarness(const ServerHarness&) = delete;
+    ServerHarness& operator=(const ServerHarness&) = delete;
     void emit(const std::string& job, const std::string& json) override {
         auto value = Json::parse(json);
         value["job_id"] = job;
@@ -851,7 +853,9 @@ void caseServerWire() {
     auto id = waitOp(runs->start(request("project-a")));
     CHECK(id);
     CHECK(socket.waitFrame("run_job"));
-    const auto frame = *socket.frame("run_job");
+    const auto found = socket.frame("run_job");
+    if (!found) throw std::runtime_error("no run_job frame");
+    const auto& frame = *found;
     CHECK(frame["type"] == "run_job");
     const auto& d = frame["data"];
     CHECK(d["type"] == "run_job_request");
@@ -870,7 +874,9 @@ void caseServerWire() {
     auto personal = waitOp(runs->start(request()));
     CHECK(personal);
     CHECK(socket.waitFrame("run_job", [&](const Json& data) { return data["job_id"] == personal.value(); }));
-    CHECK(!socket.frame("run_job", [&](const Json& data) { return data["job_id"] == personal.value(); })->at("data").contains("project_id"));
+    const auto personalFrame = socket.frame("run_job", [&](const Json& data) { return data["job_id"] == personal.value(); });
+    if (!personalFrame) throw std::runtime_error("no Personal run_job frame");
+    CHECK(!personalFrame->at("data").contains("project_id"));
     // A server ping gets a MsgPack pong.
     socket.sendJson(R"({"type":"ping"})");
     const auto deadline = Clock::now() + 5s;

@@ -18,7 +18,7 @@ constexpr std::size_t kMaxMessageBytes = std::size_t{32} * 1024 * 1024;
 constexpr int kMaxDepth = 64;
 
 void number(std::vector<std::byte>& b, std::uint64_t n, int size) {
-    for (int i = size - 1; i >= 0; --i) b.push_back(static_cast<std::byte>((n >> (8 * i)) & 0xffU));
+    for (int i = size - 1; i >= 0; --i) b.push_back(static_cast<std::byte>((n >> (8U * static_cast<unsigned>(i))) & 0xffU));
 }
 
 void head(std::vector<std::byte>& b, std::uint8_t tag, std::uint64_t n) {
@@ -28,9 +28,7 @@ void head(std::vector<std::byte>& b, std::uint8_t tag, std::uint64_t n) {
 
 // Every number goes out as float64 and every container with a 32-bit length, as the editor's encoder does.
 void pack(std::vector<std::byte>& b, const Json& v) {
-    if (v.is_null()) {
-        b.push_back(std::byte{0xc0});
-    } else if (v.is_boolean()) {
+    if (v.is_boolean()) {
         b.push_back(static_cast<std::byte>(v.get<bool>() ? 0xc3 : 0xc2));
     } else if (v.is_number()) {
         b.push_back(std::byte{0xcb});
@@ -60,15 +58,15 @@ bool validUtf8(std::span<const std::byte> s) {
         std::size_t extra = 0;
         std::uint32_t cp = 0;
         if (c < 0x80) { ++i; continue; }
-        if ((c & 0xe0) == 0xc0) { extra = 1; cp = c & 0x1fU; }
-        else if ((c & 0xf0) == 0xe0) { extra = 2; cp = c & 0x0fU; }
-        else if ((c & 0xf8) == 0xf0) { extra = 3; cp = c & 0x07U; }
+        if ((c & 0xe0U) == 0xc0U) { extra = 1; cp = c & 0x1fU; }
+        else if ((c & 0xf0U) == 0xe0U) { extra = 2; cp = c & 0x0fU; }
+        else if ((c & 0xf8U) == 0xf0U) { extra = 3; cp = c & 0x07U; }
         else return false;
         if (i + extra >= s.size()) return false;
         for (std::size_t k = 1; k <= extra; ++k) {
             const auto n = std::to_integer<std::uint8_t>(s[i + k]);
-            if ((n & 0xc0) != 0x80) return false;
-            cp = (cp << 6) | (n & 0x3fU);
+            if ((n & 0xc0U) != 0x80U) return false;
+            cp = (cp << 6U) | (n & 0x3fU);
         }
         if ((extra == 1 && cp < 0x80) || (extra == 2 && cp < 0x800) || (extra == 3 && cp < 0x10000) ||
             cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
@@ -97,7 +95,7 @@ public:
     std::uint64_t take(std::size_t n) {
         if (n > b.size() - p) { ok = false; return 0; }
         std::uint64_t v = 0;
-        while (n-- > 0) v = (v << 8) | std::to_integer<std::uint8_t>(b[p++]);
+        while (n-- > 0) v = (v << 8U) | std::to_integer<std::uint8_t>(b[p++]);
         return v;
     }
 
@@ -108,9 +106,9 @@ public:
         enum { String, Array, Map } kind = String;
         if (c < 128) return numberValue(c);
         if (c >= 224) return numberValue(static_cast<std::int8_t>(c));
-        if ((c & 0xe0) == 0xa0) { kind = String; count = c & 31U; }
-        else if ((c & 0xf0) == 0x90) { kind = Array; count = c & 15U; }
-        else if ((c & 0xf0) == 0x80) { kind = Map; count = c & 15U; }
+        if ((c & 0xe0U) == 0xa0U) { kind = String; count = c & 31U; }
+        else if ((c & 0xf0U) == 0x90U) { kind = Array; count = c & 15U; }
+        else if ((c & 0xf0U) == 0x80U) { kind = Map; count = c & 15U; }
         else {
             switch (c) {
             case 0xc0: return nullptr;

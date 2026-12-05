@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <condition_variable>
+#include <cstdio>
 #include <cstdlib>
 #include <mutex>
 #include <set>
@@ -138,7 +139,19 @@ class LocalRuns final : public Runs {
 public:
     LocalRuns(std::shared_ptr<Shared> shared, std::shared_ptr<Engine> engine, std::shared_ptr<Lane> work)
         : m_shared(std::move(shared)), m_engine(std::move(engine)), m_work(std::move(work)) {}
-    ~LocalRuns() override { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)); }
+    ~LocalRuns() override {
+        // A destructor must not throw. shutdown reports its own failures, so an exception here means a lock or an
+        // allocation failed.
+        try {
+            (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "nodetool_runs: local shutdown failed: %s\n", e.what());
+        } catch (...) {
+            std::fputs("nodetool_runs: local shutdown failed\n", stderr);
+        }
+    }
+    LocalRuns(const LocalRuns&) = delete;
+    LocalRuns& operator=(const LocalRuns&) = delete;
 
     bool admits(const RunRequest& request) const override {
         {

@@ -60,6 +60,8 @@ public:
     FakeRuns(std::shared_ptr<RunServer::State> state, std::shared_ptr<Lane> work)
         : m_state(std::move(state)), m_work(std::move(work)) {}
     ~FakeRuns() override { (void)shutdown(std::chrono::steady_clock::now()); }
+    FakeRuns(const FakeRuns&) = delete;
+    FakeRuns& operator=(const FakeRuns&) = delete;
 
     bool admits(const RunRequest&) const override {
         std::lock_guard lock(m_state->mutex);
