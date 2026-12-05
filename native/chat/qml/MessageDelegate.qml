@@ -172,7 +172,7 @@ ColumnLayout {
                 role: Ui.Typography.MonoCaption
                 tight: true
                 text: header.detail
-                tone: Ui.Text.Disabled
+                tone: Ui.Text.Secondary
                 elide: Text.ElideRight
                 Layout.preferredWidth: header.detailWidth
             }
@@ -183,7 +183,7 @@ ColumnLayout {
                 role: Ui.Typography.MonoCaption
                 tight: true
                 text: header.note
-                tone: Ui.Text.Disabled
+                tone: Ui.Text.Secondary
                 elide: Text.ElideRight
                 Layout.preferredWidth: header.noteWidth
             }
@@ -195,7 +195,7 @@ ColumnLayout {
                 role: Ui.Typography.MonoCaption
                 tight: true
                 text: header.failed ? qsTr("Failed") : header.timing
-                tone: header.failed ? Ui.Text.Error : Ui.Text.Disabled
+                tone: header.failed ? Ui.Text.Error : Ui.Text.Secondary
             }
             Ui.BusyIndicator {
                 objectName: "toolRowBusy"
@@ -245,16 +245,25 @@ ColumnLayout {
                 id: section
                 required property var modelData
                 Layout.fillWidth: true
+                // CodeBlock.tsx header: a quiet language caption over the
+                // block, with Copy at its trailing edge.
                 RowLayout {
                     visible: !!section.modelData.code
                     Layout.fillWidth: true
+                    spacing: Ui.Metrics.sm
                     Ui.Text {
                         text: section.modelData.language || qsTr("Code")
-                        role: Ui.Typography.MonoLabel
+                        role: Ui.Typography.MonoCaption
+                        tone: Ui.Text.Secondary
+                        elide: Text.ElideRight
                         Layout.fillWidth: true
+                        Layout.leftMargin: Ui.Metrics.md
                     }
                     Ui.EditorButton {
                         text: qsTr("Copy code")
+                        iconName: "copy"
+                        variant: Ui.EditorButton.Flat
+                        density: Ui.EditorButton.Compact
                         onClicked: if (paged.chatSession) paged.chatSession.copyText(section.modelData.copy)
                     }
                 }
@@ -377,7 +386,11 @@ ColumnLayout {
         Ui.EditorButton {
             objectName: "copyTextButton"
             visible: paged.copyLabel.length > 0
+            Layout.alignment: Qt.AlignLeft
             text: paged.copyLabel
+            iconName: "copy"
+            variant: Ui.EditorButton.Flat
+            density: Ui.EditorButton.Compact
             onClicked: if (paged.chatSession) paged.chatSession.copyText(paged.sourceText)
         }
         Flow {
@@ -863,7 +876,7 @@ ColumnLayout {
                     text: partFrame.part.language ? qsTr("Code · %1").arg(partFrame.part.language) : qsTr("Code")
                     // tool-section-title: a quiet caption over each section.
                     role: Ui.Typography.SansCaption
-                    tone: Ui.Text.Disabled
+                    tone: Ui.Text.Secondary
                 }
                 PagedText {
                     Layout.fillWidth: true
@@ -880,7 +893,7 @@ ColumnLayout {
                     text: qsTr("Arguments")
                     // tool-section-title: a quiet caption over each section.
                     role: Ui.Typography.SansCaption
-                    tone: Ui.Text.Disabled
+                    tone: Ui.Text.Secondary
                 }
                 PagedText {
                     Layout.fillWidth: true
@@ -894,7 +907,7 @@ ColumnLayout {
                     text: qsTr("Result")
                     // tool-section-title: a quiet caption over each section.
                     role: Ui.Typography.SansCaption
-                    tone: Ui.Text.Disabled
+                    tone: Ui.Text.Secondary
                 }
                 // SearchResults.tsx: a numbered list of title, source and
                 // snippet in place of the raw result.
@@ -911,7 +924,7 @@ ColumnLayout {
                             Layout.alignment: Qt.AlignTop
                             text: String(searchResult.index + 1).padStart(2, "0")
                             role: Ui.Typography.MonoCaption
-                            tone: Ui.Text.Disabled
+                            tone: Ui.Text.Secondary
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -939,7 +952,7 @@ ColumnLayout {
                                     Layout.maximumWidth: partContent.width * 0.4
                                     text: searchResult.modelData.source || ""
                                     role: Ui.Typography.SansCaption
-                                    tone: Ui.Text.Disabled
+                                    tone: Ui.Text.Secondary
                                     elide: Text.ElideRight
                                 }
                             }
@@ -1194,7 +1207,7 @@ ColumnLayout {
         parent: root.parent
         variant: Ui.Surface.Overlay
         elevated: true
-        radius: height / 2
+        radius: Ui.Metrics.radiusPill
         readonly property bool focusInside: {
             for (let item = root.Window.activeFocusItem; item; item = item.parent) {
                 if (item === messageActions) { return true; }
@@ -1204,7 +1217,7 @@ ColumnLayout {
         readonly property bool shown: rowHover.hovered || barHover.hovered || focusInside
         visible: root.visible && !root.editingPrompt && (root.text.length > 0 || root.versionNav !== null) && (root.userMessage || root.role === "assistant")
         opacity: shown ? 1 : 0
-        z: 1
+        z: Ui.Metrics.layerOverlay
         x: root.x + root.width - width
         y: root.first ? root.y + root.height : root.y - height
         width: actionRow.implicitWidth + 2 * Ui.Metrics.micro
@@ -1274,10 +1287,12 @@ ColumnLayout {
             }
         }
     }
-    Ui.Text {
-        role: Ui.Typography.SansCaption
+    // A failed reply says so in words, not only in colour.
+    Ui.Status {
         visible: root.status === "error"
-        text: root.status
-        tone: Ui.Text.Error
+        status: Ui.Status.Error
+        message: qsTr("This reply failed.")
+        wrap: true
+        Layout.fillWidth: true
     }
 }
