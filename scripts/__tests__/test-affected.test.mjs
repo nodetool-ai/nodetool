@@ -397,6 +397,18 @@ describe("buildPlan", () => {
     ]);
   });
 
+  it("selects native UI checks and NATIVE_CTEST for native/document-editor changes", () => {
+    const result = plan(["native/document-editor/src/host/DocumentEditorHost.cpp"]);
+    expect(result.globalFiles).toEqual([]);
+    expect(result.steps).toContainEqual(NATIVE_CTEST);
+    expect(labels(["native/document-editor/qml/DocumentEditor.qml"])).toEqual([
+      "native UI: design contracts",
+      "native UI: dependency boundaries",
+      "native UI: performance ratchet",
+      "native ctest: affected tests"
+    ]);
+  });
+
   it("runs the native selection once for changes in several native projects", () => {
     expect(plan(["native/graph-runner/src/main.cpp", "native/timeline/src/main.cpp"]).steps).toEqual([PERFORMANCE_CHECK, NATIVE_CTEST]);
   });

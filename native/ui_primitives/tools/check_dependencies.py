@@ -37,6 +37,14 @@ FORBIDDEN_TIMELINE_PLAYER = re.compile(
     r'(?:^|[\s/"\'])web/|'
     r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
     r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The document editor host adapter links native/chat's ChatSession and the
+# native host stack while keeping QML and core models free of timeline/web.
+FORBIDDEN_DOCUMENT_EDITOR = re.compile(
+    r'NodeTool\.(?:Timeline|ModelPicker|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
 ARGUMENTS = re.compile(r'#[^\n]*|"(?:\\.|[^"\\])*"|[()]|[^\s()"]+')
 
 
@@ -117,6 +125,29 @@ def module_policy(module):
                 'nodetool_script', 'nodetool_scriptplugin', 'nodetool_script_authoring',
             },
             'forbidden': FORBIDDEN,
+        }
+    if module.name == 'document-editor':
+        return {
+            'subdirs': {
+                '../ui_primitives', '../code-editor',
+                '../core', '../net', '../qt-bridge', '../server-session',
+                '../datastore', '../media-store', '../documents', '../rows', '../chat',
+            },
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.DocumentEditor'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_code_editor', 'nodetool_code_editorplugin',
+                'nodetool_markdown_blocks',
+                'nodetool_document_editor', 'nodetool_document_editorplugin',
+                'nodetool_document_editor_host',
+                'nodetool_chat', 'nodetool_core', 'nodetool_net', 'nodetool_qt_bridge',
+                'nodetool_datastore', 'nodetool_server_session', 'nodetool_media_store',
+                'nodetool_documents', 'nodetool_documents_local', 'nodetool_documents_server',
+                'nodetool_rows', 'nodetool_rows_local', 'nodetool_rows_server',
+                'gr_sqlite',
+            },
+            'qt': {'Network', 'WebSockets'},
+            'forbidden': FORBIDDEN_DOCUMENT_EDITOR,
         }
     if module.name == 'storyboard':
         return {
@@ -448,7 +479,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
     files = []
     errors = []
     for root in roots:
