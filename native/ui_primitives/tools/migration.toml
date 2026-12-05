@@ -1083,6 +1083,26 @@ qml_callers = ["native/timeline/qml/Tracks/TracksRegion.qml"]
 replacement = "TimelineVisuals/TimelineMetrics for editor geometry; Ui controls for labels and actions"
 
 [[file]]
+path = "native/timeline/qml/Tracks/TimelineAddButton.qml"
+category = "chrome"
+controls = ["ToolButton", "Ui.ContextMenu"]
+signals = []
+test_host = "tst_tracksui"
+test_scope = "interaction"
+qml_callers = ["native/timeline/qml/Tracks/TracksRegion.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.ToolbarIconButton, Ui.ContextMenu"
+
+[[file]]
+path = "native/timeline/qml/Tracks/TimelineOptionsButton.qml"
+category = "chrome"
+controls = ["ToolButton", "Ui.ContextMenu"]
+signals = ["followPlayheadToggled", "shortcutsRequested"]
+test_host = "tst_tracksui"
+test_scope = "interaction"
+qml_callers = ["native/timeline/qml/Tracks/TracksRegion.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.ToolbarIconButton, Ui.ContextMenu"
+
+[[file]]
 path = "native/timeline/qml/Tracks/TimelineScrollbar.qml"
 category = "chrome"
 controls = ["Rectangle", "MouseArea"]
@@ -1115,7 +1135,7 @@ replacement = "NodeTool.UiPrimitives: Ui.ToolbarIconButton"
 [[file]]
 path = "native/timeline/qml/Tracks/ToolToggle.qml"
 category = "chrome"
-controls = ["ToolButton"]
+controls = ["ToolButton", "Ui.ContextMenu"]
 signals = []
 test_host = "tst_tracksui"
 test_scope = "build/import"
@@ -1129,7 +1149,7 @@ controls = ["Rectangle"]
 signals = []
 test_host = "tst_tracksui"
 test_scope = "build/import"
-qml_callers = ["native/timeline/qml/DocumentBar.qml", "native/timeline/qml/Tracks/ToolToggle.qml"]
+qml_callers = ["native/timeline/qml/DocumentBar.qml", "native/timeline/qml/Tracks/ToolToggle.qml", "native/timeline/qml/Tracks/TracksRegion.qml"]
 replacement = "Toolbar separator geometry with Ui.Theme and Ui.Metrics tokens"
 
 [[file]]
@@ -1185,7 +1205,7 @@ replacement = "TimelineVisuals/TimelineMetrics for editor geometry; Ui controls 
 [[file]]
 path = "native/timeline/qml/Tracks/TracksRegion.qml"
 category = "chrome"
-controls = ["Rectangle", "ToolToggle", "ToolButton", "Ui.Text", "TrackHeightSlider", "AddTrackButton", "TrackHeader", "MouseArea", "Ui.TextField", "TrackHeaderMenu", "PasteAttributesDialog"]
+controls = ["Rectangle", "ToolToggle", "TimelineAddButton", "TimelineOptionsButton", "ToolbarDivider", "TimelineZoomControls", "Ui.Text", "TrackHeightSlider", "AddTrackButton", "TrackHeader", "MouseArea", "Ui.TextField", "TrackHeaderMenu", "PasteAttributesDialog"]
 signals = ["shortcutsRequested"]
 test_host = "tst_tracksui"
 test_scope = "interaction"

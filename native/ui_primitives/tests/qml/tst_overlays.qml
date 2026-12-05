@@ -385,4 +385,25 @@ TestCase {
         tryVerify(() => !menu.visible)
         verify(trigger.activeFocus)
     }
+    property bool reactiveChecked: false
+    Component {
+        id: reactiveMenuComponent
+        Ui.ContextMenu {
+            entries: [
+                { id: "toggle", label: "Toggle option", checked: test.reactiveChecked }
+            ]
+            onEntryTriggered: id => { if (id === "toggle") test.reactiveChecked = !test.reactiveChecked }
+        }
+    }
+    function test_reactiveCheckedEntryClosesMenu() {
+        reactiveChecked = false
+        const m = createTemporaryObject(reactiveMenuComponent, test)
+        verify(m !== null)
+        m.openAt(trigger)
+        tryVerify(() => m.opened)
+        verify(waitForRendering(m.contentItem))
+        mouseClick(m.itemFor("toggle"))
+        tryVerify(() => !m.visible)
+        compare(reactiveChecked, true)
+    }
 }

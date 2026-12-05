@@ -13,6 +13,10 @@ is discovered automatically. Other QML needs `nt_qml_files(...)`.
   The item fills each clip body. Put pointer targets on the grips you draw.
 - `toolbar`: receives `timeline`, `gestures`, `viewState`, and `compact`, after Snap.
   Set the item's implicit width and height for the horizontal layout.
+- `toolbarHost`: non-visual 0×0 slot hosted inside `TracksRegion`, receiving
+  `timeline`, `gestures`, `viewState`, and `compact`. Panels here register host
+  singletons and state bindings (`GenerateToolbar`, `MixerToolbar`) without
+  adding buttons to the tracks toolbar.
 - `toolbarVariant`: receives `timeline`, `gestures`, `viewState`, `clock`, and `compact`.
   While an item reports a nonzero implicit width, it replaces the Timeline panel's tool row,
   so a layout can have its own toolbar (the Music toolbar). Report 0 to give the row back.

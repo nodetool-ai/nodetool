@@ -142,8 +142,16 @@ private slots:
         QCOMPARE(changes.count(), 0); QCOMPARE(tracks.count(), 0);
     }
     void shortcutRows() {
-        click("helpButton");
-        auto* sheet = item("shortcutsSheet"); QVERIFY(sheet); QVERIFY(sheet->property("open").toBool());
+        click("timelineOptionsButton");
+        auto* menu = view->rootObject()->findChild<QObject*>("timelineOptionsMenu");
+        QVERIFY(menu);
+        QTRY_VERIFY(menu->property("opened").toBool());
+        QQuickItem* menuItem = nullptr;
+        QTRY_VERIFY((menuItem = item("menu-item-shortcuts")) && menuItem->isVisible()
+                     && menuItem->width() > 0 && menuItem->height() > 0 && menuItem->y() > 0);
+        click("menu-item-shortcuts");
+        QTRY_VERIFY(!menu->property("visible").toBool());
+        auto* sheet = item("shortcutsSheet"); QVERIFY(sheet); QTRY_VERIFY(sheet->property("open").toBool());
         QSet<QString> remaining{
             "copy", "cut", "paste", "pasteAttributes", "pasteInsert", "duplicate", "duplicateWithGap", "groupClips", "ungroupClips",
             "liftRange", "extractRange", "rippleTrimPrevToPlayhead", "rippleTrimNextToPlayhead", "cutAllTracks",

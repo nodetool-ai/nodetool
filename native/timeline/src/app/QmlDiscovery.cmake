@@ -80,6 +80,8 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/Tracks/RubberBandOverlay.qml
         qml/Tracks/ShortcutsSheet.qml
         qml/Tracks/TimeRuler.qml
+        qml/Tracks/TimelineAddButton.qml
+        qml/Tracks/TimelineOptionsButton.qml
         qml/Tracks/TimelineScrollbar.qml
         qml/Tracks/TimelineZoomControls.qml
         qml/Tracks/ToolButton.qml

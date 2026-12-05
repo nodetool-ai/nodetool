@@ -167,8 +167,12 @@ Basic.Menu {
                 addSubmenu(target, entry)
             } else {
                 const row = itemComponent.createObject(target, entryProperties(entry))
-                row.triggered.connect(() => root.entryTriggered(entry.id))
+                const entryId = entry.id
                 target.addItem(row)
+                row.triggered.connect(() => {
+                    root.dismiss()
+                    root.entryTriggered(entryId)
+                })
                 itemsById[entry.id] = row
             }
         }

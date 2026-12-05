@@ -13,6 +13,8 @@ nt_sources(app
     src/ui/UiBench.cpp
 )
 nt_qml_files(qml/Tracks/TracksRegion.qml)
+nt_qml_files(qml/Tracks/TimelineAddButton.qml)
+nt_qml_files(qml/Tracks/TimelineOptionsButton.qml)
 nt_qml_files(qml/Tracks/TimeRuler.qml)
 nt_qml_files(qml/Tracks/TrackHeader.qml)
 nt_qml_files(qml/Tracks/TrackIconButton.qml)

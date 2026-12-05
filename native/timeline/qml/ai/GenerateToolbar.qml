@@ -1,4 +1,4 @@
-// nt-panel: slot=toolbar id=aiGenerate order=90 title="Generate"
+// nt-panel: slot=toolbarHost id=aiGenerate order=90 title="Generate"
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
