@@ -140,11 +140,19 @@ GameAssetRef remoteGameAssetRef(std::function<std::string(const std::string &gam
   };
 }
 
-GameAssetRef localGameAssetRef(fs::path projectFolder) {
-  return [projectFolder = std::move(projectFolder)](const std::string &gameId,
-                                                    const AssetManifestEntry &entry) -> std::optional<nodetool::MediaRef> {
-    if (projectFolder.empty() || gameId.empty() || entry.digest.empty()) {
+GameAssetRef localGameAssetRef(std::vector<fs::path> projectFolders) {
+  return [projectFolders = std::move(projectFolders)](const std::string &gameId,
+                                                      const AssetManifestEntry &entry) -> std::optional<nodetool::MediaRef> {
+    if (projectFolders.empty() || gameId.empty() || entry.digest.empty()) {
       return std::nullopt;
+    }
+    fs::path projectFolder = projectFolders.front();
+    for (const auto &folder : projectFolders) {
+      std::error_code ec;
+      if (fs::is_directory(folder / "games" / gameId, ec)) {
+        projectFolder = folder;
+        break;
+      }
     }
     return nodetool::MediaRef{nodetool::MediaRef::Kind::File,
                               (projectFolder / "games" / gameId / "assets" / entry.digest).string()};

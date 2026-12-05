@@ -113,6 +113,10 @@ add_library(game_editor_host STATIC
 target_include_directories(game_editor_host PUBLIC src)
 target_link_libraries(game_editor_host PUBLIC game_core nodetool_core nodetool_net nodetool_server_session
   nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host Qt6::Core)
+# Local mode (A6a) opens the documents module bundle the build tree makes.
+get_target_property(GAME_DOCUMENTS_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
+target_compile_definitions(game_editor_host PRIVATE GAME_DOCUMENTS_MODULE_DIR="${GAME_DOCUMENTS_MODULE_DIR}")
+add_dependencies(game_editor_host documents_write_module_bundle)
 
 add_library(game_editor_model
   src/editor/AddableComponentModel.cpp
@@ -245,6 +249,18 @@ if(BUILD_TESTING)
   target_link_libraries(game-host-asset-stage-tests PRIVATE game_editor_host Qt6::Test)
   add_test(NAME native-game-host-asset-stage COMMAND game-host-asset-stage-tests)
   set_tests_properties(native-game-host-asset-stage PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  # Local mode (A6) against a scratch database the documents write fixture makes.
+  if(NOT NODETOOL_DOCUMENTS_NODE)
+    find_program(NODETOOL_DOCUMENTS_NODE node REQUIRED)
+  endif()
+  add_executable(game-host-local-tests tests/LocalGameHostTest.cpp)
+  target_link_libraries(game-host-local-tests PRIVATE game_editor_model Qt6::Test)
+  target_compile_definitions(game-host-local-tests PRIVATE
+    GAME_NODE_EXECUTABLE="${NODETOOL_DOCUMENTS_NODE}"
+    GAME_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/../documents/tests/make-write-fixture.mjs")
+  add_test(NAME native-game-host-local COMMAND game-host-local-tests)
+  set_tests_properties(native-game-host-local PROPERTIES LABELS "player;editor" TIMEOUT 300
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_executable(game-editor-mode-tests tests/EditorModeTest.cpp)
   target_link_libraries(game-editor-mode-tests PRIVATE game_editor_host Qt6::Test)
   add_test(NAME native-game-editor-mode COMMAND game-editor-mode-tests)

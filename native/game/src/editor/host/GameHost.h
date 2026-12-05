@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <filesystem>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -11,8 +12,30 @@
 #include <nodetool/secrets/secrets.h>
 #include <nodetool/session/session.h>
 #include <stop_token>
+#include <vector>
 
 namespace nodetool::game {
+
+// How GameHost::openLocal opens the local datastore (game-editor-migration
+// A6a). Immutable value.
+struct LocalGameOptions {
+  // Holds nodetool.sqlite3 and writer.lock.
+  std::filesystem::path dataDir;
+  // The folders the documents module may read and write game sources in, and
+  // the media roots of the game assets. Empty grants `dataDir` only.
+  std::vector<std::filesystem::path> projectFolders;
+  // Holds documents.bin and documents.manifest.json. Empty uses
+  // localDocumentsModuleDir().
+  std::filesystem::path moduleDir;
+  // Provider keys. Null opens the system keychain lazily, on the secrets
+  // worker. Tests pass nodetool::secrets::memoryItems().
+  std::shared_ptr<nodetool::SecretItems> secretItems;
+};
+
+// The documents module of an installed editor (modules/ beside the
+// executable, or Resources/modules in a macOS bundle), else the module the
+// build tree made. Reads the file system: call off the UI thread.
+std::filesystem::path localDocumentsModuleDir();
 
 // The foundation services the game editor uses in host mode
 // (game-editor-migration A4a): Documents for the game document, MediaStore
@@ -31,6 +54,11 @@ class GameHost final {
 public:
   // Blocks while the session opens. Call off the UI thread.
   static nodetool::Result<std::shared_ptr<GameHost>> openRemote(nodetool::app::RemoteOptions options);
+  // Opens the local datastore with the documents module, takes writer.lock,
+  // and serves local media from the project folders. Fails with Errc::Busy
+  // and the formatWriterLockError text when another app holds writer.lock.
+  // Blocks while the datastore opens. Call off the UI thread.
+  static nodetool::Result<std::shared_ptr<GameHost>> openLocal(LocalGameOptions options);
   // Wraps services a caller owns, for tests and other compositions. shutdown()
   // shuts down the documents, the media store and the session.
   static std::shared_ptr<GameHost> adopt(std::shared_ptr<nodetool::documents::Documents> documents,
@@ -50,6 +78,9 @@ public:
   // Provider keys. Null when the host has none.
   std::shared_ptr<nodetool::Secrets> secrets() const { return secrets_; }
   bool isRemote() const noexcept { return session_ != nullptr; }
+  // Local mode: the granted project folders, which hold games/<id>/assets.
+  // Empty for a remote or adopted host.
+  const std::vector<std::filesystem::path> &projectFolders() const noexcept { return projectFolders_; }
 
   nodetool::ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 
@@ -65,7 +96,8 @@ public:
            std::shared_ptr<nodetool::documents::Documents> documents,
            std::shared_ptr<nodetool::MediaStore> media,
            std::shared_ptr<nodetool::session::ServerSession> session,
-           std::shared_ptr<nodetool::Secrets> secrets);
+           std::shared_ptr<nodetool::Secrets> secrets,
+           std::vector<std::filesystem::path> projectFolders = {});
 
 private:
   // Immutable after construction.
@@ -74,6 +106,7 @@ private:
   const std::shared_ptr<nodetool::MediaStore> media_;
   const std::shared_ptr<nodetool::session::ServerSession> session_;
   const std::shared_ptr<nodetool::Secrets> secrets_;
+  const std::vector<std::filesystem::path> projectFolders_;
 
   std::mutex shutdownMutex_;
   bool shutdownDone_ = false; // guarded by shutdownMutex_

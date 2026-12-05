@@ -117,9 +117,16 @@ private slots:
     QVERIFY(remote.has_value());
     QCOMPARE(remote->id, "workspace://fedcba9876543210fedcba9876543210/games/" + std::string(kGame) + "/assets/" + entry.digest);
     QVERIFY(nodetool::detail::parseWorkspaceRef(*remote).has_value());
-    auto local = localGameAssetRef("/projects/p")(kGame, entry);
+    auto local = localGameAssetRef({"/projects/p"})(kGame, entry);
     QVERIFY(local.has_value());
     QCOMPARE(local->id, "/projects/p/games/" + std::string(kGame) + "/assets/" + entry.digest);
+    // The first folder that holds the game wins.
+    QTemporaryDir second;
+    QVERIFY(QDir(second.path()).mkpath(QStringLiteral("games/") + QString::fromLatin1(kGame)));
+    const fs::path secondFolder = second.path().toStdString();
+    local = localGameAssetRef({"/projects/p", secondFolder})(kGame, entry);
+    QVERIFY(local.has_value());
+    QCOMPARE(local->id, (secondFolder / "games" / kGame / "assets" / entry.digest).string());
     QVERIFY(!remoteGameAssetRef({})(kGame, entry).has_value());
     QVERIFY(!remoteGameAssetRef([](const std::string &) { return std::string(); })(kGame, entry).has_value());
   }
