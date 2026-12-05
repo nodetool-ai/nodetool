@@ -5,116 +5,117 @@ description: "Review a diff, branch, or PR for correctness, repository standards
 
 # Code Review
 
-Three-axis review of the diff between `HEAD` and a fixed point:
+One agent reviews the diff in one pass: read the diff, read the surrounding
+code, verify each candidate finding against the code, then report. The review
+is read-only unless the user also asked for fixes.
 
-- **Correctness** — does the change work, and does it step on a NodeTool landmine?
-- **Standards** — does it follow this repo's documented rules?
-- **Spec** — does it faithfully implement the originating issue or spec?
-
-Review all applicable axes. Use independent subagents when available, permitted,
-and useful for the diff. For a small diff or a host without delegation, review
-the axes locally. Keep review read-only unless the user also requested fixes.
-
-Division of labor with the sibling skill: [`unslop`](../unslop/SKILL.md) asks whether the change is free of AI-generated filler. Use it when cleanup is requested or a concrete issue needs that guidance.
-
-The rules the Correctness and Standards axes cite live in [`AGENTS.md`](../../../AGENTS.md), [`docs/DEVELOPMENT_STANDARDS.md`](../../../docs/DEVELOPMENT_STANDARDS.md), and the area `AGENTS.md` files.
+A finding is a claim with evidence: a `file:line`, and either a concrete
+failure scenario or a cited repository rule. A suspicion without evidence is a
+candidate. Verify it or drop it.
 
 ## Process
 
-### 1. Pin the fixed point
+### 1. Pin the diff
 
-Whatever the user named is the fixed point — a commit SHA, branch, tag, `main`, `HEAD~5`. If they named none, infer from what they asked for:
+Use the fixed point the user named: a SHA, branch, tag or PR. With none named:
 
-- Working tree: `git diff` + `git diff --cached`, plus untracked files via `git status`.
-- Branch or PR: `git diff $(git merge-base main HEAD)...HEAD` — never `git diff main`, which picks up drift on main. For a PR, fetch the branch first.
+- Working tree: `git diff`, `git diff --cached`, and untracked files from `git status`.
+- Branch or PR: `git diff $(git merge-base origin/main HEAD)...HEAD`. Fetch a PR branch first.
 
-Capture the diff command once, and the commit list via `git log <fixed-point>..HEAD --oneline`. Confirm the ref resolves (`git rev-parse`) and the diff is non-empty before going further — a bad ref should fail here, not inside three sub-agents.
+Confirm the ref resolves (`git rev-parse`) and the diff is non-empty. List the
+commits with `git log <fixed-point>..HEAD --oneline`.
 
-### 2. Map the blast radius
+### 2. Find the spec and the rules
 
-`npm run dev:nodetool -- affected --base main --json` lists the workspaces to typecheck and test, and says whether a decorator package (loads from `dist/`) forces `npm run build:packages`. Don't guess.
+- Spec: the plan or spec the user named, then issue references in commit
+  messages, then a file under `docs/plans/`, `docs/`, or `.scratch/` that
+  matches the branch. With no spec, say so in the report and review the other
+  two axes.
+- Rules: [AGENTS.md](../../../AGENTS.md),
+  [Development Standards](../../../docs/DEVELOPMENT_STANDARDS.md), and the
+  `AGENTS.md` of each area the diff touches.
 
-### 3. Find the spec
+### 3. Load the checklists the diff touches
 
-In order:
+| The diff touches | Read |
+|---|---|
+| `packages/`, `web/`, `electron/`, `mobile/` | [typescript-web.md](references/typescript-web.md) |
+| `native/` (C++, QML, CMake) | [native-cpp-qt.md](references/native-cpp-qt.md) |
+| Tests, CMake, `.github/workflows/`, `scripts/`, `package.json`, check tools, agent-facing tools, docs | [ci-build.md](references/ci-build.md) |
+| Design questions with no documented rule | [smell-baseline.md](references/smell-baseline.md) |
 
-1. Issue references in the commit messages (`#123`, `Closes #45`).
-2. A path the user passed as an argument.
-3. A spec file under `docs/`, `specs/`, or `.scratch/` matching the branch or feature.
-4. Use acceptance criteria already provided in the conversation. If no spec exists,
-   report that limitation and continue Correctness and Standards review. Ask only
-   when a particular behavior cannot be assessed without a missing requirement.
+Almost every diff adds or changes a test, so read `ci-build.md` by default.
 
-### 4. Find the standards sources
+### 4. Read the diff and the code around it
 
-`AGENTS.md`, `docs/DEVELOPMENT_STANDARDS.md`, the `AGENTS.md` for each area the diff touches, and anything else the repo documents about how code should be written.
+Read each changed function in full, then its callers and the consumers of each
+changed type, signal, message or tool result. Read every commit message and
+compare its claim with its diff. Collect candidates on three axes:
 
-On top of those, the Standards axis always carries the [smell baseline](references/review-checklists.md#smell-baseline) below, which applies even where a repo documents nothing. Two rules bind it: a documented repo standard always wins, and every smell is a labelled heuristic ("possible Feature Envy"), never a hard violation.
+- **Correctness**: wrong behavior, crash, data loss, race, lifetime error,
+  security hole, broken build, a test that cannot fail.
+- **Standards**: a violation of a written repository rule.
+- **Spec**: for each requirement in the spec, find the code and the test that
+  implement it. Record requirements that are missing, wrong, or partial, and
+  behavior the spec did not request.
 
-### 5. Review the applicable axes
+### 5. Verify each candidate
 
-For a substantial diff, delegate independent axes with the host's available agent
-tools. Give each reviewer the diff scope, relevant source paths, requirements,
-and a read-only task. Do not depend on a particular tool name or agent subtype.
+For each candidate, open the cited code and trace the path that fails. Name the
+input, state, thread interleaving or build configuration that triggers it. Run
+a targeted check when reading cannot settle the question: one test, one
+`ctest -R`, one `rg` enumeration, `--dry-run` of the affected-test selection.
+Drop a candidate that the code refutes. Keep an unresolved one only as a
+question in the "Not verified" part of the report.
 
-- Correctness: read changed functions and their callers. Identify an input or
-  state that triggers each claimed failure. Enumerate consumers of shared types.
-- Standards: cite the applicable repository rule. Treat the smell baseline as
-  a heuristic requiring a concrete consequence, not an automatic violation.
-- Spec: identify missing, incorrect, or unrequested behavior against the supplied
-  acceptance criteria. Do not invent a spec when one is unavailable.
+A claim about "all" call sites needs an enumeration. A comment in the code is
+a hypothesis about behavior, and the code decides.
 
-### 6. Verify
-
-Use existing check results when they apply to the reviewed state. Run targeted
-checks for unresolved correctness questions. After making code fixes, complete
+After you make fixes on request, run the
 [mandatory post-change verification](../../../AGENTS.md#mandatory-post-change-verification).
-Do not substitute a full suite or aggregate check merely because the diff is wide.
-Report actual results and any limits of verification.
 
-### 7. Report
+### 6. Report
 
-Verify delegated findings against the source, combine duplicates, and lead with
-concrete failures ordered by severity. Label each finding's axis and give the
-location, trigger or cited rule, consequence, and suggested correction. Match
-length to the findings. If no findings are supported, say so and describe what
-was checked and what remains unverified.
-
-Read [review-checklists.md](references/review-checklists.md) for the areas the
-diff touches and for the optional smell baseline.
+Send findings through the `ReportFindings` tool when the host provides it.
+Otherwise use the format below. Order by severity, then group by axis.
 
 ## Severity
 
-| Tier | Meaning | Bar |
-|------|---------|-----|
-| **Blocker** | Wrong behavior, crash, data loss, security hole, broken build | You can name the input or state that triggers it |
-| **Should-fix** | Violates a written repo rule | Cite the rule |
-| **Nit** | Everything else worth a sentence | Only if you found nothing bigger in that file; never pad |
+| Severity | Meaning | Evidence required |
+|---|---|---|
+| `important` | The diff introduces wrong behavior, a broken or unrun test, or breaks a written rule | The trigger, or the rule with a link |
+| `pre_existing` | A real defect in code the diff did not change | The same evidence, kept in its own section |
+| `nit` | Small and optional | One sentence, and only when it helps the author |
 
-A finding without a failure scenario or a citable rule is not a finding. When unsure whether something is a bug, say so instead of inflating the severity.
+State doubt instead of raising the severity.
 
-## What not to flag
+## Scope
 
-- Anything `npm run lint` or `npm run typecheck` already rejects — report their output instead of duplicating it as prose findings.
-- Style preferences with no backing in the repo docs. "I'd have written it differently" is not a finding.
-- Pre-existing problems outside the diff. Mention once at the end if serious; don't mix them into the findings.
-- Slop — comments, dead abstractions, prose filler. One pointer to `unslop`, not itemized findings.
+- Report what the diff adds or changes. A defect in untouched code is
+  `pre_existing`.
+- Leave formatting, import order and anything `npm run lint`,
+  `npm run typecheck`, `npm run lint:native` or `qmllint` reports to those
+  tools. Run the tool and quote its output when it fails.
+- A preference with no written rule and no consequence is not a finding.
+- For filler comments, dead abstractions and prose slop, give one pointer to
+  [unslop](../unslop/SKILL.md).
 
-## Output format
-
-Order supported findings by severity and label their axis. For example:
-
-```
-[BLOCKER] packages/kernel/src/actor.ts:142 — `pending` is never cleared on error
-When a node throws, `handleError` returns early before `this.pending.delete(id)`,
-so the runner waits forever on the next `sync_mode: on_any` join.
-Fix: move the delete into a `finally`.
-```
-
-One line of location and claim, the failure scenario, the fix. Close with what you actually ran:
+## Report format
 
 ```
-Verified: npm run build --workspace=packages/kernel ✓, npm run test --workspace=packages/kernel ✓ (34 passed)
+[important][correctness] native/chat/src/ChatSession.cpp:214
+The reply lambda captures `this` and runs after the network reply.
+Scenario: the user closes the panel during a request. `ChatSession` is
+destroyed, the reply arrives, and the lambda writes to freed memory.
+Fix: capture `QPointer<ChatSession>` and return when it is null (native rule 12).
 ```
 
-If nothing is wrong, say so plainly and list what you checked — a clean review is a valid result, not a failure to find something.
+Close with three parts:
+
+- **Spec coverage**: each requirement as covered, partial or missing, with the
+  location. Omit when no spec exists.
+- **Verified**: the commands you ran and their results.
+- **Not verified**: what you did not run or could not check, such as sanitizer
+  builds, other platforms, CI, or visual output.
+
+A review with no findings is a valid result. State what you checked.
