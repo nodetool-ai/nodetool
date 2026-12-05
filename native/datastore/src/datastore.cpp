@@ -417,7 +417,7 @@ bool hasLocalWriteSchema(const std::filesystem::path& database) {
     const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
     if (opened != SQLITE_OK) return false;
 
-    static constexpr std::array<std::string_view, 9> kRequiredColumns = {
+    static constexpr std::array<std::string_view, 10> kRequiredColumns = {
         "id",
         "kind",
         "document_id",
@@ -426,6 +426,7 @@ bool hasLocalWriteSchema(const std::filesystem::path& database) {
         "schema_version",
         "stripped_json",
         "left_file_json",
+        "result_digest",
         "created_at",
     };
     std::array<bool, kRequiredColumns.size()> found{};
