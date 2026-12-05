@@ -41,6 +41,7 @@ const oauthState = (overrides: Partial<OAuthConnection>): OAuthConnection => ({
   isSubmittingManual: false,
   submitManualCode: jest.fn(),
   cancelManual: jest.fn(),
+  error: null,
   ...overrides
 });
 
@@ -85,6 +86,17 @@ describe("ProviderOnboardingCard", () => {
     renderCard(huggingface);
     expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /use api key/i })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows why the last sign-in ended, beside the sign-in button", () => {
+    mockUseOAuthConnection.mockReturnValue(
+      oauthState({ error: "Sign-in timed out. Please try again." })
+    );
+    renderCard(huggingface);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Sign-in timed out. Please try again."
+    );
+    expect(screen.getByRole("button", { name: /sign in/i })).toBeEnabled();
   });
 
   it("starts an OAuth flow when sign-in is clicked", async () => {
@@ -208,7 +220,7 @@ describe("ProviderOnboardingCard", () => {
     expect(addNotification).toHaveBeenCalledWith(
       expect.objectContaining({ type: "warning" })
     );
-    expect(screen.getByText(/^unavailable$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^not checked$/i)).toBeInTheDocument();
   });
 
   it("names the provider in the get-a-key link without an article", () => {
@@ -227,7 +239,7 @@ describe("ProviderOnboardingCard", () => {
 
   it("shows configured status with recheck and replace actions", () => {
     renderCard(anthropic, { configured: true });
-    expect(screen.getByText(/^configured$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^saved$/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^recheck$/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /replace key/i })).toBeInTheDocument();
     expect(
@@ -253,7 +265,7 @@ describe("ProviderOnboardingCard", () => {
   });
 
   it.each([
-    ["unverifiable", "Unavailable", "The stored key could not be verified."],
+    ["unverifiable", "Not checked", "The stored key could not be verified."],
     ["invalid", "Rejected", "The provider rejected the stored key."]
   ] as const)(
     "keeps a stored key marked %s after rechecking",
@@ -315,7 +327,7 @@ describe("ProviderOnboardingCard", () => {
 
     rendered.unmount();
     renderCard(anthropic, { configured: true });
-    expect(screen.getByText(/^configured$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^saved$/i)).toBeInTheDocument();
     expect(screen.queryByText(/^verified$/i)).not.toBeInTheDocument();
   });
 

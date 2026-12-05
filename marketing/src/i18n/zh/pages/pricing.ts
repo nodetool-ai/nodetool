@@ -62,7 +62,7 @@ export const pricing: LocalizedPageContent = {
       id: "byok",
       title: "自带密钥怎么用？",
       body: [
-        "你为自己使用的服务商添加 API 密钥，例如 DeepSeek、阿里云百炼、智谱 GLM、fal、Kie.ai 或 Replicate。每个请求直接发给这些服务商，你按它们公布的价格付费。NodeTool 不发行自己的积分，也不在服务商价格上加价。",
+        "你为自己使用的服务商添加 API 密钥，例如 DeepSeek、阿里云百炼、智谱 GLM、fal、Kie.ai 或 Replicate。每个请求直接发给这些服务商，你按它们公布的价格付费。使用你自己的密钥时，NodeTool 不在服务商价格上加价。",
         MAINLAND_KEYS,
         "本地模型通过 Ollama、MLX 和 llama.cpp 运行，每次调用不产生费用。",
       ],
@@ -74,7 +74,7 @@ export const pricing: LocalizedPageContent = {
       {
         question: "“自带密钥”对我意味着什么？",
         answer:
-          "自带密钥（BYOK）是指你连接自己的服务商 API 密钥。请求直接发给这些服务商，你按它们公布的价格直接付费。NodeTool 不加价，也没有积分体系。",
+          "自带密钥（BYOK）是指你连接自己的服务商 API 密钥。请求直接发给这些服务商，你按它们公布的价格直接付费。使用你自己的密钥时，NodeTool 不加价。",
       },
       {
         question: "NodeTool 收费吗？",

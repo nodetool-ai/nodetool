@@ -532,6 +532,11 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
           </Caption>
         )}
       </FlexColumn>
+      {oauth.error && !oauth.isConnecting && !oauth.isConnected && (
+        <AlertBanner severity="error" compact sx={{ mt: SPACING.md }}>
+          {oauth.error}
+        </AlertBanner>
+      )}
       <OAuthCallbackAddress url={oauth.callbackUrl} />
       <OAuthManualCompletionDialog
         prompt={oauth.manualPrompt}

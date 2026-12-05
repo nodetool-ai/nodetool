@@ -1792,7 +1792,8 @@
         "text_to_video": "Videogenerierung",
         "generate_embedding": "Embeddings",
         "text_to_3d": "3D-Generierung",
-        "image_to_3d": "3D-Generierung aus Bildern"
+        "image_to_3d": "3D-Generierung aus Bildern",
+        "lip_sync": "Lippensynchron-Video"
       },
       "stepPrompt": "Keiner deiner verbundenen Anbieter kann diesen Schritt ausführen. Verbinde einen dieser Anbieter, um ihn zu nutzen.",
       "welcomeIntro": "Wähle, was für dich am einfachsten ist. Eins reicht für den Anfang, weitere kannst du jederzeit in den Einstellungen hinzufügen.",
@@ -1806,7 +1807,9 @@
       "searchProviders": "Anbieter suchen",
       "noProviderMatch": "Keiner dieser {{count}} Anbieter passt zu „{{query}}“. Die Einstellungen listen auch lokale Server und eigene Anbieter.",
       "directoryCapabilityNote": "Nicht jeder Anbieter hier bietet {{capability}}. Prüfe seine Dokumentation, bevor du einen Schlüssel hinzufügst.",
-      "setUpInSettings": "In den Einstellungen einrichten"
+      "setUpInSettings": "In den Einstellungen einrichten",
+      "credentialsRejected": "Der Lauf wurde gestoppt, weil {{provider}} die Zugangsdaten abgelehnt hat. Verbinde den Anbieter erneut, um fortzufahren.",
+      "credentialsRejectedUnknown": "Der Lauf wurde gestoppt, weil der Anbieter die Zugangsdaten abgelehnt hat. Verbinde ihn erneut, um fortzufahren."
     }
   },
   "batch2_8": {},
@@ -9274,6 +9277,7 @@
         "Bei einer Ausführung: lokal oder Cloud, die Knotenzahl als Bereich (z. B. 6–20), die Dauer als Bereich und bei Fehlern eine Kategorie wie Anbieter oder Zeitüberschreitung.",
         "Für eine erste Sitzung: dass die Einstiegsvorschläge angezeigt wurden, welcher gewählt wurde, die Art des ersten Ergebnisses (etwa Chat oder Storyboard) mit der Zeit bis dahin als Bereich und die Bildschirmklasse (Telefon, Tablet oder Desktop).",
         "Welche Arten von Tabs, Seiten und Bereichen in einer Sitzung geöffnet wurden, etwa eine Timeline, die Einstellungen oder der Inspektor, jeweils einmal pro Sitzung gezählt. Nie welches Dokument oder Projekt.",
+        "Dass ein Schnitt exportiert oder ein Freigabelink erstellt wurde, mit der Art des Dokuments und dem Dateiformat, nie mit Namen oder Inhalt.",
         "Eine zufällige ID, die in diesem Browser gespeichert und alle 30 Tage geändert wird, sowie eine zufällige ID für diese Sitzung."
       ],
       "never": "Nie",
@@ -14629,9 +14633,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Konfiguriert",
+        "configured": "Gespeichert",
         "verified": "Verifiziert",
-        "unavailable": "Nicht verfügbar",
+        "unavailable": "Nicht geprüft",
         "rejected": "Abgelehnt"
       },
       "connected": "{{provider}} verbunden",
@@ -20588,7 +20592,9 @@
       "label": "Dein erster Prompt",
       "prompt": "Nenne mir drei Ideen für ein 30-sekündiges Video über einen Fuchs im ersten Schnee, je eine Zeile.",
       "hint": "Antwortet in Sekunden mit dem kostenlosen Standardmodell.",
-      "action": "Senden"
+      "action": "Senden",
+      "hintConnect": "Benötigt ein KI-Modell. Du verbindest eines im nächsten Schritt.",
+      "actionConnect": "Modell verbinden und senden"
     },
     "game": {
       "title": "Ein kleines Spiel bauen",
@@ -20601,7 +20607,8 @@
     },
     "template": {
       "title": "Eine Vorlage ausführen",
-      "description": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Drücke Ausführen."
+      "description": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Drücke Ausführen.",
+      "descriptionConnect": "Werbetext in drei Tonlagen, das Produkt ist schon eingetragen. Läuft, sobald ein Modell verbunden ist."
     },
     "opening": "Wird geöffnet…",
     "startFailed": "Der Einstieg konnte nicht geöffnet werden: {{error}}"
@@ -21717,5 +21724,19 @@
       "promptOnly": "Dieses Modell nimmt kein Referenzvideo an. Das graue Rendering wird nicht gesendet, und die Kamerabewegung wird dem Prompt als Text hinzugefügt: {{move}}",
       "tooLong": "Das Blockout dauert {{blockout}} s, und dieses Modell erzeugt Takes von höchstens {{max}} s. Der Take folgt nur dem Anfang der Kamerafahrt. Kürze den 3D-Clip passend."
     }
+  },
+  "oauth": {
+    "connecting": "Verbinde mit {{provider}}…",
+    "connected": "Erfolgreich mit {{provider}} verbunden",
+    "checkFailed": "Die Verbindung zu {{provider}} konnte nicht geprüft werden",
+    "listenerStillOpen": "Anmeldung gestoppt. Der lokale Callback-Listener schließt sich, wenn er abläuft.",
+    "startFailed": "Die Anmeldung bei {{provider}} konnte nicht gestartet werden",
+    "completeFailed": "Die Anmeldung bei {{provider}} konnte nicht abgeschlossen werden",
+    "timedOut": "Zeitüberschreitung bei der Anmeldung. Bitte versuche es erneut.",
+    "failed": "Anmeldung fehlgeschlagen. Bitte versuche es erneut.",
+    "cancelled": "Diese Anmeldung wurde abgebrochen. Bitte starte sie erneut.",
+    "expired": "Die Anmeldung ist abgelaufen. Bitte starte sie erneut.",
+    "disconnected": "Von {{provider}} getrennt",
+    "disconnectFailed": "Trennen von {{provider}} fehlgeschlagen"
   }
 }

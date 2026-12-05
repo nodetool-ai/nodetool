@@ -62,7 +62,7 @@ describe("handleUpdate — provider auth failures", () => {
     const state = useProviderOnboardingStore.getState();
     expect(state.open).toBe(true);
     expect(state.highlightSecretKey).toBe("OPENAI_API_KEY");
-    expect(state.reason).toMatch(/openai/i);
+    expect(state.authFailure?.provider).toMatch(/openai/i);
   });
 
   it("opens once per run, not once per failing node", () => {

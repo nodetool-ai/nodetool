@@ -29,6 +29,12 @@ interface OpenOptions {
   stepCapabilities?: readonly string[];
   /** Friendly one-liner explaining why the dialog appeared. */
   reason?: string;
+  /**
+   * A run stopped because a provider refused the credential. The dialog
+   * writes the reason in the interface language. `provider` is the runtime
+   * provider id, absent when the error did not name one.
+   */
+  authFailure?: { provider?: string };
   /** Secret key of a provider to pre-expand (e.g. from a per-node warning). */
   highlightSecretKey?: string;
 }
@@ -38,6 +44,7 @@ interface ProviderOnboardingState {
   capability?: OnboardingCapability;
   stepCapabilities?: readonly string[];
   reason?: string;
+  authFailure?: { provider?: string };
   highlightSecretKey?: string;
   show: (options?: OpenOptions) => void;
   dismiss: () => void;
@@ -56,6 +63,7 @@ export const useProviderOnboardingStore = create<ProviderOnboardingState>(
     capability: undefined,
     stepCapabilities: undefined,
     reason: undefined,
+    authFailure: undefined,
     highlightSecretKey: undefined,
     show: (options) =>
       set({
@@ -63,6 +71,7 @@ export const useProviderOnboardingStore = create<ProviderOnboardingState>(
         capability: options?.capability,
         stepCapabilities: options?.stepCapabilities,
         reason: options?.reason,
+        authFailure: options?.authFailure,
         highlightSecretKey: options?.highlightSecretKey
       }),
     dismiss: () =>
@@ -71,6 +80,7 @@ export const useProviderOnboardingStore = create<ProviderOnboardingState>(
         capability: undefined,
         stepCapabilities: undefined,
         reason: undefined,
+        authFailure: undefined,
         highlightSecretKey: undefined
       })
   })

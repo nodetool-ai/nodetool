@@ -141,22 +141,22 @@ const GeminiRow: React.FC<GeminiRowProps> = ({ extensionConnected, onSetUp }) =>
   );
 };
 
-interface SubscriptionsStepProps {
-  providers: OnboardingProvider[];
-  onSetUpExtension: () => void;
-  onOpenSettings: () => void;
-  /** Closes the dialog once a Comfy workflow has opened. */
-  onComfyStarted: () => void;
+interface SubscriptionConnections {
+  /** Names of everything already connected, in list order. */
+  connectedNames: string[];
+  configuredKeys: ReadonlySet<string>;
+  extensionConnected: boolean;
+  /**
+   * ChatGPT is signed in and the extension is not connected. ChatGPT image
+   * generation runs through the extension, so the next step still matters.
+   */
+  needsExtension: boolean;
 }
 
-const SubscriptionsStep: React.FC<SubscriptionsStepProps> = ({
-  providers,
-  onSetUpExtension,
-  onOpenSettings,
-  onComfyStarted
-}) => {
-  const { t } = useTranslation();
-  const theme = useTheme();
+/** What the person has connected so far, read once for the whole dialog. */
+const useSubscriptionConnections = (
+  providers: OnboardingProvider[]
+): SubscriptionConnections => {
   const { status } = useExtensionStatus();
   const { secrets } = useSecrets();
   const chatgpt = useOAuthConnection("openai");
@@ -166,6 +166,7 @@ const SubscriptionsStep: React.FC<SubscriptionsStepProps> = ({
     () => new Set(secrets.filter((s) => s.is_configured).map((s) => s.key)),
     [secrets]
   );
+  const extensionConnected = status?.connected ?? false;
   const connectedNames = useMemo(() => {
     const names = providers
       .filter(
@@ -174,7 +175,7 @@ const SubscriptionsStep: React.FC<SubscriptionsStepProps> = ({
           (p.oauth === "claude" && claude.isConnected)
       )
       .map((p) => p.name);
-    if (status?.connected) {
+    if (extensionConnected) {
       names.push("Gemini");
     }
     for (const p of [...keyProviders.featured, ...keyProviders.more]) {
@@ -183,7 +184,35 @@ const SubscriptionsStep: React.FC<SubscriptionsStepProps> = ({
       }
     }
     return names;
-  }, [providers, chatgpt.isConnected, claude.isConnected, status?.connected, keyProviders, configuredKeys]);
+  }, [providers, chatgpt.isConnected, claude.isConnected, extensionConnected, keyProviders, configuredKeys]);
+  return {
+    connectedNames,
+    configuredKeys,
+    extensionConnected,
+    needsExtension: chatgpt.isConnected && !extensionConnected
+  };
+};
+
+interface SubscriptionsStepProps {
+  providers: OnboardingProvider[];
+  connections: SubscriptionConnections;
+  onSetUpExtension: () => void;
+  onOpenSettings: () => void;
+  /** Closes the dialog once a Comfy workflow has opened. */
+  onComfyStarted: () => void;
+}
+
+const SubscriptionsStep: React.FC<SubscriptionsStepProps> = ({
+  providers,
+  connections,
+  onSetUpExtension,
+  onOpenSettings,
+  onComfyStarted
+}) => {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const keyProviders = useMemo(() => apiKeyProviders(), []);
+  const { connectedNames, configuredKeys, extensionConnected } = connections;
   const frame = {
     border: `1px solid ${theme.vars.palette.divider}`,
     borderRadius: BORDER_RADIUS.lg,
@@ -205,7 +234,7 @@ const SubscriptionsStep: React.FC<SubscriptionsStepProps> = ({
           {providers.map((provider) => (
             <ProviderOnboardingCard key={provider.id} provider={provider} configured={false} />
           ))}
-          <GeminiRow extensionConnected={status?.connected ?? false} onSetUp={onSetUpExtension} />
+          <GeminiRow extensionConnected={extensionConnected} onSetUp={onSetUpExtension} />
         </FlexColumn>
       </FlexColumn>
       <FlexColumn gap={SPACING.md}>
@@ -245,11 +274,23 @@ const SubscriptionsStep: React.FC<SubscriptionsStepProps> = ({
  * every Gemini request run through.
  */
 const SubscriptionOnboardingDialog: React.FC = () => {
+  const open = useSubscriptionOnboardingStore((s) => s.open);
+  // The connection queries start only once the dialog is open.
+  return open ? <OpenSubscriptionOnboardingDialog /> : null;
+};
+
+const OpenSubscriptionOnboardingDialog: React.FC = () => {
   const { t } = useTranslation();
-  const { open, step, setStep, dismiss } = useSubscriptionOnboardingStore(
-    useShallow((s) => ({ open: s.open, step: s.step, setStep: s.setStep, dismiss: s.dismiss }))
+  const { step, setStep, dismiss } = useSubscriptionOnboardingStore(
+    useShallow((s) => ({ step: s.step, setStep: s.setStep, dismiss: s.dismiss }))
   );
   const providers = useMemo(() => subscriptionProviders(), []);
+  const connections = useSubscriptionConnections(providers);
+  const connected = connections.connectedNames.length > 0;
+  // With something connected the person can stop here. The extension step
+  // leads only when the connected plan needs it: an API key or a Claude plan
+  // runs without it.
+  const doneLeads = connected && !connections.needsExtension;
 
   const handleNext = useCallback(() => setStep("extension"), [setStep]);
   const handleBack = useCallback(() => setStep("subscriptions"), [setStep]);
@@ -258,15 +299,11 @@ const SubscriptionOnboardingDialog: React.FC = () => {
     openSettingsTab("providers");
   }, [dismiss]);
 
-  if (!open) {
-    return null;
-  }
-
   const onSubscriptions = step === "subscriptions";
 
   return (
     <Dialog
-      open={open}
+      open
       onClose={dismiss}
       maxWidth="sm"
       fullWidth
@@ -274,12 +311,26 @@ const SubscriptionOnboardingDialog: React.FC = () => {
       actions={
         onSubscriptions ? (
           <>
-            <Button variant="text" color="inherit" onClick={dismiss} sx={{ mr: "auto" }}>
-              {t("batch2_7.providerOnboarding.setUpLater")}
-            </Button>
-            <Button variant="contained" onClick={handleNext}>
-              {t("i18n-next118.providerOnboarding.nextExtension")}
-            </Button>
+            {doneLeads ? (
+              <Button variant="text" color="inherit" onClick={handleNext} sx={{ mr: "auto" }}>
+                {t("i18n-next118.providerOnboarding.nextExtension")}
+              </Button>
+            ) : (
+              <Button variant="text" color="inherit" onClick={dismiss} sx={{ mr: "auto" }}>
+                {connected
+                  ? t("i18n-next118.providerOnboarding.done")
+                  : t("batch2_7.providerOnboarding.setUpLater")}
+              </Button>
+            )}
+            {doneLeads ? (
+              <Button variant="contained" onClick={dismiss}>
+                {t("i18n-next118.providerOnboarding.done")}
+              </Button>
+            ) : (
+              <Button variant="contained" onClick={handleNext}>
+                {t("i18n-next118.providerOnboarding.nextExtension")}
+              </Button>
+            )}
           </>
         ) : (
           <>
@@ -298,6 +349,7 @@ const SubscriptionOnboardingDialog: React.FC = () => {
         {onSubscriptions ? (
           <SubscriptionsStep
             providers={providers}
+            connections={connections}
             onSetUpExtension={handleNext}
             onOpenSettings={handleOpenSettings}
             onComfyStarted={dismiss}

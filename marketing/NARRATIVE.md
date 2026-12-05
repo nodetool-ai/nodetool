@@ -16,7 +16,8 @@ The docs share the primary tagline and intro in `BRAND.md`. The homepage and
 README lead with the studio promise instead. The homepage pill above the
 `<h1>` reads "Films · agent · node workflows", the `<h1>` reads "The
 open-source AI studio you actually control.", and the subhead opens
-"Storyboard, generate, and cut video on a live timeline". Under the reel, three linked cards cover films, the agent, and the
+"Storyboard, generate, and cut video on a timeline where every shot can be
+redone on its own". Under the reel, three linked cards cover films, the agent, and the
 live timeline. Node workflows follow in "Made it once? Run it again."
 [site-editorial.spec.md § Homepage](site-editorial.spec.md#homepage) holds the
 six blocks.
@@ -78,14 +79,18 @@ distinct headlines that answer the reason to choose that route: Studio makes
 and revises production work, Cloud evaluates the workspace without an install,
 and Agents builds reusable automation around editable artifacts.
 
-The homepage subhead says local models or your own API keys at list price. Keep
+The homepage subhead says provider list price on your own API keys, and local
+models for text and images only ([Cost, once](#cost-once), local models). Keep
 a setup line and a trust line under the homepage CTA. The setup line says the
 agent can also run on a ChatGPT or Claude plan in the desktop app, and that the
-browser version is in alpha. The trust line reads "Open source (AGPL-3.0) ·
+browser version is in alpha, with a link to `/cloud`. The hero has two buttons:
+the download and "Try the live demo". The trust line reads "Open source (AGPL-3.0) ·
 macOS, Windows, Linux · Provider list prices on your keys". It says list prices
 on your keys, not "zero markup", because Cloud credits exist in code and have
-no announced price ([Cost, once](#cost-once)). Keep "alpha" out of button
-labels.
+no announced price ([Cost, once](#cost-once)). The download button reads "Download Studio for
+<OS>" on every page. The Cloud link reads "Try Cloud (alpha)" on every page,
+and that is the one button label that carries "alpha". "Live demo" names the
+`/demo` editors and never Cloud.
 
 ### The harness line
 
@@ -371,8 +376,9 @@ Beyond [docs/WRITING_STYLE.md](../docs/WRITING_STYLE.md) and
 - **Short declaratives that end in a period.** "Every model you need. On your own
   keys." Not a question, not a subordinate clause, not a colon holding two ideas
   together. If a heading needs a comma and a conjunction, it is two headings.
-- **One CTA verb across the site.** The primary button is the download, and every
-  secondary route reads "Try now" or "Learn more". Not "See a campaign workflow",
+- **One CTA verb across the site.** The primary button is the download
+  ("Download Studio"), Cloud is "Try Cloud (alpha)", the demo is "Try the live
+  demo", and every other secondary route reads "Try now" or "Learn more". Not "See a campaign workflow",
   "Explore the canvas", "Discover what's underneath". A reader should not have to
   parse a button.
 - **Abundance is a number or a name, never an adjective.** "Every major model,

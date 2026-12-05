@@ -74,7 +74,7 @@ export const pricing: LocalizedPageContent = {
       id: "byok",
       title: "내 키 사용은 어떻게 작동하나요?",
       body: [
-        `쓰려는 프로바이더(${KEY_PROVIDERS} 등)의 API 키를 추가합니다. 모든 요청은 그 프로바이더로 곧장 가고, 프로바이더가 공개한 가격으로 직접 결제합니다. NodeTool은 자체 크레딧을 발행하지 않고 프로바이더 가격에 마크업을 붙이지 않습니다. 알파 기간에는 Cloud 이용 방식과 요금이 바뀔 수 있으니, 특정 플랜에 의존하기 전에 Cloud 페이지를 확인하세요.`,
+        `쓰려는 프로바이더(${KEY_PROVIDERS} 등)의 API 키를 추가합니다. 모든 요청은 그 프로바이더로 곧장 가고, 프로바이더가 공개한 가격으로 직접 결제합니다. 내 키를 쓸 때 NodeTool은 프로바이더 가격에 아무것도 붙이지 않습니다. 알파 기간에는 Cloud 이용 방식과 요금이 바뀔 수 있으니, 특정 플랜에 의존하기 전에 Cloud 페이지를 확인하세요.`,
         "로컬 모델은 Ollama, MLX, llama.cpp로 실행되며 호출당 비용이 없습니다.",
       ],
     },
@@ -85,12 +85,12 @@ export const pricing: LocalizedPageContent = {
       {
         question: "\"내 키 사용\"은 나에게 무슨 뜻인가요?",
         answer:
-          "BYOK는 내 프로바이더 API 키를 연결한다는 뜻입니다. 요청은 그 프로바이더로 전달되고, 프로바이더가 공개한 요금으로 직접 결제합니다. NodeTool은 마크업도 크레딧 체계도 없습니다.",
+          "BYOK는 내 프로바이더 API 키를 연결한다는 뜻입니다. 요청은 그 프로바이더로 전달되고, 프로바이더가 공개한 요금으로 직접 결제합니다. 내 키를 쓸 때 NodeTool은 아무것도 붙이지 않습니다.",
       },
       {
         question: "ChatGPT, Claude, Gemini 구독을 쓸 수 있나요?",
         answer:
-          "네, Studio에서 쓸 수 있습니다. ChatGPT 또는 Claude로 로그인하면 에이전트가 API 키 대신 그 구독으로 실행됩니다. NodeTool Chrome 확장 프로그램을 설치하면 로그인해 둔 ChatGPT나 Gemini 탭도 사용합니다. ChatGPT는 이미지를 생성하고, Gemini는 채팅, 이미지, 동영상을 실행합니다. 이 실행은 플랜의 한도에 포함되므로 호출당 결제는 없습니다. 모든 실행은 ChatGPT나 Gemini 기록에 표시됩니다.",
+          "네, Studio에서 쓸 수 있습니다. ChatGPT 또는 Claude로 로그인하면 에이전트가 API 키 대신 그 구독으로 실행됩니다. ChatGPT는 이미지도 생성합니다. Gemini는 로그인한 브라우저의 NodeTool Chrome 확장 프로그램을 통해 채팅, 이미지, 동영상을 실행합니다. 이 실행은 플랜의 한도에 포함되므로 호출당 결제는 없습니다.",
       },
       {
         question: "NodeTool 비용은 얼마인가요?",
