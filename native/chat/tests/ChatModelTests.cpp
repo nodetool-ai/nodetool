@@ -1277,6 +1277,51 @@ private slots:
         model.clear();
         QCOMPARE(model.rowCount(), 0);
     }
+    void documentProposalForwardsFieldsAndAdvancesSequence() {
+        ChatSession session;
+        session.upsertThread({{"id", "thread-doc"}});
+        session.selectThread("thread-doc");
+        QSignalSpy proposals(&session, &ChatSession::documentProposalReceived);
+
+        session.applyEvent({{"type", "chunk"}, {"thread_id", "thread-doc"}, {"content", "Reviewing"}, {"chat_seq", 1}});
+        session.applyEvent({{"type", "document_proposal"},
+                            {"proposal_id", "prop-1"},
+                            {"asset_id", "asset-doc-1"},
+                            {"thread_id", "thread-doc"},
+                            {"turn_id", "turn-1"},
+                            {"base_content", "# Old\n"},
+                            {"proposed_content", "# New\n"},
+                            {"chat_seq", 2}});
+        session.applyEvent({{"type", "chunk"}, {"thread_id", "thread-doc"}, {"content", " done"}, {"done", true}, {"chat_seq", 3}});
+
+        QCOMPARE(proposals.size(), 1);
+        const auto proposal = proposals.at(0).at(0).toMap();
+        QCOMPARE(proposal.value("proposal_id").toString(), QStringLiteral("prop-1"));
+        QCOMPARE(proposal.value("asset_id").toString(), QStringLiteral("asset-doc-1"));
+        QCOMPARE(proposal.value("thread_id").toString(), QStringLiteral("thread-doc"));
+        QCOMPARE(proposal.value("turn_id").toString(), QStringLiteral("turn-1"));
+        QCOMPARE(proposal.value("base_content").toString(), QStringLiteral("# Old\n"));
+        QCOMPARE(proposal.value("proposed_content").toString(), QStringLiteral("# New\n"));
+        QVERIFY(session.error().isEmpty());
+        QCOMPARE(session.turnStatus(), QStringLiteral("idle"));
+        QCOMPARE(session.messages()->rowCount(), 1);
+        QCOMPARE(session.messages()->data(session.messages()->index(0, 0), MessageModel::TextRole).toString(),
+                 QStringLiteral("Reviewing done"));
+        auto *model = qobject_cast<MessageModel *>(session.messages());
+        QVERIFY(model);
+        QCOMPARE(partsFor(*model, 0)->rowCount(), 0);
+
+        // Proposals without thread_id still forward without touching message models.
+        session.applyEvent({{"type", "document_proposal"},
+                            {"proposal_id", "prop-2"},
+                            {"asset_id", "asset-doc-2"},
+                            {"turn_id", "turn-2"},
+                            {"base_content", "A"},
+                            {"proposed_content", "B"}});
+        QCOMPARE(proposals.size(), 2);
+        QCOMPARE(proposals.at(1).at(0).toMap().value("proposal_id").toString(), QStringLiteral("prop-2"));
+        QCOMPARE(proposals.at(1).at(0).toMap().value("thread_id").toString(), QString());
+    }
 };
 QTEST_MAIN(ChatModelTests)
 #include "ChatModelTests.moc"

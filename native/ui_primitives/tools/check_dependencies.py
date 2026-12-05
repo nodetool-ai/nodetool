@@ -118,6 +118,18 @@ def module_policy(module):
             },
             'forbidden': FORBIDDEN,
         }
+    if module.name == 'document-editor':
+        return {
+            'subdirs': {'../ui_primitives', '../code-editor'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.DocumentEditor'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_code_editor', 'nodetool_code_editorplugin',
+                'nodetool_markdown_blocks',
+                'nodetool_document_editor', 'nodetool_document_editorplugin',
+            },
+            'forbidden': FORBIDDEN,
+        }
     if module.name == 'storyboard':
         return {
             'subdirs': {'../ui_primitives', '../media', '../model-picker'},
@@ -448,7 +460,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
     files = []
     errors = []
     for root in roots:
