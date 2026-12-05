@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument> // json-boundary: REST Comfy resolve endpoint
+#include <QPointer>
 
 namespace nodetool::node_editor {
 ComfyWorkflowLoader::ComfyWorkflowLoader(QObject *parent) : QObject(parent) {
@@ -12,6 +13,16 @@ ComfyWorkflowLoader::ComfyWorkflowLoader(QObject *parent) : QObject(parent) {
 }
 
 ComfyWorkflowLoader::~ComfyWorkflowLoader() = default;
+
+void ComfyWorkflowLoader::setRest(RestCall rest) {
+    ++epoch_;
+    request_ = {};
+    rest_ = std::move(rest);
+    if (busy_) {
+        busy_ = false;
+        emit changed();
+    }
+}
 
 QVariantList ComfyWorkflowLoader::parameters() const {
     QVariantList rows;
@@ -79,30 +90,34 @@ void ComfyWorkflowLoader::resolve(const QJsonObject &source) { // json-boundary:
         return;
     }
     request_ = rest_("POST", QStringLiteral("/api/comfy/resolve-workflow"), QJsonDocument(source).toJson(QJsonDocument::Compact)) // json-boundary: REST Comfy resolve endpoint
-                   .then(receiver_, [this](nodetool::Result<QByteArray> reply) {
-                       // Runs inside request_, which stays until the next parse replaces it.
-                       busy_ = false;
-                       if (!reply && reply.error().code == nodetool::Errc::Cancelled) {
-                           emit changed();
-                           return;
-                       }
-                       // EditorRpc carries an error reply's body as the message.
-                       const auto bytes = reply ? reply.value() : QByteArray::fromStdString(reply.error().message);
-                       const auto body = QJsonDocument::fromJson(bytes).object(); // json-boundary: REST Comfy resolve endpoint
-                       if (!reply || !body["prompt"].isObject()) {
-                           // resolveComfyWorkflow reads the server's detail, then the text.
-                           auto message = body["detail"].toString();
-                           if (message.isEmpty()) { message = QString::fromUtf8(bytes).trimmed(); }
-                           fail(message.isEmpty() ? tr("Failed to parse") : message);
-                           return;
-                       }
-                       schema_ = body;
-                       resolved_ = ComfyResolvedSchema::fromJson(body);
-                       summary_ = comfySchemaSummary(*resolved_);
-                       error_.clear();
-                       emit changed();
+                   .then(receiver_, [self = QPointer(this), epoch = ++epoch_](nodetool::Result<QByteArray> reply) {
+                       if (!self || epoch != self->epoch_) { return; }
+                       self->onResolved(std::move(reply));
                    });
     busy_ = true;
     emit changed();
+}
+
+void ComfyWorkflowLoader::onResolved(nodetool::Result<QByteArray> reply) {
+        busy_ = false;
+        if (!reply && reply.error().code == nodetool::Errc::Cancelled) {
+            emit changed();
+            return;
+        }
+        // EditorRpc carries an error reply's body as the message.
+        const auto bytes = reply ? reply.value() : QByteArray::fromStdString(reply.error().message);
+        const auto body = QJsonDocument::fromJson(bytes).object(); // json-boundary: REST Comfy resolve endpoint
+        if (!reply || !body["prompt"].isObject()) {
+            // resolveComfyWorkflow reads the server's detail, then the text.
+            auto message = body["detail"].toString();
+            if (message.isEmpty()) { message = QString::fromUtf8(bytes).trimmed(); }
+            fail(message.isEmpty() ? tr("Failed to parse") : message);
+            return;
+        }
+        schema_ = body;
+        resolved_ = ComfyResolvedSchema::fromJson(body);
+        summary_ = comfySchemaSummary(*resolved_);
+        error_.clear();
+        emit changed();
 }
 } // namespace nodetool::node_editor

@@ -1,4 +1,6 @@
 #include "WorkflowVersions.h"
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
 #include <QJsonDocument> // json-boundary: tRPC HTTP wire codec and version preview formatting
 #include <QDateTime>
 #include <QHash>

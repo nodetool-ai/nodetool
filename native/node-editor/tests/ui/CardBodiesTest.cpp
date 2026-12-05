@@ -3100,6 +3100,27 @@ private slots:
 
     // ComfyWorkflowLoader: the header button opens the dialog, the server
     // parses the pasted JSON, and Apply stores the prompt and slots once.
+    // A rebind to another host drops the parse in flight: its late reply changes nothing.
+    void comfyLoaderDropsAReplyFromTheOldHost() {
+        node_editor::ComfyWorkflowLoader loader;
+        nodetool::Completion<QByteArray> old;
+        loader.setRest([&old](const QByteArray &, const QString &, const QByteArray &) { return old.operation(); });
+        loader.setText(QStringLiteral("{\"6\": {}}"));
+        QTRY_VERIFY(loader.busy());
+        int fresh = 0;
+        loader.setRest([&fresh](const QByteArray &, const QString &, const QByteArray &) {
+            ++fresh;
+            nodetool::Completion<QByteArray> done;
+            done.complete(nodetool::Error{nodetool::Errc::Offline, "down", {}});
+            return done.operation();
+        });
+        QVERIFY(!loader.busy());
+        old.complete(QByteArray(R"({"prompt":{"6":{}},"available_params":[]})"));
+        QTest::qWait(50);
+        QVERIFY(!loader.ready());
+        QVERIFY(loader.error().isEmpty());
+        QCOMPARE(fresh, 0);
+    }
     void comfyLoaderAppliesTheResolvedWorkflowInOneStep() {
         Server server;
         server.comfySchema = QJsonObject{

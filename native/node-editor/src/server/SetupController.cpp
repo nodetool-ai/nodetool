@@ -1,4 +1,6 @@
 #include "SetupController.h"
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
 #include <QJsonDocument> // json-boundary: CLI --json codec
 #include <QStandardPaths>
 #include <QRegularExpression>

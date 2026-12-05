@@ -28,8 +28,9 @@ class ComfyWorkflowLoader final : public QObject {
 public:
     explicit ComfyWorkflowLoader(QObject *parent = nullptr);
     ~ComfyWorkflowLoader() override;
-    // Null: every parse fails with "Connect to a server".
-    void setRest(RestCall rest) { rest_ = std::move(rest); }
+    // Null: every parse fails with "Connect to a server". A new call drops
+    // the parse in flight, so a reply from the old host never lands.
+    void setRest(RestCall rest);
     QString summary() const { return summary_; }
     QVariantList parameters() const;
     QString error() const { return error_; }
@@ -50,10 +51,13 @@ signals:
 private:
     void resolve(const QJsonObject &source); // json-boundary: REST Comfy resolve request
     void fail(const QString &message);
+    void onResolved(nodetool::Result<QByteArray> reply);
     RestCall rest_;
     QTimer debounce_;
     QString text_, summary_, error_;
     bool busy_ = false;
+    // Bumped by setRest and each parse. A reply of an older epoch is dropped.
+    quint64 epoch_ = 0;
     std::optional<ComfyResolvedSchema> resolved_;
     QJsonObject schema_; // json-boundary: opaque ComfyUI schema payload
     std::shared_ptr<nodetool::qt::Receiver> receiver_ = nodetool::qt::Receiver::create(this);

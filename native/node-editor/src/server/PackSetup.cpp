@@ -1,4 +1,6 @@
 #include "PackSetup.h"
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
 #include <QJsonArray> // json-boundary: tRPC wire values
 #include <QJsonObject> // json-boundary: tRPC wire values
 #include <QPointer>

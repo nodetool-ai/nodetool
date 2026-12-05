@@ -1,4 +1,6 @@
 #include "CanvasDropController.h"
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
 #include "WorkflowGraphModel.h"
 #include "CardBodies.h"
 #include "CardMedia.h"

@@ -3,12 +3,11 @@
 // docs/plans/native-apps/node-editor-migration.md), and the set of tasks that
 // deliver their replies.
 
-#include "EditorHost.h"
-#include "RowJson.h"
-
 #include <nodetool/core/result.h>
 
+#include <QByteArray>
 #include <QJsonValue> // json-boundary: tRPC and REST wire values
+#include <QString>
 
 #include <functional>
 #include <memory>
@@ -22,25 +21,13 @@ using TrpcCall = std::function<nodetool::Op<QJsonValue>(const QString &procedure
 // A REST call to a path on the session's server. Completes with the body.
 using RestCall = std::function<nodetool::Op<QByteArray>(const QByteArray &method, const QString &path, const QByteArray &body)>;
 
-// Calls that hold the host weakly. A closed host fails each call with Errc::Cancelled.
-inline TrpcCall trpcCall(const std::shared_ptr<EditorHost> &host) {
-    if (!host) { return {}; }
-    std::weak_ptr<EditorHost> weak = host;
-    return [weak](const QString &procedure, const QJsonValue &input, bool mutation) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
-        auto live = weak.lock();
-        if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
-        return mutation ? live->rpc().mutate(procedure, input) : live->rpc().query(procedure, input);
-    };
-}
-inline RestCall restCall(const std::shared_ptr<EditorHost> &host) {
-    if (!host) { return {}; }
-    std::weak_ptr<EditorHost> weak = host;
-    return [weak](const QByteArray &method, const QString &path, const QByteArray &body) -> nodetool::Op<QByteArray> {
-        auto live = weak.lock();
-        if (!live) { return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
-        return live->rpc().rest(method, path, body);
-    };
-}
+class EditorHost;
+
+// Calls that hold the host weakly. A closed host fails each call with
+// Errc::Cancelled. A null host gives an empty function. Declared without
+// EditorHost.h, so including this header pulls in no AppHost namespaces.
+TrpcCall trpcCall(const std::shared_ptr<EditorHost> &host);
+RestCall restCall(const std::shared_ptr<EditorHost> &host);
 
 // The tasks of one controller. Receiver thread only. Delivered tasks are
 // dropped on the next add(), never inside their own callback. clear() and

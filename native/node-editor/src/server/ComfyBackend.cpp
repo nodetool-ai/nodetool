@@ -1,4 +1,6 @@
 #include "ComfyBackend.h"
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
 #include <QDateTime>
 #include <QJsonDocument> // json-boundary: REST JSON codec
 #include <QPointer>
