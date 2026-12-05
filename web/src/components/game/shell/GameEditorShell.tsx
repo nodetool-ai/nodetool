@@ -4,7 +4,7 @@ import { useStore, type StoreApi } from "zustand";
 
 import type { GamePanelLayoutState } from "../../../stores/game/GamePanelLayoutStore";
 import { useGameShortcutStore } from "../../../stores/game/GameShortcutStore";
-import { Caption, EditorButton, EditorUiProvider, FlexColumn, FlexRow, SPACING, type DocumentBarRender } from "../../ui_primitives";
+import { Box, Caption, EditorButton, EditorUiProvider, FlexColumn, FlexRow, SPACING, type DocumentBarRender } from "../../ui_primitives";
 import ErrorBanner from "../../support/ErrorBanner";
 import GameToolbar from "./GameToolbar";
 import GameStatusBar from "./GameStatusBar";
@@ -148,9 +148,14 @@ export default function GameEditorShell({ dimension, toolbar, status, panels, la
       {t("screen_game.shell.buildFailed", { error: executable.error })}
     </ErrorBanner>}
     {notices}
-    <DockCanvas presentation={presentation} store={layoutStore} />
+    <DockCanvas presentation={presentation} store={layoutStore} compactSwitcher />
     <GameStatusBar {...status} />
-    {mobile}
+    {/* The phone panels scroll in the lower part of the screen. Unbounded,
+        they took the whole height and left the game view 0px tall. */}
+    <Box className="game-mobile-panels" sx={{ flex: "0 1 auto", maxHeight: "45%", minHeight: 0, overflowY: "auto",
+      borderTop: 1, borderColor: "divider", "&:empty": { display: "none" } }}>
+      {mobile}
+    </Box>
     {dialogs}
     <GameCommandPalette open={paletteOpen} dimension={dimension} playing={toolbar.playSession} bindings={bindings}
       handler={commandRegistry.handler} onClose={() => setPaletteOpen(false)} />

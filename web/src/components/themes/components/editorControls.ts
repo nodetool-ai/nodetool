@@ -219,6 +219,15 @@ export const editorControlsComponents: Components<Theme> = {
           }
         },
 
+        // The switch draws 32 by 16. On touch its hidden input reaches past
+        // the drawing so a finger can hit it.
+        "@media (pointer: coarse)": {
+          "& .MuiSwitch-input": {
+            top: `-${getSpacingPx(SPACING.lg)}`,
+            height: `calc(100% + ${getSpacingPx(SPACING.lg)} * 2)`
+          }
+        },
+
         "& .MuiSwitch-thumb": {
           boxSizing: "border-box",
           width: getSpacingPx(SPACING.lg),

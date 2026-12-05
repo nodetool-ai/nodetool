@@ -74,6 +74,10 @@ export const menuItemStyles = (theme: Theme): CSSObject => ({
   ...TYPOGRAPHY.sans.label,
   color: theme.vars.palette.text.primary,
   minHeight: CONTROL.height.sm,
+  // A finger needs a 44px row. Mouse menus stay compact.
+  "@media (pointer: coarse)": {
+    minHeight: CONTROL.height.xl
+  },
   margin: `0 ${getSpacingPx(SPACING.xs)}`,
   padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
   gap: getSpacingPx(SPACING.md),

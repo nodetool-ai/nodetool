@@ -75,4 +75,29 @@ describe("MobileBottomSheet", () => {
 
     expect(swipeUp(screen.getByTestId("static"))).toBe(true);
   });
+
+  it("puts header actions in the title row, ahead of the close button", () => {
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <MobileBottomSheet
+          open
+          onClose={jest.fn()}
+          title="References"
+          headerActions={<button type="button">New reference</button>}
+          headerExtras={<div data-testid="rail" />}
+        >
+          body
+        </MobileBottomSheet>
+      </ThemeProvider>
+    );
+
+    const header = screen.getByText("References").closest(".sheet-header");
+    expect(header).not.toBeNull();
+    const buttons = Array.from(header!.querySelectorAll("button"));
+    expect(buttons.map((b) => b.textContent || b.getAttribute("aria-label"))).toEqual([
+      "New reference",
+      "Close"
+    ]);
+    expect(screen.getByTestId("rail").closest(".sheet-header")).toBeNull();
+  });
 });
