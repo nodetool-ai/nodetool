@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
-import { contentTypeFor, createProgram, declaredInputNames, displayEndpoint, hoistGlobalOptions, isNodeToolNotFound, parsePageSize, rejectedBaseUrlMessage, transportReason, unusedParamsWarning } from "../src/lean/program.js";
+import { contentTypeFor, createProgram, declaredInputNames, displayEndpoint, hoistGlobalOptions, isNodeToolNotFound, parsePageSize, readStream, rejectedBaseUrlMessage, serverUrl, transportReason, unusedParamsWarning } from "../src/lean/program.js";
 
 const TOKEN = "fixture-token";
 
@@ -13,6 +13,24 @@ describe("server client commands", () => {
     expect(hoistGlobalOptions(["node", "nodetool", "workflows", "list", "--api-url", "http://h:1", "--token=t"]))
       .toEqual(["node", "nodetool", "--api-url", "http://h:1", "--token=t", "workflows", "list"]);
     expect(hoistGlobalOptions(["node", "nodetool", "run", "--", "--token", "x"])).toEqual(["node", "nodetool", "run", "--", "--token", "x"]);
+  });
+
+  it("keeps the path of a server URL behind a reverse proxy", async () => {
+    expect(serverUrl("https://host/nodetool", "/api/jobs").href).toBe("https://host/nodetool/api/jobs");
+    expect(serverUrl("https://host/nodetool/", "/api/jobs").href).toBe("https://host/nodetool/api/jobs");
+    expect(serverUrl("http://127.0.0.1:7777", "/api/workflows?limit=2").href).toBe("http://127.0.0.1:7777/api/workflows?limit=2");
+    const requested: string[] = [];
+    await createProgram({ env: { NODETOOL_API_TOKEN: TOKEN, NODETOOL_API_URL: "https://host/nodetool" }, stdout: () => {}, fetch: async input => {
+      requested.push(String(input));
+      return Response.json([]);
+    } }).parseAsync(["node", "nodetool", "jobs", "list"]);
+    expect(requested).toEqual(["https://host/nodetool/api/jobs"]);
+  });
+
+  it("decodes a UTF-8 character split across two stdin chunks", async () => {
+    const bytes = Buffer.from("ü", "utf8");
+    async function* chunks(): AsyncGenerator<Uint8Array> { yield bytes.subarray(0, 1); yield bytes.subarray(1); }
+    expect(await readStream(chunks())).toBe("ü");
   });
 
   it("shows the wrong-server hint only for a 404 that no NodeTool route sent", async () => {
