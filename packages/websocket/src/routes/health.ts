@@ -10,7 +10,17 @@ import { jobRunRegistry } from "../job-run-registry.js";
 
 const serverStartTime = Date.now();
 
+/**
+ * Set by `scripts/bundle-backend.mjs` through esbuild `define`. The bundled
+ * `server.mjs` has no `package.json` two directories up, so without it the
+ * packaged desktop app and the Docker image reported "unknown".
+ */
+declare const __NODETOOL_VERSION__: string | undefined;
+
 export function getVersion(): string {
+  if (typeof __NODETOOL_VERSION__ === "string" && __NODETOOL_VERSION__) {
+    return __NODETOOL_VERSION__;
+  }
   try {
     const packageJsonPath = resolve(
       dirname(fileURLToPath(import.meta.url)),

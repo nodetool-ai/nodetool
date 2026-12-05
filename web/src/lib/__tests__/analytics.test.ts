@@ -5,6 +5,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import {
+  ANALYTICS_CONSENT_PROMPT_PATH,
   ANALYTICS_INGEST_PATH,
   analyticsStorageKeys,
   createMemoryAnalyticsStore,
@@ -22,14 +23,16 @@ jest.mock("../env", () => ({
 }));
 
 jest.mock("../runtimeConfig", () => ({
-  isCloudProfile: () => mockCloud,
-  getRuntimeConfig: () => ({ version: "0.8.4" })
+  isCloudProfile: () => mockCloud
 }));
 
 import {
+  CONSENT_PROMPT_AFTER_USE_MS,
   getProductAnalytics,
+  grantProductAnalytics,
   initProductAnalytics,
   isConsentPromptRequested,
+  noteConsentPromptShown,
   noteFirstRunViewed,
   noteStarterSelected,
   noteWorkflowRunFinished,
@@ -40,6 +43,7 @@ import {
   trackProductEvent
 } from "../analytics";
 import useOnboardingStore from "../../stores/OnboardingStore";
+import { VERSION } from "../../config/constants";
 
 const JOB_ID = "0123456789abcdef0123456789abcdef";
 
@@ -264,5 +268,121 @@ describe("desktop", () => {
       platform: "other"
     });
     expect(getProductAnalytics()).toBe(client);
+  });
+});
+
+describe("app version", () => {
+  it("reports the web build's version, not 0.0.0", async () => {
+    const fetchMock = okFetch();
+    const client = initProductAnalytics({ fetch: fetchMock });
+    await client?.ready;
+    await client?.setConsent("productAnalytics", "granted");
+    trackProductEvent({ event: "workflow_created", properties: {} });
+    await client?.flush({ force: true });
+    const [batch] = sentBatches(fetchMock);
+    expect(VERSION).toMatch(/^\d+\.\d+\.\d+/);
+    expect(batch.events[0].appVersion).toBe(VERSION);
+  });
+});
+
+describe("consent prompt count", () => {
+  it("posts one record with no ID, time or answer, once per page load", async () => {
+    const fetchMock = okFetch();
+    const client = initProductAnalytics({ fetch: fetchMock });
+    await client?.ready;
+    noteConsentPromptShown();
+    noteConsentPromptShown();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(`http://localhost:7777${ANALYTICS_CONSENT_PROMPT_PATH}`);
+    expect(init).toMatchObject({ credentials: "omit", referrerPolicy: "no-referrer" });
+    expect(JSON.parse(init?.body as string)).toEqual({
+      schemaVersion: 1,
+      clientType: "local_web",
+      appVersion: VERSION,
+      platform: "web",
+      viewport: "desktop"
+    });
+  });
+
+  it("sends nothing before init", () => {
+    const original = globalThis.fetch;
+    const fetchMock = okFetch();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      noteConsentPromptShown();
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe("grantProductAnalytics", () => {
+  it("turns analytics on and records where", async () => {
+    const fetchMock = okFetch();
+    const client = initProductAnalytics({ fetch: fetchMock });
+    await client?.ready;
+    await grantProductAnalytics("settings");
+    expect(client?.getConsent().productAnalytics).toBe("granted");
+    await client?.flush({ force: true });
+    const events = sentBatches(fetchMock).flatMap((batch) => batch.events);
+    expect(events.find((event) => event.event === "consent_granted")?.properties).toEqual({
+      surface: "settings"
+    });
+  });
+});
+
+describe("consent prompt after use", () => {
+  let hasFocus: jest.SpyInstance<boolean, []>;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    hasFocus = jest.spyOn(document, "hasFocus").mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    resetProductAnalyticsForTests();
+    hasFocus.mockRestore();
+    jest.useRealTimers();
+  });
+
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 5; i += 1) {
+      await Promise.resolve();
+    }
+  };
+
+  it("asks someone not yet asked after two minutes of use", async () => {
+    const client = initProductAnalytics({ fetch: okFetch() });
+    await client?.ready;
+    await settle();
+    jest.advanceTimersByTime(CONSENT_PROMPT_AFTER_USE_MS - 5_000);
+    expect(isConsentPromptRequested()).toBe(false);
+    jest.advanceTimersByTime(5_000);
+    expect(isConsentPromptRequested()).toBe(true);
+  });
+
+  it("does not count time while the window is not in focus", async () => {
+    hasFocus.mockReturnValue(false);
+    const client = initProductAnalytics({ fetch: okFetch() });
+    await client?.ready;
+    await settle();
+    jest.advanceTimersByTime(CONSENT_PROMPT_AFTER_USE_MS * 2);
+    expect(isConsentPromptRequested()).toBe(false);
+  });
+
+  it("never asks someone who already answered", async () => {
+    const store = createMemoryAnalyticsStore();
+    const first = initProductAnalytics({ store, fetch: okFetch() });
+    await first?.ready;
+    await first?.setConsent("productAnalytics", "denied");
+    resetProductAnalyticsForTests();
+
+    const second = initProductAnalytics({ store, fetch: okFetch() });
+    await second?.ready;
+    await settle();
+    jest.advanceTimersByTime(CONSENT_PROMPT_AFTER_USE_MS * 2);
+    expect(isConsentPromptRequested()).toBe(false);
   });
 });

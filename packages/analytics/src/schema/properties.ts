@@ -43,6 +43,10 @@ export type ErrorCategory = (typeof ERROR_CATEGORIES)[number];
 export const VIEWPORT_CLASSES = ["phone", "tablet", "desktop"] as const;
 export type ViewportClass = (typeof VIEWPORT_CLASSES)[number];
 
+/** Where product analytics was turned on: the one-time prompt or Settings → Privacy. */
+export const CONSENT_SURFACES = ["prompt", "settings"] as const;
+export type ConsentSurface = (typeof CONSENT_SURFACES)[number];
+
 /** The first-run starters on Home. */
 export const FIRST_RUN_STARTERS = [
   "first_task",
