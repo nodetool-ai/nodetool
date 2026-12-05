@@ -10,7 +10,7 @@ CMake project `NodeToolRows` requires C++20, compiles with `-Wall -Wextra` on no
 
 | Target | Kind | Dependencies | Purpose |
 | --- | --- | --- | --- |
-| `nodetool_rows` | `STATIC` library | `PUBLIC`: `nodetool_core` | Core `Rows` interface, domain types, wire-name helpers, and `ListOptions` serialization (`src/rows.cpp`) |
+| `nodetool_rows` | `STATIC` library | `PUBLIC`: `nodetool_core`, `nodetool_protocol_rows`, `nodetool_protocol_workflows` | Core `Rows` interface, domain types, wire-name helpers, `ListOptions` serialization (`src/rows.cpp`) and typed row decoders (`src/typed.cpp`) |
 | `nodetool_rows_fake` | `STATIC` library | `PUBLIC`: `nodetool_rows` | Scripted in-memory `RowServer` and `fake::make` backend (`src/fake.cpp`) |
 | `nodetool_rows_local` | `STATIC` library (`NODETOOL_ROWS_BUILD_LOCAL`) | `PUBLIC`: `nodetool_rows`, `nodetool_datastore`<br>`PRIVATE`: `nlohmann_json::nlohmann_json`, `Threads::Threads` | Local `LocalRows` backend (`src/local.cpp`); exposes target property `NODETOOL_ROWS_MODULE_DIR` (`<bin>/modules`) |
 | `rows_compile_module` | Executable (`NODETOOL_ROWS_BUILD_LOCAL`) | `PRIVATE`: `nodetool_graph_runner` | Compiles bundled JS into QuickJS bytecode (`tests/compile_module.cpp`: `compile --bundle <x.js> --out <x.bin>`) |
@@ -27,6 +27,7 @@ Core types reuse `Op<T>`, `Result<T>`, `Bytes`, `Error`, `Errc`, `Priority`, `La
 | Header | Namespace | Public Types & Functions | Responsibility |
 | --- | --- | --- | --- |
 | `include/nodetool/rows/rows.h` | `nodetool::rows` | `Kind` (12 values), `DocumentKind` (5 values), `Revision`, `ChangeEvent`, `RowEvent`, `ListOptions`, `RowPage`, `RowGrants`, `Rows`, `kindProcedurePrefix`, `trpcRouterName`, `documentKindName`, `documentTrpcRouterName`, `listNextCursorKey`, `serializeListOptions` | Backend-neutral read interface, immutable DTOs, wire/procedure name maps, and per-kind list query serialization |
+| `include/nodetool/rows/typed.h` | `nodetool::rows` | `Asset`, `Project`, `Job`, `Thread`, `Message`, `Workflow` and their pages; `decode<Row>` and `decode<Row>Page` | Decodes row JSON into the generated protocol types. `"null"` maps to `Errc::NotFound`, a bad payload to `Errc::Corrupt` |
 | `include/nodetool/rows/fake.h` | `nodetool::rows::fake` | `RowServer` (`put`, `remove`, `putDocument`, `failNext`, `hold`, `publish`, `reading`, `reads`), `FakeOptions`, `make` | Scripted in-memory backend with deterministic pagination, fault injection, hold gates, and watch publishing |
 | `include/nodetool/rows/local.h` | `nodetool::rows::local` | `ReadOptions`, `ReadStats`, `ReadLane`, `WatchCallback`, `LocalOptions`, `LocalRows` (`open`, `datastore`, `started`), free `open` overloads | Local `Datastore` `ReadLane` adapter and in-process `ChangeBus` watch filter |
 | `include/nodetool/rows/server.h` | `nodetool::rows::server` | `Authorization`, `Authorizer`, `Request`, `Response`, `Sink`, `Reply`, `Transport`, `ServerOptions`, `open`, `requestStop`, `makeTransport` | Remote tRPC query client, pinned-identity exchange, and shared `ServerSession` WebSocket watch adapter |

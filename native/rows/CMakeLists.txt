@@ -29,7 +29,7 @@ add_library(nodetool_rows STATIC
     src/typed.cpp)
 target_include_directories(nodetool_rows PUBLIC include)
 target_compile_features(nodetool_rows PUBLIC cxx_std_20)
-target_link_libraries(nodetool_rows PUBLIC nodetool_core nodetool_protocol_rows)
+target_link_libraries(nodetool_rows PUBLIC nodetool_core nodetool_protocol_rows nodetool_protocol_workflows)
 if(NOT MSVC)
     target_compile_options(nodetool_rows PRIVATE -Wall -Wextra)
 endif()
