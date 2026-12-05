@@ -5,9 +5,9 @@
 #include "editor/host/HostGameAssetStage.h"
 #include "editor/host/HostGameStore.h"
 #include <QCoreApplication>
-#include <QPointer>
 #include <QStandardPaths>
-#include <QThread>
+#include <nodetool/qt/receiver.h>
+#include <thread>
 #if GAME_EDITOR_HAS_CHAT
 #include "GameChatHost.h"
 #include "runtime/ChatSession.h"
@@ -105,6 +105,20 @@ int main(int argc, char **argv) {
     return 2;
   }
   const EditorMode mode = parsedMode.value();
+  // Removes the host-mode session directory of staged assets on every return.
+  // Declared before the controller, so it runs after the controller and its
+  // asset stage are gone.
+  struct SessionDirectory {
+    QString path;
+    SessionDirectory() = default;
+    SessionDirectory(const SessionDirectory &) = delete;
+    SessionDirectory &operator=(const SessionDirectory &) = delete;
+    ~SessionDirectory() {
+      if (!path.isEmpty()) {
+        QDir(path).removeRecursively();
+      }
+    }
+  } sessionDirectory;
   EditorController controller;
   if (parser.isSet("server")) {
     controller.setServerUrl(parser.value("server").trimmed());
@@ -114,28 +128,31 @@ int main(int argc, char **argv) {
   }
   if (mode.kind == EditorMode::Kind::Host) {
     // The host opens on a helper thread. The UI thread waits in its event loop.
+    // The helper owns only its options and a receiver. The result is posted to
+    // the UI thread and checked there. The receiver drops it when the loop is
+    // gone. The helper is joined before the locals it posts to go away.
     std::optional<nodetool::Result<std::shared_ptr<GameHost>>> openedHost;
-    QEventLoop waitForHost;
-    nodetool::app::RemoteOptions options;
-    options.baseUrl = mode.server;
-    options.token = qEnvironmentVariable("NODETOOL_TOKEN");
-    options.cacheRoot =
-        QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("game-media"));
-    QPointer<QCoreApplication> context(&app);
-    auto *opener = QThread::create([options = std::move(options), context, &openedHost, &waitForHost]() mutable {
-      auto result = GameHost::openRemote(std::move(options));
-      if (context) {
-        QMetaObject::invokeMethod(
-            context, [&openedHost, &waitForHost, result = std::move(result)]() mutable {
-              openedHost.emplace(std::move(result));
-              waitForHost.quit();
-            },
-            Qt::QueuedConnection);
-      }
-    });
-    QObject::connect(opener, &QThread::finished, opener, &QObject::deleteLater);
-    opener->start();
-    waitForHost.exec();
+    {
+      QEventLoop waitForHost;
+      nodetool::app::RemoteOptions options;
+      options.baseUrl = mode.server;
+      options.token = qEnvironmentVariable("NODETOOL_TOKEN");
+      options.cacheRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
+                              .filePath(QStringLiteral("game-media"));
+      auto receiver = nodetool::qt::Receiver::create(&waitForHost);
+      std::jthread opener([options = std::move(options), receiver, &openedHost, &waitForHost]() mutable {
+        auto result = GameHost::openRemote(std::move(options));
+        // The posted function runs on the UI thread, only while waitForHost lives.
+        receiver->post([&openedHost, &waitForHost, result = std::move(result)]() mutable {
+          openedHost.emplace(std::move(result));
+          waitForHost.quit();
+        });
+      });
+      waitForHost.exec();
+      opener.join();
+      // Delivers a result posted after exec returned, while the loop still lives.
+      QCoreApplication::sendPostedEvents(&waitForHost);
+    }
     if (!openedHost || !openedHost->has_value()) {
       std::cerr << "Cannot connect to " << mode.server.toString().toStdString() << ": "
                 << (openedHost ? openedHost->error().message : std::string("no answer")) << '\n';
@@ -146,6 +163,7 @@ int main(int argc, char **argv) {
     const QString sessionDir = QDir(QDir::tempPath())
                                    .filePath(QStringLiteral("nodetool-game-editor-%1")
                                                  .arg(QCoreApplication::applicationPid()));
+    sessionDirectory.path = sessionDir;
     auto store = std::make_unique<HostGameStore>(host, QDir(dataDir).filePath(QStringLiteral("game-drafts")));
     // nativeGames.get names the workspace that holds the assets. The store records it per game.
     auto refFor = remoteGameAssetRef([workspaces = store->workspaces()](const std::string &gameId) {
