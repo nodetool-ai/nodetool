@@ -1,3 +1,4 @@
+import type { ConsentPromptShown } from "../schema/consent-prompt.js";
 import type { AnalyticsBatch } from "../schema/envelope.js";
 
 /**
@@ -25,29 +26,41 @@ export interface FetchTransportOptions {
 export function createFetchTransport(
   options: FetchTransportOptions
 ): AnalyticsTransport {
-  const timeoutMs = options.timeoutMs ?? 5_000;
   return {
-    async send(batch) {
-      const doFetch = options.fetch ?? globalThis.fetch;
-      if (typeof doFetch !== "function") return false;
-      try {
-        const response = await doFetch(options.url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(batch),
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-          cache: "no-store",
-          keepalive: options.keepalive === true,
-          signal: timeoutSignal(timeoutMs)
-        });
-        return response.ok || isPermanentRejection(response.status);
-      } catch {
-        // Offline, blocked or timed out: keep the batch for a later attempt.
-        return false;
-      }
-    }
+    send: (batch) => postJson(options, batch)
   };
+}
+
+/**
+ * POST one {@link ConsentPromptShown} record, with the same guarantees as
+ * {@link createFetchTransport}. Resolves like `send`. Never throws.
+ */
+export function sendConsentPromptShown(
+  options: FetchTransportOptions,
+  record: ConsentPromptShown
+): Promise<boolean> {
+  return postJson(options, record);
+}
+
+async function postJson(options: FetchTransportOptions, body: unknown): Promise<boolean> {
+  const doFetch = options.fetch ?? globalThis.fetch;
+  if (typeof doFetch !== "function") return false;
+  try {
+    const response = await doFetch(options.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+      keepalive: options.keepalive === true,
+      signal: timeoutSignal(options.timeoutMs ?? 5_000)
+    });
+    return response.ok || isPermanentRejection(response.status);
+  } catch {
+    // Offline, blocked or timed out: keep the batch for a later attempt.
+    return false;
+  }
 }
 
 /** Older runtimes lack `AbortSignal.timeout`; send without a deadline there. */
