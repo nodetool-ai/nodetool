@@ -47,23 +47,20 @@ function(nodetool_use_commands target)
 endfunction()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING)
-    find_package(Qt6 6.12 QUIET COMPONENTS Test QuickTest)
-endif()
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND BUILD_TESTING AND TARGET Qt6::Test)
+    # A test build without Qt Test must fail, not configure zero tests.
+    find_package(Qt6 6.12 REQUIRED COMPONENTS Test QuickTest)
     qt_add_executable(tst_command_registry tests/tst_command_registry.cpp)
     target_link_libraries(tst_command_registry PRIVATE nodetool_commands Qt6::Test)
     add_test(NAME tst_command_registry COMMAND tst_command_registry)
     set_target_properties(tst_command_registry PROPERTIES WIN32_EXECUTABLE FALSE)
     set_tests_properties(tst_command_registry PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-    if(TARGET Qt6::QuickTest)
-        qt_add_executable(tst_command_dialogs_qml tests/tst_command_dialogs_qml.cpp)
-        target_link_libraries(tst_command_dialogs_qml PRIVATE Qt6::QuickTest Qt6::Test Qt6::Quick)
-        nodetool_use_commands(tst_command_dialogs_qml)
-        add_test(NAME tst_command_dialogs_qml
-            COMMAND tst_command_dialogs_qml -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml)
-        set_target_properties(tst_command_dialogs_qml PROPERTIES WIN32_EXECUTABLE FALSE)
-        set_tests_properties(tst_command_dialogs_qml PROPERTIES
-            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
-    endif()
+    qt_add_executable(tst_command_dialogs_qml tests/tst_command_dialogs_qml.cpp)
+    target_link_libraries(tst_command_dialogs_qml PRIVATE Qt6::QuickTest Qt6::Test Qt6::Quick)
+    nodetool_use_commands(tst_command_dialogs_qml)
+    add_test(NAME tst_command_dialogs_qml
+        COMMAND tst_command_dialogs_qml -input ${CMAKE_CURRENT_SOURCE_DIR}/tests/qml)
+    set_target_properties(tst_command_dialogs_qml PROPERTIES WIN32_EXECUTABLE FALSE)
+    set_tests_properties(tst_command_dialogs_qml PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()

@@ -160,6 +160,14 @@ Item {
         function onFilterChanged(): void {
             root.syncSelectionFromModel()
         }
+        // A row edited in place keeps the count. The detail pane still
+        // shows its new values.
+        function onDataChanged(): void {
+            root.syncSelectionFromModel()
+        }
+        function onModelReset(): void {
+            root.syncSelectionFromModel()
+        }
     }
 
     Rectangle {

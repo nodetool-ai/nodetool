@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Game editor migration A0: editor files outside src/editor/host do no I/O.
+"""Game editor migration A0: editor files outside src/editor/host name no I/O class.
 
-A file under src/editor that is not under src/editor/host fails when it names
-an I/O token that its allowlist entry does not list. An allowlisted file also
+This is a name check, not an I/O analysis. A file under src/editor that is not
+under src/editor/host fails when its text names one of TOKENS that its
+allowlist entry does not list. I/O through other APIs (std::fstream, POSIX
+calls, QProcess, QImage::save) passes unseen. An allowlisted file also
 fails when it no longer names a listed token, so the list shrinks as A1 to A6
 move I/O behind the host seam.
 """

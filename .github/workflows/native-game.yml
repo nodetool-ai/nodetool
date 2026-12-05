@@ -7,6 +7,21 @@ on:
       - "native/game/**"
       - "native/commands/**"
       - "native/log-panel/**"
+      # Every directory native/game/cmake/Editor.cmake builds into the editor.
+      - "native/ui_primitives/**"
+      - "native/dock/**"
+      - "native/media/**"
+      - "native/code-editor/**"
+      - "native/core/**"
+      - "native/media-player/**"
+      - "native/chat/**"
+      - "native/model-picker/**"
+      - "native/net/**"
+      - "native/qt-bridge/**"
+      - "native/providers/**"
+      - "native/secrets/**"
+      - "native/settings/**"
+      - "native/documents/**"
       - "packages/game-runtime/src/native*"
       - "packages/game-runtime/scripts/*native*"
       - "packages/game-runtime/tests/native*"
@@ -229,10 +244,13 @@ jobs:
         include:
           - sanitizer: asan-ubsan
             cmake_flags: -DGAME_SANITIZERS=ON
-            env_options: ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
+            env_options: ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/native/game/tools/lsan.supp
           - sanitizer: tsan
-            cmake_flags: -DCMAKE_CXX_FLAGS=-fsanitize=thread -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread
-            env_options: TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
+            cmake_flags: >-
+              "-DCMAKE_CXX_FLAGS=-fsanitize=thread -fno-omit-frame-pointer"
+              -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+              -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread
+            env_options: TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:suppressions=$GITHUB_WORKSPACE/native/game/tools/tsan.supp
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -250,13 +268,13 @@ jobs:
             -DGAME_BUILD_EDITOR=ON \
             -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX" \
             ${{ matrix.cmake_flags }}
-          cmake --build native/game/build-san --parallel 4 --target game-editor-tests game-chat-host-tests game-store-tests game-asset-stage-tests
+          cmake --build native/game/build-san --parallel 4 --target game-editor-tests game-chat-host-tests game-store-tests game-asset-stage-tests game-player
       - name: Run editor tests under the sanitizer
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
           export ${{ matrix.env_options }}
-          ctest --test-dir native/game/build-san --output-on-failure -R '^native-game-(editor|chat-host|store|asset-stage)$'
+          ctest --test-dir native/game/build-san --output-on-failure --no-tests=error -R '^native-game-(editor|chat-host|store|asset-stage)$'
 
   editor-libraries:
     name: Editor libraries (commands, log panel)
@@ -287,4 +305,4 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           QT_QUICK_BACKEND: software
-        run: ctest --test-dir native/${{ matrix.library }}/build --output-on-failure
+        run: ctest --test-dir native/${{ matrix.library }}/build --output-on-failure --no-tests=error

@@ -1,0 +1,8 @@
+# fontconfig keeps its configuration and font set for the process lifetime
+# and frees them only in FcFini, which Qt never calls.
+leak:libfontconfig.so
+# Qt keeps process-lifetime singletons (the font database, the QPA platform
+# plugin, the QML type registry) that it does not free at exit.
+leak:libQt6Gui.so
+leak:libQt6Qml.so
+leak:libQt6Core.so
