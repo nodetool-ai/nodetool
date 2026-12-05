@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import NodeTool.Game 1.0
+import NodeTool.Media as Media
 import NodeTool.UiPrimitives as Ui
 
 Item {
@@ -27,6 +28,35 @@ Item {
     property string selectedRowTab: "assets"
 
     readonly property bool wideLayout: width >= 560
+    readonly property bool assetsTab: root.editor.assetBrowserModel.activeTab === "assets"
+
+    // Presents AssetBrowserModel as the browser object NodeTool.Media expects.
+    // The game document has no folders, favorites or tags, so those members are inert.
+    QtObject {
+        id: mediaBrowser
+        readonly property var assetModel: root.editor.assetBrowserModel
+        // false keeps the Library empty state hidden, the panel shows its own.
+        readonly property bool configured: false
+        readonly property bool busy: false
+        readonly property string searchText: root.editor.assetBrowserModel.searchText
+        readonly property string typeFilter: root.editor.assetBrowserModel.kindFilter
+        readonly property string tagFilter: ""
+        readonly property bool favoritesOnly: false
+        readonly property string folderId: ""
+        readonly property var breadcrumbs: []
+        function mediaType(asset: var): string {
+            const kind = asset ? String(asset.kind || "") : ""
+            if (kind === "image" || kind === "hdri") {
+                return "image"
+            }
+            return kind === "audio" ? "audio" : "other"
+        }
+        function mediaUrl(path: string): string {
+            return path
+        }
+        function openFolder(id: string): void {}
+        function moveAsset(id: string, parentId: string): void {}
+    }
 
     function iconForKind(kind: string): string {
         if (kind === "image" || kind === "hdri") {
@@ -200,6 +230,7 @@ Item {
             }
 
             Ui.ToolbarIconButton {
+                visible: !root.assetsTab
                 objectName: "assetsListViewButton"
                 iconName: "formatAlignLeft"
                 active: root.viewMode === "list"
@@ -208,6 +239,7 @@ Item {
             }
 
             Ui.ToolbarIconButton {
+                visible: !root.assetsTab
                 objectName: "assetsGridViewButton"
                 iconName: "apps"
                 active: root.viewMode === "grid"
@@ -235,7 +267,7 @@ Item {
                     id: assetListView
                     objectName: "assetsListView"
                     anchors.fill: parent
-                    visible: root.viewMode === "list" && root.editor.assetBrowserModel.count > 0
+                    visible: !root.assetsTab && root.viewMode === "list" && root.editor.assetBrowserModel.count > 0
                     clip: true
                     reuseItems: true
                     model: root.editor.assetBrowserModel
@@ -338,7 +370,7 @@ Item {
                     objectName: "assetsGridView"
                     anchors.fill: parent
                     anchors.margins: Ui.Metrics.xs
-                    visible: root.viewMode === "grid" && root.editor.assetBrowserModel.count > 0
+                    visible: !root.assetsTab && root.viewMode === "grid" && root.editor.assetBrowserModel.count > 0
                     clip: true
                     cellWidth: Ui.Metrics.xxxl * 4
                     cellHeight: Ui.Metrics.xxxl * 4
@@ -415,6 +447,26 @@ Item {
                             }
                         }
                     }
+                }
+
+                Media.AssetGrid {
+                    id: assetMediaGrid
+                    objectName: "assetsMediaGrid"
+                    anchors.fill: parent
+                    visible: root.assetsTab && root.editor.assetBrowserModel.count > 0
+                    browser: mediaBrowser
+                    onSelectedIdChanged: {
+                        if (selectedId !== root.selectedItemId) {
+                            root.selectRowIndex(root.editor.assetBrowserModel.indexOf(selectedId))
+                        }
+                    }
+                }
+
+                // A click in the grid replaces selectedId, so the panel selection is pushed back here.
+                Binding {
+                    target: assetMediaGrid
+                    property: "selectedId"
+                    value: root.selectedItemId
                 }
 
                 Ui.EmptyState {

@@ -139,7 +139,49 @@ struct UsageAccumulator {
 
 } // namespace
 
-AssetBrowserModel::AssetBrowserModel(QObject *parent) : QAbstractListModel(parent) {}
+namespace {
+QVariantMap assetMap(const auto &row) {
+  // content_type is "game/<kind>": never "folder", so NodeTool.Media treats every row as a file.
+  return {
+      {QStringLiteral("id"), row.itemId},
+      {QStringLiteral("name"), row.name},
+      {QStringLiteral("kind"), row.kind},
+      {QStringLiteral("content_type"), QStringLiteral("game/") + row.kind},
+      {QStringLiteral("thumb_url"), row.thumbnailUrl.toString()},
+      {QStringLiteral("get_url"), row.fileUrl.toString()},
+      {QStringLiteral("size"), row.sizeBytes},
+  };
+}
+} // namespace
+
+AssetBrowserModel::AssetBrowserModel(QObject *parent) : QAbstractListModel(parent) {
+  const auto bump = [this] {
+    ++revision_;
+    emit revisionChanged();
+  };
+  connect(this, &QAbstractItemModel::rowsInserted, this, bump);
+  connect(this, &QAbstractItemModel::rowsRemoved, this, bump);
+  connect(this, &QAbstractItemModel::rowsMoved, this, bump);
+  connect(this, &QAbstractItemModel::modelReset, this, bump);
+  connect(this, &QAbstractItemModel::dataChanged, this, bump);
+}
+
+QVariantMap AssetBrowserModel::get(const QString &itemId) const {
+  const int row = indexOf(itemId);
+  return row < 0 ? QVariantMap{} : assetMap(rows_[static_cast<std::size_t>(row)]);
+}
+
+int AssetBrowserModel::indexOf(const QString &itemId) const {
+  if (itemId.isEmpty()) {
+    return -1;
+  }
+  for (std::size_t i = 0; i < rows_.size(); ++i) {
+    if (rows_[i].itemId == itemId) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
+}
 
 int AssetBrowserModel::rowCount(const QModelIndex &parent) const {
   return parent.isValid() ? 0 : static_cast<int>(rows_.size());
@@ -177,6 +219,8 @@ QVariant AssetBrowserModel::data(const QModelIndex &index, int role) const {
     return row.usedBySummary;
   case RowTabRole:
     return row.rowTab;
+  case AssetRole:
+    return assetMap(row);
   default:
     return {};
   }
@@ -196,6 +240,7 @@ QHash<int, QByteArray> AssetBrowserModel::roleNames() const {
       {UsedByIdsRole, QByteArrayLiteral("usedByIds")},
       {UsedBySummaryRole, QByteArrayLiteral("usedBySummary")},
       {RowTabRole, QByteArrayLiteral("rowTab")},
+      {AssetRole, QByteArrayLiteral("asset")},
   };
 }
 
@@ -789,6 +834,7 @@ void AssetBrowserModel::applyDiff(std::vector<Row> next) {
       changed.push_back(RowTabRole);
     }
     if (!changed.isEmpty()) {
+      changed.push_back(AssetRole);
       const QModelIndex idx = index(rowIdx, 0);
       emit dataChanged(idx, idx, changed);
     }

@@ -21,6 +21,12 @@ if(NOT TARGET nodetool_log_panel)
                    EXCLUDE_FROM_ALL)
 endif()
 
+if(NOT TARGET nodetool_media)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../media"
+                   "${CMAKE_CURRENT_BINARY_DIR}/media"
+                   EXCLUDE_FROM_ALL)
+endif()
+
 if(NOT TARGET nodetool_commands)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../commands"
                    "${CMAKE_CURRENT_BINARY_DIR}/commands"
@@ -145,6 +151,8 @@ target_link_libraries(game_editor_qml PUBLIC
   game_editor_model
   nodetool_ui_primitives
   nodetool_dock
+  nodetool_media
+  nodetool_mediaplugin
   nodetool_code_editor
   nodetool_commandsplugin
   nodetool_log_panelplugin

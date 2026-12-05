@@ -155,6 +155,81 @@ private slots:
     QVERIFY2(viewport->renderError().isEmpty(), qPrintable(viewport->renderError()));
     QVERIFY(editor.endDrag());
   }
+  // The Assets tab renders through NodeTool.Media AssetGrid. Set
+  // NODETOOL_ASSETS_SCREENSHOT to a PNG path to save the rendered window.
+  void assetsTabRendersMediaGrid() {
+    QTemporaryDir dir;
+    const auto imagePath = dir.filePath("red.png");
+    QImage image(32, 32, QImage::Format_RGBA8888);
+    image.fill(Qt::red);
+    QVERIFY(image.save(imagePath));
+    QFile file(imagePath);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto bytes = file.readAll();
+    EditorController editor;
+    editor.setOverlaysMask(0);
+    const Json doc{
+        {"engine", "native-cpp-1"},
+        {"schemaVersion", 5},
+        {"dimension", "2d"},
+        {"id", "assets"},
+        {"title", "Assets"},
+        {"initialSceneId", "scene"},
+        {"assets",
+         Json::array({{{"id", "red"},
+                       {"kind", "image"},
+                       {"path", "red.png"},
+                       {"size", bytes.size()},
+                       {"digest", QCryptographicHash::hash(bytes, QCryptographicHash::Sha256)
+                                      .toHex()
+                                      .toStdString()}}})},
+        {"scenes",
+         Json::array({{{"id", "scene"},
+                       {"entities",
+                        Json::array({{{"id", "sprite"},
+                                      {"sprite", {{"assetId", "red"}, {"width", 1}, {"height", 1}}}}})}}})}};
+    editor.openDocument(doc, dir.filePath("game.json"));
+    QQmlEngine engine;
+    OffscreenRenderHost host;
+#if QT_CONFIG(vulkan)
+    QVERIFY(host.initialize(QSize(1280, 800), vulkan_));
+#else
+    QVERIFY(host.initialize(QSize(1280, 800)));
+#endif
+    auto content = loadGameEditorContent(engine, *host.window(), editor);
+    QVERIFY(content != nullptr);
+    host.renderFrame();
+    QVERIFY(QMetaObject::invokeMethod(content.get(), "revealPanelInDock",
+                                      Q_ARG(QString, QStringLiteral("assets"))));
+    QQuickItem *grid = nullptr;
+    QQuickItem *tile = nullptr;
+    for (int i = 0; i < 40 && !tile; ++i) {
+      host.renderFrame();
+      QCoreApplication::processEvents();
+      grid = visualChild(host.window()->contentItem(), QStringLiteral("assetsMediaGrid"));
+      tile = visualChild(host.window()->contentItem(), QStringLiteral("libraryAsset_red"));
+    }
+    QVERIFY(grid);
+    QVERIFY(grid->isVisible());
+    QVERIFY(tile);
+    QVERIFY(!visualChild(host.window()->contentItem(), QStringLiteral("assetsListView"))->isVisible());
+    // A click selects the asset and opens the game detail pane with digest and usage.
+    tile->setProperty("selected", true);
+    QVERIFY(QMetaObject::invokeMethod(tile, "selectedByUser"));
+    for (int i = 0; i < 10; ++i) {
+      host.renderFrame();
+      QCoreApplication::processEvents();
+    }
+    QQuickItem *detail = visualChild(host.window()->contentItem(), QStringLiteral("assetDetailPane"));
+    QVERIFY(detail && detail->isVisible());
+    QCOMPARE(visualChild(host.window()->contentItem(), QStringLiteral("assetsPanel"))
+                 ->property("selectedItemId")
+                 .toString(),
+             QStringLiteral("red"));
+    if (const auto out = qEnvironmentVariable("NODETOOL_ASSETS_SCREENSHOT"); !out.isEmpty()) {
+      QVERIFY(host.grabImage().save(out));
+    }
+  }
   void pointerKeyboardAndAgentConflict_data() {
     QTest::addColumn<bool>("is2D");
     QTest::newRow("native3d") << false;
