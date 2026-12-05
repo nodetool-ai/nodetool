@@ -1,4 +1,5 @@
 #include "editor/host/EditorMode.h"
+#include <QSslSocket>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QtTest>
@@ -103,6 +104,28 @@ private slots:
     auto probe = std::async(std::launch::async, [url] { return probeServer(url, std::chrono::seconds(5)); });
     QVERIFY(QTest::qWaitFor([&] { return probe.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }, 10000));
     QVERIFY(!probe.get());
+  }
+  // F6: an https server gets a TLS handshake, not a refusal before any byte.
+  void probeSpeaksTlsToAnHttpsServer() {
+    if (!QSslSocket::supportsSsl()) {
+      QSKIP("This Qt build has no TLS backend");
+    }
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QByteArray first;
+    connect(&server, &QTcpServer::newConnection, &server, [&server, &first] {
+      auto *socket = server.nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, socket, [socket, &first] {
+        first += socket->readAll();
+        socket->disconnectFromHost();
+      });
+    });
+    const QUrl url(QStringLiteral("https://127.0.0.1:%1").arg(server.serverPort()));
+    auto probe = std::async(std::launch::async, [url] { return probeServer(url, std::chrono::seconds(2)); });
+    QVERIFY(QTest::qWaitFor([&] { return probe.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }, 10000));
+    QVERIFY(!probe.get());
+    QVERIFY(!first.isEmpty());
+    QCOMPARE(static_cast<unsigned char>(first.at(0)), static_cast<unsigned char>(0x16));
   }
   void probeOfAClosedPortIsQuick() {
     quint16 port = 0;

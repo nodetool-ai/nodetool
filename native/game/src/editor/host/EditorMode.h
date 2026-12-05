@@ -43,11 +43,14 @@ struct SessionOptions {
 SessionOptions readSessionOptions(const QString &serverFlag);
 
 // The startup probe of A6b: true when `server` answers GET /health with a 2xx
-// status within `timeout`. Blocks: call off the UI thread. main probes
+// status within `timeout`. An https URL is probed over TLS, and is false
+// when this Qt build has no TLS backend (probeSupported tells). Blocks: call off the UI thread. main probes
 // SessionOptions::server, so NODETOOL_SERVER_URL moves the probe off
 // http://127.0.0.1:7777, for tests.
 bool probeServer(const QUrl &server, std::chrono::milliseconds timeout);
 inline constexpr std::chrono::milliseconds kServerProbeTimeout{750};
+// False for an https URL when this Qt build has no TLS backend.
+bool probeSupported(const QUrl &server);
 
 // The NodeTool data folder that local mode opens: `dataDirFlag` (--data-dir)
 // when set, else %APPDATA%/nodetool on Windows and

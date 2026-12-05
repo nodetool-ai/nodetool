@@ -1,7 +1,7 @@
 #include "editor/host/EditorMode.h"
 #include <QDeadlineTimer>
 #include <QDir>
-#include <QTcpSocket>
+#include <QSslSocket>
 #include <QtGlobal>
 
 namespace nodetool::game {
@@ -57,15 +57,25 @@ SessionOptions readSessionOptions(const QString &serverFlag) {
 }
 
 bool probeServer(const QUrl &server, std::chrono::milliseconds timeout) {
-  if (!server.isValid() || server.host().isEmpty() || server.scheme() != QLatin1String("http")) {
-    // An https server is never the local one. It needs --server.
+  const bool https = server.scheme() == QLatin1String("https");
+  if (!server.isValid() || server.host().isEmpty() || (!https && server.scheme() != QLatin1String("http"))) {
+    return false;
+  }
+  if (https && !QSslSocket::supportsSsl()) {
     return false;
   }
   QDeadlineTimer deadline(timeout);
-  QTcpSocket socket;
-  socket.connectToHost(server.host(), static_cast<quint16>(server.port(80)));
-  if (!socket.waitForConnected(static_cast<int>(deadline.remainingTime()))) {
-    return false;
+  QSslSocket socket;
+  if (https) {
+    socket.connectToHostEncrypted(server.host(), static_cast<quint16>(server.port(443)));
+    if (!socket.waitForEncrypted(static_cast<int>(deadline.remainingTime()))) {
+      return false;
+    }
+  } else {
+    socket.connectToHost(server.host(), static_cast<quint16>(server.port(80)));
+    if (!socket.waitForConnected(static_cast<int>(deadline.remainingTime()))) {
+      return false;
+    }
   }
   QString path = server.path();
   while (path.endsWith(QLatin1Char('/'))) {
@@ -87,6 +97,10 @@ bool probeServer(const QUrl &server, std::chrono::milliseconds timeout) {
   // HTTP/1.1 200 OK
   const QList<QByteArray> parts = status.left(status.indexOf('\n')).trimmed().split(' ');
   return parts.size() >= 2 && parts[0].startsWith("HTTP/") && parts[1].size() == 3 && parts[1].startsWith('2');
+}
+
+bool probeSupported(const QUrl &server) {
+  return server.scheme() != QLatin1String("https") || QSslSocket::supportsSsl();
 }
 
 std::filesystem::path localDataDir(const QString &dataDirFlag) {

@@ -184,6 +184,10 @@ int main(int argc, char **argv) {
     // A6b: --server wins. Otherwise a live server at SessionOptions::server
     // gives remote mode, and no server gives local mode. A Busy data folder
     // probes the server again before it opens read-only. All on a helper thread.
+    if (mode.server.isEmpty() && !probeSupported(sessionOptions.server)) {
+      std::cerr << "Cannot probe " << sessionOptions.server.toString().toStdString()
+                << ": this build has no TLS support. Opening local data.\n";
+    }
     HostChoice choice;
     choice.server = mode.server;
     choice.probe = sessionOptions.server;
