@@ -531,6 +531,7 @@ void WorkflowSession::disconnectFromServer() {
   if (m_host) {
     m_host->revoke();
     m_host.reset();
+    m_history.setHost(nullptr);
   }
   if (hadHost && !m_reconnecting) {
     emit hostChanged(nullptr);
@@ -658,6 +659,7 @@ void WorkflowSession::openHost() {
                        return;
                      }
                      self->m_host = std::move(opened).value();
+                     self->m_history.setHost(self->m_host);
                      emit self->hostChanged(self->m_host);
                    });
 }

@@ -6,6 +6,9 @@
 #include <QUrlQuery>
 #include <algorithm>
 #include "nodetool/account/qt/ServerToken.h"
+#include "../host/EditorHost.h"
+#include "../host/RowJson.h"
+#include <QPointer>
 namespace nodetool::node_editor {
 namespace {
 constexpr qsizetype ItemLimit = 8 * 1024 * 1024;
@@ -25,7 +28,7 @@ QJsonObject trpcData(const QByteArray &bytes) { // json-boundary: HTTP tRPC resp
 }
 GenerationHistory::GenerationHistory(ExecutionGenerationStore *store,QObject *parent):QObject(parent),store_(store),network_(this){}
 GenerationHistory::~GenerationHistory(){cancel();for(auto reply:network_.findChildren<QNetworkReply *>()){reply->disconnect(this);}}
-void GenerationHistory::cancel(){++epoch_;for(auto reply:network_.findChildren<QNetworkReply *>()){reply->abort();}loading_=false;pending_.clear();hydrated_.clear();bytes_=0;}
+void GenerationHistory::cancel(){++epoch_;listTask_=nodetool::Task{};for(auto reply:network_.findChildren<QNetworkReply *>()){reply->abort();}loading_=false;pending_.clear();hydrated_.clear();bytes_=0;}
 void GenerationHistory::configure(const QUrl &origin,const QString &token,const QString &userId){
   if (!origin_.isEmpty() && (origin_!=origin || token_!=token || user_!=userId)) { store_->clear(); }
   cancel(); if(!workflow_.isEmpty()){store_->replacePersisted(workflow_,{});} workflow_.clear();selectedNode_.clear();nodeIds_.clear();origin_=QUrl{};token_.clear();user_.clear();error_.clear();
@@ -65,15 +68,31 @@ void GenerationHistory::fetch(const QUrl &url,quint64 epoch,std::function<void(Q
 }
 void GenerationHistory::refresh(){
   cancel();error_.clear();store_->replacePersisted(workflow_,{});
-  if(origin_.isEmpty() || workflow_.isEmpty()){error_=tr("Connect and open a saved workflow to load generations.");emit changed();return;}
+  if((origin_.isEmpty() && !rows_) || workflow_.isEmpty()){error_=tr("Connect and open a saved workflow to load generations.");emit changed();return;}
   loading_=true;emit changed();const auto epoch=epoch_;
+  if(rows_){
+    nodetool::rows::ListOptions options;
+    options.rawQueryJson=QJsonDocument(QJsonObject{{"workflow_id",workflow_},{"page_size",10000}}).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+    listTask_=rows_->listPage(nodetool::rows::Kind::Asset,std::move(options)).then(receiver_,[self=QPointer(this),epoch](nodetool::Result<nodetool::rows::RowPage> page){
+      if(!self || epoch!=self->epoch_){return;}
+      if(!page){self->fail(tr("Generation history failed to load: %1").arg(QString::fromStdString(page.error().message)));return;}
+      auto assets=rowjson::assets(page.value());
+      if(!assets){self->fail(tr("Invalid generation history response"));return;}
+      self->accept(assets.value(),page.value().hasMore || !page.value().nextCursor.empty(),epoch);
+    });
+    return;
+  }
   auto url=origin_.resolved(QUrl("/trpc/assets.list"));QUrlQuery query;query.addQueryItem("input",QString::fromUtf8(QJsonDocument(QJsonObject{{"workflow_id",workflow_},{"page_size",10000}}).toJson(QJsonDocument::Compact)));url.setQuery(query); // json-boundary: HTTP tRPC query input
   fetch(url,epoch,[this,epoch](const QByteArray &bytes){
     const auto result=trpcData(bytes);
     if(!result["assets"].isArray()){fail(tr("Invalid generation history response"));return;}
-    if(!result["next"].isNull() && !result["next"].isUndefined() && !result["next"].toString().isEmpty()){fail(tr("Generation history exceeds the server listing limit"));return;}
+    accept(result["assets"].toArray(),!result["next"].isNull() && !result["next"].isUndefined() && !result["next"].toString().isEmpty(),epoch);
+  });
+}
+void GenerationHistory::accept(const QJsonArray &assets,bool more,quint64 epoch){ // json-boundary: asset rows
+    if(more){fail(tr("Generation history exceeds the server listing limit"));return;}
     QSet<QString> ids;
-    for(const auto &value:result["assets"].toArray()){
+    for(const auto &value:assets){
       const auto raw=value.toObject();
       PendingAsset asset;
       asset.id=raw["id"].toString();
@@ -94,7 +113,15 @@ void GenerationHistory::refresh(){
       if(nodeIds_.contains(asset.nodeId) && asset.contentType!="folder"){pending_.append(std::move(asset));}
     }
     hydrateNext(epoch);
-  });
+}
+void GenerationHistory::setHost(const std::shared_ptr<EditorHost> &host){setRows(host?host->rows():nullptr,host?host->userId():QString{});}
+void GenerationHistory::setRows(std::shared_ptr<nodetool::rows::Rows> rows,const QString &userId){
+  const bool wasLoading=loading_;
+  cancel();rows_=std::move(rows);
+  if(rows_){user_=userId;}
+  // A list that was in flight on the old path reloads on the new one.
+  if(wasLoading && !workflow_.isEmpty() && (rows_ || !origin_.isEmpty())){refresh();return;}
+  emit changed();
 }
 void GenerationHistory::hydrateNext(quint64 epoch){
   if(epoch!=epoch_){return;}

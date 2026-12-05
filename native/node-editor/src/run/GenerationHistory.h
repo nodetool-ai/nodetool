@@ -5,7 +5,13 @@
 #include <QObject>
 #include <QVariantList>
 #include <functional>
+#include <memory>
+
+#include <nodetool/core/result.h>
+#include <nodetool/qt/receiver.h>
+#include <nodetool/rows/rows.h>
 namespace nodetool::node_editor {
+class EditorHost;
 // Authenticated durable assets are execution data. Downloads never use the
 // display/media preview cache or capped metadata.text.
 class GenerationHistory final : public QObject {
@@ -17,6 +23,12 @@ public:
   explicit GenerationHistory(ExecutionGenerationStore *store, QObject *parent = nullptr);
   ~GenerationHistory() override;
   void configure(const QUrl &origin, const QString &token, const QString &userId);
+  // Lists the workflow's assets through the host's Rows while one is set.
+  // Text and JSON outputs still download through configure()'s client.
+  void setHost(const std::shared_ptr<EditorHost> &host);
+  // The Rows seam setHost uses, with the account the rows must belong to.
+  // Tests pass nodetool_rows_fake.
+  void setRows(std::shared_ptr<nodetool::rows::Rows> rows, const QString &userId);
   void setWorkflow(const schema::WorkflowResponse &snapshot);
   void setWorkflow(const QJsonObject &snapshot); // json-boundary: legacy workflow JSON bridge
   void selectNode(const QString &nodeId);
@@ -48,6 +60,7 @@ private:
   void cancel();
   void fail(const QString &message);
   void fetch(const QUrl &url, quint64 epoch, std::function<void(QByteArray)> done);
+  void accept(const QJsonArray &assets, bool more, quint64 epoch); // json-boundary: asset rows
   void hydrateNext(quint64 epoch);
   void finishAsset(const PendingAsset &asset, const QJsonObject &outputs, quint64 epoch); // json-boundary: dynamic node output map
   ExecutionGenerationStore *store_;
@@ -60,5 +73,11 @@ private:
   quint64 epoch_ = 0;
   qsizetype bytes_ = 0;
   bool loading_ = false;
+  // Shared with the host. Null without one.
+  std::shared_ptr<nodetool::rows::Rows> rows_;
+  // Owned. Delivers Rows completions on this object's thread.
+  std::shared_ptr<nodetool::qt::Receiver> receiver_ = nodetool::qt::Receiver::create(this);
+  // The in-flight list read. Declared after receiver_, so destroyed first. Reset by cancel().
+  nodetool::Task listTask_;
 };
 }
