@@ -259,14 +259,15 @@ export const useImageSetupFlow = ({
         pending: refining,
         pendingLabel: t("flowShell.image.refining"),
         onCancel: cancel,
-        render: () =>
+        render: (context) =>
           createElement(ReviewStep, {
             onReRefine: reRefine,
             refining,
             // The failure belongs beside the control that asked for it, with
             // the edited brief still in the boxes (F9).
             error: reviewError,
-            generation: reRefineSummary
+            generation: reRefineSummary,
+            readOnly: context?.readOnly ?? false
           })
       },
       {

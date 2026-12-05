@@ -63,13 +63,16 @@ export interface ReviewStepProps {
   error?: string | null;
   /** What another expansion costs, before it is asked for (F23). */
   generation?: GenerationSummaryProps;
+  /** View mode: the brief and count are shown, not edited or re-refined. */
+  readOnly?: boolean;
 }
 
 const ReviewStepInternal: React.FC<ReviewStepProps> = ({
   onReRefine,
   refining,
   error = null,
-  generation
+  generation,
+  readOnly = false
 }) => {
   const { t } = useTranslation();
   const refined = useSketchStore(
@@ -81,8 +84,12 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
   const setSetup = useSketchStore((state) => state.setSetup);
 
   const selectCount = useCallback(
-    (id: string) => setSetup({ variations: Number(id) }),
-    [setSetup]
+    (id: string) => {
+      if (!readOnly) {
+        setSetup({ variations: Number(id) });
+      }
+    },
+    [readOnly, setSetup]
   );
   const countRadio = useRovingRadioGroup(
     COUNT_OPTIONS,
@@ -92,7 +99,8 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
 
   const setField = useCallback(
     (field: keyof SketchRefinedBrief, value: string) => {
-      const current = useSketchStore.getState().document.setup?.refined ?? EMPTY;
+      const current =
+        useSketchStore.getState().document.setup?.refined ?? EMPTY;
       setSetup({ refined: { ...current, [field]: value } });
     },
     [setSetup]
@@ -118,17 +126,18 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
 
   return (
     <FlexColumn gap={GAP.spacious}>
-      <BriefModelSelect />
+      <BriefModelSelect readOnly={readOnly} />
       <PlanReview
         sections={sections}
         replanLabel={t("pass3_8.image.review.reRefine")}
         onReplan={onReRefine}
         replanPending={refining}
+        readOnly={readOnly}
       />
       {/* The failure sits under the button that asked for it, and the brief in
           the boxes above is untouched — a refused expansion overwrites
           nothing (F9). */}
-      {error ? (
+      {error && !readOnly ? (
         <AlertBanner
           severity="error"
           role="alert"
@@ -168,6 +177,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
             <Box key={option.id} sx={{ width: COUNT_CARD_WIDTH }}>
               <SetupCardButton
                 {...countRadio(option)}
+                disabled={readOnly}
                 onSelect={() => selectCount(option.id)}
               >
                 <Text size="normal" component="span">
@@ -181,7 +191,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
       {/* What `Re-refine` costs — a regeneration is a paid action and gets the
           same summary the first one did (F23). It sits below the count so the
           count stays above the footer without scrolling at 1440 × 900. */}
-      {generation ? <GenerationSummary {...generation} /> : null}
+      {generation && !readOnly ? <GenerationSummary {...generation} /> : null}
     </FlexColumn>
   );
 };

@@ -3931,7 +3931,8 @@
         "noProvider": "Ingen leverantör erbjuder en språkmodell. Lägg till en nyckel i Inställningar.",
         "modelLabel": "Modell",
         "loadingProviders": "Läser leverantörer...",
-        "modelPlaceholder": "Modell för beats"
+        "modelPlaceholder": "Modell för beats",
+        "planUsesStored": "Planen använder fortfarande {{model}}, modellen som valdes tidigare."
       },
       "format": {
         "title": "Välj en videomall",

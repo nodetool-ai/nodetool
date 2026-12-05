@@ -3931,7 +3931,8 @@
         "noProvider": "Kein Anbieter stellt ein Sprachmodell bereit. Füge unter „Einstellungen“ einen Schlüssel hinzu.",
         "modelLabel": "Modell",
         "loadingProviders": "Anbieter werden gelesen…",
-        "modelPlaceholder": "Modell für die Beats"
+        "modelPlaceholder": "Modell für die Beats",
+        "planUsesStored": "Plan verwendet weiterhin {{model}}, das zuvor gewählte Modell."
       },
       "format": {
         "title": "Video-Vorlage auswählen",

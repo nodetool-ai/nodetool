@@ -343,13 +343,16 @@ export function applyBeatPlan(
   beats: readonly TimelineBeat[],
   planFingerprint?: string
 ): void {
+  // A finished sequence is in the editor. A new plan updates its beats and
+  // leaves it there rather than reopening the guided review.
+  const finished = store.getState().setup?.stage === "done";
   const patch: {
     beats: TimelineBeat[];
-    stage: "review";
+    stage: "review" | "done";
     planFingerprint?: string;
   } = {
     beats: [...beats],
-    stage: "review"
+    stage: finished ? "done" : "review"
   };
   if (planFingerprint) {
     patch.planFingerprint = planFingerprint;

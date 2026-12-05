@@ -3931,7 +3931,8 @@
         "noProvider": "言語モデルを提供するプロバイダーはありません。設定でキーを追加します。",
         "modelLabel": "モデル",
         "loadingProviders": "読み取りプロバイダー…",
-        "modelPlaceholder": "ビートのモデル"
+        "modelPlaceholder": "ビートのモデル",
+        "planUsesStored": "プランは以前に選んだモデル {{model}} を引き続き使います。"
       },
       "format": {
         "title": "ビデオテンプレートを選択してください",

@@ -486,7 +486,7 @@ export const useWorkflowSetupFlow = ({
               : rolesLoading
                 ? t("flowShell.workflow.readingModels")
                 : t("flowShell.workflow.resolveMissing"),
-        render: () =>
+        render: (context) =>
           createElement(WorkflowReviewStep, {
             plan,
             // Typed step titles and summaries save after a pause (F1).
@@ -500,7 +500,8 @@ export const useWorkflowSetupFlow = ({
             onCancelReplan: cancelPlanning,
             providerConfigured,
             roleLoading,
-            error: planError
+            error: planError,
+            readOnly: context?.readOnly ?? false
           })
       },
       {

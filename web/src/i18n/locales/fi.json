@@ -3931,7 +3931,8 @@
         "noProvider": "Mikään palveluntarjoaja ei tarjoa kielimallia. Lisää avain asetuksissa.",
         "modelLabel": "Malli",
         "loadingProviders": "Luetaan palveluntarjoajia…",
-        "modelPlaceholder": "Malli tahdeille"
+        "modelPlaceholder": "Malli tahdeille",
+        "planUsesStored": "Suunnitelma käyttää yhä mallia {{model}}, joka valittiin aiemmin."
       },
       "format": {
         "title": "Valitse videopohja",

@@ -4009,7 +4009,8 @@
         "noProvider": "Żaden dostawca nie oferuje modelu językowego. Dodaj klucz w Ustawieniach.",
         "modelLabel": "Modelka",
         "loadingProviders": "Dostawcy czytania…",
-        "modelPlaceholder": "Modelka do bitów"
+        "modelPlaceholder": "Modelka do bitów",
+        "planUsesStored": "Plan nadal używa modelu {{model}}, wybranego wcześniej."
       },
       "format": {
         "title": "Wybierz szablon wideo",

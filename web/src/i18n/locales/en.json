@@ -3931,7 +3931,8 @@
         "noProvider": "No provider offers a language model. Add a key in Settings.",
         "modelLabel": "Model",
         "loadingProviders": "Reading providers…",
-        "modelPlaceholder": "Model for the beats"
+        "modelPlaceholder": "Model for the beats",
+        "planUsesStored": "Plan still uses {{model}}, the model picked before."
       },
       "format": {
         "title": "Choose a video template",

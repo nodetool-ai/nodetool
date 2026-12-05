@@ -780,7 +780,7 @@ export function SetupFlow<Stage extends string>({
             </FlexColumn>
           ) : (
             // Each step is one view: its gallery pages through its own media.
-            <MediaGalleryProvider>
+            <MediaGalleryProvider key={step.stage}>
               {step.render({ readOnly: bodyLocked })}
             </MediaGalleryProvider>
           )}

@@ -3970,7 +3970,8 @@
         "noProvider": "Nessun fornitore offre un modello linguistico. Aggiungi una chiave in Impostazioni.",
         "modelLabel": "Modello",
         "loadingProviders": "Fornitori di lettura…",
-        "modelPlaceholder": "Modello per i beat"
+        "modelPlaceholder": "Modello per i beat",
+        "planUsesStored": "Il piano usa ancora {{model}}, il modello scelto in precedenza."
       },
       "format": {
         "title": "Scegli un modello video",

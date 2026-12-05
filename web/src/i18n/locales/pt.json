@@ -3970,7 +3970,8 @@
         "noProvider": "Nenhum provedor oferece um modelo de linguagem. Adicione uma chave em Configurações.",
         "modelLabel": "Modelo",
         "loadingProviders": "Provedores de leitura…",
-        "modelPlaceholder": "Modelo para as batidas"
+        "modelPlaceholder": "Modelo para as batidas",
+        "planUsesStored": "O plano continua a usar {{model}}, o modelo escolhido antes."
       },
       "format": {
         "title": "Escolha um modelo de vídeo",

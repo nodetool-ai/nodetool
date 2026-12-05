@@ -32,14 +32,18 @@ export function BriefModelFooterField({ readOnly }: { readOnly?: boolean }) {
   );
 }
 
-export default function BriefModelSelect() {
+export default function BriefModelSelect({
+  readOnly = false
+}: {
+  readOnly?: boolean;
+}) {
   const { t } = useTranslation();
   return (
     <FormField
       label={t("pass3_7.imageSetup.briefModel.fieldLabel")}
       sx={{ width: "100%", maxWidth: 320 }}
     >
-      <BriefModelPicker />
+      <BriefModelPicker readOnly={readOnly} />
     </FormField>
   );
 }

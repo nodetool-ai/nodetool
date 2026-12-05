@@ -3970,7 +3970,8 @@
         "noProvider": "Ningún proveedor ofrece un modelo de idioma. Agregue una clave en Configuración.",
         "modelLabel": "modelo",
         "loadingProviders": "Proveedores de lectura…",
-        "modelPlaceholder": "Modelo para los ritmos"
+        "modelPlaceholder": "Modelo para los ritmos",
+        "planUsesStored": "El plan sigue usando {{model}}, el modelo elegido antes."
       },
       "format": {
         "title": "Elige una plantilla de vídeo",

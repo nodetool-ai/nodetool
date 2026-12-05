@@ -3931,7 +3931,8 @@
         "noProvider": "Geen enkele aanbieder biedt een taalmodel. Voeg een sleutel toe in Instellingen.",
         "modelLabel": "Model",
         "loadingProviders": "Aanbieders van lezingen…",
-        "modelPlaceholder": "Model voor de beats"
+        "modelPlaceholder": "Model voor de beats",
+        "planUsesStored": "Het plan gebruikt nog steeds {{model}}, het eerder gekozen model."
       },
       "format": {
         "title": "Kies een videosjabloon",

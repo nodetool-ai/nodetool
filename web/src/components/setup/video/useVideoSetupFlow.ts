@@ -546,13 +546,14 @@ export const useVideoSetupFlow = ({
         pending: planning,
         pendingLabel: t("flowShell.video.replanning"),
         onCancel: cancelPlan,
-        render: () =>
+        render: (context) =>
           createElement(ReviewStep, {
             onReplan: replan,
             replanPending: planning,
             error: reviewPlanError,
             onValidationChange: setReviewError,
-            generation: replanGeneration
+            generation: replanGeneration,
+            readOnly: context?.readOnly ?? false
           }),
         onAdvance: () => {
           setSetup({ production_review_fingerprint: reviewKey });
