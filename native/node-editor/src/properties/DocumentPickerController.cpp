@@ -5,7 +5,10 @@
 #include <QJsonObject> // json-boundary: tRPC HTTP transport
 #include <QNetworkCookieJar>
 #include <QUrlQuery>
+#include <optional>
 #include "nodetool/account/qt/ServerToken.h"
+#include "../host/EditorHost.h"
+#include "../host/RowJson.h"
 
 namespace nodetool::node_editor {
 namespace {
@@ -15,10 +18,18 @@ QString procedure(const QString& kind) {
     if (kind == "storyboard") { return "storyboards"; }
     return {};
 }
+std::optional<nodetool::rows::Kind> rowKind(const QString& kind) {
+    if (kind == "sketch") { return nodetool::rows::Kind::ImageDocument; }
+    if (kind == "timeline") { return nodetool::rows::Kind::Timeline; }
+    if (kind == "script") { return nodetool::rows::Kind::Script; }
+    if (kind == "storyboard") { return nodetool::rows::Kind::Storyboard; }
+    return std::nullopt;
+}
 }
 DocumentPickerController::DocumentPickerController(QObject* parent) : QObject(parent), network_(this) {}
 void DocumentPickerController::cancel(const QString& key) {
     epochs_.remove(key);
+    tasks_.remove(key);
     const auto reply = replies_.take(key);
     if (reply) { reply->abort(); }
 }
@@ -37,17 +48,51 @@ void DocumentPickerController::configure(const QUrl& origin, const QString& toke
     }
     emit cleared();
 }
+void DocumentPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
+    setRows(host ? host->rows() : nullptr, host ? host->baseUrl() : QUrl{});
+}
+void DocumentPickerController::setRows(std::shared_ptr<nodetool::rows::Rows> rows, const QUrl& base) {
+    for (const auto& key : epochs_.keys()) { cancel(key); }
+    rows_ = std::move(rows);
+    rowsBase_ = base;
+    emit cleared();
+}
+void DocumentPickerController::accept(const QString& key, const QJsonArray& rows) { // json-boundary: document rows
+    for (const auto& row : rows) {
+        if (row.toObject().value("id").toString().isEmpty()) {
+            emit failed(key, tr("Server returned an invalid document reference."));
+            return;
+        }
+    }
+    emit listed(key, rows.toVariantList());
+}
 void DocumentPickerController::load(const QString& key, const QString& kind) {
     request(key, kind);
 }
 void DocumentPickerController::request(const QString& key, const QString& kind) {
     cancel(key);
-    if (key.isEmpty() || origin_.isEmpty() || procedure(kind).isEmpty()) {
+    if (key.isEmpty() || (origin_.isEmpty() && !rows_) || procedure(kind).isEmpty()) {
         emit failed(key, tr("Connect to a server to choose a supported document."));
         return;
     }
     const auto epoch = ++nextEpoch_;
     epochs_.insert(key, epoch);
+    if (rows_) {
+        auto task = std::make_shared<nodetool::Task>();
+        tasks_.insert(key, task);
+        *task = rows_->list(*rowKind(kind), "{}").then(receiver_, [self = QPointer(this), key, epoch](nodetool::Result<nodetool::Bytes> body) {
+            if (!self || self->epochs_.value(key) != epoch) { return; }
+            self->epochs_.remove(key);
+            self->tasks_.remove(key);
+            auto rows = body ? rowjson::items(body.value(), "items") : nodetool::Result<QJsonArray>(body.error());
+            if (!rows) {
+                emit self->failed(key, tr("Could not load document (%1). Retry after checking the server.").arg(QString::fromStdString(rows.error().message)));
+                return;
+            }
+            self->accept(key, rows.value());
+        });
+        return;
+    }
     auto url = origin_.resolved(QUrl("/trpc/" + procedure(kind) + ".list"));
     QUrlQuery query;
     query.addQueryItem("input", "{}");
@@ -74,20 +119,14 @@ void DocumentPickerController::request(const QString& key, const QString& kind) 
             emit failed(key, tr("Could not load document (HTTP %1). Retry after checking the server.").arg(status));
             return;
         }
-        const auto rows = data.toArray();
-        for (const auto& row : rows) {
-            if (row.toObject().value("id").toString().isEmpty()) {
-                emit failed(key, tr("Server returned an invalid document reference."));
-                return;
-            }
-        }
-        emit listed(key, rows.toVariantList());
+        accept(key, data.toArray());
     });
 }
 QUrl DocumentPickerController::targetUrl(const QString& kind, const QString& id) const {
-    if (origin_.isEmpty() || procedure(kind).isEmpty() || id.isEmpty()) { return {}; }
+    const auto& base = rows_ ? rowsBase_ : origin_;
+    if (base.isEmpty() || procedure(kind).isEmpty() || id.isEmpty()) { return {}; }
     const QString prefix = kind == "script" || kind == "storyboard" ? "/studio/" : "/";
-    return origin_.resolved(QUrl(prefix + kind + "/" + QString::fromLatin1(QUrl::toPercentEncoding(id))));
+    return base.resolved(QUrl(prefix + kind + "/" + QString::fromLatin1(QUrl::toPercentEncoding(id))));
 }
 bool DocumentPickerController::open(const QString& kind, const QString& id) {
     const auto url = targetUrl(kind, id);

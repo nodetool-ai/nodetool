@@ -47,6 +47,13 @@ target_link_libraries(node_editor_asset_picker_rows_tests PRIVATE node_editor_ho
 add_test(NAME node_editor_asset_picker_rows COMMAND node_editor_asset_picker_rows_tests)
 set_tests_properties(node_editor_asset_picker_rows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+qt_add_executable(node_editor_document_picker_rows_tests DocumentPickerRowsTest.cpp
+ ../../src/properties/DocumentPickerController.cpp ../../src/properties/DocumentPickerController.h)
+target_include_directories(node_editor_document_picker_rows_tests PRIVATE ../../src ../../../account/qt/include)
+target_link_libraries(node_editor_document_picker_rows_tests PRIVATE node_editor_host nodetool_rows_fake nodetool_account_server_token Qt6::Gui Qt6::Network Qt6::Test)
+add_test(NAME node_editor_document_picker_rows COMMAND node_editor_document_picker_rows_tests)
+set_tests_properties(node_editor_document_picker_rows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 qt_add_executable(node_editor_resource_picker_tests ResourcePickerTest.cpp
  ../../src/properties/ResourcePickerController.cpp ../../src/properties/ResourcePickerController.h
  ../../src/document/WorkflowDocument.cpp ../../src/document/WorkflowDocument.h)
