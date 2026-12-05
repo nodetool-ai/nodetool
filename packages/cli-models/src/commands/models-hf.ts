@@ -175,7 +175,8 @@ function registerListHfAll(models: Command): void {
           const limit = parseLimit(opts.limit);
           const results = await listAllHfModels({
             limit,
-            repoOnly: Boolean(opts.repoOnly)
+            repoOnly: Boolean(opts.repoOnly),
+            endpoint: await cliHfEndpoint()
           });
           if (opts.json) {
             asJson(results);
