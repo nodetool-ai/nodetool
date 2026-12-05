@@ -37,7 +37,8 @@ export function createApiClient(apiUrl: string) {
     },
     assets: {
       list: endpoint("assets.list", assets.listOutput),
-      get: endpoint("assets.get", assets.assetResponse)
+      get: endpoint("assets.get", assets.assetResponse),
+      search: endpoint("assets.search", assets.searchOutput)
     },
     triggers: {
       running: endpoint("jobs.triggersRunning", triggers.runningTriggersOutput),

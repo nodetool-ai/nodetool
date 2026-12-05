@@ -234,7 +234,9 @@ describe("worker profile add", () => {
   it.each([
     ["non-numeric", "foo"],
     ["zero", "0"],
-    ["negative", "-5"]
+    ["negative", "-5"],
+    ["fractional", "1.5"],
+    ["suffixed", "30m"]
   ])(
     "rejects a %s --idle-timeout before persisting",
     async (_label, value) => {

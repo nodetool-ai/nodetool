@@ -77,18 +77,36 @@ function runAction<A extends unknown[]>(
   };
 }
 
+/**
+ * Digits only. `Number.parseInt` read "1.5" as 1, "1e3" as 1 and "8000abc" as
+ * 8000, so a mistyped value ran with a different one instead of failing.
+ */
+function parseDigits(raw: string): number {
+  const trimmed = raw.trim();
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+}
+
 /** Parse a positive integer string or throw a clear error. */
 function parsePositiveInt(raw: string, label: string): number {
-  const n = Number.parseInt(raw, 10);
+  const n = parseDigits(raw);
   if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
     throw new Error(`Invalid ${label} '${raw}': expected a positive integer.`);
   }
   return n;
 }
 
+/** Parse a non-negative integer string or throw a clear error. */
+function parseNonNegativeInt(raw: string, label: string): number {
+  const n = parseDigits(raw);
+  if (!Number.isSafeInteger(n)) {
+    throw new Error(`Invalid ${label} '${raw}': expected a non-negative integer.`);
+  }
+  return n;
+}
+
 /** Parse a port number (1–65535) or throw. */
 function parsePort(raw: string, label: string): number {
-  const n = Number.parseInt(raw, 10);
+  const n = parseDigits(raw);
   if (!Number.isFinite(n) || !Number.isInteger(n) || n < 1 || n > 65535) {
     throw new Error(
       `Invalid ${label} '${raw}': expected an integer in the range 1–65535.`
@@ -658,8 +676,8 @@ function registerUsers(deploy: Command): void {
             query: opts.query,
             status,
             role,
-            limit: Number.parseInt(opts.limit, 10),
-            offset: Number.parseInt(opts.offset, 10)
+            limit: parsePositiveInt(opts.limit, "--limit"),
+            offset: parseNonNegativeInt(opts.offset, "--offset")
           });
           if (opts.json) {
             asJson(page);
