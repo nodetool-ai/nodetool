@@ -179,6 +179,7 @@ add_library(gr_kernel STATIC
   src/host/paths.cpp
   src/host/files.cpp
   src/host/folders.cpp
+  src/host/module_hash.cpp
   src/host/file_jobs.cpp
   src/host/assets.cpp
   src/host/asset_destinations.cpp
@@ -369,7 +370,6 @@ if(PROJECT_IS_TOP_LEVEL)
   # The sqlite capability. When the repository's esbuild is installed, the
   # test also runs the better-sqlite3 wrapper tests, bundled at build time.
   add_executable(gr_sqlite_tests unittests/sqlite.cpp)
-  # nodetool_graph_runner: gr::moduleBytecodeHash, which the folders capability in gr_kernel calls.
   target_link_libraries(gr_sqlite_tests PRIVATE nodetool_graph_runner gr_kernel gr_js)
   # Shared SQLite schema version guard (Decision D4).
   add_executable(gr_sqlite_schema_guard_tests unittests/sqlite_schema_guard.cpp)
