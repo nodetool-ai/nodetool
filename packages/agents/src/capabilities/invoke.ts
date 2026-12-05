@@ -313,7 +313,7 @@ async function invokeCapabilityImpl(
       toolName: spec.name,
       category,
       args: Tool.stripMessage(args),
-      ruleKey,
+      ...(spec.ruleKey ? { ruleKey } : {}),
       message: resolveCapabilityMessage(spec, {
         ...args,
         _message: rawArgs["_message"]
