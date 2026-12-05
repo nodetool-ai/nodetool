@@ -381,6 +381,13 @@ const CreatePromptBar = ({ promptRef, sessionId, requestTags, onSent }: CreatePr
             value={mode}
             onChange={handleMode}
             aria-label={t("create_view.modeLabel")}
+            // Five video modes are wider than a phone. Labels stay on one
+            // line and the group scrolls instead of breaking "From text".
+            sx={{
+              maxWidth: "100%",
+              overflowX: "auto",
+              "& > *": { flexShrink: 0, whiteSpace: "nowrap" }
+            }}
           >
             {subModes.map((item) => (
               <ToggleOption key={item} value={item}>

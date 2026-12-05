@@ -139,7 +139,16 @@ const DocumentBarInternal: React.FC<DocumentBarProps> = ({
         [`@container (max-width: ${WRAPPING_BAR_WIDTH}px)`]: {
           columnGap: SPACING.sm,
           "& > .document-bar-identity": { flexBasis: "100%" },
-          "& > .document-bar-divider": { display: "none" }
+          "& > .document-bar-divider": { display: "none" },
+          // An action set wider than the screen (the script editor's at
+          // 360px) wraps inside its group rather than pushing its last
+          // button, often the overflow menu, past the edge.
+          "& > .document-bar-actions": {
+            flexWrap: "wrap",
+            justifyContent: "flex-end",
+            minWidth: 0,
+            flexShrink: 1
+          }
         }
       }}
     >

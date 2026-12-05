@@ -1018,7 +1018,10 @@ const MobilePanelLeft: React.FC<{
         <FlexColumn
           sx={{
             height: "65vh",
-            overflow: "hidden"
+            overflow: "hidden",
+            // The desktop panel pads its content; the sheet needs a gutter
+            // too, or search fields and card grids meet the screen edge.
+            px: SPACING.md
           }}
         >
           <ContextMenuProvider>

@@ -280,7 +280,8 @@ const styles = (theme: Theme) =>
       // The camera bar is wider than a phone; it scrolls instead of clipping.
       ".viewport-hud": {
         right: getSpacingPx(SPACING.md),
-        overflowX: "auto"
+        overflowX: "auto",
+        "& > *": { flexShrink: 0 }
       }
     },
     ".side-panel": {
