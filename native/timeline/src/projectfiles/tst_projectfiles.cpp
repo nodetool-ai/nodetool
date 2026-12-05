@@ -214,10 +214,10 @@ private slots:
         // FilesPanel header and notice match the local project, and only its folder entries appear.
         QTRY_COMPARE(named(filesDock, "files-header")->property("text").toString(), QString("Files · Short Film"));
         QVERIFY(named(filesDock, "files-header-reveal")->isVisible());
-        QTRY_VERIFY(named(filesDock, "projectFolderPath") && named(filesDock, "projectFolderPath")->isVisible());
-        QCOMPARE(named(filesDock, "projectFolderPath")->property("text").toString(),
+        QTRY_VERIFY(named(filesDock, "project-folder-path") && named(filesDock, "project-folder-path")->isVisible());
+        QCOMPARE(named(filesDock, "project-folder-path")->property("text").toString(),
                  QFileInfo(root.filePath("myproj")).canonicalFilePath());
-        QVERIFY(!named(filesDock, "projectFolderReveal")->isVisible());
+        QVERIFY(!named(filesDock, "project-folder-reveal")->isVisible());
         QTRY_COMPARE(source->model().rowCount(), 2);
         QStringList listed;
         for (int i = 0; i < source->model().rowCount(); ++i) {
@@ -268,7 +268,7 @@ private slots:
         QTRY_VERIFY(folder->loaded());
 
         QTRY_COMPARE(named(filesDock, "files-header")->property("text").toString(), QString("Files · Remote Cut"));
-        QTRY_VERIFY(named(filesDock, "projectFolderNotFound") && named(filesDock, "projectFolderNotFound")->isVisible());
+        QTRY_VERIFY(named(filesDock, "project-folder-missing") && named(filesDock, "project-folder-missing")->isVisible());
         QVERIFY(!named(filesDock, "files-no-folder")->isVisible());
         QVERIFY(!named(filesDock, "files-error")->isVisible());
         QTRY_VERIFY(!source->model().hasFolder());

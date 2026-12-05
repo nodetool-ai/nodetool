@@ -358,8 +358,11 @@ workflow under another project, or the tab joins a project. Personal is sent as
   state from `projects.documents`.
 
 The workflow list and the Library show the folder of the tab's project
-([`ProjectFolder`](src/server/ProjectFolder.h),
-[`ProjectFolderNotice`](qml/ProjectFolderNotice.qml)). With a path that exists
+([`ProjectFolder`](../project-folder/src/ProjectFolder.h) and
+[`ProjectFolderNotice`](../project-folder/qml/ProjectFolderNotice.qml) from
+[`native/project-folder`](../project-folder/README.md)).
+[`setProjectFolderHost`](src/server/ProjectFolder.h) binds the model to the
+tab's `EditorHost`. With a path that exists
 on this machine they show it and "Show in file manager" ("Reveal in Finder" on
 macOS, "Show in File Explorer" on Windows). A folder the server cannot reach
 shows "Folder not found" with Locate, which picks a folder and calls
@@ -367,8 +370,9 @@ shows "Folder not found" with Locate, which picks a folder and calls
 "Could not locate the folder" with its reason. A project without a folder says
 so. A cloud folder has no path and shows nothing.
 
-Above the canvas, [`DocumentFileBanner`](qml/DocumentFileBanner.qml) shows the
-open workflow's file in its project folder: "This file has an error" with the
+Above the canvas, [`DocumentFileNotice`](qml/DocumentFileNotice.qml) shows the
+project lock banner and the shared `DocumentFileBanner` for the open workflow's
+file in its project folder: "This file has an error" with the
 error, or "File missing" with Restore, which calls
 `projects.restoreDocumentFile`. It takes no space while the file is fine.
 

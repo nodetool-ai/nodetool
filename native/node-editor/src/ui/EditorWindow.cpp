@@ -430,7 +430,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     projectFiles_.setBackend(origin, {});
     exampleGallery_.setHost(nullptr);
     library_.setHost(nullptr);
-    projectFolder_.setHost(nullptr);
+    node_editor::setProjectFolderHost(projectFolder_, nullptr);
     previewAssets_.setHost(nullptr);
     if (browserVisible() && !origin.isEmpty()) { loadBrowser(); }
     if (libraryVisible()) { library_.refresh(); }
@@ -443,7 +443,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     previewAssets_.setHost(host);
     assetPicker_.setHost(host);
     documentPicker_.setHost(host);
-    projectFolder_.setHost(host);
+    node_editor::setProjectFolderHost(projectFolder_, host);
     library_.setHost(host);
     browser_.setHost(host);
     resourcePicker_.setHost(host);
@@ -797,7 +797,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     resizeCanvasTabs();
     canvasLayout->addWidget(canvasTabs);
     // The open workflow's file error or missing file, above the canvas.
-    auto fileBanner = panel("DocumentFileBanner", {{"folder", QVariant::fromValue(&projectFolder_)}});
+    auto fileBanner = panel("DocumentFileNotice", {{"folder", QVariant::fromValue(&projectFolder_)}});
     fileBanner->setObjectName("document-file-banner");
     const auto resizeFileBanner = [fileBanner] {
         fileBanner->setFixedHeight(qCeil(fileBanner->rootObject()->implicitHeight()));

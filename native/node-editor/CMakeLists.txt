@@ -75,7 +75,7 @@ add_library(node_editor_interfaces STATIC
 target_include_directories(node_editor_interfaces PUBLIC src)
 # nodetool_media for the asset list model that LibraryBrowser fills.
 # node_editor_host for the panels that read through EditorHost (A2).
-target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema node_editor_output_values nodetool_media nodetool_workers nodetool_account_qt Qt6::Core Qt6::Gui Qt6::Network)
+target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema node_editor_output_values nodetool_media nodetool_workers nodetool_account_qt nodetool_project_folder_host Qt6::Core Qt6::Gui Qt6::Network)
 # QML_FOREIGN in the module and qmllint read these types from the metatypes.
 qt_extract_metatypes(node_editor_interfaces)
 qt_extract_metatypes(node_editor_output_values)
@@ -106,7 +106,7 @@ qt_add_qml_module(node_editor_qml
     SOURCES src/qml/EditorQmlTypes.h src/qml/OutputStyle.cpp src/qml/OutputStyle.h src/qml/TypeIcons.cpp src/qml/TypeIcons.h)
 # The generated type registrations include EditorQmlTypes.h by its bare name.
 target_include_directories(node_editor_qml PRIVATE src/qml)
-target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_ui_primitives nodetool_code_editor nodetool_code_editorplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_ui_primitives nodetool_code_editor nodetool_code_editorplugin nodetool_project_folder nodetool_project_folderplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 if(NODETOOL_PARITY_HOST)
     add_subdirectory(../parity/host parity-host)
 endif()
@@ -181,6 +181,7 @@ if(BUILD_TESTING)
     set_tests_properties(node_editor_account_control_component PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
 if(NODETOOL_NODE_EDITOR_COMPONENTS_ONLY)
+    add_subdirectory(../project-folder project-folder)
     return()
 endif()
 include(cmake/GraphRunner.cmake)
@@ -197,6 +198,9 @@ foreach(part_target IN ITEMS nodetool_app_host nodetool_qt_bridge)
         set(BUILD_TESTING "${_editor_saved_build_testing}")
     endif()
 endforeach()
+# The project folder notice, file banner and folder model (native/project-folder).
+# It comes after the row and Qt bridge targets, which its model and test need.
+add_subdirectory(../project-folder project-folder)
 # EditorHost and EditorRpc: the editor's services over the shared ServerSession
 # (A1 of docs/plans/native-apps/node-editor-migration.md).
 add_library(node_editor_host STATIC

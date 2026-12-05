@@ -1,5 +1,5 @@
-// ProjectFolder over nodetool_rows_fake and an injected call (A2 of the node editor migration).
-#include "server/ProjectFolder.h"
+// ProjectFolder over nodetool_rows_fake and an injected call.
+#include "ProjectFolder.h"
 
 #include <nodetool/core/lane.h>
 #include <nodetool/rows/fake.h>
@@ -7,7 +7,7 @@
 #include <QJsonArray>
 #include <QtTest>
 
-using namespace nodetool::node_editor;
+using nodetool::project_folder::ProjectFolder;
 namespace rows = nodetool::rows;
 
 class ProjectFolderRowsTest final : public QObject {
@@ -101,4 +101,4 @@ private slots:
 };
 
 QTEST_GUILESS_MAIN(ProjectFolderRowsTest)
-#include "ProjectFolderRowsTest.moc"
+#include "tst_project_folder_rows.moc"

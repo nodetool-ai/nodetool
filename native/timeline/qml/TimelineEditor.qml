@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import NodeTool.Timeline
 import NodeTool.TimelinePlayer
 import "assets/AssetContext.js" as Context
+import NodeTool.ProjectFolder as Folder
 import NodeTool.UiPrimitives as Ui
 
 Controls.Control {
@@ -304,7 +305,17 @@ Controls.Control {
             }
         }
         SaveBanners { Layout.fillWidth: true; autosave: root.saver; manualError: root.manualSaveError }
-        DocumentFileBanner { Layout.fillWidth: true; folder: root.projectFolder }
+        Folder.DocumentFileBanner {
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.md
+            Layout.rightMargin: Ui.Metrics.md
+            fileState: root.projectFolder.fileState
+            filePath: root.projectFolder.filePath
+            fileError: root.projectFolder.fileError
+            restoreError: root.projectFolder.restoreError
+            busy: root.projectFolder.busy
+            onRestoreRequested: if (!root.projectFolder.busy) root.projectFolder.restoreFile()
+        }
         ProjectLockBanner { Layout.fillWidth: true; Layout.leftMargin: Ui.Metrics.md; Layout.rightMargin: Ui.Metrics.md; lock: root.projectFolder.lock }
         Ui.Banner {
             objectName: "audioOverloadBanner"

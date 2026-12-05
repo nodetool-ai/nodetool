@@ -61,6 +61,15 @@ FORBIDDEN_RUN_TRACE = re.compile(
     r'(?:^|[\s/"\'])web/|'
     r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
     r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The project folder package takes its project calls from the host and its
+# rows from Rows, so it needs no Qt Network or nodetool_net, and neither host
+# app may leak into it.
+FORBIDDEN_PROJECT_FOLDER = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|ModelPicker|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|QNetwork\w*|nodetool_net|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
 ARGUMENTS = re.compile(r'#[^\n]*|"(?:\\.|[^"\\])*"|[()]|[^\s()"]+')
 
 
@@ -132,6 +141,17 @@ def module_policy(module):
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.RunTrace'},
             'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_run_trace', 'nodetool_run_traceplugin'},
             'forbidden': FORBIDDEN_RUN_TRACE,
+        }
+    if module.name == 'project-folder':
+        return {
+            'subdirs': {'../ui_primitives'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.ProjectFolder'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_project_folder', 'nodetool_project_folderplugin', 'nodetool_project_folder_host',
+                'nodetool_rows', 'nodetool_rows_fake', 'nodetool_qt_bridge', 'nodetool_account_qt',
+            },
+            'forbidden': FORBIDDEN_PROJECT_FOLDER,
         }
     if module.name == 'entities':
         return {
@@ -508,7 +528,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
     files = []
     errors = []
     for root in roots:

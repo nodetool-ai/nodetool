@@ -260,7 +260,7 @@ struct LibraryBrowserForeign {
 
 struct ProjectFolderForeign {
     Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::ProjectFolder)
+    QML_FOREIGN(nodetool::project_folder::ProjectFolder)
     QML_NAMED_ELEMENT(ProjectFolder)
     QML_UNCREATABLE("A ProjectFolder comes from its owner.")
 };

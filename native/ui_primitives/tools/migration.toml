@@ -833,16 +833,6 @@ qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.EditorButton, Ui.Dialog, Ui.Text, Ui.ToolbarIconButton, Ui.Separator, Ui.NumberField, Ui.Select"
 
 [[file]]
-path = "native/timeline/qml/DocumentFileBanner.qml"
-category = "chrome"
-controls = ["Column", "Ui.Banner", "Ui.Text"]
-signals = []
-test_host = "tst_assetbrowser"
-test_scope = "interaction"
-qml_callers = ["native/timeline/qml/TimelineEditor.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.Banner, Ui.Text"
-
-[[file]]
 path = "native/timeline/qml/SaveBanners.qml"
 category = "chrome"
 controls = ["Ui.EditorButton", "Rectangle", "Ui.Icon", "Ui.Text", "ToolButton"]
@@ -1371,16 +1361,6 @@ test_host = "tst_assetbrowser"
 test_scope = "build/import"
 qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.Text"
-
-[[file]]
-path = "native/timeline/qml/assets/ProjectFolderNotice.qml"
-category = "chrome"
-controls = ["ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.EditorButton", "Ui.Banner", "FolderDialog"]
-signals = []
-test_host = "tst_assetbrowser"
-test_scope = "interaction"
-qml_callers = ["native/timeline/qml/assets/AssetExplorer.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.Icon, Ui.Text, Ui.EditorButton, Ui.Banner"
 
 [[file]]
 path = "native/timeline/qml/assets/AssetExplorer.qml"
@@ -3077,7 +3057,7 @@ controls = ["ProjectLockState", "Item", "ColumnLayout", "RowLayout", "Ui.Banner"
 signals = []
 test_host = "native/node-editor/tests/ui/WorkflowBrowserComponentTest.cpp"
 test_scope = "interaction"
-qml_callers = ["native/node-editor/qml/DocumentFileBanner.qml", "native/timeline/qml/TimelineEditor.qml"]
+qml_callers = ["native/node-editor/qml/DocumentFileNotice.qml", "native/timeline/qml/TimelineEditor.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Banner, Ui.Dialog, Ui.Text, Ui.EditorButton"
 
 [[file]]
@@ -3389,16 +3369,6 @@ test_host = "native/node-editor/tests/visual/Fixture.qml"
 test_scope = "build/import"
 qml_callers = ["native/node-editor/qml/CanvasTabStrip.qml", "native/node-editor/qml/CardMediaPlayer.qml", "native/node-editor/qml/Catalog.qml", "native/node-editor/qml/DynamicPorts.qml", "native/node-editor/qml/HeaderRow.qml", "native/node-editor/qml/ImageComparisonOutput.qml", "native/node-editor/qml/Inspector.qml", "native/node-editor/qml/LibraryPanel.qml", "native/node-editor/qml/MiniMapControls.qml", "native/node-editor/qml/NodeMenu.qml", "native/node-editor/qml/NotificationsPanel.qml", "native/node-editor/qml/Rail.qml", "native/node-editor/qml/RunOutput.qml", "native/node-editor/qml/StatusBar.qml", "native/node-editor/qml/TabBar.qml", "native/node-editor/qml/Toolbar.qml", "native/node-editor/qml/ViewportIndicator.qml", "native/node-editor/qml/WorkflowBrowser.qml"]
 replacement = "Node editor geometry in Ui.Metrics and Ui.Theme tokens"
-
-[[file]]
-path = "native/node-editor/qml/DocumentFileBanner.qml"
-category = "chrome"
-controls = ["Rectangle", "EditorRoles", "ColumnLayout", "ProjectLockBanner", "Ui.Banner"]
-signals = []
-test_host = "native/node-editor/tests/ui/WorkflowBrowserComponentTest.cpp"
-test_scope = "interaction"
-qml_callers = []
-replacement = "NodeTool.UiPrimitives: Ui.Banner"
 
 [[file]]
 path = "native/node-editor/qml/ExamplesPanel.qml"
@@ -4986,14 +4956,34 @@ qml_callers = ["native/workers/qml/WorkerProfilesDialog.qml", "native/workers/qm
 replacement = "NodeTool.UiPrimitives"
 
 [[file]]
-path = "native/node-editor/qml/ProjectFolderNotice.qml"
+path = "native/project-folder/qml/ProjectFolderNotice.qml"
 category = "chrome"
-controls = ["ColumnLayout", "RowLayout", "Ui.Text", "Ui.EditorButton", "Ui.Banner", "FolderDialog"]
+controls = ["ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.EditorButton", "Ui.Banner", "FolderDialog"]
+signals = ["revealRequested", "locateRequested"]
+test_host = "native/project-folder/tests/tst_project_folder.cpp"
+test_scope = "interaction"
+qml_callers = ["native/node-editor/qml/LibraryPanel.qml", "native/node-editor/qml/WorkflowBrowser.qml", "native/timeline/qml/assets/AssetExplorer.qml", "native/timeline/qml/files/FilesDock.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Icon, Ui.Text, Ui.EditorButton, Ui.Banner"
+
+[[file]]
+path = "native/project-folder/qml/DocumentFileBanner.qml"
+category = "chrome"
+controls = ["ColumnLayout", "Ui.Banner"]
+signals = ["restoreRequested"]
+test_host = "native/project-folder/tests/tst_project_folder.cpp"
+test_scope = "interaction"
+qml_callers = ["native/node-editor/qml/DocumentFileNotice.qml", "native/timeline/qml/TimelineEditor.qml"]
+replacement = "NodeTool.UiPrimitives: Ui.Banner"
+
+[[file]]
+path = "native/node-editor/qml/DocumentFileNotice.qml"
+category = "chrome"
+controls = ["Rectangle", "EditorRoles", "ColumnLayout", "ProjectLockBanner", "Folder.DocumentFileBanner"]
 signals = []
 test_host = "native/node-editor/tests/ui/WorkflowBrowserComponentTest.cpp"
 test_scope = "interaction"
-qml_callers = ["native/node-editor/qml/LibraryPanel.qml", "native/node-editor/qml/WorkflowBrowser.qml"]
-replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.Banner"
+qml_callers = []
+replacement = "NodeTool.ProjectFolder: DocumentFileBanner"
 
 [[file]]
 path = "native/node-editor/qml/ProviderPriceChip.qml"

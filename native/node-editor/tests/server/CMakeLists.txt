@@ -84,13 +84,6 @@ target_link_libraries(node_editor_story_document_source_tests PRIVATE node_edito
 add_test(NAME node_editor_story_document_source COMMAND node_editor_story_document_source_tests)
 set_tests_properties(node_editor_story_document_source PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-add_executable(node_editor_project_folder_rows_tests ProjectFolderRowsTest.cpp
- ../../src/server/ProjectFolder.cpp ../../src/server/ProjectFolder.h)
-target_include_directories(node_editor_project_folder_rows_tests PRIVATE ../../src ../../../account/qt/include)
-target_link_libraries(node_editor_project_folder_rows_tests PRIVATE node_editor_host nodetool_rows_fake nodetool_account_qt Qt6::Gui Qt6::Network Qt6::Test)
-add_test(NAME node_editor_project_folder_rows COMMAND node_editor_project_folder_rows_tests)
-set_tests_properties(node_editor_project_folder_rows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-
 add_executable(node_editor_account_jobs_rows_tests AccountJobsRowsTest.cpp
  ../../src/server/AccountJobs.cpp ../../src/server/AccountJobs.h)
 target_include_directories(node_editor_account_jobs_rows_tests PRIVATE ../../src ../../../account/qt/include)

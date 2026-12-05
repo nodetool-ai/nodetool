@@ -2693,7 +2693,7 @@
     },
     "web/src/components/workspaces/useFolderPicker.tsx": {
       "native": [
-        "native/node-editor/qml/ProjectFolderNotice.qml"
+        "native/project-folder/qml/ProjectFolderNotice.qml"
       ],
       "status": "partial",
       "note": "Native locates a missing folder with a platform FolderDialog. The web server-side folder browser for a remote server has no native counterpart."

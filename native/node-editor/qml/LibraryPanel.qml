@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import NodeTool.ProjectFolder as Folder
 import NodeTool.UiPrimitives as Ui
 import NodeTool.Media as Media
 
@@ -128,8 +129,18 @@ Rectangle {
         Loader {
             Layout.fillWidth: true
             active: root.folder !== null && root.library.configured
-            visible: active && (root.folder.folderState !== "" || root.folder.locateError !== "")
-            sourceComponent: ProjectFolderNotice { folder: root.folder }
+            visible: active && item !== null && item.shown
+            sourceComponent: Folder.ProjectFolderNotice {
+                folderState: root.folder.folderState
+                folderPath: root.folder.folderPath
+                projectName: root.folder.projectName
+                revealable: root.folder.revealable
+                revealLabel: root.folder.revealLabel
+                locateError: root.folder.locateError
+                busy: root.folder.busy
+                onRevealRequested: root.folder.reveal()
+                onLocateRequested: folder => root.folder.locate(folder)
+            }
         }
         // AssetItem in NodeTool.Media draws no badge, so the selected asset says it is missing.
         Ui.Banner {
