@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 
-const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const PKG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const FORBIDDEN_SPECIFIERS = ["zod", "js-yaml", "postgres"];
 
