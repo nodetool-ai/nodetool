@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createSqliteRepository } from "@nodetool-ai/database-sqlite";
 import { encrypt } from "@nodetool-ai/security-core";
 import { loadInstalledCommandFeature } from "@nodetool-ai/pack-manager";
-import { DEFAULT_TEXT_MODEL, createProgram, exampleWorkflow, runCli } from "../src/lean/program.js";
+import { DEFAULT_TEXT_MODEL, createProgram, exampleWorkflow, runCli, runsOnCoreHost } from "../src/lean/program.js";
 
 const cliVersion = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
@@ -292,6 +292,32 @@ describe("lean execution CLI", () => {
       const validated: string[] = [];
       await createProgram({ env: {}, stdout: text => validated.push(text) }).parseAsync(["node", "nodetool", "validate", path]);
       expect(JSON.parse(validated.join(""))).toEqual({ valid: true, issues: [] });
+    } finally { await rm(directory, { recursive: true, force: true }); }
+  });
+  it("keeps a core-only JSON workflow on the native host when cli-workflow is installed", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "nodetool-lean-core-route-"));
+    try {
+      const example = join(directory, "flow.json");
+      await writeFile(example, JSON.stringify(exampleWorkflow("fixture-model")));
+      const pack = join(directory, "pack.json");
+      await writeFile(pack, JSON.stringify({ graph: { nodes: [{ id: "a", type: "nodetool.image.Resize" }], edges: [] } }));
+      // The example's openai.text.ChatComplete exists only on the core host.
+      expect(await runsOnCoreHost("validate", [example])).toBe(true);
+      expect(await runsOnCoreHost("run", [example, "--params", "{}"])).toBe(true);
+      expect(await runsOnCoreHost("run", [`--params={}`, example])).toBe(true);
+      // Flags only the feature's `workflows run` has, and pack nodes, still go to the feature.
+      expect(await runsOnCoreHost("run", [example, "--json"])).toBe(false);
+      expect(await runsOnCoreHost("validate", [pack])).toBe(false);
+      expect(await runsOnCoreHost("validate", [join(directory, "missing.json")])).toBe(false);
+
+      const run = vi.fn(async (_argv: readonly string[]) => {});
+      vi.mocked(loadInstalledCommandFeature).mockClear().mockResolvedValue({ run });
+      const written: string[] = [];
+      const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => { written.push(String(chunk)); return true; });
+      try { await runCli(["node", "nodetool", "validate", example], {}, directory); }
+      finally { write.mockRestore(); vi.mocked(loadInstalledCommandFeature).mockReset(); }
+      expect(run).not.toHaveBeenCalled();
+      expect(JSON.parse(written.join(""))).toEqual({ valid: true, issues: [] });
     } finally { await rm(directory, { recursive: true, force: true }); }
   });
   it("explains missing server credentials instead of a schema error", async () => {

@@ -8,31 +8,22 @@
  * server — the SDK reads that file directly.
  */
 
-import { createInterface } from "node:readline";
 import type { Command } from "commander";
 import {
   ClaudeCodeLogin,
   DefaultBrowserLauncher
 } from "@nodetool-ai/runtime/oauth";
 
-import { asJson, printKv } from "@nodetool-ai/cli-common/commands/output";
+import {
+  askLine,
+  asJson,
+  printKv,
+  PromptInputEndedError
+} from "@nodetool-ai/cli-common/commands/output";
 
 function fail(e: unknown): never {
   console.error(String(e instanceof Error ? e.message : e));
   process.exit(1);
-}
-
-/** Read one line from stdin, prompting on stderr so `--json` stays pipeable. */
-async function prompt(question: string): Promise<string> {
-  const rl = createInterface({ input: process.stdin, output: process.stderr });
-  try {
-    return await new Promise<string>((resolve) => {
-      process.stderr.write(question);
-      rl.question("", resolve);
-    });
-  } finally {
-    rl.close();
-  }
 }
 
 function describeExpiry(expiresAt: number | null): string {
@@ -90,7 +81,16 @@ export function registerAuthCommands(program: Command): void {
             );
             credentials = await pending.waitForRedirect();
           } else {
-            const code = await prompt("Paste the code shown in the browser > ");
+            // Prompt on stderr so `--json` stays pipeable.
+            const code = await askLine(
+              "Paste the code shown in the browser > "
+            ).catch((error: unknown) => {
+              throw error instanceof PromptInputEndedError
+                ? new Error(
+                    "stdin ended before a code was pasted. Run the login in a terminal, or pipe the code in."
+                  )
+                : error;
+            });
             credentials = await pending.completeWithPastedCode(code);
           }
 
