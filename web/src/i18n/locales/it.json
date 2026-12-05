@@ -22326,6 +22326,34 @@
       "fillBeats_one": "Completa {{count}} beat: ogni beat ha bisogno di una descrizione e di una durata",
       "fillBeats_many": "Completa {{count}} beat: ogni beat ha bisogno di una descrizione e di una durata",
       "fillBeats_other": "Completa {{count}} beat: ogni beat ha bisogno di una descrizione e di una durata"
+    },
+    "workflow": {
+      "readingFile": "Lettura del file",
+      "copyingExample": "Copia dell'esempio",
+      "pickExample": "Scegli un esempio o torna alla tua idea",
+      "describeTask": "Descrivi l'attività",
+      "plan": "Piano",
+      "continueToPlan": "Continua con il tuo piano",
+      "replan": "Ripianifica i passaggi",
+      "planSteps": "Pianifica i passaggi",
+      "pickCategory": "Scegli una categoria di workflow",
+      "pickPlanner": "Scegli un modello pianificatore o usa un esempio incluso",
+      "planResult": "Abbozzare un piano di input, passaggi di elaborazione e output, poi verificarlo (fino a {{rounds}} chiamate al pianificatore)",
+      "planNext": "Poi rivedi i nodi proposti e i modelli richiesti. La build posiziona i nodi più tardi. Questo clic non esegue il workflow.",
+      "planUnchanged": "Il piano non è cambiato, quindi viene mantenuto.",
+      "checking": "Verifica del piano",
+      "planning": "Pianificazione dei passaggi",
+      "continueToSetup": "Continua con la configurazione",
+      "replanning": "Ripianificazione dei passaggi",
+      "addStep": "Aggiungi un passaggio al piano",
+      "nameSteps": "Dai un nome a ogni passaggio e output",
+      "readingModels": "Lettura dei modelli offerti dai tuoi provider",
+      "resolveMissing": "Risolvi i nodi o i provider di modelli mancanti sopra",
+      "buildWorkflow": "Crea il tuo workflow",
+      "buildDetail": "Lo crea, lo verifica e lo esegue una volta",
+      "retryModels": "Riprova a leggere i modelli sopra",
+      "connectEvery": "Collega un provider per ogni modello sopra",
+      "building": "Creazione del grafo, poi un'esecuzione"
     }
   }
 }

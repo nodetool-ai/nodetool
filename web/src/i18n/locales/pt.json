@@ -22326,6 +22326,34 @@
       "fillBeats_one": "Preencha {{count}} beat: cada beat precisa de uma descrição e de uma duração",
       "fillBeats_many": "Preencha {{count}} beats: cada beat precisa de uma descrição e de uma duração",
       "fillBeats_other": "Preencha {{count}} beats: cada beat precisa de uma descrição e de uma duração"
+    },
+    "workflow": {
+      "readingFile": "A ler o seu ficheiro",
+      "copyingExample": "A copiar o exemplo",
+      "pickExample": "Escolha um exemplo ou volte à sua ideia",
+      "describeTask": "Descreva a tarefa",
+      "plan": "Plano",
+      "continueToPlan": "Continuar para o seu plano",
+      "replan": "Replanear os passos",
+      "planSteps": "Planear os passos",
+      "pickCategory": "Escolha uma categoria de fluxo de trabalho",
+      "pickPlanner": "Escolha um modelo planeador ou use um exemplo incluído",
+      "planResult": "Esboçar um plano de entradas, passos de processamento e saídas, e verificá-lo (até {{rounds}} chamadas ao planeador)",
+      "planNext": "A seguir revê os nós propostos e os modelos necessários. A criação coloca os nós depois. Este clique não executa o fluxo de trabalho.",
+      "planUnchanged": "O seu plano não mudou, por isso fica como está.",
+      "checking": "A verificar o plano",
+      "planning": "A planear os passos",
+      "continueToSetup": "Continuar para a configuração",
+      "replanning": "A replanear os passos",
+      "addStep": "Adicione um passo ao plano",
+      "nameSteps": "Dê um nome a cada passo e saída",
+      "readingModels": "A ler os modelos que os seus fornecedores oferecem",
+      "resolveMissing": "Resolva os nós ou fornecedores de modelos em falta acima",
+      "buildWorkflow": "Criar o seu fluxo de trabalho",
+      "buildDetail": "Cria, verifica e executa uma vez",
+      "retryModels": "Tente ler os modelos de novo acima",
+      "connectEvery": "Ligue um fornecedor para cada modelo acima",
+      "building": "A criar o grafo e a executá-lo uma vez"
     }
   }
 }

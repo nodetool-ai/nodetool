@@ -21993,6 +21993,34 @@
       "draftPerClip_other": "Draft {{count}} beats, one per clip",
       "fillBeats_one": "Fill in {{count}} beat: every beat needs a description and a length",
       "fillBeats_other": "Fill in {{count}} beats: every beat needs a description and a length"
+    },
+    "workflow": {
+      "readingFile": "Reading your file",
+      "copyingExample": "Copying the example",
+      "pickExample": "Pick an example, or go back to your idea",
+      "describeTask": "Describe the task",
+      "plan": "Plan",
+      "continueToPlan": "Continue to your plan",
+      "replan": "Re-plan the steps",
+      "planSteps": "Plan the steps",
+      "pickCategory": "Pick a workflow category",
+      "pickPlanner": "Pick a planner model, or use a shipped example",
+      "planResult": "Draft a plan of inputs, processing steps and outputs, then check it (up to {{rounds}} planner calls)",
+      "planNext": "Review the proposed nodes and required models next. Build places the nodes later. This click does not run the workflow.",
+      "planUnchanged": "Your plan is unchanged, so this keeps it.",
+      "checking": "Checking the plan",
+      "planning": "Planning the steps",
+      "continueToSetup": "Continue to setup",
+      "replanning": "Re-planning the steps",
+      "addStep": "Add a plan step",
+      "nameSteps": "Give every step and output a name",
+      "readingModels": "Reading the models your providers offer",
+      "resolveMissing": "Resolve the missing nodes or model providers above",
+      "buildWorkflow": "Build your workflow",
+      "buildDetail": "Builds, checks, then runs it once",
+      "retryModels": "Try reading the models again above",
+      "connectEvery": "Connect a provider for every model above",
+      "building": "Building the graph, then running it once"
     }
   }
 }

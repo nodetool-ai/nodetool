@@ -21993,6 +21993,34 @@
       "draftPerClip_other": "Skissa {{count}} takter, en per klipp",
       "fillBeats_one": "Fyll i {{count}} takt: varje takt behöver en beskrivning och en längd",
       "fillBeats_other": "Fyll i {{count}} takter: varje takt behöver en beskrivning och en längd"
+    },
+    "workflow": {
+      "readingFile": "Läser din fil",
+      "copyingExample": "Kopierar exemplet",
+      "pickExample": "Välj ett exempel eller gå tillbaka till din idé",
+      "describeTask": "Beskriv uppgiften",
+      "plan": "Plan",
+      "continueToPlan": "Fortsätt till din plan",
+      "replan": "Planera om stegen",
+      "planSteps": "Planera stegen",
+      "pickCategory": "Välj en arbetsflödeskategori",
+      "pickPlanner": "Välj en planeringsmodell eller använd ett medföljande exempel",
+      "planResult": "Skissa en plan med indata, bearbetningssteg och utdata och kontrollera den (upp till {{rounds}} planeringsanrop)",
+      "planNext": "Granska sedan de föreslagna noderna och modellerna som krävs. Bygget placerar noderna senare. Det här klicket kör inte arbetsflödet.",
+      "planUnchanged": "Din plan är oförändrad, så den behålls.",
+      "checking": "Kontrollerar planen",
+      "planning": "Planerar stegen",
+      "continueToSetup": "Fortsätt till inställningen",
+      "replanning": "Planerar om stegen",
+      "addStep": "Lägg till ett steg i planen",
+      "nameSteps": "Namnge varje steg och utdata",
+      "readingModels": "Läser modellerna som dina leverantörer erbjuder",
+      "resolveMissing": "Lös de saknade noderna eller modelleverantörerna ovan",
+      "buildWorkflow": "Bygg ditt arbetsflöde",
+      "buildDetail": "Bygger, kontrollerar och kör det en gång",
+      "retryModels": "Försök läsa modellerna igen ovan",
+      "connectEvery": "Anslut en leverantör för varje modell ovan",
+      "building": "Bygger grafen och kör den en gång"
     }
   }
 }

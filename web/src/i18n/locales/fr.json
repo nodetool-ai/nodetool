@@ -22326,6 +22326,34 @@
       "fillBeats_one": "Complétez {{count}} temps fort : chacun a besoin d'une description et d'une durée",
       "fillBeats_many": "Complétez {{count}} temps forts : chacun a besoin d'une description et d'une durée",
       "fillBeats_other": "Complétez {{count}} temps forts : chacun a besoin d'une description et d'une durée"
+    },
+    "workflow": {
+      "readingFile": "Lecture de votre fichier",
+      "copyingExample": "Copie de l'exemple",
+      "pickExample": "Choisissez un exemple ou revenez à votre idée",
+      "describeTask": "Décrivez la tâche",
+      "plan": "Plan",
+      "continueToPlan": "Continuer vers votre plan",
+      "replan": "Replanifier les étapes",
+      "planSteps": "Planifier les étapes",
+      "pickCategory": "Choisissez une catégorie de workflow",
+      "pickPlanner": "Choisissez un modèle planificateur ou utilisez un exemple fourni",
+      "planResult": "Ébaucher un plan d'entrées, d'étapes de traitement et de sorties, puis le vérifier (jusqu'à {{rounds}} appels au planificateur)",
+      "planNext": "Vous relirez ensuite les nœuds proposés et les modèles requis. La création place les nœuds plus tard. Ce clic n'exécute pas le workflow.",
+      "planUnchanged": "Votre plan n'a pas changé, il est donc conservé.",
+      "checking": "Vérification du plan",
+      "planning": "Planification des étapes",
+      "continueToSetup": "Continuer vers la configuration",
+      "replanning": "Replanification des étapes",
+      "addStep": "Ajoutez une étape au plan",
+      "nameSteps": "Nommez chaque étape et chaque sortie",
+      "readingModels": "Lecture des modèles proposés par vos fournisseurs",
+      "resolveMissing": "Résolvez les nœuds ou fournisseurs de modèles manquants ci-dessus",
+      "buildWorkflow": "Créer votre workflow",
+      "buildDetail": "Le crée, le vérifie, puis l'exécute une fois",
+      "retryModels": "Réessayez de lire les modèles ci-dessus",
+      "connectEvery": "Connectez un fournisseur pour chaque modèle ci-dessus",
+      "building": "Création du graphe, puis une exécution"
     }
   }
 }

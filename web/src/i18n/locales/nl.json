@@ -21993,6 +21993,34 @@
       "draftPerClip_other": "{{count}} beats opstellen, één per clip",
       "fillBeats_one": "Vul {{count}} beat in: elke beat heeft een beschrijving en een lengte nodig",
       "fillBeats_other": "Vul {{count}} beats in: elke beat heeft een beschrijving en een lengte nodig"
+    },
+    "workflow": {
+      "readingFile": "Je bestand wordt gelezen",
+      "copyingExample": "Voorbeeld wordt gekopieerd",
+      "pickExample": "Kies een voorbeeld of ga terug naar je idee",
+      "describeTask": "Beschrijf de taak",
+      "plan": "Plan",
+      "continueToPlan": "Verder naar je plan",
+      "replan": "Stappen opnieuw plannen",
+      "planSteps": "Stappen plannen",
+      "pickCategory": "Kies een workflowcategorie",
+      "pickPlanner": "Kies een planningsmodel of gebruik een meegeleverd voorbeeld",
+      "planResult": "Een plan opstellen met invoer, verwerkingsstappen en uitvoer en het controleren (tot {{rounds}} plannerverzoeken)",
+      "planNext": "Daarna bekijk je de voorgestelde nodes en benodigde modellen. Bouwen plaatst de nodes later. Deze klik voert de workflow niet uit.",
+      "planUnchanged": "Je plan is niet gewijzigd, dus het blijft behouden.",
+      "checking": "Plan wordt gecontroleerd",
+      "planning": "Stappen worden gepland",
+      "continueToSetup": "Verder naar de instelling",
+      "replanning": "Stappen worden opnieuw gepland",
+      "addStep": "Voeg een planstap toe",
+      "nameSteps": "Geef elke stap en uitvoer een naam",
+      "readingModels": "Modellen van je providers worden gelezen",
+      "resolveMissing": "Los de ontbrekende nodes of modelproviders hierboven op",
+      "buildWorkflow": "Bouw je workflow",
+      "buildDetail": "Bouwt, controleert en voert hem één keer uit",
+      "retryModels": "Probeer de modellen hierboven opnieuw te lezen",
+      "connectEvery": "Verbind een provider voor elk model hierboven",
+      "building": "Graaf wordt gebouwd en één keer uitgevoerd"
     }
   }
 }

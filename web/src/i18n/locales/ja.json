@@ -21993,6 +21993,34 @@
       "draftPerClip_other": "クリップごとに1つ、{{count}} ビートを下書き",
       "fillBeats_one": "{{count}} ビートを埋めてください。各ビートに説明と長さが必要です",
       "fillBeats_other": "{{count}} ビートを埋めてください。各ビートに説明と長さが必要です"
+    },
+    "workflow": {
+      "readingFile": "ファイルを読み込み中",
+      "copyingExample": "例をコピー中",
+      "pickExample": "例を選ぶか、アイデアに戻ってください",
+      "describeTask": "タスクを説明してください",
+      "plan": "計画",
+      "continueToPlan": "計画へ進む",
+      "replan": "ステップを計画し直す",
+      "planSteps": "ステップを計画",
+      "pickCategory": "ワークフローのカテゴリを選んでください",
+      "pickPlanner": "計画モデルを選ぶか、付属の例を使ってください",
+      "planResult": "入力、処理ステップ、出力の計画を下書きして確認します（計画呼び出しは最大 {{rounds}} 回）",
+      "planNext": "次に提案されたノードと必要なモデルを確認します。ノードはビルドで配置されます。このクリックではワークフローは実行されません。",
+      "planUnchanged": "計画は変わっていないので、そのまま使います。",
+      "checking": "計画を確認中",
+      "planning": "ステップを計画中",
+      "continueToSetup": "設定へ進む",
+      "replanning": "ステップを計画し直し中",
+      "addStep": "計画のステップを追加してください",
+      "nameSteps": "各ステップと出力に名前を付けてください",
+      "readingModels": "プロバイダーのモデルを読み込み中",
+      "resolveMissing": "上で不足しているノードやモデルのプロバイダーを解決してください",
+      "buildWorkflow": "ワークフローをビルド",
+      "buildDetail": "ビルドして確認し、1回実行します",
+      "retryModels": "上でモデルをもう一度読み込んでください",
+      "connectEvery": "上のすべてのモデルにプロバイダーを接続してください",
+      "building": "グラフをビルドして1回実行中"
     }
   }
 }

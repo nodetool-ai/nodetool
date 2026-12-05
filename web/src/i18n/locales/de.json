@@ -21993,6 +21993,34 @@
       "draftPerClip_other": "{{count}} Beats entwerfen, einen pro Clip",
       "fillBeats_one": "Fülle {{count}} Beat aus: Jeder Beat braucht eine Beschreibung und eine Länge",
       "fillBeats_other": "Fülle {{count}} Beats aus: Jeder Beat braucht eine Beschreibung und eine Länge"
+    },
+    "workflow": {
+      "readingFile": "Deine Datei wird gelesen",
+      "copyingExample": "Beispiel wird kopiert",
+      "pickExample": "Wähle ein Beispiel oder geh zurück zu deiner Idee",
+      "describeTask": "Beschreibe die Aufgabe",
+      "plan": "Plan",
+      "continueToPlan": "Weiter zu deinem Plan",
+      "replan": "Schritte neu planen",
+      "planSteps": "Schritte planen",
+      "pickCategory": "Wähle eine Workflow-Kategorie",
+      "pickPlanner": "Wähle ein Planungsmodell oder nimm ein mitgeliefertes Beispiel",
+      "planResult": "Einen Plan aus Eingaben, Verarbeitungsschritten und Ausgaben entwerfen und prüfen (bis zu {{rounds}} Planeraufrufe)",
+      "planNext": "Danach prüfst du die vorgeschlagenen Nodes und benötigten Modelle. Bauen platziert die Nodes später. Dieser Klick führt den Workflow nicht aus.",
+      "planUnchanged": "Dein Plan ist unverändert, er bleibt also erhalten.",
+      "checking": "Plan wird geprüft",
+      "planning": "Schritte werden geplant",
+      "continueToSetup": "Weiter zur Einrichtung",
+      "replanning": "Schritte werden neu geplant",
+      "addStep": "Füge einen Planschritt hinzu",
+      "nameSteps": "Gib jedem Schritt und jeder Ausgabe einen Namen",
+      "readingModels": "Modelle deiner Anbieter werden gelesen",
+      "resolveMissing": "Behebe die fehlenden Nodes oder Modellanbieter oben",
+      "buildWorkflow": "Workflow bauen",
+      "buildDetail": "Baut, prüft und führt ihn einmal aus",
+      "retryModels": "Versuche oben erneut, die Modelle zu lesen",
+      "connectEvery": "Verbinde für jedes Modell oben einen Anbieter",
+      "building": "Graph wird gebaut und dann einmal ausgeführt"
     }
   }
 }

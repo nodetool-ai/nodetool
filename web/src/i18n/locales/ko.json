@@ -21993,6 +21993,34 @@
       "draftPerClip_other": "클립마다 하나씩 비트 {{count}}개 초안 작성",
       "fillBeats_one": "비트 {{count}}개를 채우세요. 모든 비트에 설명과 길이가 필요합니다",
       "fillBeats_other": "비트 {{count}}개를 채우세요. 모든 비트에 설명과 길이가 필요합니다"
+    },
+    "workflow": {
+      "readingFile": "파일을 읽는 중",
+      "copyingExample": "예시 복사 중",
+      "pickExample": "예시를 고르거나 아이디어로 돌아가세요",
+      "describeTask": "작업을 설명하세요",
+      "plan": "계획",
+      "continueToPlan": "계획으로 계속",
+      "replan": "단계 다시 계획",
+      "planSteps": "단계 계획",
+      "pickCategory": "워크플로 카테고리를 고르세요",
+      "pickPlanner": "계획 모델을 고르거나 기본 예시를 쓰세요",
+      "planResult": "입력, 처리 단계, 출력으로 된 계획 초안을 쓰고 확인합니다 (계획 호출 최대 {{rounds}}회)",
+      "planNext": "다음에 제안된 노드와 필요한 모델을 검토합니다. 노드는 빌드 단계에서 배치됩니다. 이 클릭으로 워크플로가 실행되지 않습니다.",
+      "planUnchanged": "계획이 바뀌지 않았으므로 그대로 유지됩니다.",
+      "checking": "계획 확인 중",
+      "planning": "단계 계획 중",
+      "continueToSetup": "설정으로 계속",
+      "replanning": "단계 다시 계획 중",
+      "addStep": "계획 단계를 추가하세요",
+      "nameSteps": "모든 단계와 출력에 이름을 붙이세요",
+      "readingModels": "제공자가 제공하는 모델을 읽는 중",
+      "resolveMissing": "위의 누락된 노드나 모델 제공자를 해결하세요",
+      "buildWorkflow": "워크플로 빌드",
+      "buildDetail": "빌드하고 확인한 뒤 한 번 실행합니다",
+      "retryModels": "위에서 모델을 다시 읽어 보세요",
+      "connectEvery": "위의 모든 모델에 제공자를 연결하세요",
+      "building": "그래프를 빌드한 뒤 한 번 실행하는 중"
     }
   }
 }

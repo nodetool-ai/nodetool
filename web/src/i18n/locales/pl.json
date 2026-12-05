@@ -22659,6 +22659,34 @@
       "fillBeats_few": "Uzupełnij {{count}} beaty: każdy beat musi mieć opis i długość",
       "fillBeats_many": "Uzupełnij {{count}} beatów: każdy beat musi mieć opis i długość",
       "fillBeats_other": "Uzupełnij {{count}} beaty: każdy beat musi mieć opis i długość"
+    },
+    "workflow": {
+      "readingFile": "Wczytuję plik",
+      "copyingExample": "Kopiuję przykład",
+      "pickExample": "Wybierz przykład albo wróć do pomysłu",
+      "describeTask": "Opisz zadanie",
+      "plan": "Plan",
+      "continueToPlan": "Przejdź do planu",
+      "replan": "Zaplanuj kroki ponownie",
+      "planSteps": "Zaplanuj kroki",
+      "pickCategory": "Wybierz kategorię workflow",
+      "pickPlanner": "Wybierz model planujący albo użyj dołączonego przykładu",
+      "planResult": "Naszkicować plan wejść, kroków przetwarzania i wyjść, a potem go sprawdzić (do {{rounds}} wywołań planisty)",
+      "planNext": "Potem przejrzysz proponowane węzły i wymagane modele. Budowa rozmieści węzły później. To kliknięcie nie uruchamia workflow.",
+      "planUnchanged": "Plan się nie zmienił, więc zostanie zachowany.",
+      "checking": "Sprawdzam plan",
+      "planning": "Planuję kroki",
+      "continueToSetup": "Przejdź do konfiguracji",
+      "replanning": "Planuję kroki ponownie",
+      "addStep": "Dodaj krok planu",
+      "nameSteps": "Nazwij każdy krok i wyjście",
+      "readingModels": "Odczytuję modele oferowane przez dostawców",
+      "resolveMissing": "Rozwiąż brakujące węzły lub dostawców modeli powyżej",
+      "buildWorkflow": "Zbuduj workflow",
+      "buildDetail": "Buduje, sprawdza i uruchamia raz",
+      "retryModels": "Spróbuj ponownie odczytać modele powyżej",
+      "connectEvery": "Podłącz dostawcę dla każdego modelu powyżej",
+      "building": "Buduję graf i uruchamiam go raz"
     }
   }
 }

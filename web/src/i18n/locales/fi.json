@@ -21993,6 +21993,34 @@
       "draftPerClip_other": "Luonnostele {{count}} tahtia, yksi leikettä kohden",
       "fillBeats_one": "Täytä {{count}} tahti: jokainen tahti tarvitsee kuvauksen ja keston",
       "fillBeats_other": "Täytä {{count}} tahtia: jokainen tahti tarvitsee kuvauksen ja keston"
+    },
+    "workflow": {
+      "readingFile": "Tiedostoasi luetaan",
+      "copyingExample": "Esimerkkiä kopioidaan",
+      "pickExample": "Valitse esimerkki tai palaa ideaasi",
+      "describeTask": "Kuvaile tehtävä",
+      "plan": "Suunnitelma",
+      "continueToPlan": "Jatka suunnitelmaasi",
+      "replan": "Suunnittele vaiheet uudelleen",
+      "planSteps": "Suunnittele vaiheet",
+      "pickCategory": "Valitse työnkulun luokka",
+      "pickPlanner": "Valitse suunnittelumalli tai käytä valmista esimerkkiä",
+      "planResult": "Luonnostele suunnitelma syötteistä, käsittelyvaiheista ja tulosteista ja tarkista se (enintään {{rounds}} suunnittelijakutsua)",
+      "planNext": "Tarkista seuraavaksi ehdotetut solmut ja tarvittavat mallit. Rakenna sijoittaa solmut myöhemmin. Tämä napsautus ei suorita työnkulkua.",
+      "planUnchanged": "Suunnitelmasi ei ole muuttunut, joten se säilyy.",
+      "checking": "Suunnitelmaa tarkistetaan",
+      "planning": "Vaiheita suunnitellaan",
+      "continueToSetup": "Jatka asetuksiin",
+      "replanning": "Vaiheita suunnitellaan uudelleen",
+      "addStep": "Lisää suunnitelmaan vaihe",
+      "nameSteps": "Anna jokaiselle vaiheelle ja tulosteelle nimi",
+      "readingModels": "Luetaan palveluntarjoajiesi malleja",
+      "resolveMissing": "Ratkaise puuttuvat solmut tai mallien palveluntarjoajat yllä",
+      "buildWorkflow": "Rakenna työnkulku",
+      "buildDetail": "Rakentaa, tarkistaa ja suorittaa kerran",
+      "retryModels": "Yritä lukea mallit uudelleen yllä",
+      "connectEvery": "Yhdistä palveluntarjoaja jokaiselle yllä olevalle mallille",
+      "building": "Rakennetaan graafia ja suoritetaan se kerran"
     }
   }
 }

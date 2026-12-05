@@ -21993,6 +21993,34 @@
       "draftPerClip_other": "起草 {{count}} 个节拍，每个片段一个",
       "fillBeats_one": "请填写 {{count}} 个节拍：每个节拍都需要描述和时长",
       "fillBeats_other": "请填写 {{count}} 个节拍：每个节拍都需要描述和时长"
+    },
+    "workflow": {
+      "readingFile": "正在读取你的文件",
+      "copyingExample": "正在复制示例",
+      "pickExample": "选择一个示例，或回到你的创意",
+      "describeTask": "描述任务",
+      "plan": "计划",
+      "continueToPlan": "继续查看你的计划",
+      "replan": "重新规划步骤",
+      "planSteps": "规划步骤",
+      "pickCategory": "选择工作流类别",
+      "pickPlanner": "选择规划模型，或使用内置示例",
+      "planResult": "起草包含输入、处理步骤和输出的计划，然后检查（最多 {{rounds}} 次规划调用）",
+      "planNext": "接下来查看建议的节点和所需模型。构建会在之后放置节点。这次点击不会运行工作流。",
+      "planUnchanged": "你的计划没有变化，因此会保留。",
+      "checking": "正在检查计划",
+      "planning": "正在规划步骤",
+      "continueToSetup": "继续设置",
+      "replanning": "正在重新规划步骤",
+      "addStep": "添加一个计划步骤",
+      "nameSteps": "为每个步骤和输出命名",
+      "readingModels": "正在读取你的提供方提供的模型",
+      "resolveMissing": "解决上方缺失的节点或模型提供方",
+      "buildWorkflow": "构建你的工作流",
+      "buildDetail": "构建、检查，然后运行一次",
+      "retryModels": "请在上方重新读取模型",
+      "connectEvery": "为上方每个模型连接提供方",
+      "building": "正在构建图，然后运行一次"
     }
   }
 }

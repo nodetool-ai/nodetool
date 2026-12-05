@@ -22326,6 +22326,34 @@
       "fillBeats_one": "Completa {{count}} beat: cada beat necesita una descripción y una duración",
       "fillBeats_many": "Completa {{count}} beats: cada beat necesita una descripción y una duración",
       "fillBeats_other": "Completa {{count}} beats: cada beat necesita una descripción y una duración"
+    },
+    "workflow": {
+      "readingFile": "Leyendo tu archivo",
+      "copyingExample": "Copiando el ejemplo",
+      "pickExample": "Elige un ejemplo o vuelve a tu idea",
+      "describeTask": "Describe la tarea",
+      "plan": "Plan",
+      "continueToPlan": "Continuar a tu plan",
+      "replan": "Replanificar los pasos",
+      "planSteps": "Planificar los pasos",
+      "pickCategory": "Elige una categoría de flujo de trabajo",
+      "pickPlanner": "Elige un modelo planificador o usa un ejemplo incluido",
+      "planResult": "Esbozar un plan de entradas, pasos de procesamiento y salidas, y comprobarlo (hasta {{rounds}} llamadas al planificador)",
+      "planNext": "Después revisas los nodos propuestos y los modelos necesarios. La creación coloca los nodos más tarde. Este clic no ejecuta el flujo de trabajo.",
+      "planUnchanged": "Tu plan no ha cambiado, así que se conserva.",
+      "checking": "Comprobando el plan",
+      "planning": "Planificando los pasos",
+      "continueToSetup": "Continuar a la configuración",
+      "replanning": "Replanificando los pasos",
+      "addStep": "Añade un paso al plan",
+      "nameSteps": "Ponle nombre a cada paso y salida",
+      "readingModels": "Leyendo los modelos que ofrecen tus proveedores",
+      "resolveMissing": "Resuelve los nodos o proveedores de modelos que faltan arriba",
+      "buildWorkflow": "Crear tu flujo de trabajo",
+      "buildDetail": "Lo crea, lo comprueba y lo ejecuta una vez",
+      "retryModels": "Vuelve a intentar leer los modelos arriba",
+      "connectEvery": "Conecta un proveedor para cada modelo de arriba",
+      "building": "Creando el grafo y ejecutándolo una vez"
     }
   }
 }
