@@ -1,4 +1,5 @@
 #include "editor/host/HostGameAssetStage.h"
+#include "editor/host/DatabaseSnapshot.h"
 #include "editor/host/GameHost.h"
 #include "editor/host/HostGameStore.h"
 #include <QDir>
@@ -140,22 +141,46 @@ GameAssetRef remoteGameAssetRef(std::function<std::string(const std::string &gam
   };
 }
 
-GameAssetRef localGameAssetRef(std::vector<fs::path> projectFolders) {
-  return [projectFolders = std::move(projectFolders)](const std::string &gameId,
-                                                      const AssetManifestEntry &entry) -> std::optional<nodetool::MediaRef> {
+GameAssetRef localGameAssetRef(std::vector<fs::path> projectFolders, fs::path database) {
+  struct Cache {
+    std::mutex mutex;
+    std::map<std::string, fs::path> folders;
+  };
+  return [projectFolders = std::move(projectFolders), database = std::move(database),
+          cache = std::make_shared<Cache>()](const std::string &gameId,
+                                             const AssetManifestEntry &entry) -> std::optional<nodetool::MediaRef> {
     if (projectFolders.empty() || gameId.empty() || entry.digest.empty()) {
       return std::nullopt;
     }
-    fs::path projectFolder = projectFolders.front();
-    for (const auto &folder : projectFolders) {
-      std::error_code ec;
-      if (fs::is_directory(folder / "games" / gameId, ec)) {
-        projectFolder = folder;
-        break;
+    std::lock_guard lock(cache->mutex);
+    auto known = cache->folders.find(gameId);
+    if (known == cache->folders.end()) {
+      fs::path projectFolder;
+      // The folder of the game's workspace row, when it is granted.
+      if (const auto workspace = gameWorkspaceFolder(database, gameId)) {
+        const auto folder = workspace->lexically_normal();
+        for (const auto &granted : projectFolders) {
+          const auto relative = folder.lexically_relative(granted.lexically_normal());
+          if (!relative.empty() && *relative.begin() != "..") {
+            projectFolder = folder;
+            break;
+          }
+        }
       }
+      if (projectFolder.empty()) {
+        projectFolder = projectFolders.front();
+        for (const auto &folder : projectFolders) {
+          std::error_code ec;
+          if (fs::is_directory(folder / "games" / gameId, ec)) {
+            projectFolder = folder;
+            break;
+          }
+        }
+      }
+      known = cache->folders.emplace(gameId, std::move(projectFolder)).first;
     }
     return nodetool::MediaRef{nodetool::MediaRef::Kind::File,
-                              (projectFolder / "games" / gameId / "assets" / entry.digest).string()};
+                              (known->second / "games" / gameId / "assets" / entry.digest).string()};
   };
 }
 

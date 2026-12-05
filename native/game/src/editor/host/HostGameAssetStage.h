@@ -38,9 +38,12 @@ using GameAssetRef =
 // `workspaceOf` names the workspace of a game id. Thread-safe as `workspaceOf` is.
 GameAssetRef remoteGameAssetRef(std::function<std::string(const std::string &gameId)> workspaceOf);
 // Local: <projectFolder>/games/<gameId>/assets/<sha256>, an absolute path.
-// The project folder is the first of `projectFolders` that holds
-// games/<gameId>, else the first. Reads the file system: lane worker only.
-GameAssetRef localGameAssetRef(std::vector<std::filesystem::path> projectFolders);
+// The project folder is the folder of the game's workspace row in `database`
+// when it is one of `projectFolders` or inside one. Without such a row it is
+// the first of `projectFolders` that holds games/<gameId>, else the first.
+// Reads the database and the file system once per game id: lane worker only.
+GameAssetRef localGameAssetRef(std::vector<std::filesystem::path> projectFolders,
+                               std::filesystem::path database = {});
 
 // Lane worker only. Writes the leased bytes to `to` through a temporary file
 // and a rename, so a file already at `to`, such as a hard link into a cache,

@@ -53,4 +53,43 @@ nodetool::Result<void> snapshotDatabase(const std::filesystem::path &source,
   return {};
 }
 
+std::optional<std::filesystem::path> gameWorkspaceFolder(const std::filesystem::path &database,
+                                                         const std::string &gameId) {
+  std::error_code ec;
+  if (database.empty() || gameId.empty() || !std::filesystem::is_regular_file(database, ec)) {
+    return std::nullopt;
+  }
+  sqlite3 *raw = nullptr;
+  const int rc = sqlite3_open_v2(database.string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
+  Db db(raw);
+  if (rc != SQLITE_OK) {
+    return std::nullopt;
+  }
+  sqlite3_busy_timeout(db.get(), 2000);
+  static constexpr char kQuery[] =
+      "SELECT w.path FROM games g JOIN nodetool_workspaces w ON w.id = g.workspace_id AND w.user_id = g.user_id "
+      "WHERE g.id = ?1 OR (length(?1) = 12 AND substr(g.id, 1, 12) = ?1) LIMIT 2";
+  sqlite3_stmt *statement = nullptr;
+  if (sqlite3_prepare_v2(db.get(), kQuery, -1, &statement, nullptr) != SQLITE_OK) {
+    return std::nullopt;
+  }
+  std::unique_ptr<sqlite3_stmt, int (*)(sqlite3_stmt *)> owned(statement, sqlite3_finalize);
+  sqlite3_bind_text(statement, 1, gameId.c_str(), static_cast<int>(gameId.size()), SQLITE_TRANSIENT);
+  std::optional<std::filesystem::path> folder;
+  int rows = 0;
+  while (sqlite3_step(statement) == SQLITE_ROW) {
+    if (++rows > 1) {
+      return std::nullopt;
+    }
+    const auto *text = sqlite3_column_text(statement, 0);
+    if (text != nullptr) {
+      folder = std::filesystem::path(reinterpret_cast<const char *>(text)); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): SQLite UTF-8 text
+    }
+  }
+  if (!folder || !folder->is_absolute()) {
+    return std::nullopt;
+  }
+  return folder;
+}
+
 } // namespace nodetool::game

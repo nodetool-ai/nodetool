@@ -191,6 +191,8 @@ int main(int argc, char **argv) {
     // A6c: on a writer-lock conflict the game opens read-only from a copy
     // of the database in the session directory.
     choice.local.snapshotDir = QDir(sessionDirectory.path).filePath(QStringLiteral("read-only")).toStdU16String();
+    // Local mode reads the workspace folder of each game from this database.
+    const auto localDatabase = choice.local.dataDir / "nodetool.sqlite3";
     for (const auto &folder : parser.values("project-folder")) {
       choice.local.projectFolders.emplace_back(QDir(folder).absolutePath().toStdU16String());
     }
@@ -225,11 +227,12 @@ int main(int argc, char **argv) {
       store->setReadOnly(host->readOnlyReason());
     }
     // Remote: nativeGames.get names the workspace that holds the assets. The
-    // store records it per game. Local: absolute paths under a project folder.
+    // store records it per game. Local: absolute paths under the folder of the
+    // game's workspace row.
     auto refFor = host->isRemote() ? remoteGameAssetRef([workspaces = store->workspaces()](const std::string &gameId) {
       return workspaces->of(gameId);
     })
-                                   : localGameAssetRef(host->projectFolders());
+                                   : localGameAssetRef(host->projectFolders(), localDatabase);
     controller.useStorage(std::move(store), std::make_unique<HostGameAssetStage>(host, sessionDir, std::move(refFor)));
     chatHost.host = std::move(host);
   }

@@ -354,6 +354,26 @@ private slots:
     closeOffThread(std::move(holder).value());
   }
 
+  // F4: the assets of a game live in the folder of its workspace row, also
+  // when an earlier project folder holds a games/<id> folder of the same name.
+  void assetRefUsesTheGameWorkspaceFolder() {
+    LocalFixture fixture;
+    QVERIFY(fixture.make());
+    const fs::path decoy = toPath(fixture.dir.filePath(QStringLiteral("decoy")));
+    fs::create_directories(decoy / "games" / fixture.gameId.toStdString());
+    const auto ref = localGameAssetRef({decoy, fixture.folder}, fixture.dataDir / "nodetool.sqlite3");
+    AssetManifestEntry entry;
+    entry.digest = "abc";
+    const auto found = std::async(std::launch::async, [&] { return ref(fixture.gameId.toStdString(), entry); }).get();
+    QVERIFY(found.has_value());
+    QCOMPARE(QString::fromStdString(found->id),
+             QString::fromStdU16String((fixture.folder / "games" / fixture.gameId.toStdString() / "assets" / "abc").u16string()));
+    // No database row: the first project folder that holds games/<id>.
+    const auto fallback = localGameAssetRef({decoy, fixture.folder}, {});
+    QCOMPARE(QString::fromStdString(fallback(fixture.gameId.toStdString(), entry)->id),
+             QString::fromStdU16String((decoy / "games" / fixture.gameId.toStdString() / "assets" / "abc").u16string()));
+  }
+
   // The Done-when path headless: the editor opens a game by id in local
   // mode, edits, saves, restarts with the edit, and stages the assets the
   // external player reads.
