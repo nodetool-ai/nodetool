@@ -14,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
+#include <algorithm>
 
 #include <atomic>
 #include <chrono>
@@ -87,6 +88,8 @@ struct Fixture {
     std::string projectId;
     std::string timelineId;
     std::string updatedAt;
+    std::string workflowId;
+    std::string workflowUpdatedAt;
     local::LocalOptions options;
 };
 
@@ -111,6 +114,8 @@ Fixture makeFixture(const std::string& tag) {
     f.projectId = made.at("projectId");
     f.timelineId = made.at("timelineId");
     f.updatedAt = made.at("updatedAt");
+    f.workflowId = made.at("workflowId");
+    f.workflowUpdatedAt = made.at("workflowUpdatedAt");
     const fs::path modules = NODETOOL_DOCUMENTS_MODULE_DIR;
     const std::string b = readText(modules / "documents.bin");
     f.options.database = f.database;
@@ -208,6 +213,61 @@ void save(const Fixture& f) {
         CHECK(!refused && refused.error().code == Errc::NotGranted);
         CHECK(readOnly.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
     }
+}
+
+// A workflow save with SaveOptions makes a version row of its saveType (A3a, G3).
+void autosave(const Fixture& f) {
+    DocumentGrants g = grants();
+    g.readDocuments.push_back(DocumentKind::Workflow);
+    g.writeDocuments.push_back(DocumentKind::Workflow);
+    auto opened = local::LocalDocuments::open(f.options, g);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+    const auto workflow = [&](const std::string& mutation, const std::string& base, const std::string& node,
+                              SaveOptions options) {
+        const Json graph{{"nodes", Json::array({{{"id", node}, {"type", "nodetool.constant.String"}}})},
+                         {"edges", Json::array()}};
+        return std::move(docs->save(SaveRequest{DocumentKind::Workflow, f.workflowId, std::string(32, mutation[0]),
+                                                {base, 0}, bytes(Json{{"name", "W"}, {"graph", graph}}.dump()),
+                                                {}, std::move(options)}))
+            .wait();
+    };
+    auto invalid = workflow("a", f.workflowUpdatedAt, "n0", {"draft", false, {}, 10});
+    CHECK(!invalid && invalid.error().code == Errc::Invalid);
+    auto autosaved = workflow("b", f.workflowUpdatedAt, "n1", {"autosave", false, {}, 10});
+    CHECK(autosaved.has_value());
+    if (!autosaved) {
+        std::fprintf(stderr, "autosave: %s\n", autosaved.error().message.c_str());
+        return;
+    }
+    auto checkpoint = workflow("c", autosaved.value().revision.updatedAt, "n2", {"checkpoint", true, "Before execution", 10});
+    CHECK(checkpoint.has_value());
+    if (!checkpoint) return;
+    auto manual = workflow("d", checkpoint.value().revision.updatedAt, "n3", {});
+    CHECK(manual.has_value());
+    auto loaded = std::move(docs->load(DocumentKind::Workflow, f.workflowId)).wait();
+    CHECK(loaded && text(loaded.value().body).find("n3") != std::string::npos);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+
+    sqlite3* db = nullptr;
+    CHECK(sqlite3_open(tp::pathToUtf8(f.database).c_str(), &db) == SQLITE_OK);
+    sqlite3_stmt* rows = nullptr;
+    CHECK(sqlite3_prepare_v2(db,
+                             "select save_type, coalesce(description, '') from nodetool_workflow_versions "
+                             "where workflow_id = ? order by version",
+                             -1, &rows, nullptr) == SQLITE_OK);
+    sqlite3_bind_text(rows, 1, f.workflowId.c_str(), -1, SQLITE_TRANSIENT);
+    std::vector<std::string> versions;
+    while (sqlite3_step(rows) == SQLITE_ROW) {
+        versions.push_back(std::string(reinterpret_cast<const char*>(sqlite3_column_text(rows, 0))) + ":" +  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sqlite text
+                           reinterpret_cast<const char*>(sqlite3_column_text(rows, 1)));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sqlite text
+    }
+    sqlite3_finalize(rows);
+    sqlite3_close(db);
+    for (const auto& v : versions) std::fprintf(stderr, "version %s\n", v.c_str());
+    CHECK(std::find(versions.begin(), versions.end(), "autosave:") != versions.end());
+    CHECK(std::find(versions.begin(), versions.end(), "checkpoint:Before execution") != versions.end());
 }
 
 template<class T>
@@ -939,6 +999,7 @@ int main(int argc, char** argv) try {
     else if (which == "lock") lockContention(f);
     else if (which == "watch") watchLocal(f);
     else if (which == "validate") validateLocal(f);
+    else if (which == "autosave") autosave(f);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", which.c_str());
         ++failures;

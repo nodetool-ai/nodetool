@@ -1,9 +1,10 @@
-// A migrated NodeTool database with one project, its folder and an empty
-// timeline in it, for the local Documents tests.
+// A migrated NodeTool database with one project, its folder, an empty
+// timeline and an empty workflow in it, for the local Documents tests.
 //   node make-write-fixture.mjs <database> <projectFolder> <userId>
-// Prints {database, folder, userId, projectId, timelineId, updatedAt}.
+// Prints {database, folder, userId, projectId, timelineId, updatedAt,
+// workflowId, workflowUpdatedAt}.
 import { mkdirSync } from "node:fs";
-import { Project, TimelineSequence, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import { Project, TimelineSequence, Workflow, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 
 const [database, folder, userId, countArg] = process.argv.slice(2);
 const count = Math.max(1, Number.parseInt(countArg ?? "1", 10) || 1);
@@ -18,6 +19,13 @@ for (let i = 0; i < count; i += 1) {
   const tl = await TimelineSequence.create({ user_id: userId, project_id: project.id, name });
   timelines.push({ id: tl.id, updatedAt: tl.updated_at });
 }
+const workflow = await Workflow.create({
+  user_id: userId,
+  project_id: project.id,
+  name: "Write fixture workflow",
+  access: "private",
+  graph: { nodes: [], edges: [] },
+});
 await closeDb();
 console.log(
   JSON.stringify({
@@ -28,5 +36,7 @@ console.log(
     timelineId: timelines[0].id,
     updatedAt: timelines[0].updatedAt,
     timelines,
+    workflowId: workflow.id,
+    workflowUpdatedAt: workflow.updated_at,
   }),
 );

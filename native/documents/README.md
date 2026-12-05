@@ -172,7 +172,7 @@ npm run lint:native -- --build native/documents/build
 
 - **`tst_documents_fake`** (8 cases, 20 s timeout): `documents_fake_{replay,conflict,invalid,shutdown,crud,codec,watch,grants}` plus a `#define emit` Qt macro regression check.
 - **`tst_writer_lock`** (6 cases, 30 s timeout): `documents_writer_lock_{basic,move,contention,cross_process,crash_recovery,symlink_refusal}`.
-- **`tst_documents_local`** (6 cases, 180 s timeout): `documents_local_{save,schema,settings,create,lock,watch}` (includes UTF-8 DB paths, pre-`left_file_json` schema rejection, cross-process lock recovery, owner/project watch isolation, borrowed-`Datastore` shutdown, and undropped-subscription non-leak checks).
+- **`tst_documents_local`** (8 cases, 180 s timeout): `documents_local_{save,schema,settings,create,lock,watch,validate,autosave}` (`autosave` checks the version row of a workflow autosave and checkpoint; also includes UTF-8 DB paths, pre-`left_file_json` schema rejection, cross-process lock recovery, owner/project watch isolation, borrowed-`Datastore` shutdown, and undropped-subscription non-leak checks).
 - **`tst_documents_server_loopback`** (18 cases, label `loopback`, 30 s timeout): `documents_server_loopback_{drop,conflict,notfound,replayed,unknownfields,forward-compat,wire,crud,codec,grants,identity,identity-wrong,identity-close,transport,transport-reentrant,transport-watcher,watch,pin-conflict}`. `drop` drops 50 loads parked behind an authorizer and checks that each drop cancels it.
 
 ## Related
