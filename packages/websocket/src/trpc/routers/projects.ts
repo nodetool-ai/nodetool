@@ -53,7 +53,6 @@ import {
   findDocumentByFile,
   hasProjectDocumentDependents,
   listProjectDocuments,
-  moveDocumentToProject,
   DocumentFileMoveError,
   summarizeProject,
   summarizeProjectDocumentPage
@@ -89,6 +88,7 @@ import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { throwApiError } from "../error-formatter.js";
 import { getAssetAdapter } from "@nodetool-ai/asset-services/storage";
+import { moveDocumentWithAssets } from "@nodetool-ai/asset-services/move-document-with-assets";
 import {
   ProjectFolderUnavailableError,
   requireProjectFolder
@@ -769,12 +769,13 @@ export const projectsRouter = router({
       }
       let moved: boolean;
       try {
-        moved = await moveDocumentToProject(
+        // The assets only this document uses move with it.
+        ({ moved } = await moveDocumentWithAssets(
           ctx.userId,
           input.type,
           input.ref,
           input.projectId
-        );
+        ));
       } catch (error) {
         // An entity that is a file in its project folder takes the file
         // along. With a folder unreachable nothing moves, and the caller is
