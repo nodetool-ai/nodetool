@@ -126,6 +126,23 @@ it("persists automatic selection of a sole existing clip take", async () => {
   rendered.unmount();
 });
 
+it("does not create a board again after it was deleted elsewhere", async () => {
+  const first = await mountLoaded();
+  first.unmount();
+  getQuery.mockRejectedValue(new Error("Storyboard not found"));
+
+  const second = renderHook(() => useStoryboardServerSync("board-1"));
+  await waitFor(() => expect(second.result.current).toBe("error"));
+
+  expect(trpcClient.storyboards.create.mutate).not.toHaveBeenCalled();
+  expect(
+    useNotificationStore
+      .getState()
+      .notifications.some((n) => n.content.includes("was deleted"))
+  ).toBe(true);
+  second.unmount();
+});
+
 describe("useStoryboardServerSync — a rejected save must not fail silently", () => {
   it("reports a validation rejection to the user and stops retrying", async () => {
     jest.useFakeTimers();
