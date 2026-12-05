@@ -109,7 +109,7 @@ add_library(game_editor_host STATIC
   src/editor/host/GameStore.h
   src/editor/host/HostGameStore.cpp
   src/editor/host/HostGameStore.h
-  src/editor/host/UiReceiver.h)
+)
 target_include_directories(game_editor_host PUBLIC src)
 target_link_libraries(game_editor_host PUBLIC game_core nodetool_core nodetool_net nodetool_server_session
   nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host Qt6::Core)

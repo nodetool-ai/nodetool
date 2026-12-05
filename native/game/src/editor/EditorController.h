@@ -13,7 +13,7 @@
 #include "ScriptListModel.h"
 #include "core/Session.h"
 #include "editor/host/GameStore.h"
-#include "editor/host/UiReceiver.h"
+#include <nodetool/qt/receiver.h>
 #include "player/JsonSaveHost.h"
 #include "player/PlayerInput.h"
 #include "render/GameViewport.h"
@@ -625,7 +625,7 @@ private:
   std::unique_ptr<GameAssetStage> stage_;
   // Delivers script diagnostic results to the UI thread. Shared because the
   // diagnostic thread holds a reference while it posts.
-  std::shared_ptr<UiReceiver> diagnosticReceiver_ = std::make_shared<UiReceiver>();
+  std::shared_ptr<nodetool::qt::Receiver> diagnosticReceiver_ = nodetool::qt::Receiver::create(this);
   std::uint64_t openRequest_ = 0;
   bool saving_ = false;
   struct QueuedSave {

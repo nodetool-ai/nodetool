@@ -1,5 +1,4 @@
 #include "GameAssetThumbnailProvider.h"
-#include "editor/host/UiReceiver.h"
 #include <QImage>
 #include <QImageReader>
 #include <QMetaObject>
@@ -7,32 +6,33 @@
 #include <QUrl>
 #include <memory>
 #include <mutex>
+#include <nodetool/qt/receiver.h>
 #include <utility>
 
 namespace nodetool::game {
 namespace {
 
 // Thread affinity: created and destroyed on the Qt Quick request thread. A pool
-// worker decodes the image. The result crosses back through anchor_, whose
+// worker decodes the image. The result crosses back through receiver_, whose
 // queue is guarded by a std::mutex, so no handed-off data travels inside a Qt
 // event that TSan cannot see.
 // SharedState is guarded by SharedState::mutex. image_ and errorString_ are
 // guarded by resultMutex_ so textureFactory() may read them from the render
 // thread.
 // Ownership and destruction: Qt Quick owns the response. The destructor clears
-// SharedState::owner under the mutex before anchor_ dies, so a worker that
+// SharedState::owner under the mutex before receiver_ dies, so a worker that
 // holds the mutex can still enqueue, and a later worker sees no owner.
 class ThumbnailImageResponse final : public QQuickImageResponse {
 public:
   ThumbnailImageResponse(QString filePath, const QSize &requestedSize)
-      : state_(std::make_shared<SharedState>()) {
+      : state_(std::make_shared<SharedState>()), receiver_(nodetool::qt::Receiver::create(this)) {
     {
       std::scoped_lock lock(state_->mutex);
       state_->owner = this;
     }
 
     if (filePath.isEmpty()) {
-      anchor_.enqueue([shared = state_]() { deliver(shared, QImage{}, QStringLiteral("Asset thumbnail path not found")); });
+      receiver_->post([shared = state_]() { deliver(shared, QImage{}, QStringLiteral("Asset thumbnail path not found")); });
       return;
     }
 
@@ -75,8 +75,8 @@ public:
       if (shared->cancelled || shared->owner == nullptr) {
         return;
       }
-      // The lock keeps owner, and so its anchor, alive until the function is queued.
-      shared->owner->anchor_.enqueue([shared, img = std::move(decoded), err = std::move(error)]() mutable {
+      // The lock keeps owner, and so its receiver, alive until the function is queued.
+      shared->owner->receiver_->post([shared, img = std::move(decoded), err = std::move(error)]() mutable {
         deliver(shared, std::move(img), std::move(err));
       });
     });
@@ -123,7 +123,7 @@ public:
 
 private:
   struct SharedState;
-  // Runs on the response's thread, from anchor_.
+  // Runs on the response's thread, from receiver_.
   static void deliver(const std::shared_ptr<SharedState> &shared, QImage image, QString error) {
     ThumbnailImageResponse *target = nullptr;
     {
@@ -167,7 +167,7 @@ private:
   std::shared_ptr<SharedState> state_;
   // Lives on the response's thread. Declared after state_ and destroyed before
   // it, after the destructor cleared the owner.
-  UiReceiverAnchor anchor_;
+  std::shared_ptr<nodetool::qt::Receiver> receiver_;
   mutable std::mutex resultMutex_;
   // Guarded by resultMutex_.
   QImage image_;

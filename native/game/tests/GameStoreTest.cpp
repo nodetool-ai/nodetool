@@ -2,7 +2,6 @@
 #include "NativeGameJsonCodec.h"
 #include "editor/EditorController.h"
 #include "editor/host/FileGameStore.h"
-#include "editor/host/UiReceiver.h"
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -417,19 +416,6 @@ private slots:
     QVERIFY(bool(*b1.result));
     QCOMPARE(titleOnDisk(FileGameStore::draftPathFor(pathA)), std::string("A2"));
     QCOMPARE(titleOnDisk(FileGameStore::draftPathFor(pathB)), std::string("B1"));
-  }
-
-  void receiverSurvivesDestructionFromAPostedFunction() {
-    auto receiver = std::make_unique<UiReceiver>();
-    int later = 0;
-    receiver->post([&receiver] { receiver.reset(); });
-    receiver->post([&later] { ++later; });
-    QCoreApplication::processEvents();
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    QCoreApplication::processEvents();
-    QVERIFY(!receiver);
-    // Functions queued behind the destruction are dropped.
-    QCOMPARE(later, 0);
   }
 
   void saveThenCloseWaitsForItsOwnSave() {

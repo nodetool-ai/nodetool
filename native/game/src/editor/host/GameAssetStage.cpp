@@ -51,7 +51,7 @@ std::vector<AssetManifestEntry> assetManifestOf(const schema::NativeGameDocument
 
 GameAssetStage::GameAssetStage(QObject *parent)
     : QObject(parent), lane_(std::make_unique<nodetool::Lane>(1)),
-      receiver_(std::make_shared<UiReceiver>()) {}
+      receiver_(nodetool::qt::Receiver::create(this)) {}
 
 GameAssetStage::~GameAssetStage() = default;
 

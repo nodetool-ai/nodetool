@@ -2,7 +2,7 @@
 #include "core/Error.h"
 #include "document/Document.h"
 #include "NativeGameJsonCodec.h"
-#include "editor/host/UiReceiver.h"
+#include <nodetool/qt/receiver.h>
 #include <QFile>
 #include <QFileInfo>
 #include <QPointer>
@@ -93,7 +93,7 @@ template <class F> auto guarded(F work) {
 
 FileGameStore::FileGameStore(QObject *parent)
     : GameStore(parent), lane_(std::make_unique<nodetool::Lane>(1)),
-      receiver_(std::make_shared<UiReceiver>()) {}
+      receiver_(nodetool::qt::Receiver::create(this)) {}
 
 FileGameStore::~FileGameStore() {
   // Writes the user asked for must land before the process can exit. Submit

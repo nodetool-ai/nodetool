@@ -1,7 +1,7 @@
 #pragma once
 #include "NativeGameTypes.h"
 #include "assets/PreparedAssets.h"
-#include "editor/host/UiReceiver.h"
+#include <nodetool/qt/receiver.h>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -98,7 +98,7 @@ private:
   // then the receiver, then the lane.
   std::unique_ptr<nodetool::Lane> lane_;
   // Shared because Op::then takes a shared receiver and holds it weakly.
-  std::shared_ptr<UiReceiver> receiver_;
+  std::shared_ptr<nodetool::qt::Receiver> receiver_;
   nodetool::Task task_;
 };
 

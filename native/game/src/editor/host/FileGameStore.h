@@ -9,9 +9,11 @@ namespace nodetool {
 class Lane;
 } // namespace nodetool
 
-namespace nodetool::game {
+namespace nodetool::qt {
+class Receiver;
+} // namespace nodetool::qt
 
-class UiReceiver;
+namespace nodetool::game {
 
 // A game document stored as a JSON file. The draft is `<path>.draft.json`
 // beside it (game-editor-migration A1b).
@@ -67,7 +69,7 @@ private:
   // then the receiver, then the lane.
   std::unique_ptr<nodetool::Lane> lane_;
   // Shared because Op::then takes a shared receiver and holds it weakly.
-  std::shared_ptr<UiReceiver> receiver_;
+  std::shared_ptr<nodetool::qt::Receiver> receiver_;
   std::map<std::uint64_t, nodetool::Task> tasks_;
 };
 

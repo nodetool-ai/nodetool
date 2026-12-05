@@ -6801,7 +6801,7 @@ bool EditorController::runScriptDiagnostic(int seconds) {
   emit scriptDiagnosticChanged();
   emit changed();
 
-  // The result crosses back through UiReceiver's mutex handoff, which TSan
+  // The result crosses back through the Receiver's mutex handoff, which TSan
   // sees, instead of Qt's event queue lock, which it does not.
   diagnosticThread_ = std::jthread([self = QPointer<EditorController>(this),
                                     receiver = diagnosticReceiver_, docCopy, totalTicks, seed,
