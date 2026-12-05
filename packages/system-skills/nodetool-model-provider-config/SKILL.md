@@ -46,6 +46,8 @@ the user's own. Every other provider bills the user's own account.
 | **FAL** (`fal_ai`) | Cloud | `FAL_API_KEY` | Fast image/video generation |
 | **KIE** (`kie`) | Cloud | `KIE_API_KEY` | Image, video and music models from many vendors |
 | **ElevenLabs** (`elevenlabs`) | Cloud | `ELEVENLABS_API_KEY` | TTS, voice, sound effects |
+| **Deepgram** (`deepgram`) | Cloud | `DEEPGRAM_API_KEY` | Nova speech-to-text, Aura TTS voices |
+| **AssemblyAI** (`assemblyai`) | Cloud | `ASSEMBLYAI_API_KEY` | Speech-to-text, TTS voices |
 | **Replicate** | Cloud | `REPLICATE_API_TOKEN` | Community models |
 | **Comfy Cloud** | Cloud | `COMFY_API_KEY` | No model list; runs a ComfyUI workflow on Comfy's GPUs via `lib.comfy.RunWorkflowOnCloud` |
 | **vLLM** | Local | `VLLM_BASE_URL` (required) | Self-hosted, OpenAI-compatible |
