@@ -21963,6 +21963,36 @@
       "cameraResult_other": "为你的 {{count}} 镜头剧本添加镜头调度",
       "creatingReferences_one": "正在创建参考",
       "creatingReferences_other": "正在创建 {{count}} 个参考"
+    },
+    "video": {
+      "draft": "起草节拍",
+      "replanNext": "你编辑过的计划会指导新节拍，新节拍将替换这些。",
+      "uploading": "正在上传你的媒体",
+      "sayWhat": "说说要用你的媒体做什么",
+      "describeOrMedia": "描述视频，或带上你自己的媒体",
+      "beats": "节拍",
+      "continueToBeats": "继续查看节拍",
+      "replan": "重新规划节拍",
+      "plan": "规划节拍",
+      "pickTemplate": "选择视频模板",
+      "loadingModels": "正在加载可以起草节拍的模型",
+      "modelListFailed": "无法读取模型列表",
+      "noLanguageProvider": "没有提供方提供语言模型",
+      "pickModel": "选择起草节拍的模型",
+      "inputsChanged": "自起草此计划以来你的输入已更改。你编辑过的计划会指导新节拍。",
+      "reviewNext": "查看节拍和时间。媒体稍后在“风格”中处理。",
+      "planning": "正在规划节拍",
+      "continueToLook": "继续选择风格",
+      "planFirst": "请先规划节拍，目前还没有可审阅的内容",
+      "replanning": "正在重新规划节拍",
+      "generateVideo": "生成你的视频",
+      "beingPlanned": "节拍正在规划中",
+      "draftCount_one": "起草 {{count}} 个节拍",
+      "draftCount_other": "起草 {{count}} 个节拍",
+      "draftPerClip_one": "起草 {{count}} 个节拍，每个片段一个",
+      "draftPerClip_other": "起草 {{count}} 个节拍，每个片段一个",
+      "fillBeats_one": "请填写 {{count}} 个节拍：每个节拍都需要描述和时长",
+      "fillBeats_other": "请填写 {{count}} 个节拍：每个节拍都需要描述和时长"
     }
   }
 }

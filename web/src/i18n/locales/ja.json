@@ -21963,6 +21963,36 @@
       "cameraResult_other": "{{count}} ショットの台本にカメラ指示を加えます",
       "creatingReferences_one": "参照を作成中",
       "creatingReferences_other": "{{count}} 件の参照を作成中"
+    },
+    "video": {
+      "draft": "ビートを下書き",
+      "replanNext": "編集した計画が新しいビートの指針になり、今のビートと置き換わります。",
+      "uploading": "メディアをアップロード中",
+      "sayWhat": "メディアで何を作るか書いてください",
+      "describeOrMedia": "動画を説明するか、自分のメディアを持ち込んでください",
+      "beats": "ビート",
+      "continueToBeats": "ビートへ進む",
+      "replan": "ビートを計画し直す",
+      "plan": "ビートを計画",
+      "pickTemplate": "動画テンプレートを選んでください",
+      "loadingModels": "ビートを下書きできるモデルを読み込み中",
+      "modelListFailed": "モデル一覧を読み込めませんでした",
+      "noLanguageProvider": "言語モデルを提供するプロバイダーがありません",
+      "pickModel": "ビートを下書きするモデルを選んでください",
+      "inputsChanged": "計画を下書きした後で入力が変わりました。編集した計画が新しいビートの指針になります。",
+      "reviewNext": "ビートとタイミングを確認してください。メディアは後でルックで扱います。",
+      "planning": "ビートを計画中",
+      "continueToLook": "ルックへ進む",
+      "planFirst": "先にビートを計画してください。まだ確認するものがありません",
+      "replanning": "ビートを計画し直し中",
+      "generateVideo": "動画を生成",
+      "beingPlanned": "ビートを計画しています",
+      "draftCount_one": "{{count}} ビートを下書き",
+      "draftCount_other": "{{count}} ビートを下書き",
+      "draftPerClip_one": "クリップごとに1つ、{{count}} ビートを下書き",
+      "draftPerClip_other": "クリップごとに1つ、{{count}} ビートを下書き",
+      "fillBeats_one": "{{count}} ビートを埋めてください。各ビートに説明と長さが必要です",
+      "fillBeats_other": "{{count}} ビートを埋めてください。各ビートに説明と長さが必要です"
     }
   }
 }

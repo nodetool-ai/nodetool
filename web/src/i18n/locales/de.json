@@ -21963,6 +21963,36 @@
       "cameraResult_other": "Kameraanweisungen zu deinem Skript mit {{count}} Einstellungen hinzufügen",
       "creatingReferences_one": "Referenz wird erstellt",
       "creatingReferences_other": "{{count}} Referenzen werden erstellt"
+    },
+    "video": {
+      "draft": "Beats entwerfen",
+      "replanNext": "Dein bearbeiteter Plan leitet die neuen Beats, die diese ersetzen.",
+      "uploading": "Deine Medien werden hochgeladen",
+      "sayWhat": "Sag, was aus deinen Medien werden soll",
+      "describeOrMedia": "Beschreibe das Video oder bring eigene Medien mit",
+      "beats": "Beats",
+      "continueToBeats": "Weiter zu den Beats",
+      "replan": "Beats neu planen",
+      "plan": "Beats planen",
+      "pickTemplate": "Wähle eine Videovorlage",
+      "loadingModels": "Modelle, die Beats entwerfen können, werden geladen",
+      "modelListFailed": "Die Modellliste konnte nicht gelesen werden",
+      "noLanguageProvider": "Kein Anbieter bietet ein Sprachmodell an",
+      "pickModel": "Wähle ein Modell, das die Beats entwirft",
+      "inputsChanged": "Deine Eingaben haben sich seit dem Entwurf dieses Plans geändert. Dein bearbeiteter Plan leitet die neuen Beats.",
+      "reviewNext": "Prüfe Beats und Timing. Medien folgen später im Look.",
+      "planning": "Beats werden geplant",
+      "continueToLook": "Weiter zum Look",
+      "planFirst": "Plane zuerst die Beats, es gibt noch nichts zu prüfen",
+      "replanning": "Beats werden neu geplant",
+      "generateVideo": "Video generieren",
+      "beingPlanned": "Die Beats werden geplant",
+      "draftCount_one": "{{count}} Beat entwerfen",
+      "draftCount_other": "{{count}} Beats entwerfen",
+      "draftPerClip_one": "{{count}} Beat entwerfen, einen pro Clip",
+      "draftPerClip_other": "{{count}} Beats entwerfen, einen pro Clip",
+      "fillBeats_one": "Fülle {{count}} Beat aus: Jeder Beat braucht eine Beschreibung und eine Länge",
+      "fillBeats_other": "Fülle {{count}} Beats aus: Jeder Beat braucht eine Beschreibung und eine Länge"
     }
   }
 }

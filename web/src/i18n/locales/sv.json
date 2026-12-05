@@ -21963,6 +21963,36 @@
       "cameraResult_other": "Lägg till kameraanvisningar i ditt manus med {{count}} bilder",
       "creatingReferences_one": "Skapar en referens",
       "creatingReferences_other": "Skapar {{count}} referenser"
+    },
+    "video": {
+      "draft": "Skissa takterna",
+      "replanNext": "Din redigerade plan styr de nya takterna, som ersätter dessa.",
+      "uploading": "Laddar upp dina medier",
+      "sayWhat": "Säg vad som ska göras av dina medier",
+      "describeOrMedia": "Beskriv videon eller ta med egna medier",
+      "beats": "Takter",
+      "continueToBeats": "Fortsätt till takterna",
+      "replan": "Planera om takterna",
+      "plan": "Planera takterna",
+      "pickTemplate": "Välj en videomall",
+      "loadingModels": "Läser in modellerna som kan skissa takterna",
+      "modelListFailed": "Modellistan kunde inte läsas",
+      "noLanguageProvider": "Ingen leverantör erbjuder en språkmodell",
+      "pickModel": "Välj en modell som skissar takterna",
+      "inputsChanged": "Dina indata har ändrats sedan planen skissades. Din redigerade plan styr de nya takterna.",
+      "reviewNext": "Granska takterna och tajmingen. Medier kommer senare under Stil.",
+      "planning": "Planerar takterna",
+      "continueToLook": "Fortsätt till stilen",
+      "planFirst": "Planera takterna först, det finns inget att granska än",
+      "replanning": "Planerar om takterna",
+      "generateVideo": "Generera din video",
+      "beingPlanned": "Takterna planeras",
+      "draftCount_one": "Skissa {{count}} takt",
+      "draftCount_other": "Skissa {{count}} takter",
+      "draftPerClip_one": "Skissa {{count}} takt, en per klipp",
+      "draftPerClip_other": "Skissa {{count}} takter, en per klipp",
+      "fillBeats_one": "Fyll i {{count}} takt: varje takt behöver en beskrivning och en längd",
+      "fillBeats_other": "Fyll i {{count}} takter: varje takt behöver en beskrivning och en längd"
     }
   }
 }

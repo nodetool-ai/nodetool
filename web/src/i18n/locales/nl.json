@@ -21963,6 +21963,36 @@
       "cameraResult_other": "Camera-aanwijzingen toevoegen aan je script van {{count}} shots",
       "creatingReferences_one": "Referentie wordt gemaakt",
       "creatingReferences_other": "{{count}} referenties worden gemaakt"
+    },
+    "video": {
+      "draft": "Beats opstellen",
+      "replanNext": "Je bewerkte plan stuurt de nieuwe beats, die deze vervangen.",
+      "uploading": "Je media worden geüpload",
+      "sayWhat": "Zeg wat er met je media moet gebeuren",
+      "describeOrMedia": "Beschrijf de video of breng je eigen media mee",
+      "beats": "Beats",
+      "continueToBeats": "Verder naar de beats",
+      "replan": "Beats opnieuw plannen",
+      "plan": "Beats plannen",
+      "pickTemplate": "Kies een videosjabloon",
+      "loadingModels": "Modellen die beats kunnen opstellen worden geladen",
+      "modelListFailed": "De modellenlijst kon niet worden gelezen",
+      "noLanguageProvider": "Geen enkele provider biedt een taalmodel",
+      "pickModel": "Kies een model om de beats op te stellen",
+      "inputsChanged": "Je invoer is gewijzigd sinds dit plan is opgesteld. Je bewerkte plan stuurt de nieuwe beats.",
+      "reviewNext": "Bekijk de beats en timing. Media komen later bij Stijl.",
+      "planning": "Beats worden gepland",
+      "continueToLook": "Verder naar de stijl",
+      "planFirst": "Plan eerst de beats, er is nog niets te bekijken",
+      "replanning": "Beats worden opnieuw gepland",
+      "generateVideo": "Genereer je video",
+      "beingPlanned": "De beats worden gepland",
+      "draftCount_one": "{{count}} beat opstellen",
+      "draftCount_other": "{{count}} beats opstellen",
+      "draftPerClip_one": "{{count}} beat opstellen, één per clip",
+      "draftPerClip_other": "{{count}} beats opstellen, één per clip",
+      "fillBeats_one": "Vul {{count}} beat in: elke beat heeft een beschrijving en een lengte nodig",
+      "fillBeats_other": "Vul {{count}} beats in: elke beat heeft een beschrijving en een lengte nodig"
     }
   }
 }

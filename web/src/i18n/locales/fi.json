@@ -21963,6 +21963,36 @@
       "cameraResult_other": "Lisää kamera-ohjeet {{count}} otoksen käsikirjoitukseesi",
       "creatingReferences_one": "Luodaan viitettä",
       "creatingReferences_other": "Luodaan {{count}} viitettä"
+    },
+    "video": {
+      "draft": "Luonnostele tahdit",
+      "replanNext": "Muokattu suunnitelmasi ohjaa uusia tahteja, jotka korvaavat nämä.",
+      "uploading": "Mediaasi ladataan",
+      "sayWhat": "Kerro, mitä mediastasi tehdään",
+      "describeOrMedia": "Kuvaile video tai tuo omaa mediaa",
+      "beats": "Tahdit",
+      "continueToBeats": "Jatka tahteihin",
+      "replan": "Suunnittele tahdit uudelleen",
+      "plan": "Suunnittele tahdit",
+      "pickTemplate": "Valitse videomalli",
+      "loadingModels": "Ladataan malleja, jotka voivat luonnostella tahdit",
+      "modelListFailed": "Malliluetteloa ei voitu lukea",
+      "noLanguageProvider": "Mikään palveluntarjoaja ei tarjoa kielimallia",
+      "pickModel": "Valitse malli luonnostelemaan tahdit",
+      "inputsChanged": "Syötteesi ovat muuttuneet suunnitelman luonnostelun jälkeen. Muokattu suunnitelmasi ohjaa uusia tahteja.",
+      "reviewNext": "Tarkista tahdit ja ajoitus. Media valitaan myöhemmin Ulkoasu-vaiheessa.",
+      "planning": "Tahteja suunnitellaan",
+      "continueToLook": "Jatka ulkoasuun",
+      "planFirst": "Suunnittele ensin tahdit, tarkistettavaa ei vielä ole",
+      "replanning": "Tahteja suunnitellaan uudelleen",
+      "generateVideo": "Luo video",
+      "beingPlanned": "Tahteja suunnitellaan",
+      "draftCount_one": "Luonnostele {{count}} tahti",
+      "draftCount_other": "Luonnostele {{count}} tahtia",
+      "draftPerClip_one": "Luonnostele {{count}} tahti, yksi leikettä kohden",
+      "draftPerClip_other": "Luonnostele {{count}} tahtia, yksi leikettä kohden",
+      "fillBeats_one": "Täytä {{count}} tahti: jokainen tahti tarvitsee kuvauksen ja keston",
+      "fillBeats_other": "Täytä {{count}} tahtia: jokainen tahti tarvitsee kuvauksen ja keston"
     }
   }
 }

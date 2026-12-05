@@ -17,6 +17,7 @@ import {
   useRef,
   useState
 } from "react";
+import { useTranslation } from "react-i18next";
 import { clampShotCount } from "@nodetool-ai/protocol";
 import type { TimelineSetupStage } from "@nodetool-ai/timeline";
 
@@ -142,7 +143,6 @@ export const newVideoSetupDocument = (
 };
 
 /** The flow's name, above the stepper. Each step body carries its own heading. */
-const FLOW_LABELS = { title: "Video" } as const;
 
 /**
  * What a plan was drafted from. Two runs of the Director over the same brief
@@ -170,6 +170,8 @@ export const useVideoSetupFlow = ({
   onFinish,
   onStartFromScript
 }: VideoSetupFlowOptions = {}): SetupFlowConfig<TimelineSetupStage> => {
+  const { t } = useTranslation();
+  const labels = useMemo(() => ({ title: t("flowShell.titles.video") }), [t]);
   const stage = useVideoSetupStage();
   const [reviewError, setReviewError] = useState<string>();
   const [contextError, setContextError] = useState<string>();
@@ -401,10 +403,13 @@ export const useVideoSetupFlow = ({
       : videoFormatById(formatId)?.beatCount;
   const draftResult =
     draftBeatCount === undefined
-      ? "Draft the beats"
-      : `Draft ${draftBeatCount} beat${draftBeatCount === 1 ? "" : "s"}${
-          placedClips > 0 ? ", one per clip" : ""
-        }`;
+      ? t("flowShell.video.draft")
+      : t(
+          placedClips > 0
+            ? "flowShell.video.draftPerClip"
+            : "flowShell.video.draftCount",
+          { count: draftBeatCount }
+        );
 
   // The estimate prices what the Director is sent, not only the brief: the
   // context lines and, on a re-plan, the edited plan go with it.
@@ -421,12 +426,12 @@ export const useVideoSetupFlow = ({
   const replanGeneration = useMemo(
     () => ({
       result: draftResult,
-      next: "Your edited plan guides the new beats, which replace these.",
+      next: t("flowShell.video.replanNext"),
       model: director.model ? toLanguageModelValue(director.model) : null,
       brief: plannedBrief,
       maxOutputTokens: 8192
     }),
-    [director.model, draftResult, plannedBrief]
+    [director.model, draftResult, plannedBrief, t]
   );
 
   const emptyBeats = (beats ?? []).filter(
@@ -437,20 +442,20 @@ export const useVideoSetupFlow = ({
     () => [
       {
         stage: "idea",
-        label: "Idea",
-        primaryLabel: "Continue",
+        label: t("flowShell.common.idea"),
+        primaryLabel: t("flowShell.common.continue"),
         // An upload still running would land after the stage moved, and the
         // plan would be drafted without that media, so Continue waits for it.
         canAdvance:
           brief.trim().length > 0 && !contextError && !importingMedia,
         blockedReason: importingMedia
-          ? "Uploading your media"
+          ? t("flowShell.video.uploading")
           : (contextError ??
             // Placed media alone does not advance: the brief says what to
             // make of it, as the upload notice asks.
             (placedClips > 0
-              ? "Say what to make of your media"
-              : "Describe the video, or bring your own media")),
+              ? t("flowShell.video.sayWhat")
+              : t("flowShell.video.describeOrMedia"))),
         // Change flow discards this draft, so it waits for the upload too.
         holdNavigation: importingMedia,
         render: (context) =>
@@ -468,15 +473,15 @@ export const useVideoSetupFlow = ({
         // Format and review are both step 2, so they collapse to one stepper
         // entry (PRD § 6.2).
         stage: "format",
-        label: "Beats",
+        label: t("flowShell.video.beats"),
         // A plan that still answers the brief and format on the document is
         // the plan the creator edited, so coming back here and pressing on
         // returns them to it rather than replacing it (F15).
         primaryLabel: planIsCurrent
-          ? "Continue to the beats"
+          ? t("flowShell.video.continueToBeats")
           : hasPlan
-            ? "Re-plan the beats"
-            : "Plan the beats",
+            ? t("flowShell.video.replan")
+            : t("flowShell.video.plan"),
         // A reopened draft carries the model it last used, which the
         // providers may have dropped since, so the plan waits for the list.
         // A plan that is kept spends nothing, so it needs no model.
@@ -485,21 +490,21 @@ export const useVideoSetupFlow = ({
           (planIsCurrent || (director.model !== null && !director.loading)),
         blockedReason:
           videoFormatById(formatId) === null
-            ? "Pick a video template"
+            ? t("flowShell.video.pickTemplate")
             : director.loading
-              ? "Loading the models that can draft the beats"
+              ? t("flowShell.video.loadingModels")
               : director.error
-                ? "The model list could not be read"
+                ? t("flowShell.video.modelListFailed")
                 : director.noProvider
-                  ? "No provider offers a language model"
-                  : "Pick a model to draft the beats",
+                  ? t("flowShell.video.noLanguageProvider")
+                  : t("flowShell.video.pickModel"),
         generation: planIsCurrent
           ? undefined
           : {
               result: draftResult,
               next: hasPlan
-                ? "Your inputs changed since this plan was drafted. Your edited plan will guide the new beats."
-                : "Review the beats and timing. Media comes later in Look.",
+                ? t("flowShell.video.inputsChanged")
+                : t("flowShell.video.reviewNext"),
               model: director.model
                 ? toLanguageModelValue(director.model)
                 : null,
@@ -511,7 +516,7 @@ export const useVideoSetupFlow = ({
         footerControls: (context) =>
           createElement(DirectorModelPicker, { readOnly: context.readOnly }),
         pending: planning,
-        pendingLabel: "Planning the beats",
+        pendingLabel: t("flowShell.video.planning"),
         // The wait can be the agent's plan, which no button of this step
         // started, so Cancel stops whichever run holds the sequence.
         onCancel: cancelPlan,
@@ -523,8 +528,8 @@ export const useVideoSetupFlow = ({
       },
       {
         stage: "review",
-        label: "Beats",
-        primaryLabel: "Continue to look",
+        label: t("flowShell.video.beats"),
+        primaryLabel: t("flowShell.video.continueToLook"),
         // The look step's own check, so Continue is never offered toward a
         // Generate that refuses the plan (on-camera speech, invalid takes).
         canAdvance:
@@ -533,13 +538,13 @@ export const useVideoSetupFlow = ({
           reviewError ??
           reviewBlocker ??
           (hasPlan
-            ? `Fill in ${emptyBeats} beat${emptyBeats === 1 ? "" : "s"}: every beat needs a description and a length`
-            : "Plan the beats first — there is nothing to review yet"),
+            ? t("flowShell.video.fillBeats", { count: emptyBeats })
+            : t("flowShell.video.planFirst")),
         // `Re-plan` runs outside the shell's primary button, so the shell has
         // to read its wait: the creator cannot leave the plan while the plan
         // is being rewritten under them (F2).
         pending: planning,
-        pendingLabel: "Re-planning the beats",
+        pendingLabel: t("flowShell.video.replanning"),
         onCancel: cancelPlan,
         render: () =>
           createElement(ReviewStep, {
@@ -555,14 +560,14 @@ export const useVideoSetupFlow = ({
       },
       {
         stage: "look",
-        label: "Look",
-        primaryLabel: "Generate your video",
+        label: t("flowShell.common.look"),
+        primaryLabel: t("flowShell.video.generateVideo"),
         // The agent can re-plan while Look is up. Generate would render
         // beats that are about to be replaced.
         canAdvance: !productionBlocker && !planning && look.canAdvance,
         blockedReason:
           productionBlocker ??
-          (planning ? "The beats are being planned" : look.blockedReason),
+          (planning ? t("flowShell.video.beingPlanned") : look.blockedReason),
         primaryDetail: look.primaryDetail,
         // The placeholders are written before the first await, so a Cancel
         // could never leave the draft unchanged.
@@ -646,11 +651,12 @@ export const useVideoSetupFlow = ({
       runPlan,
       startFromScript,
       store,
+      t,
       voiceOn
     ]
   );
 
-  return { labels: FLOW_LABELS, steps, stage, onStageChange };
+  return { labels, steps, stage, onStageChange };
 };
 
 export default useVideoSetupFlow;

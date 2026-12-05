@@ -21963,6 +21963,36 @@
       "cameraResult_other": "Add camera direction to your {{count}}-shot script",
       "creatingReferences_one": "Creating a reference",
       "creatingReferences_other": "Creating {{count}} references"
+    },
+    "video": {
+      "draft": "Draft the beats",
+      "replanNext": "Your edited plan guides the new beats, which replace these.",
+      "uploading": "Uploading your media",
+      "sayWhat": "Say what to make of your media",
+      "describeOrMedia": "Describe the video, or bring your own media",
+      "beats": "Beats",
+      "continueToBeats": "Continue to the beats",
+      "replan": "Re-plan the beats",
+      "plan": "Plan the beats",
+      "pickTemplate": "Pick a video template",
+      "loadingModels": "Loading the models that can draft the beats",
+      "modelListFailed": "The model list could not be read",
+      "noLanguageProvider": "No provider offers a language model",
+      "pickModel": "Pick a model to draft the beats",
+      "inputsChanged": "Your inputs changed since this plan was drafted. Your edited plan will guide the new beats.",
+      "reviewNext": "Review the beats and timing. Media comes later in Look.",
+      "planning": "Planning the beats",
+      "continueToLook": "Continue to look",
+      "planFirst": "Plan the beats first, there is nothing to review yet",
+      "replanning": "Re-planning the beats",
+      "generateVideo": "Generate your video",
+      "beingPlanned": "The beats are being planned",
+      "draftCount_one": "Draft {{count}} beat",
+      "draftCount_other": "Draft {{count}} beats",
+      "draftPerClip_one": "Draft {{count}} beat, one per clip",
+      "draftPerClip_other": "Draft {{count}} beats, one per clip",
+      "fillBeats_one": "Fill in {{count}} beat: every beat needs a description and a length",
+      "fillBeats_other": "Fill in {{count}} beats: every beat needs a description and a length"
     }
   }
 }
