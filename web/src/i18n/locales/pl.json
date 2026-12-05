@@ -3087,7 +3087,8 @@
         "blankImageFailed": "Nie udało się wyrenderować pustego obrazu",
         "blankStart": "Nie udało się rozpocząć pustej referencji: {{detail}}",
         "referenceRequired": "Wybierz obraz przed utworzeniem referencji.",
-        "createdEntityUnreadable": "Nie udało się odczytać referencji po utworzeniu."
+        "createdEntityUnreadable": "Nie udało się odczytać referencji po utworzeniu.",
+        "blankStartSummary": "Nie udało się rozpocząć pustej referencji"
       },
       "steps": {
         "details": {
@@ -7543,7 +7544,9 @@
       "legacy": {
         "title": "Starsza konfiguracja gry",
         "description": "W tej konfiguracji wykorzystano usunięty przepływ pracy Godot. Jego pliki źródłowe i wygenerowane zasoby pozostają dostępne. Utwórz natywną grę, aby odbudować jej rozgrywkę.",
-        "createNative": "Utwórz natywną grę"
+        "createNative": "Utwórz natywną grę",
+        "createFailed": "Nie udało się utworzyć gry natywnej",
+        "creating": "Tworzenie gry"
       }
     }
   },
@@ -7638,7 +7641,11 @@
           "normal": "Normalna (4 zdrowia)",
           "hard": "Trudna (3 zdrowia, szybcy wrogowie, więcej pułapek)"
         },
-        "musicHint": "Generowana jako zapętlony utwór, gdy dostępny jest model muzyczny. W przeciwnym razie poziom gra bez muzyki."
+        "musicHint": "Generowana jako zapętlony utwór, gdy dostępny jest model muzyczny. W przeciwnym razie poziom gra bez muzyki.",
+        "missing": {
+          "title": "Nie ma jeszcze projektu",
+          "description": "Wróć do kroku szablonu i napisz projekt."
+        }
       },
       "look": {
         "title": "Wybierz wygląd",
@@ -7675,7 +7682,9 @@
           "pixelModern": "Nasycona nowoczesna grafika pikselowa z kolorowymi konturami i światłem obręczy.",
           "painted2d": "Ręcznie malowany gwasz z widoczną fakturą pędzla i bez konturów."
         },
-        "animationFrames": "{{name}} ({{count}} klatki)"
+        "animationFrames": "{{name}} ({{count}} klatki)",
+        "stylesFailed": "Nie udało się wczytać stylów graficznych. Spróbuj ponownie albo zbuduj grę bez stylu.",
+        "stylesFailedSummary": "Nie udało się wczytać stylów graficznych gry"
       }
     }
   },
@@ -22347,6 +22356,84 @@
       "withReference": "Wideo referencyjne blockoutu jest wysyłane do tego modelu razem z promptem. Jeśli go brakuje lub jest nieaktualne, zostanie najpierw wyrenderowane.",
       "promptOnly": "Ten model nie przyjmuje wideo referencyjnego. Szary render nie jest wysyłany, a ruch kamery jest dodawany do promptu jako tekst: {{move}}",
       "tooLong": "Blockout trwa {{blockout}} s, a ten model tworzy ujęcia najwyżej {{max}} s. Ujęcie podąża tylko za początkiem ruchu kamery. Skróć klip 3D, aby się zmieścił."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Aplikacja bez nazwy"
+    },
+    "idea": {
+      "title": "Co ma robić aplikacja?",
+      "description": "Opisz, co ktoś wpisuje lub wybiera, co robi przycisk i co dostaje w odpowiedzi. Napiszemy projekt, który możesz edytować, a potem go zbudujemy i przetestujemy.",
+      "briefLabel": "Aplikacja",
+      "briefPlaceholder": "Strona, na której wklejam e-mail klienta, naciskam przycisk i dostaję uprzejmą odpowiedź do wysłania",
+      "blank": {
+        "title": "Zacznij od pustej aplikacji",
+        "description": "Pomiń projekt i rozmieść widżety samodzielnie"
+      },
+      "creating": "Tworzenie aplikacji",
+      "blankFailed": "Nie udało się utworzyć pustej aplikacji",
+      "examples": {
+        "triage": "Strona, na której wklejam wiadomość klienta, naciskam Klasyfikuj i widzę, czy to błąd, rozliczenia czy prośba o funkcję, z jednozdaniowym uzasadnieniem",
+        "recipe": "Wklejam przepis i wybieram, dla ilu osób gotuję, a aplikacja przelicza ilości składników",
+        "flashcards": "Wklejam notatki z wykładu i dostaję dziesięć fiszek w tabeli, pytanie po jednej stronie, odpowiedź po drugiej"
+      },
+      "notEditable": "Nie można edytować",
+      "alternativesLabel": "Inne sposoby na rozpoczęcie"
+    },
+    "review": {
+      "description": "Edytuj dowolny element przed zbudowaniem. Nic jeszcze nie zostało zbudowane.",
+      "designFailed": "Nie udało się zaprojektować aplikacji",
+      "streams": "Przesyła wynik strumieniowo",
+      "whatItDoes": "Co robi",
+      "takes": "Przyjmuje: {{fields}}.",
+      "gives": "Zwraca: {{fields}}.",
+      "bound": "Uruchamia workflow, który już masz.",
+      "appSection": "Aplikacja",
+      "operationsSection": "Co uruchamia",
+      "operationsDescription": "Każdy staje się workflow za ekranem. Opisz prostymi słowami, co ma robić.",
+      "screenSection": "Na ekranie",
+      "screenDescription": "Etykieta każdego elementu, w kolejności rozmieszczenia.",
+      "testsHeading": "Jak jest testowana",
+      "testsDescription": "Kompilacja uruchamia te testy, zanim cokolwiek zainstaluje. Aplikacja, która nie przejdzie któregoś, nie jest instalowana.",
+      "interaction": {
+        "press": "naciśnij {{name}}",
+        "change": "zmień {{name}}",
+        "fill": "wypełnij {{name}}",
+        "run": "uruchom {{name}}",
+        "then": ", potem ",
+        "open": "otwórz aplikację",
+        "withChecks": "{{actions}}; {{checks}} musi pokazać wynik.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Przejrzyj projekt",
+      "redesign": "Przeprojektuj",
+      "redesigning": "Przeprojektowanie",
+      "cancelRedesign": "Anuluj",
+      "titleField": "Tytuł"
+    },
+    "build": {
+      "heading": "Zbuduj aplikację",
+      "description": "Kompilacja jest zgodna z projektem, który został przez Ciebie sprawdzony. Nic nie trafia do projektu, dopóki wszystkie testy nie przejdą.",
+      "nameLabel": "Nazwa aplikacji",
+      "stepsHeading": "Co robi kompilacja",
+      "namePlaceholder": "Aplikacja bez nazwy",
+      "plan_one": "Zaplanuj {{count}} workflow na podstawie jego opisu",
+      "plan_few": "Zaplanuj {{count}} workflow na podstawie ich opisów",
+      "plan_many": "Zaplanuj {{count}} workflow na podstawie ich opisów",
+      "plan_other": "Zaplanuj {{count}} workflow na podstawie ich opisów",
+      "connect_one": "Podłącz {{count}} workflow, który już masz",
+      "connect_few": "Podłącz {{count}} workflow, które już masz",
+      "connect_many": "Podłącz {{count}} workflow, które już masz",
+      "connect_other": "Podłącz {{count}} workflow, które już masz",
+      "place_one": "Umieść {{count}} element na ekranie i podłącz go",
+      "place_few": "Umieść {{count}} elementy na ekranie i podłącz je",
+      "place_many": "Umieść {{count}} elementów na ekranie i podłącz je",
+      "place_other": "Umieść {{count}} elementu na ekranie i podłącz je",
+      "test_one": "Uruchom {{count}} test i napraw to, co nie przejdzie",
+      "test_few": "Uruchom {{count}} testy i napraw to, co nie przejdzie",
+      "test_many": "Uruchom {{count}} testów i napraw to, co nie przejdzie",
+      "test_other": "Uruchom {{count}} testu i napraw to, co nie przejdzie"
     }
   }
 }

@@ -479,10 +479,10 @@ export const useVideoSetupFlow = ({
             : "Plan the beats",
         // A reopened draft carries the model it last used, which the
         // providers may have dropped since, so the plan waits for the list.
+        // A plan that is kept spends nothing, so it needs no model.
         canAdvance:
           videoFormatById(formatId) !== null &&
-          director.model !== null &&
-          !director.loading,
+          (planIsCurrent || (director.model !== null && !director.loading)),
         blockedReason:
           videoFormatById(formatId) === null
             ? "Pick a video template"

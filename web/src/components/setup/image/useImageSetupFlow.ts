@@ -220,7 +220,9 @@ export const useImageSetupFlow = ({
           return false;
         },
         skipLabel: "Refine step by step",
-        onSkip: () => undefined
+        onSkip: () => undefined,
+        // The refinement it leads to is written from the brief.
+        canSkip: hasBrief
       },
       {
         // Use case and review are both step 2, so they collapse into one

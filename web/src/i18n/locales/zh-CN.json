@@ -3029,7 +3029,8 @@
         "blankImageFailed": "无法生成空白图像",
         "blankStart": "无法新建空白参考：{{detail}}",
         "referenceRequired": "创建参考前请先选择一张图片。",
-        "createdEntityUnreadable": "参考创建后无法读取。"
+        "createdEntityUnreadable": "参考创建后无法读取。",
+        "blankStartSummary": "创建空白参考失败"
       },
       "steps": {
         "details": {
@@ -7345,7 +7346,9 @@
       "legacy": {
         "title": "旧版游戏设置",
         "description": "此设置使用了已移除的 Godot 工作流。源文件和生成的素材仍然可用。创建原生游戏以重新构建玩法。",
-        "createNative": "创建原生游戏"
+        "createNative": "创建原生游戏",
+        "createFailed": "创建原生游戏失败",
+        "creating": "正在创建游戏"
       }
     }
   },
@@ -7438,7 +7441,11 @@
           "normal": "普通（4 点生命）",
           "hard": "困难（3 点生命，敌人更快，陷阱更多）"
         },
-        "musicHint": "有可用的音乐模型时会生成循环音轨，否则关卡没有音乐。"
+        "musicHint": "有可用的音乐模型时会生成循环音轨，否则关卡没有音乐。",
+        "missing": {
+          "title": "还没有设计",
+          "description": "返回模板步骤并生成设计。"
+        }
       },
       "look": {
         "title": "选择画风",
@@ -7475,7 +7482,9 @@
           "pixelModern": "高饱和现代像素美术，搭配彩色描边和轮廓光。",
           "painted2d": "手绘水粉画风，可见笔触纹理且没有描边。"
         },
-        "animationFrames": "{{name}}（{{count}} 帧）"
+        "animationFrames": "{{name}}（{{count}} 帧）",
+        "stylesFailed": "无法加载美术风格。可以重试，或不使用风格直接构建。",
+        "stylesFailedSummary": "加载游戏美术风格失败"
       }
     }
   },
@@ -21711,6 +21720,76 @@
       "withReference": "Blockout 的参考视频会随提示词一起发送给此模型。如果参考缺失或已过期，会先进行渲染。",
       "promptOnly": "此模型不接受参考视频。灰色渲染不会发送，镜头运动会以文字形式添加到提示词中：{{move}}",
       "tooLong": "白模时长 {{blockout}} 秒，而此模型生成的镜头最长 {{max}} 秒。镜头只会跟随运镜的开头。请缩短 3D 片段。"
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "未命名应用"
+    },
+    "idea": {
+      "title": "这个应用要做什么？",
+      "description": "说明用户输入或选择什么、按钮做什么、以及会得到什么。我们会写出一份可编辑的设计，然后构建并测试。",
+      "briefLabel": "应用",
+      "briefPlaceholder": "一个页面：我粘贴客户邮件，按下按钮，就得到一封可发送的礼貌回复",
+      "blank": {
+        "title": "从空白应用开始",
+        "description": "跳过设计，自己放置组件"
+      },
+      "creating": "正在创建你的应用",
+      "blankFailed": "创建空白应用失败",
+      "examples": {
+        "triage": "一个页面：我粘贴客户消息，按下“分类”，就能看到它是缺陷、账单问题还是功能请求，并附一行理由",
+        "recipe": "我粘贴一份食谱并选择用餐人数，应用按这个人数重新计算食材用量",
+        "flashcards": "我粘贴课堂笔记，得到一张包含十张记忆卡片的表格，一边是问题，一边是答案"
+      },
+      "notEditable": "不可编辑",
+      "alternativesLabel": "其他开始方式"
+    },
+    "review": {
+      "description": "构建前可以修改任何内容。目前还没有构建任何东西。",
+      "designFailed": "设计应用失败",
+      "streams": "流式输出结果",
+      "whatItDoes": "它做什么",
+      "takes": "接收：{{fields}}。",
+      "gives": "返回：{{fields}}。",
+      "bound": "运行你已有的工作流。",
+      "appSection": "应用",
+      "operationsSection": "它运行什么",
+      "operationsDescription": "每一项都会成为界面背后的一个工作流。用平实的话说明它该做什么。",
+      "screenSection": "界面上",
+      "screenDescription": "每个部分显示的标签，按放置顺序排列。",
+      "testsHeading": "如何测试",
+      "testsDescription": "构建会在安装任何内容之前运行这些测试。有一项未通过的应用不会被安装。",
+      "interaction": {
+        "press": "按下“{{name}}”",
+        "change": "更改“{{name}}”",
+        "fill": "填写“{{name}}”",
+        "run": "运行“{{name}}”",
+        "then": "，然后",
+        "open": "打开应用",
+        "withChecks": "{{actions}}；“{{checks}}”必须显示结果。",
+        "withoutChecks": "{{actions}}。"
+      },
+      "heading": "审核设计",
+      "redesign": "重新设计",
+      "redesigning": "正在重新设计",
+      "cancelRedesign": "取消",
+      "titleField": "标题"
+    },
+    "build": {
+      "heading": "构建应用",
+      "description": "构建会按照你审阅过的设计进行。所有测试通过之前，不会向你的项目添加任何内容。",
+      "nameLabel": "应用名称",
+      "stepsHeading": "构建会做什么",
+      "namePlaceholder": "未命名应用",
+      "plan_one": "根据描述规划 {{count}} 个工作流",
+      "plan_other": "根据描述规划 {{count}} 个工作流",
+      "connect_one": "连接 {{count}} 个已有的工作流",
+      "connect_other": "连接 {{count}} 个已有的工作流",
+      "place_one": "在界面上放置 {{count}} 个部分并连接",
+      "place_other": "在界面上放置 {{count}} 个部分并连接",
+      "test_one": "运行 {{count}} 项测试，并修复未通过的部分",
+      "test_other": "运行 {{count}} 项测试，并修复未通过的部分"
     }
   }
 }

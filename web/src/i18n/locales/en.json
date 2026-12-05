@@ -3029,7 +3029,8 @@
         "blankImageFailed": "Failed to render blank image",
         "blankStart": "Could not start a blank reference: {{detail}}",
         "referenceRequired": "Choose an image before creating the reference.",
-        "createdEntityUnreadable": "The reference could not be read after it was created."
+        "createdEntityUnreadable": "The reference could not be read after it was created.",
+        "blankStartSummary": "Starting a blank reference failed"
       },
       "steps": {
         "details": {
@@ -7345,7 +7346,9 @@
       "legacy": {
         "title": "Legacy game setup",
         "description": "This setup used the removed Godot workflow. Its source files and generated assets remain available. Create a native game to rebuild its gameplay.",
-        "createNative": "Create native game"
+        "createNative": "Create native game",
+        "createFailed": "Creating a native game failed",
+        "creating": "Creating your game"
       }
     }
   },
@@ -7438,7 +7441,11 @@
           "normal": "Normal (4 health)",
           "hard": "Hard (3 health, fast enemies, more hazards)"
         },
-        "musicHint": "Generated as a looping track when a music model is available. Otherwise the level plays without music."
+        "musicHint": "Generated as a looping track when a music model is available. Otherwise the level plays without music.",
+        "missing": {
+          "title": "No design yet",
+          "description": "Go back to the template step and write the design."
+        }
       },
       "look": {
         "title": "Choose the look",
@@ -7475,7 +7482,9 @@
           "pixelModern": "Saturated modern pixel art with coloured outlines and rim light.",
           "painted2d": "Hand-painted gouache with visible brush texture and no outlines."
         },
-        "animationFrames": "{{name}} ({{count}} frames)"
+        "animationFrames": "{{name}} ({{count}} frames)",
+        "stylesFailed": "The art styles could not be loaded. You can try again, or build without a style.",
+        "stylesFailedSummary": "Loading the game art styles failed"
       }
     }
   },
@@ -21711,6 +21720,76 @@
       "withReference": "The blockout's reference video is sent to this model with the prompt. It is rendered first when it is missing or out of date.",
       "promptOnly": "This model does not take a reference video. The grey render is not sent, and the camera move is added to the prompt as text: {{move}}",
       "tooLong": "The blockout runs {{blockout}} s, and this model makes takes of at most {{max}} s. The take follows only the start of the camera move. Shorten the 3D clip to fit."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Untitled app"
+    },
+    "idea": {
+      "title": "What should the app do?",
+      "description": "Say what someone types or picks, what the button does, and what they get back. We'll write a design you can edit, then build and test it.",
+      "briefLabel": "The app",
+      "briefPlaceholder": "A page where I paste a customer email, press a button, and get a polite reply to send",
+      "blank": {
+        "title": "Start with a blank app",
+        "description": "Skip the design and place the widgets yourself"
+      },
+      "creating": "Creating your app",
+      "blankFailed": "Creating a blank app failed",
+      "examples": {
+        "triage": "A page where I paste a customer message, press Triage, and see whether it is a bug, billing or a feature request, with a one-line reason",
+        "recipe": "I paste a recipe and pick how many people I am cooking for, and the app rewrites the ingredient quantities for that number",
+        "flashcards": "I paste my lecture notes and get ten flashcards back as a table, question on one side and answer on the other"
+      },
+      "notEditable": "Not editable",
+      "alternativesLabel": "Other ways to start"
+    },
+    "review": {
+      "description": "Edit anything before it is built. Nothing has been built yet.",
+      "designFailed": "Designing an app failed",
+      "streams": "Streams its result",
+      "whatItDoes": "What it does",
+      "takes": "Takes {{fields}}.",
+      "gives": "Gives back {{fields}}.",
+      "bound": "Runs a workflow you already have.",
+      "appSection": "The app",
+      "operationsSection": "What it runs",
+      "operationsDescription": "Each one becomes a workflow behind the screen. Say what it should do in plain words.",
+      "screenSection": "On the screen",
+      "screenDescription": "The label each part shows, in the order it is placed.",
+      "testsHeading": "How it is tested",
+      "testsDescription": "The build runs these before it installs anything. An app that fails one is not installed.",
+      "interaction": {
+        "press": "press {{name}}",
+        "change": "change {{name}}",
+        "fill": "fill in {{name}}",
+        "run": "run {{name}}",
+        "then": ", then ",
+        "open": "open the app",
+        "withChecks": "{{actions}}; {{checks}} must show a result.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Review the design",
+      "redesign": "Re-design",
+      "redesigning": "Re-designing",
+      "cancelRedesign": "Cancel",
+      "titleField": "Title"
+    },
+    "build": {
+      "heading": "Build the app",
+      "description": "The build follows the design you reviewed. Nothing is added to your project until every test passes.",
+      "nameLabel": "App name",
+      "stepsHeading": "What the build does",
+      "namePlaceholder": "Untitled app",
+      "plan_one": "Plan {{count}} workflow from what it does",
+      "plan_other": "Plan {{count}} workflows from what each one does",
+      "connect_one": "Connect {{count}} workflow you already have",
+      "connect_other": "Connect {{count}} workflows you already have",
+      "place_one": "Place {{count}} part on the screen and connect it",
+      "place_other": "Place {{count}} parts on the screen and connect them",
+      "test_one": "Run {{count}} test, and fix what fails",
+      "test_other": "Run {{count}} tests, and fix what fails"
     }
   }
 }

@@ -3029,7 +3029,8 @@
         "blankImageFailed": "Tyhjän kuvan renderöinti epäonnistui",
         "blankStart": "Tyhjää referenssiä ei voitu aloittaa: {{detail}}",
         "referenceRequired": "Valitse kuva ennen referenssin luomista.",
-        "createdEntityUnreadable": "Referenssiä ei voitu lukea luomisen jälkeen."
+        "createdEntityUnreadable": "Referenssiä ei voitu lukea luomisen jälkeen.",
+        "blankStartSummary": "Tyhjän referenssin aloittaminen epäonnistui"
       },
       "steps": {
         "details": {
@@ -7345,7 +7346,9 @@
       "legacy": {
         "title": "Vanha pelimääritys",
         "description": "Tämä määritys käytti poistettua Godot-työnkulkua. Sen lähdetiedostot ja generoidut aineistot ovat edelleen käytettävissä. Luo natiivipeli rakentaaksesi sen pelattavuuden uudelleen.",
-        "createNative": "Luo natiivipeli"
+        "createNative": "Luo natiivipeli",
+        "createFailed": "Natiivipelin luominen epäonnistui",
+        "creating": "Luodaan peliäsi"
       }
     }
   },
@@ -7438,7 +7441,11 @@
           "normal": "Normaali (4 terveyttä)",
           "hard": "Vaikea (3 terveyttä, nopeat viholliset, enemmän vaaroja)"
         },
-        "musicHint": "Luodaan silmukkaraidaksi, kun musiikkimalli on käytettävissä. Muuten taso pelataan ilman musiikkia."
+        "musicHint": "Luodaan silmukkaraidaksi, kun musiikkimalli on käytettävissä. Muuten taso pelataan ilman musiikkia.",
+        "missing": {
+          "title": "Suunnitelmaa ei vielä ole",
+          "description": "Palaa mallivaiheeseen ja kirjoita suunnitelma."
+        }
       },
       "look": {
         "title": "Valitse ulkoasu",
@@ -7475,7 +7482,9 @@
           "pixelModern": "Kylläinen moderni pikseligrafiikka, värilliset ääriviivat ja reunavalo.",
           "painted2d": "Käsin maalattu guassi, näkyvä sivellintekstuuri eikä ääriviivoja."
         },
-        "animationFrames": "{{name}} ({{count}} kuvaa)"
+        "animationFrames": "{{name}} ({{count}} kuvaa)",
+        "stylesFailed": "Taidetyylejä ei voitu ladata. Yritä uudelleen tai rakenna ilman tyyliä.",
+        "stylesFailedSummary": "Pelin taidetyylien lataus epäonnistui"
       }
     }
   },
@@ -21711,6 +21720,76 @@
       "withReference": "Blockoutin referenssivideo lähetetään tälle mallille kehotteen kanssa. Se renderöidään ensin, jos se puuttuu tai on vanhentunut.",
       "promptOnly": "Tämä malli ei ota vastaan referenssivideota. Harmaata renderöintiä ei lähetetä, ja kameran liike lisätään kehotteeseen tekstinä: {{move}}",
       "tooLong": "Blockout kestää {{blockout}} s, ja tämä malli tekee enintään {{max}} s:n ottoja. Otto seuraa vain kameraliikkeen alkua. Lyhennä 3D-leike sopivaksi."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Nimetön sovellus"
+    },
+    "idea": {
+      "title": "Mitä sovelluksen pitäisi tehdä?",
+      "description": "Kerro, mitä käyttäjä kirjoittaa tai valitsee, mitä painike tekee ja mitä hän saa takaisin. Kirjoitamme suunnitelman, jota voit muokata, ja rakennamme ja testaamme sen.",
+      "briefLabel": "Sovellus",
+      "briefPlaceholder": "Sivu, jolle liitän asiakkaan sähköpostin, painan painiketta ja saan kohteliaan vastauksen lähetettäväksi",
+      "blank": {
+        "title": "Aloita tyhjästä sovelluksesta",
+        "description": "Ohita suunnitelma ja sijoita widgetit itse"
+      },
+      "creating": "Sovellustasi luodaan",
+      "blankFailed": "Tyhjän sovelluksen luominen epäonnistui",
+      "examples": {
+        "triage": "Sivu, jolle liitän asiakkaan viestin, painan Luokittele ja näen, onko kyse viasta, laskutuksesta vai ominaisuuspyynnöstä, yhden rivin perustelulla",
+        "recipe": "Liitän reseptin ja valitsen, kuinka monelle kokkaan, ja sovellus laskee ainesmäärät sille määrälle",
+        "flashcards": "Liitän luentomuistiinpanoni ja saan kymmenen opettelukorttia taulukkona, kysymys toisella ja vastaus toisella puolella"
+      },
+      "notEditable": "Ei muokattavissa",
+      "alternativesLabel": "Muita tapoja aloittaa"
+    },
+    "review": {
+      "description": "Muokkaa mitä tahansa ennen rakentamista. Mitään ei ole vielä rakennettu.",
+      "designFailed": "Sovelluksen suunnittelu epäonnistui",
+      "streams": "Striimaa tuloksensa",
+      "whatItDoes": "Mitä se tekee",
+      "takes": "Ottaa: {{fields}}.",
+      "gives": "Palauttaa: {{fields}}.",
+      "bound": "Suorittaa työnkulun, joka sinulla jo on.",
+      "appSection": "Sovellus",
+      "operationsSection": "Mitä se suorittaa",
+      "operationsDescription": "Jokaisesta tulee työnkulku näytön taakse. Kerro selkokielellä, mitä sen pitäisi tehdä.",
+      "screenSection": "Näytöllä",
+      "screenDescription": "Kunkin osan näyttämä teksti sijoitusjärjestyksessä.",
+      "testsHeading": "Miten se testataan",
+      "testsDescription": "Rakennus ajaa nämä ennen kuin mitään asennetaan. Sovellusta, joka ei läpäise jotakin niistä, ei asenneta.",
+      "interaction": {
+        "press": "paina {{name}}",
+        "change": "muuta {{name}}",
+        "fill": "täytä {{name}}",
+        "run": "suorita {{name}}",
+        "then": ", sitten ",
+        "open": "avaa sovellus",
+        "withChecks": "{{actions}}; kohteessa {{checks}} täytyy näkyä tulos.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Tarkista suunnitelma",
+      "redesign": "Suunnittele uudelleen",
+      "redesigning": "Suunnitellaan uudelleen",
+      "cancelRedesign": "Peruuta",
+      "titleField": "Nimi"
+    },
+    "build": {
+      "heading": "Rakenna sovellus",
+      "description": "Rakennus noudattaa tarkistamaasi suunnitelmaa. Projektiisi ei lisätä mitään ennen kuin jokainen testi menee läpi.",
+      "nameLabel": "Sovelluksen nimi",
+      "stepsHeading": "Mitä rakennus tekee",
+      "namePlaceholder": "Nimetön sovellus",
+      "plan_one": "Suunnittele {{count}} työnkulku sen kuvauksesta",
+      "plan_other": "Suunnittele {{count}} työnkulkua niiden kuvauksista",
+      "connect_one": "Yhdistä {{count}} olemassa oleva työnkulku",
+      "connect_other": "Yhdistä {{count}} olemassa olevaa työnkulkua",
+      "place_one": "Sijoita {{count}} osa näytölle ja yhdistä se",
+      "place_other": "Sijoita {{count}} osaa näytölle ja yhdistä ne",
+      "test_one": "Aja {{count}} testi ja korjaa epäonnistuneet kohdat",
+      "test_other": "Aja {{count}} testiä ja korjaa epäonnistuneet kohdat"
     }
   }
 }

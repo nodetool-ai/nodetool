@@ -3029,7 +3029,8 @@
         "blankImageFailed": "Kan lege afbeelding niet weergeven",
         "blankStart": "Kan geen lege referentie starten: {{detail}}",
         "referenceRequired": "Kies een afbeelding voordat je de referentie maakt.",
-        "createdEntityUnreadable": "De referentie kon na het maken niet worden gelezen."
+        "createdEntityUnreadable": "De referentie kon na het maken niet worden gelezen.",
+        "blankStartSummary": "Starten van een lege referentie mislukt"
       },
       "steps": {
         "details": {
@@ -7345,7 +7346,9 @@
       "legacy": {
         "title": "Legacy spelopstelling",
         "description": "Deze opstelling maakte gebruik van de verwijderde Godot-workflow. De bronbestanden en gegenereerde assets blijven beschikbaar. Maak een native game om de gameplay opnieuw op te bouwen.",
-        "createNative": "Creëer een eigen spel"
+        "createNative": "Creëer een eigen spel",
+        "createFailed": "Maken van een native spel mislukt",
+        "creating": "Je spel maken"
       }
     }
   },
@@ -7438,7 +7441,11 @@
           "normal": "Normaal (4 gezondheid)",
           "hard": "Moeilijk (3 gezondheid, snelle vijanden, meer gevaren)"
         },
-        "musicHint": "Wordt als loopend nummer gemaakt als er een muziekmodel beschikbaar is. Anders speelt het level zonder muziek."
+        "musicHint": "Wordt als loopend nummer gemaakt als er een muziekmodel beschikbaar is. Anders speelt het level zonder muziek.",
+        "missing": {
+          "title": "Nog geen ontwerp",
+          "description": "Ga terug naar de sjabloonstap en schrijf het ontwerp."
+        }
       },
       "look": {
         "title": "Kies het uiterlijk",
@@ -7475,7 +7482,9 @@
           "pixelModern": "Verzadigde moderne pixelkunst met gekleurde contouren en randlicht.",
           "painted2d": "Met de hand geschilderde gouache met zichtbare penseeltextuur en zonder contouren."
         },
-        "animationFrames": "{{name}} ({{count}} kaders)"
+        "animationFrames": "{{name}} ({{count}} kaders)",
+        "stylesFailed": "De kunststijlen konden niet worden geladen. Probeer het opnieuw of bouw zonder stijl.",
+        "stylesFailedSummary": "Laden van de kunststijlen voor het spel mislukt"
       }
     }
   },
@@ -21711,6 +21720,76 @@
       "withReference": "De referentievideo van de blockout wordt met de prompt naar dit model gestuurd. Hij wordt eerst gerenderd als hij ontbreekt of verouderd is.",
       "promptOnly": "Dit model accepteert geen referentievideo. De grijze render wordt niet verstuurd, en de camerabeweging wordt als tekst aan de prompt toegevoegd: {{move}}",
       "tooLong": "De blockout duurt {{blockout}} s en dit model maakt takes van hooguit {{max}} s. De take volgt alleen het begin van de camerabeweging. Kort de 3D-clip in zodat hij past."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Naamloze app"
+    },
+    "idea": {
+      "title": "Wat moet de app doen?",
+      "description": "Vertel wat iemand typt of kiest, wat de knop doet en wat diegene terugkrijgt. We schrijven een ontwerp dat je kunt bewerken en bouwen en testen het daarna.",
+      "briefLabel": "De app",
+      "briefPlaceholder": "Een pagina waar ik een e-mail van een klant plak, op een knop druk en een beleefd antwoord krijg om te versturen",
+      "blank": {
+        "title": "Begin met een lege app",
+        "description": "Sla het ontwerp over en plaats de widgets zelf"
+      },
+      "creating": "Je app wordt gemaakt",
+      "blankFailed": "Maken van een lege app mislukt",
+      "examples": {
+        "triage": "Een pagina waar ik een klantbericht plak, op Triage druk en zie of het een bug, facturering of een functieverzoek is, met een reden van één regel",
+        "recipe": "Ik plak een recept en kies voor hoeveel mensen ik kook, en de app rekent de hoeveelheden ingrediënten om",
+        "flashcards": "Ik plak mijn collegeaantekeningen en krijg tien flashcards terug als tabel, de vraag aan de ene kant en het antwoord aan de andere"
+      },
+      "notEditable": "Niet bewerkbaar",
+      "alternativesLabel": "Andere manieren om te beginnen"
+    },
+    "review": {
+      "description": "Bewerk alles voordat het wordt gebouwd. Er is nog niets gebouwd.",
+      "designFailed": "Ontwerpen van een app mislukt",
+      "streams": "Streamt het resultaat",
+      "whatItDoes": "Wat het doet",
+      "takes": "Neemt {{fields}}.",
+      "gives": "Geeft {{fields}} terug.",
+      "bound": "Voert een workflow uit die je al hebt.",
+      "appSection": "De app",
+      "operationsSection": "Wat hij uitvoert",
+      "operationsDescription": "Elk wordt een workflow achter het scherm. Zeg in gewone woorden wat hij moet doen.",
+      "screenSection": "Op het scherm",
+      "screenDescription": "Het label dat elk onderdeel toont, in de volgorde van plaatsing.",
+      "testsHeading": "Hoe het wordt getest",
+      "testsDescription": "De build voert deze uit voordat er iets wordt geïnstalleerd. Een app die er één niet haalt, wordt niet geïnstalleerd.",
+      "interaction": {
+        "press": "druk op {{name}}",
+        "change": "wijzig {{name}}",
+        "fill": "vul {{name}} in",
+        "run": "voer {{name}} uit",
+        "then": ", daarna ",
+        "open": "open de app",
+        "withChecks": "{{actions}}; {{checks}} moet een resultaat tonen.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Controleer het ontwerp",
+      "redesign": "Opnieuw ontwerpen",
+      "redesigning": "Opnieuw ontwerpen",
+      "cancelRedesign": "Annuleer",
+      "titleField": "Titel"
+    },
+    "build": {
+      "heading": "Bouw de app",
+      "description": "De build volgt het ontwerp dat je hebt bekeken. Er wordt niets aan je project toegevoegd totdat elke test slaagt.",
+      "nameLabel": "Naam van de app",
+      "stepsHeading": "Wat de build doet",
+      "namePlaceholder": "Naamloze app",
+      "plan_one": "Plan {{count}} workflow op basis van wat hij doet",
+      "plan_other": "Plan {{count}} workflows op basis van wat elk doet",
+      "connect_one": "Verbind {{count}} workflow die je al hebt",
+      "connect_other": "Verbind {{count}} workflows die je al hebt",
+      "place_one": "Plaats {{count}} onderdeel op het scherm en verbind het",
+      "place_other": "Plaats {{count}} onderdelen op het scherm en verbind ze",
+      "test_one": "Voer {{count}} test uit en herstel wat mislukt",
+      "test_other": "Voer {{count}} tests uit en herstel wat mislukt"
     }
   }
 }

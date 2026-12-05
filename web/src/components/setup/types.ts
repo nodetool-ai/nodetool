@@ -127,6 +127,17 @@ export interface SetupStep<Stage extends string> {
   /** Optional way to leave a non-required step without making a selection. */
   skipLabel?: string;
   onSkip?: () => void | Promise<void>;
+  /**
+   * False disables Skip: the step it leads to needs something this one has
+   * not been given yet, such as the brief. The primary button's
+   * `blockedReason` already says what is missing.
+   */
+  canSkip?: boolean;
+  /**
+   * What the canceled notice says in place of "Your draft is unchanged", for
+   * a run that keeps what it had made when it was stopped.
+   */
+  canceledDescription?: string;
 }
 
 export interface SetupFlowConfig<Stage extends string> {

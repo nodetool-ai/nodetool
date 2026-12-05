@@ -1403,4 +1403,52 @@ describe("SetupFlow", () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("holds Skip while the step it leads to has nothing to work from", () => {
+    const onSkip = jest.fn();
+    renderFlow({
+      steps: steps.map((entry) =>
+        entry.stage === "idea"
+          ? {
+              ...entry,
+              canAdvance: false,
+              blockedReason: "Describe the image",
+              skipLabel: "Refine step by step",
+              onSkip,
+              canSkip: false
+            }
+          : entry
+      )
+    });
+
+    const skip = screen.getByRole("button", { name: "Refine step by step" });
+    expect(skip).toBeDisabled();
+    expect(skip).toHaveAccessibleDescription("Describe the image");
+  });
+
+  it("says what a stopped run kept when the step names it", async () => {
+    const user = userEvent.setup();
+    renderFlow({
+      stage: "look",
+      steps: steps.map((entry) =>
+        entry.stage === "look"
+          ? {
+              ...entry,
+              pending: true,
+              onCancel: jest.fn(),
+              canceledDescription: "The game it started stays in your project."
+            }
+          : entry
+      )
+    });
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(
+      screen.getByText("The game it started stays in your project.")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Your draft is unchanged/)
+    ).not.toBeInTheDocument();
+  });
 });

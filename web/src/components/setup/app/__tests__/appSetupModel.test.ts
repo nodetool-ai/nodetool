@@ -1,3 +1,4 @@
+import { createAppI18n } from "../../../../i18n/i18n";
 import type { AppSpec } from "../../../../utils/applicationBuild";
 import {
   appBuildPendingLabel,
@@ -111,7 +112,7 @@ describe("renameWidget", () => {
 
 it("describes an interaction in words", () => {
   const value = spec();
-  expect(describeInteraction(value, value.interactions[0])).toBe(
+  expect(describeInteraction(value, value.interactions[0], createAppI18n("en").t)).toBe(
     "Change Message, then press Triage; Category must show a result."
   );
 });

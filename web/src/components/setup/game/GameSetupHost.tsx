@@ -8,7 +8,13 @@
  * reload resumes at the same step.
  */
 
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from "react";
 import { useTranslation } from "react-i18next";
 import { findNativeGameTemplate, isModelSelected } from "@nodetool-ai/protocol";
 
@@ -32,6 +38,7 @@ import {
 } from "../../../hooks/game/useGameSetup";
 import type { BuildGameResult } from "../../../hooks/game/useBuildGame";
 import { useGameStylePresets } from "../../../serverState/useStylePresets";
+import ErrorBanner from "../../support/ErrorBanner";
 import {
   Caption,
   EditorButton,
@@ -143,6 +150,27 @@ const GameSetupHost: React.FC<GameSetupHostProps> = ({
     [onFinish]
   );
 
+  const refetchPresets = presets.refetch;
+  const retryPresets = useCallback(() => {
+    void refetchPresets();
+  }, [refetchPresets]);
+
+  // The legacy screen's one button. It makes a game, so a second press while
+  // the first is away would make a second one.
+  const [creatingNative, setCreatingNative] = useState(false);
+  const [nativeError, setNativeError] = useState<string | null>(null);
+  const createNative = useCallback(async () => {
+    setNativeError(null);
+    setCreatingNative(true);
+    try {
+      await onStartAlternative("blank-2d");
+    } catch (cause) {
+      setNativeError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setCreatingNative(false);
+    }
+  }, [onStartAlternative]);
+
   const projectId = projectIdProp ?? workflowProjectId ?? "";
   const config = useGameSetupFlow({
     workflowId,
@@ -151,6 +179,8 @@ const GameSetupHost: React.FC<GameSetupHostProps> = ({
     defaultImageModel,
     stylePresets: presets.data ?? [],
     stylePresetsLoading: presets.isLoading,
+    stylePresetsError: presets.isError ? presets.error.message : null,
+    onRetryStylePresets: retryPresets,
     onStartAlternative,
     onFinish: handleFinish
   });
@@ -206,12 +236,29 @@ const GameSetupHost: React.FC<GameSetupHostProps> = ({
           {t("pass3_5.game.legacy.title")}
         </Text>
         <Caption>{t("pass3_5.game.legacy.description")}</Caption>
+        {nativeError ? (
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: t("pass3_5.game.legacy.createFailed"),
+              errorText: nativeError,
+              workflowId
+            }}
+            onDismiss={() => setNativeError(null)}
+          >
+            {nativeError}
+          </ErrorBanner>
+        ) : null}
         <EditorButton
           variant="contained"
           sx={{ alignSelf: "flex-start" }}
-          onClick={() => void onStartAlternative("blank-2d")}
+          onClick={() => void createNative()}
+          disabled={creatingNative}
+          loading={creatingNative}
         >
-          {t("pass3_5.game.legacy.createNative")}
+          {creatingNative
+            ? t("pass3_5.game.legacy.creating")
+            : t("pass3_5.game.legacy.createNative")}
         </EditorButton>
       </FlexColumn>
     );

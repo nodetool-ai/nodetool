@@ -281,8 +281,8 @@ export const useScriptSetupFlow = ({
             generation: {
               result: imported
                 ? hasLines
-                  ? `Prepare ${imported.lines.length} lines again from your import, replacing edits made in the review`
-                  : `Prepare ${imported.lines.length} existing lines, keeping your words`
+                  ? `Prepare ${linesLabel(imported.lines.length)} again from your import, replacing edits made in the review`
+                  : `Prepare ${imported.lines.length} existing ${imported.lines.length === 1 ? "line" : "lines"}, keeping your words`
                 : hasLines
                   ? `Rewrite your ${linesLabel(lineCount)} for about ${setup?.length_seconds ?? 60} seconds of speech, keeping your edits as context`
                   : `Write a text script for about ${setup?.length_seconds ?? 60} seconds of speech`,

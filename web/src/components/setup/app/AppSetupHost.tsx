@@ -11,6 +11,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
 
 import { useLanguageModelsByProvider } from "../../../hooks/useModelsByProvider";
 import { useRecommendedModelKeys } from "../../../hooks/useRecommendedModelKeys";
@@ -41,6 +42,7 @@ const AppSetupHost: React.FC<AppSetupHostProps> = ({
   onFinish,
   onChangeFlow
 }) => {
+  const { t } = useTranslation();
   const key = draftKey ?? projectId;
   const language = useLanguageModelsByProvider();
   const recommendedKeys = useRecommendedModelKeys();
@@ -104,12 +106,12 @@ const AppSetupHost: React.FC<AppSetupHostProps> = ({
 
   const createBlankApp = useCallback(async (): Promise<BuiltApp> => {
     const created = await createApplication.mutateAsync({
-      name: "Untitled app",
+      name: t("appSetup.defaults.untitledName"),
       description: "",
       projectId
     });
     return { appId: created.id, name: created.name };
-  }, [createApplication, projectId]);
+  }, [createApplication, projectId, t]);
 
   const config = useAppSetupFlow({
     draftKey: key,
@@ -121,9 +123,11 @@ const AppSetupHost: React.FC<AppSetupHostProps> = ({
   });
 
   const brief = config.brief;
-  const handleChangeFlow = useCallback(() => {
+  // The draft goes only once the host has changed flow: a refused discard
+  // leaves the creator on this step, and a reload must still find it.
+  const handleChangeFlow = useCallback(async () => {
+    await onChangeFlow?.(brief);
     clearAppSetupDraft(key);
-    return onChangeFlow?.(brief);
   }, [brief, key, onChangeFlow]);
 
   return (

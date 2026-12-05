@@ -311,9 +311,15 @@ const WorkflowEditorSurface = ({
         addNotification({
           type: "warning",
           alert: true,
-          content: `Opened your game, but ${result.failures.length} piece${
-            result.failures.length === 1 ? "" : "s"
-          } of art kept the placeholder: ${result.failures[0]?.reason ?? ""}`
+          // The same words the New tab's host uses, slot names included.
+          content: t("pass3_32.projects.home.openedWithBuildFailures", {
+            kind: t("pass3_32.projects.home.flowNames.game"),
+            failures: t("pass3_32.projects.home.buildFailures.gameArt", {
+              count: result.failures.length,
+              slots: result.failures.map((failure) => failure.slot).join(", "),
+              reason: result.failures[0]?.reason ?? ""
+            })
+          })
         });
       }
       closeTab(tabId("workflow", workflowId));
@@ -336,6 +342,7 @@ const WorkflowEditorSurface = ({
       closeTab,
       deleteWorkflow,
       openTab,
+      t,
       workflow,
       workflowId,
       workflowProjectId

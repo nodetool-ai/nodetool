@@ -43,10 +43,11 @@ import {
 } from "../../../hooks/game/useBuildGame";
 import { priceRenderStep } from "../../../hooks/storyboard/shotCostPricing";
 import type { StylePresetEntity } from "../../../serverState/useStylePresets";
+import type { GenerationSummaryProps } from "../GenerationSummary";
 import type { SetupFlowConfig, SetupStep } from "../types";
 import { GameIdeaStep, type GameStartAlternative } from "./IdeaStep";
 import { DesignerModelFooterField, GameTemplateStep } from "./TemplateStep";
-import { GameReviewStep } from "./ReviewStep";
+import { GameDesignMissing, GameReviewStep } from "./ReviewStep";
 import { GameLookStep, ImageModelFooterField } from "./LookStep";
 import {
   NO_GAME_STYLE_ID,
@@ -59,6 +60,9 @@ import {
 
 const FLOW_LABELS = { title: "Game" } as const;
 
+const imagesLabel = (count: number): string =>
+  `${count} image${count === 1 ? "" : "s"}`;
+
 export interface GameSetupFlowOptions {
   workflowId: string;
   /** The project the game is created in. */
@@ -69,6 +73,9 @@ export interface GameSetupFlowOptions {
   defaultImageModel: { provider: string; id: string } | null;
   stylePresets: readonly StylePresetEntity[];
   stylePresetsLoading: boolean;
+  /** Why the styles could not be read, and how to ask again. */
+  stylePresetsError?: string | null;
+  onRetryStylePresets?: () => void;
   /** Makes a game without the design and leaves the flow. */
   onStartAlternative: (kind: GameStartAlternative) => Promise<void>;
   /** Runs when the build made the game — the host opens it. */
@@ -87,6 +94,8 @@ export const useGameSetupFlow = ({
   defaultImageModel,
   stylePresets,
   stylePresetsLoading,
+  stylePresetsError = null,
+  onRetryStylePresets,
   onStartAlternative,
   onFinish
 }: GameSetupFlowOptions): GameSetupFlowResult => {
@@ -165,6 +174,20 @@ export const useGameSetupFlow = ({
   const designGaps = useMemo(
     () => (design ? gameDesignGaps(design, slots) : ["a design"]),
     [design, slots]
+  );
+
+  // The review's Re-design is the same paid call as the template step's
+  // button, so it carries the same model, price and wait beside it.
+  const redesignGeneration = useMemo<GenerationSummaryProps>(
+    () => ({
+      result: "Re-design writes a new design from your idea",
+      next: "It replaces every field above, including your edits.",
+      model: designerModel,
+      brief,
+      maxOutputTokens: GAME_DESIGNER_MAX_OUTPUT_TOKENS,
+      noModelCall: !designerModel?.id && hasPinnedDesign
+    }),
+    [brief, designerModel, hasPinnedDesign]
   );
 
   const steps = useMemo<SetupStep<GameSetupStage>[]>(
@@ -291,9 +314,10 @@ export const useGameSetupFlow = ({
                 redesignPending: designing,
                 onCancelRedesign: cancelDesign,
                 error: designError,
+                generation: redesignGeneration,
                 readOnly: context?.readOnly ?? false
               })
-            : null
+            : createElement(GameDesignMissing)
       },
       {
         stage: "look",
@@ -303,8 +327,8 @@ export const useGameSetupFlow = ({
         // game is not finished when the editor opens.
         primaryDetail: `${
           estimate === null
-            ? `Draws ${imageSlots.length} images`
-            : `Draws ${imageSlots.length} images, about ${formatUsd(estimate)}`
+            ? `Draws ${imagesLabel(imageSlots.length)}`
+            : `Draws ${imagesLabel(imageSlots.length)}, about ${formatUsd(estimate)}`
         }, and builds a playable level. The assistant then tunes it in the editor.`,
         canAdvance:
           design !== null &&
@@ -319,8 +343,15 @@ export const useGameSetupFlow = ({
               : "Finish the design first",
         pending: building,
         pendingLabel: progress
-          ? `Drawing ${progress.label} (${progress.done + 1} of ${progress.total})`
+          ? `${
+              progress.kind === "music"
+                ? "Composing the music"
+                : `Drawing ${progress.label}`
+            } (${progress.done + 1} of ${progress.total})`
           : "Creating your game",
+        // A stopped build keeps the game it made and the art drawn so far.
+        canceledDescription:
+          "The build was stopped. The game it started stays in your project with the art drawn so far, and building again draws every piece again.",
         footerControls: (context) =>
           createElement(ImageModelFooterField, {
             model: imageModel,
@@ -332,6 +363,9 @@ export const useGameSetupFlow = ({
           createElement(GameLookStep, {
             presets: stylePresets,
             presetsLoading: stylePresetsLoading,
+            presetsError: stylePresetsError,
+            onRetryPresets: onRetryStylePresets,
+            workflowId,
             styleEntityId,
             onStyleSelect: (entityId: string) =>
               setGameQuietly({ style_entity_id: entityId }),
@@ -394,13 +428,16 @@ export const useGameSetupFlow = ({
       onFinish,
       progress,
       projectId,
+      redesignGeneration,
       setGame,
       setGameQuietly,
       slots,
       startingAlternative,
       styleEntityId,
       stylePresets,
+      stylePresetsError,
       stylePresetsLoading,
+      onRetryStylePresets,
       template,
       templateId,
       workflowId

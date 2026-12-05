@@ -3058,7 +3058,8 @@
         "blankImageFailed": "Échec du rendu de l'image vierge",
         "blankStart": "Impossible de démarrer une référence vide : {{detail}}",
         "referenceRequired": "Choisissez une image avant de créer la référence.",
-        "createdEntityUnreadable": "La référence n'a pas pu être lue après sa création."
+        "createdEntityUnreadable": "La référence n'a pas pu être lue après sa création.",
+        "blankStartSummary": "Échec du démarrage d'une référence vierge"
       },
       "steps": {
         "details": {
@@ -7444,7 +7445,9 @@
       "legacy": {
         "title": "Configuration du jeu hérité",
         "description": "Cette configuration utilisait le flux de travail Godot supprimé. Ses fichiers sources et ses ressources générées restent disponibles. Créez un jeu natif pour reconstruire son gameplay.",
-        "createNative": "Créer un jeu natif"
+        "createNative": "Créer un jeu natif",
+        "createFailed": "Échec de la création d'un jeu natif",
+        "creating": "Créer votre jeu"
       }
     }
   },
@@ -7538,7 +7541,11 @@
           "normal": "Normale (4 points de vie)",
           "hard": "Difficile (3 points de vie, ennemis rapides, plus de pièges)"
         },
-        "musicHint": "Générée en boucle lorsqu'un modèle de musique est disponible. Sinon, le niveau se joue sans musique."
+        "musicHint": "Générée en boucle lorsqu'un modèle de musique est disponible. Sinon, le niveau se joue sans musique.",
+        "missing": {
+          "title": "Pas encore de design",
+          "description": "Revenez à l'étape du modèle et rédigez le design."
+        }
       },
       "look": {
         "title": "Choisissez le look",
@@ -7575,7 +7582,9 @@
           "pixelModern": "Pixel art moderne saturé avec contours colorés et lumière de jante.",
           "painted2d": "Gouache peinte à la main avec une texture de pinceau visible et sans contours."
         },
-        "animationFrames": "{{name}} (images {{count}})"
+        "animationFrames": "{{name}} (images {{count}})",
+        "stylesFailed": "Les styles artistiques n'ont pas pu être chargés. Réessayez ou créez le jeu sans style.",
+        "stylesFailedSummary": "Échec du chargement des styles artistiques du jeu"
       }
     }
   },
@@ -22029,6 +22038,80 @@
       "withReference": "La vidéo de référence du blockout est envoyée à ce modèle avec le prompt. Elle est rendue d'abord si elle manque ou est obsolète.",
       "promptOnly": "Ce modèle n'accepte pas de vidéo de référence. Le rendu gris n'est pas envoyé, et le mouvement de caméra est ajouté au prompt sous forme de texte : {{move}}",
       "tooLong": "Le blockout dure {{blockout}} s et ce modèle produit des prises de {{max}} s au plus. La prise ne suit que le début du mouvement de caméra. Raccourcissez le clip 3D pour qu'il tienne."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "App sans titre"
+    },
+    "idea": {
+      "title": "Que doit faire l'app ?",
+      "description": "Dites ce que la personne saisit ou choisit, ce que fait le bouton et ce qu'elle obtient en retour. Nous rédigeons un design modifiable, puis nous le créons et le testons.",
+      "briefLabel": "L'app",
+      "briefPlaceholder": "Une page où je colle l'e-mail d'un client, j'appuie sur un bouton et j'obtiens une réponse polie à envoyer",
+      "blank": {
+        "title": "Commencer avec une app vierge",
+        "description": "Passez le design et placez vous-même les widgets"
+      },
+      "creating": "Création de votre app",
+      "blankFailed": "Échec de la création d'une app vierge",
+      "examples": {
+        "triage": "Une page où je colle le message d'un client, j'appuie sur Trier et je vois s'il s'agit d'un bug, de facturation ou d'une demande de fonctionnalité, avec une raison en une ligne",
+        "recipe": "Je colle une recette et je choisis pour combien de personnes je cuisine, et l'app recalcule les quantités d'ingrédients",
+        "flashcards": "Je colle mes notes de cours et j'obtiens dix fiches de révision dans un tableau, la question d'un côté et la réponse de l'autre"
+      },
+      "notEditable": "Non modifiable",
+      "alternativesLabel": "Autres façons de commencer"
+    },
+    "review": {
+      "description": "Modifiez ce que vous voulez avant la création. Rien n'a encore été créé.",
+      "designFailed": "Échec de la conception d'une app",
+      "streams": "Diffuse son résultat en continu",
+      "whatItDoes": "Ce qu'il fait",
+      "takes": "Reçoit {{fields}}.",
+      "gives": "Renvoie {{fields}}.",
+      "bound": "Exécute un workflow que vous avez déjà.",
+      "appSection": "L'app",
+      "operationsSection": "Ce qu'elle exécute",
+      "operationsDescription": "Chacun devient un workflow derrière l'écran. Dites en mots simples ce qu'il doit faire.",
+      "screenSection": "À l'écran",
+      "screenDescription": "Le libellé affiché par chaque élément, dans l'ordre de placement.",
+      "testsHeading": "Comment elle est testée",
+      "testsDescription": "La création exécute ces tests avant d'installer quoi que ce soit. Une app qui en échoue un n'est pas installée.",
+      "interaction": {
+        "press": "appuyer sur {{name}}",
+        "change": "modifier {{name}}",
+        "fill": "remplir {{name}}",
+        "run": "exécuter {{name}}",
+        "then": ", puis ",
+        "open": "ouvrir l'app",
+        "withChecks": "{{actions}} ; {{checks}} doit afficher un résultat.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Revoir la conception",
+      "redesign": "Refonte",
+      "redesigning": "Reconception",
+      "cancelRedesign": "Annuler",
+      "titleField": "Titre"
+    },
+    "build": {
+      "heading": "Créer l'app",
+      "description": "La création suit le design que vous avez relu. Rien n'est ajouté à votre projet tant que tous les tests ne sont pas réussis.",
+      "nameLabel": "Nom de l'app",
+      "stepsHeading": "Ce que fait la création",
+      "namePlaceholder": "App sans titre",
+      "plan_one": "Planifier {{count}} workflow à partir de ce qu'il fait",
+      "plan_many": "Planifier {{count}} workflows à partir de ce que fait chacun",
+      "plan_other": "Planifier {{count}} workflows à partir de ce que fait chacun",
+      "connect_one": "Connecter {{count}} workflow que vous avez déjà",
+      "connect_many": "Connecter {{count}} workflows que vous avez déjà",
+      "connect_other": "Connecter {{count}} workflows que vous avez déjà",
+      "place_one": "Placer {{count}} élément à l'écran et le connecter",
+      "place_many": "Placer {{count}} éléments à l'écran et les connecter",
+      "place_other": "Placer {{count}} éléments à l'écran et les connecter",
+      "test_one": "Exécuter {{count}} test et corriger ce qui échoue",
+      "test_many": "Exécuter {{count}} tests et corriger ce qui échoue",
+      "test_other": "Exécuter {{count}} tests et corriger ce qui échoue"
     }
   }
 }

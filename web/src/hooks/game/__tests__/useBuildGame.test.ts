@@ -25,6 +25,7 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { createAdventureGame } from "@nodetool-ai/game-runtime";
 import {
   NATIVE_GAME_INSPIRATION_CHIPS,
@@ -32,6 +33,7 @@ import {
 } from "@nodetool-ai/protocol";
 import { useGameAssistantKickoffStore } from "../../../stores/game/GameAssistantKickoffStore";
 import {
+  useBuildGame,
   cancelGameBuild,
   gameImageSlots,
   isGameBuildLive,
@@ -132,6 +134,34 @@ describe("startGameBuild", () => {
     expect(result.skipped).toEqual([
       { slot: "music.level", reason: "No text_to_music model is available" }
     ]);
+  });
+
+  it("reports the music as music, counted after the art", async () => {
+    let release: () => void = () => {};
+    generateAsset.mockImplementation(async (args: { slot: string }) => {
+      if (args.slot === "music.level") {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return {};
+    });
+    const { result } = renderHook(() => useBuildGame("w1"));
+    let build: Promise<unknown> = Promise.resolve();
+    act(() => {
+      build = result.current.buildGame(input());
+    });
+
+    await waitFor(() => expect(result.current.progress?.kind).toBe("music"));
+    const progress = result.current.progress;
+    await act(async () => {
+      release();
+      await build;
+    });
+    const images = generateAsset.mock.calls.filter(
+      ([args]) => args.slot !== "music.level"
+    ).length;
+    expect(progress).toMatchObject({ done: images, total: images + 1 });
   });
 
   it("hands the polish to the editor's assistant", async () => {

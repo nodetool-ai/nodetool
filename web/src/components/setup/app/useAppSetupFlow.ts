@@ -198,7 +198,11 @@ export const useAppSetupFlow = ({
           : spec
             ? "Re-design the app"
             : "Write the design",
-        canAdvance: !startingBlank && text.length > 0 && model !== null,
+        // A design that is kept spends nothing, so it needs no model.
+        canAdvance:
+          !startingBlank &&
+          text.length > 0 &&
+          (designIsCurrent || model !== null),
         // A blank app lands by leaving this flow, so Back and Change flow
         // wait until it has.
         holdNavigation: startingBlank,
@@ -261,6 +265,16 @@ export const useAppSetupFlow = ({
                 redesignPending: redesigning,
                 onCancelRedesign: cancelRedesign,
                 error: designError,
+                // The same paid call as the idea step's button.
+                generation: model
+                  ? {
+                      result: "Re-design writes a new design from your description",
+                      next: "It replaces everything below, including your edits.",
+                      model,
+                      brief,
+                      maxOutputTokens: SPEC_MAX_OUTPUT_TOKENS
+                    }
+                  : undefined,
                 readOnly: context?.readOnly ?? false
               })
             : null
@@ -312,6 +326,11 @@ export const useAppSetupFlow = ({
             onProgress: setBuildProgress,
             signal: context?.signal
           }).finally(() => setBuildProgress(null));
+          // Cancel pressed as the build answered: nothing is installed, as
+          // the canceled notice says.
+          if (context?.signal.aborted) {
+            return false;
+          }
           const appName = name.trim();
           // A failed install otherwise surfaced as the bare HTTP text ("Not
           // found"), which reads as the build failing.

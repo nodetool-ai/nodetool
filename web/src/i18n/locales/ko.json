@@ -3029,7 +3029,8 @@
         "blankImageFailed": "빈 이미지를 렌더링하지 못했습니다.",
         "blankStart": "빈 레퍼런스를 시작할 수 없습니다: {{detail}}",
         "referenceRequired": "레퍼런스를 만들기 전에 이미지를 선택하세요.",
-        "createdEntityUnreadable": "레퍼런스를 만든 뒤 읽을 수 없습니다."
+        "createdEntityUnreadable": "레퍼런스를 만든 뒤 읽을 수 없습니다.",
+        "blankStartSummary": "빈 레퍼런스를 시작하지 못했습니다"
       },
       "steps": {
         "details": {
@@ -7345,7 +7346,9 @@
       "legacy": {
         "title": "레거시 게임 설정",
         "description": "이 설정은 제거된 Godot 워크플로를 사용했습니다. 소스 파일과 생성된 에셋은 계속 사용할 수 있습니다. 게임 플레이를 재구성하기 위해 기본 게임을 만듭니다.",
-        "createNative": "네이티브 게임 만들기"
+        "createNative": "네이티브 게임 만들기",
+        "createFailed": "네이티브 게임을 만들지 못했습니다",
+        "creating": "게임 만들기"
       }
     }
   },
@@ -7438,7 +7441,11 @@
           "normal": "보통 (체력 4)",
           "hard": "어렵게 (체력 3, 빠른 적, 함정 증가)"
         },
-        "musicHint": "음악 모델을 사용할 수 있으면 반복 트랙으로 생성됩니다. 없으면 음악 없이 진행됩니다."
+        "musicHint": "음악 모델을 사용할 수 있으면 반복 트랙으로 생성됩니다. 없으면 음악 없이 진행됩니다.",
+        "missing": {
+          "title": "아직 디자인이 없습니다",
+          "description": "템플릿 단계로 돌아가 디자인을 작성하세요."
+        }
       },
       "look": {
         "title": "룩을 선택하세요",
@@ -7475,7 +7482,9 @@
           "pixelModern": "컬러 윤곽선과 림 라이트를 갖춘 포화된 현대 픽셀 아트입니다.",
           "painted2d": "눈에 띄는 브러시 텍스처가 있고 윤곽선이 없는 손으로 그린 구아슈입니다."
         },
-        "animationFrames": "{{name}}({{count}} 프레임)"
+        "animationFrames": "{{name}}({{count}} 프레임)",
+        "stylesFailed": "아트 스타일을 불러오지 못했습니다. 다시 시도하거나 스타일 없이 빌드할 수 있습니다.",
+        "stylesFailedSummary": "게임 아트 스타일을 불러오지 못했습니다"
       }
     }
   },
@@ -21711,6 +21720,76 @@
       "withReference": "블록아웃의 레퍼런스 영상이 프롬프트와 함께 이 모델로 전송됩니다. 없거나 오래된 경우 먼저 렌더링됩니다.",
       "promptOnly": "이 모델은 레퍼런스 영상을 받지 않습니다. 회색 렌더는 전송되지 않으며, 카메라 움직임이 프롬프트에 텍스트로 추가됩니다: {{move}}",
       "tooLong": "블록아웃 길이는 {{blockout}}초이고 이 모델은 최대 {{max}}초 테이크를 만듭니다. 테이크는 카메라 무브의 시작 부분만 따릅니다. 3D 클립을 줄이세요."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "제목 없는 앱"
+    },
+    "idea": {
+      "title": "앱이 무엇을 해야 하나요?",
+      "description": "사용자가 무엇을 입력하거나 고르는지, 버튼이 무엇을 하는지, 무엇을 돌려받는지 적어 주세요. 편집할 수 있는 디자인을 작성한 다음 빌드하고 테스트합니다.",
+      "briefLabel": "앱",
+      "briefPlaceholder": "고객 이메일을 붙여 넣고 버튼을 누르면 보낼 수 있는 정중한 답장을 받는 페이지",
+      "blank": {
+        "title": "빈 앱으로 시작",
+        "description": "디자인을 건너뛰고 위젯을 직접 배치합니다"
+      },
+      "creating": "앱을 만드는 중",
+      "blankFailed": "빈 앱을 만들지 못했습니다",
+      "examples": {
+        "triage": "고객 메시지를 붙여 넣고 분류를 누르면 버그인지, 결제 문의인지, 기능 요청인지 한 줄 이유와 함께 보여 주는 페이지",
+        "recipe": "레시피를 붙여 넣고 몇 인분인지 고르면 앱이 재료 양을 그 인원에 맞게 다시 계산합니다",
+        "flashcards": "강의 노트를 붙여 넣으면 한쪽에 질문, 다른 쪽에 답이 있는 플래시카드 열 장을 표로 받습니다"
+      },
+      "notEditable": "편집 불가능",
+      "alternativesLabel": "다른 시작 방법"
+    },
+    "review": {
+      "description": "빌드하기 전에 무엇이든 편집하세요. 아직 아무것도 빌드되지 않았습니다.",
+      "designFailed": "앱을 디자인하지 못했습니다",
+      "streams": "결과를 스트리밍합니다",
+      "whatItDoes": "하는 일",
+      "takes": "입력: {{fields}}.",
+      "gives": "출력: {{fields}}.",
+      "bound": "이미 가지고 있는 워크플로를 실행합니다.",
+      "appSection": "앱",
+      "operationsSection": "실행하는 것",
+      "operationsDescription": "각 항목은 화면 뒤의 워크플로가 됩니다. 무엇을 해야 하는지 쉬운 말로 적어 주세요.",
+      "screenSection": "화면에 표시되는 것",
+      "screenDescription": "각 부분에 표시되는 라벨이며, 배치되는 순서대로 나열됩니다.",
+      "testsHeading": "테스트 방법",
+      "testsDescription": "빌드는 무엇이든 설치하기 전에 이 테스트를 실행합니다. 하나라도 실패한 앱은 설치되지 않습니다.",
+      "interaction": {
+        "press": "{{name}} 누르기",
+        "change": "{{name}} 변경",
+        "fill": "{{name}} 입력",
+        "run": "{{name}} 실행",
+        "then": ", 그다음 ",
+        "open": "앱 열기",
+        "withChecks": "{{actions}}. {{checks}}에 결과가 표시되어야 합니다.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "디자인 검토",
+      "redesign": "재설계",
+      "redesigning": "재설계",
+      "cancelRedesign": "취소",
+      "titleField": "제목"
+    },
+    "build": {
+      "heading": "앱 빌드",
+      "description": "빌드는 검토한 디자인을 따릅니다. 모든 테스트가 통과할 때까지 프로젝트에 아무것도 추가되지 않습니다.",
+      "nameLabel": "앱 이름",
+      "stepsHeading": "빌드가 하는 일",
+      "namePlaceholder": "제목 없는 앱",
+      "plan_one": "설명에 따라 워크플로 {{count}}개 계획",
+      "plan_other": "설명에 따라 워크플로 {{count}}개 계획",
+      "connect_one": "이미 있는 워크플로 {{count}}개 연결",
+      "connect_other": "이미 있는 워크플로 {{count}}개 연결",
+      "place_one": "화면에 {{count}}개 부분을 배치하고 연결",
+      "place_other": "화면에 {{count}}개 부분을 배치하고 연결",
+      "test_one": "테스트 {{count}}개를 실행하고 실패한 부분 수정",
+      "test_other": "테스트 {{count}}개를 실행하고 실패한 부분 수정"
     }
   }
 }

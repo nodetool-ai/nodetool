@@ -3029,7 +3029,8 @@
         "blankImageFailed": "空白の画像のレンダリングに失敗しました",
         "blankStart": "空のリファレンスを開始できませんでした: {{detail}}",
         "referenceRequired": "リファレンスを作成する前に画像を選んでください。",
-        "createdEntityUnreadable": "作成後にリファレンスを読み込めませんでした。"
+        "createdEntityUnreadable": "作成後にリファレンスを読み込めませんでした。",
+        "blankStartSummary": "空のリファレンスを開始できませんでした"
       },
       "steps": {
         "details": {
@@ -7345,7 +7346,9 @@
       "legacy": {
         "title": "従来のゲームのセットアップ",
         "description": "このセットアップでは、削除された Godot ワークフローを使用しました。そのソース ファイルと生成されたアセットは引き続き利用できます。ネイティブ ゲームを作成してゲームプレイを再構築します。",
-        "createNative": "ネイティブゲームを作成する"
+        "createNative": "ネイティブゲームを作成する",
+        "createFailed": "ネイティブゲームの作成に失敗しました",
+        "creating": "ゲームの作成"
       }
     }
   },
@@ -7438,7 +7441,11 @@
           "normal": "ふつう（体力4）",
           "hard": "むずかしい（体力3、敵は速い、トラップ多め）"
         },
-        "musicHint": "音楽モデルが使える場合はループ曲として生成されます。使えない場合は音楽なしで進みます。"
+        "musicHint": "音楽モデルが使える場合はループ曲として生成されます。使えない場合は音楽なしで進みます。",
+        "missing": {
+          "title": "デザインはまだありません",
+          "description": "テンプレートのステップに戻ってデザインを作成してください。"
+        }
       },
       "look": {
         "title": "見た目を選ぶ",
@@ -7475,7 +7482,9 @@
           "pixelModern": "色付きの輪郭とリム ライトを備えた飽和したモダンなピクセル アート。",
           "painted2d": "目に見えるブラシの質感と輪郭のない手描きのガッシュ。"
         },
-        "animationFrames": "{{name}} ({{count}} フレーム)"
+        "animationFrames": "{{name}} ({{count}} フレーム)",
+        "stylesFailed": "アートスタイルを読み込めませんでした。もう一度試すか、スタイルなしでビルドできます。",
+        "stylesFailedSummary": "ゲームのアートスタイルの読み込みに失敗しました"
       }
     }
   },
@@ -21711,6 +21720,76 @@
       "withReference": "ブロックアウトのリファレンス動画は、プロンプトと一緒にこのモデルへ送信されます。存在しないか古い場合は、先にレンダリングされます。",
       "promptOnly": "このモデルはリファレンス動画を受け取りません。グレーのレンダリングは送信されず、カメラの動きはテキストとしてプロンプトに追加されます: {{move}}",
       "tooLong": "ブロックアウトは {{blockout}} 秒ですが、このモデルが作るテイクは最長 {{max}} 秒です。テイクはカメラの動きの冒頭だけをなぞります。3D クリップを短くしてください。"
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "無題のアプリ"
+    },
+    "idea": {
+      "title": "アプリで何をしますか？",
+      "description": "ユーザーが何を入力または選択し、ボタンが何をして、何が返ってくるかを書いてください。編集できるデザインを作成し、その後ビルドしてテストします。",
+      "briefLabel": "アプリ",
+      "briefPlaceholder": "顧客のメールを貼り付けてボタンを押すと、送信できる丁寧な返信が得られるページ",
+      "blank": {
+        "title": "空のアプリから始める",
+        "description": "デザインを省略して、ウィジェットを自分で配置します"
+      },
+      "creating": "アプリを作成しています",
+      "blankFailed": "空のアプリの作成に失敗しました",
+      "examples": {
+        "triage": "顧客のメッセージを貼り付けて「分類」を押すと、バグ・請求・機能要望のどれかを1行の理由付きで表示するページ",
+        "recipe": "レシピを貼り付けて人数を選ぶと、アプリが材料の分量をその人数分に書き換えます",
+        "flashcards": "講義ノートを貼り付けると、片側に質問、もう片側に答えがある暗記カード10枚が表で返ってきます"
+      },
+      "notEditable": "編集できません",
+      "alternativesLabel": "その他の開始方法"
+    },
+    "review": {
+      "description": "ビルドの前に自由に編集できます。まだ何もビルドされていません。",
+      "designFailed": "アプリのデザインに失敗しました",
+      "streams": "結果をストリーミングします",
+      "whatItDoes": "何をするか",
+      "takes": "入力: {{fields}}。",
+      "gives": "出力: {{fields}}。",
+      "bound": "既存のワークフローを実行します。",
+      "appSection": "アプリ",
+      "operationsSection": "実行する内容",
+      "operationsDescription": "それぞれが画面の裏側のワークフローになります。何をするかを平易な言葉で書いてください。",
+      "screenSection": "画面に表示されるもの",
+      "screenDescription": "各パーツに表示されるラベルです。配置される順に並びます。",
+      "testsHeading": "テスト方法",
+      "testsDescription": "ビルドは何かをインストールする前にこれらを実行します。1つでも失敗したアプリはインストールされません。",
+      "interaction": {
+        "press": "「{{name}}」を押す",
+        "change": "「{{name}}」を変更",
+        "fill": "「{{name}}」を入力",
+        "run": "「{{name}}」を実行",
+        "then": "、次に",
+        "open": "アプリを開く",
+        "withChecks": "{{actions}}。「{{checks}}」に結果が表示される必要があります。",
+        "withoutChecks": "{{actions}}。"
+      },
+      "heading": "設計を検討する",
+      "redesign": "再設計",
+      "redesigning": "再設計",
+      "cancelRedesign": "キャンセル",
+      "titleField": "タイトル"
+    },
+    "build": {
+      "heading": "アプリをビルド",
+      "description": "ビルドは確認したデザインに従います。すべてのテストに合格するまで、プロジェクトには何も追加されません。",
+      "nameLabel": "アプリ名",
+      "stepsHeading": "ビルドの内容",
+      "namePlaceholder": "無題のアプリ",
+      "plan_one": "説明をもとにワークフローを{{count}}個計画",
+      "plan_other": "説明をもとにワークフローを{{count}}個計画",
+      "connect_one": "既存のワークフローを{{count}}個接続",
+      "connect_other": "既存のワークフローを{{count}}個接続",
+      "place_one": "画面に{{count}}個のパーツを配置して接続",
+      "place_other": "画面に{{count}}個のパーツを配置して接続",
+      "test_one": "テストを{{count}}件実行し、失敗した箇所を修正",
+      "test_other": "テストを{{count}}件実行し、失敗した箇所を修正"
     }
   }
 }

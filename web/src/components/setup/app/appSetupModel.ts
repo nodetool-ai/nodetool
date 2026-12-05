@@ -7,6 +7,7 @@
  * local storage under the guided tab's key. A reload resumes at the same step.
  */
 
+import type { TFunction } from "i18next";
 import { WIDGET_CATALOG } from "@nodetool-ai/app-runtime";
 
 import {
@@ -36,12 +37,11 @@ export interface AppSetupDraft {
   readonly name: string | null;
 }
 
-/** Three briefs that each exercise a different shape of app. */
-export const APP_EXAMPLE_BRIEFS: readonly string[] = [
-  "A page where I paste a customer message, press Triage, and see whether it is a bug, billing or a feature request, with a one-line reason",
-  "I paste a recipe and pick how many people I am cooking for, and the app rewrites the ingredient quantities for that number",
-  "I paste my lecture notes and get ten flashcards back as a table, question on one side and answer on the other"
-];
+/**
+ * Three briefs that each exercise a different shape of app. The words are in
+ * the catalog under `appSetup.idea.examples.<id>`.
+ */
+export const APP_EXAMPLE_BRIEF_IDS = ["triage", "recipe", "flashcards"] as const;
 
 const STORAGE_PREFIX = "nodetool-app-setup-draft:";
 
@@ -246,10 +246,15 @@ export const appSpecGaps = (spec: AppSpec): string[] => {
   return gaps;
 };
 
-/** One interaction as a sentence: what is done, then what is checked. */
+/**
+ * One interaction as a sentence: what is done, then what is checked. Widget
+ * labels and slugs are the creator's and stay as written.
+ */
 export const describeInteraction = (
   spec: AppSpec,
-  interaction: AppSpec["interactions"][number]
+  interaction: AppSpec["interactions"][number],
+  t: TFunction,
+  language = "en"
 ): string => {
   const name = (ref: unknown): string => {
     const widget = spec.widgets.find(
@@ -262,24 +267,46 @@ export const describeInteraction = (
       return [];
     }
     if ("click" in step) {
-      return [`press ${name(step["click"])}`];
+      return [
+        t("appSetup.review.interaction.press", { name: name(step["click"]) })
+      ];
     }
     if ("change" in step) {
-      return [`change ${name(step["change"])}`];
+      return [
+        t("appSetup.review.interaction.change", { name: name(step["change"]) })
+      ];
     }
     if ("set" in step && isRecord(step["set"])) {
-      return [`fill in ${humanizeSlug(String(step["set"]["key"] ?? ""))}`];
+      return [
+        t("appSetup.review.interaction.fill", {
+          name: humanizeSlug(String(step["set"]["key"] ?? ""))
+        })
+      ];
     }
     if ("run" in step) {
-      return [`run ${humanizeSlug(String(step["run"]))}`];
+      return [
+        t("appSetup.review.interaction.run", {
+          name: humanizeSlug(String(step["run"]))
+        })
+      ];
     }
     return [];
   });
   const checks = interaction.expect.map((check) => name(check.widget));
-  const did = actions.length > 0 ? actions.join(", then ") : "open the app";
+  const did =
+    actions.length > 0
+      ? actions.join(t("appSetup.review.interaction.then"))
+      : t("appSetup.review.interaction.open");
+  const sentence = `${did.charAt(0).toUpperCase()}${did.slice(1)}`;
   return checks.length > 0
-    ? `${did[0].toUpperCase()}${did.slice(1)}; ${checks.join(" and ")} must show a result.`
-    : `${did[0].toUpperCase()}${did.slice(1)}.`;
+    ? t("appSetup.review.interaction.withChecks", {
+        actions: sentence,
+        checks: new Intl.ListFormat(language, {
+          style: "long",
+          type: "conjunction"
+        }).format(checks)
+      })
+    : t("appSetup.review.interaction.withoutChecks", { actions: sentence });
 };
 
 /**

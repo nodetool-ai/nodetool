@@ -3029,7 +3029,8 @@
         "blankImageFailed": "Kunne ikke gjengi et tomt bilde",
         "blankStart": "Kunne ikke starte en tom referanse: {{detail}}",
         "referenceRequired": "Velg et bilde før du lager referansen.",
-        "createdEntityUnreadable": "Referansen kunne ikke leses etter at den ble laget."
+        "createdEntityUnreadable": "Referansen kunne ikke leses etter at den ble laget.",
+        "blankStartSummary": "Kunne ikke starte en tom referanse"
       },
       "steps": {
         "details": {
@@ -7345,7 +7346,9 @@
       "legacy": {
         "title": "Eldre spilloppsett",
         "description": "Dette oppsettet brukte den fjernede Godot-arbeidsflyten. Kildefilene og genererte eiendeler forblir tilgjengelige. Lag et innfødt spill for å gjenoppbygge spillingen.",
-        "createNative": "Lag et eget spill"
+        "createNative": "Lag et eget spill",
+        "createFailed": "Kunne ikke opprette et innebygd spill",
+        "creating": "Oppretter spillet ditt"
       }
     }
   },
@@ -7438,7 +7441,11 @@
           "normal": "Normal (4 helse)",
           "hard": "Vanskelig (3 helse, raske fiender, flere farer)"
         },
-        "musicHint": "Lages som et spor i loop når en musikkmodell er tilgjengelig. Ellers spilles nivået uten musikk."
+        "musicHint": "Lages som et spor i loop når en musikkmodell er tilgjengelig. Ellers spilles nivået uten musikk.",
+        "missing": {
+          "title": "Ingen design ennå",
+          "description": "Gå tilbake til malsteget og skriv designen."
+        }
       },
       "look": {
         "title": "Velg utseende",
@@ -7475,7 +7482,9 @@
           "pixelModern": "Mettet moderne pikselkunst med fargede konturer og kantlys.",
           "painted2d": "Håndmalt gouache med synlig penseltekstur og ingen konturer."
         },
-        "animationFrames": "{{name}} ({{count}} rammer)"
+        "animationFrames": "{{name}} ({{count}} rammer)",
+        "stylesFailed": "Kunststilene kunne ikke lastes inn. Prøv igjen, eller bygg uten stil.",
+        "stylesFailedSummary": "Kunne ikke laste inn spillets kunststiler"
       }
     }
   },
@@ -21711,6 +21720,76 @@
       "withReference": "Referansevideoen til blockouten sendes til denne modellen sammen med prompten. Den rendres først hvis den mangler eller er utdatert.",
       "promptOnly": "Denne modellen tar ikke imot en referansevideo. Den grå renderingen sendes ikke, og kamerabevegelsen legges til i prompten som tekst: {{move}}",
       "tooLong": "Blockouten varer {{blockout}} s, og denne modellen lager opptak på høyst {{max}} s. Opptaket følger bare starten av kamerabevegelsen. Forkort 3D-klippet så det passer."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "App uten navn"
+    },
+    "idea": {
+      "title": "Hva skal appen gjøre?",
+      "description": "Beskriv hva noen skriver eller velger, hva knappen gjør og hva de får tilbake. Vi skriver en design du kan redigere, og bygger og tester den etterpå.",
+      "briefLabel": "Appen",
+      "briefPlaceholder": "En side der jeg limer inn en kunde-e-post, trykker på en knapp og får et høflig svar å sende",
+      "blank": {
+        "title": "Start med en tom app",
+        "description": "Hopp over designen og plasser widgetene selv"
+      },
+      "creating": "Oppretter appen din",
+      "blankFailed": "Kunne ikke opprette en tom app",
+      "examples": {
+        "triage": "En side der jeg limer inn en kundemelding, trykker på Sorter og ser om det er en feil, fakturering eller et funksjonsønske, med en begrunnelse på én linje",
+        "recipe": "Jeg limer inn en oppskrift og velger hvor mange jeg lager mat til, og appen regner om ingrediensmengdene",
+        "flashcards": "Jeg limer inn forelesningsnotatene mine og får ti flashcards som en tabell, spørsmål på den ene siden og svar på den andre"
+      },
+      "notEditable": "Ikke redigerbar",
+      "alternativesLabel": "Andre måter å starte på"
+    },
+    "review": {
+      "description": "Rediger hva du vil før den bygges. Ingenting er bygget ennå.",
+      "designFailed": "Kunne ikke designe en app",
+      "streams": "Strømmer resultatet",
+      "whatItDoes": "Hva den gjør",
+      "takes": "Tar imot {{fields}}.",
+      "gives": "Gir tilbake {{fields}}.",
+      "bound": "Kjører en arbeidsflyt du allerede har.",
+      "appSection": "Appen",
+      "operationsSection": "Hva den kjører",
+      "operationsDescription": "Hver av dem blir en arbeidsflyt bak skjermen. Si med enkle ord hva den skal gjøre.",
+      "screenSection": "På skjermen",
+      "screenDescription": "Etiketten hver del viser, i rekkefølgen den plasseres.",
+      "testsHeading": "Slik testes den",
+      "testsDescription": "Bygget kjører disse før noe installeres. En app som ikke består en av dem, blir ikke installert.",
+      "interaction": {
+        "press": "trykk på {{name}}",
+        "change": "endre {{name}}",
+        "fill": "fyll ut {{name}}",
+        "run": "kjør {{name}}",
+        "then": ", deretter ",
+        "open": "åpne appen",
+        "withChecks": "{{actions}}; {{checks}} må vise et resultat.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Gjennomgå designet",
+      "redesign": "Re-design",
+      "redesigning": "Re-design",
+      "cancelRedesign": "Avbryt",
+      "titleField": "Tittel"
+    },
+    "build": {
+      "heading": "Bygg appen",
+      "description": "Bygget følger designen du gikk gjennom. Ingenting legges til i prosjektet ditt før alle tester består.",
+      "nameLabel": "Appnavn",
+      "stepsHeading": "Hva bygget gjør",
+      "namePlaceholder": "App uten navn",
+      "plan_one": "Planlegg {{count}} arbeidsflyt ut fra hva den gjør",
+      "plan_other": "Planlegg {{count}} arbeidsflyter ut fra hva hver av dem gjør",
+      "connect_one": "Koble til {{count}} arbeidsflyt du allerede har",
+      "connect_other": "Koble til {{count}} arbeidsflyter du allerede har",
+      "place_one": "Plasser {{count}} del på skjermen og koble den til",
+      "place_other": "Plasser {{count}} deler på skjermen og koble dem til",
+      "test_one": "Kjør {{count}} test og rett det som feiler",
+      "test_other": "Kjør {{count}} tester og rett det som feiler"
     }
   }
 }

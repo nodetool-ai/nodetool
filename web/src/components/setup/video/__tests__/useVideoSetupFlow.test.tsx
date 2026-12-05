@@ -885,4 +885,16 @@ describe("newVideoSetupDocument", () => {
       readVideoSetupContext({ stage: "idea", brief: "", references: "oops" })
     ).toEqual({ references: [], entityIds: [] });
   });
+
+  it("continues to a kept plan with no model to draft one", () => {
+    languageModels = [];
+    seed("format", {
+      beats: [{ id: "b", prompt: "A boat leaves the dock", duration_ms: 3000 }]
+    });
+    const { result } = renderHook(() => useVideoSetupFlow());
+    const format = result.current.steps[1];
+    expect(format.primaryLabel).toBe("Continue to the beats");
+    expect(format.generation).toBeUndefined();
+    expect(format.canAdvance).toBe(true);
+  });
 });

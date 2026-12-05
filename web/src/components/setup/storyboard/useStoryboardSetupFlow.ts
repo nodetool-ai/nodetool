@@ -463,6 +463,12 @@ export const useStoryboardSetupFlow = ({
               }),
         skipLabel: hasScreenplay ? undefined : "Choose a genre first",
         onSkip: hasScreenplay ? undefined : () => undefined,
+        // The genre step's button writes from the brief, and a file still
+        // being read lands on this step.
+        canSkip:
+          !importingFile &&
+          !contextError &&
+          (brief.trim().length > 0 || imported?.preserveWords === true),
         // The run moves the board from idea to review itself, so the shell
         // has no stage left to write.
         onAdvance: hasScreenplay

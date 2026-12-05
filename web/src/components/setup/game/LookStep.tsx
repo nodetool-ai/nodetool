@@ -30,6 +30,7 @@ import { PresetTileGrid, type PresetTile } from "../PresetTileGrid";
 import { SetupFooterField } from "../SetupFooterField";
 import { SETUP_FIELD_WIDTH } from "../layout";
 import { STYLE_DESCRIPTIONS } from "../styleDescriptions";
+import ErrorBanner from "../../support/ErrorBanner";
 import { NO_GAME_STYLE_ID } from "./gameSetupModel";
 
 const styleDescription = (
@@ -127,6 +128,10 @@ const IMAGE_MODEL_TASKS: ImageModelTask[] = ["text_to_image"];
 export interface GameLookStepProps {
   presets: readonly StylePresetEntity[];
   presetsLoading: boolean;
+  /** Why the styles could not be read. The build can still run without one. */
+  presetsError?: string | null;
+  onRetryPresets?: () => void;
+  workflowId?: string;
   styleEntityId: string | null;
   onStyleSelect: (entityId: string) => void;
   name: string;
@@ -139,6 +144,9 @@ export interface GameLookStepProps {
 const LookStepInternal: React.FC<GameLookStepProps> = ({
   presets,
   presetsLoading,
+  presetsError = null,
+  onRetryPresets,
+  workflowId,
   styleEntityId,
   onStyleSelect,
   name,
@@ -179,6 +187,20 @@ const LookStepInternal: React.FC<GameLookStepProps> = ({
           disabled={readOnly}
         />
       </Box>
+
+      {presetsError ? (
+        <ErrorBanner
+          report={{
+            source: "operation-failure",
+            summary: t("pass3_6.game.look.stylesFailedSummary"),
+            errorText: presetsError,
+            ...(workflowId && { workflowId })
+          }}
+          onRetry={onRetryPresets}
+        >
+          {t("pass3_6.game.look.stylesFailed")}
+        </ErrorBanner>
+      ) : null}
 
       <FormField label={t("pass3_6.game.look.artStyleLabel")}>
         {presetsLoading && presets.length === 0 ? (

@@ -10,6 +10,7 @@ import {
   TextInput
 } from "../../ui_primitives";
 import { AlternativesColumn } from "../AlternativesColumn";
+import ErrorBanner from "../../support/ErrorBanner";
 import { OptionCardGrid } from "../OptionCardGrid";
 import { SETUP_OPTION_MIN_WIDTH } from "../layout";
 import { entityAssistContext } from "../../../utils/textAssist";
@@ -40,13 +41,18 @@ interface DetailsStepProps {
   readonly onStartBlank?: () => void;
   /** True while the blank reference is being made. */
   readonly startingBlank?: boolean;
+  /** Why the last blank start failed. */
+  readonly blankError?: string | null;
+  readonly onDismissBlankError?: () => void;
 }
 
 export const DetailsStep = ({
   value,
   onChange,
   onStartBlank,
-  startingBlank = false
+  startingBlank = false,
+  blankError = null,
+  onDismissBlankError
 }: DetailsStepProps) => {
   const { t } = useTranslation();
   const options = ENTITY_KINDS.map((id) => {
@@ -101,6 +107,21 @@ export const DetailsStep = ({
             {t("i18n-cont-setup-05.entity.details.description")}
           </Text>
         </FlexColumn>
+
+        {blankError ? (
+          <ErrorBanner
+            report={{
+              source: "operation-failure",
+              summary: t("i18n-cont-setup-05.entity.errors.blankStartSummary"),
+              errorText: blankError
+            }}
+            onDismiss={onDismissBlankError}
+          >
+            {t("i18n-cont-setup-05.entity.errors.blankStart", {
+              detail: blankError
+            })}
+          </ErrorBanner>
+        ) : null}
 
         <OptionCardGrid
           label={t("i18n-cont-setup-05.entity.details.fields.kind")}

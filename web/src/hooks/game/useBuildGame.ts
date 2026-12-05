@@ -112,6 +112,8 @@ export interface BuildGameResult {
 export interface BuildGameProgress {
   /** The slot being generated, as the creator reads it. */
   label: string;
+  /** What is being made: art is drawn, the music loop is composed. */
+  kind: "image" | "music";
   done: number;
   total: number;
 }
@@ -185,6 +187,7 @@ const runBuild = async (
     }
     build.progress = {
       label: slotLabel(slot, input.design),
+      kind: "image",
       done: index,
       total: slots.length + musicSlots.length
     };
@@ -237,7 +240,8 @@ const runBuild = async (
     }
     build.progress = {
       label: slot.id,
-      done: slots.length,
+      kind: "music",
+      done: slots.length + musicSlots.indexOf(slot),
       total: slots.length + musicSlots.length
     };
     notify(build);

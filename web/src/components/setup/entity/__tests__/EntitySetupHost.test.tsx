@@ -447,6 +447,24 @@ describe("EntitySetupHost", () => {
     });
   };
 
+  it("shows a failed blank start in the step, with a way to report it", async () => {
+    stubBlankCanvas();
+    mockCreateAsset.mockRejectedValue(new Error("Storage is full"));
+    const user = userEvent.setup();
+    renderHost();
+
+    await user.click(screen.getByText("Start with a blank reference"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Could not start a blank reference: Storage is full"
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Review your reference" })
+    ).toBeNull();
+    expect(mockAddNotification).not.toHaveBeenCalled();
+  });
+
   // F17: the blank canvas fills no descriptor, because that sentence would
   // season every prompt the entity appears in. The review waits for one.
   it("leaves the blank entity's descriptor empty and blocks the review", async () => {

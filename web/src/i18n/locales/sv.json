@@ -3029,7 +3029,8 @@
         "blankImageFailed": "Det gick inte att rendera tom bild",
         "blankStart": "Det gick inte att starta en tom referens: {{detail}}",
         "referenceRequired": "Välj en bild innan du skapar referensen.",
-        "createdEntityUnreadable": "Referensen kunde inte läsas efter att den skapats."
+        "createdEntityUnreadable": "Referensen kunde inte läsas efter att den skapats.",
+        "blankStartSummary": "Det gick inte att starta en tom referens"
       },
       "steps": {
         "details": {
@@ -7345,7 +7346,9 @@
       "legacy": {
         "title": "Äldre spelupplägg",
         "description": "Denna inställning använde det borttagna Godot-arbetsflödet. Dess källfiler och genererade tillgångar förblir tillgängliga. Skapa ett inbyggt spel för att återuppbygga spelet.",
-        "createNative": "Skapa inbyggt spel"
+        "createNative": "Skapa inbyggt spel",
+        "createFailed": "Det gick inte att skapa ett inbyggt spel",
+        "creating": "Skapa ditt spel"
       }
     }
   },
@@ -7438,7 +7441,11 @@
           "normal": "Normal (4 hälsa)",
           "hard": "Svår (3 hälsa, snabba fiender, fler faror)"
         },
-        "musicHint": "Skapas som ett loopande spår när en musikmodell finns. Annars spelas nivån utan musik."
+        "musicHint": "Skapas som ett loopande spår när en musikmodell finns. Annars spelas nivån utan musik.",
+        "missing": {
+          "title": "Ingen design ännu",
+          "description": "Gå tillbaka till mallsteget och skriv designen."
+        }
       },
       "look": {
         "title": "Välj utseende",
@@ -7475,7 +7482,9 @@
           "pixelModern": "Mättad modern pixelkonst med färgade konturer och kantljus.",
           "painted2d": "Handmålad gouache med synlig penselstruktur och inga konturer."
         },
-        "animationFrames": "{{name}} ({{count}} ramar)"
+        "animationFrames": "{{name}} ({{count}} ramar)",
+        "stylesFailed": "Konststilarna kunde inte läsas in. Försök igen eller bygg utan stil.",
+        "stylesFailedSummary": "Det gick inte att läsa in spelets konststilar"
       }
     }
   },
@@ -21711,6 +21720,76 @@
       "withReference": "Blockoutens referensvideo skickas till den här modellen tillsammans med prompten. Den renderas först om den saknas eller är inaktuell.",
       "promptOnly": "Den här modellen tar inte emot en referensvideo. Den grå renderingen skickas inte, och kamerarörelsen läggs till i prompten som text: {{move}}",
       "tooLong": "Blockouten är {{blockout}} s lång, och den här modellen gör tagningar på högst {{max}} s. Tagningen följer bara början av kamerarörelsen. Korta 3D-klippet så att det ryms."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Namnlös app"
+    },
+    "idea": {
+      "title": "Vad ska appen göra?",
+      "description": "Beskriv vad någon skriver eller väljer, vad knappen gör och vad de får tillbaka. Vi skriver en design som du kan redigera och bygger och testar den sedan.",
+      "briefLabel": "Appen",
+      "briefPlaceholder": "En sida där jag klistrar in ett kundmejl, trycker på en knapp och får ett artigt svar att skicka",
+      "blank": {
+        "title": "Börja med en tom app",
+        "description": "Hoppa över designen och placera widgetarna själv"
+      },
+      "creating": "Skapar din app",
+      "blankFailed": "Det gick inte att skapa en tom app",
+      "examples": {
+        "triage": "En sida där jag klistrar in ett kundmeddelande, trycker på Sortera och ser om det är en bugg, fakturering eller ett funktionsönskemål, med en motivering på en rad",
+        "recipe": "Jag klistrar in ett recept och väljer hur många jag lagar mat till, och appen räknar om ingrediensmängderna",
+        "flashcards": "Jag klistrar in mina föreläsningsanteckningar och får tio flashcards som en tabell, frågan på ena sidan och svaret på den andra"
+      },
+      "notEditable": "Ej redigerbar",
+      "alternativesLabel": "Andra sätt att börja"
+    },
+    "review": {
+      "description": "Redigera vad du vill innan den byggs. Inget har byggts ännu.",
+      "designFailed": "Det gick inte att designa en app",
+      "streams": "Strömmar sitt resultat",
+      "whatItDoes": "Vad den gör",
+      "takes": "Tar emot {{fields}}.",
+      "gives": "Ger tillbaka {{fields}}.",
+      "bound": "Kör ett arbetsflöde som du redan har.",
+      "appSection": "Appen",
+      "operationsSection": "Vad den kör",
+      "operationsDescription": "Var och en blir ett arbetsflöde bakom skärmen. Beskriv med enkla ord vad det ska göra.",
+      "screenSection": "På skärmen",
+      "screenDescription": "Etiketten som varje del visar, i den ordning den placeras.",
+      "testsHeading": "Så testas den",
+      "testsDescription": "Bygget kör dessa innan något installeras. En app som misslyckas med ett test installeras inte.",
+      "interaction": {
+        "press": "tryck på {{name}}",
+        "change": "ändra {{name}}",
+        "fill": "fyll i {{name}}",
+        "run": "kör {{name}}",
+        "then": ", sedan ",
+        "open": "öppna appen",
+        "withChecks": "{{actions}}; {{checks}} måste visa ett resultat.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Granska designen",
+      "redesign": "Re-design",
+      "redesigning": "Omdesign",
+      "cancelRedesign": "Avbryt",
+      "titleField": "Titel"
+    },
+    "build": {
+      "heading": "Bygg appen",
+      "description": "Bygget följer designen du granskade. Inget läggs till i ditt projekt förrän alla tester går igenom.",
+      "nameLabel": "Appens namn",
+      "stepsHeading": "Vad bygget gör",
+      "namePlaceholder": "Namnlös app",
+      "plan_one": "Planera {{count}} arbetsflöde utifrån vad det gör",
+      "plan_other": "Planera {{count}} arbetsflöden utifrån vad vart och ett gör",
+      "connect_one": "Anslut {{count}} arbetsflöde som du redan har",
+      "connect_other": "Anslut {{count}} arbetsflöden som du redan har",
+      "place_one": "Placera {{count}} del på skärmen och anslut den",
+      "place_other": "Placera {{count}} delar på skärmen och anslut dem",
+      "test_one": "Kör {{count}} test och åtgärda det som misslyckas",
+      "test_other": "Kör {{count}} tester och åtgärda det som misslyckas"
     }
   }
 }

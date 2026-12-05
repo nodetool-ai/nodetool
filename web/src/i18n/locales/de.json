@@ -3029,7 +3029,8 @@
         "blankImageFailed": "Leeres Bild konnte nicht gerendert werden",
         "blankStart": "Leere Referenz konnte nicht gestartet werden: {{detail}}",
         "referenceRequired": "Wähle ein Bild, bevor du die Referenz erstellst.",
-        "createdEntityUnreadable": "Die Referenz konnte nach dem Erstellen nicht gelesen werden."
+        "createdEntityUnreadable": "Die Referenz konnte nach dem Erstellen nicht gelesen werden.",
+        "blankStartSummary": "Starten einer leeren Referenz fehlgeschlagen"
       },
       "steps": {
         "details": {
@@ -7345,7 +7346,9 @@
       "legacy": {
         "title": "Spiel-Einrichtung (alt)",
         "description": "Diese Einrichtung nutzte den entfernten Godot-Workflow. Quelldateien und erstellte Assets sind weiterhin verfügbar. Erstelle ein natives Spiel, um das Gameplay neu aufzubauen.",
-        "createNative": "Natives Spiel erstellen"
+        "createNative": "Natives Spiel erstellen",
+        "createFailed": "Erstellen eines nativen Spiels fehlgeschlagen",
+        "creating": "Dein Spiel wird erstellt"
       }
     }
   },
@@ -7438,7 +7441,11 @@
           "normal": "Normal (4 Leben)",
           "hard": "Schwer (3 Leben, schnelle Gegner, mehr Gefahren)"
         },
-        "musicHint": "Wird als Schleife erzeugt, wenn ein Musikmodell verfügbar ist. Sonst läuft das Level ohne Musik."
+        "musicHint": "Wird als Schleife erzeugt, wenn ein Musikmodell verfügbar ist. Sonst läuft das Level ohne Musik.",
+        "missing": {
+          "title": "Noch kein Entwurf",
+          "description": "Gehe zurück zum Vorlagenschritt und lass den Entwurf schreiben."
+        }
       },
       "look": {
         "title": "Look auswählen",
@@ -7475,7 +7482,9 @@
           "pixelModern": "Kräftige moderne Pixelgrafik mit farbigen Konturen und Kantenlicht.",
           "painted2d": "Handgemalte Gouache mit sichtbarer Pinselstruktur und ohne Konturen."
         },
-        "animationFrames": "{{name}} ({{count}} Frames)"
+        "animationFrames": "{{name}} ({{count}} Frames)",
+        "stylesFailed": "Die Kunststile konnten nicht geladen werden. Versuche es erneut oder baue ohne Stil.",
+        "stylesFailedSummary": "Laden der Kunststile für Spiele fehlgeschlagen"
       }
     }
   },
@@ -21711,6 +21720,76 @@
       "withReference": "Das Referenzvideo des Blockouts wird mit dem Prompt an dieses Modell gesendet. Es wird zuerst gerendert, wenn es fehlt oder veraltet ist.",
       "promptOnly": "Dieses Modell nimmt kein Referenzvideo an. Das graue Rendering wird nicht gesendet, und die Kamerabewegung wird dem Prompt als Text hinzugefügt: {{move}}",
       "tooLong": "Das Blockout dauert {{blockout}} s, und dieses Modell erzeugt Takes von höchstens {{max}} s. Der Take folgt nur dem Anfang der Kamerafahrt. Kürze den 3D-Clip passend."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Unbenannte App"
+    },
+    "idea": {
+      "title": "Was soll die App tun?",
+      "description": "Beschreibe, was jemand eingibt oder auswählt, was die Schaltfläche tut und was zurückkommt. Wir schreiben einen Entwurf, den du bearbeiten kannst, und bauen und testen ihn dann.",
+      "briefLabel": "Die App",
+      "briefPlaceholder": "Eine Seite, auf der ich eine Kunden-E-Mail einfüge, eine Schaltfläche drücke und eine höfliche Antwort zum Senden erhalte",
+      "blank": {
+        "title": "Mit einer leeren App starten",
+        "description": "Überspringe den Entwurf und platziere die Widgets selbst"
+      },
+      "creating": "Deine App wird erstellt",
+      "blankFailed": "Erstellen einer leeren App fehlgeschlagen",
+      "examples": {
+        "triage": "Eine Seite, auf der ich eine Kundennachricht einfüge, auf Triage drücke und sehe, ob es ein Fehler, eine Abrechnungsfrage oder ein Funktionswunsch ist, mit einer einzeiligen Begründung",
+        "recipe": "Ich füge ein Rezept ein und wähle, für wie viele Personen ich koche, und die App rechnet die Zutatenmengen auf diese Zahl um",
+        "flashcards": "Ich füge meine Vorlesungsnotizen ein und erhalte zehn Karteikarten als Tabelle zurück, Frage auf der einen und Antwort auf der anderen Seite"
+      },
+      "notEditable": "Nicht bearbeitbar",
+      "alternativesLabel": "Weitere Startmöglichkeiten"
+    },
+    "review": {
+      "description": "Bearbeite alles, bevor gebaut wird. Bisher wurde nichts gebaut.",
+      "designFailed": "Entwerfen einer App fehlgeschlagen",
+      "streams": "Streamt sein Ergebnis",
+      "whatItDoes": "Was es tut",
+      "takes": "Nimmt {{fields}}.",
+      "gives": "Gibt {{fields}} zurück.",
+      "bound": "Führt einen Workflow aus, den du bereits hast.",
+      "appSection": "Die App",
+      "operationsSection": "Was sie ausführt",
+      "operationsDescription": "Jeder Eintrag wird zu einem Workflow hinter dem Bildschirm. Beschreibe in einfachen Worten, was er tun soll.",
+      "screenSection": "Auf dem Bildschirm",
+      "screenDescription": "Die Beschriftung jedes Teils, in der Reihenfolge der Platzierung.",
+      "testsHeading": "So wird getestet",
+      "testsDescription": "Der Build führt diese Tests aus, bevor etwas installiert wird. Eine App, die einen Test nicht besteht, wird nicht installiert.",
+      "interaction": {
+        "press": "{{name}} drücken",
+        "change": "{{name}} ändern",
+        "fill": "{{name}} ausfüllen",
+        "run": "{{name}} ausführen",
+        "then": ", dann ",
+        "open": "die App öffnen",
+        "withChecks": "{{actions}}; {{checks}} muss ein Ergebnis zeigen.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Entwurf prüfen",
+      "redesign": "Neu entwerfen",
+      "redesigning": "Wird neu entworfen",
+      "cancelRedesign": "Abbrechen",
+      "titleField": "Titel"
+    },
+    "build": {
+      "heading": "App bauen",
+      "description": "Der Build folgt dem Entwurf, den du geprüft hast. Deinem Projekt wird nichts hinzugefügt, bis jeder Test bestanden ist.",
+      "nameLabel": "App-Name",
+      "stepsHeading": "Was der Build tut",
+      "namePlaceholder": "Unbenannte App",
+      "plan_one": "{{count}} Workflow aus seiner Beschreibung planen",
+      "plan_other": "{{count}} Workflows aus ihren Beschreibungen planen",
+      "connect_one": "{{count}} vorhandenen Workflow verbinden",
+      "connect_other": "{{count}} vorhandene Workflows verbinden",
+      "place_one": "{{count}} Teil auf dem Bildschirm platzieren und verbinden",
+      "place_other": "{{count}} Teile auf dem Bildschirm platzieren und verbinden",
+      "test_one": "{{count}} Test ausführen und Fehler beheben",
+      "test_other": "{{count}} Tests ausführen und Fehler beheben"
     }
   }
 }

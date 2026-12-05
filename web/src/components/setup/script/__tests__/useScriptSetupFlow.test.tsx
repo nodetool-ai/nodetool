@@ -315,6 +315,28 @@ describe("useScriptSetupFlow", () => {
     expect(briefs.every((brief) => brief.includes("It left by six."))).toBe(true);
   });
 
+  it("counts a one-line import as one line", async () => {
+    const store = useScriptStore.getState();
+    store.setSetup(SCRIPT_ID, {
+      stage: "format",
+      brief: "",
+      format: "voiceover",
+      writer_model: { id: "gpt-5-mini", provider: "openai" }
+    });
+    store.setSetup(
+      SCRIPT_ID,
+      scriptSourcePatch(importedFromFile("note.txt", "The tide came in at noon."))
+    );
+    renderFlow();
+    const estimate = await screen.findByRole("group", {
+      name: "Before you generate"
+    });
+    await userEvent.hover(estimate);
+    expect(
+      await screen.findByText(/Prepare 1 existing line, keeping your words/)
+    ).toBeInTheDocument();
+  });
+
   it("says how many lines a partial voice estimate covers (F6)", () => {
     expect(formatCost(0.42, 5, 3)).toBe(
       "About $0.42 for 3 of 5 lines, the rest unpriced. Word timing transcription is extra."

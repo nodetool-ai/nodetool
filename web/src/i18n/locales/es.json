@@ -3058,7 +3058,8 @@
         "blankImageFailed": "No se pudo renderizar la imagen en blanco",
         "blankStart": "No se pudo iniciar una referencia en blanco: {{detail}}",
         "referenceRequired": "Elige una imagen antes de crear la referencia.",
-        "createdEntityUnreadable": "No se pudo leer la referencia después de crearla."
+        "createdEntityUnreadable": "No se pudo leer la referencia después de crearla.",
+        "blankStartSummary": "Error al iniciar una referencia en blanco"
       },
       "steps": {
         "details": {
@@ -7444,7 +7445,9 @@
       "legacy": {
         "title": "Configuración del juego heredado",
         "description": "Esta configuración utilizó el flujo de trabajo de Godot eliminado. Sus archivos fuente y activos generados permanecen disponibles. Crea un juego nativo para reconstruir su jugabilidad.",
-        "createNative": "Crear juego nativo"
+        "createNative": "Crear juego nativo",
+        "createFailed": "Error al crear un juego nativo",
+        "creating": "Creando tu juego"
       }
     }
   },
@@ -7538,7 +7541,11 @@
           "normal": "Normal (4 de salud)",
           "hard": "Difícil (3 de salud, enemigos rápidos, más peligros)"
         },
-        "musicHint": "Se genera como pista en bucle cuando hay un modelo de música disponible. Si no, el nivel se juega sin música."
+        "musicHint": "Se genera como pista en bucle cuando hay un modelo de música disponible. Si no, el nivel se juega sin música.",
+        "missing": {
+          "title": "Aún no hay diseño",
+          "description": "Vuelve al paso de la plantilla y escribe el diseño."
+        }
       },
       "look": {
         "title": "Elige el look",
@@ -7575,7 +7582,9 @@
           "pixelModern": "Arte de píxeles moderno saturado con contornos de colores y luz de borde.",
           "painted2d": "Gouache pintado a mano con textura de pincel visible y sin contornos."
         },
-        "animationFrames": "{{name}} ({{count}} fotogramas)"
+        "animationFrames": "{{name}} ({{count}} fotogramas)",
+        "stylesFailed": "No se pudieron cargar los estilos artísticos. Puedes intentarlo de nuevo o crear el juego sin estilo.",
+        "stylesFailedSummary": "Error al cargar los estilos artísticos del juego"
       }
     }
   },
@@ -22029,6 +22038,80 @@
       "withReference": "El vídeo de referencia del blockout se envía a este modelo con el prompt. Se renderiza primero si falta o está desactualizado.",
       "promptOnly": "Este modelo no acepta un vídeo de referencia. El render gris no se envía, y el movimiento de cámara se añade al prompt como texto: {{move}}",
       "tooLong": "El blockout dura {{blockout}} s y este modelo genera tomas de {{max}} s como máximo. La toma solo sigue el inicio del movimiento de cámara. Acorta el clip 3D para que quepa."
+    }
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "App sin título"
+    },
+    "idea": {
+      "title": "¿Qué debe hacer la app?",
+      "description": "Di qué escribe o elige alguien, qué hace el botón y qué recibe a cambio. Escribiremos un diseño que puedes editar y luego lo crearemos y probaremos.",
+      "briefLabel": "La app",
+      "briefPlaceholder": "Una página donde pego el correo de un cliente, pulso un botón y obtengo una respuesta amable para enviar",
+      "blank": {
+        "title": "Empezar con una app en blanco",
+        "description": "Omite el diseño y coloca los widgets tú mismo"
+      },
+      "creating": "Creando tu app",
+      "blankFailed": "Error al crear una app en blanco",
+      "examples": {
+        "triage": "Una página donde pego el mensaje de un cliente, pulso Clasificar y veo si es un error, facturación o una petición de función, con un motivo de una línea",
+        "recipe": "Pego una receta y elijo para cuántas personas cocino, y la app recalcula las cantidades de los ingredientes",
+        "flashcards": "Pego mis apuntes de clase y obtengo diez tarjetas de estudio en una tabla, la pregunta a un lado y la respuesta al otro"
+      },
+      "notEditable": "No editable",
+      "alternativesLabel": "Otras formas de empezar"
+    },
+    "review": {
+      "description": "Edita lo que quieras antes de crearla. Aún no se ha creado nada.",
+      "designFailed": "Error al diseñar una app",
+      "streams": "Transmite su resultado",
+      "whatItDoes": "Qué hace",
+      "takes": "Recibe {{fields}}.",
+      "gives": "Devuelve {{fields}}.",
+      "bound": "Ejecuta un flujo de trabajo que ya tienes.",
+      "appSection": "La app",
+      "operationsSection": "Qué ejecuta",
+      "operationsDescription": "Cada uno se convierte en un flujo de trabajo detrás de la pantalla. Di con palabras sencillas qué debe hacer.",
+      "screenSection": "En la pantalla",
+      "screenDescription": "La etiqueta que muestra cada parte, en el orden en que se coloca.",
+      "testsHeading": "Cómo se prueba",
+      "testsDescription": "La compilación ejecuta estas pruebas antes de instalar nada. Una app que falla alguna no se instala.",
+      "interaction": {
+        "press": "pulsar {{name}}",
+        "change": "cambiar {{name}}",
+        "fill": "rellenar {{name}}",
+        "run": "ejecutar {{name}}",
+        "then": ", luego ",
+        "open": "abrir la app",
+        "withChecks": "{{actions}}; {{checks}} debe mostrar un resultado.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Revisar el diseño",
+      "redesign": "Rediseño",
+      "redesigning": "Rediseño",
+      "cancelRedesign": "Cancelar",
+      "titleField": "Título"
+    },
+    "build": {
+      "heading": "Crear la app",
+      "description": "La compilación sigue el diseño que revisaste. No se añade nada a tu proyecto hasta que pasan todas las pruebas.",
+      "nameLabel": "Nombre de la app",
+      "stepsHeading": "Qué hace la compilación",
+      "namePlaceholder": "App sin título",
+      "plan_one": "Planificar {{count}} flujo de trabajo a partir de lo que hace",
+      "plan_many": "Planificar {{count}} flujos de trabajo a partir de lo que hace cada uno",
+      "plan_other": "Planificar {{count}} flujos de trabajo a partir de lo que hace cada uno",
+      "connect_one": "Conectar {{count}} flujo de trabajo que ya tienes",
+      "connect_many": "Conectar {{count}} flujos de trabajo que ya tienes",
+      "connect_other": "Conectar {{count}} flujos de trabajo que ya tienes",
+      "place_one": "Colocar {{count}} parte en la pantalla y conectarla",
+      "place_many": "Colocar {{count}} partes en la pantalla y conectarlas",
+      "place_other": "Colocar {{count}} partes en la pantalla y conectarlas",
+      "test_one": "Ejecutar {{count}} prueba y corregir lo que falle",
+      "test_many": "Ejecutar {{count}} pruebas y corregir lo que falle",
+      "test_other": "Ejecutar {{count}} pruebas y corregir lo que falle"
     }
   }
 }

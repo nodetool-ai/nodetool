@@ -432,7 +432,7 @@ export function SetupFlow<Stage extends string>({
   }, []);
 
   const handleSkip = useCallback(async () => {
-    if (!step?.onSkip || readOnly) {
+    if (!step?.onSkip || readOnly || step.canSkip === false) {
       return;
     }
     const origin = { stage: step.stage, revision: revisionRef.current };
@@ -767,7 +767,8 @@ export function SetupFlow<Stage extends string>({
                 severity="info"
                 title={t("pass3_4.setupFlow.canceled.status")}
               >
-                {t("pass3_4.setupFlow.canceled.description")}
+                {step.canceledDescription ??
+                  t("pass3_4.setupFlow.canceled.description")}
               </AlertBanner>
               <Text size="normal" color="secondary">
                 {canceling
@@ -850,7 +851,13 @@ export function SetupFlow<Stage extends string>({
                   variant="text"
                   size="large"
                   onClick={() => void handleSkip()}
-                  disabled={locked}
+                  disabled={locked || step.canSkip === false}
+                  // What is missing is beside the primary button.
+                  aria-describedby={
+                    step.canSkip === false && blocked && step.blockedReason
+                      ? blockedReasonId
+                      : undefined
+                  }
                 >
                   {step.skipLabel ?? t("pass3_4.setupFlow.actions.skip")}
                 </EditorButton>
