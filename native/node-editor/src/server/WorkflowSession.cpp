@@ -16,6 +16,7 @@
 #include <QNetworkReply>
 #include <QPointer>
 #include "../host/EditorHost.h"
+#include <nodetool/net/egress.h>
 #include <nodetool/qt/receiver.h>
 #include <QRegularExpression>
 #include <QSet>
@@ -600,9 +601,10 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
                        "query or fragment");
     return;
   }
+  // The same loopback test as ServerSession, so both refuse the same servers.
   if (base.scheme() == "http" && !token.isEmpty() &&
-      base.host() != "localhost" && base.host() != "127.0.0.1" &&
-      base.host() != "::1") {
+      !nodetool::net::isLoopbackIpLiteral(base.host().toStdString())) {
+    disconnectFromServer();
     // The host policy refuses a token over remote plain http://. The status
     // bar detail keeps the reason in view until the next connect.
     m_hostError = QStringLiteral("A sign-in token needs https:// for a remote server");
