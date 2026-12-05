@@ -1,7 +1,9 @@
+import { spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { stopRecordedWan2GPServer } from "@nodetool-ai/config";
 import { missingRuntimePackageOf } from "@nodetool-ai/protocol";
 import * as managed from "../../src/providers/wan2gp-server.js";
 import { Wan2GPClient } from "../../src/providers/wan2gp-client.js";
@@ -121,6 +123,31 @@ describe.skipIf(process.platform === "win32")("managed Wan2GP server", () => {
     const second = (await withWan2GPClient({}, (client) => client.callTool("wangp_session", {}))) as { pid: number };
     expect(second.pid).not.toBe(first.pid);
     expect((await readFile(log, "utf8")).trim().split("\n")).toHaveLength(2);
+  });
+
+  it("records the server so an install in another process can stop it", async () => {
+    const { sourceDir } = await install();
+    const installDir = join(sourceDir, "..", "..");
+    const first = (await withWan2GPClient({}, (client) => client.callTool("wangp_session", {}))) as { pid: number };
+    const record = JSON.parse(await readFile(join(installDir, "server.json"), "utf8"));
+    expect(record).toMatchObject({ pid: first.pid, owner: process.pid });
+    // What a repair from the desktop app does before it replaces the files.
+    expect(await stopRecordedWan2GPServer(installDir)).toBe(true);
+    const second = (await withWan2GPClient({}, (client) => client.callTool("wangp_session", {}))) as { pid: number };
+    expect(second.pid).not.toBe(first.pid);
+  });
+
+  it("stops a server an earlier NodeTool process left running", async () => {
+    const { sourceDir } = await install();
+    const installDir = join(sourceDir, "..", "..");
+    const orphan = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const stopped = new Promise<void>((resolve) => orphan.once("exit", () => resolve()));
+    const owner = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
+    await new Promise<void>((resolve) => owner.once("exit", () => resolve()));
+    await writeFile(join(installDir, "server.json"), JSON.stringify({ pid: orphan.pid, owner: owner.pid, started: Date.now() }));
+    await withWan2GPClient({}, async () => undefined);
+    await stopped;
+    expect(orphan.signalCode).toBe("SIGTERM");
   });
 
   it("restarts a server that stopped", async () => {
