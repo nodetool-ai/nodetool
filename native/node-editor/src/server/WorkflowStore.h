@@ -142,6 +142,7 @@ private:
   // the same base reuses the id, so a lost acknowledgement replays.
   QByteArray m_sentBody;
   QString m_sentBase;
+  std::string m_sentType;
   std::string m_sentMutation;
   QTimer m_autosave;
   // Owned. Delivers Documents completions and events on this object's thread.

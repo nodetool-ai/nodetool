@@ -576,7 +576,12 @@ void WorkflowSession::setLocalHost(std::shared_ptr<EditorHost> host) {
   m_activity.setCalls({}, {});
   m_catalogSource.setRest({});
   if (!m_host->readOnly()) { m_store.setDocuments(m_host->documents()); }
-  if (!m_pendingOpen.isEmpty()) { openWorkflow(std::exchange(m_pendingOpen, QString{})); }
+  if (!m_pendingOpen.isEmpty()) {
+    // The edit count from the original request decides whether the load still applies.
+    const auto edit = m_openEdit;
+    openWorkflow(std::exchange(m_pendingOpen, QString{}));
+    m_openEdit = edit;
+  }
   if (std::exchange(m_saveWhenHost, false)) { save(); }
   loadCatalog();
   emit stateChanged();

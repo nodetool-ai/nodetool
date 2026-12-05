@@ -335,9 +335,11 @@ void WorkflowStore::submit(docs::SaveOptions options, std::function<void(bool)> 
   for (const auto *key : {"id", "updated_at", "etag", "expected_updated_at"}) { body.remove(QLatin1String(key)); }
   const auto bytes = QJsonDocument(body).toJson(QJsonDocument::Compact);
   // One mutationId per payload and base: a retry after a lost acknowledgement replays.
-  if (bytes != m_sentBody || m_revision != m_sentBase || m_sentMutation.empty()) {
+  // A manual save writes every field and an autosave only the graph, so the mode is part of the payload.
+  if (bytes != m_sentBody || m_revision != m_sentBase || options.saveType != m_sentType || m_sentMutation.empty()) {
     m_sentBody = bytes;
     m_sentBase = m_revision;
+    m_sentType = options.saveType;
     m_sentMutation = newMutationId();
   }
   docs::SaveRequest request;
@@ -496,6 +498,10 @@ void WorkflowStore::compared(nodetool::Result<docs::DocumentEnvelope> loaded, co
     m_remote = {};
       setState(QStringLiteral("deleted"));
       emit conflict();
+    } else {
+      // The comparison stopped the debounce, so a failed read rearms it.
+      m_error = QString::fromStdString(loaded.error().message);
+      if (m_dirty && writable() && m_autosaveEnabled && !m_flushAgain) { scheduleAutosave(); }
     }
     emit changed();
     return;

@@ -80,6 +80,22 @@ private slots:
         QCOMPARE(session.workflow()["id"].toString(), kId);
     }
 
+    // An edit made while the local host opened keeps the local document over the queued load.
+    void editBeforeLocalHostKeepsTheDocument() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        QVERIFY(prepare(dir.path()));
+        WorkflowSession session;
+        QSignalSpy opened(&session, &WorkflowSession::workflowOpened);
+        session.expectLocalHost();
+        session.openWorkflow(kId);
+        session.documentChanged();
+        auto host = open(dir.path());
+        QVERIFY(host);
+        session.setLocalHost(host);
+        QTest::qWait(300);
+        QCOMPARE(opened.count(), 0);
+    }
+
     // A failed local open fails the waiting load.
     void failedLocalHostFailsWaitingOpen() {
         WorkflowSession session;

@@ -128,6 +128,22 @@ private slots:
     QCOMPARE(store.revision(), QString("r1"));
   }
 
+  // A manual save after a lost autosave acknowledgement is a new mutation, not a replay.
+  void manualSaveAfterALostAutosaveIsNotAReplay() {
+    WorkflowStore store;
+    opened(store);
+    store.setAutosaveDelay(60000);
+    server_->loseNextReply(nodetool::Errc::Timeout);
+    store.edit(withNodes(store.snapshot(), {"a", "b"}));
+    store.flush();
+    QTRY_COMPARE(store.state(), QString("error"));
+    store.save();
+    QTRY_VERIFY(!store.saving());
+    QTest::qWait(50);
+    // The replayed autosave result would report saved without writing the manual save.
+    QVERIFY2(!(store.state() == QString("saved") && writes() == 1), qPrintable(store.state()));
+  }
+
   void rateLimitRetriesAfterTheWindow() {
     WorkflowStore store;
     opened(store);
