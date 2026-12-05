@@ -2,6 +2,7 @@
 #include "document/Document.h"
 #include "editor/EditorController.h"
 #include "editor/host/DatabaseSnapshot.h"
+#include "editor/host/EditorMode.h"
 #include "editor/host/GameHost.h"
 #include "editor/host/HostGameAssetStage.h"
 #include "editor/host/HostGameStore.h"
@@ -12,6 +13,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <filesystem>
@@ -288,6 +291,66 @@ private slots:
     // Read-only mode leaves the shared draft folder as it found it.
     QCOMPARE(QDir(drafts).entryList(QDir::Files), QStringList{QFileInfo(otherDraft).fileName()});
     closeOffThread(std::move(host));
+    closeOffThread(std::move(holder).value());
+  }
+
+  // F2: a live server that answers the first probe too slowly holds
+  // writer.lock. The Busy open probes again, longer, and picks remote mode
+  // before it takes a snapshot.
+  void busyDataFolderProbesASlowServerAgain() {
+    LocalFixture fixture;
+    QVERIFY(fixture.make());
+    QTemporaryDir scratch;
+    auto holder = openOffThread(fixture.options());
+    QVERIFY2(holder.has_value(), holder ? "" : holder.error().message.c_str());
+
+    std::promise<quint16> portPromise;
+    auto portFuture = portPromise.get_future();
+    std::atomic<bool> stop{false};
+    std::jthread slowServer([&portPromise, &stop] {
+      QTcpServer server;
+      if (!server.listen(QHostAddress::LocalHost)) {
+        portPromise.set_value(0);
+        return;
+      }
+      portPromise.set_value(server.serverPort());
+      while (!stop) {
+        if (!server.waitForNewConnection(100)) {
+          continue;
+        }
+        std::unique_ptr<QTcpSocket> socket(server.nextPendingConnection());
+        socket->waitForReadyRead(2000);
+        socket->readAll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+        socket->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        socket->waitForBytesWritten(1000);
+        socket->disconnectFromHost();
+      }
+    });
+    const quint16 port = portFuture.get();
+    QVERIFY(port != 0);
+
+    HostChoice choice;
+    choice.probe = QUrl(QStringLiteral("http://127.0.0.1:%1").arg(port));
+    choice.local = fixture.options();
+    choice.local.snapshotDir = toPath(scratch.filePath(QStringLiteral("read-only")));
+    auto remoteUrl = std::make_shared<QUrl>();
+    auto chosen = std::async(std::launch::async, [choice, remoteUrl] {
+      return openGameHost(
+          choice,
+          [remoteUrl](const QUrl &url) -> nodetool::Result<std::shared_ptr<GameHost>> {
+            *remoteUrl = url;
+            return nodetool::Error{nodetool::Errc::Offline, "fake remote", {}};
+          },
+          probeServer);
+    });
+    QVERIFY(QTest::qWaitFor([&] { return chosen.wait_for(std::chrono::seconds(0)) == std::future_status::ready; },
+                            20000));
+    auto result = chosen.get();
+    stop = true;
+    QCOMPARE(*remoteUrl, choice.probe);
+    QCOMPARE(result.target, choice.probe.toString());
+    QVERIFY(!QFileInfo::exists(scratch.filePath(QStringLiteral("read-only"))));
     closeOffThread(std::move(holder).value());
   }
 

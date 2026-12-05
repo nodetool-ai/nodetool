@@ -101,6 +101,34 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
                                     installedProviderGuestBundle(), std::move(readOnlyReason));
 }
 
+HostChoiceResult openGameHost(
+    HostChoice choice,
+    const std::function<nodetool::Result<std::shared_ptr<GameHost>>(const QUrl &)> &openRemote,
+    const std::function<bool(const QUrl &, std::chrono::milliseconds)> &probe) {
+  const auto remote = [&openRemote](const QUrl &url) { return HostChoiceResult{openRemote(url), url.toString()}; };
+  if (!choice.server.isEmpty()) {
+    return remote(choice.server);
+  }
+  if (probe(choice.probe, choice.firstProbe)) {
+    return remote(choice.probe);
+  }
+  const QString target = QString::fromStdU16String(choice.local.dataDir.u16string());
+  // The first open takes no snapshot, so a Busy answer can still pick remote mode.
+  auto snapshotDir = std::exchange(choice.local.snapshotDir, {});
+  auto opened = GameHost::openLocal(choice.local);
+  if (opened || opened.error().code != nodetool::Errc::Busy) {
+    return {std::move(opened), target};
+  }
+  if (probe(choice.probe, choice.busyProbe)) {
+    return remote(choice.probe);
+  }
+  if (snapshotDir.empty()) {
+    return {std::move(opened), target};
+  }
+  choice.local.snapshotDir = std::move(snapshotDir);
+  return {GameHost::openLocal(std::move(choice.local)), target};
+}
+
 GameHost::~GameHost() { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)); }
 
 nodetool::Result<std::shared_ptr<GameHost>> GameHost::openRemote(nodetool::app::RemoteOptions options) {

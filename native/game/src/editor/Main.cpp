@@ -171,39 +171,33 @@ int main(int argc, char **argv) {
                                 .filePath(QStringLiteral("nodetool-game-editor-%1")
                                               .arg(QCoreApplication::applicationPid()));
     // A6b: --server wins. Otherwise a live server at SessionOptions::server
-    // gives remote mode, and no server gives local mode. The probe and the
-    // host open on a helper thread.
-    QUrl remote = mode.server;
-    if (remote.isEmpty()) {
-      const QUrl probe = sessionOptions.server;
-      if (waitOffUiThread<bool>([probe] { return probeServer(probe, kServerProbeTimeout); }).value_or(false)) {
-        remote = probe;
-      }
+    // gives remote mode, and no server gives local mode. A Busy data folder
+    // probes the server again before it opens read-only. All on a helper thread.
+    HostChoice choice;
+    choice.server = mode.server;
+    choice.probe = sessionOptions.server;
+    choice.local.dataDir = localDataDir(optional("data-dir"));
+    // A6c: on a writer-lock conflict the game opens read-only from a copy
+    // of the database in the session directory.
+    choice.local.snapshotDir = QDir(sessionDirectory.path).filePath(QStringLiteral("read-only")).toStdU16String();
+    for (const auto &folder : parser.values("project-folder")) {
+      choice.local.projectFolders.emplace_back(QDir(folder).absolutePath().toStdU16String());
     }
-    using Opened = nodetool::Result<std::shared_ptr<GameHost>>;
-    std::optional<Opened> openedHost;
-    QString target;
-    if (!remote.isEmpty()) {
-      target = remote.toString();
+    const auto openRemote = [token = sessionOptions.token](const QUrl &url) {
       nodetool::app::RemoteOptions options;
-      options.baseUrl = remote;
-      options.token = sessionOptions.token;
+      options.baseUrl = url;
+      options.token = token;
       options.cacheRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
                               .filePath(QStringLiteral("game-media"));
-      openedHost = waitOffUiThread<Opened>(
-          [options = std::move(options)]() mutable { return GameHost::openRemote(std::move(options)); });
-    } else {
-      LocalGameOptions options;
-      options.dataDir = localDataDir(optional("data-dir"));
-      // A6c: on a writer-lock conflict the game opens read-only from a copy
-      // of the database in the session directory.
-      options.snapshotDir = QDir(sessionDirectory.path).filePath(QStringLiteral("read-only")).toStdU16String();
-      for (const auto &folder : parser.values("project-folder")) {
-        options.projectFolders.emplace_back(QDir(folder).absolutePath().toStdU16String());
-      }
-      target = QString::fromStdU16String(options.dataDir.u16string());
-      openedHost = waitOffUiThread<Opened>(
-          [options = std::move(options)]() mutable { return GameHost::openLocal(std::move(options)); });
+      return GameHost::openRemote(std::move(options));
+    };
+    auto chosen = waitOffUiThread<HostChoiceResult>(
+        [choice = std::move(choice), openRemote] { return openGameHost(choice, openRemote, probeServer); });
+    std::optional<nodetool::Result<std::shared_ptr<GameHost>>> openedHost;
+    QString target;
+    if (chosen) {
+      openedHost.emplace(std::move(chosen->host));
+      target = chosen->target;
     }
     if (!openedHost || !openedHost->has_value()) {
       std::cerr << "Cannot open " << target.toStdString() << ": "

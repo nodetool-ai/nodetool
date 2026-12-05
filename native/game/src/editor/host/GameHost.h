@@ -1,6 +1,8 @@
 #pragma once
 #include <chrono>
 #include <filesystem>
+#include <functional>
+#include <QUrl>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -124,6 +126,35 @@ private:
   std::mutex shutdownMutex_;
   bool shutdownDone_ = false; // guarded by shutdownMutex_
 };
+
+// How --game-id picks its host (game-editor-migration A6b). Immutable value.
+struct HostChoice {
+  // --server. Empty when the flag is not set: the probe picks the mode.
+  QUrl server;
+  // SessionOptions::server, the URL the probe asks.
+  QUrl probe;
+  LocalGameOptions local;
+  std::chrono::milliseconds firstProbe{750};
+  // The second, longer probe after openLocal fails with Errc::Busy. A live
+  // server that answered slowly holds writer.lock, and remote mode reaches it.
+  std::chrono::milliseconds busyProbe{5000};
+};
+
+struct HostChoiceResult {
+  nodetool::Result<std::shared_ptr<GameHost>> host;
+  // The URL or the data folder the host opened, for messages.
+  QString target;
+};
+
+// Picks and opens the host of --game-id: --server, else a server that answers
+// the first probe, else local data. When the local datastore is Busy, probes
+// again with busyProbe and opens remote mode if the server answers. Only then
+// does openLocal open a read-only snapshot. Blocks: call off the UI thread.
+// `openRemote` and `probe` are the real calls in main and fakes in tests.
+HostChoiceResult openGameHost(
+    HostChoice choice,
+    const std::function<nodetool::Result<std::shared_ptr<GameHost>>(const QUrl &)> &openRemote,
+    const std::function<bool(const QUrl &, std::chrono::milliseconds)> &probe);
 
 // Thread roles on the editor's private lanes (the store lanes and the asset
 // stage lane). A lane worker keeps the HostLane role the Lane gives it. These
