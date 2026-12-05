@@ -409,7 +409,7 @@ cd caption-images
 npm install
 npx tsc --noEmit                 # type-check the graph
 npx nodetool run caption-images.ts
-npm run push                     # nodetool dsl push caption-images.ts --name "Caption images"
+npm run push                     # nodetool dsl push caption-images.ts
 ```
 
 The tested recipes for streaming, map, choose, Code and Template dynamic
@@ -426,7 +426,9 @@ same project updates that workflow and keeps the replaced graph as the version
 
 **Options:**
 
-- `--name <name>` — workflow name. Default: the file name without its extension.
+- `--name <name>` — workflow name. Default: the name the nearest `package.json`
+  gives the file under `nodetool.workflows` (`workflows init` writes it), else
+  the `--id` workflow's own name, else the file name without its extension.
 - `--id <workflow_id>` — update this workflow instead of matching by name.
 - `--project <project_id>` — project to save into. Default: Personal.
 - `--description <text>`, `--tag <tag...>` — workflow description and tags.

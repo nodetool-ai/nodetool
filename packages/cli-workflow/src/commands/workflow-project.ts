@@ -55,17 +55,36 @@ export function workflowSlug(name: string): string {
   return slug || "workflow";
 }
 
+/**
+ * Names the scaffold's export cannot take: reserved words, and the bindings
+ * the workflow file imports.
+ */
+const UNAVAILABLE_EXPORT_NAMES = new Set([
+  "arguments", "await", "break", "case", "catch", "class", "const", "continue",
+  "debugger", "default", "delete", "do", "else", "enum", "eval", "export",
+  "extends", "false", "finally", "for", "function", "if", "implements",
+  "import", "in", "instanceof", "interface", "let", "new", "null", "package",
+  "private", "protected", "public", "return", "static", "super", "switch",
+  "this", "throw", "true", "try", "typeof", "var", "void", "while", "with",
+  "yield",
+  // Imported by the workflow file.
+  "workflow", "t", "template", "text"
+]);
+
 /** "caption-images" → "captionImages", a valid identifier. */
-function exportName(slug: string): string {
+export function exportName(slug: string): string {
   const camel = slug.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase());
-  return /^[0-9]/.test(camel) ? `workflow${camel}` : camel;
+  if (/^[0-9]/.test(camel)) return `workflow${camel}`;
+  return UNAVAILABLE_EXPORT_NAMES.has(camel) ? `${camel}Workflow` : camel;
 }
 
 function workflowSource(name: string, identifier: string, file: string): string {
+  // A "*/" in the name would end the comment early.
+  const title = name.replace(/\*\//g, "*\\/");
   return `import { workflow, t, template, text } from "@nodetool-ai/dsl";
 
 /**
- * ${name}
+ * ${title}
  *
  *   npx tsc --noEmit               type-check the graph
  *   npx nodetool run ${file}${" ".repeat(Math.max(1, 14 - file.length))}run it locally
@@ -105,7 +124,8 @@ graph in \`${file}\` is the same graph the NodeTool editor opens.
 4. \`npx nodetool run ${file}\` — runs it locally and prints the outputs.
    \`--json\` prints them as JSON.
 5. \`npm run push\` (\`nodetool dsl push ${file}\`) — saves it to the NodeTool
-   library. Pushing again updates the workflow with the same name.
+   library under the name in \`package.json\` (\`nodetool.workflows\`).
+   Pushing again updates the workflow with the same name.
 
 The \`nodetool\` commands need the workflow feature:
 \`npx nodetool packs add cli-workflow --yes\`.
@@ -150,7 +170,12 @@ export function workflowProjectFiles(options: WorkflowProjectOptions): WorkflowP
       check: "tsc --noEmit",
       validate: `nodetool validate ${file}`,
       start: `nodetool run ${file}`,
-      push: `nodetool dsl push ${file} --name ${JSON.stringify(options.name)}`
+      // The name stays out of the command line: a shell would expand "$"
+      // and backticks in it. `dsl push` reads it from `nodetool.workflows`.
+      push: `nodetool dsl push ${file}`
+    },
+    nodetool: {
+      workflows: { [file]: options.name }
     },
     dependencies: {
       "@nodetool-ai/dsl": options.dslVersion

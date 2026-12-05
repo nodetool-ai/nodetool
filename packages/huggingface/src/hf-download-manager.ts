@@ -481,7 +481,8 @@ export class DownloadManager {
         size: file.size
       }));
 
-      state.totalFiles = filesToDownload.length;
+      // `downloadedFiles` already counts the cached files, so the total must too.
+      state.totalFiles = filesToDownload.length + plan.cachedFiles.length;
       state.totalBytes = plan.totalBytes;
       state.status = "progress";
       emitProgress();
