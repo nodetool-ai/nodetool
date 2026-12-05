@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Leverandørene dine tilbyr ikke stemmen du valgte. Velg en annen, eller slå av Voiceover."
         },
         "errors": {
-          "clipsDidNotStart": "Klippene dine startet ikke",
-          "noPresetVoices": "Denne modellen har ingen forhåndsinnstilte stemmer. Velg en annen modell."
+          "clipsDidNotStart": "Klippene dine startet ikke"
         },
         "fields": {
           "aspectRatio": "Sideforhold",
@@ -7863,7 +7862,6 @@
       "languageDescription": "Hva skriptet er skrevet i. Endre det, og skriv deretter om på Format-trinnet for å bruke det.",
       "loadError": "Talelisten kunne ikke lastes inn. {{error}}",
       "noLinesToSample": "Denne høyttaleren har ingen linjer ennå, så det er ingenting å prøve.",
-      "noPresetVoices": "Denne modellen har ingen forhåndsinnstilte stemmer. Velg en annen modell.",
       "noVoiceChosen": "Ingen stemme valgt",
       "normal": "Normal",
       "pace": "Tempo",

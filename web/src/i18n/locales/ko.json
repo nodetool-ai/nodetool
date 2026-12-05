@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "귀하의 서비스 프로바이더는 귀하가 선택한 음성을 제공하지 않습니다. 다른 것을 선택하거나 Voiceover를 끄세요."
         },
         "errors": {
-          "clipsDidNotStart": "클립이 시작되지 않았습니다",
-          "noPresetVoices": "이 모델에는 사전 설정된 음색이 없습니다. 다른 모델을 선택하세요."
+          "clipsDidNotStart": "클립이 시작되지 않았습니다"
         },
         "fields": {
           "aspectRatio": "종횡비",
@@ -7863,7 +7862,6 @@
       "languageDescription": "스크립트가 작성된 내용입니다. 변경한 다음 형식 단계에서 다시 작성하여 적용합니다.",
       "loadError": "음성 목록을 로드할 수 없습니다. {{error}}",
       "noLinesToSample": "이 스피커에는 아직 라인이 없으므로 샘플링할 것이 없습니다.",
-      "noPresetVoices": "이 모델에는 사전 설정된 음색이 없습니다. 다른 모델을 선택하세요.",
       "noVoiceChosen": "선택한 음성이 없습니다.",
       "normal": "보통",
       "pace": "페이스",

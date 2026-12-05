@@ -4159,8 +4159,7 @@
           "voiceUnavailable": "Vos fournisseurs n'offrent pas la voix que vous avez choisie. Choisissez-en un autre ou désactivez la voix off."
         },
         "errors": {
-          "clipsDidNotStart": "Vos clips n'ont pas démarré",
-          "noPresetVoices": "Ce modèle n'a pas de voix prédéfinies. Choisissez un autre modèle."
+          "clipsDidNotStart": "Vos clips n'ont pas démarré"
         },
         "fields": {
           "aspectRatio": "Rapport hauteur/largeur",
@@ -7970,7 +7969,6 @@
       "languageDescription": "Dans quoi le script est écrit. Modifiez-le, puis réécrivez à l'étape Format pour l'appliquer.",
       "loadError": "La liste vocale n'a pas pu être chargée. {{error}}",
       "noLinesToSample": "Cette enceinte n'a pas encore de lignes, il n'y a donc rien à échantillonner.",
-      "noPresetVoices": "Ce modèle n'a pas de voix prédéfinies. Choisissez un autre modèle.",
       "noVoiceChosen": "Aucune voix choisie",
       "normal": "Normale",
       "pace": "Rythme",

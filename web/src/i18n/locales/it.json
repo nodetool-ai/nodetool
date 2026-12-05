@@ -4159,8 +4159,7 @@
           "voiceUnavailable": "I tuoi fornitori non offrono la voce che hai scelto. Scegline un altro o disattiva Voiceover."
         },
         "errors": {
-          "clipsDidNotStart": "I tuoi clip non sono iniziati",
-          "noPresetVoices": "Questo modello non ha voci preimpostate. Scegli un altro modello."
+          "clipsDidNotStart": "I tuoi clip non sono iniziati"
         },
         "fields": {
           "aspectRatio": "Proporzioni",
@@ -7970,7 +7969,6 @@
       "languageDescription": "In che cosa è scritto lo script. Modificalo, quindi riscrivilo nel passaggio Formato per applicarlo.",
       "loadError": "Impossibile caricare l'elenco delle voci. {{error}}",
       "noLinesToSample": "Questo altoparlante non ha ancora linee, quindi non c'è niente da campionare.",
-      "noPresetVoices": "Questo modello non ha voci preimpostate. Scegli un altro modello.",
       "noVoiceChosen": "Nessuna voce scelta",
       "normal": "Normale",
       "pace": "Ritmo",

@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "你的服务商不支持所选语音。请选择其他语音，或关闭旁白。"
         },
         "errors": {
-          "clipsDidNotStart": "片段未能开始生成",
-          "noPresetVoices": "此模型没有预设语音。请选择其他模型。"
+          "clipsDidNotStart": "片段未能开始生成"
         },
         "fields": {
           "aspectRatio": "画幅比例",
@@ -7863,7 +7862,6 @@
       "languageDescription": "脚本所用的语言。更改后请在“格式”步骤重新改写以应用。",
       "loadError": "无法加载声音列表。{{error}}",
       "noLinesToSample": "此说话人还没有台词，无法试听。",
-      "noPresetVoices": "此模型没有预设声音，请选择其他模型。",
       "noVoiceChosen": "尚未选择声音",
       "normal": "正常",
       "pace": "语速",

@@ -4203,8 +4203,7 @@
           "voiceUnavailable": "Twoi dostawcy nie oferują wybranego głosu. Wybierz inny lub wyłącz funkcję Voiceover."
         },
         "errors": {
-          "clipsDidNotStart": "Twoje klipy nie rozpoczęły się",
-          "noPresetVoices": "Ten model nie ma gotowych brzmień. Wybierz inny model."
+          "clipsDidNotStart": "Twoje klipy nie rozpoczęły się"
         },
         "fields": {
           "aspectRatio": "Proporcje",
@@ -8077,7 +8076,6 @@
       "languageDescription": "W jakim języku jest napisany skrypt. Zmień go, a następnie przepisz w kroku Format, aby go zastosować.",
       "loadError": "Nie można załadować listy głosów. {{error}}",
       "noLinesToSample": "Ten głośnik nie ma jeszcze linii, więc nie ma czego próbkować.",
-      "noPresetVoices": "Ten model nie ma gotowych brzmień. Wybierz inny model.",
       "noVoiceChosen": "Nie wybrano głosu",
       "normal": "Normalne",
       "pace": "Tempo",

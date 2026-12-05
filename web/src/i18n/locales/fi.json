@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Palveluntarjoajasi eivät tarjoa valitsemaasi ääntä. Valitse toinen tai kytke selostus pois."
         },
         "errors": {
-          "clipsDidNotStart": "Leikkeesi eivät käynnistyneet",
-          "noPresetVoices": "Tällä mallilla ei ole valmiita ääniä. Valitse toinen malli."
+          "clipsDidNotStart": "Leikkeesi eivät käynnistyneet"
         },
         "fields": {
           "aspectRatio": "Kuvasuhde",
@@ -7863,7 +7862,6 @@
       "languageDescription": "Kieli, jolla käsikirjoitus on kirjoitettu. Vaihda se ja ota se käyttöön kirjoittamalla uudelleen Muoto-vaiheessa.",
       "loadError": "Ääniluetteloa ei voitu ladata. {{error}}",
       "noLinesToSample": "Tällä puhujalla ei ole vielä repliikkejä, joten näytettä ei voi tehdä.",
-      "noPresetVoices": "Tällä mallilla ei ole valmiita ääniä. Valitse toinen malli.",
       "noVoiceChosen": "Ääntä ei ole valittu",
       "normal": "Normaali",
       "pace": "Tempo",

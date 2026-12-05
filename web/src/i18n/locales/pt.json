@@ -4159,8 +4159,7 @@
           "voiceUnavailable": "Seus provedores não oferecem a voz que você escolheu. Escolha outro ou desative a narração."
         },
         "errors": {
-          "clipsDidNotStart": "Seus clipes não começaram",
-          "noPresetVoices": "Este modelo não possui vozes predefinidas. Escolha outro modelo."
+          "clipsDidNotStart": "Seus clipes não começaram"
         },
         "fields": {
           "aspectRatio": "Proporção de aspecto",
@@ -7970,7 +7969,6 @@
       "languageDescription": "Em que o script está escrito. Altere-o e reescreva na etapa Formatar para aplicá-lo.",
       "loadError": "A lista de vozes não pôde ser carregada. {{error}}",
       "noLinesToSample": "Este alto-falante ainda não tem falas, então não há nada para provar.",
-      "noPresetVoices": "Este modelo não possui vozes predefinidas. Escolha outro modelo.",
       "noVoiceChosen": "Nenhuma voz escolhida",
       "normal": "Normais",
       "pace": "Ritmo",
