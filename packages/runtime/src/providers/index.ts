@@ -872,12 +872,13 @@ registerBuiltinProvider(PROVIDER_IDS.DEEPSEEK, DeepSeekProvider, {
 });
 registerBuiltinProvider(PROVIDER_IDS.XAI, XAIProvider, { XAI_API_KEY: "" });
 // Azure OpenAI / Microsoft Foundry: models are the user's deployment names.
-// The API version is optional; without it requests use the v1 API.
+// The API version is optional; without it requests use the v1 API. The
+// speech region is needed only for MAI-Voice deployments.
 registerBuiltinProvider(
   PROVIDER_IDS.AZURE_OPENAI,
   AzureOpenAIProvider,
   { AZURE_OPENAI_API_KEY: "", AZURE_OPENAI_ENDPOINT: "" },
-  { AZURE_OPENAI_DEPLOYMENTS: "", AZURE_OPENAI_API_VERSION: "" }
+  { AZURE_OPENAI_DEPLOYMENTS: "", AZURE_OPENAI_API_VERSION: "", AZURE_SPEECH_REGION: "" }
 );
 // Amazon Bedrock: SigV4-signed with an IAM access key. Models are listed from
 // the region unless BEDROCK_MODEL_IDS pins them.

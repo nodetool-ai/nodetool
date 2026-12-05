@@ -7,9 +7,28 @@ import {
 } from "@nodetool-ai/protocol";
 import type { ProviderCapability } from "./base-provider.js";
 import { OpenAIProvider } from "./openai-provider.js";
+import {
+  MAI_VOICES,
+  MAI_VOICE_FORMATS,
+  isMaiImageModel,
+  isMaiTranscribeModel,
+  isMaiVoiceModel,
+  maiEditImage,
+  maiGenerateImage,
+  maiSynthesize,
+  maiTranscribe,
+  type MaiRequestContext
+} from "./azure-mai.js";
+import { sniffAudioMime } from "./audio-mime.js";
 import { safeFetch } from "./safe-url.js";
 import type {
   ASRModel,
+  ASRResult,
+  EncodedAudioResult,
+  ImageToImageParams,
+  InpaintingParams,
+  StreamingAudioChunk,
+  TextToImageParams,
   EmbeddingModel,
   ImageModel,
   LanguageModel,
@@ -56,7 +75,7 @@ export function inferAzureDeploymentKind(name: string): AzureDeploymentKind {
   const lower = name.toLowerCase();
   if (/image|dall-?e/.test(lower)) return "image";
   if (/whisper|transcribe/.test(lower)) return "asr";
-  if (/tts/.test(lower)) return "tts";
+  if (/tts|mai-voice/.test(lower)) return "tts";
   if (/embedding/.test(lower)) return "embedding";
   return "chat";
 }
@@ -133,6 +152,11 @@ interface AzureOpenAIProviderOptions {
  * Without `AZURE_OPENAI_API_VERSION` (or with `v1`) requests go to the v1 API
  * at `<resource>/openai/v1`. With a dated version they go to the classic
  * `<resource>/openai/deployments/<name>?api-version=<version>` routes.
+ *
+ * Microsoft AI (MAI) models on a Foundry resource take their own routes, see
+ * `azure-mai.ts`: MAI-Image deployments, MAI-Transcribe models through the
+ * Speech transcription API and MAI-Voice models through Speech TTS, which
+ * needs `AZURE_SPEECH_REGION`.
  */
 export class AzureOpenAIProvider extends OpenAIProvider {
   static override requiredSecrets(): string[] {
@@ -142,6 +166,8 @@ export class AzureOpenAIProvider extends OpenAIProvider {
   readonly endpoint: string;
   readonly apiVersion: string;
   readonly deployments: AzureDeployment[];
+  readonly speechRegion: string | undefined;
+  private readonly azureFetch: typeof fetch;
 
   constructor(
     secrets: {
@@ -149,6 +175,7 @@ export class AzureOpenAIProvider extends OpenAIProvider {
       AZURE_OPENAI_ENDPOINT?: string;
       AZURE_OPENAI_DEPLOYMENTS?: string;
       AZURE_OPENAI_API_VERSION?: string;
+      AZURE_SPEECH_REGION?: string;
     },
     options: AzureOpenAIProviderOptions = {}
   ) {
@@ -207,6 +234,164 @@ export class AzureOpenAIProvider extends OpenAIProvider {
     this.endpoint = endpoint;
     this.apiVersion = apiVersion;
     this.deployments = parseAzureDeployments(secrets.AZURE_OPENAI_DEPLOYMENTS);
+    this.speechRegion = secrets.AZURE_SPEECH_REGION?.trim() || undefined;
+    this.azureFetch = fetchFn;
+  }
+
+  private maiContext(): MaiRequestContext {
+    return {
+      fetchFn: this.azureFetch,
+      apiKey: this.apiKey,
+      resourceRoot: azureOpenAIResourceRoot(this.endpoint)
+    };
+  }
+
+  override async textToImage(params: TextToImageParams): Promise<Uint8Array> {
+    const identity = this.mediaModelIdentity(params.model.id);
+    if (!isMaiImageModel(identity)) {
+      return super.textToImage(params);
+    }
+    if (!params.prompt) {
+      throw new Error("The input prompt cannot be empty.");
+    }
+    const prompt = params.negativePrompt
+      ? `${params.prompt.trim()}\n\nDo not include: ${params.negativePrompt.trim()}`
+      : params.prompt;
+    const image = await maiGenerateImage(this.maiContext(), {
+      deployment: params.model.id,
+      identity,
+      prompt,
+      width: params.width,
+      height: params.height,
+      signal: params.signal
+    });
+    this.trackUsage(params.model.id, { imageCount: 1 });
+    return image;
+  }
+
+  override async imageToImage(
+    images: Uint8Array[],
+    params: ImageToImageParams
+  ): Promise<Uint8Array> {
+    if (!isMaiImageModel(this.mediaModelIdentity(params.model.id))) {
+      return super.imageToImage(images, params);
+    }
+    if (!params.prompt) {
+      throw new Error("The input prompt cannot be empty.");
+    }
+    const prompt = params.negativePrompt
+      ? `${params.prompt.trim()}\n\nDo not include: ${params.negativePrompt.trim()}`
+      : params.prompt;
+    const image = await maiEditImage(this.maiContext(), {
+      deployment: params.model.id,
+      prompt,
+      images,
+      signal: params.signal
+    });
+    this.trackUsage(params.model.id, { imageCount: 1 });
+    return image;
+  }
+
+  override async inpaint(
+    images: Uint8Array[],
+    params: InpaintingParams
+  ): Promise<Uint8Array> {
+    if (isMaiImageModel(this.mediaModelIdentity(params.model.id))) {
+      throw new Error(
+        "MAI image models do not take a mask. Use image-to-image with a prompt that names the change."
+      );
+    }
+    return super.inpaint(images, params);
+  }
+
+  override async automaticSpeechRecognition(args: {
+    audio: Uint8Array;
+    model: string;
+    language?: string;
+    prompt?: string;
+    temperature?: number;
+    word_timestamps?: boolean;
+  }): Promise<ASRResult> {
+    const identity = this.mediaModelIdentity(args.model);
+    if (!isMaiTranscribeModel(identity)) {
+      return super.automaticSpeechRecognition(args);
+    }
+    if (!args.audio || args.audio.length === 0) {
+      throw new Error("audio must not be empty");
+    }
+    const audioMime = sniffAudioMime(args.audio);
+    const { result, durationSeconds } = await maiTranscribe(this.maiContext(), {
+      model: identity,
+      audio: args.audio,
+      audioMime,
+      audioName: `audio.${audioMime.split("/")[1] ?? "wav"}`,
+      language: args.language,
+      prompt: args.prompt,
+      wordTimestamps: args.word_timestamps
+    });
+    if (durationSeconds !== undefined) {
+      this.trackUsage(args.model, { durationSeconds });
+    }
+    return result;
+  }
+
+  override async *textToSpeech(args: {
+    text: string;
+    model: string;
+    voice?: string;
+    speed?: number;
+    language?: string;
+    instructions?: string;
+    audioFormat?: string;
+  }): AsyncGenerator<StreamingAudioChunk> {
+    const identity = this.mediaModelIdentity(args.model);
+    if (!isMaiVoiceModel(identity)) {
+      yield* super.textToSpeech(args);
+      return;
+    }
+    if (!args.text) {
+      throw new Error("text must not be empty");
+    }
+    const bytes = await maiSynthesize(
+      { ...this.maiContext(), speechRegion: this.speechRegion },
+      { text: args.text, model: identity, voice: args.voice, speed: args.speed, format: "pcm" }
+    );
+    this.trackUsage(args.model, { inputCharacters: args.text.length });
+    const even = bytes.subarray(0, bytes.length - (bytes.length % 2));
+    const samples = new Int16Array(even.length / 2);
+    const view = new DataView(even.buffer, even.byteOffset, even.byteLength);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = view.getInt16(i * 2, true);
+    }
+    yield { samples, sampleRate: 24000 };
+  }
+
+  override async textToSpeechEncoded(args: {
+    text: string;
+    model: string;
+    voice?: string;
+    speed?: number;
+    language?: string;
+    instructions?: string;
+    audioFormat?: string;
+  }): Promise<EncodedAudioResult | null> {
+    const identity = this.mediaModelIdentity(args.model);
+    if (!isMaiVoiceModel(identity)) {
+      return super.textToSpeechEncoded(args);
+    }
+    const format = (args.audioFormat ?? "").toLowerCase();
+    if (format === "pcm" || !(format in MAI_VOICE_FORMATS)) {
+      return null;
+    }
+    if (!args.text) {
+      throw new Error("text must not be empty");
+    }
+    const data = await maiSynthesize(
+      { ...this.maiContext(), speechRegion: this.speechRegion },
+      { text: args.text, model: identity, voice: args.voice, speed: args.speed, format }
+    );
+    this.trackUsage(args.model, { inputCharacters: args.text.length });
+    return { data, mimeType: MAI_VOICE_FORMATS[format].mime };
   }
 
   protected override mediaModelIdentity(model: string): string {
@@ -266,7 +451,7 @@ export class AzureOpenAIProvider extends OpenAIProvider {
       id: d.id,
       name: d.id,
       provider: this.provider,
-      voices: TTS_VOICES
+      voices: isMaiVoiceModel(this.mediaModelIdentity(d.id)) ? MAI_VOICES : TTS_VOICES
     }));
   }
 

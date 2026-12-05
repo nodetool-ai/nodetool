@@ -302,7 +302,8 @@ export const PROVIDER_META: ProviderMeta[] = [
     fields: [
       { key: "AZURE_OPENAI_API_KEY", label: "API key", secret: true },
       { key: "AZURE_OPENAI_ENDPOINT", label: "Endpoint" },
-      { key: "AZURE_OPENAI_DEPLOYMENTS", label: "Deployments" }
+      { key: "AZURE_OPENAI_DEPLOYMENTS", label: "Deployments" },
+      { key: "AZURE_SPEECH_REGION", label: "Speech region (MAI-Voice)" }
     ]
   },
   {
