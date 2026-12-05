@@ -12,7 +12,7 @@ Native C++ documents use `engine: "native-cpp-1"`. Native 3D uses
 `schemaVersion: 5`, `dimension: "2d"`, and the ported TypeScript swept AABB
 solver. Call `native_cpp_game_schema {dimension:"2d"}` or the `"3d"` variant
 for admitted document, transaction, and command declarations. Schema numbers alone
-do not select the engine. The legacy web reference below has a different envelope.
+do not select the engine. The web engine reference below has a different envelope.
 
 Both dimensions share scenes, prefabs, scripts, prepared assets, input actions,
 HUD, audio, document operations, and the **Luau (`0.748`)** script lifecycle.
@@ -126,7 +126,7 @@ must satisfy the decal helper's rigid and opaque restrictions. Native rendering
 limits each projector to 200,000 eligible receiver triangles, summed across its
 receiver geometry before broadphase filtering. Splitting the same geometry across
 meshes or models leaves this count unchanged. This limit is stricter than the
-legacy web engine's visited-triangle accounting. An over-budget projector is
+web engine's visited-triangle accounting. An over-budget projector is
 dropped with a bounded, nonfatal per-decal diagnostic.
 
 Native 2D uses `transform:{x,y,rotation,scaleX,scaleY}` in Y-up world units with
@@ -305,7 +305,7 @@ the authorized host. Native physics snapshots only restore inside their original
 live session.
 
 
-## Legacy web engine reference
+## Web engine reference
 
 The remaining sections describe the web engine, not `native-cpp-1`. Their schema
 versions and command fields must not be copied into native C++ documents.

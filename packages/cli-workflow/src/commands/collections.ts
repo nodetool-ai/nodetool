@@ -13,6 +13,7 @@ import {
   getDefaultVectorProvider,
   isManagedCollection,
   splitDocument,
+  validateCollectionName,
   CollectionNotFoundError,
   type MetadataValue,
   type VectorCollection
@@ -21,6 +22,7 @@ import { Workflow } from "@nodetool-ai/models";
 import { asJson, printTable, printKv, confirm } from "@nodetool-ai/cli-common/commands/output";
 import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { isNonEmptyString } from "@nodetool-ai/cli-common/predicates";
+import { numericOptionParser } from "@nodetool-ai/cli-common/numeric-options";
 
 /** Library search owns these collections (D8). */
 function rejectManaged(name: string, metadata?: VectorCollection["metadata"]): void {
@@ -149,6 +151,12 @@ export function registerCollectionCommands(program: Command): void {
         }
       ) => {
         try {
+          // The server's create rules: a name it would refuse, such as one in
+          // library search's namespace, is a collection no command can reach.
+          const invalid = validateCollectionName(name);
+          if (invalid) {
+            throw new Error(invalid);
+          }
           await setupLocalDb();
           const metadata: Record<string, string> = {};
           if (opts.embeddingModel) {
@@ -157,10 +165,18 @@ export function registerCollectionCommands(program: Command): void {
           if (opts.embeddingProvider) {
             metadata["embedding_provider"] = opts.embeddingProvider;
           }
-          const collection = await getDefaultVectorProvider().createCollection({
-            name,
-            metadata
-          });
+          const provider = getDefaultVectorProvider();
+          let collection: VectorCollection;
+          try {
+            collection = await provider.createCollection({ name, metadata });
+          } catch (error) {
+            // Names are unique, so a duplicate surfaces as a raw constraint error.
+            const exists = await provider.getCollection({ name }).then(() => true, () => false);
+            if (exists) {
+              throw new Error(`Collection ${name} already exists`, { cause: error });
+            }
+            throw error;
+          }
           if (opts.json) {
             asJson({ name: collection.name, metadata: collection.metadata });
             return;
@@ -192,7 +208,7 @@ export function registerCollectionCommands(program: Command): void {
           process.exit(1);
         }
         await setupLocalDb();
-        rejectManaged(name);
+        await userCollection(name);
         await getDefaultVectorProvider().deleteCollection(name);
         const message = `Collection ${name} deleted successfully`;
         if (opts.json) {
@@ -208,19 +224,20 @@ export function registerCollectionCommands(program: Command): void {
   collections
     .command("query <name> <text...>")
     .description("Semantic search over a collection")
-    .option("-n, --n-results <n>", "Number of results", "10")
+    .option(
+      "-n, --n-results <n>",
+      "Number of results",
+      numericOptionParser("--n-results", { integer: true, min: 1 }),
+      10
+    )
     .option("--json", "Output as JSON")
     .action(
       async (
         name: string,
         text: string[],
-        opts: { nResults: string; json?: boolean }
+        opts: { nResults: number; json?: boolean }
       ) => {
-        const nResults = Number.parseInt(opts.nResults, 10);
-        if (!Number.isFinite(nResults) || nResults <= 0) {
-          console.error(`Invalid --n-results value: ${opts.nResults}`);
-          process.exit(1);
-        }
+        const nResults = opts.nResults;
         try {
           await setupLocalDb();
           const collection = await userCollection(name);

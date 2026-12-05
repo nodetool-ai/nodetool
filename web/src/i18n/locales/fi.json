@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Kaikki tämän luettelon palveluntarjoajat eivät tarjoa ominaisuutta {{capability}}. Tarkista sen dokumentaatio ennen kuin lisäät avaimen.",
       "setUpInSettings": "Määritä Asetuksissa",
       "credentialsRejected": "Ajo pysähtyi, koska {{provider}} hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi.",
-      "credentialsRejectedUnknown": "Ajo pysähtyi, koska palveluntarjoaja hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi."
+      "credentialsRejectedUnknown": "Ajo pysähtyi, koska palveluntarjoaja hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi.",
+      "stepPromptNone": "Yhdistä jokin näistä palveluntarjoajista suorittaaksesi tämän vaiheen."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Yhdyskäytävät ja keskittimet",
         "webSearch": "Verkkohaku",
         "computeAndLocal": "Laskenta ja paikalliset",
-        "servicesAndAdvanced": "Palvelut ja lisäasetukset"
+        "servicesAndAdvanced": "Palvelut ja lisäasetukset",
+        "onThisComputer": "Tällä tietokoneella"
       },
       "seeModelsByProvider": "Selaa saatavilla olevia malleja palveluntarjoajittain",
       "signInWith": "Kirjaudu palvelulla {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Päivitä",
       "updateSecretError": "API-avaimen päivitys epäonnistui: {{error}}",
       "updated": "Päivitetty {{date}}",
-      "viewOffers": "Näytä tarjoukset"
+      "viewOffers": "Näytä tarjoukset",
+      "makes": "Tekee: {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "kuvat",
+        "video": "video",
+        "voice": "puhe",
+        "music": "musiikki",
+        "3d": "3D",
+        "embeddings": "upotukset"
+      },
+      "localModels": {
+        "title": "Paikalliset mallit",
+        "description": "Lataa ja hallitse malleja, jotka toimivat tällä tietokoneella.",
+        "open": "Avaa paikalliset mallit"
+      }
     },
     "customProviders": {
       "addEndpoint": "Lisää päätepiste",
@@ -4098,8 +4115,7 @@
           "voiceUnavailable": "Palveluntarjoajasi eivät tarjoa valitsemaasi ääntä. Valitse toinen tai kytke selostus pois."
         },
         "errors": {
-          "clipsDidNotStart": "Leikkeesi eivät käynnistyneet",
-          "noPresetVoices": "Tällä mallilla ei ole valmiita ääniä. Valitse toinen malli."
+          "clipsDidNotStart": "Leikkeesi eivät käynnistyneet"
         },
         "fields": {
           "aspectRatio": "Kuvasuhde",
@@ -4683,7 +4699,9 @@
           "transcription": "litterointi",
           "music": "musiikki",
           "embedding": "upotus"
-        }
+        },
+        "runsWith": "Toimii {{provider}}-tililläsi",
+        "oneModelFrom": "Tarvitsee {{article}}{{kind}}mallin palvelusta {{providers}}"
       },
       "tabs": {
         "apps": "Sovellukset",
@@ -6553,6 +6571,7 @@
         "newProjectHint": "Aloita tämä uudessa projektissa, joka nimetään kehotteesi mukaan",
         "newProjectError": "Projektia ei voitu luoda: {{error}}",
         "blankDocument": "Tyhjä dokumentti",
+        "blankDocumentHint": "Dokumentti, luonnos, aikajana tai työnkulku tyhjältä sivulta",
         "blankDocumentDescription": "— avautuu irralliseksi välilehdeksi, minkään projektin ulkopuolelle",
         "browseExamples": "Selaa esimerkkejä",
         "tutorials": "Opetusohjelmat",
@@ -6618,13 +6637,14 @@
           }
         },
         "allTypes": {
-          "title": "Tutustu kaikkiin luontityyppeihin",
-          "description": "Valmiit esimerkit, 3D, pelit, käsikirjoitukset, ääneen luku ja paljon muuta"
+          "title": "Lisää luontityyppejä",
+          "description": "Valmiit esimerkit, tyhjät dokumentit, 3D, pelit, käsikirjoitukset, ääneen luku ja paljon muuta"
         },
         "recentProjects": {
           "heading": "Viimeisimmät projektit",
           "viewAll": "Näytä kaikki projektit",
-          "edited": "Muokattu {{time}}"
+          "edited": "Muokattu {{time}}",
+          "continue": "Jatka: {{name}}"
         },
         "exploreExamples": {
           "heading": "Tutustu esimerkkeihin",
@@ -6673,12 +6693,19 @@
         },
         "showAllWays": "Näytä kaikki aloitustavat",
         "showAllWaysHint": "Studiot, taidot, valmiit esimerkit, projektisi ja tyhjät dokumentit",
+        "showAllWaysHintFirstRun": "Studiot, taidot, valmiit esimerkit ja projektisi",
+        "showAllWaysHintReturning": "Studiot, taidot ja valmiit esimerkit",
         "needHelp": "Uusi NodeToolissa? Katso opetusvideo tai avaa esimerkki, joka toimii sellaisenaan.",
         "community": {
           "label": "Yhteisö",
           "lead": "NodeTool on avointa lähdekoodia.",
           "star": "Anna tähti GitHubissa",
           "discord": "Liity Discordiin"
+        },
+        "goalPlaceholders": {
+          "image": "Kuvaile haluamasi kuva",
+          "video": "Kuvaile haluamasi video",
+          "audio": "Kirjoita ääneen luettava teksti"
         }
       }
     }
@@ -6776,8 +6803,6 @@
         "loadFailed": "Projekteja ei voitu ladata",
         "noMatchingProjects": "Ei vastaavia projekteja",
         "tryDifferentSearch": "Kokeile toista hakusanaa.",
-        "startProject": "Aloita projekti",
-        "startProjectDescription": "Kerro, mitä haluat tehtävän, niin agentti rakentaa sen dokumentit",
         "imported": "{{name}} tuotiin",
         "importedWithProblems": "{{name}} tuotiin, {{count}} tiedostoa puuttuu tai on vioittunut.",
         "importedWithProblems_one": "{{name}} tuotiin, {{count}} tiedosto puuttuu tai on vioittunut.",
@@ -6827,6 +6852,7 @@
         "noChats": "Ei vielä keskusteluja",
         "noMatchingChats": "Ei vastaavia keskusteluja",
         "allChats": "Kaikki keskustelut",
+        "allProjects": "Kaikki projektit",
         "untitledChat": "Nimetön keskustelu",
         "searchShort": "Hae"
       },
@@ -7835,7 +7861,6 @@
       "languageDescription": "Kieli, jolla käsikirjoitus on kirjoitettu. Vaihda se ja ota se käyttöön kirjoittamalla uudelleen Muoto-vaiheessa.",
       "loadError": "Ääniluetteloa ei voitu ladata. {{error}}",
       "noLinesToSample": "Tällä puhujalla ei ole vielä repliikkejä, joten näytettä ei voi tehdä.",
-      "noPresetVoices": "Tällä mallilla ei ole valmiita ääniä. Valitse toinen malli.",
       "noVoiceChosen": "Ääntä ei ole valittu",
       "normal": "Normaali",
       "pace": "Tempo",
@@ -8665,9 +8690,7 @@
         "zoomToPercent": "Zoomaa {{percent}}",
         "toggleInspector": "Näytä/piilota tarkastelija",
         "toggleWorkflowSettings": "Näytä/piilota työnkulun asetukset",
-        "toggleConversation": "Näytä/piilota keskustelu",
-        "toggleAssets": "Näytä/piilota aineistot",
-        "toggleWorkflowsPanel": "Näytä/piilota työnkulkupaneeli"
+        "toggleConversation": "Näytä/piilota keskustelu"
       },
       "accessibility": {
         "importWorkflowFile": "Tuo työnkulkutiedosto",
@@ -9573,7 +9596,9 @@
         "appearance": "Ulkoasu",
         "execution": "Suoritus",
         "canvasNavigation": "Kangas ja navigointi",
-        "autosave": "Automaattitallennus ja versiohistoria"
+        "autosave": "Automaattitallennus ja versiohistoria",
+        "notifications": "Ilmoitukset",
+        "advanced": "Lisäasetukset"
       },
       "options": {
         "stable": "Vakaa",
@@ -9626,7 +9651,8 @@
           "productAnalytics": "Tuoteanalytiikka",
           "whatIsCollected": "Mitä kerätään",
           "diagnostics": "Diagnostiikka",
-          "recentEvents": "Viimeisimmät tapahtumat"
+          "recentEvents": "Viimeisimmät tapahtumat",
+          "rentedGpus": "Vuokratut GPU:t"
         }
       },
       "editor": {
@@ -11024,7 +11050,8 @@
         "assets": "Aineistot",
         "library": "Kirjasto",
         "more": "Lisää",
-        "files": "Tiedostot"
+        "files": "Tiedostot",
+        "projectFiles": "Projektin tiedostot"
       },
       "categoryDescriptions": {
         "documents": "Selaa nykyisen projektin kaikkia dokumentteja.",
@@ -13282,7 +13309,7 @@
     "noModelsYetDescription": "Lataa paikallinen malli tai lisää pilvipalveluntarjoajan API-avain.",
     "openSettings": "Avaa asetukset",
     "noModelsAvailable": "Malleja ei ole saatavilla",
-    "noModelsAvailableDescription": "Ota palveluntarjoaja käyttöön sivupalkissa tai lisää API-avain asetuksissa.",
+    "noModelsAvailableDescription": "Yhdistä palveluntarjoaja nähdäksesi sen mallit täällä.",
     "models": "Mallit",
     "disabledRightClickToEnable": "Poistettu käytöstä. Ota käyttöön napsauttamalla hiiren oikealla",
     "addApiKeyRightClickForOptions": "Lisää API-avain, jotta voit käyttää näitä malleja. Lisää vaihtoehtoja hiiren oikealla",
@@ -14397,7 +14424,6 @@
     "more": {
       "title": "Lisää",
       "description": "Hae ja avaa lisäpaneeleja.",
-      "search": "Hae kaikista paneeleista",
       "group": {
         "workflow-tools": "Työnkulkutyökalut",
         "agent-tools": "Agenttityökalut"
@@ -14511,7 +14537,8 @@
         "connected": "Yhdistetty",
         "connecting": "Yhdistetään",
         "offline": "Ei yhteyttä",
-        "idle": "Joutilas"
+        "idle": "Joutilas",
+        "reconnecting": "Yhdistetään uudelleen…"
       },
       "views": "Alapaneelin näkymät",
       "workflowStats": "Työnkulun tilastot",
@@ -14520,7 +14547,26 @@
       "edges_one": "yhteys",
       "edges_other": "yhteyttä",
       "cpu": "suoritin",
-      "memory": "muisti"
+      "memory": "muisti",
+      "activity": {
+        "title": "Toiminta",
+        "tooltip": "Tämän istunnon ajot ja generoinnit",
+        "running": "Käynnissä · {{count}}",
+        "failed": "Epäonnistui · {{count}}",
+        "done": "Valmis",
+        "listLabel": "Ajot ja generoinnit",
+        "filterLabel": "Suodata toimintaa",
+        "filter": {
+          "all": "Kaikki",
+          "running": "Käynnissä",
+          "failed": "Epäonnistuneet"
+        },
+        "runs": "Työnkulkujen ajot",
+        "media": "Kuvat, video ja ääni",
+        "emptyTitle": "Mitään ei ole vielä ajettu",
+        "emptyDescription": "Aloittamasi ajot ja generoinnit näkyvät tässä.",
+        "details": "Tiedot"
+      }
     }
   },
   "i18n-next34": {
@@ -14749,7 +14795,8 @@
   "i18n-next29": {
     "page": {
       "title": "Mallien hallinta",
-      "subtitle": "Selaa, lataa ja hallitse malleja"
+      "subtitle": "Selaa, lataa ja hallitse malleja",
+      "systemLoad": "Tämä tietokone: CPU {{cpu}} % · Muisti {{memory}}"
     },
     "search": {
       "placeholder": "Hae malleja"
@@ -16322,7 +16369,8 @@
       "assets": "Aineistot",
       "library": "Kirjasto",
       "more": "Lisää",
-      "files": "Tiedostot"
+      "files": "Tiedostot",
+      "projectFiles": "Projektin tiedostot"
     }
   },
   "i18n-next55": {
@@ -16934,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Sovellus",
-      "noPanelsFound": "Paneeleja ei löytynyt",
-      "noPanelsMatchSearch": "Hakuasi vastaavia paneeleja ei ole.",
       "closePanel": "Sulje paneeli",
       "openLeftPanel": "Avaa vasen paneeli",
       "inspector": "Tarkastelija",
@@ -20720,7 +20766,8 @@
       "pasteIntoItself": "Kansiota ei voi liittää itseensä tai johonkin sen alikansioista.",
       "moveIntoItself": "Kansiota ei voi siirtää itseensä tai sen alikansioon.",
       "notAnAsset": "Tämä tiedosto ei kuulu projektin resursseihin, joten sitä ei voi muuttaa täällä.",
-      "actionFailed": "Muutosta ei tallennettu: {{error}}"
+      "actionFailed": "Muutosta ei tallennettu: {{error}}",
+      "projectFiles": "Projektin tiedostot"
     },
     "documentFile": {
       "invalidTitle": "Tässä tiedostossa on virhe",
@@ -21883,7 +21930,20 @@
       "gapLooks": "miltä {{name}} näyttää",
       "gapArt": "mitä grafiikka {{slot}} esittää",
       "imageCount_one": "{{count}} kuva",
-      "imageCount_other": "{{count}} kuvaa"
+      "imageCount_other": "{{count}} kuvaa",
+      "reasons": {
+        "describeFirst": "Kuvaile peli ennen sen suunnittelua.",
+        "noTemplate": "Sisäänrakennetussa moottorissa ei ole mallia {{template}}. Valitse malli yltä.",
+        "canceled": "Suunnittelu peruttiin.",
+        "setAside": "Kuvaus tai malli muuttui, kun suunnitelmaa kirjoitettiin. Kirjoita suunnitelma uudelleen.",
+        "noDesign": "Suunnittelija ei palauttanut suunnitelmaa. Yritä uudelleen tai valitse toinen malli.",
+        "pickModel": "Valitse malli suunnittelua varten tai aloita jostakin esimerkistä.",
+        "cannotBuild": "Sisäänrakennettu moottori ei voi rakentaa mallia {{template}}.",
+        "noArt": "Grafiikkaa ei luotu: {{reason}}"
+      },
+      "keepsArt": "Säilyttää jo piirretyn grafiikan ja rakentaa kentän uudelleen. Avustaja hioo sen sitten editorissa.",
+      "redraws": "Piirtää {{images}} muuttuneista osista, säilyttää loput ja rakentaa kentän uudelleen. Avustaja hioo sen sitten editorissa.",
+      "redrawsPriced": "Piirtää {{images}} muuttuneista osista, noin {{cost}}, säilyttää loput ja rakentaa kentän uudelleen. Avustaja hioo sen sitten editorissa."
     },
     "app": {
       "subline": "Kuvaile sivu, tarkista sen suunnitelma ja rakenna ja testaa se.",
@@ -21910,7 +21970,8 @@
         "connecting": "Työnkulkujasi yhdistetään",
         "placing": "Näyttöä sijoitetaan ja yhdistetään",
         "testing": "Testejä ajetaan",
-        "testingAgain": "Testejä ajetaan uudelleen"
+        "testingAgain": "Testejä ajetaan uudelleen",
+        "installing": "Sovellusta asennetaan"
       }
     },
     "image": {
@@ -21965,7 +22026,8 @@
       "lineCount_one": "{{count}} repliikki",
       "lineCount_other": "{{count}} repliikkiä",
       "existingLines_one": "{{count}} olemassa oleva repliikki",
-      "existingLines_other": "{{count}} olemassa olevaa repliikkiä"
+      "existingLines_other": "{{count}} olemassa olevaa repliikkiä",
+      "voiceListFailed": "Ääniluetteloa ei voitu ladata."
     },
     "storyboard": {
       "pickDirector": "Valitse malli kirjoittamaan käsikirjoitus",
@@ -22057,7 +22119,33 @@
       "buildDetail": "Rakentaa, tarkistaa ja suorittaa kerran",
       "retryModels": "Yritä lukea mallit uudelleen yllä",
       "connectEvery": "Yhdistä palveluntarjoaja jokaiselle yllä olevalle mallille",
-      "building": "Rakennetaan graafia ja suoritetaan se kerran"
+      "building": "Rakennetaan graafia ja suoritetaan se kerran",
+      "categories": {
+        "contentPipeline": {
+          "title": "Sisältöputki",
+          "description": "Teksti sisään, luonnosteltu ja muotoiltu teksti ulos."
+        },
+        "mediaBatch": {
+          "title": "Mediaerä",
+          "description": "Sama renderöinti jokaiselle syötelistan kohdalle."
+        },
+        "dataExtraction": {
+          "title": "Tietojen poiminta",
+          "description": "Poimi jäsennellyt kentät asiakirjoista tai sivuilta."
+        },
+        "researchAgent": {
+          "title": "Tutkimusagentti",
+          "description": "Agentti, joka hakee, lukee ja raportoi."
+        },
+        "triggerAutomation": {
+          "title": "Käynnistimellä toimiva automaatio",
+          "description": "Toimii aikataulun tai webhookin mukaan ilman valvontaa."
+        },
+        "chatApp": {
+          "title": "Chat-sovellus",
+          "description": "Keskustelu, jonka taustalla ovat omat tietosi."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Korjauskeskustelua ei voitu avata: {{detail}}",
@@ -22065,7 +22153,87 @@
       "createAppFailed": "Miniapin luonti epäonnistui: {{detail}}",
       "gameCleanupFailed": "Peli avattiin, mutta sen asetustyönkulkua ei voitu poistaa: {{detail}}",
       "exampleCleanupFailed": "Esimerkki avattiin, mutta tyhjää työnkulkua ”{{name}}” ei voitu poistaa: {{detail}}",
-      "canvasReady": "Kanvaasi on valmis. Muuta syötteitä ja suorita uudelleen, kun olet valmis."
+      "canvasReady": "Kanvaasi on valmis. Muuta syötteitä ja suorita uudelleen, kun olet valmis.",
+      "setupSaveFailed": "Määritystä ei voitu tallentaa: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Tuotannon konteksti muuttui. Palaa suunnitelmaan, tarkista se ja jatka Ulkoasuun."
+    },
+    "host": {
+      "loadFailed": "Tätä määritystä ei voitu ladata. Tarkista yhteytesi ja yritä uudelleen.",
+      "loadFailedSummary": "Määrityksen lataus epäonnistui"
+    },
+    "imports": {
+      "unsupportedScript": "Tiedostotyyppiä ei tueta. Lataa TXT-, PDF-, DOCX- tai FDX-tiedosto.",
+      "unsupportedScreenplay": "Tiedostotyyppiä ei tueta. Lataa PDF-, DOCX- tai FDX-tiedosto.",
+      "unreadable": "Tätä tiedostoa ei voitu lukea.",
+      "tooLarge": "Tiedosto on liian suuri. Enimmäiskoko on {{limit}} Mt.",
+      "noLines": "Tiedostosta ei löytynyt repliikkejä.",
+      "subtitleUnreadable": "Tätä tekstitystiedostoa ei voitu lukea.",
+      "csvEmpty": "Tässä CSV-tiedostossa ei ole tuotavia otoksia.",
+      "csvUnreadable": "Tätä CSV-tiedostoa ei voitu lukea."
+    },
+    "style": {
+      "pickReference": "Valitse vähintään yksi viitekuva.",
+      "pickModel": "Valitse malli ennen tyylin lisäämistä.",
+      "notDescribed": "Malli ei kuvaillut näitä viitteitä.",
+      "notSaved": "Tyyliä ei voitu tallentaa.",
+      "notMade": "Tyyliä ei voitu luoda.",
+      "fileUnreadable": "Tiedostoa {{name}} ei voitu lukea."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Kirjoita kuvaus ennen ohjausta.",
+        "pickModel": "Valitse malli ennen ohjausta.",
+        "inProgress": "Ohjaaja kirjoittaa jo tätä kuvakäsikirjoitusta. Odota sen valmistumista tai peru se."
+      },
+      "script": {
+        "writeCanceled": "Kirjoitus peruttiin.",
+        "notOpen": "Tämä käsikirjoitus ei ole auki.",
+        "briefFirst": "Kirjoita kuvaus ennen käsikirjoituksen kirjoittamista.",
+        "pickModel": "Valitse malli ennen käsikirjoituksen kirjoittamista.",
+        "alreadyWriting": "Tätä käsikirjoitusta kirjoitetaan jo.",
+        "beingVoiced": "Tätä käsikirjoitusta äänitetään. Kirjoita se uudelleen, kun äänitys on valmis."
+      },
+      "plan": {
+        "setAside": "Kuvaus, luokka tai vaihe muuttui, kun suunnitelmaa kirjoitettiin. Suunnittele vaiheet uudelleen.",
+        "describeFirst": "Kuvaile tehtävä ennen suunnittelua.",
+        "canceled": "Suunnittelu peruttiin.",
+        "noPlan": "Suunnittelija ei palauttanut suunnitelmaa. Yritä uudelleen tai muokkaa vaiheita käsin.",
+        "connectProvider": "Yhdistä palveluntarjoaja suunnittelua varten tai aloita jostakin esimerkistä."
+      },
+      "beats": {
+        "describeFirst": "Kirjoita, mistä video kertoo, ennen kuin suunnittelet biitit.",
+        "inputsChanged": "Videon määritys muuttui, kun biittejä suunniteltiin. Suunnittele biitit uudelleen.",
+        "inProgress": "Biittejä suunnitellaan jo. Odota suunnitelmaa tai peru se.",
+        "canceled": "Suunnitelma peruttiin ennen kuin se kirjoitettiin.",
+        "chooseFormat": "Valitse muoto ennen biittien suunnittelua."
+      },
+      "refine": {
+        "describeFirst": "Kuvaile kuva ennen kuvauksen tarkentamista.",
+        "noBrief": "Malli ei palauttanut kuvausta. Yritä uudelleen."
+      },
+      "build": {
+        "noOutput": "Testiajo valmistui tuottamatta tulosta.",
+        "runFailed": "Testiajo epäonnistui.",
+        "canceled": "Rakennus peruttiin.",
+        "noNodeError": "Mikään solmu ei ilmoittanut virhettä.",
+        "noJobId": "Testiajo ei palauttanut työn tunnusta."
+      },
+      "upload": {
+        "notImage": "Tiedostoa ei voitu lukea kuvana.",
+        "noLayer": "Tässä asiakirjassa ei ole tasoa, jolle kuvan voisi sijoittaa."
+      },
+      "generate": {
+        "planFirst": "Suunnittele biitit ennen videon luomista.",
+        "mismatch": "Valmisteltu video ei enää vastaa tarkistettua suunnitelmaa. Valmistele se uudelleen ennen lähettämistä.",
+        "notSaved": "Valmisteltua videota ei voitu tallentaa. Luontipyyntöjä ei lähetetty.",
+        "sourceMissing": "Biitin {{beat}} tuotu lähde ei ole enää aikajanalla."
+      },
+      "imports": {
+        "noCues": "Tässä tekstitystiedostossa ei ole repliikkejä.",
+        "csvMissingColumns": "Tästä CSV-tiedostosta puuttuvat nämä sarakkeet: {{columns}}. Lisää ne ja tuo uudelleen."
+      }
     }
   }
 }

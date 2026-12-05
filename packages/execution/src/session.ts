@@ -1,4 +1,4 @@
-import { collapseComfyGraph } from "@nodetool-ai/protocol";
+import { collapseComfyGraph, isString } from "@nodetool-ai/protocol";
 import { findMissingPacks } from "./missing-packs.js";
 import { MissingPackError } from "@nodetool-ai/protocol";
 import { withRegisteredRunTrace, settleRegisteredRunTrace } from "./service/run-trace-lifecycle.js";
@@ -311,6 +311,27 @@ export class ExecutionSession {
         const loaded = await Graph.loadFromDict(normalized, {
           resolver: options.resolveNodeType
         });
+        // `loadFromDict` drops a node whose type nothing resolves, with its
+        // edges. The run then "completed" without that node, so a typo or a
+        // node from a host that is not this one produced empty outputs and
+        // exit 0. Refuse instead, as the runner does for an unknown executor.
+        const kept = new Set(loaded.nodes.map((node) => node.id));
+        const unknownTypes = new Set<string>();
+        for (const node of normalized.nodes) {
+          if (
+            isString(node.id) &&
+            isString(node.type) &&
+            !kept.has(node.id) &&
+            !bridge?.hasNodeType(node.type)
+          ) {
+            unknownTypes.add(node.type);
+          }
+        }
+        if (unknownTypes.size > 0) {
+          throw new Error(
+            `Unknown node type${unknownTypes.size === 1 ? "" : "s"}: ${[...unknownTypes].join(", ")}`
+          );
+        }
         hydrated = { nodes: [...loaded.nodes], edges: [...loaded.edges] };
       } else if (registry) {
         hydrated = hydrateGraphNodeFlags(normalized, registry);

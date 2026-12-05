@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadPreviewSource, previewMediaOf, type PreviewSource } from "../src/preview/source.js";
 import { startPreviewServer, stripFrames, type PreviewRenderer, type StartedPreviewServer } from "../src/preview/server.js";
-import { isLoopbackHost, previewToken, timelinePreviewRenderer } from "../src/commands/timeline-preview.js";
+import { isLoopbackHost, parsePort, previewToken, timelinePreviewRenderer } from "../src/commands/timeline-preview.js";
 import type { runTimelineRender } from "../src/commands/timeline-render.js";
 
 const ASSET = "0123456789abcdef0123456789abcdef";
@@ -210,6 +210,14 @@ describe("preview command helpers", () => {
     expect(previewToken("0.0.0.0", undefined)).toMatch(/^[0-9a-f]{32}$/);
     expect(previewToken("127.0.0.1", "mine")).toBe("mine");
     expect(() => previewToken("0.0.0.0", " ")).toThrow(/--token/);
+  });
+
+  it("refuses an empty or malformed port instead of binding a random one", () => {
+    expect(parsePort("0")).toBe(0);
+    expect(parsePort("7788")).toBe(7788);
+    for (const bad of ["", " ", "1e3", "0x50", "-1", "65536", "80.5"]) {
+      expect(() => parsePort(bad)).toThrow(/--port/);
+    }
   });
 
   it("reads rendered stills back by frame index", async () => {

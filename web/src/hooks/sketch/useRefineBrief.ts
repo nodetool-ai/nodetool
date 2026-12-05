@@ -19,6 +19,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   REFINE_BRIEF_SCHEMA,
   REFINE_BRIEF_SYSTEM_PROMPT,
@@ -37,6 +38,7 @@ import {
   readReferences
 } from "../../components/setup/image/setupContext";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
+import { refusalText } from "../../components/setup/refusalText";
 
 /** The language model a refinement runs against, when one is known. */
 export interface RefineBriefModel {
@@ -182,6 +184,7 @@ export interface RefineBriefResult {
 }
 
 export function useRefineBrief(): RefineBriefResult {
+  const { t } = useTranslation();
   const [refining, setRefining] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selectedModel = useGlobalChatStore((state) => state.selectedModel);
@@ -279,7 +282,13 @@ export function useRefineBrief(): RefineBriefResult {
     [editor]
   );
 
-  return { expandBrief, cancel, refining, error, model };
+  return {
+    expandBrief,
+    cancel,
+    refining,
+    error: refusalText(error, t),
+    model
+  };
 }
 
 export default useRefineBrief;

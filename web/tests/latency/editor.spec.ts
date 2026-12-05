@@ -157,14 +157,14 @@ test.describe("Doherty threshold: editor", () => {
   test("tabs and documents", async ({ page }, testInfo) => {
     const editor = new EditorPage(page);
     await editor.open(EDITOR);
-    const filesButton = page.getByRole("button", { name: "Files", exact: true });
-    const tree = page.getByLabel("Project files", { exact: true });
+    const filesButton = page.getByRole("button", { name: "Project files", exact: true });
+    const tree = page.getByRole("tree", { name: "Project files", exact: true });
 
     await measureInteraction(page, testInfo, {
       name: "toggle the Files panel",
       act: () => filesButton.click(),
       ready: async () => ({
-        selector: '[aria-label="Project files"]',
+        selector: '[role="tree"][aria-label="Project files"]',
         // Read before the click: an open panel closes, a closed one opens.
         state: (await filesButton.getAttribute("aria-pressed")) === "true" ? "hidden" : "visible"
       })

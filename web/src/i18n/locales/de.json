@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Nicht jeder Anbieter hier bietet {{capability}}. Prüfe seine Dokumentation, bevor du einen Schlüssel hinzufügst.",
       "setUpInSettings": "In den Einstellungen einrichten",
       "credentialsRejected": "Der Lauf wurde gestoppt, weil {{provider}} die Zugangsdaten abgelehnt hat. Verbinde den Anbieter erneut, um fortzufahren.",
-      "credentialsRejectedUnknown": "Der Lauf wurde gestoppt, weil der Anbieter die Zugangsdaten abgelehnt hat. Verbinde ihn erneut, um fortzufahren."
+      "credentialsRejectedUnknown": "Der Lauf wurde gestoppt, weil der Anbieter die Zugangsdaten abgelehnt hat. Verbinde ihn erneut, um fortzufahren.",
+      "stepPromptNone": "Verbinde einen dieser Anbieter, um diesen Schritt auszuführen."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways und Hubs",
         "webSearch": "Websuche",
         "computeAndLocal": "Rechenleistung und lokal",
-        "servicesAndAdvanced": "Dienste und Erweitert"
+        "servicesAndAdvanced": "Dienste und Erweitert",
+        "onThisComputer": "Auf diesem Computer"
       },
       "seeModelsByProvider": "Verfügbare Modelle nach Anbieter durchsuchen",
       "signInWith": "Bei {{provider}} anmelden",
@@ -2596,7 +2598,22 @@
       "update": "Aktualisieren",
       "updateSecretError": "API-Schlüssel konnte nicht aktualisiert werden: {{error}}",
       "updated": "Aktualisiert am {{date}}",
-      "viewOffers": "Angebote ansehen"
+      "viewOffers": "Angebote ansehen",
+      "makes": "Erstellt {{list}}",
+      "makesKinds": {
+        "chat": "Chat",
+        "pictures": "Bilder",
+        "video": "Videos",
+        "voice": "Sprache",
+        "music": "Musik",
+        "3d": "3D",
+        "embeddings": "Embeddings"
+      },
+      "localModels": {
+        "title": "Lokale Modelle",
+        "description": "Modelle herunterladen und verwalten, die auf diesem Computer laufen.",
+        "open": "Lokale Modelle öffnen"
+      }
     },
     "customProviders": {
       "addEndpoint": "Endpunkt hinzufügen",
@@ -4098,8 +4115,7 @@
           "voiceUnavailable": "Deine Anbieter unterstützen die gewählte Stimme nicht. Wähle eine andere oder schalte Voiceover aus."
         },
         "errors": {
-          "clipsDidNotStart": "Deine Clips wurden nicht gestartet",
-          "noPresetVoices": "Dieses Modell hat keine voreingestellten Stimmen. Wähle ein anderes Modell."
+          "clipsDidNotStart": "Deine Clips wurden nicht gestartet"
         },
         "fields": {
           "aspectRatio": "Seitenverhältnis",
@@ -4683,7 +4699,9 @@
           "transcription": "Transkriptions",
           "music": "Musik",
           "embedding": "Einbettungs"
-        }
+        },
+        "runsWith": "Läuft mit deinem {{provider}}-Konto",
+        "oneModelFrom": "{{article}}{{kind}}-Modell von {{providers}} erforderlich"
       },
       "tabs": {
         "apps": "Apps",
@@ -6553,6 +6571,7 @@
         "newProjectHint": "In einem neuen Projekt starten, benannt nach deinem Prompt",
         "newProjectError": "Das Projekt konnte nicht erstellt werden: {{error}}",
         "blankDocument": "Leeres Dokument",
+        "blankDocumentHint": "Ein Dokument, eine Skizze, eine Timeline oder ein Workflow, von einer leeren Seite",
         "blankDocumentDescription": "— wird als lose Registerkarte außerhalb eines Projekts geöffnet",
         "browseExamples": "Beispiele durchsuchen",
         "tutorials": "Tutorials",
@@ -6618,13 +6637,14 @@
           }
         },
         "allTypes": {
-          "title": "Alle Erstellungsarten ansehen",
-          "description": "Fertige Beispiele, 3D, Spiele, Skripte, Vorlesen und mehr"
+          "title": "Weitere Erstellungsarten",
+          "description": "Fertige Beispiele, leere Dokumente, 3D, Spiele, Skripte, Vorlesen und mehr"
         },
         "recentProjects": {
           "heading": "Zuletzt bearbeitete Projekte",
           "viewAll": "Alle Projekte ansehen",
-          "edited": "Bearbeitet {{time}}"
+          "edited": "Bearbeitet {{time}}",
+          "continue": "Weiter mit {{name}}"
         },
         "exploreExamples": {
           "heading": "Beispiele entdecken",
@@ -6673,12 +6693,19 @@
         },
         "showAllWays": "Alle Startmöglichkeiten zeigen",
         "showAllWaysHint": "Studios, Skills, fertige Beispiele, deine Projekte und leere Dokumente",
+        "showAllWaysHintFirstRun": "Studios, Skills, fertige Beispiele und deine Projekte",
+        "showAllWaysHintReturning": "Studios, Skills und fertige Beispiele",
         "needHelp": "Neu bei NodeTool? Sieh dir ein Tutorial an oder öffne ein Beispiel, das sofort läuft.",
         "community": {
           "label": "Community",
           "lead": "NodeTool ist Open Source.",
           "star": "Auf GitHub einen Stern geben",
           "discord": "Dem Discord beitreten"
+        },
+        "goalPlaceholders": {
+          "image": "Beschreibe das Bild, das du möchtest",
+          "video": "Beschreibe den Clip, den du möchtest",
+          "audio": "Gib den Text ein, der vorgelesen werden soll"
         }
       }
     }
@@ -6776,8 +6803,6 @@
         "loadFailed": "Projekte konnten nicht geladen werden",
         "noMatchingProjects": "Keine passenden Projekte",
         "tryDifferentSearch": "Versuch es mit einem anderen Suchbegriff.",
-        "startProject": "Projekt starten",
-        "startProjectDescription": "Beschreibe, was erstellt werden soll, und ein Agent erstellt die passenden Dokumente",
         "imported": "{{name}} importiert",
         "importedWithProblems": "{{name}} importiert; {{count}} Dateien fehlen oder sind beschädigt.",
         "importedWithProblems_one": "{{name}} importiert; {{count}} Datei fehlt oder ist beschädigt.",
@@ -6827,6 +6852,7 @@
         "noChats": "Noch keine Chats",
         "noMatchingChats": "Keine passenden Chats",
         "allChats": "Alle Chats",
+        "allProjects": "Alle Projekte",
         "untitledChat": "Unbenannter Chat",
         "searchShort": "Suchen"
       },
@@ -7835,7 +7861,6 @@
       "languageDescription": "In welcher Sprache das Skript geschrieben ist. Ändere sie und schreibe es dann im Schritt „Format“ um, um sie anzuwenden.",
       "loadError": "Die Stimmenliste konnte nicht geladen werden. {{error}}",
       "noLinesToSample": "Diese sprechende Person hat noch keine Zeilen, für die ein Beispiel erstellt werden könnte.",
-      "noPresetVoices": "Dieses Modell hat keine voreingestellten Stimmen. Wähle ein anderes Modell.",
       "noVoiceChosen": "Keine Stimme ausgewählt",
       "normal": "Normal",
       "pace": "Tempo",
@@ -8665,9 +8690,7 @@
         "zoomToPercent": "Auf {{percent}} zoomen",
         "toggleInspector": "Inspektor ein-/ausblenden",
         "toggleWorkflowSettings": "Workflow-Einstellungen ein-/ausblenden",
-        "toggleConversation": "Unterhaltung ein-/ausblenden",
-        "toggleAssets": "Assets ein-/ausblenden",
-        "toggleWorkflowsPanel": "Workflow-Seitenleiste ein-/ausblenden"
+        "toggleConversation": "Unterhaltung ein-/ausblenden"
       },
       "accessibility": {
         "importWorkflowFile": "Workflow-Datei importieren",
@@ -9573,7 +9596,9 @@
         "appearance": "Darstellung",
         "execution": "Ausführung",
         "canvasNavigation": "Canvas und Navigation",
-        "autosave": "Automatisches Speichern und Versionsverlauf"
+        "autosave": "Automatisches Speichern und Versionsverlauf",
+        "notifications": "Benachrichtigungen",
+        "advanced": "Erweitert"
       },
       "options": {
         "stable": "Stabil",
@@ -9626,7 +9651,8 @@
           "productAnalytics": "Produktanalyse",
           "whatIsCollected": "Erfasste Daten",
           "diagnostics": "Diagnose",
-          "recentEvents": "Letzte Ereignisse"
+          "recentEvents": "Letzte Ereignisse",
+          "rentedGpus": "Gemietete GPUs"
         }
       },
       "editor": {
@@ -11024,7 +11050,8 @@
         "assets": "Assets",
         "library": "Bibliothek",
         "more": "Mehr",
-        "files": "Dateien"
+        "files": "Dateien",
+        "projectFiles": "Projektdateien"
       },
       "categoryDescriptions": {
         "documents": "Alle Dokumente im aktuellen Projekt durchsuchen.",
@@ -13282,7 +13309,7 @@
     "noModelsYetDescription": "Lade ein lokales Modell herunter oder füge einen API-Schlüssel für einen Cloud-Anbieter hinzu.",
     "openSettings": "Einstellungen öffnen",
     "noModelsAvailable": "Keine Modelle verfügbar",
-    "noModelsAvailableDescription": "Aktiviere einen Anbieter in der Seitenleiste oder füge in den Einstellungen einen API-Schlüssel hinzu.",
+    "noModelsAvailableDescription": "Verbinde einen Anbieter, um seine Modelle hier zu sehen.",
     "models": "Modelle",
     "disabledRightClickToEnable": "Deaktiviert. Rechtsklick zum Aktivieren",
     "addApiKeyRightClickForOptions": "Füge einen API-Schlüssel hinzu, um diese Modelle zu verwenden. Rechtsklick für Optionen",
@@ -14397,7 +14424,6 @@
     "more": {
       "title": "Mehr",
       "description": "Weitere Bereiche suchen und öffnen.",
-      "search": "Alle Bereiche durchsuchen",
       "group": {
         "workflow-tools": "Workflow-Tools",
         "agent-tools": "Agenten-Tools"
@@ -14511,7 +14537,8 @@
         "connected": "Verbunden",
         "connecting": "Verbindung wird hergestellt",
         "offline": "Offline",
-        "idle": "Inaktiv"
+        "idle": "Inaktiv",
+        "reconnecting": "Verbindung wird wiederhergestellt…"
       },
       "views": "Ansichten des unteren Bereichs",
       "workflowStats": "Workflow-Statistiken",
@@ -14520,7 +14547,26 @@
       "edges_one": "Kante",
       "edges_other": "Kanten",
       "cpu": "CPU",
-      "memory": "Speicher"
+      "memory": "Speicher",
+      "activity": {
+        "title": "Aktivität",
+        "tooltip": "Läufe und Generierungen dieser Sitzung",
+        "running": "Läuft · {{count}}",
+        "failed": "Fehlgeschlagen · {{count}}",
+        "done": "Fertig",
+        "listLabel": "Läufe und Generierungen",
+        "filterLabel": "Aktivität filtern",
+        "filter": {
+          "all": "Alle",
+          "running": "Läuft",
+          "failed": "Fehlgeschlagen"
+        },
+        "runs": "Workflow-Läufe",
+        "media": "Bilder, Video und Audio",
+        "emptyTitle": "Noch nichts ausgeführt",
+        "emptyDescription": "Läufe und Generierungen, die du startest, erscheinen hier.",
+        "details": "Details"
+      }
     }
   },
   "i18n-next34": {
@@ -14749,7 +14795,8 @@
   "i18n-next29": {
     "page": {
       "title": "Modellverwaltung",
-      "subtitle": "Modelle durchsuchen, herunterladen und verwalten"
+      "subtitle": "Modelle durchsuchen, herunterladen und verwalten",
+      "systemLoad": "Dieser Computer: CPU {{cpu}} % · Speicher {{memory}}"
     },
     "search": {
       "placeholder": "Modelle suchen"
@@ -16322,7 +16369,8 @@
       "assets": "Assets",
       "library": "Bibliothek",
       "more": "Mehr",
-      "files": "Dateien"
+      "files": "Dateien",
+      "projectFiles": "Projektdateien"
     }
   },
   "i18n-next55": {
@@ -16934,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Anwendung",
-      "noPanelsFound": "Keine Panels gefunden",
-      "noPanelsMatchSearch": "Keine Panels passen zu deiner Suche.",
       "closePanel": "Panel schließen",
       "openLeftPanel": "Linkes Panel öffnen",
       "inspector": "Inspektor",
@@ -20720,7 +20766,8 @@
       "pasteIntoItself": "Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner eingefügt werden.",
       "moveIntoItself": "Ein Ordner kann nicht in sich selbst oder einen seiner Unterordner verschoben werden.",
       "notAnAsset": "Diese Datei gehört nicht zu den Assets des Projekts und kann hier nicht geändert werden.",
-      "actionFailed": "Die Änderung wurde nicht gespeichert: {{error}}"
+      "actionFailed": "Die Änderung wurde nicht gespeichert: {{error}}",
+      "projectFiles": "Projektdateien"
     },
     "documentFile": {
       "invalidTitle": "Diese Datei hat einen Fehler",
@@ -21883,7 +21930,20 @@
       "gapLooks": "wie {{name}} aussieht",
       "gapArt": "was die Grafik {{slot}} zeigt",
       "imageCount_one": "{{count}} Bild",
-      "imageCount_other": "{{count}} Bilder"
+      "imageCount_other": "{{count}} Bilder",
+      "reasons": {
+        "describeFirst": "Beschreibe das Spiel, bevor du es entwirfst.",
+        "noTemplate": "Die integrierte Engine hat keine Vorlage „{{template}}“. Wähle oben eine aus.",
+        "canceled": "Das Entwerfen wurde abgebrochen.",
+        "setAside": "Das Briefing oder die Vorlage hat sich geändert, während der Entwurf geschrieben wurde. Schreibe den Entwurf erneut.",
+        "noDesign": "Der Designer hat keinen Entwurf geliefert. Versuche es erneut oder wähle ein anderes Modell.",
+        "pickModel": "Wähle ein Modell für den Entwurf oder starte mit einem der Beispiele.",
+        "cannotBuild": "Die integrierte Engine kann die Vorlage „{{template}}“ nicht bauen.",
+        "noArt": "Es wurde keine Grafik erzeugt: {{reason}}"
+      },
+      "keepsArt": "Behält die bereits gezeichnete Grafik und baut das Level neu. Danach stimmt der Assistent es im Editor ab.",
+      "redraws": "Zeichnet {{images}} für das Geänderte, behält den Rest und baut das Level neu. Danach stimmt der Assistent es im Editor ab.",
+      "redrawsPriced": "Zeichnet {{images}} für das Geänderte, etwa {{cost}}, behält den Rest und baut das Level neu. Danach stimmt der Assistent es im Editor ab."
     },
     "app": {
       "subline": "Beschreibe die Seite, prüfe ihren Entwurf, dann baue sie und lass sie testen.",
@@ -21910,7 +21970,8 @@
         "connecting": "Deine Workflows werden verbunden",
         "placing": "Bildschirm wird platziert und verbunden",
         "testing": "Tests laufen",
-        "testingAgain": "Tests laufen erneut"
+        "testingAgain": "Tests laufen erneut",
+        "installing": "App wird installiert"
       }
     },
     "image": {
@@ -21965,7 +22026,8 @@
       "lineCount_one": "{{count}} Zeile",
       "lineCount_other": "{{count}} Zeilen",
       "existingLines_one": "{{count}} vorhandene Zeile",
-      "existingLines_other": "{{count}} vorhandene Zeilen"
+      "existingLines_other": "{{count}} vorhandene Zeilen",
+      "voiceListFailed": "Die Stimmenliste konnte nicht geladen werden."
     },
     "storyboard": {
       "pickDirector": "Wähle ein Modell, das das Drehbuch schreibt",
@@ -22057,7 +22119,33 @@
       "buildDetail": "Baut, prüft und führt ihn einmal aus",
       "retryModels": "Versuche oben erneut, die Modelle zu lesen",
       "connectEvery": "Verbinde für jedes Modell oben einen Anbieter",
-      "building": "Graph wird gebaut und dann einmal ausgeführt"
+      "building": "Graph wird gebaut und dann einmal ausgeführt",
+      "categories": {
+        "contentPipeline": {
+          "title": "Content-Pipeline",
+          "description": "Text rein, entworfener und formatierter Text raus."
+        },
+        "mediaBatch": {
+          "title": "Medien-Batch",
+          "description": "Derselbe Render über eine Liste von Eingaben."
+        },
+        "dataExtraction": {
+          "title": "Datenextraktion",
+          "description": "Zieht strukturierte Felder aus Dokumenten oder Seiten."
+        },
+        "researchAgent": {
+          "title": "Recherche-Agent",
+          "description": "Ein Agent, der sucht, liest und berichtet."
+        },
+        "triggerAutomation": {
+          "title": "Automatisierung per Trigger",
+          "description": "Läuft nach Zeitplan oder per Webhook, ohne dass jemand zusieht."
+        },
+        "chatApp": {
+          "title": "Chat-App",
+          "description": "Ein Gespräch, hinter dem deine Daten stehen."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Der Reparatur-Chat konnte nicht geöffnet werden: {{detail}}",
@@ -22065,7 +22153,87 @@
       "createAppFailed": "Die Mini-App konnte nicht erstellt werden: {{detail}}",
       "gameCleanupFailed": "Dein Spiel wurde geöffnet, aber sein Einrichtungs-Workflow konnte nicht entfernt werden: {{detail}}",
       "exampleCleanupFailed": "Das Beispiel wurde geöffnet, aber der leere Workflow „{{name}}“ konnte nicht entfernt werden: {{detail}}",
-      "canvasReady": "Die Arbeitsfläche ist bereit. Ändere die Eingaben und führe sie erneut aus, wenn du so weit bist."
+      "canvasReady": "Die Arbeitsfläche ist bereit. Ändere die Eingaben und führe sie erneut aus, wenn du so weit bist.",
+      "setupSaveFailed": "Deine Einrichtung konnte nicht gespeichert werden: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Der Produktionskontext hat sich geändert. Geh zurück zum Plan, prüfe ihn und fahre mit Look fort."
+    },
+    "host": {
+      "loadFailed": "Diese Einrichtung konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
+      "loadFailedSummary": "Einrichtung konnte nicht geladen werden"
+    },
+    "imports": {
+      "unsupportedScript": "Nicht unterstützter Dateityp. Lade eine TXT-, PDF-, DOCX- oder FDX-Datei hoch.",
+      "unsupportedScreenplay": "Nicht unterstützter Dateityp. Lade eine PDF-, DOCX- oder FDX-Datei hoch.",
+      "unreadable": "Diese Datei konnte nicht gelesen werden.",
+      "tooLarge": "Die Datei ist zu groß. Das Limit liegt bei {{limit}} MB.",
+      "noLines": "In dieser Datei wurden keine Zeilen gefunden.",
+      "subtitleUnreadable": "Diese Untertiteldatei konnte nicht gelesen werden.",
+      "csvEmpty": "Diese CSV enthält keine Shots zum Importieren.",
+      "csvUnreadable": "Diese CSV konnte nicht gelesen werden."
+    },
+    "style": {
+      "pickReference": "Wähle mindestens ein Referenzbild.",
+      "pickModel": "Wähle ein Modell, bevor du einen Stil hinzufügst.",
+      "notDescribed": "Das Modell hat diese Referenzen nicht beschrieben.",
+      "notSaved": "Der Stil konnte nicht gespeichert werden.",
+      "notMade": "Der Stil konnte nicht erstellt werden.",
+      "fileUnreadable": "{{name}} konnte nicht gelesen werden."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Schreibe ein Briefing, bevor du Regie führen lässt.",
+        "pickModel": "Wähle ein Modell, bevor du Regie führen lässt.",
+        "inProgress": "Der Director schreibt dieses Storyboard bereits. Warte, bis er fertig ist, oder brich ab."
+      },
+      "script": {
+        "writeCanceled": "Das Schreiben wurde abgebrochen.",
+        "notOpen": "Dieses Skript ist nicht geöffnet.",
+        "briefFirst": "Schreibe ein Briefing, bevor du das Skript schreiben lässt.",
+        "pickModel": "Wähle ein Modell, bevor du das Skript schreiben lässt.",
+        "alreadyWriting": "Dieses Skript wird bereits geschrieben.",
+        "beingVoiced": "Dieses Skript wird gerade vertont. Schreibe es erneut, sobald die Vertonung fertig ist."
+      },
+      "plan": {
+        "setAside": "Das Briefing, die Kategorie oder der Schritt hat sich geändert, während der Plan geschrieben wurde. Plane die Schritte erneut.",
+        "describeFirst": "Beschreibe die Aufgabe, bevor du planst.",
+        "canceled": "Die Planung wurde abgebrochen.",
+        "noPlan": "Der Planer hat keinen Plan geliefert. Versuche es erneut oder bearbeite die Schritte von Hand.",
+        "connectProvider": "Verbinde einen Anbieter, um dies zu planen, oder starte mit einem der Beispiele."
+      },
+      "beats": {
+        "describeFirst": "Schreibe, worum es im Video geht, bevor du die Beats planst.",
+        "inputsChanged": "Die Videoeinrichtung hat sich geändert, während die Beats geplant wurden. Plane die Beats erneut.",
+        "inProgress": "Die Beats werden bereits geplant. Warte auf diesen Plan oder brich ihn ab.",
+        "canceled": "Der Plan wurde abgebrochen, bevor er geschrieben war.",
+        "chooseFormat": "Wähle ein Format, bevor du die Beats planst."
+      },
+      "refine": {
+        "describeFirst": "Beschreibe das Bild, bevor du das Briefing verfeinerst.",
+        "noBrief": "Das Modell hat kein Briefing geliefert. Versuche es erneut."
+      },
+      "build": {
+        "noOutput": "Der Testlauf wurde abgeschlossen, ohne eine Ausgabe zu erzeugen.",
+        "runFailed": "Der Testlauf ist fehlgeschlagen.",
+        "canceled": "Der Build wurde abgebrochen.",
+        "noNodeError": "Kein Node hat einen Fehler gemeldet.",
+        "noJobId": "Der Testlauf hat keine Job-ID geliefert."
+      },
+      "upload": {
+        "notImage": "Diese Datei konnte nicht als Bild gelesen werden.",
+        "noLayer": "Dieses Dokument hat keine Ebene, auf der das Bild platziert werden kann."
+      },
+      "generate": {
+        "planFirst": "Plane die Beats, bevor du das Video generierst.",
+        "mismatch": "Das vorbereitete Video passt nicht mehr zum geprüften Plan. Bereite es vor dem Absenden erneut vor.",
+        "notSaved": "Das vorbereitete Video konnte nicht gespeichert werden. Es wurden keine Generierungsanfragen gesendet.",
+        "sourceMissing": "Die importierte Quelle für Beat {{beat}} ist nicht mehr auf der Timeline."
+      },
+      "imports": {
+        "noCues": "Diese Untertiteldatei enthält keine Einträge.",
+        "csvMissingColumns": "In dieser CSV fehlen diese Spalten: {{columns}}. Füge sie hinzu und importiere erneut."
+      }
     }
   }
 }

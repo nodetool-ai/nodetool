@@ -41,8 +41,6 @@ const SketchAgentPanel = () => {
       focused={focused}
       getSelection={getSelection}
       workflowId={documentId}
-      docsTopic="sketches"
-      docsLabel={t("i18n-cont-sketch-03.agent.docsLabel")}
       welcomeTitle={t("i18n-cont-sketch-03.agent.welcomeTitle")}
       welcomeBody={t("i18n-cont-sketch-03.agent.welcomeBody")}
     />

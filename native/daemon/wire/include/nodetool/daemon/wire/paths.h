@@ -66,7 +66,8 @@ std::filesystem::path daemonLogPath(const std::filesystem::path& dbDir);
 enum class CaseRule : std::uint8_t { Exact, Fold };
 // Fold on Windows, Fold on macOS when pathconf(_PC_CASE_SENSITIVE) is 0, Exact on Linux.
 Result<CaseRule> caseRuleFor(const std::filesystem::path& folder);
-// Fold compares ASCII letters without case. Other bytes compare exactly.
+// Fold compares without Unicode case (daemon.md 4.1, Q9): the system's fold on
+// macOS, and a simple fold of the Latin, Greek and Cyrillic blocks elsewhere.
 bool sameFileName(std::string_view a, std::string_view b, CaseRule rule) noexcept;
 // Two paths name one database when their folders have one identity and their names are equal.
 bool sameDatabase(FolderIdentity folderA, std::string_view nameA, FolderIdentity folderB,

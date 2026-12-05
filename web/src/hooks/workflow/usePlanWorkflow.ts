@@ -19,6 +19,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   WORKFLOW_INSPIRATION_CHIPS,
   WORKFLOW_PLANNER_SYSTEM_PROMPT,
@@ -50,6 +51,7 @@ import { useWorkflowSetupWriter } from "./useWorkflowSetup";
 import { workflowCategory } from "../../components/setup/workflow/categories";
 import { snippetStepAsCode } from "../../utils/planSnippetSteps";
 import { isRecord } from "../../utils/typePredicates";
+import { refusalText } from "../../components/setup/refusalText";
 
 /** How many candidate node types the planner prompt carries. */
 const CANDIDATE_LIMIT = 48;
@@ -252,6 +254,7 @@ export const pinnedChipPlan = (brief: string): WorkflowSetupPlan | null =>
   )?.plan ?? null;
 
 export const usePlanWorkflow = (workflowId: string): UsePlanWorkflowResult => {
+  const { t } = useTranslation();
   const [planning, setPlanning] = useState(false);
   const [planningStatus, setPlanningStatus] = useState<
     "idle" | "pending" | "canceled" | "error"
@@ -493,7 +496,7 @@ export const usePlanWorkflow = (workflowId: string): UsePlanWorkflowResult => {
     planning,
     planningPhase,
     planningStatus,
-    error
+    error: refusalText(error, t)
   };
 };
 

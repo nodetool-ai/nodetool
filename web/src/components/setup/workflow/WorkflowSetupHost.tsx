@@ -22,7 +22,10 @@ import {
 import { useRecommendedModelKeys } from "../../../hooks/useRecommendedModelKeys";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import { useWorkflowManagerStore } from "../../../contexts/WorkflowManagerContext";
-import { useWorkflowSetupDocument } from "../../../hooks/workflow/useWorkflowSetup";
+import {
+  useSetupWorkflowLoad,
+  useWorkflowSetupDocument
+} from "../../../hooks/workflow/useWorkflowSetup";
 import {
   importWorkflowGraph,
   readWorkflowFile
@@ -42,6 +45,7 @@ import {
   ThinkingIndicator
 } from "../../ui_primitives";
 import { SetupFlow } from "../SetupFlow";
+import { SetupLoadState } from "../SetupLoadState";
 import type { OptionCardItem } from "../OptionCardGrid";
 import { useWorkflowSetupFlow } from "./useWorkflowSetupFlow";
 import { pickDefaultPlannerModel } from "./defaultPlannerModel";
@@ -228,6 +232,7 @@ const WorkflowSetupHost: React.FC<WorkflowSetupHostProps> = ({
   );
 
   const setup = useWorkflowSetupDocument(workflowId);
+  const load = useSetupWorkflowLoad(workflowId);
   const persistedBuild = readWorkflowBuild(setup);
   // The hand-off runs once per mount: the flow's own finish, the build's
   // result, or the fallback below for a `done` no step wrote.
@@ -314,6 +319,20 @@ const WorkflowSetupHost: React.FC<WorkflowSetupHostProps> = ({
           {t("pass3_15.setupHost.cancel")}
         </EditorButton>
       </FlexColumn>
+    );
+  }
+
+  // A tab restored after a reload has the workflow's id before its row. No
+  // row reads as `done`, which the shell has no step for, so the tab was
+  // blank until the row arrived and stayed blank when it never did.
+  if (load.status !== "loaded") {
+    return (
+      <SetupLoadState
+        status={load.status}
+        loadingLabel={t("pass3_15.setupHost.opening")}
+        onRetry={load.retry}
+        workflowId={workflowId}
+      />
     );
   }
 

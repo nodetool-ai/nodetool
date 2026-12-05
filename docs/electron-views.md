@@ -22,7 +22,7 @@ There is no separate install wizard. Python is an optional runtime. You install 
 
 ## Package Manager
 
-The Package Manager is a page inside the main window, not a native window. Open it from **Tools → Package Manager** in the menu bar or from the logo menu (**Package Manager**, which shows only when the app is served from localhost). It opens as a workspace tab on the `/packages` route.
+The Package Manager is a page inside the main window, not a native window. Open it from **Tools → Package Manager** in the menu bar or from **More** on the left rail (**Package Manager**, which shows only when the app is served from localhost). It opens as a workspace tab on the `/packages` route.
 
 The left rail has four lists, each with a one-line hint: **Engines & tools** (local AI engines, media tools and languages), **Built-in nodes**, **Python nodes** and **Community nodes**. A list with updates shows the number of updates. See [Node Packs](node-packs.md#engines--tools-built-in-nodes-python-nodes-and-community-nodes).
 

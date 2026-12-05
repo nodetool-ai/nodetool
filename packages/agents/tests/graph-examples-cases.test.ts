@@ -4,7 +4,7 @@
  * split is what an eval hides from retrieval. Regeneration drift is checked by
  * `npm run generate:graph-example-cases --workspace=packages/agents -- --check`.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -44,6 +44,29 @@ describe("graph-examples cases", () => {
       expect(c.expectGraph?.requiredNodeTypePatterns).toBeUndefined();
       expect(c.skipJudge).toBeUndefined();
     }
+  });
+
+  it("includes no example that needs a library document picked by hand", () => {
+    // A constant storyboard, timeline or entity ships unset because its user
+    // picks one. The eval's database has none, so no graph could pass.
+    const unset: string[] = [];
+    for (const c of GRAPH_EXAMPLE_EVAL_CASES) {
+      const name = c.referenceExample.slice(c.referenceExample.indexOf("/") + 1);
+      const workflow = JSON.parse(
+        readFileSync(join(EXAMPLES_DIR, `${name}.json`), "utf8")
+      ) as { graph: { nodes: Array<{ type: string; data?: { value?: unknown } }> } };
+      for (const node of workflow.graph.nodes) {
+        if (!node.type.startsWith("nodetool.constant.")) continue;
+        const value = node.data?.value;
+        if (!value || typeof value !== "object" || Array.isArray(value)) continue;
+        const ref = value as Record<string, unknown>;
+        if ("id" in ref && !ref["id"] && !ref["uri"] && !ref["data"]) {
+          unset.push(`${c.id}: ${node.type}`);
+        }
+      }
+    }
+    expect(GRAPH_EXAMPLE_EVAL_CASES.length).toBeGreaterThan(0);
+    expect(unset).toEqual([]);
   });
 
   it("hides exactly the held-out references", () => {

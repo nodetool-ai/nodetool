@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -152,12 +152,13 @@ describe("provider with no models", () => {
     expect(screen.queryByText(/has no models yet/)).toBeNull();
   });
 
-  it("shows when the user clicks an empty provider while the menu is open", () => {
+  // Review F2: the sidebar listed 63 providers for 2 models. A provider
+  // with nothing to pick is connected from Settings, not the picker.
+  it("leaves a provider with no models out of the sidebar", () => {
     render(ui({ models: [llama, gpt] }));
-    fireEvent.click(screen.getByText("ChatGPT (browser)"));
-    expect(screen.getByText("ChatGPT (browser) has no models yet")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Connect ChatGPT (browser)" }));
-    expect(openProviderOnboarding).toHaveBeenCalled();
+    const sidebar = within(screen.getByRole("navigation", { name: "Model sources" }));
+    expect(sidebar.queryByText("ChatGPT (browser)")).toBeNull();
+    expect(sidebar.getByText("OpenAI")).toBeInTheDocument();
   });
 });
 

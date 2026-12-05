@@ -34,7 +34,10 @@ import {
   writeGameSetup
 } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import { NATIVE_GAME_INSPIRATION_CHIPS } from "@nodetool-ai/protocol";
-import { DESIGN_SET_ASIDE_REASON, useDesignGame } from "../useDesignGame";
+import { useDesignGame } from "../useDesignGame";
+
+const DESIGN_SET_ASIDE_REASON =
+  "The brief or template changed while the design was being written. Write the design again.";
 
 const chip = NATIVE_GAME_INSPIRATION_CHIPS[1]!;
 

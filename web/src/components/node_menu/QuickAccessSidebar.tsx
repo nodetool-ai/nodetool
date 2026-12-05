@@ -1,12 +1,8 @@
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 
-import {
-  FlexColumn,
-  SPACING,
-  Tooltip,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { FlexColumn, RailButton, SPACING } from "../ui_primitives";
 import {
   isDocumentPanelView,
   isMorePanelView,
@@ -14,6 +10,24 @@ import {
 } from "../../config/quickAccessCategories";
 import type { LeftPanelTopLevelCategory } from "../../config/quickAccessCategories";
 import type { LeftPanelView } from "../../stores/PanelStore";
+
+/**
+ * Rail labels whose translation key differs from the view id. Files says
+ * "Project files" so it is not read as the Library (study 26, A9).
+ */
+const RAIL_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
+  files: "projectFiles"
+};
+
+/** The visible label, and accessible name, of a rail destination. */
+export const railLabel = (
+  category: LeftPanelTopLevelCategory,
+  t: TFunction
+): string =>
+  t(
+    `i18n-next50-node-menu.quickAccess.${RAIL_LABEL_KEYS[category.id] ?? category.id}`,
+    { defaultValue: category.label }
+  );
 
 interface QuickAccessSidebarProps {
   readonly activeCategory: LeftPanelView | "";
@@ -33,39 +47,32 @@ const QuickAccessButton = ({
   onCategoryClick
 }: QuickAccessButtonProps) => {
   const { t } = useTranslation();
-  const label = t(`i18n-next50-node-menu.quickAccess.${category.id}`, {
-    defaultValue: category.label
-  });
+  const label = railLabel(category, t);
   const handleClick = useCallback(
     () => onCategoryClick(category.id),
     [category.id, onCategoryClick]
   );
 
   return (
-    <Tooltip
-      title={label}
-      placement="right-start"
-    >
-      <ToolbarIconButton
-        tabIndex={-1}
-        ariaLabel={label}
-        aria-pressed={active}
-        active={active}
-        onClick={handleClick}
-        icon={category.icon}
-      />
-    </Tooltip>
+    <RailButton
+      tabIndex={-1}
+      label={label}
+      active={active}
+      onClick={handleClick}
+      icon={category.icon}
+    />
   );
 };
 
 /**
- * Vertical icon list of left-panel top-level views. Returns just the
- * buttons — the parent provides container styling via `.vertical-toolbar`.
+ * Vertical list of left-panel top-level views, each an icon over its label.
+ * Returns just the buttons — the parent provides container styling via
+ * `.vertical-toolbar`.
  */
 const QuickAccessSidebar = memo<QuickAccessSidebarProps>(
   ({ activeCategory, onCategoryClick, hiddenViews = [] }) => {
     return (
-      <FlexColumn className="quick-access-top" gap={SPACING.md}>
+      <FlexColumn className="quick-access-top" gap={SPACING.xs}>
         {LEFT_PANEL_TOP_LEVEL.filter(
           (category) => !hiddenViews.includes(category.id)
         ).map((category) => (

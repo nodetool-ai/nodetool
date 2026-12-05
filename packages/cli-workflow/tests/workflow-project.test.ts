@@ -12,11 +12,12 @@ import ts from "typescript";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   WORKFLOW_PROJECT_TSCONFIG,
+  exportName,
   workflowProjectFiles,
   workflowSlug,
   writeWorkflowProject
 } from "../src/commands/workflow-project.js";
-import { DSL_PUSH_VERSION_NAME, defaultWorkflowName } from "../src/commands/dsl.js";
+import { DSL_PUSH_VERSION_NAME, defaultWorkflowName, projectWorkflowName } from "../src/commands/dsl.js";
 
 const repoRoot = resolve(import.meta.dirname, "../../..");
 const cli = fileURLToPath(new URL("../dist/nodetool.js", import.meta.url));
@@ -31,9 +32,11 @@ describe("workflow project scaffold", () => {
     const pkg = JSON.parse(project.files["package.json"] ?? "{}") as {
       dependencies: Record<string, string>;
       scripts: Record<string, string>;
+      nodetool: { workflows: Record<string, string> };
     };
     expect(pkg.dependencies["@nodetool-ai/dsl"]).toBe("^1.2.3");
-    expect(pkg.scripts["push"]).toBe('nodetool dsl push caption-images.ts --name "Caption images!"');
+    expect(pkg.scripts["push"]).toBe("nodetool dsl push caption-images.ts");
+    expect(pkg.nodetool.workflows).toEqual({ "caption-images.ts": "Caption images!" });
     expect(project.files["caption-images.ts"]).toContain("export const captionImages = workflow(");
     expect(project.files["CLAUDE.md"]).toBe("@AGENTS.md\n");
   });
@@ -44,6 +47,60 @@ describe("workflow project scaffold", () => {
     expect(workflowProjectFiles({ name: "3d scenes", dslVersion: "*" }).files["3d-scenes.ts"])
       .toContain("export const workflow3dScenes = workflow(");
     expect(defaultWorkflowName("/tmp/a/caption-images.ts")).toBe("caption-images");
+  });
+
+  it("keeps shell syntax in the name out of the push command", () => {
+    const project = workflowProjectFiles({ name: "Cost $HOME `id`", dslVersion: "*" });
+    const pkg = JSON.parse(project.files["package.json"] ?? "{}") as {
+      scripts: Record<string, string>;
+      nodetool: { workflows: Record<string, string> };
+    };
+    expect(pkg.scripts["push"]).toBe("nodetool dsl push cost-home-id.ts");
+    expect(pkg.nodetool.workflows["cost-home-id.ts"]).toBe("Cost $HOME `id`");
+  });
+
+  it.each(["Delete", "new", "Default", "Import", "Text", "Template", "Workflow", "a */ b"])(
+    "writes a workflow file that parses for the name %j",
+    (name) => {
+      const project = workflowProjectFiles({ name, dslVersion: "*" });
+      const source = project.files[project.workflowFile] ?? "";
+      const output = ts.transpileModule(source, {
+        reportDiagnostics: true,
+        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 }
+      });
+      expect(output.diagnostics?.map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"))).toEqual([]);
+      const file = ts.createSourceFile("w.ts", source, ts.ScriptTarget.ES2022);
+      const declared = file.statements.filter(ts.isVariableStatement).map((statement) =>
+        (statement.declarationList.declarations[0]?.name as ts.Identifier).text
+      );
+      expect(declared).toHaveLength(1);
+      // Not a binding the file imports.
+      expect(["workflow", "t", "template", "text"]).not.toContain(declared[0]);
+    }
+  );
+
+  it("renames an export that would be a reserved word or an imported binding", () => {
+    expect(exportName("delete")).toBe("deleteWorkflow");
+    expect(exportName("text")).toBe("textWorkflow");
+    expect(exportName("caption-images")).toBe("captionImages");
+  });
+
+  it("reads a workflow's name from the nearest package.json", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nodetool-name-"));
+    try {
+      mkdirSync(join(dir, "src"));
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({ nodetool: { workflows: { "a.ts": "Alpha $1", "src/b.ts": "Beta" } } })
+      );
+      expect(projectWorkflowName(join(dir, "a.ts"))).toBe("Alpha $1");
+      expect(projectWorkflowName(join(dir, "src", "b.ts"))).toBe("Beta");
+      expect(projectWorkflowName(join(dir, "other.ts"))).toBeNull();
+      writeFileSync(join(dir, "package.json"), "{ not json");
+      expect(projectWorkflowName(join(dir, "a.ts"))).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("uses the compiler options the DSL recipes are checked with", () => {
@@ -137,7 +194,8 @@ describe("fresh scaffold end to end", () => {
   }, 120_000);
 
   it("pushes to the library, and a second push updates the same workflow", () => {
-    const first = nodetool(["dsl", "push", "topic-notes.ts", "--name", "Topic notes", "--json"]);
+    // `npm run push` passes no --name: the name comes from package.json.
+    const first = nodetool(["dsl", "push", "topic-notes.ts", "--json"]);
     expect(first.status, first.stderr).toBe(0);
     const created = JSON.parse(first.stdout) as { ok: boolean; id: string; created: boolean; node_count: number };
     expect(created).toMatchObject({ ok: true, created: true });
@@ -175,6 +233,12 @@ console.log(JSON.stringify({ name: row.name, nodes: row.graph.nodes, versions: v
       expect(node.ui_properties).toHaveProperty("position");
     }
     expect(stored.versions).toContain(DSL_PUSH_VERSION_NAME);
+
+    // --id without --name keeps the workflow's name, not the file's.
+    writeFileSync(join(project, "draft.ts"), readFileSync(join(project, "topic-notes.ts"), "utf8"));
+    const byId = nodetool(["dsl", "push", "draft.ts", "--id", created.id, "--json"]);
+    expect(byId.status, byId.stderr).toBe(0);
+    expect(JSON.parse(byId.stdout)).toMatchObject({ ok: true, created: false, id: created.id, name: "Topic notes" });
   }, 240_000);
 
   it("refuses a file that does not validate", () => {

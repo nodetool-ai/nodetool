@@ -43,6 +43,10 @@ export type ErrorCategory = (typeof ERROR_CATEGORIES)[number];
 export const VIEWPORT_CLASSES = ["phone", "tablet", "desktop"] as const;
 export type ViewportClass = (typeof VIEWPORT_CLASSES)[number];
 
+/** Where product analytics was turned on: the one-time prompt or Settings → Privacy. */
+export const CONSENT_SURFACES = ["prompt", "settings"] as const;
+export type ConsentSurface = (typeof CONSENT_SURFACES)[number];
+
 /** The first-run starters on Home. */
 export const FIRST_RUN_STARTERS = [
   "first_task",
@@ -104,7 +108,9 @@ export type AppPage = (typeof APP_PAGES)[number];
 
 /**
  * A side panel view, a bottom panel view or the inspector. The left panel's
- * views come first, then the bottom panel's, then `inspector`.
+ * views come first, then the bottom panel's, then `inspector`. `logs`,
+ * `queue`, `generations`, `workers` and `trace` were bottom panel views until
+ * `activity` replaced them; they stay for earlier events.
  */
 export const PANELS = [
   "documents",
@@ -133,6 +139,7 @@ export const PANELS = [
   "workers",
   "versions",
   "trace",
+  "activity",
   "inspector"
 ] as const;
 export type Panel = (typeof PANELS)[number];

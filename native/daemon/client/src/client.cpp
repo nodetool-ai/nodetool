@@ -1,0 +1,907 @@
+#include "nodetool/daemon/client.h"
+
+#include "discovery.h"
+#include "nodetool/daemon/transport.h"
+#include "nodetool/daemon/wire/errors.h"
+#include "nodetool/daemon/wire/frame.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <condition_variable>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <utility>
+
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+namespace nodetool::daemon {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+using Json = nlohmann::json;
+using FilterKey = std::pair<std::string, std::string>;  // (kind, id)
+
+constexpr std::size_t kRememberedCursors = 256;
+constexpr auto kBackoffMin = std::chrono::milliseconds(50);
+constexpr auto kBackoffMax = std::chrono::milliseconds(2000);
+
+// How the client treats an in-flight request when the connection is lost (4.10).
+enum class Repeat : std::uint8_t { Read, Save, Write, Internal };
+
+Repeat repeatOf(std::string_view method) {
+    if (method == "documents.save") return Repeat::Save;
+    if (method == "documents.load" || method == "documents.versions" || method == "settings.list" ||
+        method == "settings.toolRules" || method == "daemon.status" || method == "secrets.list" ||
+        method == "secrets.get" || method.starts_with("rows.")) {
+        return Repeat::Read;
+    }
+    return Repeat::Write;
+}
+
+template<class T> Op<T> failedOp(Error error) {
+    Completion<T> completion;
+    auto op = completion.operation();
+    completion.complete(std::move(error));
+    return op;
+}
+
+bool sameCursor(const std::optional<wire::Cursor>& a, const std::optional<wire::Cursor>& b) {
+    if (!a || !b) return !a && !b;
+    return a->epoch == b->epoch && a->seq == b->seq;
+}
+
+wire::ChangeEvent resyncEvent(const std::string& kind) {
+    wire::ChangeEvent event;
+    event.kind = kind;
+    event.change = wire::Change::Resync;
+    return event;
+}
+
+} // namespace
+
+// Thread-safe: `mutex` guards every field below it. The fields above it are
+// immutable after connect, or atomic. The IO thread alone owns the socket and
+// the frame decoder, as locals of run().
+struct Client::State : std::enable_shared_from_this<Client::State> {
+    using EventFn = std::shared_ptr<const std::function<void(const wire::ChangeEvent&)>>;
+
+    struct Pending {
+        std::uint64_t localId = 0;
+        std::string method;
+        Json params;
+        Bytes payload;
+        Priority priority = Priority::Default;
+        Repeat repeat = Repeat::Write;
+        Clock::time_point deadline;
+        Completion<Reply> done;
+        // Internal requests (subscribe, unsubscribe): runs on the IO thread, outside the mutex.
+        std::function<void(State&, Result<Reply>)> internal;
+        std::uint64_t wireId = 0;  // 0: waiting for credit or for a connection
+        bool finished = false;     // the Op has its result. The id still holds credit.
+        // The stop registration of the caller's Op. It dies outside the mutex:
+        // its destructor waits for a callback that takes the mutex.
+        std::shared_ptr<void> cancelHook;
+    };
+
+    struct Watcher {
+        std::uint64_t id = 0;
+        std::weak_ptr<Receiver> on;
+        EventFn fn;
+        std::weak_ptr<void> life;
+        // The cursor this watcher remembered when it joined a subscribe that had no answer yet.
+        std::optional<wire::Cursor> joined;
+        bool joinedPending = false;
+    };
+
+    struct Filter {
+        std::vector<Watcher> watchers;
+        std::uint64_t wireSub = 0;  // 0: no daemon subscription yet
+        bool requested = false;     // a subscribe request is in flight
+        bool firstAnswer = true;    // the first subscribe of this filter has no answer yet
+        std::optional<wire::Cursor> applied;
+        std::optional<wire::Cursor> sentSince;
+    };
+
+    // One event for one watcher, posted after the mutex is released.
+    struct Delivery {
+        std::weak_ptr<Receiver> on;
+        EventFn fn;
+        std::weak_ptr<void> life;
+        wire::ChangeEvent event;
+    };
+
+    ConnectOptions options;
+    transport::Endpoint endpoint;
+    wire::Hello hello;
+    transport::WakePipe wakePipe;
+    std::atomic<bool> stop{false};
+    std::atomic<std::uint64_t> launches{0};
+    std::atomic<std::thread::id> ioThreadId{};
+
+    mutable std::mutex mutex;
+    std::condition_variable ioEnded;
+    bool ioDone = false;
+    bool shutdownCalled = false;
+    std::thread io;
+    wire::Welcome welcome;
+    bool connected = false;
+    std::uint64_t nextLocalId = 1;
+    std::uint64_t nextWireId = 1;
+    std::map<std::uint64_t, Pending> pending;          // by localId
+    std::map<std::uint64_t, std::uint64_t> open;       // wireId -> localId, ids that hold credit
+    std::uint64_t openBytes = 0;
+    std::deque<std::vector<std::byte>> outbound;       // encoded frames, written by the IO thread
+    std::size_t outboundOffset = 0;
+    std::map<FilterKey, Filter> filters;
+    std::map<std::uint64_t, FilterKey> subs;           // daemon subscription id -> filter
+    std::uint64_t nextWatcherId = 1;
+    std::map<FilterKey, wire::Cursor> cursors;         // remembered read cursors (4.6)
+    std::deque<FilterKey> cursorOrder;
+    std::uint64_t connects = 0;
+    std::uint64_t resubscribes = 0;
+
+    bool onIoThread() const noexcept { return ioThreadId.load() == std::this_thread::get_id(); }
+    void wakeIo() const noexcept { transport::wake(wakePipe.write.get()); }
+
+    // ---- requests -------------------------------------------------------
+
+    Op<Reply> call(std::string method, Json params, Bytes payload, CallOptions callOptions) {
+        Completion<Reply> done;
+        auto op = done.operation();
+        std::uint64_t localId = 0;
+        {
+            std::lock_guard lock(mutex);
+            if (shutdownCalled || stop.load()) {
+                done.complete(Error{Errc::Cancelled, "the daemon client is shut down", {}});
+                return op;
+            }
+            if (payload.size() > welcome.limits.maxPayloadBytes) {
+                done.complete(Error{Errc::Invalid, "the payload is above the daemon's limit of " +
+                                                       std::to_string(welcome.limits.maxPayloadBytes) + " bytes",
+                                    "too_large"});
+                return op;
+            }
+            Pending entry;
+            entry.localId = localId = nextLocalId++;
+            entry.repeat = repeatOf(method);
+            auto timeout = callOptions.timeout;
+            if (timeout.count() <= 0) {
+                timeout = (method == "documents.save" || method == "assets.import") ? options.saveTimeout : options.requestTimeout;
+            }
+            entry.deadline = Clock::now() + timeout;
+            entry.method = std::move(method);
+            entry.params = std::move(params);
+            entry.payload = std::move(payload);
+            entry.priority = callOptions.priority;
+            entry.done = done;
+            pending.emplace(localId, std::move(entry));
+        }
+        // Registered outside the mutex: a token that is already stopped runs the callback here.
+        using Hook = std::stop_callback<std::function<void()>>;
+        auto hook = std::make_shared<Hook>(done.stopToken(), std::function<void()>([weak = weak_from_this(), localId] {
+            if (auto self = weak.lock()) self->abandon(localId);
+        }));
+        {
+            std::lock_guard lock(mutex);
+            if (auto it = pending.find(localId); it != pending.end()) it->second.cancelHook = std::move(hook);
+        }
+        wakeIo();
+        return op;
+    }
+
+    // The caller dropped or stopped the Op (4.7, "Abandoned Op").
+    void abandon(std::uint64_t localId) {
+        std::optional<Pending> dead;
+        {
+            std::lock_guard lock(mutex);
+            auto it = pending.find(localId);
+            if (it == pending.end() || it->second.finished) return;
+            if (it->second.wireId == 0) {
+                dead = std::move(it->second);
+                pending.erase(it);
+            } else {
+                it->second.finished = true;
+                enqueueLocked(wire::FrameType::Cancel, wire::toJson(wire::Cancel{it->second.wireId}));
+            }
+        }
+        if (dead) dead->done.complete(Error{Errc::Cancelled, "operation cancelled", {}});
+        wakeIo();
+    }
+
+    void enqueueLocked(wire::FrameType type, Json header, std::span<const std::byte> payload = {}) {
+        if (!connected) return;
+        wire::Frame frame{type, std::move(header), std::vector<std::byte>(payload.begin(), payload.end())};
+        auto encoded = wire::encodeFrame(frame, wire::FrameBounds::afterWelcome(welcome.limits.maxPayloadBytes));
+        if (encoded) outbound.push_back(std::move(encoded).value());
+    }
+
+    // Sends waiting requests while the credits of 4.7 allow it. IO thread, under the mutex.
+    void pumpLocked() {
+        while (connected) {
+            Pending* best = nullptr;
+            for (auto& [id, entry] : pending) {
+                if (entry.wireId != 0 || entry.finished) continue;
+                if (best == nullptr || entry.priority < best->priority) best = &entry;
+            }
+            if (best == nullptr) return;
+            if (open.size() >= welcome.limits.maxRequests) return;
+            if (!open.empty() && openBytes + best->payload.size() > welcome.limits.maxInboundBytes) return;
+            best->wireId = nextWireId++;
+            open.emplace(best->wireId, best->localId);
+            openBytes += best->payload.size();
+            wire::Request request{best->wireId, best->method, best->priority, best->params};
+            enqueueLocked(wire::FrameType::Request, wire::toJson(request), best->payload.view());
+        }
+    }
+
+    // ---- cursors and the feed (4.6) --------------------------------------
+
+    void rememberLocked(const FilterKey& key, wire::Cursor cursor) {
+        auto it = cursors.find(key);
+        if (it != cursors.end()) {
+            // A second load keeps the smaller seq. A new epoch replaces the entry.
+            if (it->second.epoch != cursor.epoch || cursor.seq < it->second.seq) it->second = std::move(cursor);
+            return;
+        }
+        cursors.emplace(key, std::move(cursor));
+        cursorOrder.push_back(key);
+        while (cursorOrder.size() > kRememberedCursors) {
+            cursors.erase(cursorOrder.front());
+            cursorOrder.pop_front();
+        }
+    }
+
+    std::optional<wire::Cursor> takeCursorLocked(const FilterKey& key) {
+        auto it = cursors.find(key);
+        if (it == cursors.end()) return std::nullopt;
+        wire::Cursor cursor = std::move(it->second);
+        cursors.erase(it);
+        cursorOrder.erase(std::remove(cursorOrder.begin(), cursorOrder.end(), key), cursorOrder.end());
+        return cursor;
+    }
+
+    void rememberReplyLocked(const Pending& entry, const Json& result) {
+        if (!result.is_object() || !entry.params.is_object()) return;
+        const auto cursorIt = result.find("cursor");
+        if (cursorIt == result.end()) return;
+        auto cursor = wire::parseCursor(*cursorIt);
+        if (!cursor) return;
+        const auto kind = entry.params.find("kind");
+        if (kind == entry.params.end() || !kind->is_string()) return;
+        std::string id;
+        if (entry.method != "rows.list") {
+            const auto idIt = entry.params.find("id");
+            if (idIt == entry.params.end() || !idIt->is_string()) return;
+            id = idIt->get<std::string>();
+        }
+        rememberLocked({kind->get<std::string>(), std::move(id)}, std::move(cursor).value());
+    }
+
+    void subscribeLocked(const FilterKey& key, Filter& filter, std::optional<wire::Cursor> since) {
+        filter.requested = true;
+        filter.sentSince = since;
+        wire::SubscribeParams params;
+        params.kinds = {key.first};
+        if (!key.second.empty()) params.id = key.second;
+        params.since = std::move(since);
+        Pending entry;
+        entry.localId = nextLocalId++;
+        entry.method = "changes.subscribe";
+        entry.params = wire::toJson(params);
+        entry.priority = Priority::Interactive;
+        entry.repeat = Repeat::Internal;
+        entry.deadline = Clock::now() + options.requestTimeout;
+        // An init capture is not const, so the closure moves without a copy that can throw.
+        entry.internal = [key = FilterKey(key)](State& self, Result<Reply> reply) { self.subscribed(key, std::move(reply)); };
+        pending.emplace(entry.localId, std::move(entry));
+    }
+
+    void unsubscribeLocked(std::uint64_t sub) {
+        Pending entry;
+        entry.localId = nextLocalId++;
+        entry.method = "changes.unsubscribe";
+        entry.params = wire::toJson(wire::UnsubscribeParams{sub});
+        entry.repeat = Repeat::Internal;
+        entry.deadline = Clock::now() + options.requestTimeout;
+        entry.internal = [](State&, const Result<Reply>&) {};
+        pending.emplace(entry.localId, std::move(entry));
+    }
+
+    static void deliver(std::vector<Delivery> deliveries) {
+        for (auto& delivery : deliveries) {
+            auto on = delivery.on.lock();
+            if (!on) continue;
+            on->post([life = std::move(delivery.life), fn = std::move(delivery.fn), event = std::move(delivery.event)] {
+                if (auto alive = life.lock()) (*fn)(event);
+            });
+        }
+    }
+
+    // The answer to a subscribe request. IO thread, outside the mutex.
+    void subscribed(const FilterKey& key, Result<Reply> reply) {
+        std::vector<Delivery> deliveries;
+        {
+            std::lock_guard lock(mutex);
+            auto it = filters.find(key);
+            auto result = reply ? wire::parseSubscribeResult(reply.value().result)
+                                : Result<wire::SubscribeResult>(reply.error());
+            if (it == filters.end()) {
+                // The last watcher left while the request ran.
+                if (result) unsubscribeLocked(result.value().sub);
+                return;
+            }
+            Filter& filter = it->second;
+            filter.requested = false;
+            if (!result) return;  // The next reconnect subscribes again.
+            const wire::SubscribeResult& answer = result.value();
+            filter.wireSub = answer.sub;
+            subs[answer.sub] = key;
+            const bool replay = !answer.resync && filter.sentSince.has_value();
+            filter.applied = wire::Cursor{answer.epoch, replay ? filter.sentSince->seq : answer.head};
+            for (auto& watcher : filter.watchers) {
+                bool resync = answer.resync;
+                if (watcher.joinedPending) {
+                    // A later watcher of a filter that had no answer yet.
+                    resync = resync || !sameCursor(watcher.joined, filter.sentSince) || !filter.sentSince;
+                    watcher.joinedPending = false;
+                    watcher.joined.reset();
+                } else if (filter.firstAnswer && !filter.sentSince) {
+                    // No remembered cursor: the new watcher reloads.
+                    resync = true;
+                }
+                if (resync) deliveries.push_back({watcher.on, watcher.fn, watcher.life, resyncEvent(key.first)});
+            }
+            filter.firstAnswer = false;
+        }
+        deliver(std::move(deliveries));
+    }
+
+    // One `event` frame. IO thread, outside the mutex.
+    void onEvent(const wire::EventFrame& frame) {
+        std::vector<Delivery> deliveries;
+        {
+            std::lock_guard lock(mutex);
+            const auto subIt = subs.find(frame.sub);
+            if (subIt == subs.end()) return;  // An old subscription id: dropped.
+            const FilterKey key = subIt->second;
+            Filter& filter = filters[key];
+            const bool baseline = frame.event && frame.event->change == wire::Change::Resync && frame.event->id.empty();
+            if (!baseline && (!filter.applied || frame.prev != filter.applied->seq)) {
+                // The chain broke: replace the subscription with the applied cursor.
+                subs.erase(subIt);
+                unsubscribeLocked(frame.sub);
+                filter.wireSub = 0;
+                ++resubscribes;
+                subscribeLocked(key, filter, filter.applied);
+                pumpLocked();
+                return;
+            }
+            if (filter.applied) filter.applied->seq = frame.seq;
+            if (frame.event) {
+                for (const auto& watcher : filter.watchers) {
+                    deliveries.push_back({watcher.on, watcher.fn, watcher.life, *frame.event});
+                }
+            }
+        }
+        deliver(std::move(deliveries));
+    }
+
+    Subscription watch(std::string kind, std::string id, std::shared_ptr<Receiver> on,
+                       std::function<void(const wire::ChangeEvent&)> fn);
+    void unwatch(const FilterKey& key, std::uint64_t watcherId);
+
+    // ---- IO thread --------------------------------------------------------
+
+    static void run(std::shared_ptr<State> self, detail::Connected first);
+    void adopt(const detail::Connected& session);
+    void dropConnection(const Error& reason);
+    void expire();
+    void failAll(const Error& error);
+    bool wantsConnection();
+};
+
+namespace {
+
+// The lifetime of one watcher. Its end removes the watcher and, with the last
+// one of a filter, the daemon subscription. Any thread.
+struct WatchLife {
+    std::weak_ptr<Client::State> state;
+    FilterKey key;
+    std::uint64_t watcherId = 0;
+    WatchLife(std::weak_ptr<Client::State> s, FilterKey k, std::uint64_t id)
+        : state(std::move(s)), key(std::move(k)), watcherId(id) {}
+    WatchLife(const WatchLife&) = delete;
+    WatchLife& operator=(const WatchLife&) = delete;
+    ~WatchLife() {
+        try {
+            if (auto self = state.lock()) self->unwatch(key, watcherId);
+        } catch (...) {
+            // A destructor must not throw. The watcher stays until the connection ends.
+            watcherId = 0;
+        }
+    }
+};
+
+} // namespace
+
+Subscription Client::State::watch(std::string kind, std::string id, std::shared_ptr<Receiver> on,
+                                  std::function<void(const wire::ChangeEvent&)> fn) {
+    if (!on || !fn) return {};
+    FilterKey key{std::move(kind), std::move(id)};
+    std::vector<Delivery> deliveries;
+    std::shared_ptr<WatchLife> life;
+    {
+        std::lock_guard lock(mutex);
+        if (shutdownCalled) return {};
+        Watcher watcher;
+        watcher.id = nextWatcherId++;
+        watcher.on = on;
+        watcher.fn = std::make_shared<const std::function<void(const wire::ChangeEvent&)>>(std::move(fn));
+        life = std::make_shared<WatchLife>(weak_from_this(), key, watcher.id);
+        watcher.life = life;
+        auto remembered = takeCursorLocked(key);
+        const bool isNew = !filters.contains(key);
+        Filter& filter = filters[key];
+        if (isNew) {
+            // First watcher of the filter: the remembered cursor is `since`.
+            subscribeLocked(key, filter, std::move(remembered));
+        } else if (filter.wireSub != 0 && !filter.requested) {
+            // Later watcher: silent when its cursor is the applied one, else one Resync for it alone.
+            if (!remembered || !sameCursor(remembered, filter.applied)) {
+                deliveries.push_back({watcher.on, watcher.fn, watcher.life, resyncEvent(key.first)});
+            }
+        } else {
+            watcher.joinedPending = true;
+            watcher.joined = std::move(remembered);
+        }
+        filter.watchers.push_back(std::move(watcher));
+    }
+    deliver(std::move(deliveries));
+    wakeIo();
+    return Subscription(std::move(life));
+}
+
+void Client::State::unwatch(const FilterKey& key, std::uint64_t watcherId) {
+    {
+        std::lock_guard lock(mutex);
+        auto it = filters.find(key);
+        if (it == filters.end()) return;
+        auto& watchers = it->second.watchers;
+        watchers.erase(std::remove_if(watchers.begin(), watchers.end(),
+                                      [watcherId](const Watcher& w) { return w.id == watcherId; }),
+                       watchers.end());
+        if (!watchers.empty()) return;
+        if (it->second.wireSub != 0) {
+            subs.erase(it->second.wireSub);
+            unsubscribeLocked(it->second.wireSub);
+        }
+        filters.erase(it);
+    }
+    wakeIo();
+}
+
+void Client::State::adopt(const detail::Connected& session) {
+    std::lock_guard lock(mutex);
+    welcome = session.welcome;
+    connected = true;
+    ++connects;
+    nextWireId = 1;
+    outbound.clear();
+    outboundOffset = 0;
+    // Subscribe again with the applied cursor. A new epoch answers resync (4.10).
+    for (auto& [key, filter] : filters) {
+        if (filter.wireSub == 0 && !filter.requested) subscribeLocked(key, filter, filter.applied ? filter.applied : filter.sentSince);
+    }
+    pumpLocked();
+}
+
+// The connection is gone: sort the in-flight requests by the classes of 4.10.
+void Client::State::dropConnection(const Error& reason) {
+    std::vector<Pending> ended;
+    {
+        std::lock_guard lock(mutex);
+        connected = false;
+        outbound.clear();
+        outboundOffset = 0;
+        for (const auto& [wireId, localId] : open) {
+            auto it = pending.find(localId);
+            if (it == pending.end()) continue;
+            Pending& entry = it->second;
+            if (!entry.finished && (entry.repeat == Repeat::Read || entry.repeat == Repeat::Save)) {
+                entry.wireId = 0;  // Sent again on the next connection.
+                continue;
+            }
+            ended.push_back(std::move(entry));
+            pending.erase(it);
+        }
+        open.clear();
+        openBytes = 0;
+        // Subscribe and unsubscribe requests that were not sent yet belong to the old connection too.
+        for (auto it = pending.begin(); it != pending.end();) {
+            if (it->second.repeat == Repeat::Internal) {
+                ended.push_back(std::move(it->second));
+                it = pending.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        subs.clear();
+        for (auto& [key, filter] : filters) {
+            filter.wireSub = 0;
+            filter.requested = false;
+        }
+    }
+    for (auto& entry : ended) {
+        if (entry.finished || entry.repeat == Repeat::Internal) continue;
+        entry.done.complete(Error{Errc::Offline, "the connection to the NodeTool daemon was lost: " + reason.message,
+                                  "outcome_unknown", false});
+    }
+}
+
+// Completes every request whose deadline passed with Timeout (4.7).
+void Client::State::expire() {
+    std::vector<Pending> ended;
+    const auto now = Clock::now();
+    {
+        std::lock_guard lock(mutex);
+        for (auto it = pending.begin(); it != pending.end();) {
+            Pending& entry = it->second;
+            if (entry.finished || entry.repeat == Repeat::Internal || now < entry.deadline) {
+                ++it;
+                continue;
+            }
+            if (entry.wireId == 0) {
+                ended.push_back(std::move(entry));
+                it = pending.erase(it);
+                continue;
+            }
+            // The id stays open, and counted, until its response arrives.
+            entry.finished = true;
+            enqueueLocked(wire::FrameType::Cancel, wire::toJson(wire::Cancel{entry.wireId}));
+            Pending copy;
+            copy.done = entry.done;
+            ended.push_back(std::move(copy));
+            ++it;
+        }
+    }
+    for (auto& entry : ended) entry.done.complete(Error{Errc::Timeout, "the daemon did not answer in time", {}});
+}
+
+void Client::State::failAll(const Error& error) {
+    std::vector<Pending> ended;
+    {
+        std::lock_guard lock(mutex);
+        for (auto& [id, entry] : pending) ended.push_back(std::move(entry));
+        pending.clear();
+        open.clear();
+        openBytes = 0;
+    }
+    for (auto& entry : ended) {
+        if (!entry.finished && entry.repeat != Repeat::Internal) entry.done.complete(error);
+    }
+}
+
+bool Client::State::wantsConnection() {
+    std::lock_guard lock(mutex);
+    return !pending.empty() || !filters.empty();
+}
+
+void Client::State::run(std::shared_ptr<State> self, detail::Connected first) {
+    self->ioThreadId.store(std::this_thread::get_id());
+    transport::Fd fd = std::move(first.fd);
+    wire::FrameDecoder decoder = std::move(first.decoder);
+    bool haveSocket = true;
+    auto backoff = kBackoffMin;
+    std::array<std::byte, 65536> buffer{};
+
+    const auto disconnect = [&](const Error& reason) {
+        fd.reset();
+        haveSocket = false;
+        self->dropConnection(reason);
+    };
+
+    while (!self->stop.load()) {
+        self->expire();
+        if (!haveSocket) {
+            if (!self->wantsConnection()) {
+                // Nothing to send and nothing to watch: wait for the next call.
+                pollfd idle{self->wakePipe.read.get(), POLLIN, 0};
+                (void)::poll(&idle, 1, 1000);
+                transport::drainWake(self->wakePipe.read.get());
+                continue;
+            }
+            detail::DiscoveryInput input{self->options, self->endpoint, self->hello, self->stop, self->launches};
+            auto session = detail::discover(input);
+            if (self->stop.load()) break;
+            if (!session) {
+                // D2 and section 8 name another owner or a schema this app cannot
+                // use: every waiting request gets that answer. With no daemon
+                // yet, the requests keep their deadlines and the client tries
+                // again with a growing wait.
+                if (!(session.error().code == Errc::Offline && session.error().retryable)) self->failAll(session.error());
+                pollfd wait{self->wakePipe.read.get(), POLLIN, 0};
+                (void)::poll(&wait, 1, static_cast<int>(backoff.count()));
+                transport::drainWake(self->wakePipe.read.get());
+                backoff = std::min(backoff * 2, kBackoffMax);
+                continue;
+            }
+            backoff = kBackoffMin;
+            fd = std::move(session.value().fd);
+            decoder = std::move(session.value().decoder);
+            haveSocket = true;
+            self->adopt(session.value());
+        }
+
+        bool wantWrite = false;
+        int waitMs = 1000;
+        {
+            std::lock_guard lock(self->mutex);
+            self->pumpLocked();
+            wantWrite = !self->outbound.empty();
+            const auto now = Clock::now();
+            for (const auto& [id, entry] : self->pending) {
+                if (entry.finished || entry.repeat == Repeat::Internal) continue;
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(entry.deadline - now).count();
+                waitMs = static_cast<int>(std::clamp<long long>(left, 0, waitMs));
+            }
+        }
+        std::array<pollfd, 2> fds{{{fd.get(), static_cast<short>(POLLIN | (wantWrite ? POLLOUT : 0)), 0},
+                                   {self->wakePipe.read.get(), POLLIN, 0}}};
+        const int ready = ::poll(fds.data(), fds.size(), waitMs);
+        if (ready < 0 && errno != EINTR) {
+            disconnect(Error{Errc::Internal, "poll failed", {}});
+            continue;
+        }
+        if (ready <= 0) continue;
+        if (transport::pollHas(fds[1].revents, POLLIN)) transport::drainWake(self->wakePipe.read.get());
+
+        if (transport::pollHas(fds[0].revents, POLLOUT)) {
+            bool broken = false;
+            std::lock_guard lock(self->mutex);
+            while (!self->outbound.empty()) {
+                const auto& front = self->outbound.front();
+#if defined(MSG_NOSIGNAL)
+                const int flags = MSG_NOSIGNAL;
+#else
+                const int flags = 0;
+#endif
+                const ssize_t n = ::send(fd.get(), front.data() + self->outboundOffset, front.size() - self->outboundOffset, flags);
+                if (n < 0) {
+                    if (errno == EINTR) continue;
+                    broken = errno != EAGAIN && errno != EWOULDBLOCK;
+                    break;
+                }
+                self->outboundOffset += static_cast<std::size_t>(n);
+                if (self->outboundOffset == front.size()) {
+                    self->outbound.pop_front();
+                    self->outboundOffset = 0;
+                }
+            }
+            if (broken) fds[0].revents = transport::pollWith(fds[0].revents, POLLHUP);
+        }
+
+        if (!transport::pollHas(fds[0].revents, POLLIN) && !transport::pollHas(fds[0].revents, POLLHUP) &&
+            !transport::pollHas(fds[0].revents, POLLERR)) {
+            continue;
+        }
+        const ssize_t n = ::recv(fd.get(), buffer.data(), buffer.size(), 0);
+        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (n <= 0) {
+            disconnect(Error{Errc::Offline, "end of stream", {}});
+            continue;
+        }
+        auto frames = decoder.feed(std::span(buffer.data(), static_cast<std::size_t>(n)));
+        if (!frames) {
+            disconnect(Error{Errc::Internal, "bad frame from the daemon: " + frames.error().message, {}});
+            continue;
+        }
+        for (auto& frame : frames.value()) {
+            if (frame.type == wire::FrameType::Response) {
+                auto response = wire::parseResponse(frame.header);
+                if (!response) continue;
+                std::optional<Pending> entry;
+                {
+                    std::lock_guard lock(self->mutex);
+                    const auto openIt = self->open.find(response.value().id);
+                    if (openIt == self->open.end()) continue;
+                    auto it = self->pending.find(openIt->second);
+                    self->open.erase(openIt);
+                    if (it == self->pending.end()) continue;
+                    self->openBytes -= std::min<std::uint64_t>(self->openBytes, it->second.payload.size());
+                    entry = std::move(it->second);
+                    self->pending.erase(it);
+                    if (response.value().ok()) self->rememberReplyLocked(*entry, response.value().result);
+                    self->pumpLocked();
+                }
+                if (entry->finished) continue;
+                auto& parsed = response.value();
+                Result<Reply> result = parsed.error.has_value()
+                    ? Result<Reply>(wire::toCoreError(*parsed.error))
+                    : Result<Reply>(Reply{std::move(parsed.result), Bytes(std::move(frame.payload))});
+                if (entry->internal) entry->internal(*self, std::move(result));
+                else entry->done.complete(std::move(result));
+            } else if (frame.type == wire::FrameType::Event) {
+                if (auto event = wire::parseEventFrame(frame.header)) self->onEvent(event.value());
+            } else if (frame.type == wire::FrameType::Goodbye) {
+                auto goodbye = wire::parseGoodbye(frame.header);
+                std::string why = "goodbye";
+                if (goodbye) {
+                    const wire::Goodbye& bye = goodbye.value();
+                    if (bye.error.has_value()) why = bye.error->message;
+                    else if (bye.reason.has_value()) why = *bye.reason;
+                }
+                disconnect(Error{Errc::Offline, why, {}});
+                break;
+            }
+        }
+    }
+
+    if (haveSocket) {
+        // A clean close: the daemon releases the lease at once (4.11).
+        auto bye = wire::encodeFrame({wire::FrameType::Goodbye, wire::toJson(wire::Goodbye{std::string("client_exit"), {}}), {}},
+                                     wire::FrameBounds::afterWelcome());
+        if (bye) (void)::send(fd.get(), bye.value().data(), bye.value().size(), 0);
+        fd.reset();
+    }
+    self->failAll(Error{Errc::Cancelled, "the daemon client is shut down", {}});
+    {
+        std::lock_guard lock(self->mutex);
+        self->connected = false;
+        self->ioDone = true;
+    }
+    self->ioEnded.notify_all();
+}
+
+// ---- Client ---------------------------------------------------------------
+
+Result<std::shared_ptr<Client>> Client::connect(ConnectOptions options) {
+    auto endpoint = transport::endpointFor(options.database);
+    if (!endpoint) return endpoint.error();
+    auto pipe = transport::makeWakePipe();
+    if (!pipe) return pipe.error();
+    // Shared with the IO thread and with closures that outlive the Client.
+    auto state = std::make_shared<State>();
+    if (options.instanceId.empty()) options.instanceId = transport::randomHex32();
+    state->endpoint = std::move(endpoint).value();
+    state->wakePipe = std::move(pipe).value();
+    state->hello.client = {options.appName, options.appVersion, static_cast<std::int64_t>(::getpid()), options.appVersion};
+    state->hello.database = state->endpoint.database.string();
+    state->hello.instance = options.instanceId;
+    state->hello.userId = options.userId;
+    state->hello.app.kind = wire::AppIdentity::Kind::Trusted;
+    state->hello.app.name = options.appName;
+    if (!options.projectId.empty()) state->hello.projectId = options.projectId;
+    state->hello.want = options.want;
+    state->options = std::move(options);
+
+    detail::DiscoveryInput input{state->options, state->endpoint, state->hello, state->stop, state->launches};
+    auto session = detail::discover(input);
+    if (!session) return session.error();
+    state->adopt(session.value());
+    {
+        std::lock_guard lock(state->mutex);
+        state->io = std::thread(&State::run, state, std::move(session).value());
+    }
+    return std::make_shared<Client>(std::move(state));
+}
+
+Client::Client(std::shared_ptr<State> state) : m_state(std::move(state)) {}
+
+Client::~Client() {
+    try {
+        (void)shutdown(Clock::now() + std::chrono::seconds(2));
+    } catch (...) {
+        // A destructor must not throw. The IO thread ends when it sees the stop flag.
+        m_state->stop.store(true);
+    }
+}
+
+Op<Reply> Client::call(std::string method, Json params, Bytes payload, CallOptions options) {
+    return m_state->call(std::move(method), std::move(params), std::move(payload), options);
+}
+
+ModuleCall Client::moduleCall() const {
+    return [weak = std::weak_ptr<State>(m_state)](std::string procedure, std::string input, Priority priority) {
+        auto state = weak.lock();
+        if (!state) return failedOp<Bytes>(Error{Errc::Cancelled, "the daemon client is gone", {}});
+        std::vector<std::byte> body(input.size());
+        if (!input.empty()) std::memcpy(body.data(), input.data(), input.size());
+        Completion<Bytes> out;
+        auto op = out.operation();
+        documents::detail::link(state->call(std::move(procedure), Json::object(), Bytes(std::move(body)), {priority, {}}),
+                                out, [](Result<Reply> reply, const Completion<Bytes>& done) {
+                                    if (!reply) done.complete(reply.error());
+                                    else done.complete(std::move(reply).value().payload);
+                                });
+        return op;
+    };
+}
+
+Subscription Client::watch(std::string kind, std::string id, std::shared_ptr<Receiver> on,
+                           std::function<void(const wire::ChangeEvent&)> fn) {
+    return m_state->watch(std::move(kind), std::move(id), std::move(on), std::move(fn));
+}
+
+wire::Welcome Client::welcome() const {
+    std::lock_guard lock(m_state->mutex);
+    return m_state->welcome;
+}
+
+bool Client::supports(std::string_view capability) const {
+    std::lock_guard lock(m_state->mutex);
+    const auto& list = m_state->welcome.capabilities;
+    return std::find(list.begin(), list.end(), capability) != list.end();
+}
+
+std::string_view Client::instanceId() const noexcept { return m_state->hello.instance; }
+std::string_view Client::userId() const noexcept { return m_state->hello.userId; }
+const std::filesystem::path& Client::database() const noexcept { return m_state->endpoint.database; }
+bool Client::onIoThread() const noexcept { return m_state->onIoThread(); }
+
+ClientStats Client::stats() const {
+    std::lock_guard lock(m_state->mutex);
+    ClientStats out;
+    out.connects = m_state->connects;
+    out.launches = m_state->launches.load();
+    out.resubscribes = m_state->resubscribes;
+    out.openIds = m_state->open.size();
+    for (const auto& [id, entry] : m_state->pending) {
+        if (entry.wireId == 0 && entry.repeat != Repeat::Internal) ++out.waiting;
+    }
+    out.subscriptions = m_state->subs.size();
+    return out;
+}
+
+ShutdownStatus Client::shutdown(std::chrono::steady_clock::time_point deadline) {
+    State& state = *m_state;
+    if (state.onIoThread()) {
+        // Called from a completion: request the stop and return. The loop
+        // ends after the callback, and holds the state itself (11.2).
+        std::lock_guard lock(state.mutex);
+        state.shutdownCalled = true;
+        state.stop.store(true);
+        if (state.io.joinable()) state.io.detach();
+        return ShutdownStatus::Complete;
+    }
+    std::vector<State::Pending> ended;
+    std::thread io;
+    {
+        std::lock_guard lock(state.mutex);
+        state.shutdownCalled = true;
+        for (auto& [id, entry] : state.pending) ended.push_back(std::move(entry));
+        state.pending.clear();
+        state.open.clear();
+        state.openBytes = 0;
+        io = std::move(state.io);
+    }
+    // No completion under the mutex.
+    for (auto& entry : ended) {
+        if (!entry.finished && entry.repeat != Repeat::Internal) {
+            entry.done.complete(Error{Errc::Cancelled, "the daemon client is shut down", {}});
+        }
+    }
+    ended.clear();
+    state.stop.store(true);
+    state.wakeIo();
+    if (!io.joinable()) return ShutdownStatus::Complete;
+    {
+        std::unique_lock lock(state.mutex);
+        if (!state.ioEnded.wait_until(lock, deadline, [&state] { return state.ioDone; })) {
+            lock.unlock();
+            io.detach();
+            return ShutdownStatus::TimedOut;
+        }
+    }
+    io.join();
+    return ShutdownStatus::Complete;
+}
+
+} // namespace nodetool::daemon

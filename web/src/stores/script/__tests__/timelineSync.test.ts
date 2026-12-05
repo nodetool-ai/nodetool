@@ -146,7 +146,7 @@ describe("syncLineClipToTimeline", () => {
     ).toBeUndefined();
   });
 
-  it("removes the linked clip when a line no longer has a current take", async () => {
+  it("keeps the linked clip when a line no longer has a current take", async () => {
     seedScript("tl-1");
     getQuery.mockResolvedValue({
       id: "tl-1",
@@ -159,8 +159,8 @@ describe("syncLineClipToTimeline", () => {
 
     const result = await syncLineClipToTimeline("script-1", "line-1", null);
 
-    expect(result).toBe(true);
-    expect(updateMutate.mock.calls[0][0].document.clips).toEqual([]);
+    expect(result).toBe(false);
+    expect(updateMutate).not.toHaveBeenCalled();
   });
 
   it("skips the update when the linked clip already has the take", async () => {

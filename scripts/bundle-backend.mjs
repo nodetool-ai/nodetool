@@ -316,6 +316,17 @@ const MULTIPLATFORM_BINARY_PACKAGES = [
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** The server's version, which `getVersion` in routes/health.ts reports. */
+async function readBackendVersion() {
+  const manifest = await readJson(
+    path.join(ROOT_DIR, "packages", "websocket", "package.json")
+  );
+  if (typeof manifest.version !== "string" || !manifest.version) {
+    throw new Error("packages/websocket/package.json has no version");
+  }
+  return manifest.version;
+}
+
 async function readJson(filePath) {
   return JSON.parse(await fsp.readFile(filePath, "utf8"));
 }
@@ -1246,6 +1257,10 @@ async function main() {
     external: ESBUILD_EXTERNAL_PACKAGES,
     metafile: true,
     sourcemap: "external",
+    // The bundle has no package.json to read its version from at runtime.
+    define: {
+      __NODETOOL_VERSION__: JSON.stringify(await readBackendVersion()),
+    },
     banner: {
       js: [
         'import { createRequire as __ntCreateRequire } from "node:module";',

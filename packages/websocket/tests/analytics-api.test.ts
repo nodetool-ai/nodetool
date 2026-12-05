@@ -9,8 +9,13 @@ import {
   getPortableDb,
   initTestDb
 } from "@nodetool-ai/models";
-import type { AnalyticsBatch, AnalyticsTransport } from "@nodetool-ai/analytics";
+import type {
+  AnalyticsBatch,
+  AnalyticsTransport,
+  ConsentPromptShown
+} from "@nodetool-ai/analytics";
 import {
+  analyticsConsentPromptEndpoint,
   analyticsRelayEndpoint,
   analyticsRouteMode,
   createAnalyticsRoute,
@@ -55,10 +60,14 @@ const IDENTIFYING_HEADERS = {
 let app: FastifyInstance;
 let stored: AnalyticsBatch[];
 let relayed: AnalyticsBatch[];
+let storedPrompts: ConsentPromptShown[];
+let relayedPrompts: ConsentPromptShown[];
 
 async function build(env: Record<string, string>, extra: AnalyticsRouteOptions = {}): Promise<void> {
   stored = [];
   relayed = [];
+  storedPrompts = [];
+  relayedPrompts = [];
   const relay: AnalyticsTransport = {
     send: async (b) => {
       relayed.push(b);
@@ -78,6 +87,13 @@ async function build(env: Record<string, string>, extra: AnalyticsRouteOptions =
       relay,
       store: async (b) => {
         stored.push(b);
+      },
+      storePrompt: async (record) => {
+        storedPrompts.push(record);
+      },
+      relayPrompt: async (record) => {
+        relayedPrompts.push(record);
+        return true;
       },
       now: () => NOW,
       ...extra
@@ -197,6 +213,89 @@ describe("POST /api/analytics/v1/events", () => {
   });
 });
 
+const PROMPT_PATH = "/api/analytics/v1/consent-prompt";
+
+const prompt = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  schemaVersion: 1,
+  clientType: "local_web",
+  appVersion: "0.8.4",
+  platform: "web",
+  viewport: "desktop",
+  ...overrides
+});
+
+describe("POST /api/analytics/v1/consent-prompt", () => {
+  it("is exempt from auth so it never resolves a user", () => {
+    expect(isPublicAuthExemptRoute(PROMPT_PATH, "POST")).toBe(true);
+    expect(isPublicAuthExemptRoute(PROMPT_PATH, "GET")).toBe(false);
+  });
+
+  it("counts a valid record in ingest mode and nothing from the request", async () => {
+    await build({ NODETOOL_ANALYTICS_INGEST: "1" });
+    const res = await app.inject({
+      method: "POST",
+      url: PROMPT_PATH,
+      headers: IDENTIFYING_HEADERS,
+      payload: prompt()
+    });
+    expect(res.statusCode).toBe(202);
+    expect(storedPrompts).toEqual([prompt()]);
+    expect(relayedPrompts).toEqual([]);
+  });
+
+  it("relays only the validated record by default", async () => {
+    await build({});
+    const res = await app.inject({
+      method: "POST",
+      url: PROMPT_PATH,
+      headers: IDENTIFYING_HEADERS,
+      payload: prompt()
+    });
+    expect(res.statusCode).toBe(202);
+    expect(storedPrompts).toEqual([]);
+    expect(relayedPrompts).toEqual([prompt()]);
+    expect(JSON.stringify(relayedPrompts)).not.toContain("203.0.113.7");
+  });
+
+  it("accepts and discards when relaying is off", async () => {
+    await build({ NODETOOL_ANALYTICS_RELAY: "0" });
+    const res = await app.inject({ method: "POST", url: PROMPT_PATH, payload: prompt() });
+    expect(res.statusCode).toBe(202);
+    expect(storedPrompts).toEqual([]);
+    expect(relayedPrompts).toEqual([]);
+  });
+
+  it("rejects identifiers, unknown fields and clients that show no prompt", async () => {
+    await build({ NODETOOL_ANALYTICS_INGEST: "1" });
+    for (const bad of [
+      prompt({ anonymousId: "3b241101-e2bb-4255-8caf-4136c566a962" }),
+      prompt({ sessionId: "6fa459ea-ee8a-4ca4-894e-db77e160355e" }),
+      prompt({ answer: "denied" }),
+      prompt({ clientType: "npm_cli" }),
+      prompt({ clientType: "local_desktop", platform: "macos" }),
+      prompt({ viewport: "1440x900" }),
+      prompt({ schemaVersion: 2 }),
+      { schemaVersion: 1, events: [] }
+    ]) {
+      const res = await app.inject({ method: "POST", url: PROMPT_PATH, payload: bad });
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400);
+    }
+    expect(storedPrompts).toEqual([]);
+  });
+
+  it("refuses a body that is not application/json", async () => {
+    await build({ NODETOOL_ANALYTICS_INGEST: "1" });
+    const res = await app.inject({
+      method: "POST",
+      url: PROMPT_PATH,
+      headers: { "content-type": "text/plain" },
+      payload: JSON.stringify(prompt())
+    });
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(storedPrompts).toEqual([]);
+  });
+});
+
 describe("ingestion storage", () => {
   beforeEach(() => {
     initTestDb();
@@ -222,11 +321,49 @@ describe("ingestion storage", () => {
   });
 });
 
+describe("consent prompt storage", () => {
+  beforeEach(() => {
+    initTestDb();
+  });
+
+  it("keeps a daily count and no raw row", async () => {
+    await build({ NODETOOL_ANALYTICS_INGEST: "1" }, { storePrompt: undefined });
+    for (let i = 0; i < 2; i += 1) {
+      const res = await app.inject({
+        method: "POST",
+        url: PROMPT_PATH,
+        headers: IDENTIFYING_HEADERS,
+        payload: prompt()
+      });
+      expect(res.statusCode).toBe(202);
+    }
+    const raw = await getPortableDb().select().from(analyticsEvents);
+    const daily = await getPortableDb().select().from(analyticsDaily);
+    expect(raw).toEqual([]);
+    expect(daily).toHaveLength(1);
+    expect(daily[0]).toMatchObject({
+      day: "2026-10-17",
+      event: "consent_prompt_shown",
+      client_type: "local_web",
+      platform: "web",
+      app_version: "0.8.4",
+      properties: JSON.stringify({ viewport: "desktop" }),
+      count: 2
+    });
+  });
+});
+
 describe("configuration", () => {
   it("picks the mode from the environment", () => {
     expect(analyticsRouteMode({})).toBe("relay");
     expect(analyticsRouteMode({ NODETOOL_ANALYTICS_INGEST: "1" })).toBe("ingest");
     expect(analyticsRouteMode({ NODETOOL_ANALYTICS_RELAY: "0" })).toBe("off");
+  });
+
+  it("relays prompt counts to the same host as events", () => {
+    expect(analyticsConsentPromptEndpoint({})).toBe(
+      "https://api.nodetool.ai/api/analytics/v1/consent-prompt"
+    );
   });
 
   it("relays only to https endpoints", () => {

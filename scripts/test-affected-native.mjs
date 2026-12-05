@@ -277,6 +277,15 @@ export const PROJECTS = {
     guestInputs: DOCUMENTS_GUEST_INPUTS,
     bundleInputs: DOCUMENTS_BUNDLE_INPUTS
   },
+  // The daemon builds the datastore with its guest modules, documents, rows
+  // and the settings and secrets facades (native/daemon/CMakeLists.txt). Its
+  // schema check reads the migration list that scripts/generate-daemon-migrations.mjs
+  // writes from packages/models, which the guest inputs include.
+  daemon: {
+    dependsOn: ["core", "datastore", "documents", "rows", "settings", "secrets", "protocol", "server-session", "net", "graph-runner"],
+    guestInputs: [...DOCUMENTS_GUEST_INPUTS, "scripts/generate-daemon-migrations.mjs"],
+    bundleInputs: DOCUMENTS_BUNDLE_INPUTS
+  },
   "server-session": { dependsOn: ["core", "net"] },
   "media-store": { dependsOn: ["core", "server-session", "net"] },
   documents: {

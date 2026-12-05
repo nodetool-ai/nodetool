@@ -4,7 +4,7 @@ title: "Tutorials"
 description: "Short videos that show NodeTool at work: edit a sketch, voice a script, board a storyboard, build a mini app, cut a scene, and repeat the result with a workflow."
 ---
 
-Each video is under a minute and replays a real session in the NodeTool editor. The same videos play in the app under the logo menu → **Tutorials**.
+Each video is under a minute and replays a real session in the NodeTool editor. The same videos play in the app under **More** → **Tutorials** on the left rail.
 
 Groups: [make it by asking](#make-it-by-asking), [steer the assistant](#steer-the-assistant), [repeat it with a workflow](#repeat-it-with-a-workflow), [write code with the assistant](#write-code-with-the-assistant). Start with the [Quick Start](getting-started.md). Terms are in the [Glossary](glossary.md).
 

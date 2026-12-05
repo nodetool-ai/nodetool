@@ -70,6 +70,10 @@ Error toCoreError(const WireError& error) {
         if (it != error.data.end() && it->is_array()) {
             for (const auto& field : *it) if (field.is_string()) out.unknownFields.push_back(field.get<std::string>());
         }
+    } else if (!error.data.empty()) {
+        // Q16: core::Error has no data field, so the other refusals carry
+        // their `data` object as JSON text in the subject.
+        out.subject = error.data.dump();
     }
     return out;
 }

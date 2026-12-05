@@ -385,6 +385,13 @@ void paths() {
 
     require(sameFileName("nodetool.sqlite3", "Nodetool.sqlite3", CaseRule::Fold), "fold compare");
     require(!sameFileName("nodetool.sqlite3", "Nodetool.sqlite3", CaseRule::Exact), "exact compare");
+    // Q9: the fold is Unicode, not only ASCII.
+    require(sameFileName("\xC3\x84rger.sqlite3", "\xC3\xA4rger.sqlite3", CaseRule::Fold), "fold of a non-ASCII name");
+    require(sameFileName("\xD0\x91\xD0\xB0\xD0\xB7\xD0\xB0.db", "\xD0\xB1\xD0\x90\xD0\x97\xD0\x90.db", CaseRule::Fold),
+            "fold of a Cyrillic name");
+    require(!sameFileName("\xC3\x84rger.sqlite3", "\xC3\xA4rger.sqlite3", CaseRule::Exact), "exact non-ASCII compare");
+    require(!sameFileName("\xC3\x84rger.sqlite3", "\xC3\x96rger.sqlite3", CaseRule::Fold), "two letters stay different");
+    require(!sameFileName("a.sqlite3", "a.sqlite", CaseRule::Fold), "a prefix is not equal");
     require(!sameDatabase({1, 2}, "a", {1, 3}, "a", CaseRule::Exact), "other folder");
 
     // A fresh folder: created, identified, stable across two reads.

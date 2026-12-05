@@ -2,7 +2,7 @@ import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { AnalyticsClientType } from "@nodetool-ai/analytics";
 import { useProductAnalytics } from "../../hooks/useProductAnalytics";
-import { resolveWebClientType } from "../../lib/analytics";
+import { grantProductAnalytics, resolveWebClientType } from "../../lib/analytics";
 import {
   Box,
   Caption,
@@ -33,7 +33,11 @@ const PrivacyMenu: React.FC = () => {
 
   const handleToggle = useCallback(
     (checked: boolean) => {
-      void client?.setConsent("productAnalytics", checked ? "granted" : "denied");
+      if (checked) {
+        void grantProductAnalytics("settings");
+      } else {
+        void client?.setConsent("productAnalytics", "denied");
+      }
     },
     [client]
   );

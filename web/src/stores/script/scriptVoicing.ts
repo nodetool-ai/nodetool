@@ -141,7 +141,8 @@ export async function voiceLine(
       mode: "audio",
       provider: voice.provider,
       model: voice.model,
-      voice: voice.voice,
+      // An empty voice is a model with no preset voices: it uses its own.
+      voice: voice.voice || undefined,
       // The pace the flow was set to, which until now reached nothing (F12).
       speed,
       prompt: text,

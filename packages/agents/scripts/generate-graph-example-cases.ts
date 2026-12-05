@@ -57,6 +57,15 @@ function props(node: Record<string, unknown>): Record<string, unknown> {
   return p && typeof p === "object" ? (p as Record<string, unknown>) : {};
 }
 
+/** True for a constant node whose library document reference is unset. */
+function needsLibraryDocument(node: Record<string, unknown>): boolean {
+  if (!String(node["type"]).startsWith("nodetool.constant.")) return false;
+  const value = props(node)["value"];
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const ref = value as Record<string, unknown>;
+  return "id" in ref && !ref["id"] && !ref["uri"] && !ref["data"];
+}
+
 function inputTypeLabel(type: string): string {
   return type
     .replace(/^nodetool\.input\./, "")
@@ -167,6 +176,10 @@ function buildCase(file: string): GraphExampleEvalCase | null {
   // could only end on the eval's timeout.
   if (doc.nodeTypes.some((t) => NON_TERMINATING_TRIGGERS.has(t))) return null;
   if (edges.some((e) => e["edge_type"] === "control")) return null;
+  // A constant that points at a library document (a storyboard, timeline or
+  // entity) ships unset because its user picks one. The eval's database has
+  // none to pick, so no graph could pass the case.
+  if (nodes.some(needsLibraryDocument)) return null;
 
   const inputNodes = nodes.filter((n) => String(n["type"]).startsWith("nodetool.input."));
   const outputNodes = nodes.filter((n) => String(n["type"]).startsWith("nodetool.output."));

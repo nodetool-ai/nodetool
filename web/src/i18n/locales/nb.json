@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Ikke alle tilbydere her tilbyr {{capability}}. Sjekk dokumentene før du legger til en nøkkel.",
       "setUpInSettings": "Sett opp i Innstillinger",
       "credentialsRejected": "Kjøringen stoppet fordi {{provider}} avviste legitimasjonen. Koble til på nytt for å fortsette.",
-      "credentialsRejectedUnknown": "Kjøringen stoppet fordi leverandøren avviste legitimasjonen. Koble til på nytt for å fortsette."
+      "credentialsRejectedUnknown": "Kjøringen stoppet fordi leverandøren avviste legitimasjonen. Koble til på nytt for å fortsette.",
+      "stepPromptNone": "Koble til en av disse leverandørene for å kjøre dette trinnet."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gatewayer og huber",
         "webSearch": "Nettsøk",
         "computeAndLocal": "Beregn og lokal",
-        "servicesAndAdvanced": "Tjenester og avansert"
+        "servicesAndAdvanced": "Tjenester og avansert",
+        "onThisComputer": "På denne datamaskinen"
       },
       "seeModelsByProvider": "Bla gjennom tilgjengelige modeller etter leverandør",
       "signInWith": "Logg på med {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Oppdater",
       "updateSecretError": "Kunne ikke oppdatere API-nøkkel: {{error}}",
       "updated": "Oppdatert {{date}}",
-      "viewOffers": "Se tilbud"
+      "viewOffers": "Se tilbud",
+      "makes": "Lager {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "bilder",
+        "video": "video",
+        "voice": "tale",
+        "music": "musikk",
+        "3d": "3D",
+        "embeddings": "embeddinger"
+      },
+      "localModels": {
+        "title": "Lokale modeller",
+        "description": "Last ned og administrer modeller som kjører på denne datamaskinen.",
+        "open": "Åpne lokale modeller"
+      }
     },
     "customProviders": {
       "addEndpoint": "Legg til endepunkt",
@@ -4098,8 +4115,7 @@
           "voiceUnavailable": "Leverandørene dine tilbyr ikke stemmen du valgte. Velg en annen, eller slå av Voiceover."
         },
         "errors": {
-          "clipsDidNotStart": "Klippene dine startet ikke",
-          "noPresetVoices": "Denne modellen har ingen forhåndsinnstilte stemmer. Velg en annen modell."
+          "clipsDidNotStart": "Klippene dine startet ikke"
         },
         "fields": {
           "aspectRatio": "Sideforhold",
@@ -4683,7 +4699,9 @@
           "transcription": "transkripsjon",
           "music": "musikk",
           "embedding": "innebygging"
-        }
+        },
+        "runsWith": "Kjører med {{provider}}-kontoen din",
+        "oneModelFrom": "Trenger {{article}}{{kind}}modell fra {{providers}}"
       },
       "tabs": {
         "apps": "Apper",
@@ -6553,6 +6571,7 @@
         "newProjectHint": "Start dette i et nytt prosjekt, oppkalt etter ledeteksten",
         "newProjectError": "Kunne ikke opprette prosjektet: {{error}}",
         "blankDocument": "Tomt dokument",
+        "blankDocumentHint": "Et dokument, en skisse, en tidslinje eller en arbeidsflyt, fra en tom side",
         "blankDocumentDescription": "— åpnes som en løs flik, utenfor ethvert prosjekt",
         "browseExamples": "Bla gjennom eksempler",
         "tutorials": "Veiledninger",
@@ -6618,13 +6637,14 @@
           }
         },
         "allTypes": {
-          "title": "Utforsk alle skapelsestyper",
-          "description": "Ferdige eksempler, 3D, spill, manus, høytlesning og mer"
+          "title": "Flere opprettingstyper",
+          "description": "Ferdige eksempler, tomme dokumenter, 3D, spill, manus, høytlesning og mer"
         },
         "recentProjects": {
           "heading": "Nylige prosjekter",
           "viewAll": "Se alle prosjekter",
-          "edited": "Redigert {{time}}"
+          "edited": "Redigert {{time}}",
+          "continue": "Fortsett {{name}}"
         },
         "exploreExamples": {
           "heading": "Utforsk eksempler",
@@ -6673,12 +6693,19 @@
         },
         "showAllWays": "Vis alle måter å starte på",
         "showAllWaysHint": "Studioer, ferdigheter, ferdige eksempler, prosjektene dine og tomme dokumenter",
+        "showAllWaysHintFirstRun": "Studioer, ferdigheter, ferdige eksempler og prosjektene dine",
+        "showAllWaysHintReturning": "Studioer, ferdigheter og ferdige eksempler",
         "needHelp": "Ny i NodeTool? Se en veiledning, eller åpne et eksempel som kjører som det er.",
         "community": {
           "label": "Fellesskap",
           "lead": "NodeTool er åpen kildekode.",
           "star": "Gi en stjerne på GitHub",
           "discord": "Bli med på Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Beskriv bildet du vil ha",
+          "video": "Beskriv klippet du vil ha",
+          "audio": "Skriv teksten som skal leses høyt"
         }
       }
     }
@@ -6776,8 +6803,6 @@
         "loadFailed": "Kunne ikke laste inn prosjekter",
         "noMatchingProjects": "Ingen samsvarende prosjekter",
         "tryDifferentSearch": "Prøv et annet søkeord.",
-        "startProject": "Start et prosjekt",
-        "startProjectDescription": "Si hva du vil ha laget, og en agent bygger dokumentene sine",
         "imported": "Importert {{name}}",
         "importedWithProblems": "Importert {{name}} med {{count}} manglende eller skadede filer.",
         "importedWithProblems_one": "Importert {{name}} med {{count}} fil mangler eller er skadet.",
@@ -6827,6 +6852,7 @@
         "noChats": "Ingen chatter ennå",
         "noMatchingChats": "Ingen samsvarende chatter",
         "allChats": "Alle chatter",
+        "allProjects": "Alle prosjekter",
         "untitledChat": "Chat uten tittel",
         "searchShort": "Søk"
       },
@@ -7835,7 +7861,6 @@
       "languageDescription": "Hva skriptet er skrevet i. Endre det, og skriv deretter om på Format-trinnet for å bruke det.",
       "loadError": "Talelisten kunne ikke lastes inn. {{error}}",
       "noLinesToSample": "Denne høyttaleren har ingen linjer ennå, så det er ingenting å prøve.",
-      "noPresetVoices": "Denne modellen har ingen forhåndsinnstilte stemmer. Velg en annen modell.",
       "noVoiceChosen": "Ingen stemme valgt",
       "normal": "Normal",
       "pace": "Tempo",
@@ -8665,9 +8690,7 @@
         "zoomToPercent": "Zoom til {{percent}}",
         "toggleInspector": "Slå på inspektør",
         "toggleWorkflowSettings": "Bytt arbeidsflytinnstillinger",
-        "toggleConversation": "Bytt samtale",
-        "toggleAssets": "Slå av aktiva",
-        "toggleWorkflowsPanel": "Slå panelet for arbeidsflyt av/på"
+        "toggleConversation": "Bytt samtale"
       },
       "accessibility": {
         "importWorkflowFile": "Importer arbeidsflytfil",
@@ -9573,7 +9596,9 @@
         "appearance": "Utseende",
         "execution": "Utførelse",
         "canvasNavigation": "Lerret og navigasjon",
-        "autosave": "Autolagring og versjonshistorikk"
+        "autosave": "Autolagring og versjonshistorikk",
+        "notifications": "Varsler",
+        "advanced": "Avansert"
       },
       "options": {
         "stable": "Stabil",
@@ -9626,7 +9651,8 @@
           "productAnalytics": "Produktanalyse",
           "whatIsCollected": "Hva samles inn",
           "diagnostics": "Diagnostikk",
-          "recentEvents": "Nylige hendelser"
+          "recentEvents": "Nylige hendelser",
+          "rentedGpus": "Leide GPU-er"
         }
       },
       "editor": {
@@ -11024,7 +11050,8 @@
         "assets": "Eiendeler",
         "library": "Bibliotek",
         "more": "Mer",
-        "files": "Filer"
+        "files": "Filer",
+        "projectFiles": "Prosjektfiler"
       },
       "categoryDescriptions": {
         "documents": "Bla gjennom hvert dokument i det gjeldende prosjektet.",
@@ -13282,7 +13309,7 @@
     "noModelsYetDescription": "Last ned en lokal modell eller legg til en API-nøkkel for en skyleverandør.",
     "openSettings": "Åpne innstillinger",
     "noModelsAvailable": "Ingen modeller tilgjengelig",
-    "noModelsAvailableDescription": "Aktiver en leverandør i sidefeltet eller legg til en API-nøkkel i innstillingene.",
+    "noModelsAvailableDescription": "Koble til en leverandør for å se modellene her.",
     "models": "Modeller",
     "disabledRightClickToEnable": "Deaktivert. Høyreklikk for å aktivere den",
     "addApiKeyRightClickForOptions": "Legg til en API-nøkkel for å bruke disse modellene. Høyreklikk for alternativer",
@@ -14397,7 +14424,6 @@
     "more": {
       "title": "Mer",
       "description": "Søk og åpne flere paneler.",
-      "search": "Søk i alle paneler",
       "group": {
         "workflow-tools": "Arbeidsflytverktøy",
         "agent-tools": "Agentverktøy"
@@ -14511,7 +14537,8 @@
         "connected": "Tilkoblet",
         "connecting": "Kobler til",
         "offline": "Frakoblet",
-        "idle": "Inaktiv"
+        "idle": "Inaktiv",
+        "reconnecting": "Kobler til på nytt…"
       },
       "views": "Nedre panelvisninger",
       "workflowStats": "Arbeidsflytstatistikk",
@@ -14520,7 +14547,26 @@
       "edges_one": "kanten",
       "edges_other": "kanter",
       "cpu": "cpu",
-      "memory": "mem"
+      "memory": "mem",
+      "activity": {
+        "title": "Aktivitet",
+        "tooltip": "Kjøringer og genereringer fra denne økten",
+        "running": "Kjører · {{count}}",
+        "failed": "Mislyktes · {{count}}",
+        "done": "Ferdig",
+        "listLabel": "Kjøringer og genereringer",
+        "filterLabel": "Filtrer aktivitet",
+        "filter": {
+          "all": "Alle",
+          "running": "Kjører",
+          "failed": "Mislyktes"
+        },
+        "runs": "Arbeidsflytkjøringer",
+        "media": "Bilder, video og lyd",
+        "emptyTitle": "Ingenting har kjørt ennå",
+        "emptyDescription": "Kjøringer og genereringer du starter, vises her.",
+        "details": "Detaljer"
+      }
     }
   },
   "i18n-next34": {
@@ -14749,7 +14795,8 @@
   "i18n-next29": {
     "page": {
       "title": "Modellsjef",
-      "subtitle": "Bla gjennom, last ned og administrer modeller"
+      "subtitle": "Bla gjennom, last ned og administrer modeller",
+      "systemLoad": "Denne datamaskinen: CPU {{cpu}} % · Minne {{memory}}"
     },
     "search": {
       "placeholder": "Søk etter modeller"
@@ -16322,7 +16369,8 @@
       "assets": "Eiendeler",
       "library": "Bibliotek",
       "more": "Mer",
-      "files": "Filer"
+      "files": "Filer",
+      "projectFiles": "Prosjektfiler"
     }
   },
   "i18n-next55": {
@@ -16934,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Søknad",
-      "noPanelsFound": "Ingen paneler funnet",
-      "noPanelsMatchSearch": "Ingen paneler samsvarer med søket ditt.",
       "closePanel": "Lukk panelet",
       "openLeftPanel": "Åpne venstre panel",
       "inspector": "Inspektør",
@@ -20720,7 +20766,8 @@
       "pasteIntoItself": "En mappe kan ikke limes inn i seg selv eller i en av undermappene sine.",
       "moveIntoItself": "En mappe kan ikke flyttes inn i seg selv eller en av undermappene sine.",
       "notAnAsset": "Denne filen er ikke blant prosjektets ressurser, så den kan ikke endres her.",
-      "actionFailed": "Endringen ble ikke lagret: {{error}}"
+      "actionFailed": "Endringen ble ikke lagret: {{error}}",
+      "projectFiles": "Prosjektfiler"
     },
     "documentFile": {
       "invalidTitle": "Denne filen har en feil",
@@ -21883,7 +21930,20 @@
       "gapLooks": "hvordan {{name}} ser ut",
       "gapArt": "hva grafikken {{slot}} viser",
       "imageCount_one": "{{count}} bilde",
-      "imageCount_other": "{{count}} bilder"
+      "imageCount_other": "{{count}} bilder",
+      "reasons": {
+        "describeFirst": "Beskriv spillet før du designer det.",
+        "noTemplate": "Den innebygde motoren har ingen mal som heter {{template}}. Velg en ovenfor.",
+        "canceled": "Designen ble avbrutt.",
+        "setAside": "Briefen eller malen ble endret mens designen ble skrevet. Skriv designen på nytt.",
+        "noDesign": "Designeren returnerte ingen design. Prøv igjen, eller velg en annen modell.",
+        "pickModel": "Velg en modell for designen, eller start med et av eksemplene.",
+        "cannotBuild": "Den innebygde motoren kan ikke bygge malen {{template}}.",
+        "noArt": "Ingen grafikk ble laget: {{reason}}"
+      },
+      "keepsArt": "Beholder grafikken som allerede er tegnet, og bygger brettet på nytt. Deretter finjusterer assistenten det i redigeringsprogrammet.",
+      "redraws": "Tegner {{images}} for det som er endret, beholder resten og bygger brettet på nytt. Deretter finjusterer assistenten det i redigeringsprogrammet.",
+      "redrawsPriced": "Tegner {{images}} for det som er endret, omtrent {{cost}}, beholder resten og bygger brettet på nytt. Deretter finjusterer assistenten det i redigeringsprogrammet."
     },
     "app": {
       "subline": "Beskriv siden, se gjennom designen, og bygg og testkjør den.",
@@ -21910,7 +21970,8 @@
         "connecting": "Kobler til arbeidsflytene dine",
         "placing": "Plasserer skjermen og kobler den til",
         "testing": "Kjører testene",
-        "testingAgain": "Kjører testene på nytt"
+        "testingAgain": "Kjører testene på nytt",
+        "installing": "Installerer appen"
       }
     },
     "image": {
@@ -21965,7 +22026,8 @@
       "lineCount_one": "{{count}} replikk",
       "lineCount_other": "{{count}} replikker",
       "existingLines_one": "{{count}} eksisterende replikk",
-      "existingLines_other": "{{count}} eksisterende replikker"
+      "existingLines_other": "{{count}} eksisterende replikker",
+      "voiceListFailed": "Kunne ikke laste inn stemmelisten."
     },
     "storyboard": {
       "pickDirector": "Velg en modell som skriver manuset",
@@ -22057,7 +22119,33 @@
       "buildDetail": "Bygger, kontrollerer og kjører den én gang",
       "retryModels": "Prøv å lese modellene på nytt over",
       "connectEvery": "Koble til en leverandør for hver modell over",
-      "building": "Bygger grafen og kjører den én gang"
+      "building": "Bygger grafen og kjører den én gang",
+      "categories": {
+        "contentPipeline": {
+          "title": "Innholdsflyt",
+          "description": "Tekst inn, skrevet og formatert tekst ut."
+        },
+        "mediaBatch": {
+          "title": "Mediebatch",
+          "description": "Samme rendering over en liste med inndata."
+        },
+        "dataExtraction": {
+          "title": "Datauttrekk",
+          "description": "Henter strukturerte felt ut av dokumenter eller sider."
+        },
+        "researchAgent": {
+          "title": "Researchagent",
+          "description": "En agent som søker, leser og rapporterer tilbake."
+        },
+        "triggerAutomation": {
+          "title": "Automatisering med utløser",
+          "description": "Kjører etter en tidsplan eller via en webhook, uten at noen følger med."
+        },
+        "chatApp": {
+          "title": "Chatapp",
+          "description": "En samtale med dataene dine i bakgrunnen."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Kunne ikke åpne reparasjonschatten: {{detail}}",
@@ -22065,7 +22153,87 @@
       "createAppFailed": "Kunne ikke opprette miniappen: {{detail}}",
       "gameCleanupFailed": "Spillet ble åpnet, men oppsettsarbeidsflyten kunne ikke fjernes: {{detail}}",
       "exampleCleanupFailed": "Eksempelet ble åpnet, men den tomme arbeidsflyten «{{name}}» kunne ikke fjernes: {{detail}}",
-      "canvasReady": "Lerretet er klart. Endre inndataene og kjør på nytt når du vil."
+      "canvasReady": "Lerretet er klart. Endre inndataene og kjør på nytt når du vil.",
+      "setupSaveFailed": "Kunne ikke lagre oppsettet: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Produksjonskonteksten er endret. Gå tilbake til planen, se over den og fortsett til Stil."
+    },
+    "host": {
+      "loadFailed": "Kunne ikke laste inn dette oppsettet. Sjekk tilkoblingen og prøv igjen.",
+      "loadFailedSummary": "Oppsettet kunne ikke lastes inn"
+    },
+    "imports": {
+      "unsupportedScript": "Filtypen støttes ikke. Last opp en TXT, PDF, DOCX eller FDX.",
+      "unsupportedScreenplay": "Filtypen støttes ikke. Last opp en PDF, DOCX eller FDX.",
+      "unreadable": "Kunne ikke lese denne filen.",
+      "tooLarge": "Filen er for stor. Grensen er {{limit}} MB.",
+      "noLines": "Fant ingen replikker i denne filen.",
+      "subtitleUnreadable": "Kunne ikke lese denne undertekstfilen.",
+      "csvEmpty": "Denne CSV-filen inneholder ingen bilder å importere.",
+      "csvUnreadable": "Kunne ikke lese denne CSV-filen."
+    },
+    "style": {
+      "pickReference": "Velg minst ett referansebilde.",
+      "pickModel": "Velg en modell før du legger til en stil.",
+      "notDescribed": "Modellen beskrev ikke disse referansene.",
+      "notSaved": "Kunne ikke lagre stilen.",
+      "notMade": "Kunne ikke lage stilen.",
+      "fileUnreadable": "Kunne ikke lese {{name}}."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Skriv en brief før du regisserer.",
+        "pickModel": "Velg en modell før du regisserer.",
+        "inProgress": "Regissøren skriver allerede dette storyboardet. Vent til den er ferdig, eller avbryt."
+      },
+      "script": {
+        "writeCanceled": "Skrivingen ble avbrutt.",
+        "notOpen": "Dette manuset er ikke åpent.",
+        "briefFirst": "Skriv en brief før manuset skrives.",
+        "pickModel": "Velg en modell før manuset skrives.",
+        "alreadyWriting": "Dette manuset skrives allerede.",
+        "beingVoiced": "Dette manuset blir stemmelagt. Skriv det på nytt når stemmeleggingen er ferdig."
+      },
+      "plan": {
+        "setAside": "Briefen, kategorien eller trinnet ble endret mens planen ble skrevet. Planlegg trinnene på nytt.",
+        "describeFirst": "Beskriv oppgaven før du planlegger.",
+        "canceled": "Planleggingen ble avbrutt.",
+        "noPlan": "Planleggeren returnerte ingen plan. Prøv igjen, eller rediger trinnene for hånd.",
+        "connectProvider": "Koble til en leverandør for å planlegge dette, eller start med et av eksemplene."
+      },
+      "beats": {
+        "describeFirst": "Skriv hva videoen handler om før du planlegger beatsene.",
+        "inputsChanged": "Videooppsettet ble endret mens beatsene ble planlagt. Planlegg beatsene på nytt.",
+        "inProgress": "Beatsene planlegges allerede. Vent på den planen, eller avbryt den.",
+        "canceled": "Planen ble avbrutt før den ble skrevet.",
+        "chooseFormat": "Velg et format før du planlegger beatsene."
+      },
+      "refine": {
+        "describeFirst": "Beskriv bildet før du finpusser briefen.",
+        "noBrief": "Modellen returnerte ingen brief. Prøv igjen."
+      },
+      "build": {
+        "noOutput": "Testkjøringen ble fullført uten å gi noe resultat.",
+        "runFailed": "Testkjøringen mislyktes.",
+        "canceled": "Byggingen ble avbrutt.",
+        "noNodeError": "Ingen node rapporterte en feil.",
+        "noJobId": "Testkjøringen returnerte ingen jobb-ID."
+      },
+      "upload": {
+        "notImage": "Filen kunne ikke leses som et bilde.",
+        "noLayer": "Dette dokumentet har ikke noe lag å plassere bildet på."
+      },
+      "generate": {
+        "planFirst": "Planlegg beatsene før du genererer videoen.",
+        "mismatch": "Den forberedte videoen samsvarer ikke lenger med den gjennomgåtte planen. Forbered den på nytt før du sender.",
+        "notSaved": "Kunne ikke lagre den forberedte videoen. Ingen genereringsforespørsler ble sendt.",
+        "sourceMissing": "Den importerte kilden for beat {{beat}} er ikke lenger på tidslinjen."
+      },
+      "imports": {
+        "noCues": "Denne undertekstfilen inneholder ingen replikker.",
+        "csvMissingColumns": "Denne CSV-filen mangler disse kolonnene: {{columns}}. Legg dem til og importer på nytt."
+      }
     }
   }
 }

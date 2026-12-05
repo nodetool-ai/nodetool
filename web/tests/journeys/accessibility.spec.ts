@@ -44,14 +44,16 @@ test.describe("Application accessibility", () => {
   });
 
   test("tooltips stay readable in the light theme", async ({ page }) => {
+    // The theme switch lives in Settings, so start in the light theme
+    // through MUI's stored mode.
+    await page.addInitScript(() => {
+      window.localStorage.setItem("mui-mode", "light");
+    });
     await page.goto("/workspace", { waitUntil: "domcontentloaded" });
-    await page.getByRole("button", { name: "Switch to light mode" }).click();
 
-    // A first-time participant read this tooltip as a blank dark box.
-    // The pointer is still on the toggle, so leave it before hovering again.
-    await page.mouse.move(800, 500);
-    await page.getByRole("button", { name: "Switch to dark mode" }).hover();
-    const tooltip = page.getByRole("tooltip").filter({ hasText: "dark mode" });
+    // A first-time participant read the rail's tooltips as blank dark boxes.
+    await page.getByRole("button", { name: "Chats", exact: true }).hover();
+    const tooltip = page.getByRole("tooltip").filter({ hasText: "Chats" });
     await expect(tooltip).toBeVisible();
     // Contrast is only measurable once the fade-in has finished.
     await expect(tooltip).toHaveCSS("opacity", "1");

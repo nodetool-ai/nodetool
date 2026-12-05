@@ -62,7 +62,7 @@ const resetStores = (): void => {
     panel: { ...s.panel, isVisible: false, activeView: "documents" }
   }));
   useBottomPanelStore.setState((s) => ({
-    panel: { ...s.panel, isVisible: false, activeView: "logs" }
+    panel: { ...s.panel, isVisible: false, activeView: "activity" }
   }));
   useRightPanelStore.setState((s) => ({
     panel: { ...s.panel, isVisible: false }
@@ -116,7 +116,7 @@ describe("surface analytics", () => {
     usePanelStore.getState().setVisibility(true);
     usePanelStore.getState().setVisibility(false);
     usePanelStore.getState().setVisibility(true);
-    useBottomPanelStore.getState().setActiveView("trace");
+    useBottomPanelStore.getState().setActiveView("activity");
     useBottomPanelStore.getState().setVisibility(true);
     useRightPanelStore.getState().openInspector();
 
@@ -133,7 +133,7 @@ describe("surface analytics", () => {
       },
       { event: "page_opened", properties: { page: "settings", viewport: "desktop" } },
       { event: "panel_opened", properties: { panel: "assets", viewport: "desktop" } },
-      { event: "panel_opened", properties: { panel: "trace", viewport: "desktop" } },
+      { event: "panel_opened", properties: { panel: "activity", viewport: "desktop" } },
       { event: "panel_opened", properties: { panel: "inspector", viewport: "desktop" } }
     ]);
     const serialized = JSON.stringify(events);

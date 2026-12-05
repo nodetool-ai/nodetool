@@ -45,7 +45,7 @@ const gridFillStyles = css({
 });
 
 /**
- * Full-screen Assets page. Reachable from the logo menu; wraps the asset grid
+ * Full-screen Assets page. Reachable from the Library panel's full-page button; wraps the asset grid
  * in the shared manager chrome (header + back button) so it stays consistent
  * with the Collections, Models, and Workspaces pages.
  */

@@ -5,9 +5,13 @@
 
 #include <cerrno>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <system_error>
 
+#if defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 #if !defined(_WIN32)
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -24,7 +28,47 @@ Error systemError(Errc code, const std::string& what, int err) {
     return Error{code, what + ": " + std::generic_category().message(err), {}};
 }
 
-char asciiLower(char c) noexcept { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+#if defined(__APPLE__)
+// Owns one CoreFoundation string. One owning thread.
+struct CfStringRelease {
+    void operator()(CFStringRef text) const noexcept { CFRelease(text); }
+};
+using CfString = std::unique_ptr<const __CFString, CfStringRelease>;
+
+CfString cfString(std::string_view text) noexcept {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 bytes for CoreFoundation
+    return CfString(CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(text.data()),
+                                            static_cast<CFIndex>(text.size()), kCFStringEncodingUTF8, 0U));
+}
+#else
+// One code point of UTF-8 text from `at`, which it advances. An ill-formed
+// sequence gives its first byte above the Unicode range, so two different
+// byte strings never compare equal through it.
+char32_t nextCodePoint(std::string_view text, std::size_t& at) noexcept {
+    const auto byte = [&](std::size_t i) { return static_cast<unsigned char>(text[i]); };
+    const unsigned char lead = byte(at);
+    std::size_t length = lead < 0x80U ? 1 : (lead >> 5U) == 0x6U ? 2 : (lead >> 4U) == 0xEU ? 3 : (lead >> 3U) == 0x1EU ? 4 : 0;
+    if (length == 0 || at + length > text.size()) return 0x110000U + text[at++];
+    char32_t value = length == 1 ? lead : lead & (0xFFU >> (length + 1));
+    for (std::size_t i = 1; i < length; ++i) {
+        if ((byte(at + i) & 0xC0U) != 0x80U) return 0x110000U + text[at++];
+        value = (value << 6U) | (byte(at + i) & 0x3FU);
+    }
+    at += length;
+    return value;
+}
+
+// Simple case fold of the Latin, Greek and Cyrillic blocks. Windows gets the
+// system's fold in S2.
+char32_t foldCodePoint(char32_t c) noexcept {
+    if (c >= U'A' && c <= U'Z') return c + 0x20;
+    if ((c >= 0xC0 && c <= 0xDE && c != 0xD7) || (c >= 0x391 && c <= 0x3A9 && c != 0x3A2) || (c >= 0x410 && c <= 0x42F)) return c + 0x20;
+    if (c >= 0x400 && c <= 0x40F) return c + 0x50;
+    if ((c >= 0x100 && c <= 0x137) || (c >= 0x14A && c <= 0x177) || (c >= 0x460 && c <= 0x481) || (c >= 0x48A && c <= 0x4BF)) return c | 1U;
+    if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E)) return (c & 1U) != 0 ? c + 1 : c;
+    return c;
+}
+#endif
 
 #if !defined(_WIN32)
 // Owns one file descriptor. One owning thread.
@@ -129,10 +173,23 @@ Result<CaseRule> caseRuleFor(const fs::path& folder) {
 }
 
 bool sameFileName(std::string_view a, std::string_view b, CaseRule rule) noexcept {
-    if (a.size() != b.size()) return false;
     if (rule == CaseRule::Exact) return a == b;
-    for (std::size_t i = 0; i < a.size(); ++i) if (asciiLower(a[i]) != asciiLower(b[i])) return false;
-    return true;
+    if (a == b) return true;
+#if defined(__APPLE__)
+    // The system's Unicode case fold, as the volume applies it. Text that is
+    // not UTF-8 has no fold and compares by its bytes, which differ here.
+    const CfString left = cfString(a);
+    const CfString right = cfString(b);
+    if (!left || !right) return false;
+    return CFStringCompare(left.get(), right.get(), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+#else
+    std::size_t i = 0;
+    std::size_t j = 0;
+    while (i < a.size() && j < b.size()) {
+        if (foldCodePoint(nextCodePoint(a, i)) != foldCodePoint(nextCodePoint(b, j))) return false;
+    }
+    return i == a.size() && j == b.size();
+#endif
 }
 
 bool sameDatabase(FolderIdentity folderA, std::string_view nameA, FolderIdentity folderB,

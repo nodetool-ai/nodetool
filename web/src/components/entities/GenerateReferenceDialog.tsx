@@ -499,8 +499,8 @@ export const GenerateReferenceDialog = ({
             </Caption>
           </FlexRow>
         ) : null}
-        {/* Closing aborts the request, not the provider's job, which can
-            still finish and bill. */}
+        {/* Closing asks the server to cancel the render. A job the provider
+            already accepted can still finish and bill. */}
         {generating ? (
           <Caption color="secondary">
             {t("i18n-cont-setup-05.entity.reference.generate.closeStillBills")}

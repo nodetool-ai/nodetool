@@ -10,7 +10,8 @@ set(CMAKE_AUTOUIC OFF)
 set(CMAKE_AUTORCC OFF)
 
 # The NodeTool daemon (docs/plans/native-apps/daemon.md, section 12).
-# wire/ is the frame codec and message vocabulary. client/ and server/ join later.
+# wire/ is the frame codec and message vocabulary, client/ the client library,
+# server/ the nodetool-daemon executable.
 
 option(NODETOOL_DAEMON_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(NODETOOL_DAEMON_TSAN "Build with ThreadSanitizer" OFF)
@@ -45,6 +46,35 @@ endif()
 
 add_subdirectory(wire)
 
+option(NODETOOL_DAEMON_BUILD_SERVER "Build the nodetool-daemon executable and the client library" ON)
+option(NODETOOL_DAEMON_TEST_HOOKS "Build the daemon with the fault hooks of daemon.md 9.3" ${BUILD_TESTING})
+
+if(NODETOOL_DAEMON_BUILD_SERVER AND NOT WIN32)
+    # The service interfaces the client implements, without their local or server backends.
+    set(_daemon_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    if(NOT TARGET nodetool_documents)
+        set(NODETOOL_DOCUMENTS_BUILD_LOCAL OFF CACHE BOOL "" FORCE)
+        set(NODETOOL_DOCUMENTS_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
+    endif()
+    if(NOT TARGET nodetool_rows)
+        set(NODETOOL_ROWS_BUILD_LOCAL OFF CACHE BOOL "" FORCE)
+        set(NODETOOL_ROWS_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../rows ${CMAKE_CURRENT_BINARY_DIR}/rows EXCLUDE_FROM_ALL)
+    endif()
+    set(BUILD_TESTING "${_daemon_saved_build_testing}")
+    # The lanes and the lock. This also declares the service module bundles.
+    if(NOT TARGET nodetool_datastore)
+        set(BUILD_TESTING OFF)
+        add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../datastore ${CMAKE_CURRENT_BINARY_DIR}/datastore EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING "${_daemon_saved_build_testing}")
+    endif()
+    find_package(Threads REQUIRED)
+    add_subdirectory(client)
+    add_subdirectory(server)
+endif()
+
 if(BUILD_TESTING)
     add_executable(tst_daemon_wire tests/tst_daemon_wire.cpp)
     target_link_libraries(tst_daemon_wire PRIVATE nodetool_daemon_wire)
@@ -52,4 +82,7 @@ if(BUILD_TESTING)
         target_compile_options(tst_daemon_wire PRIVATE -Wall -Wextra)
     endif()
     add_test(NAME daemon_wire COMMAND tst_daemon_wire)
+    if(TARGET nodetool-daemon)
+        add_subdirectory(tests)
+    endif()
 endif()
