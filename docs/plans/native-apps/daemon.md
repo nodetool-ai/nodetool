@@ -736,12 +736,10 @@ daemon and the Node server must read the same rows.
 | C++ crypto | CommonCrypto and Security on macOS, BCrypt on Windows, OpenSSL on Linux. A parity test decrypts values that `packages/security-core` encrypted, and the reverse. | New, in `native/secrets` |
 | Keychain use | Only the master key. The daemon reads it once at start through `account::KeychainStore`. | `native/account/src/keychain_mac.cpp` |
 
-The native apps today store each provider key as its own OS store entry under
-service `ai.nodetool.provider` (`native/secrets/README.md`, `secrets.cpp:53-65`).
-That store differs from Node's. At its first start on a folder, the daemon
-imports each such entry into `nodetool_secrets` when the table has no row of
-that name, then deletes the entry. `secrets.list` is a read of the table, so it
-knows every name after a restart. See Q3.
+The native apps' per-key OS store entries under service
+`ai.nodetool.provider` (`native/secrets/README.md`) are not imported. A user
+enters those keys once again. `secrets.list` is a read of the table, so it
+knows every name after a restart.
 
 ### 7.5 Assets
 
@@ -963,6 +961,6 @@ calls `AppHost` accessors, such as `AutosaveController`.
 |---|---|
 | Q1. QuickJS inside the daemon from S1 until S9 | Accepted. The lane backend runs the TypeScript save rules in one process, the daemon. No JavaScript runs in the apps or travels on the wire. S9 stays the target. |
 | Q2. The shared folder | Node's default data folder. Studio, Electron and native apps see the same data. `writer.lock` lets the Node server or the daemon own the folder, one at a time (D2). |
-| Q3. Keychain items written by the timeline | The daemon reads them: the master key, and once the per-key entries for the import of D9. A signed build with the `ai.nodetool.native` access group confirms it before S3. |
+| Q3. Keychain items written by the timeline | The daemon reads the master key. A signed build with the `ai.nodetool.native` access group confirms it before S3. |
 | Q4. Secret names after a restart | Resolved by D9. The names come from `nodetool_secrets`. |
 | Q5. The bundled Node server | The timeline's bundled Node server is removed (S10). The daemon replaces it as the owner of local data. |
