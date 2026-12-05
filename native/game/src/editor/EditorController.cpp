@@ -3,6 +3,7 @@
 #include "NativeGameComponents.h"
 #include "NativeGameJsonCodec.h"
 #include "NativeGameReflection.h"
+#include "editor/host/EditorFiles.h"
 #include "editor/host/FileGameStore.h"
 #include "editor/host/GameAssetStage.h"
 #include "core/PlayerInput.h"
@@ -11,8 +12,6 @@
 #include "scripts/ScriptHost.h"
 #include <QColor>
 #include <QCoreApplication>
-#include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -4830,24 +4829,7 @@ bool EditorController::externalPlayerAvailable() const {
 }
 
 QString EditorController::resolveExternalPlayerExecutable() const {
-  const QString appDir = QCoreApplication::applicationDirPath();
-  if (appDir.isEmpty()) {
-    return {};
-  }
-  const QDir base(appDir);
-  QStringList candidates;
-#ifdef Q_OS_WIN
-  candidates << base.filePath(QStringLiteral("game-player.exe"))
-             << base.filePath(QStringLiteral("game-player"));
-#elif defined(Q_OS_MACOS)
-  candidates << base.filePath(QStringLiteral("game-player"))
-             << base.filePath(QStringLiteral("game-player.app/Contents/MacOS/game-player"))
-             << base.filePath(QStringLiteral("../../../game-player"))
-             << base.filePath(
-                    QStringLiteral("../../../game-player.app/Contents/MacOS/game-player"));
-#else
-  candidates << base.filePath(QStringLiteral("game-player"));
-#endif
+  const QStringList candidates = externalPlayerCandidates(QCoreApplication::applicationDirPath());
   for (const auto &candidate : candidates) {
     const QFileInfo info(candidate);
     if (info.exists() && info.isFile() && info.isExecutable()) {
@@ -4865,29 +4847,11 @@ QString EditorController::prepareExternalPlayerDocument() {
   // The child resolves asset paths against the document's directory: the
   // pinned generation's directory in host mode. It may not exist yet when no
   // asset was staged.
-  const QString pinned = stage_->pinnedRoot();
-  const QString dirPath = pinned.isEmpty() ? QDir::tempPath() : pinned;
-  if (!QDir().mkpath(dirPath)) {
-    throw Error("file_error", "Cannot create the external player folder");
+  auto written = writeExternalPlayerDocument(stage_->pinnedRoot(), QByteArray::fromStdString(document().dump(2)));
+  if (!written) {
+    throw Error("file_error", written.error().message);
   }
-  const QString shortId = QUuid::createUuid().toString(QUuid::Id128).left(12);
-  const QString tempPath =
-      QDir(dirPath).filePath(QStringLiteral(".nodetool-play-%1.json").arg(shortId));
-  // A fresh, unique file that the child reads after this returns.
-  QFile file(tempPath);
-  const auto bytes = QByteArray::fromStdString(document().dump(2));
-  if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
-    throw Error("file_error", "Cannot write the external player document");
-  }
-  // A short write only shows at flush or close. The child must not read a
-  // truncated document.
-  const bool written = file.write(bytes) == bytes.size() && file.flush();
-  file.close();
-  if (!written || file.error() != QFileDevice::NoError) {
-    file.remove();
-    throw Error("file_error", "Cannot write the external player document");
-  }
-  return tempPath;
+  return written.value();
 }
 
 void EditorController::cleanupExternalPlayers() {
@@ -4906,7 +4870,7 @@ void EditorController::cleanupExternalPlayers() {
       run.process->deleteLater();
     }
     if (!run.tempDocumentPath.isEmpty()) {
-      QFile::remove(run.tempDocumentPath);
+      removeFile(run.tempDocumentPath);
     }
   }
 }
@@ -4962,9 +4926,7 @@ bool EditorController::launchExternalPlayer() {
     process->setProcessEnvironment(externalPlayerEnvironment(QProcessEnvironment::systemEnvironment()));
 
     auto cleanupRun = [this, procPtr = QPointer<QProcess>(process), tempDocPath]() {
-      if (!tempDocPath.isEmpty()) {
-        QFile::remove(tempDocPath);
-      }
+      removeFile(tempDocPath);
       std::erase_if(externalPlayers_,
                     [procPtr](const ExternalPlayerRun &run) { return run.process == procPtr; });
       if (procPtr) {

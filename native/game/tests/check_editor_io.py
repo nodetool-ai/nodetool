@@ -16,12 +16,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1] / "src" / "editor"
 TOKENS = ("QFile", "QSaveFile", "QDir", "std::async", "QNetworkAccessManager", "QWebSocket")
 PATTERN = re.compile(r"(?<![\w:])(" + "|".join(re.escape(t) for t in TOKENS) + r")(?!\w)")
 SUFFIXES = {".h", ".hpp", ".cpp", ".mm", ".qml", ".js"}
-# File (relative to src/editor) -> tokens it names today.
-ALLOWLIST = {
-    "AssetBrowserModel.cpp": {"QDir"},
-    "EditorController.cpp": {"QDir", "QFile"},
-    "Main.cpp": {"QDir"},
-}
+# File (relative to src/editor) -> tokens it may name. Empty since A7.
+ALLOWLIST: dict[str, set[str]] = {}
 
 failures = []
 inspected = 0

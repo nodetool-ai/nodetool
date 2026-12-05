@@ -98,6 +98,8 @@ endif()
 add_library(game_editor_host STATIC
   src/editor/host/DatabaseSnapshot.cpp
   src/editor/host/DatabaseSnapshot.h
+  src/editor/host/EditorFiles.cpp
+  src/editor/host/EditorFiles.h
   src/editor/host/EditorMode.cpp
   src/editor/host/EditorMode.h
   src/editor/host/FileGameStore.cpp

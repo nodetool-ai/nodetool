@@ -1,5 +1,5 @@
 #include "AssetBrowserModel.h"
-#include <QDir>
+#include "editor/host/EditorFiles.h"
 #include <QFileInfo>
 #include <QList>
 #include <algorithm>
@@ -38,17 +38,6 @@ QString assetKindString(schema::NativeGameAssetKind kind, const std::string &pat
   return QStringLiteral("buffer");
 }
 
-QString resolveLocalAssetPath(const std::string &rawPath, const QString &documentDirPath) {
-  if (rawPath.empty()) {
-    return {};
-  }
-  const QString qpath = QString::fromStdString(rawPath);
-  const QFileInfo info(qpath);
-  if (info.isRelative() && !documentDirPath.isEmpty()) {
-    return QDir::cleanPath(QDir(documentDirPath).absoluteFilePath(qpath));
-  }
-  return QDir::cleanPath(info.absoluteFilePath());
-}
 
 QString formatSummary(const QStringList &items) {
   if (items.isEmpty()) {

@@ -1,5 +1,6 @@
 #include "EditorBootstrap.h"
 #include "EditorController.h"
+#include "editor/host/EditorFiles.h"
 #include "editor/host/EditorMode.h"
 #include "editor/host/GameHost.h"
 #include "editor/host/HostGameAssetStage.h"
@@ -18,7 +19,6 @@
 #endif
 #include <QCommandLineParser>
 #include <QEventLoop>
-#include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QImage>
@@ -166,7 +166,7 @@ int main(int argc, char **argv) {
           (void)host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
           host.reset();
         }
-        return path.isEmpty() || QDir(path).removeRecursively();
+        return path.isEmpty() || removeDirectory(path);
       });
     }
   } sessionDirectory;
@@ -178,9 +178,7 @@ int main(int argc, char **argv) {
     controller.setCloudGameId(parser.value("game-id").trimmed());
   }
   if (mode.kind == EditorMode::Kind::Host) {
-    sessionDirectory.path = QDir(QDir::tempPath())
-                                .filePath(QStringLiteral("nodetool-game-editor-%1")
-                                              .arg(QCoreApplication::applicationPid()));
+    sessionDirectory.path = editorSessionDirectory(QCoreApplication::applicationPid());
     // A6b: --server wins. Otherwise a live server at SessionOptions::server
     // gives remote mode, and no server gives local mode. A Busy data folder
     // probes the server again before it opens read-only. All on a helper thread.
@@ -194,18 +192,18 @@ int main(int argc, char **argv) {
     choice.local.dataDir = localDataDir(optional("data-dir"));
     // A6c: on a writer-lock conflict the game opens read-only from a copy
     // of the database in the session directory.
-    choice.local.snapshotDir = QDir(sessionDirectory.path).filePath(QStringLiteral("read-only")).toStdU16String();
+    choice.local.snapshotDir = joinPath(sessionDirectory.path, QStringLiteral("read-only")).toStdU16String();
     // Local mode reads the workspace folder of each game from this database.
     const auto localDatabase = choice.local.dataDir / "nodetool.sqlite3";
     for (const auto &folder : parser.values("project-folder")) {
-      choice.local.projectFolders.emplace_back(QDir(folder).absolutePath().toStdU16String());
+      choice.local.projectFolders.emplace_back(QFileInfo(folder).absoluteFilePath().toStdU16String());
     }
     const auto openRemote = [token = sessionOptions.token](const QUrl &url) {
       nodetool::app::RemoteOptions options;
       options.baseUrl = url;
       options.token = token;
-      options.cacheRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
-                              .filePath(QStringLiteral("game-media"));
+      options.cacheRoot =
+          joinPath(QStandardPaths::writableLocation(QStandardPaths::CacheLocation), QStringLiteral("game-media"));
       return GameHost::openRemote(std::move(options));
     };
     auto chosen = waitOffUiThread<HostChoiceResult>(
@@ -225,7 +223,7 @@ int main(int argc, char **argv) {
     sessionDirectory.host = host;
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     const QString sessionDir = sessionDirectory.path;
-    auto store = std::make_unique<HostGameStore>(host, QDir(dataDir).filePath(QStringLiteral("game-drafts")));
+    auto store = std::make_unique<HostGameStore>(host, joinPath(dataDir, QStringLiteral("game-drafts")));
     if (!host->readOnlyReason().isEmpty()) {
       std::cerr << host->readOnlyReason().toStdString() << '\n';
       store->setReadOnly(host->readOnlyReason());
@@ -347,7 +345,7 @@ int main(int argc, char **argv) {
     }
     const QFileInfo info(screenshotPath);
     if (!info.absolutePath().isEmpty()) {
-      QDir().mkpath(info.absolutePath());
+      makePath(info.absolutePath());
     }
     if (!frame.save(screenshotPath, "PNG")) {
       std::cerr << "Failed to write editor screenshot to " << screenshotPath.toStdString() << '\n';

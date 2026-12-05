@@ -136,8 +136,6 @@ public:
     std::uint64_t copiedBytes_ = 0;
     std::size_t reused_ = 0;
   };
-  // The former name, kept for callers that only count leases.
-  using LeaseSet = Generation;
 
   // `reaper` removes ended generation directories. Null makes one.
   HostGameAssetStage(std::shared_ptr<GameHost> host, QString sessionRoot, GameAssetRef refFor,
