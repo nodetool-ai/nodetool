@@ -24,8 +24,6 @@ ALLOWED = {
     "properties/ComfyWorkflowLoader.h",
     "properties/ModelPickerController.cpp",
     "properties/ModelPickerController.h",
-    "properties/ResourcePickerController.cpp",
-    "properties/ResourcePickerController.h",
     "run/RunTraceController.cpp",
     "run/RunTraceController.h",
     "server/BundledServer.cpp",

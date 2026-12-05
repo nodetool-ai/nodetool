@@ -441,6 +441,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     projectFolder_.setHost(host);
     library_.setHost(host);
     browser_.setHost(host);
+    resourcePicker_.setHost(host);
   });
   connect(&previewAssets_, &node_editor::PreviewSourceAssets::changed, this, [this] { syncRuntimePreviews(); });
   connect(&browser_, &node_editor::WorkflowBrowser::changed, this, [this] {
@@ -460,7 +461,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &mediaResolver_, &node_editor::MediaResolver::configure);
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &runTrace_, &node_editor::RunTraceController::configure);
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &modelPicker_, &node_editor::ModelPickerController::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &resourcePicker_, &node_editor::ResourcePickerController::configure);
+  // A new Connect revokes the old host without a null hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] { resourcePicker_.setHost(nullptr); });
   // A running job sends many messages each second. Panels follow at most
   // every 100 ms, because each panel refresh re-evaluates many bindings.
   runPanelTimer_ = new QTimer(this);

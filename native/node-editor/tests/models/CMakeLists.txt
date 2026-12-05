@@ -54,13 +54,18 @@ target_link_libraries(node_editor_document_picker_rows_tests PRIVATE node_editor
 add_test(NAME node_editor_document_picker_rows COMMAND node_editor_document_picker_rows_tests)
 set_tests_properties(node_editor_document_picker_rows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+qt_add_executable(node_editor_resource_picker_rows_tests ResourcePickerRowsTest.cpp
+ ../../src/properties/ResourcePickerController.cpp ../../src/properties/ResourcePickerController.h)
+target_include_directories(node_editor_resource_picker_rows_tests PRIVATE ../../src)
+target_link_libraries(node_editor_resource_picker_rows_tests PRIVATE node_editor_host nodetool_rows_fake Qt6::Core Qt6::Test)
+add_test(NAME node_editor_resource_picker_rows COMMAND node_editor_resource_picker_rows_tests)
+
 qt_add_executable(node_editor_resource_picker_tests ResourcePickerTest.cpp
  ../../src/properties/ResourcePickerController.cpp ../../src/properties/ResourcePickerController.h
  ../../src/document/WorkflowDocument.cpp ../../src/document/WorkflowDocument.h)
 node_editor_use_code_inference(node_editor_resource_picker_tests)
 target_include_directories(node_editor_resource_picker_tests PRIVATE ../../src)
-target_include_directories(node_editor_resource_picker_tests PRIVATE ../../../account/qt/include)
-target_link_libraries(node_editor_resource_picker_tests PRIVATE Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets)
+target_link_libraries(node_editor_resource_picker_tests PRIVATE node_editor_host Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets)
 qt_add_resources(node_editor_resource_picker_tests resource_picker_qml PREFIX /editor BASE ../../qml FILES
  ../../qml/WorkflowPropertyEditor.qml ../../qml/CollectionPropertyEditor.qml ../../qml/EditorRoles.qml)
 nodetool_use_ui_primitives(node_editor_resource_picker_tests)

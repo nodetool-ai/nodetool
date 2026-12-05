@@ -312,6 +312,7 @@ field names, so each controller keeps its decoder.
 | `ProjectFolder` | `Rows::listPage(Project)`. An injected call (EditorRpc) for `projects.documents`, `relocate` and `restoreDocumentFile`, so P6 moves it without `EditorRpc` | `node_editor_project_folder_rows` |
 | `StoryDocumentSource` | `Documents::load` and `Documents::save(Script, Storyboard)`, then a load for the new revision | `node_editor_story_document_source` (on `nodetool_documents_fake`) |
 | `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs download through `EditorRpc::rest` from the host's server only | `node_editor_generation_history_rows` |
+| `ResourcePickerController` | `Rows::listPage(Workflow)` and `Rows::get(Workflow)` for workflow pickers, `Rows::listPage(Asset)` for folders and `Rows::get(Asset)` to check an asset. An injected call (EditorRpc) for `applications.list`, `collections.list`, `fonts.list`, `assets.search` (entities), `models.*ByProvider` and a new folder (`POST /api/assets`). `EditorWindow` also clears it on `credentialsChanged` | `node_editor_resource_picker_rows` |
 | `WorkflowBrowser` | `Rows::listPage(Workflow, Project)`, an injected query (EditorRpc) for `jobs.triggersRunning`, and `Documents::create`, `load`, `save` and `remove(Workflow)` to create, rename, edit, duplicate and delete. A `documentfile` push or a tab save reloads the list. `EditorWindow` also clears it on `credentialsChanged`, because a new Connect sends no null host | `node_editor_workflow_browser_rows` (also on `nodetool_documents_fake`) |
 
 ## Project folders

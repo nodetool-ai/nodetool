@@ -205,7 +205,7 @@ private slots:
   auto* editor = field->findChild<QObject*>("workflow-editor-workflows"); QVERIFY(editor);
   const QVariant references = QVariantList{QVariantMap{{"type", "workflow"}, {"id", "abcdef0123456789abcdef0123456789"}, {"future", "kept"}}};
   QVERIFY(QMetaObject::invokeMethod(editor, "valueCommitted", Q_ARG(QVariant, references)));
-  controller.configure({}, {}, {}); QCoreApplication::processEvents(); QCOMPARE(host.commits, 0);
+  controller.setHost(nullptr); QCoreApplication::processEvents(); QCOMPARE(host.commits, 0);
   QVERIFY(QMetaObject::invokeMethod(editor, "valueCommitted", Q_ARG(QVariant, references))); QTRY_COMPARE(host.commits, 1);
   host.host.setReadOnly(true);
   QVERIFY(QMetaObject::invokeMethod(editor, "valueCommitted", Q_ARG(QVariant, references))); QCoreApplication::processEvents(); QCOMPARE(host.commits, 1);
