@@ -660,3 +660,31 @@ describe("advanced fields", () => {
     expect(screen.queryByLabelText("Dialogue")).toBeNull();
   });
 });
+
+describe("PlanReview in view mode", () => {
+  it("holds every field and offers neither re-plan nor remove", async () => {
+    const user = userEvent.setup();
+    const onChange = jest.fn();
+    const onReplan = jest.fn();
+    const onRemoveSection = jest.fn();
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <PlanReview
+          sections={makeSections(onChange)}
+          replanLabel="Re-direct"
+          onReplan={onReplan}
+          onRemoveSection={onRemoveSection}
+          sectionNoun="scene"
+          readOnly
+        />
+      </ThemeProvider>
+    );
+
+    await user.type(screen.getByLabelText("Shot 2 action"), " and foam");
+    expect(onChange).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: "Re-direct" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
+  });
+});

@@ -7,6 +7,7 @@
  * local storage under the guided tab's key. A reload resumes at the same step.
  */
 
+import type { TFunction } from "i18next";
 import { WIDGET_CATALOG } from "@nodetool-ai/app-runtime";
 
 import {
@@ -36,12 +37,11 @@ export interface AppSetupDraft {
   readonly name: string | null;
 }
 
-/** Three briefs that each exercise a different shape of app. */
-export const APP_EXAMPLE_BRIEFS: readonly string[] = [
-  "A page where I paste a customer message, press Triage, and see whether it is a bug, billing or a feature request, with a one-line reason",
-  "I paste a recipe and pick how many people I am cooking for, and the app rewrites the ingredient quantities for that number",
-  "I paste my lecture notes and get ten flashcards back as a table, question on one side and answer on the other"
-];
+/**
+ * Three briefs that each exercise a different shape of app. The words are in
+ * the catalog under `appSetup.idea.examples.<id>`.
+ */
+export const APP_EXAMPLE_BRIEF_IDS = ["triage", "recipe", "flashcards"] as const;
 
 const STORAGE_PREFIX = "nodetool-app-setup-draft:";
 
@@ -220,14 +220,16 @@ export const renameWidget = (
 };
 
 /** The spec text a build cannot go without, in the creator's words. */
-export const appSpecGaps = (spec: AppSpec): string[] => {
+export const appSpecGaps = (spec: AppSpec, t: TFunction): string[] => {
   const gaps: string[] = [];
   if (spec.title.trim().length === 0) {
-    gaps.push("a title");
+    gaps.push(t("flowShell.common.gapTitle"));
   }
   for (const operation of spec.operations) {
     if (!operation.workflowId && operation.objective.trim().length === 0) {
-      gaps.push(`what ${humanizeSlug(operation.id)} does`);
+      gaps.push(
+        t("flowShell.app.gapOperation", { name: humanizeSlug(operation.id) })
+      );
     }
   }
   const seen = new Set<string>();
@@ -237,19 +239,26 @@ export const appSpecGaps = (spec: AppSpec): string[] => {
     }
     const label = widget.label.trim();
     if (label.length === 0) {
-      gaps.push(`a label for the ${widgetTypeLabel(widget.type)}`);
+      gaps.push(
+        t("flowShell.app.gapLabel", { widget: widgetTypeLabel(widget.type) })
+      );
     } else if (seen.has(label)) {
-      gaps.push(`a different label for the second "${label}"`);
+      gaps.push(t("flowShell.app.gapDuplicate", { label }));
     }
     seen.add(label);
   }
   return gaps;
 };
 
-/** One interaction as a sentence: what is done, then what is checked. */
+/**
+ * One interaction as a sentence: what is done, then what is checked. Widget
+ * labels and slugs are the creator's and stay as written.
+ */
 export const describeInteraction = (
   spec: AppSpec,
-  interaction: AppSpec["interactions"][number]
+  interaction: AppSpec["interactions"][number],
+  t: TFunction,
+  language = "en"
 ): string => {
   const name = (ref: unknown): string => {
     const widget = spec.widgets.find(
@@ -262,24 +271,46 @@ export const describeInteraction = (
       return [];
     }
     if ("click" in step) {
-      return [`press ${name(step["click"])}`];
+      return [
+        t("appSetup.review.interaction.press", { name: name(step["click"]) })
+      ];
     }
     if ("change" in step) {
-      return [`change ${name(step["change"])}`];
+      return [
+        t("appSetup.review.interaction.change", { name: name(step["change"]) })
+      ];
     }
     if ("set" in step && isRecord(step["set"])) {
-      return [`fill in ${humanizeSlug(String(step["set"]["key"] ?? ""))}`];
+      return [
+        t("appSetup.review.interaction.fill", {
+          name: humanizeSlug(String(step["set"]["key"] ?? ""))
+        })
+      ];
     }
     if ("run" in step) {
-      return [`run ${humanizeSlug(String(step["run"]))}`];
+      return [
+        t("appSetup.review.interaction.run", {
+          name: humanizeSlug(String(step["run"]))
+        })
+      ];
     }
     return [];
   });
   const checks = interaction.expect.map((check) => name(check.widget));
-  const did = actions.length > 0 ? actions.join(", then ") : "open the app";
+  const did =
+    actions.length > 0
+      ? actions.join(t("appSetup.review.interaction.then"))
+      : t("appSetup.review.interaction.open");
+  const sentence = `${did.charAt(0).toUpperCase()}${did.slice(1)}`;
   return checks.length > 0
-    ? `${did[0].toUpperCase()}${did.slice(1)}; ${checks.join(" and ")} must show a result.`
-    : `${did[0].toUpperCase()}${did.slice(1)}.`;
+    ? t("appSetup.review.interaction.withChecks", {
+        actions: sentence,
+        checks: new Intl.ListFormat(language, {
+          style: "long",
+          type: "conjunction"
+        }).format(checks)
+      })
+    : t("appSetup.review.interaction.withoutChecks", { actions: sentence });
 };
 
 /**
@@ -314,20 +345,25 @@ export const appBuildPhase = (progress: AppBuildProgress): AppBuildPhase => {
  */
 export const appBuildPendingLabel = (
   progress: AppBuildProgress | null,
-  plansWorkflows: boolean
+  plansWorkflows: boolean,
+  t: TFunction
 ): string => {
   if (!progress) {
-    return "Starting the build";
+    return t("flowShell.app.pending.starting");
   }
   if (progress.round > 0 && appBuildPhase(progress) !== "test") {
-    return "Fixing what the test run found";
+    return t("flowShell.app.pending.fixing");
   }
   switch (appBuildPhase(progress)) {
     case "workflows":
-      return plansWorkflows ? "Planning the workflows" : "Connecting your workflows";
+      return plansWorkflows
+        ? t("flowShell.app.pending.planning")
+        : t("flowShell.app.pending.connecting");
     case "screen":
-      return "Placing the screen and connecting it";
+      return t("flowShell.app.pending.placing");
     case "test":
-      return progress.round > 0 ? "Running the tests again" : "Running the tests";
+      return progress.round > 0
+        ? t("flowShell.app.pending.testingAgain")
+        : t("flowShell.app.pending.testing");
   }
 };

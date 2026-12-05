@@ -206,6 +206,11 @@ export function useEntitySuggestions(
  */
 const entityFinds = new Map<string, AbortController>();
 const emptyFinds = new Set<string>();
+/**
+ * Why the board's last find failed. Kept here, not in the step, so a failure
+ * that lands after Continue or Back is still shown when the step comes back.
+ */
+const findErrors = new Map<string, string>();
 
 /** Start a find for the board, stopping any that is still running. */
 export function startEntityFind(boardId: string): AbortController {
@@ -213,23 +218,28 @@ export function startEntityFind(boardId: string): AbortController {
   const controller = new AbortController();
   entityFinds.set(boardId, controller);
   emptyFinds.delete(boardId);
+  findErrors.delete(boardId);
   announce();
   return controller;
 }
 
 /**
- * Record what a find answered. Returns false when it was canceled or replaced,
- * so its answer is dropped.
+ * Record what a find answered, or why it failed. Returns false when it was
+ * canceled or replaced, so its answer is dropped.
  */
 export function finishEntityFind(
   boardId: string,
   controller: AbortController,
-  found: readonly EntitySuggestion[] | null
+  found: readonly EntitySuggestion[] | null,
+  error?: string
 ): boolean {
   if (entityFinds.get(boardId) !== controller) {
     return false;
   }
   entityFinds.delete(boardId);
+  if (error !== undefined) {
+    findErrors.set(boardId, error);
+  }
   if (found !== null) {
     if (found.length === 0) {
       emptyFinds.add(boardId);
@@ -265,6 +275,14 @@ export function useEntityFindEmpty(boardId: string): boolean {
   );
 }
 
+/** Why the board's last find failed, or null. */
+export function useEntityFindError(boardId: string): string | null {
+  return useSyncExternalStore(
+    subscribe,
+    useCallback(() => findErrors.get(boardId) ?? null, [boardId])
+  );
+}
+
 /** Drop a board's session reports — used by the suites between cases. */
 export function clearSetupReports(boardId: string): void {
   shotlistImports.delete(boardId);
@@ -273,5 +291,6 @@ export function clearSetupReports(boardId: string): void {
   entityFinds.get(boardId)?.abort();
   entityFinds.delete(boardId);
   emptyFinds.delete(boardId);
+  findErrors.delete(boardId);
   announce();
 }

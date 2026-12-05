@@ -7,6 +7,7 @@
  */
 
 import React, { memo, useCallback, useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   AlertBanner,
@@ -20,7 +21,7 @@ import { ExampleBriefs } from "../ExampleBriefs";
 import { AlternativesColumn } from "../AlternativesColumn";
 import type { AlternativeEntry } from "../AlternativesColumn";
 import ReportBugButton from "../../support/ReportBugButton";
-import { APP_EXAMPLE_BRIEFS } from "./appSetupModel";
+import { APP_EXAMPLE_BRIEF_IDS } from "./appSetupModel";
 
 export interface AppIdeaStepProps {
   brief: string;
@@ -43,7 +44,12 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
   onDismissBlankError,
   readOnly = false
 }) => {
+  const { t } = useTranslation();
   const briefField = useRef<HTMLElement | null>(null);
+  const examples = useMemo(
+    () => APP_EXAMPLE_BRIEF_IDS.map((id) => t(`appSetup.idea.examples.${id}`)),
+    [t]
+  );
 
   // A step shown for reading takes no example either.
   const handleExample = useCallback(
@@ -59,16 +65,18 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
     () => [
       {
         id: "blank",
-        title: "Start with a blank app",
+        title: t("appSetup.idea.blank.title"),
         description: startingBlank
-          ? "Creating your app"
-          : "Skip the design and place the widgets yourself",
+          ? t("appSetup.idea.creating")
+          : t("appSetup.idea.blank.description"),
         onSelect: onStartBlank,
         disabled: startingBlank || readOnly,
-        disabledReason: startingBlank ? "Creating your app" : "Not editable"
+        disabledReason: startingBlank
+          ? t("appSetup.idea.creating")
+          : t("appSetup.idea.notEditable")
       }
     ],
-    [onStartBlank, readOnly, startingBlank]
+    [onStartBlank, readOnly, startingBlank, t]
   );
 
   return (
@@ -86,12 +94,10 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
           <Text size="big" component="h2">
-            What should the app do?
+            {t("appSetup.idea.title")}
           </Text>
           <Text size="normal" color="secondary">
-            Say what someone types or picks, what the button does, and what
-            they get back. We&apos;ll write a design you can edit, then build
-            and test it.
+            {t("appSetup.idea.description")}
           </Text>
         </FlexColumn>
 
@@ -99,9 +105,9 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
           value={brief}
           autoFocus
           rows={4}
-          label="The app"
+          label={t("appSetup.idea.briefLabel")}
           hideLabel
-          placeholder="A page where I paste a customer email, press a button, and get a polite reply to send"
+          placeholder={t("appSetup.idea.briefPlaceholder")}
           onChange={onBriefChange}
           inputRef={briefField}
           disabled={readOnly}
@@ -115,7 +121,7 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
               <ReportBugButton
                 context={{
                   source: "operation-failure",
-                  summary: "Creating a blank app failed",
+                  summary: t("appSetup.idea.blankFailed"),
                   errorText: blankError
                 }}
               />
@@ -126,7 +132,7 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
         ) : null}
 
         <ExampleBriefs
-          examples={APP_EXAMPLE_BRIEFS}
+          examples={examples}
           brief={brief}
           onSelect={handleExample}
           briefRef={briefField}
@@ -134,7 +140,7 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
       </FlexColumn>
 
       <AlternativesColumn
-        label="Other ways to start"
+        label={t("appSetup.idea.alternativesLabel")}
         alternatives={alternatives}
       />
     </Box>

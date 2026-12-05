@@ -3032,7 +3032,8 @@
         "blankImageFailed": "Failed to render blank image",
         "blankStart": "Could not start a blank reference: {{detail}}",
         "referenceRequired": "Choose an image before creating the reference.",
-        "createdEntityUnreadable": "The reference could not be read after it was created."
+        "createdEntityUnreadable": "The reference could not be read after it was created.",
+        "blankStartSummary": "Starting a blank reference failed"
       },
       "steps": {
         "details": {
@@ -3136,7 +3137,8 @@
           "takesLabel": "Takes",
           "takeLabel": "Take {{number}}",
           "keepLook": "Keep the current look",
-          "keepLookDescription": "Edit the current picture instead of drawing from the prompt alone, so the same person or place stays recognizable."
+          "keepLookDescription": "Edit the current picture instead of drawing from the prompt alone, so the same person or place stays recognizable.",
+          "closeStillBills": "Closing stops waiting here. The provider may still finish this render and charge for it."
         },
         "modelHelper": {
           "choose": "Pick an image model to generate the reference.",
@@ -3645,7 +3647,8 @@
           "style": "Style"
         },
         "retakeImage": "New picture of {{name}}",
-        "newPicture": "New picture"
+        "newPicture": "New picture",
+        "findStale": "The screenplay changed while entities were being found. Find them again for the new version."
       },
       "genre": {
         "shotCount_one": "{{count}} shot",
@@ -3933,7 +3936,8 @@
         "noProvider": "No provider offers a language model. Add a key in Settings.",
         "modelLabel": "Model",
         "loadingProviders": "Reading providers…",
-        "modelPlaceholder": "Model for the beats"
+        "modelPlaceholder": "Model for the beats",
+        "planUsesStored": "Plan still uses {{model}}, the model picked before."
       },
       "format": {
         "title": "Choose a video template",
@@ -7348,7 +7352,9 @@
       "legacy": {
         "title": "Legacy game setup",
         "description": "This setup used the removed Godot workflow. Its source files and generated assets remain available. Create a native game to rebuild its gameplay.",
-        "createNative": "Create native game"
+        "createNative": "Create native game",
+        "createFailed": "Creating a native game failed",
+        "creating": "Creating your game"
       }
     }
   },
@@ -7441,7 +7447,11 @@
           "normal": "Normal (4 health)",
           "hard": "Hard (3 health, fast enemies, more hazards)"
         },
-        "musicHint": "Generated as a looping track when a music model is available. Otherwise the level plays without music."
+        "musicHint": "Generated as a looping track when a music model is available. Otherwise the level plays without music.",
+        "missing": {
+          "title": "No design yet",
+          "description": "Go back to the template step and write the design."
+        }
       },
       "look": {
         "title": "Choose the look",
@@ -7478,7 +7488,13 @@
           "pixelModern": "Saturated modern pixel art with coloured outlines and rim light.",
           "painted2d": "Hand-painted gouache with visible brush texture and no outlines."
         },
-        "animationFrames": "{{name}} ({{count}} frames)"
+        "animationFrames": "{{name}} ({{count}} frames)",
+        "stylesFailed": "The art styles could not be loaded. You can try again, or build without a style.",
+        "stylesFailedSummary": "Loading the game art styles failed",
+        "buildFailed": "The build stopped: {{detail}}",
+        "buildFailedSummary": "Building the game failed",
+        "noImageProvider": "No image provider is connected. Connect one to draw the art. Your design is saved with the workflow.",
+        "connectReason": "Connect a provider that makes images to draw your game's art."
       }
     }
   },
@@ -21746,5 +21762,310 @@
     "expired": "Sign-in expired. Please start again.",
     "disconnected": "Disconnected from {{provider}}",
     "disconnectFailed": "Failed to disconnect from {{provider}}"
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Untitled app"
+    },
+    "idea": {
+      "title": "What should the app do?",
+      "description": "Say what someone types or picks, what the button does, and what they get back. We'll write a design you can edit, then build and test it.",
+      "briefLabel": "The app",
+      "briefPlaceholder": "A page where I paste a customer email, press a button, and get a polite reply to send",
+      "blank": {
+        "title": "Start with a blank app",
+        "description": "Skip the design and place the widgets yourself"
+      },
+      "creating": "Creating your app",
+      "blankFailed": "Creating a blank app failed",
+      "examples": {
+        "triage": "A page where I paste a customer message, press Triage, and see whether it is a bug, billing or a feature request, with a one-line reason",
+        "recipe": "I paste a recipe and pick how many people I am cooking for, and the app rewrites the ingredient quantities for that number",
+        "flashcards": "I paste my lecture notes and get ten flashcards back as a table, question on one side and answer on the other"
+      },
+      "notEditable": "Not editable",
+      "alternativesLabel": "Other ways to start"
+    },
+    "review": {
+      "description": "Edit anything before it is built. Nothing has been built yet.",
+      "designFailed": "Designing an app failed",
+      "streams": "Streams its result",
+      "whatItDoes": "What it does",
+      "takes": "Takes {{fields}}.",
+      "gives": "Gives back {{fields}}.",
+      "bound": "Runs a workflow you already have.",
+      "appSection": "The app",
+      "operationsSection": "What it runs",
+      "operationsDescription": "Each one becomes a workflow behind the screen. Say what it should do in plain words.",
+      "screenSection": "On the screen",
+      "screenDescription": "The label each part shows, in the order it is placed.",
+      "testsHeading": "How it is tested",
+      "testsDescription": "The build runs these before it installs anything. An app that fails one is not installed.",
+      "interaction": {
+        "press": "press {{name}}",
+        "change": "change {{name}}",
+        "fill": "fill in {{name}}",
+        "run": "run {{name}}",
+        "then": ", then ",
+        "open": "open the app",
+        "withChecks": "{{actions}}; {{checks}} must show a result.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Review the design",
+      "redesign": "Re-design",
+      "redesigning": "Re-designing",
+      "cancelRedesign": "Cancel",
+      "titleField": "Title"
+    },
+    "build": {
+      "heading": "Build the app",
+      "description": "The build follows the design you reviewed. Nothing is added to your project until every test passes.",
+      "nameLabel": "App name",
+      "stepsHeading": "What the build does",
+      "namePlaceholder": "Untitled app",
+      "plan_one": "Plan {{count}} workflow from what it does",
+      "plan_other": "Plan {{count}} workflows from what each one does",
+      "connect_one": "Connect {{count}} workflow you already have",
+      "connect_other": "Connect {{count}} workflows you already have",
+      "place_one": "Place {{count}} part on the screen and connect it",
+      "place_other": "Place {{count}} parts on the screen and connect them",
+      "test_one": "Run {{count}} test, and fix what fails",
+      "test_other": "Run {{count}} tests, and fix what fails"
+    }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Image",
+      "storyboard": "Storyboard",
+      "video": "Video",
+      "script": "Script",
+      "workflow": "Workflow",
+      "game": "Game",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idea",
+      "design": "Design",
+      "build": "Build",
+      "look": "Look",
+      "brief": "Brief",
+      "continue": "Continue",
+      "continueToDesign": "Continue to your design",
+      "writeDesign": "Write the design",
+      "writingDesign": "Writing the design",
+      "designUnchanged": "Your design is unchanged, so this keeps it.",
+      "finishDesignFirst": "Finish the design first",
+      "writeGaps": "Write {{gaps}}",
+      "gapTitle": "a title",
+      "gapDesign": "a design",
+      "connectProviderModel": "Connect a provider to pick a model"
+    },
+    "game": {
+      "redesignResult": "Re-design writes a new design from your idea",
+      "redesignNext": "It replaces every field above, including your edits.",
+      "creatingGame": "Creating your game",
+      "describeGame": "Describe your game",
+      "redesign": "Re-design the game",
+      "pickTemplate": "Pick a template",
+      "pickDesigner": "Pick a designer model, or use one of the example ideas",
+      "designResult": "Write a design: the premise, how it plays, the characters and what each piece of art shows",
+      "designNext": "Review and edit it next. Nothing is drawn until the last step.",
+      "continueToLook": "Continue to the look",
+      "redesigning": "Re-designing the game",
+      "buildGame": "Build your game",
+      "draws": "Draws {{images}}, and builds a playable level. The assistant then tunes it in the editor.",
+      "drawsPriced": "Draws {{images}}, about {{cost}}, and builds a playable level. The assistant then tunes it in the editor.",
+      "pickImageModel": "Pick an image model",
+      "nameGame": "Name your game",
+      "composing": "Composing the music ({{done}} of {{total}})",
+      "drawing": "Drawing {{label}} ({{done}} of {{total}})",
+      "canceled": "The build was stopped. The game it started stays in your project with the art drawn so far, and building again draws only the pieces that are missing or changed.",
+      "gapLooks": "how {{name}} looks",
+      "gapArt": "what the {{slot}} art shows",
+      "imageCount_one": "{{count}} image",
+      "imageCount_other": "{{count}} images"
+    },
+    "app": {
+      "subline": "Describe the page, review its design, then build and test-run it.",
+      "redesign": "Re-design the app",
+      "creatingApp": "Creating your app",
+      "describeFirst": "Describe the app first",
+      "designResult": "Write a design: the workflows the app runs, what is on the screen, and the tests it must pass",
+      "designNext": "Review and edit it next. Nothing is built until the last step.",
+      "continueToBuild": "Continue to the build",
+      "redesigning": "Re-designing the app",
+      "redesignResult": "Re-design writes a new design from your description",
+      "redesignNext": "It replaces everything below, including your edits.",
+      "buildApp": "Build your app",
+      "buildDetail": "Plans the workflows, places the screen and test-runs it, up to {{cap}}",
+      "nameApp": "Name your app",
+      "installFailed": "The app passed its tests, but adding it to your project failed: {{detail}}",
+      "gapOperation": "what {{name}} does",
+      "gapLabel": "a label for the {{widget}}",
+      "gapDuplicate": "a different label for the second \"{{label}}\"",
+      "pending": {
+        "starting": "Starting the build",
+        "fixing": "Fixing what the test run found",
+        "planning": "Planning the workflows",
+        "connecting": "Connecting your workflows",
+        "placing": "Placing the screen and connecting it",
+        "testing": "Running the tests",
+        "testingAgain": "Running the tests again"
+      }
+    },
+    "image": {
+      "noBrief": "The model did not return a brief.",
+      "refineResult": "Expand your sentence into a five-field brief you can edit",
+      "refineNext": "You read and fix the brief next. No layer is added and no image is rendered here.",
+      "reRefineResult": "Re-refine writes a new brief from your edits",
+      "reRefineNext": "It replaces the five fields above. No image is rendered until you generate.",
+      "generate": "Generate your image",
+      "describeOrUpload": "Describe the image, or upload one to edit",
+      "readingFile": "Reading your file",
+      "stepByStep": "Refine step by step",
+      "continueToBrief": "Continue to the brief",
+      "refineBrief": "Refine the brief",
+      "pickUseCase": "Pick an image use case",
+      "refining": "Refining the brief",
+      "continueToLook": "Continue to look",
+      "writeBeforeLook": "Write what the image shows before choosing the look"
+    },
+    "script": {
+      "voicingLive": "This script is already being voiced",
+      "cost": {
+        "unpriced": "{{lines}} to voice",
+        "partial": "About {{cost}} for {{priced}} of {{lines}}, the rest unpriced. Word timing transcription is extra.",
+        "full": "About {{cost}} to voice {{lines}}. Word timing transcription is extra."
+      },
+      "writerNoScript": "The writer did not return a script.",
+      "unassigned": "Pick a speaker for {{lines}}. A line with no speaker is not voiced.",
+      "est": {
+        "reimport": "Prepare {{lines}} again from your import, replacing edits made in the review",
+        "import": "Prepare {{lines}}, keeping your words",
+        "rewrite": "Rewrite your {{lines}} for about {{seconds}} seconds of speech, keeping your edits as context",
+        "write": "Write a text script for about {{seconds}} seconds of speech",
+        "next": "Review and edit the lines next. Choose voices and generate audio separately in Voices."
+      },
+      "format": "Format",
+      "voices": "Voices",
+      "readingFile": "Reading your file",
+      "describeOrImport": "Describe what to write, or import your script",
+      "rewrite": "Rewrite",
+      "writeScript": "Write the script",
+      "continueToReview": "Continue to review",
+      "pickFormat": "Pick a script format",
+      "pickWriter": "Pick a writer model",
+      "writing": "Writing your script",
+      "rewriting": "Rewriting your script",
+      "continueToVoices": "Continue to voices",
+      "addLine": "Add at least one script line",
+      "emptyLine": "Every line needs words, or remove it",
+      "voiceScript": "Voice your script",
+      "chooseVoice": "Choose a voice for every speaker",
+      "lineCount_one": "{{count}} line",
+      "lineCount_other": "{{count}} lines",
+      "existingLines_one": "{{count}} existing line",
+      "existingLines_other": "{{count}} existing lines"
+    },
+    "storyboard": {
+      "pickDirector": "Pick a model to write the screenplay",
+      "writeOneShot": "Write at least one shot",
+      "writeShots": "Write shots",
+      "readingFile": "Reading your file",
+      "sentenceOrScript": "Write a sentence, or bring your own script",
+      "directing": "Directing {{shots}}",
+      "writingShots": "Writing {{shots}}",
+      "rewritingShots": "Rewriting {{shots}}",
+      "next": "Review and edit the scenes and shots next. No stills are rendered until the Look step.",
+      "chooseGenre": "Choose a genre first",
+      "directorNoScreenplay": "The Director did not return a screenplay.",
+      "story": "Story",
+      "continueToScreenplay": "Continue to your screenplay",
+      "redirect": "Re-direct your screenplay",
+      "generateScreenplay": "Generate screenplay",
+      "setUpReferences": "Set up references",
+      "saving": "Saving your screenplay",
+      "references": "References",
+      "chooseLook": "Choose the look",
+      "selectReference": "Select a reference to continue",
+      "skipReferences": "Skip references",
+      "generateStoryboard": "Generate your storyboard",
+      "shotCount_one": "{{count}} shot",
+      "shotCount_other": "{{count}} shots",
+      "emptyShots_one": "Describe the shot with an empty action line",
+      "emptyShots_other": "Describe the {{count}} shots with an empty action line",
+      "screenplayResult_one": "Write a {{count}}-shot screenplay you can edit as text",
+      "screenplayResult_other": "Write a {{count}}-shot screenplay you can edit as text",
+      "cameraResult_one": "Add camera direction to your {{count}}-shot script",
+      "cameraResult_other": "Add camera direction to your {{count}}-shot script",
+      "creatingReferences_one": "Creating a reference",
+      "creatingReferences_other": "Creating {{count}} references"
+    },
+    "video": {
+      "draft": "Draft the beats",
+      "replanNext": "Your edited plan guides the new beats, which replace these.",
+      "uploading": "Uploading your media",
+      "sayWhat": "Say what to make of your media",
+      "describeOrMedia": "Describe the video, or bring your own media",
+      "beats": "Beats",
+      "continueToBeats": "Continue to the beats",
+      "replan": "Re-plan the beats",
+      "plan": "Plan the beats",
+      "pickTemplate": "Pick a video template",
+      "loadingModels": "Loading the models that can draft the beats",
+      "modelListFailed": "The model list could not be read",
+      "noLanguageProvider": "No provider offers a language model",
+      "pickModel": "Pick a model to draft the beats",
+      "inputsChanged": "Your inputs changed since this plan was drafted. Your edited plan will guide the new beats.",
+      "reviewNext": "Review the beats and timing. Media comes later in Look.",
+      "planning": "Planning the beats",
+      "continueToLook": "Continue to look",
+      "planFirst": "Plan the beats first, there is nothing to review yet",
+      "replanning": "Re-planning the beats",
+      "generateVideo": "Generate your video",
+      "beingPlanned": "The beats are being planned",
+      "draftCount_one": "Draft {{count}} beat",
+      "draftCount_other": "Draft {{count}} beats",
+      "draftPerClip_one": "Draft {{count}} beat, one per clip",
+      "draftPerClip_other": "Draft {{count}} beats, one per clip",
+      "fillBeats_one": "Fill in {{count}} beat: every beat needs a description and a length",
+      "fillBeats_other": "Fill in {{count}} beats: every beat needs a description and a length"
+    },
+    "workflow": {
+      "readingFile": "Reading your file",
+      "copyingExample": "Copying the example",
+      "pickExample": "Pick an example, or go back to your idea",
+      "describeTask": "Describe the task",
+      "plan": "Plan",
+      "continueToPlan": "Continue to your plan",
+      "replan": "Re-plan the steps",
+      "planSteps": "Plan the steps",
+      "pickCategory": "Pick a workflow category",
+      "pickPlanner": "Pick a planner model, or use a shipped example",
+      "planResult": "Draft a plan of inputs, processing steps and outputs, then check it (up to {{rounds}} planner calls)",
+      "planNext": "Review the proposed nodes and required models next. Build places the nodes later. This click does not run the workflow.",
+      "planUnchanged": "Your plan is unchanged, so this keeps it.",
+      "checking": "Checking the plan",
+      "planning": "Planning the steps",
+      "continueToSetup": "Continue to setup",
+      "replanning": "Re-planning the steps",
+      "addStep": "Add a plan step",
+      "nameSteps": "Give every step and output a name",
+      "readingModels": "Reading the models your providers offer",
+      "resolveMissing": "Resolve the missing nodes or model providers above",
+      "buildWorkflow": "Build your workflow",
+      "buildDetail": "Builds, checks, then runs it once",
+      "retryModels": "Try reading the models again above",
+      "connectEvery": "Connect a provider for every model above",
+      "building": "Building the graph, then running it once"
+    },
+    "notices": {
+      "repairChatFailed": "Could not open the repair chat: {{detail}}",
+      "repairChatTitle": "Workflow repair",
+      "createAppFailed": "Could not create the Mini App: {{detail}}",
+      "gameCleanupFailed": "Opened your game, but could not remove its setup workflow: {{detail}}",
+      "exampleCleanupFailed": "The example opened, but the empty workflow \"{{name}}\" could not be removed: {{detail}}",
+      "canvasReady": "The canvas is ready. Change its inputs and run it again when you are ready."
+    }
   }
 }

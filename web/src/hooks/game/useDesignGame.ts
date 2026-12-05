@@ -163,6 +163,7 @@ export const useDesignGame = (workflowId: string): UseDesignGameResult => {
         setFilled(parsed.filled);
         await setGame({
           design: parsed.design,
+          design_filled: [...parsed.filled],
           design_source: designSourceOf(template.id, brief),
           stage: GAME_DESIGN_STAGE
         });

@@ -9,6 +9,7 @@
  */
 
 import React, { memo, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   Caption,
@@ -18,6 +19,9 @@ import {
   GAP,
   Text
 } from "../../ui_primitives";
+import GenerationSummary, {
+  type GenerationSummaryProps
+} from "../GenerationSummary";
 import { PlanReview } from "../PlanReview";
 import type { PlanReviewGroup, PlanReviewSection } from "../PlanReview";
 import { REVIEW_CONTENT_WIDTH } from "../reviewStyles";
@@ -38,6 +42,8 @@ export interface AppReviewStepProps {
   redesignPending: boolean;
   onCancelRedesign: () => void;
   error: string | null;
+  /** What Re-design spends, shown beside it. */
+  generation?: GenerationSummaryProps;
   readOnly?: boolean;
 }
 
@@ -51,8 +57,10 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
   redesignPending,
   onCancelRedesign,
   error,
+  generation,
   readOnly = false
 }) => {
+  const { t, i18n } = useTranslation();
   const locked = readOnly || redesignPending;
 
   const sections = useMemo<PlanReviewSection[]>(() => {
@@ -63,19 +71,19 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
         return {
           id: `operation-${operation.id}`,
           header: humanizeSlug(operation.id),
-          meta: operation.streaming ? "Streams its result" : undefined,
+          meta: operation.streaming ? t("appSetup.review.streams") : undefined,
           rows: [
             {
               id: `operation-${operation.id}-objective`,
-              label: "What it does",
+              label: t("appSetup.review.whatItDoes"),
               value: operation.objective,
               multiline: true,
               // A bound workflow already exists; there is nothing to plan.
               readOnly: locked || Boolean(operation.workflowId),
               hint: [
-                takes ? `Takes ${takes}.` : null,
-                gives ? `Gives back ${gives}.` : null,
-                operation.workflowId ? "Runs a workflow you already have." : null
+                takes ? t("appSetup.review.takes", { fields: takes }) : null,
+                gives ? t("appSetup.review.gives", { fields: gives }) : null,
+                operation.workflowId ? t("appSetup.review.bound") : null
               ]
                 .filter(Boolean)
                 .join(" "),
@@ -107,11 +115,11 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
     return [
       {
         id: "app",
-        header: "The app",
+        header: t("appSetup.review.appSection"),
         rows: [
           {
             id: "title",
-            label: "Title",
+            label: t("appSetup.review.titleField"),
             value: spec.title,
             readOnly: locked,
             onChange: (value: string) => onSpecChange({ ...spec, title: value })
@@ -120,30 +128,29 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
       },
       {
         id: "operations",
-        header: "What it runs",
-        subheader:
-          "Each one becomes a workflow behind the screen. Say what it should do in plain words.",
+        header: t("appSetup.review.operationsSection"),
+        subheader: t("appSetup.review.operationsDescription"),
         rows: [],
         groups: operations
       },
       {
         id: "screen",
-        header: "On the screen",
-        subheader: "The label each part shows, in the order it is placed.",
+        header: t("appSetup.review.screenSection"),
+        subheader: t("appSetup.review.screenDescription"),
         rows: screen
       }
     ];
-  }, [locked, onSpecChange, spec]);
+  }, [locked, onSpecChange, spec, t]);
 
   return (
     <FlexColumn gap={GAP.comfortable}>
       <FlexRow gap={GAP.normal} align="flex-start" justify="space-between" wrap>
         <FlexColumn gap={GAP.tight}>
           <Text size="big" component="h2">
-            Review the design
+            {t("appSetup.review.heading")}
           </Text>
           <Text size="normal" color="secondary">
-            Edit anything before it is built. Nothing has been built yet.
+            {t("appSetup.review.description")}
           </Text>
         </FlexColumn>
         <FlexRow gap={GAP.normal} align="center">
@@ -154,11 +161,13 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
             disabled={locked}
             loading={redesignPending}
           >
-            {redesignPending ? "Re-designing" : "Re-design"}
+            {redesignPending
+              ? t("appSetup.review.redesigning")
+              : t("appSetup.review.redesign")}
           </EditorButton>
           {redesignPending && !readOnly ? (
             <EditorButton variant="text" size="small" onClick={onCancelRedesign}>
-              Cancel
+              {t("appSetup.review.cancelRedesign")}
             </EditorButton>
           ) : null}
         </FlexRow>
@@ -168,12 +177,16 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
         <ErrorBanner
           report={{
             source: "operation-failure",
-            summary: "Designing an app failed",
+            summary: t("appSetup.review.designFailed"),
             errorText: error
           }}
         >
           {error}
         </ErrorBanner>
+      ) : null}
+
+      {generation && !readOnly ? (
+        <GenerationSummary {...generation} compact />
       ) : null}
 
       <PlanReview sections={sections} />
@@ -182,20 +195,19 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
         <FlexColumn
           gap={GAP.tight}
           component="section"
-          aria-label="How it is tested"
+          aria-label={t("appSetup.review.testsHeading")}
           sx={{ maxWidth: REVIEW_CONTENT_WIDTH }}
         >
           <Text size="normal" component="h3">
-            How it is tested
+            {t("appSetup.review.testsHeading")}
           </Text>
           <Caption color="secondary" component="p">
-            The build runs these before it installs anything. An app that fails
-            one is not installed.
+            {t("appSetup.review.testsDescription")}
           </Caption>
           <FlexColumn component="ul" gap={GAP.tight} sx={{ margin: 0 }}>
             {spec.interactions.map((interaction) => (
               <Text key={interaction.name} size="normal" component="li">
-                {describeInteraction(spec, interaction)}
+                {describeInteraction(spec, interaction, t, i18n.language)}
               </Text>
             ))}
           </FlexColumn>
