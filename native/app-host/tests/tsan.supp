@@ -1,0 +1,12 @@
+# ThreadSanitizer suppressions for tst_app_host, in the form
+# account/qt/tests/tsan.supp uses. The Qt that CI installs is uninstrumented,
+# and QMutex locks with a futex, so TSan cannot see the lock of Qt's event
+# queue.
+
+# The shutdown QThread of shareMediaStore finishes and posts its deleteLater
+# to the main thread. QtCore grows the same QArrayData block on both threads:
+# realloc called from QArrayData::reallocateUnaligned on the QThread, and from
+# QArrayData::reallocateUnaligned under QObject::event on the main thread.
+# TSan reports the access at the interceptor, so the top frame is not in Qt.
+# native-rules #15: race suppression for an uninstrumented library
+called_from_lib:libQt6Core.so
