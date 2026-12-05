@@ -145,6 +145,12 @@ describe("harness registry", () => {
     expect(result.unknownHarnessRefs).toEqual([]);
   });
 
+  it("every harness is claimed by a surface", () => {
+    // An unclaimed harness is never selected by the gate for any changed file.
+    expect(HARNESSES.length).toBeGreaterThan(0);
+    expect(auditHarnessCoverage().orphanHarnesses).toEqual([]);
+  });
+
   it("every uncovered surface documents its gap", () => {
     const result = auditHarnessCoverage();
     expect(result.undocumentedGaps).toEqual([]);
