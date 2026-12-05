@@ -576,6 +576,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     aliases: ["可灵"]
   },
   {
+    key: "BFL_API_KEY",
+    providerId: PROVIDER_IDS.BFL,
+    name: "Black Forest Labs",
+    description: "FLUX 3 Video, FLUX 3.1 and FLUX 3 Image, FLUX.2, and FLUX.1 Kontext.",
+    section: "media",
+    docsUrl: "https://docs.bfl.ai/quick_start/get_started",
+    aliases: ["BFL", "FLUX"]
+  },
+  {
     key: "REVE_API_KEY",
     providerId: PROVIDER_IDS.REVE,
     name: "Reve",

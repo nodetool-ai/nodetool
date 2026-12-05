@@ -106,6 +106,7 @@ import { UseapiProvider } from "./useapi-provider.js";
 import { VgenvProvider } from "./vgenv-provider.js";
 import { ToapisProvider } from "./toapis-provider.js";
 import { KlingProvider } from "./kling-provider.js";
+import { BflProvider } from "./bfl-provider.js";
 export {
   BaseProvider,
   estimatePromptTokens,
@@ -797,6 +798,7 @@ registerBuiltinProvider(
   { KLING_API_KEY: "" },
   { KLING_REGION: "" }
 );
+registerBuiltinProvider(PROVIDER_IDS.BFL, BflProvider, { BFL_API_KEY: "" });
 registerBuiltinProvider(PROVIDER_IDS.AKI, AkiProvider, { AKI_API_KEY: "" });
 registerBuiltinProvider(PROVIDER_IDS.MESHY, MeshyProvider, {
   MESHY_API_KEY: ""
