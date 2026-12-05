@@ -18,8 +18,6 @@ ALLOWED = {
     "interfaces/ExampleGallery.h",
     "media/MediaResolver.cpp",
     "media/MediaResolver.h",
-    "properties/ComfyWorkflowLoader.cpp",
-    "properties/ComfyWorkflowLoader.h",
     "properties/ModelPickerController.cpp",
     "properties/ModelPickerController.h",
     "run/RunTraceController.cpp",

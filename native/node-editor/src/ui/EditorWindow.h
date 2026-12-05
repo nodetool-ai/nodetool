@@ -820,6 +820,9 @@ private:
     node_editor::FirstWorkflowGuide firstWorkflowGuide_;
     QUrl packOrigin_;
     QString packToken_, packUser_;
+    // The session's host from the last hostChanged, for calls made on demand.
+    // Cleared on credentialsChanged. The session owns it.
+    std::weak_ptr<node_editor::EditorHost> host_;
   node_editor::SetupController setup_;
   QPointer<QDialog> setupDialog_;
   bool guideStarted_ = false, guideDismissed_ = false;

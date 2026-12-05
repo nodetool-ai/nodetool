@@ -110,7 +110,7 @@ void EditorWindow::showComfyWorkflowDialog(const QString &nodeId) {
     auto *quick = new QQuickWidget(engine_, dialog);
     // The loader is the QQuickWidget's child, so it outlives the root's bindings.
     auto *loader = new node_editor::ComfyWorkflowLoader(quick);
-    loader->configure(tabOwner_->tabsOrigin_, tabOwner_->tabsToken_);
+    loader->setRest(node_editor::restCall(host_.lock()));
     quick->setResizeMode(QQuickWidget::SizeRootObjectToView);
     quick->setInitialProperties({{"loader", QVariant::fromValue(loader)}});
     quick->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/NodeEditor/ComfyWorkflowDialog.qml")));
