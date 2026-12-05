@@ -54,7 +54,7 @@ points here for them.
 | Names | `create_storyboard`, `get_storyboard`, `edit_storyboard`, `direct_storyboard`, `render_storyboard_stills`, `render_storyboard_clips`, `revise_storyboard_clip`, `assemble_storyboard_timeline`, and the rest of **Tool contract** | `ui_storyboard_*`: a browser twin for most headless ops, plus `set_screenplay` (table in **Tool contract**) |
 | Needs | nothing open | the board open as a tab, listed in the `ui_context` system block |
 | Shot target | id, 0-based index, or **slug** | id, 0-based index, or `"selected"` — **no slug** |
-| Permission gate | yes | no (client tools bypass it) |
+| Permission gate | yes | yes for the tools that spend money (generate and revise); the rest run without asking |
 
 Every board tool in both families names its board explicitly (`storyboard_id`, or
 `storyboardId` on the still-motion-graphics tools). There is no "act on whatever is
@@ -67,9 +67,9 @@ Headless `edit_storyboard` → `set_board` writes screenplay-level `narration`,
 Bridge the two with `ui_open_document {type: "storyboard", id}`.
 
 `ui_storyboard_generate_keyframe`, `ui_storyboard_generate_clip` and
-`ui_storyboard_revise_shot` spend exactly what the headless renders spend, and no
-permission prompt stands in front of them. Call them only inside a render the
-user has already authorized.
+`ui_storyboard_revise_shot` spend exactly what the headless renders spend, and
+they pass the same permission gate: plan mode blocks them and default mode asks.
+Call them only inside a render the user has already authorized.
 
 ## The loop
 
