@@ -295,7 +295,12 @@ private slots:
       const auto transform = editor.document()["scenes"][0]["entities"][0]["transform"];
       return is2D ? transform["x"].get<double>() : transform["position"][0].get<double>();
     };
-    QVERIFY(editor.save(dir.filePath("game.json")));
+    {
+      std::optional<bool> saved;
+      editor.save(dir.filePath("game.json"), [&saved](bool ok) { saved = ok; });
+      QTRY_VERIFY_WITH_TIMEOUT(saved.has_value(), 10000);
+      QVERIFY(*saved);
+    }
     QQmlEngine engine;
     OffscreenRenderHost host;
 #if QT_CONFIG(vulkan)
@@ -351,7 +356,7 @@ private slots:
     QCOMPARE(editor.revision(), 4ULL);
     QVERIFY(editor.diagnostic().contains("revision", Qt::CaseInsensitive));
     QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
-    QVERIFY(!editor.dirty());
+    QTRY_VERIFY_WITH_TIMEOUT(!editor.saving() && !editor.dirty(), 10000);
   }
 
 #if QT_CONFIG(vulkan)

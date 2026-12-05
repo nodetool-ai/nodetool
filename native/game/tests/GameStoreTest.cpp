@@ -1,5 +1,6 @@
 #include "document/Document.h"
 #include "NativeGameJsonCodec.h"
+#include "editor/EditorController.h"
 #include "editor/host/FileGameStore.h"
 #include <QFile>
 #include <QSignalSpy>
@@ -63,6 +64,17 @@ template <class T> struct Outcome {
     return QTest::qWaitFor([this] { return result.has_value(); }, 10000);
   }
 };
+
+QString setTitle(const char *value) {
+  return QString::fromStdString(
+      Json::array({{{"kind", "setTitle"}, {"title", value}}}).dump());
+}
+
+bool saveAndWait(EditorController &editor, const QString &path = {}) {
+  auto ok = std::make_shared<std::optional<bool>>();
+  editor.save(path, [ok](bool value) { *ok = value; });
+  return QTest::qWaitFor([ok] { return ok->has_value(); }, 10000) && ok->value();
+}
 
 } // namespace
 
@@ -236,6 +248,119 @@ private slots:
     QCOMPARE(drafts.back().result->error().code, nodetool::Errc::Cancelled);
     QVERIFY(!QFile::exists(FileGameStore::draftPathFor(path)));
     QCOMPARE(titleOnDisk(path), std::string("Saved"));
+  }
+
+  void controllerShowsSavingAndQueuesASecondSave() {
+    QTemporaryDir dir;
+    const auto path = dir.filePath("game.json");
+    EditorController editor;
+    editor.openDocument(fixtureJson("First"));
+    QSignalSpy finished(&editor, &EditorController::saveFinished);
+    QVERIFY(editor.save(path));
+    QVERIFY(editor.saving());
+    QCOMPARE(editor.saveState(), QStringLiteral("Saving"));
+    QVERIFY(editor.transact(setTitle("Second"), editor.revision()));
+    // The second save waits for the first, then compares against its base.
+    QVERIFY(editor.save());
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 10000);
+    QVERIFY(finished.at(0).at(0).toBool());
+    QVERIFY(finished.at(1).at(0).toBool());
+    QCOMPARE(titleOnDisk(path), std::string("Second"));
+    QVERIFY(!editor.saving());
+    QVERIFY(!editor.dirty());
+    QCOMPARE(editor.saveState(), QStringLiteral("Saved"));
+    QCOMPARE(editor.path(), path);
+
+    // An edit made while a save runs stays unsaved.
+    QVERIFY(editor.save());
+    QVERIFY(editor.transact(setTitle("Third"), editor.revision()));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 3, 10000);
+    QVERIFY(finished.at(2).at(0).toBool());
+    QCOMPARE(titleOnDisk(path), std::string("Second"));
+    QVERIFY(editor.dirty());
+    QCOMPARE(editor.saveState(), QStringLiteral("Unsaved draft"));
+  }
+
+  void controllerReportsAnExternalChange() {
+    QTemporaryDir dir;
+    const auto path = dir.filePath("game.json");
+    EditorController editor;
+    editor.openDocument(fixtureJson("Base"));
+    QVERIFY(saveAndWait(editor, path));
+    QVERIFY(editor.transact(setTitle("Local"), editor.revision()));
+    writeJson(path, fixtureJson("External"));
+    QVERIFY(!saveAndWait(editor));
+    QVERIFY(editor.diagnostic().contains("externally"));
+    QVERIFY(editor.dirty());
+    QCOMPARE(titleOnDisk(path), std::string("External"));
+  }
+
+  void controllerDraftRecoveryAndDiscard() {
+    QTemporaryDir dir;
+    const auto path = dir.filePath("game.json");
+    {
+      EditorController editor;
+      editor.openDocument(fixtureJson("Durable"));
+      QVERIFY(saveAndWait(editor, path));
+      QVERIFY(editor.transact(setTitle("Unsaved"), editor.revision()));
+      QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(FileGameStore::draftPathFor(path)), 10000);
+    }
+    EditorController editor;
+    QSignalSpy opened(&editor, &EditorController::openFinished);
+    QVERIFY(editor.open(path));
+    QVERIFY(!editor.hasDocument());
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QVERIFY(opened.at(0).at(0).toBool());
+    QVERIFY(editor.dirty());
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Unsaved"));
+
+    QVERIFY(editor.discardDraft());
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 2, 10000);
+    QVERIFY(opened.at(1).at(0).toBool());
+    QVERIFY(!editor.dirty());
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Durable"));
+    QVERIFY(!QFile::exists(FileGameStore::draftPathFor(path)));
+  }
+
+  void documentSwitchDuringASave() {
+    QTemporaryDir dir;
+    const auto pathA = dir.filePath("a.json");
+    const auto pathB = dir.filePath("b.json");
+    EditorController editor;
+    editor.openDocument(fixtureJson("A"));
+    QSignalSpy finished(&editor, &EditorController::saveFinished);
+
+    // A switch to a document held in memory, while the save is on the lane.
+    QVERIFY(editor.save(pathA));
+    editor.openDocument(fixtureJson("B", 0, "other"), pathB);
+    QVERIFY(editor.transact(setTitle("B edited"), editor.revision()));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+    QVERIFY(finished.at(0).at(0).toBool());
+    QCOMPARE(titleOnDisk(pathA), std::string("A"));
+    QCOMPARE(editor.path(), pathB);
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("B edited"));
+    // The save of A did not mark B as saved.
+    QVERIFY(editor.dirty());
+    QVERIFY(!editor.saving());
+    QVERIFY(!QFile::exists(pathB));
+
+    // A switch through open, which the lane runs after the save.
+    QSignalSpy opened(&editor, &EditorController::openFinished);
+    QVERIFY(editor.save());
+    QVERIFY(editor.open(pathA, false));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, 10000);
+    QCOMPARE(finished.count(), 2);
+    QVERIFY(finished.at(1).at(0).toBool());
+    QVERIFY(opened.at(0).at(0).toBool());
+    QCOMPARE(titleOnDisk(pathB), std::string("B edited"));
+    QCOMPARE(editor.path(), pathA);
+    QCOMPARE(editor.document().at("title").get<std::string>(), std::string("A"));
+    QVERIFY(!editor.dirty());
+
+    // Draft writes follow the shown document.
+    QVERIFY(editor.transact(setTitle("A edited"), editor.revision()));
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(FileGameStore::draftPathFor(pathA)), 10000);
+    QVERIFY(!QFile::exists(FileGameStore::draftPathFor(pathB)));
   }
 
   void destructionDropsCompletions() {

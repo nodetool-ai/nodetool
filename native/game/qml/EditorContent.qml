@@ -15,6 +15,9 @@ Item {
 
     required property EditorController editor
     property bool closingConfirmed: false
+    // "save" or "discard" while the window waits for that operation to close.
+    property string closeAfter: ""
+    property bool saveFeedback: false
     property string conflictMessage: ""
     property string lastExportedProfileJson: ""
 
@@ -38,8 +41,35 @@ Item {
     }
 
     function saveWithFeedback(): void {
-        if (root.editor.save()) {
-            toast.show(qsTr("Saved"))
+        root.saveFeedback = root.editor.save()
+    }
+
+    function closeWindowNow(): void {
+        root.closingConfirmed = true
+        if (root.Window.window) {
+            root.Window.window.close()
+        }
+    }
+
+    Connections {
+        target: root.editor
+        function onSaveFinished(ok: bool): void {
+            if (root.saveFeedback && ok) {
+                toast.show(qsTr("Saved"))
+            }
+            root.saveFeedback = false
+            if (root.closeAfter === "save") {
+                root.closeAfter = ""
+                if (ok) {
+                    root.closeWindowNow()
+                }
+            }
+        }
+        function onOpenFinished(ok: bool): void {
+            if (root.closeAfter === "discard") {
+                root.closeAfter = ""
+                root.closeWindowNow()
+            }
         }
     }
 
@@ -576,11 +606,12 @@ Item {
                     text: qsTr("Discard")
                     variant: Ui.EditorButton.Destructive
                     onClicked: {
-                        root.editor.discardDraft()
-                        root.closingConfirmed = true
                         closeDialog.close()
-                        if (root.Window.window) {
-                            root.Window.window.close()
+                        // The window closes once the draft is gone and the saved file is shown.
+                        if (root.editor.discardDraft()) {
+                            root.closeAfter = "discard"
+                        } else {
+                            root.closeWindowNow()
                         }
                     }
                 }
@@ -591,11 +622,8 @@ Item {
                     variant: Ui.EditorButton.Primary
                     onClicked: {
                         if (root.editor.save()) {
-                            root.closingConfirmed = true
+                            root.closeAfter = "save"
                             closeDialog.close()
-                            if (root.Window.window) {
-                                root.Window.window.close()
-                            }
                         }
                     }
                 }

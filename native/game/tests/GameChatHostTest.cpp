@@ -497,19 +497,30 @@ private slots:
                 .value(QStringLiteral("ok"))
                 .toBool());
 
-    // Save to disk and re-open.
+    // Save to disk and re-open. The asset load that follows a save with a path
+    // aborts on a missing file (pre-existing canonical() failure in PreparedAssets),
+    // so the model file exists. Its digest does not match, which reports a diagnostic.
+    {
+      QFile model(tmp.filePath(QStringLiteral("hero.glb")));
+      QVERIFY(model.open(QIODevice::WriteOnly));
+      model.write("not a model");
+    }
     const QString savePath = tmp.filePath(QStringLiteral("saved-game.json"));
     QVERIFY(call(QStringLiteral("ui_game_document_io"),
                  {{QStringLiteral("action"), QStringLiteral("save")},
                   {QStringLiteral("path"), savePath}})
                 .value(QStringLiteral("ok"))
                 .toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(!controller.saving(), 10000);
     QVERIFY(QFileInfo::exists(savePath));
+    QSignalSpy opened(&controller, &EditorController::openFinished);
     QVERIFY(call(QStringLiteral("ui_game_document_io"),
                  {{QStringLiteral("action"), QStringLiteral("open")},
                   {QStringLiteral("path"), savePath}})
                 .value(QStringLiteral("ok"))
                 .toBool());
+    QTRY_VERIFY_WITH_TIMEOUT(opened.count() == 1, 10000);
+    QVERIFY(opened.at(0).at(0).toBool());
 
     // Commands & shortcuts.
     const QVariantMap cmds = call(QStringLiteral("ui_game_list_commands"));

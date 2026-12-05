@@ -3,6 +3,7 @@
 #include "NativeGameComponents.h"
 #include "NativeGameJsonCodec.h"
 #include "NativeGameReflection.h"
+#include "editor/host/FileGameStore.h"
 #include "core/PlayerInput.h"
 #include "core/VisualHierarchy3D.h"
 #include "player/QtPlayerInput.h"
@@ -20,7 +21,6 @@
 #include <QQuaternion>
 #include <QQuickItem>
 #include <QQuickWindow>
-#include <QSaveFile>
 #include <QUuid>
 #include <QVector3D>
 #include <algorithm>
@@ -920,7 +920,8 @@ std::string makeUniqueBehaviorId(const std::string &scriptId,
 
 } // namespace
 
-EditorController::EditorController(QObject *parent) : QObject(parent) {
+EditorController::EditorController(QObject *parent)
+    : QObject(parent), store_(std::make_unique<FileGameStore>()) {
   registerGameCommands(commandRegistry_);
   setGameCommandContexts(commandRegistry_, false, false);
   consoleLogModel_.setKnownSources({QStringLiteral("validation"), QStringLiteral("runtime"),
@@ -1931,6 +1932,9 @@ QVariantMap EditorController::selection() const {
 }
 
 QString EditorController::saveState() const {
+  if (saving_) {
+    return QStringLiteral("Saving");
+  }
   return dirty_ ? QStringLiteral("Unsaved draft") : QStringLiteral("Saved");
 }
 
@@ -1941,6 +1945,7 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   document_ = std::move(candidate);
   ++documentGeneration_;
   path_ = std::move(path);
+  store_->setLocation(path_);
   selected_.clear();
   selectedIds_.clear();
   activeSceneId_.clear();
@@ -1986,108 +1991,209 @@ void EditorController::openDocument(Json doc, QString path) {
   openDocumentTyped(validateDocumentTyped(doc), std::move(path));
 }
 
-Json EditorController::read(const QString &path) {
-  QFile file(path);
-  if (!file.open(QIODevice::ReadOnly) || file.size() > 4 * 1024 * 1024) {
-    throw Error("file_error", "Cannot read bounded game document");
-  }
-  return Json::parse(file.readAll().toStdString());
-}
-
-void EditorController::write(const QString &path, const Json &value) {
-  QSaveFile file(path);
-  if (!file.open(QIODevice::WriteOnly)) {
-    throw Error("file_error", "Cannot write game document");
-  }
-  const auto bytes = QByteArray::fromStdString(value.dump(2));
-  if (file.write(bytes) != bytes.size() || !file.commit()) {
-    throw Error("file_error", "Atomic document save failed");
+namespace {
+// Keeps the editor's diagnostic codes for store failures.
+Error storeFailure(const nodetool::Error &error) {
+  switch (error.code) {
+  case nodetool::Errc::Conflict:
+    return Error("conflict", error.message);
+  case nodetool::Errc::Invalid:
+    return Error("validation_error", error.message);
+  default:
+    return Error("file_error", error.message);
   }
 }
+} // namespace
 
 bool EditorController::open(const QString &path, bool recover) {
-  try {
-    auto authored = validateDocumentTyped(read(path));
-    const auto durable = authored;
-    const auto draftPath = path + ".draft.json";
-    bool recovered = false;
-    if (recover && QFile::exists(draftPath)) {
-      auto pending = validateDocumentTyped(read(draftPath));
-      if (documentIdOf(pending) == documentIdOf(authored) &&
-          documentRevisionOf(pending) >= documentRevisionOf(authored)) {
-        authored = std::move(pending);
-        recovered = true;
-      }
-    }
-    openDocumentTyped(std::move(authored), QFileInfo(path).absoluteFilePath());
-    dirty_ = recovered;
-    savedBase_ = durable;
-    emit saveStateChanged();
-    emit changed();
-    return true;
-  } catch (const std::exception &e) {
-    return fail(e);
+  if (path.isEmpty()) {
+    return fail(Error("file_error", "Choose a game document to open"));
   }
+  open(path, recover, {});
+  return true;
+}
+
+void EditorController::open(const QString &path, bool recover, std::function<void(bool)> done) {
+  const auto request = ++openRequest_;
+  QPointer<EditorController> self(this);
+  store_->load(path, recover,
+               [self, request, done = std::move(done)](nodetool::Result<GameStoreLoad> result) {
+                 if (!self) {
+                   return;
+                 }
+                 bool ok = false;
+                 if (request != self->openRequest_) {
+                   // A newer open replaced this one. Keep the store on the shown document.
+                   self->store_->setLocation(self->path_);
+                 } else if (!result) {
+                   self->fail(storeFailure(result.error()));
+                 } else {
+                   try {
+                     auto &loaded = result.value();
+                     self->openDocumentTyped(std::move(loaded.document), loaded.location);
+                     self->dirty_ = loaded.recovered;
+                     self->savedBase_ = std::move(loaded.base);
+                     emit self->saveStateChanged();
+                     emit self->changed();
+                     ok = true;
+                   } catch (const std::exception &e) {
+                     self->store_->setLocation(self->path_);
+                     self->fail(e);
+                   }
+                 }
+                 emit self->openFinished(ok);
+                 if (done) {
+                   done(ok);
+                 }
+               });
 }
 
 bool EditorController::save(const QString &requested) {
   try {
-    const auto &current = typedDocument();
-    auto target = requested.isEmpty() ? path_ : QFileInfo(requested).absoluteFilePath();
-    if (target.isEmpty()) {
+    (void)typedDocument();
+    // A save that waits for a running one uses the path that save sets.
+    if (requested.isEmpty() && path_.isEmpty() && !saving_) {
       throw Error("file_error", "Choose a save path");
     }
-    if (target == path_ && QFile::exists(target)) {
-      bool changedExternally = !savedBase_.has_value();
-      if (!changedExternally) {
-        try {
-          changedExternally = validateDocumentTyped(read(target)) != *savedBase_;
-        } catch (const Error &err) {
-          if (err.code == "file_error") {
-            throw;
-          }
-          changedExternally = true;
-        } catch (...) {
-          changedExternally = true;
-        }
-      }
-      if (changedExternally) {
-        throw Error("conflict", "Saved document changed externally. Reopen before saving.");
-      }
-    }
-    write(target, schema::toJson(current));
-    savedBase_ = current;
-    path_ = target;
-    dirty_ = false;
-    QFile::remove(path_ + ".draft.json");
-    diagnostic_.clear();
-    syncModels();
-    emit saveStateChanged();
-    emit diagnosticChanged();
-    emit changed();
-    return true;
   } catch (const std::exception &e) {
     return fail(e);
+  }
+  save(requested, {});
+  return true;
+}
+
+void EditorController::save(const QString &requested, std::function<void(bool)> done) {
+  std::vector<std::function<void(bool)>> waiting;
+  if (done) {
+    waiting.push_back(std::move(done));
+  }
+  if (saving_) {
+    // The first save must land before the next one compares against its base.
+    if (!queuedSave_) {
+      queuedSave_.emplace();
+    }
+    queuedSave_->path = requested;
+    for (auto &callback : waiting) {
+      queuedSave_->done.push_back(std::move(callback));
+    }
+    return;
+  }
+  startSave(requested, std::move(waiting));
+}
+
+void EditorController::startSave(const QString &requested,
+                                 std::vector<std::function<void(bool)>> done) {
+  const auto target = requested.isEmpty() ? path_ : QFileInfo(requested).absoluteFilePath();
+  if (!document_ || target.isEmpty()) {
+    fail(document_ ? Error("file_error", "Choose a save path")
+                   : Error("unavailable", "Open a game first"));
+    QPointer<EditorController> self(this);
+    QTimer::singleShot(0, this, [self, done = std::move(done)] {
+      if (!self) {
+        return;
+      }
+      emit self->saveFinished(false);
+      for (const auto &callback : done) {
+        callback(false);
+      }
+    });
+    return;
+  }
+  saving_ = true;
+  emit saveStateChanged();
+  const auto generation = documentGeneration_;
+  const schema::NativeGameDocument current = document_->typed();
+  QPointer<EditorController> self(this);
+  auto finished = [self, generation, current,
+                   done = std::move(done)](nodetool::Result<GameStoreSaved> result) mutable {
+    if (self) {
+      self->finishSave(result, generation, current, std::move(done));
+    }
+  };
+  if (target == path_) {
+    store_->save(current, savedBase_, std::move(finished));
+  } else {
+    store_->saveAs(target, current, std::move(finished));
+  }
+}
+
+void EditorController::finishSave(const nodetool::Result<GameStoreSaved> &result,
+                                  quint64 generation, const schema::NativeGameDocument &saved,
+                                  std::vector<std::function<void(bool)>> done) {
+  saving_ = false;
+  const bool ok = bool(result);
+  if (generation != documentGeneration_) {
+    // The editor shows another document now. Report a failure, change nothing else.
+    if (!ok) {
+      diagnostic_ = QStringLiteral("Saving the previous document failed: ") +
+                    QString::fromStdString(result.error().message);
+      emit diagnosticChanged();
+    }
+  } else if (ok) {
+    savedBase_ = saved;
+    path_ = result.value().location;
+    // Edits made while the save ran stay unsaved.
+    dirty_ = document_ && document_->typed() != saved;
+    diagnostic_.clear();
+    syncModels();
+    emit diagnosticChanged();
+    emit changed();
+  } else {
+    fail(storeFailure(result.error()));
+    emit diagnosticChanged();
+  }
+  emit saveStateChanged();
+  emit saveFinished(ok);
+  for (const auto &callback : done) {
+    callback(ok);
+  }
+  if (queuedSave_ && !saving_) {
+    auto next = std::move(*queuedSave_);
+    queuedSave_.reset();
+    startSave(next.path, std::move(next.done));
   }
 }
 
 void EditorController::draft() {
-  if (!path_.isEmpty() && document_) {
-    try {
-      write(path_ + ".draft.json", schema::toJson(document_->typed()));
-    } catch (const std::exception &e) {
-      diagnostic_ = QStringLiteral("Edit accepted, but draft recovery could not be written: ") +
-                    QString::fromUtf8(e.what());
-    }
+  if (path_.isEmpty() || !document_) {
+    return;
   }
+  QPointer<EditorController> self(this);
+  store_->writeDraft(document_->typed(), [self](nodetool::Result<void> result) {
+    if (!self || result || result.error().code == nodetool::Errc::Cancelled) {
+      return;
+    }
+    self->diagnostic_ = QStringLiteral("Edit accepted, but draft recovery could not be written: ") +
+                        QString::fromStdString(result.error().message);
+    emit self->diagnosticChanged();
+  });
 }
 
 bool EditorController::discardDraft() {
   if (path_.isEmpty()) {
     return false;
   }
-  QFile::remove(path_ + ".draft.json");
-  return open(path_, false);
+  discardDraft({});
+  return true;
+}
+
+void EditorController::discardDraft(std::function<void(bool)> done) {
+  QPointer<EditorController> self(this);
+  store_->discardDraft([self, done = std::move(done)](nodetool::Result<void> result) mutable {
+    if (!self) {
+      return;
+    }
+    if (!result || self->path_.isEmpty()) {
+      if (!result) {
+        self->fail(storeFailure(result.error()));
+      }
+      if (done) {
+        done(false);
+      }
+      return;
+    }
+    self->open(self->path_, false, std::move(done));
+  });
 }
 
 void EditorController::selectScene(const QString &sceneId) {
@@ -4626,7 +4732,12 @@ QString EditorController::prepareExternalPlayerDocument() {
   const QString shortId = QUuid::createUuid().toString(QUuid::Id128).left(12);
   const QString tempPath =
       QDir(dirPath).filePath(QStringLiteral(".nodetool-play-%1.json").arg(shortId));
-  write(tempPath, document());
+  // A fresh, unique file that the child reads after this returns.
+  QFile file(tempPath);
+  const auto bytes = QByteArray::fromStdString(document().dump(2));
+  if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly) || file.write(bytes) != bytes.size()) {
+    throw Error("file_error", "Cannot write the external player document");
+  }
   return tempPath;
 }
 

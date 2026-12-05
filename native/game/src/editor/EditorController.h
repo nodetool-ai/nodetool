@@ -12,6 +12,7 @@
 #include "SceneListModel.h"
 #include "ScriptListModel.h"
 #include "core/Session.h"
+#include "editor/host/GameStore.h"
 #include "player/JsonSaveHost.h"
 #include "player/PlayerInput.h"
 #include "render/GameViewport.h"
@@ -31,6 +32,7 @@
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
@@ -108,6 +110,7 @@ class EditorController final : public QObject {
   Q_PROPERTY(QString saveState READ saveState NOTIFY saveStateChanged)
   Q_PROPERTY(QString path READ path NOTIFY saveStateChanged)
   Q_PROPERTY(bool dirty READ dirty NOTIFY saveStateChanged)
+  Q_PROPERTY(bool saving READ saving NOTIFY saveStateChanged)
   Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY diagnosticChanged)
 
   // Isolated script diagnostic runner
@@ -229,6 +232,7 @@ public:
     return document_ && std::holds_alternative<schema::NativeGame2dDocument>(document_->typed());
   }
   bool dirty() const { return dirty_; }
+  bool saving() const { return saving_; }
   QString editEffect() const { return editEffect_; }
   bool needsPlayRestart() const;
   bool canUndo() const;
@@ -317,8 +321,15 @@ public:
   bool listen(const QString &name);
 
   // Document & scene actions
+  // open, save and discardDraft are asynchronous (game-editor-migration A1c).
+  // The bool result says whether the request started. The outcome arrives in
+  // openFinished or saveFinished, and in `done`, on the UI thread. A save
+  // made while a save runs waits for it.
   Q_INVOKABLE bool open(const QString &path, bool recover = true);
   Q_INVOKABLE bool save(const QString &path = {});
+  void open(const QString &path, bool recover, std::function<void(bool)> done);
+  void save(const QString &path, std::function<void(bool)> done);
+  void discardDraft(std::function<void(bool)> done);
   Q_INVOKABLE void selectScene(const QString &sceneId);
 
   // Selection, clipboard, hierarchy & preset actions
@@ -431,6 +442,8 @@ signals:
   void selectionChanged();
   void playbackChanged();
   void saveStateChanged();
+  void openFinished(bool ok);
+  void saveFinished(bool ok);
   void diagnosticChanged();
   void viewportSettingsChanged();
   void cameraChanged();
@@ -566,6 +579,15 @@ private:
   std::atomic<bool> advancing_ = false;
   std::string playbackError_;
   std::optional<schema::NativeGameDocument> savedBase_;
+  // Owned storage seam. Its completions capture a QPointer to this object.
+  std::unique_ptr<GameStore> store_;
+  std::uint64_t openRequest_ = 0;
+  bool saving_ = false;
+  struct QueuedSave {
+    QString path;
+    std::vector<std::function<void(bool)>> done;
+  };
+  std::optional<QueuedSave> queuedSave_;
   bool externalEdit_ = false;
   std::optional<std::uint64_t> localRevision_;
   std::map<std::string, std::pair<Json, Json>> requests_;
@@ -616,7 +638,9 @@ private:
   void publish();
   void draft();
   bool fail(const std::exception &error);
-  static Json read(const QString &path);
-  static void write(const QString &path, const Json &value);
+  void startSave(const QString &requested, std::vector<std::function<void(bool)>> done);
+  void finishSave(const nodetool::Result<GameStoreSaved> &result, quint64 generation,
+                  const schema::NativeGameDocument &saved,
+                  std::vector<std::function<void(bool)>> done);
 };
 } // namespace nodetool::game

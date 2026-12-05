@@ -8,6 +8,7 @@
 #include <memory>
 #endif
 #include <QCommandLineParser>
+#include <QEventLoop>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -22,6 +23,7 @@
 #include <QVulkanInstance>
 #endif
 #include <iostream>
+#include <optional>
 using namespace nodetool::game;
 int main(int argc, char **argv) {
   QGuiApplication app(argc, argv);
@@ -93,10 +95,21 @@ int main(int argc, char **argv) {
   if (parser.isSet("game-id")) {
     controller.setCloudGameId(parser.value("game-id").trimmed());
   }
-  if (!parser.positionalArguments().empty() &&
-      !controller.open(parser.positionalArguments().first())) {
-    std::cerr << controller.diagnostic().toStdString() << '\n';
-    return 1;
+  if (!parser.positionalArguments().empty()) {
+    // The document loads on the store's lane. Wait for it before the window exists.
+    std::optional<bool> opened;
+    QEventLoop waitForOpen;
+    controller.open(parser.positionalArguments().first(), true, [&opened, &waitForOpen](bool ok) {
+      opened = ok;
+      waitForOpen.quit();
+    });
+    if (!opened) {
+      waitForOpen.exec();
+    }
+    if (!opened.value_or(false)) {
+      std::cerr << controller.diagnostic().toStdString() << '\n';
+      return 1;
+    }
   }
   if (parser.isSet("socket") && !controller.listen(parser.value("socket"))) {
     std::cerr << "Cannot bind editor agent socket\n";

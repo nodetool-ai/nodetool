@@ -40,6 +40,20 @@ Json fixture() {
                         {"visual", {{"kind", "primitive"}, {"shape", "box"}}}}})}}})}};
 }
 Json title(const char *value) { return Json::array({{{"kind", "setTitle"}, {"title", value}}}); }
+// open and save complete on the UI thread after the store's lane finishes.
+bool openAndWait(EditorController &editor, const QString &path, bool recover = true) {
+  auto ok = std::make_shared<std::optional<bool>>();
+  editor.open(path, recover, [ok](bool value) { *ok = value; });
+  return QTest::qWaitFor([ok] { return ok->has_value(); }, 10000) && ok->value();
+}
+bool saveAndWait(EditorController &editor, const QString &path = {}) {
+  auto ok = std::make_shared<std::optional<bool>>();
+  editor.save(path, [ok](bool value) { *ok = value; });
+  return QTest::qWaitFor([ok] { return ok->has_value(); }, 10000) && ok->value();
+}
+bool draftWritten(const QString &path) {
+  return QTest::qWaitFor([&path] { return QFile::exists(path + ".draft.json"); }, 10000);
+}
 } // namespace
 class EditorTest final : public QObject {
   Q_OBJECT
@@ -466,14 +480,15 @@ private slots:
     const auto path = dir.filePath("game.json");
     EditorController editor;
     editor.openDocument(fixture());
-    QVERIFY(editor.save(path));
+    QVERIFY(saveAndWait(editor, path));
     editor.select("cube");
     QVERIFY(editor.beginDrag("translate"));
     editor.previewDrag(2, 0, 0, 0);
     QVERIFY(editor.endDrag());
     QVERIFY(editor.dirty());
+    QVERIFY(draftWritten(path));
     EditorController recovered;
-    QVERIFY(recovered.open(path));
+    QVERIFY(openAndWait(recovered, path));
     QVERIFY(recovered.dirty());
     QCOMPARE(recovered.revision(), 1ULL);
     QVERIFY(recovered.start());
@@ -481,9 +496,9 @@ private slots:
     QVERIFY(recovered.step());
     recovered.stop();
     QVERIFY(recovered.document() == before);
-    QVERIFY(recovered.save());
+    QVERIFY(saveAndWait(recovered));
     EditorController reopened;
-    QVERIFY(reopened.open(path));
+    QVERIFY(openAndWait(reopened, path));
     QCOMPARE(reopened.revision(), 1ULL);
     QVERIFY(!reopened.dirty());
   }
@@ -524,7 +539,7 @@ private slots:
     QVERIFY(luauFile.open(QIODevice::WriteOnly));
     luauFile.write(QByteArray::fromStdString(luauDoc.dump()));
     luauFile.close();
-    QVERIFY(!luauEditor.open(luauPath));
+    QVERIFY(!openAndWait(luauEditor, luauPath));
     QVERIFY(luauEditor.diagnostic().contains("Luau"));
 
     // Legacy v4 3D omitted-language JS document rejected explicitly while preserving source bytes
@@ -552,7 +567,7 @@ private slots:
     QVERIFY(legacyFile.open(QIODevice::WriteOnly));
     legacyFile.write(legacyBytes);
     legacyFile.close();
-    QVERIFY(!legacyEditor.open(legacyPath));
+    QVERIFY(!openAndWait(legacyEditor, legacyPath));
     QVERIFY(legacyEditor.diagnostic().contains("legacy_ctrl"));
     QVERIFY(legacyEditor.diagnostic().contains("Luau"));
     QFile legacyVerify(legacyPath);
@@ -565,7 +580,7 @@ private slots:
     const auto path = dir.filePath("game.json");
     EditorController editor;
     editor.openDocument(fixture());
-    QVERIFY(editor.save(path));
+    QVERIFY(saveAndWait(editor, path));
     QVERIFY(editor.transact(QString::fromStdString(title("Local").dump()), 0));
     auto foreign = editor.document();
     foreign["title"] = "External";
@@ -573,7 +588,7 @@ private slots:
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write(QByteArray::fromStdString(foreign.dump()));
     file.close();
-    QVERIFY(!editor.save());
+    QVERIFY(!saveAndWait(editor));
     QVERIFY(editor.diagnostic().contains("externally"));
     auto doc = fixture();
     doc["assets"] = Json::array({{{"id", "model"},
@@ -1407,6 +1422,7 @@ private slots:
       const auto saved = editor.dispatch(
           {{"operation", "save"}, {"documentId", "game"}, {"path", savePath.toStdString()}});
       QCOMPARE(saved.at("revision").get<std::uint64_t>(), 7ULL);
+      QTRY_VERIFY_WITH_TIMEOUT(!editor.saving(), 10000);
       QVERIFY(!editor.dirty());
       QVERIFY(QFile::exists(savePath));
       QFile file(savePath);
@@ -1417,6 +1433,7 @@ private slots:
 
       const auto resaved = editor.dispatch({{"operation", "save"}, {"documentId", "game"}});
       QCOMPARE(resaved.at("revision").get<std::uint64_t>(), 7ULL);
+      QTRY_VERIFY_WITH_TIMEOUT(!editor.saving(), 10000);
       exercisedOperations.insert("save");
     }
 
@@ -1665,10 +1682,10 @@ private slots:
     QCOMPARE(editor.document().at("scripts")[1].at("language"), Json("luau"));
     // Save and reopen preserves explicit language="luau" and executes cleanly.
     QVERIFY(editor.addBehaviorScript("cube", "hero_ctrl"));
-    QVERIFY(editor.save());
+    QVERIFY(saveAndWait(editor));
     {
       EditorController reopened;
-      QVERIFY(reopened.open(docPath));
+      QVERIFY(openAndWait(reopened, docPath));
       QCOMPARE(reopened.scriptListModel()->languageForScript("hero_ctrl"), QString("luau"));
       QCOMPARE(reopened.document().at("scripts")[1].at("language"), Json("luau"));
       QVERIFY(reopened.start());
@@ -2463,7 +2480,7 @@ private slots:
     doc["title"] = "External Launch Check";
     editor.openDocument(doc);
     const QString savedPath = dir.filePath("game.json");
-    QVERIFY(editor.save(savedPath));
+    QVERIFY(saveAndWait(editor, savedPath));
 
     const QString tempDocPath = editor.prepareExternalPlayerDocument();
     QVERIFY(!tempDocPath.isEmpty());
