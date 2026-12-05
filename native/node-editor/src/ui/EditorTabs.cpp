@@ -3,8 +3,6 @@
 #include <QJsonDocument> // json-boundary: QSettings tab serialization and HTTP wire codec
 #include "document/ChildPorts.h"
 #include "EntryMenu.h"
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QUrlQuery>
 #include <QMessageBox>
 #include <QPushButton>
@@ -211,6 +209,9 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
     // The host opens after the connect, so a load asked for before it runs then.
     connect(&session, &node_editor::WorkflowSession::hostChanged, tab->storySource_, &node_editor::StoryDocumentSource::setHost);
     connect(&session, &node_editor::WorkflowSession::hostFailed, tab->storySource_, &node_editor::StoryDocumentSource::failWaiting);
+    tab->storySource_->expectHost(session.hostOpening());
+    connect(&session, &node_editor::WorkflowSession::credentialsChanged, tab->storySource_,
+            [source = tab->storySource_](const QUrl &origin) { source->expectHost(!origin.isEmpty()); });
     const auto file = kind == "scripts" ? QStringLiteral("qrc:/qt/qml/NodeTool/Script/qml/ScriptDocumentEditor.qml")
                                         : QStringLiteral("qrc:/qt/qml/NodeTool/Storyboard/qml/StoryboardDocumentEditor.qml");
     auto editor = tab->panel(file,
@@ -1072,41 +1073,21 @@ void EditorWindow::openChild() {
       !data["app_id"].toString().isEmpty() && !owner->tabsOrigin_.isEmpty()) {
     const auto epoch = documentEpoch_, credentials = credentialsEpoch_;
     const auto nodeId = selected_;
-    auto network = new QNetworkAccessManager(this);
-    auto url = owner->tabsOrigin_.resolved(QUrl("/trpc/applications.get"));
-    QUrlQuery query;
-    query.addQueryItem(
-        "input",
-        QString::fromUtf8(QJsonDocument(QJsonObject{{"id", data["app_id"]}}) // json-boundary: tRPC applications.get wire codec
-                              .toJson(QJsonDocument::Compact))); // json-boundary: tRPC applications.get wire codec
-    url.setQuery(query);
-    QNetworkRequest request(url);
-    request.setTransferTimeout(30000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    nodetool::account::qt::attachServerToken(request, owner->tabsOrigin_, owner->tabsToken_);
-    auto reply = network->get(request);
     message_ = tr("Loading app workflow…");
     schedulePanelChanged();
-    connect(
-        reply, &QNetworkReply::finished, this,
-        [this, reply, network, epoch, credentials, nodeId] {
-          const auto bytes = reply->readAll();
-          const auto error = reply->error();
-          network->deleteLater();
+    // applications.get through the host (ChildSourceLoader, EditorRpc).
+    childSources_.application(data["app_id"].toString(), [this, epoch, credentials, nodeId](nodetool::Result<QJsonObject> loaded) { // json-boundary: applications.get body
           if (epoch != documentEpoch_ || credentials != credentialsEpoch_ ||
               !document_.typedNode(nodeId)) {
             return;
           }
-          if (error != QNetworkReply::NoError) {
+          if (!loaded) {
             message_ = tr(
                 "App could not be loaded. Check the account and connection.");
             schedulePanelChanged();
             return;
           }
-          const auto application = QJsonDocument::fromJson(bytes) // json-boundary: tRPC applications.get wire decode
-                                       .object()["result"]
-                                       .toObject()["data"]
-                                       .toObject();
+          const auto application = loaded.value();
           auto document = application["document"].toObject();
           if (application["document"].isString()) {
             document = QJsonDocument::fromJson( // json-boundary: opaque app document string decode
@@ -1301,26 +1282,14 @@ void EditorWindow::refreshChildReferences() {
     if (id.isEmpty() || id == document_.snapshot()["id"].toString()) {
       continue;
     }
-    auto network = new QNetworkAccessManager(this);
-    QNetworkRequest request(tabOwner_->tabsOrigin_.resolved(QUrl(
-        "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)))));
-    request.setTransferTimeout(30000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    nodetool::account::qt::attachServerToken(request, tabOwner_->tabsOrigin_, tabOwner_->tabsToken_);
-    auto reply = network->get(request);
-    connect(
-        reply, &QNetworkReply::finished, this,
-        [this, reply, network, epoch, credentials, node, key, stored, id] {
-          const auto bytes = reply->readAll();
-          const auto error = reply->error();
-          network->deleteLater();
+    // Documents::load(Workflow) through the host (ChildSourceLoader).
+    childSources_.workflow(id, [this, epoch, credentials, node, key, stored, id](nodetool::Result<QJsonObject> loaded) { // json-boundary: workflow body
           if (epoch != documentEpoch_ || credentials != credentialsEpoch_ ||
               document_.node(node["id"].toString())["data"] != node["data"]) {
             return;
           }
-          const auto workflow = QJsonDocument::fromJson(bytes).object(); // json-boundary: REST workflow HTTP wire decode
-          if (error != QNetworkReply::NoError || workflow["id"] != id ||
-              !workflow["graph"].isObject()) {
+          const auto workflow = loaded ? loaded.value() : QJsonObject{}; // json-boundary: workflow body
+          if (!loaded || workflow["id"] != id || !workflow["graph"].isObject()) {
             message_ = tr("Linked workflow %1 could not be loaded. The stored "
                           "child graph is retained.")
                            .arg(id);
