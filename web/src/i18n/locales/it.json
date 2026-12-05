@@ -6626,6 +6626,7 @@
         "newProjectHint": "Inizialo in un nuovo progetto, che prende il nome dal tuo prompt",
         "newProjectError": "Impossibile creare il progetto: {{error}}",
         "blankDocument": "Documento vuoto",
+        "blankDocumentHint": "Un documento, uno schizzo, una timeline o un workflow, da una pagina vuota",
         "blankDocumentDescription": "- si apre come una scheda separata, al di fuori di qualsiasi progetto",
         "browseExamples": "Sfoglia gli esempi",
         "tutorials": "Tutorial",
@@ -6692,7 +6693,7 @@
         },
         "allTypes": {
           "title": "Esplora tutti i tipi di creazione",
-          "description": "Esempi già pronti, 3D, giochi, script, lettura ad alta voce e altro ancora"
+          "description": "Esempi già pronti, documenti vuoti, 3D, giochi, script, lettura ad alta voce e altro ancora"
         },
         "recentProjects": {
           "heading": "Progetti recenti",

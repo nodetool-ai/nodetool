@@ -6706,6 +6706,7 @@
         "newProjectHint": "Rozpocznij to w nowym projekcie o nazwie odpowiadającej Twojemu monitowi",
         "newProjectError": "Nie można utworzyć projektu: {{error}}",
         "blankDocument": "Pusty dokument",
+        "blankDocumentHint": "Dokument, szkic, oś czasu lub przepływ pracy od pustej strony",
         "blankDocumentDescription": "— otwiera się jako osobna karta, poza dowolnym projektem",
         "browseExamples": "Przeglądaj przykłady",
         "tutorials": "Poradniki",
@@ -6772,7 +6773,7 @@
         },
         "allTypes": {
           "title": "Poznaj wszystkie typy kreacji",
-          "description": "Gotowe przykłady, 3D, gry, skrypty, czytanie na głos i nie tylko"
+          "description": "Gotowe przykłady, puste dokumenty, 3D, gry, skrypty, czytanie na głos i nie tylko"
         },
         "recentProjects": {
           "heading": "Najnowsze projekty",

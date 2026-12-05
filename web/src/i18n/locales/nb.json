@@ -6546,6 +6546,7 @@
         "newProjectHint": "Start dette i et nytt prosjekt, oppkalt etter ledeteksten",
         "newProjectError": "Kunne ikke opprette prosjektet: {{error}}",
         "blankDocument": "Tomt dokument",
+        "blankDocumentHint": "Et dokument, en skisse, en tidslinje eller en arbeidsflyt, fra en tom side",
         "blankDocumentDescription": "— åpnes som en løs flik, utenfor ethvert prosjekt",
         "browseExamples": "Bla gjennom eksempler",
         "tutorials": "Veiledninger",
@@ -6612,7 +6613,7 @@
         },
         "allTypes": {
           "title": "Utforsk alle skapelsestyper",
-          "description": "Ferdige eksempler, 3D, spill, manus, høytlesning og mer"
+          "description": "Ferdige eksempler, tomme dokumenter, 3D, spill, manus, høytlesning og mer"
         },
         "recentProjects": {
           "heading": "Nylige prosjekter",

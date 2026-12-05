@@ -6546,6 +6546,7 @@
         "newProjectHint": "Start dit in een nieuw project, genoemd naar uw prompt",
         "newProjectError": "Kon het project niet aanmaken: {{error}}",
         "blankDocument": "Leeg document",
+        "blankDocumentHint": "Een document, schets, tijdlijn of workflow, vanaf een lege pagina",
         "blankDocumentDescription": "— wordt geopend als een los tabblad, buiten elk project",
         "browseExamples": "Blader door voorbeelden",
         "tutorials": "Handleidingen",
@@ -6612,7 +6613,7 @@
         },
         "allTypes": {
           "title": "Ontdek alle creatietypes",
-          "description": "Kant-en-klare voorbeelden, 3D, games, scripts, voorlezen en meer"
+          "description": "Kant-en-klare voorbeelden, lege documenten, 3D, games, scripts, voorlezen en meer"
         },
         "recentProjects": {
           "heading": "Recente projecten",

@@ -6546,6 +6546,7 @@
         "newProjectHint": "プロンプトにちなんで名前を付けた新しいプロジェクトでこれを開始します",
         "newProjectError": "プロジェクトを作成できませんでした: {{error}}",
         "blankDocument": "空白の文書",
+        "blankDocumentHint": "空のページから文書、スケッチ、タイムライン、ワークフローを作成",
         "blankDocumentDescription": "— プロジェクトの外部で、緩いタブとして開きます",
         "browseExamples": "例を参照する",
         "tutorials": "チュートリアル",
@@ -6612,7 +6613,7 @@
         },
         "allTypes": {
           "title": "すべての作成タイプを調べる",
-          "description": "既成のサンプル、3D、ゲーム、スクリプト、読み上げなど"
+          "description": "既成のサンプル、空のドキュメント、3D、ゲーム、スクリプト、読み上げなど"
         },
         "recentProjects": {
           "heading": "最近のプロジェクト",

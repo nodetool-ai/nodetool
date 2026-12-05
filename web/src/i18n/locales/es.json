@@ -6626,6 +6626,7 @@
         "newProjectHint": "Comience esto en un nuevo proyecto, llamado según su mensaje",
         "newProjectError": "No se pudo crear el proyecto: {{error}}",
         "blankDocument": "Documento en blanco",
+        "blankDocumentHint": "Un documento, boceto, línea de tiempo o flujo de trabajo, desde una página en blanco",
         "blankDocumentDescription": "— se abre como una pestaña suelta, fuera de cualquier proyecto",
         "browseExamples": "Explorar ejemplos",
         "tutorials": "Tutoriales",
@@ -6692,7 +6693,7 @@
         },
         "allTypes": {
           "title": "Explora todos los tipos de creación",
-          "description": "Ejemplos listos para usar, 3D, juegos, guiones, lectura en voz alta y más"
+          "description": "Ejemplos listos para usar, documentos en blanco, 3D, juegos, guiones, lectura en voz alta y más"
         },
         "recentProjects": {
           "heading": "Proyectos recientes",

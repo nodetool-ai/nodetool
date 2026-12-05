@@ -6546,6 +6546,7 @@
         "newProjectHint": "In einem neuen Projekt starten, benannt nach deinem Prompt",
         "newProjectError": "Das Projekt konnte nicht erstellt werden: {{error}}",
         "blankDocument": "Leeres Dokument",
+        "blankDocumentHint": "Ein Dokument, eine Skizze, eine Timeline oder ein Workflow, von einer leeren Seite",
         "blankDocumentDescription": "— wird als lose Registerkarte außerhalb eines Projekts geöffnet",
         "browseExamples": "Beispiele durchsuchen",
         "tutorials": "Tutorials",
@@ -6612,7 +6613,7 @@
         },
         "allTypes": {
           "title": "Alle Erstellungsarten ansehen",
-          "description": "Fertige Beispiele, 3D, Spiele, Skripte, Vorlesen und mehr"
+          "description": "Fertige Beispiele, leere Dokumente, 3D, Spiele, Skripte, Vorlesen und mehr"
         },
         "recentProjects": {
           "heading": "Zuletzt bearbeitete Projekte",

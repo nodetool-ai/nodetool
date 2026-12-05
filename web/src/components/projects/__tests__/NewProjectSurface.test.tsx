@@ -1252,7 +1252,7 @@ describe("NewProjectSurface", () => {
     renderSurface();
     expect(screen.queryByRole("button", { name: /^Workflow$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Text ▸$/ })).not.toBeInTheDocument();
-    expect(screen.queryByText("Blank document")).not.toBeInTheDocument();
+    expect(screen.queryByText(/opens as a loose tab/)).not.toBeInTheDocument();
     expect(catalogOptions).not.toHaveBeenCalledWith({ projectId: "default" });
   });
 
@@ -2799,6 +2799,21 @@ it("leads with five creation types and reveals the others on request", async () 
     );
 
     expect(openExamplesTab).toHaveBeenCalledWith("workflows");
+    expect(createProject).not.toHaveBeenCalled();
+    expect(createNewThread).not.toHaveBeenCalled();
+  });
+
+  // UX research study 26 (I5, I11): people who wanted a blank document opened
+  // the creation types first, and Home's blank-document grid is gone (C1).
+  it("names blank documents on the creation types bar and opens the + New menu from it", async () => {
+    useNewTabMenuStore.getState().setOpen(false);
+    renderSurface(null, false);
+    const bar = screen.getByRole("button", { name: /^Explore all creation types/ });
+    expect(bar).toHaveTextContent("blank documents");
+    await userEvent.click(bar);
+    const cards = screen.getByRole("group", { name: "Start with a guided flow" });
+    await userEvent.click(within(cards).getByRole("button", { name: /^Blank document / }));
+    expect(useNewTabMenuStore.getState().open).toBe(true);
     expect(createProject).not.toHaveBeenCalled();
     expect(createNewThread).not.toHaveBeenCalled();
   });

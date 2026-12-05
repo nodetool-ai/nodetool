@@ -6546,6 +6546,7 @@
         "newProjectHint": "Start this in a new project, named after your prompt",
         "newProjectError": "Could not create the project: {{error}}",
         "blankDocument": "Blank document",
+        "blankDocumentHint": "A document, sketch, timeline or workflow, from an empty page",
         "blankDocumentDescription": "— opens as a loose tab, outside any project",
         "browseExamples": "Browse examples",
         "tutorials": "Tutorials",
@@ -6612,7 +6613,7 @@
         },
         "allTypes": {
           "title": "Explore all creation types",
-          "description": "Ready-made examples, 3D, games, scripts, read aloud and more"
+          "description": "Ready-made examples, blank documents, 3D, games, scripts, read aloud and more"
         },
         "recentProjects": {
           "heading": "Recent projects",

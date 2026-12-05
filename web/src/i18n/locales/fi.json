@@ -6546,6 +6546,7 @@
         "newProjectHint": "Aloita tämä uudessa projektissa, joka nimetään kehotteesi mukaan",
         "newProjectError": "Projektia ei voitu luoda: {{error}}",
         "blankDocument": "Tyhjä dokumentti",
+        "blankDocumentHint": "Dokumentti, luonnos, aikajana tai työnkulku tyhjältä sivulta",
         "blankDocumentDescription": "— avautuu irralliseksi välilehdeksi, minkään projektin ulkopuolelle",
         "browseExamples": "Selaa esimerkkejä",
         "tutorials": "Opetusohjelmat",
@@ -6612,7 +6613,7 @@
         },
         "allTypes": {
           "title": "Tutustu kaikkiin luontityyppeihin",
-          "description": "Valmiit esimerkit, 3D, pelit, käsikirjoitukset, ääneen luku ja paljon muuta"
+          "description": "Valmiit esimerkit, tyhjät dokumentit, 3D, pelit, käsikirjoitukset, ääneen luku ja paljon muuta"
         },
         "recentProjects": {
           "heading": "Viimeisimmät projektit",

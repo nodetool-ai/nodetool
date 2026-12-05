@@ -40,6 +40,7 @@ import CreateNewFolderOutlinedIcon from "@mui/icons-material/CreateNewFolderOutl
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
+import NoteAddOutlinedIcon from "@mui/icons-material/NoteAddOutlined";
 import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
 import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
 import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
@@ -226,6 +227,14 @@ const MODEL_CARD_ID = "model3d";
  * "Explore all creation types" first, and the examples were not there.
  */
 const EXAMPLES_CARD_ID = "examples";
+
+/**
+ * The blank document card; it opens the tab bar's "+ New" menu, which lists
+ * every blank kind. Study 26 (I5, I11): people who wanted a blank document
+ * opened "Explore all creation types" first, so the bar carries one after
+ * Home's blank-document grid went (study 25, C1).
+ */
+const BLANK_DOC_CARD_ID = "blank-document";
 
 /**
  * The Comfy workflow card. It leads the row once the user has saved their own
@@ -1815,6 +1824,13 @@ const NewProjectSurface = ({
       icon: <ExploreOutlinedIcon />,
       accent: "var(--palette-primary-main)"
     };
+    const blankDocCard: CreationTypeCard = {
+      id: BLANK_DOC_CARD_ID,
+      title: t("pass3_32.projects.home.blankDocument"),
+      description: t("pass3_32.projects.home.blankDocumentHint"),
+      icon: <NoteAddOutlinedIcon />,
+      accent: "var(--palette-info-main)"
+    };
     const comfyBusy = modelBusy || comfyStarting;
     const comfyCard: CreationTypeCard = {
       id: COMFY_CARD_ID,
@@ -1834,6 +1850,7 @@ const NewProjectSurface = ({
       primary: comfyServerUrl ? [...primary, comfyCard] : primary,
       more: [
         examplesCard,
+        blankDocCard,
         ...MORE_CREATION_IDS.map((id) => flowCard(id, false)),
         modelCard,
         ...(comfyServerUrl ? [] : [comfyCard])
@@ -1861,6 +1878,10 @@ const NewProjectSurface = ({
     }
     if (id === EXAMPLES_CARD_ID) {
       openExamplesTab("workflows");
+      return;
+    }
+    if (id === BLANK_DOC_CARD_ID) {
+      useNewTabMenuStore.getState().setOpen(true);
       return;
     }
     handleEntryCard(id);

@@ -6626,6 +6626,7 @@
         "newProjectHint": "Démarrez ceci dans un nouveau projet, nommé d'après votre invite",
         "newProjectError": "Impossible de créer le projet : {{error}}",
         "blankDocument": "Document vierge",
+        "blankDocumentHint": "Un document, un croquis, une timeline ou un workflow, à partir d'une page vide",
         "blankDocumentDescription": "- s'ouvre sous forme d'onglet libre, en dehors de tout projet",
         "browseExamples": "Parcourir les exemples",
         "tutorials": "Tutoriels",
@@ -6692,7 +6693,7 @@
         },
         "allTypes": {
           "title": "Explorez tous les types de création",
-          "description": "Exemples prêts à l'emploi, 3D, jeux, scripts, lecture à voix haute et plus encore"
+          "description": "Exemples prêts à l'emploi, documents vides, 3D, jeux, scripts, lecture à voix haute et plus encore"
         },
         "recentProjects": {
           "heading": "Projets récents",

@@ -6626,6 +6626,7 @@
         "newProjectHint": "Comece isso em um novo projeto, com o nome do seu prompt",
         "newProjectError": "Não foi possível criar o projeto: {{error}}",
         "blankDocument": "Documento em branco",
+        "blankDocumentHint": "Um documento, esboço, linha do tempo ou fluxo de trabalho, a partir de uma página em branco",
         "blankDocumentDescription": "— abre como uma aba solta, fora de qualquer projeto",
         "browseExamples": "Procure exemplos",
         "tutorials": "Tutoriais",
@@ -6692,7 +6693,7 @@
         },
         "allTypes": {
           "title": "Explore todos os tipos de criação",
-          "description": "Exemplos prontos, 3D, jogos, scripts, leitura em voz alta e muito mais"
+          "description": "Exemplos prontos, documentos em branco, 3D, jogos, scripts, leitura em voz alta e muito mais"
         },
         "recentProjects": {
           "heading": "Projetos recentes",

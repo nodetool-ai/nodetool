@@ -6546,6 +6546,7 @@
         "newProjectHint": "Starta detta i ett nytt projekt, döpt efter din prompt",
         "newProjectError": "Kunde inte skapa projektet: {{error}}",
         "blankDocument": "Tomt dokument",
+        "blankDocumentHint": "Ett dokument, en skiss, en tidslinje eller ett arbetsflöde, från en tom sida",
         "blankDocumentDescription": "— öppnas som en lös flik utanför alla projekt",
         "browseExamples": "Bläddra bland exempel",
         "tutorials": "Handledningar",
@@ -6612,7 +6613,7 @@
         },
         "allTypes": {
           "title": "Utforska alla typer av skapande",
-          "description": "Färdiga exempel, 3D, spel, manus, högläsning med mera"
+          "description": "Färdiga exempel, tomma dokument, 3D, spel, manus, högläsning med mera"
         },
         "recentProjects": {
           "heading": "Senaste projekten",

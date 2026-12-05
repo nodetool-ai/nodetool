@@ -6546,6 +6546,7 @@
         "newProjectHint": "프롬프트 이름을 딴 새 프로젝트에서 시작하세요.",
         "newProjectError": "프로젝트를 생성할 수 없습니다: {{error}}",
         "blankDocument": "빈 문서",
+        "blankDocumentHint": "빈 페이지에서 문서, 스케치, 타임라인 또는 워크플로 만들기",
         "blankDocumentDescription": "— 프로젝트 외부에서 느슨한 탭으로 열립니다.",
         "browseExamples": "예시 찾아보기",
         "tutorials": "튜토리얼",
@@ -6612,7 +6613,7 @@
         },
         "allTypes": {
           "title": "모든 생성 유형 살펴보기",
-          "description": "미리 만들어진 예제, 3D, 게임, 스크립트, 소리내어 읽기 등"
+          "description": "미리 만들어진 예제, 빈 문서, 3D, 게임, 스크립트, 소리내어 읽기 등"
         },
         "recentProjects": {
           "heading": "최근 프로젝트",
