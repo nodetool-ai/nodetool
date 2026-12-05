@@ -119,6 +119,8 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | Apps      | `/api/apps/{token}`               | `GET`             | none (the token is the credential)             | no                          | A deployed mini app's released document. Production only |
 | Apps      | `/api/apps/{token}/session`       | `POST`            | none (the token is the credential)             | no                          | Mint the short-lived `nda_` session a deployed app's visitor runs on. Production only |
 | Workflows | `/api/shared-workflows/{token}`   | `GET`             | none (the token is the credential)             | no                          | A workflow's name, description, tags, and graph behind a public share link |
+| Storyboards | `/api/shared-storyboards/{token}` | `GET`           | none (the token is the credential)             | no                          | A storyboard's name, aspect ratio, and shots behind a review link |
+| Storyboards | `/api/shared-storyboards/{token}/shots/{shotId}/still` and `.../clip` | `GET` | none (the token is the credential) | byte ranges | The current still or clip of one shot behind a review link |
 | Timelines | `/api/timelines/{id}/track-object` | `POST`           | Session auth                                   | no                          | Track a subject through a clip with the `track_object` capability |
 | Timelines | `/api/timelines/{id}/bake-audio-animation` | `POST`   | Session auth                                   | no                          | Turn an audio clip's loudness or beats into keyframes on another clip |
 | Timelines | `/api/timelines/{id}/isolate-subject` | `POST`        | Session auth                                   | no                          | Cut a clip's subject out with a matte model |
@@ -2951,6 +2953,27 @@ no session auth. It answers `404` with
 or edit token. A public link grants no role. A signed-in user copies the
 workflow into their own workflows with the `workflows.sharing.duplicatePublic`
 tRPC mutation, which creates a new private workflow.
+
+### Storyboard Review Links
+
+`GET /api/shared-storyboards/{token}` returns the name, aspect ratio, and shots
+of the storyboard behind a review link. Each shot carries its `id`, 1-based
+`scene` and `shot` numbers, `action`, `duration_seconds`, and the flags
+`has_still` and `has_clip`. The response names no owner, prompt, model, or
+asset id.
+
+`GET /api/shared-storyboards/{token}/shots/{shotId}/still` and `.../clip`
+return the shot's current still as an image and its current clip as a video.
+They accept a single `Range` header. Media is addressed by shot and slot, so
+the token reaches no earlier take and no other asset of the owner.
+
+The owner mints the link with `documentSharing.createLink`, `type:
+"storyboard"`, and `role: "public"`, which needs the `share_public`
+permission, and revokes it with `documentSharing.revokeLink`. The token is the
+credential, so the routes use no session auth. They answer `404` with
+`{"detail": "This storyboard is not available"}` for an unknown, revoked, view,
+or edit token, and for media the board does not show. A review link grants no
+role, and `documentSharing.accept` refuses it.
 
 ### Provider Callbacks
 

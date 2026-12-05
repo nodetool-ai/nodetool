@@ -31,8 +31,9 @@ interface HarnessProps {
   eagerPanels?: readonly string[];
   extraBottom?: number;
   extraViews?: readonly DockPanelView[];
+  compactSwitcher?: boolean;
 }
-function Harness({ store, scriptAvailable = true, interrupt, maximizeRef, eagerPanels, extraBottom, extraViews = [] }: HarnessProps): ReactNode {
+function Harness({ store, scriptAvailable = true, interrupt, maximizeRef, eagerPanels, extraBottom, extraViews = [], compactSwitcher }: HarnessProps): ReactNode {
   const root = useRef<HTMLDivElement | null>(null);
   const layout = useStore(store, (state) => state.layout);
   const views: readonly DockPanelView[] = [
@@ -41,7 +42,7 @@ function Harness({ store, scriptAvailable = true, interrupt, maximizeRef, eagerP
     ...extraViews
   ];
   const presentation = useDockPresentation({ root, store, layout, registry, availableIds: views.map((view) => view.id), views });
-  return <ThemeProvider theme={mockTheme}><section ref={root}><DockCanvas presentation={presentation} store={store} maximizeRef={maximizeRef} eagerPanels={eagerPanels} extraBottom={extraBottom} /><DuringTransition transitioning={presentation.transitioning} interrupt={interrupt} /></section></ThemeProvider>;
+  return <ThemeProvider theme={mockTheme}><section ref={root}><DockCanvas presentation={presentation} store={store} maximizeRef={maximizeRef} eagerPanels={eagerPanels} extraBottom={extraBottom} compactSwitcher={compactSwitcher} /><DuringTransition transitioning={presentation.transitioning} interrupt={interrupt} /></section></ThemeProvider>;
 }
 
 it("keeps actual focused script DOM and draft text when moving its sole group into a newly mounted group", async () => {
@@ -305,6 +306,44 @@ it("lets an editor raise the share of the height the bottom panels may take", as
     await act(async () => reportBounds(1200, 800));
     expect(screen.getByRole("separator", { name: "Resize Sample bottom dock panels" })).toHaveAttribute("aria-valuemax", "640");
   } finally {
+    globalThis.ResizeObserver = originalObserver;
+  }
+});
+
+it("shows one group at a time behind a switcher on a phone-width canvas", async () => {
+  const user = userEvent.setup();
+  const originalObserver = globalThis.ResizeObserver;
+  let reportBounds: (width: number, height: number) => void = () => undefined;
+  // Report sizes only to the observer watching the canvas itself; tab strips
+  // and regions create observers of their own.
+  class MeasuredObserver {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(target: Element): void {
+      if (!target.hasAttribute("data-dock-canvas")) { return; }
+      reportBounds = (width, height) => this.callback([
+        { contentRect: { width, height } } as unknown as ResizeObserverEntry
+      ], this as unknown as ResizeObserver);
+    }
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  globalThis.ResizeObserver = MeasuredObserver as unknown as typeof ResizeObserver;
+  const store = makeStore();
+  store.getState().dispatch({ type: "move", panelId: "scripts", region: "left", groupId: "phone-script-group", index: 0 });
+  const rendered = render(<Harness store={store} compactSwitcher />);
+  try {
+    await act(async () => reportBounds(390, 800));
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Actual viewport node")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Script source" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Scripts" }));
+    expect(screen.getByRole("textbox", { name: "Script source" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Actual viewport node")).not.toBeInTheDocument();
+    await act(async () => reportBounds(900, 800));
+    expect(screen.getByLabelText("Actual viewport node")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Script source" })).toBeInTheDocument();
+  } finally {
+    rendered.unmount();
     globalThis.ResizeObserver = originalObserver;
   }
 });

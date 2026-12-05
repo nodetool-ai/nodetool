@@ -121,6 +121,16 @@ describe.skipIf(process.platform === "win32")("Wan2GP models", () => {
     );
   });
 
+  it("records a second generation's download without a listing in between", async () => {
+    await wan2gpCatalog(install);
+    await markWan2GPModelAvailable("flux", install);
+    // The first record dropped the cached catalog. The second still lands.
+    await markWan2GPModelAvailable("ace_step_v1", install);
+    const rows = await readWan2GPCatalog(install.sourceDir!);
+    expect(rows?.find((model) => model.model_type === "ace_step_v1")?.status).toBe("available");
+    expect((await wan2gpFileStatus(install)).get("ace_step_v1")).toBe("available");
+  });
+
   it("forgets cached availability after reinstalling the same release", async () => {
     await wan2gpCatalog(install);
     await markWan2GPModelAvailable("flux");

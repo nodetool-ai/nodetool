@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 import { Box } from "./Box";
 import { EditorButton } from "../editor_ui/EditorButton";
 import { SaveState } from "./StatusBar";
-import { SPACING } from "./spacing";
+import { getSpacingPx, SPACING } from "./spacing";
 import { TYPOGRAPHY } from "./tokens";
 
 export type SaveStatusValue =
@@ -38,6 +38,9 @@ export interface SaveStatusProps {
   className?: string;
 }
 
+/** The states a document passes through on every edit. */
+const STEADY_STATES = ["dirty", "saving", "saved"] as const;
+
 const SaveStatusInternal: React.FC<SaveStatusProps> = ({
   state,
   onRetry,
@@ -45,6 +48,11 @@ const SaveStatusInternal: React.FC<SaveStatusProps> = ({
   className
 }) => {
   const { t } = useTranslation();
+  const steadyLabels: Record<(typeof STEADY_STATES)[number], string> = {
+    dirty: t("i18n-next103.saveState.dirty"),
+    saving: t("i18n-next103.saveState.saving"),
+    saved: t("i18n-next103.saveState.saved")
+  };
 
   if (state === "readOnly") {
     return (
@@ -75,11 +83,50 @@ const SaveStatusInternal: React.FC<SaveStatusProps> = ({
         flexShrink: 0
       }}
     >
-      <SaveState
-        state={state}
-        showLabel={!compact}
-        labels={{ error: t("i18n-next103.saveStatus.notSaved") }}
-      />
+      {compact || state === "error" ? (
+        <SaveState
+          state={state}
+          showLabel={!compact}
+          labels={{ error: t("i18n-next103.saveStatus.notSaved") }}
+        />
+      ) : (
+        // The label changes width as a document saves ("Unsaved changes",
+        // "Saving…", "Saved"), which moved every control after it under the
+        // pointer (study 26). Hidden copies of all three share the label's
+        // grid cell, so the cell keeps the widest one's width.
+        <Box sx={{ display: "inline-grid", flexShrink: 0 }}>
+          <Box sx={{ gridArea: "1 / 1" }}>
+            <SaveState state={state} />
+          </Box>
+          {STEADY_STATES.map((value) => (
+            // The text comes from CSS `content`, so it takes up width without
+            // being read or matched as a second copy of the status.
+            <Box
+              key={value}
+              aria-hidden
+              data-save-placeholder={value}
+              sx={{
+                gridArea: "1 / 1",
+                visibility: "hidden",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: SPACING.xs,
+                "&::before": {
+                  content: '""',
+                  width: getSpacingPx(SPACING.md),
+                  flexShrink: 0
+                },
+                "&::after": {
+                  content: "attr(data-label)",
+                  ...TYPOGRAPHY.sans.caption,
+                  whiteSpace: "nowrap"
+                }
+              }}
+              data-label={steadyLabels[value]}
+            />
+          ))}
+        </Box>
+      )}
       {state === "error" && onRetry && (
         <EditorButton density="compact" variant="text" onClick={onRetry}>
           {t("i18n-next103.saveStatus.retry")}

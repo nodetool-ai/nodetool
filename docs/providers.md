@@ -99,6 +99,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [vgenv](#vgenv) | | | ✅ | | | | |
 | [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
 | [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
+| [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
 | [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
 | [Cohere](#cohere) | | | | | | ✅ | |
 | [Voyage AI](#voyage-ai) | | | | | | ✅ | |
@@ -141,7 +142,7 @@ Anthropic runs Claude chat models with tool calling and image input. Cloud only,
 
 ### Azure OpenAI
 
-Azure OpenAI runs OpenAI models deployed in your own Azure OpenAI or Microsoft Foundry resource: chat, image generation and editing, text-to-speech, transcription, and embeddings. Cloud only, keyed by `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. Azure does not report what a deployment serves, so list your deployment names in `AZURE_OPENAI_DEPLOYMENTS`. See [Cloud account configuration](developer/providers/index.md#azure-openai) for how to name and tag them.
+Azure OpenAI runs OpenAI models deployed in your own Azure OpenAI or Microsoft Foundry resource: chat, image generation and editing, text-to-speech, transcription, and embeddings. It also runs the Microsoft AI models on Foundry: MAI-Image, MAI-Transcribe, and MAI-Voice (which needs `AZURE_SPEECH_REGION`). Cloud only, keyed by `AZURE_OPENAI_API_KEY` and `AZURE_OPENAI_ENDPOINT`. Azure does not report what a deployment serves, so list your deployment names in `AZURE_OPENAI_DEPLOYMENTS`. See [Cloud account configuration](developer/providers/index.md#azure-openai) for how to name and tag them.
 
 ### Amazon Bedrock
 
@@ -337,6 +338,10 @@ ToAPIs (toapis.com) is an independent gateway for third-party image and video mo
 ### Kling AI
 
 The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0, 4.0 Flash, 3.0 Turbo, 3.0, 3.0 Omni, O1, and 2.6 for text-to-video and image-to-video, and images cover Kling Image 3.0, Image 3.0 Omni, and Image O1. Kling keeps results for 30 days. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `KLING_API_KEY`, an API key from the Kling AI console. Set `KLING_REGION` to `china` for a mainland key. The older Access Key and Secret Key pair is not supported. Kling models are also reachable through kie.ai and other gateways, which use their own keys.
+
+### Black Forest Labs
+
+The `bfl` provider calls the Black Forest Labs API directly. Images cover FLUX 3.1 Image in quality and fast modes, FLUX 3 Image, FLUX 3 Image Klein, FLUX.2 [max], [pro], [flex], [klein] 9B and [klein] 4B, FLUX.1 Kontext [max] and [pro], and FLUX1.1 [pro] Ultra. All but Ultra edit from reference images, and FLUX 3.1 Image also inpaints with a mask. Video is FLUX 3 Video: text-to-video, image-to-video with a first and optional last frame, and extension at the end of a clip, at 5 to 20 seconds and 720p to 4K. FLUX 3 Max video is sold only through fal, so use the `fal_ai` provider for it. Results expire 10 minutes after they are ready, and NodeTool downloads them as soon as the task finishes. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `BFL_API_KEY` from the [BFL dashboard](https://dashboard.bfl.ai/).
 
 ### Comfy Cloud
 

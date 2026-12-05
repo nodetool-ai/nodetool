@@ -13,6 +13,7 @@
  * Heavy deps (runtime providers, DB) load lazily inside the action.
  */
 import type { Command } from "commander";
+import { parseNumericOption } from "@nodetool-ai/cli-common/numeric-options";
 import {
   formatPricedModel,
   mediaToolCall,
@@ -27,7 +28,7 @@ import type {
   TextToImageParams
 } from "@nodetool-ai/runtime";
 
-interface GenerateCliOptions {
+export interface GenerateCliOptions {
   output?: string;
   width?: string;
   height?: string;
@@ -176,6 +177,41 @@ async function initSecretStore(opts: GenerateCliOptions): Promise<boolean> {
     // No DB available — rely on process.env for the provider key.
     return false;
   }
+}
+
+export interface ImageNumberOptions {
+  numImages: number;
+  width?: number;
+  height?: number;
+  seed?: number;
+  steps?: number;
+  guidance?: number;
+  strength?: number;
+}
+
+/**
+ * The numeric image flags, read strictly. `parseInt` read `--width 1024px` as
+ * 1024 and `--width abc` as NaN, which JSON sends as null, so a typo reached a
+ * paid generation as a different request. A flag that cannot be read fails
+ * before any provider call.
+ */
+export function imageNumberOptions(opts: Pick<GenerateCliOptions, "numImages" | "width" | "height" | "seed" | "steps" | "guidance" | "strength">): ImageNumberOptions {
+  const read = (value: string | undefined, flag: string, constraints: Parameters<typeof parseNumericOption>[2]): number | undefined =>
+    value === undefined ? undefined : parseNumericOption(value, flag, constraints);
+  const result: ImageNumberOptions = { numImages: read(opts.numImages, "--num-images", { integer: true, min: 1 }) ?? 1 };
+  const width = read(opts.width, "--width", { integer: true, min: 1 });
+  const height = read(opts.height, "--height", { integer: true, min: 1 });
+  const seed = read(opts.seed, "--seed", { integer: true });
+  const steps = read(opts.steps, "--steps", { integer: true, min: 1 });
+  const guidance = read(opts.guidance, "--guidance", {});
+  const strength = read(opts.strength, "--strength", { min: 0, max: 1 });
+  if (width !== undefined) result.width = width;
+  if (height !== undefined) result.height = height;
+  if (seed !== undefined) result.seed = seed;
+  if (steps !== undefined) result.steps = steps;
+  if (guidance !== undefined) result.guidance = guidance;
+  if (strength !== undefined) result.strength = strength;
+  return result;
 }
 
 export function registerGenerateCommand(program: Command): void {
@@ -358,8 +394,9 @@ async function runWithInitializedStore(
   const prompt = promptParts.join(" ").trim();
   if (!prompt) throw new Error("Prompt is required.");
 
+  const numbers = imageNumberOptions(opts);
   const model = resolveImageModel(models, modelArg, providerId);
-  const numImages = Math.max(1, parseInt(opts.numImages ?? "1", 10) || 1);
+  const numImages = numbers.numImages;
 
   const params: TextToImageParams = {
     model,
@@ -367,20 +404,20 @@ async function runWithInitializedStore(
     negativePrompt: opts.negativePrompt ?? null,
     aspectRatio: opts.aspectRatio ?? null
   };
-  if (opts.width) {
-    params.width = parseInt(opts.width, 10);
+  if (numbers.width !== undefined) {
+    params.width = numbers.width;
   }
-  if (opts.height) {
-    params.height = parseInt(opts.height, 10);
+  if (numbers.height !== undefined) {
+    params.height = numbers.height;
   }
-  if (opts.seed) {
-    params.seed = parseInt(opts.seed, 10);
+  if (numbers.seed !== undefined) {
+    params.seed = numbers.seed;
   }
-  if (opts.steps) {
-    params.numInferenceSteps = parseInt(opts.steps, 10);
+  if (numbers.steps !== undefined) {
+    params.numInferenceSteps = numbers.steps;
   }
-  if (opts.guidance) {
-    params.guidanceScale = parseFloat(opts.guidance);
+  if (numbers.guidance !== undefined) {
+    params.guidanceScale = numbers.guidance;
   }
 
   if (!opts.json) {
@@ -443,8 +480,8 @@ async function runWithInitializedStore(
           opts.image.map(async (p) => new Uint8Array(await readFile(p)))
         );
         const i2iParams: ImageToImageParams = { ...params, signal };
-        if (opts.strength) {
-          i2iParams.strength = parseFloat(opts.strength);
+        if (numbers.strength !== undefined) {
+          i2iParams.strength = numbers.strength;
         }
         return numImages > 1
           ? provider.imageToImages(inputs, i2iParams, numImages)

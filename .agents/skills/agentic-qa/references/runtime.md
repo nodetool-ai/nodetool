@@ -105,6 +105,13 @@ China session use `"locale": "zh-CN"`, `"timezoneId": "Asia/Shanghai"` and
 block the Google, OpenAI, Anthropic, Hugging Face, YouTube, X, Discord and
 Facebook hosts.
 
+`localStorage` maps keys to string values written to the entry origin's
+storage before the first page load, for a returning person whose browser
+already holds them. A key the page has set is left alone. Use it to skip the
+first-run fold on Home with
+`{"nodetool-onboarding": "{\"state\":{\"completedSteps\":[],\"dismissed\":true,\"firstResult\":true},\"version\":4}"}`.
+The contract records the keys.
+
 `kind` is `discovery`, `task`, or `continuation`. `assets` is optional. The
 participant sees asset names only. `credentials` is optional: keys the persona
 owns and may paste when the app asks. Use it with `--state empty`, where the
@@ -192,8 +199,9 @@ Choose the data state per campaign and label it in the report:
 | `timeline` | The empty account plus one photo video, "City at night": three photos on a Video track (wet street 0 to 4 s, motorbike at dusk 4 to 12 s, tunnel 12 to 16 s) and a 16 s music clip on a Music track, with the four files in the Library | OpenAI connected | Editing an existing video in the timeline editor |
 | `seeded-demo` (default) | Example workflows, threads, assets, and seven provider keys | Every provider connected | Returning-user or feature sessions |
 
-Nothing seeds the browser in either state, so onboarding, the model picker,
-and preferences are in their first-run state.
+Nothing seeds the browser in any state unless the packet sets
+`localStorage`, so onboarding, the model picker, and preferences are in their
+first-run state.
 
 Reset between sessions with:
 

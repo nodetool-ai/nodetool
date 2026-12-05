@@ -35,6 +35,7 @@ import * as indian from "../src/data/indianLanguagesPage.ts";
 import * as mcp from "../src/data/mcpPage.ts";
 import * as agents from "../src/data/agentsPage.ts";
 import * as marketing from "../src/data/marketingPage.ts";
+import adRecipes from "../src/data/adLibrary.json" with { type: "json" };
 import * as studio from "../src/data/studioPage.ts";
 import * as engines from "../src/data/gameEngineComparison.ts";
 
@@ -372,7 +373,7 @@ ${agents.LOOP_STAGES.map((s) => `- **${s.title}** (\`${s.tool}\`): ${s.body}`).j
 
 ## The graph is checked before it runs
 
-${agents.VALIDATION_NOTE} \`validate_workflow\` reports:
+\`validate_workflow\` reports:
 
 ${agents.VALIDATION_CHECKS.map((c) => `- ${c}`).join("\n")}
 
@@ -382,9 +383,9 @@ The agent edits the same documents you open in Studio. When it stops, the work i
 
 ${agents.SURFACES.map((s) => `- **${s.title}**: ${s.body}`).join("\n")}
 
-## Every step is on the record
+## Take the work back at any point
 
-Read what the agent did, and take the work back at any point.
+Each chat keeps a log, and you set how much the agent may do on its own.
 
 ${agents.CONTROLS.map((c) => `- **${c.title}**: ${c.body}`).join("\n")}
 
@@ -394,7 +395,7 @@ ${agents.APPROVAL_MODES_INTRO}
 
 ${agents.APPROVAL_MODES.map((m) => `- **${m.title}**: ${m.body}`).join("\n")}
 
-Connect Claude Code, Codex, or Cursor with one command. The setup, the CLI, and the HTTP API are at ${BASE_URL}/developers.md.
+One command connects Claude Code, Codex, or OpenCode. Cursor and other clients take a pasted config block. The setup, the CLI, and the HTTP API are at ${BASE_URL}/developers.md.
 
 ## Questions
 
@@ -405,15 +406,11 @@ ${surfaceFaqMarkdown("agents")}`;
 function marketingMarkdown() {
   return `${marketing.MARKETING_LEAD}
 
-## One brief. Four deliverables.
+## Pick a video ad template.
 
-${marketing.CAMPAIGN_CASE.intro}
+${marketing.AD_LIBRARY_INTRO}
 
-- **Hero, 16:9**: ${marketing.CAMPAIGN_CASE.hero}
-- **Social, 1:1 and story, 9:16**: ${marketing.CAMPAIGN_CASE.formats}
-- **Revision**: ${marketing.CAMPAIGN_CASE.revisionNote} ${marketing.CAMPAIGN_CASE.revision}
-
-${marketing.CAMPAIGN_CASE.limitation} Follow the recipe at ${BASE_URL}/recipes/directed-campaign-kit.
+${adRecipes.map((ad) => `- [${ad.title}](${BASE_URL}${ad.route}): ${ad.objective}`).join("\n")}
 
 ## More for ad teams
 
@@ -435,12 +432,6 @@ function studioMarkdown() {
 Studio keeps the project on your computer. It only goes online when you use an online AI provider or service.
 
 ${facts(studio.OWNERSHIP_FACTS)}
-
-## Start with the setup you have
-
-You do not need a powerful computer. Running AI models on your own machine is optional.
-
-${facts(studio.SETUP_FACTS)}
 
 ## Questions
 

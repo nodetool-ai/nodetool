@@ -1039,9 +1039,12 @@ it("retakes an entity's picture and keeps the entity it is cast as", async () =>
   const user = userEvent.setup();
   renderStep();
 
-  await user.click(
-    await screen.findByRole("button", { name: "New picture of Mara" })
-  );
+  const retake = await screen.findByRole("button", {
+    name: "New picture of Mara"
+  });
+  // The action says what it does on screen, not only in a tooltip.
+  expect(retake).toHaveTextContent("New picture");
+  await user.click(retake);
   expect(
     screen.getByRole("dialog", { name: "Retake Mara from mara" })
   ).toBeInTheDocument();

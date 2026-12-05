@@ -1,39 +1,48 @@
+import { useCurrentFrame } from "remotion";
+
 /**
  * Timing and palette for the Vibe Race cut. Every section starts on a bar, so
  * the synthesized track (scripts/vibe-track.ts) and the picture share one grid.
+ *
+ * Scenes are written in design frames, where a beat is 20 frames. `SLOW`
+ * stretches that grid in real time: at 1.5 a beat lasts 30 real frames, which
+ * is 120 BPM at 60 fps. Read the scene clock with `useDesignFrame` and place
+ * sequences and audio with `real`.
  */
 export const WIDTH = 1920;
 export const HEIGHT = 1080;
 export const FPS = 60;
-export const BPM = 180;
-/** 180 BPM at 60 fps is exactly 20 frames per beat. */
-export const BEAT = (FPS * 60) / BPM;
+export const SLOW = 1.5;
+export const BPM = 180 / SLOW;
+/** A beat is 20 design frames. */
+export const BEAT = (FPS * 60) / (BPM * SLOW);
 export const BAR = BEAT * 4;
 
 /** Section starts, in bars. */
 export const SECTION = {
   lights: 0,
-  drop: 2,
-  sprites: 3,
-  props: 6,
+  sprites: 2,
+  props: 5,
   backgrounds: 7,
-  parallax: 9,
-  music: 11,
-  sfx: 14,
-  build: 16,
-  run: 18,
-  finish: 22,
-  endCard: 24,
-  end: 27,
+  music: 9,
+  sfx: 12,
+  build: 14,
+  run: 16,
+  capture: 19,
+  endCard: 21,
+  end: 24,
 } as const;
 
-export const DURATION = SECTION.end * BAR;
+/** Real frames in the composition. */
+export const DURATION = Math.round(SECTION.end * BAR * SLOW);
 
 /** The game's music plays from this point, past its quiet intro. */
 export const MUSIC_OFFSET_S = 6;
 
 export const bars = (n: number): number => Math.round(n * BAR);
 export const beats = (n: number): number => Math.round(n * BEAT);
+/** Design frames to real frames. */
+export const real = (designFrames: number): number => Math.round(designFrames * SLOW);
 
 export const COLOR = {
   ink: "#05070c",
@@ -55,17 +64,7 @@ export const FONT = {
   mono: "'SF Mono', Menlo, Monaco, monospace",
 } as const;
 
-/** Gear shown on the HUD, by section. */
-export const GEARS: Array<[number, string]> = [
-  [SECTION.lights, "N"],
-  [SECTION.drop, "1"],
-  [SECTION.sprites, "2"],
-  [SECTION.props, "3"],
-  [SECTION.backgrounds, "4"],
-  [SECTION.parallax, "5"],
-  [SECTION.music, "4"],
-  [SECTION.sfx, "5"],
-  [SECTION.build, "6"],
-  [SECTION.run, "7"],
-  [SECTION.finish, "N"],
-];
+/** The scene clock in design frames, relative to the enclosing sequence. */
+export function useDesignFrame(): number {
+  return useCurrentFrame() / SLOW;
+}

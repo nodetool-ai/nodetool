@@ -302,7 +302,8 @@ export const PROVIDER_META: ProviderMeta[] = [
     fields: [
       { key: "AZURE_OPENAI_API_KEY", label: "API key", secret: true },
       { key: "AZURE_OPENAI_ENDPOINT", label: "Endpoint" },
-      { key: "AZURE_OPENAI_DEPLOYMENTS", label: "Deployments" }
+      { key: "AZURE_OPENAI_DEPLOYMENTS", label: "Deployments" },
+      { key: "AZURE_SPEECH_REGION", label: "Speech region (MAI-Voice)" }
     ]
   },
   {
@@ -574,6 +575,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "media",
     docsUrl: "https://kling.ai/document-api/api/get-started/authentication",
     aliases: ["可灵"]
+  },
+  {
+    key: "BFL_API_KEY",
+    providerId: PROVIDER_IDS.BFL,
+    name: "Black Forest Labs",
+    description: "FLUX 3 Video, FLUX 3.1 and FLUX 3 Image, FLUX.2, and FLUX.1 Kontext.",
+    section: "media",
+    docsUrl: "https://docs.bfl.ai/quick_start/get_started",
+    aliases: ["BFL", "FLUX"]
   },
   {
     key: "REVE_API_KEY",

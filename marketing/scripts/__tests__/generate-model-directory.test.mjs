@@ -18,13 +18,19 @@ function kindsFor(provider, id) {
   ];
 }
 
-test("lists Dreamina's static instrumental model through its delegated factory", () => {
+test("lists Dreamina's static music and Seed Audio models through its delegated factory", () => {
   assert.ok(kindsFor("dreamina", "instrumental").includes("audio"));
   const audio = directory.kinds.find(group => group.kind === "audio");
   assert.ok(audio);
   assert.ok(!audio.liveProviders.includes("dreamina"));
   assert.deepEqual(audio.providers.find(provider => provider.provider === "dreamina")?.models, [
-    { id: "instrumental", name: "Dreamina Instrumental" }
+    { id: "instrumental", name: "Dreamina Instrumental" },
+    { id: "minimax_music_3", name: "MiniMax Music 3.0" },
+    { id: "minimax_music_3:instrumental", name: "MiniMax Music 3.0 Instrumental" },
+    { id: "mureka_music_8", name: "Mureka V8" },
+    { id: "mureka_music_8:instrumental", name: "Mureka V8 Instrumental" },
+    { id: "seed_audio", name: "Seed Audio 1.0" },
+    { id: "seed_audio_1.5", name: "Seed Audio 1.5" }
   ]);
 });
 

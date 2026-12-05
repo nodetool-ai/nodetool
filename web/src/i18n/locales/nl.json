@@ -1792,7 +1792,8 @@
         "text_to_video": "video generatie",
         "generate_embedding": "inbedding",
         "text_to_3d": "3D-generatie",
-        "image_to_3d": "3D-generatie uit afbeeldingen"
+        "image_to_3d": "3D-generatie uit afbeeldingen",
+        "lip_sync": "lipsync-video"
       },
       "stepPrompt": "Geen van uw aangesloten providers kan deze stap uitvoeren. Sluit een van deze aan om deze te gebruiken.",
       "welcomeIntro": "Kies wat het gemakkelijkst is. Eén is genoeg om te beginnen, en je kunt er op elk gewenst moment meer toevoegen via Instellingen.",
@@ -1806,7 +1807,9 @@
       "searchProviders": "Zoekaanbieders",
       "noProviderMatch": "Geen van deze {{count}}-providers komt overeen met “{{query}}”. Instellingen vermelden ook lokale servers en aangepaste providers.",
       "directoryCapabilityNote": "Niet elke aanbieder hier biedt {{capability}} aan. Controleer de documentatie voordat u een sleutel toevoegt.",
-      "setUpInSettings": "Instellen in Instellingen"
+      "setUpInSettings": "Instellen in Instellingen",
+      "credentialsRejected": "De run is gestopt omdat {{provider}} de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan.",
+      "credentialsRejectedUnknown": "De run is gestopt omdat de provider de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan."
     }
   },
   "batch2_8": {},
@@ -3641,7 +3644,8 @@
           "prop": "Prop",
           "style": "Stijl"
         },
-        "retakeImage": "Nieuwe foto van {{name}}"
+        "retakeImage": "Nieuwe foto van {{name}}",
+        "newPicture": "Nieuwe foto"
       },
       "genre": {
         "shotCount_one": "{{count}} schot",
@@ -9272,6 +9276,8 @@
         "Dat de app is gestart, een workflow is gemaakt of een workflow is uitgevoerd.",
         "Voor een run: lokaal of in de cloud, telt het knooppunt als een bereik (zoals 6-20), de duur als een bereik en voor een fout een categorie zoals provider of time-out.",
         "Voor een eerste sessie: dat de startkeuzes zijn getoond, welke is gekozen, het soort eerste resultaat (zoals chat of storyboard) met de tijd ernaartoe als bereik, en de schermklasse (telefoon, tablet of desktop).",
+        "Welke soorten tabbladen, pagina’s en panelen in een sessie zijn geopend, zoals een tijdlijn, Instellingen of de inspector, elk één keer per sessie geteld. Nooit welk document of project.",
+        "Dat een montage is geëxporteerd of een deellink is gemaakt, met het soort document en het bestandsformaat, nooit de naam of inhoud.",
         "Een willekeurige ID die in deze browser wordt bewaard en die elke 30 dagen verandert, en een willekeurige ID voor deze sessie."
       ],
       "never": "Nooit",
@@ -13060,11 +13066,13 @@
       "dawMode": "DAW-modus",
       "editorLayout": "Editor-indeling",
       "exportForPremiere": "Exporteren voor Premiere Pro",
+      "exportForFinalCut": "Exporteren voor Final Cut Pro / Resolve",
       "exportMediaZip": "Media exporteren (.zip)",
       "exportProjectZip": "Project exporteren (.zip)",
       "exportVideo": "Video exporteren",
       "exporting": "Exporteren…",
       "exportingForPremiere": "Exporteren voor première…",
+      "exportingForFinalCut": "Exporteren voor Final Cut…",
       "exportingMedia": "Media exporteren…",
       "hideSidePanel": "Zijpaneel verbergen",
       "hideTranscript": "Transcript verbergen",
@@ -14125,11 +14133,14 @@
         "label": {
           "bundle": "Project downloaden",
           "premiere": "Première exporteren",
+          "fcpxml": "Final Cut-export",
           "media": "Media-export"
         },
         "failed": "Exporteren is mislukt",
         "exportingVideo": "Video exporteren",
-        "timelineFailed": "Het exporteren van de tijdlijn is mislukt"
+        "timelineFailed": "Het exporteren van de tijdlijn is mislukt",
+        "fcpxmlWarnings_one": "Final Cut-export gedownload. {{count}} clip heeft aandacht nodig, zie export-report.txt in de zip.",
+        "fcpxmlWarnings_other": "Final Cut-export gedownload. {{count}} clips hebben aandacht nodig, zie export-report.txt in de zip."
       }
     },
     "jobs": {
@@ -14622,9 +14633,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Geconfigureerd",
+        "configured": "Opgeslagen",
         "verified": "Geverifieerd",
-        "unavailable": "Niet beschikbaar",
+        "unavailable": "Niet gecontroleerd",
         "rejected": "Afgewezen"
       },
       "connected": "{{provider}} verbonden",
@@ -18711,7 +18722,9 @@
         "high": "Hoog",
         "highDescription": "Redenen langst. Langzamer en kost meer.",
         "xhigh": "Zeer hoog",
-        "xhighDescription": "Redeneert het langst. Het traagst en het duurst.",
+        "xhighDescription": "Redeneert dieper dan op de stand Hoog.",
+        "max": "Maximaal",
+        "maxDescription": "Het hoogste redeneerniveau van dit model.",
         "level": "Redeneer niveau",
         "title": "Redenering",
         "titleWithLevel": "Redenering: {{level}}"
@@ -19555,6 +19568,14 @@
     "description": "Iedereen die is aangemeld bij deze server en een link opent om deze te bekijken of te bewerken, krijgt de rol die aan die link is toegewezen. Kijkers kunnen het document openen. Bewerkers kunnen ook wijzigingen opslaan. Alleen jij kunt het verwijderen of wijzigen wie er toegang heeft. Als u een link intrekt, kunnen nieuwe mensen zich niet meer aanmelden. Mensen die al lid zijn, blijven hieronder vermeld.",
     "shareAction": "Deel…",
     "shareNamed": "Deel {{name}}",
+    "review": {
+      "role": "Reviewlink",
+      "copyLink": "Reviewlink kopiëren",
+      "description": "Een reviewlink speelt het storyboard af voor iedereen die de link heeft, zonder account. Ze zien de shots en de beschrijvingen en kunnen niets wijzigen.",
+      "loading": "Storyboard laden",
+      "unavailableTitle": "Dit storyboard is niet beschikbaar",
+      "unavailableDescription": "De reviewlink is ongeldig of ingetrokken. Vraag de afzender om een nieuwe."
+    },
     "accept": {
       "invalidLink": "Deze deellink is ongeldig of is ingetrokken. Vraag de documenteigenaar om een ​​nieuw document.",
       "goToWorkspace": "Ga naar werkruimte",
@@ -20579,7 +20600,9 @@
       "label": "Je eerste prompt",
       "prompt": "Geef me drie ideeën voor een video van 30 seconden over een vos in de eerste sneeuw, elk in één regel.",
       "hint": "Antwoordt binnen seconden met het gratis standaardmodel.",
-      "action": "Versturen"
+      "action": "Versturen",
+      "hintConnect": "Heeft een AI-model nodig. Je verbindt er een in de volgende stap.",
+      "actionConnect": "Model verbinden en versturen"
     },
     "game": {
       "title": "Maak een klein spel",
@@ -20592,7 +20615,8 @@
     },
     "template": {
       "title": "Voer een sjabloon uit",
-      "description": "Advertentietekst in drie tonen, met het product al ingevuld. Druk op Uitvoeren."
+      "description": "Advertentietekst in drie tonen, met het product al ingevuld. Druk op Uitvoeren.",
+      "descriptionConnect": "Advertentietekst in drie tonen, met het product al ingevuld. Werkt zodra een model is verbonden."
     },
     "opening": "Openen…",
     "startFailed": "Kan de starter niet openen: {{error}}"
@@ -21708,5 +21732,19 @@
       "promptOnly": "Dit model accepteert geen referentievideo. De grijze render wordt niet verstuurd, en de camerabeweging wordt als tekst aan de prompt toegevoegd: {{move}}",
       "tooLong": "De blockout duurt {{blockout}} s en dit model maakt takes van hooguit {{max}} s. De take volgt alleen het begin van de camerabeweging. Kort de 3D-clip in zodat hij past."
     }
+  },
+  "oauth": {
+    "connecting": "Verbinden met {{provider}}…",
+    "connected": "Verbonden met {{provider}}",
+    "checkFailed": "Kan de verbinding met {{provider}} niet controleren",
+    "listenerStillOpen": "Inloggen gestopt. De lokale callback-listener sluit wanneer hij verloopt.",
+    "startFailed": "Kan het inloggen bij {{provider}} niet starten",
+    "completeFailed": "Kan het inloggen bij {{provider}} niet voltooien",
+    "timedOut": "Time-out bij het inloggen. Probeer het opnieuw.",
+    "failed": "Inloggen mislukt. Probeer het opnieuw.",
+    "cancelled": "Dit inloggen is geannuleerd. Begin opnieuw.",
+    "expired": "Het inloggen is verlopen. Begin opnieuw.",
+    "disconnected": "Verbinding met {{provider}} verbroken",
+    "disconnectFailed": "Kan de verbinding met {{provider}} niet verbreken"
   }
 }

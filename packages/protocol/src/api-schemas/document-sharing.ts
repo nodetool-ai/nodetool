@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import {
   collaboratorRoleSchema,
+  shareRoleSchema,
   shareOptionsPatch,
   shareOptionsSchema,
   sharingPersonItem,
@@ -55,7 +56,8 @@ export type DocumentCollaboratorItem = z.infer<
 export const documentShareItem = z.object({
   id: z.string(),
   token: z.string(),
-  role: collaboratorRoleSchema,
+  /** "public" is a review link: read-only, no account, never a grant. */
+  role: shareRoleSchema,
   created_at: z.string().nullable().optional(),
   /** Same as `disabled_at`. Kept for older clients. */
   revoked_at: z.string().nullable().optional(),
@@ -76,8 +78,11 @@ export type DocumentSharingGetOutput = z.infer<
   typeof documentSharingGetOutput
 >;
 
+/** Document kinds a "public" review link can be minted for. */
+export const REVIEW_LINK_DOCUMENT_TYPES = ["storyboard"] as const;
+
 export const documentSharingCreateLinkInput = documentRefInput.extend({
-  role: collaboratorRoleSchema
+  role: shareRoleSchema
 });
 
 export const documentSharingRevokeLinkInput = documentRefInput.extend({
@@ -151,3 +156,30 @@ export const documentSharingAccessOutput = z.object({
 export type DocumentSharingAccessOutput = z.infer<
   typeof documentSharingAccessOutput
 >;
+
+/** One shot of a storyboard behind a review link. */
+export const publicSharedStoryboardShot = z.object({
+  id: z.string(),
+  /** 1-based scene and shot numbers, as the board's cards show them. */
+  scene: z.number().int(),
+  shot: z.number().int(),
+  action: z.string(),
+  duration_seconds: z.number().nullable(),
+  /** Whether `/shots/:id/still` and `/shots/:id/clip` answer for this shot. */
+  has_still: z.boolean(),
+  has_clip: z.boolean()
+});
+export type PublicSharedStoryboardShot = z.infer<
+  typeof publicSharedStoryboardShot
+>;
+
+/**
+ * A storyboard as its review link shows it: the name, the frame shape and the
+ * shots in board order. No owner, prompts, models, notes or asset ids.
+ */
+export const publicSharedStoryboard = z.object({
+  name: z.string(),
+  aspect_ratio: z.string(),
+  shots: z.array(publicSharedStoryboardShot)
+});
+export type PublicSharedStoryboard = z.infer<typeof publicSharedStoryboard>;

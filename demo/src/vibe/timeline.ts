@@ -6,7 +6,7 @@ import { BEAT, SECTION, bars, beats } from "./theme";
  */
 export const SPRITE_CELLS_AT = Array.from({ length: 8 }, (_, i) => bars(SECTION.sprites) + beats(1) + i * (BEAT / 2));
 export const PROPS = ["crawler", "mushroom", "beacon", "brazier", "lift", "thorns"] as const;
-export const PROP_AT = PROPS.map((_, i) => bars(SECTION.props) + i * Math.round(BEAT * (4 / 6)));
+export const PROP_AT = PROPS.map((_, i) => bars(SECTION.props) + i * Math.round(BEAT * (8 / 6)));
 export const LAYERS = ["sky", "far", "mid", "vines"] as const;
 export const LAYER_AT = [
   bars(SECTION.backgrounds) + beats(2),

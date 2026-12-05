@@ -83,10 +83,15 @@ export function exampleWorkflow(model: string): unknown {
     }
   };
 }
-async function readStdin(): Promise<string> {
-  let value = "";
-  for await (const bytes of process.stdin) value += String(bytes);
-  return value;
+/** Read stdin to the end. Chunks are joined before decoding, so a UTF-8 character split across two chunks survives. */
+export async function readStream(stream: AsyncIterable<string | Uint8Array>): Promise<string> {
+  const chunks: Buffer[] = [];
+  // A stream with an encoding set yields strings, which Buffer.from encodes back to UTF-8.
+  for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
+function readStdin(): Promise<string> {
+  return readStream(process.stdin);
 }
 function isAuthoredSource(file: string): boolean {
   return [".ts", ".js", ".mts", ".mjs", ".cts", ".cjs"].includes(extname(file).toLowerCase());
@@ -118,6 +123,14 @@ export function parsePageSize(value: string): number {
     throw new InvalidArgumentError(`must be a whole number from 1 to ${MAX_WORKFLOW_PAGE_SIZE} (got "${value}")`);
   }
   return size;
+}
+/**
+ * An API path resolved under the server URL. The path is joined to the URL's
+ * own path, so a server behind a reverse proxy at `https://host/nodetool`
+ * keeps its prefix: `new URL("/api/x", base)` would drop it.
+ */
+export function serverUrl(apiUrl: string, path: string): URL {
+  return new URL(path.replace(/^\/+/, ""), `${apiUrl.replace(/\/+$/, "")}/`);
 }
 /** A URL with its credentials, query and fragment removed, safe to print in a diagnostic. */
 export function displayEndpoint(url: URL): string {
@@ -192,7 +205,7 @@ export function createProgram(options: CliOptions = {}): Command {
   async function request(path: string, init: RequestInit = {}): Promise<Response> {
     const flags = program.opts<{ apiUrl: string; token?: string }>();
     if (!flags.token) throw new Error("Set NODETOOL_API_TOKEN or --token");
-    const url = new URL(path, `${flags.apiUrl.replace(/\/$/, "")}/`);
+    const url = serverUrl(flags.apiUrl, path);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) throw new Error("Server URL must use HTTP(S) without credentials");
     const method = (init.method ?? "GET").toUpperCase();
     let response: Response;
@@ -658,7 +671,11 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
   }
   if ((command === "run" || command === "validate" || command === "workflows" && argv[commandIndex + 1] === "run") && (workflowTrace || argv.slice(commandIndex + 1).some(argument => !argument.startsWith("-") && isAuthoredSource(argument)))) {
     const feature = await loadInstalledCommandFeature(import.meta.url, "cli-workflow");
-    await feature.run(argv.slice(2));
+    // The feature's `run <file>` runs authored source only. A JSON workflow
+    // runs through its `workflows run`, which also takes --params.
+    const file = argv.slice(commandIndex + 1).find(argument => !argument.startsWith("-"));
+    const jsonRun = command === "run" && file !== undefined && !isAuthoredSource(file);
+    await feature.run(jsonRun ? [...argv.slice(2, commandIndex), "workflows", ...argv.slice(commandIndex)] : argv.slice(2));
     return;
   }
   // A JSON workflow may use nodes from installed packs, which only the

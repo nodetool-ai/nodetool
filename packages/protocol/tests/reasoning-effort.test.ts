@@ -72,6 +72,11 @@ describe("reasoningEffortLevels", () => {
     }
   });
 
+  it("offers all five efforts on the direct MiniMax M4 model", () => {
+    expect(reasoningEffortLevels("minimax", "MiniMax-M4")).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(reasoningEffortLevels("minimax", "MiniMax-M3.1-Flash")).toEqual([]);
+  });
+
   it("is empty for a model that takes no level", () => {
     expect(reasoningEffortLevels("gemini", "gemini-2.0-flash")).toEqual([]);
     expect(reasoningEffortLevels("ollama", "qwen3")).toEqual([]);
@@ -83,7 +88,7 @@ describe("isReasoningEffort", () => {
   it("accepts only the composer levels", () => {
     expect(isReasoningEffort("medium")).toBe(true);
     expect(isReasoningEffort("xhigh")).toBe(true);
-    expect(isReasoningEffort("max")).toBe(false);
+    expect(isReasoningEffort("max")).toBe(true);
     expect(isReasoningEffort(null)).toBe(false);
   });
 });

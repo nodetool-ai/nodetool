@@ -628,12 +628,17 @@ sec(
 sec(
   "AZURE_OPENAI_DEPLOYMENTS",
   "Azure OpenAI",
-  "Comma-separated deployment names to offer as models, e.g. gpt-5.5,gpt-image-2,whisper. Names containing image, tts, whisper/transcribe or embedding are media models. Add :chat, :image, :tts, :asr or :embedding to set the kind explicitly"
+  "Comma-separated deployment names to offer as models, e.g. gpt-5.5,gpt-image-2,whisper. Names containing image, tts or mai-voice, whisper/transcribe or embedding are media models. MAI-Image, MAI-Transcribe and MAI-Voice models use their Microsoft AI routes. Add :chat, :image, :tts, :asr or :embedding to set the kind explicitly"
 );
 s(
   "AZURE_OPENAI_API_VERSION",
   "Azure OpenAI",
   "Azure OpenAI API version, e.g. 2025-04-01-preview. Leave empty to use the v1 API, which needs no version"
+);
+s(
+  "AZURE_SPEECH_REGION",
+  "Azure OpenAI",
+  "Region of the Microsoft Foundry resource, e.g. eastus. Needed only for MAI-Voice text-to-speech deployments"
 );
 sec(
   "BEDROCK_ACCESS_KEY_ID",
@@ -890,6 +895,7 @@ s("USEAPI_GOOGLE_FLOW_EMAIL", "useapi.net", "Google Flow account email for refer
 s("USEAPI_DREAMINA_ACCOUNT", "useapi.net", "Dreamina account ID (region:email) for reference image uploads");
 sec("VGENV_API_KEY", "vgenv", "vgenv API key for MiniMax H3 video generation. Get yours at https://vgenv.com/api-keys");
 sec("KLING_API_KEY", "Kling AI", "Kling AI API key for Kling video and image generation. See https://kling.ai/document-api/api/get-started/authentication");
+sec("BFL_API_KEY", "Black Forest Labs", "Black Forest Labs API key for FLUX image and video generation. Get yours at https://dashboard.bfl.ai/");
 sec("TOAPIS_API_KEY", "ToAPIs", "ToAPIs API key for GPT Image and Seedance 2 generation. Get yours at https://toapis.com/");
 sec("MESHY_API_KEY", "Meshy", "Meshy AI API key for 3D model generation. Get yours at https://app.meshy.ai/settings/api-keys");
 sec("RODIN_API_KEY", "Rodin", "Rodin AI API key for 3D model generation. Get yours at https://hyperhuman.deemos.com/");

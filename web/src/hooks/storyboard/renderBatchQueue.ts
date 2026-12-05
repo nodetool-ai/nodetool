@@ -1,0 +1,90 @@
+/**
+ * renderBatchQueue
+ *
+ * Runs a board's batch render a few shots at a time. The batch buttons used to
+ * send one provider request per pending shot in a single loop, so a long board
+ * put every request in flight together. A shot here is started, then awaited
+ * until its job leaves the generation store's active set, before the next one
+ * takes its place.
+ */
+
+import {
+  useStoryboardGenerationStore,
+  type ShotJobKind
+} from "../../stores/storyboard/StoryboardGenerationStore";
+
+/** Shots a batch keeps rendering at once. */
+export const RENDER_BATCH_CONCURRENCY = 4;
+
+/**
+ * Shots waiting for a slot or rendering in a batch, as `kind:shotId`. A second
+ * click on the batch button while the first batch is still working through its
+ * queue must not start the waiting shots twice.
+ */
+const batchedShots = new Set<string>();
+
+const isShotRendering = (shotId: string): boolean => {
+  const { shotJobs, productionJobs } = useStoryboardGenerationStore.getState();
+  return [shotJobs[shotId], ...Object.values(productionJobs)].some(
+    (job) =>
+      job?.shotId === shotId &&
+      (job.status === "queued" || job.status === "running")
+  );
+};
+
+/** Resolves once the shot has no queued or running job. */
+const shotSettled = (shotId: string): Promise<void> =>
+  new Promise((resolve) => {
+    if (!isShotRendering(shotId)) {
+      resolve();
+      return;
+    }
+    const unsubscribe = useStoryboardGenerationStore.subscribe(() => {
+      if (!isShotRendering(shotId)) {
+        unsubscribe();
+        resolve();
+      }
+    });
+  });
+
+/**
+ * Start `start` for each shot id, at most `limit` rendering at once. A shot
+ * already in a batch of the same kind is left to that batch. A start that
+ * throws has recorded its own failure, so the batch moves on.
+ */
+export async function runRenderBatch(
+  kind: ShotJobKind,
+  shotIds: readonly string[],
+  start: (shotId: string) => Promise<void>,
+  limit: number = RENDER_BATCH_CONCURRENCY
+): Promise<void> {
+  const queue = shotIds.filter((shotId) => !batchedShots.has(`${kind}:${shotId}`));
+  for (const shotId of queue) {
+    batchedShots.add(`${kind}:${shotId}`);
+  }
+  let next = 0;
+  const workers = Array.from(
+    { length: Math.max(1, Math.min(limit, queue.length)) },
+    async () => {
+      for (;;) {
+        const shotId = queue[next++];
+        if (shotId === undefined) {
+          return;
+        }
+        try {
+          await start(shotId);
+          await shotSettled(shotId);
+        } catch {
+          // Recorded on the shot by the start itself.
+        } finally {
+          batchedShots.delete(`${kind}:${shotId}`);
+        }
+      }
+    }
+  );
+  await Promise.all(workers);
+}
+
+export const __resetRenderBatchQueueForTests = (): void => {
+  batchedShots.clear();
+};

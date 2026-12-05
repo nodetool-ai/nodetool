@@ -13,6 +13,7 @@ import type { WorkflowGraph } from "@nodetool-ai/protocol";
 import type { workflows } from "@nodetool-ai/protocol/api-schemas";
 import { trpcClient } from "../trpc/client";
 import { BASE_URL } from "../stores/BASE_URL";
+import { noteShareLinkCreated } from "../lib/analytics";
 import { shareLinkOrigin } from "../lib/cloud/cloudWindow";
 
 export type ShareRole = "viewer" | "editor" | "public";
@@ -68,7 +69,10 @@ export const useWorkflowSharing = (workflowId: string | null | undefined) => {
         id: workflowId as string,
         role
       }),
-    onSuccess: invalidate
+    onSuccess: (_link, role) => {
+      noteShareLinkCreated("workflow", role);
+      invalidate();
+    }
   });
 
   const revokeLink = useMutation({

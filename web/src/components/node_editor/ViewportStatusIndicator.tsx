@@ -152,9 +152,16 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
       pointerEvents: "auto" as const,
       opacity: 1,
       transition: MOTION.opacity,
-      ...reducedMotion({ transition: MOTION.none })
+      ...reducedMotion({ transition: MOTION.none }),
+      // A phone canvas is too narrow for this bar and the centred chat dock
+      // side by side at the bottom; they overlapped. Move it to the top.
+      [theme.breakpoints.down("sm")]: {
+        bottom: "auto",
+        top: getSpacingPx(SPACING.md),
+        right: getSpacingPx(SPACING.md)
+      }
     }),
-    [theme.vars.palette.Paper.paper, theme.vars.palette.divider, theme.shadows]
+    [theme.vars.palette.Paper.paper, theme.vars.palette.divider, theme.shadows, theme.breakpoints]
   );
 
   if (!visible) {

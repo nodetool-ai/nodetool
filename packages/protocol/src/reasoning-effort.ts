@@ -13,7 +13,7 @@ import { geminiModelCapabilities } from "./gemini-models.js";
 import { isString } from "./predicates.js";
 
 /** Every level the composer can carry. A model offers a subset. */
-export const REASONING_EFFORTS = ["low", "medium", "high", "xhigh"] as const;
+export const REASONING_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
@@ -70,7 +70,7 @@ function geminiEffortLevels(model: string): readonly ReasoningEffort[] {
   if (!thinking) return NO_LEVELS;
   if (thinking.kind === "budget") return STANDARD_LEVELS;
   return thinking.levels.includes("xhigh")
-    ? REASONING_EFFORTS
+    ? ["low", "medium", "high", "xhigh"]
     : STANDARD_LEVELS;
 }
 
@@ -86,6 +86,8 @@ export function reasoningEffortLevels(
     return NO_LEVELS;
   }
   switch (provider) {
+    case "minimax":
+      return model === "MiniMax-M4" ? REASONING_EFFORTS : NO_LEVELS;
     case "anthropic":
       return anthropicSupportsEffort(model) ? STANDARD_LEVELS : NO_LEVELS;
     // Subscription CLIs: their model aliases resolve to current models, and

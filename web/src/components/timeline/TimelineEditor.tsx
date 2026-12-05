@@ -71,6 +71,7 @@ import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import {
   exportTimelineMedia,
+  exportTimelineFcpxml,
   exportTimelinePremiere,
   exportTimelineZip
 } from "../../utils/timelineBundle";
@@ -758,13 +759,13 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     [exportVideo, sequence?.name]
   );
 
-  // Server-packed archives: the whole project, a Premiere Pro XML with its
-  // media, or the media alone. Each saves the visible document first.
+  // Server-packed archives: the whole project, a Premiere Pro XML or an
+  // FCPXML with its media, or the media alone. Each saves the visible document first.
   const [exportingArchive, setExportingArchive] = useState<
-    "bundle" | "premiere" | "media" | null
+    "bundle" | "premiere" | "fcpxml" | "media" | null
   >(null);
   const exportArchive = useCallback(
-    async (kind: "bundle" | "premiere" | "media") => {
+    async (kind: "bundle" | "premiere" | "fcpxml" | "media") => {
       if (!sequenceId) return;
       setExportingArchive(kind);
       const notify = useNotificationStore.getState().addNotification;
@@ -789,12 +790,18 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
           }
           return;
         }
-        const warnings = await exportTimelinePremiere(sequenceId, name);
+        const warnings =
+          kind === "fcpxml"
+            ? await exportTimelineFcpxml(sequenceId, name)
+            : await exportTimelinePremiere(sequenceId, name);
         if (warnings) {
           notify({
             type: "warning",
             dismissable: true,
-            content: t("i18n-next25.timeline.export.premiereWarnings", { count: warnings })
+            content:
+              kind === "fcpxml"
+                ? t("i18n-next25.timeline.export.fcpxmlWarnings", { count: warnings })
+                : t("i18n-next25.timeline.export.premiereWarnings", { count: warnings })
           });
         }
       } catch (error) {
@@ -820,6 +827,11 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   );
   const isExportingBundle = exportingArchive === "bundle";
   const isExportingPremiere = exportingArchive === "premiere";
+  const handleExportFinalCut = useCallback(
+    () => void exportArchive("fcpxml"),
+    [exportArchive]
+  );
+  const isExportingFinalCut = exportingArchive === "fcpxml";
   const handleExportMedia = useCallback(
     () => void exportArchive("media"),
     [exportArchive]
@@ -1250,6 +1262,8 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       isExportingBundle={isExportingBundle}
       onExportPremiere={sequenceUnavailable ? undefined : handleExportPremiere}
       isExportingPremiere={isExportingPremiere}
+      onExportFinalCut={sequenceUnavailable ? undefined : handleExportFinalCut}
+      isExportingFinalCut={isExportingFinalCut}
       onExportMedia={sequenceUnavailable ? undefined : handleExportMedia}
       isExportingMedia={isExportingMedia}
       hasCode={!sequenceUnavailable && hasCode}

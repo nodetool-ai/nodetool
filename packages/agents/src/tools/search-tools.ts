@@ -1,8 +1,0 @@
-/**
- * What survives of the three agent-facing search tools after the port to the
- * `web` capability module (`../capabilities/web.ts`): the configuration
- * predicate. `web_search` reaches a belt
- * through the registry now, by name.
- */
-
-export { serpApiConfigured } from "../capabilities/web.js";

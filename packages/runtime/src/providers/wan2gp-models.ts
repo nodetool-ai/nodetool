@@ -147,9 +147,17 @@ export async function captureWan2GPModelAvailability(
   return (modelType) => record(modelType, "available", entry);
 }
 
-/** Record a model whose files a generation just proved present. */
-export function markWan2GPModelAvailable(modelType: string): Promise<void> {
-  return record(modelType, "available", cache);
+/**
+ * Record a model whose files a generation just proved present. Every record
+ * drops the cached catalog, so pass the install to load it again; without
+ * one the mark applies only while a catalog is cached.
+ */
+export async function markWan2GPModelAvailable(
+  modelType: string,
+  install?: Wan2GPInstallStatus | null
+): Promise<void> {
+  const entry = install ? await catalogEntry(install) : cache;
+  return record(modelType, "available", entry);
 }
 
 /** Forget the cached catalog, so the next listing reads it again. */

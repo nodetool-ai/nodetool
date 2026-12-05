@@ -1655,6 +1655,18 @@ nodetool game native editor edit-request.json --socket /path/to/editor.sock --js
 | `export <file>` | Required `--out`. `--target desktop` is the default and uses the installed runtime or `--build-dir`. `--target web` uses the installed browser runtime profile. Both verify prepared manifests before atomic publication. |
 | `editor <request>` | Sends a validated operation to a user-local live editor socket. The editor's shared revision and transaction rules apply. |
 
+Two more variables apply to the native engine:
+
+| Variable | Effect |
+| --- | --- |
+| `NODETOOL_NATIVE_GAME_EXPORTER` | Path to a Node script that replaces the bundled `native-game-export.mjs` for desktop exports. NodeTool runs it with `node` and passes `--document`, `--output`, and, when set, `--assets-root` and `--build-dir` or `--runtime-dir`. The script prints one JSON report on stdout. The `--target web` export ignores it. |
+| `NODETOOL_NATIVE_GAME_EDITOR_SOCKET` | Socket of a running native editor. The agent's native-game editor tool connects to it and fails with `A live native editor is not configured` when it is unset. `nodetool game native editor` takes the socket from `--socket` instead. |
+
+```bash
+NODETOOL_NATIVE_GAME_EXPORTER=./my-exporter.mjs \
+  nodetool game native export ./course/edited.json --assets-dir ./course --out ./standalone --json
+```
+
 All data commands accept `--json`. Simulation and benchmarks have an aggregate
 120-second deadline. Native child processes have bounded output and receive only
 runtime and graphics environment variables. Gameplay reports include document,
@@ -3633,7 +3645,7 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 `model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
 `text-document-tools`, `creative-pipeline`, `game-tools`.
 
-**Options** (the same on every suite):
+**Options** (every suite takes the same flag set. A flag that names suites is meant for those suites):
 
 - `-p, --provider <id>` — provider id (`anthropic`, `openai`, `claude_agent_sdk`, `ollama`, …).
 - `-m, --model <id>` — model id for that provider.
@@ -3648,6 +3660,9 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 - `--judge-model <provider/model>` — the model that judges outputs in the self-judging suites (`graph-e2e`, `app-build`). Defaults to the run's own provider and model, which grades its own work.
 - `--examples` — give the graph author `search_examples` over the shipped examples (`graph-planner`, `graph-e2e`, `graph-examples`). Held-out examples and each case's own reference example stay out of the index.
 - `--split <name>` — which `graph-examples` cases to run: `dev` (default), `held-out` or `all`.
+- `--fake-media` — serve image, video, speech and music from a no-cost fake provider so media cases run end to end (`graph-e2e`, `graph-examples`). The goal is judged on the graph, not the fake outputs.
+- `--allow-unset-models` — an unselected model does not fail the authoring verdict, for machines with no provider of that kind (`graph-e2e`, `graph-examples`). It still fails validation and success.
+- `--model-providers <ids>` — comma-separated provider ids that `find_model` may pick from. Defaults to every configured provider. Use it to keep a run off local models that are configured but not downloaded.
 - `--min-success <rate>` — exit non-zero when the success rate falls below this threshold (0..1).
 - `--min-score <rate>` — exit non-zero when the mean expectation score falls below this threshold (0..1).
 - `--min-cases <n>` — exit non-zero when fewer than `n` cases ran. Skipped cases do not count.

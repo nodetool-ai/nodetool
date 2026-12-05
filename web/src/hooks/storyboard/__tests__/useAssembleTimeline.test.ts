@@ -27,7 +27,8 @@ jest.mock("../../../trpc/client", () => ({
     timeline: {
       get: { query: jest.fn() },
       create: { mutate: jest.fn() },
-      update: { mutate: jest.fn() }
+      update: { mutate: jest.fn() },
+      delete: { mutate: jest.fn() }
     },
     scripts: { get: { query: jest.fn() } },
     storyboards: { get: { query: jest.fn() } }
@@ -378,6 +379,56 @@ describe("useAssembleTimeline", () => {
 
     expect(createMutate).toHaveBeenCalledWith(
       expect.objectContaining({ width: 1080, height: 1920 })
+    );
+  });
+
+  it("removes the new timeline and leaves the board unlinked when the cut cannot be written", async () => {
+    seedBoard("board-1");
+    createMutate.mockResolvedValue({ id: "tl-new" });
+    updateMutate.mockRejectedValue(new Error("write failed"));
+    asMock(trpcClient.timeline.delete.mutate).mockResolvedValue({ ok: true });
+
+    const { result } = renderHook(() => useAssembleTimeline());
+    await act(async () => {
+      await expect(result.current.assemble("board-1")).rejects.toThrow(
+        "write failed"
+      );
+    });
+
+    expect(trpcClient.timeline.delete.mutate).toHaveBeenCalledWith({
+      id: "tl-new"
+    });
+    expect(useStoryboardStore.getState().getBoard("board-1")?.timelineId).toBeNull();
+  });
+
+  it("re-assembles onto the fresher timeline after a save conflict", async () => {
+    seedBoard("board-1", { timelineId: "tl-1" });
+    const sequence = (updatedAt: string) => ({
+      id: "tl-1",
+      updatedAt,
+      tracks: [],
+      clips: [],
+      markers: []
+    });
+    getQuery
+      .mockResolvedValueOnce(sequence("rev-1"))
+      .mockResolvedValueOnce(sequence("rev-2"));
+    updateMutate
+      .mockRejectedValueOnce(
+        Object.assign(new Error("conflict"), {
+          data: { apiCode: "ALREADY_EXISTS" }
+        })
+      )
+      .mockResolvedValueOnce({});
+
+    const { result } = renderHook(() => useAssembleTimeline());
+    await act(async () => {
+      await result.current.assemble("board-1");
+    });
+
+    expect(updateMutate).toHaveBeenCalledTimes(2);
+    expect(updateMutate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "tl-1", baseUpdatedAt: "rev-2" })
     );
   });
 

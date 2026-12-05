@@ -1806,7 +1806,8 @@
         "text_to_video": "generación de vídeo",
         "generate_embedding": "incrustaciones",
         "text_to_3d": "generación 3D",
-        "image_to_3d": "Generación 3D a partir de imágenes."
+        "image_to_3d": "Generación 3D a partir de imágenes.",
+        "lip_sync": "vídeo con sincronización labial"
       },
       "stepPrompt": "Ninguno de sus proveedores conectados puede realizar este paso. Conecte uno de estos para usarlo.",
       "welcomeIntro": "Elija el que sea más fácil. Uno es suficiente para comenzar y puedes agregar más en cualquier momento en Configuración.",
@@ -1820,7 +1821,9 @@
       "searchProviders": "Proveedores de búsqueda",
       "noProviderMatch": "Ninguno de estos proveedores {{count}} coincide con \"{{query}}\". La configuración también enumera servidores locales y proveedores personalizados.",
       "directoryCapabilityNote": "No todos los proveedores aquí ofrecen {{capability}}. Consulte sus documentos antes de agregar una clave.",
-      "setUpInSettings": "Configurar en Configuración"
+      "setUpInSettings": "Configurar en Configuración",
+      "credentialsRejected": "La ejecución se detuvo porque {{provider}} rechazó las credenciales. Vuelve a conectarlo para continuar.",
+      "credentialsRejectedUnknown": "La ejecución se detuvo porque el proveedor rechazó las credenciales. Vuelve a conectarlo para continuar."
     }
   },
   "batch2_8": {},
@@ -3672,6 +3675,7 @@
           "style": "Estilo"
         },
         "retakeImage": "Nueva imagen de {{name}}",
+        "newPicture": "Nueva imagen",
         "selectedCount_many": "{{count}} seleccionado para este guión gráfico"
       },
       "genre": {
@@ -9410,6 +9414,8 @@
         "Que se inició la aplicación, se creó un flujo de trabajo o se ejecutó un flujo de trabajo.",
         "Para una ejecución: local o en la nube, el nodo cuenta como un rango (como 6 a 20), la duración como un rango y, para una falla, una categoría como proveedor o tiempo de espera.",
         "En una primera sesión: que se mostraron las opciones de inicio, cuál se eligió, el tipo del primer resultado (como chat o storyboard) con el tiempo hasta él como rango y la clase de pantalla (teléfono, tableta o escritorio).",
+        "Qué tipos de pestañas, páginas y paneles se abrieron en una sesión, como una línea de tiempo, Ajustes o el inspector, cada uno contado una vez por sesión. Nunca qué documento o proyecto.",
+        "Que se exportó un montaje o se creó un enlace para compartir, con el tipo de documento y el formato de archivo, nunca su nombre ni su contenido.",
         "Una identificación aleatoria guardada en este navegador que cambia cada 30 días y una identificación aleatoria para esta sesión."
       ],
       "never": "nunca",
@@ -13258,11 +13264,13 @@
       "dawMode": "modo DAW",
       "editorLayout": "Diseño del editor",
       "exportForPremiere": "Exportar para Premiere Pro",
+      "exportForFinalCut": "Exportar para Final Cut Pro / Resolve",
       "exportMediaZip": "Exportar medios (.zip)",
       "exportProjectZip": "Exportar proyecto (.zip)",
       "exportVideo": "Exportar vídeo",
       "exporting": "Exportando…",
       "exportingForPremiere": "Exportando para Premiere…",
+      "exportingForFinalCut": "Exportando para Final Cut…",
       "exportingMedia": "Exportando medios…",
       "hideSidePanel": "Ocultar panel lateral",
       "hideTranscript": "Ocultar transcripción",
@@ -14357,13 +14365,17 @@
         "label": {
           "bundle": "Descarga del proyecto",
           "premiere": "Exportación de estreno",
+          "fcpxml": "Exportación para Final Cut",
           "media": "Exportación de medios"
         },
         "failed": "Exportación fallida",
         "exportingVideo": "Exportando vídeo",
         "timelineFailed": "Error al exportar la línea de tiempo",
         "mediaMissing_many": "Medios descargados. Los archivos {{count}} no estaban disponibles y se omitieron.",
-        "premiereWarnings_many": "Exportación de estreno descargada. Los clips {{count}} necesitan atención; consulte export-report.txt en el archivo zip."
+        "premiereWarnings_many": "Exportación de estreno descargada. Los clips {{count}} necesitan atención; consulte export-report.txt en el archivo zip.",
+        "fcpxmlWarnings_one": "Exportación para Final Cut descargada. El clip {{count}} necesita atención; consulte export-report.txt en el archivo zip.",
+        "fcpxmlWarnings_other": "Exportación para Final Cut descargada. Los clips {{count}} necesitan atención; consulte export-report.txt en el archivo zip.",
+        "fcpxmlWarnings_many": "Exportación para Final Cut descargada. Los clips {{count}} necesitan atención; consulte export-report.txt en el archivo zip."
       }
     },
     "jobs": {
@@ -14867,9 +14879,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Configurado",
+        "configured": "Guardada",
         "verified": "Verificado",
-        "unavailable": "No disponible",
+        "unavailable": "Sin comprobar",
         "rejected": "Rechazado"
       },
       "connected": "{{provider}} conectado",
@@ -19015,7 +19027,9 @@
         "high": "Alto",
         "highDescription": "Razones más largas. Más lento y cuesta más.",
         "xhigh": "Muy alto",
-        "xhighDescription": "Razona más que nunca. Es lo más lento y lo más caro.",
+        "xhighDescription": "Dedica más razonamiento que el nivel alto.",
+        "max": "Máximo",
+        "maxDescription": "El nivel de razonamiento más alto del modelo.",
         "level": "nivel de razonamiento",
         "title": "Razonamiento",
         "titleWithLevel": "Razonamiento: {{level}}"
@@ -19865,6 +19879,14 @@
     "description": "Cualquier persona que haya iniciado sesión en este servidor y abra un enlace para ver o editar obtiene la función asignada a ese enlace. Los espectadores pueden abrir el documento. Los editores también pueden guardar los cambios. Sólo tú puedes eliminarlo o cambiar quién tiene acceso. Revocar un enlace impide que se unan nuevas personas. Las personas que ya se unieron permanecen en la lista a continuación.",
     "shareAction": "Comparte…",
     "shareNamed": "Compartir {{name}}",
+    "review": {
+      "role": "Enlace de revisión",
+      "copyLink": "Copiar enlace de revisión",
+      "description": "Un enlace de revisión reproduce el storyboard para cualquiera que lo tenga, sin cuenta. Ve los planos y sus descripciones y no puede cambiar nada.",
+      "loading": "Cargando storyboard",
+      "unavailableTitle": "Este storyboard no está disponible",
+      "unavailableDescription": "El enlace de revisión no es válido o ha sido revocado. Pide uno nuevo a quien te lo envió."
+    },
     "accept": {
       "invalidLink": "Este enlace para compartir no es válido o ha sido revocado. Solicite uno nuevo al propietario del documento.",
       "goToWorkspace": "Ir al espacio de trabajo",
@@ -20890,7 +20912,9 @@
       "label": "Tu primer prompt",
       "prompt": "Dame tres ideas para un vídeo de 30 segundos sobre un zorro en la primera nevada, una línea cada una.",
       "hint": "Responde en segundos con el modelo gratuito predeterminado.",
-      "action": "Enviar"
+      "action": "Enviar",
+      "hintConnect": "Necesita un modelo de IA. Lo conectas en el siguiente paso.",
+      "actionConnect": "Conectar un modelo y enviar"
     },
     "game": {
       "title": "Crea un juego pequeño",
@@ -20903,7 +20927,8 @@
     },
     "template": {
       "title": "Ejecuta una plantilla",
-      "description": "Textos publicitarios en tres tonos, con el producto ya escrito. Pulsa Ejecutar."
+      "description": "Textos publicitarios en tres tonos, con el producto ya escrito. Pulsa Ejecutar.",
+      "descriptionConnect": "Textos publicitarios en tres tonos, con el producto ya escrito. Se ejecuta cuando hay un modelo conectado."
     },
     "opening": "Abriendo…",
     "startFailed": "No se pudo abrir el ejemplo: {{error}}"
@@ -22026,5 +22051,19 @@
       "promptOnly": "Este modelo no acepta un vídeo de referencia. El render gris no se envía, y el movimiento de cámara se añade al prompt como texto: {{move}}",
       "tooLong": "El blockout dura {{blockout}} s y este modelo genera tomas de {{max}} s como máximo. La toma solo sigue el inicio del movimiento de cámara. Acorta el clip 3D para que quepa."
     }
+  },
+  "oauth": {
+    "connecting": "Conectando con {{provider}}…",
+    "connected": "Conectado correctamente a {{provider}}",
+    "checkFailed": "No se pudo comprobar la conexión con {{provider}}",
+    "listenerStillOpen": "Inicio de sesión detenido. El receptor local de la respuesta se cerrará cuando caduque.",
+    "startFailed": "No se pudo iniciar la sesión en {{provider}}",
+    "completeFailed": "No se pudo completar el inicio de sesión en {{provider}}",
+    "timedOut": "El inicio de sesión tardó demasiado. Inténtalo de nuevo.",
+    "failed": "Error al iniciar sesión. Inténtalo de nuevo.",
+    "cancelled": "Este inicio de sesión se canceló. Empieza de nuevo.",
+    "expired": "El inicio de sesión caducó. Empieza de nuevo.",
+    "disconnected": "Desconectado de {{provider}}",
+    "disconnectFailed": "No se pudo desconectar de {{provider}}"
   }
 }

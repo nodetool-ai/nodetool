@@ -92,7 +92,8 @@ describe("APIKeysTabContent on a hosted deployment", () => {
         callbackUrl: null,
         isSubmittingManual: false,
         submitManualCode: jest.fn(),
-        cancelManual: jest.fn()
+        cancelManual: jest.fn(),
+        error: null
       });
   });
 
