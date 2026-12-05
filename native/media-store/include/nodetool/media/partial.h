@@ -116,6 +116,8 @@ struct PartialStats {
     bool superseded = false;
     bool promoted = false;
     bool failed = false;
+    // Prefetch and priority hints that could not be applied.
+    unsigned droppedHints = 0;
 };
 
 // Thread-safe. One mutex guards blocks, calls, readers and the terminal state.
