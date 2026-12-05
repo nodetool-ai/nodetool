@@ -109,6 +109,9 @@ export const useAppSetupFlow = ({
   const [buildProgress, setBuildProgress] = useState<AppBuildProgress | null>(
     null
   );
+  // True while the built app is added to the project. That request cannot be
+  // stopped, so Cancel is not offered through it.
+  const [installing, setInstalling] = useState(false);
   const redesignRef = useRef<AbortController | null>(null);
   // A re-design answers onto the review, so it stops with the flow.
   useEffect(() => () => redesignRef.current?.abort(), []);
@@ -266,6 +269,10 @@ export const useAppSetupFlow = ({
                 spec,
                 onSpecChange: (next: AppSpec) => update({ spec: next }),
                 onRedesign: redesign,
+                // Re-design calls the model, so it waits for one.
+                redesignBlockedReason: model
+                  ? undefined
+                  : t("flowShell.common.connectProviderModel"),
                 redesignPending: redesigning,
                 onCancelRedesign: cancelRedesign,
                 error: designError,
@@ -303,11 +310,14 @@ export const useAppSetupFlow = ({
               : t("flowShell.common.finishDesignFirst"),
         // Study 8: one fixed sentence through a minute of building read as
         // stalled, so the label follows the stage the server reports.
-        pendingLabel: appBuildPendingLabel(
-          buildProgress,
-          spec?.operations.some((op) => !op.workflowId) ?? true,
-          t
-        ),
+        pendingLabel: installing
+          ? t("flowShell.app.pending.installing")
+          : appBuildPendingLabel(
+              buildProgress,
+              spec?.operations.some((op) => !op.workflowId) ?? true,
+              t
+            ),
+        cancelable: !installing,
         footerControls: footerModel,
         render: (context) =>
           spec
@@ -341,16 +351,19 @@ export const useAppSetupFlow = ({
           const appName = name.trim();
           // A failed install otherwise surfaced as the bare HTTP text ("Not
           // found"), which reads as the build failing.
+          setInstalling(true);
           const installed = await installApplicationBundle(
             isObjectLike(built.bundle)
               ? { ...built.bundle, name: appName }
               : built.bundle,
             projectId
-          ).catch((cause: unknown) => {
-            throw new Error(
-              t("flowShell.app.installFailed", { detail: errorText(cause) })
-            );
-          });
+          )
+            .catch((cause: unknown) => {
+              throw new Error(
+                t("flowShell.app.installFailed", { detail: errorText(cause) })
+              );
+            })
+            .finally(() => setInstalling(false));
           onFinish({ appId: installed.id, name: installed.name || appName });
           return true;
         }
@@ -365,6 +378,7 @@ export const useAppSetupFlow = ({
       designIsCurrent,
       footerModel,
       gaps,
+      installing,
       model,
       name,
       onFinish,
@@ -382,8 +396,12 @@ export const useAppSetupFlow = ({
     ]
   );
 
+  // A failed re-design's reason belongs to the visit that saw it.
   const onStageChange = useCallback(
-    (stage: AppSetupStage) => update({ stage }),
+    (stage: AppSetupStage) => {
+      setDesignError(null);
+      update({ stage });
+    },
     [update]
   );
 

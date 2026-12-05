@@ -14,7 +14,9 @@
  * workflow id and resumes at the same place.
  */
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   readWorkflowSetup,
   writeWorkflowSetup,
@@ -44,6 +46,55 @@ export const useWorkflowSetupDocument = (
     (state) => readWorkflowSetup(state.getWorkflow(workflowId)?.settings) ?? null
   );
 
+export interface SetupWorkflowLoad {
+  /** `failed` when the row could not be fetched, or no longer exists. */
+  status: "loading" | "loaded" | "failed";
+  retry: () => void;
+}
+
+/**
+ * Bring a flow's workflow into the manager. A guided tab restored after a
+ * reload holds the workflow's id before its row, and the flow's stage is read
+ * off the row, so a host waits on this before it shows a step.
+ */
+export const useSetupWorkflowLoad = (workflowId: string): SetupWorkflowLoad => {
+  const store = useWorkflowManagerStore();
+  const loaded = useWorkflowManager(
+    (state) => state.getWorkflow(workflowId) !== undefined
+  );
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (loaded) {
+      return undefined;
+    }
+    let current = true;
+    store
+      .getState()
+      .fetchWorkflow(workflowId, { makeCurrent: false })
+      .then(
+        (workflow) => workflow !== undefined,
+        () => false
+      )
+      .then((found) => {
+        if (current && !found) {
+          setFailed(true);
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [attempt, loaded, store, workflowId]);
+  const retry = useCallback(() => {
+    setFailed(false);
+    setAttempt((value) => value + 1);
+  }, []);
+  return {
+    status: loaded ? "loaded" : failed ? "failed" : "loading",
+    retry
+  };
+};
+
 /** How a setup write is saved. */
 export interface SetupSaveOptions {
   /**
@@ -69,19 +120,21 @@ export interface WorkflowSetupWriter {
    * caller is waiting on a keystroke.
    */
   editSetup: (patch: Partial<WorkflowSetup>) => void;
+  /** Tell the creator a write nobody awaited was refused. */
+  reportSaveError: (cause: unknown) => void;
 }
 
 /** How long typing pauses before a text edit is saved. */
 export const SETUP_EDIT_SAVE_DELAY_MS = 600;
 
 /** Tell the creator that a setup write did not reach the server. */
-export const reportSetupSaveError = (cause: unknown): void => {
+export const reportSetupSaveError = (cause: unknown, t: TFunction): void => {
   useNotificationStore.getState().addNotification({
     type: "error",
     alert: true,
-    content: `Could not save the workflow setup: ${
-      cause instanceof Error ? cause.message : String(cause)
-    }`
+    content: t("flowShell.notices.setupSaveFailed", {
+      detail: cause instanceof Error ? cause.message : String(cause)
+    })
   });
 };
 
@@ -235,6 +288,8 @@ export interface WorkflowSettingsWriter<Patch> {
   write: (patch: Patch, options?: SetupSaveOptions) => Promise<void>;
   /** Apply the patch now and save it after the typing pauses. */
   edit: (patch: Patch) => void;
+  /** Tell the creator a write nobody awaited was refused. */
+  report: (cause: unknown) => void;
 }
 
 /**
@@ -255,6 +310,14 @@ export const useWorkflowSettingsWriter = <Patch>(
   writeSettings: WorkflowSettingsWrite<Patch>
 ): WorkflowSettingsWriter<Patch> => {
   const store = useWorkflowManagerStore();
+  const { t } = useTranslation();
+  // Read when a save fails, which can be after the language changed.
+  const translate = useRef(t);
+  translate.current = t;
+  const report = useCallback(
+    (cause: unknown) => reportSetupSaveError(cause, translate.current),
+    []
+  );
 
   // The save reads the workflow when it starts, not when it was asked for, so
   // a queued save carries every change made while the previous one was out.
@@ -296,7 +359,7 @@ export const useWorkflowSettingsWriter = <Patch>(
       try {
         apply(patch);
       } catch (cause) {
-        reportSetupSaveError(cause);
+        report(cause);
         return;
       }
       const queue = queueFor(workflowId, save);
@@ -305,10 +368,10 @@ export const useWorkflowSettingsWriter = <Patch>(
       }
       queue.timer = setTimeout(() => {
         queue.timer = null;
-        flushQueue(workflowId, queue, false).catch(reportSetupSaveError);
+        flushQueue(workflowId, queue, false).catch(report);
       }, SETUP_EDIT_SAVE_DELAY_MS);
     },
-    [apply, save, workflowId]
+    [apply, report, save, workflowId]
   );
 
   // An edit still waiting for its pause is saved when the writer goes away,
@@ -317,22 +380,21 @@ export const useWorkflowSettingsWriter = <Patch>(
     () => () => {
       const queue = saveQueues.get(workflowId);
       if (queue?.timer != null) {
-        flushQueue(workflowId, queue, false).catch(reportSetupSaveError);
+        flushQueue(workflowId, queue, false).catch(report);
       }
     },
-    [workflowId]
+    [report, workflowId]
   );
 
-  return { write, edit };
+  return { write, edit, report };
 };
 
 /** Write the Workflow flow's answers onto `settings.setup`. */
 export const useWorkflowSetupWriter = (
   workflowId: string
 ): WorkflowSetupWriter => {
-  const { write, edit } = useWorkflowSettingsWriter<Partial<WorkflowSetup>>(
-    workflowId,
-    writeWorkflowSetup
-  );
-  return { setSetup: write, editSetup: edit };
+  const { write, edit, report } = useWorkflowSettingsWriter<
+    Partial<WorkflowSetup>
+  >(workflowId, writeWorkflowSetup);
+  return { setSetup: write, editSetup: edit, reportSaveError: report };
 };

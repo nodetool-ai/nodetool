@@ -8,7 +8,7 @@
  * yet, and every edit writes straight back to the draft the build reads.
  */
 
-import React, { memo, useMemo } from "react";
+import React, { memo, useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -39,6 +39,8 @@ export interface AppReviewStepProps {
   spec: AppSpec;
   onSpecChange: (spec: AppSpec) => void;
   onRedesign: () => void;
+  /** Why Re-design is off, such as no model to write with. */
+  redesignBlockedReason?: string;
   redesignPending: boolean;
   onCancelRedesign: () => void;
   error: string | null;
@@ -54,6 +56,7 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
   spec,
   onSpecChange,
   onRedesign,
+  redesignBlockedReason,
   redesignPending,
   onCancelRedesign,
   error,
@@ -61,6 +64,7 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
   readOnly = false
 }) => {
   const { t, i18n } = useTranslation();
+  const redesignReasonId = useId();
   const locked = readOnly || redesignPending;
 
   const sections = useMemo<PlanReviewSection[]>(() => {
@@ -158,8 +162,11 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
             variant="outlined"
             size="small"
             onClick={onRedesign}
-            disabled={locked}
+            disabled={locked || redesignBlockedReason !== undefined}
             loading={redesignPending}
+            aria-describedby={
+              redesignBlockedReason && !readOnly ? redesignReasonId : undefined
+            }
           >
             {redesignPending
               ? t("appSetup.review.redesigning")
@@ -187,6 +194,11 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
 
       {generation && !readOnly ? (
         <GenerationSummary {...generation} compact />
+      ) : null}
+      {redesignBlockedReason && !readOnly ? (
+        <Caption color="secondary" component="p" id={redesignReasonId}>
+          {redesignBlockedReason}
+        </Caption>
       ) : null}
 
       <PlanReview sections={sections} />

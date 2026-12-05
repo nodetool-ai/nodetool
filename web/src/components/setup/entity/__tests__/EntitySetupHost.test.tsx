@@ -81,7 +81,8 @@ jest.mock("../../../../stores/NotificationStore", () => ({
 
 const renderHost = (
   onFinish = jest.fn(),
-  initialAssetId?: string
+  initialAssetId?: string,
+  onChangeFlow?: (brief: string) => void | Promise<void>
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } }
@@ -94,6 +95,7 @@ const renderHost = (
           initialDescriptor="A space explorer"
           initialAssetId={initialAssetId}
           onFinish={onFinish}
+          onChangeFlow={onChangeFlow}
         />
       </ThemeProvider>
     </QueryClientProvider>
@@ -485,6 +487,32 @@ describe("EntitySetupHost", () => {
     expect(
       screen.getByText("Go back and describe the traits to preserve")
     ).toBeInTheDocument();
+  });
+
+  // The flow picked next never reads the canvas, so it would stay in the
+  // library as a stray white image.
+  it("deletes the blank canvas when the creator changes flow", async () => {
+    stubBlankCanvas();
+    mockCreateAsset.mockResolvedValue({ id: "asset-blank" });
+    const onChangeFlow = jest.fn();
+    const user = userEvent.setup();
+    renderHost(jest.fn(), undefined, onChangeFlow);
+
+    await user.click(screen.getByText("Start with a blank reference"));
+    expect(
+      await screen.findByRole("heading", { name: "Review your reference" })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await user.click(screen.getByRole("button", { name: "Change flow" }));
+    await user.click(
+      screen.getByRole("button", { name: "Discard and choose" })
+    );
+
+    await waitFor(() => expect(onChangeFlow).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(mockDeleteAsset).toHaveBeenCalledWith("asset-blank")
+    );
   });
 
   // A replaced canvas is a blank picture nobody will use.

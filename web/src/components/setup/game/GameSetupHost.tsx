@@ -28,14 +28,9 @@ import {
 } from "../../../hooks/useRecommendedModelKeys";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
-import {
-  useWorkflowManager,
-  useWorkflowManagerStore
-} from "../../../contexts/WorkflowManagerContext";
-import {
-  useGameSetupDocument,
-  useGameWorkflowLoaded
-} from "../../../hooks/game/useGameSetup";
+import { useWorkflowManager } from "../../../contexts/WorkflowManagerContext";
+import { useGameSetupDocument } from "../../../hooks/game/useGameSetup";
+import { useSetupWorkflowLoad } from "../../../hooks/workflow/useWorkflowSetup";
 import type { BuildGameResult } from "../../../hooks/game/useBuildGame";
 import { useGameStylePresets } from "../../../serverState/useStylePresets";
 import ErrorBanner from "../../support/ErrorBanner";
@@ -49,6 +44,7 @@ import {
   ThinkingIndicator
 } from "../../ui_primitives";
 import { SetupFlow } from "../SetupFlow";
+import { SetupLoadState } from "../SetupLoadState";
 import type { GameStartAlternative } from "./IdeaStep";
 import { useGameSetupFlow } from "./useGameSetupFlow";
 
@@ -72,20 +68,11 @@ const GameSetupHost: React.FC<GameSetupHostProps> = ({
   onChangeFlow
 }) => {
   const { t } = useTranslation();
-  const store = useWorkflowManagerStore();
-  const loaded = useGameWorkflowLoaded(workflowId);
+  const load = useSetupWorkflowLoad(workflowId);
   const workflowProjectId = useWorkflowManager(
     (state) => state.getWorkflow(workflowId)?.project_id ?? null
   );
   const game = useGameSetupDocument(workflowId);
-
-  // A guided-flow tab restored after a reload holds the workflow id but not
-  // the row, which the manager only has once something fetched it.
-  useEffect(() => {
-    if (!loaded) {
-      void store.getState().fetchWorkflow(workflowId, { makeCurrent: false });
-    }
-  }, [loaded, store, workflowId]);
 
   const language = useLanguageModelsByProvider();
   const image = useImageModelsByProvider({ task: "text_to_image" });
@@ -213,18 +200,14 @@ const GameSetupHost: React.FC<GameSetupHostProps> = ({
     }
   }, [game, gameId, handleFinish, projectId, settledDone, t]);
 
-  if (!loaded) {
+  if (load.status !== "loaded") {
     return (
-      <FlexColumn
-        align="center"
-        justify="center"
-        sx={{ padding: PADDING.section }}
-      >
-        <ThinkingIndicator
-          label={t("pass3_5.game.loading.openingSetup")}
-          announce
-        />
-      </FlexColumn>
+      <SetupLoadState
+        status={load.status}
+        loadingLabel={t("pass3_5.game.loading.openingSetup")}
+        onRetry={load.retry}
+        workflowId={workflowId}
+      />
     );
   }
 

@@ -21938,7 +21938,20 @@
       "gapLooks": "hur {{name}} ser ut",
       "gapArt": "vad bilden {{slot}} visar",
       "imageCount_one": "{{count}} bild",
-      "imageCount_other": "{{count}} bilder"
+      "imageCount_other": "{{count}} bilder",
+      "reasons": {
+        "describeFirst": "Beskriv spelet innan du designar det.",
+        "noTemplate": "Den inbyggda motorn har ingen mall som heter {{template}}. Välj en ovan.",
+        "canceled": "Designen avbröts.",
+        "setAside": "Briefen eller mallen ändrades medan designen skrevs. Skriv designen igen.",
+        "noDesign": "Designern returnerade ingen design. Försök igen eller välj en annan modell.",
+        "pickModel": "Välj en modell för designen eller börja med ett av exemplen.",
+        "cannotBuild": "Den inbyggda motorn kan inte bygga mallen {{template}}.",
+        "noArt": "Ingen grafik skapades: {{reason}}"
+      },
+      "keepsArt": "Behåller grafiken som redan ritats och bygger om banan. Sedan finjusterar assistenten den i redigeraren.",
+      "redraws": "Ritar {{images}} för det som ändrats, behåller resten och bygger om banan. Sedan finjusterar assistenten den i redigeraren.",
+      "redrawsPriced": "Ritar {{images}} för det som ändrats, cirka {{cost}}, behåller resten och bygger om banan. Sedan finjusterar assistenten den i redigeraren."
     },
     "app": {
       "subline": "Beskriv sidan, granska designen och bygg och testkör den sedan.",
@@ -21965,7 +21978,8 @@
         "connecting": "Ansluter dina arbetsflöden",
         "placing": "Placerar skärmen och ansluter den",
         "testing": "Kör testerna",
-        "testingAgain": "Kör testerna igen"
+        "testingAgain": "Kör testerna igen",
+        "installing": "Installerar appen"
       }
     },
     "image": {
@@ -22020,7 +22034,8 @@
       "lineCount_one": "{{count}} replik",
       "lineCount_other": "{{count}} repliker",
       "existingLines_one": "{{count}} befintlig replik",
-      "existingLines_other": "{{count}} befintliga repliker"
+      "existingLines_other": "{{count}} befintliga repliker",
+      "voiceListFailed": "Det gick inte att läsa in röstlistan."
     },
     "storyboard": {
       "pickDirector": "Välj en modell som skriver manuset",
@@ -22112,7 +22127,33 @@
       "buildDetail": "Bygger, kontrollerar och kör det en gång",
       "retryModels": "Försök läsa modellerna igen ovan",
       "connectEvery": "Anslut en leverantör för varje modell ovan",
-      "building": "Bygger grafen och kör den en gång"
+      "building": "Bygger grafen och kör den en gång",
+      "categories": {
+        "contentPipeline": {
+          "title": "Innehållsflöde",
+          "description": "Text in, skriven och formaterad text ut."
+        },
+        "mediaBatch": {
+          "title": "Mediebatch",
+          "description": "Samma rendering över en lista med indata."
+        },
+        "dataExtraction": {
+          "title": "Dataextraktion",
+          "description": "Hämtar strukturerade fält ur dokument eller sidor."
+        },
+        "researchAgent": {
+          "title": "Researchagent",
+          "description": "En agent som söker, läser och rapporterar tillbaka."
+        },
+        "triggerAutomation": {
+          "title": "Automatisering med utlösare",
+          "description": "Körs enligt schema eller via en webhook, utan att någon övervakar."
+        },
+        "chatApp": {
+          "title": "Chattapp",
+          "description": "En konversation med dina data bakom."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Det gick inte att öppna reparationschatten: {{detail}}",
@@ -22120,7 +22161,33 @@
       "createAppFailed": "Det gick inte att skapa miniappen: {{detail}}",
       "gameCleanupFailed": "Spelet öppnades, men dess konfigurationsflöde kunde inte tas bort: {{detail}}",
       "exampleCleanupFailed": "Exemplet öppnades, men det tomma arbetsflödet ”{{name}}” kunde inte tas bort: {{detail}}",
-      "canvasReady": "Arbetsytan är klar. Ändra indata och kör igen när du vill."
+      "canvasReady": "Arbetsytan är klar. Ändra indata och kör igen när du vill.",
+      "setupSaveFailed": "Det gick inte att spara konfigurationen: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Produktionskontexten har ändrats. Gå tillbaka till planen, granska den och fortsätt till Stil."
+    },
+    "host": {
+      "loadFailed": "Det gick inte att läsa in den här konfigurationen. Kontrollera anslutningen och försök igen.",
+      "loadFailedSummary": "Konfigurationen kunde inte läsas in"
+    },
+    "imports": {
+      "unsupportedScript": "Filtypen stöds inte. Ladda upp en TXT, PDF, DOCX eller FDX.",
+      "unsupportedScreenplay": "Filtypen stöds inte. Ladda upp en PDF, DOCX eller FDX.",
+      "unreadable": "Det gick inte att läsa den här filen.",
+      "tooLarge": "Filen är för stor. Gränsen är {{limit}} MB.",
+      "noLines": "Inga repliker hittades i den här filen.",
+      "subtitleUnreadable": "Det gick inte att läsa den här undertextfilen.",
+      "csvEmpty": "Den här CSV-filen innehåller inga tagningar att importera.",
+      "csvUnreadable": "Det gick inte att läsa den här CSV-filen."
+    },
+    "style": {
+      "pickReference": "Välj minst en referensbild.",
+      "pickModel": "Välj en modell innan du lägger till en stil.",
+      "notDescribed": "Modellen beskrev inte de här referenserna.",
+      "notSaved": "Det gick inte att spara stilen.",
+      "notMade": "Det gick inte att skapa stilen.",
+      "fileUnreadable": "Det gick inte att läsa {{name}}."
     }
   }
 }

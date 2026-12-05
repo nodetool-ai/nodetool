@@ -21938,7 +21938,20 @@
       "gapLooks": "hvordan {{name}} ser ut",
       "gapArt": "hva grafikken {{slot}} viser",
       "imageCount_one": "{{count}} bilde",
-      "imageCount_other": "{{count}} bilder"
+      "imageCount_other": "{{count}} bilder",
+      "reasons": {
+        "describeFirst": "Beskriv spillet før du designer det.",
+        "noTemplate": "Den innebygde motoren har ingen mal som heter {{template}}. Velg en ovenfor.",
+        "canceled": "Designen ble avbrutt.",
+        "setAside": "Briefen eller malen ble endret mens designen ble skrevet. Skriv designen på nytt.",
+        "noDesign": "Designeren returnerte ingen design. Prøv igjen, eller velg en annen modell.",
+        "pickModel": "Velg en modell for designen, eller start med et av eksemplene.",
+        "cannotBuild": "Den innebygde motoren kan ikke bygge malen {{template}}.",
+        "noArt": "Ingen grafikk ble laget: {{reason}}"
+      },
+      "keepsArt": "Beholder grafikken som allerede er tegnet, og bygger brettet på nytt. Deretter finjusterer assistenten det i redigeringsprogrammet.",
+      "redraws": "Tegner {{images}} for det som er endret, beholder resten og bygger brettet på nytt. Deretter finjusterer assistenten det i redigeringsprogrammet.",
+      "redrawsPriced": "Tegner {{images}} for det som er endret, omtrent {{cost}}, beholder resten og bygger brettet på nytt. Deretter finjusterer assistenten det i redigeringsprogrammet."
     },
     "app": {
       "subline": "Beskriv siden, se gjennom designen, og bygg og testkjør den.",
@@ -21965,7 +21978,8 @@
         "connecting": "Kobler til arbeidsflytene dine",
         "placing": "Plasserer skjermen og kobler den til",
         "testing": "Kjører testene",
-        "testingAgain": "Kjører testene på nytt"
+        "testingAgain": "Kjører testene på nytt",
+        "installing": "Installerer appen"
       }
     },
     "image": {
@@ -22020,7 +22034,8 @@
       "lineCount_one": "{{count}} replikk",
       "lineCount_other": "{{count}} replikker",
       "existingLines_one": "{{count}} eksisterende replikk",
-      "existingLines_other": "{{count}} eksisterende replikker"
+      "existingLines_other": "{{count}} eksisterende replikker",
+      "voiceListFailed": "Kunne ikke laste inn stemmelisten."
     },
     "storyboard": {
       "pickDirector": "Velg en modell som skriver manuset",
@@ -22112,7 +22127,33 @@
       "buildDetail": "Bygger, kontrollerer og kjører den én gang",
       "retryModels": "Prøv å lese modellene på nytt over",
       "connectEvery": "Koble til en leverandør for hver modell over",
-      "building": "Bygger grafen og kjører den én gang"
+      "building": "Bygger grafen og kjører den én gang",
+      "categories": {
+        "contentPipeline": {
+          "title": "Innholdsflyt",
+          "description": "Tekst inn, skrevet og formatert tekst ut."
+        },
+        "mediaBatch": {
+          "title": "Mediebatch",
+          "description": "Samme rendering over en liste med inndata."
+        },
+        "dataExtraction": {
+          "title": "Datauttrekk",
+          "description": "Henter strukturerte felt ut av dokumenter eller sider."
+        },
+        "researchAgent": {
+          "title": "Researchagent",
+          "description": "En agent som søker, leser og rapporterer tilbake."
+        },
+        "triggerAutomation": {
+          "title": "Automatisering med utløser",
+          "description": "Kjører etter en tidsplan eller via en webhook, uten at noen følger med."
+        },
+        "chatApp": {
+          "title": "Chatapp",
+          "description": "En samtale med dataene dine i bakgrunnen."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Kunne ikke åpne reparasjonschatten: {{detail}}",
@@ -22120,7 +22161,33 @@
       "createAppFailed": "Kunne ikke opprette miniappen: {{detail}}",
       "gameCleanupFailed": "Spillet ble åpnet, men oppsettsarbeidsflyten kunne ikke fjernes: {{detail}}",
       "exampleCleanupFailed": "Eksempelet ble åpnet, men den tomme arbeidsflyten «{{name}}» kunne ikke fjernes: {{detail}}",
-      "canvasReady": "Lerretet er klart. Endre inndataene og kjør på nytt når du vil."
+      "canvasReady": "Lerretet er klart. Endre inndataene og kjør på nytt når du vil.",
+      "setupSaveFailed": "Kunne ikke lagre oppsettet: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Produksjonskonteksten er endret. Gå tilbake til planen, se over den og fortsett til Stil."
+    },
+    "host": {
+      "loadFailed": "Kunne ikke laste inn dette oppsettet. Sjekk tilkoblingen og prøv igjen.",
+      "loadFailedSummary": "Oppsettet kunne ikke lastes inn"
+    },
+    "imports": {
+      "unsupportedScript": "Filtypen støttes ikke. Last opp en TXT, PDF, DOCX eller FDX.",
+      "unsupportedScreenplay": "Filtypen støttes ikke. Last opp en PDF, DOCX eller FDX.",
+      "unreadable": "Kunne ikke lese denne filen.",
+      "tooLarge": "Filen er for stor. Grensen er {{limit}} MB.",
+      "noLines": "Fant ingen replikker i denne filen.",
+      "subtitleUnreadable": "Kunne ikke lese denne undertekstfilen.",
+      "csvEmpty": "Denne CSV-filen inneholder ingen bilder å importere.",
+      "csvUnreadable": "Kunne ikke lese denne CSV-filen."
+    },
+    "style": {
+      "pickReference": "Velg minst ett referansebilde.",
+      "pickModel": "Velg en modell før du legger til en stil.",
+      "notDescribed": "Modellen beskrev ikke disse referansene.",
+      "notSaved": "Kunne ikke lagre stilen.",
+      "notMade": "Kunne ikke lage stilen.",
+      "fileUnreadable": "Kunne ikke lese {{name}}."
     }
   }
 }
