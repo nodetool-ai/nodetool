@@ -3643,7 +3643,8 @@
           "style": "Tyyli"
         },
         "retakeImage": "Uusi kuva: {{name}}",
-        "newPicture": "Uusi kuva"
+        "newPicture": "Uusi kuva",
+        "findStale": "Käsikirjoitus muuttui haun aikana. Etsi elementit uudelleen uudelle versiolle."
       },
       "genre": {
         "shotCount_one": "{{count}} otos",

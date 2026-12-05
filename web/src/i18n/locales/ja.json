@@ -3643,7 +3643,8 @@
           "style": "スタイル"
         },
         "retakeImage": "{{name}} の新しい写真",
-        "newPicture": "新しい写真"
+        "newPicture": "新しい写真",
+        "findStale": "検索中に脚本が変わりました。新しい版でもう一度探してください。"
       },
       "genre": {
         "shotCount_one": "{{count}} ショット",

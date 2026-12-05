@@ -3643,7 +3643,8 @@
           "style": "Stil"
         },
         "retakeImage": "Neues Bild von {{name}}",
-        "newPicture": "Neues Bild"
+        "newPicture": "Neues Bild",
+        "findStale": "Das Drehbuch hat sich während der Suche geändert. Suche die Elemente für die neue Fassung erneut."
       },
       "genre": {
         "shotCount_one": "{{count}} Einstellung",

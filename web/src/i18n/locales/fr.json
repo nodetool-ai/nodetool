@@ -3674,7 +3674,8 @@
         },
         "retakeImage": "Nouvelle photo de {{name}}",
         "newPicture": "Nouvelle photo",
-        "selectedCount_many": "{{count}} sélectionné pour ce storyboard"
+        "selectedCount_many": "{{count}} sélectionné pour ce storyboard",
+        "findStale": "Le scénario a changé pendant la recherche. Relancez-la pour la nouvelle version."
       },
       "genre": {
         "shotCount_one": "Tir de {{count}}",

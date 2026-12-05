@@ -3643,7 +3643,8 @@
           "style": "Stil"
         },
         "retakeImage": "Ny bild på {{name}}",
-        "newPicture": "Ny bild"
+        "newPicture": "Ny bild",
+        "findStale": "Manuset ändrades medan elementen söktes. Sök igen för den nya versionen."
       },
       "genre": {
         "shotCount_one": "{{count}} skott",

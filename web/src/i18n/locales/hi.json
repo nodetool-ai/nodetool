@@ -3643,7 +3643,8 @@
           "style": "शैली"
         },
         "retakeImage": "नई तस्वीर {{name}}",
-        "newPicture": "नई तस्वीर"
+        "newPicture": "नई तस्वीर",
+        "findStale": "खोज के दौरान पटकथा बदल गई। नए संस्करण के लिए फिर से खोजें।"
       },
       "genre": {
         "shotCount_one": "{{count}} गोली मारना",

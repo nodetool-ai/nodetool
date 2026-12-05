@@ -3643,7 +3643,8 @@
           "style": "스타일"
         },
         "retakeImage": "{{name}}의 새 사진",
-        "newPicture": "새 사진"
+        "newPicture": "새 사진",
+        "findStale": "찾는 동안 시나리오가 바뀌었습니다. 새 버전으로 다시 찾으세요."
       },
       "genre": {
         "shotCount_one": "{{count}} 샷",

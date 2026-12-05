@@ -3643,7 +3643,8 @@
           "style": "Stijl"
         },
         "retakeImage": "Nieuwe foto van {{name}}",
-        "newPicture": "Nieuwe foto"
+        "newPicture": "Nieuwe foto",
+        "findStale": "Het script is gewijzigd tijdens het zoeken. Zoek opnieuw voor de nieuwe versie."
       },
       "genre": {
         "shotCount_one": "{{count}} schot",

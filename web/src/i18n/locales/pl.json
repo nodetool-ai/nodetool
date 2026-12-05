@@ -3705,7 +3705,8 @@
         "retakeImage": "Nowe zdjęcie {{name}}",
         "newPicture": "Nowe zdjęcie",
         "selectedCount_few": "{{count}} wybrane do tego scenorysu",
-        "selectedCount_many": "{{count}} wybranych do tego scenorysu"
+        "selectedCount_many": "{{count}} wybranych do tego scenorysu",
+        "findStale": "Scenariusz zmienił się podczas wyszukiwania. Wyszukaj elementy ponownie dla nowej wersji."
       },
       "genre": {
         "shotCount_one": "{{count}} strzał",

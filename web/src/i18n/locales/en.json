@@ -3643,7 +3643,8 @@
           "style": "Style"
         },
         "retakeImage": "New picture of {{name}}",
-        "newPicture": "New picture"
+        "newPicture": "New picture",
+        "findStale": "The screenplay changed while entities were being found. Find them again for the new version."
       },
       "genre": {
         "shotCount_one": "{{count}} shot",

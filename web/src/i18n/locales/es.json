@@ -3674,7 +3674,8 @@
         },
         "retakeImage": "Nueva imagen de {{name}}",
         "newPicture": "Nueva imagen",
-        "selectedCount_many": "{{count}} seleccionado para este guión gráfico"
+        "selectedCount_many": "{{count}} seleccionado para este guión gráfico",
+        "findStale": "El guion cambió mientras se buscaban los elementos. Vuelve a buscarlos para la nueva versión."
       },
       "genre": {
         "shotCount_one": "{{count}} disparo",

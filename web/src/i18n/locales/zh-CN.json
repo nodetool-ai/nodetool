@@ -3643,7 +3643,8 @@
           "style": "风格"
         },
         "retakeImage": "{{name}} 的新图片",
-        "newPicture": "新图片"
+        "newPicture": "新图片",
+        "findStale": "查找期间剧本已更改。请为新版本重新查找。"
       },
       "genre": {
         "shotCount_one": "{{count}} 个镜头",

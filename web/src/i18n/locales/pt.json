@@ -3674,7 +3674,8 @@
         },
         "retakeImage": "Nova foto de {{name}}",
         "newPicture": "Nova foto",
-        "selectedCount_many": "{{count}} selecionado para este storyboard"
+        "selectedCount_many": "{{count}} selecionado para este storyboard",
+        "findStale": "O guião mudou durante a pesquisa. Procura os elementos de novo para a nova versão."
       },
       "genre": {
         "shotCount_one": "{{count}} tiro",
