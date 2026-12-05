@@ -3641,7 +3641,8 @@
           "prop": "Prop",
           "style": "Style"
         },
-        "retakeImage": "New picture of {{name}}"
+        "retakeImage": "New picture of {{name}}",
+        "newPicture": "New picture"
       },
       "genre": {
         "shotCount_one": "{{count}} shot",

@@ -3641,7 +3641,8 @@
           "prop": "प्रोप",
           "style": "शैली"
         },
-        "retakeImage": "नई तस्वीर {{name}}"
+        "retakeImage": "नई तस्वीर {{name}}",
+        "newPicture": "नई तस्वीर"
       },
       "genre": {
         "shotCount_one": "{{count}} गोली मारना",

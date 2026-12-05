@@ -3641,7 +3641,8 @@
           "prop": "プロップ",
           "style": "スタイル"
         },
-        "retakeImage": "{{name}} の新しい写真"
+        "retakeImage": "{{name}} の新しい写真",
+        "newPicture": "新しい写真"
       },
       "genre": {
         "shotCount_one": "{{count}} ショット",

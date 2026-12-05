@@ -3641,7 +3641,8 @@
           "prop": "Prop",
           "style": "Stijl"
         },
-        "retakeImage": "Nieuwe foto van {{name}}"
+        "retakeImage": "Nieuwe foto van {{name}}",
+        "newPicture": "Nieuwe foto"
       },
       "genre": {
         "shotCount_one": "{{count}} schot",

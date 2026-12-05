@@ -3672,6 +3672,7 @@
           "style": "Style"
         },
         "retakeImage": "Nouvelle photo de {{name}}",
+        "newPicture": "Nouvelle photo",
         "selectedCount_many": "{{count}} sélectionné pour ce storyboard"
       },
       "genre": {

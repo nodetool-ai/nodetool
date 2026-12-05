@@ -3672,6 +3672,7 @@
           "style": "Estilo"
         },
         "retakeImage": "Nueva imagen de {{name}}",
+        "newPicture": "Nueva imagen",
         "selectedCount_many": "{{count}} seleccionado para este guión gráfico"
       },
       "genre": {

@@ -3703,7 +3703,8 @@
           "prop": "Реквизит",
           "style": "Стиль"
         },
-        "retakeImage": "Новое изображение: {{name}}"
+        "retakeImage": "Новое изображение: {{name}}",
+        "newPicture": "Новое изображение"
       },
       "genre": {
         "shotCount_one": "{{count}} кадр",

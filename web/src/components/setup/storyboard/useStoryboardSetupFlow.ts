@@ -611,7 +611,7 @@ export const useStoryboardSetupFlow = ({
         label: "References",
         primaryLabel: "Choose the look",
         canAdvance: entityIds.length > 0,
-        blockedReason: "Select or create a reference, or skip this step",
+        blockedReason: "Select a reference to continue",
         skipLabel: "Skip references",
         onSkip: () => undefined,
         pending: creatingEntities > 0,
