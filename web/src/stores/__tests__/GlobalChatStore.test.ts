@@ -88,7 +88,11 @@ import {
 jest.mock("../../trpc/client", () => ({
   trpcClient: {
     ...jest.requireActual("../../trpc/client").trpcClient,
-    messages: { list: { query: jest.fn() }, rewind: { mutate: jest.fn() } }
+    messages: {
+      list: { query: jest.fn() },
+      get: { query: jest.fn() },
+      rewind: { mutate: jest.fn() }
+    }
   }
 }));
 import {
@@ -528,6 +532,54 @@ describe("GlobalChatStore", () => {
       approval_id: "appr-1",
       decision: "allow"
     });
+  });
+
+  it("switching to auto leaves approvals that ask even in auto", () => {
+    const threadId = "thread-auto-escalation";
+    store.getState().addPendingApproval({
+      type: "tool_approval_request",
+      thread_id: threadId,
+      approval_id: "appr-host-path",
+      tool_name: "set_setting",
+      category: "write",
+      message: "Changing setting FFMPEG_PATH",
+      args: { key: "FFMPEG_PATH" },
+      asks_in_auto: true,
+      always_ask: true
+    });
+    store.getState().addPendingApproval({
+      type: "tool_approval_request",
+      thread_id: threadId,
+      approval_id: "appr-actor",
+      tool_name: "run_apify_actor",
+      category: "external",
+      message: "Run actor",
+      args: { actor_id: "a/b" },
+      asks_in_auto: true
+    });
+    store.getState().addPendingApproval({
+      type: "tool_approval_request",
+      thread_id: threadId,
+      approval_id: "appr-plain",
+      tool_name: "edit_timeline",
+      category: "write",
+      message: "Editing timeline",
+      args: {}
+    });
+    mockGlobalWebSocketManager.send.mockClear();
+
+    store.getState().setPermissionMode(threadId, "auto");
+
+    const pending = store.getState().pendingApprovals;
+    expect(pending["appr-host-path"]).toBeDefined();
+    expect(pending["appr-actor"]).toBeDefined();
+    expect(pending["appr-plain"]).toBeUndefined();
+    expect(mockGlobalWebSocketManager.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ approval_id: "appr-host-path" })
+    );
+    expect(mockGlobalWebSocketManager.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ approval_id: "appr-actor" })
+    );
   });
 
   it("sendMessage adds message to thread and sends via socket", async () => {
@@ -1225,11 +1277,36 @@ describe("GlobalChatStore", () => {
           data: { apiCode: ApiErrorCode.NOT_FOUND }
         })
       );
+      jest.mocked(trpcClient.messages.get.query).mockRejectedValueOnce(
+        Object.assign(new Error("Message not found"), {
+          data: { apiCode: ApiErrorCode.NOT_FOUND }
+        })
+      );
       store.setState({ messageCache: { t1: cached(["a", "b"]) } });
 
       await store.getState().rewindThread("t1", "b");
 
       expect(store.getState().messageCache.t1.map((m) => m.id)).toEqual(["a"]);
+    });
+
+    it("reloads instead of trimming when the message is in an earlier version", async () => {
+      jest.mocked(trpcClient.messages.rewind.mutate).mockRejectedValueOnce(
+        Object.assign(new Error("Message not found"), {
+          data: { apiCode: ApiErrorCode.NOT_FOUND }
+        })
+      );
+      // Stored, but archived: another client switched versions.
+      jest.mocked(trpcClient.messages.get.query).mockResolvedValueOnce({
+        id: "b"
+      } as never);
+      const loadMessages = jest.fn(async () => []);
+      store.setState({ messageCache: { t1: cached(["a", "b"]) }, loadMessages });
+
+      await expect(store.getState().rewindThread("t1", "b")).rejects.toThrow(
+        "earlier version"
+      );
+      expect(loadMessages).toHaveBeenCalledWith("t1");
+      expect(store.getState().messageCache.t1.map((m) => m.id)).toEqual(["a", "b"]);
     });
 
     it("keeps the cache when the server refuses for another reason", async () => {

@@ -107,7 +107,8 @@ export {
   grantsStandingApproval,
   headlessGate,
   isApprovingDecision,
-  isPreapproved
+  isPreapproved,
+  recordStandingApproval
 } from "guest-real:@nodetool-ai/runtime/permission-gate.js";
 
 export * from "./media-native.mjs";

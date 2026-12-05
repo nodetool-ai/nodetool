@@ -72,7 +72,11 @@ import {
   MAX_FILES_PER_RUN
 } from "../apify/assets.js";
 import { provenanceOf, resolveApifyToken, runActor } from "../apify/run.js";
-import { grantsStandingApproval, isPreapproved } from "../tools/tool-permissions.js";
+import {
+  isApprovingDecision,
+  isPreapproved,
+  recordStandingApproval
+} from "../tools/tool-permissions.js";
 import { isRecord, isString } from "../utils/type-guards.js";
 
 /**
@@ -122,13 +126,11 @@ function approverFor(run: CapabilityRun) {
       category: "external",
       args: { actor_id: actorId },
       message: reason,
-      ruleKey: key
+      ruleKey: key,
+      asksInAuto: true
     });
-    if (grantsStandingApproval(decision)) {
-      run.gate.sessionAllow.add(key);
-      return true;
-    }
-    return decision === "allow";
+    recordStandingApproval(run.gate, key, decision);
+    return isApprovingDecision(decision);
   };
 }
 

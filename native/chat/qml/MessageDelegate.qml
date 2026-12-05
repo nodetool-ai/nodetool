@@ -1159,7 +1159,8 @@ ColumnLayout {
                     }
                     Ui.EditorButton {
                         objectName: "allowAlways"
-                        visible: partFrame.kind === "tool_approval_request"
+                        // always_ask: the tool asks every time, so the rule would not be saved.
+                        visible: partFrame.kind === "tool_approval_request" && !partFrame.part.always_ask
                         text: qsTr("Always allow")
                         enabled: !!root && !!root.session && root.session.connectionStatus === "connected"
                         onClicked: root.session.allowActionAlways(partFrame.part.actionId)

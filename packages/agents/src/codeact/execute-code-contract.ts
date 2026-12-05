@@ -39,7 +39,7 @@ import {
 import type { CapabilityGate } from "../capabilities/types.js";
 import {
   TOOL_PERMISSION_CATEGORIES,
-  grantsStandingApproval,
+  recordStandingApproval,
   isPreapproved
 } from "../tools/tool-permissions.js";
 import { isString } from "../utils/type-guards.js";
@@ -269,7 +269,8 @@ export async function admitCodeAction(
       code: isString(args["code"]) ? args["code"] : ""
     },
     message: executeCodeMessage(args),
-    description: executeCodeDescription(args)
+    description: executeCodeDescription(args),
+    asksInAuto: true
   });
 
   if (answer === "deny") {
@@ -281,8 +282,6 @@ export async function admitCodeAction(
         "narrower action that avoids the destructive or costly part."
     };
   }
-  if (grantsStandingApproval(answer)) {
-    gate.sessionAllow.add(EXECUTE_CODE_TOOL_NAME);
-  }
+  recordStandingApproval(gate, EXECUTE_CODE_TOOL_NAME, answer);
   return ALLOWED;
 }

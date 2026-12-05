@@ -126,8 +126,11 @@ A user can answer an approval prompt three ways: **Allow once** (`allow`),
 **Always allow** (`allow_always`) and **Deny** (`deny`). `allow_for_chat`
 stays valid on the wire for the CLI and older clients. Every ladder site asks
 `isPreapproved(gate, ruleKey)` (`@nodetool-ai/runtime`) instead of reading
-`sessionAllow`, and treats `allow_for_chat` and `allow_always` alike through
-`grantsStandingApproval`, so the call runs and the key joins `sessionAllow`.
+`sessionAllow`, and records the answer through `recordStandingApproval`.
+`allow_for_chat` adds the key to `sessionAllow`. `allow_always` adds it there
+only on a host without `alwaysAllow`. A host with saved rules saves the key
+and reloads the set every turn, so setting a tool back to Ask on the Settings
+page applies from the next message, also in a chat that is already open.
 
 `gate.alwaysAllow` holds the rule keys the user saved. The chat turn loads it
 once per turn from the user's settings row `tool_permissions.always_allow`
@@ -136,18 +139,28 @@ once per turn from the user's settings row `tool_permissions.always_allow`
 is logged and the call still runs. The Settings page lists the same rules
 through `settings.toolPermissions.list` and `set`: every non-read capability,
 plus `execute_code` and `run_node`, grouped by module, with saved keys no
-catalog entry owns under "Other".
+catalog entry owns under "Other". A spec whose `alwaysAsk` is `true` is left
+out, because it ignores rules.
 
 The rule key is `request.ruleKey ?? request.toolName`. A capability that asks
 about one target of a tool narrows it: the Apify actor policy asks with
 `run_apify_actor:<actor>`, so "Always allow" approves that actor, not every
-actor.
+actor. A saved rule for the bare tool name covers every target: the Settings
+page saves tool names, and `isPreapproved` checks `alwaysAllow` for the part of
+a narrowed key before its first `:`. `sessionAllow` is matched exactly.
 
 A spec's `alwaysAsk` can also be a function of the call's arguments, checked
 through `capabilityAlwaysAsks`. Such a call asks even in `auto` and with a
 standing rule, and the chat turn saves no rule from its answer. `set_setting`
 uses it for every setting the catalog marks `hostPath` (a program or a path on
 the server's disk). Other settings follow the table below.
+
+Prompts that ask even in `auto` (an `alwaysAsk` call, a high-risk code action,
+an Apify actor, a model download) set `asksInAuto` on the request. The chat
+turn sends it as `asks_in_auto` on `tool_approval_request`, with `always_ask`
+for an `alwaysAsk` call. A client that answers its open prompts when the user
+switches to `auto` skips both, and a card for an `always_ask` call offers no
+Always allow.
 
 How a saved rule meets each mode:
 

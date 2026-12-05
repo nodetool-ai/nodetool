@@ -271,7 +271,7 @@ describe("MessageView version switcher", () => {
   it("shows which version is live and steps to its neighbours", async () => {
     const user = userEvent.setup();
     const select = jest.fn();
-    renderView(prompt, { versionNav: { index: 2, count: 3, select } });
+    renderView(prompt, { versionNav: { index: 2, count: 3, select, disabled: false } });
 
     expect(
       screen.getByRole("group", { name: "Version 2 of 3" })
@@ -284,13 +284,27 @@ describe("MessageView version switcher", () => {
 
   it("cannot step past the first or last version", () => {
     renderView(prompt, {
-      versionNav: { index: 1, count: 2, select: jest.fn() }
+      versionNav: { index: 1, count: 2, select: jest.fn(), disabled: false }
     });
 
     expect(
       screen.getByRole("button", { name: "Previous version" })
     ).toBeDisabled();
     expect(screen.getByRole("button", { name: "Next version" })).toBeEnabled();
+  });
+
+  it("stays in view but does not switch while a turn runs", () => {
+    renderView(prompt, {
+      versionNav: { index: 2, count: 3, select: jest.fn(), disabled: true }
+    });
+
+    expect(
+      screen.getByRole("group", { name: "Version 2 of 3" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Previous version" })
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next version" })).toBeDisabled();
   });
 
   it("is absent where there is only one version", () => {

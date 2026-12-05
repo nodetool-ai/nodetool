@@ -25,6 +25,7 @@ export {
   APPROVAL_DECISIONS,
   decidePermission,
   grantsStandingApproval,
+  recordStandingApproval,
   headlessDenialReason,
   headlessGate,
   isApprovingDecision,
