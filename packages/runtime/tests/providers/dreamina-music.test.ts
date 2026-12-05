@@ -38,11 +38,17 @@ const draftOf = (submit: { body: Record<string, any> }) => JSON.parse(submit.bod
 const instrumental: MusicModel = { id: "instrumental", name: "Dreamina Instrumental", provider: "dreamina" };
 
 describe("Dreamina music models", () => {
-  it("lists the instrumental model without a config call", async () => {
+  it("lists the captured catalog without a config call", async () => {
     const { music, calls } = setup();
     const models = await music.models();
-    expect(models.map((m) => m.id)).toEqual(["instrumental"]);
-    expect(models[0].supportedTasks).toEqual(["text_to_music"]);
+    expect(models.map((m) => [m.id, m.name])).toEqual([
+      ["instrumental", "Dreamina Instrumental"],
+      ["minimax_music_3", "MiniMax Music 3.0"],
+      ["minimax_music_3:instrumental", "MiniMax Music 3.0 Instrumental"],
+      ["mureka_music_8", "Mureka V8"],
+      ["mureka_music_8:instrumental", "Mureka V8 Instrumental"]
+    ]);
+    expect(models.every((m) => m.supportedTasks?.join() === "text_to_music")).toBe(true);
     expect(calls).toEqual([]);
   });
 });
@@ -123,6 +129,76 @@ describe("Dreamina vocal songs", () => {
   });
 });
 
+/** The live `song` scene shape of MiniMax Music 3.0, trimmed to the options generation reads. */
+const MINIMAX_CONFIG = {
+  song: {
+    model_list: [{
+      model_req_key: "minimax_music_3",
+      model_name: "MiniMax Music 3.0",
+      model_status: 0,
+      options: [
+        { key: "input_media_type", enum_val: { string_value: ["prompt", "lyrics"], default_val_idx: -1 } },
+        { key: "music", music_config: { max_prompt_length: 2000, max_lyrics_length: 30, max_prompt_length_map: { instrumental: 10, prompt_only: 2000, prompt_with_lyrics: 20 } } },
+        { key: "gender", enum_val: { default_val_idx: 0, struct_value: [{ source_value: "" }, { source_value: "male" }, { source_value: "female" }] } },
+        { key: "support_instrumental", bool_val: true }
+      ]
+    }]
+  }
+};
+
+describe("Dreamina music models with a model key", () => {
+  const minimax: MusicModel = { id: "minimax_music_3", name: "MiniMax Music 3.0", provider: "dreamina" };
+  const minimaxInstrumental: MusicModel = { id: "minimax_music_3:instrumental", name: "MiniMax Music 3.0 Instrumental", provider: "dreamina" };
+
+  it("sends a song with the model key, lyrics, the automatic gender and no duration", async () => {
+    const { music, submits } = setup(MINIMAX_CONFIG);
+    await music.generate({ model: minimax, prompt: "indie folk", lyrics: "one\ntwo", durationSeconds: 30 });
+    const [submit] = submits;
+    expect(submit.body.extend).toEqual({ root_model: "minimax_music_3" });
+    const draft = draftOf(submit);
+    expect(draft).toMatchObject({ min_version: "3.3.34", version: "3.3.34" });
+    const component = draft.component_list[0];
+    expect(component).toMatchObject({ generate_type: "generate_song", min_features: ["AIGC_GenerateType_Text2SongSupportModel", "AIGC_Audio_MusicConfig"] });
+    const ability = component.abilities.generate_song;
+    expect(ability).toMatchObject({ prompt: "indie folk", model_req_key: "minimax_music_3", music_config: { gender: "" }, tags: [], title: "" });
+    expect(ability.duration).toBeUndefined();
+    expect(ability.lyrics.children).toHaveLength(2);
+  });
+
+  it("passes the vocal gender from providerOptions", async () => {
+    const { music, submits } = setup(MINIMAX_CONFIG);
+    await music.generate({ model: minimax, prompt: "pop", providerOptions: { gender: "female" } });
+    expect(draftOf(submits[0]).component_list[0].abilities.generate_song.music_config).toEqual({ gender: "female" });
+    await expect(music.generate({ model: minimax, prompt: "pop", providerOptions: { gender: "robot" } })).rejects.toThrow(/takes gender "", "male", "female", not "robot"/);
+  });
+
+  it("sends the instrumental mode as an instrumental track with the model key", async () => {
+    const { music, submits } = setup(MINIMAX_CONFIG);
+    await music.generate({ model: minimaxInstrumental, prompt: "ambient" });
+    const [submit] = submits;
+    expect(submit.body.extend).toEqual({ root_model: "minimax_music_3" });
+    const component = draftOf(submit).component_list[0];
+    expect(component).toMatchObject({ generate_type: "generate_instrumental", min_features: ["AIGC_Audio_MusicConfig"] });
+    expect(component.abilities.generate_instrumental).toMatchObject({ prompt: "ambient", model_req_key: "minimax_music_3", min_version: "3.3.34" });
+    expect(component.abilities.generate_instrumental.duration).toBeUndefined();
+  });
+
+  it("checks lyrics and the prompt limit of each kind of track before any submit", async () => {
+    const { music, submits } = setup(MINIMAX_CONFIG);
+    await expect(music.generate({ model: minimaxInstrumental, prompt: "x", lyrics: "la" })).rejects.toThrow(/Instrumental takes no lyrics/);
+    await expect(music.generate({ model: minimaxInstrumental, prompt: "a".repeat(11) })).rejects.toThrow(/at most 10 characters here, not 11/);
+    await expect(music.generate({ model: minimax, prompt: "a".repeat(21), lyrics: "la" })).rejects.toThrow(/at most 20 characters here, not 21/);
+    await expect(music.generate({ model: minimax, prompt: "x", lyrics: "l".repeat(31) })).rejects.toThrow(/lyrics of at most 30 characters, not 31/);
+    expect(submits).toHaveLength(0);
+  });
+
+  it("rejects the instrumental mode of a model without one", async () => {
+    const config = { song: { model_list: [{ ...MINIMAX_CONFIG.song.model_list[0], options: [] }] } };
+    const { music } = setup(config);
+    await expect(music.generate({ model: minimaxInstrumental, prompt: "x" })).rejects.toThrow(/has no instrumental mode/);
+  });
+});
+
 describe("Dreamina music results", () => {
   it("prefers the original track, then the item file list", () => {
     expect(musicUrlOf(RECORD)).toEqual({ url: "https://cdn.example/track.wav", format: "wav" });
@@ -137,7 +213,7 @@ describe("Dreamina music results", () => {
 
   it("builds a draft the page accepts as an audio component", () => {
     const draft = JSON.parse(musicDraftFor({ kind: "generate_instrumental", prompt: "p", durationSeconds: 5 }, "3.3.28"));
-    expect(draft).toMatchObject({ type: "draft", min_version: "3.2.3", is_from_tsn: true, min_features: [] });
+    expect(draft).toMatchObject({ type: "draft", min_version: "3.2.3", version: "3.3.28", is_from_tsn: true, min_features: [] });
     expect(draft.component_list).toHaveLength(1);
   });
 });

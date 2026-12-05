@@ -971,11 +971,42 @@ describe("DreaminaProvider", () => {
     });
   });
 
+  describe("Seed Audio", () => {
+    it("declares text_to_speech and lists Seed Audio 1.5 and 1.0", async () => {
+      const provider = new DreaminaProvider();
+      expect(provider.getCapabilities()).toContain("text_to_speech");
+      expect((await provider.getAvailableTTSModels()).map((m) => m.id)).toEqual(["seed_audio_1.5", "seed_audio"]);
+    });
+
+    it("submits the prompt as a unified-edit text_to_speech draft and downloads the track", async () => {
+      vi.useFakeTimers();
+      const { calls } = fakeRunner([
+        { task: { status: 20 } },
+        { task: { status: 50 }, item_list: [{ audio: { origin_audio: { url: "https://example.com/a.mp3", format: "mp3" } } }] }
+      ]);
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array([4, 5]))));
+      const provider = new DreaminaProvider();
+
+      const pending = provider.textToSpeechEncoded({ model: "seed_audio_1.5", text: "rain on a tin roof" });
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await pending;
+      expect(Array.from(result.data)).toEqual([4, 5]);
+      expect(result.mimeType).toBe("audio/mpeg");
+
+      const generate = calls.find((c) => c.url.pathname.endsWith("aigc_draft/generate"))!;
+      expect(generate.body.extend).toEqual({ root_model: "seed_audio_1.5" });
+      const component = JSON.parse(generate.body.draft_content).component_list[0];
+      expect(component.generate_type).toBe("generate_tts");
+      expect(component.abilities.text_to_speech).toMatchObject({ mode: "unified_edit", model_req_key: "seed_audio_1.5" });
+      expect(component.abilities.text_to_speech.unified_edit_input.meta_list[0]).toMatchObject({ meta_type: "text", text: "rain on a tin roof" });
+    });
+  });
+
   describe("music", () => {
-    it("declares text_to_music and lists the instrumental model", async () => {
+    it("declares text_to_music and lists the instrumental model and each music model in song and instrumental mode", async () => {
       const provider = new DreaminaProvider();
       expect(provider.getCapabilities()).toContain("text_to_music");
-      expect((await provider.getAvailableMusicModels()).map((m) => m.id)).toEqual(["instrumental"]);
+      expect((await provider.getAvailableMusicModels()).map((m) => m.id)).toEqual(["instrumental", "minimax_music_3", "minimax_music_3:instrumental", "mureka_music_8", "mureka_music_8:instrumental"]);
     });
 
     it("signs the draft, polls the history, and downloads the track", async () => {
