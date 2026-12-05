@@ -112,10 +112,11 @@ Result<Json> trpc(Result<Response> response) {
 }
 
 // Thread-safe. One stop of either source stops the combined token.
+// Each callback stops a stack copy, so a downstream destruction of the link cannot free the state mid-stop.
 struct StopLink {
     StopLink(std::stop_token a, std::stop_token b)
-        : first(std::move(a), std::function<void()>([this] { source.request_stop(); })),
-          second(std::move(b), std::function<void()>([this] { source.request_stop(); })) {}
+        : first(std::move(a), std::function<void()>([this] { auto keepAlive = source; keepAlive.request_stop(); })),
+          second(std::move(b), std::function<void()>([this] { auto keepAlive = source; keepAlive.request_stop(); })) {}
     std::stop_source source;
     std::stop_callback<std::function<void()>> first, second;
 };

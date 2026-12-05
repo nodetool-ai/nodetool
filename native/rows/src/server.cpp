@@ -104,9 +104,14 @@ ChangeEvent mapEventKind(session::EventKind kind) noexcept {
 }
 
 // Copyable stop-callback functor (no raw pointers).
+// request_stop() runs on a stack copy: a downstream callback can synchronously destroy the
+// owning StopLink, and with it this functor and the last other reference to the stop state.
 struct ForwardStop {
-    mutable std::stop_source target;
-    void operator()() const noexcept { target.request_stop(); }
+    std::stop_source target;
+    void operator()() const noexcept {
+        auto keepAlive = target;
+        keepAlive.request_stop();
+    }
 };
 
 // Thread-safe. Links up to three external stop tokens into one stop_source.

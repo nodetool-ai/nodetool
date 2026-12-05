@@ -989,6 +989,14 @@ void run(const std::string& name) {
     RouterServer router(name == "shutdown");
     server::ServerOptions options;
     options.baseUrl = router.base();
+    if (name == "drop") {
+        // A slow authorizer keeps each request parked as an auth waiter when it is dropped.
+        options.accountKey = "acct-1";
+        options.authorizer = [](std::stop_token) -> Result<server::Authorization> {
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+            return server::Authorization{"tok-rows", [] { return false; }};
+        };
+    }
     RowGrants grants;
     grants.ownerId = "u1";
     grants.readRows = {Kind::Asset, Kind::Workflow, Kind::Timeline};
@@ -1008,7 +1016,19 @@ void run(const std::string& name) {
     CHECK(rows->backend() == "server");
     CHECK(rows->instanceId().size() == 32);
 
-    if (name == "get") {
+    if (name == "drop") {
+        // Dropping a pending op stops its link while the auth or transfer callback may
+        // destroy that link: the stop must not run on a freed stop state.
+        for (int i = 0; i < 2000; ++i) {
+            { auto dropped = rows->get(Kind::Asset, "a1"); }
+            ListOptions opts;
+            opts.projectId = "p1";
+            auto page = rows->listPage(Kind::Asset, opts);
+            if (i % 7 == 0) std::this_thread::sleep_for(std::chrono::microseconds(i % 300));
+        }
+        auto one = rows->get(Kind::Asset, "a1").wait();
+        CHECK(one && textOf(one.value()).find("one.png") != std::string::npos);
+    } else if (name == "get") {
         auto one = rows->get(Kind::Asset, "a1").wait();
         CHECK(one && textOf(one.value()).find("one.png") != std::string::npos);
         auto missing = rows->get(Kind::Asset, "none").wait();
