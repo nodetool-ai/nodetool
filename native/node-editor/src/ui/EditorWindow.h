@@ -841,6 +841,8 @@ private:
   QString localDetail_;
   std::shared_ptr<nodetool::qt::Receiver> localReceiver_ = nodetool::qt::Receiver::create(this);
   nodetool::Task localOpen_;
+  // Binds the local host openLocal opened, unless a server was chosen meanwhile.
+  void localOpenDone(nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened);
   void bindHost(const std::shared_ptr<node_editor::EditorHost> &host);
   node_editor::SetupController setup_;
   QPointer<QDialog> setupDialog_;

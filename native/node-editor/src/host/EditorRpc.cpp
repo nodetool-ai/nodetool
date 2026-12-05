@@ -110,6 +110,8 @@ nodetool::Op<QByteArray> EditorRpc::fetchExternalWith(const QUrl &parsed, qsizet
                                                       std::shared_ptr<const nodetool::net::EgressPolicy> egress) {
     // Without a policy the request would fall back to the session's, which may allow loopback.
     if (!egress) { return failed<QByteArray>(Error{Errc::Invalid, "external fetch needs an egress policy", {}}); }
+    // Zero would lift the response limit, and a negative size wraps to a huge one.
+    if (maxBytes <= 0) { return failed<QByteArray>(Error{Errc::Invalid, "external fetch needs a positive size limit", {}}); }
     if (!m_session) { return failed<QByteArray>(localMode()); }
     auto client = m_session->client();
     if (!client) { return failed<QByteArray>(Error{Errc::Cancelled, "session closed", {}}); }

@@ -187,6 +187,11 @@ private slots:
         auto unpoliced = await(this, host->rpc().fetchExternalWith(target.url(), 1024, nullptr));
         QVERIFY(!unpoliced && unpoliced.error().code == nodetool::Errc::Invalid);
         QCOMPARE(target.connections, 0);
+        for (const qsizetype limit : {qsizetype(0), qsizetype(-1)}) {
+            auto unlimited = await(this, host->rpc().fetchExternalWith(target.url(), limit, nodetool::net::EgressPolicy::loopbackOnly()));
+            QVERIFY(!unlimited && unlimited.error().code == nodetool::Errc::Invalid);
+        }
+        QCOMPARE(target.connections, 0);
         RawServer large(httpReply("200 OK", QByteArray(4096, 'x')));
         auto big = await(this, host->rpc().fetchExternalWith(large.url(), 1024, nodetool::net::EgressPolicy::loopbackOnly()));
         QVERIFY(!big);

@@ -451,8 +451,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   // Classes moved in A2 read only through the host. It opens after the
   // connect, and each runs the load it was asked for while it had none.
   connect(&session_, &node_editor::WorkflowSession::hostChanged, this, [this](const std::shared_ptr<node_editor::EditorHost> &host) {
-    // A server host replaces local mode.
-    if (host) { localHost_.reset(); localDetail_.clear(); }
+    // A server host replaces local mode, and a local open still in flight ends.
+    if (host) { localOpen_ = {}; localHost_.reset(); localDetail_.clear(); }
     bindHost(host);
   });
   // Without a host the waiting loads would never finish, so they fail with the reason.
@@ -1853,21 +1853,28 @@ void EditorWindow::openLocal(node_editor::EditorHost::LocalOptions options) {
   session_.expectLocalHost();
   syncChrome();
   localOpen_ = node_editor::EditorHost::openLocalAsync(std::move(options))
-      .then(localReceiver_, [this](nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
-        if (!opened) {
-          localDetail_ = tr("Local data folder did not open: %1").arg(QString::fromStdString(opened.error().message));
-          session_.failLocalHost(localDetail_);
-          syncChrome();
-          return;
-        }
-        const auto host = std::move(opened).value();
-        // A writer-lock failure opens read-only and names the other app (A7c).
-        localDetail_ = host->readOnly() ? host->writerLockError() : tr("Local data folder");
-        localHost_ = host;
-        bindHost(host);
-        syncChrome();
-        emit localHostOpened(host);
+      .then(localReceiver_, [self = QPointer(this)](nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
+        if (!self) { return; }
+        auto *window = self.data();
+        window->localOpenDone(std::move(opened));
       });
+}
+void EditorWindow::localOpenDone(nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
+  // A server chosen while the folder opened replaces local mode.
+  if (!session_.serverUrl().isEmpty()) { localDetail_.clear(); syncChrome(); return; }
+  if (!opened) {
+    localDetail_ = tr("Local data folder did not open: %1").arg(QString::fromStdString(opened.error().message));
+    session_.failLocalHost(localDetail_);
+    syncChrome();
+    return;
+  }
+  const auto host = std::move(opened).value();
+  // A writer-lock failure opens read-only and names the other app (A7c).
+  localDetail_ = host->readOnly() ? host->writerLockError() : tr("Local data folder");
+  localHost_ = host;
+  bindHost(host);
+  syncChrome();
+  emit localHostOpened(host);
 }
 bool EditorWindow::browserVisible() const {
   if (!tabOwner_) { return activeEditor_->browserVisible(); } return browserDock_ && !browserDock_->isHidden(); }

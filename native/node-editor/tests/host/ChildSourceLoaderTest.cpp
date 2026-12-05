@@ -38,6 +38,7 @@ private slots:
     documents_ = documents::fake::make({std::make_shared<nodetool::Lane>(1), "fake", server_}, grants);
     server_->put(documents::DocumentKind::Workflow, "w1", R"({"id":"w1","name":"Child","graph":{"nodes":[],"edges":[]}})");
     server_->put(documents::DocumentKind::Workflow, "broken", R"({"id":"broken","name":"No graph"})");
+    server_->put(documents::DocumentKind::Workflow, "local", R"({"role":"owner","workflow":{"id":"local","name":"Local child","graph":{"nodes":[],"edges":[]}}})");
   }
   void cleanup() {
     (void)documents_->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
@@ -56,6 +57,17 @@ private slots:
     QTRY_VERIFY(got.has_value());
     QVERIFY(got->has_value());
     QCOMPARE(got->value()["name"].toString(), QString("Child"));
+  }
+
+  // The local backend's {role, workflow} reply yields the workflow.
+  void localEnvelopeIsUnwrapped() {
+    ChildSourceLoader loader;
+    loader.setServices(documents_, query());
+    std::optional<nodetool::Result<QJsonObject>> got;
+    loader.workflow("local", [&](nodetool::Result<QJsonObject> result) { got = std::move(result); });
+    QTRY_VERIFY(got.has_value());
+    QVERIFY(got->has_value());
+    QCOMPARE(got->value()["name"].toString(), QString("Local child"));
   }
 
   void workflowWithoutGraphOrRowFails() {

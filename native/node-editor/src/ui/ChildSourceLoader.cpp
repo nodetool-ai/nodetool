@@ -69,7 +69,9 @@ void ChildSourceLoader::workflow(const QString &id, Done done) {
         [id, done](nodetool::Result<nodetool::documents::DocumentEnvelope> loaded) {
             if (!loaded) { done(loaded.error()); return; }
             const auto view = loaded.value().body.view();
-            const auto workflow = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), qsizetype(view.size()))).object(); // json-boundary: workflow document body
+            auto workflow = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(view.data()), qsizetype(view.size()))).object(); // json-boundary: workflow document body
+            // The local backend answers a workflow load as {role, workflow}.
+            if (workflow["workflow"].isObject()) { workflow = workflow["workflow"].toObject(); }
             if (workflow["id"].toString() != id || !workflow["graph"].isObject()) {
                 done(nodetool::Error{nodetool::Errc::Corrupt, "workflow reply has no graph", id.toStdString()});
                 return;
