@@ -22,9 +22,64 @@ env:
   QT_FORCE_STDERR_LOGGING: "1"
 
 jobs:
+  # The design, dependency and performance checks read QML and C++ in every
+  # native project, so they run for any native change. They need only Python.
+  design:
+    name: Design and dependency checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Check native design, dependencies and performance
+        run: |
+          python -m unittest discover -s native/ui_primitives/tests -p 'test_*.py' -v
+          python native/ui_primitives/tools/check_design.py --strict
+          python native/ui_primitives/tools/check_dependencies.py
+          python native/ui_primitives/tools/check_performance.py
+
+  # The Qt legs build native/ui_primitives and the isolated chat host, which
+  # adds native/chat, native/model-picker and native/media-player. A pull
+  # request that changes no file they build skips them. Manual runs and a
+  # failed diff run them.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      qt: ${{ steps.check.outputs.qt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: check
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -uo pipefail
+          qt=true
+          if [[ "$EVENT" == "pull_request" ]] && files=$(git diff --name-only HEAD^1 HEAD); then
+            pattern='^(native/(ui_primitives|chat|model-picker|media-player)/|docker/ci-native/|\.github/workflows/native-ui-primitives\.yml$)'
+            if ! grep -qE "$pattern" <<< "$files"; then
+              qt=false
+              echo "No file the Qt legs build changed."
+            fi
+          fi
+          echo "qt=$qt" >> "$GITHUB_OUTPUT"
+
   # The Linux leg runs in the native CI image (docker/ci-native/) instead of
   # installing its system packages with apt.
   ci-image:
+    needs: changes
+    if: needs.changes.outputs.qt == 'true'
     uses: ./.github/workflows/ci-image.yml
     with:
       image: ci-native
@@ -34,7 +89,8 @@ jobs:
 
   standalone:
     name: Standalone / ${{ matrix.os }}
-    needs: ci-image
+    needs: [changes, ci-image]
+    if: needs.changes.outputs.qt == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -98,13 +154,6 @@ jobs:
           echo "$RUNNER_TEMP/qt/$QT_VERSION/msvc2022_64/bin" >> "$GITHUB_PATH"
           # The offscreen FreeType backend does not discover Windows system fonts.
           echo "QT_QPA_FONTDIR=$WINDIR/Fonts" >> "$GITHUB_ENV"
-
-      - name: Check native design, dependencies and performance
-        run: |
-          python -m unittest discover -s native/ui_primitives/tests -p 'test_*.py' -v
-          python native/ui_primitives/tools/check_design.py --strict
-          python native/ui_primitives/tools/check_dependencies.py
-          python native/ui_primitives/tools/check_performance.py
 
       - name: Configure and build without backend packages
         run: |
