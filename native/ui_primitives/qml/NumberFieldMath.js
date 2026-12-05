@@ -83,7 +83,7 @@ function calculateStep(from, to, integer) {
             if (range <= 2) return 0.01
             if (range <= 50) return 0.1
             if (range <= 100) return 0.5
-            return Math.pow(6, Math.floor(Math.log10(range)) - 2)
+            return Math.pow(10, Math.floor(Math.log10(range)) - 2)
         }
         if (range <= 20) return 0.1
         if (range <= 1000) return 1
