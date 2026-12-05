@@ -23,6 +23,7 @@ public:
  // A multipart POST of a local file to /api/assets. EditorRpc::upload in production.
  using Upload = std::function<nodetool::Op<QByteArray>(const QString& filePath, const QJsonObject& json)>; // json-boundary: REST multipart metadata
  // Browsing reads Rows::listPage(Asset), text search goes to assets.search,
+ // browsing any asset or document searches the library with an empty query,
  // describe reads Rows::get and uploads go to EditorRpc::upload, which reports
  // no progress. Without a host a call waits while expectHost(true) holds and
  // fails with "Connect to a server" otherwise.

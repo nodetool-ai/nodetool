@@ -4,6 +4,7 @@
 #include <QJsonDocument> // json-boundary: list query and upload reply
 #include <QJsonObject> // json-boundary: asset rows
 #include <QMimeDatabase>
+#include <QTimer>
 #include <memory>
 #include <utility>
 #include "../host/EditorHost.h"
@@ -86,8 +87,8 @@ void AssetPickerController::searchRows(const QString& key, quint64 serial, const
  };
  auto task = std::make_shared<nodetool::Task>();
  m_tasks.insert(key, task);
- if (text.isEmpty() || !m_query) {
-  // Browsing (no text) is a plain list, which Rows serves on every backend.
+ // A plain list, which Rows serves on every backend, which Rows serves on every backend.
+ const auto list = [this, task, kind, cursor, finish] {
   QJsonObject input{{"page_size", 100}}; // json-boundary: list query
   if (kind != "asset") { input.insert("content_type", kind); }
   if (!cursor.isEmpty()) { input.insert("cursor", cursor); }
@@ -97,14 +98,25 @@ void AssetPickerController::searchRows(const QString& key, quint64 serial, const
    if (!page) { finish(page.error(), {}); return; }
    finish(rowjson::assets(page.value()), QString::fromStdString(page.value().nextCursor));
   });
-  return;
- }
+ };
+ // An unfiltered list is the home folder only, so browsing any asset or
+ // document searches the whole library with an empty query. A backend without
+ // assets.search falls back to the list.
+ const bool wholeLibrary = text.isEmpty() && (kind == "asset" || kind == "document");
+ if (!m_query || (text.isEmpty() && !wholeLibrary)) { list(); return; }
  QJsonObject input{{"query", text}, {"page_size", 100}}; // json-boundary: tRPC query input
  if (kind != "asset") { input.insert("content_type", kind); }
  if (!cursor.isEmpty()) { input.insert("cursor", cursor); }
- *task = m_query("assets.search", input).then(m_receiver, [finish](nodetool::Result<QJsonValue> data) {
+ *task = m_query("assets.search", input).then(m_receiver, [self = QPointer(this), key, serial, wholeLibrary, list, finish](nodetool::Result<QJsonValue> data) {
+  const auto object = data ? data.value().toObject() : QJsonObject{};
+  if (wholeLibrary && (!data || !object.value("assets").isArray())) {
+   // The list replaces this task, so it starts after this reply returns.
+   if (self && self->current(key, serial)) {
+    QTimer::singleShot(0, self.data(), [self, key, serial, list] { if (self && self->current(key, serial)) { list(); } });
+   }
+   return;
+  }
   if (!data) { finish(data.error(), {}); return; }
-  const auto object = data.value().toObject();
   if (!object.value("assets").isArray()) { finish(nodetool::Error{nodetool::Errc::Corrupt, "search reply has no assets", {}}, {}); return; }
   finish(object.value("assets").toArray(), object.value("next_cursor").toString());
  });

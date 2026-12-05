@@ -76,6 +76,29 @@ private slots:
     QCOMPARE(listed.first().at(1).toList().first().toMap()["id"].toString(), QString("found"));
   }
 
+  // Browsing any asset searches the whole library: an unfiltered list is the
+  // home folder only, and nested assets would be out of reach.
+  void browsingAnyAssetSearchesTheLibrary() {
+    AssetPickerController picker;
+    const QJsonObject reply{{"assets", QJsonArray{QJsonObject{{"id", "nested"}, {"content_type", "text/plain"}}}}};
+    picker.setRows(rows_, query(reply), QUrl("https://example.test"));
+    QSignalSpy listed(&picker, &AssetPickerController::listed);
+    picker.search("k", "document", {});
+    QTRY_COMPARE(listed.size(), 1);
+    QCOMPARE(procedures_, QStringList{"assets.search"});
+    QCOMPARE(listed.first().at(1).toList().first().toMap()["id"].toString(), QString("nested"));
+  }
+
+  // A backend without assets.search still browses through the list.
+  void browsingFallsBackToTheList() {
+    AssetPickerController picker;
+    picker.setRows(rows_, query({}), QUrl("https://example.test"));
+    QSignalSpy listed(&picker, &AssetPickerController::listed);
+    picker.search("k", "asset", {});
+    QTRY_COMPARE(listed.size(), 1);
+    QCOMPARE(listed.first().at(1).toList().size(), 2);
+  }
+
   void describeReadsTheRowAndResolvesTheThumbnail() {
     AssetPickerController picker;
     picker.setRows(rows_, query({}), QUrl("https://example.test"));
