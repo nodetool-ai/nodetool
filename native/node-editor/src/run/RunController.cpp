@@ -80,6 +80,13 @@ QJsonObject objectOf(const nodetool::Bytes &bytes) { // json-boundary: run backe
 } // namespace
 
 void RunController::setGuestBundlePath(const QString &path) { guestBundleOption() = path; }
+QString RunController::guestBundlePath() {
+  if (qEnvironmentVariable("NODETOOL_LOCAL_RUNNER") == "0") { return {}; }
+  const auto bundle = nodetool::runs::local::findGuestBundle(
+      pathOf(guestBundleOption()),
+      QCoreApplication::instance() ? pathOf(QCoreApplication::applicationDirPath()) : std::filesystem::path{});
+  return bundle.empty() ? QString{} : QFile::decodeName(bundle.string().c_str());
+}
 std::size_t RunController::finishLocalRunJobs(std::chrono::steady_clock::time_point deadline) {
   return nodetool::runs::local::finishHostJobs(deadline);
 }

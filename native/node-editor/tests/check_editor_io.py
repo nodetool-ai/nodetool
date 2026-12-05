@@ -13,8 +13,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1] / "src"
 TOKENS = re.compile(r"QNetworkAccessManager|QNetworkReply|QNetworkRequest|QWebSocket")
 ALLOWED = {
     "server/BundledServer.cpp",
-    "server/WorkflowSession.cpp",
-    "server/WorkflowSession.h",
 }
 
 failures = []

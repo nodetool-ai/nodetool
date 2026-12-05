@@ -9,8 +9,6 @@
 #include <QImage>
 #include <QFileInfo>
 #include <QJsonDocument> // json-boundary: HTTP/GraphRunner JSON wire codec
-#include <QNetworkCookieJar>
-#include <QNetworkReply>
 #include <QPointer>
 #include "../host/EditorHost.h"
 #include <nodetool/session/session.h>
@@ -23,7 +21,6 @@
 #include <algorithm>
 #include <utility>
 #include <QUuid>
-#include "nodetool/account/qt/ServerToken.h"
 namespace nodetool::node_editor {
 namespace {
 // UI thread only. Store encoded clip bytes before bounded output previews see them.
@@ -134,7 +131,7 @@ bool WorkflowSession::runsLocally(const QJsonObject &node) const { // json-bound
 }
 WorkflowSession::WorkflowSession(QObject *parent)
     : QObject(parent), m_hostReceiver(nodetool::qt::Receiver::create(this)), m_history(&m_generations, this),
-      m_runs(this), m_network(this) {
+      m_runs(this) {
   m_store.setAutosaveDelay(750);
   m_store.setSnapshotSource([this] { return workflow(); });
   // The merge keeps the draft's side of a contested unit and lists it for review.
@@ -187,6 +184,11 @@ WorkflowSession::WorkflowSession(QObject *parent)
     emit stateChanged();
   });
   connect(&m_history, &GenerationHistory::changed, this, &WorkflowSession::generationsChanged);
+  connect(&m_catalogSource, &CatalogSource::loaded, this, [this](const QJsonObject &catalog) { // json-boundary: catalog payload
+    m_catalog = catalog;
+    emit catalogChanged();
+  });
+  connect(&m_catalogSource, &CatalogSource::failed, this, &WorkflowSession::errorOccurred);
 }
 WorkflowSession::~WorkflowSession() = default;
 QString WorkflowSession::connectionState() const {
@@ -390,11 +392,8 @@ void WorkflowSession::disconnectFromServer() {
   // Closing on purpose is not a drop. The host's deleter shuts its run socket down.
   m_gaveUp = false;
   m_reconnectAttempt = 0;
-  for (auto *r : m_network.findChildren<QNetworkReply *>()) {
-    r->abort();
-  }
-  m_network.clearAccessCache();
-  m_network.setCookieJar(new QNetworkCookieJar(&m_network));
+  m_activity.reset();
+  m_catalogSource.reset();
   m_token.clear();
   m_base = QUrl{};
   m_userId.clear();
@@ -488,6 +487,8 @@ void WorkflowSession::openHost() {
   // and the status bar shows why.
   m_hostError.clear();
   m_history.expectHost(true);
+  m_activity.expectHost(true);
+  m_catalogSource.expectHost(true);
   const auto epoch = m_epoch;
   QPointer<WorkflowSession> self(this);
   // The host's run socket carries the session's resource_change feed: the tab keeps one /ws.
@@ -509,6 +510,8 @@ void WorkflowSession::openHost() {
                        emit self->stateChanged();
                        emit self->errorOccurred(self->m_hostError);
                        self->m_history.failWaiting(self->m_hostError);
+                       self->m_activity.failWaiting(self->m_hostError);
+                       self->m_catalogSource.failWaiting(self->m_hostError);
                        self->m_pendingOpen.clear();
                        self->m_saveWhenHost = false;
                        if (self->m_accountJobs) { self->m_accountJobs->failWaiting(self->m_hostError); }
@@ -517,6 +520,8 @@ void WorkflowSession::openHost() {
                      }
                      self->m_host = std::move(opened).value();
                      self->m_history.setHost(self->m_host);
+                     self->m_activity.setCalls(trpcCall(self->m_host), restCall(self->m_host));
+                     self->m_catalogSource.setRest(restCall(self->m_host));
                      self->m_store.setDocuments(self->m_host->documents());
                      if (std::exchange(self->m_saveWhenHost, false)) { self->save(); }
                      if (!self->m_pendingOpen.isEmpty()) {
@@ -530,106 +535,30 @@ void WorkflowSession::openHost() {
                      emit self->hostChanged(self->m_host);
                    });
 }
-void WorkflowSession::request(const QByteArray &method, const QString &path,
-                              const QJsonObject &body, Callback cb) { // json-boundary: REST/tRPC HTTP wire boundary
-  if (m_base.isEmpty()) {
-    cb({}, 0, "Connect to a server first");
-    return;
-  }
-  QNetworkRequest req(m_base.resolved(QUrl(path)));
-  req.setTransferTimeout(30000);
-  req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                   QNetworkRequest::ManualRedirectPolicy);
-  nodetool::account::qt::attachServerToken(req, m_base, m_token);
-  req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-  auto *reply = m_network.sendCustomRequest(
-      req, method,
-      method == "GET" ? QByteArray{}
-                      : QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: REST/tRPC HTTP wire codec
-  const auto epoch = m_epoch;
-  connect(reply, &QNetworkReply::readyRead, this, [reply] {
-    if (reply->bytesAvailable() > 32 * 1024 * 1024) {
-      reply->abort();
-    }
-  });
-  connect(
-      reply, &QNetworkReply::finished, this,
-      [this, reply, epoch, cb = std::move(cb)] {
-        const auto bytes = reply->readAll();
-        const auto status =
-            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto networkError = reply->error();
-        reply->deleteLater();
-        if (epoch != m_epoch) {
-          return;
-        }
-        QJsonParseError parse; // json-boundary: REST/tRPC HTTP wire codec
-        auto doc = QJsonDocument::fromJson(bytes, &parse); // json-boundary: REST/tRPC HTTP wire codec
-        if (networkError != QNetworkReply::NoError || status < 200 ||
-            status >= 300) {
-          cb({}, status, QString("Request failed (HTTP %1)").arg(status));
-          return;
-        }
-        if (bytes.size() > 32 * 1024 * 1024 ||
-            parse.error != QJsonParseError::NoError || // json-boundary: REST/tRPC HTTP wire codec
-            (!doc.isObject() && !doc.isArray())) {
-          cb({}, status, "Invalid or oversized JSON response");
-          return;
-        }
-        cb(doc.isArray() ? QJsonObject{{"nodes", doc.array()}} : doc.object(), // json-boundary: REST/tRPC HTTP wire decode
-           status, {});
-      });
-}
 void WorkflowSession::listGenerations(std::function<void(QJsonArray, QString)> done) { // json-boundary: tRPC generations.list wire response
-  if (m_base.isEmpty()) {
-    done({}, QStringLiteral("Connect to a server to load generations."));
-    return;
-  }
-  // GENERATION_HISTORY_LIMIT finished generations plus room for running ones.
-  QUrlQuery query;
-  query.addQueryItem("input", QString::fromUtf8(QJsonDocument(QJsonObject{{"limit", 100}}).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
-  request("GET", "/trpc/generations.list?" + query.toString(QUrl::FullyEncoded), {},
-          [done = std::move(done)](QJsonObject response, int, QString error) { // json-boundary: tRPC HTTP wire decode
-            auto data = response["result"].toObject()["data"].toObject();
-            if (data["json"].isObject()) { data = data["json"].toObject(); }
-            if (error.isEmpty() && !data["generations"].isArray()) { error = QStringLiteral("Invalid generations response"); }
-            done(data["generations"].toArray(), error);
-          });
+  m_activity.listGenerations(std::move(done));
 }
 void WorkflowSession::preflightCost(std::function<void(QJsonObject, QString)> done) { // json-boundary: REST preflight wire response
   if (!serverBound()) {
     done({}, QStringLiteral("Save the workflow to the server first"));
     return;
   }
-  const QJsonObject body{{"workflow_id", m_id}, {"workspace_id", QJsonValue::Null}, // json-boundary: REST preflight wire request
-                         {"workflow_etag", QJsonValue::Null}, {"interface_version", 1}, // json-boundary: REST preflight wire request
-                         {"level", "static"}, {"inputs", QJsonObject{}}}; // json-boundary: REST preflight wire request
-  request("POST", "/api/sdk/v1/preflight", body,
-          [done = std::move(done)](QJsonObject summary, int, QString error) { // json-boundary: REST preflight wire response
-            done(summary["cost"].toObject(), error);
-          });
+  m_activity.preflightCost(m_id, std::move(done));
 }
 void WorkflowSession::providerCredits(const QString &provider, std::function<void(QJsonObject, QString)> done) { // json-boundary: REST provider credits wire response
-  request("GET", "/api/" + provider + "/credits", {}, [done = std::move(done)](QJsonObject response, int status, QString error) { // json-boundary: REST provider credits wire response
-    done(response, status == 204 ? QStringLiteral("No API key") : error);
-  });
+  m_activity.providerCredits(provider, std::move(done));
 }
 void WorkflowSession::falPricingEstimate(const QString &endpointId, std::function<void(QJsonObject, QString)> done) { // json-boundary: REST fal pricing wire response
-  const QJsonObject body{{"endpoint_id", endpointId}, {"estimate_type", "historical_api_price"}, {"call_quantity", 1}}; // json-boundary: REST fal pricing wire request
-  request("POST", "/api/fal/pricing/estimate", body, [done = std::move(done)](QJsonObject response, int status, QString error) { // json-boundary: REST fal pricing wire response
-    done(response, status == 204 ? QStringLiteral("No estimate") : error);
-  });
+  m_activity.falPricingEstimate(endpointId, std::move(done));
 }
 void WorkflowSession::loadCatalog() {
-  request("GET", "/api/nodes/metadata?fields=full", {},
-          [this](QJsonObject o, int, QString error) { // json-boundary: REST catalog wire response
-            if (!error.isEmpty()) {
-              emit errorOccurred(error);
-              return;
-            }
-            m_catalog = o;
-            emit catalogChanged();
-          });
+  // A chosen server whose host did not open has no catalog. Without a server
+  // the guest's node type snapshot gives one (A7d).
+  if (!m_base.isEmpty() && !m_host && !m_hostOpen.pending()) {
+    emit errorOccurred(m_hostError.isEmpty() ? QStringLiteral("Connect to a server first") : m_hostError);
+    return;
+  }
+  m_catalogSource.load();
 }
 void WorkflowSession::openWorkflow(const QString &id) {
   // Documents comes with the host. A load asked for before it opens runs then.

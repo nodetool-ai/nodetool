@@ -5,11 +5,12 @@
 #include "AccountJobs.h"
 #include "../run/RunController.h"
 #include "../run/GenerationHistory.h"
+#include "ActivityReads.h"
+#include "CatalogSource.h"
 #include <nodetool/core/result.h>
 #include <QJsonObject> // json-boundary: REST/tRPC/MsgPack/Q_PROPERTY wire types
 #include <QJsonArray> // json-boundary: legacy JSON overloads and tRPC wire types
 #include <QStringList>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QTimer>
 #include <QVariant>
@@ -266,9 +267,10 @@ private:
   GenerationHistory m_history;
   QHash<QString, schema::NodeMetadata> m_runMetadata;
   PartialRunPlan m_lastPlan;
-  using Callback = std::function<void(QJsonObject, int, QString)>; // json-boundary: REST/tRPC HTTP wire callback
-  void request(const QByteArray &method, const QString &path,
-               const QJsonObject &body, Callback callback); // json-boundary: REST/tRPC HTTP wire boundary
+  // Generations, credits, pricing and preflight over the host's EditorRpc (A6).
+  ActivityReads m_activity;
+  // Node metadata from the server, or from the guest snapshot without one (A6, A7d).
+  CatalogSource m_catalogSource;
   QString m_openProject;
   // Run events from the server and from the in-process runner.
   void ingestRunEvent(QJsonObject event); // json-boundary: MsgPack/local run event wire decode
@@ -276,7 +278,6 @@ private:
   // Routes and tracks runs. Declared after the host, so it is destroyed
   // first and drops its subscriptions while the host's server backend lives.
   RunController m_runs;
-  QNetworkAccessManager m_network;
   QUrl m_base;
   QString m_token, m_userId, m_id, m_revision;
   std::function<QJsonObject()> m_snapshotProvider; // json-boundary: persisted workflow wire snapshot

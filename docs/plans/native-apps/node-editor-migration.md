@@ -421,8 +421,11 @@ and A5 against a disposable backend.
   workflows and assets (search text, project, content type, paging). If not,
   `rawQueryJson` covers the server backend, and the local `reads` module
   needs the same filters.
-- Whether the guest's node type snapshot holds full metadata for every node
-  or only the nodes the local runner admits (A7d).
+- Answered in A7d: the guest's node type snapshot (`guest.assets/types.json`)
+  holds every type in the bundle, including types the runner cannot admit
+  (their flags list `requires`). It holds only the resolver's fields: type
+  strings, the title, property descriptions and limits, and the flags. It has
+  no property defaults, node descriptions or layout.
 - Whether the local `documents` module accepts the `Workflow` kind end to end
   with versions.
 - Whether `ServerSession` accepts a token over plain HTTP on loopback only,

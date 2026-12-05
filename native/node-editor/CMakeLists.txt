@@ -196,7 +196,8 @@ add_library(node_editor_host STATIC
 target_include_directories(node_editor_host PUBLIC src)
 target_link_libraries(node_editor_host PUBLIC nodetool_runs_server nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core)
 # RunController: routes runs to the native/runs local and server backends.
-add_library(node_editor_run STATIC src/run/RunController.cpp src/run/RunController.h src/media/LocalMediaStore.h)
+add_library(node_editor_run STATIC src/run/RunController.cpp src/run/RunController.h src/media/LocalMediaStore.h
+ src/server/ActivityReads.cpp src/server/ActivityReads.h src/server/CatalogSource.cpp src/server/CatalogSource.h)
 target_include_directories(node_editor_run PUBLIC src)
 target_link_libraries(node_editor_run PUBLIC node_editor_host nodetool_runs_local Qt6::Core)
 if(BUILD_TESTING)

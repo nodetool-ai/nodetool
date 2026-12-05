@@ -52,6 +52,8 @@ public:
   // Guest bundle for in-process runs, from --guest-bundle. Set it before the
   // first controller is created.
   static void setGuestBundlePath(const QString &path);
+  // The guest bundle in-process runs load (runs::local::findGuestBundle), or empty.
+  static QString guestBundlePath();
   // runs::local::finishHostJobs: gives native host jobs of local runs until
   // `deadline`. Returns how many lane threads still run a job. While any
   // does, the caller ends the process with std::quick_exit.

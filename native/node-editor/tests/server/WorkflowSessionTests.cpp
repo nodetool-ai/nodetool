@@ -3,6 +3,8 @@
 #include "../../src/server/WorkflowSession.h"
 #include "../../src/host/EditorHost.h"
 #include "../../src/server/AccountJobs.h"
+#include "../../src/server/CatalogSource.h"
+#include <QTemporaryDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTcpServer>
@@ -19,6 +21,45 @@ bool openProjectSignal(const QJsonObject &command) { return command["command"] =
 class Tests : public QObject {
   Q_OBJECT
 private slots:
+    void catalogWithoutServerReadsTheGuestSnapshot() {
+        // A7d: without a server the catalog comes from guest.assets/types.json.
+        // Types whose flags list `requires` cannot run here and are left out.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath("types.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"buildId":"b","types":{
+          "nodetool.text.Concat":{"nodeType":"nodetool.text.Concat","propertyTypes":{"a":"str","items":"list[union[int, float]]"},
+            "outputs":{"output":"str"},"supportsDynamicInputs":false,
+            "descriptorDefaults":{"name":"Concat","is_streaming_input":false,"propertyMeta":{"a":{"description":"First","min":1}}}},
+          "lib.browser.Fetch":{"nodeType":"lib.browser.Fetch","propertyTypes":{},"outputs":{},"descriptorDefaults":{"name":"Fetch"}}},
+          "flags":{"lib.browser.Fetch":{"requires":[{"spec":"playwright","name":"chromium","reason":"no browser"}]}}})");
+        file.close();
+        CatalogSource source;
+        source.setSnapshotDir(dir.path());
+        QSignalSpy loaded(&source, &CatalogSource::loaded);
+        source.load();
+        QTRY_COMPARE(loaded.size(), 1);
+        const auto nodes = loaded.first().first().toJsonObject()["nodes"].toArray();
+        QCOMPARE(nodes.size(), 1);
+        const auto node = nodes[0].toObject();
+        QCOMPARE(node["node_type"].toString(), QString("nodetool.text.Concat"));
+        QCOMPARE(node["title"].toString(), QString("Concat"));
+        QCOMPARE(node["namespace"].toString(), QString("nodetool.text"));
+        const auto properties = node["properties"].toArray();
+        QCOMPARE(properties[0].toObject()["description"].toString(), QString("First"));
+        const auto items = properties[1].toObject()["type"].toObject();
+        QCOMPARE(items["type"].toString(), QString("list"));
+        const auto unionType = items["type_args"].toArray()[0].toObject();
+        QCOMPARE(unionType["type"].toString(), QString("union"));
+        QCOMPARE(unionType["type_args"].toArray()[1].toObject()["type"].toString(), QString("float"));
+        // A missing snapshot fails with a message.
+        QTemporaryDir empty;
+        source.setSnapshotDir(empty.path());
+        QSignalSpy failed(&source, &CatalogSource::failed);
+        source.load();
+        QTRY_COMPARE(failed.size(), 1);
+    }
     void liveSnapshotsAreCachedPerEdit() {
         WorkflowSession session;
         QJsonObject current{{"name", "initial"}};
