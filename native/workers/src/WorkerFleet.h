@@ -143,6 +143,7 @@ private:
     std::function<qint64()> clock_;
     // Replies from an earlier transport are dropped.
     int epoch_ = 0;
+    int apiKeyEpoch_ = 0;
     bool available_ = false;
     bool active_ = false;
     QVariantList profiles_;

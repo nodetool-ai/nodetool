@@ -226,6 +226,42 @@ private slots:
         QVERIFY(fleet.instances().isEmpty());
     }
 
+    void repliesAfterTheFleetIsGoneAreDropped() {
+        WorkerFleet::Reply pending;
+        WorkerFleet::ApiKeyReply pendingKey;
+        {
+            WorkerFleet fleet;
+            fleet.setTransport([&pending](const QString &, const QJsonObject &, bool, WorkerFleet::Reply reply) { pending = std::move(reply); });
+            fleet.setApiKeyStore([&pendingKey](const QString &, const QString &, bool, WorkerFleet::ApiKeyReply reply) { pendingKey = std::move(reply); });
+            fleet.refresh();
+            fleet.saveApiKey("runpod", "key", true);
+        }
+        QVERIFY(pending);
+        QVERIFY(pendingKey);
+        pending(QJsonArray{}, {});
+        pendingKey("saved");
+    }
+
+    void aNewKeyStoreDropsTheOldSave() {
+        FakeWorkerServer server;
+        WorkerFleet::Reply validated;
+        QStringList procedures;
+        auto oldTransport = [&](const QString &procedure, const QJsonObject &, bool, WorkerFleet::Reply reply) {
+            procedures << procedure;
+            if (procedure == "settings.secrets.validate") { validated = std::move(reply); } else { reply(QJsonObject{}, {}); }
+        };
+        WorkerFleet fleet;
+        fleet.setTransport(server.transport());
+        fleet.setApiKeyStore(WorkerFleet::trpcApiKeyStore(oldTransport));
+        QSignalSpy finished(&fleet, &WorkerFleet::apiKeyFinished);
+        fleet.saveApiKey("runpod", "key", false);
+        QVERIFY(validated);
+        fleet.setApiKeyStore({});
+        validated(QJsonObject{{"status", "valid"}}, {});
+        QVERIFY(!procedures.contains("settings.secrets.upsert"));
+        QCOMPARE(finished.size(), 0);
+    }
+
     void panelWithoutAServerExplainsWhy() {
         WorkerFleet fleet;
         QQuickView view;

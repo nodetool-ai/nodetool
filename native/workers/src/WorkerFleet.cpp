@@ -1,6 +1,7 @@
 #include "WorkerFleet.h"
 
 #include <QDateTime>
+#include <QPointer>
 #include <QJsonArray>    // json-boundary: tRPC transport decode
 #include <QLocale>
 #include <optional>
@@ -82,15 +83,21 @@ void WorkerFleet::setTransport(Transport transport) {
     if (active_ && available_) { refresh(); }
 }
 
-void WorkerFleet::setApiKeyStore(ApiKeyStore store) { apiKeys_ = std::move(store); }
+void WorkerFleet::setApiKeyStore(ApiKeyStore store) {
+    apiKeys_ = std::move(store);
+    ++apiKeyEpoch_;
+}
 
 WorkerFleet::ApiKeyStore WorkerFleet::trpcApiKeyStore(Transport transport) {
-    return [transport = std::move(transport)](const QString &name, const QString &value, bool verify, ApiKeyReply reply) {
+    // The store owns the token. Once the fleet replaces the store, a validated key is not written.
+    auto alive = std::make_shared<int>(0);
+    return [transport = std::move(transport), alive](const QString &name, const QString &value, bool verify, ApiKeyReply reply) {
         if (!transport) {
             reply(QStringLiteral("failed"));
             return;
         }
-        auto store = [transport, name, value, reply] {
+        auto store = [transport, name, value, reply, live = std::weak_ptr<int>(alive)] {
+            if (live.expired()) { return; }
             transport("settings.secrets.upsert", {{"key", name}, {"value", value}}, true,
                       [reply](const QJsonValue &, const QString &error) { // json-boundary: tRPC reply
                           reply(error.isEmpty() ? QStringLiteral("saved") : QStringLiteral("failed"));
@@ -118,8 +125,8 @@ void WorkerFleet::setClock(std::function<qint64()> clock) { clock_ = std::move(c
 void WorkerFleet::request(const QString &procedure, const QJsonObject &input, bool mutation, Reply reply) { // json-boundary: tRPC transport
     if (!transport_) { return; }
     const auto epoch = epoch_;
-    transport_(procedure, input, mutation, [this, epoch, reply = std::move(reply)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC transport reply
-        if (epoch == epoch_) { reply(data, error); }
+    transport_(procedure, input, mutation, [self = QPointer(this), epoch, reply = std::move(reply)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC transport reply
+        if (self && epoch == self->epoch_) { reply(data, error); }
     });
 }
 
@@ -470,10 +477,11 @@ void WorkerFleet::saveApiKey(const QString &target, const QString &key, bool for
         return;
     }
     const auto epoch = epoch_;
-    apiKeys_(secret, value, !force, [this, epoch, target](const QString &result) {
-        if (epoch != epoch_) { return; }
-        emit apiKeyFinished(target, result);
-        if (result == "saved") { loadApiKeyStatus(); }
+    const auto keyEpoch = apiKeyEpoch_;
+    apiKeys_(secret, value, !force, [self = QPointer(this), epoch, keyEpoch, target](const QString &result) {
+        if (!self || epoch != self->epoch_ || keyEpoch != self->apiKeyEpoch_) { return; }
+        emit self->apiKeyFinished(target, result);
+        if (result == "saved") { self->loadApiKeyStatus(); }
     });
 }
 
