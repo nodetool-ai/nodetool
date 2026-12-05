@@ -3,6 +3,7 @@
 // answers Qt's client must answer the session's libcurl client.
 #include "host/EditorHost.h"
 #include "host/EditorRpc.h"
+#include "properties/ResourcePickerController.h"
 #include "../ui/FakeRunServer.h"
 
 #include <nodetool/qt/receiver.h>
@@ -122,6 +123,26 @@ private slots:
         auto missing = await(this, host->rpc().upload("/api/assets", dir.filePath("none.png"), {}));
         QVERIFY(!missing.has_value());
         QCOMPARE(missing.error().code, nodetool::Errc::NotFound);
+    }
+
+    // The resource picker's REST branch posts the folder fields as a JSON body through the host.
+    void resourcePickerCreatesFolderThroughHost() {
+        FakeRunServer server;
+        server.assetReply = QJsonObject{{"id", "folder-1"}};
+        auto host = openHost(this, server.url());
+        QVERIFY(host);
+        nodetool::node_editor::ResourcePickerController controller;
+        controller.setHost(host);
+        QSignalSpy created(&controller, &nodetool::node_editor::ResourcePickerController::folderCreated);
+        QSignalSpy failed(&controller, &nodetool::node_editor::ResourcePickerController::failed);
+        controller.createFolder("f", "parent-1", "Renders");
+        QTRY_COMPARE_WITH_TIMEOUT(created.count() + failed.count(), 1, 10000);
+        QCOMPARE(created.count(), 1);
+        QCOMPARE(server.assetPosts.size(), 1);
+        const auto body = QJsonDocument::fromJson(server.assetPosts.first()).object();
+        QCOMPARE(body["parent_id"].toString(), QString("parent-1"));
+        QCOMPARE(body["content_type"].toString(), QString("folder"));
+        QCOMPARE(body["name"].toString(), QString("Renders"));
     }
 
     void errorsMapToNodetoolErrors() {

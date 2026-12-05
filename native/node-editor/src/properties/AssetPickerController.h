@@ -28,6 +28,8 @@ public:
  void setHost(const std::shared_ptr<EditorHost>& host);
  // The seam setHost uses. `base` resolves relative thumbnail URLs. Tests pass nodetool_rows_fake.
  void setRows(std::shared_ptr<nodetool::rows::Rows> rows, Query query, const QUrl& base, Upload upload = {});
+ // Fails every search and describe that waits for a host, as when the host does not open.
+ void failWaiting(const QString& message);
  Q_INVOKABLE void search(const QString& key, const QString& kind, const QString& text, const QString& cursor = {});
  Q_INVOKABLE void upload(const QString& key, const QString& kind, const QUrl& file, const QString& workflowId = {});
  Q_INVOKABLE void cancel(const QString& key);

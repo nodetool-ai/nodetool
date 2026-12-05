@@ -47,20 +47,83 @@ private slots:
     rows_.reset();
   }
 
-  void withoutServicesEveryRequestFails() {
+  // Lists and checks asked for without services wait for them. A user action fails at once.
+  void withoutServicesListsWaitAndActionsFail() {
+    ResourcePickerController controller;
+    QSignalSpy failed(&controller, &ResourcePickerController::failed);
+    QSignalSpy listed(&controller, &ResourcePickerController::listed);
+    QSignalSpy collections(&controller, &ResourcePickerController::collectionsListed);
+    controller.workflows("k");
+    controller.collections("c");
+    controller.createFolder("f", "u1", "New");
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.first().at(0).toString(), QString("f"));
+    QVERIFY(failed.first().at(1).toString().contains("Connect to a server"));
+    replies_.insert("collections.list", QJsonValue(QJsonObject{{"collections", QJsonArray{QJsonObject{{"name", "docs"}}}}}));
+    controller.setServices(rows_, call());
+    QTRY_COMPARE(listed.count(), 1);
+    QTRY_COMPARE(collections.count(), 1);
+    QCOMPARE(failed.count(), 1);
+  }
+
+  // A host that does not open fails the waiting requests with its reason.
+  void failedHostFailsWaitingRequests() {
     ResourcePickerController controller;
     QSignalSpy failed(&controller, &ResourcePickerController::failed);
     controller.workflows("k");
-    controller.collections("c");
-    QCOMPARE(failed.count(), 2);
-    QVERIFY(failed.first().at(1).toString().contains("Connect to a server"));
+    controller.verifyWorkflow("v", "w1");
+    controller.cancel("v");
+    controller.failWaiting("Server connection failed: refused");
+    QCOMPARE(failed.count(), 1);
+    QCOMPARE(failed.first().at(0).toString(), QString("k"));
+    QCOMPARE(failed.first().at(1).toString(), QString("Server connection failed: refused"));
+    controller.setServices(rows_, call());
+    QTest::qWait(50);
+    QCOMPARE(failed.count(), 1);
+  }
+
+  // A Connect sends a null host and then the new one. Only the drop of live services clears.
+  void connectClearsOnce() {
+    ResourcePickerController controller;
+    QSignalSpy cleared(&controller, &ResourcePickerController::cleared);
+    controller.setServices(rows_, call());
+    QCOMPARE(cleared.count(), 0);
+    controller.setServices(nullptr, {});
+    controller.setServices(rows_, call());
+    QCOMPARE(cleared.count(), 1);
+    controller.setServices(rows_, call());
+    QCOMPARE(cleared.count(), 2);
+  }
+
+  // Unauthorized is a sign-in problem, not a missing target. A transport error keeps its text.
+  void unauthorizedAndTransportErrorsSurface() {
+    ResourcePickerController controller;
+    controller.setServices(rows_, call());
+    QSignalSpy failed(&controller, &ResourcePickerController::failed);
+    QSignalSpy verified(&controller, &ResourcePickerController::verified);
+    server_->failNext(nodetool::Errc::Unauthorized);
+    controller.verifyWorkflow("v", "w1");
+    QTRY_COMPARE(failed.count(), 1);
+    QCOMPARE(verified.count(), 0);
+    server_->failNext(nodetool::Errc::NotGranted);
+    controller.verifyWorkflow("v", "w1");
+    QTRY_COMPARE(verified.count(), 1);
+    QVERIFY(!verified.last().at(2).toBool());
+    server_->failNext(nodetool::Errc::Offline);
+    controller.workflows("k");
+    QTRY_COMPARE(failed.count(), 2);
+    QVERIFY(failed.last().at(1).toString().contains("scripted failure"));
+    server_->failNext(nodetool::Errc::Offline);
+    controller.remaining("r", "folder");
+    QTRY_COMPARE(failed.count(), 3);
+    QVERIFY(failed.last().at(1).toString().contains("scripted failure"));
   }
 
   void workflowsAndVerificationReadRows() {
     ResourcePickerController controller;
     QSignalSpy cleared(&controller, &ResourcePickerController::cleared);
     controller.setServices(rows_, call());
-    QCOMPARE(cleared.count(), 1);
+    QCOMPARE(cleared.count(), 0);
     QSignalSpy listed(&controller, &ResourcePickerController::listed);
     QSignalSpy verified(&controller, &ResourcePickerController::verified);
     controller.workflows("k");

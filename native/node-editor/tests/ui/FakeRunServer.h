@@ -32,6 +32,9 @@ public:
     // The summary that POST /api/sdk/v1/preflight returns, and the request bodies it received.
     QJsonObject preflight;
     QList<QJsonObject> preflights;
+    // The raw request bodies POST /api/assets received, and the object it answers.
+    QList<QByteArray> assetPosts;
+    QJsonObject assetReply;
     // The rows of the settings.secrets.list tRPC query.
     QJsonArray secrets;
 
@@ -125,7 +128,10 @@ private:
             finishSave(socket, trpcSave);
             return;
         }
-        if (path == QStringLiteral("/api/sdk/v1/preflight")) {
+        if (bytes.startsWith("POST") && path == QStringLiteral("/api/assets")) {
+            assetPosts.append(bytes.mid(end + 4, length));
+            reply(socket, assetReply);
+        } else if (path == QStringLiteral("/api/sdk/v1/preflight")) {
             preflights.append(QJsonDocument::fromJson(bytes.mid(end + 4, length)).object());
             reply(socket, preflight);
         } else if (path.startsWith(QStringLiteral("/trpc/settings.secrets.list"))) {

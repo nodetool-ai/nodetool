@@ -21,6 +21,8 @@ public:
     // The seam setHost uses. `base` builds targetUrl. Tests pass nodetool_rows_fake.
     void setRows(std::shared_ptr<nodetool::rows::Rows> rows, const QUrl& base);
     Q_INVOKABLE void cancel(const QString& key);
+    // Fails every load that waits for a host, as when the host does not open.
+    void failWaiting(const QString& message);
     Q_INVOKABLE void load(const QString& key, const QString& kind);
     Q_INVOKABLE QUrl targetUrl(const QString& kind, const QString& id) const;
     Q_INVOKABLE bool open(const QString& kind, const QString& id);

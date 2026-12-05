@@ -4,19 +4,28 @@
 #include <QJsonObject> // json-boundary: tRPC and REST wire values
 #include <QPointer>
 #include <QSet>
+#include <optional>
+#include <stop_token>
+#include <utility>
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
 namespace nodetool::node_editor {
 namespace {
-// Missing and refused targets are both unavailable to this caller.
+// Missing and forbidden targets are both unavailable to this caller. Unauthorized is a sign-in
+// problem, so it surfaces as an error.
 bool unavailable(const nodetool::Error& error) {
- return error.code == nodetool::Errc::NotFound || error.code == nodetool::Errc::NotGranted || error.code == nodetool::Errc::Unauthorized;
+ return error.code == nodetool::Errc::NotFound || error.code == nodetool::Errc::NotGranted;
 }
 }
 ResourcePickerController::ResourcePickerController(QObject* parent) : QObject(parent) {}
 void ResourcePickerController::cancel(const QString& key) {
  m_serials.remove(key);
  m_tasks.remove(key);
+ m_pending.remove(key);
+}
+void ResourcePickerController::failWaiting(const QString& message) {
+ const auto pending = std::exchange(m_pending, {});
+ for (auto it = pending.cbegin(); it != pending.cend(); ++it) { emit failed(it.key(), message); }
 }
 void ResourcePickerController::setHost(const std::shared_ptr<EditorHost>& host) {
  if (!host) { setServices(nullptr, {}); return; }
@@ -28,22 +37,39 @@ void ResourcePickerController::setHost(const std::shared_ptr<EditorHost>& host) 
   if (method == "POST") { return live->rpc().mutate(name, input); }
   nodetool::Completion<QJsonValue> completion;
   auto op = completion.operation();
-  // Maps the REST body to JSON on the completing thread; the call is short and not cancelled.
-  (void)live->rpc().rest("POST", name, QJsonDocument(input).toJson(QJsonDocument::Compact)).forward([completion](nodetool::Result<QByteArray> body) mutable { // json-boundary: REST body
+  // Maps the REST body to JSON on the completing thread. A cancelled key or a replaced host
+  // drops the Task, which stops `completion`, and the stop cancels the REST call.
+  auto stopRest = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+  auto rest = live->rpc().rest("POST", name, QJsonDocument(input).toJson(QJsonDocument::Compact)).forward([completion, stopRest](nodetool::Result<QByteArray> body) mutable { // json-boundary: REST body
    if (!body) { completion.complete(body.error()); }
    else { completion.complete(QJsonValue(QJsonDocument::fromJson(body.value()).object())); } // json-boundary: REST body
   });
+  stopRest->emplace(completion.stopToken(), std::function<void()>([rest] {
+   if (auto state = rest.lock()) { state->cancel(false); }
+  }));
   return op;
  });
 }
 void ResourcePickerController::setServices(std::shared_ptr<nodetool::rows::Rows> rows, Call call) {
- const auto keys = m_serials.keys(); for (const auto& key : keys) { cancel(key); }
+ const auto keys = m_serials.keys(); for (const auto& key : keys) { m_serials.remove(key); m_tasks.remove(key); }
+ // A Connect sends a null host and then the new one: only the drop of live services clears,
+ // so an open edit closes once.
+ const bool hadServices = m_rows && m_call;
  m_rows = std::move(rows); m_call = std::move(call);
- emit cleared();
+ if (hadServices) { emit cleared(); }
+ if (!m_rows || !m_call) { return; }
+ const auto pending = std::exchange(m_pending, {});
+ for (const auto& run : pending) { run(); }
 }
-bool ResourcePickerController::ready(const QString& key) {
+bool ResourcePickerController::ready(const QString& key, std::function<void()> retry) {
  cancel(key);
- if (key.isEmpty() || !m_rows || !m_call) { emit failed(key, tr("Connect to a server to choose a resource")); return false; }
+ if (key.isEmpty()) { emit failed(key, tr("Connect to a server to choose a resource")); return false; }
+ if (!m_rows || !m_call) {
+  // A list or check asked for before the host arrives runs when setHost delivers one.
+  if (retry) { m_pending.insert(key, std::move(retry)); }
+  else { emit failed(key, tr("Connect to a server to choose a resource")); }
+  return false;
+ }
  return true;
 }
 template<class T> void ResourcePickerController::run(const QString& key, nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done) {
@@ -61,7 +87,7 @@ template<class T> void ResourcePickerController::run(const QString& key, nodetoo
  });
 }
 void ResourcePickerController::query(const QString& key, const QString& procedure, const QJsonObject& input, std::function<void(QJsonObject, int)> done) { // json-boundary: tRPC wire values
- if (!ready(key)) { return; }
+ if (!ready(key, [this, key, procedure, input, done] { query(key, procedure, input, done); })) { return; }
  run<QJsonValue>(key, m_call("GET", procedure, input), [this, key, done = std::move(done)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire value
   if (!data && unavailable(data.error())) { done({}, 404); return; }
   if (!data || (!data.value().isObject() && !data.value().isArray())) {
@@ -72,12 +98,13 @@ void ResourcePickerController::query(const QString& key, const QString& procedur
  });
 }
 void ResourcePickerController::workflows(const QString& key, const QString& cursor) {
- if (!ready(key)) { return; }
+ if (!ready(key, [this, key, cursor] { workflows(key, cursor); })) { return; }
  nodetool::rows::ListOptions options;
  options.limit = 100;
  options.cursor = cursor.toStdString();
  run<nodetool::rows::RowPage>(key, m_rows->listPage(nodetool::rows::Kind::Workflow, std::move(options)), [this, key, cursor](nodetool::Result<nodetool::rows::RowPage> page) {
   const auto workflows = page ? rowjson::workflows(page.value()) : nodetool::Result<QJsonArray>(page.error());
+  if (!page) { emit failed(key, tr("Could not load workflows (%1). Retry after checking the server.").arg(QString::fromStdString(page.error().message))); return; }
   if (!workflows) { emit failed(key, tr("Server returned an invalid workflow page")); return; }
   const auto next = QString::fromStdString(page.value().nextCursor);
   if (!cursor.isEmpty() && cursor == next) { emit failed(key, tr("Server repeated its workflow page cursor")); return; }
@@ -117,7 +144,7 @@ void ResourcePickerController::applications(const QString& key) {
 }
 void ResourcePickerController::verifyWorkflow(const QString& key, const QString& id) {
  if (id.isEmpty()) { cancel(key); emit verified(key, id, false); return; }
- if (!ready(key)) { return; }
+ if (!ready(key, [this, key, id] { verifyWorkflow(key, id); })) { return; }
  run<nodetool::Bytes>(key, m_rows->get(nodetool::rows::Kind::Workflow, id.toStdString()), [this, key, id](nodetool::Result<nodetool::Bytes> row) {
   if (!row && unavailable(row.error())) { emit verified(key, id, false); return; }
   if (!row) { emit failed(key, tr("Could not check the workflow (%1). Retry after checking the server.").arg(QString::fromStdString(row.error().message))); return; }
@@ -181,11 +208,12 @@ void ResourcePickerController::remaining(const QString& key, const QString& kind
     };
     if (kind == "folder") {
         // Folders are a plain asset list, which Rows serves.
-        if (!ready(key)) { return; }
+        if (!ready(key, [this, key, kind, projectId] { remaining(key, kind, projectId); })) { return; }
         nodetool::rows::ListOptions options;
         options.rawQueryJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
         run<nodetool::rows::RowPage>(key, m_rows->listPage(nodetool::rows::Kind::Asset, std::move(options)), [this, key, accept](nodetool::Result<nodetool::rows::RowPage> page) {
             const auto assets = page ? rowjson::assets(page.value()) : nodetool::Result<QJsonArray>(page.error());
+            if (!page) { emit failed(key, tr("Could not load resources (%1). Retry after checking the server.").arg(QString::fromStdString(page.error().message))); return; }
             if (!assets) { emit failed(key, tr("Server returned an invalid resource list")); return; }
             accept(assets.value());
         });
@@ -227,7 +255,7 @@ void ResourcePickerController::createFolder(const QString& key, const QString& p
 }
 
 void ResourcePickerController::verifyAsset(const QString& key, const QString& id) {
-    if (!ready(key)) { return; }
+    if (!ready(key, [this, key, id] { verifyAsset(key, id); })) { return; }
     run<nodetool::Bytes>(key, m_rows->get(nodetool::rows::Kind::Asset, id.toStdString()), [this, key, id](nodetool::Result<nodetool::Bytes> row) {
         const auto asset = row ? rowjson::asset(row.value()) : nodetool::Result<QJsonObject>(row.error());
         emit verified(key, id, asset && asset.value().value("id") == id);

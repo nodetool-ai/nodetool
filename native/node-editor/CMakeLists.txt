@@ -209,7 +209,8 @@ add_library(node_editor_host STATIC
 target_include_directories(node_editor_host PUBLIC src)
 target_link_libraries(node_editor_host PUBLIC nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core)
 if(BUILD_TESTING)
- qt_add_executable(node_editor_rpc_tests tests/host/EditorRpcTest.cpp src/server/MsgPack.cpp)
+ qt_add_executable(node_editor_rpc_tests tests/host/EditorRpcTest.cpp src/server/MsgPack.cpp
+  src/properties/ResourcePickerController.cpp src/properties/ResourcePickerController.h)
  target_link_libraries(node_editor_rpc_tests PRIVATE node_editor_host Qt6::Network Qt6::WebSockets Qt6::Test)
  add_test(NAME node_editor_rpc COMMAND node_editor_rpc_tests)
  set_tests_properties(node_editor_rpc PROPERTIES LABELS loopback ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)

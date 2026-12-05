@@ -199,6 +199,8 @@ signals:
   // The host opened for a connect, or null after a disconnect. Emitted beside
   // credentialsChanged until the controllers move to the host (A8).
   void hostChanged(std::shared_ptr<nodetool::node_editor::EditorHost> host);
+  // The host did not open for a connect. Loads that wait for a host fail with `message`.
+  void hostFailed(QString message);
   void errorOccurred(QString message);
   void saveConflict(QString workflowId);
   void saved(QString workflowId);

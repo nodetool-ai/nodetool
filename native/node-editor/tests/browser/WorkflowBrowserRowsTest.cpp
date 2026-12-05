@@ -66,6 +66,45 @@ private slots:
     documents_.reset();
   }
 
+  // A replaced host drops the list in flight on the old one, so its late reply changes nothing.
+  void hostReplacementDropsTheOldList() {
+    WorkflowBrowser browser;
+    attach(browser);
+    rowServer_->hold(true);
+    browser.refresh();
+    QTRY_VERIFY(rowServer_->reading());
+    auto otherServer = std::make_shared<rows::fake::RowServer>();
+    rows::RowGrants grants;
+    grants.ownerId = "u1";
+    grants.readRows = {rows::Kind::Workflow, rows::Kind::Project};
+    std::shared_ptr<rows::Rows> otherRows = rows::fake::make({std::make_shared<nodetool::Lane>(1), "other", otherServer}, grants);
+    otherServer->put(rows::Kind::Workflow, "w9", workflow("w9", "Other"));
+    browser.setServices(otherRows, documents_, query());
+    browser.refresh();
+    QTRY_COMPARE(browser.rows().size(), 1);
+    rowServer_->hold(false);
+    QTest::qWait(50);
+    QCOMPARE(browser.rows().size(), 1);
+    QCOMPARE(browser.rows()[0].toMap()["id"].toString(), QString("w9"));
+    QVERIFY(browser.error().isEmpty());
+    (void)otherRows->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+  }
+
+  // A host that does not open fails the waiting loads, so no load spins forever.
+  void failedHostFailsWaitingLoads() {
+    WorkflowBrowser browser;
+    QSignalSpy changed(&browser, &WorkflowBrowser::changed);
+    browser.loadProjects();
+    browser.refresh();
+    browser.failWaiting("Server connection failed: refused");
+    QCOMPARE(browser.error(), QString("Server connection failed: refused"));
+    QVERIFY(!browser.loading() && !browser.projectsLoading());
+    QVERIFY(changed.count() >= 1);
+    attach(browser);
+    QTest::qWait(50);
+    QCOMPARE(rowServer_->reads(), std::size_t(0));
+  }
+
   // A list and its triggers asked for before the services arrive run then.
   void waitingLoadsRunWhenServicesArrive() {
     WorkflowBrowser browser;

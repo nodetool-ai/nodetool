@@ -13,6 +13,7 @@
 #include <QString>
 
 #include <chrono>
+#include <cstddef>
 #include <memory>
 
 namespace nodetool::node_editor {
@@ -29,6 +30,8 @@ public:
     // The editor's client header on REST and upload calls. tRPC calls go
     // through ServerSession::callTrpc, which sends the session's header.
     static constexpr const char *kClientHeader = "nodetool-node-editor/1";
+    // Largest buffered REST reply, as the Qt client capped it.
+    static constexpr std::size_t kMaxResponseBytes = std::size_t{32} << 20U;
 
     explicit EditorRpc(std::shared_ptr<nodetool::session::ServerSession> session);
     ~EditorRpc();

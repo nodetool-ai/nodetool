@@ -2,6 +2,7 @@
 
 #include <QJsonDocument> // json-boundary: workflow document body
 #include <QPointer>
+#include <utility>
 
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
@@ -27,7 +28,12 @@ void ChildSourceLoader::setServices(std::shared_ptr<nodetool::documents::Documen
     m_query = std::move(query);
     auto waiting = std::exchange(m_waiting, {});
     if (!m_documents) { return; }
-    for (const auto &load : waiting) { load(); }
+    for (const auto &entry : waiting) { entry.load(); }
+}
+
+void ChildSourceLoader::failWaiting(const QString &message) {
+    const auto waiting = std::exchange(m_waiting, {});
+    for (const auto &entry : waiting) { entry.done(nodetool::Error{nodetool::Errc::Offline, message.toStdString(), {}}); }
 }
 
 template<class T> void ChildSourceLoader::run(nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done) {
@@ -48,7 +54,7 @@ template<class T> void ChildSourceLoader::run(nodetool::Op<T> op, std::function<
 
 void ChildSourceLoader::workflow(const QString &id, Done done) {
     if (!m_documents) {
-        m_waiting.push_back([this, id, done] { workflow(id, done); });
+        m_waiting.push_back({[this, id, done] { workflow(id, done); }, done});
         return;
     }
     run<nodetool::documents::DocumentEnvelope>(m_documents->load(nodetool::documents::DocumentKind::Workflow, id.toStdString()),
@@ -66,7 +72,11 @@ void ChildSourceLoader::workflow(const QString &id, Done done) {
 
 void ChildSourceLoader::application(const QString &id, Done done) {
     if (!m_documents) {
-        m_waiting.push_back([this, id, done] { application(id, done); });
+        m_waiting.push_back({[this, id, done] { application(id, done); }, done});
+        return;
+    }
+    if (!m_query) {
+        done(nodetool::Error{nodetool::Errc::Unsupported, "no app query on this host", id.toStdString()});
         return;
     }
     run<QJsonValue>(m_query("applications.get", {{"id", id}}), [id, done](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire value

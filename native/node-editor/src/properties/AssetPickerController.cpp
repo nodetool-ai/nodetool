@@ -16,6 +16,10 @@ void AssetPickerController::cancel(const QString& key) {
  m_pending.remove(key);
 }
 quint64 AssetPickerController::begin(const QString& key) { cancel(key); const auto serial = ++m_next; m_serials.insert(key, serial); return serial; }
+void AssetPickerController::failWaiting(const QString& message) {
+ const auto pending = std::exchange(m_pending, {});
+ for (auto it = pending.cbegin(); it != pending.cend(); ++it) { emit failed(it.key(), message); }
+}
 bool AssetPickerController::current(const QString& key, quint64 serial) const { return m_serials.value(key) == serial; }
 bool AssetPickerController::ready(const QString& key, const QString& kind) {
     if (key.isEmpty() || (kind != "image" && kind != "audio" && kind != "video" && kind != "asset" && kind != "document")) {

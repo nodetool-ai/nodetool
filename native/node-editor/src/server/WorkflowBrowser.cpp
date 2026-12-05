@@ -56,8 +56,15 @@ void WorkflowBrowser::setServices(std::shared_ptr<nodetool::rows::Rows> rows,
   if (triggers && !projects) { loadTriggers(); }
   if (!projects && !list) { emit changed(); }
 }
+void WorkflowBrowser::failWaiting(const QString &message) {
+  if (!m_waitProjects && !m_waitRefresh && !m_waitTriggers) { return; }
+  m_waitProjects = m_waitRefresh = m_waitTriggers = false;
+  fail(message);
+}
 template<class T> void WorkflowBrowser::track(nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done) {
   const auto epoch = m_epoch;
+  // Finished calls leave the list here, so it holds only calls in flight.
+  std::erase_if(m_tasks, [](const nodetool::Task &task) { return !task.pending(); });
   m_tasks.push_back(std::move(op).then(m_receiver, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<T> result) {
     if (self && self->m_epoch == epoch) { done(std::move(result)); }
   }));
@@ -266,6 +273,7 @@ void WorkflowBrowser::loadTriggers() {
   // The badge is optional, so a failure leaves the list alone. A refresh
   // cancels a pending call, so the owner calls this after it.
   if (!m_rowStore) { m_waitTriggers = true; return; }
+  if (!m_query) { return; }
   track<QJsonValue>(m_query("jobs.triggersRunning", {}), [this](nodetool::Result<QJsonValue> response) { // json-boundary: tRPC wire value
     if (!response) { return; }
     struct TriggerInfo {

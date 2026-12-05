@@ -444,6 +444,15 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     resourcePicker_.setHost(host);
     childSources_.setHost(host);
   });
+  // Without a host the waiting loads would never finish, so they fail with the reason.
+  connect(&session_, &node_editor::WorkflowSession::hostFailed, this, [this](const QString &message) {
+    browserLoadingProjects_ = false;
+    browser_.failWaiting(message);
+    assetPicker_.failWaiting(message);
+    documentPicker_.failWaiting(message);
+    resourcePicker_.failWaiting(message);
+    childSources_.failWaiting(message);
+  });
   connect(&previewAssets_, &node_editor::PreviewSourceAssets::changed, this, [this] { syncRuntimePreviews(); });
   connect(&browser_, &node_editor::WorkflowBrowser::changed, this, [this] {
     schedulePanelChanged();

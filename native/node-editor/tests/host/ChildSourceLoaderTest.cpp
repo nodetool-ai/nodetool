@@ -80,6 +80,31 @@ private slots:
     QCOMPARE(queries_, QStringList({"applications.get", "applications.get"}));
   }
 
+  // A host that does not open fails the waiting loads with its reason, once.
+  void failedHostFailsWaitingLoads() {
+    ChildSourceLoader loader;
+    std::optional<nodetool::Result<QJsonObject>> workflow, app;
+    loader.workflow("w1", [&](nodetool::Result<QJsonObject> result) { workflow = std::move(result); });
+    loader.application("app", [&](nodetool::Result<QJsonObject> result) { app = std::move(result); });
+    loader.failWaiting("Server connection failed: refused");
+    QVERIFY(workflow.has_value() && app.has_value());
+    QCOMPARE(workflow->error().code, nodetool::Errc::Offline);
+    QCOMPARE(QString::fromStdString(app->error().message), QString("Server connection failed: refused"));
+    loader.setServices(documents_, query());
+    QTest::qWait(50);
+    QVERIFY(queries_.isEmpty());
+  }
+
+  // Services without a query fail an app load instead of calling an empty function.
+  void applicationWithoutQueryFails() {
+    ChildSourceLoader loader;
+    loader.setServices(documents_, {});
+    std::optional<nodetool::Result<QJsonObject>> app;
+    loader.application("app", [&](nodetool::Result<QJsonObject> result) { app = std::move(result); });
+    QVERIFY(app.has_value());
+    QCOMPARE(app->error().code, nodetool::Errc::Unsupported);
+  }
+
   // A null host drops the waiting loads, and a replacement drops those in flight.
   void replacementDropsLoads() {
     ChildSourceLoader loader;

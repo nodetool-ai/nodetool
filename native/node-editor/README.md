@@ -285,7 +285,8 @@ the window tests' loopback fake (`tests/ui/FakeRunServer.h`).
 
 Each Connect opens an `EditorHost` on a helper thread. `WorkflowSession`
 emits `hostChanged` when it opens and `hostChanged(nullptr)` on a
-disconnect. `credentialsChanged` stays beside it until the controllers move
+disconnect. When the host does not open, it emits `hostFailed(message)`, and
+`EditorWindow` fails each load that waits for a host with that message. `credentialsChanged` stays beside it until the controllers move
 to the host. A disconnect or a new Connect revokes the old host's session,
 so its requests fail as signed out. The token, from `NODETOOL_TOKEN` or the
 status bar, is the session's authorizer. When the host has a user id, its
@@ -300,8 +301,8 @@ Controllers that read through the host take `setHost(host)`, and
 through the host's `Rows`, `Documents` and `EditorRpc`, and name no Qt
 network type. The host opens after the Connect, so a load or refresh asked
 for without a host runs when `setHost` delivers one. A user action without a
-host fails with a "Connect to a server" error. The asset and document
-pickers queue a describe, search or load per key, and a load in flight on a
+host fails with a "Connect to a server" error. The asset, document and
+resource pickers queue a describe, search, list or check per key, and a load in flight on a
 replaced host runs again on the next one. Each has `setRows` (or the matching seam) for its test
 on `nodetool_rows_fake`. `RowJson` re-encodes typed rows in the server's
 field names, so each controller keeps its decoder.
@@ -316,8 +317,8 @@ field names, so each controller keeps its decoder.
 | `ProjectFolder` | `Rows::listPage(Project)`. An injected call (EditorRpc) for `projects.documents`, `relocate` and `restoreDocumentFile`, so P6 moves it without `EditorRpc` | `node_editor_project_folder_rows` |
 | `StoryDocumentSource` | `Documents::load` and `Documents::save(Script, Storyboard)`, then a load for the new revision | `node_editor_story_document_source` (on `nodetool_documents_fake`) |
 | `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs download through `EditorRpc::rest` from the host's server, or through `EditorRpc::fetchExternal` without credentials from another http(s) origin, such as a signed storage URL | `node_editor_generation_history_rows` |
-| `ChildSourceLoader` | `Documents::load(Workflow)` for a Workflow node's source and an App node's workflow, an injected query (EditorRpc) for `applications.get`. `EditorWindow` owns one per tab and keeps the cycle check and snapshot in `EditorChildSources.cpp` | `node_editor_child_source_loader` (on `nodetool_documents_fake`) |
-| `ResourcePickerController` | `Rows::listPage(Workflow)` and `Rows::get(Workflow)` for workflow pickers, `Rows::listPage(Asset)` for folders and `Rows::get(Asset)` to check an asset. An injected call (EditorRpc) for `applications.list`, `collections.list`, `fonts.list`, `assets.search` (entities), `models.*ByProvider` and a new folder (`POST /api/assets`). `EditorWindow` also clears it on `credentialsChanged` | `node_editor_resource_picker_rows` |
+| `ChildSourceLoader` | `Documents::load(Workflow)` for a Workflow node's source and an App node's workflow, an injected query (EditorRpc) for `applications.get`. `EditorWindow` owns one per tab, keeps the cycle check and snapshot in `EditorChildSources.cpp`, and clears it on `credentialsChanged`, which drops its waiting loads | `node_editor_child_source_loader` (on `nodetool_documents_fake`) |
+| `ResourcePickerController` | `Rows::listPage(Workflow)` and `Rows::get(Workflow)` for workflow pickers, `Rows::listPage(Asset)` for folders and `Rows::get(Asset)` to check an asset. An injected call (EditorRpc) for `applications.list`, `collections.list`, `fonts.list`, `assets.search` (entities), `models.*ByProvider` and a new folder (`POST /api/assets`). Lists and checks wait for a host. A new folder without one fails. `EditorWindow` also clears it on `credentialsChanged`. A Connect emits `cleared` once | `node_editor_resource_picker_rows`, `node_editor_rpc` for the folder POST |
 | `WorkflowBrowser` | `Rows::listPage(Workflow, Project)`, an injected query (EditorRpc) for `jobs.triggersRunning`, and `Documents::create`, `load`, `save` and `remove(Workflow)` to create, rename, edit, duplicate and delete. A `documentfile` push or a tab save reloads the list. `EditorWindow` also clears it on `credentialsChanged`, because a new Connect sends no null host | `node_editor_workflow_browser_rows` (also on `nodetool_documents_fake`) |
 
 ## Project folders

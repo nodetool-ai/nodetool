@@ -140,6 +140,8 @@ public:
   // not open, an empty string when the tab took the change, or an error.
   using OpenWorkflowEditor = std::function<std::optional<QString>(const QString &id, const QVariantMap &patch)>;
   void setOpenWorkflowEditor(OpenWorkflowEditor editor) { m_openEditor = std::move(editor); }
+  // Fails the loads that wait for a host with `message`, as when the host does not open.
+  void failWaiting(const QString &message);
 signals:
   void changed();
   void created(QString id);

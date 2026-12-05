@@ -38,6 +38,8 @@ public:
     void workflow(const QString &id, Done done);
     // The app `id` as applications.get answers. An empty answer fails with Errc::NotFound.
     void application(const QString &id, Done done);
+    // Fails every waiting load with Errc::Offline and `message`, as when the host does not open.
+    void failWaiting(const QString &message);
 
 private:
     template<class T> void run(nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done);
@@ -45,8 +47,12 @@ private:
     // Shared with the host. Null without one.
     std::shared_ptr<nodetool::documents::Documents> m_documents;
     Query m_query;
+    struct Waiting {
+        std::function<void()> load;
+        Done done;
+    };
     // Loads asked for without a host, in order.
-    std::vector<std::function<void()>> m_waiting;
+    std::vector<Waiting> m_waiting;
     quint64 m_epoch = 0;
     quint64 m_nextTask = 0;
     std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);

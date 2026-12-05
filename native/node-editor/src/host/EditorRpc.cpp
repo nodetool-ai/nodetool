@@ -170,6 +170,8 @@ void dispatch(const std::shared_ptr<nodetool::session::ServerSession> &session, 
             request.priority = nodetool::Priority::Interactive;
             request.post = post;
             request.body = std::move(body);
+            // The transport ends a buffered request after 30 s. The cap matches the old Qt client.
+            request.maxResponseBytes = EditorRpc::kMaxResponseBytes;
             request.headers["accept-encoding"] = "identity";
             request.headers["x-nodetool-client"] = EditorRpc::kClientHeader;
             if (!contentType.empty()) {

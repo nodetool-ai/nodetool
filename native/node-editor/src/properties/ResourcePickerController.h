@@ -39,6 +39,8 @@ public:
  Q_INVOKABLE void applications(const QString& key);
  Q_INVOKABLE void verifyWorkflow(const QString& key, const QString& id);
  Q_INVOKABLE void cancel(const QString& key);
+ // Fails every list or check that waits for a host, as when the host does not open.
+ void failWaiting(const QString& message);
 signals:
  void cleared();
  void listed(QString key, QVariantList resources, QString nextCursor);
@@ -54,7 +56,7 @@ private:
  // A tRPC query through the call. `done` gets the data (an array as {"models": [...]})
  // and 200, or {} and 404 for a missing or refused target.
  void query(const QString& key, const QString& procedure, const QJsonObject& input, std::function<void(QJsonObject, int)> done); // json-boundary: tRPC wire values
- bool ready(const QString& key);
+ bool ready(const QString& key, std::function<void()> retry = {});
  // Shared with the host. Null without one.
  std::shared_ptr<nodetool::rows::Rows> m_rows;
  Call m_call;
@@ -63,5 +65,7 @@ private:
  std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
  // In-flight requests by key. Declared after m_receiver, so destroyed first.
  QHash<QString, std::shared_ptr<nodetool::Task>> m_tasks;
+ // Lists and checks asked for before the host arrives, by key. setServices runs them.
+ QHash<QString, std::function<void()>> m_pending;
 };
 }

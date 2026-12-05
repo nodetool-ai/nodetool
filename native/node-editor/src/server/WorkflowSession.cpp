@@ -670,6 +670,7 @@ void WorkflowSession::openHost() {
                                                .arg(QString::fromStdString(opened.error().message));
                        emit self->stateChanged();
                        emit self->errorOccurred(self->m_hostError);
+                       emit self->hostFailed(self->m_hostError);
                        return;
                      }
                      self->m_host = std::move(opened).value();

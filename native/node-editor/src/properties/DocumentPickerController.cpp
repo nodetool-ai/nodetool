@@ -44,6 +44,10 @@ void DocumentPickerController::accept(const QString& key, const QJsonArray& rows
     }
     emit listed(key, rows.toVariantList());
 }
+void DocumentPickerController::failWaiting(const QString& message) {
+    const auto pending = std::exchange(pending_, {});
+    for (auto it = pending.cbegin(); it != pending.cend(); ++it) { emit failed(it.key(), message); }
+}
 void DocumentPickerController::load(const QString& key, const QString& kind) {
     request(key, kind);
 }
