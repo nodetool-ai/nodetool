@@ -216,3 +216,42 @@ jobs:
           QT_RHI_DEBUG_LAYER: "1"
           QSG_RHI_DEBUG_LAYER: "1"
         run: node scripts/check-native-game-gpu-validation.mjs native/game/build-player
+
+  editor-sanitizers:
+    name: Editor sanitizers (${{ matrix.sanitizer }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - sanitizer: asan-ubsan
+            cmake_flags: -DGAME_SANITIZERS=ON
+            env_options: ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
+          - sanitizer: tsan
+            cmake_flags: -DCMAKE_CXX_FLAGS=-fsanitize=thread -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=thread
+            env_options: TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tools and Qt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build pkg-config libvulkan-dev mesa-vulkan-drivers \
+            libgl1-mesa-dev libxkbcommon-dev libfontconfig1-dev libegl1
+          pipx run aqtinstall install-qt linux desktop "$QT_VERSION" linux_gcc_64 -m qtshadertools -O "$RUNNER_TEMP/qt"
+          echo "NODETOOL_GAME_QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/gcc_64" >> "$GITHUB_ENV"
+      - name: Build editor test targets
+        run: |
+          cmake -S native/game -B native/game/build-san -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DGAME_BUILD_EDITOR=ON \
+            -DCMAKE_PREFIX_PATH="$NODETOOL_GAME_QT_PREFIX" \
+            ${{ matrix.cmake_flags }}
+          cmake --build native/game/build-san --parallel 4 --target game-editor-tests game-chat-host-tests
+      - name: Run editor tests under the sanitizer
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          export ${{ matrix.env_options }}
+          ctest --test-dir native/game/build-san --output-on-failure -R '^native-game-(editor|chat-host)$'
