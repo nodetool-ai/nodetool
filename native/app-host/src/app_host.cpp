@@ -922,6 +922,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openRemote(RemoteOptions opt
         sessionOpts.expectedInstance = options.expectedInstance.toStdString();
         sessionOpts.authorizer = options.authorizer;
         sessionOpts.connections = options.connections;
+        sessionOpts.extraHeaders = options.extraHeaders;
         auto created = nodetool::session::ServerSession::create(std::move(sessionOpts));
         if (!created) {
             return created.error();

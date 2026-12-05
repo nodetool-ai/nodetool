@@ -434,6 +434,7 @@ private slots:
         for (const auto& request : requests) {
             QVERIFY(request.startsWith("GET "));
             QVERIFY(request.toLower().contains("authorization: bearer secret"));
+            QVERIFY(request.toLower().contains("x-user-id: owner"));
         }
     }
 };

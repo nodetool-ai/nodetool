@@ -8,7 +8,8 @@ uses. It has two modes:
   it. No Node.js server is necessary.
 - **Remote.** One `ServerSession` serves the server backends of the same
   services. A caller can lend its own session with
-  `RemoteOptions::session`.
+  `RemoteOptions::session`. `RemoteOptions::extraHeaders` goes to the
+  session that `AppHost` creates (`SessionOptions::extraHeaders`).
 
 The timeline's `TimelineHost` wraps `AppHost` and adds its change client.
 The node editor's `EditorHost` wraps it and adds `EditorRpc`. See

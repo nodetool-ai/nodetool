@@ -258,7 +258,7 @@ private slots:
     QTRY_COMPARE(window.workflowName(),QString("Created through UI"));
     QCOMPARE(server.count("POST /trpc/workflows.create "),1);
     bool scoped = false;
-    for (const auto &request : server.requests) { if (request.startsWith("POST /trpc/workflows.create ") && request.toLower().contains("bearer fixture-token")) { scoped = true; } }
+    for (const auto &request : server.requests) { if (request.startsWith("POST /trpc/workflows.create ") && request.toLower().contains("x-user-id: fixture-user") && request.toLower().contains("bearer fixture-token")) { scoped = true; } }
     QVERIFY(scoped);
     window.action("Open"); QTRY_VERIFY(!service->loading() && !service->projectsLoading());
     QTRY_VERIFY(item(window,"workflow-row-created"));

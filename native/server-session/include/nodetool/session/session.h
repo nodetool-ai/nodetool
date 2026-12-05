@@ -21,6 +21,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace nodetool::session {
@@ -42,6 +43,10 @@ struct SessionOptions {
     std::string token;
     std::string accountKey;
     std::string expectedInstance;
+    // Headers added to every Transport request that does not set the same name, such as
+    // x-user-id for a server without tokens. Names are matched without case. create() refuses
+    // an authorization or cookie name and CR, LF or NUL in a name or value.
+    std::vector<std::pair<std::string, std::string>> extraHeaders;
     unsigned connections = 6;
     std::chrono::milliseconds streamInactivityTimeout = std::chrono::seconds(30);
     // Optional injected transport for socket-free protocol tests.

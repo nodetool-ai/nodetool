@@ -49,7 +49,7 @@ private slots:
   QCOMPARE(listed.last().at(1).toList().first().toMap().value("id").toString(), second);
   controller.verifyWorkflow("verify", "missing"); QTRY_COMPARE(verified.count(), 1);
   QVERIFY(!verified.first().at(2).toBool());
-  for (const auto& request : requests) { QVERIFY(request.toLower().contains("authorization: bearer secret")); }
+  for (const auto& request : requests) { QVERIFY(request.toLower().contains("authorization: bearer secret")); QVERIFY(request.toLower().contains("x-user-id: scope-user")); }
   QQmlEngine engine;
   QQmlComponent component(&engine, QUrl("qrc:/editor/WorkflowPropertyEditor.qml"));
   QTRY_VERIFY(component.status() != QQmlComponent::Loading);
@@ -125,6 +125,7 @@ private slots:
   QTRY_COMPARE(listed.count(), 1);
   QVERIFY(requests.first().startsWith("GET /trpc/collections.list?"));
   QVERIFY(requests.first().toLower().contains("authorization: bearer secret"));
+  QVERIFY(requests.first().toLower().contains("x-user-id: collection-owner"));
   auto* select = item->findChild<QObject*>("collection-select-collection"); QVERIFY(select);
   QSignalSpy commit(item.get(), SIGNAL(valueCommitted(QVariant)));
   QVERIFY(QMetaObject::invokeMethod(select, "valueCommitted", Q_ARG(QVariant, "project-documents")));

@@ -4365,8 +4365,55 @@ void testTransportAndFeedA4R3Hardening() {
     }
 }
 
+void testSessionExtraHeaders() {
+    class RecordingTransport final : public Transport {
+    public:
+        explicit RecordingTransport(std::shared_ptr<std::vector<std::map<std::string, std::string>>> seen)
+            : m_seen(std::move(seen)) {}
+        void send(Request request, Sink, Reply reply, std::stop_token) override {
+            m_seen->push_back(request.headers);
+            reply(Response{200, {}, R"({"result":{"data":{}}})", true});
+        }
+        ShutdownStatus shutdown(std::chrono::steady_clock::time_point) override { return ShutdownStatus::Complete; }
+        void watchSession(std::function<bool()>, std::function<void()>) override {}
+
+    private:
+        std::shared_ptr<std::vector<std::map<std::string, std::string>>> m_seen;
+    };
+    auto seen = std::make_shared<std::vector<std::map<std::string, std::string>>>();
+    SessionOptions opts;
+    opts.baseUrl = "http://127.0.0.1:9";
+    opts.extraHeaders = {{"x-user-id", "owner"}, {"x-nodetool-client", "ignored"}};
+    opts.transport = std::make_unique<RecordingTransport>(seen);
+    auto created = ServerSession::create(std::move(opts));
+    CHECK(created);
+    auto session = std::move(created).value();
+    CHECK(session->callTrpc("settings.list", "{}", false).wait());
+    std::promise<Result<Response>> direct;
+    session->transport().send(Request{"http://127.0.0.1:9/api/x", {{"X-User-Id", "caller"}}}, [&](Result<Response> r) {
+        direct.set_value(std::move(r));
+    }, {});
+    CHECK(direct.get_future().get());
+    CHECK(seen->size() == 2);
+    CHECK(seen->at(0).at("x-user-id") == "owner");
+    // A header the request already sets wins, whatever its case.
+    CHECK(seen->at(0).at("x-nodetool-client") == "native-session/0.1.0");
+    CHECK(seen->at(1).count("x-user-id") == 0 && seen->at(1).at("X-User-Id") == "caller");
+    CHECK(session->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+
+    for (const auto& bad : std::vector<std::pair<std::string, std::string>>{
+             {"Authorization", "Bearer x"}, {"cookie", "a=b"}, {"x-user-id", "a\r\nx: y"}, {"", "v"}}) {
+        SessionOptions refused;
+        refused.baseUrl = "http://127.0.0.1:9";
+        refused.extraHeaders = {bad};
+        auto result = ServerSession::create(std::move(refused));
+        CHECK(!result && result.error().code == Errc::Invalid);
+    }
+}
+
 void runCase(std::string_view name) {
-    if (name == "transport_buffered_stream") testTransportBufferedStream();
+    if (name == "session_extra_headers") testSessionExtraHeaders();
+    else if (name == "transport_buffered_stream") testTransportBufferedStream();
     else if (name == "transport_backpressure_cancel") testTransportBackpressureCancel();
     else if (name == "transport_shutdown_watcher") testTransportShutdownWatcher();
     else if (name == "transport_drain_and_size_cap") testTransportDrainAndSizeCap();

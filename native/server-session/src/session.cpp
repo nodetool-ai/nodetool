@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -181,6 +182,48 @@ void reapLaneAsync(std::shared_ptr<Lane> lane) noexcept {
     } catch (...) {
         std::fprintf(stderr, "nodetool::session: reapLaneAsync failed to spawn reaper thread\n");
     }
+}
+
+bool equalsIgnoreCaseAscii(std::string_view a, std::string_view b) noexcept {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+        return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+    });
+}
+
+// Adds the session's extra headers to each request, then forwards to `inner`.
+class HeaderTransport final : public Transport {
+public:
+    HeaderTransport(std::shared_ptr<Transport> inner, std::vector<std::pair<std::string, std::string>> headers)
+        : m_inner(std::move(inner)), m_headers(std::move(headers)) {}
+    void send(Request request, Sink sink, Reply reply, std::stop_token stop) override {
+        for (const auto& [name, value] : m_headers) {
+            const bool present = std::any_of(request.headers.begin(), request.headers.end(), [&](const auto& entry) {
+                return equalsIgnoreCaseAscii(entry.first, name);
+            });
+            if (!present) request.headers.emplace(name, value);
+        }
+        m_inner->send(std::move(request), std::move(sink), std::move(reply), std::move(stop));
+    }
+    ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
+        return m_inner->shutdown(deadline);
+    }
+    void watchSession(std::function<bool()> signedOut, std::function<void()> expired) override {
+        m_inner->watchSession(std::move(signedOut), std::move(expired));
+    }
+    void requestStop() override { m_inner->requestStop(); }
+    bool isOwnedThread(std::thread::id id) const noexcept override { return m_inner->isOwnedThread(id); }
+
+private:
+    const std::shared_ptr<Transport> m_inner;
+    const std::vector<std::pair<std::string, std::string>> m_headers;
+};
+
+bool validExtraHeader(const std::pair<std::string, std::string>& header) {
+    const auto bad = [](const std::string& text) {
+        return text.find_first_of(std::string_view("\r\n\0", 3)) != std::string::npos;
+    };
+    return !header.first.empty() && !bad(header.first) && !bad(header.second) &&
+           !equalsIgnoreCaseAscii(header.first, "authorization") && !equalsIgnoreCaseAscii(header.first, "cookie");
 }
 
 } // namespace
@@ -847,6 +890,11 @@ Result<std::shared_ptr<ServerSession>> ServerSession::createImpl(
     if (options.authorizer && options.accountKey.empty()) {
         return Error{Errc::Invalid, "ServerSession with an authorizer requires accountKey", {}};
     }
+    for (const auto& header : options.extraHeaders) {
+        if (!validExtraHeader(header)) {
+            return Error{Errc::Invalid, "ServerSession extra header is not allowed", header.first};
+        }
+    }
     const bool loopback = isLoopbackOrigin(origin);
     // The account key names a cache scope, not a secret, so it alone is no credential.
     const bool hasCredentials = !options.token.empty() || static_cast<bool>(options.authorizer);
@@ -873,6 +921,9 @@ Result<std::shared_ptr<ServerSession>> ServerSession::createImpl(
                 : std::shared_ptr<Transport>(
                       makeTransport(client, /*ownsClientShutdown=*/false, options.streamInactivityTimeout,
                                     sessionEgress));
+        if (!options.extraHeaders.empty()) {
+            transport = std::make_shared<HeaderTransport>(std::move(transport), options.extraHeaders);
+        }
         auto auth = std::make_shared<AuthCoordinator>(options.authorizer, options.token, transport);
         return std::make_shared<ServerSession>(
             PrivateTag{}, std::move(options), origin, std::move(sessionEgress),

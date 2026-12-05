@@ -92,6 +92,7 @@ private slots:
   QVERIFY(requests.last().contains("\"parent_id\":\"scope-user\""));
   for (const auto& request : requests) {
    QVERIFY(request.toLower().contains("authorization: bearer secret"));
+   QVERIFY(request.toLower().contains("x-user-id: scope-user"));
   }
   MediaResolver resolver;
   QQmlEngine engine;

@@ -88,6 +88,7 @@ if(BUILD_TESTING)
             feed_hardening
             session_shared_trpc
             session_origin_credentials
+            session_extra_headers
             session_auth_revocation_cancel
             session_a4r2_loopback_and_shutdown
             session_a4r2_auth_coordinator

@@ -2994,6 +2994,7 @@ private slots:
         QCOMPARE(host.undoCount(), undo + 1);
         // The headers every native server client sends.
         QVERIFY(!server.workflowRequests.isEmpty());
+        QVERIFY(server.workflowRequests.first().toLower().contains("x-user-id: 1"));
         QVERIFY(server.workflowRequests.first().toLower().contains("bearer card-token"));
         // The node derives its input from the workflow's String Input.
         QCOMPARE(host.window.document()->node("workflow")["dynamic_inputs"].toObject().keys(), QStringList{QStringLiteral("topic")});

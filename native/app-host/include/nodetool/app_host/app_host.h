@@ -79,6 +79,8 @@ struct RemoteOptions {
     QString cacheRoot;
     std::vector<std::filesystem::path> sharedFolders;
     nodetool::session::Authorizer authorizer;
+    // Passed to SessionOptions::extraHeaders when AppHost creates the session.
+    std::vector<std::pair<std::string, std::string>> extraHeaders;
     unsigned connections = 6;
     // Optional pre-built ServerSession shared across domains. When supplied, AppHost
     // borrows it and shuts down only the domain facades it created, leaving session->shutdown()

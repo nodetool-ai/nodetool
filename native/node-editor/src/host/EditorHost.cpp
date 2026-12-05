@@ -16,6 +16,10 @@ nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::open(RemoteOptions opt
     nodetool::app::RemoteOptions appOptions;
     appOptions.baseUrl = options.baseUrl;
     appOptions.token = options.token;
+    if (!options.userId.isEmpty()) {
+        // A server without tokens reads the account from x-user-id, as the Qt clients sent it.
+        appOptions.extraHeaders.emplace_back("x-user-id", options.userId.toStdString());
+    }
     if (!options.userId.isEmpty() && options.userId != QStringLiteral("1")) {
         appOptions.accountKey = options.userId;
     }
