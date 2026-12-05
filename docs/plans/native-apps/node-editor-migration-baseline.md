@@ -47,6 +47,11 @@ pointer state). `node_editor_local_run` fails because the guest bundle is not
 built (`node native/graph-runner/guest/build.mjs`). CI builds it. Treat these
 as the starting state, not as regressions of A1.
 
+With the bundle built at `native/graph-runner/build/guest.js`,
+`node_editor_local_run` passes in `build-release` (103.74 s, rerun during A5).
+`runs_local_runner` in `native/runs` also passes on the same bundle under
+ASan and UBSan.
+
 | Test | Result | Seconds |
 |---|---|---|
 | `node_editor_data_table` | Failed | 0.74 |
