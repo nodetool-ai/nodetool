@@ -207,8 +207,8 @@ export default function PricingPage() {
             Studio is the free desktop app and runs on your machine, local
             models included. Cloud is the same open-source workspace in a
             browser tab, free while it is in alpha. Both call providers with
-            your own keys. For work you are being paid for, use Studio: it is
-            the finished edition.
+            your own keys. For paid work, use Studio. Cloud is still in
+            alpha.
           </p>
           <div className="mt-6 overflow-hidden rounded-2xl border border-slate-800/70 ring-1 ring-white/5">
             <table className="w-full border-collapse text-left">
@@ -235,23 +235,6 @@ export default function PricingPage() {
           </div>
         </section>
 
-        {/* BYOK explainer */}
-        <section aria-labelledby="byok-title" className="mx-auto mt-16 max-w-3xl px-6">
-          <div className="rounded-2xl border border-slate-800/70 bg-slate-950/40 p-8 md:p-10">
-            <h2 id="byok-title" className="text-2xl font-semibold tracking-tight text-white">
-              How does bringing your own keys work?
-            </h2>
-            <p className="mt-4 leading-relaxed text-slate-300">
-              You add your own API keys for the providers you use, such as FAL,
-              KIE, OpenAI, Anthropic, Gemini, and Replicate. Every request goes
-              straight to those providers and you pay them their published prices.
-              NodeTool does not issue its own credits or add a provider-price
-              markup. Cloud access and pricing can change during the alpha, so
-              check the Cloud page before relying on a particular plan.
-            </p>
-          </div>
-        </section>
-
         {/* The one place cost is proven with numbers, moved here off the
             homepage: a reader asking what a month costs is already on /pricing. */}
         <ByokCalculator />
@@ -265,7 +248,7 @@ export default function PricingPage() {
             Start free, on your machine.
           </h2>
           <p className="mt-4 text-lg text-slate-300">
-            Download Studio and build your first workflow in minutes.
+            Download Studio. You pay only the providers you use.
           </p>
           <div className="mt-8 flex justify-center">
             <SmartDownloadButton

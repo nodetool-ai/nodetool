@@ -53,9 +53,9 @@ breaks a rule here fixes the rule or the page in the same PR.
 Six blocks, in order:
 
 1. **The overview.** The `<h1>` is "The open-source AI studio you actually
-   control." The subhead names storyboard, generate, and cut on a live
-   timeline backed by node graphs, on local models or your own keys at list
-   price. Under Download, one line says the agent can also run on a ChatGPT or
+   control." The subhead names storyboard, generate, and cut on a
+   timeline where every shot can be redone on its own, at provider list price
+   on your own keys, with local models for text and images. Under Download, one line says the agent can also run on a ChatGPT or
    Claude plan in Studio, and a trust line names AGPL-3.0, the desktop
    platforms, and list prices on your keys. Then the hero
    reel and three linked cards for films, the agent, and the live timeline
@@ -88,6 +88,9 @@ One template renders every `/alternatives/<slug>` page. It keeps:
 - the three product stages,
 - one feature table, introduced by the short answer that answer engines lift,
 - the cost and preset tables where the record has them,
+- on `/alternatives/figma-weave` only, the calculator in its `compare` mode
+  (own keys against the credit plans). `/pricing` shows the same calculator
+  without the named column,
 - one paragraph under "When <tool> is the better choice",
 - the short list of alternatives (it matches the page title and the ItemList
   schema), and the FAQ.
