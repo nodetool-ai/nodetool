@@ -676,8 +676,11 @@ private slots:
     session.setReconnectPolicy(fast);
     commands.clear();
     QVERIFY(peer);
+    // The 10 ms reconnect is shorter than a QTRY poll step, so polling for the
+    // disconnected state could miss it. The scheduled reconnect proves the drop.
+    QSignalSpy reconnects(&session, &WorkflowSession::reconnectScheduled);
     peer->close();
-    QTRY_VERIFY(!session.connected());
+    QTRY_COMPARE(reconnects.count(), 1);
     QTRY_VERIFY(session.connected());
     QTRY_COMPARE(projects(), QStringList{"p2"});
   }
@@ -733,7 +736,19 @@ private slots:
     QVERIFY(server.listen(QHostAddress::LocalHost));
     session.connectToServer(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret-token");
     QTRY_VERIFY(hosts.count() >= 1 && hosts.last().first().value<std::shared_ptr<nodetool::node_editor::EditorHost>>());
-    QVERIFY(session.connectionDetail().isEmpty() || !session.connectionDetail().contains("https://"));
+    QVERIFY(session.connectionDetail().isEmpty());
+    // A refused connect drops the live connection, so the state matches the detail.
+    session.connectToServer(QUrl("http://192.0.2.10:9"), "secret-token");
+    QTRY_VERIFY(hosts.last().first().value<std::shared_ptr<nodetool::node_editor::EditorHost>>() == nullptr);
+    QCOMPARE(session.connectionState(), QString("idle"));
+    QVERIFY(session.connectionDetail().contains("https://"));
+    // Every loopback name ServerSession accepts passes, and a remote server without a token opens a host.
+    const auto before = hosts.count();
+    session.connectToServer(QUrl(QString("http://127.0.0.2:%1").arg(server.serverPort())), "secret-token");
+    QVERIFY(!session.connectionDetail().contains("https://"));
+    session.disconnectFromServer();
+    session.connectToServer(QUrl("http://192.0.2.10:9"), {});
+    QTRY_VERIFY(hosts.count() > before && hosts.last().first().value<std::shared_ptr<nodetool::node_editor::EditorHost>>());
     session.disconnectFromServer();
   }
   void connectOpensHostBesideCredentials() {
