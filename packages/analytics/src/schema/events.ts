@@ -6,6 +6,7 @@ import {
 import {
   APP_PAGES,
   COMMAND_CATEGORIES,
+  CONSENT_SURFACES,
   DOCUMENT_KINDS,
   COUNT_BUCKETS,
   DURATION_BUCKETS,
@@ -46,6 +47,15 @@ export const ANALYTICS_EVENTS = {
   cli_started: {
     clients: ["npm_cli"],
     properties: { commandCategory: COMMAND_CATEGORIES }
+  },
+  /**
+   * Product analytics was just turned on, from the one-time prompt or from
+   * Settings. Sent after consent, like every other event. Its `prompt` count
+   * divided by the prompt count gives the share of people who said yes.
+   */
+  consent_granted: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { surface: CONSENT_SURFACES }
   },
   workflow_created: { clients: GUI_CLIENT_TYPES, properties: {} },
   /** Home showed the first-run starters to someone who has not finished them. */
