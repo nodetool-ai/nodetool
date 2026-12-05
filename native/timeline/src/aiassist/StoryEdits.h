@@ -12,10 +12,14 @@
 
 #include "model/DocumentEdit.h"
 #include "model/generated/TimelineSchema.h"
+#include "transcript/SpeechEdges.h"
 
 #include <QJsonObject>
 #include <QString>
 #include <QStringList>
+
+#include <optional>
+#include <vector>
 
 namespace nt::aiassist::typed {
 
@@ -53,7 +57,19 @@ app::EditResult placeShot(const schema::Root& root, const QJsonObject& payload);
 
 app::EditResult correctTranscript(const schema::Root& root, const QJsonObject& payload);
 app::EditResult deleteTranscriptRange(const schema::Root& root, const QJsonObject& payload);
+// Ripple-cuts every filler word at its word times, or with `ranges` ([{startMs, endMs}] in sequence time)
+// exactly those ranges: the cuts that AudioRoles::removeFillers measured against the audio.
 app::EditResult removeFillers(const schema::Root& root, const QJsonObject& payload);
+// Consecutive filler words in one clip's captions, in sequence time, with the spoken words on each side.
+struct FillerRun {
+    QString clipId;
+    QString text;
+    transcript::Span clipSpan;
+    transcript::Span removed;
+    std::optional<transcript::Span> before;
+    std::optional<transcript::Span> after;
+};
+std::vector<FillerRun> fillerRuns(const schema::Document& doc);
 app::EditResult applyTranscription(const schema::Root& root, const QJsonObject& payload);
 // The beat edits refuse a change to a locked unit (AssistEdits.cpp beatEdit).
 app::EditResult addBeat(const schema::Root& root, const QJsonObject& payload);

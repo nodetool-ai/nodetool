@@ -1,12 +1,14 @@
 #include "RoleAnalysis.h"
 
 #include "AudioRoleJson.h"
+#include "aiassist/StoryEdits.h"
 #include "audio/AudioSource.h"
 #include "audio/Mixer.h"
 #include "audio/automation/Automation.h"
 #include "audio/automation/Meters.h"
 #include "audio/loudness/Ducking.h"
 #include "audio/loudness/Loudness.h"
+#include "transcript/SpeechEdges.h"
 
 #include <QJsonArray>
 
@@ -14,6 +16,7 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <set>
 
 namespace nt::audioroles {
@@ -593,4 +596,101 @@ QJsonObject duckingPayload(const std::vector<DuckPlan>& plans) {
     return duckPayload(entries);
 }
 
+namespace {
+
+constexpr double kStripStepMs = 5;
+
+// The clips whose sound is the speech of `clip`: itself when it sounds, and the sounding clips linked to it.
+std::vector<const Clip*> speechClips(const Timeline& timeline, const Clip& clip) {
+    std::vector<const Clip*> out;
+    const auto sounds = [](const Clip& c) {
+        return soundingType(c.node.get().mediaTypeOr()) && !c.muted && (!c.mediaPath.empty() || !c.audioPath.empty());
+    };
+    for (const auto& other : timeline.clips) {
+        const bool same = other.id == clip.id;
+        const bool linked = !clip.linkId.empty() && other.linkId == clip.linkId;
+        if ((same || linked) && sounds(other)) out.push_back(&other);
+    }
+    return out;
+}
+
+// The RMS level of `clips` alone, with their own gain and fades, over [fromMs, toMs). Null when none can be read.
+std::optional<transcript::LevelStrip> levelStrip(const Timeline& timeline, const std::vector<const Clip*>& clips, double fromMs,
+                                                 double toMs, const CancelFn& cancelled) {
+    if (clips.empty() || toMs <= fromMs) return std::nullopt;
+    Stream stream(isolate(timeline, clips, true), fromMs, toMs - fromMs, cancelled);
+    stream.open();
+    if (!stream.hasVoices()) return std::nullopt;
+    transcript::LevelStrip strip;
+    strip.startMs = fromMs;
+    strip.stepMs = kStripStepMs;
+    const auto perStep = static_cast<int>(std::lround(kStripStepMs * kRate / 1000.0));
+    double sum = 0;
+    int count = 0;
+    const auto push = [&] {
+        const double rms = std::sqrt(sum / std::max(1, count));
+        strip.db.push_back(static_cast<float>(20 * std::log10(std::max(rms, 1e-6))));
+        sum = 0;
+        count = 0;
+    };
+    const bool done = stream.run([&](const float* stereo, int frames) {
+        for (std::ptrdiff_t i = 0; i < frames; ++i) {
+            const double l = stereo[2 * i], r = stereo[(2 * i) + 1];
+            sum += (l * l + r * r) / 2;
+            if (++count == perStep) push();
+        }
+    }, {});
+    if (!done) return std::nullopt;
+    if (count > 0) push();
+    return strip;
+}
+
+}  // namespace
+
+FillerCutPlan planFillerCuts(const Timeline& timeline, const CancelFn& cancelled, const ProgressFn& progress) {
+    FillerCutPlan plan;
+    const auto runs = aiassist::typed::fillerRuns(timeline.document());
+    plan.runs = static_cast<int>(runs.size());
+    const transcript::EdgePace pace;
+    const double reach = pace.searchMs + pace.airMs + 2 * kStripStepMs;
+    std::vector<std::pair<double, double>> cuts;
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+        if (cancelled && cancelled()) return plan;
+        const auto& run = runs[i];
+        const auto* clip = timeline.findClip(run.clipId.toStdString());
+        const auto clips = clip ? speechClips(timeline, *clip) : std::vector<const Clip*>{};
+        const double from = std::max(run.clipSpan.startMs, run.removed.startMs - reach);
+        const double to = std::min(run.clipSpan.endMs, run.removed.endMs + reach);
+        const auto strip = levelStrip(timeline, clips, from, to, cancelled);
+        if (!strip) {
+            if (cancelled && cancelled()) return plan;
+            ++plan.unmeasured;
+            cuts.emplace_back(run.removed.startMs, run.removed.endMs);
+        } else {
+            const auto cut = transcript::resolveCut(*strip, run.removed, run.before, run.after, pace);
+            if (cut.held) {
+                plan.held.push_back({run.clipId, run.text, run.removed.startMs, QString::fromStdString(cut.reason)});
+            } else {
+                if (cut.start == transcript::EdgeStatus::Snapped || cut.end == transcript::EdgeStatus::Snapped) ++plan.snapped;
+                cuts.emplace_back(cut.startMs, cut.endMs);
+            }
+        }
+        if (progress) progress(static_cast<double>(i + 1) / static_cast<double>(runs.size()));
+    }
+    // Two runs that share a short spoken word could meet once moved. The earlier one is cut and the later
+    // one held, so the word between them stays.
+    std::sort(cuts.begin(), cuts.end());
+    double lastEnd = -1;
+    for (const auto& [start, end] : cuts) {
+        if (start < lastEnd) {
+            plan.held.push_back({{}, {}, start, QStringLiteral("inside-word")});
+            continue;
+        }
+        plan.ranges.append(QJsonObject{{"startMs", start}, {"endMs", end}});
+        lastEnd = end;
+    }
+    return plan;
+}
+
 }  // namespace nt::audioroles
+

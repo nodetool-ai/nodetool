@@ -1658,7 +1658,8 @@ private slots:
         menus.setAnchor(view->rootObject());
         const int before = model.undoStack()->count();
         QVERIFY(menus.trigger("assist.removeFillers"));
-        QCOMPARE(model.undoStack()->count(), before + 1);
+        // The cuts are measured against the audio on a worker thread first (issue #8145).
+        QTRY_COMPARE_WITH_TIMEOUT(model.undoStack()->count(), before + 1, 30000);
     }
     // What the clip's context menu adds in this pass, with real clicks. Each runs on the clicked clip.
     void clipMenuCopyAndCutTheSelection() {
