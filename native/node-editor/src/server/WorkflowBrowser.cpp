@@ -12,7 +12,11 @@
 #include "../host/RowJson.h"
 
 namespace nodetool::node_editor {
-WorkflowBrowser::WorkflowBrowser(QObject *parent) : QObject(parent) {}
+WorkflowBrowser::WorkflowBrowser(QObject *parent) : QObject(parent) {
+  m_watchDebounce.setSingleShot(true);
+  m_watchDebounce.setInterval(150);
+  connect(&m_watchDebounce, &QTimer::timeout, this, &WorkflowBrowser::reloadShown);
+}
 void WorkflowBrowser::cancel() {
   ++m_epoch;
   m_tasks.clear();
@@ -35,9 +39,14 @@ void WorkflowBrowser::setHost(const std::shared_ptr<EditorHost> &host) {
     return live->rpc().query(procedure, input);
   });
 }
+void WorkflowBrowser::reloadShown() {
+  if (!m_rowStore || (m_rows.isEmpty() && !m_loading)) { return; }
+  refresh();
+}
 void WorkflowBrowser::setServices(std::shared_ptr<nodetool::rows::Rows> rows,
                                   std::shared_ptr<nodetool::documents::Documents> documents, Query query) {
   cancel();
+  m_watch = nodetool::Subscription{};
   m_rowStore = std::move(rows);
   m_documents = std::move(documents);
   m_query = std::move(query);
@@ -51,6 +60,11 @@ void WorkflowBrowser::setServices(std::shared_ptr<nodetool::rows::Rows> rows,
   m_waitProjects = m_waitRefresh = m_waitTriggers = false;
   if (!m_rowStore) { emit changed(); return; }
   m_hostComing = false;
+  // A workflow made, renamed or deleted elsewhere, or a Resync after a
+  // reconnect, reloads a list that is shown.
+  m_watch = m_rowStore->watch(nodetool::rows::Kind::Workflow, m_receiver, [self = QPointer(this)](const nodetool::rows::RowEvent &) {
+    if (self && !self->m_watchDebounce.isActive()) { self->m_watchDebounce.start(); }
+  });
   // The owner lists after the projects load, so a waiting list follows it.
   if (projects) { loadProjects(); }
   else if (list) { refresh(); }

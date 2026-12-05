@@ -4,6 +4,7 @@
 #include <QJsonValue> // json-boundary: tRPC wire values
 #include <QObject>
 #include <QSet>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
@@ -155,6 +156,7 @@ signals:
   void deleteSelectedRequested(const QStringList &ids);
   void reloadRequested();
 private:
+  void reloadShown();
   void cancel();
   void fail(const QString &message);
   void failRequest(const nodetool::Error &error);
@@ -193,5 +195,10 @@ private:
   std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
   // In-flight host calls. Declared after m_receiver, so destroyed first. Cleared when the epoch moves.
   std::vector<nodetool::Task> m_tasks;
+  // Rows::watch(Workflow) on the current host. Declared after m_receiver, so
+  // destroyed first. Replaced by setServices.
+  nodetool::Subscription m_watch;
+  // Folds a burst of workflow events into one reload.
+  QTimer m_watchDebounce;
 };
 }

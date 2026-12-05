@@ -139,6 +139,19 @@ private slots:
     QCOMPARE(browser.rows()[0].toMap()["name"].toString(), QString("Beta"));
   }
 
+  void workflowEventsAndResyncReloadTheList() {
+    WorkflowBrowser browser;
+    attach(browser);
+    browser.refresh();
+    QTRY_COMPARE(browser.rows().size(), 2);
+    rowServer_->put(rows::Kind::Workflow, "w3", workflow("w3", "Gamma"));
+    rowServer_->publish(rows::RowEvent{rows::Kind::Workflow, "w3", rows::ChangeEvent::Created, {}, {}});
+    QTRY_COMPARE(browser.rows().size(), 3);
+    rowServer_->remove(rows::Kind::Workflow, "w1");
+    rowServer_->publish(rows::RowEvent{rows::Kind::Workflow, {}, rows::ChangeEvent::Resync, {}, {}});
+    QTRY_COMPARE(browser.rows().size(), 2);
+  }
+
   void projectsListThroughRows() {
     WorkflowBrowser browser;
     attach(browser);
