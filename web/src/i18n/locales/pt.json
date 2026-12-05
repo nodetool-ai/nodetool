@@ -22117,5 +22117,87 @@
       "test_many": "Executar {{count}} testes e corrigir o que falhar",
       "test_other": "Executar {{count}} testes e corrigir o que falhar"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Imagem",
+      "storyboard": "Storyboard",
+      "video": "Vídeo",
+      "script": "Guião",
+      "workflow": "Fluxo de trabalho",
+      "game": "Jogo",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Ideia",
+      "design": "Design",
+      "build": "Criar",
+      "look": "Estilo",
+      "brief": "Brief",
+      "continue": "Continuar",
+      "continueToDesign": "Continuar para o seu design",
+      "writeDesign": "Escrever o design",
+      "writingDesign": "A escrever o design",
+      "designUnchanged": "O seu design não mudou, por isso fica como está.",
+      "finishDesignFirst": "Termine primeiro o design",
+      "writeGaps": "Escreva {{gaps}}",
+      "gapTitle": "um título",
+      "gapDesign": "um design",
+      "connectProviderModel": "Ligue um fornecedor para escolher um modelo"
+    },
+    "game": {
+      "redesignResult": "Redesenhar escreve um novo design a partir da sua ideia",
+      "redesignNext": "Substitui todos os campos acima, incluindo as suas alterações.",
+      "creatingGame": "A criar o seu jogo",
+      "describeGame": "Descreva o seu jogo",
+      "redesign": "Redesenhar o jogo",
+      "pickTemplate": "Escolha um modelo",
+      "pickDesigner": "Escolha um modelo de design ou use uma das ideias de exemplo",
+      "designResult": "Escrever um design: a premissa, como se joga, as personagens e o que mostra cada peça de arte",
+      "designNext": "A seguir revê e edita. Nada é desenhado até ao último passo.",
+      "continueToLook": "Continuar para o estilo",
+      "redesigning": "A redesenhar o jogo",
+      "buildGame": "Criar o seu jogo",
+      "draws": "Desenha {{images}} e cria um nível jogável. Depois o assistente afina-o no editor.",
+      "drawsPriced": "Desenha {{images}}, por cerca de {{cost}}, e cria um nível jogável. Depois o assistente afina-o no editor.",
+      "pickImageModel": "Escolha um modelo de imagem",
+      "nameGame": "Dê um nome ao seu jogo",
+      "composing": "A compor a música ({{done}} de {{total}})",
+      "drawing": "A desenhar {{label}} ({{done}} de {{total}})",
+      "canceled": "A criação foi parada. O jogo iniciado fica no seu projeto com a arte desenhada até agora, e ao criar de novo só são desenhadas as peças em falta ou alteradas.",
+      "gapLooks": "como é {{name}}",
+      "gapArt": "o que mostra a arte de {{slot}}",
+      "imageCount_one": "{{count}} imagem",
+      "imageCount_many": "{{count}} imagens",
+      "imageCount_other": "{{count}} imagens"
+    },
+    "app": {
+      "subline": "Descreva a página, reveja o design e depois crie-a e teste-a.",
+      "redesign": "Redesenhar a app",
+      "creatingApp": "A criar a sua app",
+      "describeFirst": "Descreva primeiro a app",
+      "designResult": "Escrever um design: os fluxos de trabalho da app, o que está no ecrã e os testes que tem de passar",
+      "designNext": "A seguir revê e edita. Nada é criado até ao último passo.",
+      "continueToBuild": "Continuar para a criação",
+      "redesigning": "A redesenhar a app",
+      "redesignResult": "Redesenhar escreve um novo design a partir da sua descrição",
+      "redesignNext": "Substitui tudo o que está abaixo, incluindo as suas alterações.",
+      "buildApp": "Criar a sua app",
+      "buildDetail": "Planeia os fluxos de trabalho, coloca o ecrã e testa-o, até {{cap}}",
+      "nameApp": "Dê um nome à sua app",
+      "installFailed": "A app passou nos testes, mas não foi possível adicioná-la ao projeto: {{detail}}",
+      "gapOperation": "o que faz {{name}}",
+      "gapLabel": "uma etiqueta para {{widget}}",
+      "gapDuplicate": "uma etiqueta diferente para o segundo «{{label}}»",
+      "pending": {
+        "starting": "A iniciar a criação",
+        "fixing": "A corrigir o que o teste encontrou",
+        "planning": "A planear os fluxos de trabalho",
+        "connecting": "A ligar os seus fluxos de trabalho",
+        "placing": "A colocar o ecrã e a ligá-lo",
+        "testing": "A executar os testes",
+        "testingAgain": "A executar os testes de novo"
+      }
+    }
   }
 }

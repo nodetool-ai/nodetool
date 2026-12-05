@@ -21795,5 +21795,86 @@
       "test_one": "{{count}} Test ausführen und Fehler beheben",
       "test_other": "{{count}} Tests ausführen und Fehler beheben"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Bild",
+      "storyboard": "Storyboard",
+      "video": "Video",
+      "script": "Skript",
+      "workflow": "Workflow",
+      "game": "Spiel",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idee",
+      "design": "Entwurf",
+      "build": "Bauen",
+      "look": "Look",
+      "brief": "Briefing",
+      "continue": "Weiter",
+      "continueToDesign": "Weiter zu deinem Entwurf",
+      "writeDesign": "Entwurf schreiben",
+      "writingDesign": "Entwurf wird geschrieben",
+      "designUnchanged": "Dein Entwurf ist unverändert, er bleibt also erhalten.",
+      "finishDesignFirst": "Stelle zuerst den Entwurf fertig",
+      "writeGaps": "Ergänze {{gaps}}",
+      "gapTitle": "einen Titel",
+      "gapDesign": "einen Entwurf",
+      "connectProviderModel": "Verbinde einen Anbieter, um ein Modell zu wählen"
+    },
+    "game": {
+      "redesignResult": "Neu entwerfen schreibt einen neuen Entwurf aus deiner Idee",
+      "redesignNext": "Er ersetzt jedes Feld oben, auch deine Änderungen.",
+      "creatingGame": "Dein Spiel wird erstellt",
+      "describeGame": "Beschreibe dein Spiel",
+      "redesign": "Spiel neu entwerfen",
+      "pickTemplate": "Wähle eine Vorlage",
+      "pickDesigner": "Wähle ein Entwurfsmodell oder nimm eine der Beispielideen",
+      "designResult": "Einen Entwurf schreiben: die Prämisse, wie es sich spielt, die Figuren und was jede Grafik zeigt",
+      "designNext": "Danach prüfst und bearbeitest du ihn. Gezeichnet wird erst im letzten Schritt.",
+      "continueToLook": "Weiter zum Look",
+      "redesigning": "Spiel wird neu entworfen",
+      "buildGame": "Spiel bauen",
+      "draws": "Zeichnet {{images}} und baut ein spielbares Level. Danach stimmt der Assistent es im Editor ab.",
+      "drawsPriced": "Zeichnet {{images}} für etwa {{cost}} und baut ein spielbares Level. Danach stimmt der Assistent es im Editor ab.",
+      "pickImageModel": "Wähle ein Bildmodell",
+      "nameGame": "Gib deinem Spiel einen Namen",
+      "composing": "Musik wird komponiert ({{done}} von {{total}})",
+      "drawing": "{{label}} wird gezeichnet ({{done}} von {{total}})",
+      "canceled": "Der Build wurde gestoppt. Das begonnene Spiel bleibt mit den bisher gezeichneten Grafiken in deinem Projekt, und ein neuer Build zeichnet nur fehlende oder geänderte Teile.",
+      "gapLooks": "wie {{name}} aussieht",
+      "gapArt": "was die Grafik {{slot}} zeigt",
+      "imageCount_one": "{{count}} Bild",
+      "imageCount_other": "{{count}} Bilder"
+    },
+    "app": {
+      "subline": "Beschreibe die Seite, prüfe ihren Entwurf, dann baue sie und lass sie testen.",
+      "redesign": "App neu entwerfen",
+      "creatingApp": "Deine App wird erstellt",
+      "describeFirst": "Beschreibe zuerst die App",
+      "designResult": "Einen Entwurf schreiben: die Workflows der App, was auf dem Bildschirm steht und welche Tests sie bestehen muss",
+      "designNext": "Danach prüfst und bearbeitest du ihn. Gebaut wird erst im letzten Schritt.",
+      "continueToBuild": "Weiter zum Bauen",
+      "redesigning": "App wird neu entworfen",
+      "redesignResult": "Neu entwerfen schreibt einen neuen Entwurf aus deiner Beschreibung",
+      "redesignNext": "Er ersetzt alles unten, auch deine Änderungen.",
+      "buildApp": "App bauen",
+      "buildDetail": "Plant die Workflows, platziert den Bildschirm und testet ihn, bis zu {{cap}}",
+      "nameApp": "Gib deiner App einen Namen",
+      "installFailed": "Die App hat ihre Tests bestanden, aber das Hinzufügen zum Projekt ist fehlgeschlagen: {{detail}}",
+      "gapOperation": "was {{name}} tut",
+      "gapLabel": "eine Beschriftung für {{widget}}",
+      "gapDuplicate": "eine andere Beschriftung für das zweite „{{label}}“",
+      "pending": {
+        "starting": "Build wird gestartet",
+        "fixing": "Behebe, was der Testlauf gefunden hat",
+        "planning": "Workflows werden geplant",
+        "connecting": "Deine Workflows werden verbunden",
+        "placing": "Bildschirm wird platziert und verbunden",
+        "testing": "Tests laufen",
+        "testingAgain": "Tests laufen erneut"
+      }
+    }
   }
 }

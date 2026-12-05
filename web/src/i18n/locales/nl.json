@@ -21795,5 +21795,86 @@
       "test_one": "Voer {{count}} test uit en herstel wat mislukt",
       "test_other": "Voer {{count}} tests uit en herstel wat mislukt"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Afbeelding",
+      "storyboard": "Storyboard",
+      "video": "Video",
+      "script": "Script",
+      "workflow": "Workflow",
+      "game": "Game",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idee",
+      "design": "Ontwerp",
+      "build": "Bouwen",
+      "look": "Stijl",
+      "brief": "Briefing",
+      "continue": "Doorgaan",
+      "continueToDesign": "Verder naar je ontwerp",
+      "writeDesign": "Schrijf het ontwerp",
+      "writingDesign": "Ontwerp wordt geschreven",
+      "designUnchanged": "Je ontwerp is niet gewijzigd, dus het blijft behouden.",
+      "finishDesignFirst": "Maak eerst het ontwerp af",
+      "writeGaps": "Vul in: {{gaps}}",
+      "gapTitle": "een titel",
+      "gapDesign": "een ontwerp",
+      "connectProviderModel": "Verbind een provider om een model te kiezen"
+    },
+    "game": {
+      "redesignResult": "Opnieuw ontwerpen schrijft een nieuw ontwerp op basis van je idee",
+      "redesignNext": "Het vervangt elk veld hierboven, ook je wijzigingen.",
+      "creatingGame": "Je game wordt gemaakt",
+      "describeGame": "Beschrijf je game",
+      "redesign": "Game opnieuw ontwerpen",
+      "pickTemplate": "Kies een sjabloon",
+      "pickDesigner": "Kies een ontwerpmodel of gebruik een van de voorbeeldideeën",
+      "designResult": "Een ontwerp schrijven: het uitgangspunt, hoe het speelt, de personages en wat elk stuk art toont",
+      "designNext": "Daarna bekijk en bewerk je het. Er wordt pas in de laatste stap getekend.",
+      "continueToLook": "Verder naar de stijl",
+      "redesigning": "Game wordt opnieuw ontworpen",
+      "buildGame": "Bouw je game",
+      "draws": "Tekent {{images}} en bouwt een speelbaar level. Daarna stemt de assistent het af in de editor.",
+      "drawsPriced": "Tekent {{images}} voor ongeveer {{cost}} en bouwt een speelbaar level. Daarna stemt de assistent het af in de editor.",
+      "pickImageModel": "Kies een beeldmodel",
+      "nameGame": "Geef je game een naam",
+      "composing": "Muziek wordt gecomponeerd ({{done}} van {{total}})",
+      "drawing": "{{label}} wordt getekend ({{done}} van {{total}})",
+      "canceled": "De build is gestopt. De begonnen game blijft in je project met de tot nu toe getekende art, en opnieuw bouwen tekent alleen ontbrekende of gewijzigde onderdelen.",
+      "gapLooks": "hoe {{name}} eruitziet",
+      "gapArt": "wat de art {{slot}} toont",
+      "imageCount_one": "{{count}} afbeelding",
+      "imageCount_other": "{{count}} afbeeldingen"
+    },
+    "app": {
+      "subline": "Beschrijf de pagina, bekijk het ontwerp en bouw en test hem daarna.",
+      "redesign": "App opnieuw ontwerpen",
+      "creatingApp": "Je app wordt gemaakt",
+      "describeFirst": "Beschrijf eerst de app",
+      "designResult": "Een ontwerp schrijven: de workflows van de app, wat er op het scherm staat en de tests die hij moet halen",
+      "designNext": "Daarna bekijk en bewerk je het. Er wordt pas in de laatste stap gebouwd.",
+      "continueToBuild": "Verder naar het bouwen",
+      "redesigning": "App wordt opnieuw ontworpen",
+      "redesignResult": "Opnieuw ontwerpen schrijft een nieuw ontwerp op basis van je beschrijving",
+      "redesignNext": "Het vervangt alles hieronder, ook je wijzigingen.",
+      "buildApp": "Bouw je app",
+      "buildDetail": "Plant de workflows, plaatst het scherm en test het, tot {{cap}}",
+      "nameApp": "Geef je app een naam",
+      "installFailed": "De app heeft de tests gehaald, maar toevoegen aan je project is mislukt: {{detail}}",
+      "gapOperation": "wat {{name}} doet",
+      "gapLabel": "een label voor {{widget}}",
+      "gapDuplicate": "een ander label voor de tweede ‘{{label}}’",
+      "pending": {
+        "starting": "Build wordt gestart",
+        "fixing": "Oplossen wat de testrun vond",
+        "planning": "Workflows worden gepland",
+        "connecting": "Je workflows worden verbonden",
+        "placing": "Scherm wordt geplaatst en verbonden",
+        "testing": "Tests worden uitgevoerd",
+        "testingAgain": "Tests worden opnieuw uitgevoerd"
+      }
+    }
   }
 }

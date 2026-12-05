@@ -22117,5 +22117,87 @@
       "test_many": "Exécuter {{count}} tests et corriger ce qui échoue",
       "test_other": "Exécuter {{count}} tests et corriger ce qui échoue"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Image",
+      "storyboard": "Storyboard",
+      "video": "Vidéo",
+      "script": "Script",
+      "workflow": "Workflow",
+      "game": "Jeu",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idée",
+      "design": "Design",
+      "build": "Création",
+      "look": "Style",
+      "brief": "Brief",
+      "continue": "Continuer",
+      "continueToDesign": "Continuer vers votre design",
+      "writeDesign": "Rédiger le design",
+      "writingDesign": "Rédaction du design",
+      "designUnchanged": "Votre design n'a pas changé, il est donc conservé.",
+      "finishDesignFirst": "Terminez d'abord le design",
+      "writeGaps": "Indiquez {{gaps}}",
+      "gapTitle": "un titre",
+      "gapDesign": "un design",
+      "connectProviderModel": "Connectez un fournisseur pour choisir un modèle"
+    },
+    "game": {
+      "redesignResult": "Refaire le design en rédige un nouveau à partir de votre idée",
+      "redesignNext": "Il remplace tous les champs ci-dessus, y compris vos modifications.",
+      "creatingGame": "Création de votre jeu",
+      "describeGame": "Décrivez votre jeu",
+      "redesign": "Refaire le design du jeu",
+      "pickTemplate": "Choisissez un modèle",
+      "pickDesigner": "Choisissez un modèle de design ou utilisez une des idées d'exemple",
+      "designResult": "Rédiger un design : le principe, la façon de jouer, les personnages et ce que montre chaque graphisme",
+      "designNext": "Vous le relirez et le modifierez ensuite. Rien n'est dessiné avant la dernière étape.",
+      "continueToLook": "Continuer vers le style",
+      "redesigning": "Nouveau design du jeu en cours",
+      "buildGame": "Créer votre jeu",
+      "draws": "Dessine {{images}} et crée un niveau jouable. L'assistant l'ajuste ensuite dans l'éditeur.",
+      "drawsPriced": "Dessine {{images}}, pour environ {{cost}}, et crée un niveau jouable. L'assistant l'ajuste ensuite dans l'éditeur.",
+      "pickImageModel": "Choisissez un modèle d'image",
+      "nameGame": "Nommez votre jeu",
+      "composing": "Composition de la musique ({{done}} sur {{total}})",
+      "drawing": "Dessin : {{label}} ({{done}} sur {{total}})",
+      "canceled": "La création a été arrêtée. Le jeu commencé reste dans votre projet avec les graphismes déjà dessinés, et une nouvelle création ne dessine que les éléments manquants ou modifiés.",
+      "gapLooks": "l'apparence de {{name}}",
+      "gapArt": "ce que montre le graphisme {{slot}}",
+      "imageCount_one": "{{count}} image",
+      "imageCount_many": "{{count}} images",
+      "imageCount_other": "{{count}} images"
+    },
+    "app": {
+      "subline": "Décrivez la page, relisez son design, puis créez-la et testez-la.",
+      "redesign": "Refaire le design de l'app",
+      "creatingApp": "Création de votre app",
+      "describeFirst": "Décrivez d'abord l'app",
+      "designResult": "Rédiger un design : les workflows de l'app, ce qui est à l'écran et les tests qu'elle doit réussir",
+      "designNext": "Vous le relirez et le modifierez ensuite. Rien n'est créé avant la dernière étape.",
+      "continueToBuild": "Continuer vers la création",
+      "redesigning": "Nouveau design de l'app en cours",
+      "redesignResult": "Refaire le design en rédige un nouveau à partir de votre description",
+      "redesignNext": "Il remplace tout ce qui suit, y compris vos modifications.",
+      "buildApp": "Créer votre app",
+      "buildDetail": "Planifie les workflows, place l'écran et le teste, jusqu'à {{cap}}",
+      "nameApp": "Nommez votre app",
+      "installFailed": "L'app a réussi ses tests, mais son ajout au projet a échoué : {{detail}}",
+      "gapOperation": "ce que fait {{name}}",
+      "gapLabel": "un libellé pour {{widget}}",
+      "gapDuplicate": "un autre libellé pour le second « {{label}} »",
+      "pending": {
+        "starting": "Démarrage de la création",
+        "fixing": "Correction de ce que le test a trouvé",
+        "planning": "Planification des workflows",
+        "connecting": "Connexion de vos workflows",
+        "placing": "Placement et connexion de l'écran",
+        "testing": "Exécution des tests",
+        "testingAgain": "Nouvelle exécution des tests"
+      }
+    }
   }
 }

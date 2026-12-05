@@ -21795,5 +21795,86 @@
       "test_one": "Kjør {{count}} test og rett det som feiler",
       "test_other": "Kjør {{count}} tester og rett det som feiler"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Bilde",
+      "storyboard": "Storyboard",
+      "video": "Video",
+      "script": "Manus",
+      "workflow": "Arbeidsflyt",
+      "game": "Spill",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idé",
+      "design": "Design",
+      "build": "Bygg",
+      "look": "Stil",
+      "brief": "Brief",
+      "continue": "Fortsett",
+      "continueToDesign": "Fortsett til designen din",
+      "writeDesign": "Skriv designen",
+      "writingDesign": "Skriver designen",
+      "designUnchanged": "Designen din er uendret, så den beholdes.",
+      "finishDesignFirst": "Fullfør designen først",
+      "writeGaps": "Skriv {{gaps}}",
+      "gapTitle": "en tittel",
+      "gapDesign": "en design",
+      "connectProviderModel": "Koble til en leverandør for å velge en modell"
+    },
+    "game": {
+      "redesignResult": "Lag ny design skriver en ny design ut fra ideen din",
+      "redesignNext": "Den erstatter alle feltene over, også endringene dine.",
+      "creatingGame": "Lager spillet ditt",
+      "describeGame": "Beskriv spillet ditt",
+      "redesign": "Lag ny design for spillet",
+      "pickTemplate": "Velg en mal",
+      "pickDesigner": "Velg en designmodell, eller bruk en av eksempelideene",
+      "designResult": "Skrive en design: premisset, hvordan det spilles, figurene og hva hver grafikk viser",
+      "designNext": "Se gjennom og rediger den etterpå. Ingenting tegnes før siste steg.",
+      "continueToLook": "Fortsett til stilen",
+      "redesigning": "Lager ny design for spillet",
+      "buildGame": "Bygg spillet ditt",
+      "draws": "Tegner {{images}} og bygger et spillbart brett. Deretter finjusterer assistenten det i redigeringsprogrammet.",
+      "drawsPriced": "Tegner {{images}} for omtrent {{cost}} og bygger et spillbart brett. Deretter finjusterer assistenten det i redigeringsprogrammet.",
+      "pickImageModel": "Velg en bildemodell",
+      "nameGame": "Gi spillet ditt et navn",
+      "composing": "Komponerer musikken ({{done}} av {{total}})",
+      "drawing": "Tegner {{label}} ({{done}} av {{total}})",
+      "canceled": "Byggingen ble stoppet. Spillet som ble startet, blir værende i prosjektet med grafikken som er tegnet så langt, og en ny bygging tegner bare deler som mangler eller er endret.",
+      "gapLooks": "hvordan {{name}} ser ut",
+      "gapArt": "hva grafikken {{slot}} viser",
+      "imageCount_one": "{{count}} bilde",
+      "imageCount_other": "{{count}} bilder"
+    },
+    "app": {
+      "subline": "Beskriv siden, se gjennom designen, og bygg og testkjør den.",
+      "redesign": "Lag ny design for appen",
+      "creatingApp": "Lager appen din",
+      "describeFirst": "Beskriv appen først",
+      "designResult": "Skrive en design: arbeidsflytene appen kjører, hva som er på skjermen, og testene den må bestå",
+      "designNext": "Se gjennom og rediger den etterpå. Ingenting bygges før siste steg.",
+      "continueToBuild": "Fortsett til byggingen",
+      "redesigning": "Lager ny design for appen",
+      "redesignResult": "Lag ny design skriver en ny design ut fra beskrivelsen din",
+      "redesignNext": "Den erstatter alt nedenfor, også endringene dine.",
+      "buildApp": "Bygg appen din",
+      "buildDetail": "Planlegger arbeidsflytene, plasserer skjermen og testkjører den, opptil {{cap}}",
+      "nameApp": "Gi appen din et navn",
+      "installFailed": "Appen besto testene, men det mislyktes å legge den til i prosjektet: {{detail}}",
+      "gapOperation": "hva {{name}} gjør",
+      "gapLabel": "en etikett for {{widget}}",
+      "gapDuplicate": "en annen etikett for den andre «{{label}}»",
+      "pending": {
+        "starting": "Starter byggingen",
+        "fixing": "Retter det testkjøringen fant",
+        "planning": "Planlegger arbeidsflytene",
+        "connecting": "Kobler til arbeidsflytene dine",
+        "placing": "Plasserer skjermen og kobler den til",
+        "testing": "Kjører testene",
+        "testingAgain": "Kjører testene på nytt"
+      }
+    }
   }
 }

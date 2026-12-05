@@ -220,14 +220,16 @@ export const renameWidget = (
 };
 
 /** The spec text a build cannot go without, in the creator's words. */
-export const appSpecGaps = (spec: AppSpec): string[] => {
+export const appSpecGaps = (spec: AppSpec, t: TFunction): string[] => {
   const gaps: string[] = [];
   if (spec.title.trim().length === 0) {
-    gaps.push("a title");
+    gaps.push(t("flowShell.common.gapTitle"));
   }
   for (const operation of spec.operations) {
     if (!operation.workflowId && operation.objective.trim().length === 0) {
-      gaps.push(`what ${humanizeSlug(operation.id)} does`);
+      gaps.push(
+        t("flowShell.app.gapOperation", { name: humanizeSlug(operation.id) })
+      );
     }
   }
   const seen = new Set<string>();
@@ -237,9 +239,11 @@ export const appSpecGaps = (spec: AppSpec): string[] => {
     }
     const label = widget.label.trim();
     if (label.length === 0) {
-      gaps.push(`a label for the ${widgetTypeLabel(widget.type)}`);
+      gaps.push(
+        t("flowShell.app.gapLabel", { widget: widgetTypeLabel(widget.type) })
+      );
     } else if (seen.has(label)) {
-      gaps.push(`a different label for the second "${label}"`);
+      gaps.push(t("flowShell.app.gapDuplicate", { label }));
     }
     seen.add(label);
   }
@@ -341,20 +345,25 @@ export const appBuildPhase = (progress: AppBuildProgress): AppBuildPhase => {
  */
 export const appBuildPendingLabel = (
   progress: AppBuildProgress | null,
-  plansWorkflows: boolean
+  plansWorkflows: boolean,
+  t: TFunction
 ): string => {
   if (!progress) {
-    return "Starting the build";
+    return t("flowShell.app.pending.starting");
   }
   if (progress.round > 0 && appBuildPhase(progress) !== "test") {
-    return "Fixing what the test run found";
+    return t("flowShell.app.pending.fixing");
   }
   switch (appBuildPhase(progress)) {
     case "workflows":
-      return plansWorkflows ? "Planning the workflows" : "Connecting your workflows";
+      return plansWorkflows
+        ? t("flowShell.app.pending.planning")
+        : t("flowShell.app.pending.connecting");
     case "screen":
-      return "Placing the screen and connecting it";
+      return t("flowShell.app.pending.placing");
     case "test":
-      return progress.round > 0 ? "Running the tests again" : "Running the tests";
+      return progress.round > 0
+        ? t("flowShell.app.pending.testingAgain")
+        : t("flowShell.app.pending.testing");
   }
 };

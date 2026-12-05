@@ -22439,5 +22439,88 @@
       "test_many": "Uruchom {{count}} testów i napraw to, co nie przejdzie",
       "test_other": "Uruchom {{count}} testu i napraw to, co nie przejdzie"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Obraz",
+      "storyboard": "Storyboard",
+      "video": "Wideo",
+      "script": "Scenariusz",
+      "workflow": "Workflow",
+      "game": "Gra",
+      "app": "Aplikacja"
+    },
+    "common": {
+      "idea": "Pomysł",
+      "design": "Projekt",
+      "build": "Budowa",
+      "look": "Wygląd",
+      "brief": "Brief",
+      "continue": "Dalej",
+      "continueToDesign": "Przejdź do projektu",
+      "writeDesign": "Napisz projekt",
+      "writingDesign": "Piszę projekt",
+      "designUnchanged": "Projekt się nie zmienił, więc zostanie zachowany.",
+      "finishDesignFirst": "Najpierw dokończ projekt",
+      "writeGaps": "Uzupełnij: {{gaps}}",
+      "gapTitle": "tytuł",
+      "gapDesign": "projekt",
+      "connectProviderModel": "Podłącz dostawcę, aby wybrać model"
+    },
+    "game": {
+      "redesignResult": "Zaprojektuj ponownie pisze nowy projekt na podstawie pomysłu",
+      "redesignNext": "Zastępuje wszystkie pola powyżej, łącznie z Twoimi zmianami.",
+      "creatingGame": "Tworzę grę",
+      "describeGame": "Opisz swoją grę",
+      "redesign": "Zaprojektuj grę ponownie",
+      "pickTemplate": "Wybierz szablon",
+      "pickDesigner": "Wybierz model projektujący albo użyj jednego z przykładowych pomysłów",
+      "designResult": "Napisać projekt: założenie, sposób gry, postacie i to, co pokazuje każda grafika",
+      "designNext": "Potem go przejrzysz i poprawisz. Nic nie jest rysowane przed ostatnim krokiem.",
+      "continueToLook": "Przejdź do wyglądu",
+      "redesigning": "Projektuję grę ponownie",
+      "buildGame": "Zbuduj grę",
+      "draws": "Rysuje {{images}} i buduje grywalny poziom. Potem asystent dopracowuje go w edytorze.",
+      "drawsPriced": "Rysuje {{images}} za około {{cost}} i buduje grywalny poziom. Potem asystent dopracowuje go w edytorze.",
+      "pickImageModel": "Wybierz model obrazów",
+      "nameGame": "Nazwij swoją grę",
+      "composing": "Komponuję muzykę ({{done}} z {{total}})",
+      "drawing": "Rysuję: {{label}} ({{done}} z {{total}})",
+      "canceled": "Budowanie zatrzymano. Rozpoczęta gra zostaje w projekcie z dotychczas narysowaną grafiką, a ponowne budowanie narysuje tylko brakujące lub zmienione elementy.",
+      "gapLooks": "wygląd postaci {{name}}",
+      "gapArt": "co pokazuje grafika {{slot}}",
+      "imageCount_one": "{{count}} obraz",
+      "imageCount_few": "{{count}} obrazy",
+      "imageCount_many": "{{count}} obrazów",
+      "imageCount_other": "{{count}} obrazy"
+    },
+    "app": {
+      "subline": "Opisz stronę, przejrzyj projekt, a potem zbuduj ją i przetestuj.",
+      "redesign": "Zaprojektuj aplikację ponownie",
+      "creatingApp": "Tworzę aplikację",
+      "describeFirst": "Najpierw opisz aplikację",
+      "designResult": "Napisać projekt: workflow aplikacji, zawartość ekranu i testy, które musi przejść",
+      "designNext": "Potem go przejrzysz i poprawisz. Nic nie jest budowane przed ostatnim krokiem.",
+      "continueToBuild": "Przejdź do budowy",
+      "redesigning": "Projektuję aplikację ponownie",
+      "redesignResult": "Zaprojektuj ponownie pisze nowy projekt na podstawie opisu",
+      "redesignNext": "Zastępuje wszystko poniżej, łącznie z Twoimi zmianami.",
+      "buildApp": "Zbuduj aplikację",
+      "buildDetail": "Planuje workflow, rozmieszcza ekran i testuje go, maksymalnie za {{cap}}",
+      "nameApp": "Nazwij aplikację",
+      "installFailed": "Aplikacja przeszła testy, ale nie udało się dodać jej do projektu: {{detail}}",
+      "gapOperation": "co robi {{name}}",
+      "gapLabel": "etykieta dla elementu {{widget}}",
+      "gapDuplicate": "inna etykieta dla drugiego „{{label}}”",
+      "pending": {
+        "starting": "Rozpoczynam budowę",
+        "fixing": "Poprawiam to, co wykrył test",
+        "planning": "Planuję workflow",
+        "connecting": "Podłączam Twoje workflow",
+        "placing": "Rozmieszczam ekran i go podłączam",
+        "testing": "Uruchamiam testy",
+        "testingAgain": "Ponownie uruchamiam testy"
+      }
+    }
   }
 }

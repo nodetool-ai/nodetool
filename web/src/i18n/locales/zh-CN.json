@@ -21795,5 +21795,86 @@
       "test_one": "运行 {{count}} 项测试，并修复未通过的部分",
       "test_other": "运行 {{count}} 项测试，并修复未通过的部分"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "图像",
+      "storyboard": "故事板",
+      "video": "视频",
+      "script": "脚本",
+      "workflow": "工作流",
+      "game": "游戏",
+      "app": "应用"
+    },
+    "common": {
+      "idea": "创意",
+      "design": "设计",
+      "build": "构建",
+      "look": "风格",
+      "brief": "简报",
+      "continue": "继续",
+      "continueToDesign": "继续查看你的设计",
+      "writeDesign": "编写设计",
+      "writingDesign": "正在编写设计",
+      "designUnchanged": "你的设计没有变化，因此会保留。",
+      "finishDesignFirst": "请先完成设计",
+      "writeGaps": "请填写：{{gaps}}",
+      "gapTitle": "标题",
+      "gapDesign": "设计",
+      "connectProviderModel": "连接提供方以选择模型"
+    },
+    "game": {
+      "redesignResult": "重新设计会根据你的创意写出新设计",
+      "redesignNext": "它会替换上方所有字段，包括你的修改。",
+      "creatingGame": "正在创建你的游戏",
+      "describeGame": "描述你的游戏",
+      "redesign": "重新设计游戏",
+      "pickTemplate": "选择模板",
+      "pickDesigner": "选择设计模型，或使用一个示例创意",
+      "designResult": "编写设计：前提、玩法、角色以及每张美术图展示的内容",
+      "designNext": "接下来可以查看和编辑。最后一步之前不会绘制任何内容。",
+      "continueToLook": "继续选择风格",
+      "redesigning": "正在重新设计游戏",
+      "buildGame": "构建你的游戏",
+      "draws": "绘制 {{images}}，并构建一个可玩关卡。之后由助手在编辑器中调整。",
+      "drawsPriced": "绘制 {{images}}，约 {{cost}}，并构建一个可玩关卡。之后由助手在编辑器中调整。",
+      "pickImageModel": "选择图像模型",
+      "nameGame": "为你的游戏命名",
+      "composing": "正在作曲（{{done}}/{{total}}）",
+      "drawing": "正在绘制 {{label}}（{{done}}/{{total}}）",
+      "canceled": "构建已停止。已开始的游戏会保留在项目中，包含目前已绘制的美术；再次构建只会绘制缺失或已更改的部分。",
+      "gapLooks": "{{name}} 的外观",
+      "gapArt": "美术 {{slot}} 展示的内容",
+      "imageCount_one": "{{count}} 张图像",
+      "imageCount_other": "{{count}} 张图像"
+    },
+    "app": {
+      "subline": "描述页面，查看设计，然后构建并试运行。",
+      "redesign": "重新设计应用",
+      "creatingApp": "正在创建你的应用",
+      "describeFirst": "请先描述应用",
+      "designResult": "编写设计：应用运行的工作流、屏幕上的内容以及必须通过的测试",
+      "designNext": "接下来可以查看和编辑。最后一步之前不会构建任何内容。",
+      "continueToBuild": "继续构建",
+      "redesigning": "正在重新设计应用",
+      "redesignResult": "重新设计会根据你的描述写出新设计",
+      "redesignNext": "它会替换下方所有内容，包括你的修改。",
+      "buildApp": "构建你的应用",
+      "buildDetail": "规划工作流、布置屏幕并试运行，最多 {{cap}}",
+      "nameApp": "为你的应用命名",
+      "installFailed": "应用已通过测试，但添加到项目时失败：{{detail}}",
+      "gapOperation": "{{name}} 的作用",
+      "gapLabel": "{{widget}} 的标签",
+      "gapDuplicate": "第二个“{{label}}”的不同标签",
+      "pending": {
+        "starting": "正在开始构建",
+        "fixing": "正在修复试运行发现的问题",
+        "planning": "正在规划工作流",
+        "connecting": "正在连接你的工作流",
+        "placing": "正在布置并连接屏幕",
+        "testing": "正在运行测试",
+        "testingAgain": "正在再次运行测试"
+      }
+    }
   }
 }

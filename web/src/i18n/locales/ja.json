@@ -21795,5 +21795,86 @@
       "test_one": "テストを{{count}}件実行し、失敗した箇所を修正",
       "test_other": "テストを{{count}}件実行し、失敗した箇所を修正"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "画像",
+      "storyboard": "絵コンテ",
+      "video": "動画",
+      "script": "台本",
+      "workflow": "ワークフロー",
+      "game": "ゲーム",
+      "app": "アプリ"
+    },
+    "common": {
+      "idea": "アイデア",
+      "design": "デザイン",
+      "build": "ビルド",
+      "look": "ルック",
+      "brief": "ブリーフ",
+      "continue": "続ける",
+      "continueToDesign": "デザインへ進む",
+      "writeDesign": "デザインを書く",
+      "writingDesign": "デザインを作成中",
+      "designUnchanged": "デザインは変わっていないので、そのまま使います。",
+      "finishDesignFirst": "先にデザインを仕上げてください",
+      "writeGaps": "次を入力してください: {{gaps}}",
+      "gapTitle": "タイトル",
+      "gapDesign": "デザイン",
+      "connectProviderModel": "モデルを選ぶにはプロバイダーを接続してください"
+    },
+    "game": {
+      "redesignResult": "デザインし直すと、アイデアから新しいデザインを書きます",
+      "redesignNext": "上のすべての項目を、編集した内容も含めて置き換えます。",
+      "creatingGame": "ゲームを作成中",
+      "describeGame": "ゲームを説明してください",
+      "redesign": "ゲームをデザインし直す",
+      "pickTemplate": "テンプレートを選んでください",
+      "pickDesigner": "デザインモデルを選ぶか、例のアイデアを使ってください",
+      "designResult": "デザインを書く：前提、遊び方、キャラクター、各アートが描くもの",
+      "designNext": "次に確認して編集します。最後のステップまで何も描きません。",
+      "continueToLook": "ルックへ進む",
+      "redesigning": "ゲームをデザインし直しています",
+      "buildGame": "ゲームをビルド",
+      "draws": "{{images}}を描き、遊べるレベルを作ります。その後アシスタントがエディターで調整します。",
+      "drawsPriced": "約 {{cost}} で{{images}}を描き、遊べるレベルを作ります。その後アシスタントがエディターで調整します。",
+      "pickImageModel": "画像モデルを選んでください",
+      "nameGame": "ゲームに名前を付けてください",
+      "composing": "音楽を作曲中（{{done}}/{{total}}）",
+      "drawing": "{{label}}を描画中（{{done}}/{{total}}）",
+      "canceled": "ビルドを停止しました。開始したゲームはここまで描いたアートとともにプロジェクトに残り、再ビルドでは足りない部分と変更した部分だけを描きます。",
+      "gapLooks": "{{name}}の見た目",
+      "gapArt": "{{slot}} のアートが描くもの",
+      "imageCount_one": "画像 {{count}} 枚",
+      "imageCount_other": "画像 {{count}} 枚"
+    },
+    "app": {
+      "subline": "ページを説明し、デザインを確認してから、ビルドしてテスト実行します。",
+      "redesign": "アプリをデザインし直す",
+      "creatingApp": "アプリを作成中",
+      "describeFirst": "先にアプリを説明してください",
+      "designResult": "デザインを書く：アプリが実行するワークフロー、画面の内容、合格すべきテスト",
+      "designNext": "次に確認して編集します。最後のステップまで何もビルドしません。",
+      "continueToBuild": "ビルドへ進む",
+      "redesigning": "アプリをデザインし直しています",
+      "redesignResult": "デザインし直すと、説明から新しいデザインを書きます",
+      "redesignNext": "下のすべてを、編集した内容も含めて置き換えます。",
+      "buildApp": "アプリをビルド",
+      "buildDetail": "ワークフローを計画し、画面を配置してテスト実行します。上限 {{cap}}",
+      "nameApp": "アプリに名前を付けてください",
+      "installFailed": "アプリはテストに合格しましたが、プロジェクトへの追加に失敗しました: {{detail}}",
+      "gapOperation": "{{name}}が何をするか",
+      "gapLabel": "{{widget}}のラベル",
+      "gapDuplicate": "2つ目の「{{label}}」の別のラベル",
+      "pending": {
+        "starting": "ビルドを開始中",
+        "fixing": "テストで見つかった問題を修正中",
+        "planning": "ワークフローを計画中",
+        "connecting": "ワークフローを接続中",
+        "placing": "画面を配置して接続中",
+        "testing": "テストを実行中",
+        "testingAgain": "テストを再実行中"
+      }
+    }
   }
 }

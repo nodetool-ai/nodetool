@@ -21795,5 +21795,86 @@
       "test_one": "테스트 {{count}}개를 실행하고 실패한 부분 수정",
       "test_other": "테스트 {{count}}개를 실행하고 실패한 부분 수정"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "이미지",
+      "storyboard": "스토리보드",
+      "video": "비디오",
+      "script": "스크립트",
+      "workflow": "워크플로",
+      "game": "게임",
+      "app": "앱"
+    },
+    "common": {
+      "idea": "아이디어",
+      "design": "디자인",
+      "build": "빌드",
+      "look": "룩",
+      "brief": "브리프",
+      "continue": "계속",
+      "continueToDesign": "디자인으로 계속",
+      "writeDesign": "디자인 작성",
+      "writingDesign": "디자인 작성 중",
+      "designUnchanged": "디자인이 바뀌지 않았으므로 그대로 유지됩니다.",
+      "finishDesignFirst": "먼저 디자인을 완성하세요",
+      "writeGaps": "작성할 항목: {{gaps}}",
+      "gapTitle": "제목",
+      "gapDesign": "디자인",
+      "connectProviderModel": "모델을 고르려면 제공자를 연결하세요"
+    },
+    "game": {
+      "redesignResult": "다시 디자인하면 아이디어로 새 디자인을 작성합니다",
+      "redesignNext": "위의 모든 필드를 바꾸며, 수정한 내용도 포함됩니다.",
+      "creatingGame": "게임을 만드는 중",
+      "describeGame": "게임을 설명하세요",
+      "redesign": "게임 다시 디자인",
+      "pickTemplate": "템플릿을 고르세요",
+      "pickDesigner": "디자인 모델을 고르거나 예시 아이디어 중 하나를 쓰세요",
+      "designResult": "디자인 작성: 전제, 플레이 방식, 캐릭터, 각 아트가 보여 줄 내용",
+      "designNext": "다음에 검토하고 수정합니다. 마지막 단계 전에는 아무것도 그리지 않습니다.",
+      "continueToLook": "룩으로 계속",
+      "redesigning": "게임을 다시 디자인하는 중",
+      "buildGame": "게임 빌드",
+      "draws": "{{images}}를 그리고 플레이할 수 있는 레벨을 만듭니다. 그다음 어시스턴트가 에디터에서 다듬습니다.",
+      "drawsPriced": "약 {{cost}}로 {{images}}를 그리고 플레이할 수 있는 레벨을 만듭니다. 그다음 어시스턴트가 에디터에서 다듬습니다.",
+      "pickImageModel": "이미지 모델을 고르세요",
+      "nameGame": "게임 이름을 정하세요",
+      "composing": "음악 작곡 중 ({{done}}/{{total}})",
+      "drawing": "{{label}} 그리는 중 ({{done}}/{{total}})",
+      "canceled": "빌드가 중단되었습니다. 시작된 게임은 지금까지 그린 아트와 함께 프로젝트에 남고, 다시 빌드하면 없거나 바뀐 부분만 그립니다.",
+      "gapLooks": "{{name}}의 생김새",
+      "gapArt": "{{slot}} 아트가 보여 줄 내용",
+      "imageCount_one": "이미지 {{count}}개",
+      "imageCount_other": "이미지 {{count}}개"
+    },
+    "app": {
+      "subline": "페이지를 설명하고 디자인을 검토한 다음 빌드하고 테스트 실행하세요.",
+      "redesign": "앱 다시 디자인",
+      "creatingApp": "앱을 만드는 중",
+      "describeFirst": "먼저 앱을 설명하세요",
+      "designResult": "디자인 작성: 앱이 실행할 워크플로, 화면 구성, 통과해야 할 테스트",
+      "designNext": "다음에 검토하고 수정합니다. 마지막 단계 전에는 아무것도 빌드하지 않습니다.",
+      "continueToBuild": "빌드로 계속",
+      "redesigning": "앱을 다시 디자인하는 중",
+      "redesignResult": "다시 디자인하면 설명으로 새 디자인을 작성합니다",
+      "redesignNext": "아래의 모든 내용을 바꾸며, 수정한 내용도 포함됩니다.",
+      "buildApp": "앱 빌드",
+      "buildDetail": "워크플로를 계획하고 화면을 배치한 뒤 테스트 실행합니다. 최대 {{cap}}",
+      "nameApp": "앱 이름을 정하세요",
+      "installFailed": "앱이 테스트를 통과했지만 프로젝트에 추가하지 못했습니다: {{detail}}",
+      "gapOperation": "{{name}}의 역할",
+      "gapLabel": "{{widget}} 레이블",
+      "gapDuplicate": "두 번째 \"{{label}}\"의 다른 레이블",
+      "pending": {
+        "starting": "빌드 시작 중",
+        "fixing": "테스트 실행에서 찾은 문제를 고치는 중",
+        "planning": "워크플로 계획 중",
+        "connecting": "워크플로 연결 중",
+        "placing": "화면을 배치하고 연결하는 중",
+        "testing": "테스트 실행 중",
+        "testingAgain": "테스트 다시 실행 중"
+      }
+    }
   }
 }

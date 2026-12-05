@@ -14,6 +14,7 @@
  */
 
 import { createElement, useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { formatUsd } from "@nodetool-ai/model-pricing";
 import {
   DEFAULT_NATIVE_GAME_TEMPLATE,
@@ -58,10 +59,6 @@ import {
   parseImageModelTileId
 } from "./gameSetupModel";
 
-const FLOW_LABELS = { title: "Game" } as const;
-
-const imagesLabel = (count: number): string =>
-  `${count} image${count === 1 ? "" : "s"}`;
 
 export interface GameSetupFlowOptions {
   workflowId: string;
@@ -102,6 +99,8 @@ export const useGameSetupFlow = ({
   onStartAlternative,
   onFinish
 }: GameSetupFlowOptions): GameSetupFlowResult => {
+  const { t, i18n } = useTranslation();
+  const labels = useMemo(() => ({ title: t("flowShell.titles.game") }), [t]);
   const stage = useGameSetupStage(workflowId);
   const game = useGameSetupDocument(workflowId);
   const { setGame, setGameQuietly, editGame } = useGameSetupWriter(workflowId);
@@ -183,38 +182,41 @@ export const useGameSetupFlow = ({
   }, [imageModel, imageSlots]);
 
   const designGaps = useMemo(
-    () => (design ? gameDesignGaps(design, slots) : ["a design"]),
-    [design, slots]
+    () =>
+      design
+        ? gameDesignGaps(design, slots, t)
+        : [t("flowShell.common.gapDesign")],
+    [design, slots, t]
   );
 
   // The review's Re-design is the same paid call as the template step's
   // button, so it carries the same model, price and wait beside it.
   const redesignGeneration = useMemo<GenerationSummaryProps>(
     () => ({
-      result: "Re-design writes a new design from your idea",
-      next: "It replaces every field above, including your edits.",
+      result: t("flowShell.game.redesignResult"),
+      next: t("flowShell.game.redesignNext"),
       model: designerModel,
       brief,
       maxOutputTokens: GAME_DESIGNER_MAX_OUTPUT_TOKENS,
       noModelCall: !designerModel?.id && hasPinnedDesign
     }),
-    [brief, designerModel, hasPinnedDesign]
+    [brief, designerModel, hasPinnedDesign, t]
   );
 
   const steps = useMemo<SetupStep<GameSetupStage>[]>(
     () => [
       {
         stage: "idea",
-        label: "Idea",
-        primaryLabel: "Continue",
+        label: t("flowShell.common.idea"),
+        primaryLabel: t("flowShell.common.continue"),
         canAdvance: startingAlternative === null && brief.trim().length > 0,
         // A blank game lands by leaving this flow, so Back and Change flow
         // wait until it has.
         holdNavigation: startingAlternative !== null,
         blockedReason:
           startingAlternative !== null
-            ? "Creating your game"
-            : "Describe your game",
+            ? t("flowShell.game.creatingGame")
+            : t("flowShell.game.describeGame"),
         render: (context) =>
           createElement(GameIdeaStep, {
             workflowId,
@@ -240,35 +242,34 @@ export const useGameSetupFlow = ({
         // Template and review are both step 2, so they share one stepper
         // entry.
         stage: "template",
-        label: "Design",
+        label: t("flowShell.common.design"),
         primaryLabel: designIsCurrent
-          ? "Continue to your design"
+          ? t("flowShell.common.continueToDesign")
           : design
-            ? "Re-design the game"
-            : "Write the design",
+            ? t("flowShell.game.redesign")
+            : t("flowShell.common.writeDesign"),
         canAdvance:
           template !== null &&
           (designIsCurrent || Boolean(designerModel?.id) || hasPinnedDesign),
         blockedReason:
           template === null
-            ? "Pick a template"
-            : "Pick a designer model, or use one of the example ideas",
+            ? t("flowShell.game.pickTemplate")
+            : t("flowShell.game.pickDesigner"),
         generation: designIsCurrent
           ? undefined
           : {
-              result:
-                "Write a design: the premise, how it plays, the characters and what each piece of art shows",
-              next: "Review and edit it next. Nothing is drawn until the last step.",
+              result: t("flowShell.game.designResult"),
+              next: t("flowShell.game.designNext"),
               model: designerModel,
               brief,
               maxOutputTokens: GAME_DESIGNER_MAX_OUTPUT_TOKENS,
               noModelCall: !designerModel?.id && hasPinnedDesign
             },
         primaryDetail: designIsCurrent
-          ? "Your design is unchanged — this keeps it."
+          ? t("flowShell.common.designUnchanged")
           : undefined,
         pending: designing,
-        pendingLabel: "Writing the design",
+        pendingLabel: t("flowShell.common.writingDesign"),
         footerControls: (context) =>
           createElement(DesignerModelFooterField, {
             designerModel,
@@ -299,14 +300,18 @@ export const useGameSetupFlow = ({
       },
       {
         stage: "review",
-        label: "Design",
-        primaryLabel: "Continue to the look",
+        label: t("flowShell.common.design"),
+        primaryLabel: t("flowShell.game.continueToLook"),
         // A re-design answers onto this step, so Back waits for it.
         holdNavigation: designing,
         canAdvance: !designing && designGaps.length === 0,
         blockedReason: designing
-          ? "Re-designing the game"
-          : `Write ${designGaps.join(", ")}`,
+          ? t("flowShell.game.redesigning")
+          : t("flowShell.common.writeGaps", {
+              gaps: new Intl.ListFormat(i18n.language, {
+                type: "conjunction"
+              }).format(designGaps)
+            }),
         render: (context) =>
           design
             ? createElement(GameReviewStep, {
@@ -332,15 +337,23 @@ export const useGameSetupFlow = ({
       },
       {
         stage: "look",
-        label: "Build",
-        primaryLabel: "Build your game",
+        label: t("flowShell.common.build"),
+        primaryLabel: t("flowShell.game.buildGame"),
         // The assistant takes over in the editor, so the creator knows the
         // game is not finished when the editor opens.
-        primaryDetail: `${
+        primaryDetail:
           estimate === null
-            ? `Draws ${imagesLabel(imageSlots.length)}`
-            : `Draws ${imagesLabel(imageSlots.length)}, about ${formatUsd(estimate)}`
-        }, and builds a playable level. The assistant then tunes it in the editor.`,
+            ? t("flowShell.game.draws", {
+                images: t("flowShell.game.imageCount", {
+                  count: imageSlots.length
+                })
+              })
+            : t("flowShell.game.drawsPriced", {
+                images: t("flowShell.game.imageCount", {
+                  count: imageSlots.length
+                }),
+                cost: formatUsd(estimate)
+              }),
         canAdvance:
           design !== null &&
           designGaps.length === 0 &&
@@ -348,21 +361,25 @@ export const useGameSetupFlow = ({
           name.trim().length > 0,
         blockedReason:
           imageModel === null
-            ? "Pick an image model"
+            ? t("flowShell.game.pickImageModel")
             : name.trim().length === 0
-              ? "Name your game"
-              : "Finish the design first",
+              ? t("flowShell.game.nameGame")
+              : t("flowShell.common.finishDesignFirst"),
         pending: building,
         pendingLabel: progress
-          ? `${
+          ? t(
               progress.kind === "music"
-                ? "Composing the music"
-                : `Drawing ${progress.label}`
-            } (${progress.done + 1} of ${progress.total})`
-          : "Creating your game",
+                ? "flowShell.game.composing"
+                : "flowShell.game.drawing",
+              {
+                label: progress.label,
+                done: progress.done + 1,
+                total: progress.total
+              }
+            )
+          : t("flowShell.game.creatingGame"),
         // A stopped build keeps the game it made and the art drawn so far.
-        canceledDescription:
-          "The build was stopped. The game it started stays in your project with the art drawn so far, and building again draws only the pieces that are missing or changed.",
+        canceledDescription: t("flowShell.game.canceled"),
         footerControls: (context) =>
           createElement(ImageModelFooterField, {
             model: imageModel,
@@ -460,12 +477,14 @@ export const useGameSetupFlow = ({
       onRetryStylePresets,
       template,
       templateId,
+      t,
+      i18n.language,
       workflowId
     ]
   );
 
   return {
-    labels: FLOW_LABELS,
+    labels,
     steps,
     stage,
     onStageChange,

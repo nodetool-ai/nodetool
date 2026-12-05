@@ -22117,5 +22117,87 @@
       "test_many": "Esegui {{count}} test e correggi ciò che fallisce",
       "test_other": "Esegui {{count}} test e correggi ciò che fallisce"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Immagine",
+      "storyboard": "Storyboard",
+      "video": "Video",
+      "script": "Copione",
+      "workflow": "Workflow",
+      "game": "Gioco",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idea",
+      "design": "Progetto",
+      "build": "Build",
+      "look": "Stile",
+      "brief": "Brief",
+      "continue": "Continua",
+      "continueToDesign": "Continua con il tuo progetto",
+      "writeDesign": "Scrivi il progetto",
+      "writingDesign": "Scrittura del progetto",
+      "designUnchanged": "Il progetto non è cambiato, quindi viene mantenuto.",
+      "finishDesignFirst": "Completa prima il progetto",
+      "writeGaps": "Scrivi {{gaps}}",
+      "gapTitle": "un titolo",
+      "gapDesign": "un progetto",
+      "connectProviderModel": "Collega un provider per scegliere un modello"
+    },
+    "game": {
+      "redesignResult": "Riprogetta scrive un nuovo progetto dalla tua idea",
+      "redesignNext": "Sostituisce tutti i campi sopra, comprese le tue modifiche.",
+      "creatingGame": "Creazione del gioco",
+      "describeGame": "Descrivi il tuo gioco",
+      "redesign": "Riprogetta il gioco",
+      "pickTemplate": "Scegli un modello",
+      "pickDesigner": "Scegli un modello per il progetto o usa una delle idee di esempio",
+      "designResult": "Scrivere un progetto: la premessa, come si gioca, i personaggi e cosa mostra ogni elemento grafico",
+      "designNext": "Poi lo rivedi e modifichi. Nulla viene disegnato fino all'ultimo passaggio.",
+      "continueToLook": "Continua con lo stile",
+      "redesigning": "Riprogettazione del gioco",
+      "buildGame": "Crea il tuo gioco",
+      "draws": "Disegna {{images}} e crea un livello giocabile. Poi l'assistente lo rifinisce nell'editor.",
+      "drawsPriced": "Disegna {{images}}, per circa {{cost}}, e crea un livello giocabile. Poi l'assistente lo rifinisce nell'editor.",
+      "pickImageModel": "Scegli un modello di immagini",
+      "nameGame": "Dai un nome al gioco",
+      "composing": "Composizione della musica ({{done}} di {{total}})",
+      "drawing": "Disegno di {{label}} ({{done}} di {{total}})",
+      "canceled": "La build è stata interrotta. Il gioco iniziato resta nel progetto con la grafica disegnata finora, e una nuova build disegna solo gli elementi mancanti o modificati.",
+      "gapLooks": "l'aspetto di {{name}}",
+      "gapArt": "cosa mostra la grafica {{slot}}",
+      "imageCount_one": "{{count}} immagine",
+      "imageCount_many": "{{count}} immagini",
+      "imageCount_other": "{{count}} immagini"
+    },
+    "app": {
+      "subline": "Descrivi la pagina, rivedi il progetto, poi creala e provala.",
+      "redesign": "Riprogetta l'app",
+      "creatingApp": "Creazione dell'app",
+      "describeFirst": "Descrivi prima l'app",
+      "designResult": "Scrivere un progetto: i workflow dell'app, cosa c'è sullo schermo e i test che deve superare",
+      "designNext": "Poi lo rivedi e modifichi. Nulla viene creato fino all'ultimo passaggio.",
+      "continueToBuild": "Continua con la build",
+      "redesigning": "Riprogettazione dell'app",
+      "redesignResult": "Riprogetta scrive un nuovo progetto dalla tua descrizione",
+      "redesignNext": "Sostituisce tutto ciò che segue, comprese le tue modifiche.",
+      "buildApp": "Crea la tua app",
+      "buildDetail": "Pianifica i workflow, posiziona la schermata e la prova, fino a {{cap}}",
+      "nameApp": "Dai un nome all'app",
+      "installFailed": "L'app ha superato i test, ma l'aggiunta al progetto non è riuscita: {{detail}}",
+      "gapOperation": "cosa fa {{name}}",
+      "gapLabel": "un'etichetta per {{widget}}",
+      "gapDuplicate": "un'etichetta diversa per il secondo «{{label}}»",
+      "pending": {
+        "starting": "Avvio della build",
+        "fixing": "Correzione di quanto trovato dal test",
+        "planning": "Pianificazione dei workflow",
+        "connecting": "Collegamento dei tuoi workflow",
+        "placing": "Posizionamento e collegamento della schermata",
+        "testing": "Esecuzione dei test",
+        "testingAgain": "Nuova esecuzione dei test"
+      }
+    }
   }
 }

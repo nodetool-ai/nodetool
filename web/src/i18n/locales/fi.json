@@ -21795,5 +21795,86 @@
       "test_one": "Aja {{count}} testi ja korjaa epäonnistuneet kohdat",
       "test_other": "Aja {{count}} testiä ja korjaa epäonnistuneet kohdat"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Kuva",
+      "storyboard": "Kuvakäsikirjoitus",
+      "video": "Video",
+      "script": "Käsikirjoitus",
+      "workflow": "Työnkulku",
+      "game": "Peli",
+      "app": "Sovellus"
+    },
+    "common": {
+      "idea": "Idea",
+      "design": "Suunnitelma",
+      "build": "Rakenna",
+      "look": "Ulkoasu",
+      "brief": "Ohje",
+      "continue": "Jatka",
+      "continueToDesign": "Jatka suunnitelmaasi",
+      "writeDesign": "Kirjoita suunnitelma",
+      "writingDesign": "Suunnitelmaa kirjoitetaan",
+      "designUnchanged": "Suunnitelmasi ei ole muuttunut, joten se säilyy.",
+      "finishDesignFirst": "Viimeistele ensin suunnitelma",
+      "writeGaps": "Kirjoita {{gaps}}",
+      "gapTitle": "otsikko",
+      "gapDesign": "suunnitelma",
+      "connectProviderModel": "Yhdistä palveluntarjoaja mallin valitsemiseksi"
+    },
+    "game": {
+      "redesignResult": "Suunnittele uudelleen kirjoittaa ideastasi uuden suunnitelman",
+      "redesignNext": "Se korvaa kaikki yllä olevat kentät, myös muokkauksesi.",
+      "creatingGame": "Peliäsi luodaan",
+      "describeGame": "Kuvaile peliäsi",
+      "redesign": "Suunnittele peli uudelleen",
+      "pickTemplate": "Valitse malli",
+      "pickDesigner": "Valitse suunnittelumalli tai käytä yhtä esimerkki-ideoista",
+      "designResult": "Kirjoita suunnitelma: lähtöasetelma, miten peliä pelataan, hahmot ja mitä kukin grafiikka esittää",
+      "designNext": "Tarkista ja muokkaa sitä seuraavaksi. Mitään ei piirretä ennen viimeistä vaihetta.",
+      "continueToLook": "Jatka ulkoasuun",
+      "redesigning": "Peliä suunnitellaan uudelleen",
+      "buildGame": "Rakenna peli",
+      "draws": "Piirtää {{images}} ja rakentaa pelattavan kentän. Avustaja hioo sen sitten editorissa.",
+      "drawsPriced": "Piirtää {{images}} noin {{cost}} hintaan ja rakentaa pelattavan kentän. Avustaja hioo sen sitten editorissa.",
+      "pickImageModel": "Valitse kuvamalli",
+      "nameGame": "Nimeä pelisi",
+      "composing": "Musiikkia sävelletään ({{done}}/{{total}})",
+      "drawing": "Piirretään: {{label}} ({{done}}/{{total}})",
+      "canceled": "Rakennus pysäytettiin. Aloitettu peli jää projektiisi tähän mennessä piirrettyine grafiikoineen, ja uusi rakennus piirtää vain puuttuvat tai muuttuneet osat.",
+      "gapLooks": "miltä {{name}} näyttää",
+      "gapArt": "mitä grafiikka {{slot}} esittää",
+      "imageCount_one": "{{count}} kuva",
+      "imageCount_other": "{{count}} kuvaa"
+    },
+    "app": {
+      "subline": "Kuvaile sivu, tarkista sen suunnitelma ja rakenna ja testaa se.",
+      "redesign": "Suunnittele sovellus uudelleen",
+      "creatingApp": "Sovellustasi luodaan",
+      "describeFirst": "Kuvaile ensin sovellus",
+      "designResult": "Kirjoita suunnitelma: sovelluksen työnkulut, mitä näytöllä on ja mitkä testit sen on läpäistävä",
+      "designNext": "Tarkista ja muokkaa sitä seuraavaksi. Mitään ei rakenneta ennen viimeistä vaihetta.",
+      "continueToBuild": "Jatka rakentamiseen",
+      "redesigning": "Sovellusta suunnitellaan uudelleen",
+      "redesignResult": "Suunnittele uudelleen kirjoittaa kuvauksestasi uuden suunnitelman",
+      "redesignNext": "Se korvaa kaiken alla olevan, myös muokkauksesi.",
+      "buildApp": "Rakenna sovellus",
+      "buildDetail": "Suunnittelee työnkulut, sijoittaa näytön ja testaa sen, enintään {{cap}}",
+      "nameApp": "Nimeä sovelluksesi",
+      "installFailed": "Sovellus läpäisi testinsä, mutta sen lisääminen projektiin epäonnistui: {{detail}}",
+      "gapOperation": "mitä {{name}} tekee",
+      "gapLabel": "nimiö kohteelle {{widget}}",
+      "gapDuplicate": "eri nimiö toiselle kohteelle ”{{label}}”",
+      "pending": {
+        "starting": "Rakennus käynnistyy",
+        "fixing": "Korjataan testiajon löydöksiä",
+        "planning": "Työnkulkuja suunnitellaan",
+        "connecting": "Työnkulkujasi yhdistetään",
+        "placing": "Näyttöä sijoitetaan ja yhdistetään",
+        "testing": "Testejä ajetaan",
+        "testingAgain": "Testejä ajetaan uudelleen"
+      }
+    }
   }
 }

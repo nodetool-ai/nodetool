@@ -21795,5 +21795,86 @@
       "test_one": "Kör {{count}} test och åtgärda det som misslyckas",
       "test_other": "Kör {{count}} tester och åtgärda det som misslyckas"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Bild",
+      "storyboard": "Storyboard",
+      "video": "Video",
+      "script": "Manus",
+      "workflow": "Arbetsflöde",
+      "game": "Spel",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idé",
+      "design": "Design",
+      "build": "Bygg",
+      "look": "Stil",
+      "brief": "Brief",
+      "continue": "Fortsätt",
+      "continueToDesign": "Fortsätt till din design",
+      "writeDesign": "Skriv designen",
+      "writingDesign": "Skriver designen",
+      "designUnchanged": "Din design är oförändrad, så den behålls.",
+      "finishDesignFirst": "Gör klart designen först",
+      "writeGaps": "Skriv {{gaps}}",
+      "gapTitle": "en titel",
+      "gapDesign": "en design",
+      "connectProviderModel": "Anslut en leverantör för att välja en modell"
+    },
+    "game": {
+      "redesignResult": "Gör om designen skriver en ny design utifrån din idé",
+      "redesignNext": "Den ersätter alla fält ovan, även dina ändringar.",
+      "creatingGame": "Skapar ditt spel",
+      "describeGame": "Beskriv ditt spel",
+      "redesign": "Gör om spelets design",
+      "pickTemplate": "Välj en mall",
+      "pickDesigner": "Välj en designmodell eller använd en av exempelidéerna",
+      "designResult": "Skriva en design: premissen, hur det spelas, figurerna och vad varje bild visar",
+      "designNext": "Granska och redigera den sedan. Inget ritas förrän i sista steget.",
+      "continueToLook": "Fortsätt till stilen",
+      "redesigning": "Gör om spelets design",
+      "buildGame": "Bygg ditt spel",
+      "draws": "Ritar {{images}} och bygger en spelbar bana. Sedan finjusterar assistenten den i redigeraren.",
+      "drawsPriced": "Ritar {{images}} för ungefär {{cost}} och bygger en spelbar bana. Sedan finjusterar assistenten den i redigeraren.",
+      "pickImageModel": "Välj en bildmodell",
+      "nameGame": "Namnge ditt spel",
+      "composing": "Komponerar musiken ({{done}} av {{total}})",
+      "drawing": "Ritar {{label}} ({{done}} av {{total}})",
+      "canceled": "Bygget stoppades. Spelet som påbörjades finns kvar i projektet med grafiken som hunnit ritas, och ett nytt bygge ritar bara delar som saknas eller har ändrats.",
+      "gapLooks": "hur {{name}} ser ut",
+      "gapArt": "vad bilden {{slot}} visar",
+      "imageCount_one": "{{count}} bild",
+      "imageCount_other": "{{count}} bilder"
+    },
+    "app": {
+      "subline": "Beskriv sidan, granska designen och bygg och testkör den sedan.",
+      "redesign": "Gör om appens design",
+      "creatingApp": "Skapar din app",
+      "describeFirst": "Beskriv appen först",
+      "designResult": "Skriva en design: appens arbetsflöden, vad som finns på skärmen och testerna den måste klara",
+      "designNext": "Granska och redigera den sedan. Inget byggs förrän i sista steget.",
+      "continueToBuild": "Fortsätt till bygget",
+      "redesigning": "Gör om appens design",
+      "redesignResult": "Gör om designen skriver en ny design utifrån din beskrivning",
+      "redesignNext": "Den ersätter allt nedan, även dina ändringar.",
+      "buildApp": "Bygg din app",
+      "buildDetail": "Planerar arbetsflödena, placerar skärmen och testkör den, upp till {{cap}}",
+      "nameApp": "Namnge din app",
+      "installFailed": "Appen klarade testerna, men det gick inte att lägga till den i projektet: {{detail}}",
+      "gapOperation": "vad {{name}} gör",
+      "gapLabel": "en etikett för {{widget}}",
+      "gapDuplicate": "en annan etikett för den andra ”{{label}}”",
+      "pending": {
+        "starting": "Startar bygget",
+        "fixing": "Rättar det som testkörningen hittade",
+        "planning": "Planerar arbetsflödena",
+        "connecting": "Ansluter dina arbetsflöden",
+        "placing": "Placerar skärmen och ansluter den",
+        "testing": "Kör testerna",
+        "testingAgain": "Kör testerna igen"
+      }
+    }
   }
 }

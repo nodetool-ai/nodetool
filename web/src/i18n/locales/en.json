@@ -21795,5 +21795,86 @@
       "test_one": "Run {{count}} test, and fix what fails",
       "test_other": "Run {{count}} tests, and fix what fails"
     }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Image",
+      "storyboard": "Storyboard",
+      "video": "Video",
+      "script": "Script",
+      "workflow": "Workflow",
+      "game": "Game",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idea",
+      "design": "Design",
+      "build": "Build",
+      "look": "Look",
+      "brief": "Brief",
+      "continue": "Continue",
+      "continueToDesign": "Continue to your design",
+      "writeDesign": "Write the design",
+      "writingDesign": "Writing the design",
+      "designUnchanged": "Your design is unchanged, so this keeps it.",
+      "finishDesignFirst": "Finish the design first",
+      "writeGaps": "Write {{gaps}}",
+      "gapTitle": "a title",
+      "gapDesign": "a design",
+      "connectProviderModel": "Connect a provider to pick a model"
+    },
+    "game": {
+      "redesignResult": "Re-design writes a new design from your idea",
+      "redesignNext": "It replaces every field above, including your edits.",
+      "creatingGame": "Creating your game",
+      "describeGame": "Describe your game",
+      "redesign": "Re-design the game",
+      "pickTemplate": "Pick a template",
+      "pickDesigner": "Pick a designer model, or use one of the example ideas",
+      "designResult": "Write a design: the premise, how it plays, the characters and what each piece of art shows",
+      "designNext": "Review and edit it next. Nothing is drawn until the last step.",
+      "continueToLook": "Continue to the look",
+      "redesigning": "Re-designing the game",
+      "buildGame": "Build your game",
+      "draws": "Draws {{images}}, and builds a playable level. The assistant then tunes it in the editor.",
+      "drawsPriced": "Draws {{images}}, about {{cost}}, and builds a playable level. The assistant then tunes it in the editor.",
+      "pickImageModel": "Pick an image model",
+      "nameGame": "Name your game",
+      "composing": "Composing the music ({{done}} of {{total}})",
+      "drawing": "Drawing {{label}} ({{done}} of {{total}})",
+      "canceled": "The build was stopped. The game it started stays in your project with the art drawn so far, and building again draws only the pieces that are missing or changed.",
+      "gapLooks": "how {{name}} looks",
+      "gapArt": "what the {{slot}} art shows",
+      "imageCount_one": "{{count}} image",
+      "imageCount_other": "{{count}} images"
+    },
+    "app": {
+      "subline": "Describe the page, review its design, then build and test-run it.",
+      "redesign": "Re-design the app",
+      "creatingApp": "Creating your app",
+      "describeFirst": "Describe the app first",
+      "designResult": "Write a design: the workflows the app runs, what is on the screen, and the tests it must pass",
+      "designNext": "Review and edit it next. Nothing is built until the last step.",
+      "continueToBuild": "Continue to the build",
+      "redesigning": "Re-designing the app",
+      "redesignResult": "Re-design writes a new design from your description",
+      "redesignNext": "It replaces everything below, including your edits.",
+      "buildApp": "Build your app",
+      "buildDetail": "Plans the workflows, places the screen and test-runs it, up to {{cap}}",
+      "nameApp": "Name your app",
+      "installFailed": "The app passed its tests, but adding it to your project failed: {{detail}}",
+      "gapOperation": "what {{name}} does",
+      "gapLabel": "a label for the {{widget}}",
+      "gapDuplicate": "a different label for the second \"{{label}}\"",
+      "pending": {
+        "starting": "Starting the build",
+        "fixing": "Fixing what the test run found",
+        "planning": "Planning the workflows",
+        "connecting": "Connecting your workflows",
+        "placing": "Placing the screen and connecting it",
+        "testing": "Running the tests",
+        "testingAgain": "Running the tests again"
+      }
+    }
   }
 }
