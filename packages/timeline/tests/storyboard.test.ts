@@ -11,8 +11,10 @@ import {
   resolveShotSource,
   isAssemblableShot,
   frameSizeForAspect,
-  shotClipPlacements
+  shotClipPlacements,
+  retargetShotSourceClips
 } from "../src/storyboard.js";
+import { makeClip } from "../src/defaults.js";
 import type { AssembledTimeline } from "../src/storyboard.js";
 import type { TimelineClip } from "../src/types.js";
 
@@ -959,5 +961,46 @@ describe("shotClipPlacements", () => {
     });
     expect(placements.get("empty")).toBeNull();
     expect(placements.get("graphics")).toBeNull();
+  });
+});
+
+describe("retargetShotSourceClips", () => {
+  const stamped = (overrides: Partial<TimelineClip>): TimelineClip =>
+    makeClip({
+      storyboardBoardId: "b1",
+      storyboardShotId: "s1",
+      currentAssetId: "old",
+      ...overrides
+    });
+  const target = { boardId: "b1", shotId: "s1", assetId: "new" };
+
+  it("moves the shot's video clip and audio twin onto the new asset", () => {
+    const clips = [
+      stamped({ id: "v", mediaType: "video" }),
+      stamped({ id: "a", mediaType: "audio", storyboardElementId: "$source-audio" })
+    ];
+
+    const next = retargetShotSourceClips(clips, target);
+
+    expect(next.map((clip) => clip.currentAssetId)).toEqual(["new", "new"]);
+    expect(next.every((clip) => clip.status === "generated")).toBe(true);
+  });
+
+  it("leaves voiceover, other layers, other shots and other boards alone", () => {
+    const clips = [
+      stamped({ id: "vo", mediaType: "audio", scriptLineId: "line-1" }),
+      stamped({ id: "logo", mediaType: "video", storyboardElementId: "logo" }),
+      stamped({ id: "still", mediaType: "image" }),
+      stamped({ id: "other-shot", mediaType: "video", storyboardShotId: "s2" }),
+      stamped({ id: "other-board", mediaType: "video", storyboardBoardId: "b2" })
+    ];
+
+    expect(retargetShotSourceClips(clips, target)).toBe(clips);
+  });
+
+  it("returns the same array when the clip already plays the asset", () => {
+    const clips = [stamped({ id: "v", mediaType: "video", currentAssetId: "new" })];
+
+    expect(retargetShotSourceClips(clips, target)).toBe(clips);
   });
 });

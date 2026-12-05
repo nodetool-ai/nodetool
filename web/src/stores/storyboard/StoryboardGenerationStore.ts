@@ -47,6 +47,7 @@ import {
 import { watchGeneration } from "../../lib/websocket/generationWatch";
 import { useNotificationStore } from "../NotificationStore";
 import { useStoryboardStore } from "./StoryboardStore";
+import { syncShotClipToTimeline } from "./timelineSync";
 import { isNumber } from "../../utils/typePredicates";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -1218,6 +1219,11 @@ const settleShotAsset = (
       (!shot.clip || !batchHasTake)
     ) {
       storyboard.setShotClip(context.boardId, context.shotId, candidate);
+      void syncShotClipToTimeline(
+        context.boardId,
+        context.shotId,
+        candidate.asset_id
+      );
     }
     const versions = [...(shot.clip_versions ?? [])].sort((left, right) => {
       const leftIndex =
@@ -1310,6 +1316,15 @@ const settleShotAsset = (
       storyboard.setShotClip(context.boardId, context.shotId, clip);
       if (context.oneTake) {
         coverBoardWithOneTake(context.boardId, context.shotId, context.oneTake);
+      } else {
+        // An assembled cut follows the shot onto its new clip. A fused clip
+        // changes which shots own footage, which only a re-assemble can lay
+        // out, so it is left to that.
+        void syncShotClipToTimeline(
+          context.boardId,
+          context.shotId,
+          clip.asset_id
+        );
       }
     }
     storyboard.setShotStatus(

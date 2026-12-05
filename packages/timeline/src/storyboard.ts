@@ -727,3 +727,41 @@ export function buildStoryboardPreviewTimeline(
     stillShotIds
   };
 }
+
+/**
+ * Element ids of the clips that play a shot's render: legacy assemblies stamp
+ * none, a finished cut stamps `$source` / `$source-audio`. Every other
+ * finished layer (text, shape, logo, product) carries the shot id too.
+ */
+const SHOT_SOURCE_ELEMENT_IDS = new Set([undefined, "$source", "$source-audio"]);
+
+/**
+ * Point an assembled cut at a shot's current clip.
+ *
+ * The clips that play the shot's render (the video clip and the audio twin
+ * that carries its sound) take `assetId`. A jointly assembled cut stamps the
+ * shot keys onto the voiceover clips too, and those play the script's takes,
+ * so a clip that carries a line is left alone. Returns the same array when no
+ * clip changed, so a caller can skip the write.
+ */
+export function retargetShotSourceClips(
+  clips: readonly TimelineClip[],
+  target: { boardId: string; shotId: string; assetId: string }
+): TimelineClip[] {
+  let changed = false;
+  const next = clips.map((clip) => {
+    if (
+      clip.storyboardShotId !== target.shotId ||
+      clip.storyboardBoardId !== target.boardId ||
+      clip.scriptLineId ||
+      !SHOT_SOURCE_ELEMENT_IDS.has(clip.storyboardElementId) ||
+      (clip.mediaType !== "video" && clip.mediaType !== "audio") ||
+      clip.currentAssetId === target.assetId
+    ) {
+      return clip;
+    }
+    changed = true;
+    return { ...clip, currentAssetId: target.assetId, status: "generated" as const };
+  });
+  return changed ? next : (clips as TimelineClip[]);
+}
