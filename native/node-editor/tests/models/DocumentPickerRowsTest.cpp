@@ -77,6 +77,20 @@ private slots:
     QCOMPARE(failed.size(), 0);
   }
 
+  void clearedRunsBeforeQueuedLoads() {
+    server_->put(rows::Kind::Script, "s1", R"({"id":"s1"})");
+    DocumentPickerController picker;
+    QStringList order;
+    // A cleared() handler closes the "gone" edit, so its queued load must not run.
+    connect(&picker, &DocumentPickerController::cleared, &picker, [&] { order.append("cleared"); picker.cancel("gone"); });
+    connect(&picker, &DocumentPickerController::listed, &picker, [&](const QString &key) { order.append("listed:" + key); });
+    picker.load("gone", "script");
+    picker.load("k", "script");
+    picker.setRows(rows_, QUrl("https://example.test"));
+    QTRY_COMPARE(order.size(), 2);
+    QCOMPARE(order, (QStringList{"cleared", "listed:k"}));
+  }
+
   void hostChangeDropsAPendingList() {
     server_->put(rows::Kind::Script, "s1", R"({"id":"s1"})");
     DocumentPickerController picker;

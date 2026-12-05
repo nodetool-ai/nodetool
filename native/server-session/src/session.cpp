@@ -196,23 +196,33 @@ private:
     const std::vector<std::pair<std::string, std::string>> m_headers;
 };
 
-// RFC 7230 tchar.
+// RFC 7230 tchar, ASCII only: std::isalnum depends on the locale and can accept bytes >= 0x80.
 bool isTokenChar(char c) noexcept {
-    const auto u = static_cast<unsigned char>(c);
-    if (std::isalnum(u)) return true;
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return true;
     return std::string_view("!#$%&'*+-.^_`|~").find(c) != std::string_view::npos;
+}
+
+// A field value byte the transport may send: HTAB, visible ASCII, space and obs-text. Refuses
+// NUL, the other C0 controls (CR and LF among them) and DEL.
+bool isFieldValueByte(char c) noexcept {
+    const auto u = static_cast<unsigned char>(c);
+    return u == '\t' || (u >= 0x20 && u != 0x7F);
 }
 
 bool validExtraHeader(const std::pair<std::string, std::string>& header) {
     const auto& [name, value] = header;
     if (name.empty() || !std::all_of(name.begin(), name.end(), isTokenChar)) return false;
-    if (value.find_first_of(std::string_view("\r\n\0", 3)) != std::string::npos) return false;
+    if (!std::all_of(value.begin(), value.end(), isFieldValueByte)) return false;
+    // Credentials, framing and hop-by-hop headers stay with the session and the transport.
     for (const std::string_view reserved : {"authorization", "proxy-authorization", "host", "content-length",
-                                            "transfer-encoding", "connection", "cookie"}) {
+                                            "transfer-encoding", "connection", "cookie", "x-api-key", "api-key",
+                                            "x-goog-api-key", "te", "upgrade", "expect"}) {
         if (equalsIgnoreCaseAscii(name, reserved)) return false;
     }
-    constexpr std::string_view prefix = "x-nodetool-";
-    return !(name.size() >= prefix.size() && equalsIgnoreCaseAscii(std::string_view(name).substr(0, prefix.size()), prefix));
+    const auto hasPrefix = [&name](std::string_view prefix) {
+        return name.size() >= prefix.size() && equalsIgnoreCaseAscii(std::string_view(name).substr(0, prefix.size()), prefix);
+    };
+    return !hasPrefix("x-nodetool-") && !hasPrefix("x-forwarded-");
 }
 
 } // namespace

@@ -133,6 +133,48 @@ private slots:
     QTRY_COMPARE(jobs.typedRows().size(), 2);
   }
 
+  void failWaitingFailsOnlyWithoutALiveHost() {
+    AccountJobs jobs;
+    QSignalSpy changed(&jobs, &AccountJobs::changed);
+    jobs.failWaiting("nothing waits");
+    QVERIFY(jobs.error().isEmpty());
+    jobs.refresh();
+    jobs.failWaiting("Server connection failed");
+    QCOMPARE(jobs.error(), QString("Server connection failed"));
+    // The failed refresh no longer waits: a host arriving later does not list.
+    jobs.setRows(rows_, mutate());
+    QTest::qWait(20);
+    QCOMPARE(server_->reads(), std::size_t{0});
+    // With a live host, another tab's failed open changes nothing.
+    jobs.refresh();
+    QTRY_COMPARE(jobs.typedRows().size(), 2);
+    const auto emitted = changed.size();
+    jobs.failWaiting("other tab failed");
+    QVERIFY(jobs.error().isEmpty());
+    QCOMPARE(changed.size(), emitted);
+  }
+
+  void aListLostWithItsHostRunsOnTheNewest() {
+    auto serverA = std::make_shared<rows::fake::RowServer>();
+    rows::RowGrants grants;
+    grants.ownerId = "u1";
+    grants.readRows = {rows::Kind::Job, rows::Kind::Asset, rows::Kind::Workflow};
+    std::shared_ptr<rows::Rows> rowsA = rows::fake::make({std::make_shared<nodetool::Lane>(1), "fakeA", serverA}, grants);
+    AccountJobs jobs;
+    jobs.setRows(rowsA, mutate());
+    serverA->failNext(nodetool::Errc::Cancelled);
+    serverA->hold(true);
+    jobs.refresh();
+    QTRY_VERIFY(serverA->reading());
+    // Another tab's host arrives, then the first request fails as cancelled:
+    // its own host was replaced, so the list runs again on the newest.
+    jobs.setRows(rows_, mutate());
+    serverA->hold(false);
+    QTRY_COMPARE(jobs.typedRows().size(), 2);
+    QVERIFY(jobs.error().isEmpty());
+    (void)rowsA->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+  }
+
   void listErrorIsKept() {
     server_->failNext(nodetool::Errc::Offline);
     AccountJobs jobs;

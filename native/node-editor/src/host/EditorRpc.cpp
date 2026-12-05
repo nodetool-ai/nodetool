@@ -1,5 +1,6 @@
 #include "EditorRpc.h"
 
+#include <algorithm>
 #include <nodetool/net/egress.h>
 #include <nodetool/session/transport.h>
 
@@ -101,6 +102,8 @@ nodetool::Op<QByteArray> EditorRpc::fetchExternal(const QString &url, qsizetype 
 
 nodetool::Op<QByteArray> EditorRpc::fetchExternalWith(const QUrl &parsed, qsizetype maxBytes,
                                                       std::shared_ptr<const nodetool::net::EgressPolicy> egress) {
+    // Without a policy the request would fall back to the session's, which may allow loopback.
+    if (!egress) { return failed<QByteArray>(Error{Errc::Invalid, "external fetch needs an egress policy", {}}); }
     auto client = m_session->client();
     if (!client) { return failed<QByteArray>(Error{Errc::Cancelled, "session closed", {}}); }
     nodetool::net::Request request;
@@ -269,15 +272,19 @@ nodetool::Op<QByteArray> EditorRpc::send(QByteArray method, QString path, QByteA
 }
 
 QByteArray multipartFilename(const QString& fileName) {
-    QByteArray name = fileName.toUtf8();
-    // Control bytes, DEL, quotes and backslashes would break or extend the header line.
-    name.removeIf([](char c) {
-        const auto byte = static_cast<unsigned char>(c);
-        return byte < 0x20 || byte == 0x7F || c == '"' || c == '\\';
+    QString name = fileName;
+    // C0 and C1 controls, DEL, quotes and backslashes would break or extend the header line.
+    // Bidi overrides and isolates would make the shown name differ from the stored one.
+    name.removeIf([](QChar c) {
+        const auto code = c.unicode();
+        return code < 0x20 || (code >= 0x7F && code <= 0x9F) || c == u'"' || c == u'\\' ||
+               (code >= 0x202A && code <= 0x202E) || (code >= 0x2066 && code <= 0x2069);
     });
-    const QByteArray trimmed = name.trimmed();
-    if (trimmed.isEmpty() || trimmed == "." || trimmed == "..") { return QByteArrayLiteral("upload"); }
-    return name;
+    name = name.trimmed();
+    // A name of only dots and spaces names no file.
+    const bool meaningless = std::all_of(name.cbegin(), name.cend(), [](QChar c) { return c == u'.' || c.isSpace(); });
+    if (meaningless) { return QByteArrayLiteral("upload"); }
+    return name.toUtf8();
 }
 
 } // namespace nodetool::node_editor

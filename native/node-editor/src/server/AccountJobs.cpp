@@ -190,6 +190,9 @@ void AccountJobs::request(const QString &procedure, const QJsonObject &input, bo
     callback({}, QStringLiteral("Connect to a server first"));
 }
 void AccountJobs::failWaiting(const QString &message) {
+    // The cache is shared by every tab with these credentials. One tab's failed
+    // host leaves the work to another tab's live host.
+    if (currentRows()) { return; }
     if (!std::exchange(m_pending, false)) { return; }
     m_error = message;
     emit changed();

@@ -1,6 +1,9 @@
 #include "LibraryBrowser.h"
 #include <QJsonArray>    // json-boundary: asset rows and AssetListModel boundary
 #include <algorithm>
+#include <functional>
+#include <optional>
+#include <stop_token>
 #include <QJsonDocument> // json-boundary: list query, REST body and QMimeData JSON I/O
 #include <QJsonObject>   // json-boundary: tRPC wire values and QMimeData JSON I/O
 #include <QDrag>
@@ -33,11 +36,16 @@ void LibraryBrowser::setHost(const std::shared_ptr<EditorHost> &host) {
     if (method == "POST") { return live->rpc().mutate(name, input); }
     nodetool::Completion<QJsonValue> completion;
     auto op = completion.operation();
-    // Maps the REST body to JSON on the completing thread; the call is short and not cancelled.
-    (void)live->rpc().rest("POST", name, QJsonDocument(input).toJson(QJsonDocument::Compact)).forward([completion](nodetool::Result<QByteArray> body) mutable { // json-boundary: REST body
+    // Maps the REST body to JSON on the completing thread. A project or host change drops
+    // the Task, which stops `completion`, and the stop cancels the REST call.
+    auto stopRest = std::make_shared<std::optional<std::stop_callback<std::function<void()>>>>();
+    auto rest = live->rpc().rest("POST", name, QJsonDocument(input).toJson(QJsonDocument::Compact)).forward([completion, stopRest](nodetool::Result<QByteArray> body) mutable { // json-boundary: REST body
       if (!body) { completion.complete(body.error()); }
       else { completion.complete(QJsonValue(QJsonDocument::fromJson(body.value()).object())); } // json-boundary: REST body
     });
+    stopRest->emplace(completion.stopToken(), std::function<void()>([rest] {
+      if (auto state = rest.lock()) { state->cancel(false); }
+    }));
     return op;
   }, host->userId());
 }

@@ -4415,12 +4415,26 @@ void testSessionExtraHeaders() {
              {"x-user-id", std::string("a\0b", 3)}, {"PROXY-Authorization", "x"}, {"Host", "h"},
              {"content-length", "1"}, {"Transfer-Encoding", "chunked"}, {"connection", "close"},
              {"X-NodeTool-Client", "x"}, {"x-user-id:", "v"}, {"x user", "v"}, {" x-user-id", "v"},
-             {"x-user-id\t", "v"}, {"a(b)", "v"}}) {
+             {"x-user-id\t", "v"}, {"a(b)", "v"}, {"x-\xc3\xa9", "v"}, {"\xe2\x80\x8bx", "v"},
+             {"X-Api-Key", "k"}, {"api-key", "k"}, {"x-goog-api-key", "k"}, {"TE", "trailers"},
+             {"upgrade", "websocket"}, {"Expect", "100-continue"}, {"X-Forwarded-For", "1.2.3.4"},
+             {"x-forwarded-host", "h"}, {"x-user-id", "a\x01" "b"}, {"x-user-id", "a\x1f" "b"},
+             {"x-user-id", "a\x7f"}}) {
         SessionOptions refused;
         refused.baseUrl = "http://127.0.0.1:9";
         refused.extraHeaders = {bad};
         auto result = ServerSession::create(std::move(refused));
         CHECK(!result && result.error().code == Errc::Invalid);
+    }
+    // HTAB and obs-text stay allowed in a value.
+    for (const auto& good : std::vector<std::pair<std::string, std::string>>{
+             {"x-user-id", "a\tb"}, {"x-user-id", "caf\xc3\xa9"}}) {
+        SessionOptions allowed;
+        allowed.baseUrl = "http://127.0.0.1:9";
+        allowed.extraHeaders = {good};
+        auto result = ServerSession::create(std::move(allowed));
+        CHECK(result);
+        if (result) CHECK(result.value()->shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
     }
 }
 

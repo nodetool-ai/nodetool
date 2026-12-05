@@ -20,6 +20,7 @@
 namespace nodetool::net {
 class EgressPolicy;
 }
+class EditorRpcTest;
 
 namespace nodetool::node_editor {
 
@@ -59,10 +60,6 @@ public:
     // resolved peers. It follows no redirect and fails when the body exceeds
     // `maxBytes`.
     nodetool::Op<QByteArray> fetchExternal(const QString &url, qsizetype maxBytes);
-    // fetchExternal after the URL check, with `egress` in place of the public
-    // policy. Public for tests, which serve on loopback.
-    nodetool::Op<QByteArray> fetchExternalWith(const QUrl &url, qsizetype maxBytes,
-                                               std::shared_ptr<const nodetool::net::EgressPolicy> egress);
 
     // A multipart POST to `path` with the file at `filePath` as part "file"
     // and `json` as part "json". Completes with the body of a 2xx reply.
@@ -75,6 +72,12 @@ public:
     static nodetool::Error httpError(int status, const QByteArray &body);
 
 private:
+    // The test serves on loopback over http.
+    friend class ::EditorRpcTest;
+    // fetchExternal after the URL check, with `egress` in place of the public
+    // policy. Refuses a null policy.
+    nodetool::Op<QByteArray> fetchExternalWith(const QUrl &url, qsizetype maxBytes,
+                                               std::shared_ptr<const nodetool::net::EgressPolicy> egress);
     nodetool::Op<QJsonValue> trpc(const QString &procedure, const QJsonValue &input, bool mutation);
     nodetool::Op<QByteArray> send(QByteArray method, QString path, QByteArray body, QByteArray contentType,
                                   QString filePath, QJsonObject json);

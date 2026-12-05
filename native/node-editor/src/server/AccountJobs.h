@@ -60,6 +60,7 @@ public:
     QJsonArray rows() const; // json-boundary: legacy JSON facade
     void refresh(bool staleOnly = false);
     // Fails a refresh that waits for a host, as when the host did not open.
+    // Does nothing while another tab's host is live.
     void failWaiting(const QString &message);
     void cancel(const QString &id);
     bool stopping(const QString &id) const { return m_stopping.contains(id); }

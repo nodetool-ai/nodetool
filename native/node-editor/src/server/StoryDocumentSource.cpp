@@ -8,28 +8,41 @@
 
 namespace nodetool::node_editor {
 StoryDocumentSource::StoryDocumentSource(QString kind, const QUrl &server, const QString &user, QObject *parent)
-    : QObject(parent), kind_(std::move(kind)), scope_(server.toString() + QLatin1Char('\n') + user) {}
+    : QObject(parent), kind_(std::move(kind)), scope_(server.toString() + QLatin1Char('\n') + user),
+      scopeGiven_(!server.isEmpty() || !user.isEmpty()) {}
 QString StoryDocumentSource::name() const {
   return result_.toMap().value("name").toString();
 }
 void StoryDocumentSource::setHost(const std::shared_ptr<EditorHost> &host) {
   if (!host) { setDocuments(nullptr); return; }
-  setDocuments(host->documents(), host->baseUrl().toString() + QLatin1Char('\n') + host->userId());
+  const auto scope = host->baseUrl().toString() + QLatin1Char('\n') + host->userId();
+  // The token is part of the account: a new token for the same user is another session.
+  setDocuments(host->documents(), host->baseUrl().toString() + QLatin1Char('\n') + host->token() + QLatin1Char('\n') + host->userId(), scope);
 }
-void StoryDocumentSource::setDocuments(std::shared_ptr<nodetool::documents::Documents> documents, const QString &account) {
-  const bool sameAccount = account.isEmpty() || hostAccount_.isEmpty() || account == hostAccount_;
-  if (!account.isEmpty()) { scope_ = account; hostAccount_ = account; }
-  const bool saving = !savingId_.isEmpty();
+void StoryDocumentSource::setDocuments(std::shared_ptr<nodetool::documents::Documents> documents, const QString &account, const QString &scope) {
+  // Before the first host, a queued load runs only on a host of the scope the source was made for.
+  const bool sameAccount = hostAccount_.isEmpty()
+      ? (scope.isEmpty() || !scopeGiven_ || scope == scope_)
+      : (account.isEmpty() || account == hostAccount_);
+  if (!account.isEmpty()) { hostAccount_ = account; scope_ = scope.isEmpty() ? account : scope; }
+  const auto savedId = savingId_;
   // A load in flight on the old host runs again on a host of the same account.
   if (!loadingId_.isEmpty() && pendingLoad_.isEmpty()) { pendingLoad_ = loadingId_; }
   task_ = nodetool::Task{};
   loadingId_.clear();
   savingId_.clear();
   documents_ = std::move(documents);
-  if (saving) {
-    pendingLoad_.clear();
-    finish(tr("The save did not finish because the server connection changed. Save again."));
-    return;
+  if (!savedId.isEmpty()) {
+    if (!sameAccount) {
+      pendingLoad_.clear();
+      finish(tr("The save did not finish because the server connection changed. Save again."));
+      return;
+    }
+    // The save may have reached the server, so the next save needs the current
+    // revision: load the document again before the user retries.
+    pendingLoad_ = savedId;
+    note_ = tr("The save did not finish because the server connection changed. The document was loaded again. Save again.");
+    error_ = note_;
   }
   if (!pendingLoad_.isEmpty() && !sameAccount) {
     pendingLoad_.clear();
@@ -55,14 +68,16 @@ void StoryDocumentSource::finish(const QString &error) {
   busy_ = false;
   loadingId_.clear();
   savingId_.clear();
-  error_ = error;
+  // A reload after a dropped save keeps its note when it succeeds.
+  error_ = error.isEmpty() ? note_ : error;
+  note_.clear();
   emit changed();
 }
 bool StoryDocumentSource::loadDocument(const QString &id) {
   if (busy_) { return false; }
   busy_ = true;
   loadingId_ = id;
-  error_.clear();
+  error_ = note_;
   emit changed();
   task_ = documents_->load(documentKind(), id.toStdString())
               .then(receiver_, [self = QPointer(this)](nodetool::Result<nodetool::documents::DocumentEnvelope> loaded) {

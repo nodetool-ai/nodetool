@@ -55,6 +55,37 @@ private slots:
     QCOMPARE(history.outputs("node", "image")["output"].toObject()["type"].toString(), QString("image"));
   }
 
+  void refusedDownloadUrlSkipsOnlyThatAsset() {
+    server_->put(rows::Kind::Asset, "image", imageRow("image"));
+    const auto text = [](const char *id, const char *url) {
+      return QStringLiteral(R"({"id":"%1","user_id":"one","workflow_id":"workflow","node_id":"node","job_id":"job","name":"%1.txt","content_type":"text/plain","created_at":"2026-11-05T00:00:01.000Z","get_url":"%2"})")
+          .arg(id, url).toStdString();
+    };
+    // Plain http on another origin is refused before a request; the private
+    // storage host is refused by the egress policy.
+    server_->put(rows::Kind::Asset, "plain", text("plain", "http://storage.example/plain.txt"));
+    server_->put(rows::Kind::Asset, "private", text("private", "https://10.0.0.1/private.txt"));
+    QStringList asked;
+    ExecutionGenerationStore store;
+    GenerationHistory history(&store);
+    history.setRows(rows_, "one", [&asked](const QString &target, bool) {
+      asked.append(target);
+      nodetool::Completion<QByteArray> completion;
+      auto op = completion.operation();
+      completion.complete(nodetool::Error{nodetool::Errc::NotGranted, "private address", {}});
+      return op;
+    }, QUrl("https://api.example"));
+    history.setWorkflow(workflow());
+    history.selectNode("node");
+    history.refresh();
+    QTRY_VERIFY(!history.loading());
+    QVERIFY2(history.error().isEmpty(), qPrintable(history.error()));
+    QVERIFY(history.contains("node", "image"));
+    QVERIFY(!history.contains("node", "plain"));
+    QVERIFY(!history.contains("node", "private"));
+    QCOMPARE(asked, QStringList{"https://10.0.0.1/private.txt"});
+  }
+
   void foreignAccountRowFailsTheScopeCheck() {
     server_->put(rows::Kind::Asset, "image", imageRow("image", "other"));
     ExecutionGenerationStore store;
@@ -146,7 +177,9 @@ private slots:
     history.setWorkflow(workflow());
     history.refresh();
     QTRY_VERIFY(!history.loading());
-    QVERIFY(!history.error().isEmpty());
+    // The refused asset is skipped without a request, and the list still loads.
+    QVERIFY2(history.error().isEmpty(), qPrintable(history.error()));
+    QVERIFY(!history.contains("node", "text"));
     QCOMPARE(calls, 0);
   }
 

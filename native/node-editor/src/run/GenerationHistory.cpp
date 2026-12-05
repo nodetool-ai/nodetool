@@ -53,9 +53,13 @@ void GenerationHistory::fetch(const QString &getUrl,quint64 epoch,std::function<
   if(url.isRelative() && url.path().startsWith("/api/") && !getUrl.startsWith("//")){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority);}
   else if(url.isValid() && !base_.isEmpty() && url.userInfo().isEmpty() && url.scheme()==base_.scheme() && url.host()==base_.host() && port(url)==port(base_)){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority|QUrl::RemoveFragment);}
   else if(url.isValid() && url.scheme()=="https" && !url.host().isEmpty() && url.userInfo().isEmpty()){path=url.toString(QUrl::RemoveFragment);external=true;}
-  if(path.isEmpty() || !download_){fail(tr("Generation asset has no supported download URL"));return;}
+  // A URL this client refuses, such as storage on a private address, skips that one asset
+  // instead of failing the whole history.
+  if(!download_){fail(tr("Generation asset has no supported download URL"));return;}
+  if(path.isEmpty()){hydrateNext(epoch);return;}
   downloadTask_=download_(path,external).then(receiver_,[self=QPointer(this),epoch,done=std::move(done)](nodetool::Result<QByteArray> body){
     if(!self || epoch!=self->epoch_){return;}
+    if(!body && (body.error().code==nodetool::Errc::NotGranted || body.error().code==nodetool::Errc::Invalid)){self->hydrateNext(epoch);return;}
     if(!body){self->fail(tr("Generation request failed (%1). Refresh history to retry.").arg(QString::fromStdString(body.error().message)));return;}
     if(body.value().size()>ItemLimit){self->fail(tr("Generation exceeds the lossless execution value limit"));return;}
     done(body.value());

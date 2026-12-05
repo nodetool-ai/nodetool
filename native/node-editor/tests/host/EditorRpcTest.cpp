@@ -102,6 +102,17 @@ private slots:
         QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("   ")), QByteArray("upload"));
         QCOMPARE(nodetool::node_editor::multipartFilename(QString()), QByteArray("upload"));
         QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("clip \u00e9.png")), QStringLiteral("clip \u00e9.png").toUtf8());
+        // The trimmed name is sent, and names of only dots and spaces fall back.
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("  a.png  ")), QByteArray("a.png"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral(". .. .")), QByteArray("upload"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("...")), QByteArray("upload"));
+        // An embedded NUL, C1 controls and bidi overrides are dropped.
+        QString nul = QStringLiteral("a.png");
+        nul.insert(1, QChar(0));
+        QCOMPARE(nodetool::node_editor::multipartFilename(nul), QByteArray("a.png"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("a\u0085b\u009f.png")), QByteArray("ab.png"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("x\u202egnp.exe")), QByteArray("xgnp.exe"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("\u202a\u202d\u2066\u2069b.png")), QByteArray("b.png"));
     }
 
     void fetchExternalRefusesBadUrls() {
@@ -151,10 +162,16 @@ private slots:
         FakeRunServer server;
         auto host = openHost(this, server.url());
         QVERIFY(host);
-        RawServer redirect(httpReply("302 Found", "", "Location: http://127.0.0.1:9/other\r\n"));
+        // The Location names a live second server, so a followed redirect would reach it.
+        RawServer target(httpReply("200 OK", "{}"));
+        RawServer redirect(httpReply("302 Found", "", "Location: " + target.url().toString().toUtf8() + "\r\n"));
         auto moved = await(this, host->rpc().fetchExternalWith(redirect.url(), 1024, nodetool::net::EgressPolicy::loopbackOnly()));
         QVERIFY(!moved);
         QCOMPARE(redirect.connections, 1);
+        QCOMPARE(target.connections, 0);
+        auto unpoliced = await(this, host->rpc().fetchExternalWith(target.url(), 1024, nullptr));
+        QVERIFY(!unpoliced && unpoliced.error().code == nodetool::Errc::Invalid);
+        QCOMPARE(target.connections, 0);
         RawServer large(httpReply("200 OK", QByteArray(4096, 'x')));
         auto big = await(this, host->rpc().fetchExternalWith(large.url(), 1024, nodetool::net::EgressPolicy::loopbackOnly()));
         QVERIFY(!big);

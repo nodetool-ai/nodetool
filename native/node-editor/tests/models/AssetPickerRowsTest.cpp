@@ -107,6 +107,19 @@ private slots:
     QCOMPARE(listed.size(), 0);
   }
 
+  void clearedRunsBeforeQueuedSearches() {
+    AssetPickerController picker;
+    QStringList order;
+    // A cleared() handler closes the "gone" edit, so its queued search must not run.
+    connect(&picker, &AssetPickerController::cleared, &picker, [&] { order.append("cleared"); picker.cancel("gone"); });
+    connect(&picker, &AssetPickerController::listed, &picker, [&](const QString &key) { order.append("listed:" + key); });
+    picker.search("gone", "image", {});
+    picker.search("k", "image", {});
+    picker.setRows(rows_, query({}), QUrl("https://example.test"));
+    QTRY_COMPARE(order.size(), 2);
+    QCOMPARE(order, (QStringList{"cleared", "listed:k"}));
+  }
+
   void searchAndDescribeWithoutAHostRunOnArrival() {
     AssetPickerController picker;
     QSignalSpy listed(&picker, &AssetPickerController::listed);

@@ -107,8 +107,40 @@ private slots:
     QVERIFY(source.saveScript({{"id", "s1"}, {"updatedAt", "r0"}, {"document", QJsonObject{}}}));
     source.setDocuments(nullptr);
     server_->hold(false);
+    // The document loads again on the next host of the account, so a retry
+    // saves on the current revision.
+    QVERIFY(source.busy());
+    QVERIFY(source.error().contains("save"));
+    source.setDocuments(documents_, "https://a\nu1");
+    QTRY_VERIFY(!source.busy());
+    QVERIFY(source.error().contains("Save again"));
+    QCOMPARE(source.name(), QString("Pilot"));
+    QVERIFY(!source.result().toMap().value("updatedAt").toString().isEmpty());
+  }
+
+  void hostChangeOnAnotherAccountDropsTheSave() {
+    server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot","document":{}})");
+    StoryDocumentSource source("scripts");
+    source.setDocuments(documents_, "https://a\ntok1\nu1");
+    server_->hold(true);
+    QVERIFY(source.saveScript({{"id", "s1"}, {"updatedAt", "r0"}, {"document", QJsonObject{}}}));
+    // Another token for the same user is another account.
+    source.setDocuments(documents_, "https://a\ntok2\nu1");
+    server_->hold(false);
     QVERIFY(!source.busy());
     QVERIFY(source.error().contains("save"));
+    QTest::qWait(20);
+    QVERIFY(!source.result().isValid());
+  }
+
+  void loadBeforeAnyHostNeedsTheConstructorScope() {
+    server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot"})");
+    StoryDocumentSource source("scripts", QUrl("https://api.example"), "u1");
+    QVERIFY(source.load("s1"));
+    source.setDocuments(documents_, "https://other.example\ntok\nu1", "https://other.example\nu1");
+    QVERIFY(!source.busy());
+    QVERIFY(source.error().contains("account"));
+    QVERIFY(!source.result().isValid());
   }
 
   void hostFailureFailsAWaitingLoad() {
