@@ -121,6 +121,13 @@ interface ToolApprovalRequestMessage {
    */
   description?: string;
   args: Record<string, unknown>;
+  /**
+   * The call asks even in Auto (an escalation, or a tool that always asks),
+   * so switching to Auto leaves it for the user to answer.
+   */
+  asks_in_auto?: boolean;
+  /** An Always allow answer is not saved for this call; the card hides it. */
+  always_ask?: boolean;
 }
 
 /**

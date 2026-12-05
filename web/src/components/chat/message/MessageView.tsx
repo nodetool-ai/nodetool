@@ -852,7 +852,7 @@ interface MessageViewProps {
 /** "‹ 2/3 ›" — steps through the versions Edit and Retry kept. */
 const VersionSwitcher: React.FC<{ nav: MessageVersionNav }> = ({ nav }) => {
   const { t } = useTranslation();
-  const { index, count, select } = nav;
+  const { index, count, select, disabled } = nav;
   const handlePrevious = useCallback(() => select(index - 1), [select, index]);
   const handleNext = useCallback(() => select(index + 1), [select, index]);
   return (
@@ -866,7 +866,7 @@ const VersionSwitcher: React.FC<{ nav: MessageVersionNav }> = ({ nav }) => {
         tooltip={t("i18n-next54.message.previousVersion")}
         ariaLabel={t("i18n-next54.message.previousVersion")}
         onClick={handlePrevious}
-        disabled={index <= 1}
+        disabled={disabled || index <= 1}
       />
       <span className="message-version-label" aria-hidden>
         {index}/{count}
@@ -876,7 +876,7 @@ const VersionSwitcher: React.FC<{ nav: MessageVersionNav }> = ({ nav }) => {
         tooltip={t("i18n-next54.message.nextVersion")}
         ariaLabel={t("i18n-next54.message.nextVersion")}
         onClick={handleNext}
-        disabled={index >= count}
+        disabled={disabled || index >= count}
       />
     </span>
   );

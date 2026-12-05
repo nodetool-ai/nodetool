@@ -15,7 +15,7 @@ import type { VectorCollection } from "@nodetool-ai/vectorstore";
 import { injectUserMessageField, Tool } from "../tools/base-tool.js";
 import {
   decidePermission,
-  grantsStandingApproval,
+  recordStandingApproval,
   isPreapproved,
   type ApprovalRequest,
   type PermissionCategory
@@ -321,6 +321,7 @@ async function invokeCapabilityImpl(
   // Only a capability that narrows the key sends one, so every other request
   // stays identical to the Tool path's.
   if (spec.ruleKey) request.ruleKey = ruleKey;
+  if (alwaysAsk) request.asksInAuto = true;
   const answer = await offTheClock(run.gate, () =>
     run.gate.requestApproval(request)
   );
@@ -334,8 +335,8 @@ async function invokeCapabilityImpl(
     };
   }
 
-  if (!alwaysAsk && grantsStandingApproval(answer)) {
-    run.gate.sessionAllow.add(ruleKey);
+  if (!alwaysAsk) {
+    recordStandingApproval(run.gate, ruleKey, answer);
   }
 
   return runImpl(run, entry, args, category);

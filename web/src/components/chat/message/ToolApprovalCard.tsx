@@ -38,6 +38,11 @@ interface ToolApprovalCardProps {
    */
   description?: string;
   args: Record<string, unknown>;
+  /**
+   * The tool asks every time, so an Always allow answer would not be saved
+   * and the card leaves that button out.
+   */
+  alwaysAsk?: boolean;
   onResolve: (approvalId: string, decision: ApprovalDecision) => void;
 }
 
@@ -113,6 +118,7 @@ const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
   message,
   description,
   args,
+  alwaysAsk = false,
   onResolve
 }) => {
   const { t } = useTranslation();
@@ -237,21 +243,23 @@ const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
         >
           {t("i18n-next19.chat.toolApprovalCard.allowOnce")}
         </EditorButton>
-        <Tooltip
-          describeChild
-          title={t("i18n-next19.chat.toolApprovalCard.allowAlwaysHint", {
-            tool: toolDisplayName(toolName)
-          })}
-        >
-          <EditorButton
-            variant="outlined"
-            color="primary"
-            density="normal"
-            onClick={handleAllowAlways}
+        {!alwaysAsk && (
+          <Tooltip
+            describeChild
+            title={t("i18n-next19.chat.toolApprovalCard.allowAlwaysHint", {
+              tool: toolDisplayName(toolName)
+            })}
           >
-            {t("i18n-next19.chat.toolApprovalCard.allowAlways")}
-          </EditorButton>
-        </Tooltip>
+            <EditorButton
+              variant="outlined"
+              color="primary"
+              density="normal"
+              onClick={handleAllowAlways}
+            >
+              {t("i18n-next19.chat.toolApprovalCard.allowAlways")}
+            </EditorButton>
+          </Tooltip>
+        )}
         <EditorButton
           variant="text"
           color="inherit"

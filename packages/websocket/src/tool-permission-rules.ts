@@ -57,10 +57,37 @@ export async function loadAlwaysAllowedTools(
 }
 
 /**
+ * The rule write running for each user. The rules are one JSON array, so
+ * two writes that overlap (an Always allow in two chats at once) would each
+ * read the old array and the second would drop the first one's key. Writes
+ * for a user run one after another; this covers one server process.
+ */
+const pendingRuleWrites = new Map<string, Promise<unknown>>();
+
+/**
  * Set one tool's rule and return the full always-allow set after the write.
  * Writing "ask" for a key that has no rule is a no-op.
  */
 export async function setToolRule(
+  userId: string,
+  ruleKey: string,
+  rule: ToolPermissionRule
+): Promise<Set<string>> {
+  const previous = pendingRuleWrites.get(userId) ?? Promise.resolve();
+  const write = previous
+    .catch(() => undefined)
+    .then(() => writeToolRule(userId, ruleKey, rule));
+  pendingRuleWrites.set(userId, write);
+  try {
+    return await write;
+  } finally {
+    if (pendingRuleWrites.get(userId) === write) {
+      pendingRuleWrites.delete(userId);
+    }
+  }
+}
+
+async function writeToolRule(
   userId: string,
   ruleKey: string,
   rule: ToolPermissionRule
@@ -167,7 +194,10 @@ interface CatalogTool {
 
 /**
  * Every tool that can ask, grouped for the Settings page. Read-class tools
- * never ask, so a rule for one would change nothing and they are left out.
+ * never ask and tools that always ask ignore rules, so a rule for either
+ * would change nothing and they are left out. A rule for a tool whose
+ * prompts name a target (`invoke_node:<type>`) covers every target; see
+ * `isPreapproved`.
  * Saved keys no catalog entry owns (an Apify actor, an external MCP tool)
  * are listed under "Other" so the user can still take them back.
  */
@@ -191,7 +221,10 @@ export function toolPermissionCatalog(
   ];
   const seen = new Set(tools.map((tool) => tool.name));
   for (const spec of listCapabilitySpecs()) {
-    if (spec.category === "read" || seen.has(spec.name)) {
+    // A tool that always asks ignores a saved rule, so a switch for it would
+    // do nothing. One that asks only for some targets (`set_setting` on a
+    // host path) stays: the rule covers its other calls.
+    if (spec.category === "read" || spec.alwaysAsk === true || seen.has(spec.name)) {
       continue;
     }
     seen.add(spec.name);

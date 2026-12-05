@@ -345,7 +345,12 @@ private slots:
                           {"tool_name", "write"}, {"message", "Change document?"}});
         server.emitEvent({{"type", "plan_approval_request"}, {"thread_id", ThreadId}, {"approval_id", "plan-kept"},
                           {"plan", QJsonObject{}}}, 20);
+        // A prompt that asks even in Auto stays for the user.
+        server.emitEvent({{"type", "tool_approval_request"}, {"thread_id", ThreadId}, {"approval_id", "approval-escalation"},
+                          {"tool_name", "set_setting"}, {"message", "Changing setting FFMPEG_PATH"},
+                          {"asks_in_auto", true}, {"always_ask", true}}, 40);
         QTRY_VERIFY(hasAction(session, "approval-auto"));
+        QTRY_VERIFY(hasAction(session, "approval-escalation"));
         QTRY_VERIFY(hasAction(session, "plan-kept"));
         session.setPermissionMode("auto");
         QTRY_COMPARE(server.count("command", "set_permission_mode"), 1);
@@ -357,6 +362,10 @@ private slots:
         QCOMPARE(allowed["decision"].toString(), QStringLiteral("allow"));
         // Only tool approvals are allowed. A plan still waits for its review.
         QCOMPARE(server.count("type", "plan_approval_response"), 0);
+        QCOMPARE(server.count("approval_id", "approval-escalation"), 0);
+        // always_ask: Always allow is not offered, so the session refuses it.
+        session.allowActionAlways("approval-escalation");
+        QCOMPARE(server.count("approval_id", "approval-escalation"), 0);
         session.setPermissionMode("everything");
         QCOMPARE(session.permissionMode(), QStringLiteral("auto"));
         session.setProvider("test-provider");
@@ -605,6 +614,30 @@ private slots:
         session.resendFrom(sent["data"].toObject()["id"].toString(), "Again");
         QTest::qWait(100);
         QCOMPARE(server.count("command", "chat_message"), 1);
+    }
+    // useThreadVersions isPending: a second click on a version arrow before
+    // the switch answers sends nothing, so it cannot fail as "not found".
+    void versionSwitchIgnoresASecondClickInFlight() {
+        ChatServer server;
+        server.history = QJsonArray{
+            QJsonObject{{"id", "reply"}, {"role", "assistant"}, {"content", "A Quiet Harbour"}},
+            QJsonObject{{"id", "prompt"}, {"role", "user"}, {"content", "Draft a title"}}};
+        server.forks = QJsonArray{QJsonObject{{"after", ""}, {"first_message_id", "prompt"},
+            {"versions", QJsonArray{"older", QJsonValue::Null}}, {"active", 1}}};
+        QVERIFY(server.listen());
+        ChatSession session;
+        session.connectToServer(server.url(), {});
+        QTRY_COMPARE(session.selectedThreadId(), QString::fromLatin1(ThreadId));
+        QTRY_VERIFY(session.versions().contains("prompt"));
+        session.selectVersion("prompt", 1);
+        session.selectVersion("prompt", 1);
+        const auto switches = [&] {
+            return std::count_if(server.requests.cbegin(), server.requests.cend(),
+                                 [](const auto& request) { return request.contains("/trpc/messages.switchVersion"); });
+        };
+        QTRY_COMPARE(switches(), 1);
+        QTest::qWait(100);
+        QCOMPARE(switches(), 1);
     }
     void retryLatestSendsTheLastPromptAgain() {
         ChatServer server;
