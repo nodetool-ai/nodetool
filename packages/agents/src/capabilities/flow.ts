@@ -316,14 +316,55 @@ export function unavailableNodeRefusal(
   };
 }
 
+/**
+ * Node properties that widen a node's sandbox past its defaults: the whole
+ * host filesystem, and private network ranges past the SSRF guard. The Code
+ * node maps them onto `limits.filesystemAccess` and
+ * `limits.allowPrivateNetwork`. A person sets them in the editor. Guest code
+ * calling a node must not set them, or an action reaches what the sandbox
+ * withholds from it.
+ */
+export const HOST_ACCESS_PROPERTIES: readonly string[] = [
+  "allow_host_filesystem",
+  "allow_local_network"
+];
+
+/**
+ * The refusal for a node call that turns on host access, or null. Any value
+ * other than `false`, `undefined` or `null` counts, because a node may coerce
+ * a string or number to true.
+ */
+export function hostAccessRefusal(
+  type: string,
+  inputs: Readonly<Record<string, unknown>>
+): Record<string, unknown> | null {
+  const properties = HOST_ACCESS_PROPERTIES.filter((name) => {
+    const value = inputs[name];
+    return value !== undefined && value !== null && value !== false;
+  });
+  if (properties.length === 0) return null;
+  return {
+    error: "host_access_refused",
+    type,
+    properties,
+    message:
+      `${type} cannot be called with ${properties.join(" or ")} from an ` +
+      "agent action. Leave the setting off. A person can turn it on in the " +
+      "graph editor."
+  };
+}
+
 /** The context one invocation runs on, or the gate's refusal. */
 function childContext(
   run: CapabilityRun,
   type: string,
+  inputs: Readonly<Record<string, unknown>>,
   secrets: unknown
 ): { context: ProcessingContext } | { refusal: Record<string, unknown> } {
   const unavailable = unavailableNodeRefusal(type);
   if (unavailable) return { refusal: unavailable };
+  const hostAccess = hostAccessRefusal(type, inputs);
+  if (hostAccess) return { refusal: hostAccess };
   const gate = enterFlowInvoke(run.context, type);
   if (!gate.ok || !gate.childContext) {
     return { refusal: gate.refusal ?? { error: "flow_invoke_refused" } };
@@ -336,7 +377,8 @@ const invokeNode: CapabilityExport = {
   spec: invokeNodeSpec,
   impl: async (run, params) => {
     const type = nodeType(params);
-    const gated = childContext(run, type, params["secrets"]);
+    const inputs = nodeInputs(params);
+    const gated = childContext(run, type, inputs, params["secrets"]);
     if ("refusal" in gated) return gated.refusal;
 
     const backend = await requireBackend();
@@ -344,7 +386,7 @@ const invokeNode: CapabilityExport = {
     try {
       // The outputs record itself, keyed by handle — the shape the typed
       // guest pack returns to its caller unchanged.
-      return await backend.invoke(type, nodeInputs(params), { flow });
+      return await backend.invoke(type, inputs, { flow });
     } finally {
       await flow.close();
     }
@@ -369,7 +411,8 @@ const openNodeStream: CapabilityExport = {
 
     // No `secrets` here: the wire shape is {type, inputs}, and a stream reads
     // the invoking run's own reach unchanged.
-    const gated = childContext(run, type, undefined);
+    const inputs = nodeInputs(params);
+    const gated = childContext(run, type, inputs, undefined);
     if ("refusal" in gated) return gated.refusal;
 
     const backend = await requireBackend();
@@ -381,7 +424,7 @@ const openNodeStream: CapabilityExport = {
       throw error;
     }
     const iterator = backend
-      .invokeStream(type, nodeInputs(params), { flow })
+      .invokeStream(type, inputs, { flow })
       [Symbol.asyncIterator]();
 
     streamCounter += 1;

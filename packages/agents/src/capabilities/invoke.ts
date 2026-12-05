@@ -303,7 +303,8 @@ async function invokeCapabilityImpl(
   }
 
   // decision === "ask", or spec.alwaysAsk demands explicit confirmation every time
-  if (!alwaysAsk && isPreapproved(run.gate, spec.name)) {
+  const ruleKey = spec.ruleKey?.(args) ?? spec.name;
+  if (!alwaysAsk && isPreapproved(run.gate, ruleKey)) {
     return runImpl(run, entry, args, category);
   }
 
@@ -312,6 +313,7 @@ async function invokeCapabilityImpl(
       toolName: spec.name,
       category,
       args: Tool.stripMessage(args),
+      ruleKey,
       message: resolveCapabilityMessage(spec, {
         ...args,
         _message: rawArgs["_message"]
@@ -329,7 +331,7 @@ async function invokeCapabilityImpl(
   }
 
   if (!alwaysAsk && grantsStandingApproval(answer)) {
-    run.gate.sessionAllow.add(spec.name);
+    run.gate.sessionAllow.add(ruleKey);
   }
 
   return runImpl(run, entry, args, category);
