@@ -132,8 +132,12 @@ def module_policy(module):
                 '../ui_primitives', '../code-editor',
                 '../core', '../net', '../qt-bridge', '../server-session',
                 '../datastore', '../media-store', '../documents', '../rows', '../chat',
+                # The standalone preview app hosts the shared project files panel.
+                '../files',
             },
-            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.DocumentEditor'},
+            'qml_imports': {
+                'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.DocumentEditor', 'NodeTool.Files',
+            },
             'targets': {
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
                 'nodetool_code_editor', 'nodetool_code_editorplugin',
@@ -145,6 +149,7 @@ def module_policy(module):
                 'nodetool_documents', 'nodetool_documents_local', 'nodetool_documents_server',
                 'nodetool_rows', 'nodetool_rows_local', 'nodetool_rows_server',
                 'gr_sqlite',
+                'nodetool_files', 'nodetool_filesplugin',
             },
             'qt': {'Network', 'WebSockets'},
             'forbidden': FORBIDDEN_DOCUMENT_EDITOR,

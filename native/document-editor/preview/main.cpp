@@ -2,6 +2,8 @@
 // Thread affinity: UI thread only.
 
 #include "model/DocumentController.h"
+#include "PreviewHistory.h"
+#include "PreviewSession.h"
 
 #include <QCommandLineParser>
 #include <QDateTime>
@@ -91,6 +93,7 @@ int main(int argc, char **argv) {
     try {
         QGuiApplication app(argc, argv);
         app.setApplicationName(QStringLiteral("nodetool-document-editor-preview"));
+        app.setOrganizationName(QStringLiteral("NodeTool"));
 
         QCommandLineParser parser;
         parser.setApplicationDescription(QStringLiteral("Standalone preview for NodeTool.DocumentEditor"));
@@ -98,27 +101,26 @@ int main(int argc, char **argv) {
         parser.addPositionalArgument(QStringLiteral("file"), QStringLiteral("Optional Markdown (.md) file to open"));
         parser.process(app);
 
-        struct PreviewState {
-            std::vector<nt::document_editor::DocumentSnapshotEntry> snapshots;
-            int nextVersion = 1;
-        };
-        PreviewState previewState;
+        PreviewHistory previewState;
 
         DocumentController controller;
-        QString activeLocalPath;
+        PreviewSession session(controller);
+        bool openedFile = false;
         const QStringList args = parser.positionalArguments();
         if (!args.isEmpty()) {
-            const QString filePath = args.constFirst();
-            if (!controller.loadLocalFile(filePath)) {
-                qWarning("Failed to open Markdown file: %s", qPrintable(filePath));
-                populateDemoState(controller);
-            } else {
-                activeLocalPath = QFileInfo(filePath).absoluteFilePath();
-                controller.setDocumentDirectory(QFileInfo(activeLocalPath).absolutePath());
+            const QFileInfo fileInfo(args.constFirst());
+            session.openProject(fileInfo.absolutePath());
+            openedFile = session.openFile(fileInfo.absoluteFilePath());
+            if (!openedFile) {
+                qWarning("Failed to open Markdown file: %s", qPrintable(args.constFirst()));
             }
         } else {
+            session.restoreLastProject();
+        }
+        if (!openedFile) {
             populateDemoState(controller);
         }
+        const QString activeLocalPath = session.currentFile();
 
         // Wire interactive in-memory snapshot management and local file saves for hands-on testing.
         if (activeLocalPath.isEmpty()) {
@@ -141,9 +143,12 @@ int main(int argc, char **argv) {
         const auto syncSnapshots = [&controller, &previewState]() {
             controller.setSnapshotsList(previewState.snapshots);
         };
-        const auto addManualSnapshot = [&controller, &previewState, activeLocalPath, syncSnapshots]() {
-            if (!activeLocalPath.isEmpty()) {
-                controller.saveLocalFile(activeLocalPath);
+        // Snapshots belong to one document. The demo's seeded snapshots must never be
+        // restorable into a real file, so a newly opened file starts with none.
+        resetHistoryOnFileChange(session, controller, previewState);
+        const auto addManualSnapshot = [&controller, &previewState, &session, syncSnapshots]() {
+            if (!session.currentFile().isEmpty()) {
+                controller.saveLocalFile(session.currentFile());
             }
             const int ver = previewState.nextVersion++;
             previewState.snapshots.push_back(nt::document_editor::DocumentSnapshotEntry{
@@ -217,26 +222,31 @@ int main(int argc, char **argv) {
                     qInfo("Saved local file: %s", qPrintable(target));
                 }
             });
-        if (!activeLocalPath.isEmpty()) {
-            controller.setSaveCallback(
-                [activeLocalPath, ctrl = QPointer<DocumentController>(&controller)](
-                    const nt::document_editor::DocumentSaveRequest & /*request*/,
-                    nt::document_editor::SaveCompletion done) {
-                    nt::document_editor::DocumentSaveResult res;
-                    if (ctrl && ctrl->saveLocalFile(activeLocalPath)) {
-                        res.ok = true;
-                        res.updatedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-                    } else {
-                        res.ok = false;
-                        res.error = QStringLiteral("Failed to write %1").arg(activeLocalPath);
-                    }
-                    done(res);
-                });
-        }
+        // Saves go to whichever file the session has open. The in-memory demo has no file.
+        controller.setSaveCallback(
+            [ctrl = QPointer<DocumentController>(&controller), sess = QPointer<PreviewSession>(&session)](
+                const nt::document_editor::DocumentSaveRequest & /*request*/,
+                nt::document_editor::SaveCompletion done) {
+                nt::document_editor::DocumentSaveResult res;
+                const QString path = sess ? sess->currentFile() : QString();
+                if (path.isEmpty()) {
+                    res.ok = true;
+                } else if (ctrl && ctrl->saveLocalFile(path)) {
+                    res.ok = true;
+                } else {
+                    res.ok = false;
+                    res.error = QStringLiteral("Failed to write %1").arg(path);
+                }
+                if (res.ok) {
+                    res.updatedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+                }
+                done(res);
+            });
 
         QQmlApplicationEngine engine;
         engine.setInitialProperties(QVariantMap{
             {QStringLiteral("controller"), QVariant::fromValue(&controller)},
+            {QStringLiteral("session"), QVariant::fromValue(&session)},
         });
         engine.load(QUrl(QStringLiteral("qrc:/preview/PreviewWindow.qml")));
         if (engine.rootObjects().isEmpty()) {
