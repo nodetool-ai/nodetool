@@ -601,6 +601,9 @@ private:
   struct ExternalPlayerRun {
     QPointer<QProcess> process;
     QString tempDocumentPath;
+    // The asset leases the child reads through the staged directory. Held
+    // until the child exits (D30 of host-interface-native.md).
+    std::shared_ptr<const void> assetPin;
   };
   std::vector<ExternalPlayerRun> externalPlayers_;
   void cleanupExternalPlayers();

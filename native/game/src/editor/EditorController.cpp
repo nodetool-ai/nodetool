@@ -4910,6 +4910,7 @@ bool EditorController::launchExternalPlayer() {
     externalPlayers_.push_back(ExternalPlayerRun{
         .process = process,
         .tempDocumentPath = tempDocPath,
+        .assetPin = stage_->pin(),
     });
 
     process->start();

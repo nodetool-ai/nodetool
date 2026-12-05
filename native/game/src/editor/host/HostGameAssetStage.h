@@ -77,7 +77,8 @@ public:
   // Leases held for the current generation.
   std::size_t heldLeases() const { return current_ ? current_->size() : 0; }
   // Keeps the current generation's leases alive while the holder lives.
-  std::shared_ptr<const LeaseSet> pin() const { return current_; }
+  std::shared_ptr<const void> pin() const override { return current_; }
+  std::shared_ptr<const LeaseSet> pinLeases() const { return current_; }
 
 protected:
   Stager stager() const override;

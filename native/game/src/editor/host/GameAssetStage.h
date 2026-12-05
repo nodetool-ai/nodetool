@@ -60,6 +60,9 @@ public:
   QString root() const { return root_; }
   // Advances on every load, cancel and change of directory.
   std::uint64_t generation() const { return generation_; }
+  // Keeps the files of the current generation valid while the holder lives,
+  // past the end of the generation. File mode needs none and returns null.
+  virtual std::shared_ptr<const void> pin() const { return nullptr; }
   // True while a load has not completed and was not cancelled.
   bool busy() const { return task_.pending(); }
 

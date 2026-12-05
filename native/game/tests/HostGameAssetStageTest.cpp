@@ -136,10 +136,15 @@ private slots:
     QCOMPARE(stage.heldLeases(), std::size_t(2));
 
     // A pin keeps the generation's leases past its end.
-    auto pinned = stage.pin();
+    auto pinned = stage.pinLeases();
+    // The external player holds the same set through the base interface (A4f).
+    GameAssetStage &base = stage;
+    auto player = base.pin();
+    QCOMPARE(player.get(), static_cast<const void *>(pinned.get()));
     stage.cancel();
     QCOMPARE(stage.heldLeases(), std::size_t(0));
     QCOMPARE(pinned->size(), std::size_t(2));
+    QCOMPARE(pinned.use_count(), long(2));
   }
 
   void anotherGameEndsTheGeneration() {
