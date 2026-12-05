@@ -376,7 +376,11 @@ Op<DocumentEnvelope> LocalDocuments::load(DocumentKind kind, std::string id, Pri
     const std::string input = Json{{"kind", documentKindName(kind)}, {"id", id}}.dump();
     Completion<DocumentEnvelope> out;
     auto op = out.operation();
-    auto callOp = m_shared->store->callWriteAs(std::move(ownerId), "load", input, p, m_shared->opsStop.get_token());
+    // A read-only datastore has no write module: the read module loads the same row.
+    auto& store = *m_shared->store;
+    auto callOp = !store.hasWriteProcedure("load") && store.hasReadProcedure("documents.load")
+        ? store.callReadAs(std::move(ownerId), "documents.load", input, p, m_shared->opsStop.get_token())
+        : store.callWriteAs(std::move(ownerId), "load", input, p, m_shared->opsStop.get_token());
     linkOp(std::move(callOp), std::move(out),
            [guard = std::move(guard), kind, id = std::move(id)](Result<Bytes> reply,
                                                                 Completion<DocumentEnvelope> done) mutable {

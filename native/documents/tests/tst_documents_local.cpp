@@ -515,6 +515,20 @@ void versionsLocal(const Fixture& f) {
     auto deletedAgain = versions(VersionCall::Delete, {{"id", id}, {"version_id", versionId}});
     CHECK(!deletedAgain && deletedAgain.error().code == Errc::NotFound);
 
+    // A 12-character prefix of the workflow ID names the same history, and a
+    // version made through it belongs to the full ID.
+    const std::string prefix = id.substr(0, 12);
+    auto byPrefix = versions(VersionCall::List, {{"id", prefix}});
+    CHECK(byPrefix && byPrefix.value()["versions"].size() == 2);
+    auto madeByPrefix = versions(VersionCall::Create, {{"id", prefix}, {"name", "short"}});
+    CHECK(madeByPrefix && madeByPrefix.value()["workflow_id"] == id);
+    if (madeByPrefix) {
+        auto gotByPrefix = versions(VersionCall::Get, {{"id", prefix}, {"version", madeByPrefix.value()["version"]}});
+        CHECK(gotByPrefix && gotByPrefix.value()["id"] == madeByPrefix.value()["id"]);
+    }
+    auto afterPrefix = versions(VersionCall::List, {{"id", id}});
+    CHECK(afterPrefix && afterPrefix.value()["versions"].size() == 3);
+
     auto removed = std::move(docs->remove(DocumentKind::Workflow, id)).wait();
     CHECK(removed.has_value());
     if (!removed) std::fprintf(stderr, "remove: %s\n", removed.error().message.c_str());

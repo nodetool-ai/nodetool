@@ -84,7 +84,8 @@ const versionResponse = (v) => ({
 });
 
 // The workflow of a version call, which the caller holds with at least
-// `minimum`, as requireWorkflowRole of the router checks it.
+// `minimum`, as requireWorkflowRole of the router checks it. `input.id` may be
+// a 12-character prefix: the calls below use the full `workflow.id`.
 async function versionedWorkflow(input, userId, minimum) {
   if (typeof input?.id !== "string" || !input.id) throw invalid("id is required");
   const found = await reads.getWorkflow(userId, input.id, minimum);
@@ -109,31 +110,31 @@ const call = (effect, run) => ({
 // workflows.versions.* of the server, on the local database.
 const versionProcedures = {
   "versions.list": call("read", async (input, userId) => {
-    await versionedWorkflow(input, userId, "editor");
+    const { workflow } = await versionedWorkflow(input, userId, "editor");
     const limit = Number.isInteger(input.limit) ? input.limit : undefined;
-    const versions = await WorkflowVersion.listForWorkflow(input.id, { limit });
+    const versions = await WorkflowVersion.listForWorkflow(workflow.id, { limit });
     return { versions: versions.map((v) => plain(versionResponse(v))) };
   }),
   "versions.get": call("read", async (input, userId) => {
-    await versionedWorkflow(input, userId, "editor");
+    const { workflow } = await versionedWorkflow(input, userId, "editor");
     const version =
       typeof input.version_id === "string"
         ? await WorkflowVersion.get(input.version_id)
         : Number.isInteger(input.version)
-          ? await WorkflowVersion.findByVersion(input.id, input.version)
+          ? await WorkflowVersion.findByVersion(workflow.id, input.version)
           : null;
-    if (!version || version.workflow_id !== input.id) throw notFound("Version not found");
+    if (!version || version.workflow_id !== workflow.id) throw notFound("Version not found");
     return plain(versionResponse(version));
   }),
   "versions.create": call("write", async (input, userId) => {
     const { workflow } = await versionedWorkflow(input, userId, "editor");
     const version = await WorkflowVersion.create({
-      workflow_id: input.id,
+      workflow_id: workflow.id,
       user_id: userId,
       name: input.name ?? null,
       description: input.description ?? null,
       graph: workflow.graph,
-      version: await WorkflowVersion.nextVersion(input.id)
+      version: await WorkflowVersion.nextVersion(workflow.id)
     });
     return plain(versionResponse(version));
   }),
@@ -142,10 +143,10 @@ const versionProcedures = {
   "versions.restore": call("write", async (input, userId) => {
     const { workflow } = await versionedWorkflow(input, userId, "editor");
     if (!Number.isInteger(input.version)) throw invalid("version is required");
-    const version = await WorkflowVersion.findByVersion(input.id, input.version);
+    const version = await WorkflowVersion.findByVersion(workflow.id, input.version);
     if (!version) throw notFound("Version not found");
     const restored = await Workflow.updateFieldsIfUnchanged(
-      input.id,
+      workflow.id,
       workflow.updated_at,
       { graph: version.graph, last_writer_instance: writerOf(userId, input.editing_instance) },
       undefined,

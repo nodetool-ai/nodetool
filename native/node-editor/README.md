@@ -331,8 +331,10 @@ reason.
 Local mode (A7 of the
 [migration plan](../../docs/plans/native-apps/node-editor-migration.md)):
 `EditorHost::openLocal` opens `AppHost` on the data folder
-(`QStandardPaths::AppLocalDataLocation`). It creates and migrates
-`nodetool.sqlite3` on a first start. The `documents` and `reads` module
+(`QStandardPaths::AppLocalDataLocation`). It creates
+`nodetool.sqlite3` on a first start and migrates it on every start, so an
+older database gains the tables saves need. A migration that finds the
+writer lock taken leaves the migration to the lock holder. The `documents` and `reads` module
 bundles come from beside the executable, where the build stages them
 (`NODETOOL_NODE_EDITOR_STAGE_MODULES`, on when `packages/document-services/dist`
 exists). The editor holds `writer.lock`. When another app holds it, the host

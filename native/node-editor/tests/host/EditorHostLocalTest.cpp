@@ -111,10 +111,13 @@ private slots:
         QVERIFY(host->writerLockError().startsWith(QStringLiteral("Another NodeTool app is currently using")));
         // Reads work, and the lock holder keeps the writer role.
         QCOMPARE(workflowIds(*host), QStringList{id});
-        // Documents::load runs on the write module, so a read-only host loads through Rows.
         auto loaded = std::move(host->rows()->loadDocument(rows::DocumentKind::Workflow, id.toStdString())).wait();
         QVERIFY2(loaded, loaded ? "" : loaded.error().message.c_str());
         QVERIFY(text(loaded.value()).contains(id));
+        // Documents::load falls back to the read module on a read-only host.
+        auto document = std::move(host->documents()->load(documents::DocumentKind::Workflow, id.toStdString())).wait();
+        QVERIFY2(document, document ? "" : document.error().message.c_str());
+        QVERIFY(text(document.value().body).contains(id));
         auto writable = std::move(first.value()->documents()->load(documents::DocumentKind::Workflow, id.toStdString())).wait();
         QVERIFY(writable);
         const QJsonObject body{{"name", "Shared"}, {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
@@ -124,6 +127,24 @@ private slots:
         QVERIFY(!refused);
         QCOMPARE(refused.error().code, Errc::NotGranted);
         QVERIFY(first.value()->app().holdsWriterLock());
+    }
+
+    // A database from before the current schema migrates at open, so saves work.
+    void olderDatabaseMigratesAtOpen() {
+        QTemporaryDir dir; QVERIFY(dir.isValid());
+        {
+            QFile empty(dir.filePath(QStringLiteral("nodetool.sqlite3")));
+            QVERIFY(empty.open(QIODevice::WriteOnly));
+        }
+        auto opened = EditorHost::openLocal(options(dir.path()));
+        QVERIFY2(opened, opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        QVERIFY(!host->readOnly());
+        const QJsonObject body{{"name", "Old"}, {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
+        auto created = std::move(host->documents()->create(documents::DocumentKind::Workflow,
+            rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact)))).wait();
+        QVERIFY2(created, created ? "" : created.error().message.c_str());
+        QCOMPARE(host->shutdown(), ShutdownStatus::Complete);
     }
 
     void missingModulesFail() {

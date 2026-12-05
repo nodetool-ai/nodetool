@@ -115,15 +115,19 @@ nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::openLocal(LocalOptions
         appOptions.readModuleDir = fsPath(moduleDir);
         return appOptions;
     };
-    // A first start has no database. The migration takes writer.lock, so it
-    // also fails with Errc::Busy while another app holds the writer role.
-    if (!QFileInfo::exists(QDir(dataDir).filePath(QStringLiteral("nodetool.sqlite3")))) {
+    // Every start migrates: a first start has no database, and an older one
+    // lacks tables that saves need. The migration takes writer.lock, so it
+    // fails with Errc::Busy while another app holds the writer role. Then the
+    // lock holder migrated, and this app opens read-only below.
+    {
         nodetool::datastore::DatastoreOptions migration;
         migration.dataDir = fsPath(dataDir);
         migration.appName = "nodetool-node-editor";
         migration.writeModuleDir = fsPath(moduleDir);
         migration.projectFolders = {fsPath(dataDir)};
-        if (auto migrated = nodetool::datastore::Datastore::migrateDatabase(migration); !migrated) {
+        const bool exists = QFileInfo::exists(QDir(dataDir).filePath(QStringLiteral("nodetool.sqlite3")));
+        if (auto migrated = nodetool::datastore::Datastore::migrateDatabase(migration);
+            !migrated && !(exists && migrated.error().code == nodetool::Errc::Busy)) {
             return migrated.error();
         }
     }

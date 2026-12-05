@@ -419,7 +419,9 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
   const int timeout = toInt(e, a.at(3));
   const bool memory = memoryName(filename);
   const std::string path = memory ? filename : resolvePath(st, filename);
-  const int flags = (readonly ? SQLITE_OPEN_READONLY
+  // A query-only host opens the file read-only, so no connection of it writes
+  // the -wal or checkpoints into the database without the writer lock.
+  const int flags = (readonly || (st.queryOnly && !memory) ? SQLITE_OPEN_READONLY
                               : mustExist ? SQLITE_OPEN_READWRITE
                                           : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)) |
                     SQLITE_OPEN_NOMUTEX | (memory ? 0 : SQLITE_OPEN_NOFOLLOW);
