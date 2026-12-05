@@ -45,6 +45,10 @@ import { decodePsd } from "../psd/psdDecoder";
 import { isPsdFile, pixelsToPngDataUrl } from "../psd/psdFile";
 import { importPsdIntoSketch } from "../psd/sketchPsd";
 import { resolveAssetUri } from "../../node/output/hooks";
+import {
+  captureAlphaSnapshot,
+  restoreAlphaFromSnapshot
+} from "../painting/alphaLock";
 
 // ── Module-level helpers ────────────────────────────────────────────
 
@@ -397,6 +401,10 @@ export function useCanvasGeometryActions({
       if (!activeLayerId || !canvasRef.current || !layer || layer.locked) {
         return;
       }
+      // Lock Transparency keeps every pixel's alpha, as the Fill tool does.
+      const alphaBefore = layer.alphaLock
+        ? canvasRef.current.snapshotLayerCanvas(activeLayerId)
+        : null;
       const sel = editor.getState().selection;
       if (sel && selectionHasAnyPixels(sel)) {
         pushHistory("fill selection", undefined, { timing: "before" });
@@ -422,7 +430,16 @@ export function useCanvasGeometryActions({
         pushHistory("fill layer", undefined, { timing: "before" });
         canvasRef.current.fillLayerWithColor(activeLayerId, color);
       }
+      if (alphaBefore) {
+        const filled = canvasRef.current.snapshotLayerCanvas(activeLayerId);
+        const alpha = captureAlphaSnapshot(alphaBefore);
+        if (filled && alpha) {
+          restoreAlphaFromSnapshot(filled, alpha);
+          canvasRef.current.restoreLayerCanvas(activeLayerId, filled);
+        }
+      }
       syncPixelLayerFromCanvas(activeLayerId);
+      canvasRef.current.redrawDisplay();
     },
     [
       editor,
@@ -1036,7 +1053,7 @@ export function useCanvasGeometryActions({
     [editor, pushHistory, resizeCanvas, handleZoomFit]
   );
 
-  /** Import a dropped or externally-provided image file into the active layer. */
+  /** Import a dropped or externally-provided image file as a new layer. */
   const handleDropImage = useCallback(
     async (file: File) => {
       if (!canvasRef.current) {
@@ -1044,10 +1061,6 @@ export function useCanvasGeometryActions({
       }
       if (isPsdFile(file)) {
         await handleImportPsd(file);
-        return;
-      }
-      const layerId = document.activeLayerId;
-      if (!layerId) {
         return;
       }
       if (!file.type.startsWith("image/")) {
@@ -1062,9 +1075,6 @@ export function useCanvasGeometryActions({
         }
         return;
       }
-      if (editor.getState().document.layers.find((layer) => layer.id === layerId)?.locked) {
-        return;
-      }
       const bitmap = await createImageBitmap(file);
       const tmp = window.document.createElement("canvas");
       tmp.width = bitmap.width;
@@ -1075,31 +1085,29 @@ export function useCanvasGeometryActions({
       }
       bitmap.close();
 
+      // A dropped file becomes its own layer at the document origin, as a
+      // dropped asset or a paste does. Drawing it into the active layer put
+      // it wherever that layer had been moved and clipped it to the
+      // layer's pixels. One undo step removes the layer with its pixels.
       pushHistory("drop image", undefined, { timing: "before" });
-
+      const layerId = editor
+        .getState()
+        .addLayer(file.name.replace(/\.[^.]+$/, "") || undefined);
+      // The runtime creates the new layer's canvas only on the next render,
+      // so create it now.
+      canvasRef.current.setLayerData(layerId, null);
       const snapshot = canvasRef.current.snapshotLayerCanvas(layerId);
-      if (!snapshot) {
+      const ctx = snapshot?.getContext("2d");
+      if (!snapshot || !ctx) {
         return;
       }
-      const ctx = snapshot.getContext("2d");
-      if (!ctx) {
-        return;
-      }
-
       ctx.drawImage(tmp, 0, 0);
 
       canvasRef.current.restoreLayerCanvas(layerId, snapshot);
       syncPixelLayerFromCanvas(layerId);
       canvasRef.current.redrawDisplay();
     },
-    [
-      editor,
-      canvasRef,
-      document.activeLayerId,
-      pushHistory,
-      syncPixelLayerFromCanvas,
-      handleImportPsd
-    ]
+    [editor, canvasRef, pushHistory, syncPixelLayerFromCanvas, handleImportPsd]
   );
 
   const handleDropAsset = useCallback(

@@ -613,8 +613,17 @@ export const createDocumentSlice: StateCreator<
     set((state) => ({
       document: withUpdatedDocumentTimestamp({
         ...state.document,
+        // The layer's own pixels win over its image reference when it is
+        // hydrated, so a new image replaces them. Otherwise a layer painted
+        // on after one generation kept showing that paint after the next.
         layers: state.document.layers.map((layer) =>
-          layer.id === layerId ? { ...layer, imageReference } : layer
+          layer.id === layerId
+            ? {
+                ...layer,
+                imageReference,
+                data: imageReference ? null : layer.data
+              }
+            : layer
         )
       }),
       history: state.history.map((entry) =>

@@ -193,6 +193,16 @@ export function getLayerDataImageUrl(
   return deserializeLayerData(data, 1, 1).image;
 }
 
+/**
+ * The image a layer list shows for a layer: its own pixels, else the image
+ * it references, as a generated or placed layer holds only a reference.
+ */
+export function getLayerThumbnailLocator(
+  layer: Pick<Layer, "data" | "imageReference">
+): string | null {
+  return getLayerDataImageUrl(layer.data) ?? (layer.imageReference?.uri || null);
+}
+
 async function drawLayerToContext(
   ctx: CanvasRenderingContext2D,
   doc: SketchDocument,
