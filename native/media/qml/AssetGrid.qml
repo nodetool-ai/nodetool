@@ -12,6 +12,10 @@ Item {
     property var navigateFolder: null
     // A drag leaves the window as an application/x-nodetool-drag asset payload, as on the web.
     property bool externalDrag: false
+    // Forwarded to every AssetItem tile.
+    property bool captionAtRest: false
+    property bool tileDragEnabled: true
+    property bool tileActionsEnabled: true
     signal previewRequested(var asset)
     signal actionsRequested(var asset)
     signal importRequested()
@@ -64,6 +68,9 @@ Item {
             id: tile
             browser: grid.browser
             externalDrag: grid.externalDrag
+            captionAtRest: grid.captionAtRest
+            dragEnabled: grid.tileDragEnabled
+            actionsEnabled: grid.tileActionsEnabled
             scrub: grid.scrub
             scrubOverlay: grid.scrubOverlay
             navigateFolder: grid.navigateFolder
