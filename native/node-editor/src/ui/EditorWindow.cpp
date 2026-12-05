@@ -433,6 +433,11 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     if (examplesVisible()) { exampleGallery_.refresh(); }
     if (canvas_) { refresh(); }
   });
+  // Classes moved in A2 read through the host while one is open, and fall back
+  // to their configure() path when the server opened none.
+  connect(&session_, &node_editor::WorkflowSession::hostChanged, this, [this](const std::shared_ptr<node_editor::EditorHost> &host) {
+    previewAssets_.setHost(host);
+  });
   connect(&previewAssets_, &node_editor::PreviewSourceAssets::changed, this, [this] { syncRuntimePreviews(); });
   connect(&browser_, &node_editor::WorkflowBrowser::changed, this, [this] {
     schedulePanelChanged();

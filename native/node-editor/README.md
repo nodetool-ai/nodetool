@@ -292,6 +292,18 @@ status bar, is the session's authorizer. `ServerSession` needs a token and
 HTTPS for a remote server. Without them the editor opens no host and uses its
 own clients.
 
+Controllers that read through the host take `setHost(host)`, and
+`EditorWindow` passes them each `hostChanged`. They read through the host's
+`Rows` or `Documents` while a host is set. With no host they keep their
+`configure()` path, so they stay on the `tests/check_editor_io.py` allowlist
+until A8 deletes it. Each has `setRows` (or the matching seam) for its test
+on `nodetool_rows_fake`. `RowJson` re-encodes typed rows in the server's
+field names, so each controller keeps its decoder.
+
+| Controller | Host path | Test on the fake |
+|---|---|---|
+| `PreviewSourceAssets` | `Rows::listPage(Asset)` | `node_editor_preview_source_assets_rows` |
+
 ## Project folders
 
 Every project has a folder ([project folders](../../docs/workspaces.md)). Each

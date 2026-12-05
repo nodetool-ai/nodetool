@@ -203,7 +203,8 @@ endforeach()
 # (A1 of docs/plans/native-apps/node-editor-migration.md).
 add_library(node_editor_host STATIC
  src/host/EditorHost.cpp src/host/EditorHost.h
- src/host/EditorRpc.cpp src/host/EditorRpc.h)
+ src/host/EditorRpc.cpp src/host/EditorRpc.h
+ src/host/RowJson.cpp src/host/RowJson.h)
 target_include_directories(node_editor_host PUBLIC src)
 target_link_libraries(node_editor_host PUBLIC nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core)
 if(BUILD_TESTING)

@@ -2,10 +2,13 @@
 #include <QJsonDocument> // json-boundary: HTTP tRPC JSON I/O
 #include <QJsonObject>   // json-boundary: HTTP tRPC decode and dynamic preview value
 #include <QNetworkReply>
+#include <QPointer>
 #include <QSet>
 #include <QUrlQuery>
 #include <algorithm>
 #include "nodetool/account/qt/ServerToken.h"
+#include "../host/EditorHost.h"
+#include "../host/RowJson.h"
 
 namespace nodetool::node_editor {
 namespace {
@@ -49,15 +52,46 @@ void PreviewSourceAssets::configure(const QUrl &origin, const QString &token, co
   workflow_.clear(); assets_.clear(); requested_.clear();
   emit changed();
 }
+void PreviewSourceAssets::setHost(const std::shared_ptr<EditorHost> &host) {
+  setRows(host ? host->rows() : nullptr);
+}
+void PreviewSourceAssets::setRows(std::shared_ptr<nodetool::rows::Rows> rows) {
+  ++epoch_;
+  tasks_.clear();
+  rows_ = std::move(rows);
+  assets_.clear(); requested_.clear();
+  emit changed();
+  request(workflow_, previews_);
+}
 void PreviewSourceAssets::request(const QString &workflowId, const QHash<QString, Wire> &previews) {
-  if (workflowId != workflow_) { ++epoch_; workflow_ = workflowId; assets_.clear(); requested_.clear(); }
+  if (workflowId != workflow_) { ++epoch_; tasks_.clear(); workflow_ = workflowId; assets_.clear(); requested_.clear(); }
   previews_ = previews;
-  if (origin_.isEmpty() || workflow_.isEmpty()) { return; }
+  if ((!rows_ && origin_.isEmpty()) || workflow_.isEmpty()) { return; }
   for (const auto &wire : previews) {
     if (requested_.contains(wire.source)) { continue; }
     requested_.insert(wire.source);
-    fetch(wire.source, epoch_);
+    if (rows_) { fetchRows(wire.source, epoch_); } else { fetch(wire.source, epoch_); }
   }
+}
+void PreviewSourceAssets::fetchRows(const QString &source, quint64 epoch) {
+  nodetool::rows::ListOptions options;
+  options.rawQueryJson = QJsonDocument(QJsonObject{{"workflow_id", workflow_}, {"node_id", source}}).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+  tasks_.push_back(rows_->listPage(nodetool::rows::Kind::Asset, std::move(options))
+                       .then(receiver_, [self = QPointer(this), source, epoch](nodetool::Result<nodetool::rows::RowPage> page) {
+                         if (!self || epoch != self->epoch_ || !page) { return; }
+                         if (auto decoded = rowjson::assets(page.value())) { self->apply(source, decoded.value()); }
+                       }));
+}
+void PreviewSourceAssets::apply(const QString &source, const QJsonArray &assets) { // json-boundary: asset rows
+  QList<SavedAsset> scoped;
+  for (const auto &value : assets) {
+    auto asset = decodeSavedAsset(value.toObject());
+    if (asset.nodeId == source && asset.workflowId == workflow_ && asset.contentType != "folder") {
+      scoped.append(std::move(asset));
+    }
+  }
+  assets_.insert(source, std::move(scoped));
+  emit changed();
 }
 void PreviewSourceAssets::fetch(const QString &source, quint64 epoch) {
   auto url = origin_.resolved(QUrl("/trpc/assets.list"));
@@ -75,15 +109,7 @@ void PreviewSourceAssets::fetch(const QString &source, quint64 epoch) {
     if (epoch != epoch_ || reply->error() != QNetworkReply::NoError) { return; }
     auto data = QJsonDocument::fromJson(reply->readAll()).object()["result"].toObject()["data"].toObject(); // json-boundary: HTTP tRPC response decode
     if (data.contains("json")) { data = data["json"].toObject(); }
-    QList<SavedAsset> scoped;
-    for (const auto &value : data["assets"].toArray()) {
-      auto asset = decodeSavedAsset(value.toObject());
-      if (asset.nodeId == source && asset.workflowId == workflow_ && asset.contentType != "folder") {
-        scoped.append(std::move(asset));
-      }
-    }
-    assets_.insert(source, std::move(scoped));
-    emit changed();
+    apply(source, data["assets"].toArray());
   });
 }
 QJsonValue PreviewSourceAssets::previewValue(const QList<SavedAsset> &assets, const QString &outputName) { // json-boundary: dynamic preview output value
