@@ -333,4 +333,13 @@ void FileGameStore::discardDraft(Done<void> done) {
       std::move(done));
 }
 
+void FileGameStore::exportConflictDraft(const QString &target, Done<void> done) {
+  (void)target;
+  run<void>(
+      []() -> nodetool::Result<void> {
+        return nodetool::Error{nodetool::Errc::Unsupported, "A file draft has no conflict copy", {}};
+      },
+      std::move(done));
+}
+
 } // namespace nodetool::game

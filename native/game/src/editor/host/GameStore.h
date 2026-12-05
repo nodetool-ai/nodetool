@@ -19,6 +19,8 @@ struct GameStoreLoad {
   // A draft exists, but it was written against a stored revision that is no
   // longer current. `document` is the stored document then, not the draft.
   bool draftConflict = false;
+  // Where the store kept that draft. Empty when the store keeps none.
+  QString conflictDraft;
 };
 
 struct GameStoreSaved {
@@ -31,8 +33,10 @@ struct GameStoreSaved {
 //
 // Thread affinity: UI thread only. Every call returns at once. Its completion
 // runs later on the UI thread, never inside the call. A completion that the
-// store drops (the store was destroyed) never runs. Calls complete in the
-// order they were made.
+// store drops (the store was destroyed) never runs. Document calls (load,
+// save, saveAs) complete in the order they were made, and so do draft calls
+// (writeDraft, discardDraft, exportConflictDraft). A store may run the two
+// kinds on separate workers, so a draft call need not wait for a save.
 class GameStore : public QObject {
   Q_OBJECT
 public:
@@ -68,6 +72,9 @@ public:
   virtual void writeDraft(schema::NativeGameDocument document, Done<void> done) = 0;
   // Removes the draft of the current location.
   virtual void discardDraft(Done<void> done) = 0;
+  // Copies the conflict draft of the last load to `target`. Errc::NotFound
+  // when there is none, Errc::Unsupported for a store that keeps none.
+  virtual void exportConflictDraft(const QString &target, Done<void> done) = 0;
 
 signals:
   // The stored document changed. `external` is true when a writer other than

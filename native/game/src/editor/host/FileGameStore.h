@@ -41,6 +41,8 @@ public:
               Done<GameStoreSaved> done) override;
   void writeDraft(schema::NativeGameDocument document, Done<void> done) override;
   void discardDraft(Done<void> done) override;
+  // Unsupported: a file-mode draft never opens as a conflict.
+  void exportConflictDraft(const QString &target, Done<void> done) override;
 
   static QString draftPathFor(const QString &location);
 

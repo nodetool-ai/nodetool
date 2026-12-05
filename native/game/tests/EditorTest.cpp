@@ -1520,6 +1520,14 @@ private slots:
       const auto resaved = dispatchAndWait({{"operation", "save"}, {"documentId", "game"}});
       QCOMPARE(resaved.at("revision").get<std::uint64_t>(), 7ULL);
       exercisedOperations.insert("save");
+
+      // exportConflictDraft answers on completion. A file store keeps no conflict draft.
+      expectErrorCode([&] { (void)editor.dispatch({{"operation", "exportConflictDraft"}, {"path", "x.json"}}); },
+                      "unavailable", "exportConflictDraft without a completion");
+      const auto exported = dispatchAndWait(
+          {{"operation", "exportConflictDraft"}, {"path", (savePath + ".conflict").toStdString()}});
+      QVERIFY(exported.contains("error"));
+      exercisedOperations.insert("exportConflictDraft");
     }
 
     // 13. start, step, stop

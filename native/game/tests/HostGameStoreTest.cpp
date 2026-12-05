@@ -203,19 +203,86 @@ private slots:
     QCOMPARE(store.baseRevision(), std::string("1"));
   }
 
-  void changedPayloadAfterALostAcknowledgementConflicts() {
+  void retryableServerErrorReplays() {
+    HostGameStore store(fakeHost(server_, "editor"));
+    loadInto(store);
+    // HTTP 408, 429 and 5xx arrive as a retryable Internal error: the save may have committed.
+    server_->loseNextReply(nodetool::Errc::Internal);
+    Outcome<GameStoreSaved> lost;
+    store.save(fixture("Once"), std::nullopt, lost.sink());
+    QVERIFY(lost.wait());
+    QVERIFY(!lost.result->has_value());
+    QCOMPARE(lost.result->error().code, nodetool::Errc::Internal);
+    Outcome<GameStoreSaved> retry;
+    store.save(fixture("Once"), std::nullopt, retry.sink());
+    QVERIFY(retry.wait());
+    QVERIFY2(retry.result->has_value(), retry.result->has_value() ? "" : retry.result->error().message.c_str());
+    QCOMPARE(server_->writes(DocumentKind::NativeGame, kGame), std::size_t(1));
+    QCOMPARE(store.baseRevision(), std::string("1"));
+  }
+
+  void editAfterAnUnknownOutcomeReplaysTheOldSaveFirst() {
     HostGameStore store(fakeHost(server_, "editor"));
     loadInto(store);
     server_->loseNextReply(nodetool::Errc::Offline);
     Outcome<GameStoreSaved> lost;
     store.save(fixture("Once"), std::nullopt, lost.sink());
     QVERIFY(lost.wait());
-    // Another payload gets a new mutation id. The committed write makes it a conflict.
+    // A further edit: the old save replays and reports the revision it made,
+    // then the new document saves on that revision. No self-conflict.
     Outcome<GameStoreSaved> other;
     store.save(fixture("Other"), std::nullopt, other.sink());
     QVERIFY(other.wait());
-    QVERIFY(!other.result->has_value());
-    QCOMPARE(other.result->error().code, nodetool::Errc::Conflict);
+    QVERIFY2(other.result->has_value(), other.result->has_value() ? "" : other.result->error().message.c_str());
+    QCOMPARE(server_->writes(DocumentKind::NativeGame, kGame), std::size_t(2));
+    QCOMPARE(store.baseRevision(), std::string("2"));
+    QCOMPARE(storedDocument(*server_).at("title").get<std::string>(), std::string("Other"));
+  }
+
+  void editAfterAnUncommittedUnknownSaveLandsBoth() {
+    HostGameStore store(fakeHost(server_, "editor"));
+    loadInto(store);
+    // The first save never reached the row. Its replay commits it now, then the edit follows.
+    server_->failNext(nodetool::Errc::Timeout);
+    Outcome<GameStoreSaved> lost;
+    store.save(fixture("Once"), std::nullopt, lost.sink());
+    QVERIFY(lost.wait());
+    QVERIFY(!lost.result->has_value());
+    QCOMPARE(server_->writes(DocumentKind::NativeGame, kGame), std::size_t(0));
+    Outcome<GameStoreSaved> other;
+    store.save(fixture("Other"), std::nullopt, other.sink());
+    QVERIFY(other.wait());
+    QVERIFY2(other.result->has_value(), other.result->has_value() ? "" : other.result->error().message.c_str());
+    QCOMPARE(storedDocument(*server_).at("title").get<std::string>(), std::string("Other"));
+    QCOMPARE(store.baseRevision(), std::string("2"));
+  }
+
+  void hostSwitchWithAQueuedEditDoesNotSelfConflict() {
+    EditorController editor;
+    editor.useStorage(std::make_unique<HostGameStore>(fakeHost(server_, "first")));
+    QSignalSpy opened(&editor, &EditorController::openFinished);
+    editor.open(QString::fromLatin1(kGame), true, {});
+    QTRY_COMPARE(opened.size(), 1);
+    const auto setTitle = [&editor](const char *title) {
+      return editor.transact(
+          QString::fromStdString(Json::array({{{"kind", "setTitle"}, {"title", title}}}).dump()), editor.revision());
+    };
+    QVERIFY(setTitle("First"));
+    server_->hold(true);
+    QSignalSpy finished(&editor, &EditorController::saveFinished);
+    QVERIFY(editor.save());
+    QVERIFY(QTest::qWaitFor([this] { return server_->saving(); }, 10000));
+    // An edit and a save wait behind the running save.
+    QVERIFY(setTitle("Second"));
+    QVERIFY(editor.save());
+    // The reconnect leaves the first save's outcome unknown, and it committed.
+    static_cast<HostGameStore *>(editor.store())->setHost(fakeHost(server_, "second"));
+    server_->hold(false);
+    QTRY_COMPARE(finished.size(), 2);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QVERIFY2(finished.at(1).at(0).toBool(), qPrintable(editor.diagnostic()));
+    QCOMPARE(storedDocument(*server_).at("title").get<std::string>(), std::string("Second"));
+    QVERIFY(!editor.dirty());
   }
 
   void concurrentWriterConflicts() {
@@ -341,14 +408,6 @@ private slots:
     QVERIFY(!loaded.result->value().recovered);
     QVERIFY(loaded.result->value().draftConflict);
     QCOMPARE(titleOf(loaded.result->value().document), std::string("Theirs"));
-
-    EditorController editor;
-    editor.useStorage(std::make_unique<HostGameStore>(fakeHost(server_, "editor"), drafts.path()));
-    QSignalSpy opened(&editor, &EditorController::openFinished);
-    editor.open(QString::fromLatin1(kGame), true, {});
-    QTRY_COMPARE(opened.size(), 1);
-    QVERIFY(editor.diagnostic().contains("older revision"));
-    QVERIFY(!editor.dirty());
   }
 
   void saveRemovesTheDraft() {
@@ -444,6 +503,157 @@ private slots:
     QVERIFY(editor.dirty());
     QCOMPARE(titleOf(editor.typedDocument()), std::string("Mine"));
     QCOMPARE(opened.size(), 1);
+  }
+  void conflictDraftSurvivesTheNextEdit() {
+    QTemporaryDir drafts;
+    {
+      HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+      loadInto(store);
+      Outcome<void> written;
+      store.writeDraft(fixture("Draft"), written.sink());
+      QVERIFY(written.wait());
+    }
+    server_->writeConcurrently(DocumentKind::NativeGame, kGame, fixtureJson("Theirs", 1).dump());
+    HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+    Outcome<GameStoreLoad> loaded;
+    store.load(QString::fromLatin1(kGame), true, loaded.sink());
+    QVERIFY(loaded.wait());
+    QVERIFY(loaded.result->has_value());
+    QVERIFY(loaded.result->value().draftConflict);
+    const auto kept = loaded.result->value().conflictDraft;
+    QVERIFY(!kept.isEmpty());
+    QVERIFY(QFile::exists(kept));
+    // The next edit writes a draft on the new base. The conflict draft stays.
+    Outcome<void> next;
+    store.writeDraft(fixture("Next"), next.sink());
+    QVERIFY(next.wait());
+    QVERIFY(next.result->has_value());
+    QVERIFY(QFile::exists(kept));
+    QVERIFY(QFile::exists(hostDraftPath(drafts.path(), QString::fromLatin1(kGame), store.baseRevision())));
+    const auto target = drafts.filePath(QStringLiteral("exported.json"));
+    Outcome<void> exported;
+    store.exportConflictDraft(target, exported.sink());
+    QVERIFY(exported.wait());
+    QVERIFY2(exported.result->has_value(), exported.result->has_value() ? "" : exported.result->error().message.c_str());
+    QFile file(target);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(Json::parse(file.readAll().toStdString()).at("title").get<std::string>(), std::string("Draft"));
+  }
+
+  void conflictNoticeNamesTheKeptDraft() {
+    QTemporaryDir drafts;
+    {
+      HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+      loadInto(store);
+      Outcome<void> written;
+      store.writeDraft(fixture("Draft"), written.sink());
+      QVERIFY(written.wait());
+    }
+    server_->writeConcurrently(DocumentKind::NativeGame, kGame, fixtureJson("Theirs", 1).dump());
+    EditorController editor;
+    editor.useStorage(std::make_unique<HostGameStore>(fakeHost(server_, "editor"), drafts.path()));
+    QSignalSpy opened(&editor, &EditorController::openFinished);
+    editor.open(QString::fromLatin1(kGame), true, {});
+    QTRY_COMPARE(opened.size(), 1);
+    QVERIFY(editor.diagnostic().contains("older revision"));
+    QVERIFY(!editor.dirty());
+    QVERIFY(editor.diagnostic().contains(QStringLiteral(".conflict.json")));
+    QVERIFY(editor.diagnostic().contains(QStringLiteral("exportConflictDraft")));
+    const auto target = drafts.filePath(QStringLiteral("rpc.json"));
+    std::optional<bool> answered;
+    editor.dispatch(Json{{"operation", "exportConflictDraft"}, {"path", target.toStdString()}},
+                    [&answered](const Json *result, const Error *) { answered = result != nullptr; });
+    QTRY_VERIFY(answered.has_value());
+    QVERIFY(*answered);
+    QVERIFY(QFile::exists(target));
+  }
+
+  void staleOpenKeepsTheBaseOfTheShownGame() {
+    constexpr auto kOther = "fedcba9876543210fedcba9876543210";
+    auto other = fixtureJson("Other game");
+    other["id"] = kOther;
+    server_->put(DocumentKind::NativeGame, kOther, other.dump());
+    HostGameStore store(fakeHost(server_, "editor"));
+    loadInto(store);
+    Outcome<GameStoreSaved> saved;
+    store.save(fixture("Saved"), std::nullopt, saved.sink());
+    QVERIFY(saved.wait());
+    QCOMPARE(store.baseRevision(), std::string("1"));
+    Outcome<GameStoreLoad> moved;
+    store.load(QString::fromLatin1(kOther), false, moved.sink());
+    QVERIFY(moved.wait());
+    QVERIFY(moved.result->has_value());
+    // The editor still shows the first game and points the store back at it.
+    store.setLocation(QString::fromLatin1(kGame));
+    QCOMPARE(store.baseRevision(), std::string("1"));
+    Outcome<GameStoreSaved> again;
+    store.save(fixture("Again"), std::nullopt, again.sink());
+    QVERIFY(again.wait());
+    QVERIFY2(again.result->has_value(), again.result->has_value() ? "" : again.result->error().message.c_str());
+  }
+
+  void draftWrittenDuringASaveSurvivesIt() {
+    QTemporaryDir drafts;
+    HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+    loadInto(store);
+    server_->hold(true);
+    Outcome<GameStoreSaved> saved;
+    store.save(fixture("Saved"), std::nullopt, saved.sink());
+    QVERIFY(QTest::qWaitFor([this] { return server_->saving(); }, 10000));
+    store.writeDraft(fixture("Later"), [](nodetool::Result<void>) {});
+    server_->hold(false);
+    QVERIFY(saved.wait());
+    QVERIFY(saved.result->has_value());
+    // The edit made during the save is still recoverable, on the new base.
+    const auto path = hostDraftPath(drafts.path(), QString::fromLatin1(kGame), "1");
+    QTRY_VERIFY(QFile::exists(path));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(Json::parse(file.readAll().toStdString()).at("title").get<std::string>(), std::string("Later"));
+  }
+
+  void draftDoesNotWaitForASave() {
+    QTemporaryDir drafts;
+    HostGameStore store(fakeHost(server_, "editor"), drafts.path());
+    loadInto(store);
+    server_->hold(true);
+    Outcome<GameStoreSaved> saved;
+    store.save(fixture("Saved"), std::nullopt, saved.sink());
+    QVERIFY(QTest::qWaitFor([this] { return server_->saving(); }, 10000));
+    Outcome<void> written;
+    store.writeDraft(fixture("Draft"), written.sink());
+    const bool done = QTest::qWaitFor([&written] { return written.result.has_value(); }, 2000);
+    server_->hold(false);
+    QVERIFY(saved.wait());
+    QVERIFY(done);
+  }
+
+  void editDuringAReloadKeepsTheEdit() {
+    EditorController editor;
+    editor.useStorage(std::make_unique<HostGameStore>(fakeHost(server_, "editor")));
+    QSignalSpy opened(&editor, &EditorController::openFinished);
+    editor.open(QString::fromLatin1(kGame), true, {});
+    QTRY_COMPARE(opened.size(), 1);
+    // Runs after the editor's own handler, which started the reload.
+    connect(editor.store(), &GameStore::changed, &editor, [&editor](const QString &, bool external) {
+      if (external) {
+        (void)editor.transact(
+            QString::fromStdString(Json::array({{{"kind", "setTitle"}, {"title", "Mine"}}}).dump()),
+            editor.revision());
+      }
+    });
+    server_->writeConcurrently(DocumentKind::NativeGame, kGame, fixtureJson("Theirs", 1).dump());
+    server_->publish({DocumentKind::NativeGame, kGame, nodetool::documents::ChangeEvent::Updated, {"1", 0}, "other", {}});
+    QTRY_VERIFY(editor.diagnostic().contains("changed in another editor"));
+    QTest::qWait(100);
+    QCOMPARE(titleOf(editor.typedDocument()), std::string("Mine"));
+    QVERIFY(editor.dirty());
+    // The edit sits on the old base. Saving reports the conflict, it overwrites nothing.
+    QSignalSpy finished(&editor, &EditorController::saveFinished);
+    QVERIFY(editor.save());
+    QTRY_COMPARE(finished.size(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QCOMPARE(storedDocument(*server_).at("title").get<std::string>(), std::string("Theirs"));
   }
 };
 

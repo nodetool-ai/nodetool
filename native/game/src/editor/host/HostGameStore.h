@@ -23,6 +23,10 @@ namespace nodetool::game {
 
 class GameHost;
 
+// True for a game id of 1 to 128 characters of [A-Za-z0-9_-], the ids that
+// may name a file or a directory. Pure function.
+bool validGameId(const QString &id);
+
 // What load does with a host-mode draft (A4d). A draft written against the
 // current revision is recovered. A draft written against another revision
 // opens as a conflict. Pure function.
@@ -61,13 +65,23 @@ private:
 // (D4) and writes the candidate with revision base + 1.
 //
 // The mutation id of a save is created once per payload. A save whose outcome
-// is unknown (Cancelled, Timeout, Offline) keeps it, so a retry of the same
-// document on the same base replays instead of conflicting.
+// is unknown (Cancelled, Timeout, Offline, or a retryable Internal error such
+// as HTTP 408, 429 or 5xx) keeps it in a pending chain. The next save replays
+// every pending payload first, with its own id on the base it had, to learn
+// whether it committed and which revision it made. Then it saves the new
+// document on that revision. A retry of the same document replays only.
+//
+// Drafts: <gameId>.<baseRevision>.draft.json in the draft directory. A draft
+// whose base is no longer current is moved aside to
+// <gameId>.<baseRevision>.conflict.json, which later draft writes keep;
+// exportConflictDraft copies it out.
 //
 // Thread affinity: UI thread only. Document calls and their encoding run on
-// one lane worker, in call order. Lane jobs capture values only (the
-// Documents facade, ids, documents), never the store. Completions capture a
-// QPointer to the store and run on the UI thread.
+// one lane worker, in call order. Draft file reads and writes run on a second
+// lane worker, in call order, so a draft never waits behind the network. Lane
+// jobs capture values only (the Documents facade, ids, documents, paths),
+// never the store. Completions capture a QPointer to the store and run on the
+// UI thread.
 //
 // Ownership and destruction: EditorController owns the store. The store
 // shares the GameHost. Documents::watch drives external changes (A4c): an
@@ -76,8 +90,9 @@ private:
 // blocks saves, and Resync (or an event without a revision, as the server
 // sends for native games) loads the game and compares the revision. setHost() and destruction drop the host reference
 // through GameHost::release, so neither blocks the UI thread. Destruction
-// silences every pending completion (pending_), drops the receiver and then stops the lane. A lane job still running finishes on the
-// retained worker with its own captures.
+// silences every pending completion (pending_), drops the receiver and then
+// stops both lanes. A lane job still running finishes on the retained worker
+// with its own captures.
 class HostGameStore final : public GameStore {
   Q_OBJECT
 public:
@@ -96,6 +111,7 @@ public:
               Done<GameStoreSaved> done) override;
   void writeDraft(schema::NativeGameDocument document, Done<void> done) override;
   void discardDraft(Done<void> done) override;
+  void exportConflictDraft(const QString &target, Done<void> done) override;
 
   // Replaces the host, for a reconnect or a sign-in. Returns at once. Pending
   // document calls complete with Errc::Cancelled: their outcome is unknown.
@@ -120,23 +136,30 @@ private:
     // True for calls that reach the host. setHost aborts them.
     bool hostBound = false;
   };
-  struct PendingMutation {
+  // Saves whose outcome is unknown, oldest first. Each one was sent on the
+  // revision the one before it made, the first on `base`.
+  struct PendingChain {
+    struct Step {
+      schema::NativeGameDocument document;
+      std::string id;
+    };
     std::string location;
     std::string base;
-    schema::NativeGameDocument document;
-    std::string id;
+    std::vector<Step> steps;
   };
   struct Loaded;
 
   template <class T>
-  void run(std::function<nodetool::Result<T>(std::stop_token)> job, Done<T> done, bool hostBound);
+  void run(std::function<nodetool::Result<T>(std::stop_token)> job, Done<T> done, bool hostBound,
+           nodetool::Lane &lane);
+  void adoptBase(std::string revision);
   void fail(nodetool::Error error, Done<GameStoreSaved> done);
   void abortHostCalls();
   void subscribe();
   void onEvent(const nodetool::documents::DocumentEvent &event);
   void checkRevision();
   void markDeleted();
-  std::string mutationIdFor(const schema::NativeGameDocument &document);
+  std::vector<PendingChain::Step> chainFor(const schema::NativeGameDocument &document);
   void submitDraft();
   void dropPendingDraft();
 
@@ -149,19 +172,29 @@ private:
   QString draftDirectory_;
   std::optional<PendingDraft> pendingDraft_;
   bool draftInFlight_ = false;
+  // The newest document handed to writeDraft, and a count of those calls. A
+  // save that ends after a newer draft writes that draft again on its new base.
+  std::optional<schema::NativeGameDocument> latestDraft_;
+  std::uint64_t draftWrites_ = 0;
+  // The conflict draft the last load moved aside. Empty when none.
+  QString conflictDraft_;
 
   std::shared_ptr<GameHost> host_;
   std::shared_ptr<GameWorkspaces> workspaces_ = std::make_shared<GameWorkspaces>();
   QString location_;
   std::string baseRevision_;
+  // The last base of every game this store loaded or saved, so that a return
+  // to a game shown before keeps its base.
+  std::map<QString, std::string> bases_;
   bool deleted_ = false;
-  std::optional<PendingMutation> pendingMutation_;
+  std::optional<PendingChain> pendingChain_;
   std::uint64_t nextTask_ = 0;
   int droppedEchoes_ = 0;
 
   // Declaration order is destruction order in reverse: the watch and the
   // tasks go first, then the receiver, then the lane.
   std::unique_ptr<nodetool::Lane> lane_;
+  std::unique_ptr<nodetool::Lane> draftLane_;
   // Shared because Op::then takes a shared receiver and holds it weakly.
   std::shared_ptr<nodetool::qt::Receiver> receiver_;
   std::map<std::uint64_t, Pending> pending_;

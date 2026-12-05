@@ -355,6 +355,9 @@ public:
   void open(const QString &path, bool recover, std::function<void(bool)> done);
   void save(const QString &path, std::function<void(bool)> done);
   void discardDraft(std::function<void(bool)> done);
+  // Copies the draft that the last open kept as a conflict to `path`.
+  void exportConflictDraft(const QString &path, std::function<void(bool)> done);
+  Q_INVOKABLE bool exportConflictDraft(const QString &path);
   Q_INVOKABLE void selectScene(const QString &sceneId);
 
   // Selection, clipboard, hierarchy & preset actions
@@ -535,6 +538,12 @@ private:
   std::vector<AuthoredEntity> clipboard_;
   bool clipboardIs2D_ = false;
   bool dirty_ = false;
+  // Advances on every edit, undo and redo. A reload that started before an
+  // edit must not replace the edited document.
+  quint64 editGeneration_ = 0;
+  // A reload found an external change, but the user edited first. The
+  // document no longer matches the store's base, so a save is a conflict.
+  bool staleBase_ = false;
   std::size_t undoDepth_ = 0;
   std::size_t redoDepth_ = 0;
 
@@ -620,6 +629,10 @@ private:
   void connectStore();
   void onStoreChanged(const QString &location, bool external);
   void onStoreRemoved(const QString &location);
+  // `editGuard` is the edit generation a reload started at. An edit since
+  // then keeps the document and reports the conflict instead.
+  void openDocumentFromStore(const QString &path, bool recover, std::function<void(bool)> done,
+                             std::optional<quint64> editGuard);
   // UI thread. Owns the asset load lane. Destroyed with the controller, which
   // cancels a running load.
   std::unique_ptr<GameAssetStage> stage_;

@@ -1925,6 +1925,7 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   activeSceneId_.clear();
   activeSceneId_ = QString::fromStdString(resolveActiveSceneId(document_->typed()));
   dirty_ = false;
+  staleBase_ = false;
   undoDepth_ = 0;
   redoDepth_ = 0;
   savedPlaySnapshot_.reset();
@@ -2001,7 +2002,7 @@ void EditorController::onStoreChanged(const QString &location, bool external) {
     return;
   }
   if (!dirty_) {
-    open(path_, false, {});
+    openDocumentFromStore(path_, false, {}, editGeneration_);
     return;
   }
   fail(Error("conflict", "The game changed in another editor. Saving now reports a conflict. "
@@ -2026,10 +2027,15 @@ bool EditorController::open(const QString &path, bool recover) {
 }
 
 void EditorController::open(const QString &path, bool recover, std::function<void(bool)> done) {
+  openDocumentFromStore(path, recover, std::move(done), std::nullopt);
+}
+
+void EditorController::openDocumentFromStore(const QString &path, bool recover, std::function<void(bool)> done,
+                                             std::optional<quint64> editGuard) {
   const auto request = ++openRequest_;
   QPointer<EditorController> self(this);
   store_->load(path, recover,
-               [self, request, done = std::move(done)](nodetool::Result<GameStoreLoad> result) {
+               [self, request, editGuard, done = std::move(done)](nodetool::Result<GameStoreLoad> result) {
                  if (!self) {
                    return;
                  }
@@ -2037,6 +2043,12 @@ void EditorController::open(const QString &path, bool recover, std::function<voi
                  if (request != self->openRequest_) {
                    // A newer open replaced this one. Keep the store on the shown document.
                    self->store_->setLocation(self->path_);
+                 } else if (result && editGuard && *editGuard != self->editGeneration_) {
+                   // The user edited while the reload ran. Keep the edit, block a silent overwrite.
+                   self->staleBase_ = true;
+                   self->fail(Error("conflict", "The game changed in another editor. Saving now reports a "
+                                                "conflict. Reload to see the other edit."));
+                   emit self->diagnosticChanged();
                  } else if (!result) {
                    self->fail(storeFailure(result.error()));
                  } else {
@@ -2046,9 +2058,13 @@ void EditorController::open(const QString &path, bool recover, std::function<voi
                      self->dirty_ = loaded.recovered;
                      self->savedBase_ = std::move(loaded.base);
                      if (loaded.draftConflict) {
-                       self->fail(Error("conflict",
-                                        "A draft of this game was written against an older "
-                                        "revision. It was not recovered."));
+                       std::string message = "A draft of this game was written against an older "
+                                             "revision. It was not recovered.";
+                       if (!loaded.conflictDraft.isEmpty()) {
+                         message += " It was kept at " + loaded.conflictDraft.toStdString() +
+                                    ". Export it with the exportConflictDraft command.";
+                       }
+                       self->fail(Error("conflict", message));
                        emit self->diagnosticChanged();
                      }
                      emit self->saveStateChanged();
@@ -2112,6 +2128,20 @@ void EditorController::startSave(const QString &requested,
   if (!document_ || target.isEmpty()) {
     fail(document_ ? Error("file_error", "Choose a save path")
                    : Error("unavailable", "Open a game first"));
+    QPointer<EditorController> self(this);
+    QTimer::singleShot(0, this, [self, done = std::move(done)] {
+      if (!self) {
+        return;
+      }
+      emit self->saveFinished(false);
+      for (const auto &callback : done) {
+        callback(false);
+      }
+    });
+    return;
+  }
+  if (staleBase_ && target == path_) {
+    fail(Error("conflict", "The game changed on the server. Reload before saving."));
     QPointer<EditorController> self(this);
     QTimer::singleShot(0, this, [self, done = std::move(done)] {
       if (!self) {
@@ -2269,6 +2299,27 @@ void EditorController::discardDraft(std::function<void(bool)> done) {
       return;
     }
     self->open(self->path_, false, std::move(done));
+  });
+}
+
+bool EditorController::exportConflictDraft(const QString &path) {
+  exportConflictDraft(path, {});
+  return true;
+}
+
+void EditorController::exportConflictDraft(const QString &path, std::function<void(bool)> done) {
+  QPointer<EditorController> self(this);
+  store_->exportConflictDraft(path, [self, done = std::move(done)](nodetool::Result<void> result) {
+    if (!self) {
+      return;
+    }
+    if (!result) {
+      self->fail(storeFailure(result.error()));
+      emit self->diagnosticChanged();
+    }
+    if (done) {
+      done(bool(result));
+    }
   });
 }
 
@@ -3359,6 +3410,7 @@ void EditorController::commit(const Json &operations, std::uint64_t expected) {
     undoDepth_ = std::min<std::size_t>(undoDepth_ + 1, 64);
     redoDepth_ = 0;
     dirty_ = true;
+    ++editGeneration_;
     editEffect_ = effect;
     diagnostic_.clear();
     const bool selectionChangedNow = repairSelectionAndScene();
@@ -3433,6 +3485,7 @@ void EditorController::commitTyped(const TypedOperations &operations, std::uint6
     undoDepth_ = std::min<std::size_t>(undoDepth_ + 1, 64);
     redoDepth_ = 0;
     dirty_ = true;
+    ++editGeneration_;
     editEffect_ = effect;
     diagnostic_.clear();
     const bool selectionChangedNow = repairSelectionAndScene();
@@ -3921,6 +3974,7 @@ bool EditorController::undo() {
     }
     redoDepth_ = std::min<std::size_t>(redoDepth_ + 1, 64);
     dirty_ = true;
+    ++editGeneration_;
     if (!externalEdit_) {
       localRevision_ = revision();
     }
@@ -3982,6 +4036,7 @@ bool EditorController::redo() {
     }
     undoDepth_ = std::min<std::size_t>(undoDepth_ + 1, 64);
     dirty_ = true;
+    ++editGeneration_;
     if (!externalEdit_) {
       localRevision_ = revision();
     }
@@ -5351,7 +5406,7 @@ bool EditorController::listen(const QString &name) {
 }
 
 std::span<const std::string_view> EditorController::supportedRpcOperations() noexcept {
-  static constexpr std::array<std::string_view, 14> kOperations = {
+  static constexpr std::array<std::string_view, 15> kOperations = {
       "hello",
       "inspect",
       "select",
@@ -5363,6 +5418,7 @@ std::span<const std::string_view> EditorController::supportedRpcOperations() noe
       "undo",
       "redo",
       "save",
+      "exportConflictDraft",
       "start",
       "step",
       "stop",
@@ -5557,6 +5613,16 @@ Json EditorController::dispatch(const Json &request) {
       throw Error("file_error", "Choose a save path");
     }
     save(targetPath.value_or(QString{}), std::move(*rpcSaveDone_));
+    rpcSaveDone_ = nullptr;
+  } else if (op == "exportConflictDraft") {
+    if (!rpcSaveDone_) {
+      throw Error("unavailable", "exportConflictDraft answers on completion, call dispatch with a completion");
+    }
+    const auto targetPath = optionalStringField(request, "path");
+    if (targetPath.value_or(QString{}).isEmpty()) {
+      throw Error("validation_error", "path must be a non-empty string");
+    }
+    exportConflictDraft(*targetPath, std::move(*rpcSaveDone_));
     rpcSaveDone_ = nullptr;
   } else if (op == "start") {
     if (!start()) {
