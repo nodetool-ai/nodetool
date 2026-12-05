@@ -637,15 +637,8 @@ export function hoistGlobalOptions(argv: readonly string[]): string[] {
   }
   return [...head, ...hoisted, ...rest];
 }
-/** Dispatch native commands or one explicitly installed command feature. */
-export async function runCli(input: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): Promise<void> {
-  const extracted = extractEnvFileFlag(input);
-  // Before any command, so installed command features read the same environment.
-  const envLoad = loadCliEnvironment(extracted.envFile === undefined ? { env, cwd } : { env, cwd, envFile: extracted.envFile });
-  const debug = [env.NODETOOL_LOG_LEVEL, env.LOG_LEVEL].some(level => level?.toLowerCase() === "debug");
-  if (debug) { for (const line of describeEnvLoad(envLoad)) { process.stderr.write(`${line}\n`); } }
-  for (const file of envLoad.files) { for (const warning of file.warnings) { process.stderr.write(`Warning: ${warning}\n`); } }
-  const argv = hoistGlobalOptions(extracted.argv);
+/** The index of the command name, after the global and tracing flags that may precede it. */
+function commandPosition(argv: readonly string[]): { commandIndex: number; workflowTrace: boolean } {
   let commandIndex = 2;
   let workflowTrace = false;
   while (commandIndex < argv.length) {
@@ -660,6 +653,22 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
     }
     else { break; }
   }
+  return { commandIndex, workflowTrace };
+}
+/** Dispatch native commands or one explicitly installed command feature. */
+export async function runCli(input: readonly string[] = process.argv, env: NodeJS.ProcessEnv = process.env, cwd: string = process.cwd()): Promise<void> {
+  const extracted = extractEnvFileFlag(input);
+  // Before any command, so installed command features read the same environment.
+  const envLoad = loadCliEnvironment(extracted.envFile === undefined ? { env, cwd } : { env, cwd, envFile: extracted.envFile });
+  const debug = [env.NODETOOL_LOG_LEVEL, env.LOG_LEVEL].some(level => level?.toLowerCase() === "debug");
+  if (debug) { for (const line of describeEnvLoad(envLoad)) { process.stderr.write(`${line}\n`); } }
+  for (const file of envLoad.files) { for (const warning of file.warnings) { process.stderr.write(`Warning: ${warning}\n`); } }
+  // Command features get the arguments in the order they were typed: several
+  // define their own --token or --api-url on a subcommand (`deploy`, `game
+  // preview`, `runs`), which a hoisted copy would hand to their root instead.
+  const argv = extracted.argv;
+  const hoisted = hoistGlobalOptions(argv);
+  const { commandIndex, workflowTrace } = commandPosition(argv);
   const command = argv[commandIndex];
   const explicitlySelected = command === "feature" ? argv[commandIndex + 1] : undefined;
   if (explicitlySelected) {
@@ -669,11 +678,13 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
     await feature.run(delegated.slice(2));
     return;
   }
-  if ((command === "run" || command === "validate" || command === "workflows" && argv[commandIndex + 1] === "run") && (workflowTrace || argv.slice(commandIndex + 1).some(argument => !argument.startsWith("-") && isAuthoredSource(argument)))) {
+  // Positional arguments after the command, without the values of --api-url and --token.
+  const positionals = hoisted.slice(commandPosition(hoisted).commandIndex + 1).filter(argument => !argument.startsWith("-"));
+  if ((command === "run" || command === "validate" || command === "workflows" && argv[commandIndex + 1] === "run") && (workflowTrace || positionals.some(isAuthoredSource))) {
     const feature = await loadInstalledCommandFeature(import.meta.url, "cli-workflow");
     // The feature's `run <file>` runs authored source only. A JSON workflow
     // runs through its `workflows run`, which also takes --params.
-    const file = argv.slice(commandIndex + 1).find(argument => !argument.startsWith("-"));
+    const file = positionals[0];
     const jsonRun = command === "run" && file !== undefined && !isAuthoredSource(file);
     await feature.run(jsonRun ? [...argv.slice(2, commandIndex), "workflows", ...argv.slice(commandIndex)] : argv.slice(2));
     return;
@@ -715,5 +726,5 @@ export async function runCli(input: readonly string[] = process.argv, env: NodeJ
     await feature.run(argv.slice(2));
     return;
   }
-  await program.parseAsync([...argv]);
+  await program.parseAsync(hoisted);
 }

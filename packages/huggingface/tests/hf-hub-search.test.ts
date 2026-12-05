@@ -175,6 +175,15 @@ describe("listAllHfModels", () => {
     expect(fn).toHaveBeenCalled();
   });
 
+  it("searches every type on the given Hub mirror", async () => {
+    const fn = fetchMockOnce({ body: [] });
+    await listAllHfModels({ limit: 1, endpoint: "https://hf-mirror.com" });
+    expect(fn).toHaveBeenCalled();
+    for (const [url] of fn.mock.calls as unknown as Array<[string | URL]>) {
+      expect(String(url)).toMatch(/^https:\/\/hf-mirror\.com\//);
+    }
+  });
+
   it("skips a type on failure and continues with the rest", async () => {
     let call = 0;
     const fn = vi.fn(async () => {
