@@ -147,6 +147,7 @@ bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input
         callback(data.value(), {}, false);
     };
     if (mutation) {
+        if (!m_mutate) { return false; }
         m_tasks.push_back(m_mutate(procedure, input).then(m_receiver, [deliver](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
             if (!data) { deliver(data.error()); return; }
             deliver(data.value().toObject());
@@ -179,8 +180,8 @@ bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input
     } else {
         return false;
     }
-    // Finished tasks hold only their spent state; drop them as the list grows.
-    if (m_tasks.size() > 64) { m_tasks.erase(m_tasks.begin(), m_tasks.end() - 32); }
+    // Finished tasks hold only their spent state. A pending task stays: dropping it cancels its delivery.
+    std::erase_if(m_tasks, [](const nodetool::Task &task) { return !task.pending(); });
     return true;
 }
 void AccountJobs::request(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC wire values

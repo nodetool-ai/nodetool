@@ -66,6 +66,28 @@ private slots:
     QVERIFY(!jobs.stopping("j2"));
   }
 
+  void manyPendingCancelsAllDeliver() {
+    std::vector<nodetool::Completion<QJsonValue>> held;
+    AccountJobs jobs;
+    jobs.setRows(rows_, [&held](const QString &, const QJsonObject &) {
+      held.emplace_back();
+      return held.back().operation();
+    });
+    QSignalSpy cancelled(&jobs, &AccountJobs::cancelled);
+    for (int i = 0; i < 80; ++i) { jobs.cancel(QStringLiteral("job%1").arg(i)); }
+    for (auto &completion : held) { completion.complete(QJsonValue(QJsonObject{{"status", "cancelled"}})); }
+    QTRY_COMPARE(cancelled.size(), 80);
+  }
+
+  void cancelWithoutAMutationFails() {
+    AccountJobs jobs;
+    jobs.setRows(rows_, {});
+    QSignalSpy errors(&jobs, &AccountJobs::errorOccurred);
+    jobs.cancel("j2");
+    QCOMPARE(errors.size(), 1);
+    QVERIFY(!jobs.stopping("j2"));
+  }
+
   void refreshWithoutAHostRunsOnArrival() {
     AccountJobs jobs;
     jobs.refresh();
