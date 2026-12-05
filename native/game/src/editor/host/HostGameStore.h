@@ -112,6 +112,12 @@ public:
   void writeDraft(schema::NativeGameDocument document, Done<void> done) override;
   void discardDraft(Done<void> done) override;
   void exportConflictDraft(const QString &target, Done<void> done) override;
+  QString readOnlyReason() const override { return readOnlyReason_; }
+
+  // Refuses every save with Errc::NotGranted and `reason`, and writes no
+  // drafts, for a game opened read-only (A6c). An empty reason makes the
+  // store writable again.
+  void setReadOnly(QString reason) { readOnlyReason_ = std::move(reason); }
 
   // Replaces the host, for a reconnect or a sign-in. Returns at once. Pending
   // document calls complete with Errc::Cancelled: their outcome is unknown.
@@ -170,6 +176,7 @@ private:
     std::vector<Done<void>> done;
   };
   QString draftDirectory_;
+  QString readOnlyReason_;
   std::optional<PendingDraft> pendingDraft_;
   bool draftInFlight_ = false;
   // The newest document handed to writeDraft, and a count of those calls. A

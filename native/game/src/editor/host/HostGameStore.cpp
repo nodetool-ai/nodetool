@@ -332,6 +332,10 @@ std::vector<HostGameStore::PendingChain::Step> HostGameStore::chainFor(const sch
 void HostGameStore::save(schema::NativeGameDocument document,
                          std::optional<schema::NativeGameDocument> base, Done<GameStoreSaved> done) {
   (void)base;
+  if (!readOnlyReason_.isEmpty()) {
+    fail(nodetool::Error{nodetool::Errc::NotGranted, readOnlyReason_.toStdString(), {}}, std::move(done));
+    return;
+  }
   if (location_.isEmpty()) {
     fail(nodetool::Error{nodetool::Errc::NotFound, "Open a game first", {}}, std::move(done));
     return;
@@ -435,7 +439,7 @@ void HostGameStore::saveAs(const QString &location, schema::NativeGameDocument d
 }
 
 void HostGameStore::writeDraft(schema::NativeGameDocument document, Done<void> done) {
-  const auto path = hostDraftPath(draftDirectory_, location_, baseRevision_);
+  const auto path = readOnlyReason_.isEmpty() ? hostDraftPath(draftDirectory_, location_, baseRevision_) : QString();
   if (path.isEmpty()) {
     run<void>([](std::stop_token) -> nodetool::Result<void> { return {}; }, std::move(done), false, *draftLane_);
     return;

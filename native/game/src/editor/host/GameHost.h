@@ -30,6 +30,9 @@ struct LocalGameOptions {
   // Provider keys. Null opens the system keychain lazily, on the secrets
   // worker. Tests pass nodetool::secrets::memoryItems().
   std::shared_ptr<nodetool::SecretItems> secretItems;
+  // A6c: when another app holds writer.lock, openLocal copies the database
+  // here and opens the copy, read-only. Empty fails with Errc::Busy instead.
+  std::filesystem::path snapshotDir;
 };
 
 // The documents module of an installed editor (modules/ beside the
@@ -85,6 +88,9 @@ public:
   // found beside the executable or in Resources of a macOS bundle. Empty in a
   // build tree, where the chat uses the bundle the build made.
   const std::filesystem::path &providerGuestBundle() const noexcept { return providerGuestBundle_; }
+  // Why the host is read-only: the formatWriterLockError text of a local host
+  // that opened a snapshot. Empty for a writable host.
+  const QString &readOnlyReason() const noexcept { return readOnlyReason_; }
 
   nodetool::ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 
@@ -102,7 +108,7 @@ public:
            std::shared_ptr<nodetool::session::ServerSession> session,
            std::shared_ptr<nodetool::Secrets> secrets,
            std::vector<std::filesystem::path> projectFolders = {},
-           std::filesystem::path providerGuestBundle = {});
+           std::filesystem::path providerGuestBundle = {}, QString readOnlyReason = {});
 
 private:
   // Immutable after construction.
@@ -113,6 +119,7 @@ private:
   const std::shared_ptr<nodetool::Secrets> secrets_;
   const std::vector<std::filesystem::path> projectFolders_;
   const std::filesystem::path providerGuestBundle_;
+  const QString readOnlyReason_;
 
   std::mutex shutdownMutex_;
   bool shutdownDone_ = false; // guarded by shutdownMutex_

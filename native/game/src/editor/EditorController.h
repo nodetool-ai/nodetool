@@ -114,6 +114,8 @@ class EditorController final : public QObject {
   Q_PROPERTY(bool dirty READ dirty NOTIFY saveStateChanged)
   Q_PROPERTY(bool saving READ saving NOTIFY saveStateChanged)
   Q_PROPERTY(QString diagnostic READ diagnostic NOTIFY diagnosticChanged)
+  // Why the store refuses every save (A6c), for the notices bar. Empty when writable.
+  Q_PROPERTY(QString readOnlyNotice READ readOnlyNotice NOTIFY storageChanged)
 
   // Isolated script diagnostic runner
   Q_PROPERTY(
@@ -246,6 +248,7 @@ public:
   QStringList collisionLayerNames() const;
   int entityCount() const;
   QString diagnostic() const { return diagnostic_; }
+  QString readOnlyNotice() const;
   QString saveState() const;
   QString path() const { return path_; }
   qulonglong revision() const;
@@ -481,6 +484,7 @@ signals:
   void closeReady(bool ok);
   void idleForClose();
   void diagnosticChanged();
+  void storageChanged();
   void viewportSettingsChanged();
   void cameraChanged();
   void scriptDiagnosticChanged();

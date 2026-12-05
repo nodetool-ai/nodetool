@@ -10,10 +10,10 @@ GameHost::GameHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app,
                    std::shared_ptr<nodetool::session::ServerSession> session,
                    std::shared_ptr<nodetool::Secrets> secrets,
                    std::vector<std::filesystem::path> projectFolders,
-                   std::filesystem::path providerGuestBundle)
+                   std::filesystem::path providerGuestBundle, QString readOnlyReason)
     : app_(std::move(app)), documents_(std::move(documents)), media_(std::move(media)),
       session_(std::move(session)), secrets_(std::move(secrets)), projectFolders_(std::move(projectFolders)),
-      providerGuestBundle_(std::move(providerGuestBundle)) {}
+      providerGuestBundle_(std::move(providerGuestBundle)), readOnlyReason_(std::move(readOnlyReason)) {}
 
 namespace {
 std::filesystem::path installedProviderGuestBundle() {
@@ -63,8 +63,30 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
   local.writeModuleDir = options.moduleDir.empty() ? localDocumentsModuleDir() : options.moduleDir;
   local.projectFolders = options.projectFolders;
   local.appName = "nodetool-game-editor";
-  local.secretItems = std::move(options.secretItems);
-  auto opened = nodetool::app::AppHost::openLocal(std::move(local));
+  local.secretItems = options.secretItems;
+  auto opened = nodetool::app::AppHost::openLocal(local);
+  QString readOnlyReason;
+  if (!opened && opened.error().code == nodetool::Errc::Busy && !options.snapshotDir.empty()) {
+    // A6c: another app writes this data folder. Open a copy of its database,
+    // so the game loads, and refuse every save. Sources and assets stay in
+    // the project folders the copy names.
+    readOnlyReason = QString::fromStdString(opened.error().message) +
+                     QStringLiteral(" The game is open read-only: saves are refused.");
+    std::filesystem::remove_all(options.snapshotDir, ec);
+    std::filesystem::create_directories(options.snapshotDir, ec);
+    for (const char *name : {"nodetool.sqlite3", "nodetool.sqlite3-wal"}) {
+      const auto from = options.dataDir / name;
+      if (std::filesystem::exists(from, ec)) {
+        std::filesystem::copy_file(from, options.snapshotDir / name, std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) {
+          return nodetool::Error{nodetool::Errc::Internal, "cannot copy the database for a read-only open: " + ec.message(), {}};
+        }
+      }
+    }
+    local.dataDir = options.snapshotDir;
+    local.mediaRoots = {options.dataDir};
+    opened = nodetool::app::AppHost::openLocal(std::move(local));
+  }
   if (!opened) {
     return opened.error();
   }
@@ -74,7 +96,7 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
   auto secrets = app->secrets();
   return std::make_shared<GameHost>(PrivateTag{}, std::move(app), std::move(documents), std::move(media), nullptr,
                                     std::move(secrets), std::move(options.projectFolders),
-                                    installedProviderGuestBundle());
+                                    installedProviderGuestBundle(), std::move(readOnlyReason));
 }
 
 GameHost::~GameHost() { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)); }

@@ -167,6 +167,9 @@ int main(int argc, char **argv) {
     controller.setCloudGameId(parser.value("game-id").trimmed());
   }
   if (mode.kind == EditorMode::Kind::Host) {
+    sessionDirectory.path = QDir(QDir::tempPath())
+                                .filePath(QStringLiteral("nodetool-game-editor-%1")
+                                              .arg(QCoreApplication::applicationPid()));
     // A6b: --server wins. Otherwise a live server at SessionOptions::server
     // gives remote mode, and no server gives local mode. The probe and the
     // host open on a helper thread.
@@ -192,6 +195,9 @@ int main(int argc, char **argv) {
     } else {
       LocalGameOptions options;
       options.dataDir = localDataDir(optional("data-dir"));
+      // A6c: on a writer-lock conflict the game opens read-only from a copy
+      // of the database in the session directory.
+      options.snapshotDir = QDir(sessionDirectory.path).filePath(QStringLiteral("read-only")).toStdU16String();
       for (const auto &folder : parser.values("project-folder")) {
         options.projectFolders.emplace_back(QDir(folder).absolutePath().toStdU16String());
       }
@@ -206,11 +212,12 @@ int main(int argc, char **argv) {
     }
     auto host = openedHost->value();
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    const QString sessionDir = QDir(QDir::tempPath())
-                                   .filePath(QStringLiteral("nodetool-game-editor-%1")
-                                                 .arg(QCoreApplication::applicationPid()));
-    sessionDirectory.path = sessionDir;
+    const QString sessionDir = sessionDirectory.path;
     auto store = std::make_unique<HostGameStore>(host, QDir(dataDir).filePath(QStringLiteral("game-drafts")));
+    if (!host->readOnlyReason().isEmpty()) {
+      std::cerr << host->readOnlyReason().toStdString() << '\n';
+      store->setReadOnly(host->readOnlyReason());
+    }
     // Remote: nativeGames.get names the workspace that holds the assets. The
     // store records it per game. Local: absolute paths under a project folder.
     auto refFor = host->isRemote() ? remoteGameAssetRef([workspaces = store->workspaces()](const std::string &gameId) {

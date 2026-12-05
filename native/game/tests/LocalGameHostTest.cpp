@@ -173,6 +173,53 @@ private slots:
     closeOffThread(std::move(host));
   }
 
+  // A6c: a writer-lock conflict opens the game read-only, with the
+  // formatWriterLockError text as the notice, and refuses saves.
+  void writerLockConflictOpensReadOnly() {
+    LocalFixture fixture;
+    QVERIFY(fixture.make());
+    QTemporaryDir scratch;
+    auto holder = openOffThread(fixture.options());
+    QVERIFY2(holder.has_value(), holder ? "" : holder.error().message.c_str());
+
+    auto options = fixture.options();
+    options.snapshotDir = toPath(scratch.filePath(QStringLiteral("read-only")));
+    auto opened = openOffThread(options);
+    QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+    auto host = opened.value();
+    const QString reason = host->readOnlyReason();
+    QVERIFY2(reason.contains(QStringLiteral("Close the other NodeTool app")), qPrintable(reason));
+    QVERIFY(reason.contains(QStringLiteral("read-only")));
+
+    const auto sources = [&] {
+      int count = 0;
+      for (const auto &entry : fs::directory_iterator(fixture.folder / "games" / fixture.gameId.toStdString() / "native")) {
+        count += entry.is_regular_file() ? 1 : 0;
+      }
+      return count;
+    };
+    const int before = sources();
+    {
+      EditorController editor;
+      auto store = std::make_unique<HostGameStore>(host, scratch.filePath(QStringLiteral("drafts")));
+      store->setReadOnly(reason);
+      editor.useStorage(std::move(store));
+      QCOMPARE(editor.readOnlyNotice(), reason);
+      QVERIFY(openAndWait(editor, fixture.gameId));
+      QCOMPARE(editor.document().at("title").get<std::string>(), std::string("Write fixture game"));
+      const auto ops = Json::array({{{"kind", "setTitle"}, {"title", "Refused"}}});
+      QVERIFY(editor.transact(QString::fromStdString(ops.dump()), editor.revision()));
+      QVERIFY(!saveAndWait(editor));
+      QVERIFY2(editor.diagnostic().contains(QStringLiteral("read-only")), qPrintable(editor.diagnostic()));
+      QVERIFY(editor.dirty());
+    }
+    QCOMPARE(sources(), before);
+    QVERIFY(!QDir(scratch.filePath(QStringLiteral("drafts"))).exists() ||
+            QDir(scratch.filePath(QStringLiteral("drafts"))).isEmpty());
+    closeOffThread(std::move(host));
+    closeOffThread(std::move(holder).value());
+  }
+
   // The Done-when path headless: the editor opens a game by id in local
   // mode, edits, saves, restarts with the edit, and stages the assets the
   // external player reads.

@@ -1989,7 +1989,10 @@ void EditorController::useStorage(std::unique_ptr<GameStore> store,
   if (stage) {
     stage_ = std::move(stage);
   }
+  emit storageChanged();
 }
+
+QString EditorController::readOnlyNotice() const { return store_ ? store_->readOnlyReason() : QString(); }
 
 void EditorController::connectStore() {
   connect(store_.get(), &GameStore::changed, this, &EditorController::onStoreChanged);

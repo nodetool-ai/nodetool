@@ -75,6 +75,8 @@ public:
   // Copies the conflict draft of the last load to `target`. Errc::NotFound
   // when there is none, Errc::Unsupported for a store that keeps none.
   virtual void exportConflictDraft(const QString &target, Done<void> done) = 0;
+  // Why every save is refused, for the notices bar. Empty for a writable store.
+  virtual QString readOnlyReason() const { return {}; }
 
 signals:
   // The stored document changed. `external` is true when a writer other than
