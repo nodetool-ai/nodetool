@@ -6898,8 +6898,6 @@
         "loadFailed": "Impossibile caricare i progetti",
         "noMatchingProjects": "Nessun progetto corrispondente",
         "tryDifferentSearch": "Prova un termine di ricerca diverso.",
-        "startProject": "Avvia un progetto",
-        "startProjectDescription": "Di' cosa vuoi che venga realizzato e un agente crea i suoi documenti",
         "imported": "Importato {{name}}",
         "importedWithProblems": "Importato {{name}} con {{count}} file mancanti o danneggiati.",
         "importedWithProblems_one": "Importato {{name}} con file {{count}} mancante o danneggiato.",
@@ -6950,6 +6948,7 @@
         "noChats": "Ancora nessuna chat",
         "noMatchingChats": "Nessuna chat corrispondente",
         "allChats": "Tutte le chat",
+        "allProjects": "Tutti i progetti",
         "untitledChat": "Chat senza titolo",
         "searchShort": "Cerca"
       },
@@ -8820,9 +8819,7 @@
         "zoomToPercent": "Ingrandisci su {{percent}}",
         "toggleInspector": "Attiva/disattiva ispettore",
         "toggleWorkflowSettings": "Attiva/disattiva le impostazioni del flusso di lavoro",
-        "toggleConversation": "Attiva/disattiva conversazione",
-        "toggleAssets": "Attiva/disattiva le risorse",
-        "toggleWorkflowsPanel": "Attiva/disattiva il pannello dei flussi di lavoro"
+        "toggleConversation": "Attiva/disattiva conversazione"
       },
       "accessibility": {
         "importWorkflowFile": "Importa il file del flusso di lavoro",
@@ -14671,7 +14668,6 @@
     "more": {
       "title": "Di più",
       "description": "Cerca e apri pannelli aggiuntivi.",
-      "search": "Cerca in tutti i pannelli",
       "group": {
         "workflow-tools": "Strumenti del flusso di lavoro",
         "agent-tools": "Strumenti dell'agente"
@@ -17255,8 +17251,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Applicazione",
-      "noPanelsFound": "Nessun pannello trovato",
-      "noPanelsMatchSearch": "Nessun pannello corrisponde alla tua ricerca.",
       "closePanel": "Chiudi pannello",
       "openLeftPanel": "Apri il pannello sinistro",
       "inspector": "Ispettore",

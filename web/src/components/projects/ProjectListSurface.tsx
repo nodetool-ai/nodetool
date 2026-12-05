@@ -19,7 +19,6 @@ import {
   EmptyState,
   FlexColumn,
   FlexRow,
-  Label,
   LoadingSpinner,
   PageHeader,
   SPACING,
@@ -52,7 +51,7 @@ import ProjectCard from "./ProjectCard";
 import { useResumeProject } from "../../hooks/useResumeProject";
 import ProjectLifecycleActions from "./ProjectLifecycleActions";
 import NewProjectDialog from "./NewProjectDialog";
-import { PROJECT_COLOR, PROJECT_GLYPH } from "./projectIdentity";
+import { PROJECT_GLYPH } from "./projectIdentity";
 import type { ProjectDetail } from "./projectStatus";
 import { PROJECT_FILE_EXTENSION } from "../../utils/projectArchive";
 
@@ -383,28 +382,6 @@ const ProjectListSurface = () => {
                 onDropDocument={handleDropDocument}
               />
             ))}
-            <FlexColumn
-              component="button"
-              onClick={openNewProject}
-              align="center"
-              justify="center"
-              gap={SPACING.sm}
-              sx={(theme) => ({
-                ...selectableTileStyles(theme),
-                minHeight: { xs: 160, sm: 268 },
-                px: SPACING.xl,
-                borderStyle: "dashed",
-                background: "transparent",
-                color: "text.secondary",
-                cursor: "pointer"
-              })}
-            >
-              <AddIcon sx={{ color: PROJECT_COLOR, mb: SPACING.xs }} />
-              <Label>{t("pass3_34.projects.list.startProject")}</Label>
-              <Caption color="muted">
-                {t("pass3_34.projects.list.startProjectDescription")}
-              </Caption>
-            </FlexColumn>
           </AutoGrid>
         )}
 

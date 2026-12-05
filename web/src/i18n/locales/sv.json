@@ -6804,8 +6804,6 @@
         "loadFailed": "Det gick inte att läsa in projekt",
         "noMatchingProjects": "Inga matchande projekt",
         "tryDifferentSearch": "Prova en annan sökterm.",
-        "startProject": "Starta ett projekt",
-        "startProjectDescription": "Säg vad du vill göra, och en agent bygger sina dokument",
         "imported": "Importerade {{name}}",
         "importedWithProblems": "Importerade {{name}} med {{count}} saknade eller skadade filer.",
         "importedWithProblems_one": "Importerad {{name}} med {{count}} fil saknas eller skadad.",
@@ -6855,6 +6853,7 @@
         "noChats": "Inga chattar än",
         "noMatchingChats": "Inga matchande chattar",
         "allChats": "Alla chattar",
+        "allProjects": "Alla projekt",
         "untitledChat": "Namnlös chatt",
         "searchShort": "Sök"
       },
@@ -8693,9 +8692,7 @@
         "zoomToPercent": "Zooma till {{percent}}",
         "toggleInspector": "Växla inspektör",
         "toggleWorkflowSettings": "Växla arbetsflödesinställningar",
-        "toggleConversation": "Växla konversation",
-        "toggleAssets": "Växla tillgångar",
-        "toggleWorkflowsPanel": "Växla arbetsflödespanelen"
+        "toggleConversation": "Växla konversation"
       },
       "accessibility": {
         "importWorkflowFile": "Importera arbetsflödesfil",
@@ -14428,7 +14425,6 @@
     "more": {
       "title": "Mer",
       "description": "Sök och öppna ytterligare paneler.",
-      "search": "Sök igenom alla paneler",
       "group": {
         "workflow-tools": "Arbetsflödesverktyg",
         "agent-tools": "Agentverktyg"
@@ -16966,8 +16962,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Ansökan",
-      "noPanelsFound": "Inga paneler hittades",
-      "noPanelsMatchSearch": "Inga paneler matchar din sökning.",
       "closePanel": "Stäng panelen",
       "openLeftPanel": "Öppna vänster panel",
       "inspector": "Inspektör",

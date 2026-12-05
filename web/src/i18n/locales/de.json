@@ -6804,8 +6804,6 @@
         "loadFailed": "Projekte konnten nicht geladen werden",
         "noMatchingProjects": "Keine passenden Projekte",
         "tryDifferentSearch": "Versuch es mit einem anderen Suchbegriff.",
-        "startProject": "Projekt starten",
-        "startProjectDescription": "Beschreibe, was erstellt werden soll, und ein Agent erstellt die passenden Dokumente",
         "imported": "{{name}} importiert",
         "importedWithProblems": "{{name}} importiert; {{count}} Dateien fehlen oder sind beschädigt.",
         "importedWithProblems_one": "{{name}} importiert; {{count}} Datei fehlt oder ist beschädigt.",
@@ -6855,6 +6853,7 @@
         "noChats": "Noch keine Chats",
         "noMatchingChats": "Keine passenden Chats",
         "allChats": "Alle Chats",
+        "allProjects": "Alle Projekte",
         "untitledChat": "Unbenannter Chat",
         "searchShort": "Suchen"
       },
@@ -8693,9 +8692,7 @@
         "zoomToPercent": "Auf {{percent}} zoomen",
         "toggleInspector": "Inspektor ein-/ausblenden",
         "toggleWorkflowSettings": "Workflow-Einstellungen ein-/ausblenden",
-        "toggleConversation": "Unterhaltung ein-/ausblenden",
-        "toggleAssets": "Assets ein-/ausblenden",
-        "toggleWorkflowsPanel": "Workflow-Seitenleiste ein-/ausblenden"
+        "toggleConversation": "Unterhaltung ein-/ausblenden"
       },
       "accessibility": {
         "importWorkflowFile": "Workflow-Datei importieren",
@@ -14428,7 +14425,6 @@
     "more": {
       "title": "Mehr",
       "description": "Weitere Bereiche suchen und öffnen.",
-      "search": "Alle Bereiche durchsuchen",
       "group": {
         "workflow-tools": "Workflow-Tools",
         "agent-tools": "Agenten-Tools"
@@ -16966,8 +16962,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Anwendung",
-      "noPanelsFound": "Keine Panels gefunden",
-      "noPanelsMatchSearch": "Keine Panels passen zu deiner Suche.",
       "closePanel": "Panel schließen",
       "openLeftPanel": "Linkes Panel öffnen",
       "inspector": "Inspektor",

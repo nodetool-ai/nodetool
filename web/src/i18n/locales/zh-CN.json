@@ -6804,8 +6804,6 @@
         "loadFailed": "无法加载项目",
         "noMatchingProjects": "没有匹配的项目",
         "tryDifferentSearch": "请尝试其他搜索词。",
-        "startProject": "开始一个项目",
-        "startProjectDescription": "描述你想创建的内容，智能体会为你构建相关文档",
         "imported": "已导入 {{name}}",
         "importedWithProblems": "已导入 {{name}}，但有 {{count}} 个文件缺失或已损坏。",
         "importedWithProblems_other": "已导入 {{name}}，但有 {{count}} 个文件缺失或已损坏。",
@@ -6855,6 +6853,7 @@
         "noChats": "暂无聊天",
         "noMatchingChats": "没有匹配的聊天",
         "allChats": "所有聊天",
+        "allProjects": "所有项目",
         "untitledChat": "未命名聊天",
         "searchShort": "搜索"
       },
@@ -8693,9 +8692,7 @@
         "zoomToPercent": "缩放至 {{percent}}",
         "toggleInspector": "切换检查器",
         "toggleWorkflowSettings": "切换工作流设置",
-        "toggleConversation": "切换对话面板",
-        "toggleAssets": "切换素材面板",
-        "toggleWorkflowsPanel": "切换工作流面板"
+        "toggleConversation": "切换对话面板"
       },
       "accessibility": {
         "importWorkflowFile": "导入工作流文件",
@@ -14428,7 +14425,6 @@
     "more": {
       "title": "更多",
       "description": "搜索并打开其他面板。",
-      "search": "搜索所有面板",
       "group": {
         "workflow-tools": "工作流工具",
         "agent-tools": "智能体工具"
@@ -16966,8 +16962,6 @@
   "i18n-next58": {
     "panels": {
       "application": "应用",
-      "noPanelsFound": "未找到面板",
-      "noPanelsMatchSearch": "没有面板匹配你的搜索。",
       "closePanel": "关闭面板",
       "openLeftPanel": "打开左侧面板",
       "inspector": "检查器",

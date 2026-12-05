@@ -6804,8 +6804,6 @@
         "loadFailed": "परियोजनाओं को लोड नहीं कर सकता",
         "noMatchingProjects": "कोई मेलिंग प्रोजेक्ट नहीं",
         "tryDifferentSearch": "विभिन्न खोज शब्द आज़माएं।",
-        "startProject": "परियोजना शुरू",
-        "startProjectDescription": "क्या आप चाहते हैं, और एक एजेंट अपने दस्तावेज़ बनाता है",
         "imported": "आयातित {{name}}",
         "importedWithProblems": "आयातित {{name}} साथ {{count}} लापता या क्षतिग्रस्त फ़ाइलों।",
         "importedWithProblems_one": "आयातित {{name}} साथ {{count}} फ़ाइल लापता या क्षतिग्रस्त हो गई।",
@@ -6855,6 +6853,7 @@
         "noChats": "अभी कोई चैट नहीं",
         "noMatchingChats": "कोई मेल खाती चैट नहीं",
         "allChats": "सभी चैट",
+        "allProjects": "सभी परियोजनाएं",
         "untitledChat": "बिना शीर्षक की चैट",
         "searchShort": "खोजें"
       },
@@ -8693,9 +8692,7 @@
         "zoomToPercent": "ज़ूम करने के लिए {{percent}}",
         "toggleInspector": "Toggle निरीक्षक",
         "toggleWorkflowSettings": "Toggle workflow सेटिंग्स",
-        "toggleConversation": "Toggle बातचीत",
-        "toggleAssets": "Toggle संपत्ति",
-        "toggleWorkflowsPanel": "Toggle workflows पैनल"
+        "toggleConversation": "Toggle बातचीत"
       },
       "accessibility": {
         "importWorkflowFile": "वर्कफ़्लो फ़ाइल आयात करें",
@@ -14428,7 +14425,6 @@
     "more": {
       "title": "अधिक",
       "description": "अतिरिक्त पैनलों को खोजें और खोलें।",
-      "search": "सभी पैनल खोजें",
       "group": {
         "workflow-tools": "वर्कफ़्लो उपकरण",
         "agent-tools": "एजेंट उपकरण"
@@ -16966,8 +16962,6 @@
   "i18n-next58": {
     "panels": {
       "application": "आवेदन",
-      "noPanelsFound": "कोई पैनल नहीं मिला",
-      "noPanelsMatchSearch": "कोई पैनल आपकी खोज से मेल नहीं खाते।",
       "closePanel": "बंद पैनल",
       "openLeftPanel": "खुला बाएं पैनल",
       "inspector": "इंस्पेक्टर",
