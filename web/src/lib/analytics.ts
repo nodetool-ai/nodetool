@@ -5,10 +5,10 @@
  *
  * Nothing is sent until the person turns product analytics on in Settings →
  * Privacy, with one exception: when the consent prompt appears, an ID-less
- * count of that is sent (`noteConsentPromptShown`). Consent, the anonymous ID and the unsent queue live in this
- * browser's storage under a key per client type, so they are never tied to an
- * account, never change at sign-in or sign-out, and never carry over between
- * Cloud, local web and desktop. Events go same-origin to the app's own server
+ * count of that is sent (`noteConsentPromptShown`). Consent, the anonymous ID
+ * and the unsent queue live in this browser's storage under a key per client
+ * type, so they are never tied to an account, never change at sign-in or
+ * sign-out, and never carry over between Cloud, local web and desktop. Events go same-origin to the app's own server
  * (`/api/analytics/v1/events`), which validates them and relays only the body.
  *
  * Analytics never affects the product: every function here swallows its own
@@ -35,9 +35,13 @@ import {
   type AnalyticsStore,
   type ConsentSurface,
   type ExecutionMode,
+  type ExportFormat,
+  type ExportDocumentKind,
   type Feature,
   type FirstRunStarter,
   type NodeCountBucket,
+  type SharedDocumentKind,
+  type ShareLinkRole,
   type ViewportClass
 } from "@nodetool-ai/analytics";
 import { VERSION } from "../config/constants";
@@ -286,7 +290,7 @@ export const resetProductAnalyticsForTests = (): void => {
   firstRunViewedNoted = false;
 };
 
-const currentViewport = (): ViewportClass =>
+export const currentViewport = (): ViewportClass =>
   bucketViewport(typeof window === "undefined" ? Number.NaN : window.innerWidth);
 
 let firstRunViewedNoted = false;
@@ -319,6 +323,28 @@ export const noteStarterSelected = (starter: FirstRunStarter): void => {
   trackProductEvent({
     event: "starter_selected",
     properties: { starter, viewport: currentViewport() }
+  });
+};
+
+/** An export finished and its file reached the person. */
+export const noteCutExported = (
+  documentKind: ExportDocumentKind,
+  format: ExportFormat
+): void => {
+  trackProductEvent({
+    event: "cut_exported",
+    properties: { documentKind, format, viewport: currentViewport() }
+  });
+};
+
+/** The owner made a share link for a document of this kind. */
+export const noteShareLinkCreated = (
+  documentKind: SharedDocumentKind,
+  role: ShareLinkRole
+): void => {
+  trackProductEvent({
+    event: "share_link_created",
+    properties: { documentKind, role, viewport: currentViewport() }
   });
 };
 

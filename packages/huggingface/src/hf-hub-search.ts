@@ -59,6 +59,8 @@ export interface ListAllHfModelsOptions {
   token?: string | null;
   /** If true, drop file-level entries and keep only repo-level entries. */
   repoOnly?: boolean;
+  /** Hub host; default: resolveHfEndpoint(). */
+  endpoint?: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +263,7 @@ export async function searchHfHub(
 export async function listAllHfModels(
   options: ListAllHfModelsOptions = {}
 ): Promise<HfHubModel[]> {
-  const { limit, token, repoOnly } = options;
+  const { limit, token, repoOnly, endpoint } = options;
 
   // Use a per-type cap when an overall limit is set so we don't pull way more
   // than needed up-front. Still dedupe + final-cap later.
@@ -273,7 +275,10 @@ export async function listAllHfModels(
   for (const modelType of SUPPORTED_MODEL_TYPES) {
     if (GENERIC_HF_TYPES.has(modelType.toLowerCase())) continue;
     try {
-      const searchOptions: Parameters<typeof searchHfHub>[0] = { modelType };
+      const searchOptions: Parameters<typeof searchHfHub>[0] = {
+        modelType,
+        endpoint
+      };
       if (perTypeLimit) {
         searchOptions.limit = perTypeLimit;
       }

@@ -153,10 +153,9 @@ const SkillListPanel = () => {
         name={skill.name}
         fallbackName={t("screen_remaining.skills.untitled")}
         renameLabel={t("screen_remaining.skills.name")}
-        // A lock, and "Built in" under the name: enough to tell the two apart
-        // at a glance without a second list or a heading.
+        // A lock, and the "Built in" heading the panel puts over shipped
+        // skills (they have no date to group by), tell the two apart.
         icon={skill.system ? LockOutlinedIcon : AutoAwesomeIcon}
-        secondary={skill.system ? t("screen_remaining.skills.builtIn") : undefined}
         active={skill.id === activeSkillId}
         editing={!skill.system && skill.id === editingId}
         onOpen={handleOpen}
@@ -199,6 +198,7 @@ const SkillListPanel = () => {
       onCancelDelete={handleCancelDelete}
       onConfirmDelete={handleConfirmDelete}
       renderItem={renderSkill}
+      undatedGroupLabel={t("screen_remaining.skills.builtIn")}
     />
   );
 };

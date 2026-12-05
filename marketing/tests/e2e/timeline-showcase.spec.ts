@@ -28,7 +28,7 @@ for (const route of ["/studio"]) {
       await expect(showcase.getByRole("img", { name: new RegExp(`^${name} open`) })).toBeVisible();
       await expect.poll(() => showcase.getByRole("img", { name: new RegExp(`^${name} open`) }).evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
     }
-    await expect(showcase.getByRole("link", { name: /Download NodeTool/ })).toHaveAttribute("href", "/download");
+    await expect(showcase.getByRole("link", { name: /Download Studio/ })).toHaveAttribute("href", "/download");
   });
 }
 

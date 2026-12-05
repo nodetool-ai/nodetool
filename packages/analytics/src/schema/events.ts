@@ -4,15 +4,22 @@ import {
   type AnalyticsClientType
 } from "./clients.js";
 import {
+  APP_PAGES,
   COMMAND_CATEGORIES,
   CONSENT_SURFACES,
+  DOCUMENT_KINDS,
   COUNT_BUCKETS,
   DURATION_BUCKETS,
   ERROR_CATEGORIES,
   EXECUTION_MODES,
+  EXPORT_FORMATS,
+  EXPORT_DOCUMENT_KINDS,
   FEATURES,
   FIRST_RUN_STARTERS,
   NODE_COUNT_BUCKETS,
+  PANELS,
+  SHARED_DOCUMENT_KINDS,
+  SHARE_LINK_ROLES,
   VIEWPORT_CLASSES
 } from "./properties.js";
 
@@ -71,6 +78,47 @@ export const ANALYTICS_EVENTS = {
     properties: {
       feature: FEATURES,
       durationBucket: DURATION_BUCKETS,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /**
+   * A workspace tab of this kind became the active tab. This and the next two
+   * events are sent at most once per surface per session, so their count is a
+   * count of sessions that opened the surface, not of clicks. A tab or panel
+   * restored at launch is not reported until it is opened again.
+   */
+  document_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { documentKind: DOCUMENT_KINDS, viewport: VIEWPORT_CLASSES }
+  },
+  /** An app page tab (Settings, Costs, Model manager, ...) became active. */
+  page_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { page: APP_PAGES, viewport: VIEWPORT_CLASSES }
+  },
+  /** A left panel view, a bottom panel view or the inspector was shown. */
+  panel_opened: {
+    clients: GUI_CLIENT_TYPES,
+    properties: { panel: PANELS, viewport: VIEWPORT_CLASSES }
+  },
+  /**
+   * An export finished and the file reached the person: a download started or
+   * the asset was saved. A cancelled or failed export sends nothing.
+   */
+  cut_exported: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      documentKind: EXPORT_DOCUMENT_KINDS,
+      format: EXPORT_FORMATS,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /** The owner made a share link. Invitations by name are not counted. */
+  share_link_created: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      documentKind: SHARED_DOCUMENT_KINDS,
+      role: SHARE_LINK_ROLES,
       viewport: VIEWPORT_CLASSES
     }
   },

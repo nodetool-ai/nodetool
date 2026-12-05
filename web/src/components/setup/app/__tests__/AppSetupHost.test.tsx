@@ -59,6 +59,7 @@ jest.mock("../../../../utils/applicationBundle", () => ({
 }));
 
 import AppSetupHost from "../AppSetupHost";
+import { readAppSetupDraft } from "../appSetupModel";
 
 const SPEC: AppSpec = {
   title: "Product blurb",
@@ -312,4 +313,82 @@ it("starts a blank app without a design", async () => {
     expect.objectContaining({ projectId: "p1" })
   );
   expect(specifyApplication).not.toHaveBeenCalled();
+});
+
+it("continues to a kept design with no model to write one", async () => {
+  const draftKey = null;
+  const first = renderHost(BRIEF, draftKey);
+  await userEvent.click(button("Write the design"));
+  await screen.findByText("Review the design");
+  await userEvent.click(button("Back"));
+  first.unmount();
+
+  languageModels = [];
+  renderHost("", draftKey);
+
+  await userEvent.click(button("Continue to your design"));
+  expect(await screen.findByText("Review the design")).toBeInTheDocument();
+  expect(specifyApplication).toHaveBeenCalledTimes(1);
+});
+
+it("says what Re-design spends and that it replaces the edits", async () => {
+  renderHost(BRIEF);
+  await userEvent.click(button("Write the design"));
+  await screen.findByText("Review the design");
+
+  const estimate = screen.getByRole("region", {
+    name: "Re-design writes a new design from your description"
+  });
+  expect(estimate).toHaveTextContent(
+    "It replaces everything below, including your edits."
+  );
+  expect(estimate).toHaveTextContent("gpt-5.4-mini");
+});
+
+it("keeps the draft when changing flow fails", async () => {
+  const onChangeFlow = jest.fn().mockRejectedValue(new Error("offline"));
+  render(
+    <ThemeProvider theme={mockTheme}>
+      <AppSetupHost
+        projectId="p1"
+        initialBrief={BRIEF}
+        onFinish={onFinish}
+        onChangeFlow={onChangeFlow}
+      />
+    </ThemeProvider>
+  );
+  await userEvent.type(screen.getByRole("textbox"), " for a shop");
+
+  await userEvent.click(button("Change flow"));
+  await userEvent.click(button("Discard and choose"));
+
+  await waitFor(() => expect(onChangeFlow).toHaveBeenCalledTimes(1));
+  expect(readAppSetupDraft("p1")?.brief).toBe(`${BRIEF} for a shop`);
+});
+
+it("installs nothing when the build is canceled as it answers", async () => {
+  let finish: () => void = () => {};
+  buildApplication.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ bundle: { name: "Blurbs" }, name: "Blurbs" });
+      })
+  );
+  renderHost(BRIEF);
+  await userEvent.click(button("Write the design"));
+  await userEvent.click(await screen.findByRole("button", {
+    name: "Continue to the build"
+  }));
+  await userEvent.click(await screen.findByRole("button", {
+    name: "Build your app"
+  }));
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  finish();
+
+  expect(
+    await screen.findByRole("button", { name: "Back to this step" })
+  ).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(installApplicationBundle).not.toHaveBeenCalled();
+  expect(onFinish).not.toHaveBeenCalled();
 });

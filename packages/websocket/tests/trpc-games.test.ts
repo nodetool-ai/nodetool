@@ -438,6 +438,17 @@ describe("native game revisions", () => {
     await expect(other.games.list({ projectId: PROJECT_ID })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
+  it("renames an owned game and refuses another user's", async () => {
+    const owner = createCaller(makeCtx(USER_ID));
+    const other = createCaller(makeCtx("another-user"));
+    const created = await owner.games.create({ projectId: PROJECT_ID, name: "Old name" });
+    const renamed = await owner.games.rename({ id: created.game.id, name: "  Last Acorn " });
+    expect(renamed.name).toBe("Last Acorn");
+    expect((await owner.games.get({ id: created.game.id })).game.name).toBe("Last Acorn");
+    await expect(other.games.rename({ id: created.game.id, name: "Mine" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(owner.games.rename({ id: created.game.id, name: "   " })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+
   it("creates a project game workspace when the user's default workspace is custom", async () => {
     const prior = process.env["NODETOOL_WORKSPACES_DIR"];
     process.env["NODETOOL_WORKSPACES_DIR"] = join(workspaceDir, "managed");

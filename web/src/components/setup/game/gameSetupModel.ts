@@ -3,6 +3,7 @@
  * can be read and tested without the model pickers they sit beside.
  */
 
+import type { TFunction } from "i18next";
 import type { GameSlotSpec, GameStyleChoice } from "@nodetool-ai/protocol";
 import type { GameDesign } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 
@@ -33,15 +34,20 @@ export const describeGameSlot = (slot: GameSlotSpec): string => {
 /** The design text a build cannot go without. */
 export const gameDesignGaps = (
   design: GameDesign,
-  slots: readonly GameSlotSpec[]
+  slots: readonly GameSlotSpec[],
+  t: TFunction
 ): string[] => {
   const gaps: string[] = [];
   if (design.title.trim().length === 0) {
-    gaps.push("a title");
+    gaps.push(t("flowShell.common.gapTitle"));
   }
   for (const member of design.cast) {
     if (member.descriptor.trim().length === 0) {
-      gaps.push(`how ${member.name.trim() || member.slot_id} looks`);
+      gaps.push(
+        t("flowShell.game.gapLooks", {
+          name: member.name.trim() || member.slot_id
+        })
+      );
     }
   }
   for (const slot of slots) {
@@ -52,7 +58,7 @@ export const gameDesignGaps = (
       (entry) => entry.slot_id === slot.id
     );
     if (!prompt || prompt.prompt.trim().length === 0) {
-      gaps.push(`what the ${slot.id} art shows`);
+      gaps.push(t("flowShell.game.gapArt", { slot: slot.id }));
     }
   }
   return gaps;

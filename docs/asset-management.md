@@ -12,7 +12,7 @@ Assets are the files workflows read and write: images, audio, video, PDFs, 3D mo
 
 ## Asset Explorer
 
-Open **Assets** from the app menu (a tab at `/assets`) or use the Assets view in the left panel.
+Open the **Library** view in the left panel. Its **Open in full page** button opens the Assets page as a workspace tab.
 
 ### Views
 

@@ -21,6 +21,7 @@ import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 import { resolveLocalSecret } from "@nodetool-ai/cli-local/local-secrets";
 
 import { asJson, printTable } from "@nodetool-ai/cli-common/commands/output";
+import { parseNumericOption } from "@nodetool-ai/cli-common/numeric-options";
 
 // ---------------------------------------------------------------------------
 // Formatting helpers
@@ -38,14 +39,15 @@ function formatBytes(n: number | null | undefined): string {
   return `${value.toFixed(1)} ${units[i]}`;
 }
 
+/** parseInt read "5abc" as 5 and "1.5" as 1: a limit must be a whole number. */
 function parseLimit(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw === "") return undefined;
-  const parsed = Number.parseInt(raw, 10);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    console.error(`Invalid --limit value: ${raw}`);
+  if (raw === undefined) return undefined;
+  try {
+    return parseNumericOption(raw, "--limit", { integer: true, min: 1 });
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
-  return parsed;
 }
 
 function collectOption(value: string, previous: string[] | undefined): string[] {
@@ -175,7 +177,8 @@ function registerListHfAll(models: Command): void {
           const limit = parseLimit(opts.limit);
           const results = await listAllHfModels({
             limit,
-            repoOnly: Boolean(opts.repoOnly)
+            repoOnly: Boolean(opts.repoOnly),
+            endpoint: await cliHfEndpoint()
           });
           if (opts.json) {
             asJson(results);

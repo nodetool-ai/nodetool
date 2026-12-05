@@ -5,7 +5,6 @@ import type { Theme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
 import {
   BORDER_RADIUS,
-  Box,
   Divider,
   FlexColumn,
   FlexRow,
@@ -55,7 +54,6 @@ import JsScriptListPanel, {
   CreateJsScriptButton
 } from "../jsScript/JsScriptListPanel";
 import SkillListPanel from "../skills/SkillListPanel";
-import ExamplesPanel from "../examples/ExamplesPanel";
 import ChatListPanel from "../chat/ChatListPanel";
 import ApplicationListPanel, {
   CreateApplicationButton,
@@ -65,7 +63,7 @@ import HistoryTilesPanel from "../node_menu/HistoryTilesPanel";
 import FavoritesTiles from "../node_menu/FavoritesTiles";
 import QuickAccessSidebar from "../node_menu/QuickAccessSidebar";
 import NodeLibrary from "../node_menu/NodeLibrary";
-import RailAppMenu from "./RailAppMenu";
+import AppShortcuts from "./AppShortcuts";
 import ProjectsRailButton from "../projects/ProjectsRailButton";
 import MorePanel from "./MorePanel";
 import DocumentsTree from "./DocumentsTree";
@@ -84,6 +82,7 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { PAGE_TAB_TITLES } from "../workspace/pageTabs";
+import { openPageTab } from "../workspace/openPageTab";
 import {
   LEFT_PANEL_TOP_LEVEL,
   getTopLevelCategory,
@@ -192,6 +191,7 @@ const styles = (
       "& .quick-access-top": {
         flex: 1,
         minHeight: 0,
+        paddingInline: getSpacingPx(SPACING.xs),
         overflowX: "hidden",
         overflowY: "auto",
         ...thinScrollbarStyles(theme)
@@ -199,6 +199,12 @@ const styles = (
 
       "& .quick-access-bottom, & .quick-access-group": {
         flexShrink: 0
+      },
+
+      // A labelled destination outside the quick-access list (Projects).
+      "& > .rail-button": {
+        width: "auto",
+        marginInline: getSpacingPx(SPACING.xs)
       },
 
       "& .MuiIconButton-root, .MuiButton-root": {
@@ -265,14 +271,15 @@ const VerticalToolbar = memo(function VerticalToolbar({
   onViewChange,
   handlePanelToggle,
   hiddenViews,
-  showAppMenu = false,
+  showAppShortcuts = false,
   showProjects = false
 }: {
   activeView: LeftPanelView;
   onViewChange: (view: LeftPanelView) => void;
   handlePanelToggle: () => void;
   hiddenViews: readonly LeftPanelView[];
-  showAppMenu?: boolean;
+  /** App-wide shortcuts and menu events, owned by the workspace shell. */
+  showAppShortcuts?: boolean;
   /** Projects open as tabs, so the entry only exists in the workspace shell. */
   showProjects?: boolean;
 }) {
@@ -285,8 +292,8 @@ const VerticalToolbar = memo(function VerticalToolbar({
 
   return (
     <div className="vertical-toolbar">
-      {showAppMenu && <RailAppMenu />}
-      {showProjects && <ProjectsRailButton />}
+      {showAppShortcuts && <AppShortcuts />}
+      {showProjects && <ProjectsRailButton labelled />}
       <QuickAccessSidebar
         activeCategory={renderedActive}
         onCategoryClick={onViewChange}
@@ -610,25 +617,6 @@ const PanelViewContent = memo(function PanelViewContent({
           <EntityListPanel projectId={projectId} />
         </FlexColumn>
       )}
-      {activeView === "examples" && (
-        <FlexColumn
-          className="examples-container"
-          fullWidth
-          fullHeight
-          sx={{
-            overflow: "hidden"
-          }}
-        >
-          {!isMobile && (
-            <PanelHeader
-              title={t("i18n-cont-panels-12.left.examples")}
-              docsTopic={activeCategory.docsTopic}
-              description={headlineDescription}
-            />
-          )}
-          <ExamplesPanel />
-        </FlexColumn>
-      )}
       {activeView === "scripts" && (
         <FlexColumn
           className="script-list-container"
@@ -868,9 +856,15 @@ const CATEGORY_TRANSLATION_KEYS: Partial<Record<LeftPanelView, string>> = {
   files: "files", library: "library", more: "more"
 };
 
+// Labels whose key differs from the description key: Files reads "Project
+// files" so it is not taken for the Library (study 26, A9).
+const CATEGORY_LABEL_KEYS: Partial<Record<LeftPanelView, string>> = {
+  files: "projectFiles"
+};
+
 const categoryLabel = (id: LeftPanelView, fallback: string, t: ReturnType<typeof useTranslation>["t"]): string => {
-  const key = CATEGORY_TRANSLATION_KEYS[id];
-  return key ? t(`i18n-cont-panels-12.left.categories.${key}`) : fallback;
+  const key = CATEGORY_LABEL_KEYS[id] ?? CATEGORY_TRANSLATION_KEYS[id];
+  return key ? t(`i18n-cont-panels-12.left.categories.${key}`, { defaultValue: fallback }) : fallback;
 };
 
 const categoryDescription = (id: LeftPanelView, fallback: string, t: ReturnType<typeof useTranslation>["t"]): string => {
@@ -1009,11 +1003,11 @@ const MobilePanelLeft: React.FC<{
                 />
               ))}
             </FlexRow>
-
-            <Box sx={{ flex: 1 }} />
-            {CreateAction && <CreateAction projectId={projectId} />}
           </div>
         }
+        // In the title row, not at the end of the tab rail, where a phone
+        // scrolled it out of sight.
+        headerActions={CreateAction && <CreateAction projectId={projectId} />}
       >
         <FlexColumn
           sx={{
@@ -1062,8 +1056,8 @@ const PanelLeft: React.FC = () => {
   );
 
   const isStandaloneMode = location.pathname.startsWith("/standalone-chat");
-  // The rail owns the app menu (logo) only in the unified workspace shell;
-  // legacy routes still carry it in their own header.
+  // The rail owns the app shortcuts only in the unified workspace shell;
+  // legacy routes still carry them in their own header.
   const isWorkspace = location.pathname.startsWith("/workspace");
   const isWorkflowEditActive =
     location.pathname.startsWith("/editor/") ||
@@ -1104,9 +1098,13 @@ const PanelLeft: React.FC = () => {
   );
   const activeView = rawActiveView || "workflows";
 
+  // Examples is a workspace tab, not a panel view; a view persisted before
+  // that falls back to Chats.
   const displayActiveView: LeftPanelView =
     activeView === "assets"
       ? "library"
+      : activeView === "examples"
+        ? "chats"
       : isDocumentPanelView(activeView)
         ? "files"
       : isWorkflowEditOnlyView(activeView) && !isWorkflowEditActive
@@ -1122,9 +1120,18 @@ const PanelLeft: React.FC = () => {
       if (isWorkflowEditOnlyView(view) && !isWorkflowEditActive) {
         return;
       }
+      // The rail's Examples icon opens the Examples tab, the one example
+      // browser. The mobile sheet closes so the tab is not hidden behind it.
+      if (view === "examples") {
+        openPageTab("examples");
+        if (isMobile) {
+          setVisibility(false);
+        }
+        return;
+      }
       handlePanelToggle(view);
     },
-    [handlePanelToggle, isWorkflowEditActive]
+    [handlePanelToggle, isWorkflowEditActive, isMobile, setVisibility]
   );
 
   const handlePanelToggleClick = useCallback(() => {
@@ -1142,6 +1149,8 @@ const PanelLeft: React.FC = () => {
   useEffect(() => {
     if (activeView === "assets") {
       setActiveView("library");
+    } else if (activeView === "examples") {
+      setActiveView("chats");
     } else if (isDocumentPanelView(activeView)) {
       setActiveView("files");
     } else if (!isWorkflowEditActive && isWorkflowEditOnlyView(activeView)) {
@@ -1183,7 +1192,7 @@ const PanelLeft: React.FC = () => {
           onViewChange={onViewChange}
           handlePanelToggle={handlePanelToggleClick}
           hiddenViews={hiddenViews}
-          showAppMenu={isWorkspace}
+          showAppShortcuts={isWorkspace}
           showProjects={isWorkspace}
         />
 

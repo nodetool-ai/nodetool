@@ -337,6 +337,8 @@ export const useSketchAgentBridge = (documentId: string | null): void => {
       setLayerProps(target, patch) {
         const layer = requireLayer(target);
         const state = editor.getState();
+        // A stroke before this edit keeps its own undo step.
+        state.commitPendingEdit();
         if (patch.name !== undefined) state.renameLayer(layer.id, patch.name);
         if (patch.opacity !== undefined) {
           state.setLayerOpacity(
@@ -374,6 +376,7 @@ export const useSketchAgentBridge = (documentId: string | null): void => {
             }.`
           );
         }
+        editor.getState().commitPendingEdit();
         editor.getState().reorderLayers(from, to);
         editor.getState().pushHistory("reorder layers");
         return layerNode(reReadLayer(layer.id));
@@ -485,6 +488,7 @@ export const useSketchAgentBridge = (documentId: string | null): void => {
         };
 
         const state = editor.getState();
+        state.commitPendingEdit();
         const layerId = opts.target
           ? requireLayer(opts.target).id
           : state.addLayer(uniqueLayerName(opts.name ?? "Image"));

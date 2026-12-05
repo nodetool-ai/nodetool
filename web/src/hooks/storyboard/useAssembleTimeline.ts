@@ -40,6 +40,13 @@ import { newDocumentId } from "../../lib/newDocumentId";
 import { assetLocator } from "../../utils/mediaRef";
 import { probeMediaDurationMs } from "../../utils/probeMediaDuration";
 import { resolveMediaUri } from "../../utils/resolveMediaUri";
+import {
+  ApiErrorCode,
+  isTRPCErrorWithCode
+} from "@nodetool-ai/protocol/api-schemas";
+
+/** Writes tried when a re-assemble races the timeline's own autosave. */
+const REASSEMBLE_ATTEMPTS = 3;
 
 export interface AssembleResult {
   sequenceId: string;
@@ -148,29 +155,46 @@ export const useAssembleTimeline = (): UseAssembleTimelineResult => {
         const existingId = board.timelineId;
 
         if (existingId) {
-          const sequence = await trpcClient.timeline.get.query({
+          // An open timeline editor autosaves the same row. A lost write is
+          // merged again onto the fresher document, not onto the stale read.
+          let sequence = await trpcClient.timeline.get.query({
             id: existingId
           });
-          const merged = mergeIntoSequence(
-            { tracks: doc.tracks, clips },
-            {
-              tracks: sequence.tracks,
-              clips: sequence.clips,
-              storyboardMaterializations: sequence.storyboardMaterializations
-            },
-            { boardId, scriptId: doc.linked ? scriptId : null }
-          );
-          await trpcClient.timeline.update.mutate({
-            id: existingId,
-            baseUpdatedAt: sequence.updatedAt,
-            width,
-            height,
-            durationMs: merged.clips.reduce(
-              (end, clip) => Math.max(end, clip.startMs + clip.durationMs),
-              doc.durationMs
-            ),
-            document: { ...merged, markers: sequence.markers ?? [] }
-          });
+          for (let attempt = 1; ; attempt++) {
+            const merged = mergeIntoSequence(
+              { tracks: doc.tracks, clips },
+              {
+                tracks: sequence.tracks,
+                clips: sequence.clips,
+                storyboardMaterializations: sequence.storyboardMaterializations
+              },
+              { boardId, scriptId: doc.linked ? scriptId : null }
+            );
+            try {
+              await trpcClient.timeline.update.mutate({
+                id: existingId,
+                baseUpdatedAt: sequence.updatedAt,
+                width,
+                height,
+                durationMs: merged.clips.reduce(
+                  (end, clip) => Math.max(end, clip.startMs + clip.durationMs),
+                  doc.durationMs
+                ),
+                document: { ...merged, markers: sequence.markers ?? [] }
+              });
+              break;
+            } catch (err) {
+              if (
+                attempt >= REASSEMBLE_ATTEMPTS ||
+                !isTRPCErrorWithCode(err, ApiErrorCode.ALREADY_EXISTS)
+              ) {
+                throw err;
+              }
+              sequence = await trpcClient.timeline.get.query({
+                id: existingId
+              });
+            }
+          }
           invalidateTimelineGetQuery(existingId);
           useWorkspaceTabsStore.getState().openForegroundTab({
             type: "timeline",
@@ -197,11 +221,20 @@ export const useAssembleTimeline = (): UseAssembleTimelineResult => {
           height,
           projectId
         });
-        await trpcClient.timeline.update.mutate({
-          id: sequence.id,
-          durationMs: doc.durationMs,
-          document: { tracks: doc.tracks, clips, markers: [] }
-        });
+        try {
+          await trpcClient.timeline.update.mutate({
+            id: sequence.id,
+            durationMs: doc.durationMs,
+            document: { tracks: doc.tracks, clips, markers: [] }
+          });
+        } catch (err) {
+          // The board is linked only after the cut is written. Without this,
+          // every failed attempt leaves one more empty timeline behind.
+          await trpcClient.timeline.delete
+            .mutate({ id: sequence.id })
+            .catch(() => undefined);
+          throw err;
+        }
         invalidateTimelineGetQuery(sequence.id);
         useStoryboardStore.getState().setTimelineLink(boardId, sequence.id);
         useWorkspaceTabsStore.getState().openForegroundTab({

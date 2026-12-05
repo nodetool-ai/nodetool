@@ -29,6 +29,11 @@ export interface Notification {
   timestamp: Date;
   timeout?: number;
   dismissable?: boolean;
+  /**
+   * Show it as a toast as well as in the bell. Left out, errors, warnings and
+   * confirmations toast and the rest stay in the bell (see `showsToast`).
+   * Pass `false` for background news the person did not trigger.
+   */
   alert?: boolean;
   action?: NotificationAction;
   /** Optional key for deduplication. If not provided, type + content is used. */
@@ -42,6 +47,22 @@ export interface Notification {
    */
   system?: boolean | { title?: string };
 }
+
+/**
+ * Whether a notification shows as a toast. Errors, warnings and confirmations
+ * do unless their caller opted out: a dot on the bell was the only sign of
+ * "Snapshot saved" and of a finished export (UX study 26 D10, study-5-I5,
+ * guideline 3.5), and of a blocked run (study-12-I3).
+ */
+const TOAST_BY_DEFAULT: ReadonlySet<NotificationType> = new Set([
+  "error",
+  "warning",
+  "success"
+]);
+
+export const showsToast = (
+  notification: Pick<Notification, "type" | "alert">
+): boolean => notification.alert ?? TOAST_BY_DEFAULT.has(notification.type);
 
 /** Time window in milliseconds within which duplicate notifications are suppressed. */
 const DEDUPE_WINDOW_MS = 5000;

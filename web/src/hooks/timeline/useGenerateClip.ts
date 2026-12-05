@@ -175,7 +175,7 @@ const forwardWorkflowMessage = (
       isString(message.status)
         ? message.status
         : isObjectLike(message.status)
-          ? (message.status as Record<string, unknown>)
+          ? message.status
         : undefined;
     useStatusStore
       .getState()

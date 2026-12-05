@@ -242,7 +242,9 @@ const CROSS_ORIGIN_SENSITIVE_HEADERS = [
   "cookie",
   "proxy-authorization",
   "x-goog-api-key",
-  "x-api-key"
+  "x-api-key",
+  "api-key",
+  "ocp-apim-subscription-key"
 ];
 
 /**

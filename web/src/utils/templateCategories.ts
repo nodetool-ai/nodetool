@@ -45,7 +45,10 @@ export const TOP_CATEGORIES: TemplateCategory[] = [
       "rag"
     ],
     color: "#50FA7B"
-  }
+  },
+  // Shipped ComfyUI examples carry the `comfy` tag. Last, so it never wins
+  // the tint over a media category.
+  { id: "comfy", label: "ComfyUI", tags: ["comfy"], color: "#F87171" }
 ];
 
 const GETTING_STARTED_TAGS = ["getting-started", "start"];

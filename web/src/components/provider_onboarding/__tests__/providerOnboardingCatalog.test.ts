@@ -6,9 +6,13 @@ import {
   isOnboardingProviderAvailable,
   mainlandChinaProviders,
   matchesProviderQuery,
-  providersForCapability
+  providersForCapability,
+  signInForCapability
 } from "../providerOnboardingCatalog";
 import type { OnboardingCapability } from "../../../stores/ProviderOnboardingStore";
+import { capabilityForMode } from "../../chat/composer/modeProviderSetup";
+import type { MediaMode } from "../../../stores/MediaGenerationStore";
+import en from "../../../i18n/locales/en.json";
 
 describe("providerOnboardingCatalog", () => {
   it("gives every provider a label, key, icon, and cost hint", () => {
@@ -32,6 +36,24 @@ describe("providerOnboardingCatalog", () => {
     }
   });
 
+  it("has a dialog label for every capability a provider or composer mode names", () => {
+    const labels: Record<string, string> =
+      en.batch2_7.providerOnboarding.capabilities;
+    const capabilities = new Set<OnboardingCapability>(
+      Object.keys(CAPABILITY_LABELS) as OnboardingCapability[]
+    );
+    for (const provider of ONBOARDING_PROVIDERS) {
+      provider.capabilities.forEach((c) => capabilities.add(c));
+    }
+    // Audio-to-video asks for lip sync, which once had no label.
+    const lipSync = capabilityForMode("audio_to_video" as MediaMode);
+    expect(lipSync).toBe("lip_sync");
+    expect(capabilities.size).toBeGreaterThan(0);
+    for (const capability of capabilities) {
+      expect(labels[capability]).toBeTruthy();
+    }
+  });
+
   it("filters providers to a requested capability", () => {
     const tts = providersForCapability("text_to_speech");
     expect(tts.length).toBeGreaterThan(0);
@@ -44,7 +66,9 @@ describe("providerOnboardingCatalog", () => {
 
   it("returns every available provider when no capability is given", () => {
     expect(providersForCapability()).toHaveLength(
-      ONBOARDING_PROVIDERS.filter(isOnboardingProviderAvailable).length
+      ONBOARDING_PROVIDERS.filter(
+        (provider) => isOnboardingProviderAvailable(provider) && !provider.mergedInto
+      ).length
     );
   });
 
@@ -53,7 +77,11 @@ describe("providerOnboardingCatalog", () => {
     const claude = ONBOARDING_PROVIDERS.find((p) => p.id === "claude")!;
     expect(claude.localOnly).toBe(true);
     expect(isOnboardingProviderAvailable(claude)).toBe(true);
-    expect(providersForCapability("generate_message")).toContain(claude);
+    const anthropic = providersForCapability("generate_message").find((p) => p.id === "anthropic")!;
+    expect(signInForCapability(anthropic, "generate_message")).toMatchObject({
+      oauth: "claude",
+      localOnly: true
+    });
   });
 
   it("offers the Claude subscription as an OAuth-only entry", () => {
@@ -82,16 +110,20 @@ describe("providerOnboardingCatalog", () => {
   });
 });
 
-it("offers the Codex sign-in for chat and images, and OpenAI as an API key", () => {
+// Review F4: the ChatGPT sign-in sits on the OpenAI row, so the dialog shows
+// one row per provider.
+it("offers the ChatGPT sign-in on the OpenAI row for chat and images only", () => {
   const chat = providersForCapability("generate_message");
-  expect(chat.find((provider) => provider.id === "codex")).toMatchObject({ oauth: "openai", oauthOnly: true });
-  expect(chat.find((provider) => provider.id === "openai")?.oauth).toBeUndefined();
-  // The `codex` provider generates GPT Image pictures on the ChatGPT plan.
-  expect(providersForCapability("text_to_image").some((provider) => provider.id === "codex")).toBe(true);
+  expect(chat.some((provider) => provider.id === "codex")).toBe(false);
+  const openai = chat.find((provider) => provider.id === "openai")!;
+  expect(openai.oauth).toBeUndefined();
+  expect(signInForCapability(openai, "generate_message")).toMatchObject({ oauth: "openai", account: "ChatGPT" });
+  // The ChatGPT plan generates GPT Image pictures.
+  expect(signInForCapability(openai, "text_to_image")?.oauth).toBe("openai");
   for (const capability of ["text_to_speech", "generate_embedding"] as const) {
     const providers = providersForCapability(capability);
     expect(providers.some((provider) => provider.id === "openai")).toBe(true);
-    expect(providers.some((provider) => provider.id === "codex")).toBe(false);
+    expect(signInForCapability(openai, capability)).toBeUndefined();
   }
 });
 

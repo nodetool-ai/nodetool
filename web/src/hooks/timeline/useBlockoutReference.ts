@@ -146,7 +146,7 @@ export function useBlockoutReference(): UseBlockoutReferenceResult {
           useWorkspaceTabsStore.getState().activeProjectId ?? undefined;
         const stored = await createAsset(
           new File(
-            [video.bytes as BlobPart],
+            [video.bytes],
             `${clip.name || "clip"}-reference-${pass}.mp4`,
             { type: video.mimeType }
           ),

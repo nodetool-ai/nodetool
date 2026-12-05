@@ -136,6 +136,12 @@ export const requiredSecretForProvider = (
   if (p.includes(PROVIDER_IDS.SARVAM)) {
     return "SARVAM_API_KEY";
   }
+  if (p.includes(PROVIDER_IDS.DEEPGRAM)) {
+    return "DEEPGRAM_API_KEY";
+  }
+  if (p.includes(PROVIDER_IDS.ASSEMBLYAI)) {
+    return "ASSEMBLYAI_API_KEY";
+  }
   if (p.includes(PROVIDER_IDS.MOONSHOT) || p.includes("kimi")) {
     return "KIMI_API_KEY";
   }

@@ -1,15 +1,11 @@
 /** @jsxImportSource @emotion/react */
-import { memo, useState, useCallback, useMemo } from "react";
+import { Fragment, memo, useState, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import DeleteIcon from "@mui/icons-material/DeleteOutline";
 import LoginIcon from "@mui/icons-material/Login";
 import LinkOffIcon from "@mui/icons-material/LinkOff";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import ModelTrainingIcon from "@mui/icons-material/ModelTraining";
-import MenuBookIcon from "@mui/icons-material/MenuBook";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
-import CardGiftcardIcon from "@mui/icons-material/CardGiftcard";
 import ShieldIcon from "@mui/icons-material/Shield";
 
 import useSecretsStore from "../../stores/SecretsStore";
@@ -29,15 +25,13 @@ import {
   Dialog,
   TextInput,
   Card,
-  Chip,
   Box,
   EmptyState,
   CollapsibleSection,
   SectionHeader,
   BORDER_RADIUS,
   SPACING,
-  getSpacingPx,
-  selectableRowStyles
+  getSpacingPx
 } from "../ui_primitives";
 import { ToolbarIconButton } from "../ui_primitives";
 import { ConfirmDialog } from "../ui_primitives";
@@ -45,6 +39,16 @@ import AntigravityCard from "./AntigravityCard";
 import CopilotCard from "./CopilotCard";
 import GoogleWorkspaceCard from "./GoogleWorkspaceCard";
 import LocalComfyConnect from "../comfy/LocalComfyConnect";
+import DefaultModelsMenu from "./DefaultModelsMenu";
+import RemoteSettingsMenu from "./RemoteSettingsMenu";
+import { openPageTab } from "../workspace/openPageTab";
+import { isCloudProfile } from "../../lib/runtimeConfig";
+import { formatProviderMakes } from "./providerMakes";
+import {
+  DEFAULT_MODELS_KEYWORDS,
+  LOCAL_MODELS_KEYWORDS,
+  matchesAnyKeywords
+} from "./settingsSearch";
 import { CustomProvidersSection } from "./CustomProvidersSection";
 import { OnePasswordPicker, type OnePasswordPick } from "./OnePasswordPicker";
 import { useOnePasswordStatus } from "../../serverState/useOnePassword";
@@ -59,7 +63,6 @@ import {
   type ProviderMeta
 } from "./providerCatalog";
 
-import { docsLink, docsUrl } from "../../config/docsLinks";
 
 // For multi-field credentials, find the parent provider (the one with fields array)
 const getParentProviderMeta = (key: string): ProviderMeta | undefined => {
@@ -164,6 +167,7 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
     return !providers.some((p) => credentialedProviderIds.has(p.provider));
   }, [credentialedProviderIds, providers, providersLoading]);
 
+  const makesLabel = formatProviderMakes(meta.makes, t, i18n.language);
   const statusTone = isUnavailable ? "warning" : "secondary";
   const statusLabel = isUnavailable
     ? t("i18n-cont-settings-01.apiKeys.unavailable")
@@ -271,19 +275,11 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
             justifyContent: "center"
           }}
         >
-          <FlexRow align="center" gap={SPACING.md} wrap>
-            <Text>{meta.name}</Text>
-            {meta.tag && (
-              <Chip
-                label={meta.tag}
-                compact
-                variant="outlined"
-                color="primary"
-              />
-            )}
-          </FlexRow>
+          <Text>{meta.name}</Text>
+          {/* What it makes, in the same words on every row (review F6). A
+              service that makes nothing keeps its description. */}
           <Caption size="small" sx={{ lineHeight: 1.5 }}>
-            {meta.description}
+            {makesLabel ?? meta.description}
           </Caption>
           {(meta.noteKey || meta.note) && (
             <Caption
@@ -423,18 +419,6 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
           wrap
           sx={{ justifyContent: "flex-end" }}
         >
-          <EditorButton
-            density="compact"
-            variant="text"
-            size="small"
-            endIcon={<OpenInNewIcon />}
-            onClick={() =>
-              window.open(meta.docsUrl, "_blank", "noopener,noreferrer")
-            }
-          >
-            {t("i18n-cont-settings-01.apiKeys.docs")}
-          </EditorButton>
-
           {meta.oauth &&
             (oauth.isConnected ? (
               oauth.canDisconnect && (
@@ -549,7 +533,7 @@ const SectionTitle = memo(function SectionTitle({
   count
 }: {
   title: string;
-  count: number;
+  count?: number;
 }) {
   return (
     <SectionHeader
@@ -570,16 +554,123 @@ const PROVIDER_ICON_CHIP_PX = 40;
 const PROVIDER_ICON_GLYPH_PX = 24;
 const STATUS_DOT_PX = 6;
 
-const SECTION_ORDER = ["popular", "language", "media", "gateways", "search", "compute", "advanced"] as const;
+// Web search keys live under Integrations > Search provider, so this tab
+// lists only what makes something. GPU rental (compute) folds into the
+// collapsed "Services and advanced" group.
+const SECTION_ORDER = ["popular", "language", "media", "gateways", "advanced"] as const;
+type ListedSection = (typeof SECTION_ORDER)[number];
+const listedSection = (section: ProviderMeta["section"]): ListedSection | null =>
+  section === "search" ? null : section === "compute" ? "advanced" : section;
+/** Search words that find the ComfyUI-on-this-computer card. */
+const LOCAL_COMFY_KEYWORDS = "comfyui comfy local server checkpoints";
 const SECTION_TITLE_KEYS = {
   popular: "popular",
   language: "languageModels",
   media: "mediaGeneration",
   gateways: "gatewaysAndHubs",
-  search: "webSearch",
-  compute: "computeAndLocal",
   advanced: "servicesAndAdvanced"
 } as const;
+
+/* ------------------------------------------------------------------ */
+//  Local models and defaults (review F1)
+/* ------------------------------------------------------------------ */
+
+/** "ComfyUI on this computer" as one row of the media list. */
+const LocalComfyRow = memo(function LocalComfyRow() {
+  const theme = useTheme();
+  return (
+    <Box
+      sx={{
+        borderBottom: `1px solid ${theme.vars.palette.divider}`,
+        "&:last-child": { borderBottom: 0 }
+      }}
+    >
+      <LocalComfyConnect />
+    </Box>
+  );
+});
+
+/**
+ * Models that run on this computer: the local model manager and the
+ * addresses of local model servers, which used to sit under More and under
+ * Integrations.
+ */
+const OnThisComputerSection = memo(function OnThisComputerSection({
+  search
+}: {
+  search: string;
+}) {
+  const theme = useTheme();
+  const { t } = useTranslation();
+  // The cloud has no model caches to fill (see LOCAL_ONLY_PAGES in PageSurface).
+  const showLocalModels =
+    !isCloudProfile() && matchesAnyKeywords([LOCAL_MODELS_KEYWORDS], search);
+  const handleOpen = useCallback(() => openPageTab("models"), []);
+  return (
+    <FlexColumn gap={SPACING.lg} id="on-this-computer">
+      {showLocalModels && (
+        <div>
+          <SectionTitle
+            title={t("i18n-cont-settings-01.apiKeys.sections.onThisComputer")}
+          />
+          <FlexRow
+            align="center"
+            gap={SPACING.lg}
+            wrap
+            sx={{
+              padding: SPACING.xl,
+              border: `1px solid ${theme.vars.palette.divider}`,
+              borderRadius: BORDER_RADIUS.lg,
+              backgroundColor: theme.vars.palette.background.paper
+            }}
+          >
+            <FlexColumn sx={{ flex: 1, minWidth: 0 }} gap={SPACING.micro}>
+              <Text>{t("i18n-cont-settings-01.apiKeys.localModels.title")}</Text>
+              <Caption size="small" sx={{ lineHeight: 1.5 }}>
+                {t("i18n-cont-settings-01.apiKeys.localModels.description")}
+              </Caption>
+            </FlexColumn>
+            <EditorButton
+              density="compact"
+              variant="outlined"
+              size="small"
+              onClick={handleOpen}
+            >
+              {t("i18n-cont-settings-01.apiKeys.localModels.open")}
+            </EditorButton>
+          </FlexRow>
+        </div>
+      )}
+      <RemoteSettingsMenu search={search} only={["local-model-servers"]} />
+    </FlexColumn>
+  );
+});
+
+/** The saved default for each model kind, folded until asked for. */
+const DefaultModelsSection = memo(function DefaultModelsSection({
+  search
+}: {
+  search: string;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  if (!matchesAnyKeywords([DEFAULT_MODELS_KEYWORDS], search)) {
+    return null;
+  }
+  return (
+    <CollapsibleSection
+      title={
+        <SectionTitle
+          title={t("screens4_3.defaultModels.heading")}
+        />
+      }
+      open={open || search.length > 0}
+      onToggle={setOpen}
+    >
+      <DefaultModelsMenu showHeading={false} />
+    </CollapsibleSection>
+  );
+});
 
 /* ------------------------------------------------------------------ */
 //  Main content
@@ -639,7 +730,12 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
     for (const secret of safeSecrets) {
       // For multi-field providers, only process the parent
       const meta = getParentProviderMeta(secret.key);
-      if (!meta || processed.has(meta.key) || !isProviderAvailable(meta)) {
+      if (
+        !meta ||
+        processed.has(meta.key) ||
+        !isProviderAvailable(meta) ||
+        listedSection(meta.section) === null
+      ) {
         continue;
       }
 
@@ -686,6 +782,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
     return PROVIDER_META.filter(
       (p) =>
         isProviderAvailable(p) &&
+        listedSection(p.section) !== null &&
         !listed.has(p.key) &&
         !areAllFieldsConfigured(p, configuredKeys) &&
         providerMatchesSearch(p, lowerSearch)
@@ -693,33 +790,31 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
   }, [configuredKeys, lowerSearch, matchedProviders]);
 
   const unconfiguredBySection = useMemo(() => {
-    const groups: Record<string, ProviderMeta[]> = {
+    const groups: Record<ListedSection, ProviderMeta[]> = {
       popular: [],
       language: [],
       media: [],
       gateways: [],
-      search: [],
-      compute: [],
       advanced: []
     };
     for (const meta of unconfiguredMeta) {
-      groups[meta.section].push(meta);
+      const section = listedSection(meta.section);
+      if (section) groups[section].push(meta);
     }
     return groups;
   }, [unconfiguredMeta]);
 
   const configuredBySection = useMemo(() => {
-    const groups: Record<string, Array<{ secret: SecretResponse; meta: ProviderMeta }>> = {
+    const groups: Record<ListedSection, Array<{ secret: SecretResponse; meta: ProviderMeta }>> = {
       popular: [],
       language: [],
       media: [],
       gateways: [],
-      search: [],
-      compute: [],
       advanced: []
     };
     for (const item of matchedProviders.filter((p) => !p.secret.is_configured)) {
-      groups[item.meta.section].push(item);
+      const section = listedSection(item.meta.section);
+      if (section) groups[section].push(item);
     }
     return groups;
   }, [matchedProviders]);
@@ -887,6 +982,8 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
 
   // Force advanced section open while searching
   const forceAdvancedOpen = lowerSearch.length > 0;
+  const showLocalComfy =
+    !lowerSearch || LOCAL_COMFY_KEYWORDS.includes(lowerSearch);
 
   const hasContent = useMemo(() => {
     if (connected.length > 0) return true;
@@ -906,17 +1003,6 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
           Renders nothing when the backend does not offer the integration. */}
       <GoogleWorkspaceCard />
 
-      {(!lowerSearch || "comfyui comfy local server checkpoints".includes(lowerSearch)) && (
-        <FlexColumn
-          sx={{
-            border: `1px solid ${theme.vars.palette.divider}`,
-            borderRadius: BORDER_RADIUS.lg,
-            overflow: "hidden"
-          }}
-        >
-          <LocalComfyConnect />
-        </FlexColumn>
-      )}
 
       {!hasContent && lowerSearch && (
         <EmptyState
@@ -972,11 +1058,44 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
           }))
         ];
 
-        if (allInSection.length === 0) return null;
+        // "ComfyUI on this computer" sits beside Comfy Cloud (study-18-I1).
+        const withLocalComfy = sectionKey === "media" && showLocalComfy;
+        const isAdvanced = sectionKey === "advanced";
+        const beforeAdvanced = isAdvanced ? (
+          <>
+            <OnThisComputerSection search={lowerSearch} />
+            <DefaultModelsSection search={lowerSearch} />
+          </>
+        ) : null;
+
+        if (allInSection.length === 0 && !withLocalComfy) {
+          return beforeAdvanced ? (
+            <Fragment key={sectionKey}>{beforeAdvanced}</Fragment>
+          ) : null;
+        }
+
+        const comfyCloudIndex = allInSection.findIndex(
+          ({ meta }) => meta.key === "COMFY_API_KEY"
+        );
+        const localComfyAt = comfyCloudIndex >= 0 ? comfyCloudIndex + 1 : 0;
+        const renderRows = () =>
+          allInSection.flatMap(({ secret, meta }, index) => {
+            const card = (
+              <ProviderCard
+                key={meta.key}
+                secret={secret}
+                meta={meta}
+                onConnect={handleConnect}
+                onManage={handleManage}
+                onDelete={handleDelete}
+              />
+            );
+            return withLocalComfy && index === localComfyAt - 1
+              ? [card, <LocalComfyRow key="local-comfy" />]
+              : [card];
+          });
 
         const sectionTitle = t(`i18n-cont-settings-01.apiKeys.sections.${SECTION_TITLE_KEYS[sectionKey]}`);
-        const isAdvanced = sectionKey === "advanced";
-
         const section = (
           <div key={sectionKey}>
             <SectionTitle
@@ -991,24 +1110,19 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                 overflow: "hidden"
               }}
             >
-              {allInSection.map(({ secret, meta }) => (
-                <ProviderCard
-                  key={meta.key}
-                  secret={secret}
-                  meta={meta}
-                  onConnect={handleConnect}
-                  onManage={handleManage}
-                  onDelete={handleDelete}
-                />
-              ))}
+              {withLocalComfy && localComfyAt === 0 && (
+                <LocalComfyRow />
+              )}
+              {renderRows()}
             </FlexColumn>
           </div>
         );
 
         if (isAdvanced) {
           return (
+            <Fragment key={sectionKey}>
+            {beforeAdvanced}
             <CollapsibleSection
-              key={sectionKey}
               title={
                 <SectionTitle
                   title={sectionTitle}
@@ -1026,18 +1140,10 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                   overflow: "hidden"
                 }}
               >
-                {allInSection.map(({ secret, meta }) => (
-                  <ProviderCard
-                    key={meta.key}
-                    secret={secret}
-                    meta={meta}
-                    onConnect={handleConnect}
-                    onManage={handleManage}
-                    onDelete={handleDelete}
-                  />
-                ))}
+                {renderRows()}
               </FlexColumn>
             </CollapsibleSection>
+            </Fragment>
           );
         }
 
@@ -1169,6 +1275,21 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                     )}
                   </FlexColumn>
                 )}
+                {meta?.docsUrl && (
+                  <FlexRow justify="flex-start">
+                    <EditorButton
+                      density="compact"
+                      variant="text"
+                      size="small"
+                      endIcon={<OpenInNewIcon />}
+                      onClick={() =>
+                        window.open(meta.docsUrl, "_blank", "noopener,noreferrer")
+                      }
+                    >
+                      {t("i18n-next33.provider.getKey", { provider: meta.name })}
+                    </EditorButton>
+                  </FlexRow>
+                )}
               </FlexColumn>
             </Dialog>
           );
@@ -1247,152 +1368,5 @@ export const SecurityNotice = memo(function SecurityNotice() {
         </FlexColumn>
       </FlexRow>
     </Card>
-  );
-});
-
-/* ------------------------------------------------------------------ */
-//  Right sidebar
-/* ------------------------------------------------------------------ */
-
-export const APIKeysRightSidebar = memo(function APIKeysRightSidebar() {
-  const theme = useTheme();
-  const { t } = useTranslation();
-
-  const quickLinks = [
-    {
-      icon: <ModelTrainingIcon sx={{ fontSize: "1.2em" }} />,
-      title: t("i18n-cont-settings-01.apiKeys.supportedModels"),
-      subtitle: t("i18n-cont-settings-01.apiKeys.seeModelsByProvider"),
-      href: docsLink("providers")
-    },
-    {
-      icon: <MenuBookIcon sx={{ fontSize: "1.2em" }} />,
-      title: t("i18n-cont-settings-01.apiKeys.apiDocumentation"),
-      subtitle: t("i18n-cont-settings-01.apiKeys.providerGuides"),
-      href: docsUrl("providers")
-    },
-    {
-      icon: <HelpOutlineIcon sx={{ fontSize: "1.2em" }} />,
-      title: t("i18n-cont-settings-01.apiKeys.troubleshooting"),
-      subtitle: t("i18n-cont-settings-01.apiKeys.commonIssues"),
-      href: docsLink("troubleshooting")
-    }
-  ];
-
-  return (
-    <FlexColumn
-      sx={{
-        width: getSpacingPx(70),
-        minWidth: getSpacingPx(70),
-        padding: theme.spacing(SPACING.xxl, SPACING.xl),
-        gap: theme.spacing(SPACING.xl),
-        overflowY: "auto",
-        overflowX: "hidden"
-      }}
-    >
-      {/* Quick Links */}
-      <Card
-        variant="outlined"
-        padding="normal"
-        sx={{
-          borderRadius: BORDER_RADIUS.lg,
-          border: `1px solid ${theme.vars.palette.divider}`
-        }}
-      >
-        <Text size="small" sx={{ marginBottom: theme.spacing(SPACING.lg) }}>
-          {t("i18n-cont-settings-01.apiKeys.quickLinks")}
-        </Text>
-        <FlexColumn sx={{ gap: theme.spacing(SPACING.micro) }}>
-          {quickLinks.map((link) => (
-            // A real link, so Tab reaches it, Enter opens it and the
-            // browser's own open-in-new-tab gestures work.
-            <Box
-              key={link.title}
-              component="a"
-              href={link.href}
-              {...(link.href.startsWith("http")
-                ? { target: "_blank", rel: "noopener noreferrer" }
-                : {})}
-              sx={{
-                ...selectableRowStyles(theme),
-                display: "block",
-                padding: theme.spacing(SPACING.md),
-                color: "inherit",
-                textDecoration: "none"
-              }}
-            >
-              <FlexRow align="center" gap={SPACING.md}>
-                <FlexRow
-                  align="center"
-                  justify="center"
-                  sx={{
-                    color: theme.vars.palette.primary.main,
-                    fontSize: "1.2em",
-                    width: getSpacingPx(SPACING.xxl),
-                    flexShrink: 0
-                  }}
-                >
-                  {link.icon}
-                </FlexRow>
-                <FlexColumn sx={{ flex: 1, minWidth: 0 }}>
-                  <Text size="small">{link.title}</Text>
-                  <Caption
-                    sx={{ fontSize: theme.fontSizeSmaller, lineHeight: 1.3 }}
-                  >
-                    {link.subtitle}
-                  </Caption>
-                </FlexColumn>
-                <Text
-                  sx={{
-                    color: theme.vars.palette.text.secondary,
-                    flexShrink: 0,
-                    marginLeft: theme.spacing(SPACING.xs)
-                  }}
-                >
-                  ›
-                </Text>
-              </FlexRow>
-            </Box>
-          ))}
-        </FlexColumn>
-      </Card>
-
-      {/* Promo card */}
-      <Card
-        variant="outlined"
-        padding="normal"
-        sx={{
-          borderRadius: BORDER_RADIUS.lg,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          background: `linear-gradient(135deg, rgba(${theme.vars.palette.primary.mainChannel} / 0.08) 0%, rgba(${theme.vars.palette.primary.mainChannel} / 0.02) 100%)`
-        }}
-      >
-        <FlexRow align="center" gap={SPACING.xs} sx={{ marginBottom: theme.spacing(SPACING.md) }}>
-          <CardGiftcardIcon
-            sx={{ color: theme.vars.palette.primary.main, fontSize: "1.2em" }}
-          />
-          <Text size="small">{t("i18n-cont-settings-01.apiKeys.needApiCredits")}</Text>
-        </FlexRow>
-        <Caption sx={{ lineHeight: 1.5, marginBottom: theme.spacing(SPACING.lg) }}>
-          {t("i18n-cont-settings-01.apiKeys.partnerCreditsDescription")}
-        </Caption>
-        <EditorButton
-          density="compact"
-          variant="outlined"
-          size="small"
-          fullWidth
-          endIcon={<OpenInNewIcon />}
-          onClick={() =>
-            window.open(
-              "https://openrouter.ai/",
-              "_blank",
-              "noopener,noreferrer"
-            )
-          }
-        >
-          {t("i18n-cont-settings-01.apiKeys.viewOffers")}
-        </EditorButton>
-      </Card>
-    </FlexColumn>
   );
 });

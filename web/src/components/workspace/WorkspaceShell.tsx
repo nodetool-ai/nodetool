@@ -30,6 +30,7 @@ import TabContent from "./TabContent";
 import WorkspaceTabLayer from "./WorkspaceTabLayer";
 
 import FrontendToolRuntimeSync from "../panels/FrontendToolRuntimeSync";
+import { useRegisterAlertHost } from "../node_editor/FallbackAlertHost";
 
 const NewProjectSurface = React.lazy(
   () => import("../projects/NewProjectSurface")
@@ -140,6 +141,8 @@ const drawerGutter = (
 };
 
 const WorkspaceShell = () => {
+  // The shell hosts the popups, so the app-wide fallback stands down.
+  useRegisterAlertHost();
   const theme = useTheme();
   const shellRef = useRef<HTMLDivElement>(null);
   const panelVisible = usePanelStore((state) => state.panel.isVisible);

@@ -101,13 +101,32 @@ const PROVIDER_ALIAS_NAMES: Record<string, string> = {
   "shap-e": "Shap-E",
   point_e: "Point-E",
   "point-e": "Point-E",
-  meshy: "Meshy AI",
-  "meshy-ai": "Meshy AI",
+  // The names below match the provider cards in Settings > Models &
+  // providers, so a provider reads the same in the picker (review F2).
+  meshy: "Meshy",
+  "meshy-ai": "Meshy",
   nodetool: "NodeTool",
-  rodin: "Rodin AI",
-  "rodin-ai": "Rodin AI",
+  rodin: "Rodin",
+  "rodin-ai": "Rodin",
   mlx: "MLX",
-  wangp: "Wan2GP"
+  wangp: "Wan2GP",
+  openrouter: "OpenRouter",
+  xai: "xAI",
+  bfl: "Black Forest Labs",
+  kie: "Kie.ai",
+  deepseek: "DeepSeek",
+  together: "Together AI",
+  azure_openai: "Azure OpenAI",
+  bedrock: "Amazon Bedrock",
+  gemini_vertex: "Gemini (Google Cloud)",
+  api_route: "API Route",
+  toapis: "ToAPIs",
+  standardcompute: "Standard Compute",
+  uberllm: "UberLLM",
+  cheaperinference: "Cheaper Inference",
+  atlascloud: "AtlasCloud",
+  comfy_cloud: "Comfy Cloud",
+  huggingface: "Hugging Face"
 };
 
 // Fallback formatter for arbitrary provider strings
@@ -149,11 +168,12 @@ export const formatGenericProviderName = (provider?: string): string => {
     return "Gemini";
   }
   if (
+    providerLower === "fal" ||
     providerLower === "fal_ai" ||
     providerLower === "fal-ai" ||
     providerLower === "falai"
   ) {
-    return "FAL AI";
+    return "FAL";
   }
   if (
     providerLower === "elevenlabs" ||
@@ -167,13 +187,19 @@ export const formatGenericProviderName = (provider?: string): string => {
     providerLower === "zai_org" ||
     providerLower === "zai"
   ) {
-    return "Z.AI";
+    return "Z.ai";
   }
   if (providerLower === "moonshot" || providerLower === "kimi") {
-    return "Moonshot AI";
+    return "Kimi";
   }
   if (providerLower === "sarvam") {
     return "Sarvam AI";
+  }
+  if (providerLower === "deepgram") {
+    return "Deepgram";
+  }
+  if (providerLower === "assemblyai") {
+    return "AssemblyAI";
   }
   if (providerLower === "minimax") {
     return "MiniMax";
@@ -365,6 +391,12 @@ export const getProviderUrl = (provider?: string): string | null => {
   }
   if (providerLower === "sarvam") {
     return "https://www.sarvam.ai";
+  }
+  if (providerLower === "deepgram") {
+    return "https://console.deepgram.com";
+  }
+  if (providerLower === "assemblyai") {
+    return "https://www.assemblyai.com/dashboard";
   }
   if (providerLower.includes("minimax")) {
     return "https://platform.minimax.io";

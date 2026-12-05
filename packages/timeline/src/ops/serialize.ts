@@ -57,7 +57,7 @@ export function serializeTrack(
 }
 
 /** What get_state shows of a chord track: the chart from bar 1, the key and the signature. */
-export function chordTrackFields(state: TimelineOpState, t: TimelineTrack) {
+export function chordTrackFields(state: Pick<TimelineOpState, "tempo">, t: TimelineTrack) {
   const tempo = resolveTempo(state);
   return {
     chordCount: t.chords?.length ?? 0,

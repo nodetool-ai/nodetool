@@ -63,6 +63,8 @@ export type { ShortcutHintProps } from "./ShortcutHint";
 
 export { NavButton } from "./NavButton";
 export type { NavButtonProps } from "./NavButton";
+export { RailButton } from "./RailButton";
+export type { RailButtonProps } from "./RailButton";
 
 export { CreateFab } from "./CreateFab";
 export type { CreateFabProps } from "./CreateFab";

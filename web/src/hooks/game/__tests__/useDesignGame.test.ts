@@ -92,6 +92,9 @@ describe("useDesignGame", () => {
     // The slots the model skipped are filled from the template and reported.
     expect(result.current.filled).toEqual(
       expect.arrayContaining(["slot_prompts.player", "slot_prompts.wall"])
+    );    // ...and kept on the workflow, so the review still points them out after a reload.
+    expect(game?.design_filled).toEqual(
+      expect.arrayContaining(["slot_prompts.player", "slot_prompts.wall"])
     );
   });
 

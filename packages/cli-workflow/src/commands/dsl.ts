@@ -8,8 +8,10 @@
  * workflow, or the existing one with the same name in the project. An update
  * keeps the replaced graph as a version.
  */
-import { basename, extname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, dirname, extname, relative, resolve, sep } from "node:path";
 import type { Command } from "commander";
+import { z } from "zod";
 import type { GraphValidationReport } from "@nodetool-ai/node-sdk";
 import { printCommandError } from "@nodetool-ai/pack-manager/command-errors";
 import { asJson } from "@nodetool-ai/cli-common/commands/output";
@@ -19,7 +21,11 @@ import { renderValidation } from "./validate.js";
 export const DSL_PUSH_VERSION_NAME = "Before dsl push";
 
 export interface DslPushOptions {
-  /** The workflow name. Defaults to the file's base name. */
+  /**
+   * The workflow name. Defaults to the name the project's package.json gives
+   * the file, else the matched workflow's name with `id`, else the file's
+   * base name.
+   */
   name?: string;
   /** Update this workflow instead of matching by name. */
   id?: string;
@@ -53,6 +59,37 @@ export type DslPushResult =
 /** "./caption-images.ts" → "caption-images". */
 export function defaultWorkflowName(file: string): string {
   return basename(file, extname(file));
+}
+
+const projectManifest = z.object({
+  nodetool: z.object({ workflows: z.record(z.string(), z.string()) }).optional()
+});
+
+/**
+ * The name the nearest package.json gives a workflow file under
+ * `nodetool.workflows`, keyed by the file's path relative to that package
+ * (`nodetool workflows init` writes it). Null when none does.
+ */
+export function projectWorkflowName(file: string): string | null {
+  const absolute = resolve(file);
+  let directory = dirname(absolute);
+  while (true) {
+    const manifestPath = resolve(directory, "package.json");
+    if (existsSync(manifestPath)) {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(readFileSync(manifestPath, "utf8"));
+      } catch {
+        return null;
+      }
+      const manifest = projectManifest.safeParse(raw);
+      const key = relative(directory, absolute).split(sep).join("/");
+      return manifest.success ? (manifest.data.nodetool?.workflows[key] ?? null) : null;
+    }
+    const parent = dirname(directory);
+    if (parent === directory) return null;
+    directory = parent;
+  }
 }
 
 /**
@@ -90,12 +127,15 @@ export async function pushDslWorkflow(
     throw new Error(`Project ${options.projectId} was not found.`);
   }
 
-  const name = options.name ?? defaultWorkflowName(file);
-  const existing = options.id
-    ? await ownedWorkflow(Workflow, userId, options.id)
-    : ((await Workflow.paginate(userId, { projectId, limit: 1000 }))[0].find(
-        (row) => row.name === name
-      ) ?? null);
+  const byId = options.id ? await ownedWorkflow(Workflow, userId, options.id) : null;
+  // With --id and no other name, the workflow keeps its own name.
+  const name =
+    options.name ?? projectWorkflowName(file) ?? byId?.name ?? defaultWorkflowName(file);
+  const existing =
+    byId ??
+    ((await Workflow.paginate(userId, { projectId, limit: 1000 }))[0].find(
+      (row) => row.name === name
+    ) ?? null);
 
   const saveOptions: Parameters<typeof prepareWorkflowGraphForSave>[1] = {
     nodeRegistry: registry
@@ -187,7 +227,11 @@ export function registerDslCommands(program: Command): void {
       "Validate a TypeScript DSL workflow file and save it to the local library. " +
         "Pushing again updates the workflow with the same name in the project."
     )
-    .option("--name <name>", "Workflow name (default: the file name without extension)")
+    .option(
+      "--name <name>",
+      "Workflow name (default: the name package.json gives the file under nodetool.workflows, " +
+        "else the --id workflow's name, else the file name without extension)"
+    )
     .option("--id <workflow_id>", "Update this workflow instead of matching by name")
     .option("--project <project_id>", "Project to save into (default: Personal)")
     .option("--description <text>", "Workflow description")

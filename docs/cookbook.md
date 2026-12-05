@@ -190,7 +190,7 @@ many results, and how to check a graph before it spends.
 
 ### Start from a template
 
-Open **Examples** in the app menu and load one. NodeTool opens a private copy,
+Open **Examples** on the left rail and load one. NodeTool opens a private copy,
 so the original stays unchanged. The
 [Templates Gallery]({{ '/templates-gallery' | relative_url }}) lists them all.
 

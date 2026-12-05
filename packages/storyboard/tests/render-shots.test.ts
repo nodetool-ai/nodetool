@@ -477,6 +477,55 @@ describe("renderShots", () => {
     expect(inner.state.document.shots[1].notes).toBe("edited elsewhere");
   });
 
+  it("marks the shot as rendering while the provider works", async () => {
+    const doc = board([shot({ id: "s1", index: 0 })]);
+    const { host, state } = fakeHost(doc);
+    const generate = host.runGeneration;
+    let during: string | undefined;
+    host.runGeneration = async (request) => {
+      during = state.document.shots[0].status;
+      return generate(request);
+    };
+    const plans = planShotRenders(doc, NO_ENTITIES, "keyframe");
+
+    await renderShots(host, { id: "b1" }, plans, { newId: ids() });
+
+    expect(during).toBe("keyframe_generating");
+    expect(state.document.shots[0].status).toBe("keyframe_ready");
+  });
+
+  it("lands a finished render after several lost writes", async () => {
+    const doc = board([shot({ id: "s1", index: 0 })]);
+    const inner = fakeHost(doc);
+    let generated = false;
+    let lost = 0;
+    const host: StoryboardRenderHost = {
+      ...inner.host,
+      runGeneration: async (request) => {
+        generated = true;
+        return inner.host.runGeneration(request);
+      },
+      // An open editor keeps saving: the write that carries the paid render
+      // loses three times before it gets through.
+      updateStoryboard: async (args) => {
+        if (generated && lost < 3) {
+          lost++;
+          return null;
+        }
+        return inner.host.updateStoryboard(args);
+      }
+    };
+    const plans = planShotRenders(doc, NO_ENTITIES, "keyframe");
+
+    const outcomes = await renderShots(host, { id: "b1" }, plans, {
+      newId: ids()
+    });
+
+    expect(lost).toBe(3);
+    expect(outcomes[0].ok).toBe(true);
+    expect(inner.state.document.shots[0].keyframe?.asset_id).toBe("asset-1");
+  });
+
   it("gives up after the retry and says the render could not be saved", async () => {
     const doc = board([shot({ id: "s1", index: 0 })]);
     const { host } = fakeHost(doc, { updateStoryboard: async () => null });

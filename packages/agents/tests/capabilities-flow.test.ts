@@ -523,3 +523,79 @@ describe("node types the server does not run", () => {
     ).not.toBeNull();
   });
 });
+
+describe("host access the guest cannot grant itself", () => {
+  it("refuses a Code node call that turns on the host filesystem, without running it", async () => {
+    const fake = pinFake();
+    const result = await run().invoke("invoke_node", {
+      type: "nodetool.code.Code",
+      inputs: {
+        code: "return await workspace.read('/etc/hostname');",
+        allow_host_filesystem: true
+      }
+    });
+    expect(result).toMatchObject({
+      error: "host_access_refused",
+      type: "nodetool.code.Code",
+      properties: ["allow_host_filesystem"]
+    });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("refuses the private-network switch on a stream too", async () => {
+    const fake = pinFake();
+    const result = await run().invoke("open_node_stream", {
+      type: "nodetool.code.Code",
+      inputs: { code: "return 1;", allow_local_network: true }
+    });
+    expect(result).toMatchObject({
+      error: "host_access_refused",
+      properties: ["allow_local_network"]
+    });
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it("runs the same node with the switches off", async () => {
+    const fake = pinFake();
+    await run().invoke("invoke_node", {
+      type: "nodetool.code.Code",
+      inputs: {
+        code: "return 1;",
+        allow_host_filesystem: false,
+        allow_local_network: false
+      }
+    });
+    expect(fake.calls).toHaveLength(1);
+  });
+});
+
+describe("standing approval per node type", () => {
+  function gatedRun(answer: "allow_for_chat" | "deny") {
+    const asked: string[] = [];
+    const gated = createCapabilityRun({
+      context: context(),
+      gate: {
+        mode: "default",
+        sessionAllow: new Set<string>(),
+        requestApproval: async (request) => {
+          asked.push(request.ruleKey ?? request.toolName);
+          return answer;
+        }
+      },
+      capabilities: FLOW_CAPABILITIES
+    });
+    return { gated, asked };
+  }
+
+  it("asks again for a different node type after allowing one for the chat", async () => {
+    pinFake();
+    const { gated, asked } = gatedRun("allow_for_chat");
+    await gated.invoke("invoke_node", { type: "nodetool.text.Concat", inputs: {} });
+    await gated.invoke("invoke_node", { type: "nodetool.text.Concat", inputs: {} });
+    await gated.invoke("invoke_node", { type: "nodetool.code.Code", inputs: {} });
+    expect(asked).toEqual([
+      "invoke_node:nodetool.text.Concat",
+      "invoke_node:nodetool.code.Code"
+    ]);
+  });
+});

@@ -50,6 +50,7 @@ const oauthState = (overrides: Partial<OAuthConnection>): OAuthConnection => ({
   isSubmittingManual: false,
   submitManualCode: jest.fn(),
   cancelManual: jest.fn(),
+  error: null,
   ...overrides
 });
 

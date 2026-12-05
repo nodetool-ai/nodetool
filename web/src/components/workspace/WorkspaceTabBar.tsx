@@ -39,6 +39,7 @@ import {
 import NotificationButton from "../panels/NotificationButton";
 import SettingsHeaderButton from "../panels/SettingsHeaderButton";
 import OpenMenu from "./OpenMenu";
+import { useNewTabMenuStore } from "../../stores/NewTabMenuStore";
 import WorkspaceTabItem from "./WorkspaceTabItem";
 import MobileDocumentSelector from "./MobileDocumentSelector";
 import MobileRailLauncher from "../panels/MobileRailLauncher";
@@ -306,7 +307,10 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   const homeIsActive = !activeTab || activeTab.type === "project-new";
 
   const newTabButtonRef = useRef<HTMLButtonElement>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  // In a store so Home's getting-started checklist can open the same menu.
+  const menuOpen = useNewTabMenuStore((state) => state.open);
+  const setMenuOpen = useNewTabMenuStore((state) => state.setOpen);
+  const toggleMenu = useNewTabMenuStore((state) => state.toggle);
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{
     id: string;
@@ -416,6 +420,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   );
 
   const handleCancelRename = useCallback(() => setEditingTabId(null), []);
+  const canRenameTab = useCallback((tab: WorkspaceTab) => tabCanRename(tab.type), []);
 
   // Phones keep the labelled "+ New" button in the document row.
   const mobileNewTabButton = (
@@ -426,7 +431,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
       aria-label={t("i18n-next51.tabBar.openOrCreateTab")}
       aria-haspopup="menu"
       aria-expanded={menuOpen}
-      onClick={() => setMenuOpen((v) => !v)}
+      onClick={toggleMenu}
     >
       <span className="new-tab-plus" aria-hidden>
         +
@@ -455,8 +460,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
       <div css={tabBarStyles} className="workspace-tabbar is-mobile">
         <div className="mobile-row app-row">
           {/* The sheet this opens is mobile's one navigation surface:
-            document categories plus the app pages the desktop logo menu
-            holds. */}
+            document categories plus the More panel's app pages. */}
           <MobileRailLauncher />
           <ProjectSelector mobile />
           <div className="right-actions">
@@ -475,6 +479,8 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
             onActivate={setActiveTab}
             onClose={handleClose}
             onCloseAll={handleCloseAll}
+            canRename={canRenameTab}
+            onRename={commitRename}
           />
           {mobileNewTabButton}
         </div>
@@ -522,7 +528,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
         tooltip={t("i18n-next51.tabBar.openOrCreateTab")}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
-        onClick={() => setMenuOpen((v) => !v)}
+        onClick={toggleMenu}
       />
       <div className="tabbar-spacer" />
 

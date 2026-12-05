@@ -3,6 +3,7 @@
  * before the build may read it, how a stored image model id round-trips, and
  * which style a build pastes into its prompts.
  */
+import { createAppI18n } from "../../../../i18n/i18n";
 import {
   NATIVE_GAME_INSPIRATION_CHIPS,
   findNativeGameTemplate
@@ -18,10 +19,11 @@ import {
 
 const slots = findNativeGameTemplate("topdown")!.manifest.slots;
 const design = NATIVE_GAME_INSPIRATION_CHIPS[0]!.design;
+const { t } = createAppI18n("en");
 
 describe("gameDesignGaps", () => {
   it("finds nothing missing in a shipped design", () => {
-    expect(gameDesignGaps(design, slots)).toEqual([]);
+    expect(gameDesignGaps(design, slots, t)).toEqual([]);
   });
 
   it("names a blank title, a blank look and a blank art subject", () => {
@@ -36,7 +38,8 @@ describe("gameDesignGaps", () => {
           (entry) => entry.slot_id !== "wall"
         )
       },
-      slots
+      slots,
+      t
     );
     expect(gaps).toEqual([
       "a title",
@@ -54,7 +57,8 @@ describe("gameDesignGaps", () => {
             (entry) => entry.slot_id !== "sfx.collect"
           )
         },
-        slots
+        slots,
+        t
       )
     ).toEqual([]);
   });

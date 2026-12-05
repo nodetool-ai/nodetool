@@ -244,7 +244,7 @@ Music uses the kie.ai Suno nodes (Generate Music, Extend Music, Upload And Cover
 
 ## Getting Started
 
-**Local:** open the logo menu, choose **Model Manager**, and on an empty install use **Get Started**. It detects your hardware and lists models that fit. Download a chat model and an image model (progress shows under **Downloads** in the logo menu), then run templates that use them offline.
+**Local:** open **More** on the left rail, choose **Model Manager**, and on an empty install use **Get Started**. It detects your hardware and lists models that fit. Download a chat model and an image model (progress shows under **Downloads** in **More**), then run templates that use them offline.
 
 **Cloud:** get a key from [OpenAI](https://platform.openai.com), [Anthropic](https://www.anthropic.com), or [Google](https://ai.google.dev), paste it in **Settings → Models & Providers**, and select that provider in the AI node.
 

@@ -27,7 +27,7 @@ export const metadata: Metadata = {
  * The solution pages in the header menu, each with a picture taken from its
  * own page. The titles are those pages' H1s.
  */
-const FEATURED: { href: string; label: string; title: string; image: string; alt: string; fit?: "contain" }[] = [
+const FEATURED: { href: string; label: string; title: string; image: string; alt: string; fit?: "contain"; posters?: readonly string[] }[] = [
   {
     href: "/agents",
     label: "Agents",
@@ -38,9 +38,14 @@ const FEATURED: { href: string; label: string; title: string; image: string; alt
   {
     href: "/marketing",
     label: "Marketing",
-    title: "One brief. Four deliverables.",
-    image: "/marketing-why/campaign-16x9.webp",
-    alt: "The 16:9 hero image from the Directed Campaign Kit example",
+    title: "Pick a video ad template and make it yours.",
+    image: "/ad-library/videos/kinetic-offer-wall.webp",
+    posters: [
+      "/ad-library/videos/binary-choice-participation-card.webp",
+      "/ad-library/videos/kinetic-offer-wall.webp",
+      "/ad-library/videos/benefit-led-dashboard-punch-in.webp",
+    ],
+    alt: "Three vertical ads from the NodeTool ad library",
   },
   {
     href: "/gamedev",
@@ -111,14 +116,34 @@ export default function SolutionsHub() {
                     className="group flex h-full flex-col overflow-hidden rounded-2xl border border-white/10 bg-slate-900/40 transition-colors hover:border-white/25"
                   >
                     <div className="aspect-video overflow-hidden border-b border-white/10 bg-slate-950">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={item.image}
-                        alt={item.alt}
-                        loading="lazy"
-                        decoding="async"
-                        className="no-desaturate h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02] motion-reduce:transition-none"
-                      />
+                      {item.posters ? (
+                        <div
+                          role="img"
+                          aria-label={item.alt}
+                          className="flex h-full items-center justify-center gap-3 py-4 transition-transform duration-300 group-hover:scale-[1.02] motion-reduce:transition-none"
+                        >
+                          {item.posters.map((poster) => (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              key={poster}
+                              src={poster}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="no-desaturate h-full w-auto rounded-lg ring-1 ring-white/10"
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.image}
+                          alt={item.alt}
+                          loading="lazy"
+                          decoding="async"
+                          className="no-desaturate h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02] motion-reduce:transition-none"
+                        />
+                      )}
                     </div>
                     <div className="flex flex-1 items-end justify-between gap-4 p-5">
                       <div>

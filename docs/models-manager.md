@@ -13,7 +13,7 @@ The **Model Manager** lists the local models NodeTool can run, searches the Hugg
 
 ## Opening the Manager
 
-Choose **Model Manager** in the logo menu.
+Choose **Model Manager** in **More** on the left rail.
 
 ![Models Manager — Full View](assets/screenshots/models-list.png)
 
@@ -76,7 +76,7 @@ Selecting an active goal or format chip again clears it. Changing the source or 
 
 1. Find the model in **Get Started**, **Recommended**, or **Hub**.
 2. Click **Download**.
-3. Follow progress in the **Downloads** dialog, opened from **Downloads** in the logo menu. The menu entry shows the combined percentage while downloads run.
+3. Follow progress in the **Downloads** dialog, opened from **Downloads** in **More**. The entry shows the combined percentage while downloads run.
 
 ### Download details
 

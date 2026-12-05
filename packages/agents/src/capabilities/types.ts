@@ -69,6 +69,14 @@ export interface CapabilitySpec {
    */
   readonly alwaysAsk?: boolean | ((args: Record<string, unknown>) => boolean);
   /**
+   * The key a standing answer ("Allow for this chat", "Always allow") is
+   * stored under, from the validated arguments. Defaults to the spec name. A
+   * capability that runs many kinds of target narrows it, so allowing one
+   * target for the chat does not allow every target (`invoke_node` keys by
+   * node type).
+   */
+  readonly ruleKey?: (args: Record<string, unknown>) => string;
+  /**
    * The capability nests the events of what it runs under the call that
    * started it, so it needs the caller's tool-call id. It arrives in the args
    * under the reserved `_tool_call_id` field — `Tool.needsToolCallId` on the

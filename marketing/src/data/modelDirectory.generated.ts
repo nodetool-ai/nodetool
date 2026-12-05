@@ -3958,7 +3958,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "image",
-    "total": 1061,
+    "total": 1073,
     "providers": [
       {
         "provider": "fal_ai",
@@ -7083,6 +7083,59 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "bfl",
+        "models": [
+          {
+            "id": "flux-2-flex",
+            "name": "FLUX.2 [flex]"
+          },
+          {
+            "id": "flux-2-klein-4b",
+            "name": "FLUX.2 [klein] 4B"
+          },
+          {
+            "id": "flux-2-klein-9b",
+            "name": "FLUX.2 [klein] 9B"
+          },
+          {
+            "id": "flux-2-max",
+            "name": "FLUX.2 [max]"
+          },
+          {
+            "id": "flux-2-pro",
+            "name": "FLUX.2 [pro]"
+          },
+          {
+            "id": "flux-3-image",
+            "name": "FLUX 3 Image"
+          },
+          {
+            "id": "flux-3-image-klein",
+            "name": "FLUX 3 Image Klein"
+          },
+          {
+            "id": "flux-3.1-image",
+            "name": "FLUX 3.1 Image"
+          },
+          {
+            "id": "flux-3.1-image-fast",
+            "name": "FLUX 3.1 Image Fast"
+          },
+          {
+            "id": "flux-kontext-max",
+            "name": "FLUX.1 Kontext [max]"
+          },
+          {
+            "id": "flux-kontext-pro",
+            "name": "FLUX.1 Kontext [pro]"
+          },
+          {
+            "id": "flux-pro-1.1-ultra",
+            "name": "FLUX1.1 [pro] Ultra"
+          }
+        ]
+      },
+      {
         "provider": "useapi",
         "models": [
           {
@@ -7450,7 +7503,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1063,
+    "total": 1064,
     "providers": [
       {
         "provider": "fal_ai",
@@ -10995,6 +11048,15 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "bfl",
+        "models": [
+          {
+            "id": "flux-3-video",
+            "name": "FLUX 3 Video"
+          }
+        ]
+      },
+      {
         "provider": "gemini_web",
         "models": [
           {
@@ -11021,7 +11083,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "audio",
-    "total": 243,
+    "total": 252,
     "providers": [
       {
         "provider": "fal_ai",
@@ -11797,6 +11859,39 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "dreamina",
+        "models": [
+          {
+            "id": "instrumental",
+            "name": "Dreamina Instrumental"
+          },
+          {
+            "id": "minimax_music_3",
+            "name": "MiniMax Music 3.0"
+          },
+          {
+            "id": "minimax_music_3:instrumental",
+            "name": "MiniMax Music 3.0 Instrumental"
+          },
+          {
+            "id": "mureka_music_8",
+            "name": "Mureka V8"
+          },
+          {
+            "id": "mureka_music_8:instrumental",
+            "name": "Mureka V8 Instrumental"
+          },
+          {
+            "id": "seed_audio",
+            "name": "Seed Audio 1.0"
+          },
+          {
+            "id": "seed_audio_1.5",
+            "name": "Seed Audio 1.5"
+          }
+        ]
+      },
+      {
         "provider": "gemini",
         "models": [
           {
@@ -11852,11 +11947,24 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
-        "provider": "dreamina",
+        "provider": "deepgram",
         "models": [
           {
-            "id": "instrumental",
-            "name": "Dreamina Instrumental"
+            "id": "aura",
+            "name": "Deepgram Aura"
+          },
+          {
+            "id": "aura-2",
+            "name": "Deepgram Aura-2"
+          }
+        ]
+      },
+      {
+        "provider": "assemblyai",
+        "models": [
+          {
+            "id": "assemblyai-tts-1",
+            "name": "AssemblyAI TTS 1"
           }
         ]
       },
@@ -11877,7 +11985,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "transcription",
-    "total": 49,
+    "total": 54,
     "providers": [
       {
         "provider": "replicate",
@@ -12030,6 +12138,23 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "deepgram",
+        "models": [
+          {
+            "id": "nova-2",
+            "name": "Deepgram Nova-2"
+          },
+          {
+            "id": "nova-3",
+            "name": "Deepgram Nova-3"
+          },
+          {
+            "id": "nova-3-medical",
+            "name": "Deepgram Nova-3 Medical"
+          }
+        ]
+      },
+      {
         "provider": "gemini",
         "models": [
           {
@@ -12060,6 +12185,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "openai/whisper-large-v3",
             "name": "Whisper Large v3 — Transcribe"
+          }
+        ]
+      },
+      {
+        "provider": "assemblyai",
+        "models": [
+          {
+            "id": "assemblyai-stt-3-7",
+            "name": "AssemblyAI STT 3.7"
+          },
+          {
+            "id": "universal-2",
+            "name": "AssemblyAI Universal-2"
           }
         ]
       },

@@ -110,6 +110,15 @@ function assertTokenPolicy(value: string): TokenPolicy {
 }
 
 /**
+ * Digits only. `Number.parseInt` read "1.5" as 1 and "200GB" as 200, so a
+ * mistyped size or timeout ran with a different value instead of failing.
+ */
+function parseDigits(value: string): number {
+  const trimmed = value.trim();
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+}
+
+/**
  * Parse an optional duration flag into a positive integer (or null when
  * absent). Rejects non-numeric / zero / negative input up front so the reaper
  * never gets a NaN or a negative timeout that would stop a worker immediately.
@@ -121,7 +130,7 @@ function parsePositiveMinutes(
   if (value == null) {
     return null;
   }
-  const n = Number.parseInt(value, 10);
+  const n = parseDigits(value);
   if (!Number.isInteger(n) || n <= 0) {
     throw new Error(`Invalid ${flag} '${value}': expected a positive integer.`);
   }
@@ -142,7 +151,7 @@ function parsePositiveInt(
   if (value == null) {
     return undefined;
   }
-  const n = Number.parseInt(value, 10);
+  const n = parseDigits(value);
   if (!Number.isInteger(n) || n <= 0) {
     throw new Error(`Invalid ${flag} '${value}': expected a positive integer.`);
   }

@@ -23,17 +23,17 @@ New here? Start with [Getting Started](getting-started.md).
 | **Model Manager** — More panel | Find, install, and manage local and cloud models | [Models Manager](models-manager.md) |
 | **Settings** — workspace tab | API keys, folders, secrets, remote | [Settings](configuration.md) · [Providers](models-and-providers.md) |
 
-The logo at the top of the left rail opens the app menu: **Settings**, **Help**,
-and **Downloads**. Settings opens as a workspace tab.
+**Settings** opens from the gear in the top bar, as a workspace tab.
 
 The other app pages are in the **More** panel on the left rail: **Tutorials**,
-**Examples**, **Costs**, **Model Manager**, **Package Manager** (development
-builds only), **Assets**, **Collections**, **Workspaces**, and **Memory**. Each
-opens as a workspace tab. **More** also holds **Favorite Nodes**, **Recent
-Nodes**, **Workflow Settings**, **Skills**, and **Workspace** files.
+**Costs**, **Model Manager**, **Package Manager** (development builds only),
+**Collections**, **Memory**, **Help**, and **Downloads**. Each page opens as a
+workspace tab. **More** also holds **Favorite Nodes**, **Recent Nodes**,
+**Workflow Settings**, and **Skills**.
 
-The left rail's direct icons are **Documents**, **Chats**, **Library**, and
-**Nodes**.
+The left rail's labelled buttons are **Chats**, **Project files**, **Library**,
+**References**, **Examples**, and **Nodes**. **Examples** opens the Examples
+page as a workspace tab.
 
 The [mobile app](mobile-app.md) has its own Chat, Mini-Apps, and Graph Editor. The [desktop app](electron-views.md) adds an install wizard, a system tray, and frameless mini-app windows.
 
@@ -42,7 +42,7 @@ The [mobile app](mobile-app.md) has its own Chat, Mini-Apps, and Graph Editor. T
 A project is a folder that holds the documents and media of one job, such as a
 board, a script, a cut, or the key art. In the desktop app it is a real folder on
 your disk, `~/NodeTool/<project name>` by default. On NodeTool Cloud it is a
-folder in cloud storage. The **Files** section of the left panel shows it. The
+folder in cloud storage. The **Project files** section of the left panel shows it. The
 **Project** selector at the left of the tab bar switches the active project, and
 new documents land in it as files.
 

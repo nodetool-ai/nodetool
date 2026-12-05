@@ -120,7 +120,7 @@ const REELS = [
   { master: "nodes-hero", slug: "hero-nodes", frame: 330, widths: [[1920, ""], [960, "-960"]] },
   // The developers page: an agent session making the Kindle game's assets.
   // It plays with controls and sound. The poster is the hero mid-run.
-  { master: "vibe-race", slug: "vibe-race", frame: 1515, fps: 60, audio: true, widths: [[1920, ""], [960, "-960"]] }
+  { master: "vibe-race", slug: "vibe-race", frame: 2055, fps: 60, audio: true, widths: [[1920, ""], [960, "-960"]] }
 ];
 
 /** Encodes one reel, so publishing it leaves the others' files alone. */

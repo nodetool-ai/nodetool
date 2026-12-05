@@ -263,7 +263,12 @@ async function main() {
     process.exit(parsed.help ? 0 : 1);
   }
 
-  const { graph, params, workflowPath, workflowId } = await loadWorkflowFile(parsed.workflowPath);
+  const loaded = await loadWorkflowFile(parsed.workflowPath);
+  const { params, workflowPath, workflowId } = loaded;
+  // Rewrite removed node types to their replacements, as `nodetool run` and
+  // the server do on every graph load.
+  const { migrateGraphNodeTypes } = await import("@nodetool-ai/protocol");
+  const graph = migrateGraphNodeTypes(loaded.graph);
   const extraFromFile = parsed.paramsFile
     ? readJsonObjectFile(parsed.paramsFile, "Params file")
     : {};

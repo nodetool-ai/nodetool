@@ -31,7 +31,7 @@ import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialo
 import useSecretsStore from "../../stores/SecretsStore";
 import { accountWarning, type SecretValidation } from "../../stores/SecretsStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import type { OnboardingProvider } from "./providerOnboardingCatalog";
+import type { OnboardingProvider, OnboardingSignIn } from "./providerOnboardingCatalog";
 
 type StoredCredentialStatus = "configured" | "verified" | "unavailable" | "rejected";
 
@@ -73,6 +73,12 @@ interface ProviderOnboardingCardProps {
    * cannot hold (`provider.setupInSettings`).
    */
   onOpenSettings?: () => void;
+  /**
+   * A subscription sign-in offered next to the API key, such as ChatGPT on
+   * the OpenAI row. Omitted when the current step needs something the
+   * subscription cannot make.
+   */
+  signIn?: OnboardingSignIn;
 }
 
 /**
@@ -85,12 +91,14 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
   provider,
   configured,
   defaultExpanded = false,
-  onOpenSettings
+  onOpenSettings,
+  signIn
 }) => {
   const { t } = useTranslation();
   const theme = useTheme();
   const keyFieldId = useId();
-  const oauth = useOAuthConnection(provider.oauth ?? null);
+  const oauthProvider = provider.oauth ?? signIn?.oauth ?? null;
+  const oauth = useOAuthConnection(oauthProvider);
   const updateSecret = useSecretsStore((s) => s.updateSecret);
   const validateSecret = useSecretsStore((s) => s.validateSecret);
   const addNotification = useNotificationStore((s) => s.addNotification);
@@ -376,7 +384,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
               </FlexRow>
             ) : (
               <>
-                {provider.oauth && (
+                {oauthProvider && (
                   <EditorButton
                     density="compact"
                     variant="contained"
@@ -389,10 +397,14 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                     onClick={oauth.connect}
                     loading={oauth.isConnecting}
                   >
-                    {oauth.isConnecting ? t("i18n-next33.provider.waiting") : t("i18n-next33.provider.signIn")}
+                    {oauth.isConnecting
+                      ? t("i18n-next33.provider.waiting")
+                      : signIn
+                        ? t("batch2_7.providerOnboarding.signInWith", { account: signIn.account })
+                        : t("i18n-next33.provider.signIn")}
                   </EditorButton>
                 )}
-                {provider.oauth && oauth.isConnecting && (
+                {oauthProvider && oauth.isConnecting && (
                   <EditorButton
                     density="compact"
                     variant="text"
@@ -408,7 +420,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                     variant="outlined"
                     size="small"
                     startIcon={
-                      provider.oauth ? undefined : (
+                      oauthProvider ? undefined : (
                         <KeyRoundedIcon />
                       )
                     }
@@ -425,7 +437,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                     aria-controls={expanded ? keyFieldId : undefined}
                     onClick={() => setExpanded((v) => !v)}
                   >
-                    {provider.oauth ? t("i18n-next33.provider.useApiKey") : t("i18n-next33.provider.addApiKey")}
+                    {oauthProvider ? t("i18n-next33.provider.useApiKey") : t("i18n-next33.provider.addApiKey")}
                   </EditorButton>
                 )}
               </>
@@ -532,6 +544,11 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
           </Caption>
         )}
       </FlexColumn>
+      {oauth.error && !oauth.isConnecting && !oauth.isConnected && (
+        <AlertBanner severity="error" compact sx={{ mt: SPACING.md }}>
+          {oauth.error}
+        </AlertBanner>
+      )}
       <OAuthCallbackAddress url={oauth.callbackUrl} />
       <OAuthManualCompletionDialog
         prompt={oauth.manualPrompt}

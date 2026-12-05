@@ -78,7 +78,16 @@ export const documentEditorStyles = (theme: Theme) =>
       boxSizing: "border-box",
       padding: `${sp(SPACING.md)} ${sp(SPACING.xl)} ${sp(SPACING.sm)}`,
       borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.paper
+      backgroundColor: theme.vars.palette.background.paper,
+      // The title sits on the page column, so its first letter lines up with
+      // the body text below. The rename button's own inline padding (sm) is
+      // taken off the page padding (xxl).
+      "& > *": {
+        maxWidth: "min(100%, calc(48rem * var(--doc-zoom, 1)))",
+        margin: "0 auto",
+        paddingInline: `calc(${sp(SPACING.xxl)} - ${sp(SPACING.sm)})`,
+        boxSizing: "border-box"
+      }
     },
     ".doc-title-text, .doc-title-input": {
       fontFamily: "var(--fontFamily1)",

@@ -1466,6 +1466,9 @@ export const SANDBOX_API_COVERAGE: Readonly<
   "nativeGames.save": {
     elsewhere: "native_cpp_game_edit validates typed document operations and saves the resulting draft with revision CAS. Sandboxed code uses that operation instead of replacing a native document directly."
   },
+  "games.rename": {
+    gap: "The Game flow renames the game it built when the creator changed the name before a rebuild. No sandbox capability renames a game yet."
+  },
   "games.saveDraft": { capability: "edit_native_game" },
   "games.saveDraftDocument": {
     elsewhere: "The editor saves a whole document only when its op batch is rejected or too large; edit_native_game saves agent edits as ops."

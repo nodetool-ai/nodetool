@@ -135,6 +135,11 @@ Every event has this envelope. `timestamp` is truncated to the hour.
 | `first_run_viewed` | web, desktop | `viewport` (`phone`, `tablet`, `desktop`) |
 | `starter_selected` | web, desktop | `starter` (`first_task`, `game`, `storyboard`, `template`), `viewport` |
 | `first_result` | web, desktop | `feature`, `durationBucket` since page load, `viewport`. Once per browser |
+| `document_opened` | web, desktop | `documentKind` (tab kind such as `workflow`, `timeline`, `chat`, `project_list`), `viewport` |
+| `page_opened` | web, desktop | `page` (`settings`, `costs`, `models`, ... or `other`), `viewport` |
+| `panel_opened` | web, desktop | `panel` (a left panel view, a bottom panel view or `inspector`), `viewport` |
+| `cut_exported` | web, desktop | `documentKind` (`timeline`, `storyboard`), `format` (`video`, `asset`, `project_zip`, `premiere_xml`, `fcpxml`, `media_zip`), `viewport`. Sent when the file reaches the person, not when the export starts |
+| `share_link_created` | web, desktop | `documentKind` (`workflow`, `storyboard`, `script`, `timeline`, `sketch`, `application`, `jsscript`), `role` (`viewer`, `editor`, `public`), `viewport` |
 | `workflow_run` | web, desktop, CLI | `executionMode`, `nodeCountBucket` |
 | `workflow_run_succeeded` | web, desktop, CLI | adds `durationBucket` |
 | `workflow_run_failed` | web, desktop, CLI | adds `durationBucket`, `errorCategory` |
@@ -142,6 +147,15 @@ Every event has this envelope. `timestamp` is truncated to the hour.
 | `execution_started` | backend | `executionMode`, `feature` |
 | `execution_completed` | backend | adds `durationBucket` |
 | `execution_failed` | backend | adds `durationBucket`, `errorCategory` |
+
+The three `*_opened` events are sent at most once per surface per session, so
+a count of them is a count of sessions that opened the surface, not of clicks.
+Only opens the person makes count: the tab and panels restored from storage at
+launch are the baseline and are reported only when opened again. They carry
+the kind of surface, never which document, project or page content.
+`web/src/lib/surfaceAnalytics.ts` maps tab types and panel views to these
+values with exhaustive tables, so a new tab type or panel view fails the type
+check until it is mapped. See [Reading surface usage](#reading-surface-usage).
 
 `errorCategory` is computed on the client from the error message, which never
 leaves the process. The forbidden-field list in
@@ -196,6 +210,52 @@ Ingest writes two tables in `@nodetool-ai/models`:
 Neither table has a column for an IP address, header, user agent or account.
 Both have row-level security with no policy on PostgreSQL, so only the server
 role can read them.
+
+## Reading surface usage
+
+Usage share per surface comes from `nodetool_analytics_daily`, whose rows
+count events per day, event, client type, platform, app version and property
+set. The denominator is sessions that sent `app_started`, which every GUI
+session sends once.
+
+```sql
+-- PostgreSQL. Share of GUI sessions that opened each surface, last 28 days.
+-- `day` is an ISO date string and `properties` is JSON text.
+WITH window_rows AS (
+  SELECT * FROM nodetool_analytics_daily
+  WHERE day >= to_char(CURRENT_DATE - 28, 'YYYY-MM-DD')
+),
+sessions AS (
+  SELECT client_type, SUM(count) AS n
+  FROM window_rows WHERE event = 'app_started'
+  GROUP BY client_type
+)
+SELECT w.client_type,
+       w.event,
+       COALESCE(p ->> 'documentKind', p ->> 'page', p ->> 'panel') AS surface,
+       SUM(w.count) AS opened,
+       ROUND(SUM(w.count)::numeric / s.n, 3) AS share
+FROM window_rows w
+CROSS JOIN LATERAL (SELECT w.properties::jsonb AS p) props
+JOIN sessions s USING (client_type)
+WHERE w.event IN ('document_opened', 'page_opened', 'panel_opened')
+GROUP BY w.client_type, w.event, surface, s.n
+HAVING SUM(w.count) >= 20
+ORDER BY w.client_type, share DESC;
+```
+
+Read the result with these limits:
+
+- It covers only people who opted in, so it is biased toward engaged users.
+  Compare surfaces with each other, not with an absolute target.
+- A surface that is never opened appears as no row. Compare against the full
+  value lists in `packages/analytics/src/schema/properties.ts` to list them.
+- Report by `client_type`. Cloud, desktop and local web have different
+  surfaces and audiences.
+- Apply the minimum count (20 above) before publishing any figure, so a rare
+  combination of version, platform and viewport cannot single out a person.
+- The query groups `viewport` out. Add `p ->> 'viewport'` to the select and
+  group to see what phones and tablets use.
 
 ## Configuration
 

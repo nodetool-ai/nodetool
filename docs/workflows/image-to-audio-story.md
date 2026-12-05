@@ -43,7 +43,7 @@ graph TD
 
 ## How to Use
 
-1. Open NodeTool, click **Examples** in the app menu, and load "Image To Audio Story"
+1. Open NodeTool, click **Examples** on the left rail, and load "Image To Audio Story"
 2. Load your image
 3. Edit the prompt in the Agent node (the default asks for a short story with a beginning, middle, and end)
 4. Choose your voice in the TextToSpeech node

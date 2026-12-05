@@ -4,7 +4,7 @@ title: "Project folders"
 description: "Every project is a folder on your disk. What NodeTool writes there, how edits from other apps are picked up, and how to move, open or copy a project folder."
 ---
 
-Every project has one folder. In the desktop app it is a real folder on your disk that Finder, File Explorer, git and any other app can open. On NodeTool Cloud it is a folder in cloud storage, which you reach through NodeTool. Generated media, uploads, workflows, timelines and other documents of the project are files in it, and every run, agent and Code node in the project reads and writes there. The **Files** section of the left panel shows it.
+Every project has one folder. In the desktop app it is a real folder on your disk that Finder, File Explorer, git and any other app can open. On NodeTool Cloud it is a folder in cloud storage, which you reach through NodeTool. Generated media, uploads, workflows, timelines and other documents of the project are files in it, and every run, agent and Code node in the project reads and writes there. The **Project files** section of the left panel shows it.
 
 ```
 ~/NodeTool/My Film/
@@ -36,7 +36,7 @@ Deleting a project leaves its files on disk.
 Every asset is a file in its project's folder:
 
 - **Generated media** goes to `Generated/`, named after the prompt or the asset. A generation from "A red fox, in the snow" is `Generated/A-red-fox-in-the-snow.png`. A second file with the same name gets `-2`.
-- **Uploads** go to `Imported/`. A file dropped on a folder in the **Files** tree goes to that folder instead.
+- **Uploads** go to `Imported/`. A file dropped on a folder in the **Project files** tree goes to that folder instead.
 - **Node and agent outputs** with a file name, such as a Save node with **Save to workspace** on, go where they say.
 
 Renaming an asset in NodeTool renames its file, and deleting the asset deletes the file. Moving an asset to another project moves its file. NodeTool never overwrites a file when it picks a name.
@@ -74,7 +74,7 @@ Each workflow, timeline and document of the project is a file named after it:
 
 Every save in NodeTool writes the file, whether you, autosave or the assistant saved. Renaming renames the file, deleting deletes it, and moving to another project moves it. Version history and sharing stay in NodeTool, not in the file. Example workflows and templates are not written to any folder.
 
-Double-click a document file in **Files** to open it in its editor.
+Double-click a document file in **Project files** to open it in its editor.
 
 ### Editing a file in another app
 
@@ -132,7 +132,7 @@ From a terminal, [`nodetool projects migrate --yes`](cli.md#nodetool-projects) r
 
 ## On NodeTool Cloud and servers
 
-NodeTool Cloud keeps each project folder in cloud storage, not on a disk you can browse. The folder has the same layout, and the **Files** panel and the asset browser show it. **Location**, **Open folder…**, **Locate** and **Reveal in Finder** are not offered there, and the **PROJECTS DIR** setting has no effect.
+NodeTool Cloud keeps each project folder in cloud storage, not on a disk you can browse. The folder has the same layout, and the **Project files** panel and the asset browser show it. **Location**, **Open folder…**, **Locate** and **Reveal in Finder** are not offered there, and the **PROJECTS DIR** setting has no effect.
 
 A self-hosted server with `NODETOOL_ENV=production` works the same way and keeps project folders in its asset storage. Setting `NODETOOL_WORKSPACE_STORAGE=local` keeps them on the server's disk under `PROJECTS_DIR` instead. See [Storage](storage.md).
 

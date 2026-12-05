@@ -22,8 +22,8 @@ import { parseNumericOption } from "@nodetool-ai/cli-common/numeric-options";
 import { printTable, asJson } from "@nodetool-ai/cli-common/commands/output";
 
 export interface ResourceReadDeps {
-  /** Open the local database. Called only on the direct-DB path. */
-  ensureDb: () => void;
+  /** Open (and migrate) the local database. Called only on the direct-DB path. */
+  ensureDb: () => Promise<void>;
   /** The single-user id every direct-DB command runs as. */
   localUserId: string;
 }
@@ -163,7 +163,7 @@ export function registerResourceReadCommands(
           });
           rows = data.workflows;
         } else {
-          ensureDb();
+          await ensureDb();
           const [items] = await Workflow.paginate(localUserId, { limit });
           rows = items.map((w) => ({ ...w }));
         }
@@ -192,7 +192,7 @@ export function registerResourceReadCommands(
             id: workflowId
           });
         } else {
-          ensureDb();
+          await ensureDb();
           const wf = await Workflow.find(localUserId, workflowId);
           if (!wf) throw new Error(`Workflow not found: ${workflowId}`);
           data = { ...wf };
@@ -231,7 +231,7 @@ export function registerResourceReadCommands(
           const data = await createApiClient(opts.apiUrl).jobs.list.query(query);
           rows = data.jobs;
         } else {
-          ensureDb();
+          await ensureDb();
           const page: Parameters<typeof Job.paginate>[1] = { limit };
           if (opts.workflowId) {
             page.workflowId = opts.workflowId;
@@ -270,7 +270,7 @@ export function registerResourceReadCommands(
             id: jobId
           });
         } else {
-          ensureDb();
+          await ensureDb();
           const job = await Job.find(localUserId, jobId);
           if (!job) throw new Error(`Job not found: ${jobId}`);
           data = { ...job };
@@ -302,36 +302,38 @@ export function registerResourceReadCommands(
     .action(async (opts: ReadOptions) => {
       try {
         const limit = parseLimit(opts.limit);
+        // --query searches before --limit applies. Filtering a fetched page
+        // instead hid every match past the first <limit> assets.
+        const search = opts.query?.trim() || undefined;
         let rows: Record<string, unknown>[];
         if (opts.apiUrl) {
-          const query: { page_size: number; content_type?: string } = {
-            page_size: limit
-          };
-          if (opts.contentType) {
-            query.content_type = opts.contentType;
-          }
-          const data = await createApiClient(opts.apiUrl).assets.list.query(
-            query
-          );
+          const client = createApiClient(opts.apiUrl);
+          const contentType = opts.contentType
+            ? { content_type: opts.contentType }
+            : {};
+          const data = search
+            ? await client.assets.search.query({
+                query: search,
+                page_size: limit,
+                ...contentType
+              })
+            : await client.assets.list.query({
+                page_size: limit,
+                ...contentType
+              });
           rows = data.assets;
         } else {
-          ensureDb();
-          const page: Parameters<typeof Asset.paginate>[1] = { limit };
-          if (opts.contentType) {
-            page.contentType = opts.contentType;
-          }
-          const [items] = await Asset.paginate(localUserId, page);
+          await ensureDb();
+          const filter = opts.contentType
+            ? { contentType: opts.contentType }
+            : {};
+          const [items] = search
+            ? await Asset.searchAssetsGlobal(localUserId, search, {
+                limit,
+                ...filter
+              })
+            : await Asset.paginate(localUserId, { limit, ...filter });
           rows = items.map((a) => ({ ...a }));
-        }
-        // --query has no server-side search; filter by name in memory (matches
-        // the direct path too, which paginates without a search term).
-        if (opts.query) {
-          const q = opts.query.toLowerCase();
-          rows = rows.filter((r) =>
-            String(r["name"] ?? "")
-              .toLowerCase()
-              .includes(q)
-          );
         }
         emitList(opts, rows, ASSET_FIELDS, [
           "id",
@@ -363,7 +365,7 @@ export function registerResourceReadCommands(
             id: assetId
           });
         } else {
-          ensureDb();
+          await ensureDb();
           const asset = await Asset.find(localUserId, assetId);
           if (!asset) throw new Error(`Asset not found: ${assetId}`);
           data = { ...asset };

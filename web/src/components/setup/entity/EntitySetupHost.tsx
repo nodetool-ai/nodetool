@@ -11,7 +11,6 @@ import type { Entity } from "@nodetool-ai/protocol";
 
 import { useEntities, useSaveEntity } from "../../../serverState/useEntities";
 import { useAssetStore } from "../../../stores/AssetStore";
-import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { SetupFlow } from "../SetupFlow";
 import type { SetupFlowConfig, SetupStep } from "../types";
@@ -115,9 +114,18 @@ const EntitySetupHost = ({
   const [pickerOpen, setPickerOpen] = useState(false);
   // The blank reference being made, while the card reads as busy.
   const [startingBlank, setStartingBlank] = useState(false);
+  const [blankError, setBlankError] = useState<string | null>(null);
   const createAsset = useAssetStore((state) => state.createAsset);
-  const addNotification = useNotificationStore(
-    (state) => state.addNotification
+  const deleteAsset = useAssetStore((state) => state.delete);
+  // The plain canvas this flow uploaded, while it is still the reference. A
+  // canvas nobody uses is a blank picture in the library, so it goes once it
+  // is replaced or arrives after the creator moved on.
+  const blankAssetRef = useRef<string | null>(null);
+  const dropBlank = useCallback(
+    (id: string) => {
+      void deleteAsset(id).catch(() => undefined);
+    },
+    [deleteAsset]
   );
   const excludedAssetIds = useMemo(
     () => (entities ?? []).map((entity) => entity.id),
@@ -165,28 +173,43 @@ const EntitySetupHost = ({
     };
   }, [draftKey]);
 
-  const handlePick = useCallback((pickedAssetId: string) => {
-    setAssetId(pickedAssetId);
-    setPickerOpen(false);
-  }, []);
+  const handlePick = useCallback(
+    (pickedAssetId: string) => {
+      const blank = blankAssetRef.current;
+      if (blank && blank !== pickedAssetId) {
+        blankAssetRef.current = null;
+        dropBlank(blank);
+      }
+      setAssetId(pickedAssetId);
+      setPickerOpen(false);
+    },
+    [dropBlank]
+  );
 
   /**
    * The blank escape hatch: a plain canvas becomes the reference image and
    * the review step opens, with the name filled only where the creator left
    * it empty. The descriptor stays as written: it seasons every prompt the
    * entity appears in, so a filler sentence would too, and the review asks
-   * for one instead. Failures toast rather than stranding the card, which
-   * the shell would otherwise leave busy with nothing to say.
+   * for one instead. A failure is reported on the step, beside the card,
+   * with a way to send it on.
    */
   const startBlank = useCallback(async () => {
+    setBlankError(null);
     setStartingBlank(true);
     try {
       const asset = await createAsset(await createBlankReferenceFile(t));
       // The creator moved on while the canvas uploaded, so the flow stays
       // where they are (F17).
       if (stageRef.current !== "details") {
+        dropBlank(asset.id);
         return;
       }
+      const previous = blankAssetRef.current;
+      if (previous && previous !== asset.id) {
+        dropBlank(previous);
+      }
+      blankAssetRef.current = asset.id;
       setDetails((current) => ({
         ...current,
         name:
@@ -197,17 +220,11 @@ const EntitySetupHost = ({
       setAssetId(asset.id);
       setStage("review");
     } catch (error) {
-      addNotification({
-        type: "error",
-        alert: true,
-        content: t("i18n-cont-setup-05.entity.errors.blankStart", {
-          detail: error instanceof Error ? error.message : String(error)
-        })
-      });
+      setBlankError(error instanceof Error ? error.message : String(error));
     } finally {
       setStartingBlank(false);
     }
-  }, [addNotification, createAsset, t]);
+  }, [createAsset, dropBlank, t]);
 
   const save = useCallback(async () => {
     if (!referenceAssetId || entitiesLoading || entitiesError) {
@@ -273,7 +290,9 @@ const EntitySetupHost = ({
             value: details,
             onChange: setDetails,
             onStartBlank: () => void startBlank(),
-            startingBlank
+            startingBlank,
+            blankError,
+            onDismissBlankError: () => setBlankError(null)
           })
       },
       {
@@ -342,6 +361,7 @@ const EntitySetupHost = ({
       reviewBlockedReason,
       save,
       saveEntity.isPending,
+      blankError,
       startBlank,
       startingBlank,
       t

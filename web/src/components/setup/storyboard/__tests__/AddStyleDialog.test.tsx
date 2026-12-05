@@ -59,3 +59,27 @@ it("offers Report on a failed style", () => {
 
   expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
 });
+
+it("spins while saving and keeps Cancel live to stop the save", async () => {
+  const user = userEvent.setup();
+  const onCancelSave = jest.fn();
+  render(
+    <ThemeProvider theme={mockTheme}>
+      <AddStyleDialog
+        open
+        saving
+        error={null}
+        model={null}
+        onClose={jest.fn()}
+        onSubmit={jest.fn(async () => true)}
+        onCancelSave={onCancelSave}
+      />
+    </ThemeProvider>
+  );
+
+  expect(
+    screen.getByRole("button", { name: /Reading your references/ })
+  ).toHaveAttribute("aria-busy", "true");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onCancelSave).toHaveBeenCalledTimes(1);
+});

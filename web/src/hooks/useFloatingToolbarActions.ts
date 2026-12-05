@@ -18,6 +18,7 @@ import useRemoteSettingsStore from "../stores/RemoteSettingStore";
 import { countHeavyNodes } from "../utils/heavyNodes";
 import useNodeMenuStore from "../stores/NodeMenuStore";
 import { useBottomPanelStore } from "../stores/BottomPanelStore";
+import useTraceStore from "../stores/TraceStore";
 import { usePanelStore } from "../stores/PanelStore";
 import { useMiniMapStore } from "../stores/MiniMapStore";
 import { useNotificationStore } from "../stores/NotificationStore";
@@ -439,7 +440,9 @@ export const useFloatingToolbarActions = (): FloatingToolbarActions => {
   }, [isMenuOpen, openNodeMenu, closeNodeMenu]);
 
   const handleToggleTrace = useCallback(() => {
-    toggleBottomPanel("trace");
+    // Trace lives in the Activity panel's run details.
+    useTraceStore.getState().setView("trace");
+    toggleBottomPanel("activity");
   }, [toggleBottomPanel]);
 
   const handleToggleMiniMap = useCallback(() => {

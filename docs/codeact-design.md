@@ -227,7 +227,9 @@ enum, reads as `high`. The program's own imports set a floor under the
 declaration (`importedActionRisk`): a static import of an `execute` or
 `external` capability — the calls that spend money or leave the account — is
 high whatever the call said, and a namespace import of a capability module
-takes that module's highest class. A `write` import stays at the declared
+takes that module's highest class. An import from `@nodetool-ai/sandbox-flow`
+is high too, because every function in that pack calls `invoke_node` or
+`open_node_stream`. A `write` import stays at the declared
 risk, because a note the user asked for and a delete share the class and only
 the model can tell them apart. Plan and default modes are untouched — their per-call
 ladder already blocks or asks, and a second question per action would only

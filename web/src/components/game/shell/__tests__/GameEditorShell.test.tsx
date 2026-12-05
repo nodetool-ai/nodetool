@@ -295,3 +295,15 @@ it("hands the document bar its slots, play controls included", async () => {
   expect(screen.getByRole("menuitem", { name: /save play state/i })).toBeInTheDocument();
   expect(screen.getByRole("menuitem", { name: /play in new tab/i })).toBeInTheDocument();
 });
+
+it("bounds the phone panels so the game view keeps its height", () => {
+  render(<ThemeProvider theme={mockTheme}>
+    <Shell dimension="2d" toolbar={toolbar} status={status} panels={[]}
+      mobile={<div data-testid="phone-panels">scene tree and inspector</div>} />
+  </ThemeProvider>);
+  const region = screen.getByTestId("phone-panels").parentElement as HTMLElement;
+  expect(region).toHaveClass("game-mobile-panels");
+  // Unbounded, the panels took the whole height and the viewport drew 0px tall.
+  expect(getComputedStyle(region).maxHeight).toBe("45%");
+  expect(getComputedStyle(region).overflowY).toBe("auto");
+});

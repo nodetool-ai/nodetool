@@ -24,11 +24,15 @@ import {
 
 import {
   EditorButton,
+  EmptyState,
   FlexColumn,
   FlexRow,
   GAP,
   Text
 } from "../../ui_primitives";
+import GenerationSummary, {
+  type GenerationSummaryProps
+} from "../GenerationSummary";
 import { PlanReview } from "../PlanReview";
 import type { PlanReviewField, PlanReviewSection } from "../PlanReview";
 import ErrorBanner from "../../support/ErrorBanner";
@@ -44,6 +48,8 @@ export interface GameReviewStepProps {
   redesignPending: boolean;
   onCancelRedesign: () => void;
   error: string | null;
+  /** What Re-design spends, shown beside it. */
+  generation?: GenerationSummaryProps;
   readOnly?: boolean;
 }
 
@@ -93,6 +99,7 @@ const ReviewStepInternal: React.FC<GameReviewStepProps> = ({
   redesignPending,
   onCancelRedesign,
   error,
+  generation,
   readOnly = false
 }) => {
   const { t } = useTranslation();
@@ -307,7 +314,25 @@ const ReviewStepInternal: React.FC<GameReviewStepProps> = ({
           </EditorButton>
         ) : null}
       </FlexRow>
+      {generation && !readOnly ? (
+        <GenerationSummary {...generation} compact />
+      ) : null}
     </FlexColumn>
+  );
+};
+
+/**
+ * What the review shows when the document says `review` and holds no design:
+ * an agent or another tab moved the stage without writing one.
+ */
+export const GameDesignMissing: React.FC = () => {
+  const { t } = useTranslation();
+  return (
+    <EmptyState
+      variant="empty"
+      title={t("pass3_6.game.review.missing.title")}
+      description={t("pass3_6.game.review.missing.description")}
+    />
   );
 };
 

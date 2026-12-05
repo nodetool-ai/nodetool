@@ -13,7 +13,7 @@ import UsersAdmin from "./UsersAdmin";
 
 /**
  * The admin area of a self-hosted SSO server. Opened as a workspace tab from
- * the app menu, which shows the entry to admins only. The server checks admin
+ * the More panel, which shows the entry to admins only. The server checks admin
  * rights on every call; this page only decides what to render.
  */
 const AdminPage: React.FC = () => {

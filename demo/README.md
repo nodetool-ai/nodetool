@@ -460,7 +460,7 @@ Two things the reel needed that the harness did not have:
 
 ## Vibe Race (`demo/src/vibe/`)
 
-A 36-second, 60 fps motion-graphics cut: an agent session generates the
+A 48-second, 60 fps motion-graphics cut: an agent session generates the
 sprites, backdrops, music, and sound effects of the Kindle platformer, then
 builds the level. The art, music, sound effects, and the gameplay capture are
 the game's real files, copied into `public/vibe/`.
@@ -472,9 +472,13 @@ npm run studio:vibe    # preview
 npm run render:vibe    # → out/vibe-race.mp4
 ```
 
-`src/vibe/theme.ts` sets one grid for picture and sound: 180 BPM at 60 fps is
-20 frames per beat. Change a section start there, then run `vibe:track` again
-so the soundtrack follows.
+`src/vibe/theme.ts` sets one grid for picture and sound. Scenes count design
+frames, 20 to a beat, and `SLOW` stretches them in real time: at 1.5 the cut
+runs at 120 BPM. Scenes read their clock with `useDesignFrame`, and sequences
+convert to real frames with `real`. Change a section start or `SLOW` there,
+then run `vibe:track` again so the soundtrack follows. The cut is meant to stay
+calm: crossfades between scenes, eased arrivals, no shake, flashes or speed
+lines.
 
 ## Adding a demo
 

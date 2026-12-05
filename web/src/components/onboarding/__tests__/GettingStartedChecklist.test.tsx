@@ -13,7 +13,7 @@ const renderChecklist = (
     onConnectProvider: jest.fn(),
     onStartGuidedFlow: jest.fn(),
     onDescribeIdea: jest.fn(),
-    onOpenExamples: jest.fn()
+    onOpenNewMenu: jest.fn()
   };
   render(
     <ThemeProvider theme={mockTheme}>
@@ -67,7 +67,7 @@ describe("GettingStartedChecklist", () => {
     await user.click(screen.getByText("Describe what you want to make"));
     expect(handlers.onDescribeIdea).toHaveBeenCalledTimes(1);
     await user.click(screen.getByText("Open an example or a blank doc"));
-    expect(handlers.onOpenExamples).toHaveBeenCalledTimes(1);
+    expect(handlers.onOpenNewMenu).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the connected provider step as the way back to the provider dialog", async () => {
