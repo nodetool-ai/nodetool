@@ -10,6 +10,7 @@
  */
 import {
   NT_ERR_ARGS,
+  isScalarArg,
   NT_OK,
   type KernelArg,
   type KernelBackend
@@ -712,8 +713,10 @@ interface NativeKernelHost {
 }
 
 function nativeHost(): NativeKernelHost | undefined {
+  // SAFETY: the graph runner injects `__host` before any script runs, and
+  // `kernels` is present only when it was built with the native capability.
   const host = (globalThis as { __host?: { kernels?: NativeKernelHost } }).__host;
-  return typeof host?.kernels?.call === "function" ? host.kernels : undefined;
+  return host?.kernels?.call ? host.kernels : undefined;
 }
 
 /** A KernelBackend over the graph runner's native capability. */
@@ -725,7 +728,7 @@ export function nativeKernelBackend(host: NativeKernelHost): KernelBackend {
       const values: (number | null | ArrayBufferView)[] = [];
       const targets: (Uint8Array | Float32Array | Float64Array)[] = [];
       for (const arg of args) {
-        if (typeof arg === "number") {
+        if (isScalarArg(arg)) {
           modes += "n";
           values.push(arg);
         } else if (arg === null) {
