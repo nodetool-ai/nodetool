@@ -79,6 +79,8 @@ endif()
 # that reads or writes the game document. It links foundation libraries, the
 # headless game libraries do not.
 add_library(game_editor_host STATIC
+  src/editor/host/FileGameStore.cpp
+  src/editor/host/FileGameStore.h
   src/editor/host/GameStore.h
   src/editor/host/UiReceiver.h)
 target_include_directories(game_editor_host PUBLIC src)
@@ -190,6 +192,11 @@ nodetool_use_dock(game-editor)
 nodetool_use_code_editor(game-editor)
 
 if(BUILD_TESTING)
+  add_executable(game-store-tests tests/GameStoreTest.cpp)
+  target_link_libraries(game-store-tests PRIVATE game_editor_model Qt6::Test)
+  add_test(NAME native-game-store COMMAND game-store-tests)
+  set_tests_properties(native-game-store PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
   add_executable(game-editor-tests tests/EditorTest.cpp)
   target_link_libraries(game-editor-tests PRIVATE game_editor_model Qt6::Test)
   add_test(NAME native-game-editor COMMAND game-editor-tests)
