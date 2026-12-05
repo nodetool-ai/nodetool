@@ -3,6 +3,10 @@
 #include <QJsonDocument> // json-boundary: tRPC HTTP wire codec
 #include <QJsonObject> // json-boundary: tRPC HTTP wire boundary
 #include <QNetworkReply>
+#include <QPointer>
+#include "../host/EditorHost.h"
+#include "../host/RowJson.h"
+#include <nodetool/rows/typed.h>
 #include <QUrlQuery>
 #include <utility>
 #include "nodetool/account/qt/ServerToken.h"
@@ -55,8 +59,75 @@ QSharedPointer<AccountJobs> AccountJobs::acquire(const QUrl &base, const QString
 AccountJobs::AccountJobs(QUrl base, QString token)
     : m_network(this), m_base(std::move(base)), m_token(std::move(token)) {}
 
+void AccountJobs::setHost(const std::shared_ptr<EditorHost> &host) {
+    if (!host) { return; }
+    std::weak_ptr<EditorHost> weak = host;
+    m_rowsSource = [weak]() -> std::shared_ptr<nodetool::rows::Rows> {
+        auto live = weak.lock();
+        return live && !live->revoked() ? live->rows() : nullptr;
+    };
+    m_mutate = [weak](const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
+        auto live = weak.lock();
+        if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
+        return live->rpc().mutate(procedure, input);
+    };
+    // No Rows::watch(Job) yet: the change feed opens a second /ws socket, which
+    // the single-socket wire fakes cannot tell from the run socket. The run
+    // socket's job messages keep driving refresh() until A5 moves it.
+}
+void AccountJobs::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Mutate mutate) {
+    m_rowsSource = [rows] { return rows; };
+    m_mutate = std::move(mutate);
+}
+bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC wire values
+                              std::function<void(QJsonObject, QString)> &callback) { // json-boundary: tRPC wire values
+    const auto rows = m_rowsSource ? m_rowsSource() : nullptr;
+    if (!rows) { return false; }
+    const auto deliver = [self = QPointer(this), callback](nodetool::Result<QJsonObject> data) { // json-boundary: tRPC wire values
+        if (!self) { return; }
+        if (!data) { callback({}, QString::fromStdString(data.error().message)); return; }
+        callback(data.value(), {});
+    };
+    if (mutation) {
+        m_tasks.push_back(m_mutate(procedure, input).then(m_receiver, [deliver](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
+            if (!data) { deliver(data.error()); return; }
+            deliver(data.value().toObject());
+        }));
+    } else if (procedure == QLatin1String("jobs.list")) {
+        nodetool::rows::ListOptions options;
+        options.limit = static_cast<std::uint32_t>(input.value("limit").toInt(20));
+        m_tasks.push_back(rows->listPage(nodetool::rows::Kind::Job, std::move(options)).then(m_receiver, [deliver](nodetool::Result<nodetool::rows::RowPage> page) {
+            if (!page) { deliver(page.error()); return; }
+            auto jobs = rowjson::jobs(page.value());
+            if (!jobs) { deliver(jobs.error()); return; }
+            deliver(QJsonObject{{"jobs", jobs.value()}});
+        }));
+    } else if (procedure == QLatin1String("assets.list")) {
+        nodetool::rows::ListOptions options;
+        options.rawQueryJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
+        m_tasks.push_back(rows->listPage(nodetool::rows::Kind::Asset, std::move(options)).then(m_receiver, [deliver](nodetool::Result<nodetool::rows::RowPage> page) {
+            if (!page) { deliver(page.error()); return; }
+            auto assets = rowjson::assets(page.value());
+            if (!assets) { deliver(assets.error()); return; }
+            deliver(QJsonObject{{"assets", assets.value()}});
+        }));
+    } else if (procedure == QLatin1String("workflows.get")) {
+        m_tasks.push_back(rows->get(nodetool::rows::Kind::Workflow, input.value("id").toString().toStdString()).then(m_receiver, [deliver](nodetool::Result<nodetool::Bytes> row) {
+            if (!row) { deliver(row.error()); return; }
+            auto workflow = nodetool::rows::decodeWorkflow(row.value());
+            if (!workflow) { deliver(workflow.error()); return; }
+            deliver(QJsonObject{{"name", QString::fromStdString(workflow.value().name)}});
+        }));
+    } else {
+        return false;
+    }
+    // Finished tasks hold only their spent state; drop them as the list grows.
+    if (m_tasks.size() > 64) { m_tasks.erase(m_tasks.begin(), m_tasks.end() - 32); }
+    return true;
+}
 void AccountJobs::request(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC HTTP wire boundary
                           std::function<void(QJsonObject, QString)> callback) { // json-boundary: tRPC HTTP wire boundary
+    if (hostRequest(procedure, input, mutation, callback)) { return; }
     auto url = m_base.resolved(QUrl("/trpc/" + procedure));
     const auto bytes = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC HTTP wire codec
     if (!mutation) {

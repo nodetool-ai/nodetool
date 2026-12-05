@@ -303,6 +303,7 @@ field names, so each controller keeps its decoder.
 | Controller | Host path | Test on the fake |
 |---|---|---|
 | `PreviewSourceAssets` | `Rows::listPage(Asset)` | `node_editor_preview_source_assets_rows` |
+| `AccountJobs` | `Rows::listPage(Job)`, `Rows::get(Workflow)` for names, `Rows::listPage(Asset)` for outputs. An injected mutation (EditorRpc) for `jobs.cancel` until A5. No `Rows::watch(Job)` yet: the feed's second `/ws` socket confuses the single-socket wire fakes | `node_editor_account_jobs_rows` |
 | `AssetPickerController` | `Rows::listPage(Asset)` to browse, `Rows::get` to describe, an injected query for `assets.search`. Uploads keep HTTP | `node_editor_asset_picker_rows` |
 | `DocumentPickerController` | `Rows::list(Script, Storyboard, ImageDocument, Timeline)` | `node_editor_document_picker_rows` |
 | `LibraryBrowser` | `Rows::listPage(Asset)` for folders. An injected call (EditorRpc) for `assets.search` and the writes (`assets.update`, `relinkExternal`, `POST /api/assets`), so P4 moves it without `EditorRpc` | `node_editor_library_browser_rows` |

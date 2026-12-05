@@ -8,9 +8,16 @@
 #include <QSet>
 #include <QVariantMap>
 #include <QVector>
+#include <vector>
 #include <functional>
+#include <memory>
+
+#include <nodetool/core/result.h>
+#include <nodetool/qt/receiver.h>
+#include <nodetool/rows/rows.h>
 
 namespace nodetool::node_editor {
+class EditorHost;
 struct AccountJobRow {
     QString id;
     QString workflowId;
@@ -37,6 +44,14 @@ class AccountJobs final : public QObject {
 public:
     static QSharedPointer<AccountJobs> acquire(const QUrl &base, const QString &token, const QString &user);
     AccountJobs(QUrl base, QString token);
+    // A tRPC mutation with no domain library yet (jobs.cancel; Runs in A5).
+    using Mutate = std::function<nodetool::Op<QJsonValue>(const QString &procedure, const QJsonObject &input)>; // json-boundary: tRPC wire values
+    // Reads jobs, workflow names and outputs through the host's Rows. The cache
+    // holds the host weakly: once the tab that opened it drops it, reads return
+    // to the HTTP client.
+    void setHost(const std::shared_ptr<EditorHost> &host);
+    // The seam setHost uses. Tests pass nodetool_rows_fake.
+    void setRows(std::shared_ptr<nodetool::rows::Rows> rows, Mutate mutate);
     const QVector<AccountJobRow> &typedRows() const { return m_rows; }
     QVector<AccountJobAsset> typedOutputs(const QString &id) const { return m_outputs.value(id); }
     QJsonArray rows() const; // json-boundary: legacy JSON facade
@@ -72,5 +87,14 @@ private:
     qint64 m_updated = 0;
     bool m_loading = false;
     bool m_again = false;
+    // Host reads (A2). Each returns null when no host serves this cache.
+    std::function<std::shared_ptr<nodetool::rows::Rows>()> m_rowsSource;
+    Mutate m_mutate;
+    // Owned. Delivers completions and watch events on this object's thread.
+    std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
+    // Declared after m_receiver, so destroyed first.
+    std::vector<nodetool::Task> m_tasks;
+    bool hostRequest(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC wire values
+                     std::function<void(QJsonObject, QString)> &callback); // json-boundary: tRPC wire values
 };
 }

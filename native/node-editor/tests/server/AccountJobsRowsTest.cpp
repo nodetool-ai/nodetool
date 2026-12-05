@@ -1,0 +1,79 @@
+// AccountJobs over nodetool_rows_fake (A2 of the node editor migration).
+#include "server/AccountJobs.h"
+
+#include <nodetool/core/lane.h>
+#include <nodetool/rows/fake.h>
+
+#include <QSignalSpy>
+#include <QtTest>
+
+using namespace nodetool::node_editor;
+namespace rows = nodetool::rows;
+
+class AccountJobsRowsTest final : public QObject {
+  Q_OBJECT
+  std::shared_ptr<rows::fake::RowServer> server_;
+  std::shared_ptr<rows::Rows> rows_;
+  QStringList mutations_;
+
+  AccountJobs::Mutate mutate() {
+    return [this](const QString &procedure, const QJsonObject &) {
+      mutations_.append(procedure);
+      nodetool::Completion<QJsonValue> completion;
+      auto op = completion.operation();
+      completion.complete(QJsonValue(QJsonObject{{"status", "cancelled"}}));
+      return op;
+    };
+  }
+
+private slots:
+  void init() {
+    mutations_.clear();
+    server_ = std::make_shared<rows::fake::RowServer>();
+    rows::RowGrants grants;
+    grants.ownerId = "u1";
+    grants.readRows = {rows::Kind::Job, rows::Kind::Asset, rows::Kind::Workflow};
+    rows_ = rows::fake::make({std::make_shared<nodetool::Lane>(1), "fake", server_}, grants);
+    server_->put(rows::Kind::Job, "j1", R"({"id":"j1","user_id":"u1","job_type":"workflow","status":"completed","workflow_id":"wf1"})");
+    server_->put(rows::Kind::Job, "j2", R"({"id":"j2","user_id":"u1","job_type":"workflow","status":"running","workflow_id":"wf1","name":"Named"})");
+    server_->put(rows::Kind::Workflow, "wf1", R"({"id":"wf1","access":"private","name":"Upscale"})");
+    server_->put(rows::Kind::Asset, "out", R"({"id":"out","user_id":"u1","name":"out.png","content_type":"image/png","created_at":"2026-01-01T00:00:00Z","job_id":"j1"})");
+  }
+  void cleanup() {
+    (void)rows_->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+    rows_.reset();
+  }
+
+  void jobsNamesAndOutputsLoadThroughRows() {
+    AccountJobs jobs({}, {});
+    jobs.setRows(rows_, mutate());
+    jobs.refresh();
+    QTRY_COMPARE(jobs.typedRows().size(), 2);
+    QVERIFY(jobs.error().isEmpty());
+    QTRY_VERIFY(!jobs.typedOutputs("j1").isEmpty());
+    QCOMPARE(jobs.typedOutputs("j1").first().id, QString("out"));
+    QTRY_VERIFY(std::any_of(jobs.typedRows().cbegin(), jobs.typedRows().cend(), [](const auto &row) { return row.id == "j1" && row.name == "Upscale"; }));
+  }
+
+  void cancelUsesTheInjectedMutation() {
+    AccountJobs jobs({}, {});
+    jobs.setRows(rows_, mutate());
+    QSignalSpy cancelled(&jobs, &AccountJobs::cancelled);
+    jobs.cancel("j2");
+    QTRY_COMPARE(cancelled.size(), 1);
+    QCOMPARE(cancelled.first().at(1).toString(), QString("cancelled"));
+    QCOMPARE(mutations_, QStringList{"jobs.cancel"});
+    QVERIFY(!jobs.stopping("j2"));
+  }
+
+  void listErrorIsKept() {
+    server_->failNext(nodetool::Errc::Offline);
+    AccountJobs jobs({}, {});
+    jobs.setRows(rows_, mutate());
+    jobs.refresh();
+    QTRY_VERIFY(!jobs.error().isEmpty());
+  }
+};
+
+QTEST_GUILESS_MAIN(AccountJobsRowsTest)
+#include "AccountJobsRowsTest.moc"

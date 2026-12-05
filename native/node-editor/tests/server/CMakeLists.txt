@@ -91,6 +91,13 @@ target_link_libraries(node_editor_project_folder_rows_tests PRIVATE node_editor_
 add_test(NAME node_editor_project_folder_rows COMMAND node_editor_project_folder_rows_tests)
 set_tests_properties(node_editor_project_folder_rows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+add_executable(node_editor_account_jobs_rows_tests AccountJobsRowsTest.cpp
+ ../../src/server/AccountJobs.cpp ../../src/server/AccountJobs.h)
+target_include_directories(node_editor_account_jobs_rows_tests PRIVATE ../../src ../../../account/qt/include)
+target_link_libraries(node_editor_account_jobs_rows_tests PRIVATE node_editor_host nodetool_rows_fake Qt6::Core Qt6::Network Qt6::Test)
+add_test(NAME node_editor_account_jobs_rows COMMAND node_editor_account_jobs_rows_tests)
+set_tests_properties(node_editor_account_jobs_rows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 if(NOT COMMAND nodetool_node_editor_test_sanitizers)
     include(../../cmake/sanitizers/Tests.cmake)
 endif()

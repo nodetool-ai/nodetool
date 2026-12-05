@@ -660,6 +660,7 @@ void WorkflowSession::openHost() {
                      }
                      self->m_host = std::move(opened).value();
                      self->m_history.setHost(self->m_host);
+                     if (self->m_accountJobs) { self->m_accountJobs->setHost(self->m_host); }
                      emit self->hostChanged(self->m_host);
                    });
 }
