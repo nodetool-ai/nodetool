@@ -108,6 +108,7 @@ export async function exportTimelineFcpxml(
     10
   );
   await saveResponseAsFile(res, `${sanitizeName(fallbackName)}-fcpxml.zip`);
+  noteCutExported("timeline", "fcpxml");
   return Number.isFinite(warnings) ? warnings : null;
 }
 
