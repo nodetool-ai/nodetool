@@ -31,7 +31,7 @@ function audio(): Float32Array {
 }
 
 /** The median time of `runs` calls, in milliseconds. */
-function time(fn: () => unknown, runs = 5): number {
+function time(fn: () => void, runs = 5): number {
   fn();
   const samples: number[] = [];
   for (let r = 0; r < runs; r++) {
@@ -46,7 +46,7 @@ const k = await loadWasmKernels();
 const rgba = image();
 const pcm = audio();
 const rows: [string, string, number, number][] = [];
-const add = (name: string, unit: string, ts: () => unknown, wasm: () => unknown, runs?: number) => {
+const add = (name: string, unit: string, ts: () => void, wasm: () => void, runs?: number) => {
   rows.push([name, unit, time(ts, runs), time(wasm, runs)]);
 };
 
