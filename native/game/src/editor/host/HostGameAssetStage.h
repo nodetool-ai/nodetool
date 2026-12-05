@@ -54,9 +54,12 @@ nodetool::Result<std::uint64_t> copyLeaseTo(const nodetool::MediaLease &lease, c
 // reaper, so the reaper is never destroyed on its own worker.
 //
 // Ownership and destruction: the stage and every Generation share the reaper.
-// The last holder destroys it, which stops the lane. A removal still queued
-// then is dropped, and the session directory removal on exit removes that
-// directory.
+// The last holder destroys it, on whichever thread drops the last reference.
+// ~Lane stops the lane and waits at most 20 ms for its worker. A removal
+// still queued then is dropped. A removal still running after the 20 ms goes
+// on, on a worker thread that is never joined: the lane state keeps itself
+// alive until that worker exits. The session directory removal on exit
+// removes any directory left behind.
 class GenerationReaper {
 public:
   using Remove = std::function<void(const std::filesystem::path &)>;
