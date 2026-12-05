@@ -11,8 +11,8 @@ export const contentDates: {
       "hash": "17799746a356610d"
     },
     "/marketing": {
-      "date": "2026-11-21",
-      "hash": "9588275884052993"
+      "date": "2026-12-05",
+      "hash": "525a1df378019fc8"
     },
     "/gamedev": {
       "date": "2026-11-26",
@@ -39,8 +39,8 @@ export const contentDates: {
       "hash": "be686cd6f5c7d508"
     },
     "/developers": {
-      "date": "2026-11-09",
-      "hash": "f6cbe1983f0825ce"
+      "date": "2026-12-05",
+      "hash": "bf3b4fe235442841"
     },
     "/studio": {
       "date": "2026-12-05",

@@ -1,105 +1,44 @@
 import React from "react";
-import { AbsoluteFill, Img, interpolate, random, staticFile, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Img, random, staticFile } from "remotion";
 import musicBands from "../../public/vibe/music-bands.json";
-import {
-  ChromaText,
-  Glow,
-  HorizonStreaks,
-  SlamLabel,
-  SpeedLines,
-  backOut,
-  beatPulse,
-  clamp01,
-  easeIn,
-  easeInOut,
-  easeOut,
-} from "./fx";
+import { Glow, arrive, clamp01, easeInOut, easeOut } from "./fx";
 import { GameHud, GameScene, GROUND_Y, HERO_SCREEN_X, SheetFrame, Sprite, type Prop } from "./GameScene";
-import { lapTime } from "./Hud";
 import { Chip, GenImage, Terminal } from "./Terminal";
 import { MUSIC_AT, PROPS, PROP_AT, SFX, SFX_AT, SPRITE_CELLS_AT, LAYER_AT } from "./timeline";
-import { BAR, BEAT, COLOR, FONT, HEIGHT, SECTION, WIDTH, bars } from "./theme";
+import { BAR, COLOR, FONT, HEIGHT, SECTION, SLOW, WIDTH, bars, useDesignFrame } from "./theme";
 
 const bands = musicBands as number[][];
 
 // ---------------------------------------------------------------- lights
 
 export function LightsScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
-  const prompt = "make me a 2d platformer. go.";
-  const chars = Math.floor(clamp01((frame - 6) / 30) * prompt.length);
-  const tension = clamp01((frame - BAR) / BAR);
-  const lit = [0, 1, 2, 3].map((i) => frame >= BAR + i * BEAT);
-  const housing = easeOut((frame - 62) / 12);
+  const frame = useDesignFrame();
+  const prompt = "make me a 2d platformer.";
+  const chars = Math.floor(clamp01((frame - 12) / 48) * prompt.length);
+  const intro = arrive((frame - 2) / 30);
+  const caption = easeOut((frame - 40) / 30);
   return (
     <AbsoluteFill style={{ background: COLOR.ink, alignItems: "center", justifyContent: "center" }}>
-      <AbsoluteFill
-        style={{
-          background: `radial-gradient(ellipse at 50% 40%, rgba(255,40,40,${0.25 * tension}), transparent 60%)`,
-        }}
-      />
-      <div style={{ position: "absolute", top: 150, display: "flex", gap: 44, opacity: housing, transform: `translateY(${(1 - housing) * -60}px)` }}>
-        {lit.map((on, i) => (
-          <div key={i} style={{ width: 150, padding: 18, background: "#111", borderRadius: 24, border: "2px solid #222", display: "flex", flexDirection: "column", gap: 16 }}>
-            {[0, 1].map((j) => (
-              <div
-                key={j}
-                style={{
-                  width: 114,
-                  height: 114,
-                  borderRadius: 57,
-                  background: on ? "radial-gradient(circle at 40% 35%, #ff8080, #ff1a1a 45%, #8a0000)" : "#2a0a0a",
-                  boxShadow: on ? "0 0 60px 12px rgba(255,30,30,0.7)" : "inset 0 6px 16px rgba(0,0,0,0.8)",
-                }}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
+      <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 45%, rgba(255,138,42,0.10), transparent 60%)" }} />
       <div
         style={{
-          marginTop: 360,
           maxWidth: 1500,
           fontFamily: FONT.mono,
-          fontSize: 50,
+          fontSize: 54,
           lineHeight: 1.35,
           color: COLOR.text,
           textAlign: "left",
-          transform: `scale(${1 + tension * 0.08})`,
+          opacity: intro.opacity,
+          transform: `translateY(${intro.y}px)`,
         }}
       >
         <span style={{ color: COLOR.ember }}>&gt; </span>
         {prompt.slice(0, chars)}
-        <span style={{ background: COLOR.ember, opacity: Math.floor(frame / 8) % 2 ? 1 : 0 }}>&nbsp;</span>
+        <span style={{ background: COLOR.ember, opacity: Math.floor(frame / 16) % 2 ? 1 : 0 }}>&nbsp;</span>
       </div>
-      <div style={{ position: "absolute", bottom: 90, fontFamily: FONT.hud, fontSize: 34, letterSpacing: 8, color: COLOR.dim, opacity: housing }}>
+      <div style={{ position: "absolute", bottom: 110, fontFamily: FONT.hud, fontSize: 32, letterSpacing: 8, color: COLOR.dim, opacity: caption }}>
         ~/KINDLE · AGENT SESSION · NODETOOL MCP CONNECTED
       </div>
-    </AbsoluteFill>
-  );
-}
-
-// ---------------------------------------------------------------- drop
-
-const DROP_WORDS: Array<[string, string]> = [
-  ["SPRITES", COLOR.flame],
-  ["BACKDROPS", COLOR.teal],
-  ["MUSIC", COLOR.violet],
-  ["GO.", COLOR.text],
-];
-
-export function DropScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
-  const zoom = interpolate(frame, [0, BAR], [1.7, 1.05]);
-  return (
-    <AbsoluteFill style={{ background: COLOR.ink }}>
-      <AbsoluteFill style={{ transform: `scale(${zoom})`, filter: "blur(10px) saturate(1.3)", opacity: 0.55 }}>
-        <Img src={staticFile("vibe/gen-sky.jpg")} style={{ width: WIDTH, height: HEIGHT, objectFit: "cover" }} />
-      </AbsoluteFill>
-      <SpeedLines intensity={1} color={COLOR.flame} seed="drop" />
-      {DROP_WORDS.map(([word, color], i) => (
-        <SlamLabel key={word} at={i * BEAT} text={word} color={color} hold={BEAT} />
-      ))}
     </AbsoluteFill>
   );
 }
@@ -114,15 +53,15 @@ const GRID_X = 980;
 const GRID_Y = 250;
 
 export function SpritesScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
+  const frame = useDesignFrame();
   const from = bars(SECTION.sprites);
-  const merge = easeIn((frame - 100) / 20);
+  const merge = easeInOut((frame - 100) / 30);
   const heroIn = frame >= 118;
   const jumpPhase = [180, 220].map((t) => frame - t).find((p) => p >= 0 && p < 30);
   const lift = jumpPhase === undefined ? 0 : 4 * 260 * (jumpPhase / 30) * (1 - jumpPhase / 30);
   const heroFrame = lift > 4 ? ((jumpPhase ?? 0) < 15 ? 6 : 7) : 2 + (Math.floor(frame / 4) % 4);
-  const heroScale = backOut((frame - 118) / 10, 2);
-  const groundShift = (frame * 38) % 120;
+  const heroIn2 = arrive((frame - 118) / 24, 40);
+  const groundShift = (frame * 10) % 120;
 
   return (
     <AbsoluteFill style={{ background: `radial-gradient(ellipse at 70% 45%, #1b1420, ${COLOR.ink} 70%)` }}>
@@ -138,7 +77,7 @@ export function SpritesScene(): React.JSX.Element {
           { at: 16, text: "generate image", kind: "tool", progress: SPRITE_CELLS_AT[7] - from - 16 },
         ]}
       />
-      {frame < 122
+      {frame < 132
         ? SPRITE_CELLS_AT.map((at, i) => {
             const t = frame - (at - from);
             if (t < 0) return null;
@@ -146,10 +85,11 @@ export function SpritesScene(): React.JSX.Element {
             const row = Math.floor(i / 4);
             const x0 = GRID_X + col * (CELL_W + 12);
             const y0 = GRID_Y + row * (CELL_H + 12);
-            const s = interpolate(backOut(t / 8, 2.2), [0, 1], [1.7, 1]) * (1 - merge * 0.8);
-            const x = interpolate(merge, [0, 1], [x0, WIDTH / 2 - CELL_W / 2]);
-            const y = interpolate(merge, [0, 1], [y0, HEIGHT / 2 - CELL_H / 2]);
-            const flash = clamp01(1 - t / 8);
+            const land = easeOut(t / 14);
+            const s = (1.06 - 0.06 * land) * (1 - merge * 0.8);
+            const x = x0 + (WIDTH / 2 - CELL_W / 2 - x0) * merge;
+            const y = y0 + (HEIGHT / 2 - CELL_H / 2 - y0) * merge;
+            const flash = clamp01(1 - t / 24);
             return (
               <div
                 key={i}
@@ -160,10 +100,9 @@ export function SpritesScene(): React.JSX.Element {
                   width: CELL_W,
                   height: CELL_H,
                   transform: `scale(${s})`,
-                  opacity: 1 - merge,
+                  opacity: land * (1 - merge),
                   border: `3px solid ${flash > 0 ? COLOR.flame : COLOR.line}`,
-                  background: `rgba(255,138,42,${0.08 + flash * 0.4})`,
-                  boxShadow: flash > 0 ? `0 0 50px ${COLOR.ember}` : undefined,
+                  background: `rgba(255,138,42,${0.06 + flash * 0.12})`,
                   boxSizing: "border-box",
                   overflow: "hidden",
                 }}
@@ -175,7 +114,6 @@ export function SpritesScene(): React.JSX.Element {
         : null}
       {heroIn ? (
         <>
-          <HorizonStreaks intensity={clamp01((frame - 118) / 20)} seed="sprite" />
           <div
             style={{
               position: "absolute",
@@ -185,16 +123,16 @@ export function SpritesScene(): React.JSX.Element {
               height: 8,
               backgroundImage: `repeating-linear-gradient(90deg, ${COLOR.ember} 0 60px, transparent 60px 120px)`,
               backgroundPositionX: -groundShift,
-              opacity: 0.8,
+              opacity: 0.5 * heroIn2.opacity,
             }}
           />
-          <div style={{ position: "absolute", left: WIDTH / 2 - 260, top: 800 - 500 - lift, transform: `scale(${heroScale})` }}>
-            <Glow size={1020} strength={0.4} style={{ left: -250, top: -250 }} />
+          <div style={{ position: "absolute", left: WIDTH / 2 - 260, top: 800 - 500 - lift + heroIn2.y, opacity: heroIn2.opacity }}>
+            <Glow size={1020} strength={0.3} style={{ left: -250, top: -250 }} />
             <div style={{ position: "relative", width: 520, height: 520 }}>
               <Sprite src="vibe/g-hero.webp" frame={heroFrame} frames={8} size={520} />
             </div>
           </div>
-          <div style={{ position: "absolute", top: 200, width: "100%", textAlign: "center", opacity: clamp01((frame - 124) / 6) }}>
+          <div style={{ position: "absolute", top: 200, width: "100%", textAlign: "center", opacity: easeOut((frame - 130) / 20) }}>
             <Chip text="HERO.PNG ✓  RUN · JUMP · FALL" color={COLOR.flame} style={{ fontSize: 28 }} />
           </div>
         </>
@@ -205,64 +143,50 @@ export function SpritesScene(): React.JSX.Element {
 
 // ---------------------------------------------------------------- props
 
-const PROP_INFO: Record<(typeof PROPS)[number], { w: number; h: number; tint: string }> = {
-  crawler: { w: 760, h: 760, tint: "#2a1640" },
-  mushroom: { w: 700, h: 700, tint: "#0b3038" },
-  beacon: { w: 480, h: 720, tint: "#3a2208" },
-  brazier: { w: 700, h: 700, tint: "#2c2418" },
-  lift: { w: 900, h: 600, tint: "#12283a" },
-  thorns: { w: 900, h: 600, tint: "#3a0c14" },
-};
+const PROP_CELL = { w: 500, h: 330 };
+const PROP_GAP = 40;
 
 export function PropsScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
+  const frame = useDesignFrame();
   const from = bars(SECTION.props);
-  const idx = PROP_AT.reduce((acc, at, i) => (frame >= at - from ? i : acc), 0);
-  const name = PROPS[idx];
-  const info = PROP_INFO[name];
-  const t = frame - (PROP_AT[idx] - from);
-  const enter = easeOut(t / 5);
-  const blur = (1 - clamp01(t / 4)) * 14;
-  const s = interpolate(backOut(t / 7, 2), [0, 1], [1.35, 1]);
+  const x0 = (WIDTH - (PROP_CELL.w * 3 + PROP_GAP * 2)) / 2;
+  const count = PROP_AT.filter((at) => frame >= at - from).length;
   return (
-    <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 55%, ${info.tint}, ${COLOR.ink} 70%)`, overflow: "hidden" }}>
-      <div
-        style={{
-          position: "absolute",
-          width: "100%",
-          top: 250,
-          textAlign: "center",
-          fontFamily: FONT.hud,
-          fontSize: 460,
-          lineHeight: 1,
-          color: "transparent",
-          WebkitTextStroke: `3px rgba(255,255,255,0.18)`,
-          transform: `translateX(${(1 - enter) * -400 - t * 6}px)`,
-          letterSpacing: 10,
-        }}
-      >
-        {name.toUpperCase()}
+    <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 55%, #1a1622, ${COLOR.ink} 70%)`, overflow: "hidden" }}>
+      <div style={{ position: "absolute", left: x0, top: 170, fontFamily: FONT.hud, fontSize: 44, color: COLOR.flame, letterSpacing: 4 }}>
+        PROPS {count} / {PROPS.length}
       </div>
-      <SpeedLines intensity={0.5} color={COLOR.flame} seed={`p${idx}`} />
-      <Img
-        src={staticFile(`vibe/gen-${name}.webp`)}
-        style={{
-          position: "absolute",
-          left: WIDTH / 2 - info.w / 2,
-          top: HEIGHT / 2 - info.h / 2 + 30,
-          width: info.w,
-          height: info.h,
-          objectFit: "contain",
-          transform: `translateX(${(1 - enter) * 700}px) scale(${s})`,
-          filter: `blur(${blur}px) drop-shadow(0 30px 60px rgba(0,0,0,0.6))`,
-        }}
-      />
-      <div style={{ position: "absolute", right: 80, bottom: 170 }}>
-        <Chip text={`${name.toUpperCase()}.PNG ✓`} color={COLOR.flame} />
-      </div>
-      <div style={{ position: "absolute", left: 80, top: 190, fontFamily: FONT.hud, fontSize: 48, color: COLOR.flame, letterSpacing: 4 }}>
-        SPRITE {idx + 2} / 7
-      </div>
+      {PROPS.map((name, i) => {
+        const t = frame - (PROP_AT[i] - from);
+        if (t < 0) return null;
+        const a = arrive(t / 20, 30);
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        return (
+          <div
+            key={name}
+            style={{
+              position: "absolute",
+              left: x0 + col * (PROP_CELL.w + PROP_GAP),
+              top: 250 + row * (PROP_CELL.h + PROP_GAP) + a.y,
+              width: PROP_CELL.w,
+              height: PROP_CELL.h,
+              opacity: a.opacity,
+              borderRadius: 18,
+              border: `1px solid ${COLOR.line}`,
+              background: "rgba(11,17,25,0.7)",
+            }}
+          >
+            <Img
+              src={staticFile(`vibe/gen-${name}.webp`)}
+              style={{ position: "absolute", left: 30, top: 20, width: PROP_CELL.w - 60, height: PROP_CELL.h - 80, objectFit: "contain" }}
+            />
+            <div style={{ position: "absolute", left: 20, bottom: 16, fontFamily: FONT.mono, fontSize: 20, color: COLOR.dim }}>
+              {name}.png <span style={{ color: COLOR.green }}>✓</span>
+            </div>
+          </div>
+        );
+      })}
     </AbsoluteFill>
   );
 }
@@ -270,13 +194,13 @@ export function PropsScene(): React.JSX.Element {
 // ---------------------------------------------------------------- backdrops
 
 export function BackdropsScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
+  const frame = useDesignFrame();
   const from = bars(SECTION.backgrounds);
   const [skyAt, farAt, midAt, vinesAt] = LAYER_AT.map((f) => f - from);
-  const push = 1 + easeInOut((frame - 120) / 40) * 0.1;
+  const push = 1 + easeInOut((frame - 90) / 80) * 0.05;
   const layer = (at: number, dir: 1 | -1): { y: number; o: number } => {
-    const t = backOut((frame - at) / 10, 1.4);
-    return { y: (1 - t) * 500 * dir, o: clamp01((frame - at) / 4) };
+    const t = easeOut((frame - at) / 24);
+    return { y: (1 - t) * 90 * dir, o: t };
   };
   const far = layer(farAt, 1);
   const mid = layer(midAt, 1);
@@ -290,7 +214,7 @@ export function BackdropsScene(): React.JSX.Element {
   return (
     <AbsoluteFill style={{ background: COLOR.ink, overflow: "hidden" }}>
       <AbsoluteFill style={{ transform: `scale(${push})` }}>
-        <GenImage src="vibe/gen-sky.jpg" width={WIDTH} height={HEIGHT} at={skyAt} steps={5} stepFrames={4} />
+        <GenImage src="vibe/gen-sky.jpg" width={WIDTH} height={HEIGHT} at={skyAt} steps={5} stepFrames={6} />
         {frame >= farAt ? (
           <Img src={staticFile("vibe/gen-far.webp")} style={{ position: "absolute", left: -40, top: HEIGHT - 600 + far.y, width: WIDTH + 80, height: 816 * ((WIDTH + 80) / 1920), opacity: far.o }} />
         ) : null}
@@ -317,7 +241,7 @@ export function BackdropsScene(): React.JSX.Element {
       <div style={{ position: "absolute", left: 56, top: 200, display: "flex", flexDirection: "column", gap: 12 }}>
         {chips.map(([at, text]) =>
           frame >= at ? (
-            <div key={text} style={{ transform: `translateX(${(1 - easeOut((frame - at) / 6)) * -200}px)` }}>
+            <div key={text} style={{ opacity: easeOut((frame - at) / 14) }}>
               <Chip text={text} color={COLOR.teal} />
             </div>
           ) : null,
@@ -327,37 +251,24 @@ export function BackdropsScene(): React.JSX.Element {
   );
 }
 
-// ---------------------------------------------------------------- parallax
-
-export function ParallaxScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
-  const camX = 6 * frame + 0.107 * frame * frame;
-  return (
-    <AbsoluteFill>
-      <GameScene camX={camX} props={[]} />
-      <HorizonStreaks intensity={0.3 + 0.7 * clamp01(frame / 120)} seed="px" />
-    </AbsoluteFill>
-  );
-}
-
 // ---------------------------------------------------------------- music
 
 export function MusicScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
+  const frame = useDesignFrame();
   const from = bars(SECTION.music);
   const start = MUSIC_AT - from;
   const t = frame - start;
-  const row = t >= 0 ? bands[Math.min(bands.length - 1, t)] : undefined;
-  const riser = clamp01((frame - 2 * BAR) / BAR);
-  const ringIn = backOut(t / 12, 1.8);
-  const spin = frame * (0.4 + riser * riser * 6);
+  // The spectrum was sampled at the real frame rate, so index it in real frames.
+  const row = t >= 0 ? bands[Math.min(bands.length - 1, Math.floor(t * SLOW))] : undefined;
+  const ringIn = easeOut(t / 30);
+  const spin = frame * 0.12;
   const level = row ? row.reduce((a, b) => a + b, 0) / row.length : 0;
   return (
     <AbsoluteFill style={{ background: COLOR.ink, overflow: "hidden" }}>
-      <AbsoluteFill style={{ opacity: 0.35, filter: "blur(18px)", transform: `scale(${1.1 + riser * 0.3})` }}>
+      <AbsoluteFill style={{ opacity: 0.35, filter: "blur(18px)", transform: `scale(${1.1 + frame * 0.0002})` }}>
         <Img src={staticFile("vibe/g-sky.jpg")} style={{ width: WIDTH, height: HEIGHT, objectFit: "cover" }} />
       </AbsoluteFill>
-      <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 52%, rgba(167,139,250,${0.15 + level * 0.5}), transparent 55%)` }} />
+      <AbsoluteFill style={{ background: `radial-gradient(circle at 50% 52%, rgba(167,139,250,${0.12 + level * 0.25}), transparent 55%)` }} />
       <Terminal
         x={360}
         y={200}
@@ -371,14 +282,14 @@ export function MusicScene(): React.JSX.Element {
         ]}
       />
       {row ? (
-        <AbsoluteFill style={{ transform: `scale(${ringIn * (1 + riser * 0.45)})` }}>
+        <AbsoluteFill style={{ opacity: ringIn, transform: `scale(${0.92 + 0.08 * ringIn})` }}>
           <svg width={WIDTH} height={HEIGHT}>
             <g transform={`translate(${WIDTH / 2} ${HEIGHT / 2 + 20}) rotate(${spin})`}>
               {Array.from({ length: row.length * 2 }, (_, i) => {
                 const v = row[i < row.length ? i : row.length * 2 - 1 - i];
                 const a = (i / (row.length * 2)) * Math.PI * 2;
                 const r0 = 230;
-                const r1 = r0 + 20 + v * 260;
+                const r1 = r0 + 20 + v * 180;
                 const color = i % 2 ? COLOR.violet : COLOR.flame;
                 return (
                   <line
@@ -406,7 +317,7 @@ export function MusicScene(): React.JSX.Element {
               borderRadius: 190,
               background: "radial-gradient(circle at 45% 40%, #2a1f3f, #0b0712 70%)",
               border: `3px solid rgba(167,139,250,0.5)`,
-              boxShadow: `0 0 ${60 + level * 140}px rgba(167,139,250,0.55)`,
+              boxShadow: `0 0 ${60 + level * 50}px rgba(167,139,250,0.45)`,
               overflow: "hidden",
             }}
           >
@@ -415,14 +326,14 @@ export function MusicScene(): React.JSX.Element {
               frame={Math.floor(frame / 22) % 2}
               frames={8}
               size={260}
-              style={{ left: 60, top: 40 + Math.sin(frame / 10) * 10 }}
+              style={{ left: 60, top: 40 + Math.sin(frame / 24) * 8 }}
             />
           </div>
         </AbsoluteFill>
       ) : null}
       {row ? (
         <>
-          <div style={{ position: "absolute", top: 200, width: "100%", textAlign: "center", opacity: clamp01(t / 6) }}>
+          <div style={{ position: "absolute", top: 200, width: "100%", textAlign: "center", opacity: easeOut(t / 20) }}>
             <Chip text="♪  KINDLE-THEME.MP3 · 30 S LOOP · NOW PLAYING" color={COLOR.violet} style={{ fontSize: 28 }} />
           </div>
           <div style={{ position: "absolute", left: 420, right: 420, bottom: 150, height: 70, display: "flex", alignItems: "flex-end", gap: 4 }}>
@@ -432,7 +343,6 @@ export function MusicScene(): React.JSX.Element {
           </div>
         </>
       ) : null}
-      <SpeedLines intensity={riser} color={COLOR.violet} seed="music" />
     </AbsoluteFill>
   );
 }
@@ -440,7 +350,7 @@ export function MusicScene(): React.JSX.Element {
 // ---------------------------------------------------------------- sfx
 
 export function SfxScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
+  const frame = useDesignFrame();
   const from = bars(SECTION.sfx);
   const tileW = 400;
   const tileH = 240;
@@ -459,8 +369,8 @@ export function SfxScene(): React.JSX.Element {
           transformOrigin: "50% 0",
           backgroundImage: `linear-gradient(${COLOR.teal}55 2px, transparent 2px), linear-gradient(90deg, ${COLOR.teal}55 2px, transparent 2px)`,
           backgroundSize: "120px 120px",
-          backgroundPositionY: frame * 22,
-          opacity: 0.6,
+          backgroundPositionY: frame * 2,
+          opacity: 0.35,
         }}
       />
       <div style={{ position: "absolute", top: 190, width: "100%", textAlign: "center" }}>
@@ -472,8 +382,8 @@ export function SfxScene(): React.JSX.Element {
         const col = i % 4;
         const row = Math.floor(i / 4);
         const on = t >= 0;
-        const hot = clamp01(1 - t / 14);
-        const s = on ? interpolate(backOut(t / 7, 2), [0, 1], [1.3, 1]) : 0.9;
+        const hot = clamp01(1 - t / 30);
+        const show = on ? easeOut(t / 12) : 0;
         return (
           <div
             key={name}
@@ -483,11 +393,10 @@ export function SfxScene(): React.JSX.Element {
               top: 320 + row * (tileH + gap),
               width: tileW,
               height: tileH,
-              transform: `skewX(-8deg) scale(${s})`,
-              background: on ? `rgba(255,138,42,${0.1 + hot * 0.75})` : "rgba(255,255,255,0.03)",
-              border: `3px solid ${on ? (hot > 0.1 ? COLOR.flame : COLOR.teal) : COLOR.line}`,
-              boxShadow: hot > 0.1 ? `0 0 70px ${COLOR.ember}` : undefined,
-              opacity: on ? 1 : 0.35,
+              borderRadius: 16,
+              background: `rgba(255,138,42,${0.04 + hot * 0.14})`,
+              border: `2px solid ${on ? (hot > 0.1 ? COLOR.flame : COLOR.teal) : COLOR.line}`,
+              opacity: 0.35 + 0.65 * show,
               padding: 22,
               boxSizing: "border-box",
               display: "flex",
@@ -498,13 +407,13 @@ export function SfxScene(): React.JSX.Element {
             <div style={{ display: "flex", gap: 5, alignItems: "center", height: 90 }}>
               {Array.from({ length: 30 }, (_, k) => {
                 const env = Math.exp(-k / (6 + (i % 3) * 5));
-                const h = on ? (0.15 + random(`${name}${k}`) * 0.85) * env * (0.4 + hot * 0.6 + 0.2 * Math.sin(frame / 3 + k)) : 0.05;
-                return <div key={k} style={{ flex: 1, height: `${Math.max(6, h * 100)}%`, background: hot > 0.1 ? COLOR.ink : COLOR.teal, borderRadius: 3 }} />;
+                const h = on ? (0.15 + random(`${name}${k}`) * 0.85) * env * (0.6 + hot * 0.4) * show : 0.05;
+                return <div key={k} style={{ flex: 1, height: `${Math.max(6, h * 100)}%`, background: COLOR.teal, borderRadius: 3 }} />;
               })}
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-              <div style={{ fontFamily: FONT.hud, fontSize: 72, color: hot > 0.1 ? COLOR.ink : COLOR.text, letterSpacing: 3 }}>{name.toUpperCase()}</div>
-              <div style={{ fontFamily: FONT.mono, fontSize: 22, color: hot > 0.1 ? COLOR.ink : COLOR.green }}>{on ? "✓ .wav" : ""}</div>
+              <div style={{ fontFamily: FONT.hud, fontSize: 64, color: COLOR.text, letterSpacing: 3 }}>{name.toUpperCase()}</div>
+              <div style={{ fontFamily: FONT.mono, fontSize: 22, color: COLOR.green }}>{on ? "✓ .wav" : ""}</div>
             </div>
           </div>
         );
@@ -516,8 +425,8 @@ export function SfxScene(): React.JSX.Element {
 // ---------------------------------------------------------------- level: build + run
 
 const RUN_FROM = 120;
-const TOP_SPEED = 24;
-const RAMP = 50;
+const TOP_SPEED = 11;
+const RAMP = 90;
 
 function camAt(l: number): number {
   if (l <= RUN_FROM) return 0;
@@ -563,7 +472,7 @@ const LEVEL_PROPS: Prop[] = [
 ];
 
 export function LevelScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
+  const frame = useDesignFrame();
   const camX = camAt(frame);
   const { lift, rising } = jumpAt(frame);
   const embersTaken = EMBERS.filter((e) => frame >= e.takenAt).length;
@@ -582,8 +491,7 @@ export function LevelScene(): React.JSX.Element {
         props={LEVEL_PROPS}
         beacon={beacon}
       />
-      <HorizonStreaks intensity={clamp01((frame - RUN_FROM) / 60) * 0.7} seed="lvl" />
-      {frame >= 150 ? <GameHud embers={embersTaken} style={{ opacity: clamp01((frame - 150) / 8) }} /> : null}
+      {frame >= 150 ? <GameHud embers={embersTaken} style={{ opacity: easeOut((frame - 150) / 24) }} /> : null}
       <Terminal
         x={60}
         y={200}
@@ -605,85 +513,32 @@ export function LevelScene(): React.JSX.Element {
 // ---------------------------------------------------------------- real capture
 
 export function CaptureScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
-  const zoom = 1.02 + easeOut(frame / BAR) * 0.1;
-  const split = 16 * (1 - clamp01(frame / 10)) + 4 * beatPulse(frame, 5);
+  const frame = useDesignFrame();
+  const zoom = 1.02 + (frame / (2 * BAR)) * 0.05;
+  const title = arrive((frame - 20) / 30);
+  const chip = easeOut((frame - 40) / 30);
   return (
     <AbsoluteFill style={{ background: COLOR.ink }}>
       <AbsoluteFill style={{ transform: `scale(${zoom})` }}>
         <Img src={staticFile("vibe/capture.jpg")} style={{ width: WIDTH, height: HEIGHT, objectFit: "cover" }} />
       </AbsoluteFill>
-      <AbsoluteFill style={{ mixBlendMode: "screen", opacity: split / 30, transform: `translateX(${split}px)` }}>
-        <Img src={staticFile("vibe/capture.jpg")} style={{ width: WIDTH, height: HEIGHT, objectFit: "cover", filter: "hue-rotate(-60deg)" }} />
-      </AbsoluteFill>
-      <div style={{ position: "absolute", left: 0, right: 0, bottom: 150, textAlign: "center" }}>
-        <ChromaText split={split * 0.4} style={{ fontFamily: FONT.hud, fontSize: 120, color: COLOR.text, letterSpacing: 6 }}>
-          THE REAL BUILD
-        </ChromaText>
-        <Chip text="KINDLE · NODETOOL GAME ENGINE · PLAYS IN THE BROWSER" color={COLOR.flame} style={{ marginTop: 10 }} />
+      <AbsoluteFill style={{ background: "linear-gradient(180deg, transparent 55%, rgba(5,7,12,0.75))" }} />
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 140, textAlign: "center" }}>
+        <div
+          style={{
+            fontFamily: FONT.display,
+            fontWeight: 600,
+            fontSize: 84,
+            letterSpacing: -1,
+            color: COLOR.text,
+            opacity: title.opacity,
+            transform: `translateY(${title.y}px)`,
+          }}
+        >
+          The real build
+        </div>
+        <Chip text="KINDLE · NODETOOL GAME ENGINE · PLAYS IN THE BROWSER" color={COLOR.flame} style={{ marginTop: 16, opacity: chip }} />
       </div>
-    </AbsoluteFill>
-  );
-}
-
-// ---------------------------------------------------------------- finish
-
-const STATS = ["7 SPRITES", "4 BACKDROPS", "1 SOUNDTRACK", "8 SFX", "1 PLAYABLE GAME"];
-
-export function FinishScene(): React.JSX.Element {
-  const frame = useCurrentFrame();
-  const sweep = easeInOut(frame / 26);
-  const cells = 16;
-  const size = WIDTH / cells;
-  const lap = lapTime(bars(SECTION.finish));
-  const timeIn = backOut((frame - 30) / 10, 2);
-  return (
-    <AbsoluteFill style={{ background: COLOR.ink, overflow: "hidden" }}>
-      <div style={{ position: "absolute", inset: 0, transform: `translateX(${(1 - sweep) * WIDTH * 1.1}px)`, opacity: 0.18 + (1 - clamp01((frame - 26) / 20)) * 0.82 }}>
-        {Array.from({ length: cells }, (_, c) => (
-          <div key={c} style={{ position: "absolute", left: c * size, top: Math.sin(frame / 6 + c * 0.5) * 24 - 40, width: size + 1 }}>
-            {Array.from({ length: Math.ceil(HEIGHT / size) + 2 }, (_, r) => (
-              <div key={r} style={{ width: size + 1, height: size + 1, background: (r + c) % 2 ? "#f4f4f4" : "#050505" }} />
-            ))}
-          </div>
-        ))}
-      </div>
-      <SlamLabel at={0} text="FINISH" color={COLOR.flame} hold={30} />
-      {frame >= 30 ? (
-        <AbsoluteFill style={{ alignItems: "center", justifyContent: "center" }}>
-          <div style={{ transform: `scale(${timeIn})`, textAlign: "center", marginTop: -120 }}>
-            <div style={{ fontFamily: FONT.hud, fontSize: 48, letterSpacing: 10, color: COLOR.flame }}>LAP TIME</div>
-            <ChromaText split={2 + 3 * beatPulse(frame, 6)} style={{ fontFamily: FONT.hud, fontSize: 250, lineHeight: 0.95, color: COLOR.text, fontVariantNumeric: "tabular-nums" }}>
-              {lap}
-            </ChromaText>
-          </div>
-          <div style={{ position: "absolute", top: 740, display: "flex", gap: 26 }}>
-            {STATS.map((s, i) => {
-              const at = 50 + i * 10;
-              if (frame < at) return null;
-              const t = backOut((frame - at) / 8, 2);
-              return (
-                <div
-                  key={s}
-                  style={{
-                    fontFamily: FONT.hud,
-                    fontSize: 54,
-                    letterSpacing: 3,
-                    color: i === STATS.length - 1 ? COLOR.ink : COLOR.text,
-                    background: i === STATS.length - 1 ? COLOR.flame : "rgba(5,7,12,0.8)",
-                    border: `2px solid ${COLOR.flame}`,
-                    padding: "10px 22px",
-                    transform: `translateY(${(1 - t) * 80}px) skewX(-8deg)`,
-                    opacity: clamp01((frame - at) / 4),
-                  }}
-                >
-                  {s}
-                </div>
-              );
-            })}
-          </div>
-        </AbsoluteFill>
-      ) : null}
     </AbsoluteFill>
   );
 }
@@ -691,11 +546,11 @@ export function FinishScene(): React.JSX.Element {
 // ---------------------------------------------------------------- end card
 
 export function EndCard(): React.JSX.Element {
-  const frame = useCurrentFrame();
-  const l1 = backOut(frame / 10, 1.8);
-  const l2 = backOut((frame - 20) / 10, 1.8);
-  const cmd = easeOut((frame - 56) / 12);
-  const mark = easeOut((frame - 90) / 14);
+  const frame = useDesignFrame();
+  const l1 = arrive((frame - 6) / 30);
+  const l2 = arrive((frame - 30) / 30);
+  const cmd = easeOut((frame - 64) / 24);
+  const mark = easeOut((frame - 96) / 24);
   const out = clamp01((frame - (3 * BAR - 24)) / 24);
   return (
     <AbsoluteFill style={{ background: COLOR.ink, overflow: "hidden" }}>
@@ -704,7 +559,7 @@ export function EndCard(): React.JSX.Element {
       </AbsoluteFill>
       {Array.from({ length: 40 }, (_, i) => {
         const x = random(`ex${i}`) * WIDTH;
-        const speed = 1.5 + random(`ev${i}`) * 3;
+        const speed = 0.5 + random(`ev${i}`) * 1;
         const y = HEIGHT + 40 - ((frame * speed + random(`ey${i}`) * HEIGHT) % (HEIGHT + 80));
         const sz = 4 + random(`es${i}`) * 8;
         return (
@@ -712,23 +567,23 @@ export function EndCard(): React.JSX.Element {
             key={i}
             style={{
               position: "absolute",
-              left: x + Math.sin((frame + i * 20) / 20) * 20,
+              left: x + Math.sin((frame + i * 20) / 40) * 20,
               top: y,
               width: sz,
               height: sz,
               borderRadius: sz,
               background: COLOR.flame,
               boxShadow: `0 0 ${sz * 3}px ${COLOR.ember}`,
-              opacity: 0.7,
+              opacity: 0.5,
             }}
           />
         );
       })}
       <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", flexDirection: "column" }}>
-        <div style={{ fontFamily: FONT.display, fontWeight: 800, fontSize: 96, letterSpacing: -2, color: COLOR.text, transform: `scale(${l1})`, opacity: clamp01(frame / 4) }}>
+        <div style={{ fontFamily: FONT.display, fontWeight: 800, fontSize: 96, letterSpacing: -2, color: COLOR.text, transform: `translateY(${l1.y}px)`, opacity: l1.opacity }}>
           Your agent writes the game.
         </div>
-        <div style={{ fontFamily: FONT.display, fontWeight: 800, fontSize: 96, letterSpacing: -2, color: COLOR.flame, transform: `scale(${Math.max(0, l2)})`, opacity: clamp01((frame - 20) / 4), marginTop: 6 }}>
+        <div style={{ fontFamily: FONT.display, fontWeight: 800, fontSize: 96, letterSpacing: -2, color: COLOR.flame, transform: `translateY(${l2.y}px)`, opacity: l2.opacity, marginTop: 6 }}>
           NodeTool makes the assets.
         </div>
         <div
