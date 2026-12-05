@@ -19,6 +19,11 @@ public:
   void enqueueBytes(JSContext* ctx, const uint8_t* data, size_t len);
   void close(JSContext* ctx);
   void error(JSContext* ctx, JSValue errVal);
+  // Ends the producer's hold on the stream without a close or an error. While
+  // a read is pending, a stream that got a controller is kept alive for its
+  // producer. A producer that stops for good calls close(), error() or this,
+  // and it must do so before the runtime is freed.
+  void detach(JSRuntime* rt);
   bool isClosedOrErrored() const;
 
 private:

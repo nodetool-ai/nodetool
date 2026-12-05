@@ -862,9 +862,9 @@ struct FetchBridge::Impl : std::enable_shared_from_this<FetchBridge::Impl> {
     JSValue errVal = !JS_IsUndefined(reason)
                          ? JS_DupValue(ctx, reason)
                          : makeDOMException(ctx, "The operation was aborted.", "AbortError");
-    if (!tr->headersDelivered && tr->openCap) {
-      auto cap = std::move(*tr->openCap);
-      tr->openCap.reset();
+    if (auto& openCap = tr->openCap; !tr->headersDelivered && openCap) {
+      auto cap = std::move(*openCap);
+      openCap.reset();
       settlePromise(ctx, cap.reject, errVal);
     } else if (!tr->streamCtrl.isClosedOrErrored()) {
       tr->streamCtrl.error(ctx, errVal);
@@ -935,8 +935,8 @@ struct FetchBridge::Impl : std::enable_shared_from_this<FetchBridge::Impl> {
     auto tr = std::make_shared<ActiveTransfer>();
     tr->streamId = streamId;
     tr->url = reqState->url;
-    tr->openCap = PromiseCap::create(ctx);
-    JSValue retPromise = tr->openCap->promise.dup();
+    PromiseCap& openCap = tr->openCap.emplace(PromiseCap::create(ctx));
+    JSValue retPromise = openCap.promise.dup();
 
     if (hasSignal) {
       tr->signalObj = JS_DupValue(ctx, reqSignalGuard.get());
@@ -1053,9 +1053,9 @@ struct FetchBridge::Impl : std::enable_shared_from_this<FetchBridge::Impl> {
       resp->bodyObj = bodyStream.release();
 
       JSValue respObj = createResponseObject(ctx, std::move(resp));
-      if (tr->openCap) {
-        auto cap = std::move(*tr->openCap);
-        tr->openCap.reset();
+      if (auto& openCap = tr->openCap) {
+        auto cap = std::move(*openCap);
+        openCap.reset();
         settlePromise(ctx, cap.resolve, respObj);
       } else {
         JS_FreeValue(ctx, respObj);
@@ -1078,9 +1078,9 @@ struct FetchBridge::Impl : std::enable_shared_from_this<FetchBridge::Impl> {
       tr->closed = true;
       tr->detachAbort(ctx);
 
-      if (!tr->headersDelivered && tr->openCap) {
-        auto cap = std::move(*tr->openCap);
-        tr->openCap.reset();
+      if (auto& openCap = tr->openCap; !tr->headersDelivered && openCap) {
+        auto cap = std::move(*openCap);
+        openCap.reset();
         JSValue err = ev.aborted
                           ? makeDOMException(ctx, "The operation was aborted.", "AbortError")
                           : makeNamedError(ctx, "TypeError",
@@ -1240,6 +1240,7 @@ void FetchBridge::clearAll(JSRuntime* rt) {
   for (auto& [_, tr] : impl_->transfers) {
     tr->stop.request_stop();
     tr->openCap.reset();
+    tr->streamCtrl.detach(rt);
     if (!JS_IsUndefined(tr->signalObj)) {
       JS_FreeValueRT(rt, tr->signalObj);
       tr->signalObj = JS_UNDEFINED;
