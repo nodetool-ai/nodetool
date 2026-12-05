@@ -124,6 +124,14 @@ export function parsePageSize(value: string): number {
   }
   return size;
 }
+/** Parse `--port` as a whole number from 0 (any free port) to 65535, so an empty or mistyped value fails instead of binding a random port. */
+export function parseListenPort(value: string): number {
+  const port = /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
+  if (!Number.isInteger(port) || port > 65535) {
+    throw new Error(`--port (or PORT) must be a whole number from 0 to 65535 (got "${value}")`);
+  }
+  return port;
+}
 /**
  * An API path resolved under the server URL. The path is joined to the URL's
  * own path, so a server behind a reverse proxy at `https://host/nodetool`
@@ -533,7 +541,8 @@ export function createProgram(options: CliOptions = {}): Command {
         if (flags.json) { print({ model: flags.model, text, usage }); } else { output("\n"); }
       } finally { process.removeListener("SIGINT", abort); }
     });
-  program.command("serve").description("Start the minimal execution server. Needs SECRETS_MASTER_KEY and NODETOOL_API_TOKEN (or NODETOOL_TOKENS). It runs core nodes only: add pack features with NODETOOL_FEATURES=feature-id=package,..., or serve every installed pack with `nodetool server serve` (nodetool packs add cli-server --yes).").option("--host <host>", "Listen address", env.HOST ?? "127.0.0.1").option("--port <port>", "Listen port", env.PORT ?? "7777").action(async (flags: { host: string; port: string }) => {
+  program.command("serve").description("Start the minimal execution server. Needs SECRETS_MASTER_KEY and NODETOOL_API_TOKEN (or NODETOOL_TOKENS). It runs core nodes only: add pack features with NODETOOL_FEATURES=feature-id=package,..., or serve every installed pack with `nodetool server serve` (nodetool packs add cli-server --yes).").option("--host <host>", "Listen address", env.HOST?.trim() || "127.0.0.1").option("--port <port>", "Listen port, or 0 for any free port", env.PORT?.trim() || "7777").action(async (flags: { host: string; port: string }) => {
+    const port = parseListenPort(flags.port);
     const missing: string[] = [];
     let masterKey = "";
     let tokens: Record<string, string> = {};
@@ -563,7 +572,7 @@ export function createProgram(options: CliOptions = {}): Command {
     const close = (): void => { void app.close().catch(() => { process.exitCode = 1; }); };
     process.once("SIGINT", close); process.once("SIGTERM", close);
     try {
-      const url = await app.listen({ host: flags.host, port: Number(flags.port) });
+      const url = await app.listen({ host: flags.host, port });
       process.stderr.write(`NodeTool server ready at ${url}. Point clients at it with NODETOOL_API_URL=${url}. Stop it with Ctrl+C.\n`);
       print({ url });
     }

@@ -326,6 +326,15 @@ describe("lean execution CLI", () => {
     await expect(createProgram({ env: { SECRETS_MASTER_KEY: masterKey, NODETOOL_TOKENS: "null" } }).parseAsync(["node", "nodetool", "serve"])).rejects.toThrow("NODETOOL_TOKENS must be a JSON object");
     await expect(createProgram({ env: { NODETOOL_API_TOKEN: "x".repeat(40) } }).parseAsync(["node", "nodetool", "serve"])).rejects.toThrow("Set SECRETS_MASTER_KEY");
   });
+  it("refuses an empty or malformed serve port instead of binding a random one", async () => {
+    const env = { SECRETS_MASTER_KEY: "0123456789abcdef0123456789abcdef", NODETOOL_API_TOKEN: "x".repeat(40) };
+    for (const bad of ["", " ", "abc", "1e3", "-1", "65536"]) {
+      await expect(createProgram({ env }).parseAsync(["node", "nodetool", "serve", "--port", bad])).rejects.toThrow("--port (or PORT) must be a whole number from 0 to 65535");
+    }
+    await expect(createProgram({ env: { ...env, PORT: "7x" } }).parseAsync(["node", "nodetool", "serve"])).rejects.toThrow('(got "7x")');
+    const serve = createProgram({ env: { ...env, PORT: "" } }).commands.find(command => command.name() === "serve");
+    expect(serve?.options.find(option => option.long === "--port")?.defaultValue).toBe("7777");
+  });
   it("points 404 responses at the server URL", async () => {
     const program = createProgram({ env: { NODETOOL_API_TOKEN: "fixture-token" }, fetch: async () => new Response("Not Found", { status: 404 }) });
     await expect(program.parseAsync(["node", "nodetool", "secrets", "list"])).rejects.toThrow("nodetool serve");

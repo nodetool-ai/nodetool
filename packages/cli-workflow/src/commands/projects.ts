@@ -7,8 +7,8 @@
  * `GET /api/projects/:id/export` streams, and `import` reads what it accepts.
  */
 
-import { createWriteStream } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { createWriteStream, existsSync } from "node:fs";
+import { readFile, rm } from "node:fs/promises";
 import { once } from "node:events";
 import type { Command } from "commander";
 import { Project } from "@nodetool-ai/models";
@@ -19,6 +19,14 @@ import { setupLocalDb, LOCAL_USER_ID } from "@nodetool-ai/cli-local/local-db";
 function fail(e: unknown): never {
   console.error(String(e instanceof Error ? e.message : e));
   process.exit(1);
+}
+
+function existingOutput(path: string): string {
+  return `${path} already exists. Pass --force to replace it, or choose another file with --output.`;
+}
+
+function isErrnoCode(error: unknown, code: string): boolean {
+  return error instanceof Error && "code" in error && error.code === code;
 }
 
 function fileBase(name: string): string {
@@ -72,11 +80,12 @@ export function registerProjectCommands(program: Command): void {
       "Copy files the project links from outside its folder into the folder " +
         "first. Without it, a project with linked files is not exported"
     )
+    .option("--force", "Replace the output file if it exists")
     .option("--json", "Print the manifest as JSON")
     .action(
       async (
         projectId: string,
-        opts: { output?: string; json?: boolean; collect?: boolean }
+        opts: { output?: string; json?: boolean; collect?: boolean; force?: boolean }
       ) => {
         try {
           await setupLocalDb();
@@ -90,6 +99,12 @@ export function registerProjectCommands(program: Command): void {
           } = await import("@nodetool-ai/project-services");
           const project = await Project.findOwned(LOCAL_USER_ID, projectId);
           if (!project) throw new Error(`Project not found: ${projectId}`);
+          const outPath =
+            opts.output ?? `${fileBase(project.name)}${PROJECT_ARCHIVE_EXTENSION}`;
+          // Checked before --collect copies anything, so a refusal changes nothing.
+          if (!opts.force && existsSync(outPath)) {
+            throw new Error(existingOutput(outPath));
+          }
           try {
             const collected = await prepareProjectExport({
               userId: LOCAL_USER_ID,
@@ -114,8 +129,6 @@ export function registerProjectCommands(program: Command): void {
             }
             throw error;
           }
-          const outPath =
-            opts.output ?? `${fileBase(project.name)}${PROJECT_ARCHIVE_EXTENSION}`;
           const host = projectArchiveHost();
           let manifest: Awaited<ReturnType<typeof writeProjectArchive>> | null =
             null;
@@ -130,14 +143,27 @@ export function registerProjectCommands(program: Command): void {
               writer
             );
           });
-          const out = createWriteStream(outPath);
+          // `wx` keeps a file created after the check above, too.
+          const out = createWriteStream(outPath, { flags: opts.force ? "w" : "wx" });
           zip.pipe(out);
-          await Promise.race([
-            once(out, "finish"),
-            once(zip, "error").then(([error]) => {
-              throw error;
-            })
-          ]);
+          const fail = ([error]: unknown[]): never => {
+            throw error;
+          };
+          try {
+            await Promise.race([
+              once(out, "finish"),
+              once(out, "error").then(fail),
+              once(zip, "error").then(fail)
+            ]);
+          } catch (error) {
+            if (isErrnoCode(error, "EEXIST")) {
+              throw new Error(existingOutput(outPath), { cause: error });
+            }
+            out.destroy();
+            // A failed export leaves no truncated archive that reads as a good one.
+            await rm(outPath, { force: true });
+            throw error;
+          }
           const written = manifest as Awaited<
             ReturnType<typeof writeProjectArchive>
           > | null;
