@@ -1,22 +1,22 @@
-// LibraryBrowser over nodetool_rows_fake and an injected call (A2 of the node editor migration).
-#include "library/LibraryBrowser.h"
+// AssetLibrary over nodetool_rows_fake and an injected call.
+#include "AssetLibrary.h"
 
 #include <nodetool/core/lane.h>
 #include <nodetool/rows/fake.h>
 
 #include <QtTest>
 
-using namespace nodetool::node_editor;
+using nodetool::media::AssetLibrary;
 namespace rows = nodetool::rows;
 
-class LibraryBrowserRowsTest final : public QObject {
+class AssetLibraryRowsTest final : public QObject {
   Q_OBJECT
   std::shared_ptr<rows::fake::RowServer> server_;
   std::shared_ptr<rows::Rows> rows_;
   QList<QPair<QByteArray, QString>> calls_;
   nodetool::Result<QJsonValue> reply_ = QJsonValue(QJsonObject{});
 
-  LibraryBrowser::Call call() {
+  AssetLibrary::Call call() {
     return [this](const QByteArray &method, const QString &name, const QJsonObject &) {
       calls_.append({method, name});
       nodetool::Completion<QJsonValue> completion;
@@ -50,7 +50,7 @@ private slots:
   }
 
   void refreshWithoutAHostListsOnArrival() {
-    LibraryBrowser library;
+    AssetLibrary library;
     library.refresh();
     QVERIFY(!library.configured());
     library.setRows(rows_, call(), "u1");
@@ -58,7 +58,7 @@ private slots:
   }
 
   void writesWithoutAHostAskToConnect() {
-    LibraryBrowser library;
+    AssetLibrary library;
     library.createFolder("New");
     QVERIFY(library.error().contains("Connect"));
     library.moveAsset("old", "dir");
@@ -69,7 +69,7 @@ private slots:
   }
 
   void homeFolderListsThroughRowsFoldersFirst() {
-    LibraryBrowser library;
+    AssetLibrary library;
     library.setRows(rows_, call(), "u1");
     QVERIFY(library.configured());
     library.refresh();
@@ -85,7 +85,7 @@ private slots:
 
   void searchGoesToTheInjectedQuery() {
     reply_ = QJsonValue(QJsonObject{{"assets", QJsonArray{QJsonObject{{"id", "hit"}, {"name", "cat.png"}, {"content_type", "image/png"}}}}});
-    LibraryBrowser library;
+    AssetLibrary library;
     library.setRows(rows_, call(), "u1");
     library.refresh();
     QTRY_VERIFY(!library.busy());
@@ -95,7 +95,7 @@ private slots:
   }
 
   void writesUseTheInjectedCall() {
-    LibraryBrowser library;
+    AssetLibrary library;
     library.setRows(rows_, call(), "u1");
     library.refresh();
     QTRY_VERIFY(!library.busy());
@@ -112,7 +112,7 @@ private slots:
 
   void readErrorShowsAMessage() {
     server_->failNext(nodetool::Errc::Offline);
-    LibraryBrowser library;
+    AssetLibrary library;
     library.setRows(rows_, call(), "u1");
     library.refresh();
     QTRY_VERIFY(!library.error().isEmpty());
@@ -121,7 +121,7 @@ private slots:
 
   void projectChangeDropsAStaleListing() {
     server_->hold(true);
-    LibraryBrowser library;
+    AssetLibrary library;
     library.setRows(rows_, call(), "u1");
     library.refresh();
     QTRY_VERIFY(server_->reading());
@@ -133,5 +133,5 @@ private slots:
   }
 };
 
-QTEST_GUILESS_MAIN(LibraryBrowserRowsTest)
-#include "LibraryBrowserRowsTest.moc"
+QTEST_GUILESS_MAIN(AssetLibraryRowsTest)
+#include "tst_media_library.moc"

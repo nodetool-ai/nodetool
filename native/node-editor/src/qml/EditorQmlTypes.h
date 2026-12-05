@@ -253,7 +253,7 @@ struct WorkflowBrowserForeign {
 
 struct LibraryBrowserForeign {
     Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::LibraryBrowser)
+    QML_FOREIGN(nodetool::media::AssetLibrary)
     QML_NAMED_ELEMENT(LibraryBrowser)
     QML_UNCREATABLE("A LibraryBrowser comes from its owner.")
 };

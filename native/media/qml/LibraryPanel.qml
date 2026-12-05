@@ -2,25 +2,28 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import NodeTool.ProjectFolder as Folder
 import NodeTool.UiPrimitives as Ui
-import NodeTool.Media as Media
 
-// The web left panel's asset library: the account's assets in one folder,
-// shown with the shared NodeTool.Media asset grid and the timeline Library
-// toolbar. A tile dragged onto the canvas adds the matching constant node.
+// The asset library side panel: the account's assets in one folder, shown with
+// the asset grid and the Library toolbar. The host passes an AssetLibrary as
+// `library` and handles the requests: closing the panel, connecting to a
+// server, uploading the picked files, reporting an error, and the drag that
+// AssetLibrary::dragRequested starts.
 Rectangle {
     id: root
-    required property PanelLayout panels
-    required property StatusModel status
-    // The account's assets in the open folder, and the filters.
-    required property LibraryBrowser library
-    // The tab's AssetPickerController, which uploads imported files.
-    required property var assets
-    // The folder of the tab's project, or null in a host that shows none.
-    property ProjectFolder folder: null
-    EditorRoles { id: roles }
-    color: roles.panel
+    // The account's assets in the open folder, and the filters: AssetLibrary.
+    required property var library
+    // Shown under the toolbar while the library is configured, such as the
+    // project folder notice. Null shows nothing.
+    property Component notice: null
+    // Why the last import failed, or empty. The host sets it.
+    property string importError: ""
+    signal closeRequested()
+    signal connectRequested()
+    // The files the import dialog picked. The host uploads them and refreshes the library.
+    signal importRequested(var files)
+    signal reportRequested(string title, string message)
+    color: Ui.Theme.surfacePanel
     implicitWidth: Ui.Metrics.dialogCompactWidth
     property bool filtersExpanded: false
     component LibraryButton: Ui.EditorButton { density: Ui.EditorButton.Compact; accessibleName: text }
@@ -38,8 +41,8 @@ Rectangle {
             LibraryLabel { Layout.fillWidth: true; text: "Library"; tone: Ui.Text.Primary }
             LibraryButton { objectName: "library-refresh"; iconName: "refresh"; accessibleName: "Refresh"; enabled: root.library.configured && !root.library.busy; onClicked: root.library.refresh() }
             LibraryButton { objectName: "library-create-folder"; iconName: "createNewFolder"; accessibleName: "New folder"; enabled: root.library.configured && !root.library.busy; onClicked: { folderName.text = ""; folderDialog.open() } }
-            LibraryButton { objectName: "library-import"; iconName: "fileUpload"; accessibleName: "Import"; enabled: root.library.configured; onClicked: { importError.message = ""; importDialog.open() } }
-            LibraryButton { objectName: "library-close"; iconName: "close"; accessibleName: "Close the asset library"; onClicked: root.panels.toggleLibrary() }
+            LibraryButton { objectName: "library-import"; iconName: "fileUpload"; accessibleName: "Import"; enabled: root.library.configured; onClicked: { root.importError = ""; importDialog.open() } }
+            LibraryButton { objectName: "library-close"; iconName: "close"; accessibleName: "Close the asset library"; onClicked: root.closeRequested() }
         }
         RowLayout {
             Layout.fillWidth: true
@@ -125,24 +128,15 @@ Rectangle {
                 }
             }
         }
-        LibraryButton { visible: !root.library.configured; text: "Connect to server"; onClicked: root.status.connectServer() }
+        LibraryButton { visible: !root.library.configured; text: "Connect to server"; onClicked: root.connectRequested() }
         Loader {
+            objectName: "library-notice"
             Layout.fillWidth: true
-            active: root.folder !== null && root.library.configured
-            visible: active && item !== null && item.shown
-            sourceComponent: Folder.ProjectFolderNotice {
-                folderState: root.folder.folderState
-                folderPath: root.folder.folderPath
-                projectName: root.folder.projectName
-                revealable: root.folder.revealable
-                revealLabel: root.folder.revealLabel
-                locateError: root.folder.locateError
-                busy: root.folder.busy
-                onRevealRequested: root.folder.reveal()
-                onLocateRequested: folder => root.folder.locate(folder)
-            }
+            active: root.notice !== null && root.library.configured
+            visible: active && item !== null && (item.shown === undefined || item.shown)
+            sourceComponent: root.notice
         }
-        // AssetItem in NodeTool.Media draws no badge, so the selected asset says it is missing.
+        // AssetItem draws no badge, so the selected asset says it is missing.
         Ui.Banner {
             objectName: "library-missing"
             Layout.fillWidth: true
@@ -169,16 +163,16 @@ Rectangle {
             retryable: true
             reportable: true
             onRetryRequested: root.library.refresh()
-            onReportRequested: root.status.reportError(qsTr("Library error"), root.library.error)
+            onReportRequested: root.reportRequested(qsTr("Library error"), root.library.error)
         }
         Ui.Banner {
-            id: importError
             objectName: "library-import-error"
             Layout.fillWidth: true
-            visible: message !== ""
+            visible: root.importError !== ""
             status: Ui.Status.Error
+            message: root.importError
             reportable: true
-            onReportRequested: root.status.reportError(qsTr("Library import error"), message)
+            onReportRequested: root.reportRequested(qsTr("Library import error"), root.importError)
         }
         LibraryLabel { visible: root.library.busy; text: "Loading Library…" }
         LibraryLabel { Layout.fillWidth: true; visible: grid.filtered; text: "Filters search across all folders." }
@@ -199,14 +193,14 @@ Rectangle {
             }
             LibraryButton { visible: grid.filtered; text: "Clear filters"; onClicked: root.clearFilters() }
         }
-        Media.AssetGrid {
+        AssetGrid {
             id: grid
             objectName: "library-grid"
             Layout.fillWidth: true
             Layout.fillHeight: true
             browser: root.library
             externalDrag: true
-            onImportRequested: { importError.message = ""; importDialog.open() }
+            onImportRequested: { root.importError = ""; importDialog.open() }
             onClearFiltersRequested: root.clearFilters()
         }
     }
@@ -221,7 +215,7 @@ Rectangle {
     FileDialog {
         id: importDialog
         fileMode: FileDialog.OpenFiles
-        onAccepted: selectedFiles.forEach((file, index) => root.assets.upload("library-import:" + index, "asset", file))
+        onAccepted: root.importRequested(selectedFiles)
     }
     Ui.Dialog {
         id: folderDialog
@@ -236,10 +230,5 @@ Rectangle {
             onAccepted: folderDialog.accept()
         }
         onAccepted: root.library.createFolder(folderName.text)
-    }
-    Connections {
-        target: root.assets
-        function onUploaded(key) { if (key.startsWith("library-import:")) root.library.refresh() }
-        function onFailed(key, message) { if (key.startsWith("library-import:")) importError.message = message }
     }
 }

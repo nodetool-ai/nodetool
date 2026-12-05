@@ -52,8 +52,10 @@ take `PanelLayout` and `StatusModel`. The run output takes `PanelLayout`,
 The canvas chat window takes [`ChatWindow`](src/interfaces/ChatWindow.h) for
 its drag and resize.
 The queue overlay takes `RunState`, which also carries the run output's runs
-and models, and the asset library takes
-[`LibraryBrowser`](src/library/LibraryBrowser.h).
+and models, and the asset library dock, [`LibraryDock`](qml/LibraryDock.qml),
+binds the shared `LibraryPanel` of `NodeTool.Media` to
+[`LibraryBrowser`](src/library/LibraryBrowser.h). The window starts the
+platform drag on `dragRequested`.
 The property editors take the media resolver and the pickers from
 [`PropertyHost`](src/interfaces/PropertyHost.h), and the media and output views
 take the resolver from their parent.
@@ -302,6 +304,31 @@ loopback `http://`, and for a remote `http://` server without a token. A token
 over remote plain `http://` is refused, and the status bar detail names the
 reason.
 
+Runs go through [native/runs](../runs/README.md). `EditorHost` opens the
+server backend on its `ServerSession` (`RemoteOptions::runSocket`), so the run
+socket is the change feed's external source and a tab keeps one `/ws`.
+`EditorHost::runs()` returns it, and the host's shutdown stops it before the
+session. `src/run/RunController` holds the local backend on the process's one
+`gr::GraphRunner` and the host's server backend. It keeps the routing rule: a
+graph runs in process when the local backend admits it (the runner supports
+every node, its assets are in the local store and the project is Personal),
+otherwise on the server. It tracks each run (`TrackedRun`, the in-process
+set) under the client job ID that `RunRequest::jobId` carries. Stop returns
+at once: the backend sends the cancel on its lane. `WorkflowSession` owns one
+controller and keeps its signals; it maps the server link state to the status
+bar and the reconnect schedule. A cancel from the queue goes to the run
+backend for this tab's runs and through `jobs.cancel` for other jobs of the
+account. `main.cpp` keeps the exit sequence: `finishLocalRunJobs` calls
+`runs::local::finishHostJobs`, and a timeout ends with `std::quick_exit`.
+
+| Object | Owner | Thread | Destruction |
+|---|---|---|---|
+| `RunController` | `WorkflowSession`, as a member | UI thread; backend callbacks arrive through a `nodetool::qt::Receiver` on it | Drops its subscriptions, then the local backend's destructor cancels its runs and waits up to 2 s |
+| Server `Runs` | `EditorHost`, shared with the controller | Its own lane, supervisor and socket threads | The host's shutdown, on the host deleter's helper thread |
+
+The wire fakes decode frames with the library's codec through
+`tests/support/MsgPack.h`.
+
 Controllers that read through the host take `setHost(host)`, and
 `EditorWindow` passes them each `hostChanged`. They read and write only
 through the host's `Rows`, `Documents` and `EditorRpc`, and name no Qt
@@ -321,13 +348,13 @@ field names, so each controller keeps its decoder.
 | Controller | Host path | Test on the fake |
 |---|---|---|
 | `PreviewSourceAssets` | `Rows::listPage(Asset)` | `node_editor_preview_source_assets_rows` |
-| `AccountJobs` | `Rows::listPage(Job)`, `Rows::get(Workflow)` for names, `Rows::listPage(Asset)` for outputs. An injected mutation (EditorRpc) for `jobs.cancel` until A5. `Rows::watch(Job)` on the Rows of every open tab with these credentials refreshes the list, debounced, on job changes and resyncs, so closing one tab keeps the others' events. `WorkflowSession` runs the host session's change feed with an external source: its run socket forwards each `resource_change` to the feed, so a session opens one `/ws`. A list that fails as cancelled or signed out lists again only when the host was replaced, else it shows the error. One tab's failed host open fails a waiting list only when no other tab's host is live | `node_editor_account_jobs_rows` |
+| `AccountJobs` | `Rows::listPage(Job)`, `Rows::get(Workflow)` for names, `Rows::listPage(Asset)` for outputs. An injected mutation (EditorRpc) for `jobs.cancel` of jobs that are not this tab's runs; a tab's own run cancels through `Runs`. `Rows::watch(Job)` on the Rows of every open tab with these credentials refreshes the list, debounced, on job changes and resyncs, so closing one tab keeps the others' events. The host's server run backend is the session change feed's external source: it forwards each `resource_change` to the feed, so a session opens one `/ws`. A list that fails as cancelled or signed out lists again only when the host was replaced, else it shows the error. One tab's failed host open fails a waiting list only when no other tab's host is live | `node_editor_account_jobs_rows` |
 | `AssetPickerController` | `Rows::listPage(Asset)` to browse, `Rows::get` to describe, an injected query for `assets.search`. Uploads go to `EditorRpc::upload`, which reports no progress | `node_editor_asset_picker_rows` |
 | `DocumentPickerController` | `Rows::list(Script, Storyboard, ImageDocument, Timeline)` | `node_editor_document_picker_rows` |
-| `LibraryBrowser` | `Rows::listPage(Asset)` for folders. An injected call (EditorRpc) for `assets.search` and the writes (`assets.update`, `relinkExternal`, `POST /api/assets`), so P4 moves it without `EditorRpc`. A project or host change cancels the REST call in flight | `node_editor_library_browser_rows` |
-| `ProjectFolder` | `Rows::listPage(Project)`. An injected call (EditorRpc) for `projects.documents`, `relocate` and `restoreDocumentFile`, so P6 moves it without `EditorRpc` | `node_editor_project_folder_rows` |
+| `LibraryBrowser` (`AssetLibrary` in `native/media`) | `Rows::listPage(Asset)` for folders. An injected call (EditorRpc, bound by `setLibraryHost`) for `assets.search` and the writes (`assets.update`, `relinkExternal`, `POST /api/assets`). A project or host change cancels the REST call in flight | `media-library-tests` |
+| `ProjectFolder` (in `native/project-folder`) | `Rows::listPage(Project)`. An injected call (EditorRpc, bound by `setProjectFolderHost`) for `projects.documents`, `relocate` and `restoreDocumentFile` | `project-folder-rows-tests` |
 | `StoryDocumentSource` | `Documents::load` and `Documents::save(Script, Storyboard)`, then a load for the new revision. The account is the base URL, token and user id. A save dropped by a host change on the same account loads the document again, so a retry uses the current revision | `node_editor_story_document_source` (on `nodetool_documents_fake`) |
-| `WorkflowStore` | `Documents::load`, `save` and `watch(Workflow)` for one open workflow: debounced autosave, manual save, checkpoint, CAS revision, one `mutationId` per payload (a lost acknowledgement replays), rate-limit retry after `retryAfterMs`, echo drop, ops merge, conflict, deletion and `Resync`. A new workflow saves through `Documents::create`. `WorkflowSession` owns one store and keeps its signals and properties: it hands the store the host's `Documents` when the host opens, and a load or save asked for before then runs at that time. The run socket forwards `resource_change` and resyncs to the host's change feed, which drives the store's watch | `node_editor_workflow_store` (on `nodetool_documents_fake`), `node_editor_autosave_tests`, `node_editor_server_tests`, `node_editor_server_sync_panel`, `node_editor_server_sync_host`, `node_editor_autosave_host` (loopback tRPC fakes) |
+| `WorkflowStore` | `Documents::load`, `save` and `watch(Workflow)` for one open workflow: debounced autosave, manual save, checkpoint, CAS revision, one `mutationId` per payload (a lost acknowledgement replays), rate-limit retry after `retryAfterMs`, echo drop, ops merge, conflict, deletion and `Resync`. A new workflow saves through `Documents::create`. `WorkflowSession` owns one store and keeps its signals and properties: it hands the store the host's `Documents` when the host opens, and a load or save asked for before then runs at that time. The host's run socket forwards `resource_change` and resyncs to the host's change feed, which drives the store's watch | `node_editor_workflow_store` (on `nodetool_documents_fake`), `node_editor_autosave_tests`, `node_editor_server_tests`, `node_editor_server_sync_panel`, `node_editor_server_sync_host`, `node_editor_autosave_host` (loopback tRPC fakes) |
 | `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs download through `EditorRpc::rest` from the host's server, or through `EditorRpc::fetchExternal` without credentials from another https origin, such as a signed storage URL. Storage on a private or loopback address, or a URL the client refuses, skips that asset and lists the rest. Serve such storage through the server's own origin to restore those outputs | `node_editor_generation_history_rows` |
 | `ChildSourceLoader` | `Documents::load(Workflow)` for a Workflow node's source and an App node's workflow, an injected query (EditorRpc) for `applications.get`. `EditorWindow` owns one per tab, keeps the cycle check and snapshot in `EditorChildSources.cpp`, and clears it on `credentialsChanged`, which drops its waiting loads | `node_editor_child_source_loader` (on `nodetool_documents_fake`) |
 | `ResourcePickerController` | `Rows::listPage(Workflow)` and `Rows::get(Workflow)` for workflow pickers, `Rows::listPage(Asset)` for folders and `Rows::get(Asset)` to check an asset. An injected call (EditorRpc) for `applications.list`, `collections.list`, `fonts.list`, `assets.search` (entities), `models.*ByProvider` and a new folder (`POST /api/assets`). Lists and checks wait for a host. A new folder without one fails. `EditorWindow` also clears it on `credentialsChanged`. A Connect emits `cleared` once | `node_editor_resource_picker_rows`, `node_editor_rpc` for the folder POST |

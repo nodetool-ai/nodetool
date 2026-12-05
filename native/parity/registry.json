@@ -652,7 +652,7 @@
     "web/src/components/node_menu/NodeLibrary.tsx": {
       "native": [
         "native/node-editor/qml/Catalog.qml",
-        "native/node-editor/qml/LibraryPanel.qml"
+        "native/media/qml/LibraryPanel.qml"
       ],
       "status": "partial",
       "note": "Toolbar Add node and the sidebar open the docked library without the menu layout.",
@@ -2108,7 +2108,7 @@
     },
     "web/src/components/panels/PanelLeft.tsx": {
       "native": [
-        "native/node-editor/qml/LibraryPanel.qml",
+        "native/media/qml/LibraryPanel.qml",
         "native/node-editor/qml/Rail.qml",
         "native/node-editor/qml/ExamplesPanel.qml"
       ],

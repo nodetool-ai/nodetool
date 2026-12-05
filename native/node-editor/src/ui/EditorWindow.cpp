@@ -429,7 +429,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     // The tree lists once the new host opens (bindProjectFiles below).
     projectFiles_.setBackend(origin, {});
     exampleGallery_.setHost(nullptr);
-    library_.setHost(nullptr);
+    node_editor::setLibraryHost(library_, nullptr);
     node_editor::setProjectFolderHost(projectFolder_, nullptr);
     previewAssets_.setHost(nullptr);
     if (browserVisible() && !origin.isEmpty()) { loadBrowser(); }
@@ -444,7 +444,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     assetPicker_.setHost(host);
     documentPicker_.setHost(host);
     node_editor::setProjectFolderHost(projectFolder_, host);
-    library_.setHost(host);
+    node_editor::setLibraryHost(library_, host);
     browser_.setHost(host);
     resourcePicker_.setHost(host);
     childSources_.setHost(host);
@@ -858,7 +858,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   if (auto *files = qobject_cast<QQuickWidget *>(filesDock_->widget()); files && files->rootObject()) {
     connect(files->rootObject(), SIGNAL(closeRequested()), this, SLOT(toggleFiles()));
   }
-  libraryDock_ = dock(tr("Library"), "LibraryPanel", Qt::LeftDockWidgetArea, libraryProperties);
+  libraryDock_ = dock(tr("Library"), "LibraryDock", Qt::LeftDockWidgetArea, libraryProperties);
+  connect(&library_, &node_editor::LibraryBrowser::dragRequested, this,
+          [this](const QVariantMap &asset) { node_editor::startAssetDrag(library_, asset); });
   libraryDock_->setObjectName("library-dock");
   libraryDock_->hide();
   // The rail's Examples view: the server's workflow examples and the bundled ones.

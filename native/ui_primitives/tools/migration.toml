@@ -3367,7 +3367,7 @@ controls = ["QtObject"]
 signals = []
 test_host = "native/node-editor/tests/visual/Fixture.qml"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/CanvasTabStrip.qml", "native/node-editor/qml/CardMediaPlayer.qml", "native/node-editor/qml/Catalog.qml", "native/node-editor/qml/DynamicPorts.qml", "native/node-editor/qml/HeaderRow.qml", "native/node-editor/qml/ImageComparisonOutput.qml", "native/node-editor/qml/Inspector.qml", "native/node-editor/qml/LibraryPanel.qml", "native/node-editor/qml/MiniMapControls.qml", "native/node-editor/qml/NodeMenu.qml", "native/node-editor/qml/NotificationsPanel.qml", "native/node-editor/qml/Rail.qml", "native/node-editor/qml/RunOutput.qml", "native/node-editor/qml/StatusBar.qml", "native/node-editor/qml/TabBar.qml", "native/node-editor/qml/Toolbar.qml", "native/node-editor/qml/ViewportIndicator.qml", "native/node-editor/qml/WorkflowBrowser.qml"]
+qml_callers = ["native/node-editor/qml/CanvasTabStrip.qml", "native/node-editor/qml/CardMediaPlayer.qml", "native/node-editor/qml/Catalog.qml", "native/node-editor/qml/DynamicPorts.qml", "native/node-editor/qml/HeaderRow.qml", "native/node-editor/qml/ImageComparisonOutput.qml", "native/node-editor/qml/Inspector.qml", "native/node-editor/qml/MiniMapControls.qml", "native/node-editor/qml/NodeMenu.qml", "native/node-editor/qml/NotificationsPanel.qml", "native/node-editor/qml/Rail.qml", "native/node-editor/qml/RunOutput.qml", "native/node-editor/qml/StatusBar.qml", "native/node-editor/qml/TabBar.qml", "native/node-editor/qml/Toolbar.qml", "native/node-editor/qml/ViewportIndicator.qml", "native/node-editor/qml/WorkflowBrowser.qml"]
 replacement = "Node editor geometry in Ui.Metrics and Ui.Theme tokens"
 
 [[file]]
@@ -3501,14 +3501,24 @@ qml_callers = ["native/node-editor/qml/QueueOverlay.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/LibraryPanel.qml"
+path = "native/media/qml/LibraryPanel.qml"
 category = "chrome"
-controls = ["Rectangle", "EditorRoles", "Ui.EditorButton", "Ui.Text", "ColumnLayout", "RowLayout", "LibraryLabel", "LibraryButton", "Ui.TextField", "Timer", "Ui.MenuButton", "Ui.ContextMenu", "Repeater", "Ui.MenuItem", "Flickable", "Row", "Ui.Banner", "Ui.Slider", "Media.AssetGrid", "FileDialog", "Ui.Dialog", "Connections"]
-signals = []
+controls = ["Rectangle", "Ui.EditorButton", "Ui.Text", "ColumnLayout", "RowLayout", "LibraryLabel", "LibraryButton", "Ui.TextField", "Timer", "Ui.MenuButton", "Ui.ContextMenu", "Repeater", "Ui.MenuItem", "Flickable", "Row", "Loader", "Ui.Banner", "Ui.Slider", "AssetGrid", "FileDialog", "Ui.Dialog"]
+signals = ["closeRequested", "connectRequested", "importRequested", "reportRequested"]
 test_host = "native/node-editor/tests/ui/LibraryPanelTest.cpp"
 test_scope = "build/import"
-qml_callers = []
+qml_callers = ["native/node-editor/qml/LibraryDock.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.EditorButton, Ui.Text, Ui.TextField, Ui.MenuButton, Ui.ContextMenu, Ui.MenuItem, Ui.Banner, Ui.Slider, Ui.Dialog"
+
+[[file]]
+path = "native/node-editor/qml/LibraryDock.qml"
+category = "chrome"
+controls = ["Media.LibraryPanel", "Folder.ProjectFolderNotice", "Connections"]
+signals = []
+test_host = "native/node-editor/tests/ui/LibraryPanelTest.cpp"
+test_scope = "interaction"
+qml_callers = []
+replacement = "NodeTool.Media: LibraryPanel"
 
 [[file]]
 path = "native/node-editor/qml/MediaGallery.qml"
@@ -4962,7 +4972,7 @@ controls = ["ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.EditorButton"
 signals = ["revealRequested", "locateRequested"]
 test_host = "native/project-folder/tests/tst_project_folder.cpp"
 test_scope = "interaction"
-qml_callers = ["native/node-editor/qml/LibraryPanel.qml", "native/node-editor/qml/WorkflowBrowser.qml", "native/timeline/qml/assets/AssetExplorer.qml", "native/timeline/qml/files/FilesDock.qml"]
+qml_callers = ["native/node-editor/qml/LibraryDock.qml", "native/node-editor/qml/WorkflowBrowser.qml", "native/timeline/qml/assets/AssetExplorer.qml", "native/timeline/qml/files/FilesDock.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Icon, Ui.Text, Ui.EditorButton, Ui.Banner"
 
 [[file]]

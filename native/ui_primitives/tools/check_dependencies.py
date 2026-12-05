@@ -114,11 +114,16 @@ def module_policy(module):
             'qt': {'Multimedia'},
             'forbidden': FORBIDDEN,
         }
+    # nodetool_media_library reads assets through Rows; nodetool_media stays
+    # free of the foundations.
     if module.name == 'media':
         return {
             'subdirs': {'../ui_primitives'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Media'},
-            'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_media', 'nodetool_mediaplugin'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_media', 'nodetool_mediaplugin',
+                'nodetool_media_library', 'nodetool_rows', 'nodetool_rows_fake', 'nodetool_qt_bridge',
+            },
             'forbidden': FORBIDDEN,
         }
     if module.name == 'files':
