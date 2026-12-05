@@ -1,23 +1,10 @@
 import { render, screen } from "@testing-library/react";
-import { stub } from "../../../test-utils/doubles";
+import { mockCoarsePointer } from "../../../test-utils/matchMedia";
 import "@testing-library/jest-dom";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import { NodePickerDialog } from "../NodePickerDialog";
-
-const mockMatchMedia = (coarse: boolean) => {
-  window.matchMedia = jest.fn((query: string) => stub<MediaQueryList>({
-    matches: query.includes("pointer: coarse") ? coarse : false,
-    media: query,
-    onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn()
-  }));
-};
 
 const renderDialog = () =>
   render(
@@ -34,13 +21,13 @@ describe("NodePickerDialog search focus", () => {
   });
 
   it("focuses the search field on a fine pointer", () => {
-    mockMatchMedia(false);
+    mockCoarsePointer(false);
     renderDialog();
     expect(screen.getByPlaceholderText("Search nodes")).toHaveFocus();
   });
 
   it("leaves the search field unfocused on a coarse pointer", () => {
-    mockMatchMedia(true);
+    mockCoarsePointer(true);
     renderDialog();
     expect(screen.getByPlaceholderText("Search nodes")).not.toHaveFocus();
   });

@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { stub } from "../../../test-utils/doubles";
+import { mockMatchMedia } from "../../../test-utils/matchMedia";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 
 const state: { error: Error | null } = { error: null };
@@ -248,18 +249,7 @@ beforeEach(() => {
     disconnect() {}
   };
   // Wide viewport: the assistant docks on the right of every view.
-  window.matchMedia = jest.fn((query: string) =>
-    stub<MediaQueryList>({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: jest.fn(),
-      removeListener: jest.fn(),
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-      dispatchEvent: jest.fn()
-    })
-  );
+  mockMatchMedia(() => false);
 });
 
 afterEach(() => {
@@ -498,18 +488,7 @@ describe("ApplicationSurface", () => {
   it("restores focus to the assistant button after closing its narrow overlay", async () => {
     const user = userEvent.setup();
     surfaceWidth = 700;
-    window.matchMedia = jest.fn((query: string) =>
-      stub<MediaQueryList>({
-        matches: false,
-        media: query,
-        onchange: null,
-        addListener: jest.fn(),
-        removeListener: jest.fn(),
-        addEventListener: jest.fn(),
-        removeEventListener: jest.fn(),
-        dispatchEvent: jest.fn()
-      })
-    );
+    mockMatchMedia(() => false);
     renderSurface();
 
     const openButton = screen.getByRole("button", { name: "Ask agent" });

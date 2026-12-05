@@ -8,6 +8,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 import { useBugReportStore } from "../../../stores/BugReportStore";
 import { PlanReview } from "../PlanReview";
 import { SetupFlow } from "../SetupFlow";
+import { mockMatchMedia } from "../../../test-utils/matchMedia";
 import type {
   SetupFlowConfig,
   SetupOperationContext,
@@ -617,16 +618,7 @@ describe("SetupFlow", () => {
   describe("on a phone-width viewport", () => {
     const originalMatchMedia = window.matchMedia;
     beforeEach(() => {
-      window.matchMedia = ((query: string) => ({
-        matches: query.includes("max-width"),
-        media: query,
-        onchange: null,
-        addListener: jest.fn(),
-        removeListener: jest.fn(),
-        addEventListener: jest.fn(),
-        removeEventListener: jest.fn(),
-        dispatchEvent: jest.fn()
-      })) as typeof window.matchMedia;
+      mockMatchMedia((query) => query.includes("max-width"));
     });
     afterEach(() => {
       window.matchMedia = originalMatchMedia;

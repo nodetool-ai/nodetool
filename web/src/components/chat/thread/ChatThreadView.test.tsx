@@ -6,6 +6,7 @@ import ChatThreadView from "./ChatThreadView";
 import mockTheme from "../../../__mocks__/themeMock";
 import { Message } from "../../../stores/ApiTypes";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
+import { mockMatchMedia } from "../../../test-utils/matchMedia";
 
 const mockScrollToIndex = jest.fn();
 let mockTotalSize: number | null = null;
@@ -116,19 +117,7 @@ class IntersectionObserver {
 global.IntersectionObserver = IntersectionObserver as any;
 
 // Mock window.matchMedia
-Object.defineProperty(window, "matchMedia", {
-  writable: true,
-  value: jest.fn().mockImplementation((query) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: jest.fn(), // deprecated
-    removeListener: jest.fn(), // deprecated
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn()
-  }))
-});
+mockMatchMedia(() => false);
 
 const renderWithTheme = (component: React.ReactElement) => {
   return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
