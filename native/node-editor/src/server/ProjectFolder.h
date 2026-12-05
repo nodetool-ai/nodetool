@@ -7,7 +7,15 @@
 #include <optional>
 #include "nodetool/account/qt/ProjectLockState.h"
 
+#include <nodetool/core/result.h>
+#include <nodetool/qt/receiver.h>
+#include <nodetool/rows/rows.h>
+
+#include <memory>
+#include <vector>
+
 namespace nodetool::node_editor {
+class EditorHost;
 struct ProjectFolderInfo {
   QString path;
   QString workspaceId;
@@ -59,7 +67,17 @@ class ProjectFolder : public QObject {
   Q_PROPERTY(nodetool::account::qt::ProjectLockState *lock READ lock CONSTANT)
 public:
   explicit ProjectFolder(QObject *parent = nullptr);
+  // Server without a host: the legacy HTTP path. Removed in A8.
   void configure(const QUrl &origin, const QString &token, const QString &userId);
+  // A tRPC call with no Rows procedure: projects.documents (GET), projects.relocate
+  // and projects.restoreDocumentFile (POST). Injected, so the later move to
+  // native/project-folder (P6) needs no EditorRpc. Completes with result.data.
+  using Call = std::function<nodetool::Op<QJsonValue>(const QByteArray &method, const QString &procedure, const QJsonObject &input)>; // json-boundary: tRPC wire values
+  // While a host is set, the project list reads Rows::listPage(Project) and the
+  // other calls go to EditorRpc. Null returns to configure()'s path.
+  void setHost(const std::shared_ptr<EditorHost> &host);
+  // The seam setHost uses, with the account whose Personal project the tab shows.
+  void setRows(std::shared_ptr<nodetool::rows::Rows> rows, Call call, const QString &userId);
   // The tab's project, empty for Personal. A change loads it.
   void setProject(const QString &projectKey);
   // The server workflow open in the tab, or empty. A change loads its file state.
@@ -110,5 +128,12 @@ private:
   quint64 m_epoch = 0;
   bool m_busy = false;
   nodetool::account::qt::ProjectLockState m_lock{nullptr};
+  // Shared with the host. Null without one.
+  std::shared_ptr<nodetool::rows::Rows> m_rows;
+  Call m_call;
+  // Owned. Delivers completions on this object's thread.
+  std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
+  // In-flight host calls. Declared after m_receiver, so destroyed first. Cleared when the epoch moves.
+  std::vector<nodetool::Task> m_tasks;
 };
 }

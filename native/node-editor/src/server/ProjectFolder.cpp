@@ -5,6 +5,9 @@
 #include <QJsonDocument> // json-boundary: tRPC HTTP wire codec
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
+#include <QPointer>
+#include "../host/EditorHost.h"
+#include "../host/RowJson.h"
 #include <QUrlQuery>
 #include "nodetool/account/qt/ServerToken.h"
 
@@ -30,8 +33,32 @@ void ProjectFolder::updateLock() {
   const bool local = revealable();
   m_lock.setTarget(local ? folderPath() : QString(), local ? projectId() : QString());
 }
+void ProjectFolder::setHost(const std::shared_ptr<EditorHost> &host) {
+  if (!host) { setRows(nullptr, {}, m_user); return; }
+  std::weak_ptr<EditorHost> weak = host;
+  setRows(host->rows(), [weak](const QByteArray &method, const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
+    auto live = weak.lock();
+    if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
+    return method == "GET" ? live->rpc().query(procedure, input) : live->rpc().mutate(procedure, input);
+  }, host->userId());
+}
+void ProjectFolder::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Call call, const QString &userId) {
+  if (!rows && !m_rows) { return; }
+  ++m_epoch;
+  m_tasks.clear();
+  m_rows = std::move(rows);
+  m_call = std::move(call);
+  if (m_rows) { m_user = userId; }
+  m_project.reset();
+  m_file = {};
+  m_busy = false;
+  updateLock();
+  emit changed();
+  refresh();
+}
 void ProjectFolder::configure(const QUrl &origin, const QString &token, const QString &userId) {
   ++m_epoch;
+  m_tasks.clear();
   for (auto *reply : m_network.findChildren<QNetworkReply *>()) { reply->abort(); }
   m_network.clearAccessCache();
   m_network.setCookieJar(new QNetworkCookieJar(&m_network));  // m_network owns the jar.
@@ -51,6 +78,7 @@ void ProjectFolder::setProject(const QString &projectKey) {
   if (projectKey == m_key) { return; }
   m_key = projectKey;
   ++m_epoch;
+  m_tasks.clear();
   m_project.reset();
   m_file = {};
   m_locateError.clear();
@@ -88,6 +116,28 @@ QString ProjectFolder::revealLabel() {
 #endif
 }
 void ProjectFolder::request(const QByteArray &method, const QString &procedure, const QJsonObject &input, Done done) { // json-boundary: tRPC HTTP wire boundary
+  if (m_rows) {
+    const auto epoch = m_epoch;
+    const auto deliver = [self = QPointer(this), epoch, done](QJsonValue data, QString error) { // json-boundary: tRPC wire values
+      if (self && epoch == self->m_epoch) { done(std::move(data), std::move(error)); }
+    };
+    if (procedure == QLatin1String("projects.list")) {
+      m_tasks.push_back(m_rows->listPage(nodetool::rows::Kind::Project, {}).then(m_receiver, [deliver](nodetool::Result<nodetool::rows::RowPage> page) {
+        if (!page) { deliver({}, QString::fromStdString(page.error().message)); return; }
+        auto projects = rowjson::projects(page.value());
+        if (!projects) { deliver({}, QString::fromStdString(projects.error().message)); return; }
+        deliver(projects.value(), {});
+      }));
+    } else if (m_call) {
+      m_tasks.push_back(m_call(method, procedure, input).then(m_receiver, [deliver](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
+        if (!data) { deliver({}, QString::fromStdString(data.error().message)); return; }
+        deliver(data.value(), {});
+      }));
+    } else {
+      done({}, tr("Not available on this server"));
+    }
+    return;
+  }
   auto url = m_origin.resolved(QUrl("/trpc/" + procedure));
   const auto body = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC HTTP wire codec
   if (method == "GET") {
@@ -122,7 +172,7 @@ void ProjectFolder::request(const QByteArray &method, const QString &procedure, 
   });
 }
 void ProjectFolder::refresh() {
-  if (m_origin.isEmpty()) { return; }
+  if (m_origin.isEmpty() && !m_rows) { return; }
   const auto epoch = m_epoch;
   request("GET", "projects.list", {}, [this, epoch](QJsonValue data, QString error) { // json-boundary: tRPC HTTP wire boundary
     if (!error.isEmpty() || !data.isArray() || epoch != m_epoch) { return; }
@@ -145,7 +195,7 @@ void ProjectFolder::refresh() {
 }
 void ProjectFolder::loadDocuments() {
   const auto project = projectId();
-  if (m_origin.isEmpty() || project.isEmpty() || m_document.isEmpty()) { return; }
+  if ((m_origin.isEmpty() && !m_rows) || project.isEmpty() || m_document.isEmpty()) { return; }
   const auto document = m_document;
   const auto epoch = m_epoch;
   request("GET", "projects.documents", {{"id", project}}, [this, epoch, document](QJsonValue data, QString error) { // json-boundary: tRPC HTTP wire boundary

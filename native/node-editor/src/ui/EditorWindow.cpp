@@ -439,6 +439,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     previewAssets_.setHost(host);
     assetPicker_.setHost(host);
     documentPicker_.setHost(host);
+    projectFolder_.setHost(host);
   });
   connect(&previewAssets_, &node_editor::PreviewSourceAssets::changed, this, [this] { syncRuntimePreviews(); });
   connect(&browser_, &node_editor::WorkflowBrowser::changed, this, [this] {

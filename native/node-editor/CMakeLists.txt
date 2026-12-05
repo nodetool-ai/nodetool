@@ -71,7 +71,8 @@ add_library(node_editor_interfaces STATIC
  src/library/LibraryBrowser.cpp src/library/LibraryBrowser.h)
 target_include_directories(node_editor_interfaces PUBLIC src)
 # nodetool_media for the asset list model that LibraryBrowser fills.
-target_link_libraries(node_editor_interfaces PUBLIC node_editor_schema node_editor_output_values nodetool_media nodetool_account_qt Qt6::Core Qt6::Gui Qt6::Network)
+# node_editor_host for the panels that read through EditorHost (A2).
+target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema node_editor_output_values nodetool_media nodetool_account_qt Qt6::Core Qt6::Gui Qt6::Network)
 # QML_FOREIGN in the module and qmllint read these types from the metatypes.
 qt_extract_metatypes(node_editor_interfaces)
 qt_extract_metatypes(node_editor_output_values)
