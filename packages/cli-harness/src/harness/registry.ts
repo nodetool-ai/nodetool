@@ -3562,7 +3562,7 @@ export const SURFACES: SurfaceEntry[] = [
   {
     id: "realtime-offline",
     title: "Realtime offline plan execution and exports",
-    harnesses: ["realtime-offline"],
+    harnesses: ["realtime-offline", "realtime-live-bench"],
     paths: ["native/realtime/src/", "native/realtime/include/", "native/realtime/schema/",
       "native/realtime/tests/", "native/realtime/scripts/", "native/realtime/budgets/",
       "native/realtime/cmake/", "native/realtime/CMakeLists.txt", "native/realtime/CMakePresets.json",
