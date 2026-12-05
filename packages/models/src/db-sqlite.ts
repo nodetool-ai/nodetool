@@ -72,7 +72,8 @@ function splitPathSegments(relativePart: string, isWin32: boolean): string[] {
 }
 
 function hasTrailingSeparator(value: string, isWin32: boolean): boolean {
-  return isWin32 ? /[\\/]+$/.test(value) : /\/+$/.test(value);
+  const last = value.at(-1);
+  return last === "/" || (isWin32 && last === "\\");
 }
 
 function createNotDirError(componentPath: string, originalPath: string): NodeJS.ErrnoException {
