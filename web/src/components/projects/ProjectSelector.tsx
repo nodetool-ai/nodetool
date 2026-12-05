@@ -269,8 +269,10 @@ const ProjectSelector = ({
     activeProjectId && activeProjectId !== LOOSE_PROJECT_ID
       ? activeProjectId
       : resolvedPersonalId;
-  // The home page beside the inline picker already lists the documents.
-  const showDocuments = !inline && Boolean(documentsProjectId);
+  // The home page beside the inline picker already lists the documents, and
+  // on a phone the document sheet below the header lists them with the
+  // project home, so the phone menu switches projects only.
+  const showDocuments = !inline && !mobile && Boolean(documentsProjectId);
   const documentsQuery = trpc.projects.documents.useQuery(
     { id: documentsProjectId ?? "" },
     { enabled: open && showDocuments, staleTime: 15_000 }
