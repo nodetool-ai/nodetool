@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <mutex>
@@ -93,6 +94,30 @@ struct Fixture {
     Fixture& operator=(const Fixture&) = delete;
     ~Fixture() { (void)rows->shutdown(std::chrono::steady_clock::now() + 1s); }
 };
+
+bool waitFor(const std::function<bool()>& predicate) {
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (!predicate()) {
+        if (std::chrono::steady_clock::now() > deadline) return false;
+        std::this_thread::sleep_for(1ms);
+    }
+    return true;
+}
+
+void dropCase() {
+    Fixture f;
+    f.server->hold(true);
+    for (int i = 0; i < 20; ++i) {
+        {
+            auto dropped = f.rows->get(Kind::Asset, "a1");
+            require(waitFor([&] { return f.server->reading(); }), "held read parks on the lane");
+        }
+        require(waitFor([&] { return !f.server->reading(); }), "dropping the op stops the parked read");
+    }
+    f.server->hold(false);
+    auto found = f.rows->get(Kind::Asset, "a1").wait();
+    require(found && text(found.value()).find("one.png") != std::string::npos, "rows work after drops");
+}
 
 void getCase() {
     Fixture f;
@@ -340,7 +365,8 @@ void typedCase() {
 int main(int argc, char** argv) {
     try {
         const std::string_view name = argc > 1 ? argv[1] : "";
-        if (name == "get") getCase();
+        if (name == "drop") dropCase();
+        else if (name == "get") getCase();
         else if (name == "getmany") getManyCase();
         else if (name == "list") listCase();
         else if (name == "listpage") listPageCase();

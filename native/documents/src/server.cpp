@@ -1,3 +1,4 @@
+#include <nodetool/core/stop_link.h>
 #include <nodetool/documents/server.h>
 
 #include <nodetool/net/egress.h>
@@ -144,28 +145,7 @@ Bytes jsonBytes(const Json& value) {
     return Bytes::adopt(std::move(encoded), view);
 }
 
-// Copyable stop-callback functor (no raw pointers).
-struct ForwardStop {
-    mutable std::stop_source target;
-    void operator()() const noexcept { target.request_stop(); }
-};
-
-// Thread-safe. Links up to three external stop tokens into one stop_source.
-// source is declared first so stop_callbacks deregister before source is destroyed.
-struct StopLink {
-    StopLink(std::stop_token a, std::stop_token b, std::stop_token c = {})
-        : first(std::move(a), ForwardStop{source}),
-          second(std::move(b), ForwardStop{source}),
-          third(std::move(c), ForwardStop{source}) {}
-    ~StopLink() = default;
-    StopLink(const StopLink&) = delete;
-    StopLink& operator=(const StopLink&) = delete;
-
-    std::stop_source source;
-    std::stop_callback<ForwardStop> first;
-    std::stop_callback<ForwardStop> second;
-    std::stop_callback<ForwardStop> third;
-};
+using nodetool::StopLink;
 
 std::string newInstanceId() {
     std::random_device random;

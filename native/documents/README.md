@@ -19,7 +19,7 @@ Consumers are `native/timeline` (local, server, and fake), `native/timeline-play
 | `tst_documents_fake` | Test executable (`BUILD_TESTING`) | `PRIVATE`: `nodetool_documents_fake` | Runs 8 CTest cases covering fake CRUD, replay, conflict, codec, grants, watch, and shutdown. |
 | `tst_writer_lock` | Test executable (`BUILD_TESTING` + `BUILD_LOCAL`) | `PRIVATE`: `nodetool_documents_local`, `nlohmann_json::nlohmann_json` (`ws2_32` on Win32) | Runs 6 CTest cases (and child helper modes) for `WriterLock` contention, crash recovery, and symlink refusal. |
 | `tst_documents_local` | Test executable (`BUILD_TESTING` + `BUILD_LOCAL`) | `PRIVATE`: `nodetool_documents_local`, `nodetool_graph_runner`, `gr_sqlite`, `nlohmann_json::nlohmann_json`, `Threads::Threads`; depends on `documents_write_module_bundle`, `tst_writer_lock` | Runs 6 CTest cases against live SQLite, QuickJS bytecode, and `ChangeBus`. |
-| `tst_documents_server_loopback` | Test executable (`BUILD_TESTING` + `BUILD_SERVER`) | `PRIVATE`: `nodetool_documents_server`, `nlohmann_json::nlohmann_json`, `Threads::Threads` (`ws2_32` on Win32) | Runs 16 `loopback`-labeled CTest cases against an in-process HTTP/1.1 + WebSocket server. |
+| `tst_documents_server_loopback` | Test executable (`BUILD_TESTING` + `BUILD_SERVER`) | `PRIVATE`: `nodetool_documents_server`, `nlohmann_json::nlohmann_json`, `Threads::Threads` (`ws2_32` on Win32) | Runs 18 `loopback`-labeled CTest cases against an in-process HTTP/1.1 + WebSocket server. |
 
 Standalone builds automatically add `../core`, `../datastore` (`EXCLUDE_FROM_ALL`, `BUILD_TESTING OFF`), and `../server-session` (`EXCLUDE_FROM_ALL`, `BUILD_TESTING OFF`) when absent. `nlohmann_json` is located via `find_package` or fetched (v3.11.3) via `FetchContent`. `NODETOOL_DOCUMENTS_BUILD_LOCAL` requires `node` on `PATH` and built JS outputs under `packages/*/dist/`.
 
@@ -132,7 +132,7 @@ sub = {};
 
 ## Build & Test
 
-Configure, build, and run all 36 CTest cases standalone from the repository root (pass `-DNODETOOL_DOCUMENTS_BUILD_LOCAL=OFF` to build without Node.js / `documents.bin`):
+Configure, build, and run all 38 CTest cases standalone from the repository root (pass `-DNODETOOL_DOCUMENTS_BUILD_LOCAL=OFF` to build without Node.js / `documents.bin`):
 
 ```bash
 cmake -S native/documents -B native/documents/build -G Ninja \
@@ -168,12 +168,12 @@ npm run test:affected:native -- --build documents=native/documents/build
 npm run lint:native -- --build native/documents/build
 ```
 
-### Test Coverage (36 CTest Cases)
+### Test Coverage (38 CTest Cases)
 
 - **`tst_documents_fake`** (8 cases, 20 s timeout): `documents_fake_{replay,conflict,invalid,shutdown,crud,codec,watch,grants}` plus a `#define emit` Qt macro regression check.
 - **`tst_writer_lock`** (6 cases, 30 s timeout): `documents_writer_lock_{basic,move,contention,cross_process,crash_recovery,symlink_refusal}`.
 - **`tst_documents_local`** (6 cases, 180 s timeout): `documents_local_{save,schema,settings,create,lock,watch}` (includes UTF-8 DB paths, pre-`left_file_json` schema rejection, cross-process lock recovery, owner/project watch isolation, borrowed-`Datastore` shutdown, and undropped-subscription non-leak checks).
-- **`tst_documents_server_loopback`** (16 cases, label `loopback`, 30 s timeout): `documents_server_loopback_{conflict,notfound,replayed,unknownfields,wire,crud,codec,grants,identity,identity-wrong,identity-close,transport,transport-reentrant,transport-watcher,watch,pin-conflict}`.
+- **`tst_documents_server_loopback`** (18 cases, label `loopback`, 30 s timeout): `documents_server_loopback_{drop,conflict,notfound,replayed,unknownfields,forward-compat,wire,crud,codec,grants,identity,identity-wrong,identity-close,transport,transport-reentrant,transport-watcher,watch,pin-conflict}`. `drop` drops 50 loads parked behind an authorizer and checks that each drop cancels it.
 
 ## Related
 

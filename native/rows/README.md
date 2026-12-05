@@ -16,9 +16,9 @@ CMake project `NodeToolRows` requires C++20, compiles with `-Wall -Wextra` on no
 | `rows_compile_module` | Executable (`NODETOOL_ROWS_BUILD_LOCAL`) | `PRIVATE`: `nodetool_graph_runner` | Compiles bundled JS into QuickJS bytecode (`tests/compile_module.cpp`: `compile --bundle <x.js> --out <x.bin>`) |
 | `rows_read_module_bundle` | Custom target (`NODETOOL_ROWS_BUILD_LOCAL`) | `rows_compile_module`, `node` | Runs `../graph-runner/guest/modules/reads/build.mjs` to generate `modules/reads.bin` and `modules/reads.manifest.json` |
 | `nodetool_rows_server` | `STATIC` library (`NODETOOL_ROWS_BUILD_SERVER`) | `PUBLIC`: `nodetool_rows`, `nodetool_server_session`<br>`PRIVATE`: `nlohmann_json::nlohmann_json`, `Threads::Threads` | Remote tRPC HTTP + WebSocket `server::open` backend (`src/server.cpp`) |
-| `tst_rows_fake` | Test executable (`BUILD_TESTING`) | `PRIVATE`: `nodetool_rows_fake` | 8 CTest cases (`rows_fake_*`) |
+| `tst_rows_fake` | Test executable (`BUILD_TESTING`) | `PRIVATE`: `nodetool_rows_fake` | 10 CTest cases (`rows_fake_*`) |
 | `tst_rows_local` | Test executable (`BUILD_TESTING` + local) | `PRIVATE`: `nodetool_rows_local`, `nodetool_documents_local`, `gr_sqlite`, `nlohmann_json::nlohmann_json`, `Threads::Threads`; depends on `rows_read_module_bundle`, `documents_write_module_bundle` | 7 CTest cases (`rows_local_*`) against real migrated SQLite fixtures |
-| `tst_rows_server_loopback` | Test executable (`BUILD_TESTING` + server) | `PRIVATE`: `nodetool_rows_server`, `nodetool_documents_server`, `nlohmann_json::nlohmann_json`, `Threads::Threads` (`ws2_32` on Windows) | 12 CTest cases (`rows_server_loopback_*`, label `loopback`) against an in-process HTTP/1.1 + WS server |
+| `tst_rows_server_loopback` | Test executable (`BUILD_TESTING` + server) | `PRIVATE`: `nodetool_rows_server`, `nodetool_documents_server`, `nlohmann_json::nlohmann_json`, `Threads::Threads` (`ws2_32` on Windows) | 14 CTest cases (`rows_server_loopback_*`, label `loopback`) against an in-process HTTP/1.1 + WS server |
 
 ## Architecture & Public API
 
@@ -157,11 +157,11 @@ ctest --test-dir native/rows/build-tsan --output-on-failure
 
 Pass `-DNODETOOL_ROWS_BUILD_LOCAL=OFF` or `-DNODETOOL_ROWS_BUILD_SERVER=OFF` to build a single backend. From the repo root, run `npm run test:affected:native` for affected tests and `npm run lint:native -- --build native/rows/build` for clang-tidy checks (requires `compile_commands.json`).
 
-### Test Coverage (27 CTest cases)
+### Test Coverage (31 CTest cases)
 
-- **`tst_rows_fake`** (8 cases): `rows_fake_{get,getmany,list,listpage,document,grants,watch,shutdown}`; also compiles `<nodetool/rows/fake.h>` with Qt's `emit` macro defined.
+- **`tst_rows_fake`** (10 cases): `rows_fake_{drop,get,getmany,list,listpage,document,grants,watch,shutdown,typed}`; `drop` checks that dropping an op stops its parked read; also compiles `<nodetool/rows/fake.h>` with Qt's `emit` macro defined.
 - **`tst_rows_local`** (7 cases): `rows_local_{loose,listpage,cancel,shutdown,grants,watch,cross_domain}` — verifies loose rows under `query_only`, pagination, lock cancellation, shutdown deadlines, grant checks and `writer.lock` contention, owner/project watch isolation and weak-ptr non-pinning, and live `LocalDocuments::save` -> `LocalRows::watch` delivery on a shared `Datastore`.
-- **`tst_rows_server_loopback`** (12 cases, label `loopback`): `rows_server_loopback_{get,getmany,list,listpage,document,grants,errors,transport,shutdown,watch,watch_shared_session,pinned}` — covers tRPC queries, per-kind pagination, error mapping, transport shutdown re-entrancy, lazy WebSocket watches with `setProject` switching, single-WS sharing with `ServerDocuments`, and `/ready?challenge=` pinned-instance verification.
+- **`tst_rows_server_loopback`** (14 cases, label `loopback`): `rows_server_loopback_{drop,get,getmany,list,listpage,document,grants,errors,transport,shutdown,watch,watch_shared_session,pinned,typed}` — covers tRPC queries, per-kind pagination, error mapping, transport shutdown re-entrancy, lazy WebSocket watches with `setProject` switching, single-WS sharing with `ServerDocuments`, and `/ready?challenge=` pinned-instance verification. `drop` drops ops parked at the auth waiter, the transfer, and the pinned identity exchange, and checks that each drop reaches the parked stage.
 
 ## Related
 

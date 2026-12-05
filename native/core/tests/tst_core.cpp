@@ -1,4 +1,5 @@
 #include "nodetool/core/lane.h"
+#include "nodetool/core/stop_link.h"
 #include "nodetool/core/detail/thread_role.h"
 #include "nodetool/core/detail/tsan.h"
 
@@ -255,6 +256,28 @@ void laneDrop() {
     }
     require(*exited == 1, "lane worker joined by the destructor");
 }
+// A downstream stop callback may destroy the StopLink while its forwarded stop is still running.
+// Under ASan this reads freed memory unless ForwardStop stops a copy of the source.
+void stopLinkDestroyedMidStop() {
+    for (int which = 0; which < 3; ++which) {
+        std::stop_source a, b, c;
+        auto link = std::make_shared<StopLink>(a.get_token(), b.get_token(), c.get_token());
+        bool destroyed = false;
+        // The downstream waiter owns the only other reference and drops it with the link, as the
+        // session auth waiter does when a cancelled callback runs.
+        std::unique_ptr<std::stop_callback<std::function<void()>>> downstream;
+        downstream = std::make_unique<std::stop_callback<std::function<void()>>>(
+            link->source.get_token(), std::function<void()>([&] {
+                destroyed = true;
+                link.reset();
+                downstream.reset();  // Frees this callable: touch no capture after this line.
+            }));
+        if (which == 0) a.request_stop();
+        else if (which == 1) b.request_stop();
+        else c.request_stop();
+        require(destroyed && !link, "downstream callback destroyed the link during the forwarded stop");
+    }
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -262,7 +285,7 @@ int main(int argc, char** argv) {
         const std::string test = argc == 2 ? argv[1] : "all";
         const std::vector<std::pair<std::string, std::function<void()>>> tests = {
             {"callbacks", callbacks}, {"silence", silence}, {"cancel", cancel}, {"receiver", receiverGone},
-            {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}, {"lane-drop", laneDrop}};
+            {"wait-stop", waitStop}, {"priority", priority}, {"reserved", reserved}, {"busy", busy}, {"ui", uiSubmit}, {"bytes", bytes}, {"lane-drop", laneDrop}, {"stop-link", stopLinkDestroyedMidStop}};
         for (const auto& [name, run] : tests) if (test == "all" || test == name) { run(); std::cout << "PASS " << name << '\n'; }
         if (test == "task-thread") {
 #ifndef NDEBUG

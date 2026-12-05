@@ -21,6 +21,7 @@ All public symbols live in `namespace nodetool` (internal helpers in `namespace 
 |---|---|
 | `nodetool/core/result.h` | `Errc`, `Error`, `Result<T>`, `Result<void>`, `Bytes`, `Priority`, `ThreadRole`, `setThreadRole`, `Receiver`, `Task`, `Subscription`, `Op<T>`, `Completion<T>`. |
 | `nodetool/core/lane.h` | `ShutdownStatus`, `Lane` priority worker pool. |
+| `nodetool/core/stop_link.h` | `StopLink` (one `stop_source` stopped by up to three tokens) and `ForwardStop`, which stops a stack copy so a callback may destroy the link mid-stop. |
 | `nodetool/core/detail/thread_role.h` | Declares `detail::threadRole()` for internal guards and tests. |
 | `nodetool/core/detail/tsan.h` | `NT_TSAN_RELEASE(addr)` and `NT_TSAN_ACQUIRE(addr)` macros for happens-before edges across uninstrumented Qt queues. |
 
@@ -130,7 +131,7 @@ npm run lint:native -- --build native/core/build
 
 CTest registers 6 tests:
 
-- `core`: runs 11 cases (`callbacks`, `silence`, `cancel`, `receiver`, `wait-stop`, `priority`, `reserved`, `busy`, `ui`, `bytes`, `lane-drop`) covering at-most-once delivery, cancellation/silencing, weak receiver expiry, `< 20 ms` stop wakeup, strict priority + FIFO, background worker reservation, 256/1024 queue limits, `< 200 us` UI `submit+then`, `Bytes::adopt` and `NT_TSAN_*` macros, and destructor join of idle workers.
+- `core`: runs 12 cases (`callbacks`, `silence`, `cancel`, `receiver`, `wait-stop`, `priority`, `reserved`, `busy`, `ui`, `bytes`, `lane-drop`, `stop-link`) covering at-most-once delivery, cancellation/silencing, weak receiver expiry, `< 20 ms` stop wakeup, strict priority + FIFO, background worker reservation, 256/1024 queue limits, `< 200 us` UI `submit+then`, `Bytes::adopt` and `NT_TSAN_*` macros, destructor join of idle workers, and a `StopLink` destroyed by a downstream callback during its forwarded stop.
 - `core_task_wrong_thread`: verifies the debug `SIGABRT` assertion when destroying a `Task` off its receiver thread.
 - `core_wait_wrong_thread_{Ui,Render,Realtime,HostLane}` (4 tests): verify that `Op::wait()` aborts in debug builds and returns `Errc::WrongThread` in release builds on each non-worker `ThreadRole`.
 

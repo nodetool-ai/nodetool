@@ -749,6 +749,55 @@ void run(const std::string& name) {
         return;
     }
 
+    if (name == "drop") {
+        // Dropping a pending load stops its StopLink while the auth waiter callback destroys that
+        // link: the forwarded stop must not run on a freed stop state. The authorizer parks until
+        // the last waiter drops, so each drop provably reaches a parked waiter.
+        auto waitFor = [](auto predicate) {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            while (!predicate()) {
+                if (std::chrono::steady_clock::now() > deadline) return false;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return true;
+        };
+        RouterServer router(std::string(kSecret), false);
+        std::atomic<int> entered{0};
+        std::atomic<int> cancelled{0};
+        std::atomic<bool> parkAuth{true};
+        server::ServerOptions options;
+        options.baseUrl = router.base();
+        options.accountKey = "acct-1";
+        options.authorizer = [&](std::stop_token stop) -> Result<server::Authorization> {
+            ++entered;
+            while (parkAuth.load() && !stop.stop_requested()) std::this_thread::sleep_for(std::chrono::microseconds(50));
+            if (stop.stop_requested()) {
+                ++cancelled;
+                return Error{Errc::Cancelled, "cancelled", {}};
+            }
+            return server::Authorization{"tok-docs", [] { return false; }};
+        };
+        DocumentGrants grants;
+        grants.ownerId = "u1";
+        grants.readDocuments = grants.writeDocuments = {DocumentKind::Timeline};
+        auto opened = server::open(std::move(options), grants);
+        CHECK(opened);
+        auto docs = std::move(opened).value();
+        for (int i = 0; i < 50; ++i) {
+            const int before = cancelled.load();
+            {
+                auto dropped = docs->load(DocumentKind::Timeline, "t");
+                CHECK(waitFor([&] { return entered.load() > i; }));
+            }
+            CHECK(waitFor([&] { return cancelled.load() > before; }));
+        }
+        parkAuth = false;
+        auto loaded = docs->load(DocumentKind::Timeline, "t").wait();
+        CHECK(loaded && loaded.value().revision.updatedAt == "2026-12-03T10:00:00.000Z");
+        CHECK(docs->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)) == ShutdownStatus::Complete);
+        return;
+    }
+
     const bool useIdentity =
         (name == "identity" || name == "identity-wrong" || name == "identity-close");
     RouterServer router(name == "identity-wrong" ? std::string("wrong-secret") : std::string(kSecret),
