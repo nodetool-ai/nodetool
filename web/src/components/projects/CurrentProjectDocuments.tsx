@@ -1,34 +1,47 @@
-import { useCallback, useEffect, useState } from "react";
+/**
+ * The open project's recent work on the start page: its newest documents and
+ * chats in one list, most recent first. The top bar's project menu switches
+ * projects and the Files panel lists everything, so this list neither picks
+ * a project nor pages (UX review, Home F4).
+ */
+
+import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  Box,
-  Caption,
-  EditorButton,
-  FlexRow,
-  SPACING,
-  EmptyState
-} from "../ui_primitives";
+import { Box, EditorButton, EmptyState } from "../ui_primitives";
 import {
   LOOSE_PROJECT_ID,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
+import { usePanelStore } from "../../stores/PanelStore";
 import { trpc } from "../../trpc/client";
 import { useRenameDocument } from "../../hooks/useRenameDocument";
+import { useProjectSummaries } from "../../hooks/useProjects";
+import type { Thread } from "../../stores/ApiTypes";
 import ProjectDocumentCard from "./ProjectDocumentCard";
 import { PROJECT_DOCUMENTS_ID } from "./projectDocumentsAnchor";
-import ProjectSelector from "./ProjectSelector";
 import type { ProjectDocument } from "./projectStatus";
+import { RecentChatCard, chatTitle } from "./RecentChatCard";
 import StartSection, {
   START_CARD_COLUMNS,
   START_CARD_GRID_SX,
   StartCardSkeletons
 } from "./StartSection";
 
-const DOCUMENTS_PER_PAGE = START_CARD_COLUMNS;
+const RECENT_COUNT = START_CARD_COLUMNS;
 /** A compact document card's height, for the loading placeholders. */
 const SKELETON_HEIGHT = 136;
+
+type RecentItem =
+  | { kind: "document"; at: number; document: ProjectDocument }
+  | { kind: "chat"; at: number; thread: Thread };
+
+const timeOf = (value: string | null | undefined): number => {
+  const parsed = Date.parse(value ?? "");
+  return Number.isNaN(parsed) ? 0 : parsed;
+};
 
 const CurrentProjectDocuments = () => {
   const { t } = useTranslation();
@@ -39,51 +52,49 @@ const CurrentProjectDocuments = () => {
     (state) => state.personalProjectId
   );
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
+  const handleViewChange = usePanelStore((state) => state.handleViewChange);
   const projectId =
     activeProjectId && activeProjectId !== LOOSE_PROJECT_ID
       ? activeProjectId
       : personalProjectId;
-  const [pageState, setPageState] = useState({ projectId, page: 0 });
-  const requestedPage = pageState.projectId === projectId ? pageState.page : 0;
-  const utils = trpc.useUtils();
-  // One page of cards per request: the server reads whole only the documents
-  // on it, rather than every document, entity and ledger row in the project.
-  // Unbatched, so the cards do not wait on the start page's slower queries.
-  const { data, isPending, error } = trpc.projects.documentPage.useQuery(
-    {
-      id: projectId ?? "",
-      offset: requestedPage * DOCUMENTS_PER_PAGE,
-      limit: DOCUMENTS_PER_PAGE
-    },
+  const summaries = useProjectSummaries();
+  const projectName = summaries.data?.find(
+    (detail) => detail.project.id === projectId
+  )?.project.name;
+  // The newest documents and chats, one card row's worth of each. The server
+  // reads whole only the documents on the page. Unbatched, so the cards do
+  // not wait on the start page's slower queries.
+  const documentsQuery = trpc.projects.documentPage.useQuery(
+    { id: projectId ?? "", offset: 0, limit: RECENT_COUNT },
     {
       enabled: Boolean(projectId),
       staleTime: 15_000,
       trpc: { context: { skipBatch: true } }
     }
   );
-  const total = data?.total ?? 0;
-  const pageCount = Math.ceil(total / DOCUMENTS_PER_PAGE);
-  const page = Math.min(requestedPage, Math.max(pageCount - 1, 0));
-  const hasNextPage = page < pageCount - 1;
-  // Documents removed while a later page was open: step back to the last page
-  // that still has cards rather than showing an empty one.
-  useEffect(() => {
-    if (data && requestedPage > page) {
-      setPageState({ projectId, page });
+  const chatsQuery = trpc.threads.list.useQuery(
+    { project_id: projectId ?? "", limit: RECENT_COUNT },
+    {
+      enabled: Boolean(projectId),
+      staleTime: 15_000,
+      trpc: { context: { skipBatch: true } }
     }
-  }, [data, requestedPage, page, projectId]);
-  // Fetch the next page ahead, so Next shows cached cards instead of a spinner.
-  useEffect(() => {
-    if (!projectId || !hasNextPage) return;
-    void utils.projects.documentPage.prefetch(
-      {
-        id: projectId,
-        offset: (page + 1) * DOCUMENTS_PER_PAGE,
-        limit: DOCUMENTS_PER_PAGE
-      },
-      { staleTime: 15_000, trpc: { context: { skipBatch: true } } }
+  );
+
+  const items = useMemo<RecentItem[]>(() => {
+    const documents: RecentItem[] = (documentsQuery.data?.documents ?? []).map(
+      (document) => ({ kind: "document", at: timeOf(document.updatedAt), document })
     );
-  }, [utils, projectId, page, hasNextPage]);
+    const chats: RecentItem[] = (chatsQuery.data?.threads ?? []).map((thread) => ({
+      kind: "chat",
+      at: timeOf(thread.updated_at),
+      thread
+    }));
+    return [...documents, ...chats]
+      .sort((a, b) => b.at - a.at)
+      .slice(0, RECENT_COUNT);
+  }, [documentsQuery.data, chatsQuery.data]);
+
   const openDocument = useCallback(
     (document: ProjectDocument) => {
       if (!projectId) return;
@@ -95,6 +106,22 @@ const CurrentProjectDocuments = () => {
       });
     },
     [openTab, projectId]
+  );
+  const openChat = useCallback(
+    (thread: Thread) => {
+      openTab({
+        type: thread.kind === "create" ? "create" : "chat",
+        ref: thread.id,
+        mode: "view",
+        title: chatTitle(thread, t("pass3_35.recentChats.newChat")),
+        projectId: thread.project_id ?? projectId ?? undefined
+      });
+    },
+    [openTab, projectId, t]
+  );
+  const showFiles = useCallback(
+    () => handleViewChange("files"),
+    [handleViewChange]
   );
   const renameDocument = useRenameDocument();
   const handleRename = useCallback(
@@ -108,22 +135,29 @@ const CurrentProjectDocuments = () => {
 
   if (!projectId) return null;
 
-  const documents = data?.documents ?? [];
-  const firstDocument = page * DOCUMENTS_PER_PAGE;
+  const error = documentsQuery.error;
   return (
     <StartSection
       id={PROJECT_DOCUMENTS_ID}
-      title={t("pass3_32.projects.documents.title")}
-      ariaLabel={t("pass3_32.projects.documents.regionLabel")}
-      subtitle={
-        total > 0
-          ? t("pass3_32.projects.documents.countSubtitle", { count: total })
-          : undefined
+      title={
+        projectName
+          ? t("pass3_32.projects.documents.recentTitle", { project: projectName })
+          : t("pass3_32.projects.documents.title")
       }
-      // The picker scopes this section and the chats below it.
-      action={<ProjectSelector inline />}
+      ariaLabel={t("pass3_32.projects.documents.regionLabel")}
+      subtitle={items.length > 0 ? t("pass3_32.projects.documents.recentSubtitle") : undefined}
+      action={
+        <EditorButton
+          variant="text"
+          density="compact"
+          endIcon={<ArrowForwardIcon />}
+          onClick={showFiles}
+        >
+          {t("pass3_32.projects.documents.allInFiles")}
+        </EditorButton>
+      }
     >
-      {isPending ? (
+      {documentsQuery.isPending ? (
         <StartCardSkeletons height={SKELETON_HEIGHT} />
       ) : error ? (
         <ErrorBanner
@@ -135,48 +169,25 @@ const CurrentProjectDocuments = () => {
         >
           {error.message}
         </ErrorBanner>
-      ) : documents.length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState size="small" title={t("pass3_32.projects.documents.emptyTitle")} />
       ) : (
         <Box sx={START_CARD_GRID_SX}>
-          {documents.map((document) => (
-            <ProjectDocumentCard
-              key={`${document.type}:${document.ref}`}
-              document={document}
-              sourceProjectId={projectId}
-              onOpen={openDocument}
-              onRename={handleRename}
-              compact
-            />
-          ))}
+          {items.map((item) =>
+            item.kind === "document" ? (
+              <ProjectDocumentCard
+                key={`${item.document.type}:${item.document.ref}`}
+                document={item.document}
+                sourceProjectId={projectId}
+                onOpen={openDocument}
+                onRename={handleRename}
+                compact
+              />
+            ) : (
+              <RecentChatCard key={`chat:${item.thread.id}`} thread={item.thread} onOpen={openChat} />
+            )
+          )}
         </Box>
-      )}
-      {pageCount > 1 && (
-        <FlexRow align="center" gap={SPACING.sm}>
-          <EditorButton
-            variant="outlined"
-            density="compact"
-            disabled={page === 0}
-            onClick={() => setPageState({ projectId, page: page - 1 })}
-          >
-            {t("pass3_32.projects.documents.previousPage")}
-          </EditorButton>
-          <Caption color="secondary">
-            {t("pass3_32.projects.documents.pagination", {
-              start: firstDocument + 1,
-              end: Math.min(firstDocument + DOCUMENTS_PER_PAGE, total),
-              total
-            })}
-          </Caption>
-          <EditorButton
-            variant="outlined"
-            density="compact"
-            disabled={!hasNextPage}
-            onClick={() => setPageState({ projectId, page: page + 1 })}
-          >
-            {t("pass3_32.projects.documents.nextPage")}
-          </EditorButton>
-        </FlexRow>
       )}
     </StartSection>
   );

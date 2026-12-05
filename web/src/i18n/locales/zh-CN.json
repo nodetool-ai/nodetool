@@ -6420,13 +6420,11 @@
       "documents": {
         "title": "文档",
         "regionLabel": "当前项目文档",
-        "countSubtitle_one": "1 个文档 · 按最近更新排序",
-        "countSubtitle_other": "{{count}} 个文档 · 按最近更新排序",
         "loadFailureSummary": "无法加载项目文档",
         "emptyTitle": "此项目中还没有文档",
-        "previousPage": "上一页",
-        "nextPage": "下一页",
-        "pagination": "第 {{start}}–{{end}} 项，共 {{total}} 项"
+        "recentTitle": "{{project}} 中的最近内容",
+        "recentSubtitle": "文档和聊天，最新的在前",
+        "allInFiles": "在项目文件中查看全部"
       },
       "newProject": {
         "title": "新建项目",
@@ -6515,8 +6513,7 @@
           },
           "game": {
             "title": "游戏",
-            "description": "从创意生成可玩的游戏，并先审核设计。",
-            "description3d": "从内置引擎中的可玩 3D 探索场景开始。"
+            "description": "从创意生成可玩的游戏，并先审核设计。"
           },
           "app": {
             "title": "应用",
@@ -6565,9 +6562,6 @@
         "moreStarters_other": "更多 {{count}} 项",
         "pickSkillOrDescribe": "选择一个技能开始，或直接描述你想要的内容。",
         "guidedFlowsRegion": "从引导式流程开始",
-        "gameDimension": "游戏类型",
-        "game2d": "2D 游戏",
-        "game3d": "3D 探索",
         "newProject": "新建项目",
         "newProjectHint": "在以提示命名的新项目中开始",
         "newProjectError": "无法创建项目：{{error}}",
@@ -6575,7 +6569,6 @@
         "blankDocumentHint": "从空白页开始创建文档、草图、时间线或工作流",
         "blankDocumentDescription": "— 将作为独立标签页打开，不属于任何项目",
         "browseExamples": "浏览示例",
-        "tutorials": "教程",
         "entitiesDialogTitle": "此项目的参考",
         "blankStoryboard": "空白故事板",
         "renderedExampleShots_one": "已渲染 {{count}} 个镜头",
@@ -6638,42 +6631,14 @@
           }
         },
         "allTypes": {
-          "title": "更多创作类型",
-          "description": "现成示例、空白文档、3D、游戏、脚本、朗读等"
+          "title": "更多开始方式",
+          "description": "现成示例、空白文档、3D、游戏、脚本、朗读、技能和工作室"
         },
         "recentProjects": {
           "heading": "最近的项目",
           "viewAll": "查看所有项目",
           "edited": "编辑于{{time}}",
           "continue": "继续 {{name}}"
-        },
-        "exploreExamples": {
-          "heading": "浏览示例",
-          "intro": "获取灵感，从现成的示例开始。",
-          "viewAll": "查看所有示例",
-          "images": {
-            "title": "图像库",
-            "description": "草图、艺术和插画"
-          },
-          "videos": {
-            "title": "视频示例",
-            "description": "预告片、广告和剪辑"
-          },
-          "apps": {
-            "title": "应用示例",
-            "description": "Web 应用和工具"
-          },
-          "workflows": {
-            "title": "工作流示例",
-            "description": "自动化、多步骤"
-          }
-        },
-        "goals": {
-          "label": "要开始什么",
-          "chat": "聊天",
-          "image": "图像",
-          "video": "视频",
-          "audio": "音频"
         },
         "attachedFileActions": {
           "label": "从你的文件开始",
@@ -6686,27 +6651,12 @@
           "askPrompt": "查看附加的文件，并建议我可以用它们做什么。"
         },
         "entitiesHint": "你会反复使用的角色、地点、风格和道具，让它们在每张图片和每段视频中保持一致。",
-        "goalHints": {
-          "chat": "提出问题或讨论一个想法。回答会以聊天形式显示。",
-          "image": "描述一张图片。发送后会打开图片生成，并填入你的文字。",
-          "video": "描述一段短视频。发送后会打开视频生成，并填入你的文字。",
-          "audio": "输入想听的文字。发送后会打开语音生成，把它朗读出来。"
-        },
-        "showAllWays": "显示所有开始方式",
         "showAllWaysHint": "工作室、技能、现成示例、你的项目和空白文档",
-        "showAllWaysHintFirstRun": "工作室、技能、现成示例和你的项目",
-        "showAllWaysHintReturning": "工作室、技能和现成示例",
-        "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。",
         "community": {
           "label": "社区",
           "lead": "NodeTool 是开源软件。",
           "star": "在 GitHub 上加星标",
           "discord": "加入 Discord"
-        },
-        "goalPlaceholders": {
-          "image": "描述你想要的图片",
-          "video": "描述你想要的视频片段",
-          "audio": "输入要朗读的文字"
         }
       }
     }
@@ -6867,9 +6817,6 @@
     "recentChats": {
       "newChat": "新聊天",
       "active": "活跃于 {{time}}",
-      "sectionLabel": "最近的聊天",
-      "heading": "最近的聊天",
-      "allChats": "所有聊天",
       "justNow": "刚刚"
     },
     "startExamples": {
@@ -13857,11 +13804,11 @@
           "permissionMode": "权限模式",
           "activeModeTitle": "权限：{{mode}} — {{description}}",
           "modes": {
-            "plan": "计划",
+            "plan": "仅计划",
             "planDescription": "调查并提出计划，不会执行任何操作。",
-            "default": "默认",
+            "default": "先询问",
             "defaultDescription": "读取操作会执行，其他操作会先询问。",
-            "auto": "自动",
+            "auto": "自动运行",
             "autoDescription": "常规工作会自动执行。删除、发布或产生费用的步骤会询问一次。"
           }
         }
@@ -20223,7 +20170,8 @@
       "title": "还没有创作内容",
       "description": "在上方输入提示词并点击生成。你的图片、视频和音频会显示在这里，最新的在前。",
       "action": "写提示词",
-      "sessionTitle": "此标签页中还没有内容"
+      "sessionTitle": "此标签页中还没有内容",
+      "descriptionReady": "按“生成”制作第一个镜头。你的图片、视频和音频会显示在这里，最新的在前。"
     },
     "item": {
       "open": "打开 {{title}}",
@@ -20667,11 +20615,7 @@
     "heading": "一分钟内做出点东西",
     "subline": "每一项都已填好。先试一个，再改成你自己的想法。",
     "firstTask": {
-      "label": "你的第一个提示",
       "prompt": "给我三个关于初雪中的狐狸的 30 秒视频创意，每个一行。",
-      "hint": "使用免费的默认模型，几秒内回复。",
-      "action": "发送",
-      "hintConnect": "需要一个 AI 模型。下一步即可连接。",
       "actionConnect": "连接模型并发送"
     },
     "game": {

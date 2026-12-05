@@ -6420,13 +6420,11 @@
       "documents": {
         "title": "Dokument",
         "regionLabel": "Aktuella projektdokument",
-        "countSubtitle_one": "1 dokument · senaste först",
-        "countSubtitle_other": "{{count}} dokument · senaste först",
         "loadFailureSummary": "Det gick inte att läsa in projektdokument",
         "emptyTitle": "Inga dokument i detta projekt ännu",
-        "previousPage": "Föregående",
-        "nextPage": "Nästa",
-        "pagination": "{{start}}–{{end}} av {{total}}"
+        "recentTitle": "Senaste i {{project}}",
+        "recentSubtitle": "Dokument och chattar, nyaste först",
+        "allInFiles": "Allt i Projektfiler"
       },
       "newProject": {
         "title": "Nytt projekt",
@@ -6515,8 +6513,7 @@
           },
           "game": {
             "title": "Spel",
-            "description": "Från en idé till ett spelbart spel, med designen granskad först.",
-            "description3d": "Börja med en spelbar 3D-utforskningsscen i den inbyggda motorn."
+            "description": "Från en idé till ett spelbart spel, med designen granskad först."
           },
           "app": {
             "title": "App",
@@ -6565,9 +6562,6 @@
         "moreStarters_other": "{{count}} mer",
         "pickSkillOrDescribe": "Välj en färdighet att utgå från, eller beskriv bara vad du vill ha.",
         "guidedFlowsRegion": "Börja med ett guidat flöde",
-        "gameDimension": "Speltyp",
-        "game2d": "2D-spel",
-        "game3d": "3D-utforskning",
         "newProject": "Nytt projekt",
         "newProjectHint": "Starta detta i ett nytt projekt, döpt efter din prompt",
         "newProjectError": "Kunde inte skapa projektet: {{error}}",
@@ -6575,7 +6569,6 @@
         "blankDocumentHint": "Ett dokument, en skiss, en tidslinje eller ett arbetsflöde, från en tom sida",
         "blankDocumentDescription": "— öppnas som en lös flik utanför alla projekt",
         "browseExamples": "Bläddra bland exempel",
-        "tutorials": "Handledningar",
         "entitiesDialogTitle": "Referenser för projektet",
         "blankStoryboard": "Tom storyboard",
         "renderedExampleShots_one": "{{count}} skott, redan renderat",
@@ -6638,42 +6631,14 @@
           }
         },
         "allTypes": {
-          "title": "Fler skapandetyper",
-          "description": "Färdiga exempel, tomma dokument, 3D, spel, manus, högläsning med mera"
+          "title": "Fler sätt att börja",
+          "description": "Färdiga exempel, tomma dokument, 3D, spel, manus, uppläsning, färdigheter och studior"
         },
         "recentProjects": {
           "heading": "Senaste projekten",
           "viewAll": "Se alla projekt",
           "edited": "Redigerat {{time}}",
           "continue": "Fortsätt {{name}}"
-        },
-        "exploreExamples": {
-          "heading": "Utforska exempel",
-          "intro": "Låt dig inspireras och utgå från ett färdigt exempel.",
-          "viewAll": "Se alla exempel",
-          "images": {
-            "title": "Bildgalleri",
-            "description": "Skisser, konst och illustrationer"
-          },
-          "videos": {
-            "title": "Video exempel",
-            "description": "Trailers, annonser och redigeringar"
-          },
-          "apps": {
-            "title": "Appexempel",
-            "description": "Webbappar och verktyg"
-          },
-          "workflows": {
-            "title": "Arbetsflödesexempel",
-            "description": "Automationer, flersteg"
-          }
-        },
-        "goals": {
-          "label": "Vad som startas",
-          "chat": "Chatt",
-          "image": "Bild",
-          "video": "Video",
-          "audio": "Ljud"
         },
         "attachedFileActions": {
           "label": "Börja med dina filer",
@@ -6686,27 +6651,12 @@
           "askPrompt": "Titta på de bifogade filerna och föreslå vad jag kan göra av dem."
         },
         "entitiesHint": "Figurer, platser, stilar och rekvisita som du återanvänder, så att de ser likadana ut i varje bild och video.",
-        "goalHints": {
-          "chat": "Ställ en fråga eller resonera kring en idé. Svaret visas som en chatt.",
-          "image": "Beskriv en bild. Skicka öppnar bildskaparen med din text.",
-          "video": "Beskriv ett kort klipp. Skicka öppnar videoskaparen med din text.",
-          "audio": "Skriv texten du vill höra. Skicka öppnar röstskaparen som läser upp den."
-        },
-        "showAllWays": "Visa alla sätt att börja",
         "showAllWaysHint": "Studior, färdigheter, färdiga exempel, dina projekt och tomma dokument",
-        "showAllWaysHintFirstRun": "Studior, färdigheter, färdiga exempel och dina projekt",
-        "showAllWaysHintReturning": "Studior, färdigheter och färdiga exempel",
-        "needHelp": "Ny i NodeTool? Titta på en självstudie eller öppna ett exempel som fungerar direkt.",
         "community": {
           "label": "Gemenskap",
           "lead": "NodeTool är öppen källkod.",
           "star": "Ge en stjärna på GitHub",
           "discord": "Gå med i Discord"
-        },
-        "goalPlaceholders": {
-          "image": "Beskriv bilden du vill ha",
-          "video": "Beskriv klippet du vill ha",
-          "audio": "Skriv texten som ska läsas upp"
         }
       }
     }
@@ -6867,9 +6817,6 @@
     "recentChats": {
       "newChat": "Ny chatt",
       "active": "Aktiv {{time}}",
-      "sectionLabel": "Senaste chattar",
-      "heading": "Senaste chattar",
-      "allChats": "Alla chattar",
       "justNow": "just nu"
     },
     "startExamples": {
@@ -13857,11 +13804,11 @@
           "permissionMode": "Tillståndsläge",
           "activeModeTitle": "Tillstånd: {{mode}} — {{description}}",
           "modes": {
-            "plan": "Planera",
+            "plan": "Bara plan",
             "planDescription": "Undersök och föreslå en plan. Ingenting rinner.",
-            "default": "Standard",
+            "default": "Frågar först",
             "defaultDescription": "Läser kör. Handlingar frågar först.",
-            "auto": "Auto",
+            "auto": "Kör på egen hand",
             "autoDescription": "Rutinarbetet pågår utan uppsikt. Ett steg som tar bort, publicerar eller spenderar frågar en gång."
           }
         }
@@ -20223,7 +20170,8 @@
       "title": "Inget skapat ännu",
       "description": "Skriv en prompt ovan och tryck på Generera. Dina bilder, videor och ljud visas här, nyaste först.",
       "action": "Skriv en uppmaning",
-      "sessionTitle": "Inget i den här fliken än"
+      "sessionTitle": "Inget i den här fliken än",
+      "descriptionReady": "Tryck på Generera för att göra din första tagning. Dina bilder, videor och ljud visas här, nyaste först."
     },
     "item": {
       "open": "Öppna {{title}}",
@@ -20667,11 +20615,7 @@
     "heading": "Skapa något på under en minut",
     "subline": "Allt är redan ifyllt. Prova ett och ändra det sedan till din egen idé.",
     "firstTask": {
-      "label": "Din första prompt",
       "prompt": "Ge mig tre idéer till en 30-sekunders video om en räv i den första snön, en rad var.",
-      "hint": "Svarar på sekunder med den kostnadsfria standardmodellen.",
-      "action": "Skicka",
-      "hintConnect": "Kräver en AI-modell. Du ansluter en i nästa steg.",
       "actionConnect": "Anslut en modell och skicka"
     },
     "game": {

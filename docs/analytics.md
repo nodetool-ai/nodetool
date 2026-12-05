@@ -105,7 +105,7 @@ Every event has this envelope. `timestamp` is truncated to the hour.
 | `workflow_created` | web, desktop | none |
 | `first_run_viewed` | web, desktop | `viewport` (`phone`, `tablet`, `desktop`) |
 | `starter_selected` | web, desktop | `starter` (`first_task`, `game`, `storyboard`, `template`), `viewport` |
-| `first_result` | web, desktop | `feature`, `durationBucket` since page load, `viewport`. Once per browser |
+| `first_result` | web, desktop | `feature` (`workflow`, `agent`, `chat`, `storyboard`, `timeline`, `game`, `app`, `create` for a Create tab take), `durationBucket` since page load, `viewport`. Once per browser |
 | `document_opened` | web, desktop | `documentKind` (tab kind such as `workflow`, `timeline`, `chat`, `project_list`), `viewport` |
 | `page_opened` | web, desktop | `page` (`settings`, `costs`, `models`, ... or `other`), `viewport` |
 | `panel_opened` | web, desktop | `panel` (a left panel view, a bottom panel view or `inspector`), `viewport` |

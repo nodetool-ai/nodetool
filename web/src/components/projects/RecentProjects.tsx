@@ -10,6 +10,7 @@ import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 
 import {
   PROJECT_LIST_REF,
+  LOOSE_PROJECT_ID,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { useProjectSummaries } from "../../hooks/useProjects";
@@ -135,15 +136,24 @@ const RecentProjects = () => {
   const { t } = useTranslation();
   const summaries = useProjectSummaries();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
+  const activeProjectId = useWorkspaceTabsStore((state) => state.activeProjectId);
+  const personalProjectId = useWorkspaceTabsStore((state) => state.personalProjectId);
+  // The open project's work is the recent list below, so its card here would
+  // repeat that list's newest document (UX review, Home F4).
+  const openProjectId =
+    activeProjectId && activeProjectId !== LOOSE_PROJECT_ID
+      ? activeProjectId
+      : personalProjectId;
 
   const recent = useMemo(
     () =>
       [...(summaries.data ?? [])]
+        .filter((detail) => detail.project.id !== openProjectId)
         .sort((a, b) =>
           b.project.updatedAt.localeCompare(a.project.updatedAt)
         )
         .slice(0, RECENT_LIMIT),
-    [summaries.data]
+    [summaries.data, openProjectId]
   );
 
   const handleOpen = useResumeProject();

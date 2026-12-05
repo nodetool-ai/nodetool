@@ -35,6 +35,7 @@ let summaries: { data: unknown } = { data: [] };
 const openProject = jest.fn();
 const openTab = jest.fn();
 let activeTabId: string | null = null;
+let activeProjectId: string | null = null;
 
 const listAssets = jest.fn();
 jest.mock("../../../trpc/client", () => ({
@@ -47,9 +48,15 @@ jest.mock("../../../hooks/useProjects", () => ({
 
 jest.mock("../../../stores/WorkspaceTabsStore", () => ({
   PROJECT_LIST_REF: "projects",
+  LOOSE_PROJECT_ID: "default",
   useWorkspaceTabsStore: Object.assign(
-    (selector: (state: { openTab: jest.Mock }) => unknown) =>
-      selector({ openTab }),
+    (
+      selector: (state: {
+        openTab: jest.Mock;
+        activeProjectId: string | null;
+        personalProjectId: string | null;
+      }) => unknown
+    ) => selector({ openTab, activeProjectId, personalProjectId: null }),
     { getState: () => ({ activeTabId }) }
   )
 }));
@@ -74,6 +81,7 @@ beforeEach(() => {
   openProject.mockResolvedValue(true);
   listAssets.mockResolvedValue({ assets: [{ id: "asset-1" }], next: null });
   activeTabId = null;
+  activeProjectId = null;
 });
 
 afterEach(() => {
@@ -110,6 +118,19 @@ describe("RecentProjects", () => {
       "Third",
       "Fourth"
     ]);
+  });
+
+  it("leaves out the open project, whose work is the recent list below (Home F4)", () => {
+    summaries = {
+      data: [
+        summary("a", "Open one", "2026-10-19T00:00:00.000Z"),
+        summary("b", "Other", "2026-10-10T00:00:00.000Z")
+      ]
+    };
+    activeProjectId = "a";
+    renderRecent();
+    expect(screen.queryByRole("button", { name: "Open one" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Other" })).toBeInTheDocument();
   });
 
   it("opens a project from its card and the list from View all", async () => {

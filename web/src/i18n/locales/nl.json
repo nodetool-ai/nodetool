@@ -6420,13 +6420,11 @@
       "documents": {
         "title": "Documenten",
         "regionLabel": "Actuele projectdocumenten",
-        "countSubtitle_one": "1 document · meest recente eerst",
-        "countSubtitle_other": "{{count}} documenten · meest recente eerst",
         "loadFailureSummary": "Projectdocumenten kunnen niet worden geladen",
         "emptyTitle": "Er zijn nog geen documenten in dit project",
-        "previousPage": "Vorige",
-        "nextPage": "Volgende",
-        "pagination": "{{start}}–{{end}} van {{total}}"
+        "recentTitle": "Recent in {{project}}",
+        "recentSubtitle": "Documenten en chats, nieuwste eerst",
+        "allInFiles": "Alles in Projectbestanden"
       },
       "newProject": {
         "title": "Nieuw project",
@@ -6515,8 +6513,7 @@
           },
           "game": {
             "title": "Spel",
-            "description": "Van idee naar speelbaar spel, waarbij eerst het ontwerp wordt beoordeeld.",
-            "description3d": "Begin met een speelbare 3D-verkenningsscène in de ingebouwde engine."
+            "description": "Van idee naar speelbaar spel, waarbij eerst het ontwerp wordt beoordeeld."
           },
           "app": {
             "title": "App",
@@ -6565,9 +6562,6 @@
         "moreStarters_other": "{{count}} meer",
         "pickSkillOrDescribe": "Kies een vaardigheid om mee te beginnen, of beschrijf gewoon wat je wilt.",
         "guidedFlowsRegion": "Begin met een begeleide stroom",
-        "gameDimension": "Speltype",
-        "game2d": "2D-spel",
-        "game3d": "3D-verkenning",
         "newProject": "Nieuw project",
         "newProjectHint": "Start dit in een nieuw project, genoemd naar uw prompt",
         "newProjectError": "Kon het project niet aanmaken: {{error}}",
@@ -6575,7 +6569,6 @@
         "blankDocumentHint": "Een document, schets, tijdlijn of workflow, vanaf een lege pagina",
         "blankDocumentDescription": "— wordt geopend als een los tabblad, buiten elk project",
         "browseExamples": "Blader door voorbeelden",
-        "tutorials": "Handleidingen",
         "entitiesDialogTitle": "Referenties voor dit project",
         "blankStoryboard": "Leeg storyboard",
         "renderedExampleShots_one": "{{count}} opname, al weergegeven",
@@ -6638,42 +6631,14 @@
           }
         },
         "allTypes": {
-          "title": "Meer soorten creaties",
-          "description": "Kant-en-klare voorbeelden, lege documenten, 3D, games, scripts, voorlezen en meer"
+          "title": "Meer manieren om te beginnen",
+          "description": "Kant-en-klare voorbeelden, lege documenten, 3D, games, scripts, voorlezen, skills en studio's"
         },
         "recentProjects": {
           "heading": "Recente projecten",
           "viewAll": "Bekijk alle projecten",
           "edited": "Bewerkt {{time}}",
           "continue": "Verder met {{name}}"
-        },
-        "exploreExamples": {
-          "heading": "Ontdek voorbeelden",
-          "intro": "Laat je inspireren en ga uit van een kant-en-klaar voorbeeld.",
-          "viewAll": "Bekijk alle voorbeelden",
-          "images": {
-            "title": "Afbeeldingengalerij",
-            "description": "Schetsen, kunst en illustraties"
-          },
-          "videos": {
-            "title": "Videovoorbeelden",
-            "description": "Trailers, advertenties en bewerkingen"
-          },
-          "apps": {
-            "title": "App-voorbeelden",
-            "description": "Webapps en tools"
-          },
-          "workflows": {
-            "title": "Voorbeelden van workflows",
-            "description": "Automatiseringen, meerstaps"
-          }
-        },
-        "goals": {
-          "label": "Wat er start",
-          "chat": "Chat",
-          "image": "Afbeelding",
-          "video": "Video",
-          "audio": "Audio"
         },
         "attachedFileActions": {
           "label": "Begin met je bestanden",
@@ -6686,27 +6651,12 @@
           "askPrompt": "Bekijk de bijgevoegde bestanden en stel voor wat ik ermee kan maken."
         },
         "entitiesHint": "Personages, plekken, stijlen en rekwisieten die je hergebruikt, zodat ze er in elke afbeelding en video hetzelfde uitzien.",
-        "goalHints": {
-          "chat": "Stel een vraag of werk een idee uit. Het antwoord verschijnt als chat.",
-          "image": "Beschrijf een afbeelding. Verzenden opent de afbeeldingmaker met je tekst.",
-          "video": "Beschrijf een korte clip. Verzenden opent de videomaker met je tekst.",
-          "audio": "Typ de tekst die je wilt horen. Verzenden opent de stemmaker, die hem voorleest."
-        },
-        "showAllWays": "Alle manieren om te beginnen tonen",
         "showAllWaysHint": "Studio's, vaardigheden, kant-en-klare voorbeelden, je projecten en lege documenten",
-        "showAllWaysHintFirstRun": "Studio's, vaardigheden, kant-en-klare voorbeelden en je projecten",
-        "showAllWaysHintReturning": "Studio's, vaardigheden en kant-en-klare voorbeelden",
-        "needHelp": "Nieuw bij NodeTool? Bekijk een tutorial of open een voorbeeld dat direct werkt.",
         "community": {
           "label": "Community",
           "lead": "NodeTool is open source.",
           "star": "Geef een ster op GitHub",
           "discord": "Doe mee op Discord"
-        },
-        "goalPlaceholders": {
-          "image": "Beschrijf de afbeelding die je wilt",
-          "video": "Beschrijf de clip die je wilt",
-          "audio": "Typ de tekst die voorgelezen moet worden"
         }
       }
     }
@@ -6867,9 +6817,6 @@
     "recentChats": {
       "newChat": "Nieuwe chat",
       "active": "Actief {{time}}",
-      "sectionLabel": "Recente chats",
-      "heading": "Recente chats",
-      "allChats": "Alle chats",
       "justNow": "zojuist"
     },
     "startExamples": {
@@ -13857,11 +13804,11 @@
           "permissionMode": "Toestemmingsmodus",
           "activeModeTitle": "Toestemming: {{mode}} — {{description}}",
           "modes": {
-            "plan": "Plannen",
+            "plan": "Alleen plannen",
             "planDescription": "Onderzoek en stel een plan voor. Er loopt niets.",
-            "default": "Standaard",
+            "default": "Vraagt eerst",
             "defaultDescription": "Leest rennen. Acties vragen eerst.",
-            "auto": "Automatisch",
+            "auto": "Werkt zelfstandig",
             "autoDescription": "Routinematig werk wordt onbeheerd uitgevoerd. Een stap die één keer vraagt, publiceert of besteedt."
           }
         }
@@ -20223,7 +20170,8 @@
       "title": "Er is nog niets aangemaakt",
       "description": "Schrijf hierboven een prompt en druk op Genereren. Je afbeeldingen, video’s en audio verschijnen hier, nieuwste eerst.",
       "action": "Schrijf een prompt",
-      "sessionTitle": "Nog niets in dit tabblad"
+      "sessionTitle": "Nog niets in dit tabblad",
+      "descriptionReady": "Druk op Genereren voor je eerste take. Je afbeeldingen, video's en audio verschijnen hier, nieuwste eerst."
     },
     "item": {
       "open": "Open {{title}}",
@@ -20667,11 +20615,7 @@
     "heading": "Maak iets in minder dan een minuut",
     "subline": "Alles is al ingevuld. Probeer er een en pas hem daarna aan je eigen idee aan.",
     "firstTask": {
-      "label": "Je eerste prompt",
       "prompt": "Geef me drie ideeën voor een video van 30 seconden over een vos in de eerste sneeuw, elk in één regel.",
-      "hint": "Antwoordt binnen seconden met het gratis standaardmodel.",
-      "action": "Versturen",
-      "hintConnect": "Heeft een AI-model nodig. Je verbindt er een in de volgende stap.",
       "actionConnect": "Model verbinden en versturen"
     },
     "game": {
