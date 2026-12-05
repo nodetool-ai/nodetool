@@ -3,6 +3,7 @@
 #include "EditorWindow.h"
 #include "EntryMenu.h"
 #include "document/ChildPorts.h"
+#include "document/ConnectionTypes.h"
 #include "canvas/CanvasStyle.h"
 #include "graph/CanvasMediaPresenter.h"
 #include <QApplication>
@@ -781,14 +782,7 @@ public:
         if (!original) {
             return menu;
         }
-        const auto edgeType = original->extras.value(QStringLiteral("edge_type")).toString();
-        const auto rawType = original->extras.value(QStringLiteral("type")).toString();
-        const auto dataEdgeType = original->extras.value(QStringLiteral("data")).toObject().value(QStringLiteral("edge_type")).toString();
-        const bool control = original->sourceHandle == QLatin1String("__control__")
-            || original->targetHandle == QLatin1String("__control__")
-            || rawType == QLatin1String("control")
-            || edgeType == QLatin1String("control")
-            || dataEdgeType == QLatin1String("control");
+        const bool control = node_editor::isControlWireEdge(*original);
         const bool editable = !w.readOnly();
         const auto locked = w.readOnlyReason();
         const auto present = [this, original = *original] {
