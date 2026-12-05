@@ -51,10 +51,8 @@ public:
     // holds the host weakly. Without a live host a refresh waits for the next
     // setHost and a cancel fails with "Connect to a server".
     void setHost(const std::shared_ptr<EditorHost> &host);
-    // The seam setHost uses. Tests pass nodetool_rows_fake. Held weakly, like a
-    // tab's host: each call adds one, reads use the newest live one, and every
-    // live one is watched.
-    void setRows(const std::shared_ptr<nodetool::rows::Rows> &rows, Mutate mutate);
+    // The seam setHost uses. Tests pass nodetool_rows_fake.
+    void setRows(std::shared_ptr<nodetool::rows::Rows> rows, Mutate mutate);
     const QVector<AccountJobRow> &typedRows() const { return m_rows; }
     QVector<AccountJobAsset> typedOutputs(const QString &id) const { return m_outputs.value(id); }
     QJsonArray rows() const; // json-boundary: legacy JSON facade
@@ -91,15 +89,14 @@ private:
     bool m_again = false;
     // A refresh asked for without a host. The next setHost runs it.
     bool m_pending = false;
-    // Watches Kind::Job on every live Rows, so job changes and resyncs from any
-    // tab refresh the list. Drops the subscription of a Rows that expired.
+    // Watches Kind::Job on the current Rows, so job changes and resyncs refresh
+    // the list. Resubscribes when the Rows changes.
     void watchJobs();
-    std::shared_ptr<nodetool::rows::Rows> currentRows() const;
     // Coalesces watch events into one refresh.
     QTimer m_watchDebounce;
-    // Host reads (A2). The live Rows of every tab, oldest first.
-    std::function<std::vector<std::shared_ptr<nodetool::rows::Rows>>()> m_liveRows;
-    std::vector<std::weak_ptr<nodetool::rows::Rows>> m_testRows;
+    std::weak_ptr<nodetool::rows::Rows> m_watchedRows;
+    // Host reads (A2). Each returns null when no host serves this cache.
+    std::function<std::shared_ptr<nodetool::rows::Rows>()> m_rowsSource;
     Mutate m_mutate;
     // The hosts of the tabs using this cache, oldest first. Held weakly.
     std::vector<std::weak_ptr<EditorHost>> m_hosts;
@@ -108,11 +105,7 @@ private:
     // Declared after m_receiver, so destroyed first.
     std::vector<nodetool::Task> m_tasks;
     // Declared after m_receiver, so dropped first.
-    struct JobWatch {
-        std::weak_ptr<nodetool::rows::Rows> rows;
-        nodetool::Subscription subscription;
-    };
-    std::vector<JobWatch> m_jobWatches;
+    nodetool::Subscription m_jobWatch;
     // Data, error, and whether the request's own host was replaced or closed since
     // it was sent, as when the tab that opened it closes.
     using Delivered = std::function<void(QJsonObject, QString, bool)>; // json-boundary: tRPC wire values

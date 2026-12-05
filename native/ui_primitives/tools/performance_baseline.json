@@ -117,9 +117,6 @@
   "native/node-editor/qml/CodePropertyEditor.qml": {
     "R2": 4
   },
-  "native/node-editor/qml/CodeSyntax.qml": {
-    "R1": 1
-  },
   "native/node-editor/qml/CollectionPropertyEditor.qml": {
     "R1": 5,
     "R2": 1

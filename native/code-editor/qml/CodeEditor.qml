@@ -12,6 +12,24 @@ Rectangle {
     property bool readOnly: false
     property int errorLine: -1
     property string accessibleName: qsTr("Code editor")
+    // Wraps long lines. The gutter numbers each source line once.
+    property bool wordWrap: false
+    // The host commits: focus loss keeps the draft, Ctrl/Cmd+S and
+    // Ctrl/Cmd+Enter emit saveRequested(), and Escape emits cancelRequested().
+    property bool explicitCommit: false
+    // Ctrl/Cmd+Enter commits (or emits saveRequested()). A host that binds
+    // Ctrl/Cmd+Enter to its own action turns it off. Ctrl/Cmd+S still commits.
+    property bool modEnterCommits: true
+    // Keeps the gutter at the left edge during horizontal scroll.
+    property bool gutterPinned: false
+    // No scroll bars, no gutter divider and no frame until the editor has focus.
+    property bool chromeless: false
+    // Geometry for a host that lays the editor over text it paints itself.
+    // Zero keeps the typography size and the computed gutter width.
+    property int textPixelSize: 0
+    property real fixedGutterWidth: 0
+    property real textInset: Ui.Metrics.md
+    property real textPadding: Ui.Metrics.sm
 
     property string _syncedValue: ""
     property real _measuredTextWidth: 0
@@ -22,7 +40,12 @@ Rectangle {
     readonly property int lineCount: helper.lineCount
     readonly property string draftText: editor.text
     readonly property real rowHeight: Math.max(1, editor.positionToRectangle(0).height)
-    readonly property real gutterWidth: root.lineCount >= 1000
+    // Visible gutter rows in wrap mode: 0-based line numbers and their y offsets, index-aligned.
+    readonly property list<int> wrappedGutterLineNumbers: root._wrappedLines
+    readonly property list<real> wrappedGutterYs: root._wrappedYs
+    property list<int> _wrappedLines: []
+    property list<real> _wrappedYs: []
+    readonly property real gutterWidth: root.fixedGutterWidth > 0 ? root.fixedGutterWidth : root.lineCount >= 1000
         ? Ui.Metrics.xxxl + Ui.Metrics.xl
         : root.lineCount >= 100
             ? Ui.Metrics.xxxl + Ui.Metrics.md
@@ -32,6 +55,8 @@ Rectangle {
     signal valuePreviewed(string value)
     signal valueCommitted(string value)
     signal editCanceled()
+    signal saveRequested()
+    signal cancelRequested()
 
     implicitWidth: Ui.Metrics.panelWidth
     implicitHeight: Ui.Metrics.touch * 6
@@ -88,6 +113,67 @@ Rectangle {
         }
         root.editCanceled()
     }
+
+    // Reverts the draft to value without a signal.
+    function discardDraft(): void {
+        editor.editing = false
+        root._syncedValue = root.value
+        if (editor.text !== root.value) {
+            editor.text = root.value
+        }
+    }
+
+    // Copies the whole text and keeps the selection and the scroll position.
+    function copyAll(): void {
+        const start = editor.selectionStart
+        const end = editor.selectionEnd
+        const savedY = scroll.contentY
+        const savedX = scroll.contentX
+        editor.selectAll()
+        editor.copy()
+        if (start !== end) {
+            editor.select(start, end)
+        } else {
+            editor.deselect()
+            editor.cursorPosition = start
+        }
+        scroll.contentY = savedY
+        scroll.contentX = savedX
+    }
+
+    // Finds the visible source lines in wrap mode. Each line costs one
+    // layout query, and only the lines in the viewport are visited.
+    function rebuildWrappedGutter(): void {
+        if (!root.wordWrap) {
+            if (root._wrappedLines.length > 0) {
+                root._wrappedYs = []
+                root._wrappedLines = []
+            }
+            return
+        }
+        const topY = Math.max(0, scroll.contentY - editor.y - root.rowHeight)
+        const bottomY = scroll.contentY - editor.y + scroll.height + root.rowHeight
+        const first = editor.positionAt(0, topY)
+        let line = helper.lineOfPosition(first)
+        const lines = []
+        const ys = []
+        const maxEntries = Math.ceil(Math.max(1, scroll.height) / root.rowHeight) + 6
+        while (line < root.lineCount && lines.length < maxEntries) {
+            const y = editor.positionToRectangle(helper.lineStartPosition(line)).y
+            if (y > bottomY) {
+                break
+            }
+            if (y + root.rowHeight >= topY) {
+                lines.push(line)
+                ys.push(editor.y + y)
+            }
+            ++line
+        }
+        root._wrappedYs = ys
+        root._wrappedLines = lines
+    }
+
+    onWordWrapChanged: Qt.callLater(rebuildWrappedGutter)
 
     function resetValue(newText: string): void {
         editor.editing = false
@@ -151,19 +237,12 @@ Rectangle {
         id: scroll
         objectName: "codeScroll"
         anchors.fill: parent
-        contentWidth: Math.max(width, editor.x + root._measuredTextWidth + Ui.Metrics.xl)
+        contentWidth: root.wordWrap ? width : Math.max(width, editor.x + root._measuredTextWidth + Ui.Metrics.xl)
         contentHeight: Math.max(height, editor.height + Ui.Metrics.sm * 2)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-
-        Rectangle {
-            objectName: "codeGutterDivider"
-            x: root.gutterWidth
-            y: 0
-            width: Ui.Metrics.border
-            height: scroll.contentHeight
-            color: Ui.Theme.borderSubtle
-        }
+        onContentYChanged: if (root.wordWrap) Qt.callLater(root.rebuildWrappedGutter)
+        onHeightChanged: if (root.wordWrap) Qt.callLater(root.rebuildWrappedGutter)
 
         Rectangle {
             objectName: "codeCurrentLine"
@@ -185,53 +264,22 @@ Rectangle {
             color: Ui.Theme.statusErrorSurface
         }
 
-        Item {
-            id: gutter
-            objectName: "codeGutter"
-            x: 0
-            y: 0
-            width: root.gutterWidth
-            height: scroll.contentHeight
-            readonly property int firstVisibleLine: Math.max(0, Math.floor((scroll.contentY - editor.y) / root.rowHeight))
-            readonly property int visibleLineSlots: Math.max(1, Math.ceil(scroll.height / root.rowHeight) + 2)
-
-            Repeater {
-                id: gutterRepeater
-                objectName: "codeGutterRepeater"
-                model: gutter.visibleLineSlots
-                delegate: Ui.Text {
-                    id: lineLabel
-                    required property int index
-                    readonly property int line: gutter.firstVisibleLine + index
-                    readonly property bool isError: line === root.errorLine
-                    readonly property bool isActive: line === root.cursorLine && editor.activeFocus
-                    visible: line < root.lineCount
-                    text: String(line + 1)
-                    x: 0
-                    y: editor.y + line * root.rowHeight
-                    width: root.gutterWidth - Ui.Metrics.md
-                    height: root.rowHeight
-                    horizontalAlignment: Text.AlignRight
-                    verticalAlignment: Text.AlignVCenter
-                    role: Ui.Typography.MonoCode
-                    tight: true
-                    tone: isError ? Ui.Text.Error : isActive ? Ui.Text.Primary : Ui.Text.Secondary
-                }
-            }
-        }
-
         Ui.TextArea {
             id: editor
             objectName: "codeTextArea"
-            x: root.gutterWidth + Ui.Metrics.md
-            y: Ui.Metrics.sm
-            width: Math.max(scroll.width - x - Ui.Metrics.md, root._measuredTextWidth + Ui.Metrics.md)
-            height: Math.max(scroll.height - Ui.Metrics.sm * 2, contentHeight + Ui.Metrics.sm)
+            x: root.gutterWidth + root.textInset
+            y: root.textPadding
+            width: root.wordWrap
+                ? Math.max(1, scroll.width - x - root.textInset)
+                : Math.max(scroll.width - x - root.textInset, root._measuredTextWidth + root.textInset)
+            height: Math.max(scroll.height - root.textPadding * 2, contentHeight + root.textPadding)
             value: root._syncedValue
             readOnly: root.readOnly
             role: Ui.Typography.MonoCode
+            font.pixelSize: root.textPixelSize > 0 ? root.textPixelSize : Ui.Typography.pixelSize(Ui.Typography.MonoCode)
+            font.hintingPreference: Font.PreferNoHinting
             variant: Ui.TextArea.Plain
-            wrapMode: TextEdit.NoWrap
+            wrapMode: root.wordWrap ? TextEdit.WrapAtWordBoundaryOrAnywhere : TextEdit.NoWrap
             selectByMouse: true
             persistentSelection: true
             accessibleName: root.accessibleName
@@ -246,13 +294,22 @@ Rectangle {
                 }
             }
 
+            onTextChanged: if (root.wordWrap) Qt.callLater(root.rebuildWrappedGutter)
+            onWidthChanged: if (root.wordWrap) Qt.callLater(root.rebuildWrappedGutter)
             onEditStarted: root.editStarted()
             onValuePreviewed: preview => root.valuePreviewed(preview)
+            // In explicit commit mode the host decides, so focus loss keeps the draft.
             onValueCommitted: committed => {
+                if (root.explicitCommit) {
+                    return
+                }
                 root._syncedValue = committed
                 root.valueCommitted(committed)
             }
             onEditCanceled: {
+                if (root.explicitCommit) {
+                    return
+                }
                 if (root._syncedValue !== root.value) {
                     root._syncedValue = root.value
                     editor.text = root.value
@@ -262,10 +319,22 @@ Rectangle {
             onCursorRectangleChanged: root.ensureCursorVisible()
 
             Keys.onPressed: event => {
+                const command = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
+                // Before the accepted check: the text area accepts the Escape it handles itself.
+                if (root.explicitCommit && event.key === Qt.Key_Escape) {
+                    root.cancelRequested()
+                    event.accepted = true
+                    return
+                }
+                const commitKey = event.key === Qt.Key_S || (root.modEnterCommits && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter))
+                if (root.explicitCommit && command && commitKey) {
+                    root.saveRequested()
+                    event.accepted = true
+                    return
+                }
                 if (event.accepted) {
                     return
                 }
-                const command = (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
                 if (event.key === Qt.Key_Escape && (editor.editing || root.dirty)) {
                     root.cancel()
                     event.accepted = true
@@ -274,7 +343,7 @@ Rectangle {
                 if (root.readOnly) {
                     return
                 }
-                if (command && (event.key === Qt.Key_S || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                if (command && commitKey) {
                     root.commit()
                     event.accepted = true
                 } else if (event.key === Qt.Key_Tab && !command) {
@@ -302,11 +371,85 @@ Rectangle {
                 }
             }
         }
+
+        // After the text, so a pinned gutter covers text scrolled under it.
+        Item {
+            id: gutter
+            objectName: "codeGutter"
+            x: root.gutterPinned ? scroll.contentX : 0
+            y: 0
+            width: root.gutterWidth
+            height: scroll.contentHeight
+            readonly property int firstVisibleLine: Math.max(0, Math.floor((scroll.contentY - editor.y) / root.rowHeight))
+            readonly property int visibleLineSlots: Math.max(1, Math.ceil(scroll.height / root.rowHeight) + 2)
+
+            Rectangle {
+                visible: root.gutterPinned
+                anchors.fill: parent
+                color: Ui.Theme.surfacePanel
+            }
+
+            Repeater {
+                objectName: "codeWrappedGutterRepeater"
+                model: root.wordWrap ? root._wrappedLines.length : 0
+                delegate: Ui.Text {
+                    required property int index
+                    readonly property int line: root._wrappedLines[index] ?? 0
+                    text: String(line + 1)
+                    x: 0
+                    y: root._wrappedYs[index] ?? 0
+                    width: root.gutterWidth - root.textInset
+                    height: root.rowHeight
+                    horizontalAlignment: Text.AlignRight
+                    verticalAlignment: Text.AlignVCenter
+                    role: Ui.Typography.MonoCode
+                    font.pixelSize: root.textPixelSize > 0 ? root.textPixelSize : Ui.Typography.pixelSize(Ui.Typography.MonoCode)
+                    tight: true
+                    tone: line === root.errorLine ? Ui.Text.Error : line === root.cursorLine && editor.activeFocus ? Ui.Text.Primary : Ui.Text.Secondary
+                }
+            }
+
+            Repeater {
+                id: gutterRepeater
+                objectName: "codeGutterRepeater"
+                model: root.wordWrap ? 0 : gutter.visibleLineSlots
+                delegate: Ui.Text {
+                    id: lineLabel
+                    required property int index
+                    readonly property int line: gutter.firstVisibleLine + index
+                    readonly property bool isError: line === root.errorLine
+                    readonly property bool isActive: line === root.cursorLine && editor.activeFocus
+                    visible: line < root.lineCount
+                    text: String(line + 1)
+                    x: 0
+                    y: editor.y + line * root.rowHeight
+                    width: root.gutterWidth - root.textInset
+                    height: root.rowHeight
+                    horizontalAlignment: Text.AlignRight
+                    verticalAlignment: Text.AlignVCenter
+                    role: Ui.Typography.MonoCode
+                    font.pixelSize: root.textPixelSize > 0 ? root.textPixelSize : Ui.Typography.pixelSize(Ui.Typography.MonoCode)
+                    tight: true
+                    tone: isError ? Ui.Text.Error : isActive ? Ui.Text.Primary : Ui.Text.Secondary
+                }
+            }
+        }
+
+        Rectangle {
+            objectName: "codeGutterDivider"
+            visible: !root.chromeless
+            x: (root.gutterPinned ? scroll.contentX : 0) + root.gutterWidth
+            y: 0
+            width: Ui.Metrics.border
+            height: scroll.contentHeight
+            color: Ui.Theme.borderSubtle
+        }
     }
 
     Ui.ScrollBar {
         id: vScrollBar
         objectName: "codeVerticalScrollBar"
+        visible: !root.chromeless
         orientation: Qt.Vertical
         anchors.top: parent.top
         anchors.bottom: parent.bottom
@@ -331,6 +474,7 @@ Rectangle {
     Ui.ScrollBar {
         id: hScrollBar
         objectName: "codeHorizontalScrollBar"
+        visible: !root.chromeless && !root.wordWrap
         orientation: Qt.Horizontal
         anchors.left: parent.left
         anchors.right: parent.right
@@ -358,6 +502,8 @@ Rectangle {
         radius: parent.radius
         color: "transparent"
         border.width: editor.activeFocus ? Ui.Metrics.focus : Ui.Metrics.border
-        border.color: root.errorLine >= 0 ? Ui.Theme.borderError : editor.activeFocus ? Ui.Theme.borderFocus : Ui.Theme.borderControl
+        border.color: root.errorLine >= 0 ? Ui.Theme.borderError
+            : editor.activeFocus ? Ui.Theme.borderFocus
+            : root.chromeless ? "transparent" : Ui.Theme.borderControl
     }
 }

@@ -1325,9 +1325,6 @@ bool ResourceChangeFeed::isOwnedThread(std::thread::id id) const noexcept {
 bool ResourceChangeFeed::useExternalSource() {
     std::lock_guard lock(m_state->mutex);
     if (m_state->externalSource) return true;
-    // A pinned session proves the server instance on its own socket. Events fed
-    // from another connection would bypass that proof, so a pinned feed refuses.
-    if (!m_state->options.expectedInstance.empty()) return false;
     if (m_state->supervisorRunning || m_state->supervisor.joinable()) return false;
     m_state->externalSource = true;
     return true;

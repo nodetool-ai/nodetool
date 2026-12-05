@@ -40,8 +40,8 @@ All public symbols live in `namespace nodetool::session` under `include/nodetool
 - **Thread safety**: `ServerSession`, `Transport`, and `ResourceChangeFeed` are thread-safe. User callbacks (`Sink`, `Reply`, `accept`, `signedOut`, `expired`, `onRevoked`, `authorize` waiters, and `Receiver::post`) never run while holding an internal mutex.
 - **Thread-role guard**: `pinnedIdentityRequest()` blocks synchronously and returns `Errc::WrongThread` if called on `ThreadRole::Ui`, `Render`, `Realtime`, or `HostLane`. Use `pinnedIdentityExchange()` or `ServerSession::callTrpc()` on those threads.
 - **Single-flight auth and fail-closed revocation**: `ServerSession` serializes `Authorizer` refreshes on a lazy 1-thread `Lane`; concurrent `authorize()` calls and `ResourceChangeFeed`'s WS auth join the same in-flight refresh. Cancelling a single waiter completes it promptly with `Errc::Cancelled`; cancelling the last waiter aborts the refresh `stop_source`. A `signedOut()` callback returning `true` or throwing marks the shared atomic `revoked` flag, fires `revocationStop`, cancels active transfers and WebSockets, suppresses queued feed deliveries, and returns `Errc::SignedOut`.
-- **External source**: a client that already owns a `/ws` socket calls `ResourceChangeFeed::useExternalSource()` (through `ServerSession::changeFeed()`) before the first `subscribe()`. The feed then opens no socket and starts no supervisor thread. The socket owner passes each decoded `resource_change` to `deliver()` and calls `deliverResync()` on each socket (re)open. Both run on any thread and use the same filtered, coalescing subscriber queues. `setOpenProject()` only records the id, because the owner sends `set_open_project` itself. The switch fails with `false` after the feed started its own socket, and on a pinned session (`expectedInstance` set), whose events must come from the socket that proved the instance. The node editor's `WorkflowSession` uses this mode, so each editor session keeps one `/ws`.
-- **Background threads**: `NetTransport` spawns a lazy session watcher (5 ms poll) when `watchSession()` is registered and a lazy stream inactivity watchdog (10–500 ms interval) when streaming starts. `ResourceChangeFeed` spawns a lazy supervisor thread on the first `subscribe()` unless it uses an external source, and `ServerSession` lazily creates its `authLane` (1 thread) and `m_work` (`Lane::workThreads()`) on demand. Internal polling and supervisor threads are tagged `ThreadRole::HostLane`.
+- **External source**: a client that already owns a `/ws` socket calls `ResourceChangeFeed::useExternalSource()` (through `ServerSession::changeFeed()`) before the first `subscribe()`. The feed then opens no socket and starts no supervisor thread. The socket owner passes each decoded `resource_change` to `deliver()` and calls `deliverResync()` on each socket (re)open. Both run on any thread and use the same filtered, coalescing subscriber queues. `setOpenProject()` only records the id, because the owner sends `set_open_project` itself. The switch fails with `false` after the feed started its own socket. The node editor's `WorkflowSession` uses this mode, so each editor session keeps one `/ws`.
+- **Background threads**: `NetTransport` spawns a lazy session watcher (5 ms poll) when `watchSession()` is registered and a lazy stream inactivity watchdog (10–500 ms interval) when streaming starts. `ResourceChangeFeed` spawns a lazy supervisor thread on first `subscribe()`, and `ServerSession` lazily creates its `authLane` (1 thread) and `m_work` (`Lane::workThreads()`) on demand. Internal polling and supervisor threads are tagged `ThreadRole::HostLane`.
 - **Shutdown order**: `ServerSession::shutdown(deadline)` calls `requestStop()`, acquires `m_shutdownMutex` within `deadline`, then shuts down subsystems in order: `m_changeFeed` -> `m_transport` -> `m_auth` -> `m_work` -> `m_client`, and waits for tracked asynchronous cancellation dispatches to drain. Returns `ShutdownStatus::Complete` or `ShutdownStatus::TimedOut`.
 - **Owned-thread teardown safety**: `isOwnedThread()` tracks supervisor, watcher, watchdog, work/auth lane, and active callback threads. Calling `shutdown()` from an owned thread signals `requestStop()` and returns without self-joining. Destructors (`~ServerSession`, `~NetTransport`, `~ResourceChangeFeed`) run a 2 s shutdown on external threads; if destroyed on an owned thread, they signal stop and hand off lanes, transport, and client to a short-lived reaper thread (or detach threads retaining `shared_ptr` state) to prevent self-join deadlocks.
 - **RAII subscriptions**: Dropping a `Subscription` unsubscribes immediately and destroys callback captures outside the feed lock. When the last subscriber drops, the supervisor closes the idle WebSocket cleanly.
@@ -101,7 +101,7 @@ sub = {};
 
 ## Build & Test
 
-Configure, build, and run all 23 CTest cases standalone from the repository root:
+Configure, build, and run all 21 CTest cases standalone from the repository root:
 
 ```bash
 cmake -S native/server-session -B native/server-session/build -G Ninja \
@@ -121,7 +121,7 @@ cmake -S native/server-session -B native/server-session/build-asan -G Ninja \
 cmake --build native/server-session/build-asan
 ctest --test-dir native/server-session/build-asan --output-on-failure
 
-# TSan (CMakeLists.txt sets TSAN_OPTIONS=ignore_noninstrumented_modules=0 on 16 threaded cases)
+# TSan (CMakeLists.txt sets TSAN_OPTIONS=ignore_noninstrumented_modules=0 on 14 threaded cases)
 cmake -S native/server-session -B native/server-session/build-tsan -G Ninja \
   -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer" \
@@ -139,12 +139,12 @@ npm run test:affected:native -- --build server-session=native/server-session/bui
 
 ### Test Coverage (`tst_server_session`)
 
-All 23 cases use in-process loopback HTTP/WebSocket servers (30 s CTest timeout each, no external network):
+All 21 cases use in-process loopback HTTP/WebSocket servers (30 s CTest timeout each, no external network):
 
 - **Transport (5 cases)**: `server_session_transport_buffered_stream`, `server_session_transport_backpressure_cancel`, `server_session_transport_shutdown_watcher`, `server_session_transport_drain_and_size_cap`, `server_session_transport_a4r2_sink_and_reaper`.
 - **Pinned identity (2 cases)**: `server_session_identity_happy_wrong_drop`, `server_session_identity_hardening`.
 - **Change feed (7 cases)**: `server_session_feed_text_msgpack_ping`, `server_session_feed_resync_reconnect`, `server_session_feed_open_project`, `server_session_feed_external_source`, `server_session_feed_unsubscribe_shutdown`, `server_session_feed_hardening`, `server_session_feed_a4r2_hardening`.
-- **Session, auth, egress, and hardening (9 cases)**: `server_session_session_shared_trpc`, `server_session_session_origin_credentials`, `server_session_session_extra_headers`, `server_session_session_auth_revocation_cancel`, `server_session_session_a4r2_loopback_and_shutdown`, `server_session_session_a4r2_auth_coordinator`, `server_session_session_a4r3_egress_and_probe`, `server_session_session_a4r3_concurrency_and_lifetime`, `server_session_transport_and_feed_a4r3_hardening`.
+- **Session, auth, egress, and hardening (8 cases)**: `server_session_session_shared_trpc`, `server_session_session_origin_credentials`, `server_session_session_auth_revocation_cancel`, `server_session_session_a4r2_loopback_and_shutdown`, `server_session_session_a4r2_auth_coordinator`, `server_session_session_a4r3_egress_and_probe`, `server_session_session_a4r3_concurrency_and_lifetime`, `server_session_transport_and_feed_a4r3_hardening`.
 
 ## Related
 

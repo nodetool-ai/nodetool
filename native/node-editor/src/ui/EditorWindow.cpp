@@ -2,7 +2,6 @@
 #include "canvas/MiniMapItem.h"
 #include "ui/CanvasOverlay.h"
 #include "document/ChildPorts.h"
-#include "properties/CodeHighlighter.h"
 #include "EditorWindow.h"
 #include "nodetool/account/project_lock.h"
 #include "media/LocalMediaStore.h"
@@ -228,7 +227,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   setWindowTitle(tr("NodeTool Workflow[*]"));
   resize(1440, 900);
   node_editor::registerMediaTypes();
-  node_editor::registerCodeHighlighter();
   connect(&document_, &node_editor::WorkflowDocument::replaced, this, [this] {
     // A loaded workflow has other nodes than the run in progress.
     trackLiveRun({});

@@ -4527,20 +4527,20 @@ void testFeedExternalSource() {
         CHECK(got.size() == 1 && got[0].event == EventKind::Resync);
     }
 
-    // 3. A pinned session refuses an external source: its events must come from the socket that
-    //    proved the instance. The feed stays inert, so deliver() reaches no one.
+    // 3. A pinned session still subscribes with an external source, because no socket opens.
     {
         ChangeFeedOptions opts;
         opts.baseUrl = "http://127.0.0.1:9";
         opts.expectedInstance = "instance-a";
         ResourceChangeFeed feed(std::move(opts));
         auto rx = std::make_shared<TestReceiver>();
-        CHECK(!feed.useExternalSource());
-        CHECK(!feed.useExternalSource());
+        int refused = 0;
+        auto inert = feed.subscribe(rx, [&](const ResourceChangeEvent&) { ++refused; });
+        CHECK(feed.useExternalSource());
         int count = 0;
         auto sub = feed.subscribe(rx, [&](const ResourceChangeEvent&) { ++count; });
         feed.deliver(change("job", "j1"));
-        CHECK(count == 0);
+        CHECK(count == 1 && refused == 0);
     }
 
     // 4. Without external mode deliver() is ignored, and the switch fails once the socket started.

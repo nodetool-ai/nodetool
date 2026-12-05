@@ -34,7 +34,6 @@ public:
         QString userId;
         // The caller owns a /ws socket and feeds the session's change feed
         // through ResourceChangeFeed::deliver, so the feed opens no socket.
-        // open() fails when the feed refuses the switch.
         bool externalChangeFeed = false;
     };
 

@@ -3213,21 +3213,11 @@ replacement = "unreviewed"
 [[file]]
 path = "native/node-editor/qml/CodeEditorDialog.qml"
 category = "pending"
-controls = ["Rectangle", "Timer", "ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.Chip", "Ui.EditorButton", "Ui.Separator", "CodeEditorSurface", "Item", "Ui.ShortcutHint"]
+controls = ["Rectangle", "Timer", "ColumnLayout", "RowLayout", "Ui.Icon", "Ui.Text", "Ui.Chip", "Ui.EditorButton", "Ui.Separator", "CodeEditor", "Item", "Ui.ShortcutHint"]
 signals = ["saveRequested", "cancelRequested"]
 test_host = "native/node-editor/tests/ui/CodeEditorDialogTest.cpp"
 test_scope = "build/import"
 qml_callers = []
-replacement = "unreviewed"
-
-[[file]]
-path = "native/node-editor/qml/CodeEditorSurface.qml"
-category = "pending"
-controls = ["Rectangle", "EditorRoles", "Flickable", "Item", "Repeater", "Text", "Ui.TextArea", "Loader"]
-signals = ["editCanceled", "editStarted", "valueCommitted", "saveRequested", "cancelRequested"]
-test_host = "native/node-editor/tests/ui/CodeEditorDialogTest.cpp"
-test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/CodeEditorDialog.qml", "native/node-editor/qml/CodePropertyEditor.qml"]
 replacement = "unreviewed"
 
 [[file]]
@@ -3239,16 +3229,6 @@ test_host = "native/node-editor/tests/ui/CodePropertyTest.cpp"
 test_scope = "build/import"
 qml_callers = ["native/node-editor/qml/InlinePropertyEditor.qml", "native/node-editor/qml/PropertyField.qml"]
 replacement = "unreviewed"
-
-[[file]]
-path = "native/node-editor/qml/CodeSyntax.qml"
-category = "chrome"
-controls = ["Item", "CodeHighlighter"]
-signals = []
-test_host = "native/node-editor/tests/ui/EditorTest.cpp"
-test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/CodePropertyEditor.qml"]
-replacement = "Node editor geometry in Ui.Metrics and Ui.Theme tokens"
 
 [[file]]
 path = "native/node-editor/qml/CollectionPropertyEditor.qml"
@@ -4049,6 +4029,30 @@ test_host = "native/node-editor/tests/models/ResourcePickerTest.cpp"
 test_scope = "build/import"
 qml_callers = ["native/node-editor/qml/PropertyField.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.TextField, Ui.Select"
+
+[[exception]]
+path = "native/code-editor/qml/CodeEditor.qml"
+object = "root/scroll/editor"
+binding = "font.pixelSize"
+rule = "typography"
+owner = "Code editor overlay geometry"
+reason = "A host that lays the editor over code it paints itself, such as a node editor card, must match its pixel size. The default is the MonoCode role size."
+
+[[exception]]
+path = "native/code-editor/qml/CodeEditor.qml"
+object = "root/scroll/gutter/Repeater[0]/Ui.Text[0]"
+binding = "font.pixelSize"
+rule = "typography"
+owner = "Code editor overlay geometry"
+reason = "A host that lays the editor over code it paints itself, such as a node editor card, must match its pixel size. The default is the MonoCode role size."
+
+[[exception]]
+path = "native/code-editor/qml/CodeEditor.qml"
+object = "root/scroll/gutter/gutterRepeater/lineLabel"
+binding = "font.pixelSize"
+rule = "typography"
+owner = "Code editor overlay geometry"
+reason = "A host that lays the editor over code it paints itself, such as a node editor card, must match its pixel size. The default is the MonoCode role size."
 
 [[exception]]
 path = "native/timeline/qml/takes/TakeGridView.qml"

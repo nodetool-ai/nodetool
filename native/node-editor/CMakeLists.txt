@@ -25,6 +25,7 @@ add_subdirectory(../model-picker model-picker)
 add_subdirectory(../media media)
 add_subdirectory(../files files)
 add_subdirectory(../workers workers)
+add_subdirectory(../code-editor code-editor)
 if(NOT TARGET nodetool_storyboard)
     add_subdirectory(../storyboard storyboard)
 endif()
@@ -104,7 +105,7 @@ qt_add_qml_module(node_editor_qml
     SOURCES src/qml/EditorQmlTypes.h src/qml/OutputStyle.cpp src/qml/OutputStyle.h src/qml/TypeIcons.cpp src/qml/TypeIcons.h)
 # The generated type registrations include EditorQmlTypes.h by its bare name.
 target_include_directories(node_editor_qml PRIVATE src/qml)
-target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_ui_primitives Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_ui_primitives nodetool_code_editor nodetool_code_editorplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 if(NODETOOL_PARITY_HOST)
     add_subdirectory(../parity/host parity-host)
 endif()
@@ -235,7 +236,6 @@ add_library(node_editor_core STATIC
  src/properties/ResourcePickerController.cpp src/properties/ResourcePickerController.h
  src/properties/AssetPickerController.cpp src/properties/AssetPickerController.h
  src/properties/ModelPickerController.cpp src/properties/ModelPickerController.h
- src/properties/CodeHighlighter.cpp src/properties/CodeHighlighter.h
  src/properties/CodeInference.cpp src/properties/CodeInference.h src/document/ChildPorts.cpp src/document/ChildPorts.h src/document/ChildSources.cpp src/document/ChildSources.h
  src/properties/DynamicPortsController.cpp src/properties/DynamicPortsController.h src/properties/ComfyWorkflowLoader.cpp src/properties/ComfyWorkflowLoader.h src/properties/CompositorLayoutEditor.cpp src/properties/CompositorLayoutEditor.h
  src/server/MsgPack.cpp src/server/WorkflowSession.cpp src/server/WorkflowSession.h

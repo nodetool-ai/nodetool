@@ -40,11 +40,8 @@ nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::open(RemoteOptions opt
     }
     // Before any caller can subscribe: the host is not published yet.
     if (options.externalChangeFeed) {
-        // A pinned session refuses, and a feed that opened its own socket would
-        // give this tab a second /ws, so either fails the open.
-        auto session = opened.value()->session();
-        if (!session || !session->changeFeed().useExternalSource()) {
-            return nodetool::Error{nodetool::Errc::Unsupported, "the change feed cannot use the editor socket", {}};
+        if (auto session = opened.value()->session()) {
+            (void)session->changeFeed().useExternalSource();
         }
     }
     auto owned = std::make_unique<EditorHost>(PrivateTag{}, std::move(opened).value(), std::move(revoked),

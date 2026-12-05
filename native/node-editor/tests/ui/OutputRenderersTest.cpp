@@ -5,7 +5,6 @@
 // a MediaResolver, as MediaUiTest does.
 #include "media/MediaResolver.h"
 #include "media/VideoFrameView.h"
-#include "properties/CodeHighlighter.h"
 #include "run/RunOutputModel.h"
 #include <QApplication>
 #include <QBuffer>
@@ -141,7 +140,7 @@ private slots:
 
     auto json = load(entry(QJsonObject{{"type", "json"}, {"data", QJsonObject{{"answer", 42}}}}));
     auto *jsonRoot = qobject_cast<QQuickItem *>(json.get());
-    QVERIFY(findItem(jsonRoot, "output-json-syntax", false));
+    QVERIFY(jsonRoot->findChild<QObject *>("output-json-syntax"));
     auto *jsonText = findItem(jsonRoot, "run-output-text");
     QVERIFY(jsonText);
     auto *document = jsonText->property("textDocument").value<QQuickTextDocument *>();
@@ -381,7 +380,6 @@ private slots:
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   nodetool::node_editor::registerMediaTypes();
-  nodetool::node_editor::registerCodeHighlighter();
   OutputRenderersTest test;
   return QTest::qExec(&test, argc, argv);
 }

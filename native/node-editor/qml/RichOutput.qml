@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
 import NodeTool.NodeEditor.Media 1.0
+import NodeTool.CodeEditor
 
 ColumnLayout {
     id: richOutput
@@ -245,11 +246,11 @@ Ui.TextArea {
     value: modelData.text || ""
     wrapMode: TextEdit.WrapAnywhere
 }
-// JSONRenderer.tsx colors JSON tokens with Prism. Optional, as in CodePropertyEditor.qml.
-Loader {
+// JSONRenderer.tsx colors JSON tokens with Prism.
+CodeDocumentHelper {
     objectName: "output-json-syntax"
-    active: modelData.renderer === "json"
-    source: "CodeSyntax.qml"
-    onLoaded: item.target = Qt.binding(() => plainOutput.textDocument)
+    document: modelData.renderer === "json" ? plainOutput.textDocument : null
+    language: "json"
+    dark: Ui.Theme.dark
 }
 }
