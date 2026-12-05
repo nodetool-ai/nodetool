@@ -76,6 +76,7 @@ public:
     void setSelectFirstAvailable(bool enabled) { m_selectFirstAvailable = enabled; }
     void setMutation(Mutation mutation);
     void setDownloadHandler(DownloadHandler handler);
+    const DownloadHandler& downloadHandler() const { return m_downloadHandler; }
     // The procedure that lists recommended downloads, read on the next reload.
     void setRecommendationProcedure(const QString& procedure);
     // Download progress by download id, and the rows whose Download was clicked,

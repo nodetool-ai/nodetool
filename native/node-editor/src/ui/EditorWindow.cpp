@@ -8,6 +8,7 @@
 #include "graph/CardBodies.h"
 #include "document/GroupIntoSubgraph.h"
 #include "InspectorClearance.h"
+#include "host/HostCall.h"
 #include "host/PanelBindings.h"
 #include <QDateTime>
 #include <QAbstractAnimation>
@@ -452,6 +453,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     setup_.setHost(host);
     node_editor::bindProjectFiles(projectFiles_, host);
     node_editor::bindRunTrace(runTrace_, host);
+    // A trace panel opened before the host arrived loads now.
+    if (host && traceVisible()) { runTrace_.refresh(); }
+    if (host) { modelPicker_.setTransport(node_editor::trpcCall(host), host->session()->client()); }
     host_ = host;
     exampleGallery_.setHost(host);
     if (examplesVisible()) { exampleGallery_.refresh(); }

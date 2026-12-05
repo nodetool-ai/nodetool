@@ -492,7 +492,11 @@ in the library. Metadata-declared static append lists stay editable while
 connected. Other connected fields remain locked. Model properties open the shared model picker with search, provider
 groups, favorites, recents, provider restrictions, node task filters, provider
 setup rows, recommended downloads, Ollama pulls, and download progress over
-`/ws/download`. Language, embedding, image, video, TTS, ASR, music,
+`/ws/download`. `ModelPickerController` checks the server origin and fills
+workflow model defaults. `nodetool_model_picker_host` in
+[native/model-picker](../model-picker/README.md) owns the catalogs, sends their
+tRPC calls through the host's `EditorRpc` and opens `/ws/download` on
+`nodetool::net::WebSocket`. Language, embedding, image, video, TTS, ASR, music,
 audio-to-audio, rerank, `llama_model`, `model_3d_model`, `hf.*`, and `tjs.*`
 fields are selectable. Other model types remain preserved without a selector. Workflow single/list fields offer authorized selection,
 loaded-page search, pagination, missing-target checks, and list ordering/removal.

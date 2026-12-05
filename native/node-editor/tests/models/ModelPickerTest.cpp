@@ -9,6 +9,8 @@
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -26,6 +28,36 @@
 using namespace nodetool::node_editor;
 
 namespace {
+// The editor passes EditorRpc through trpcCall. The test calls the fake server
+// over HTTP with the same headers.
+nt::modelpicker::Host::Rpc httpRpc(QNetworkAccessManager* network, const QUrl& origin, const QString& token, const QString& user) {
+    return [network, origin, token, user](const QString& procedure, const QJsonValue& input, bool mutation) {
+        auto url = origin.resolved(QUrl("/trpc/" + procedure));
+        if (!mutation) {
+            QUrlQuery query;
+            query.addQueryItem("input", QString::fromUtf8(QJsonDocument(input.toObject()).toJson(QJsonDocument::Compact)));
+            url.setQuery(query);
+        }
+        QNetworkRequest request(url);
+        request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+        if (!token.isEmpty()) { request.setRawHeader("Authorization", "Bearer " + token.toUtf8()); }
+        request.setRawHeader("x-user-id", user.toUtf8());
+        const auto body = input.isArray() ? QJsonDocument(input.toArray()).toJson(QJsonDocument::Compact) : QJsonDocument(input.toObject()).toJson(QJsonDocument::Compact);
+        auto* reply = mutation ? network->post(request, body) : network->get(request);
+        nodetool::Completion<QJsonValue> completion;
+        auto op = completion.operation();
+        QObject::connect(reply, &QNetworkReply::finished, reply, [reply, completion] {
+            reply->deleteLater();
+            const auto result = QJsonDocument::fromJson(reply->readAll()).object().value("result").toObject();
+            if (reply->error() != QNetworkReply::NoError || !result.contains("data")) {
+                completion.complete(nodetool::Error{nodetool::Errc::Offline, "HTTP " + std::to_string(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()), {}});
+            } else {
+                completion.complete(result.value("data"));
+            }
+        });
+        return op;
+    };
+}
 // A tRPC and /ws/download server that answers with the router's response shapes
 // (packages/websocket/src/trpc/routers/models.ts and settings.ts).
 class FakeServer final : public QObject {
@@ -278,6 +310,7 @@ struct Field {
 struct Host {
     QTemporaryDir settings;
     FakeServer server;
+    QNetworkAccessManager network;
     std::unique_ptr<ModelPickerController> controller = std::make_unique<ModelPickerController>();
     std::unique_ptr<QQmlEngine> engine = std::make_unique<QQmlEngine>();
     Host() {
@@ -286,6 +319,7 @@ struct Host {
     }
     void connectAs(const QString& user, const QString& token = QStringLiteral("secret")) {
         controller->configure(server.url(), token, user);
+        controller->setTransport(httpRpc(&network, server.url(), token, user), {});
     }
     // A fresh controller and engine, as a restarted editor has.
     void restart() {
@@ -1106,7 +1140,10 @@ private slots:
         QPointer<QTcpSocket> held;
         connect(&server, &QTcpServer::newConnection, &server, [&] { held = server.nextPendingConnection(); });
         ModelPickerController controller;
-        controller.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "first-account", "first");
+        QNetworkAccessManager network;
+        const QUrl origin(QString("http://127.0.0.1:%1").arg(server.serverPort()));
+        controller.configure(origin, "first-account", "first");
+        controller.setTransport(httpRpc(&network, origin, "first-account", "first"), {});
         auto* catalog = qobject_cast<nt::modelpicker::Catalog*>(controller.catalogFor("language_model", {}, {}));
         QVERIFY(catalog);
         QTRY_VERIFY(held);

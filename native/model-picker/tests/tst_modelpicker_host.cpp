@@ -1,0 +1,224 @@
+#include "ModelPickerHost.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <map>
+#include <mutex>
+#include <thread>
+
+using nt::modelpicker::Catalog;
+using nt::modelpicker::DownloadHandlers;
+using nt::modelpicker::DownloadSocket;
+using nt::modelpicker::Host;
+
+namespace {
+
+// Answers each call on its own thread, as EditorRpc does.
+struct FakeRpc {
+    std::map<QString, QJsonValue> replies;
+    QStringList calls;
+    QList<nodetool::Completion<QJsonValue>> held;
+    bool hold = false;
+    Host::Rpc rpc() {
+        return [this](const QString& procedure, const QJsonValue&, bool mutation) {
+            calls.append((mutation ? "mutate " : "query ") + procedure);
+            nodetool::Completion<QJsonValue> completion;
+            auto op = completion.operation();
+            if (hold) {
+                held.append(completion);
+                return op;
+            }
+            const auto it = replies.find(procedure);
+            std::thread([completion, value = it == replies.end() ? QJsonValue{} : it->second, found = it != replies.end()] {
+                if (found) completion.complete(value);
+                else completion.complete(nodetool::Error{nodetool::Errc::NotFound, "no such procedure", {}});
+            }).join();
+            return op;
+        };
+    }
+};
+
+struct FakeSocket final : DownloadSocket {
+    std::mutex mutex;
+    QStringList sent;
+    bool closed = false;
+    nodetool::Result<void> sendText(std::string_view text) override {
+        std::lock_guard lock(mutex);
+        sent.append(QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+        return {};
+    }
+    void shutdown() override { closed = true; }
+};
+
+struct FakeOpener {
+    std::shared_ptr<FakeSocket> socket;
+    DownloadHandlers handlers;
+    int opens = 0;
+    nt::modelpicker::OpenDownloadSocket open() {
+        return [this](DownloadHandlers h) {
+            ++opens;
+            handlers = std::move(h);
+            socket = std::make_shared<FakeSocket>();
+            return socket;
+        };
+    }
+};
+
+QVariantMap hfTarget(const QString& repo) {
+    return {{"id", repo}, {"repo_id", repo}, {"model_type", "hf.text_to_image"}};
+}
+
+} // namespace
+
+class ModelPickerHostTest : public QObject {
+    Q_OBJECT
+private slots:
+    void init() {
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
+    }
+
+    void downloadRequestSendsTokenOnlyWhereSafe() {
+        const auto https = nt::modelpicker::downloadRequest("https://api.example.com/", "secret", "7");
+        QCOMPARE(QString::fromStdString(https.url), QStringLiteral("wss://api.example.com/ws/download"));
+        QCOMPARE(https.headers.size(), std::size_t{2});
+        QCOMPARE(QString::fromStdString(https.headers[0].value), QStringLiteral("Bearer secret"));
+        const auto loopback = nt::modelpicker::downloadRequest("http://127.0.0.1:7777", "secret", "1");
+        QCOMPARE(QString::fromStdString(loopback.url), QStringLiteral("ws://127.0.0.1:7777/ws/download"));
+        QCOMPARE(QString::fromStdString(loopback.headers[0].name), QStringLiteral("Authorization"));
+        const auto remote = nt::modelpicker::downloadRequest("http://example.com", "secret", "1");
+        QCOMPARE(remote.headers.size(), std::size_t{1});
+        QCOMPARE(QString::fromStdString(remote.headers[0].name), QStringLiteral("x-user-id"));
+        QVERIFY(nt::modelpicker::downloadRequest("ftp://example.com", "", "1").url.empty());
+    }
+
+    void catalogQueriesGoThroughRpc() {
+        FakeRpc rpc;
+        rpc.replies["models.providers"] = QJsonArray{QJsonObject{{"provider", "alpha"}, {"capabilities", QJsonArray{"generate_message"}}}};
+        rpc.replies["models.llmByProvider"] = QJsonArray{QJsonObject{{"id", "m1"}, {"name", "Model 1"}, {"supports_tools", true}}};
+        rpc.replies["models.rankedKeys"] = QJsonArray{"alpha:m1"};
+        rpc.replies["settings.providerCatalog"] = QJsonArray{};
+        Host host;
+        auto* catalog = host.catalogFor("language_model", {}, {});
+        QCOMPARE(host.catalogFor("language_model", {}, {}), catalog);
+        host.configure("server/1", rpc.rpc(), {});
+        QVERIFY(host.connected());
+        QTRY_VERIFY(catalog->loaded() && !host.loading());
+        QCOMPARE(catalog->models().size(), 1);
+        QCOMPARE(host.rankedKeys(), QStringList{"alpha:m1"});
+        QVERIFY(rpc.calls.contains("query models.providers"));
+    }
+
+    void configureDropsRepliesOfTheOldAccount() {
+        FakeRpc rpc;
+        rpc.hold = true;
+        Host host;
+        host.configure("server/a", rpc.rpc(), {});
+        bool delivered = false;
+        host.query("models.recommended", QJsonObject{}, [&](QJsonValue, QString) { delivered = true; });
+        QVERIFY(host.loading());
+        host.configure("server/b", rpc.rpc(), {});
+        QVERIFY(!host.loading());
+        for (const auto& completion : rpc.held) completion.complete(QJsonValue(QJsonArray{}));
+        QTest::qWait(20);
+        QVERIFY(!delivered);
+        host.configure({}, rpc.rpc(), {});
+        QVERIFY(!host.connected());
+    }
+
+    void downloadSocketLifecycle() {
+        FakeRpc rpc;
+        FakeOpener opener;
+        Host host;
+        host.configure("server/1", rpc.rpc(), opener.open());
+        startDownload(host, "org/repo");
+        QCOMPARE(opener.opens, 1);
+        QCOMPARE(host.downloads().value("org/repo").toMap().value("status").toString(), QStringLiteral("pending"));
+        QVERIFY(opener.socket->sent.isEmpty());
+        std::thread([&] { opener.handlers.onOpen(); }).join();
+        QTRY_COMPARE(opener.socket->sent.size(), 1);
+        const auto command = QJsonDocument::fromJson(opener.socket->sent[0].toUtf8()).object();
+        QCOMPARE(command.value("command").toString(), QStringLiteral("start_download"));
+        QCOMPARE(command.value("repo_id").toString(), QStringLiteral("org/repo"));
+        QCOMPARE(command.value("scope").toString(), QStringLiteral("local"));
+        std::thread([&] {
+            opener.handlers.onText(R"({"repo_id":"org/repo","status":"progress","downloaded_bytes":5,"total_bytes":10})");
+        }).join();
+        QTRY_COMPARE(host.downloads().value("org/repo").toMap().value("status").toString(), QStringLiteral("progress"));
+        QCOMPARE(host.downloads().value("org/repo").toMap().value("downloaded_bytes").toDouble(), 5.0);
+        // A second start of an active repository sends nothing.
+        startDownload(host, "org/repo");
+        QCOMPARE(opener.socket->sent.size(), 1);
+        cancel(host, "org/repo");
+        QCOMPARE(opener.socket->sent.size(), 2);
+        QCOMPARE(host.downloads().value("org/repo").toMap().value("status").toString(), QStringLiteral("cancelled"));
+        // A cancelled row ignores later frames.
+        std::thread([&] { opener.handlers.onText(R"({"repo_id":"org/repo","status":"running"})"); }).join();
+        QTest::qWait(20);
+        QCOMPARE(host.downloads().value("org/repo").toMap().value("status").toString(), QStringLiteral("cancelled"));
+        // A new account drops downloads and shuts the socket down.
+        auto old = opener.socket;
+        host.configure("server/2", rpc.rpc(), opener.open());
+        QVERIFY(old->closed);
+        QVERIFY(host.downloads().isEmpty());
+    }
+
+    void lostSocketFailsPendingDownloads() {
+        FakeRpc rpc;
+        FakeOpener opener;
+        Host host;
+        host.configure("server/1", rpc.rpc(), opener.open());
+        startDownload(host, "org/a");
+        std::thread([&] { opener.handlers.onClose(); }).join();
+        QTRY_COMPARE(host.downloads().value("org/a").toMap().value("status").toString(), QStringLiteral("error"));
+        // The next download opens a new socket.
+        startDownload(host, "org/b");
+        QCOMPARE(opener.opens, 2);
+    }
+
+    void unreachableWebSocketFailsTheDownload() {
+        FakeRpc rpc;
+        Host host;
+        host.configure("server/1", rpc.rpc(), [](DownloadHandlers handlers) {
+            // Port 1 on loopback refuses the connection.
+            return nt::modelpicker::openWebSocket(nt::modelpicker::downloadRequest("http://127.0.0.1:1", "t", "1"), std::move(handlers));
+        });
+        startDownload(host, "org/repo");
+        QTRY_COMPARE_WITH_TIMEOUT(host.downloads().value("org/repo").toMap().value("status").toString(), QStringLiteral("error"), 10000);
+    }
+
+    void ollamaPullGoesThroughRpc() {
+        FakeRpc rpc;
+        rpc.replies["models.pullOllamaModel"] = QJsonObject{{"status", "ok"}};
+        FakeOpener opener;
+        Host host;
+        host.configure("server/1", rpc.rpc(), opener.open());
+        auto* catalog = host.catalogFor("language_model", {}, {});
+        Q_UNUSED(catalog);
+        startDownload(host, "llama3", "llama_model");
+        QTRY_COMPARE(host.downloads().value("llama3").toMap().value("status").toString(), QStringLiteral("completed"));
+        QVERIFY(rpc.calls.contains("mutate models.pullOllamaModel"));
+        QCOMPARE(opener.opens, 0);
+    }
+
+private:
+    // The catalog's download handler, as a picker row click calls it.
+    static void startDownload(Host& host, const QString& repo, const QString& type = "hf.text_to_image") {
+        auto* catalog = host.catalogFor("hf.text_to_image", {}, {});
+        auto target = hfTarget(repo);
+        target.insert("model_type", type);
+        catalog->downloadHandler().start(repo, QVariantList{target}, type);
+    }
+    static void cancel(Host& host, const QString& id) {
+        host.catalogFor("hf.text_to_image", {}, {})->downloadHandler().cancel(id);
+    }
+    QTemporaryDir m_settings;
+};
+
+QTEST_GUILESS_MAIN(ModelPickerHostTest)
+#include "tst_modelpicker_host.moc"
