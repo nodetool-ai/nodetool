@@ -65,6 +65,25 @@ if(GAME_EDITOR_CHAT)
   endif()
 endif()
 
+if(NOT TARGET nodetool_core)
+  # The core suite runs in its own project, keep its tests out of this one.
+  set(GAME_SAVED_BUILD_TESTING ${BUILD_TESTING})
+  set(BUILD_TESTING OFF)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../core"
+                   "${CMAKE_CURRENT_BINARY_DIR}/nodetool-core"
+                   EXCLUDE_FROM_ALL)
+  set(BUILD_TESTING ${GAME_SAVED_BUILD_TESTING})
+endif()
+
+# Storage seam of the editor (game-editor-migration A1). The only editor code
+# that reads or writes the game document. It links foundation libraries, the
+# headless game libraries do not.
+add_library(game_editor_host STATIC
+  src/editor/host/GameStore.h
+  src/editor/host/UiReceiver.h)
+target_include_directories(game_editor_host PUBLIC src)
+target_link_libraries(game_editor_host PUBLIC game_core nodetool_core Qt6::Core)
+
 add_library(game_editor_model
   src/editor/AddableComponentModel.cpp
   src/editor/AddableComponentModel.h
@@ -94,7 +113,7 @@ add_library(game_editor_model
   src/editor/ScriptListModel.cpp
   src/editor/ScriptListModel.h)
 target_include_directories(game_editor_model PUBLIC src)
-target_link_libraries(game_editor_model PUBLIC game_core game_render nodetool_log_panel nodetool_commands Qt6::Network)
+target_link_libraries(game_editor_model PUBLIC game_core game_editor_host game_render nodetool_log_panel nodetool_commands Qt6::Network)
 if(GAME_EDITOR_HAS_MEDIA_PLAYER)
   target_compile_definitions(game_editor_model PUBLIC GAME_EDITOR_HAS_MEDIA_PLAYER=1)
 endif()
