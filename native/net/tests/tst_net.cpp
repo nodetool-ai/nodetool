@@ -6480,6 +6480,62 @@ void testA5R3Closure() {
 
 }  // namespace
 
+// A shutdown that timed out leaves the destructor bounded: it detaches the
+// stalled worker instead of waiting for it without a deadline.
+void testWsDestructorAfterTimedOutShutdown() {
+    LoopbackWsServer server;
+    struct Gate {
+        std::mutex mu;
+        std::condition_variable cv;
+        bool stall = false;
+        bool stalled = false;
+    };
+    auto gate = std::make_shared<Gate>();
+    std::mutex mu;
+    std::condition_variable cv;
+    bool opened = false;
+    WsRequest req;
+    req.url = server.wsOrigin() + "/ws/echo";
+    WsHandlers handlers;
+    handlers.onOpen = [&](const ResponseHead&) {
+        {
+            std::lock_guard lock(mu);
+            opened = true;
+        }
+        cv.notify_all();
+    };
+    auto ws = std::make_unique<WebSocket>(nodetool::net::detail::connectWebSocketWithPollHookForTest(
+        std::move(req), std::move(handlers), [gate]() -> std::optional<nodetool::net::detail::MultiPollStatus> {
+            std::unique_lock lock(gate->mu);
+            if (gate->stall) {
+                gate->stalled = true;
+                gate->cv.notify_all();
+                gate->cv.wait(lock, [&] { return !gate->stall; });
+            }
+            return std::nullopt;
+        }));
+    {
+        std::unique_lock lock(mu);
+        require(cv.wait_for(lock, 3s, [&] { return opened; }), "ws open timed out");
+    }
+    {
+        std::unique_lock lock(gate->mu);
+        gate->stall = true;
+        require(gate->cv.wait_for(lock, 3s, [&] { return gate->stalled; }), "worker did not stall");
+    }
+    require(ws->shutdown(Clock::now() + 50ms) == ShutdownStatus::TimedOut, "stalled shutdown did not time out");
+    std::jthread release([gate] {
+        std::this_thread::sleep_for(1500ms);
+        {
+            std::lock_guard lock(gate->mu);
+            gate->stall = false;
+        }
+        gate->cv.notify_all();
+    });
+    const auto begin = Clock::now();
+    ws.reset();
+    require(Clock::now() - begin < 500ms, "destructor waited for a stalled worker after a timed-out shutdown");
+}
 int main(int argc, char** argv) {
     try {
         [[maybe_unused]] WinsockGuard winsock;
@@ -6530,6 +6586,7 @@ int main(int argc, char** argv) {
         run("ws_close_timeout_and_queue_bounds", testWsCloseTimeoutAndQueueBounds);
         run("ws_partial_write_order", testWsPartialWriteOrder);
         run("ws_outbound_send_started_and_pong_bound", testWsOutboundSendStartedAndPongBound);
+        run("ws_destructor_after_timed_out_shutdown", testWsDestructorAfterTimedOutShutdown);
         run("redirect_body_max_response_bytes", testRedirectBodyMaxResponseBytes);
         run("queued_deadline_expiry", testQueuedDeadlineExpiry);
         run("queued_long_deadline_no_busyloop", testQueuedLongDeadlineNoBusyLoop);

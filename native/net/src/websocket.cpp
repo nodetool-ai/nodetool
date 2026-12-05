@@ -893,6 +893,7 @@ struct WsState {
     bool closed = false;                  // guarded by mutex
     bool exited = false;                  // guarded by mutex
     bool externalShutdownActive = false;  // guarded by mutex
+    bool shutdownTimedOut = false;        // guarded by mutex
     std::thread::id workerId;             // guarded by mutex
 
     // Declared last among worker-referenced resources; joined in shutdown() / ~WebSocket(),
@@ -2180,10 +2181,30 @@ Result<void> enqueueOutboundFrame(const std::shared_ptr<detail::WsState>& state,
 WebSocket::WebSocket(std::shared_ptr<detail::WsState> state) noexcept : m_state(std::move(state)) {}
 WebSocket::WebSocket(WebSocket&&) noexcept = default;
 
+namespace {
+// Drops the last handle. After a shutdown that timed out, the caller already
+// gave up on the worker: it is detached, and it keeps WsState until it exits.
+void releaseWebSocket(WebSocket& socket, const std::shared_ptr<detail::WsState>& state) {
+    {
+        std::lock_guard lock(state->mutex);
+        if (state->shutdownTimedOut && !state->exited) {
+            state->shutdownRequested = true;
+            state->stopping = true;
+            state->wakeupLocked();
+            if (!state->externalShutdownActive && state->worker.joinable()) {
+                state->worker.detach();
+            }
+            return;
+        }
+    }
+    (void)socket.shutdown(Clock::time_point::max());
+}
+}  // namespace
+
 WebSocket& WebSocket::operator=(WebSocket&& other) noexcept {
     if (this != &other) {
         if (m_state) {
-            (void)shutdown(Clock::time_point::max());
+            releaseWebSocket(*this, m_state);
         }
         m_state = std::move(other.m_state);
     }
@@ -2192,7 +2213,7 @@ WebSocket& WebSocket::operator=(WebSocket&& other) noexcept {
 
 WebSocket::~WebSocket() {
     if (m_state) {
-        (void)shutdown(Clock::time_point::max());
+        releaseWebSocket(*this, m_state);
     }
 }
 
@@ -2298,6 +2319,8 @@ ShutdownStatus WebSocket::shutdown(std::chrono::steady_clock::time_point deadlin
     if (deadline == Clock::time_point::max()) {
         shutdownLock.lock();
     } else if (!shutdownLock.try_lock_until(deadline)) {
+        std::lock_guard lock(m_state->mutex);
+        m_state->shutdownTimedOut = true;
         return ShutdownStatus::TimedOut;
     }
 
@@ -2329,6 +2352,7 @@ ShutdownStatus WebSocket::shutdown(std::chrono::steady_clock::time_point deadlin
     if (deadline == Clock::time_point::max()) {
         m_state->ended.wait(lock, [&] { return m_state->exited; });
     } else if (!m_state->ended.wait_until(lock, deadline, [&] { return m_state->exited; })) {
+        m_state->shutdownTimedOut = true;
         return ShutdownStatus::TimedOut;
     }
     std::jthread toJoin;
