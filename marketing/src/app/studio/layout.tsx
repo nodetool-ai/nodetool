@@ -4,7 +4,7 @@ import { languageAlternates } from "@/i18n/routes";
 
 const TITLE = "NodeTool Studio | Make media with an AI agent. Keep every project.";
 const DESCRIPTION =
-  "The recommended production edition of NodeTool for macOS, Windows, and Linux. Create with agents, revise the editable project, and use supported local models or remote providers.";
+  "NodeTool Studio is the free desktop app for macOS, Windows, and Linux. An agent builds the project, you edit any shot, and the files stay on your computer.";
 
 export const metadata: Metadata = {
   title: TITLE,

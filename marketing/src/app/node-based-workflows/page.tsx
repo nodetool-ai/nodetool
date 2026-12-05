@@ -183,7 +183,7 @@ const faq = [
   {
     question: "Which AI models can the nodes use?",
     answer:
-      "Hosted models from providers such as fal, Replicate, Kie.ai, Together AI, OpenAI, Google, and ElevenLabs on your own keys at their list price, and local models through Ollama, MLX, or llama.cpp with no key.",
+      "Hosted models from providers such as fal.ai, Replicate, Kie.ai, Together AI, OpenAI, Google, and ElevenLabs on your own keys at their list price, and local models through Ollama, MLX, or llama.cpp with no key.",
   },
 
 ];
@@ -372,12 +372,13 @@ export default function NodeBasedWorkflowsPage() {
               id="nbw-library-title"
               className="text-3xl font-semibold tracking-tight text-white md:text-4xl"
             >
-              Hundreds of nodes, one canvas
+              Models, media, data, and files on one canvas
             </h2>
             <p className="mt-4 text-lg leading-relaxed text-slate-300">
               Ready-made nodes for models, media, data, and files, plus
-              generated nodes for thousands of models on Replicate, FAL, and
-              Kie.ai. A sample:
+              generated nodes for the models in the Replicate, fal.ai, and
+              Kie.ai catalogs. Generated nodes cover the models in each
+              catalog, not every model a provider hosts. A sample:
             </p>
           </div>
           <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">

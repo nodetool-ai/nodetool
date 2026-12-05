@@ -71,7 +71,7 @@ for (const journey of journeys) {
     await page.goto(journey.path);
     const starter = page.getByRole("region", { name: journey.heading });
     await expect(starter).toBeVisible();
-    await starter.getByRole("link", { name: /^Download NodeTool|^Get the desktop app/ }).click();
+    await starter.getByRole("link", { name: /^Download Studio|^Get the desktop app/ }).click();
     await expect(page).toHaveURL(`/download?from=${journey.source}&starter=${journey.starter}`);
     await expect(page.getByRole("heading", { name: `After installing: ${searchStarters[journey.starter].name}` })).toBeVisible();
     await expect.poll(() => events.find((e) => e.event === "Download CTA")?.props).toMatchObject({ landing_page: journey.source, starter: journey.starter, placement: "starter" });
@@ -98,10 +98,10 @@ test("release fallback measures browsing rather than an installer click", async 
 test("Cloud intent and entering the app use separate goals", async ({ page }) => {
   const events = await recordEvents(page);
   await page.route("https://app.nodetool.ai/**", (route) => route.fulfill({ body: "Cloud fixture" }));
-  await page.goto("/studio");
-  await page.getByRole("link", { name: "Try it →" }).click();
+  await page.goto("/");
+  await page.getByRole("link", { name: "browser version", exact: true }).click();
   await expect(page).toHaveURL("/cloud");
-  await expect.poll(() => events.find((e) => e.event === "Cloud CTA")?.props).toMatchObject({ placement: "announcement" });
+  await expect.poll(() => events.find((e) => e.event === "Cloud CTA")?.props).toMatchObject({ placement: "hero" });
   expect(events.some((e) => e.event === "Try Cloud")).toBe(false);
   await page.getByRole("link", { name: "Try Cloud (alpha)", exact: true }).first().click();
   await expect.poll(() => events.find((e) => e.event === "Try Cloud")?.props).toMatchObject({ page: "cloud", placement: "hero" });

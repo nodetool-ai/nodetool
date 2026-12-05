@@ -15,7 +15,7 @@ import TimelineEditorDemo from "../../components/TimelineEditorDemo";
 import TimelineShowcase from "../../components/TimelineShowcase";
 import { EDITIONS } from "../../data/editions";
 import PageUpdated from "@/components/PageUpdated";
-import { OWNERSHIP_FACTS, SETUP_FACTS } from "@/data/studioPage";
+import { OWNERSHIP_FACTS } from "@/data/studioPage";
 
 const primaryButtonClass =
   "inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-950/40 transition-colors hover:bg-blue-500 focus-ring sm:w-auto";
@@ -94,35 +94,14 @@ export default function StudioPage() {
 
       <section
         id="studio-setup"
-        aria-labelledby="studio-setup-title"
+        aria-label="Studio questions"
         className="rhythm-section"
       >
-        <div className="mx-auto grid max-w-7xl gap-10 px-6 lg:grid-cols-12 lg:gap-16 lg:px-8">
-          <header className="lg:col-span-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">
-              Setup
-            </p>
-            <h2
-              id="studio-setup-title"
-              className="mt-3 text-3xl font-semibold tracking-tight text-white md:text-5xl"
-            >
-              Start with the setup you have.
-            </h2>
-            <p className="mt-4 text-lg leading-relaxed text-slate-300">
-              You do not need a powerful computer. Running AI models on your own
-              machine is optional.
-            </p>
-          </header>
-          <div className="lg:col-span-7">
-            <MarketingFacts items={SETUP_FACTS} />
-          </div>
-        </div>
         <FaqBlock
           surface="studio"
           heading="Studio questions"
           linkToStandalone
           emitSchema
-          className="mt-16"
         />
       </section>
 
