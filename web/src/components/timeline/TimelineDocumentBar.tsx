@@ -79,6 +79,9 @@ export interface TimelineDocumentBarProps {
   /** Downloads a Premiere Pro XML with its media. */
   onExportPremiere?: () => void;
   isExportingPremiere?: boolean;
+  /** Downloads an FCPXML for Final Cut Pro and DaVinci Resolve with its media. */
+  onExportFinalCut?: () => void;
+  isExportingFinalCut?: boolean;
   /** Downloads every media file the clips use. */
   onExportMedia?: () => void;
   isExportingMedia?: boolean;
@@ -149,6 +152,8 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
     isExportingBundle = false,
     onExportPremiere,
     isExportingPremiere = false,
+    onExportFinalCut,
+    isExportingFinalCut = false,
     onExportMedia,
     isExportingMedia = false,
     onOpenCode,
@@ -178,6 +183,7 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
       !!onSaveToAssets ||
       !!onExportBundle ||
       !!onExportPremiere ||
+      !!onExportFinalCut ||
       !!onExportMedia ||
       showCode;
     const hasOverflowActions = modeInMenu || hasOtherOverflowActions;
@@ -337,6 +343,18 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
                     }
                     disabled={isExportingPremiere}
                     onClick={runFromMenu(onExportPremiere)}
+                  />
+                )}
+                {onExportFinalCut && (
+                  <MenuItemPrimitive
+                    icon={<MovieCreationOutlinedIcon fontSize="small" />}
+                    label={
+                      isExportingFinalCut
+                        ? t("i18n-next6.topBar.exportingForFinalCut")
+                        : t("i18n-next6.topBar.exportForFinalCut")
+                    }
+                    disabled={isExportingFinalCut}
+                    onClick={runFromMenu(onExportFinalCut)}
                   />
                 )}
                 {onExportMedia && (

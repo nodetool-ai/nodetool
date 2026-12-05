@@ -13076,11 +13076,13 @@
       "dawMode": "DAW 모드",
       "editorLayout": "편집기 레이아웃",
       "exportForPremiere": "Premiere Pro용으로 내보내기",
+      "exportForFinalCut": "Final Cut Pro / Resolve용으로 내보내기",
       "exportMediaZip": "미디어 내보내기(.zip)",
       "exportProjectZip": "프로젝트 내보내기(.zip)",
       "exportVideo": "비디오 내보내기",
       "exporting": "내보내는 중…",
       "exportingForPremiere": "프리미어용으로 내보내는 중…",
+      "exportingForFinalCut": "Final Cut용으로 내보내는 중…",
       "exportingMedia": "미디어를 내보내는 중…",
       "hideSidePanel": "측면 패널 숨기기",
       "hideTranscript": "성적 증명서 숨기기",
@@ -14141,11 +14143,14 @@
         "label": {
           "bundle": "프로젝트 다운로드",
           "premiere": "프리미어 내보내기",
+          "fcpxml": "Final Cut 내보내기",
           "media": "미디어 내보내기"
         },
         "failed": "내보내기 실패",
         "exportingVideo": "비디오 내보내기",
-        "timelineFailed": "타임라인 내보내기 실패"
+        "timelineFailed": "타임라인 내보내기 실패",
+        "fcpxmlWarnings_one": "Final Cut 내보내기가 다운로드되었습니다. {{count}} 클립에 주의가 필요합니다. zip에 있는 내보내기-report.txt를 참조하세요.",
+        "fcpxmlWarnings_other": "Final Cut 내보내기가 다운로드되었습니다. {{count}} 클립에 주의가 필요합니다. zip에 있는 내보내기-report.txt를 참조하세요."
       }
     },
     "jobs": {
@@ -19574,6 +19579,14 @@
     "description": "이 서버에 로그인하여 링크 보기 또는 편집을 여는 사람은 누구나 해당 링크에 할당된 역할을 갖게 됩니다. 뷰어는 문서를 열 수 있습니다. 편집자는 변경 사항을 저장할 수도 있습니다. 오직 귀하만이 이를 삭제하거나 액세스 권한을 가진 사람을 변경할 수 있습니다. 링크를 취소하면 새로운 사용자가 참여할 수 없습니다. 이미 가입한 사용자는 아래 목록에 남아 있습니다.",
     "shareAction": "공유…",
     "shareNamed": "{{name}} 공유",
+    "review": {
+      "role": "리뷰 링크",
+      "copyLink": "리뷰 링크 복사",
+      "description": "리뷰 링크가 있는 사람은 계정 없이 스토리보드를 재생할 수 있습니다. 샷과 설명을 볼 수 있으며 아무것도 변경할 수 없습니다.",
+      "loading": "스토리보드 불러오는 중",
+      "unavailableTitle": "이 스토리보드를 사용할 수 없습니다",
+      "unavailableDescription": "리뷰 링크가 잘못되었거나 취소되었습니다. 보낸 사람에게 새 링크를 요청하세요."
+    },
     "accept": {
       "invalidLink": "이 공유 링크는 유효하지 않거나 취소되었습니다. 문서 소유자에게 새 문서를 요청하세요.",
       "goToWorkspace": "작업공간으로 이동",

@@ -91,6 +91,7 @@ These paths skip session auth. They are still covered by the per-IP rate limiter
 - `/api/integrations/*`. Each handler requires `NODETOOL_INTEGRATION_TOKEN`.
 - `GET /api/apps/:token` and `POST /api/apps/:token/session`, the deployed mini app routes (production only).
 - `GET /api/shared-workflows/:token`, the read behind a workflow's public share link.
+- `GET /api/shared-storyboards/:token` and `GET /api/shared-storyboards/:token/shots/:shotId/still` or `/clip`, the reads behind a storyboard's review link.
 - The MCP OAuth surface: `/.well-known/oauth-protected-resource*`, `/.well-known/oauth-authorization-server*`, `/oauth/authorize`, `/oauth/token`, `/oauth/register`, `/oauth/revoke`, and `/oauth/session/end`, which ends a desktop session by its revocation handle.
 - Static web app files, when the server serves the bundled UI. Paths under `/api`, `/ws`, `/v1`, `/trpc`, and `/mcp` still require auth.
 
@@ -235,7 +236,7 @@ An admin can turn off what a person may do, on the Admin page. Every permission 
 | `use_server_keys` | Any of the above that the server's own provider key would pay for. Keys the person saves in Settings, and local models with no key, still work |
 | `manage_own_keys` | Saving or deleting provider keys in Settings, and saving custom providers |
 | `share_links` | Creating viewer or editor links for workflows and documents |
-| `share_public` | Making a workflow public and creating public workflow links |
+| `share_public` | Making a workflow public, creating public workflow links, and creating storyboard review links |
 | `publish_apps` | Publishing, releasing and deploying mini apps |
 | `install_packs` | Changing pack trust, turning built-in packs on or off, and reloading packs, which affect every user |
 

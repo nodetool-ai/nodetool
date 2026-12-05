@@ -118,6 +118,9 @@ const AcceptSharePage = React.lazy(
 const AcceptDocumentSharePage = React.lazy(
   () => import("./components/sharing/AcceptDocumentSharePage")
 );
+const StoryboardReviewPage = React.lazy(
+  () => import("./components/storyboard/StoryboardReviewPage")
+);
 const PublicWorkflowPage = React.lazy(
   () => import("./components/workflows/PublicWorkflowPage")
 );
@@ -324,6 +327,17 @@ function getRoutes() {
       element: (
         <React.Suspense fallback={<LoadingSpinner />}>
           <PublicWorkflowPage />
+        </React.Suspense>
+      )
+    },
+    {
+      // A storyboard behind a review link. Outside `ProtectedRoute` like
+      // `/view/:token`: whoever has the link plays the board without an
+      // account, read-only.
+      path: "/review/:token",
+      element: (
+        <React.Suspense fallback={<LoadingSpinner />}>
+          <StoryboardReviewPage />
         </React.Suspense>
       )
     },

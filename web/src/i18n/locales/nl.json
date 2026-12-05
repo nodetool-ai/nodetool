@@ -13076,11 +13076,13 @@
       "dawMode": "DAW-modus",
       "editorLayout": "Editor-indeling",
       "exportForPremiere": "Exporteren voor Premiere Pro",
+      "exportForFinalCut": "Exporteren voor Final Cut Pro / Resolve",
       "exportMediaZip": "Media exporteren (.zip)",
       "exportProjectZip": "Project exporteren (.zip)",
       "exportVideo": "Video exporteren",
       "exporting": "Exporteren…",
       "exportingForPremiere": "Exporteren voor première…",
+      "exportingForFinalCut": "Exporteren voor Final Cut…",
       "exportingMedia": "Media exporteren…",
       "hideSidePanel": "Zijpaneel verbergen",
       "hideTranscript": "Transcript verbergen",
@@ -14141,11 +14143,14 @@
         "label": {
           "bundle": "Project downloaden",
           "premiere": "Première exporteren",
+          "fcpxml": "Final Cut-export",
           "media": "Media-export"
         },
         "failed": "Exporteren is mislukt",
         "exportingVideo": "Video exporteren",
-        "timelineFailed": "Het exporteren van de tijdlijn is mislukt"
+        "timelineFailed": "Het exporteren van de tijdlijn is mislukt",
+        "fcpxmlWarnings_one": "Final Cut-export gedownload. {{count}} clip heeft aandacht nodig, zie export-report.txt in de zip.",
+        "fcpxmlWarnings_other": "Final Cut-export gedownload. {{count}} clips hebben aandacht nodig, zie export-report.txt in de zip."
       }
     },
     "jobs": {
@@ -19574,6 +19579,14 @@
     "description": "Iedereen die is aangemeld bij deze server en een link opent om deze te bekijken of te bewerken, krijgt de rol die aan die link is toegewezen. Kijkers kunnen het document openen. Bewerkers kunnen ook wijzigingen opslaan. Alleen jij kunt het verwijderen of wijzigen wie er toegang heeft. Als u een link intrekt, kunnen nieuwe mensen zich niet meer aanmelden. Mensen die al lid zijn, blijven hieronder vermeld.",
     "shareAction": "Deel…",
     "shareNamed": "Deel {{name}}",
+    "review": {
+      "role": "Reviewlink",
+      "copyLink": "Reviewlink kopiëren",
+      "description": "Een reviewlink speelt het storyboard af voor iedereen die de link heeft, zonder account. Ze zien de shots en de beschrijvingen en kunnen niets wijzigen.",
+      "loading": "Storyboard laden",
+      "unavailableTitle": "Dit storyboard is niet beschikbaar",
+      "unavailableDescription": "De reviewlink is ongeldig of ingetrokken. Vraag de afzender om een nieuwe."
+    },
     "accept": {
       "invalidLink": "Deze deellink is ongeldig of is ingetrokken. Vraag de documenteigenaar om een ​​nieuw document.",
       "goToWorkspace": "Ga naar werkruimte",

@@ -13076,11 +13076,13 @@
       "dawMode": "DAW 模式",
       "editorLayout": "编辑器布局",
       "exportForPremiere": "导出到 Premiere Pro",
+      "exportForFinalCut": "导出到 Final Cut Pro / Resolve",
       "exportMediaZip": "导出媒体（.zip）",
       "exportProjectZip": "导出项目（.zip）",
       "exportVideo": "导出视频",
       "exporting": "正在导出…",
       "exportingForPremiere": "正在导出到 Premiere…",
+      "exportingForFinalCut": "正在导出到 Final Cut…",
       "exportingMedia": "正在导出媒体…",
       "hideSidePanel": "隐藏侧边栏",
       "hideTranscript": "隐藏转录文本",
@@ -14141,11 +14143,14 @@
         "label": {
           "bundle": "项目下载",
           "premiere": "Premiere 导出",
+          "fcpxml": "Final Cut 导出",
           "media": "媒体导出"
         },
         "failed": "导出失败",
         "exportingVideo": "正在导出视频",
-        "timelineFailed": "时间线导出失败"
+        "timelineFailed": "时间线导出失败",
+        "fcpxmlWarnings_one": "Final Cut 导出已下载。{{count}} 个片段需要处理，请查看压缩包中的 export-report.txt。",
+        "fcpxmlWarnings_other": "Final Cut 导出已下载。{{count}} 个片段需要处理，请查看压缩包中的 export-report.txt。"
       }
     },
     "jobs": {
@@ -19574,6 +19579,14 @@
     "description": "登录此服务器的任何人打开查看或编辑链接后，都会获得该链接对应的角色。查看者可以打开文档，编辑者还可以保存更改。只有你可以删除文档或更改访问权限。撤销链接后，新用户将无法加入。已加入的用户仍会列在下方。",
     "shareAction": "共享…",
     "shareNamed": "共享 {{name}}",
+    "review": {
+      "role": "审阅链接",
+      "copyLink": "复制审阅链接",
+      "description": "拥有审阅链接的任何人无需账户即可播放此故事板。他们可以看到镜头及其描述，但无法进行任何更改。",
+      "loading": "正在加载故事板",
+      "unavailableTitle": "此故事板不可用",
+      "unavailableDescription": "审阅链接无效或已被撤销。请向发送者索取新的链接。"
+    },
     "accept": {
       "invalidLink": "此共享链接无效或已被撤销。请向文档所有者索取新链接。",
       "goToWorkspace": "前往工作区",

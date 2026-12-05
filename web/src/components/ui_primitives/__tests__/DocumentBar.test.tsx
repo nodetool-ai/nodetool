@@ -83,6 +83,22 @@ describe("SaveStatus", () => {
     expect(screen.getByText(label)).toBeInTheDocument();
   });
 
+  // Study 26: the label's width changed on every save, so the controls after
+  // it moved under the pointer. Every steady label reserves its width.
+  it("reserves the width of every steady label without repeating the text", () => {
+    const { container } = renderWithTheme(<SaveStatus state="saved" />);
+    const placeholders = Array.from(
+      container.querySelectorAll("[data-save-placeholder]")
+    );
+    expect(placeholders.map((el) => el.getAttribute("data-label"))).toEqual([
+      "Unsaved changes",
+      "Saving…",
+      "Saved"
+    ]);
+    expect(placeholders.every((el) => el.getAttribute("aria-hidden") === "true")).toBe(true);
+    expect(screen.getAllByText("Saved")).toHaveLength(1);
+  });
+
   it("offers Retry when a save failed", async () => {
     const user = userEvent.setup();
     const onRetry = jest.fn();

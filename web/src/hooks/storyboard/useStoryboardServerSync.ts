@@ -209,6 +209,18 @@ export const useStoryboardServerSync = (
       }
     };
 
+    const reportDeleted = (): void => {
+      const title = store.getState().boards[boardId]?.title;
+      useNotificationStore.getState().addNotification({
+        type: "warning",
+        alert: true,
+        dismissable: true,
+        dedupeKey: `storyboard-deleted:${boardId}`,
+        replaceExisting: true,
+        content: `Storyboard ${title ? `"${title}"` : boardId} was deleted and can no longer be saved.`
+      });
+    };
+
     const load = async (): Promise<boolean> => {
       try {
         applyResponse(await trpcClient.storyboards.get.query({ id: boardId }));
@@ -217,6 +229,13 @@ export const useStoryboardServerSync = (
       } catch (error) {
         if (!isNotFound(error)) {
           console.error("Failed to load storyboard", error);
+          return false;
+        }
+        // A board this client already synced has a server revision. Its row
+        // being gone means it was deleted elsewhere (another tab, an agent),
+        // and creating it again from the local copy would undo that delete.
+        if (store.getState().serverRevisions[boardId]) {
+          reportDeleted();
           return false;
         }
         const local = store.getState().boards[boardId];

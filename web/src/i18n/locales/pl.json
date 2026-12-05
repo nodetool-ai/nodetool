@@ -13472,11 +13472,13 @@
       "dawMode": "Tryb DAW-u",
       "editorLayout": "Układ edytora",
       "exportForPremiere": "Eksport dla Premiere Pro",
+      "exportForFinalCut": "Eksport dla Final Cut Pro / Resolve",
       "exportMediaZip": "Eksportuj multimedia (.zip)",
       "exportProjectZip": "Eksportuj projekt (.zip)",
       "exportVideo": "Eksportuj wideo",
       "exporting": "Eksportuję…",
       "exportingForPremiere": "Eksportowanie do premiery…",
+      "exportingForFinalCut": "Eksportowanie dla Final Cut…",
       "exportingMedia": "Eksportuję multimedia…",
       "hideSidePanel": "Ukryj panel boczny",
       "hideTranscript": "Ukryj transkrypcję",
@@ -14605,6 +14607,7 @@
         "label": {
           "bundle": "Pobieranie projektu",
           "premiere": "Premierowy eksport",
+          "fcpxml": "Eksport dla Final Cut",
           "media": "Eksport multimediów"
         },
         "failed": "Eksport nie powiódł się",
@@ -14613,7 +14616,11 @@
         "mediaMissing_few": "Pobrano multimedia. {{count}} pliki były niedostępne i pominięte.",
         "mediaMissing_many": "Pobrano multimedia. {{count}} plików było niedostępnych i pominiętych.",
         "premiereWarnings_few": "Pobrano eksport premiery. {{count}} klipy wymagają uwagi, zobacz plik eksportu-report.txt w zipie.",
-        "premiereWarnings_many": "Pobrano eksport premiery. {{count}} klipów wymaga uwagi, zobacz plik eksportu-report.txt w zipie."
+        "premiereWarnings_many": "Pobrano eksport premiery. {{count}} klipów wymaga uwagi, zobacz plik eksportu-report.txt w zipie.",
+        "fcpxmlWarnings_one": "Pobrano eksport dla Final Cut. Klip {{count}} wymaga uwagi, zobacz plik eksportu-report.txt w pliku ZIP.",
+        "fcpxmlWarnings_other": "Pobrano eksport dla Final Cut. Klipy {{count}} wymagają uwagi, zobacz plik eksportu-report.txt w zipie.",
+        "fcpxmlWarnings_few": "Pobrano eksport dla Final Cut. {{count}} klipy wymagają uwagi, zobacz plik eksportu-report.txt w zipie.",
+        "fcpxmlWarnings_many": "Pobrano eksport dla Final Cut. {{count}} klipów wymaga uwagi, zobacz plik eksportu-report.txt w zipie."
       }
     },
     "jobs": {
@@ -20194,6 +20201,14 @@
     "description": "Każda osoba zalogowana na tym serwerze, która otworzy łącze przeglądania lub edytowania, otrzymuje rolę przypisaną do tego łącza. Przeglądający mogą otworzyć dokument. Redaktorzy mogą także zapisywać zmiany. Tylko Ty możesz go usunąć lub zmienić osobę mającą do niego dostęp. Unieważnienie łącza uniemożliwia dołączenie nowych osób. Osoby, które już dołączyły, pozostają wymienione poniżej.",
     "shareAction": "Udostępnij…",
     "shareNamed": "Udostępnij {{name}}",
+    "review": {
+      "role": "Link do recenzji",
+      "copyLink": "Kopiuj link do recenzji",
+      "description": "Link do recenzji odtwarza storyboard każdemu, kto go ma, bez konta. Taka osoba widzi ujęcia i ich opisy i nie może niczego zmienić.",
+      "loading": "Wczytywanie storyboardu",
+      "unavailableTitle": "Ten storyboard jest niedostępny",
+      "unavailableDescription": "Link do recenzji jest nieprawidłowy lub został unieważniony. Poproś nadawcę o nowy."
+    },
     "accept": {
       "invalidLink": "Ten link do udostępniania jest nieprawidłowy lub został unieważniony. Poproś właściciela dokumentu o nowy.",
       "goToWorkspace": "Przejdź do obszaru roboczego",

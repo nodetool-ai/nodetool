@@ -13274,11 +13274,13 @@
       "dawMode": "Modalità DAW",
       "editorLayout": "Disposizione dell'editore",
       "exportForPremiere": "Esporta per Premiere Pro",
+      "exportForFinalCut": "Esporta per Final Cut Pro / Resolve",
       "exportMediaZip": "Esporta file multimediali (.zip)",
       "exportProjectZip": "Esporta progetto (.zip)",
       "exportVideo": "Esporta video",
       "exporting": "Esportazione…",
       "exportingForPremiere": "Esportazione per Premiere...",
+      "exportingForFinalCut": "Esportazione per Final Cut…",
       "exportingMedia": "Esportazione dei contenuti multimediali…",
       "hideSidePanel": "Nascondi pannello laterale",
       "hideTranscript": "Nascondi trascrizione",
@@ -14373,13 +14375,17 @@
         "label": {
           "bundle": "Scaricamento del progetto",
           "premiere": "Esportazione in anteprima",
+          "fcpxml": "Esportazione Final Cut",
           "media": "Esportazione multimediale"
         },
         "failed": "Esportazione non riuscita",
         "exportingVideo": "Esportazione di video",
         "timelineFailed": "Esportazione della sequenza temporale non riuscita",
         "mediaMissing_many": "File multimediali scaricati. I file {{count}} non erano disponibili e sono stati esclusi.",
-        "premiereWarnings_many": "Esportazione Premiere scaricata. Le clip {{count}} richiedono attenzione, vedi export-report.txt nel file zip."
+        "premiereWarnings_many": "Esportazione Premiere scaricata. Le clip {{count}} richiedono attenzione, vedi export-report.txt nel file zip.",
+        "fcpxmlWarnings_one": "Esportazione Final Cut scaricata. La clip {{count}} richiede attenzione, vedi export-report.txt nel file zip.",
+        "fcpxmlWarnings_other": "Esportazione Final Cut scaricata. Le clip {{count}} richiedono attenzione, vedi export-report.txt nel file zip.",
+        "fcpxmlWarnings_many": "Esportazione Final Cut scaricata. Le clip {{count}} richiedono attenzione, vedi export-report.txt nel file zip."
       }
     },
     "jobs": {
@@ -19884,6 +19890,14 @@
     "description": "Chiunque abbia effettuato l'accesso a questo server e apra un collegamento di visualizzazione o modifica ottiene il ruolo assegnato a quel collegamento. I visualizzatori possono aprire il documento. Gli editor possono anche salvare le modifiche. Solo tu puoi eliminarlo o modificare chi ha accesso. La revoca di un collegamento impedisce a nuove persone di unirsi. Le persone che hanno già aderito rimangono elencate di seguito.",
     "shareAction": "Condividi…",
     "shareNamed": "Condividi {{name}}",
+    "review": {
+      "role": "Link di revisione",
+      "copyLink": "Copia link di revisione",
+      "description": "Un link di revisione riproduce lo storyboard per chiunque lo abbia, senza account. Vede le inquadrature e le loro descrizioni e non può modificare nulla.",
+      "loading": "Caricamento dello storyboard",
+      "unavailableTitle": "Questo storyboard non è disponibile",
+      "unavailableDescription": "Il link di revisione non è valido o è stato revocato. Chiedine uno nuovo a chi te lo ha inviato."
+    },
     "accept": {
       "invalidLink": "Questo collegamento di condivisione non è valido o è stato revocato. Chiedine uno nuovo al proprietario del documento.",
       "goToWorkspace": "Vai all'area di lavoro",

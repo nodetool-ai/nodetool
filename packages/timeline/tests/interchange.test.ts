@@ -43,7 +43,7 @@ describe("exportInterchange", () => {
       markers: [{ id: "m1", timeMs: 2000, label: "Review & approve" }]
     }, { target: "fcpxml", resolveAsset });
 
-    expect(result.xml).toContain('<sequence format="r1">');
+    expect(result.xml).toContain('<sequence format="r1" duration="75/25s"');
     expect(result.xml).toContain('width="1920" height="1080"');
     expect(result.xml).toContain('<media-rep kind="original-media" src="file:///bundle/active.mov"/>');
     expect(result.xml).toContain('ref="r2" name="Hero &amp; title" offset="25/25s" duration="50/25s" start="13/25s"');
@@ -51,6 +51,36 @@ describe("exportInterchange", () => {
     expect(result.xml).toContain('value="Review &amp; approve"');
     expect(result.xml).not.toContain("old.mov");
     expect(result.report).toMatchObject({ clipsExported: 2, missingMedia: 0, warnings: [] });
+  });
+
+  it("anchors every FCPXML clip to one gap, on a lane per track, with one resource per file", () => {
+    const stacked = [
+      ...tracks,
+      { id: "v2", name: "V2", type: "video" as const, index: -1, visible: true, locked: false }
+    ];
+    const result = exportInterchange({
+      name: "Cut", width: 1920, height: 1080, fps: 25, tracks: stacked,
+      clips: [
+        clip(),
+        clip({ id: "again", name: "Again", startMs: 8000 }),
+        clip({ id: "over", trackId: "v2", name: "Over", startMs: 2000 }),
+        clip({ id: "music", trackId: "a1", name: "Music", mediaType: "audio", currentAssetId: "music.wav", versions: [] })
+      ],
+      markers: [{ id: "m1", timeMs: 2000, label: "Note" }]
+    }, { target: "fcpxml", resolveAsset });
+
+    const spine = result.xml.slice(result.xml.indexOf("<spine>"), result.xml.indexOf("</spine>"));
+    // A spine plays its children in order, so the gap is its only child.
+    expect(spine.match(/<gap /g)).toHaveLength(1);
+    expect(spine.indexOf("<asset-clip")).toBeGreaterThan(spine.indexOf("<gap "));
+    expect(spine.lastIndexOf("<asset-clip")).toBeLessThan(spine.indexOf("</gap>"));
+    const lanes = [...spine.matchAll(/name="([^"]+)" offset[^>]* lane="(-?\d+)"/g)].map((match) => [match[1], match[2]]);
+    expect(lanes).toHaveLength(4);
+    expect(Object.fromEntries(lanes)).toEqual({ "Hero &amp; title": "1", Again: "1", Over: "2", Music: "-1" });
+    expect(spine).toContain('<marker start="50/25s" duration="1/25s" value="Note"/>');
+    // Three clips cut from active.mov share one asset resource.
+    expect(result.xml.match(/<asset id=/g)).toHaveLength(2);
+    expect(new Set([...result.xml.matchAll(/<asset id="(r\d+)"/g)].map((match) => match[1])).size).toBe(2);
   });
 
   it("writes separate Premiere-compatible audio and video tracks with markers", () => {

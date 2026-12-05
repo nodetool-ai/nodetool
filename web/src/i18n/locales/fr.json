@@ -13274,11 +13274,13 @@
       "dawMode": "Mode DAW",
       "editorLayout": "Disposition de l'éditeur",
       "exportForPremiere": "Exporter pour Premiere Pro",
+      "exportForFinalCut": "Exporter pour Final Cut Pro / Resolve",
       "exportMediaZip": "Exporter le média (.zip)",
       "exportProjectZip": "Exporter le projet (.zip)",
       "exportVideo": "Exporter la vidéo",
       "exporting": "Exporter…",
       "exportingForPremiere": "Exportation pour Premiere…",
+      "exportingForFinalCut": "Exportation pour Final Cut…",
       "exportingMedia": "Exporter des médias…",
       "hideSidePanel": "Masquer le panneau latéral",
       "hideTranscript": "Masquer la transcription",
@@ -14373,13 +14375,17 @@
         "label": {
           "bundle": "Téléchargement du projet",
           "premiere": "Première exportation",
+          "fcpxml": "Exportation Final Cut",
           "media": "Exportation de médias"
         },
         "failed": "Échec de l'exportation",
         "exportingVideo": "Exportation de vidéo",
         "timelineFailed": "Échec de l'exportation de la chronologie",
         "mediaMissing_many": "Média téléchargé. Les fichiers {{count}} n'étaient pas disponibles et ont été laissés de côté.",
-        "premiereWarnings_many": "Exportation Premiere téléchargée. Les clips {{count}} nécessitent votre attention, voir export-report.txt dans le zip."
+        "premiereWarnings_many": "Exportation Premiere téléchargée. Les clips {{count}} nécessitent votre attention, voir export-report.txt dans le zip.",
+        "fcpxmlWarnings_one": "Exportation Final Cut téléchargée. Le clip {{count}} nécessite votre attention, voir export-report.txt dans le zip.",
+        "fcpxmlWarnings_other": "Exportation Final Cut téléchargée. Les clips {{count}} nécessitent votre attention, voir export-report.txt dans le zip.",
+        "fcpxmlWarnings_many": "Exportation Final Cut téléchargée. Les clips {{count}} nécessitent votre attention, voir export-report.txt dans le zip."
       }
     },
     "jobs": {
@@ -19884,6 +19890,14 @@
     "description": "Toute personne connectée à ce serveur qui ouvre un lien d’affichage ou de modification obtient le rôle attribué à ce lien. Les téléspectateurs peuvent ouvrir le document. Les éditeurs peuvent également enregistrer les modifications. Vous seul pouvez le supprimer ou modifier qui y a accès. La révocation d'un lien empêche de nouvelles personnes de le rejoindre. Les personnes déjà inscrites restent répertoriées ci-dessous.",
     "shareAction": "Partager…",
     "shareNamed": "Partager {{name}}",
+    "review": {
+      "role": "Lien de relecture",
+      "copyLink": "Copier le lien de relecture",
+      "description": "Un lien de relecture lit le storyboard pour toute personne qui le possède, sans compte. Elle voit les plans et leurs descriptions et ne peut rien modifier.",
+      "loading": "Chargement du storyboard",
+      "unavailableTitle": "Ce storyboard n’est pas disponible",
+      "unavailableDescription": "Le lien de relecture est invalide ou a été révoqué. Demandez-en un nouveau à la personne qui vous l’a envoyé."
+    },
     "accept": {
       "invalidLink": "Ce lien de partage n'est pas valide ou a été révoqué. Demandez-en un nouveau au propriétaire du document.",
       "goToWorkspace": "Aller à l'espace de travail",

@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+import React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
@@ -26,7 +27,11 @@ const mockSharing = {
 
 jest.mock("../../../serverState/useDocumentSharing", () => ({
   useDocumentSharing: () => mockSharing,
-  documentShareUrlForToken: (token: string) => `https://host/share/document/${token}`
+  hasReviewLink: (type: string) => type === "storyboard",
+  documentShareUrlForToken: (token: string, role = "viewer") =>
+    role === "public"
+      ? `https://host/review/${token}`
+      : `https://host/share/document/${token}`
 }));
 jest.mock("../../../serverState/useWorkflowSharing", () => ({
   useWorkflowSharing: () => mockSharing,
@@ -95,14 +100,16 @@ const grace = {
   }
 };
 
-const renderDialog = () =>
+const renderDialog = (
+  target: React.ComponentProps<typeof ShareDocumentDialog>["target"] = {
+    type: "timeline",
+    id: "t1",
+    name: "Cut"
+  }
+) =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <ShareDocumentDialog
-        open
-        onClose={jest.fn()}
-        target={{ type: "timeline", id: "t1", name: "Cut" }}
-      />
+      <ShareDocumentDialog open onClose={jest.fn()} target={target} />
     </ThemeProvider>
   );
 
@@ -192,5 +199,54 @@ describe("ShareDocumentDialog options", () => {
       options: { allow_history: true }
     });
     expect(mockSharing.dismissNotice.mutate).toHaveBeenCalledWith("share-1");
+  });
+});
+
+describe("ShareDocumentDialog review link", () => {
+  const writeText = jest.fn().mockResolvedValue(undefined);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSharing.query = { data: { shares: [], people: [] }, isLoading: false };
+  });
+
+  it("mints a storyboard's review link and copies its play-through URL", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true
+    });
+    mockSharing.createLink.mutateAsync.mockResolvedValue({
+      id: "share-9",
+      token: "rev",
+      role: "public"
+    });
+    renderDialog({ type: "storyboard", id: "b1", name: "Trailer" });
+
+    await user.click(screen.getByRole("button", { name: "Copy review link" }));
+
+    expect(mockSharing.createLink.mutateAsync).toHaveBeenCalledWith("public");
+    expect(writeText).toHaveBeenCalledWith("https://host/review/rev");
+  });
+
+  it("labels an active review link and gives it no viewer options", () => {
+    mockSharing.query = {
+      data: {
+        shares: [{ ...viewLink, id: "share-9", token: "rev", role: "public" }],
+        people: []
+      },
+      isLoading: false
+    };
+    renderDialog({ type: "storyboard", id: "b1", name: "Trailer" });
+
+    expect(screen.getByText("Review link")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  });
+
+  it("offers no review link for a kind that has none", () => {
+    renderDialog();
+    expect(
+      screen.queryByRole("button", { name: "Copy review link" })
+    ).not.toBeInTheDocument();
   });
 });

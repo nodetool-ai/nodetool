@@ -13274,11 +13274,13 @@
       "dawMode": "modo DAW",
       "editorLayout": "Diseño del editor",
       "exportForPremiere": "Exportar para Premiere Pro",
+      "exportForFinalCut": "Exportar para Final Cut Pro / Resolve",
       "exportMediaZip": "Exportar medios (.zip)",
       "exportProjectZip": "Exportar proyecto (.zip)",
       "exportVideo": "Exportar vídeo",
       "exporting": "Exportando…",
       "exportingForPremiere": "Exportando para Premiere…",
+      "exportingForFinalCut": "Exportando para Final Cut…",
       "exportingMedia": "Exportando medios…",
       "hideSidePanel": "Ocultar panel lateral",
       "hideTranscript": "Ocultar transcripción",
@@ -14373,13 +14375,17 @@
         "label": {
           "bundle": "Descarga del proyecto",
           "premiere": "Exportación de estreno",
+          "fcpxml": "Exportación para Final Cut",
           "media": "Exportación de medios"
         },
         "failed": "Exportación fallida",
         "exportingVideo": "Exportando vídeo",
         "timelineFailed": "Error al exportar la línea de tiempo",
         "mediaMissing_many": "Medios descargados. Los archivos {{count}} no estaban disponibles y se omitieron.",
-        "premiereWarnings_many": "Exportación de estreno descargada. Los clips {{count}} necesitan atención; consulte export-report.txt en el archivo zip."
+        "premiereWarnings_many": "Exportación de estreno descargada. Los clips {{count}} necesitan atención; consulte export-report.txt en el archivo zip.",
+        "fcpxmlWarnings_one": "Exportación para Final Cut descargada. El clip {{count}} necesita atención; consulte export-report.txt en el archivo zip.",
+        "fcpxmlWarnings_other": "Exportación para Final Cut descargada. Los clips {{count}} necesitan atención; consulte export-report.txt en el archivo zip.",
+        "fcpxmlWarnings_many": "Exportación para Final Cut descargada. Los clips {{count}} necesitan atención; consulte export-report.txt en el archivo zip."
       }
     },
     "jobs": {
@@ -19884,6 +19890,14 @@
     "description": "Cualquier persona que haya iniciado sesión en este servidor y abra un enlace para ver o editar obtiene la función asignada a ese enlace. Los espectadores pueden abrir el documento. Los editores también pueden guardar los cambios. Sólo tú puedes eliminarlo o cambiar quién tiene acceso. Revocar un enlace impide que se unan nuevas personas. Las personas que ya se unieron permanecen en la lista a continuación.",
     "shareAction": "Comparte…",
     "shareNamed": "Compartir {{name}}",
+    "review": {
+      "role": "Enlace de revisión",
+      "copyLink": "Copiar enlace de revisión",
+      "description": "Un enlace de revisión reproduce el storyboard para cualquiera que lo tenga, sin cuenta. Ve los planos y sus descripciones y no puede cambiar nada.",
+      "loading": "Cargando storyboard",
+      "unavailableTitle": "Este storyboard no está disponible",
+      "unavailableDescription": "El enlace de revisión no es válido o ha sido revocado. Pide uno nuevo a quien te lo envió."
+    },
     "accept": {
       "invalidLink": "Este enlace para compartir no es válido o ha sido revocado. Solicite uno nuevo al propietario del documento.",
       "goToWorkspace": "Ir al espacio de trabajo",
