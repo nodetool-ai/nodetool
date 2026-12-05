@@ -5,7 +5,7 @@ import type { TFunction } from "i18next";
 
 import type { DockLayoutState } from "../../stores/dock/DockLayoutStore";
 import { DOCK_REGIONS, capitalizeLabel, type DockLayoutGroup, type DockRegion } from "../../stores/dock/DockLayout";
-import { Box, dockZoneAt, FlexColumn, FlexRow, ResizeHandle, SPACING, TYPOGRAPHY, Z_INDEX, BORDER_RADIUS, SHADOW } from "../ui_primitives";
+import { Box, dockZoneAt, FlexColumn, FlexRow, ResizeHandle, SPACING, TabGroup, TYPOGRAPHY, Z_INDEX, BORDER_RADIUS, SHADOW } from "../ui_primitives";
 import { StablePanelHost } from "./StablePanelHost";
 import { DockGroup } from "./DockGroup";
 import type { DockPresentation } from "./useDockPresentation";
@@ -31,6 +31,13 @@ interface DockCanvasProps {
   readonly extraBottom?: number;
   /** Draws the groups without tab strips, for a canvas that shows one panel with no chrome, such as a phone layout. */
   readonly tabless?: boolean;
+  /**
+   * Below COMPACT_DOCK_WIDTH, show one group at a time behind a switcher
+   * instead of squeezing the regions side by side. For editors whose side
+   * panels are columns, such as the app builder. The timeline keeps its
+   * stacked viewport and bottom region instead.
+   */
+  readonly compactSwitcher?: boolean;
 }
 
 /** The panel being dragged and where it would land if released now. */
@@ -45,6 +52,11 @@ export interface DockDrag {
 const MIN_GROUP_LENGTH = 64;
 /** Mirrors the layout schema's lower bound on a group weight. */
 const MIN_WEIGHT = 0.05;
+/**
+ * Canvas width, in px, below which side-by-side regions leave each panel too
+ * narrow to use (a phone). See `compactSwitcher`.
+ */
+export const COMPACT_DOCK_WIDTH = 600;
 
 function useElementSize(): [(node: HTMLElement | null) => void, { width: number; height: number }] {
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -61,7 +73,7 @@ function useElementSize(): [(node: HTMLElement | null) => void, { width: number;
   return [ref, size];
 }
 
-export function DockCanvas({ presentation, store, maximizeRef, eagerPanels, extraBottom = 0, tabless = false }: DockCanvasProps): ReactNode {
+export function DockCanvas({ presentation, store, maximizeRef, eagerPanels, extraBottom = 0, tabless = false, compactSwitcher = false }: DockCanvasProps): ReactNode {
   const { t } = useTranslation();
   const root = useRef<HTMLDivElement | null>(null);
   const [slots, setSlots] = useState<ReadonlyMap<string, HTMLElement>>(new Map());
@@ -110,6 +122,14 @@ export function DockCanvas({ presentation, store, maximizeRef, eagerPanels, extr
   const regionShown = (region: DockRegion): boolean => metadata.layout.regions[region].some(groupShown);
   const maximizedGroup = maximized ? DOCK_REGIONS.flatMap((region) => metadata.layout.regions[region]).find((group) => group.id === maximized && groupShown(group)) : undefined;
   useEffect(() => { if (maximized && !maximizedGroup) { maximize.current?.set(null); } }, [maximized, maximizedGroup]);
+  // On a phone every shown group gets the whole canvas in turn, the viewport first.
+  const compact = compactSwitcher && !tabless && bounds.width > 0 && bounds.width < COMPACT_DOCK_WIDTH;
+  const [compactGroupId, setCompactGroupId] = useState<string | null>(null);
+  const compactGroups = compact
+    ? (["viewport", "left", "right", "bottom"] as const).flatMap((region) => metadata.layout.regions[region].filter(groupShown).map((group) => ({ group, region })))
+    : [];
+  const compactEntry = compactGroups.find((entry) => entry.group.id === compactGroupId) ?? compactGroups[0];
+  const panelTitle = (id: string): string => metadata.registry.find((entry) => entry.id === id)?.title ?? id;
 
   // Docking drag: hit-test the element under the pointer each move, commit on release.
   const dragRef = useRef<DockDrag | null>(null);
@@ -183,8 +203,8 @@ export function DockCanvas({ presentation, store, maximizeRef, eagerPanels, extr
     };
   }, [dragging, endDrag, hitTest]);
 
-  const renderGroup = (group: DockLayoutGroup, region: DockRegion): ReactNode => <DockGroup key={group.id} group={group} region={region}
-    presentation={presentation} store={store} setSlot={setSlot} drag={drag} onDragStart={startDrag} tabless={tabless}
+  const renderGroup = (group: DockLayoutGroup, region: DockRegion, hideTabs = tabless): ReactNode => <DockGroup key={group.id} group={group} region={region}
+    presentation={presentation} store={store} setSlot={setSlot} drag={drag} onDragStart={startDrag} tabless={hideTabs}
     maximized={maximized === group.id} onToggleMaximize={() => maximize.current?.toggle(group.id)} />;
 
   const widthMaximum = Math.max(100, Math.min(1600, bounds.width / 3));
@@ -219,7 +239,17 @@ export function DockCanvas({ presentation, store, maximizeRef, eagerPanels, extr
     }}
     sx={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative", bgcolor: "background.default", cursor: drag ? "grabbing" : undefined,
       "&[data-dragging='true'] *": { cursor: "grabbing !important" } }}>
-    {maximizedGroup
+    {compactEntry
+      ? <FlexColumn sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+        {compactGroups.length > 1 && <TabGroup size="small" variant="scrollable" scrollButtons={false}
+          aria-label={t("batch2_2.dock.regionPanels", { editor: capitalizeLabel(label), region: t("batch2_2.dock.regions.viewport") })}
+          value={compactEntry.group.id} onChange={setCompactGroupId}
+          tabs={compactGroups.map(({ group }) => ({ value: group.id, label: group.panels.filter(visible).map(panelTitle).join(" · ") }))}
+          sx={{ flexShrink: 0, borderBottom: 1, borderColor: "divider" }} />}
+        {/* The switcher already names a lone panel, so its group drops the tab strip. */}
+        {renderGroup(compactEntry.group, compactEntry.region, compactGroups.length > 1 && compactEntry.group.panels.filter(visible).length === 1)}
+      </FlexColumn>
+      : maximizedGroup
       ? <FlexColumn sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
         {renderGroup(maximizedGroup, DOCK_REGIONS.find((region) => metadata.layout.regions[region].includes(maximizedGroup)) ?? "viewport")}
       </FlexColumn>

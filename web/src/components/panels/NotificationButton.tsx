@@ -96,6 +96,9 @@ const NotificationButton: React.FC = React.memo(() => {
           sx={{
             p: 3,
             width: "600px",
+            // The popover paper stops 16px short of each screen edge, so on a
+            // phone the list shrinks to fit instead of running off screen.
+            maxWidth: "100%",
             maxHeight: "600px",
             overflow: "auto",
             "&::-webkit-scrollbar": {

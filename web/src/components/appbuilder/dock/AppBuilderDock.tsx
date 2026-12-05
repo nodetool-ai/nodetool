@@ -210,7 +210,7 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
             barSlots.view
           )}
         {barSlots.actions && createPortal(trailingActions, barSlots.actions)}
-        <DockCanvas presentation={presentation} store={store} eagerPanels={EAGER_PANELS} />
+        <DockCanvas presentation={presentation} store={store} eagerPanels={EAGER_PANELS} compactSwitcher />
       </FlexColumn>
     );
   }
@@ -236,7 +236,7 @@ const AppBuilderDock: React.FC<AppBuilderDockProps> = ({
           {trailingActions}
         </ToolbarGroup>
       </Toolbar>
-      <DockCanvas presentation={presentation} store={store} eagerPanels={EAGER_PANELS} />
+      <DockCanvas presentation={presentation} store={store} eagerPanels={EAGER_PANELS} compactSwitcher />
     </FlexColumn>
   );
 };
