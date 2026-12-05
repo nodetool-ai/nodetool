@@ -93,6 +93,7 @@ private slots:
   // A host that does not open fails the waiting loads, so no load spins forever.
   void failedHostFailsWaitingLoads() {
     WorkflowBrowser browser;
+    browser.expectHost(true);
     QSignalSpy changed(&browser, &WorkflowBrowser::changed);
     browser.loadProjects();
     browser.refresh();
@@ -105,9 +106,26 @@ private slots:
     QCOMPARE(rowServer_->reads(), std::size_t(0));
   }
 
+  // Without a Connect and after a failed host a list fails at once. A waiting badge alone fails silently.
+  void listWithoutComingHostFailsAtOnce() {
+    WorkflowBrowser browser;
+    browser.refresh();
+    QVERIFY(browser.error().contains("Connect to a server"));
+    browser.expectHost(true);
+    browser.loadTriggers();
+    browser.failWaiting("Server connection failed: refused");
+    QVERIFY(!browser.error().contains("refused"));
+    browser.loadProjects();
+    QVERIFY(browser.error().contains("Connect to a server"));
+    attach(browser);
+    QTest::qWait(50);
+    QCOMPARE(rowServer_->reads(), std::size_t(0));
+  }
+
   // A list and its triggers asked for before the services arrive run then.
   void waitingLoadsRunWhenServicesArrive() {
     WorkflowBrowser browser;
+    browser.expectHost(true);
     browser.refresh();
     browser.loadTriggers();
     QCOMPARE(rowServer_->reads(), std::size_t(0));

@@ -41,6 +41,9 @@ public:
  Q_INVOKABLE void cancel(const QString& key);
  // Fails every list or check that waits for a host, as when the host does not open.
  void failWaiting(const QString& message);
+ // A Connect with a server (`coming`) makes lists and checks wait for its host. Without one,
+ // and after a failed host, they fail at once until the next Connect.
+ void expectHost(bool coming);
 signals:
  void cleared();
  void listed(QString key, QVariantList resources, QString nextCursor);
@@ -67,5 +70,7 @@ private:
  QHash<QString, std::shared_ptr<nodetool::Task>> m_tasks;
  // Lists and checks asked for before the host arrives, by key. setServices runs them.
  QHash<QString, std::function<void()>> m_pending;
+ // True between a Connect with a server and the arrival or failure of its host.
+ bool m_hostComing = false;
 };
 }

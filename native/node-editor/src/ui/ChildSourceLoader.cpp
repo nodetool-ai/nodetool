@@ -28,10 +28,17 @@ void ChildSourceLoader::setServices(std::shared_ptr<nodetool::documents::Documen
     m_query = std::move(query);
     auto waiting = std::exchange(m_waiting, {});
     if (!m_documents) { return; }
+    m_hostComing = false;
     for (const auto &entry : waiting) { entry.load(); }
 }
 
+void ChildSourceLoader::expectHost(bool coming) {
+    m_hostComing = coming;
+    if (!coming) { failWaiting(tr("Connect to a server")); }
+}
+
 void ChildSourceLoader::failWaiting(const QString &message) {
+    m_hostComing = false;
     const auto waiting = std::exchange(m_waiting, {});
     for (const auto &entry : waiting) { entry.done(nodetool::Error{nodetool::Errc::Offline, message.toStdString(), {}}); }
 }
@@ -54,6 +61,7 @@ template<class T> void ChildSourceLoader::run(nodetool::Op<T> op, std::function<
 
 void ChildSourceLoader::workflow(const QString &id, Done done) {
     if (!m_documents) {
+        if (!m_hostComing) { done(nodetool::Error{nodetool::Errc::Offline, tr("Connect to a server").toStdString(), id.toStdString()}); return; }
         m_waiting.push_back({[this, id, done] { workflow(id, done); }, done});
         return;
     }
@@ -72,6 +80,7 @@ void ChildSourceLoader::workflow(const QString &id, Done done) {
 
 void ChildSourceLoader::application(const QString &id, Done done) {
     if (!m_documents) {
+        if (!m_hostComing) { done(nodetool::Error{nodetool::Errc::Offline, tr("Connect to a server").toStdString(), id.toStdString()}); return; }
         m_waiting.push_back({[this, id, done] { application(id, done); }, done});
         return;
     }

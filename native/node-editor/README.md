@@ -306,8 +306,13 @@ Controllers that read through the host take `setHost(host)`, and
 `EditorWindow` passes them each `hostChanged`. They read and write only
 through the host's `Rows`, `Documents` and `EditorRpc`, and name no Qt
 network type. The host opens after the Connect, so a load or refresh asked
-for without a host runs when `setHost` delivers one. A user action without a
-host fails with a "Connect to a server" error. The asset, document and
+for between a Connect and its host runs when `setHost` delivers one. The
+workflow browser, the resource picker and `ChildSourceLoader` take
+`expectHost(coming)` on each `credentialsChanged`. Before any Connect, after a
+disconnect and after `hostFailed`, their loads fail at once with a "Connect to
+a server" error until the next Connect. A waiting trigger badge fails without
+an error. A user action without a host fails with a "Connect to a server"
+error. The asset, document and
 resource pickers queue a describe, search, list or check per key, and a load in flight on a
 replaced host runs again on the next one. Each has `setRows` (or the matching seam) for its test
 on `nodetool_rows_fake`. `RowJson` re-encodes typed rows in the server's

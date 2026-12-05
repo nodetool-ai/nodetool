@@ -50,6 +50,7 @@ private slots:
   // Lists and checks asked for without services wait for them. A user action fails at once.
   void withoutServicesListsWaitAndActionsFail() {
     ResourcePickerController controller;
+    controller.expectHost(true);
     QSignalSpy failed(&controller, &ResourcePickerController::failed);
     QSignalSpy listed(&controller, &ResourcePickerController::listed);
     QSignalSpy collections(&controller, &ResourcePickerController::collectionsListed);
@@ -69,6 +70,7 @@ private slots:
   // A host that does not open fails the waiting requests with its reason.
   void failedHostFailsWaitingRequests() {
     ResourcePickerController controller;
+    controller.expectHost(true);
     QSignalSpy failed(&controller, &ResourcePickerController::failed);
     controller.workflows("k");
     controller.verifyWorkflow("v", "w1");
@@ -80,6 +82,31 @@ private slots:
     controller.setServices(rows_, call());
     QTest::qWait(50);
     QCOMPARE(failed.count(), 1);
+  }
+
+  // Without a Connect, after a failed host and after a disconnect a list fails at once.
+  void listWithoutComingHostFailsAtOnce() {
+    ResourcePickerController controller;
+    QSignalSpy failed(&controller, &ResourcePickerController::failed);
+    QSignalSpy listed(&controller, &ResourcePickerController::listed);
+    controller.workflows("a");
+    QCOMPARE(failed.count(), 1);
+    QVERIFY(failed.last().at(1).toString().contains("Connect to a server"));
+    controller.expectHost(true);
+    controller.failWaiting("Server connection failed: refused");
+    controller.workflows("b");
+    QCOMPARE(failed.count(), 2);
+    QCOMPARE(failed.last().at(0).toString(), QString("b"));
+    controller.expectHost(true);
+    controller.workflows("c");
+    controller.expectHost(false);
+    QCOMPARE(failed.count(), 3);
+    QCOMPARE(failed.last().at(0).toString(), QString("c"));
+    controller.workflows("d");
+    QCOMPARE(failed.count(), 4);
+    controller.setServices(rows_, call());
+    QTest::qWait(50);
+    QCOMPARE(listed.count(), 0);
   }
 
   // A Connect sends a null host and then the new one. Only the drop of live services clears.

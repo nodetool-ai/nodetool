@@ -23,7 +23,12 @@ void ResourcePickerController::cancel(const QString& key) {
  m_tasks.remove(key);
  m_pending.remove(key);
 }
+void ResourcePickerController::expectHost(bool coming) {
+ m_hostComing = coming;
+ if (!coming) { failWaiting(tr("Connect to a server to choose a resource")); }
+}
 void ResourcePickerController::failWaiting(const QString& message) {
+ m_hostComing = false;
  const auto pending = std::exchange(m_pending, {});
  for (auto it = pending.cbegin(); it != pending.cend(); ++it) { emit failed(it.key(), message); }
 }
@@ -58,6 +63,7 @@ void ResourcePickerController::setServices(std::shared_ptr<nodetool::rows::Rows>
  m_rows = std::move(rows); m_call = std::move(call);
  if (hadServices) { emit cleared(); }
  if (!m_rows || !m_call) { return; }
+ m_hostComing = false;
  const auto pending = std::exchange(m_pending, {});
  for (const auto& run : pending) { run(); }
 }
@@ -65,8 +71,8 @@ bool ResourcePickerController::ready(const QString& key, std::function<void()> r
  cancel(key);
  if (key.isEmpty()) { emit failed(key, tr("Connect to a server to choose a resource")); return false; }
  if (!m_rows || !m_call) {
-  // A list or check asked for before the host arrives runs when setHost delivers one.
-  if (retry) { m_pending.insert(key, std::move(retry)); }
+  // A list or check asked for while a host opens runs when setHost delivers it.
+  if (retry && m_hostComing) { m_pending.insert(key, std::move(retry)); }
   else { emit failed(key, tr("Connect to a server to choose a resource")); }
   return false;
  }

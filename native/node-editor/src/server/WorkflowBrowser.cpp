@@ -50,16 +50,23 @@ void WorkflowBrowser::setServices(std::shared_ptr<nodetool::rows::Rows> rows,
   const bool projects = m_waitProjects, list = m_waitRefresh, triggers = m_waitTriggers;
   m_waitProjects = m_waitRefresh = m_waitTriggers = false;
   if (!m_rowStore) { emit changed(); return; }
+  m_hostComing = false;
   // The owner lists after the projects load, so a waiting list follows it.
   if (projects) { loadProjects(); }
   else if (list) { refresh(); }
   if (triggers && !projects) { loadTriggers(); }
   if (!projects && !list) { emit changed(); }
 }
+void WorkflowBrowser::expectHost(bool coming) {
+  m_hostComing = coming;
+  if (!coming) { m_waitProjects = m_waitRefresh = m_waitTriggers = false; }
+}
 void WorkflowBrowser::failWaiting(const QString &message) {
-  if (!m_waitProjects && !m_waitRefresh && !m_waitTriggers) { return; }
+  m_hostComing = false;
+  // The trigger badge is optional, so a waiting badge alone leaves the list without an error.
+  const bool list = m_waitProjects || m_waitRefresh;
   m_waitProjects = m_waitRefresh = m_waitTriggers = false;
-  fail(message);
+  if (list) { fail(message); }
 }
 template<class T> void WorkflowBrowser::track(nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done) {
   const auto epoch = m_epoch;
@@ -258,7 +265,10 @@ void WorkflowBrowser::fail(const QString &message) {
 }
 void WorkflowBrowser::refresh() {
   if (m_busy) { return; }
-  if (!m_rowStore) { m_waitRefresh = true; return; }
+  if (!m_rowStore) {
+    if (m_hostComing) { m_waitRefresh = true; } else { fail(tr("Connect to a server")); }
+    return;
+  }
   cancel();
   page(false);
 }
@@ -272,7 +282,7 @@ void WorkflowBrowser::loadTriggers() {
   // trigger, in the error colour when one failed or the dispatcher disarmed it.
   // The badge is optional, so a failure leaves the list alone. A refresh
   // cancels a pending call, so the owner calls this after it.
-  if (!m_rowStore) { m_waitTriggers = true; return; }
+  if (!m_rowStore) { m_waitTriggers = m_hostComing; return; }
   if (!m_query) { return; }
   track<QJsonValue>(m_query("jobs.triggersRunning", {}), [this](nodetool::Result<QJsonValue> response) { // json-boundary: tRPC wire value
     if (!response) { return; }
@@ -370,7 +380,10 @@ void WorkflowBrowser::page(bool append) {
 }
 void WorkflowBrowser::loadProjects() {
   if (m_projectsLoading || m_busy || m_loading) { return; }
-  if (!m_rowStore) { m_waitProjects = true; return; }
+  if (!m_rowStore) {
+    if (m_hostComing) { m_waitProjects = true; } else { fail(tr("Connect to a server")); }
+    return;
+  }
   m_projectsLoading = true;
   m_error.clear();
   emit changed();

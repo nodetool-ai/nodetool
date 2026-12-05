@@ -47,6 +47,7 @@ private slots:
   // A load asked for without services runs when they arrive.
   void waitingLoadRunsWhenServicesArrive() {
     ChildSourceLoader loader;
+    loader.expectHost(true);
     std::optional<nodetool::Result<QJsonObject>> got;
     loader.workflow("w1", [&](nodetool::Result<QJsonObject> result) { got = std::move(result); });
     QTest::qWait(20);
@@ -83,6 +84,7 @@ private slots:
   // A host that does not open fails the waiting loads with its reason, once.
   void failedHostFailsWaitingLoads() {
     ChildSourceLoader loader;
+    loader.expectHost(true);
     std::optional<nodetool::Result<QJsonObject>> workflow, app;
     loader.workflow("w1", [&](nodetool::Result<QJsonObject> result) { workflow = std::move(result); });
     loader.application("app", [&](nodetool::Result<QJsonObject> result) { app = std::move(result); });
@@ -93,6 +95,30 @@ private slots:
     loader.setServices(documents_, query());
     QTest::qWait(50);
     QVERIFY(queries_.isEmpty());
+  }
+
+  // Without a Connect, after a failed host and after a disconnect a load fails at once.
+  void loadWithoutComingHostFailsAtOnce() {
+    ChildSourceLoader loader;
+    std::optional<nodetool::Result<QJsonObject>> before, afterFailure, afterDisconnect, connected;
+    loader.workflow("w1", [&](nodetool::Result<QJsonObject> result) { before = std::move(result); });
+    QVERIFY(before.has_value());
+    QCOMPARE(before->error().code, nodetool::Errc::Offline);
+    QVERIFY(QString::fromStdString(before->error().message).contains("Connect to a server"));
+    loader.expectHost(true);
+    loader.failWaiting("Server connection failed: refused");
+    loader.application("app", [&](nodetool::Result<QJsonObject> result) { afterFailure = std::move(result); });
+    QVERIFY(afterFailure.has_value());
+    QCOMPARE(afterFailure->error().code, nodetool::Errc::Offline);
+    loader.expectHost(false);
+    loader.workflow("w1", [&](nodetool::Result<QJsonObject> result) { afterDisconnect = std::move(result); });
+    QVERIFY(afterDisconnect.has_value());
+    loader.expectHost(true);
+    loader.workflow("w1", [&](nodetool::Result<QJsonObject> result) { connected = std::move(result); });
+    QVERIFY(!connected);
+    loader.setServices(documents_, query());
+    QTRY_VERIFY(connected.has_value());
+    QVERIFY(connected->has_value());
   }
 
   // Services without a query fail an app load instead of calling an empty function.
@@ -108,6 +134,7 @@ private slots:
   // A null host drops the waiting loads, and a replacement drops those in flight.
   void replacementDropsLoads() {
     ChildSourceLoader loader;
+    loader.expectHost(true);
     int calls = 0;
     loader.workflow("w1", [&](nodetool::Result<QJsonObject>) { ++calls; });
     loader.setServices(nullptr, {});

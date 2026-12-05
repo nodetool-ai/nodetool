@@ -40,6 +40,9 @@ public:
     void application(const QString &id, Done done);
     // Fails every waiting load with Errc::Offline and `message`, as when the host does not open.
     void failWaiting(const QString &message);
+    // A Connect with a server (`coming`) makes loads wait for its host. Without one, and
+    // after a failed host, they fail at once with Errc::Offline until the next Connect.
+    void expectHost(bool coming);
 
 private:
     template<class T> void run(nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done);
@@ -53,6 +56,8 @@ private:
     };
     // Loads asked for without a host, in order.
     std::vector<Waiting> m_waiting;
+    // True between a Connect with a server and the arrival or failure of its host.
+    bool m_hostComing = false;
     quint64 m_epoch = 0;
     quint64 m_nextTask = 0;
     std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);

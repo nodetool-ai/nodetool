@@ -142,6 +142,9 @@ public:
   void setOpenWorkflowEditor(OpenWorkflowEditor editor) { m_openEditor = std::move(editor); }
   // Fails the loads that wait for a host with `message`, as when the host does not open.
   void failWaiting(const QString &message);
+  // A Connect with a server (`coming`) makes loads wait for its host. Without one, and
+  // after a failed host, a list fails at once until the next Connect.
+  void expectHost(bool coming);
 signals:
   void changed();
   void created(QString id);
@@ -171,6 +174,8 @@ private:
   Query m_query;
   // Loads asked for without a host, run by setServices.
   bool m_waitProjects = false, m_waitRefresh = false, m_waitTriggers = false;
+  // True between a Connect with a server and the arrival or failure of its host.
+  bool m_hostComing = false;
   QString m_project, m_search, m_next, m_error;
   QString m_sortBy = QStringLiteral("date"), m_current;
   QStringList m_favorites, m_selected, m_selectedTags;

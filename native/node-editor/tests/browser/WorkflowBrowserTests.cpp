@@ -81,6 +81,7 @@ private slots:
     Fixture server;
     server.respond = [](QByteArray) { return QByteArray(R"({"workflows":[{"id":"a","name":"Alpha"}],"next":"next"})"); };
     WorkflowBrowser browser;
+    browser.expectHost(true);
     browser.refresh();
     QVERIFY(!browser.loading());
     QVERIFY(browser.error().isEmpty());
