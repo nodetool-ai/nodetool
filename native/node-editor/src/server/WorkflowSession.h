@@ -5,6 +5,7 @@
 #include "AccountJobs.h"
 #include "ReconnectPolicy.h"
 #include "../run/GenerationHistory.h"
+#include <nodetool/core/result.h>
 #include <QJsonObject> // json-boundary: REST/tRPC/MsgPack/Q_PROPERTY wire types
 #include <QJsonArray> // json-boundary: legacy JSON overloads and tRPC wire types
 #include <QStringList>
@@ -20,6 +21,8 @@
 #include <functional>
 #include <memory>
 namespace gr { class GraphRunner; }
+namespace nodetool::qt { class Receiver; }
+namespace nodetool::node_editor { class EditorHost; }
 namespace nodetool::node_editor {
 // Host supplies credentials in memory. Snapshots use the persisted workflow
 // format.
@@ -121,6 +124,9 @@ public:
   Q_INVOKABLE void connectToServer(const QUrl &base, const QString &token,
                                    const QString &userId = "1");
   Q_INVOKABLE void disconnectFromServer();
+  // The services of the connected server and account, or null before the
+  // host opens, after a disconnect and when the open failed (D8).
+  std::shared_ptr<EditorHost> host() const { return m_host; }
   Q_INVOKABLE void loadCatalog();
   Q_INVOKABLE void openWorkflow(const QString &id);
   Q_INVOKABLE void setSnapshot(const QJsonObject &snapshot); // json-boundary: persisted workflow wire snapshot
@@ -190,6 +196,9 @@ signals:
   void catalogChanged();
   void stateChanged();
   void credentialsChanged(QUrl server, QString token, QString userId);
+  // The host opened for a connect, or null after a disconnect. Emitted beside
+  // credentialsChanged until the controllers move to the host (A8).
+  void hostChanged(std::shared_ptr<nodetool::node_editor::EditorHost> host);
   void errorOccurred(QString message);
   void saveConflict(QString workflowId);
   void saved(QString workflowId);
@@ -226,6 +235,13 @@ private:
     bool hasUncertain = false;
   };
   QSharedPointer<AccountJobs> m_accountJobs;
+  void openHost();
+  // UI thread. Delivers host opens to this session; dropped once it is gone.
+  std::shared_ptr<nodetool::qt::Receiver> m_hostReceiver;
+  // Shared with controllers. Its deleter shuts it down off the UI thread.
+  std::shared_ptr<EditorHost> m_host;
+  // The pending open. Declared after the receiver, so it is destroyed first.
+  nodetool::Task m_hostOpen;
   QString planAndSubmitTyped(const schema::WorkflowResponse &snapshot, const QStringList &nodeIds,
                              const QHash<QString, schema::NodeMetadata> &metadata,
                              const QJsonObject &params, bool preview, bool localOnly); // json-boundary: dynamic run params map

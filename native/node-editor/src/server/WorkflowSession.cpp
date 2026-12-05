@@ -15,6 +15,8 @@
 #include <QNetworkCookieJar>
 #include <QNetworkReply>
 #include <QPointer>
+#include "../host/EditorHost.h"
+#include <nodetool/qt/receiver.h>
 #include <QRegularExpression>
 #include <QSet>
 #include <QTimer>
@@ -270,7 +272,8 @@ bool WorkflowSession::assetsAreLocal(const QJsonArray &nodes) const { // json-bo
 }
 WorkflowSession::WorkflowSession(QObject *parent)
     : QObject(parent), m_autosave(this, [this] { flushAutosave(); }), m_history(&m_generations, this), m_network(this),
-      m_socket(QString(), QWebSocketProtocol::VersionLatest, this) {
+      m_socket(QString(), QWebSocketProtocol::VersionLatest, this),
+      m_hostReceiver(nodetool::qt::Receiver::create(this)) {
   m_localRunner = sharedLocalRunner();
   if (m_localRunner) {
     m_localRelay = std::make_shared<LocalRunRelay>();
@@ -521,6 +524,17 @@ void WorkflowSession::disconnectFromServer() {
         disconnect(m_accountJobs.data(), nullptr, this, nullptr);
         m_accountJobs.clear();
     }
+  // A replaced host signs out: its in-flight and later requests fail. The
+  // deleter retires it on a helper thread.
+  m_hostOpen = nodetool::Task{};
+  const bool hadHost = m_host != nullptr;
+  if (m_host) {
+    m_host->revoke();
+    m_host.reset();
+  }
+  if (hadHost && !m_reconnecting) {
+    emit hostChanged(nullptr);
+  }
   m_autosave.cancel();
   clearConflict();
   m_autosaveState = "saved";
@@ -623,9 +637,29 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
     m_accountJobs->refresh(true);
   m_history.configure(m_base, m_token, m_userId);
   emit credentialsChanged(m_base, m_token, m_userId);
+  openHost();
   m_autoReconnect = true;
   openSocket();
   loadCatalog();
+}
+void WorkflowSession::openHost() {
+  // ServerSession needs a token and HTTPS for a remote server. The Qt clients
+  // still serve a server without them, so the editor keeps working without a
+  // host there.
+  const auto epoch = m_epoch;
+  QPointer<WorkflowSession> self(this);
+  m_hostOpen = EditorHost::openAsync({m_base, m_token, m_userId})
+                   .then(m_hostReceiver, [self, epoch](nodetool::Result<std::shared_ptr<EditorHost>> opened) {
+                     if (!self || self->m_epoch != epoch) {
+                       return;
+                     }
+                     if (!opened) {
+                       qWarning("EditorHost did not open: %s", opened.error().message.c_str());
+                       return;
+                     }
+                     self->m_host = std::move(opened).value();
+                     emit self->hostChanged(self->m_host);
+                   });
 }
 void WorkflowSession::request(const QByteArray &method, const QString &path,
                               const QJsonObject &body, Callback cb) { // json-boundary: REST/tRPC HTTP wire boundary

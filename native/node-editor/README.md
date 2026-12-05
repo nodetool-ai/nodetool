@@ -283,6 +283,15 @@ file and Save operate on local files. Saving locally uses `QSaveFile`.
 `query`, `mutate`, `rest` and `upload`. `node_editor_rpc` tests both against
 the window tests' loopback fake (`tests/ui/FakeRunServer.h`).
 
+Each Connect opens an `EditorHost` on a helper thread. `WorkflowSession`
+emits `hostChanged` when it opens and `hostChanged(nullptr)` on a
+disconnect. `credentialsChanged` stays beside it until the controllers move
+to the host. A disconnect or a new Connect revokes the old host's session,
+so its requests fail as signed out. The token, from `NODETOOL_TOKEN` or the
+status bar, is the session's authorizer. `ServerSession` needs a token and
+HTTPS for a remote server. Without them the editor opens no host and uses its
+own clients.
+
 ## Project folders
 
 Every project has a folder ([project folders](../../docs/workspaces.md)). Each

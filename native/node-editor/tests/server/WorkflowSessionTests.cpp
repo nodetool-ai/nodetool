@@ -1,5 +1,6 @@
 #include "../../src/server/MsgPack.h"
 #include "../../src/server/WorkflowSession.h"
+#include "../../src/host/EditorHost.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTcpServer>
@@ -715,6 +716,38 @@ private slots:
     QCOMPARE(files.count(), 2);
     // Neither change touches the open workflow.
     QCOMPARE(workflowChanges.count(), 0);
+  }
+  void connectOpensHostBesideCredentials() {
+    // A1d: Connect opens an EditorHost off the UI thread and announces it with
+    // hostChanged beside credentialsChanged. A disconnect revokes and drops it.
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    const QUrl origin(QString("http://127.0.0.1:%1").arg(server.serverPort()));
+    WorkflowSession session;
+    QSignalSpy hosts(&session, &WorkflowSession::hostChanged);
+    QSignalSpy credentials(&session, &WorkflowSession::credentialsChanged);
+    session.connectToServer(origin, "local-token", "user-7");
+    QCOMPARE(credentials.size(), 1);
+    QTRY_COMPARE(hosts.size(), 1);
+    auto host = hosts.first().first().value<std::shared_ptr<EditorHost>>();
+    QVERIFY(host);
+    QCOMPARE(session.host(), host);
+    QVERIFY(host->matches(origin, "local-token", "user-7"));
+    QVERIFY(!host->revoked());
+
+    // A reconnect replaces the host and revokes the old one, with no null report.
+    session.connectToServer(origin, "other-token", "user-7");
+    QVERIFY(host->revoked());
+    QTRY_COMPARE(hosts.size(), 2);
+    QVERIFY(hosts.at(1).first().value<std::shared_ptr<EditorHost>>());
+    host = session.host();
+    QVERIFY(host);
+
+    session.disconnectFromServer();
+    QVERIFY(host->revoked());
+    QVERIFY(!session.host());
+    QCOMPARE(hosts.size(), 3);
+    QVERIFY(!hosts.at(2).first().value<std::shared_ptr<EditorHost>>());
   }
 };
 QTEST_GUILESS_MAIN(Tests)
