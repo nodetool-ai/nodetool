@@ -2,14 +2,29 @@
  * The WebAssembly backend: instantiates the embedded module and runs a kernel
  * call by copying each buffer argument into the module's linear memory.
  */
+import { isScalarArg } from "./backend.js";
 import type { KernelArg, KernelBackend } from "./backend.js";
 
-interface KernelExports {
-  memory: WebAssembly.Memory;
-  malloc(size: number): number;
-  free(ptr: number): void;
-  _initialize?: () => void;
-  [name: string]: unknown;
+/** A kernel or allocator export: integer and pointer parameters, an optional integer result. */
+type KernelFunction = (...params: number[]) => number | undefined;
+
+/** Narrows a module export to a callable function. */
+function isExportedFunction(
+  value: WebAssembly.ExportValue | undefined
+): value is KernelFunction {
+  return typeof value === "function";
+}
+
+/** Reads the export `name` as a function, or fails with a message naming it. */
+function exportedFunction(
+  exports: WebAssembly.Exports,
+  name: string
+): KernelFunction {
+  const value = exports[name];
+  if (!isExportedFunction(value)) {
+    throw new Error(`The kernel module has no function ${name}`);
+  }
+  return value;
 }
 
 /** errno ENOSYS: the module's abort path may try to print, and cannot. */
@@ -63,28 +78,33 @@ export async function instantiateWasmKernels(
 ): Promise<KernelBackend> {
   const module = await WebAssembly.compile(bytes);
   const instance = await WebAssembly.instantiate(module, IMPORTS);
-  const exports = instance.exports as unknown as KernelExports;
-  exports._initialize?.();
+  const exports = instance.exports;
+  const memory = exports.memory;
+  if (!(memory instanceof WebAssembly.Memory)) {
+    throw new Error("The kernel module exports no memory");
+  }
+  const malloc = exportedFunction(exports, "malloc");
+  const free = exportedFunction(exports, "free");
+  if (exports._initialize !== undefined) {
+    exportedFunction(exports, "_initialize")();
+  }
 
   return {
     kind: "wasm",
     call(name: string, args: readonly KernelArg[]): number {
-      const fn = exports[name];
-      if (typeof fn !== "function") {
-        throw new Error(`The kernel module has no function ${name}`);
-      }
+      const fn = exportedFunction(exports, name);
       const allocations: number[] = [];
       try {
         const params: number[] = [];
         const buffers: { ptr: number; arg: Exclude<KernelArg, number | null> }[] = [];
         for (const arg of args) {
-          if (typeof arg === "number") {
+          if (isScalarArg(arg)) {
             params.push(arg);
           } else if (arg === null) {
             params.push(0);
           } else {
             const array = "in" in arg ? arg.in : "out" in arg ? arg.out : arg.inout;
-            const ptr = exports.malloc(Math.max(1, array.byteLength));
+            const ptr = malloc(Math.max(1, array.byteLength)) ?? 0;
             if (ptr === 0) {
               throw new Error(`The kernel module is out of memory (${array.byteLength} bytes)`);
             }
@@ -95,20 +115,20 @@ export async function instantiateWasmKernels(
         }
         // malloc may grow the memory, which replaces its buffer, so the
         // view is taken after the last allocation.
-        const heap = new Uint8Array(exports.memory.buffer);
+        const heap = new Uint8Array(memory.buffer);
         for (const { ptr, arg } of buffers) {
           if ("in" in arg) heap.set(bytesOf(arg.in), ptr);
           else if ("inout" in arg) heap.set(bytesOf(arg.inout), ptr);
         }
-        const result = (fn as (...p: number[]) => number | undefined)(...params);
-        const after = new Uint8Array(exports.memory.buffer);
+        const result = fn(...params);
+        const after = new Uint8Array(memory.buffer);
         for (const { ptr, arg } of buffers) {
           const target = "out" in arg ? arg.out : "inout" in arg ? arg.inout : null;
           if (target) bytesOf(target).set(after.subarray(ptr, ptr + target.byteLength));
         }
         return result ?? 0;
       } finally {
-        for (const ptr of allocations) exports.free(ptr);
+        for (const ptr of allocations) free(ptr);
       }
     }
   };
