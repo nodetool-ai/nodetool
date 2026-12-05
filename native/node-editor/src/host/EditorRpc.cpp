@@ -262,8 +262,14 @@ nodetool::Op<QByteArray> EditorRpc::send(QByteArray method, QString path, QByteA
 
 QByteArray multipartFilename(const QString& fileName) {
     QByteArray name = fileName.toUtf8();
-    name.removeIf([](char c) { return c == '\r' || c == '\n' || c == '"' || c == '\\'; });
-    return name.isEmpty() ? QByteArray("upload") : name;
+    // Control bytes, DEL, quotes and backslashes would break or extend the header line.
+    name.removeIf([](char c) {
+        const auto byte = static_cast<unsigned char>(c);
+        return byte < 0x20 || byte == 0x7F || c == '"' || c == '\\';
+    });
+    const QByteArray trimmed = name.trimmed();
+    if (trimmed.isEmpty() || trimmed == "." || trimmed == "..") { return QByteArrayLiteral("upload"); }
+    return name;
 }
 
 } // namespace nodetool::node_editor

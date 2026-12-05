@@ -58,6 +58,12 @@ private slots:
                  QByteArray("aX-Evil: 1b.png"));
         QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("\r\n")), QByteArray("upload"));
         QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("photo.png")), QByteArray("photo.png"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("a\tb\x01" "c\x7f.png")), QByteArray("abc.png"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral(".")), QByteArray("upload"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("..")), QByteArray("upload"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("   ")), QByteArray("upload"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QString()), QByteArray("upload"));
+        QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("clip \u00e9.png")), QStringLiteral("clip \u00e9.png").toUtf8());
     }
 
     void queryReturnsTrpcData() {
@@ -119,6 +125,10 @@ private slots:
         file.close();
         auto uploaded = await(this, host->rpc().upload("/api/assets", path, QJsonObject{{"name", "clip.png"}}));
         QVERIFY2(uploaded.has_value(), uploaded ? "" : uploaded.error().message.c_str());
+        QCOMPARE(server.assetPosts.size(), 1);
+        const QByteArray disposition = "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clip.png\"\r\n";
+        QVERIFY2(server.assetPosts.first().contains(disposition), server.assetPosts.first().left(400).constData());
+        QVERIFY(server.assetPosts.first().contains("png-bytes"));
 
         auto missing = await(this, host->rpc().upload("/api/assets", dir.filePath("none.png"), {}));
         QVERIFY(!missing.has_value());
