@@ -6666,6 +6666,8 @@
         },
         "showAllWays": "Vis alle måter å starte på",
         "showAllWaysHint": "Studioer, ferdigheter, ferdige eksempler, prosjektene dine og tomme dokumenter",
+        "showAllWaysHintFirstRun": "Studioer, ferdigheter, ferdige eksempler og prosjektene dine",
+        "showAllWaysHintReturning": "Studioer, ferdigheter og ferdige eksempler",
         "needHelp": "Ny i NodeTool? Se en veiledning, eller åpne et eksempel som kjører som det er.",
         "community": {
           "label": "Fellesskap",

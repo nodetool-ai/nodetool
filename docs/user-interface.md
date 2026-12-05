@@ -23,17 +23,17 @@ New here? Start with [Getting Started](getting-started.md).
 | **Model Manager** — More panel | Find, install, and manage local and cloud models | [Models Manager](models-manager.md) |
 | **Settings** — workspace tab | API keys, folders, secrets, remote | [Settings](configuration.md) · [Providers](models-and-providers.md) |
 
-The logo at the top of the left rail opens the app menu: **Settings**, **Help**,
-and **Downloads**. Settings opens as a workspace tab.
+**Settings** opens from the gear in the top bar, as a workspace tab.
 
 The other app pages are in the **More** panel on the left rail: **Tutorials**,
-**Examples**, **Costs**, **Model Manager**, **Package Manager** (development
-builds only), **Assets**, **Collections**, **Workspaces**, and **Memory**. Each
-opens as a workspace tab. **More** also holds **Favorite Nodes**, **Recent
-Nodes**, **Workflow Settings**, **Skills**, and **Workspace** files.
+**Costs**, **Model Manager**, **Package Manager** (development builds only),
+**Collections**, **Memory**, **Help**, and **Downloads**. Each page opens as a
+workspace tab. **More** also holds **Favorite Nodes**, **Recent Nodes**,
+**Workflow Settings**, and **Skills**.
 
-The left rail's direct icons are **Documents**, **Chats**, **Library**, and
-**Nodes**.
+The left rail's direct icons are **Chats**, **Files**, **Library**,
+**References**, **Examples**, and **Nodes**. **Examples** opens the Examples
+page as a workspace tab.
 
 The [mobile app](mobile-app.md) has its own Chat, Mini-Apps, and Graph Editor. The [desktop app](electron-views.md) adds an install wizard, a system tray, and frameless mini-app windows.
 

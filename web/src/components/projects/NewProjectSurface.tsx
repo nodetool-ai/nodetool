@@ -63,20 +63,15 @@ import {
   CloseButton,
   Divider,
   EditorButton,
-  EYEBROW,
   FlexColumn,
   FlexRow,
   GAP,
-  Label,
   InspectorSelect,
-  MenuItemPrimitive,
-  ContextMenu,
   MOTION,
   reducedMotion,
   ResponsiveImage,
   ScrollArea,
   SHADOW,
-  CONTROL,
   SPACING,
   SPACING_PX,
   Text,
@@ -125,16 +120,8 @@ import {
   useOpenProject,
   useProjectSummaries
 } from "../../hooks/useProjects";
-import { TYPE_COLOR, TYPE_GLYPH } from "../workspace/tabTypeIdentity";
-import {
-  TEXT_FILE_TEMPLATES,
-  useNewDocumentCatalog,
-  type NewDocumentSubmenu
-} from "../workspace/newDocumentCatalog";
-import {
-  useCreateStoryboard,
-  useExampleStoryboards
-} from "../../hooks/storyboard/useStoryboards";
+import { useNewDocumentCatalog } from "../workspace/newDocumentCatalog";
+import { useCreateStoryboard } from "../../hooks/storyboard/useStoryboards";
 import { useLanguageProviderReadiness } from "../../hooks/useHasConfiguredProvider";
 import {
   openProviderOnboarding,
@@ -146,6 +133,7 @@ import useOnboardingStore, {
 import GettingStartedChecklist from "../onboarding/GettingStartedChecklist";
 import FirstRunStarters from "../onboarding/FirstRunStarters";
 import LocalAgentsCard from "../onboarding/LocalAgentsCard";
+import { useNewTabMenuStore } from "../../stores/NewTabMenuStore";
 import CurrentProjectDocuments from "./CurrentProjectDocuments";
 import RecentChats from "./RecentChats";
 import RecentProjects from "./RecentProjects";
@@ -221,6 +209,14 @@ const MORE_CREATION_IDS: readonly EntryFlowId[] = [
   "entity"
 ];
 
+/**
+ * Returning Home folds Studios, the example galleries and the skill chips
+ * behind the first-run "Show all ways to start" control, keeping the prompt,
+ * the creation cards and recent work in view (UX study 25, C5). Set to false
+ * to restore the unfolded returning Home.
+ */
+const FOLD_RETURNING_HOME_STARTS = true;
+
 /** The blank 3D model card's id; it opens a document, not a flow. */
 const MODEL_CARD_ID = "model3d";
 
@@ -275,9 +271,6 @@ const SEND_BUTTON_SIZE = 40;
 const INTRO_TEXT_WIDTH = 640;
 /** A dropped reference image's thumbnail, in px. */
 const REFERENCE_THUMB_SIZE = 48;
-/** The blank-document submenu's column, and the popover's room around it. */
-const SUBMENU_WIDTH = 320;
-const SUBMENU_MAX_WIDTH = 340;
 
 /** A starter pill at rest: outlined, quiet, the project's colour on hover. */
 /** A context control in the composer's toolbar: quiet until pointed at. */
@@ -286,11 +279,6 @@ const composerToolSx = {
   borderRadius: BORDER_RADIUS.pill,
   "&:hover": { color: "text.primary", bgcolor: "action.hover" }
 } as const;
-
-interface SubmenuAnchor {
-  kind: NewDocumentSubmenu;
-  element: HTMLElement;
-}
 
 /**
  * The document an entry card created, which this tab then hosts.
@@ -603,7 +591,6 @@ const NewProjectSurface = ({
   const [showAllStarters, setShowAllStarters] = useState(false);
   const [entityIds, setEntityIds] = useState<string[]>([]);
   const [entityPickerOpen, setEntityPickerOpen] = useState(false);
-  const [submenu, setSubmenu] = useState<SubmenuAnchor | null>(null);
   const [starting, setStarting] = useState(false);
   // Off by default: new work files into the open project. The composer's
   // "New project" pill turns it on for the next send or card.
@@ -724,32 +711,23 @@ const NewProjectSurface = ({
   const firstResult = useOnboardingStore((state) => state.firstResult);
   const showFirstRun = showOnboarding && !firstResult;
   // Until the first result, Home shows only the first-run starters, the
-  // prompt and the main creation cards. Skills, Studios, examples, recent
-  // work and blank documents wait behind one "Show all ways to start".
+  // prompt and the main creation cards. Skills, Studios, examples and recent
+  // work wait behind one "Show all ways to start".
   const [showAllWays, setShowAllWays] = useState(false);
   const simpleHome = showFirstRun && !showAllWays;
+  // The same control folds returning Home's Studios, example galleries and
+  // skill chips; recent work stays in view there.
+  const startsFolded =
+    simpleHome ||
+    (FOLD_RETURNING_HOME_STARTS && !showFirstRun && !showAllWays);
   // The first task fills the prompt, then starts it on the next render, once
   // `handleStart` reads the new prompt.
   const [pendingFirstTask, setPendingFirstTask] = useState<string | null>(null);
 
-  // Blank documents opened from here are loose, as the strip promises — the
-  // project being described does not exist yet.
-  const {
-    entries,
-    createTextFile,
-    createBlankStoryboard,
-    installStoryboardExample,
-    creating
-  } = useNewDocumentCatalog({ projectId: LOOSE_PROJECT_ID }, () => {
-    setSubmenu(null);
-    useOnboardingStore.getState().markStep("keep-creating");
-  });
-  const { entries: projectEntries } = useNewDocumentCatalog({}, () => {
+  const { entries: projectEntries, creating } = useNewDocumentCatalog({}, () => {
     useOnboardingStore.getState().markStep("keep-creating");
   });
   const modelEntry = projectEntries.find((entry) => entry.key === "model3d");
-  const { data: exampleData, isLoading: examplesLoading } =
-    useExampleStoryboards(submenu?.kind === "storyboards");
 
   const selectedEntities = useMemo(
     () => (entities ?? []).filter((entity) => entityIds.includes(entity.id)),
@@ -2316,8 +2294,10 @@ const NewProjectSurface = ({
     openProviderOnboarding();
   }, []);
 
-  const handleOpenExamples = useCallback(() => {
-    openPageTab("examples");
+  // The checklist's "Open an example or a blank doc" pill opens the tab
+  // bar's "+ New" menu, which lists both.
+  const handleOpenNewMenu = useCallback(() => {
+    useNewTabMenuStore.getState().setOpen(true);
   }, []);
 
   // The checklist pill for guided flows: the cards live further down this
@@ -2525,12 +2505,14 @@ const NewProjectSurface = ({
               onConnectProvider={handleConnectProvider}
               onStartGuidedFlow={handleStartGuidedFlow}
               onDescribeIdea={handleDescribeIdea}
-              onOpenExamples={handleOpenExamples}
+              onOpenNewMenu={handleOpenNewMenu}
             />
           )}
           {/* Offers to connect Claude Code, Codex or Antigravity when one is
-              installed on this machine. Renders nothing otherwise. */}
-          <LocalAgentsCard />
+              installed on this machine. Renders nothing otherwise. A first
+              run keeps the prompt above the fold, so the card waits for the
+              first result (UX study 25, C4). */}
+          {!showFirstRun && <LocalAgentsCard />}
 
           <FlexColumn gap={SPACING.xl}>
             {/* The prompt's `/` and `@` menus open downward when
@@ -2862,9 +2844,9 @@ const NewProjectSurface = ({
                   </Tooltip>
                 ))}
               </FlexRow>
-              {/* A first run says what the picked kind does, in place of the
-                  skill row, which waits behind "Show all ways to start". */}
-              {simpleHome && (
+              {/* A folded Home says what the picked kind does, in place of
+                  the skill row, which waits behind "Show all ways to start". */}
+              {startsFolded && (
                 <Caption
                   color="secondary"
                   aria-live="polite"
@@ -2873,7 +2855,7 @@ const NewProjectSurface = ({
                   {t(`pass3_32.projects.home.goalHints.${goal}`)}
                 </Caption>
               )}
-              {!simpleHome && starters.length > 0 && (
+              {!startsFolded && starters.length > 0 && (
                 <FlexColumn gap={SPACING.md} align="center">
                   <FlexRow
                     justify="center"
@@ -2965,7 +2947,15 @@ const NewProjectSurface = ({
             </Box>
           </FlexColumn>
 
-          {simpleHome ? (
+          {/* Returning Home keeps recent work in view while the other
+              starts are folded. */}
+          {startsFolded && !simpleHome && (
+            <>
+              <RecentProjects />
+              {projectWork}
+            </>
+          )}
+          {startsFolded ? (
             <FlexColumn align="center" gap={SPACING.sm}>
               <EditorButton
                 variant="outlined"
@@ -2977,7 +2967,9 @@ const NewProjectSurface = ({
                 {t("pass3_32.projects.home.showAllWays")}
               </EditorButton>
               <Caption color="muted" sx={{ textAlign: "center" }}>
-                {t("pass3_32.projects.home.showAllWaysHint")}
+                {simpleHome
+                  ? t("pass3_32.projects.home.showAllWaysHintFirstRun")
+                  : t("pass3_32.projects.home.showAllWaysHintReturning")}
               </Caption>
             </FlexColumn>
           ) : (
@@ -2996,9 +2988,9 @@ const NewProjectSurface = ({
 
         <Box sx={{ flex: 1, minHeight: SPACING.xxxl }} />
 
-        {/* One quiet footer: the blank documents and the two places to go when
-            nothing above fits, rather than two rows competing for the same
-            "where else can I start" question. */}
+        {/* One quiet footer. Blank documents live in the tab bar's "+ New"
+            menu, and examples behind Home's "Ready-made examples" card and
+            the rail (UX study 25, C1 and C2). */}
         <FlexColumn
           gap={SPACING.md}
           sx={{
@@ -3010,28 +3002,10 @@ const NewProjectSurface = ({
         >
           <Divider />
           <FlexRow align="baseline" gap={SPACING.md} wrap>
-            {simpleHome ? (
-              <Caption color="secondary">
-                {t("pass3_32.projects.home.needHelp")}
-              </Caption>
-            ) : (
-              <>
-                <Caption sx={{ ...EYEBROW, color: "text.secondary" }}>
-                  {t("pass3_32.projects.home.blankDocument")}
-                </Caption>
-                <Caption color="muted">
-                  {t("pass3_32.projects.home.blankDocumentDescription")}
-                </Caption>
-              </>
-            )}
+            <Caption color="secondary">
+              {t("pass3_32.projects.home.needHelp")}
+            </Caption>
             <Box sx={{ flex: 1 }} />
-            <EditorButton
-              variant="text"
-              density="compact"
-              onClick={handleOpenExamples}
-            >
-              {t("pass3_32.projects.home.browseExamples")}
-            </EditorButton>
             <EditorButton
               variant="text"
               density="compact"
@@ -3040,61 +3014,6 @@ const NewProjectSurface = ({
               {t("pass3_32.projects.home.tutorials")}
             </EditorButton>
           </FlexRow>
-          {!simpleHome && (
-          <Box
-            sx={{
-              display: "grid",
-              gap: SPACING.sm,
-              gridTemplateColumns: {
-                xs: "repeat(2, minmax(0, 1fr))",
-                sm: "repeat(3, minmax(0, 1fr))",
-                md: "repeat(6, minmax(0, 1fr))"
-              }
-            }}
-          >
-            {entries.map((entry) => (
-              <EditorButton
-                key={entry.key}
-                type="button"
-                variant="text"
-                disabled={creating !== null || starting || pendingFlow !== null}
-                onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
-                  if (entry.submenu) {
-                    setSubmenu({
-                      kind: entry.submenu,
-                      element: event.currentTarget
-                    });
-                    return;
-                  }
-                  void entry.create?.();
-                }}
-                sx={{
-                  justifyContent: "flex-start",
-                  width: "100%",
-                  gap: (theme) => theme.spacing(SPACING.md),
-                  height: CONTROL.height.md,
-                  px: SPACING.md,
-                  borderRadius: BORDER_RADIUS.md,
-                  color: "text.primary",
-                  "&:hover": { bgcolor: "action.hover" }
-                }}
-              >
-                <Box
-                  component="span"
-                  aria-hidden
-                  sx={{ color: TYPE_COLOR[entry.type] }}
-                >
-                  {TYPE_GLYPH[entry.type]}
-                </Box>
-                <Label>
-                {entry.submenu
-                  ? `${t(`pass3_32.projects.home.blankEntries.${entry.key}`, { defaultValue: entry.label })} ▸`
-                  : t(`pass3_32.projects.home.blankEntries.${entry.key}`, { defaultValue: entry.label })}
-                </Label>
-              </EditorButton>
-            ))}
-          </Box>
-          )}
           <CommunityLinks />
         </FlexColumn>
       </FlexColumn>
@@ -3126,50 +3045,6 @@ const NewProjectSurface = ({
         requireToolSupport
       />
 
-      <ContextMenu
-        open={submenu !== null}
-        anchorEl={submenu?.element ?? null}
-        onClose={() => setSubmenu(null)}
-        anchorOrigin={{ vertical: "top", horizontal: "left" }}
-        transformOrigin={{ vertical: "bottom", horizontal: "left" }}
-        maxHeight="50vh"
-        paperSx={{ width: SUBMENU_WIDTH, maxWidth: SUBMENU_MAX_WIDTH }}
-      >
-        {submenu?.kind === "texts" &&
-          TEXT_FILE_TEMPLATES.map((template) => (
-            <MenuItemPrimitive
-              key={template.filename}
-              label={t(`pass3_32.projects.home.textTemplates.${template.filename.slice(template.filename.lastIndexOf(".") + 1)}`)}
-              disabled={creating !== null}
-              onClick={() => {
-                void createTextFile(template);
-              }}
-            />
-          ))}
-        {submenu?.kind === "storyboards" && (
-          <MenuItemPrimitive
-            label={t("pass3_32.projects.home.blankStoryboard")}
-            dividerAfter
-            disabled={creating !== null}
-            onClick={() => {
-              void createBlankStoryboard();
-            }}
-          />
-        )}
-        {submenu?.kind === "storyboards" &&
-          !examplesLoading &&
-          (exampleData ?? []).map((example) => (
-            <MenuItemPrimitive
-              key={example.slug}
-              label={example.name}
-              secondary={t("pass3_32.projects.home.renderedExampleShots", { count: example.shotCount })}
-              disabled={creating !== null}
-              onClick={() => {
-                void installStoryboardExample(example.slug, example.name);
-              }}
-            />
-          ))}
-      </ContextMenu>
     </ScrollArea>
   );
 };

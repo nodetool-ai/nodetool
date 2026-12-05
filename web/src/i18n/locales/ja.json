@@ -6666,6 +6666,8 @@
         },
         "showAllWays": "すべての始め方を表示",
         "showAllWaysHint": "スタジオ、スキル、すぐ使える例、プロジェクト、空のドキュメント",
+        "showAllWaysHintFirstRun": "スタジオ、スキル、すぐ使える例、プロジェクト",
+        "showAllWaysHintReturning": "スタジオ、スキル、すぐ使える例",
         "needHelp": "NodeTool は初めてですか？チュートリアルを見るか、そのまま動く例を開いてください。",
         "community": {
           "label": "コミュニティ",

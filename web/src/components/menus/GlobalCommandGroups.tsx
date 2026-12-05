@@ -140,7 +140,7 @@ export const SwitchTabCommands = memo(function SwitchTabCommands() {
   );
 });
 
-/** App pages and destinations: the same list the rail and logo menu show. */
+/** App pages and destinations: the More panel's list plus the palette-only pages. */
 const NavigateCommands = memo(function NavigateCommands() {
   const { t } = useTranslation();
   const appActions = useAppMenuActions();

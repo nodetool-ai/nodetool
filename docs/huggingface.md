@@ -18,7 +18,7 @@ NodeTool uses Hugging Face in four ways. Pick the one that matches what you want
 | Run models hosted by Hugging Face, with no download | The **HuggingFace** provider and the `huggingface.*` nodes | Paste a token into the HuggingFace card in **Settings → Models & Providers**. Then pick a HuggingFace model in any model menu |
 | Run small models on my own machine with no key and no Python | The `transformers.*` nodes (Transformers.js) | Install **Transformers.js** from the Package Manager. Add a `transformers.*` node to your workflow |
 | Run larger image, audio and speech models on my own GPU | The `nodetool-huggingface` Python pack | Open **Package Manager → Python nodes** and install the pack |
-| Download a model file to disk | The Models Manager | Choose **Model Manager** in the logo menu, search the **Hub** source and click **Download**. See [Models Manager](models-manager.md) |
+| Download a model file to disk | The Models Manager | Choose **Model Manager** in the **More** panel, search the **Hub** source and click **Download**. See [Models Manager](models-manager.md) |
 
 ## HuggingFace provider
 

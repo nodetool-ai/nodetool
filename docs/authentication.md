@@ -202,7 +202,7 @@ An admin can disable an account on the Admin page. The server then refuses that 
 
 ### The Admin page
 
-Admins manage people on the **Admin** page. The app menu shows it only to admins in SSO mode. Everything on it is also available through the admin API, and the directory through [`nodetool deploy accounts-list` and `accounts-set`](cli.md#sso-accounts-on-the-deployment).
+Admins manage people on the **Admin** page. The **More** panel shows it only to admins in SSO mode. Everything on it is also available through the admin API, and the directory through [`nodetool deploy accounts-list` and `accounts-set`](cli.md#sso-accounts-on-the-deployment).
 
 The page lists everyone who has signed in at least once. Nobody needs to be added in advance, because the first sign-in creates the account. Search by name, email or user ID, and filter by **Status**. Each row shows the person's groups, role, status, last activity, and what they spent this period against their limits. Its buttons do the following:
 

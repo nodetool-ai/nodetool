@@ -6666,6 +6666,8 @@
         },
         "showAllWays": "Alle manieren om te beginnen tonen",
         "showAllWaysHint": "Studio's, vaardigheden, kant-en-klare voorbeelden, je projecten en lege documenten",
+        "showAllWaysHintFirstRun": "Studio's, vaardigheden, kant-en-klare voorbeelden en je projecten",
+        "showAllWaysHintReturning": "Studio's, vaardigheden en kant-en-klare voorbeelden",
         "needHelp": "Nieuw bij NodeTool? Bekijk een tutorial of open een voorbeeld dat direct werkt.",
         "community": {
           "label": "Community",

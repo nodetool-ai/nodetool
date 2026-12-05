@@ -6751,6 +6751,8 @@
         },
         "showAllWays": "Afficher toutes les façons de commencer",
         "showAllWaysHint": "Studios, compétences, exemples prêts à l'emploi, vos projets et documents vides",
+        "showAllWaysHintFirstRun": "Studios, compétences, exemples prêts à l'emploi et vos projets",
+        "showAllWaysHintReturning": "Studios, compétences et exemples prêts à l'emploi",
         "needHelp": "Nouveau sur NodeTool ? Regardez un tutoriel ou ouvrez un exemple qui fonctionne tel quel.",
         "community": {
           "label": "Communauté",

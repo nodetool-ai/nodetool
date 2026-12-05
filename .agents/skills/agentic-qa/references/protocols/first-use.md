@@ -62,7 +62,7 @@ reply, a run output, a generated image, or a saved document it opened again.
   in 12 or 13 actions.
 - "+ New" (aria "Open or create a tab"), then a "Guided flows" entry or a
   "Blank documents" entry.
-- Home footer "Browse examples" or "Tutorials".
+- Home footer "Tutorials".
 
 **Fakes.** The reply reads "deterministic e2e response". With `--state empty`
 a request can run before a key is stored, while pickers still say no
@@ -94,7 +94,7 @@ switch returns a reply.
 and status label in Settings after the replacement.
 
 **Routes.** The OpenAI provider card's "Replace key", paste the new key, then
-the status "Verified". Settings opens from the logo menu or Ctrl+,.
+the status "Verified". Settings opens from the top-bar gear or Ctrl+,.
 
 **Fakes.** Any key passes the check, so the old key is never really revoked.
 Judge only that the stored key changed.
@@ -129,7 +129,7 @@ produced the result that guide describes.
   yourself" (Start here, Your task, Check the result), with "Open task" or
   "Start building".
 - Home footer "Tutorials".
-- Logo menu "Help", with the tabs Shortcuts, Keyboard, and DataTypes. Ctrl+/
+- More, then "Help", with the tabs Shortcuts, Keyboard, and DataTypes. Ctrl+/
   opens it on the Keyboard tab.
 
 **Fakes.** A tutorial that generates video, speech, or music cannot complete.

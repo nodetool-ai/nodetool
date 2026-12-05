@@ -55,7 +55,6 @@ import JsScriptListPanel, {
   CreateJsScriptButton
 } from "../jsScript/JsScriptListPanel";
 import SkillListPanel from "../skills/SkillListPanel";
-import ExamplesPanel from "../examples/ExamplesPanel";
 import ChatListPanel from "../chat/ChatListPanel";
 import ApplicationListPanel, {
   CreateApplicationButton,
@@ -65,7 +64,7 @@ import HistoryTilesPanel from "../node_menu/HistoryTilesPanel";
 import FavoritesTiles from "../node_menu/FavoritesTiles";
 import QuickAccessSidebar from "../node_menu/QuickAccessSidebar";
 import NodeLibrary from "../node_menu/NodeLibrary";
-import RailAppMenu from "./RailAppMenu";
+import AppShortcuts from "./AppShortcuts";
 import ProjectsRailButton from "../projects/ProjectsRailButton";
 import MorePanel from "./MorePanel";
 import DocumentsTree from "./DocumentsTree";
@@ -84,6 +83,7 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { PAGE_TAB_TITLES } from "../workspace/pageTabs";
+import { openPageTab } from "../workspace/openPageTab";
 import {
   LEFT_PANEL_TOP_LEVEL,
   getTopLevelCategory,
@@ -265,14 +265,15 @@ const VerticalToolbar = memo(function VerticalToolbar({
   onViewChange,
   handlePanelToggle,
   hiddenViews,
-  showAppMenu = false,
+  showAppShortcuts = false,
   showProjects = false
 }: {
   activeView: LeftPanelView;
   onViewChange: (view: LeftPanelView) => void;
   handlePanelToggle: () => void;
   hiddenViews: readonly LeftPanelView[];
-  showAppMenu?: boolean;
+  /** App-wide shortcuts and menu events, owned by the workspace shell. */
+  showAppShortcuts?: boolean;
   /** Projects open as tabs, so the entry only exists in the workspace shell. */
   showProjects?: boolean;
 }) {
@@ -285,7 +286,7 @@ const VerticalToolbar = memo(function VerticalToolbar({
 
   return (
     <div className="vertical-toolbar">
-      {showAppMenu && <RailAppMenu />}
+      {showAppShortcuts && <AppShortcuts />}
       {showProjects && <ProjectsRailButton />}
       <QuickAccessSidebar
         activeCategory={renderedActive}
@@ -608,25 +609,6 @@ const PanelViewContent = memo(function PanelViewContent({
             />
           )}
           <EntityListPanel projectId={projectId} />
-        </FlexColumn>
-      )}
-      {activeView === "examples" && (
-        <FlexColumn
-          className="examples-container"
-          fullWidth
-          fullHeight
-          sx={{
-            overflow: "hidden"
-          }}
-        >
-          {!isMobile && (
-            <PanelHeader
-              title={t("i18n-cont-panels-12.left.examples")}
-              docsTopic={activeCategory.docsTopic}
-              description={headlineDescription}
-            />
-          )}
-          <ExamplesPanel />
         </FlexColumn>
       )}
       {activeView === "scripts" && (
@@ -1062,8 +1044,8 @@ const PanelLeft: React.FC = () => {
   );
 
   const isStandaloneMode = location.pathname.startsWith("/standalone-chat");
-  // The rail owns the app menu (logo) only in the unified workspace shell;
-  // legacy routes still carry it in their own header.
+  // The rail owns the app shortcuts only in the unified workspace shell;
+  // legacy routes still carry them in their own header.
   const isWorkspace = location.pathname.startsWith("/workspace");
   const isWorkflowEditActive =
     location.pathname.startsWith("/editor/") ||
@@ -1104,9 +1086,13 @@ const PanelLeft: React.FC = () => {
   );
   const activeView = rawActiveView || "workflows";
 
+  // Examples is a workspace tab, not a panel view; a view persisted before
+  // that falls back to Chats.
   const displayActiveView: LeftPanelView =
     activeView === "assets"
       ? "library"
+      : activeView === "examples"
+        ? "chats"
       : isDocumentPanelView(activeView)
         ? "files"
       : isWorkflowEditOnlyView(activeView) && !isWorkflowEditActive
@@ -1122,9 +1108,18 @@ const PanelLeft: React.FC = () => {
       if (isWorkflowEditOnlyView(view) && !isWorkflowEditActive) {
         return;
       }
+      // The rail's Examples icon opens the Examples tab, the one example
+      // browser. The mobile sheet closes so the tab is not hidden behind it.
+      if (view === "examples") {
+        openPageTab("examples");
+        if (isMobile) {
+          setVisibility(false);
+        }
+        return;
+      }
       handlePanelToggle(view);
     },
-    [handlePanelToggle, isWorkflowEditActive]
+    [handlePanelToggle, isWorkflowEditActive, isMobile, setVisibility]
   );
 
   const handlePanelToggleClick = useCallback(() => {
@@ -1142,6 +1137,8 @@ const PanelLeft: React.FC = () => {
   useEffect(() => {
     if (activeView === "assets") {
       setActiveView("library");
+    } else if (activeView === "examples") {
+      setActiveView("chats");
     } else if (isDocumentPanelView(activeView)) {
       setActiveView("files");
     } else if (!isWorkflowEditActive && isWorkflowEditOnlyView(activeView)) {
@@ -1183,7 +1180,7 @@ const PanelLeft: React.FC = () => {
           onViewChange={onViewChange}
           handlePanelToggle={handlePanelToggleClick}
           hiddenViews={hiddenViews}
-          showAppMenu={isWorkspace}
+          showAppShortcuts={isWorkspace}
           showProjects={isWorkspace}
         />
 

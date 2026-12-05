@@ -6666,6 +6666,8 @@
         },
         "showAllWays": "Show all ways to start",
         "showAllWaysHint": "Studios, skills, ready-made examples, your projects and blank documents",
+        "showAllWaysHintFirstRun": "Studios, skills, ready-made examples and your projects",
+        "showAllWaysHintReturning": "Studios, skills and ready-made examples",
         "needHelp": "New to NodeTool? Watch a tutorial, or open an example that runs as is.",
         "community": {
           "label": "Community",

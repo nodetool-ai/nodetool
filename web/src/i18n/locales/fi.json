@@ -6666,6 +6666,8 @@
         },
         "showAllWays": "Näytä kaikki aloitustavat",
         "showAllWaysHint": "Studiot, taidot, valmiit esimerkit, projektisi ja tyhjät dokumentit",
+        "showAllWaysHintFirstRun": "Studiot, taidot, valmiit esimerkit ja projektisi",
+        "showAllWaysHintReturning": "Studiot, taidot ja valmiit esimerkit",
         "needHelp": "Uusi NodeToolissa? Katso opetusvideo tai avaa esimerkki, joka toimii sellaisenaan.",
         "community": {
           "label": "Yhteisö",

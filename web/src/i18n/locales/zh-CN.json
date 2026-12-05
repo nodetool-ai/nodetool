@@ -6666,6 +6666,8 @@
         },
         "showAllWays": "显示所有开始方式",
         "showAllWaysHint": "工作室、技能、现成示例、你的项目和空白文档",
+        "showAllWaysHintFirstRun": "工作室、技能、现成示例和你的项目",
+        "showAllWaysHintReturning": "工作室、技能和现成示例",
         "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。",
         "community": {
           "label": "社区",

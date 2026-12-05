@@ -6836,6 +6836,8 @@
         },
         "showAllWays": "Pokaż wszystkie sposoby rozpoczęcia",
         "showAllWaysHint": "Studia, umiejętności, gotowe przykłady, twoje projekty i puste dokumenty",
+        "showAllWaysHintFirstRun": "Studia, umiejętności, gotowe przykłady i twoje projekty",
+        "showAllWaysHintReturning": "Studia, umiejętności i gotowe przykłady",
         "needHelp": "Nowy w NodeTool? Obejrzyj samouczek lub otwórz przykład, który działa od razu.",
         "community": {
           "label": "Społeczność",

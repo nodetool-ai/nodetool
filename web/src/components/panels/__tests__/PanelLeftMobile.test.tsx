@@ -102,7 +102,10 @@ jest.mock("../../node_menu/HistoryTilesPanel", () => () => (
 jest.mock("../../node_menu/FavoritesTiles", () => () => (
   <div data-testid="favorites-tiles" />
 ));
-jest.mock("../RailAppMenu", () => () => <div data-testid="rail-app-menu" />);
+const mockOpenPageTab = jest.fn();
+jest.mock("../../workspace/openPageTab", () => ({
+  openPageTab: (key: string) => mockOpenPageTab(key)
+}));
 jest.mock("../../content/Help/Help", () => () => null);
 jest.mock("../../ui/ThemeToggle", () => () => (
   <div data-testid="theme-toggle" />
@@ -274,9 +277,15 @@ it("reaches files directly and utility pages through More", async () => {
   );
   await user.click(screen.getByLabelText("More"));
 
-  // The destinations the desktop logo menu carries.
-  expect(screen.getByText("Settings")).toBeInTheDocument();
+  // Downloads, Help and Tutorials live in More. Settings has the gear,
+  // Examples the rail icon, and the asset library the Library panel.
   expect(screen.getByText("Downloads")).toBeInTheDocument();
+  expect(screen.getByText("Help")).toBeInTheDocument();
+  expect(screen.getByText("Tutorials")).toBeInTheDocument();
+  expect(screen.queryByText("Settings")).not.toBeInTheDocument();
+  expect(screen.queryByText("Assets")).not.toBeInTheDocument();
+  // The tab row's Examples icon has a label, not text: no More row is named so.
+  expect(screen.queryByText("Examples")).not.toBeInTheDocument();
   expect(screen.queryByText(/workspace/i)).not.toBeInTheDocument();
   expect(screen.queryByTestId("workflow-list")).not.toBeInTheDocument();
   expect(screen.queryByTestId("create-workflow")).not.toBeInTheDocument();
@@ -299,6 +308,26 @@ it("searches nested panels and application destinations together", async () => {
   expect(screen.getByText("Downloads")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Favorite nodes/ })).toBeNull();
   expect(screen.queryByText("Workflow tools")).toBeNull();
+});
+
+it("opens the Examples tab from the Examples icon and closes the sheet", async () => {
+  const user = userEvent.setup();
+  mockOpenPageTab.mockClear();
+  renderPanel();
+
+  await user.click(screen.getByLabelText("Examples"));
+
+  expect(mockOpenPageTab).toHaveBeenCalledWith("examples");
+  expect(usePanelStore.getState().panel.activeView).not.toBe("examples");
+  expect(usePanelStore.getState().panel.isVisible).toBe(false);
+});
+
+it("shows Chats in place of a persisted Examples panel view", () => {
+  usePanelStore.getState().setActiveView("examples");
+  renderPanel();
+
+  expect(screen.getByTestId("chat-list")).toBeInTheDocument();
+  expect(usePanelStore.getState().panel.activeView).toBe("chats");
 });
 
 it("switches the sheet to the view whose tab was tapped", async () => {

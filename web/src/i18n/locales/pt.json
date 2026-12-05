@@ -6751,6 +6751,8 @@
         },
         "showAllWays": "Mostrar todas as formas de começar",
         "showAllWaysHint": "Estúdios, habilidades, exemplos prontos, seus projetos e documentos em branco",
+        "showAllWaysHintFirstRun": "Estúdios, habilidades, exemplos prontos e seus projetos",
+        "showAllWaysHintReturning": "Estúdios, habilidades e exemplos prontos",
         "needHelp": "Novo no NodeTool? Assista a um tutorial ou abra um exemplo que funciona como está.",
         "community": {
           "label": "Comunidade",

@@ -3,6 +3,7 @@
  */
 import {
   TOP_CATEGORIES,
+  getCategoryForWorkflow,
   isGettingStarted,
   workflowsForCategory,
 } from "../templateCategories";
@@ -82,3 +83,21 @@ describe("workflowsForCategory", () => {
   });
 });
 
+
+describe("ComfyUI category", () => {
+  it("selects the examples tagged comfy", () => {
+    const workflows = [
+      makeWorkflow(["comfy", "image"], "comfy1"),
+      makeWorkflow(["image"], "img1"),
+    ];
+    expect(workflowsForCategory(workflows, "comfy").map((w) => w.name)).toEqual(
+      ["comfy1"]
+    );
+  });
+
+  it("does not take the tint from a media category", () => {
+    expect(
+      getCategoryForWorkflow(makeWorkflow(["comfy", "image"]))?.id
+    ).toBe("image");
+  });
+});

@@ -13,7 +13,7 @@ Install an example to get your own editable copy of a complete game with art and
 
 ## Install and play
 
-1. Open **Browse examples** from the workspace, or **Examples** from the logo menu, then choose **Games**.
+1. Open **Browse examples** from the workspace, or the **Examples** icon on the left rail, then choose **Games**.
 2. Choose **Install game**. Kindle is a 2D platformer, Lumen is exploration, Neon Drift is a shooter, AETHER is 3D platforming, BLACKSITE is first person, and Signal Forge is a 3D puzzle. Open **Edit** on the installed game.
 3. Press **Play** in the editor. In a 3D game, click the viewport before using mouse look. The example shows its controls on screen.
 

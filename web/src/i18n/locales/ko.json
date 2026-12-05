@@ -6666,6 +6666,8 @@
         },
         "showAllWays": "모든 시작 방법 보기",
         "showAllWaysHint": "스튜디오, 스킬, 바로 쓰는 예제, 내 프로젝트, 빈 문서",
+        "showAllWaysHintFirstRun": "스튜디오, 스킬, 바로 쓰는 예제, 내 프로젝트",
+        "showAllWaysHintReturning": "스튜디오, 스킬, 바로 쓰는 예제",
         "needHelp": "NodeTool이 처음인가요? 튜토리얼을 보거나 바로 실행되는 예제를 열어 보세요.",
         "community": {
           "label": "커뮤니티",
