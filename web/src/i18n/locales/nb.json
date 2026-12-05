@@ -6803,8 +6803,6 @@
         "loadFailed": "Kunne ikke laste inn prosjekter",
         "noMatchingProjects": "Ingen samsvarende prosjekter",
         "tryDifferentSearch": "Prøv et annet søkeord.",
-        "startProject": "Start et prosjekt",
-        "startProjectDescription": "Si hva du vil ha laget, og en agent bygger dokumentene sine",
         "imported": "Importert {{name}}",
         "importedWithProblems": "Importert {{name}} med {{count}} manglende eller skadede filer.",
         "importedWithProblems_one": "Importert {{name}} med {{count}} fil mangler eller er skadet.",
@@ -6854,6 +6852,7 @@
         "noChats": "Ingen chatter ennå",
         "noMatchingChats": "Ingen samsvarende chatter",
         "allChats": "Alle chatter",
+        "allProjects": "Alle prosjekter",
         "untitledChat": "Chat uten tittel",
         "searchShort": "Søk"
       },
@@ -8691,9 +8690,7 @@
         "zoomToPercent": "Zoom til {{percent}}",
         "toggleInspector": "Slå på inspektør",
         "toggleWorkflowSettings": "Bytt arbeidsflytinnstillinger",
-        "toggleConversation": "Bytt samtale",
-        "toggleAssets": "Slå av aktiva",
-        "toggleWorkflowsPanel": "Slå panelet for arbeidsflyt av/på"
+        "toggleConversation": "Bytt samtale"
       },
       "accessibility": {
         "importWorkflowFile": "Importer arbeidsflytfil",
@@ -14427,7 +14424,6 @@
     "more": {
       "title": "Mer",
       "description": "Søk og åpne flere paneler.",
-      "search": "Søk i alle paneler",
       "group": {
         "workflow-tools": "Arbeidsflytverktøy",
         "agent-tools": "Agentverktøy"
@@ -16986,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Søknad",
-      "noPanelsFound": "Ingen paneler funnet",
-      "noPanelsMatchSearch": "Ingen paneler samsvarer med søket ditt.",
       "closePanel": "Lukk panelet",
       "openLeftPanel": "Åpne venstre panel",
       "inspector": "Inspektør",

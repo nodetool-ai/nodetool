@@ -6991,8 +6991,6 @@
         "loadFailed": "Не удалось загрузить проекты",
         "noMatchingProjects": "Подходящих проектов нет",
         "tryDifferentSearch": "Попробуйте другой поисковый запрос.",
-        "startProject": "Начать проект",
-        "startProjectDescription": "Опишите, что нужно сделать, и агент создаст документы",
         "imported": "{{name}} импортирован",
         "importedWithProblems": "{{name}} импортирован, отсутствующих или повреждённых файлов: {{count}}.",
         "importedWithProblems_one": "{{name}} импортирован, {{count}} файл отсутствует или повреждён.",
@@ -7044,6 +7042,7 @@
         "noChats": "Чатов пока нет",
         "noMatchingChats": "Нет подходящих чатов",
         "allChats": "Все чаты",
+        "allProjects": "Все проекты",
         "untitledChat": "Чат без названия",
         "searchShort": "Поиск"
       },
@@ -8945,9 +8944,7 @@
         "zoomToPercent": "Масштаб {{percent}}",
         "toggleInspector": "Показать/скрыть инспектор",
         "toggleWorkflowSettings": "Показать/скрыть настройки рабочего процесса",
-        "toggleConversation": "Показать/скрыть диалог",
-        "toggleAssets": "Показать/скрыть ресурсы",
-        "toggleWorkflowsPanel": "Показать/скрыть панель рабочих процессов"
+        "toggleConversation": "Показать/скрыть диалог"
       },
       "accessibility": {
         "importWorkflowFile": "Импортировать файл рабочего процесса",
@@ -14913,7 +14910,6 @@
     "more": {
       "title": "Ещё",
       "description": "Поиск и открытие дополнительных панелей.",
-      "search": "Поиск по всем панелям",
       "group": {
         "workflow-tools": "Инструменты рабочего процесса",
         "agent-tools": "Инструменты агента"
@@ -17564,8 +17560,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Приложение",
-      "noPanelsFound": "Панели не найдены",
-      "noPanelsMatchSearch": "Нет панелей, соответствующих запросу.",
       "closePanel": "Закрыть панель",
       "openLeftPanel": "Открыть левую панель",
       "inspector": "Инспектор",

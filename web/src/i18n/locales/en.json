@@ -6803,8 +6803,6 @@
         "loadFailed": "Could not load projects",
         "noMatchingProjects": "No matching projects",
         "tryDifferentSearch": "Try a different search term.",
-        "startProject": "Start a project",
-        "startProjectDescription": "Say what you want made, and an agent builds its documents",
         "imported": "Imported {{name}}",
         "importedWithProblems": "Imported {{name}} with {{count}} missing or damaged files.",
         "importedWithProblems_one": "Imported {{name}} with {{count}} file missing or damaged.",
@@ -6854,6 +6852,7 @@
         "noChats": "No chats yet",
         "noMatchingChats": "No matching chats",
         "allChats": "All chats",
+        "allProjects": "All projects",
         "untitledChat": "Untitled chat",
         "searchShort": "Search"
       },
@@ -8691,9 +8690,7 @@
         "zoomToPercent": "Zoom to {{percent}}",
         "toggleInspector": "Toggle inspector",
         "toggleWorkflowSettings": "Toggle workflow settings",
-        "toggleConversation": "Toggle conversation",
-        "toggleAssets": "Toggle assets",
-        "toggleWorkflowsPanel": "Toggle workflows panel"
+        "toggleConversation": "Toggle conversation"
       },
       "accessibility": {
         "importWorkflowFile": "Import workflow file",
@@ -14427,7 +14424,6 @@
     "more": {
       "title": "More",
       "description": "Search and open additional panels.",
-      "search": "Search all panels",
       "group": {
         "workflow-tools": "Workflow tools",
         "agent-tools": "Agent tools"
@@ -16986,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Application",
-      "noPanelsFound": "No panels found",
-      "noPanelsMatchSearch": "No panels match your search.",
       "closePanel": "Close panel",
       "openLeftPanel": "Open left panel",
       "inspector": "Inspector",

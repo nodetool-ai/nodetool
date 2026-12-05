@@ -6897,8 +6897,6 @@
         "loadFailed": "Impossible de charger les projets",
         "noMatchingProjects": "Aucun projet correspondant",
         "tryDifferentSearch": "Essayez un autre terme de recherche.",
-        "startProject": "Démarrer un projet",
-        "startProjectDescription": "Dites ce que vous voulez faire, et un agent construit ses documents",
         "imported": "{{name}} importé",
         "importedWithProblems": "{{name}} importé avec {{count}} fichiers manquants ou endommagés.",
         "importedWithProblems_one": "{{name}} importé avec le fichier {{count}} manquant ou endommagé.",
@@ -6949,6 +6947,7 @@
         "noChats": "Aucun chat pour l’instant",
         "noMatchingChats": "Aucun chat correspondant",
         "allChats": "Tous les chats",
+        "allProjects": "Tous les projets",
         "untitledChat": "Chat sans titre",
         "searchShort": "Rechercher"
       },
@@ -8818,9 +8817,7 @@
         "zoomToPercent": "Zoom sur {{percent}}",
         "toggleInspector": "Activer/désactiver l'inspecteur",
         "toggleWorkflowSettings": "Basculer les paramètres du flux de travail",
-        "toggleConversation": "Changer de conversation",
-        "toggleAssets": "Basculer les actifs",
-        "toggleWorkflowsPanel": "Basculer le panneau des flux de travail"
+        "toggleConversation": "Changer de conversation"
       },
       "accessibility": {
         "importWorkflowFile": "Importer le fichier de flux de travail",
@@ -14670,7 +14667,6 @@
     "more": {
       "title": "Plus",
       "description": "Recherchez et ouvrez des panneaux supplémentaires.",
-      "search": "Rechercher tous les panneaux",
       "group": {
         "workflow-tools": "Outils de flux de travail",
         "agent-tools": "Outils d'agent"
@@ -17275,8 +17271,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Demande",
-      "noPanelsFound": "Aucun panneau trouvé",
-      "noPanelsMatchSearch": "Aucun panneau ne correspond à votre recherche.",
       "closePanel": "Fermer le panneau",
       "openLeftPanel": "Ouvrir le panneau de gauche",
       "inspector": "Inspecteur",

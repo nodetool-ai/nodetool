@@ -6803,8 +6803,6 @@
         "loadFailed": "프로젝트를 로드할 수 없습니다.",
         "noMatchingProjects": "일치하는 프로젝트가 없습니다.",
         "tryDifferentSearch": "다른 검색어를 사용해 보세요.",
-        "startProject": "프로젝트 시작",
-        "startProjectDescription": "원하는 것을 말하면 에이전트가 문서를 작성합니다.",
         "imported": "가져온 {{name}}",
         "importedWithProblems": "{{count}} 누락 또는 손상된 파일이 포함된 {{name}}을(를) 가져왔습니다.",
         "importedWithProblems_one": "{{count}} 파일이 없거나 손상된 {{name}}을(를) 가져왔습니다.",
@@ -6854,6 +6852,7 @@
         "noChats": "아직 채팅이 없습니다",
         "noMatchingChats": "일치하는 채팅이 없습니다",
         "allChats": "모든 채팅",
+        "allProjects": "모든 프로젝트",
         "untitledChat": "제목 없는 채팅",
         "searchShort": "검색"
       },
@@ -8691,9 +8690,7 @@
         "zoomToPercent": "{{percent}}으로 확대",
         "toggleInspector": "인스펙터 전환",
         "toggleWorkflowSettings": "워크플로 설정 전환",
-        "toggleConversation": "대화 전환",
-        "toggleAssets": "에셋 전환",
-        "toggleWorkflowsPanel": "워크플로 패널 전환"
+        "toggleConversation": "대화 전환"
       },
       "accessibility": {
         "importWorkflowFile": "워크플로 파일 가져오기",
@@ -14427,7 +14424,6 @@
     "more": {
       "title": "더보기",
       "description": "추가 패널을 검색하고 엽니다.",
-      "search": "모든 패널 검색",
       "group": {
         "workflow-tools": "워크플로 도구",
         "agent-tools": "에이전트 도구"
@@ -16986,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "신청",
-      "noPanelsFound": "패널을 찾을 수 없습니다.",
-      "noPanelsMatchSearch": "검색어와 일치하는 패널이 없습니다.",
       "closePanel": "패널 닫기",
       "openLeftPanel": "왼쪽 패널 열기",
       "inspector": "인스펙터",

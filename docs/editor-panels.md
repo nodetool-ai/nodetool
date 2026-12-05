@@ -12,7 +12,7 @@ The [Workflow Editor]({{ '/workflow-editor' | relative_url }}) has a left panel,
 
 ## Left Panel
 
-The rail has the views **Chats**, **Project files**, **Library**, **References**, **Nodes** (while a workflow is open for editing), and **More**. Its **Examples** icon opens the Examples page as a workspace tab. Settings opens from the gear in the top bar or with `Ctrl + ,` (`⌘ + ,` on macOS).
+The rail has the views **Chats**, **Project files**, **Library**, **References**, **Examples** and **More**, with **Nodes** last while a workflow is open for editing. Its **Examples** icon opens the Examples page as a workspace tab. Settings opens from the gear in the top bar or with `Ctrl + ,` (`⌘ + ,` on macOS).
 
 ![Left Panel](assets/screenshots/editor-left-panel.png)
 

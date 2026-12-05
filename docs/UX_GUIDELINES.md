@@ -106,7 +106,9 @@ study 26 it read as "my account" in 7 of 7 guesses, the logo as "home" and
 "<>" as "code" in 3 of 3 each, all wrong (`study-26-I7`, `study-26-I8`).
 Settings and Help were missed while only in the logo menu, and found once the
 More panel listed them (`study-2-I4`). A new destination gets a visible text
-label or a place in a labeled menu, never an icon alone.
+label or a place in a labeled menu, never an icon alone. The rail holds
+destinations only: a setting such as the theme lives in Settings, and a
+second button for something a rail icon already does is removed.
 
 ### 1.6 Say how a list is ordered and when each item changed
 

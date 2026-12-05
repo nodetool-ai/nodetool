@@ -5,7 +5,6 @@ import type { Theme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
 import {
   BORDER_RADIUS,
-  Divider,
   FlexColumn,
   FlexRow,
   MOTION,
@@ -98,9 +97,7 @@ import {
   TOOLBAR_WIDTH,
   LEFT_PANEL_MIN_DRAWER_WIDTH
 } from "../../config/constants";
-import ThemeToggle from "../ui/ThemeToggle";
 import MenuIcon from "@mui/icons-material/Menu";
-import CodeIcon from "@mui/icons-material/Code";
 
 import Fullscreen from "@mui/icons-material/Fullscreen";
 
@@ -184,10 +181,6 @@ const styles = (
       paddingTop: getSpacingPx(SPACING.xs),
       paddingBottom: getSpacingPx(SPACING.md),
 
-      "& .toolbar-divider": {
-        flexShrink: 0
-      },
-
       "& .quick-access-top": {
         flex: 1,
         minHeight: 0,
@@ -269,51 +262,31 @@ const styles = (
 const VerticalToolbar = memo(function VerticalToolbar({
   activeView,
   onViewChange,
-  handlePanelToggle,
   hiddenViews,
-  showAppShortcuts = false,
-  showProjects = false
+  showAppShortcuts = false
 }: {
   activeView: LeftPanelView;
   onViewChange: (view: LeftPanelView) => void;
-  handlePanelToggle: () => void;
   hiddenViews: readonly LeftPanelView[];
   /** App-wide shortcuts and menu events, owned by the workspace shell. */
   showAppShortcuts?: boolean;
-  /** Projects open as tabs, so the entry only exists in the workspace shell. */
-  showProjects?: boolean;
 }) {
-  const { t } = useTranslation();
   const panelVisible = usePanelStore((state) => state.panel.isVisible);
 
   // Sidebar shows the view as "active" only when the panel is open and
-  // that view is selected.
+  // that view is selected. Only drawers light an icon, so two never show
+  // selected at once. Projects live in the project menu beside the name, the
+  // theme lives in Settings, and clicking the lit icon closes its drawer.
   const renderedActive: LeftPanelView | "" = panelVisible ? activeView : "";
 
   return (
     <div className="vertical-toolbar">
       {showAppShortcuts && <AppShortcuts />}
-      {showProjects && (
-        <>
-          <ProjectsRailButton labelled />
-          <Divider className="toolbar-divider" sx={{ mx: SPACING.lg }} />
-        </>
-      )}
       <QuickAccessSidebar
         activeCategory={renderedActive}
         onCategoryClick={onViewChange}
         hiddenViews={hiddenViews}
       />
-      <Divider className="toolbar-divider" sx={{ mx: SPACING.lg }} />
-      <ThemeToggle />
-      <Tooltip title={t("i18n-cont-panels-12.left.togglePanel")} placement="right-start">
-        <ToolbarIconButton
-          tabIndex={-1}
-          ariaLabel={t("i18n-cont-panels-12.left.togglePanel")}
-          onClick={handlePanelToggle}
-          icon={<CodeIcon />}
-        />
-      </Tooltip>
     </div>
   );
 });
@@ -413,7 +386,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.recentNodes")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
             />
           )}
@@ -432,7 +404,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.favoriteNodes")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
             />
           )}
@@ -453,7 +424,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.library")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
               actions={
                 <Tooltip title={t("i18n-cont-panels-12.left.openFullPage")} placement="right-start">
@@ -501,7 +471,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.workflows")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
               actions={<CreateWorkflowButton projectId={projectId} />}
             />
@@ -523,7 +492,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.chats")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
             />
           )}
@@ -542,7 +510,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.sketches")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
               actions={<CreateSketchButton />}
             />
@@ -562,7 +529,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.timelines")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
               actions={<CreateTimelineButton />}
             />
@@ -582,7 +548,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.storyboards")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
               actions={<CreateStoryboardButton />}
             />
@@ -602,7 +567,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.entities")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
               actions={
                 <>
@@ -634,7 +598,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.scripts")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
               actions={<CreateScriptButton />}
             />
@@ -654,7 +617,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.jsScripts")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
               actions={<CreateJsScriptButton />}
             />
@@ -674,7 +636,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.skills")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
             />
           )}
@@ -693,7 +654,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.apps")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
               actions={
                 <>
@@ -718,7 +678,6 @@ const PanelViewContent = memo(function PanelViewContent({
           {!isMobile && (
             <PanelHeader
               title={t("i18n-cont-panels-12.left.workflowSettings")}
-              docsTopic={activeCategory.docsTopic}
               description={headlineDescription}
             />
           )}
@@ -931,7 +890,7 @@ const MobilePanelLeft: React.FC<{
    * (MobileRailLauncher), so this variant renders only the sheet.
    */
   readonly hideLauncher?: boolean;
-  /** Same condition as the desktop rail's showProjects. */
+  /** Projects open as tabs, so the entry only exists in the workspace shell. */
   readonly showProjects?: boolean;
 }> = ({
   activeView,
@@ -1139,10 +1098,6 @@ const PanelLeft: React.FC = () => {
     [handlePanelToggle, isWorkflowEditActive, isMobile, setVisibility]
   );
 
-  const handlePanelToggleClick = useCallback(() => {
-    handlePanelToggle(displayActiveView);
-  }, [handlePanelToggle, displayActiveView]);
-
   const handleMobileOpen = useCallback(() => {
     handlePanelToggle(displayActiveView);
   }, [handlePanelToggle, displayActiveView]);
@@ -1195,10 +1150,8 @@ const PanelLeft: React.FC = () => {
         <VerticalToolbar
           activeView={displayActiveView}
           onViewChange={onViewChange}
-          handlePanelToggle={handlePanelToggleClick}
           hiddenViews={hiddenViews}
           showAppShortcuts={isWorkspace}
-          showProjects={isWorkspace}
         />
 
         <div
