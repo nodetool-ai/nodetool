@@ -148,7 +148,7 @@ export default function GameEditorShell({ dimension, toolbar, status, panels, la
       {t("screen_game.shell.buildFailed", { error: executable.error })}
     </ErrorBanner>}
     {notices}
-    <DockCanvas presentation={presentation} store={layoutStore} compactSwitcher />
+    <DockCanvas presentation={presentation} store={layoutStore} />
     <GameStatusBar {...status} />
     {mobile}
     {dialogs}
