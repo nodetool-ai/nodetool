@@ -17,7 +17,7 @@ SUFFIXES = {".h", ".hpp", ".cpp", ".mm", ".qml", ".js"}
 # File (relative to src/editor) -> tokens it names today.
 ALLOWLIST = {
     "AssetBrowserModel.cpp": {"QDir"},
-    "EditorController.cpp": {"QDir", "QFile", "std::async"},
+    "EditorController.cpp": {"QDir", "QFile"},
     "Main.cpp": {"QDir"},
 }
 

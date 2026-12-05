@@ -4,6 +4,7 @@
 #include "NativeGameJsonCodec.h"
 #include "NativeGameReflection.h"
 #include "editor/host/FileGameStore.h"
+#include "editor/host/GameAssetStage.h"
 #include "core/PlayerInput.h"
 #include "core/VisualHierarchy3D.h"
 #include "player/QtPlayerInput.h"
@@ -921,7 +922,8 @@ std::string makeUniqueBehaviorId(const std::string &scriptId,
 } // namespace
 
 EditorController::EditorController(QObject *parent)
-    : QObject(parent), store_(std::make_unique<FileGameStore>()) {
+    : QObject(parent), store_(std::make_unique<FileGameStore>()),
+      stage_(std::make_unique<FileGameAssetStage>()) {
   registerGameCommands(commandRegistry_);
   setGameCommandContexts(commandRegistry_, false, false);
   consoleLogModel_.setKnownSources({QStringLiteral("validation"), QStringLiteral("runtime"),
@@ -929,75 +931,6 @@ EditorController::EditorController(QObject *parent)
                                     QStringLiteral("editor"), QStringLiteral("build")});
   consoleLogModel_.setFallbackSource(QStringLiteral("editor"));
   consoleLogModel_.setPinnedSource(QStringLiteral("validation"));
-  assetTimer_.setInterval(20);
-  connect(&assetTimer_, &QTimer::timeout, this, [this] {
-    if (!assetLoad_.valid() ||
-        assetLoad_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-      return;
-    }
-    auto loaded = assetLoad_.get();
-    if (loaded.key != assetKey_) {
-      launchAssets();
-      return;
-    }
-    models_ = std::move(loaded.models);
-    images_ = std::move(loaded.images);
-    try {
-      const auto *doc3d =
-          document_ ? std::get_if<schema::NativeGame3dDocument>(&document_->typed()) : nullptr;
-      if (loaded.error.isEmpty() && doc3d && !doc3d->assets.empty()) {
-        std::vector<AssetManifestEntry> manifestEntries;
-        manifestEntries.reserve(doc3d->assets.size());
-        for (const auto &asset : doc3d->assets) {
-          AssetManifestEntry entry;
-          entry.id = asset.id;
-          entry.kind = std::string(schema::toJsonString(asset.kind));
-          entry.path = asset.path;
-          entry.digest = asset.digest;
-          entry.size = static_cast<std::size_t>(std::max<std::int64_t>(0, asset.size));
-          entry.dependencies = asset.dependencies;
-          if (asset.importSettings.has_value()) {
-            AssetImportSettings settings;
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxVertices) &&
-                asset.importSettings->maxVertices >= 0) {
-              settings.maxVertices = static_cast<std::size_t>(asset.importSettings->maxVertices);
-            }
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxIndices) &&
-                asset.importSettings->maxIndices >= 0) {
-              settings.maxIndices = static_cast<std::size_t>(asset.importSettings->maxIndices);
-            }
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxNodes) &&
-                asset.importSettings->maxNodes >= 0) {
-              settings.maxNodes = static_cast<std::size_t>(asset.importSettings->maxNodes);
-            }
-            entry.importSettings = settings;
-          }
-          manifestEntries.push_back(std::move(entry));
-        }
-        PreparedAssets prepared(QFileInfo(path_).absolutePath().toStdString(),
-                                std::move(manifestEntries));
-        fonts_ = prepareHudFonts3DTyped(prepared, doc3d->assets);
-      } else {
-        fonts_ = std::make_shared<RenderFonts>();
-      }
-    } catch (const std::exception &error) {
-      loaded.error = QString::fromUtf8(error.what());
-    }
-    if (!loaded.error.isEmpty()) {
-      diagnostic_ = loaded.error;
-      emit diagnosticChanged();
-    }
-    if (viewport_) {
-      viewport_->setModels(models_);
-      viewport_->setImages(images_);
-      viewport_->setFonts(fonts_);
-    }
-    emit changed();
-  });
-  assetTimer_.start();
   timer_.setInterval(16);
   connect(&timer_, &QTimer::timeout, this, [this] {
     if (viewport_) {
@@ -1152,12 +1085,7 @@ EditorController::~EditorController() {
     viewport_->setInputHandlerTyped({});
     viewport_->setInputEnabled(false);
   }
-  if (assetCancel_) {
-    assetCancel_->store(true);
-  }
-  if (assetLoad_.valid()) {
-    assetLoad_.wait();
-  }
+  // stage_ cancels a running asset load when it is destroyed.
 }
 
 void EditorController::halt() {
@@ -1983,6 +1911,7 @@ void EditorController::openDocumentTyped(schema::NativeGameDocument doc, QString
   ++documentGeneration_;
   path_ = std::move(path);
   store_->setLocation(path_);
+  stage_->setLocation(path_);
   selected_.clear();
   selectedIds_.clear();
   activeSceneId_.clear();
@@ -2169,6 +2098,7 @@ void EditorController::finishSave(const nodetool::Result<GameStoreSaved> &result
   } else if (ok) {
     savedBase_ = saved;
     path_ = result.value().location;
+    stage_->setLocation(path_);
     // Edits made while the save ran stay unsaved.
     dirty_ = document_ && document_->typed() != saved;
     diagnostic_.clear();
@@ -4945,7 +4875,7 @@ void EditorController::prepareAssets() {
   if (!document_) {
     return;
   }
-  const auto key = computeAssetKey(path_, document_->typed());
+  const auto key = computeAssetKey(stage_->root(), document_->typed());
   if (key == assetKey_) {
     return;
   }
@@ -4956,92 +4886,94 @@ void EditorController::prepareAssets() {
     viewport_->setImages(images_);
     viewport_->setFonts(fonts_);
   }
-  if (assetCancel_) {
-    assetCancel_->store(true);
-  }
-  if (!assetLoad_.valid()) {
-    launchAssets();
-  }
+  launchAssets();
 }
+
+namespace {
+
+// Lane worker only. Decodes the assets of `doc` under `root`. A failure keeps
+// what loaded before it and reports the error.
+EditorController::AssetResult loadAssets(const schema::NativeGameDocument &doc,
+                                         const std::vector<AssetManifestEntry> &manifest,
+                                         const QString &root, const std::stop_token &stop) {
+  auto models = std::make_shared<RenderModels>();
+  auto images = std::make_shared<RenderImages>();
+  std::shared_ptr<const RenderFonts> fonts = std::make_shared<RenderFonts>();
+  QString error;
+  const auto cancelled = [stop] { return stop.stop_requested(); };
+  try {
+    if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
+      if (!doc3d->assets.empty()) {
+        PreparedAssets prepared(root.toStdString(), manifest);
+        *images = prepareImagesTyped(prepared, doc3d->assets);
+        for (const auto &asset : doc3d->assets) {
+          if (asset.kind == schema::NativeGameAssetKind::Model) {
+            (*models)[asset.id] = prepared.model(asset.id, cancelled);
+          }
+        }
+        // Fonts get their own byte budget, as they did before the stage.
+        PreparedAssets fontAssets(root.toStdString(), manifest);
+        fonts = prepareHudFonts3DTyped(fontAssets, doc3d->assets);
+      }
+    } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
+      if (!doc2d->assets.empty()) {
+        PreparedAssets prepared(root.toStdString(), manifest);
+        *images = prepareImagesTyped(prepared, doc2d->assets);
+      }
+    }
+  } catch (const std::exception &e) {
+    error = QString::fromUtf8(e.what());
+  }
+  return {std::move(models), std::move(images), std::move(fonts), std::move(error)};
+}
+
+} // namespace
 
 void EditorController::launchAssets() {
   if (!document_) {
     return;
   }
-  const auto doc = document_->typed();
-  const auto path = path_;
-  const auto key = assetKey_;
-  assetCancel_ = std::make_shared<std::atomic<bool>>(false);
-  auto cancelled = assetCancel_;
-  assetLoad_ = std::async(std::launch::async, [doc, path, key, cancelled] {
-    auto models = std::make_shared<RenderModels>();
-    auto images = std::make_shared<RenderImages>();
-    QString error;
-    try {
-      const auto buildManifest = [](const auto &assetsList) {
-        std::vector<AssetManifestEntry> entries;
-        entries.reserve(assetsList.size());
-        for (const auto &asset : assetsList) {
-          AssetManifestEntry entry;
-          entry.id = asset.id;
-          entry.kind = std::string(schema::toJsonString(asset.kind));
-          entry.path = asset.path;
-          entry.digest = asset.digest;
-          entry.size = static_cast<std::size_t>(std::max<std::int64_t>(0, asset.size));
-          entry.dependencies = asset.dependencies;
-          if (asset.importSettings.has_value()) {
-            AssetImportSettings settings;
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxVertices) &&
-                asset.importSettings->maxVertices >= 0) {
-              settings.maxVertices = static_cast<std::size_t>(asset.importSettings->maxVertices);
-            }
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxIndices) &&
-                asset.importSettings->maxIndices >= 0) {
-              settings.maxIndices = static_cast<std::size_t>(asset.importSettings->maxIndices);
-            }
-            if (!asset.importSettings->omittedFields_.test(
-                    schema::NativeGameAssetImportSettings::kOmitted_maxNodes) &&
-                asset.importSettings->maxNodes >= 0) {
-              settings.maxNodes = static_cast<std::size_t>(asset.importSettings->maxNodes);
-            }
-            entry.importSettings = settings;
-          }
-          entries.push_back(std::move(entry));
+  auto manifest = assetManifestOf(document_->typed());
+  QPointer<EditorController> self(this);
+  stage_->load<AssetResult>(
+      manifest,
+      [doc = document_->typed(), manifest](const StagedAssets &staged,
+                                           std::stop_token stop) -> nodetool::Result<AssetResult> {
+        auto loaded = loadAssets(doc, manifest, staged.root, stop);
+        if (stop.stop_requested()) {
+          return nodetool::Error{nodetool::Errc::Cancelled, "asset load cancelled", {}};
         }
-        return entries;
-      };
-      if (const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&doc)) {
-        if (!doc3d->assets.empty()) {
-          if (path.isEmpty()) {
-            throw Error("asset_error", "Save the document before loading workspace assets");
-          }
-          PreparedAssets prepared(QFileInfo(path).absolutePath().toStdString(),
-                                  buildManifest(doc3d->assets));
-          *images = prepareImagesTyped(prepared, doc3d->assets);
-          for (const auto &asset : doc3d->assets) {
-            if (asset.kind == schema::NativeGameAssetKind::Model) {
-              (*models)[asset.id] =
-                  prepared.model(asset.id, [cancelled] { return cancelled->load(); });
-            }
-          }
+        return loaded;
+      },
+      [self](nodetool::Result<AssetResult> result) {
+        if (!self) {
+          return;
         }
-      } else if (const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&doc)) {
-        if (!doc2d->assets.empty()) {
-          if (path.isEmpty()) {
-            throw Error("asset_error", "Save the document before loading workspace assets");
-          }
-          PreparedAssets prepared(QFileInfo(path).absolutePath().toStdString(),
-                                  buildManifest(doc2d->assets));
-          *images = prepareImagesTyped(prepared, doc2d->assets);
+        if (!result) {
+          self->applyAssets(
+              AssetResult{std::make_shared<RenderModels>(), std::make_shared<RenderImages>(),
+                          std::make_shared<RenderFonts>(),
+                          QString::fromStdString(result.error().message)});
+          return;
         }
-      }
-    } catch (const std::exception &e) {
-      error = QString::fromUtf8(e.what());
-    }
-    return AssetResult{key, models, images, error};
-  });
+        self->applyAssets(std::move(result.value()));
+      });
+}
+
+void EditorController::applyAssets(AssetResult loaded) {
+  models_ = std::move(loaded.models);
+  images_ = std::move(loaded.images);
+  fonts_ = std::move(loaded.fonts);
+  if (!loaded.error.isEmpty()) {
+    diagnostic_ = loaded.error;
+    emit diagnosticChanged();
+  }
+  if (viewport_) {
+    viewport_->setModels(models_);
+    viewport_->setImages(images_);
+    viewport_->setFonts(fonts_);
+  }
+  emit changed();
 }
 
 schema::NativeFrame

@@ -34,7 +34,6 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
-#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -45,6 +44,7 @@
 #include <vector>
 
 namespace nodetool::game {
+class GameAssetStage;
 // Thread affinity: Qt GUI thread only (playback_ worker communicates via playInput_ and
 // FrameMailbox).
 class EditorController final : public QObject {
@@ -163,6 +163,15 @@ class EditorController final : public QObject {
       int activeDragAxis READ activeDragAxis WRITE setActiveDragAxis NOTIFY viewportSettingsChanged)
 
 public:
+  // One asset load: built on the stage lane, applied on the UI thread. The
+  // caches are immutable and shared with GameViewport across threads.
+  struct AssetResult {
+    std::shared_ptr<const RenderModels> models;
+    std::shared_ptr<const RenderImages> images;
+    std::shared_ptr<const RenderFonts> fonts;
+    QString error;
+  };
+
   explicit EditorController(QObject *parent = nullptr);
   ~EditorController() override;
   void openDocumentTyped(schema::NativeGameDocument document, QString path = {});
@@ -586,6 +595,9 @@ private:
   std::optional<schema::NativeGameDocument> savedBase_;
   // Owned storage seam. Its completions capture a QPointer to this object.
   std::unique_ptr<GameStore> store_;
+  // UI thread. Owns the asset load lane. Destroyed with the controller, which
+  // cancels a running load.
+  std::unique_ptr<GameAssetStage> stage_;
   std::uint64_t openRequest_ = 0;
   bool saving_ = false;
   struct QueuedSave {
@@ -618,15 +630,7 @@ private:
   void prepareAssets();
   JsonSaveHost jsonSaves_;
   void launchAssets();
-  struct AssetResult {
-    std::string key;
-    std::shared_ptr<const RenderModels> models;
-    std::shared_ptr<const RenderImages> images;
-    QString error;
-  };
-  std::future<AssetResult> assetLoad_;
-  std::shared_ptr<std::atomic<bool>> assetCancel_;
-  QTimer assetTimer_;
+  void applyAssets(AssetResult loaded);
 
   std::string resolveActiveSceneId(const schema::NativeGameDocument &doc) const;
   AuthoredEntity findActiveAuthoredEntity(const schema::NativeGameDocument &doc,
