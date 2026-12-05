@@ -1,7 +1,7 @@
 #pragma once
 // Bridges typed rows (nodetool_rows typed.h) to the Qt JSON objects the
 // editor's controllers decode today. Each controller keeps its decoder while
-// its reads move from QNetworkAccessManager to Rows (A2 of
+// its reads move from the Qt HTTP client to Rows (A2 of
 // docs/plans/native-apps/node-editor-migration.md).
 
 #include <nodetool/core/result.h>
