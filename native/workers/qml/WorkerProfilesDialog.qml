@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
-import NodeTool.NodeEditor
+import NodeTool.Workers
 
 // Lists, creates and deletes worker profiles
 // (web/src/components/workers/WorkerProfilesDialog.tsx). A profile is a saved

@@ -1,6 +1,7 @@
 // WorkerFleet and WorkersPanel.qml on their own, with a scripted transport in
 // place of the server: the web's useWorkers and WorkersPanel.
-#include "interfaces/WorkerFleet.h"
+#include "WorkerFleet.h"
+#include "FakeWorkerServer.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -10,10 +11,9 @@
 #include <QtQml/QQmlExtensionPlugin>
 #include <QtTest>
 
-Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
-Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_WorkersPlugin)
 
-using namespace nodetool::node_editor;
+using namespace nodetool::workers;
 
 namespace {
 
@@ -36,25 +36,6 @@ void click(QQuickView &view, QQuickItem *item) {
     QTest::mouseClick(&view, Qt::LeftButton, Qt::NoModifier, item->mapToScene({item->width() / 2, item->height() / 2}).toPoint());
 }
 
-// A server in memory: the answers to each procedure and the calls it received.
-struct FakeServer {
-    QHash<QString, QJsonValue> answers;
-    QHash<QString, QString> errors;
-    QList<QPair<QString, QJsonObject>> calls;
-
-    WorkerFleet::Transport transport() {
-        return [this](const QString &procedure, const QJsonObject &input, bool, WorkerFleet::Reply reply) {
-            calls.append({procedure, input});
-            reply(answers.value(procedure), errors.value(procedure));
-        };
-    }
-    QStringList procedures() const {
-        QStringList names;
-        for (const auto &call : calls) { names.append(call.first); }
-        return names;
-    }
-};
-
 QJsonObject instance(const QString &id, const QString &status, double cost = 0.5) {
     return {{"id", id}, {"profile_name", "RunPod A40"}, {"target", "runpod"}, {"status", status},
             {"created_at", "2026-11-14T10:00:00.000Z"}, {"estimated_cost_usd", cost}};
@@ -64,11 +45,11 @@ qint64 noon() { return QDateTime::fromString("2026-11-14T12:00:00.000Z", Qt::ISO
 
 }  // namespace
 
-class WorkersPanelTest : public QObject {
+class WorkersTest : public QObject {
     Q_OBJECT
 private slots:
     void instancesShowStatusUptimeAndTheBillingRate() {
-        FakeServer server;
+        FakeWorkerServer server;
         server.answers["worker.instances.list"] = QJsonArray{instance("a", "attached", 0.4), instance("b", "stopped", 0.1),
                                                              instance("c", "terminated", 9), instance("d", "provisioning", 0.2)};
         WorkerFleet fleet;
@@ -87,7 +68,7 @@ private slots:
     }
 
     void aWorkerStartedHereAttachesOnceItAnswers() {
-        FakeServer server;
+        FakeWorkerServer server;
         server.answers["worker.provision"] = instance("w1", "provisioning");
         server.answers["worker.instances.list"] = QJsonArray{instance("w1", "running")};
         server.answers["worker.health"] = QJsonObject{{"healthy", false}};
@@ -113,7 +94,7 @@ private slots:
     }
 
     void aComfyPodShowsItsUrlAndIsNeverAttached() {
-        FakeServer server;
+        FakeWorkerServer server;
         server.answers["worker.instances.list"] = QJsonArray{instance("c1", "running")};
         server.answers["worker.health"] = QJsonObject{{"healthy", true}, {"comfyEndpoint", "https://pod/comfy"}};
         server.answers["worker.provision"] = instance("c1", "provisioning");
@@ -127,7 +108,7 @@ private slots:
     }
 
     void failuresAndOrphansReachTheBanners() {
-        FakeServer server;
+        FakeWorkerServer server;
         server.errors["worker.stop"] = "pod is gone";
         server.answers["worker.reconcile"] = QJsonObject{{"orphans", QJsonArray{QJsonObject{}, QJsonObject{}}},
                                                          {"liveCount", 3}, {"estimatedCostUsd", 1.5}};
@@ -144,7 +125,7 @@ private slots:
     }
 
     void profileFormBuildsTheCreateInput() {
-        FakeServer server;
+        FakeWorkerServer server;
         server.answers["worker.profiles.list"] = QJsonArray{QJsonObject{{"name", "RunPod CPU"}}};
         WorkerFleet fleet;
         fleet.setTransport(server.transport());
@@ -169,10 +150,11 @@ private slots:
     }
 
     void anInvalidApiKeyIsNotStored() {
-        FakeServer server;
+        FakeWorkerServer server;
         server.answers["settings.secrets.validate"] = QJsonObject{{"status", "invalid"}};
         WorkerFleet fleet;
         fleet.setTransport(server.transport());
+        fleet.setApiKeyStore(WorkerFleet::trpcApiKeyStore(server.transport()));
         QSignalSpy finished(&fleet, &WorkerFleet::apiKeyFinished);
         fleet.saveApiKey("runpod", " key ", false);
         QCOMPARE(finished[0][1].toString(), QString("rejected"));
@@ -183,7 +165,7 @@ private slots:
     }
 
     void panelStopsAndTerminatesAfterConfirmation() {
-        FakeServer server;
+        FakeWorkerServer server;
         server.answers["worker.instances.list"] = QJsonArray{instance("a", "attached")};
         server.answers["worker.profiles.list"] = QJsonArray{QJsonObject{{"name", "RunPod A40"}, {"target", "runpod"}}};
         WorkerFleet fleet;
@@ -191,7 +173,7 @@ private slots:
         QQuickView view;
         view.setInitialProperties({{"fleet", QVariant::fromValue(&fleet)}});
         view.setResizeMode(QQuickView::SizeRootObjectToView);
-        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/WorkersPanel.qml"));
+        view.setSource(QUrl("qrc:/qt/qml/NodeTool/Workers/WorkersPanel.qml"));
         QVERIFY2(view.rootObject(), qPrintable(view.errors().isEmpty() ? QString() : view.errors().first().toString()));
         view.resize(1100, 500);
         view.show();
@@ -209,12 +191,47 @@ private slots:
         QVERIFY(server.procedures().contains("worker.terminate"));
     }
 
+    void anInjectedKeyStoreReceivesTheSecretName() {
+        FakeWorkerServer server;
+        WorkerFleet fleet;
+        fleet.setTransport(server.transport());
+        QSignalSpy finished(&fleet, &WorkerFleet::apiKeyFinished);
+        // No store: the save fails and nothing goes to the transport.
+        fleet.saveApiKey("vast", "key", false);
+        QCOMPARE(finished.size(), 1);
+        QCOMPARE(finished[0][1].toString(), QString("failed"));
+        QStringList stored;
+        fleet.setApiKeyStore([&stored](const QString &name, const QString &value, bool verify, WorkerFleet::ApiKeyReply reply) {
+            stored << QStringLiteral("%1=%2:%3").arg(name, value, verify ? "verify" : "force");
+            reply("saved");
+        });
+        fleet.saveApiKey("vast", " key ", false);
+        fleet.saveApiKey("runpod", "other", true);
+        QCOMPARE(stored, (QStringList{"VAST_API_KEY=key:verify", "RUNPOD_API_KEY=other:force"}));
+        QCOMPARE(finished[2][1].toString(), QString("saved"));
+        QVERIFY(server.procedures().contains("worker.apiKeyStatus"));
+        QVERIFY(!server.procedures().contains("settings.secrets.upsert"));
+    }
+
+    void aNewTransportDropsRepliesOfTheOldOne() {
+        WorkerFleet fleet;
+        WorkerFleet::Reply pending;
+        fleet.setTransport([&pending](const QString &, const QJsonObject &, bool, WorkerFleet::Reply reply) { pending = std::move(reply); });
+        QVERIFY(fleet.available());
+        fleet.refresh();
+        QVERIFY(pending);
+        fleet.setTransport({});
+        QVERIFY(!fleet.available());
+        pending(QJsonArray{instance("a", "running")}, {});
+        QVERIFY(fleet.instances().isEmpty());
+    }
+
     void panelWithoutAServerExplainsWhy() {
         WorkerFleet fleet;
         QQuickView view;
         view.setInitialProperties({{"fleet", QVariant::fromValue(&fleet)}});
         view.setResizeMode(QQuickView::SizeRootObjectToView);
-        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/WorkersPanel.qml"));
+        view.setSource(QUrl("qrc:/qt/qml/NodeTool/Workers/WorkersPanel.qml"));
         QVERIFY(view.rootObject());
         view.resize(900, 400);
         view.show();
@@ -226,5 +243,5 @@ private slots:
     }
 };
 
-QTEST_MAIN(WorkersPanelTest)
-#include "WorkersPanelTest.moc"
+QTEST_MAIN(WorkersTest)
+#include "tst_workers.moc"

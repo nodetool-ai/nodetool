@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
-import NodeTool.NodeEditor
+import NodeTool.Workers
 
 // Connects a worker provider inside the worker flow
 // (web/src/components/workers/WorkerApiKeySetup.tsx). The key is checked with

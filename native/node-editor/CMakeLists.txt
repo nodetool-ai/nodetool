@@ -24,6 +24,7 @@ add_subdirectory(../ui_primitives ui_primitives)
 add_subdirectory(../model-picker model-picker)
 add_subdirectory(../media media)
 add_subdirectory(../files files)
+add_subdirectory(../workers workers)
 if(NOT TARGET nodetool_storyboard)
     add_subdirectory(../storyboard storyboard)
 endif()
@@ -44,7 +45,7 @@ add_library(node_editor_interfaces STATIC
  src/interfaces/GenerationReplay.cpp src/interfaces/GenerationReplay.h
  src/interfaces/GenerationActivity.cpp src/interfaces/GenerationActivity.h
  src/interfaces/GenerationRowsModel.cpp src/interfaces/GenerationRowsModel.h
- src/interfaces/WorkerFleet.cpp src/interfaces/WorkerFleet.h
+ src/host/WorkerFleetBinding.cpp src/host/WorkerFleetBinding.h
  src/run/GenerationWorkflow.cpp src/run/GenerationWorkflow.h
  src/interfaces/DocumentTabs.cpp src/interfaces/DocumentTabs.h
  src/interfaces/ExampleGallery.cpp src/interfaces/ExampleGallery.h
@@ -72,7 +73,7 @@ add_library(node_editor_interfaces STATIC
 target_include_directories(node_editor_interfaces PUBLIC src)
 # nodetool_media for the asset list model that LibraryBrowser fills.
 # node_editor_host for the panels that read through EditorHost (A2).
-target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema node_editor_output_values nodetool_media nodetool_account_qt Qt6::Core Qt6::Gui Qt6::Network)
+target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema node_editor_output_values nodetool_media nodetool_workers nodetool_account_qt Qt6::Core Qt6::Gui Qt6::Network)
 # QML_FOREIGN in the module and qmllint read these types from the metatypes.
 qt_extract_metatypes(node_editor_interfaces)
 qt_extract_metatypes(node_editor_output_values)
@@ -153,12 +154,6 @@ if(BUILD_TESTING)
     nodetool_use_ui_primitives(node_editor_examples_panel_tests)
     add_test(NAME node_editor_examples_panel COMMAND node_editor_examples_panel_tests)
     set_tests_properties(node_editor_examples_panel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
-    # WorkerFleet and WorkersPanel.qml with a scripted transport: no server.
-    qt_add_executable(node_editor_workers_panel_tests tests/ui/WorkersPanelTest.cpp)
-    target_link_libraries(node_editor_workers_panel_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Test)
-    nodetool_use_ui_primitives(node_editor_workers_panel_tests)
-    add_test(NAME node_editor_workers_panel COMMAND node_editor_workers_panel_tests)
-    set_tests_properties(node_editor_workers_panel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     # WorkflowBrowser.qml with a fixture browser, panel layout and status: no
     # EditorWindow, graph runner, QtNodes or server.
     qt_add_executable(node_editor_workflow_browser_component_tests tests/ui/WorkflowBrowserComponentTest.cpp)
@@ -300,7 +295,7 @@ target_include_directories(node_editor_core PUBLIC src third_party)
 target_compile_definitions(node_editor_core PUBLIC NODE_EDITOR_STATIC)
 target_link_libraries(node_editor_core PRIVATE nodetool_graph_runner)
 target_link_libraries(node_editor_core PUBLIC node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host)
-target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_pickerplugin nodetool_chat nodetool_chatplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Network Qt6::WebSockets Qt6::Multimedia)
+target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_pickerplugin nodetool_chat nodetool_chatplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Network Qt6::WebSockets Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
 option(NT_MACOS_BUNDLE "macOS: build nodetool-node-editor as an .app bundle" OFF)
 set_target_properties(nodetool-node-editor PROPERTIES MACOSX_BUNDLE ${NT_MACOS_BUNDLE}

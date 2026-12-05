@@ -9,7 +9,7 @@
 #include "ui/DockedOverlay.h"
 #include "interfaces/ExampleGallery.h"
 #include "interfaces/GenerationActivity.h"
-#include "interfaces/WorkerFleet.h"
+#include "WorkerFleet.h"
 #include "interfaces/NodeCatalog.h"
 #include "interfaces/NodeInfo.h"
 #include "interfaces/PriceChip.h"
@@ -772,7 +772,7 @@ private:
     // The root window's GPU workers, which every tab's Workers panel reads.
     // Owned by value, UI thread, destroyed with the root window after its
     // tabs and their panels.
-    node_editor::WorkerFleet workers_;
+    nodetool::workers::WorkerFleet workers_;
     // What this tab's Catalog and NodeMenu panels read and do. Owned by value,
     // UI thread, destroyed with the tab after its panels (~EditorWindow deletes
     // them first).

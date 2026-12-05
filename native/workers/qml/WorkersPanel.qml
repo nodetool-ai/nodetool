@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
-import NodeTool.NodeEditor
+import NodeTool.Workers
 
 // The status bar's Workers view (web/src/components/workers/WorkersPanel.tsx):
 // the GPU workers the server rents. It lists each instance with its status,

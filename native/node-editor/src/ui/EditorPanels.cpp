@@ -9,6 +9,7 @@
 #include <QtMath>
 #include <QSettings>
 #include "graph/CanvasDropController.h"
+#include "host/WorkerFleetBinding.h"
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -413,8 +414,8 @@ bool EditorWindow::workersVisible() const {
 void EditorWindow::showWorkers() {
   for (auto *existing : findChildren<QDockWidget *>(QStringLiteral("workers-dock"))) { existing->close(); }
   auto *fleet = &tabOwner_->workers_;
-  // The tab's server and credentials. A tab with no server shows the empty state.
-  fleet->setServer(session_.serverUrl(), session_.token());
+  // The tab's host. A tab with no host shows the empty state until one opens.
+  node_editor::bindWorkerFleet(*fleet, session_.host());
   // Parented to the dock host and deleted when it closes.
   auto *dock = new QDockWidget(tr("Workers"), dockHost_);
   dock->setObjectName(QStringLiteral("workers-dock"));
@@ -425,10 +426,11 @@ void EditorWindow::showWorkers() {
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
   content->setInitialProperties({{"fleet", QVariant::fromValue(fleet)}});
-  content->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/NodeEditor/WorkersPanel.qml")));
+  content->setSource(QUrl(QStringLiteral("qrc:/qt/qml/NodeTool/Workers/WorkersPanel.qml")));
   dock->setWidget(content);
   if (content->rootObject()) { connect(content->rootObject(), SIGNAL(closeRequested()), dock, SLOT(close())); }
   connect(this, &EditorWindow::credentialsEpochChanged, dock, &QDockWidget::close);
+  connect(&session_, &node_editor::WorkflowSession::hostChanged, dock, [fleet](const std::shared_ptr<node_editor::EditorHost> &host) { node_editor::bindWorkerFleet(*fleet, host); });
   // The status bar Workers tab shows whether the panel is open.
   connect(dock, &QDockWidget::visibilityChanged, this, &EditorWindow::schedulePanelChanged);
   connect(dock, &QObject::destroyed, this, &EditorWindow::schedulePanelChanged);

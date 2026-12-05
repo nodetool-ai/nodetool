@@ -16,8 +16,6 @@ ALLOWED = {
     "graph/CanvasDropController.h",
     "interfaces/ExampleGallery.cpp",
     "interfaces/ExampleGallery.h",
-    "interfaces/WorkerFleet.cpp",
-    "interfaces/WorkerFleet.h",
     "media/MediaResolver.cpp",
     "media/MediaResolver.h",
     "properties/ComfyWorkflowLoader.cpp",

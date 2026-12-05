@@ -2,15 +2,11 @@
 
 #include <QDateTime>
 #include <QJsonArray>    // json-boundary: tRPC transport decode
-#include <QJsonDocument> // json-boundary: tRPC transport JSON I/O
 #include <QLocale>
-#include <QNetworkReply>
-#include <QUrlQuery>
 #include <optional>
 #include <utility>
-#include "nodetool/account/qt/ServerToken.h"
 
-namespace nodetool::node_editor {
+namespace nodetool::workers {
 namespace {
 
 // Statuses the panel shows. `stopped` is a paused, resumable pod. `terminated` stays hidden.
@@ -65,12 +61,10 @@ WorkerFleet::WorkerFleet(QObject *parent)
 
 WorkerFleet::~WorkerFleet() = default;
 
-void WorkerFleet::setServer(const QUrl &base, const QString &token) {
-    if (base == base_ && token == token_) { return; }
-    base_ = base;
-    token_ = token;
+void WorkerFleet::setTransport(Transport transport) {
+    transport_ = std::move(transport);
     ++epoch_;
-    available_ = base.isValid() && !base.isEmpty();
+    available_ = static_cast<bool>(transport_);
     profiles_.clear();
     instances_.clear();
     presets_.clear();
@@ -85,56 +79,47 @@ void WorkerFleet::setServer(const QUrl &base, const QString &token) {
     error_.clear();
     orphanWarning_.clear();
     emit changed();
-    if (active_) { refresh(); }
+    if (active_ && available_) { refresh(); }
 }
 
-void WorkerFleet::setTransport(Transport transport) {
-    transport_ = std::move(transport);
-    available_ = true;
-    emit changed();
+void WorkerFleet::setApiKeyStore(ApiKeyStore store) { apiKeys_ = std::move(store); }
+
+WorkerFleet::ApiKeyStore WorkerFleet::trpcApiKeyStore(Transport transport) {
+    return [transport = std::move(transport)](const QString &name, const QString &value, bool verify, ApiKeyReply reply) {
+        if (!transport) {
+            reply(QStringLiteral("failed"));
+            return;
+        }
+        auto store = [transport, name, value, reply] {
+            transport("settings.secrets.upsert", {{"key", name}, {"value", value}}, true,
+                      [reply](const QJsonValue &, const QString &error) { // json-boundary: tRPC reply
+                          reply(error.isEmpty() ? QStringLiteral("saved") : QStringLiteral("failed"));
+                      });
+        };
+        if (!verify) {
+            store();
+            return;
+        }
+        transport("settings.secrets.validate", {{"key", name}, {"value", value}}, true,
+                  [reply, store](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
+                      if (!error.isEmpty()) {
+                          reply(QStringLiteral("failed"));
+                      } else if (data.toObject()["status"] == "invalid") {
+                          reply(QStringLiteral("rejected"));
+                      } else {
+                          store();
+                      }
+                  });
+    };
 }
 
 void WorkerFleet::setClock(std::function<qint64()> clock) { clock_ = std::move(clock); }
 
 void WorkerFleet::request(const QString &procedure, const QJsonObject &input, bool mutation, Reply reply) { // json-boundary: tRPC transport
+    if (!transport_) { return; }
     const auto epoch = epoch_;
-    auto guarded = [this, epoch, reply = std::move(reply)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC transport reply
+    transport_(procedure, input, mutation, [this, epoch, reply = std::move(reply)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC transport reply
         if (epoch == epoch_) { reply(data, error); }
-    };
-    if (transport_) {
-        transport_(procedure, input, mutation, std::move(guarded));
-        return;
-    }
-    if (!available_) { return; }
-    // Parented to this fleet, which deletes it.
-    if (!network_) { network_ = new QNetworkAccessManager(this); }
-    auto url = base_.resolved(QUrl("/trpc/" + procedure));
-    const auto body = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC request encode
-    if (!mutation) {
-        QUrlQuery query;
-        query.addQueryItem("input", QString::fromUtf8(body));
-        url.setQuery(query);
-    }
-    QNetworkRequest httpRequest(url);
-    httpRequest.setTransferTimeout(60000);
-    httpRequest.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    nodetool::account::qt::attachServerToken(httpRequest, base_, token_);
-    httpRequest.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    auto *httpReply = mutation ? network_->post(httpRequest, body) : network_->get(httpRequest);
-    connect(httpReply, &QNetworkReply::finished, this, [httpReply, guarded = std::move(guarded)] {
-        httpReply->deleteLater();
-        const auto bytes = httpReply->readAll();
-        const auto envelope = QJsonDocument::fromJson(bytes).object(); // json-boundary: tRPC response decode
-        auto data = envelope["result"].toObject()["data"];
-        if (data.isObject() && data.toObject().contains("json")) { data = data.toObject()["json"]; }
-        if (httpReply->error() != QNetworkReply::NoError || envelope.contains("error") || !envelope.contains("result")) {
-            const auto error = envelope["error"].toObject();
-            auto message = error["message"].toString();
-            if (message.isEmpty()) { message = error["json"].toObject()["message"].toString(httpReply->errorString()); }
-            guarded({}, message);
-            return;
-        }
-        guarded(data, {});
     });
 }
 
@@ -480,27 +465,16 @@ void WorkerFleet::saveApiKey(const QString &target, const QString &key, bool for
     const auto secret = secretKeys.value(target);
     const auto value = key.trimmed();
     if (secret.isEmpty() || value.isEmpty()) { return; }
-    auto store = [this, target, secret, value] {
-        request("settings.secrets.upsert", {{"key", secret}, {"value", value}}, true,
-                [this, target](const QJsonValue &, const QString &error) { // json-boundary: tRPC reply
-                    emit apiKeyFinished(target, error.isEmpty() ? "saved" : "failed");
-                    if (error.isEmpty()) { loadApiKeyStatus(); }
-                });
-    };
-    if (force) {
-        store();
+    if (!apiKeys_) {
+        emit apiKeyFinished(target, "failed");
         return;
     }
-    request("settings.secrets.validate", {{"key", secret}, {"value", value}}, true,
-            [this, target, store](const QJsonValue &data, const QString &error) { // json-boundary: tRPC reply decode
-                if (!error.isEmpty()) {
-                    emit apiKeyFinished(target, "failed");
-                } else if (data.toObject()["status"] == "invalid") {
-                    emit apiKeyFinished(target, "rejected");
-                } else {
-                    store();
-                }
-            });
+    const auto epoch = epoch_;
+    apiKeys_(secret, value, !force, [this, epoch, target](const QString &result) {
+        if (epoch != epoch_) { return; }
+        emit apiKeyFinished(target, result);
+        if (result == "saved") { loadApiKeyStatus(); }
+    });
 }
 
 QString WorkerFleet::suggestProfileName(const QString &base) const {
@@ -519,4 +493,4 @@ QString WorkerFleet::providerLabel(const QString &target) const {
     return target;
 }
 
-}  // namespace nodetool::node_editor
+}  // namespace nodetool::workers

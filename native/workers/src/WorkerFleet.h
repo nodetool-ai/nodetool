@@ -2,30 +2,33 @@
 #include <QHash>
 #include <QJsonObject> // json-boundary: tRPC transport input/reply
 #include <QJsonValue>  // json-boundary: tRPC transport reply
-#include <QNetworkAccessManager>
 #include <QObject>
+#include <QtQml/qqmlregistration.h>
 #include <QSet>
 #include <QTimer>
-#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <functional>
 
-namespace nodetool::node_editor {
+namespace nodetool::workers {
 
 // What WorkersPanel.qml reads and does: the GPU workers the server rents
-// (web/src/hooks/useWorkers.ts and web/src/components/workers/WorkersPanel.tsx).
+// (the web app's useWorkers hook and WorkersPanel component).
 // It lists profiles and instances, polls each booting worker until it answers,
 // attaches a worker started here once it is ready, and runs the lifecycle
 // mutations. Instances bill continuously, so Stop, Terminate and Stop all are
 // one click away.
 //
-// The default transport calls the server's tRPC routes. A test sets its own
-// transport with setTransport().
+// It owns no network access. The host injects two functions: the transport for
+// the server's tRPC `worker.*` routes, and the API key store. Each function
+// calls its reply once, on the UI thread. Without a transport the panel shows
+// its empty state.
 //
 // UI thread only.
 class WorkerFleet : public QObject {
     Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("A WorkerFleet comes from its owner.")
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(QVariantList profiles READ profiles NOTIFY changed)
     // The shown instances, each with display fields: displayStatus, tone,
@@ -48,12 +51,24 @@ public:
     using Reply = std::function<void(const QJsonValue &data, const QString &error)>; // json-boundary: tRPC transport reply
     using Transport = std::function<void(const QString &procedure, const QJsonObject &input, bool mutation, Reply reply)>; // json-boundary: tRPC transport
 
+    // The result of an API key save: "saved", "rejected" or "failed".
+    using ApiKeyReply = std::function<void(const QString &result)>;
+    // Stores `value` under the secret `name`, such as RUNPOD_API_KEY. With
+    // verify, it checks the key with the provider first and reports
+    // "rejected" for a key the provider refuses, without keeping it.
+    using ApiKeyStore = std::function<void(const QString &name, const QString &value, bool verify, ApiKeyReply reply)>;
+
     explicit WorkerFleet(QObject *parent = nullptr);
     ~WorkerFleet() override;
 
-    // An empty base disables the panel. A new server clears the state.
-    void setServer(const QUrl &base, const QString &token);
+    // A new transport clears the state, and a null one disables the panel.
+    // Replies of the previous transport are dropped.
     void setTransport(Transport transport);
+    // Null disables saving a key.
+    void setApiKeyStore(ApiKeyStore store);
+    // An API key store over the transport: settings.secrets.validate, then
+    // settings.secrets.upsert. For hosts with no secrets service.
+    static ApiKeyStore trpcApiKeyStore(Transport transport);
     // The clock for uptime, in ms since the epoch. A test fixes it.
     void setClock(std::function<qint64()> clock);
 
@@ -124,11 +139,9 @@ private:
     };
 
     Transport transport_;
+    ApiKeyStore apiKeys_;
     std::function<qint64()> clock_;
-    QNetworkAccessManager *network_ = nullptr;
-    QUrl base_;
-    QString token_;
-    // Replies from an earlier server are dropped.
+    // Replies from an earlier transport are dropped.
     int epoch_ = 0;
     bool available_ = false;
     bool active_ = false;
@@ -151,4 +164,4 @@ private:
     QTimer healthTimer_;
 };
 
-}  // namespace nodetool::node_editor
+}  // namespace nodetool::workers

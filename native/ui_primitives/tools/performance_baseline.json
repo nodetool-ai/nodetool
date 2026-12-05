@@ -356,11 +356,11 @@
     "R1": 7,
     "R2": 1
   },
-  "native/node-editor/qml/WorkerProfilesDialog.qml": {
+  "native/workers/qml/WorkerProfilesDialog.qml": {
     "R1": 3,
     "R2": 1
   },
-  "native/node-editor/qml/WorkersPanel.qml": {
+  "native/workers/qml/WorkersPanel.qml": {
     "R1": 5,
     "R2": 1
   },
