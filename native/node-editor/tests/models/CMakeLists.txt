@@ -34,11 +34,18 @@ if(TARGET node_editor_qml)
   ../../src/media/MediaGalleryModel.cpp ../../src/media/MediaGalleryModel.h)
  node_editor_use_code_inference(node_editor_asset_picker_tests)
  target_include_directories(node_editor_asset_picker_tests PRIVATE ../../src)
- target_link_libraries(node_editor_asset_picker_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets Qt6::Multimedia)
+ target_link_libraries(node_editor_asset_picker_tests PRIVATE node_editor_host node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets Qt6::Multimedia)
  nodetool_use_ui_primitives(node_editor_asset_picker_tests)
  add_test(NAME node_editor_asset_picker COMMAND node_editor_asset_picker_tests)
  set_tests_properties(node_editor_asset_picker PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endif()
+
+qt_add_executable(node_editor_asset_picker_rows_tests AssetPickerRowsTest.cpp
+ ../../src/properties/AssetPickerController.cpp ../../src/properties/AssetPickerController.h)
+target_include_directories(node_editor_asset_picker_rows_tests PRIVATE ../../src ../../../account/qt/include)
+target_link_libraries(node_editor_asset_picker_rows_tests PRIVATE node_editor_host nodetool_rows_fake nodetool_account_server_token Qt6::Network Qt6::Test)
+add_test(NAME node_editor_asset_picker_rows COMMAND node_editor_asset_picker_rows_tests)
+set_tests_properties(node_editor_asset_picker_rows PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 qt_add_executable(node_editor_resource_picker_tests ResourcePickerTest.cpp
  ../../src/properties/ResourcePickerController.cpp ../../src/properties/ResourcePickerController.h

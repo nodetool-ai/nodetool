@@ -1,0 +1,120 @@
+// AssetPickerController over nodetool_rows_fake (A2 of the node editor migration).
+#include "host/RowJson.h"
+#include "properties/AssetPickerController.h"
+
+#include <nodetool/core/lane.h>
+#include <nodetool/rows/fake.h>
+
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QtTest>
+
+using namespace nodetool::node_editor;
+namespace rows = nodetool::rows;
+
+namespace {
+std::string assetRow(const char *id, const char *type) {
+  return QStringLiteral(R"({"id":"%1","user_id":"u1","name":"%1","content_type":"%2","created_at":"2026-01-01T00:00:00Z","thumb_url":"/api/thumb/%1"})")
+      .arg(id, type).toStdString();
+}
+} // namespace
+
+class AssetPickerRowsTest final : public QObject {
+  Q_OBJECT
+  std::shared_ptr<rows::fake::RowServer> server_;
+  std::shared_ptr<rows::Rows> rows_;
+  QStringList procedures_;
+
+  AssetPickerController::Query query(QJsonValue reply) {
+    return [this, reply](const QString &procedure, const QJsonValue &) {
+      procedures_.append(procedure);
+      nodetool::Completion<QJsonValue> completion;
+      auto op = completion.operation();
+      completion.complete(reply);
+      return op;
+    };
+  }
+
+private slots:
+  void init() {
+    procedures_.clear();
+    server_ = std::make_shared<rows::fake::RowServer>();
+    rows::RowGrants grants;
+    grants.ownerId = "u1";
+    grants.readRows = {rows::Kind::Asset};
+    rows_ = rows::fake::make({std::make_shared<nodetool::Lane>(1), "fake", server_}, grants);
+    server_->put(rows::Kind::Asset, "img", assetRow("img", "image/png"));
+    server_->put(rows::Kind::Asset, "clip", assetRow("clip", "video/mp4"));
+    server_->put(rows::Kind::Asset, "dir", assetRow("dir", "folder"));
+  }
+  void cleanup() {
+    (void)rows_->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+    rows_.reset();
+  }
+
+  void browsingListsThroughRowsAndFiltersByKind() {
+    AssetPickerController picker;
+    picker.setRows(rows_, query({}), QUrl("https://example.test"));
+    QSignalSpy listed(&picker, &AssetPickerController::listed);
+    picker.search("k", "image", {});
+    QTRY_COMPARE(listed.size(), 1);
+    const auto items = listed.first().at(1).toList();
+    QCOMPARE(items.size(), 1);
+    QCOMPARE(items.first().toMap()["id"].toString(), QString("img"));
+    QVERIFY(procedures_.isEmpty());
+  }
+
+  void textSearchGoesToAssetsSearch() {
+    AssetPickerController picker;
+    const QJsonObject reply{{"assets", QJsonArray{QJsonObject{{"id", "found"}, {"content_type", "image/png"}}}}, {"next_cursor", "c2"}};
+    picker.setRows(rows_, query(reply), QUrl("https://example.test"));
+    QSignalSpy listed(&picker, &AssetPickerController::listed);
+    picker.search("k", "image", "cat");
+    QTRY_COMPARE(listed.size(), 1);
+    QCOMPARE(procedures_, QStringList{"assets.search"});
+    QCOMPARE(listed.first().at(2).toString(), QString("c2"));
+    QCOMPARE(listed.first().at(1).toList().first().toMap()["id"].toString(), QString("found"));
+  }
+
+  void describeReadsTheRowAndResolvesTheThumbnail() {
+    AssetPickerController picker;
+    picker.setRows(rows_, query({}), QUrl("https://example.test"));
+    QSignalSpy described(&picker, &AssetPickerController::described);
+    picker.describe("k", "img");
+    QTRY_COMPARE(described.size(), 1);
+    QCOMPARE(described.first().at(1).toMap()["thumb_url"].toString(), QString("https://example.test/api/thumb/img"));
+  }
+
+  void readFailureIsReported() {
+    AssetPickerController picker;
+    picker.setRows(rows_, query({}), QUrl("https://example.test"));
+    QSignalSpy failed(&picker, &AssetPickerController::failed);
+    server_->failNext(nodetool::Errc::Offline);
+    picker.search("k", "asset", {});
+    QTRY_COMPARE(failed.size(), 1);
+  }
+
+  void cancelDropsTheReply() {
+    AssetPickerController picker;
+    picker.setRows(rows_, query({}), QUrl("https://example.test"));
+    QSignalSpy listed(&picker, &AssetPickerController::listed);
+    server_->hold(true);
+    picker.search("k", "asset", {});
+    QTRY_VERIFY(server_->reading());
+    picker.cancel("k");
+    server_->hold(false);
+    QTest::qWait(50);
+    QCOMPARE(listed.size(), 0);
+  }
+
+  void uploadWithoutAServerClientFails() {
+    AssetPickerController picker;
+    picker.setRows(rows_, query({}), QUrl("https://example.test"));
+    QSignalSpy failed(&picker, &AssetPickerController::failed);
+    picker.upload("k", "image", QUrl::fromLocalFile("/tmp/none.png"));
+    QCOMPARE(failed.size(), 1);
+  }
+};
+
+QTEST_GUILESS_MAIN(AssetPickerRowsTest)
+#include "AssetPickerRowsTest.moc"

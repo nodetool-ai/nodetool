@@ -303,6 +303,7 @@ field names, so each controller keeps its decoder.
 | Controller | Host path | Test on the fake |
 |---|---|---|
 | `PreviewSourceAssets` | `Rows::listPage(Asset)` | `node_editor_preview_source_assets_rows` |
+| `AssetPickerController` | `Rows::listPage(Asset)` to browse, `Rows::get` to describe, an injected query for `assets.search`. Uploads keep HTTP | `node_editor_asset_picker_rows` |
 | `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs still download over HTTP | `node_editor_generation_history_rows` |
 
 ## Project folders

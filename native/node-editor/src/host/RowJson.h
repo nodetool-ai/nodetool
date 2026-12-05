@@ -24,4 +24,13 @@ nodetool::Result<QJsonArray> projects(const nodetool::rows::RowPage &page);
 // other kinds without a typed decoder).
 nodetool::Result<QJsonArray> items(const nodetool::Bytes &body, const char *key);
 
+// An operation that has already failed with `error`. For injected query
+// functions whose host is gone.
+template<class T> nodetool::Op<T> failedOp(nodetool::Error error) {
+    nodetool::Completion<T> completion;
+    auto op = completion.operation();
+    completion.complete(std::move(error));
+    return op;
+}
+
 } // namespace nodetool::node_editor::rowjson
