@@ -9273,6 +9273,7 @@
         "Ob die App gestartet, ein Workflow erstellt oder ein Workflow ausgeführt wurde.",
         "Bei einer Ausführung: lokal oder Cloud, die Knotenzahl als Bereich (z. B. 6–20), die Dauer als Bereich und bei Fehlern eine Kategorie wie Anbieter oder Zeitüberschreitung.",
         "Für eine erste Sitzung: dass die Einstiegsvorschläge angezeigt wurden, welcher gewählt wurde, die Art des ersten Ergebnisses (etwa Chat oder Storyboard) mit der Zeit bis dahin als Bereich und die Bildschirmklasse (Telefon, Tablet oder Desktop).",
+        "Welche Arten von Tabs, Seiten und Bereichen in einer Sitzung geöffnet wurden, etwa eine Timeline, die Einstellungen oder der Inspektor, jeweils einmal pro Sitzung gezählt. Nie welches Dokument oder Projekt.",
         "Eine zufällige ID, die in diesem Browser gespeichert und alle 30 Tage geändert wird, sowie eine zufällige ID für diese Sitzung."
       ],
       "never": "Nie",

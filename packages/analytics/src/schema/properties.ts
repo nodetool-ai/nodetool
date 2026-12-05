@@ -52,6 +52,91 @@ export const FIRST_RUN_STARTERS = [
 ] as const;
 export type FirstRunStarter = (typeof FIRST_RUN_STARTERS)[number];
 
+/**
+ * The kind of tab opened in the web or desktop workspace: a document or tool
+ * kind, or a project or guided-flow view. Never which document or project.
+ */
+export const DOCUMENT_KINDS = [
+  "workflow",
+  "image",
+  "svg",
+  "sketch",
+  "timeline",
+  "storyboard",
+  "script",
+  "jsscript",
+  "skill",
+  "model3d",
+  "audio",
+  "text",
+  "document",
+  "application",
+  "example_app",
+  "game",
+  "chat",
+  "workspace_file",
+  "create",
+  "project_list",
+  "project",
+  "project_new",
+  "guided_flow"
+] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+/** An app page opened as a workspace tab. A page missing here reports `other`. */
+export const APP_PAGES = [
+  "assets",
+  "tutorials",
+  "examples",
+  "costs",
+  "models",
+  "packages",
+  "collections",
+  "entities",
+  "lipsync",
+  "effects",
+  "memory",
+  "settings",
+  "admin",
+  "other"
+] as const;
+export type AppPage = (typeof APP_PAGES)[number];
+
+/**
+ * A side panel view, a bottom panel view or the inspector. The left panel's
+ * views come first, then the bottom panel's, then `inspector`.
+ */
+export const PANELS = [
+  "documents",
+  "workflows",
+  "chats",
+  "sketches",
+  "timelines",
+  "storyboards",
+  "entities",
+  "examples",
+  "scripts",
+  "jsscripts",
+  "skills",
+  "apps",
+  "settings",
+  "history",
+  "favorites",
+  "assets",
+  "library",
+  "files",
+  "nodes",
+  "more",
+  "logs",
+  "queue",
+  "generations",
+  "workers",
+  "versions",
+  "trace",
+  "inspector"
+] as const;
+export type Panel = (typeof PANELS)[number];
+
 /** The product area a backend execution belongs to. */
 export const FEATURES = [
   "workflow",

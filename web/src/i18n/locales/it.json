@@ -9411,6 +9411,7 @@
         "Che l'app è stata avviata, è stato creato un flusso di lavoro o è stato eseguito un flusso di lavoro.",
         "Per un'esecuzione: locale o cloud, il nodo conta come un intervallo (ad esempio 6–20), la durata come un intervallo e in caso di errore una categoria come provider o timeout.",
         "Per una prima sessione: che le scelte iniziali sono state mostrate, quale è stata scelta, il tipo del primo risultato (come chat o storyboard) con il tempo per arrivarci come intervallo e la classe di schermo (telefono, tablet o desktop).",
+        "Quali tipi di schede, pagine e pannelli sono stati aperti in una sessione, come una timeline, le Impostazioni o l’ispettore, ciascuno contato una volta per sessione. Mai quale documento o progetto.",
         "Un ID casuale conservato in questo browser che cambia ogni 30 giorni e un ID casuale per questa sessione."
       ],
       "never": "Mai",

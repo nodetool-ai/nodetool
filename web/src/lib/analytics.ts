@@ -173,7 +173,7 @@ export const resetProductAnalyticsForTests = (): void => {
   firstRunViewedNoted = false;
 };
 
-const currentViewport = (): ViewportClass =>
+export const currentViewport = (): ViewportClass =>
   bucketViewport(typeof window === "undefined" ? Number.NaN : window.innerWidth);
 
 let firstRunViewedNoted = false;
