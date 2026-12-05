@@ -4,8 +4,10 @@
 #if GAME_EDITOR_HAS_CHAT
 #include "editor/GameChatConnection.h"
 #include "editor/host/GameHost.h"
+#include "backend/ChatBackend.h"
 #include "runtime/ChatSession.h"
 #include <QAbstractItemModel>
+#include <nodetool/secrets/secrets.h>
 #include <QJsonDocument>
 #include <QMetaProperty>
 #include <QPointer>
@@ -311,6 +313,59 @@ private slots:
     std::thread([session] { session->markRevoked(); }).join();
     QTRY_COMPARE_WITH_TIMEOUT(connection.state(), GameChatConnection::State::SignedOut, 5000);
     QCOMPARE(chat.connectionStatus(), QStringLiteral("disconnected"));
+    GameHost::release(std::move(host));
+  }
+
+  // A5b: a host with no server runs the chat on HostProviderChatBackend with
+  // the host's Secrets. The key shows as configured, its value reaches
+  // neither a log nor a property QML reads.
+  void hostWithoutServerUsesTheProviderBackend() {
+    const std::string secret = "sk-game-provider-secret-c41d";
+    LogCapture logs;
+    auto items = nodetool::secrets::memoryItems();
+    QVERIFY(items->write("ANTHROPIC_API_KEY", secret));
+    std::shared_ptr<nodetool::Secrets> secrets =
+        nodetool::secrets::local(items, {"ANTHROPIC_API_KEY", "OPENAI_API_KEY"});
+    auto host = GameHost::adopt(nullptr, nullptr, nullptr, secrets);
+    nt::chat::ChatSession chat;
+    {
+      GameChatConnection connection(&chat);
+      connection.connectToHost(host);
+      QCOMPARE(connection.state(), GameChatConnection::State::Backend);
+      QVERIFY(connection.backend());
+      QTRY_COMPARE_WITH_TIMEOUT(chat.connectionStatus(), QStringLiteral("connected"), 5000);
+      chat.loadProviderKeys();
+      const auto anthropicConfigured = [&chat] {
+        for (const auto &row : chat.providerKeys()) {
+          const auto map = row.toMap();
+          if (map.value("key").toString() == QStringLiteral("ANTHROPIC_API_KEY")) {
+            return map.value("configured").toBool();
+          }
+        }
+        return false;
+      };
+      QTRY_VERIFY_WITH_TIMEOUT(anthropicConfigured(), 15000);
+      QVERIFY(!exposedText(&chat).contains(QString::fromStdString(secret)));
+      QVERIFY(!exposedText(&connection).contains(QString::fromStdString(secret)));
+    }
+    QCOMPARE(chat.connectionStatus(), QStringLiteral("disconnected"));
+    QVERIFY(!logs.text().contains(QString::fromStdString(secret)));
+    GameHost::release(std::move(host));
+  }
+
+  // A host with neither a server nor keys leaves the chat disconnected.
+  void hostWithoutServerOrKeysFails() {
+    auto host = GameHost::adopt(nullptr, nullptr);
+    nt::chat::ChatSession chat;
+    GameChatConnection connection(&chat);
+    bool factoryCalled = false;
+    connection.connectToHost(host, [&factoryCalled](std::shared_ptr<nodetool::Secrets>, QString *) {
+      factoryCalled = true;
+      return std::unique_ptr<nt::chat::ChatBackend>();
+    });
+    QCOMPARE(connection.state(), GameChatConnection::State::Failed);
+    QVERIFY(!factoryCalled);
+    QVERIFY(!connection.backend());
     GameHost::release(std::move(host));
   }
 

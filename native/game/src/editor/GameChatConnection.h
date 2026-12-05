@@ -25,6 +25,8 @@ namespace nodetool::game {
 // - Host mode with a server (A5a): connectToHost takes the URL and the
 //   authorizer of the host's ServerSession. A sign-out or a revocation of
 //   that session disconnects the chat.
+// - Host mode with no server (A5b): connectToHost runs the chat on
+//   HostProviderChatBackend with the host's Secrets.
 //
 // No token or key value goes to a log or a property.
 //
@@ -43,6 +45,10 @@ class GameChatConnection final : public QObject {
 public:
   enum class State { Idle, Authorizing, Server, Backend, SignedOut, Failed };
   Q_ENUM(State)
+  // Makes the in-process backend over the host's Secrets. The default makes
+  // a HostProviderChatBackend.
+  using BackendFactory = std::function<std::unique_ptr<nt::chat::ChatBackend>(
+      std::shared_ptr<nodetool::Secrets> secrets, QString *error)>;
 
   explicit GameChatConnection(nt::chat::ChatSession *session, QObject *parent = nullptr);
   ~GameChatConnection() override;
@@ -51,8 +57,8 @@ public:
 
   // A5c.
   void connectToServer(const QUrl &server, const QString &token);
-  // A5a. A host with no session fails until local mode (A6). A null host disconnects.
-  void connectToHost(std::shared_ptr<GameHost> host);
+  // A5a with a session on `host`, else A5b. A null host disconnects.
+  void connectToHost(std::shared_ptr<GameHost> host, BackendFactory backendFactory = {});
   void disconnect();
 
   State state() const { return state_; }

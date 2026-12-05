@@ -1,8 +1,43 @@
 #include "editor/GameChatConnection.h"
 #include "backend/ChatBackend.h"
+#include "backend/HostProviderChatBackend.h"
 #include "runtime/ChatSession.h"
 
 namespace nodetool::game {
+namespace {
+
+// Hands the host's shared Secrets to HostProviderChatBackend, which takes
+// sole ownership of its Secrets. Thread-safe as the wrapped Secrets is.
+class SharedSecrets final : public nodetool::Secrets {
+public:
+  explicit SharedSecrets(std::shared_ptr<nodetool::Secrets> secrets) : secrets_(std::move(secrets)) {}
+  nodetool::Op<std::vector<nodetool::SecretInfo>> list() override { return secrets_->list(); }
+  nodetool::Op<void> set(std::string name, std::string value) override {
+    return secrets_->set(std::move(name), std::move(value));
+  }
+  nodetool::Op<void> remove(std::string name) override { return secrets_->remove(std::move(name)); }
+  nodetool::Op<nodetool::SecretCheck> check(std::string name) override { return secrets_->check(std::move(name)); }
+  std::shared_ptr<nodetool::SecretSource> source() override { return secrets_->source(); }
+
+private:
+  const std::shared_ptr<nodetool::Secrets> secrets_;
+};
+
+std::unique_ptr<nt::chat::ChatBackend> makeProviderBackend(std::shared_ptr<nodetool::Secrets> secrets,
+                                                           QString *error) {
+  nodetool::ProviderOptions options;
+  options.guestBundle = NODETOOL_PROVIDER_GUEST_BUNDLE;
+  auto backend = std::make_unique<nt::chat::HostProviderChatBackend>(
+      std::move(options), std::make_unique<SharedSecrets>(std::move(secrets)), nullptr);
+  if (!backend->openError().isEmpty()) {
+    *error = backend->openError();
+    return nullptr;
+  }
+  return backend;
+}
+
+} // namespace
+
 GameChatConnection::GameChatConnection(nt::chat::ChatSession *session, QObject *parent)
     : QObject(parent), session_(session), receiver_(nodetool::qt::Receiver::create(this)) {
   signOutCheck_.setInterval(kSignOutCheckMs);
@@ -58,7 +93,7 @@ void GameChatConnection::connectToServer(const QUrl &server, const QString &toke
   setState(State::Server);
 }
 
-void GameChatConnection::connectToHost(std::shared_ptr<GameHost> host) {
+void GameChatConnection::connectToHost(std::shared_ptr<GameHost> host, BackendFactory backendFactory) {
   reset();
   if (!host) {
     setState(State::Idle);
@@ -86,8 +121,21 @@ void GameChatConnection::connectToHost(std::shared_ptr<GameHost> host) {
     });
     return;
   }
-  // Local mode (A6) is not available yet.
-  setState(State::Failed, QStringLiteral("The host has no server"));
+  // A5b: no server. The chat runs in process with the host's keys.
+  auto secrets = host_->secrets();
+  if (!secrets) {
+    setState(State::Failed, QStringLiteral("The host has no provider keys"));
+    return;
+  }
+  QString error;
+  backend_ = backendFactory ? backendFactory(std::move(secrets), &error)
+                            : makeProviderBackend(std::move(secrets), &error);
+  if (!backend_) {
+    setState(State::Failed, error.isEmpty() ? QStringLiteral("Cannot start the assistant") : error);
+    return;
+  }
+  session_->connectToBackend(backend_.get());
+  setState(State::Backend);
 }
 
 void GameChatConnection::authorized(quint64 generation,
