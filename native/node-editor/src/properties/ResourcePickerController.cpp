@@ -263,6 +263,11 @@ void ResourcePickerController::createFolder(const QString& key, const QString& p
 void ResourcePickerController::verifyAsset(const QString& key, const QString& id) {
     if (!ready(key, [this, key, id] { verifyAsset(key, id); })) { return; }
     run<nodetool::Bytes>(key, m_rows->get(nodetool::rows::Kind::Asset, id.toStdString()), [this, key, id](nodetool::Result<nodetool::Bytes> row) {
+        // Only a missing or hidden row is a missing asset. A transport or auth error is retryable.
+        if (!row && !unavailable(row.error())) {
+            emit failed(key, tr("Could not check the asset (%1). Retry after checking the server.").arg(QString::fromStdString(row.error().message)));
+            return;
+        }
         const auto asset = row ? rowjson::asset(row.value()) : nodetool::Result<QJsonObject>(row.error());
         emit verified(key, id, asset && asset.value().value("id") == id);
     });

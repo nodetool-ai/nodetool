@@ -136,13 +136,21 @@ private slots:
     controller.verifyWorkflow("v", "w1");
     QTRY_COMPARE(verified.count(), 1);
     QVERIFY(!verified.last().at(2).toBool());
+    server_->failNext(nodetool::Errc::Unauthorized);
+    controller.verifyAsset("a", "img");
+    QTRY_COMPARE(failed.count(), 2);
+    QCOMPARE(verified.count(), 1);
+    server_->failNext(nodetool::Errc::NotFound);
+    controller.verifyAsset("a", "img");
+    QTRY_COMPARE(verified.count(), 2);
+    QVERIFY(!verified.last().at(2).toBool());
     server_->failNext(nodetool::Errc::Offline);
     controller.workflows("k");
-    QTRY_COMPARE(failed.count(), 2);
+    QTRY_COMPARE(failed.count(), 3);
     QVERIFY(failed.last().at(1).toString().contains("scripted failure"));
     server_->failNext(nodetool::Errc::Offline);
     controller.remaining("r", "folder");
-    QTRY_COMPARE(failed.count(), 3);
+    QTRY_COMPARE(failed.count(), 4);
     QVERIFY(failed.last().at(1).toString().contains("scripted failure"));
   }
 
