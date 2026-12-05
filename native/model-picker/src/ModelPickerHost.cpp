@@ -61,6 +61,9 @@ nodetool::net::WsRequest downloadRequest(std::string_view baseUrl, std::string_v
     const bool loopback = host == "localhost" || nodetool::net::isLoopbackIpLiteral(host);
     request.url = (https ? "wss://" : "ws://") + std::string(rest) + "/ws/download";
     if (!token.empty() && (https || loopback)) request.headers.push_back({"Authorization", "Bearer " + std::string(token)});
+    // A loopback name may resolve off the machine. Without TLS the token goes
+    // only to a loopback address, also on the fallback transport.
+    if (!token.empty() && !https && loopback) request.egress = nodetool::net::EgressPolicy::loopbackOnly({"/ws/download"});
     request.headers.push_back({"x-user-id", std::string(userId)});
     return request;
 }

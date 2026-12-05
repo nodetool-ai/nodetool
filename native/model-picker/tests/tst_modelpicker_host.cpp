@@ -8,6 +8,11 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <nodetool/net/egress.h>
+
+#include <arpa/inet.h>
+#include <netinet/in.h>
+
 #include <map>
 #include <mutex>
 #include <thread>
@@ -97,6 +102,24 @@ private slots:
         QCOMPARE(remote.headers.size(), std::size_t{1});
         QCOMPARE(QString::fromStdString(remote.headers[0].name), QStringLiteral("x-user-id"));
         QVERIFY(nt::modelpicker::downloadRequest("ftp://example.com", "", "1").url.empty());
+    }
+
+    // A token over cleartext ws:// goes only to a loopback address, whatever
+    // the loopback name resolves to.
+    void cleartextTokenIsPinnedToLoopbackAddresses() {
+        const auto named = nt::modelpicker::downloadRequest("http://localhost:7777", "secret", "1");
+        QVERIFY(named.egress);
+        const auto route = named.egress->classify(named.url);
+        sockaddr_in remote{};
+        remote.sin_family = AF_INET;
+        remote.sin_addr.s_addr = htonl(0x0A000001U);
+        QVERIFY(!named.egress->isAddressAllowed(route, reinterpret_cast<const sockaddr*>(&remote)));
+        sockaddr_in local{};
+        local.sin_family = AF_INET;
+        local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        QVERIFY(named.egress->isAddressAllowed(route, reinterpret_cast<const sockaddr*>(&local)));
+        QVERIFY(!nt::modelpicker::downloadRequest("https://api.example.com", "secret", "1").egress);
+        QVERIFY(!nt::modelpicker::downloadRequest("http://localhost:7777", "", "1").egress);
     }
 
     void catalogQueriesGoThroughRpc() {
