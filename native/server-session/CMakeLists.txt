@@ -83,6 +83,7 @@ if(BUILD_TESTING)
             identity_hardening
             feed_text_msgpack_ping
             feed_resync_reconnect
+            feed_open_project
             feed_unsubscribe_shutdown
             feed_hardening
             session_shared_trpc

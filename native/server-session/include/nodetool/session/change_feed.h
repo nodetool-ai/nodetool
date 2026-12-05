@@ -77,6 +77,12 @@ public:
                            std::shared_ptr<Receiver> on,
                            std::function<void(const ResourceChangeEvent&)> fn);
 
+    // Sets the project whose folder the server watches for this connection. Sends
+    // {"command":"set_open_project","data":{"project_id":id}} now when connected, and again after
+    // every (re)connect once set_mode is sent. Empty stops sending; the server keeps its last scope
+    // until the next connection. Never blocks on the socket. Safe to call from any thread.
+    void setOpenProject(std::string projectId);
+
     // Signals stop and clears subscribers without joining threads. Safe to call from any thread.
     void requestStop();
 

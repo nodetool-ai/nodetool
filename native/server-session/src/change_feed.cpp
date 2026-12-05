@@ -432,7 +432,19 @@ struct WsSlot {
             (void)ws->sendText(text);
         }
     }
+
+    // Sends only when the socket is already open; never waits.
+    void sendTextIfReady(std::string_view text) {
+        std::lock_guard lock(mutex);
+        if (ready && !closed && ws && *ws) {
+            (void)ws->sendText(text);
+        }
+    }
 };
+
+std::string openProjectFrame(const std::string& projectId) {
+    return nlohmann::json{{"command", "set_open_project"}, {"data", {{"project_id", projectId}}}}.dump();
+}
 
 // Thread-safe per-subscriber coalescing delivery queue.
 // queueMutex guards drainScheduled, pendingResync, order, and pendingByKey.
@@ -692,6 +704,8 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     bool attemptClosed = false;                                 // guarded by mutex
     bool modeReady = false;                                     // guarded by mutex
     bool reconnectResyncPending = false;                        // guarded by mutex
+    std::string openProject;                                    // guarded by mutex
+    std::shared_ptr<WsSlot> openSlot;                           // guarded by mutex; slot of the opened attempt
 
     void attachRevocationStop() {
         if (options.revocationStop.stop_possible()) {
@@ -835,10 +849,20 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
             std::lock_guard lock(mutex);
             if (isTerminatedLocked() || attemptId != currentAttemptId) return;
             attemptOpened = true;
+            openSlot = slot;
         }
         // Switch NodeTool server WebSocket session to JSON text mode.
         // Initial / reconnect Resync is emitted only once the server acknowledges set_mode.
         slot->sendTextWhenReady(R"({"command":"set_mode","data":{"mode":"text"}})");
+        // Read the scope after set_mode, so a concurrent setOpenProject is sent by one side or both.
+        std::string project;
+        {
+            std::lock_guard lock(mutex);
+            project = openProject;
+        }
+        if (!project.empty()) {
+            slot->sendTextWhenReady(openProjectFrame(project));
+        }
     }
 
     void onAttemptMessage(std::uint64_t attemptId,
@@ -1060,6 +1084,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                 attemptId = ++currentAttemptId;
                 attemptOpened = false;
                 attemptClosed = false;
+                openSlot.reset();
                 modeReady = false;
             }
 
@@ -1266,6 +1291,19 @@ void ResourceChangeFeed::requestStop() { m_state->signalStop(); }
 
 bool ResourceChangeFeed::isOwnedThread(std::thread::id id) const noexcept {
     return m_state->isOwnedThread(id);
+}
+
+void ResourceChangeFeed::setOpenProject(std::string projectId) {
+    std::shared_ptr<WsSlot> slot;
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->openProject == projectId) return;
+        m_state->openProject = projectId;
+        if (m_state->attemptOpened && !m_state->attemptClosed) slot = m_state->openSlot;
+    }
+    if (slot && !projectId.empty()) {
+        slot->sendTextIfReady(openProjectFrame(projectId));
+    }
 }
 
 Subscription ResourceChangeFeed::subscribe(std::shared_ptr<Receiver> on,

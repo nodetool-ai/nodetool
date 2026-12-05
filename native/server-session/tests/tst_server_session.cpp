@@ -1079,6 +1079,67 @@ void testFeedTextMsgpackPing() {
     CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
 }
 
+void testFeedOpenProject() {
+    std::atomic<int> connNum{0};
+    std::mutex seenMutex;
+    std::condition_variable seenCv;
+    std::vector<std::pair<int, std::string>> seen; // (connection, project_id)
+    auto readProject = [&](int n, SocketHandle fd, std::string& buf, const std::atomic<bool>& stop) {
+        auto frame = readClientWsFrame(fd, buf, stop);
+        if (!frame) return false;
+        const Json cmd = Json::parse(frame->payload, nullptr, false);
+        if (!cmd.is_object() || cmd.value("command", "") != "set_open_project") return false;
+        std::lock_guard lock(seenMutex);
+        seen.emplace_back(n, cmd["data"].value("project_id", ""));
+        seenCv.notify_all();
+        return true;
+    };
+    LoopbackServer srv(
+        {},
+        [&](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+            const std::atomic<bool>& stop) {
+            const int n = ++connNum;
+            (void)readClientWsFrame(fd, buf, stop); // set_mode
+            (void)sendAll(fd, encodeServerWsFrame(0x1U, R"({"message":"Mode set to text"})"));
+            if (!readProject(n, fd, buf, stop)) return; // sent on connect
+            if (n == 1) {
+                (void)readProject(n, fd, buf, stop); // sent on change
+                return;                              // drop: the feed reconnects
+            }
+            while (!stop.load(std::memory_order_acquire)) {
+                if (pollReadable(fd, 20) > 0) {
+                    char tmp[64];
+                    if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                }
+            }
+        });
+
+    ChangeFeedOptions opts;
+    opts.baseUrl = srv.baseUrl();
+    opts.initialBackoff = 20ms;
+    opts.pingInterval = 0ms;
+    ResourceChangeFeed feed(std::move(opts));
+    feed.setOpenProject("p1"); // before any socket: kept for the first connection
+    auto rx = std::make_shared<TestReceiver>();
+    auto sub = feed.subscribe(rx, [](const ResourceChangeEvent&) {});
+    auto waitFor = [&](std::size_t count) {
+        std::unique_lock lock(seenMutex);
+        return seenCv.wait_for(lock, 5s, [&] { return seen.size() >= count; });
+    };
+    CHECK(waitFor(1));
+    feed.setOpenProject("p2");
+    feed.setOpenProject("p2"); // unchanged: no second frame
+    CHECK(waitFor(3));
+    {
+        std::lock_guard lock(seenMutex);
+        CHECK(seen.size() == 3);
+        CHECK(seen[0] == std::make_pair(1, std::string("p1")));
+        CHECK(seen[1] == std::make_pair(1, std::string("p2")));
+        CHECK(seen[2] == std::make_pair(2, std::string("p2"))); // resent after reconnect
+    }
+    CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+}
+
 void testFeedResyncReconnect() {
     std::atomic<int> connNum{0};
     LoopbackServer srv(
@@ -4287,6 +4348,7 @@ void runCase(std::string_view name) {
     else if (name == "feed_resync_reconnect") testFeedResyncReconnect();
     else if (name == "feed_unsubscribe_shutdown") testFeedUnsubscribeShutdown();
     else if (name == "feed_hardening") testFeedHardening();
+    else if (name == "feed_open_project") testFeedOpenProject();
     else if (name == "session_shared_trpc") testSessionSharedTrpc();
     else if (name == "session_origin_credentials") testSessionOriginCredentials();
     else if (name == "session_auth_revocation_cancel") testSessionAuthRevocationCancel();
