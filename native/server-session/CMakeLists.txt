@@ -84,6 +84,7 @@ if(BUILD_TESTING)
             feed_text_msgpack_ping
             feed_resync_reconnect
             feed_open_project
+            feed_external_source
             feed_unsubscribe_shutdown
             feed_hardening
             session_shared_trpc

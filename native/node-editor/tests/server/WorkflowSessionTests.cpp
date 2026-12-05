@@ -1,6 +1,7 @@
 #include "../../src/server/MsgPack.h"
 #include "../../src/server/WorkflowSession.h"
 #include "../../src/host/EditorHost.h"
+#include "../../src/server/AccountJobs.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTcpServer>
@@ -719,6 +720,68 @@ private slots:
     QCOMPARE(files.count(), 2);
     // Neither change touches the open workflow.
     QCOMPARE(workflowChanges.count(), 0);
+  }
+  void jobChangeOnTheRunSocketRefreshesAccountJobs() {
+    // One /ws per session: the host's change feed takes its events from the
+    // run socket, and a job resource_change refreshes AccountJobs through
+    // Rows::watch(Kind::Job).
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QWebSocketServer wsServer("run socket", QWebSocketServer::NonSecureMode);
+    int wsConnections = 0;
+    int jobLists = 0;
+    bool jobExists = false;
+    QPointer<QWebSocket> peer;
+    connect(&wsServer, &QWebSocketServer::newConnection, this, [&] {
+      ++wsConnections;
+      peer = wsServer.nextPendingConnection();
+      peer->setParent(&wsServer);
+    });
+    connect(&server, &QTcpServer::newConnection, this, [&] {
+      auto *socket = server.nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, this, [&, socket] {
+        if (socket->property("handled").toBool()) { return; }
+        const auto head = socket->peek(socket->bytesAvailable());
+        const auto end = head.indexOf("\r\n\r\n");
+        if (end < 0) { return; }
+        socket->setProperty("handled", true);
+        if (head.startsWith("GET /ws")) {
+          disconnect(socket, &QTcpSocket::readyRead, this, nullptr);
+          wsServer.handleConnection(socket);
+          return;
+        }
+        socket->setParent(&server);
+        QByteArray body = "[]";
+        if (head.startsWith("GET /trpc/jobs.list")) {
+          ++jobLists;
+          body = !jobExists ? R"({"result":{"data":{"jobs":[]}}})"
+                               : R"({"result":{"data":{"jobs":[{"id":"j1","user_id":"1","job_type":"workflow","status":"running","workflow_id":"","name":"Run"}]}}})";
+        }
+        socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " +
+                      QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        socket->disconnectFromHost();
+      });
+    });
+    const QUrl base(QString("http://127.0.0.1:%1").arg(server.serverPort()));
+    WorkflowSession session;
+    QSignalSpy hosts(&session, &WorkflowSession::hostChanged);
+    session.connectToServer(base, {});
+    QTRY_VERIFY(session.connected());
+    QTRY_COMPARE(hosts.size(), 1);
+    auto jobs = AccountJobs::acquire(base, {}, QStringLiteral("1"));
+    QTRY_VERIFY(jobLists >= 1);
+    QTest::qWait(400);
+    const auto listsBefore = jobLists;
+    QVERIFY(jobs->typedRows().isEmpty());
+    QVERIFY(peer);
+    jobExists = true;
+    peer->sendBinaryMessage(encodeMsgPack(QJsonObject{{"type", "resource_change"}, {"event", "created"},
+      {"resource_type", "job"}, {"resource", QJsonObject{{"id", "j1"}, {"updated_at", "r1"}}}}));
+    QTRY_COMPARE(jobs->typedRows().size(), 1);
+    QVERIFY(jobLists > listsBefore);
+    QTest::qWait(300);
+    QCOMPARE(wsConnections, 1);
+    session.disconnectFromServer();
   }
   void tokenOverRemoteHttpShowsHostError() {
     // A token over non-loopback plain http:// opens no host. The status bar

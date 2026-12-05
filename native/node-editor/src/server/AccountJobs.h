@@ -3,6 +3,7 @@
 #include <QJsonArray> // json-boundary: legacy JSON facade for queue projection and tests
 #include <QJsonObject> // json-boundary: tRPC wire values
 #include <QSharedPointer>
+#include <QTimer>
 #include <QHash>
 #include <QSet>
 #include <QVariantMap>
@@ -43,7 +44,7 @@ class AccountJobs final : public QObject {
 public:
     // One cache per server, token and user.
     static QSharedPointer<AccountJobs> acquire(const QUrl &base, const QString &token, const QString &user);
-    AccountJobs() = default;
+    AccountJobs();
     // A tRPC mutation with no domain library yet (jobs.cancel; Runs in A5).
     using Mutate = std::function<nodetool::Op<QJsonValue>(const QString &procedure, const QJsonObject &input)>; // json-boundary: tRPC wire values
     // Reads jobs, workflow names and outputs through the host's Rows. The cache
@@ -88,6 +89,12 @@ private:
     bool m_again = false;
     // A refresh asked for without a host. The next setHost runs it.
     bool m_pending = false;
+    // Watches Kind::Job on the current Rows, so job changes and resyncs refresh
+    // the list. Resubscribes when the Rows changes.
+    void watchJobs();
+    // Coalesces watch events into one refresh.
+    QTimer m_watchDebounce;
+    std::weak_ptr<nodetool::rows::Rows> m_watchedRows;
     // Host reads (A2). Each returns null when no host serves this cache.
     std::function<std::shared_ptr<nodetool::rows::Rows>()> m_rowsSource;
     Mutate m_mutate;
@@ -97,6 +104,8 @@ private:
     std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
     // Declared after m_receiver, so destroyed first.
     std::vector<nodetool::Task> m_tasks;
+    // Declared after m_receiver, so dropped first.
+    nodetool::Subscription m_jobWatch;
     // Data, error, and whether the request's own host was replaced or closed since
     // it was sent, as when the tab that opened it closes.
     using Delivered = std::function<void(QJsonObject, QString, bool)>; // json-boundary: tRPC wire values

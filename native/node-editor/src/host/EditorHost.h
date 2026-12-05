@@ -32,6 +32,9 @@ public:
         // NODETOOL_TOKEN or the token entered in the status bar. Empty sends none.
         QString token;
         QString userId;
+        // The caller owns a /ws socket and feeds the session's change feed
+        // through ResourceChangeFeed::deliver, so the feed opens no socket.
+        bool externalChangeFeed = false;
     };
 
     // Opens the remote services. It does no network I/O, but it starts worker

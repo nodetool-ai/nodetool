@@ -31,6 +31,7 @@
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <cstdint>
 #include <cstring>
 #include <future>
@@ -4423,6 +4424,195 @@ void testSessionExtraHeaders() {
     }
 }
 
+void testFeedExternalSource() {
+    // Queues posted drains so a test can coalesce several deliveries before running them.
+    class QueueReceiver final : public Receiver {
+    public:
+        void post(std::function<void()> fn) override {
+            std::lock_guard lock(mutex);
+            queue.push_back(std::move(fn));
+        }
+        std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+        void drainAll() {
+            for (;;) {
+                std::function<void()> fn;
+                {
+                    std::lock_guard lock(mutex);
+                    if (queue.empty()) return;
+                    fn = std::move(queue.front());
+                    queue.pop_front();
+                }
+                fn();
+            }
+        }
+    private:
+        std::mutex mutex;
+        std::deque<std::function<void()>> queue;
+    };
+    const auto change = [](std::string type, std::string id, std::string updatedAt = {}) {
+        ResourceChangeEvent ev;
+        ev.resourceType = std::move(type);
+        ev.id = std::move(id);
+        ev.event = EventKind::Updated;
+        ev.updatedAt = std::move(updatedAt);
+        return ev;
+    };
+
+    // 1. External mode opens no socket; deliver reaches filtered subscribers; resync reaches all.
+    {
+        LoopbackServer srv({}, [](SocketHandle, std::string&, const std::map<std::string, std::string>&,
+                                  const std::atomic<bool>&) {});
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.initialBackoff = 20ms;
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        CHECK(feed.useExternalSource());
+        CHECK(feed.useExternalSource());
+        auto rx = std::make_shared<TestReceiver>();
+        std::vector<ResourceChangeEvent> jobs;
+        std::vector<ResourceChangeEvent> all;
+        auto jobSub = feed.subscribe({"Job"}, rx, [&](const ResourceChangeEvent& ev) { jobs.push_back(ev); });
+        auto allSub = feed.subscribe(rx, [&](const ResourceChangeEvent& ev) { all.push_back(ev); });
+        CHECK(jobs.empty() && all.empty()); // no initial Resync before the source is ready
+
+        feed.deliver(change("Job", "j1"));
+        feed.deliver(change("workflow", "w1"));
+        CHECK(jobs.size() == 1 && jobs[0].id == "j1" && jobs[0].resourceType == "job");
+        CHECK(all.size() == 2 && all[1].id == "w1");
+
+        feed.deliverResync();
+        CHECK(jobs.size() == 2 && jobs[1].event == EventKind::Resync);
+        CHECK(all.size() == 3 && all[2].event == EventKind::Resync);
+
+        // A subscriber after the source is ready gets an initial Resync.
+        std::vector<ResourceChangeEvent> late;
+        auto lateSub = feed.subscribe({"job"}, rx, [&](const ResourceChangeEvent& ev) { late.push_back(ev); });
+        CHECK(late.size() == 1 && late[0].event == EventKind::Resync);
+
+        // A Resync passed to deliver() acts as deliverResync().
+        ResourceChangeEvent resync;
+        resync.event = EventKind::Resync;
+        feed.deliver(resync);
+        CHECK(late.size() == 2 && late[1].event == EventKind::Resync);
+
+        feed.setOpenProject("p1"); // records only; no socket to send on
+        std::this_thread::sleep_for(150ms);
+        CHECK(srv.accepted() == 0);
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 2. Coalescing: several updates of one key before a drain arrive as the newest one.
+    {
+        ChangeFeedOptions opts;
+        opts.baseUrl = "http://127.0.0.1:9";
+        ResourceChangeFeed feed(std::move(opts));
+        CHECK(feed.useExternalSource());
+        auto rx = std::make_shared<QueueReceiver>();
+        std::vector<ResourceChangeEvent> got;
+        auto sub = feed.subscribe({"job"}, rx, [&](const ResourceChangeEvent& ev) { got.push_back(ev); });
+        feed.deliver(change("job", "j1", "1"));
+        feed.deliver(change("job", "j1", "2"));
+        feed.deliver(change("job", "j2", "1"));
+        feed.deliver(change("job", "j1", "3"));
+        rx->drainAll();
+        CHECK(got.size() == 2);
+        CHECK(got[0].id == "j1" && got[0].updatedAt == "3");
+        CHECK(got[1].id == "j2");
+        // A Resync drops queued changes.
+        got.clear();
+        feed.deliver(change("job", "j3"));
+        feed.deliverResync();
+        rx->drainAll();
+        CHECK(got.size() == 1 && got[0].event == EventKind::Resync);
+    }
+
+    // 3. A pinned session still subscribes with an external source, because no socket opens.
+    {
+        ChangeFeedOptions opts;
+        opts.baseUrl = "http://127.0.0.1:9";
+        opts.expectedInstance = "instance-a";
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+        int refused = 0;
+        auto inert = feed.subscribe(rx, [&](const ResourceChangeEvent&) { ++refused; });
+        CHECK(feed.useExternalSource());
+        int count = 0;
+        auto sub = feed.subscribe(rx, [&](const ResourceChangeEvent&) { ++count; });
+        feed.deliver(change("job", "j1"));
+        CHECK(count == 1 && refused == 0);
+    }
+
+    // 4. Without external mode deliver() is ignored, and the switch fails once the socket started.
+    {
+        LoopbackServer srv({}, [](SocketHandle fd, std::string& buf, const std::map<std::string, std::string>&,
+                                  const std::atomic<bool>& stop) {
+            (void)readClientWsFrame(fd, buf, stop);
+            while (!stop.load(std::memory_order_acquire)) {
+                if (pollReadable(fd, 20) > 0) {
+                    char tmp[64];
+                    if (::recv(fd, tmp, sizeof(tmp), 0) <= 0) break;
+                }
+            }
+        });
+        ChangeFeedOptions opts;
+        opts.baseUrl = srv.baseUrl();
+        opts.initialBackoff = 20ms;
+        opts.pingInterval = 0ms;
+        ResourceChangeFeed feed(std::move(opts));
+        auto rx = std::make_shared<TestReceiver>();
+        std::atomic<int> count{0};
+        auto sub = feed.subscribe({"job"}, rx, [&](const ResourceChangeEvent& ev) {
+            if (ev.event != EventKind::Resync) ++count;
+        });
+        CHECK(!feed.useExternalSource());
+        feed.deliver(change("job", "j1"));
+        CHECK(count.load() == 0);
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+
+    // 5. Shutdown: deliveries after stop reach nobody, and subscribe returns an inert Subscription.
+    {
+        ChangeFeedOptions opts;
+        opts.baseUrl = "http://127.0.0.1:9";
+        ResourceChangeFeed feed(std::move(opts));
+        CHECK(feed.useExternalSource());
+        auto rx = std::make_shared<TestReceiver>();
+        int count = 0;
+        auto sub = feed.subscribe(rx, [&](const ResourceChangeEvent&) { ++count; });
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+        feed.deliver(change("job", "j1"));
+        feed.deliverResync();
+        auto after = feed.subscribe(rx, [&](const ResourceChangeEvent&) { ++count; });
+        feed.deliverResync();
+        CHECK(count == 0);
+    }
+
+    // 6. Concurrent deliveries from several threads while subscribers come and go.
+    {
+        ChangeFeedOptions opts;
+        opts.baseUrl = "http://127.0.0.1:9";
+        ResourceChangeFeed feed(std::move(opts));
+        CHECK(feed.useExternalSource());
+        auto rx = std::make_shared<TestReceiver>();
+        std::atomic<int> count{0};
+        auto sub = feed.subscribe(rx, [&](const ResourceChangeEvent&) { count.fetch_add(1); });
+        std::vector<std::thread> threads;
+        for (int t = 0; t < 4; ++t) {
+            threads.emplace_back([&, t] {
+                for (int i = 0; i < 200; ++i) {
+                    if (i % 50 == 0) feed.deliverResync();
+                    feed.deliver(change("job", "j" + std::to_string(t) + "-" + std::to_string(i)));
+                    auto transient = feed.subscribe(rx, [](const ResourceChangeEvent&) {});
+                }
+            });
+        }
+        for (auto& thread : threads) thread.join();
+        CHECK(count.load() > 0);
+        CHECK(feed.shutdown(std::chrono::steady_clock::now() + 2s) == ShutdownStatus::Complete);
+    }
+}
+
 void runCase(std::string_view name) {
     if (name == "session_extra_headers") testSessionExtraHeaders();
     else if (name == "transport_buffered_stream") testTransportBufferedStream();
@@ -4436,6 +4626,7 @@ void runCase(std::string_view name) {
     else if (name == "feed_unsubscribe_shutdown") testFeedUnsubscribeShutdown();
     else if (name == "feed_hardening") testFeedHardening();
     else if (name == "feed_open_project") testFeedOpenProject();
+    else if (name == "feed_external_source") testFeedExternalSource();
     else if (name == "session_shared_trpc") testSessionSharedTrpc();
     else if (name == "session_origin_credentials") testSessionOriginCredentials();
     else if (name == "session_auth_revocation_cancel") testSessionAuthRevocationCancel();

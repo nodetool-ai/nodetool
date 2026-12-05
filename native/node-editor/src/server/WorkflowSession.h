@@ -23,6 +23,7 @@
 namespace gr { class GraphRunner; }
 namespace nodetool::qt { class Receiver; }
 namespace nodetool::node_editor { class EditorHost; }
+namespace nodetool::session { class ResourceChangeFeed; }
 namespace nodetool::node_editor {
 // Host supplies credentials in memory. Snapshots use the persisted workflow
 // format.
@@ -261,6 +262,11 @@ private:
   void clearConflict();
   void submitAutosave(bool checkpoint, std::function<void(bool)> done);
   void externalWorkflowChange(const QJsonObject &event); // json-boundary: MsgPack resource_change wire event
+  // Hands a resource_change from this socket to the host session's change feed,
+  // which runs with an external source, so Rows::watch subscribers see it.
+  void forwardResourceChange(const QJsonObject &event); // json-boundary: MsgPack resource_change wire event
+  // The host session's change feed, or null without a host.
+  nodetool::session::ResourceChangeFeed *hostChangeFeed() const;
   bool mergeRemoteWorkflow(const QJsonObject &remote, const QList<MergeOpTouch> &ops); // json-boundary: REST remote workflow wire object
   WorkflowAutosave m_autosave;
   std::function<bool(const QJsonObject &)> m_graphApplier; // json-boundary: document replaceGraph command boundary

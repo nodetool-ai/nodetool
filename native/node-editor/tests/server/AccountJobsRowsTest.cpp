@@ -84,6 +84,31 @@ private slots:
     QCOMPARE(server_->reads(), std::size_t{1});
   }
 
+  void jobWatchEventsRefreshTheList() {
+    AccountJobs jobs;
+    jobs.setRows(rows_, mutate());
+    jobs.refresh();
+    QTRY_COMPARE(jobs.typedRows().size(), 2);
+    QTest::qWait(50);
+    const auto before = server_->reads();
+    server_->put(rows::Kind::Job, "j3", R"({"id":"j3","user_id":"u1","job_type":"workflow","status":"running","workflow_id":"wf1","name":"Third"})");
+    // A burst of events is debounced into one jobs.list.
+    for (int i = 0; i < 5; ++i) {
+      server_->publish(rows::RowEvent{rows::Kind::Job, "j3", rows::ChangeEvent::Created, {}, {}});
+    }
+    QTRY_COMPARE(jobs.typedRows().size(), 3);
+    QTest::qWait(300);
+    QCOMPARE(server_->reads() - before, std::size_t{1});
+    // An event of another kind does not refresh.
+    server_->publish(rows::RowEvent{rows::Kind::Asset, "out", rows::ChangeEvent::Updated, {}, {}});
+    QTest::qWait(300);
+    QCOMPARE(server_->reads() - before, std::size_t{1});
+    // A resync refreshes too.
+    server_->remove(rows::Kind::Job, "j2");
+    server_->publish(rows::RowEvent{rows::Kind::Job, {}, rows::ChangeEvent::Resync, {}, {}});
+    QTRY_COMPARE(jobs.typedRows().size(), 2);
+  }
+
   void listErrorIsKept() {
     server_->failNext(nodetool::Errc::Offline);
     AccountJobs jobs;

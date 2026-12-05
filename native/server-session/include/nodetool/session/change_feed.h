@@ -77,10 +77,26 @@ public:
                            std::shared_ptr<Receiver> on,
                            std::function<void(const ResourceChangeEvent&)> fn);
 
+    // Switches the feed to an external source: subscribe() never opens a socket, and the owner of
+    // another /ws connection feeds events through deliver() and deliverResync(). Call it before
+    // the first subscribe(). Returns false, and changes nothing, when the feed already started its
+    // own socket. Idempotent. Safe to call from any thread.
+    bool useExternalSource();
+
+    // External source only: delivers one resource_change through the same filtered, coalescing
+    // subscriber queues. A Resync event acts as deliverResync(). Ignored without an external
+    // source or after stop. Never blocks on a subscriber. Safe to call from any thread.
+    void deliver(ResourceChangeEvent event);
+
+    // External source only: call on each (re)open of the owner's socket. Marks the source ready, so
+    // later subscribers get an initial Resync, and queues a Resync for every active subscriber.
+    void deliverResync();
+
     // Sets the project whose folder the server watches for this connection. Sends
     // {"command":"set_open_project","data":{"project_id":id}} now when connected, and again after
     // every (re)connect once set_mode is sent. Empty stops sending; the server keeps its last scope
-    // until the next connection. Never blocks on the socket. Safe to call from any thread.
+    // until the next connection. With an external source it only records the id: the socket owner
+    // sends set_open_project itself. Never blocks on the socket. Safe to call from any thread.
     void setOpenProject(std::string projectId);
 
     // Signals stop and clears subscribers without joining threads. Safe to call from any thread.

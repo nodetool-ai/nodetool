@@ -706,6 +706,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     bool reconnectResyncPending = false;                        // guarded by mutex
     std::string openProject;                                    // guarded by mutex
     std::shared_ptr<WsSlot> openSlot;                           // guarded by mutex; slot of the opened attempt
+    bool externalSource = false;                                // guarded by mutex; set once by useExternalSource
 
     void attachRevocationStop() {
         if (options.revocationStop.stop_possible()) {
@@ -840,6 +841,34 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         expired.clear();
         for (auto& record : targets) {
             record->enqueueAndSchedule(event);
+        }
+    }
+
+    // External source: marks the source ready and queues a Resync for every live subscriber.
+    void deliverExternalResync() {
+        std::vector<std::shared_ptr<SubscriberRecord>> targets;
+        std::vector<std::shared_ptr<SubscriberRecord>> expired;
+        {
+            std::lock_guard lock(mutex);
+            if (!externalSource || isTerminatedLocked()) return;
+            modeReady = true;
+            for (auto it = subscribers.begin(); it != subscribers.end();) {
+                auto& rec = *it;
+                if (rec->lifetime.expired() || rec->receiver.expired()) {
+                    expired.push_back(std::move(rec));
+                    it = subscribers.erase(it);
+                    continue;
+                }
+                rec->initialResyncSent = true;
+                targets.push_back(rec);
+                ++it;
+            }
+        }
+        expired.clear();
+        ResourceChangeEvent resync;
+        resync.event = EventKind::Resync;
+        for (auto& rec : targets) {
+            rec->enqueueAndSchedule(resync);
         }
     }
 
@@ -1293,6 +1322,29 @@ bool ResourceChangeFeed::isOwnedThread(std::thread::id id) const noexcept {
     return m_state->isOwnedThread(id);
 }
 
+bool ResourceChangeFeed::useExternalSource() {
+    std::lock_guard lock(m_state->mutex);
+    if (m_state->externalSource) return true;
+    if (m_state->supervisorRunning || m_state->supervisor.joinable()) return false;
+    m_state->externalSource = true;
+    return true;
+}
+
+void ResourceChangeFeed::deliver(ResourceChangeEvent event) {
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (!m_state->externalSource) return;
+    }
+    if (event.event == EventKind::Resync) {
+        m_state->deliverExternalResync();
+        return;
+    }
+    event.resourceType = toLowerAscii(event.resourceType);
+    m_state->deliver(std::move(event));
+}
+
+void ResourceChangeFeed::deliverResync() { m_state->deliverExternalResync(); }
+
 void ResourceChangeFeed::setOpenProject(std::string projectId) {
     std::shared_ptr<WsSlot> slot;
     {
@@ -1320,9 +1372,12 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
     auto state = m_state;
 
     // Pinned sessions refuse unauthenticated /ws upgrade so bearer tokens are never exposed
-    // to an unverified server instance.
-    if (!state->options.expectedInstance.empty()) {
-        return {};
+    // to an unverified server instance. An external source opens no socket.
+    {
+        std::lock_guard lock(state->mutex);
+        if (!state->externalSource && !state->options.expectedInstance.empty()) {
+            return {};
+        }
     }
 
     for (auto& type : resourceTypes) {
@@ -1376,8 +1431,8 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
         state->subscribers.push_back(std::move(record));
         lifetime = std::move(guard);
 
-        // Start the supervisor thread lazily on first subscription.
-        if (!state->supervisorRunning && !state->supervisor.joinable()) {
+        // Start the supervisor thread lazily on first subscription. An external source owns the socket.
+        if (!state->externalSource && !state->supervisorRunning && !state->supervisor.joinable()) {
             state->supervisorRunning = true;
             state->supervisor = std::thread([state] { state->supervisorLoop(); });
         }

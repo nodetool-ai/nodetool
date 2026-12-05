@@ -16,6 +16,8 @@
 #include <QNetworkReply>
 #include <QPointer>
 #include "../host/EditorHost.h"
+#include <nodetool/session/change_feed.h>
+#include <nodetool/session/session.h>
 #include <nodetool/net/egress.h>
 #include <nodetool/qt/receiver.h>
 #include <QRegularExpression>
@@ -23,6 +25,7 @@
 #include <QTimer>
 #include <QUrlQuery>
 #include <algorithm>
+#include <cstring>
 #include <mutex>
 #include <utility>
 #include <QUuid>
@@ -302,6 +305,8 @@ WorkflowSession::WorkflowSession(QObject *parent)
     m_connected = true;
     m_opened = true;
     sendOpenProject();
+    // Changes missed while the socket was closed reach the host's watchers as a resync.
+    if (auto *feed = hostChangeFeed()) { feed->deliverResync(); }
     m_reconnectTimer.stop();
     m_reconnectAttempt = 0;
     m_gaveUp = false;
@@ -659,7 +664,8 @@ void WorkflowSession::openHost() {
   m_hostError.clear();
   const auto epoch = m_epoch;
   QPointer<WorkflowSession> self(this);
-  m_hostOpen = EditorHost::openAsync({m_base, m_token, m_userId})
+  // This socket carries the session's resource_change feed: the host opens no second /ws.
+  m_hostOpen = EditorHost::openAsync({m_base, m_token, m_userId, true})
                    .then(m_hostReceiver, [self, epoch](nodetool::Result<std::shared_ptr<EditorHost>> opened) {
                      if (!self || self->m_epoch != epoch) {
                        return;
@@ -677,6 +683,9 @@ void WorkflowSession::openHost() {
                      }
                      self->m_host = std::move(opened).value();
                      self->m_history.setHost(self->m_host);
+                     if (self->m_connected) {
+                       if (auto *feed = self->hostChangeFeed()) { feed->deliverResync(); }
+                     }
                      if (self->m_accountJobs) { self->m_accountJobs->setHost(self->m_host); }
                      emit self->hostChanged(self->m_host);
                    });
@@ -1617,7 +1626,12 @@ void WorkflowSession::receive(const QByteArray &bytes) {
     emit systemStatsChanged();
     return;
   }
+  if (event["type"] == "resource_resync") {
+    if (auto *feed = hostChangeFeed()) { feed->deliverResync(); }
+    return;
+  }
   if (event["type"] == "resource_change") {
+    forwardResourceChange(event);
     const auto resourceType = event.value("resource_type").toString();
     const auto resource = event.value("resource").toObject();
     if (resourceType == QLatin1String("workspacefile")) {
@@ -1628,13 +1642,52 @@ void WorkflowSession::receive(const QByteArray &bytes) {
       emit documentFileChanged(resource);
       return;
     }
-    if (m_accountJobs && event["resource_type"] == "job") {
-        m_accountJobs->refresh();
-    }
     externalWorkflowChange(event);
     return;
   }
   ingestRunEvent(event);
+}
+nodetool::session::ResourceChangeFeed *WorkflowSession::hostChangeFeed() const {
+  if (!m_host) { return nullptr; }
+  const auto session = m_host->session();
+  // The host holds the session for its own lifetime, and m_host outlives this call.
+  return session ? &session->changeFeed() : nullptr;
+}
+void WorkflowSession::forwardResourceChange(const QJsonObject &event) { // json-boundary: MsgPack resource_change wire event
+  auto *feed = hostChangeFeed();
+  if (!feed) { return; }
+  const auto kind = event.value("event").toString();
+  nodetool::session::ResourceChangeEvent change;
+  if (kind == QLatin1String("created")) {
+    change.event = nodetool::session::EventKind::Created;
+  } else if (kind == QLatin1String("updated")) {
+    change.event = nodetool::session::EventKind::Updated;
+  } else if (kind == QLatin1String("deleted")) {
+    change.event = nodetool::session::EventKind::Deleted;
+  } else {
+    return;
+  }
+  change.resourceType = event.value("resource_type").toString().toLower().toStdString();
+  if (change.resourceType.empty()) { return; }
+  const auto resource = event.value("resource").toObject();
+  const auto text = [](const QJsonObject &obj, const char *snake, const char *camel) {
+    const auto value = obj.value(QLatin1String(snake)).toString();
+    return (value.isEmpty() ? obj.value(QLatin1String(camel)).toString() : value).toStdString();
+  };
+  change.id = text(resource, "id", "id");
+  change.updatedAt = text(resource, "updated_at", "updatedAt");
+  change.projectId = text(resource, "project_id", "projectId");
+  if (change.projectId.empty()) { change.projectId = text(event, "project_id", "projectId"); }
+  const auto schema = event.contains("schema_version") ? event.value("schema_version") : resource.value("schema_version");
+  change.schemaVersion = schema.toInt(0);
+  change.writerInstance = text(event, "writer_instance", "writerInstance");
+  if (const auto ops = event.value("ops").toArray(); !ops.isEmpty()) {
+    const auto json = QJsonDocument(ops).toJson(QJsonDocument::Compact); // json-boundary: ops bytes for the change feed
+    std::vector<std::byte> bytes(static_cast<std::size_t>(json.size()));
+    std::memcpy(bytes.data(), json.constData(), bytes.size());
+    change.ops = nodetool::Bytes(std::move(bytes));
+  }
+  feed->deliver(std::move(change));
 }
 void WorkflowSession::receiveLocal(const QString &jobId, const QString &workflowId, const QByteArray &json) {
   auto event = QJsonDocument::fromJson(json).object(); // json-boundary: GraphRunner JSON wire decode

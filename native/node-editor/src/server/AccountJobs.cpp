@@ -54,6 +54,20 @@ QSharedPointer<AccountJobs> AccountJobs::acquire(const QUrl &base, const QString
     return cache;
 }
 
+AccountJobs::AccountJobs() {
+    m_watchDebounce.setSingleShot(true);
+    m_watchDebounce.setInterval(150);
+    connect(&m_watchDebounce, &QTimer::timeout, this, [this] { refresh(); });
+}
+void AccountJobs::watchJobs() {
+    auto rows = m_rowsSource ? m_rowsSource() : nullptr;
+    if (!rows) { return; }
+    if (m_watchedRows.lock() == rows) { return; }
+    m_watchedRows = rows;
+    m_jobWatch = rows->watch(nodetool::rows::Kind::Job, m_receiver, [self = QPointer(this)](const nodetool::rows::RowEvent &) {
+        if (self) { self->m_watchDebounce.start(); }
+    });
+}
 void AccountJobs::setHost(const std::shared_ptr<EditorHost> &host) {
     if (!host) { return; }
     // Every tab with these credentials opens its own host. Reads use the
@@ -76,14 +90,13 @@ void AccountJobs::setHost(const std::shared_ptr<EditorHost> &host) {
         if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
         return live->rpc().mutate(procedure, input);
     };
-    // No Rows::watch(Job) yet: the change feed opens a second /ws socket, which
-    // the single-socket wire fakes cannot tell from the run socket. The run
-    // socket's job messages keep driving refresh() until A5 moves it.
+    watchJobs();
     if (std::exchange(m_pending, false)) { refresh(); }
 }
 void AccountJobs::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Mutate mutate) {
     m_rowsSource = [rows] { return rows; };
     m_mutate = std::move(mutate);
+    watchJobs();
     if (std::exchange(m_pending, false)) { refresh(); }
 }
 bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC wire values
@@ -166,6 +179,7 @@ void AccountJobs::refresh(bool staleOnly) {
         m_pending = true;
         return;
     }
+    watchJobs();
     m_loading = true;
     (void)hostRequest("jobs.list", {{"limit", 20}}, false, [this](QJsonObject data, QString error, bool hostLost) { // json-boundary: tRPC wire values
         m_loading = false;

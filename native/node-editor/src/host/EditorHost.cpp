@@ -38,6 +38,12 @@ nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::open(RemoteOptions opt
     if (!opened) {
         return opened.error();
     }
+    // Before any caller can subscribe: the host is not published yet.
+    if (options.externalChangeFeed) {
+        if (auto session = opened.value()->session()) {
+            (void)session->changeFeed().useExternalSource();
+        }
+    }
     auto owned = std::make_unique<EditorHost>(PrivateTag{}, std::move(opened).value(), std::move(revoked),
                                               std::move(options.baseUrl), std::move(options.token),
                                               std::move(options.userId));
