@@ -7684,7 +7684,11 @@
         },
         "animationFrames": "{{name}} ({{count}} klatki)",
         "stylesFailed": "Nie udało się wczytać stylów graficznych. Spróbuj ponownie albo zbuduj grę bez stylu.",
-        "stylesFailedSummary": "Nie udało się wczytać stylów graficznych gry"
+        "stylesFailedSummary": "Nie udało się wczytać stylów graficznych gry",
+        "buildFailed": "Budowanie zatrzymało się: {{detail}}",
+        "buildFailedSummary": "Nie udało się zbudować gry",
+        "noImageProvider": "Nie podłączono dostawcy obrazów. Podłącz go, aby narysować grafikę. Twój projekt jest zapisany w workflow.",
+        "connectReason": "Podłącz dostawcę, który tworzy obrazy, aby narysować grafikę gry."
       }
     }
   },

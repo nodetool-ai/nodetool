@@ -7584,7 +7584,11 @@
         },
         "animationFrames": "{{name}} (images {{count}})",
         "stylesFailed": "Les styles artistiques n'ont pas pu être chargés. Réessayez ou créez le jeu sans style.",
-        "stylesFailedSummary": "Échec du chargement des styles artistiques du jeu"
+        "stylesFailedSummary": "Échec du chargement des styles artistiques du jeu",
+        "buildFailed": "La création s'est arrêtée : {{detail}}",
+        "buildFailedSummary": "Échec de la création du jeu",
+        "noImageProvider": "Aucun fournisseur d'images n'est connecté. Connectez-en un pour dessiner les graphismes. Votre design est enregistré avec le workflow.",
+        "connectReason": "Connectez un fournisseur qui crée des images pour dessiner les graphismes de votre jeu."
       }
     }
   },

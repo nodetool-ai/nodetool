@@ -7484,7 +7484,11 @@
         },
         "animationFrames": "{{name}} ({{count}} Frames)",
         "stylesFailed": "Die Kunststile konnten nicht geladen werden. Versuche es erneut oder baue ohne Stil.",
-        "stylesFailedSummary": "Laden der Kunststile für Spiele fehlgeschlagen"
+        "stylesFailedSummary": "Laden der Kunststile für Spiele fehlgeschlagen",
+        "buildFailed": "Der Build wurde abgebrochen: {{detail}}",
+        "buildFailedSummary": "Erstellen des Spiels fehlgeschlagen",
+        "noImageProvider": "Kein Bildanbieter ist verbunden. Verbinde einen, um die Grafiken zu zeichnen. Dein Entwurf bleibt im Workflow gespeichert.",
+        "connectReason": "Verbinde einen Anbieter, der Bilder erzeugt, um die Grafiken deines Spiels zu zeichnen."
       }
     }
   },

@@ -7484,7 +7484,11 @@
         },
         "animationFrames": "{{name}} ({{count}} ramar)",
         "stylesFailed": "Konststilarna kunde inte läsas in. Försök igen eller bygg utan stil.",
-        "stylesFailedSummary": "Det gick inte att läsa in spelets konststilar"
+        "stylesFailedSummary": "Det gick inte att läsa in spelets konststilar",
+        "buildFailed": "Bygget stoppades: {{detail}}",
+        "buildFailedSummary": "Det gick inte att bygga spelet",
+        "noImageProvider": "Ingen bildleverantör är ansluten. Anslut en för att rita grafiken. Din design sparas i arbetsflödet.",
+        "connectReason": "Anslut en leverantör som skapar bilder för att rita spelets grafik."
       }
     }
   },

@@ -16,7 +16,9 @@ import type { ImageModelValue } from "../../../stores/ApiTypes";
 import type { ImageModelTask } from "../../../hooks/useModelsByProvider";
 import type { StylePresetEntity } from "../../../serverState/useStylePresets";
 import {
+  AlertBanner,
   Box,
+  EditorButton,
   Caption,
   FlexColumn,
   FormField,
@@ -31,6 +33,7 @@ import { SetupFooterField } from "../SetupFooterField";
 import { SETUP_FIELD_WIDTH } from "../layout";
 import { STYLE_DESCRIPTIONS } from "../styleDescriptions";
 import ErrorBanner from "../../support/ErrorBanner";
+import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import { NO_GAME_STYLE_ID } from "./gameSetupModel";
 
 const styleDescription = (
@@ -138,6 +141,11 @@ export interface GameLookStepProps {
   onNameChange: (name: string) => void;
   /** One line per image the build draws. */
   imageSlots: readonly string[];
+  /** No connected provider draws images, so the build cannot run. */
+  imageProviderMissing?: boolean;
+  /** Why a build this step did not start, but was following, failed. */
+  buildError?: string | null;
+  onDismissBuildError?: () => void;
   readOnly?: boolean;
 }
 
@@ -152,6 +160,9 @@ const LookStepInternal: React.FC<GameLookStepProps> = ({
   name,
   onNameChange,
   imageSlots,
+  imageProviderMissing = false,
+  buildError = null,
+  onDismissBuildError,
   readOnly = false
 }) => {
   const { t } = useTranslation();
@@ -177,6 +188,41 @@ const LookStepInternal: React.FC<GameLookStepProps> = ({
           {t("pass3_6.game.look.description")}
         </Text>
       </FlexColumn>
+
+      {buildError ? (
+        <ErrorBanner
+          report={{
+            source: "operation-failure",
+            summary: t("pass3_6.game.look.buildFailedSummary"),
+            errorText: buildError,
+            ...(workflowId && { workflowId })
+          }}
+          onDismiss={onDismissBuildError}
+        >
+          {t("pass3_6.game.look.buildFailed", { detail: buildError })}
+        </ErrorBanner>
+      ) : null}
+
+      {imageProviderMissing ? (
+        <AlertBanner
+          severity="warning"
+          action={
+            <EditorButton
+              variant="text"
+              onClick={() =>
+                openProviderOnboarding({
+                  capability: "text_to_image",
+                  reason: t("pass3_6.game.look.connectReason")
+                })
+              }
+            >
+              {t("pass3_8.image.look.models.connectProvider")}
+            </EditorButton>
+          }
+        >
+          {t("pass3_6.game.look.noImageProvider")}
+        </AlertBanner>
+      ) : null}
 
       <Box sx={{ maxWidth: SETUP_FIELD_WIDTH }}>
         <TextInput

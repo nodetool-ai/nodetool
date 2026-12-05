@@ -14,13 +14,15 @@ const gameCreate = jest.fn();
 const generateAsset = jest.fn();
 const getDraft = jest.fn();
 const saveDraftDocument = jest.fn();
+const renameGame = jest.fn();
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {
     games: {
       create: { mutate: (...args: unknown[]) => gameCreate(...args) },
       generateAsset: { mutate: (...args: unknown[]) => generateAsset(...args) },
       getDraft: { query: (...args: unknown[]) => getDraft(...args) },
-      saveDraftDocument: { mutate: (...args: unknown[]) => saveDraftDocument(...args) }
+      saveDraftDocument: { mutate: (...args: unknown[]) => saveDraftDocument(...args) },
+      rename: { mutate: (...args: unknown[]) => renameGame(...args) }
     }
   }
 }));
@@ -70,7 +72,10 @@ describe("startGameBuild", () => {
   it("creates the game, records it, then draws every visual slot", async () => {
     const order: string[] = [];
     const setGame = jest.fn(async (patch: Record<string, unknown>) => {
-      order.push(`set:${Object.keys(patch).join(",")}`);
+      // Each drawn slot records its source; the order asserts the rest.
+      if (Object.keys(patch).join(",") !== "drawn_slots") {
+        order.push(`set:${Object.keys(patch).join(",")}`);
+      }
     });
     generateAsset.mockImplementation(async (args: { slot: string }) => {
       order.push(`draw:${args.slot}`);
@@ -92,7 +97,7 @@ describe("startGameBuild", () => {
     const document = gameCreate.mock.calls[0]![0].document;
     expect(document.scenes[0].entities.filter((entity: { id: string }) => entity.id.startsWith("gem"))).toHaveLength(5);
     expect(order).toEqual([
-      "set:game_id,project_name",
+      "set:game_id,project_name,drawn_slots",
       "draw:player",
       "draw:enemy",
       "draw:gem",
@@ -164,6 +169,27 @@ describe("startGameBuild", () => {
     expect(progress).toMatchObject({ done: images, total: images + 1 });
   });
 
+  it("tells a remounted step why the build it joined failed", async () => {
+    let fail: (cause: Error) => void = () => {};
+    generateAsset.mockImplementationOnce(
+      () => new Promise((_, reject) => (fail = reject))
+    );
+    generateAsset.mockRejectedValue(new Error("No key for fal_ai"));
+    const started = startGameBuild("w1", input());
+    started.catch(() => {});
+    const { result } = renderHook(() => useBuildGame("w1"));
+    await waitFor(() => expect(result.current.building).toBe(true));
+
+    await act(async () => {
+      fail(new Error("No key for fal_ai"));
+      await started.catch(() => {});
+    });
+
+    expect(result.current.joinedError).toMatch(/No key for fal_ai/);
+    act(() => result.current.dismissJoinedError());
+    expect(result.current.joinedError).toBeNull();
+  });
+
   it("hands the polish to the editor's assistant", async () => {
     generateAsset.mockImplementation(async (args: { slot: string }) => {
       if (args.slot === "wall") {
@@ -215,6 +241,79 @@ describe("startGameBuild", () => {
       expect.objectContaining({ id: "game-0" }),
       expect.anything()
     );
+  });
+
+  it("lays a reused game out from the current design and renames it", async () => {
+    const order: string[] = [];
+    getDraft.mockImplementationOnce(async () => {
+      order.push("read");
+      return {
+        game: { id: "game-0", name: "Old name", draftUpdatedAt: "draft-0" },
+        document: createAdventureGame("b".repeat(32), { title: "Old title", size: "small" })
+      };
+    });
+    renameGame.mockImplementation(async () => order.push("rename"));
+    saveDraftDocument.mockImplementationOnce(async () => order.push("relay"));
+    generateAsset.mockImplementation(async () => order.push("draw"));
+    const large = { ...design, layout: { size: "large" as const } };
+
+    await startGameBuild("w1", input({ gameId: "game-0", design: large }));
+
+    expect(order.slice(0, 4)).toEqual(["read", "rename", "relay", "draw"]);
+    expect(renameGame).toHaveBeenCalledWith(
+      { id: "game-0", name: "Last Acorn" },
+      expect.anything()
+    );
+    const relaid = saveDraftDocument.mock.calls[0]![0];
+    expect(relaid).toMatchObject({ id: "game-0", baseUpdatedAt: "draft-0" });
+    expect(relaid.document.id).toBe("b".repeat(32));
+    expect(relaid.document).toEqual(
+      expect.objectContaining({
+        scenes: createAdventureGame("b".repeat(32), {
+          title: design.title,
+          size: "large"
+        }).scenes
+      })
+    );
+  });
+
+  it("skips art a rebuild already drew from the same model and prompt", async () => {
+    const recorded: Record<string, string>[] = [];
+    const setGame = jest.fn(async (patch: Record<string, unknown>) => {
+      if (patch.drawn_slots) {
+        recorded.push(patch.drawn_slots as Record<string, string>);
+      }
+    });
+    await startGameBuild("w1", input({ setGame }));
+    const drawnSlots = recorded[recorded.length - 1]!;
+    expect(Object.keys(drawnSlots)).toEqual(
+      expect.arrayContaining(["player", "wall", "music.level"])
+    );
+
+    // The player's art is still bound in the game; the other slots are not.
+    const document = createAdventureGame("a".repeat(32), { title: design.title });
+    document.assets["player"] = { ...document.assets["player"]!, assetId: "asset-player" };
+    getDraft.mockImplementation(async () => ({
+      game: { id: "game-1", name: "Last Acorn", draftUpdatedAt: "draft-1" },
+      document
+    }));
+    generateAsset.mockClear();
+    await startGameBuild("w1", input({ gameId: "game-1", drawnSlots }));
+    const slotsDrawn = generateAsset.mock.calls.map(([args]) => args.slot);
+    expect(slotsDrawn).not.toContain("player");
+    expect(slotsDrawn).toContain("enemy");
+
+    // A changed style changes the prompt, so the player is drawn again.
+    generateAsset.mockClear();
+    await startGameBuild(
+      "w1",
+      input({
+        gameId: "game-1",
+        drawnSlots,
+        style: { name: "Ink", descriptor: "ink wash" }
+      })
+    );
+    expect(generateAsset.mock.calls.map(([args]) => args.slot)).toContain("player");
   });
 
   it("keeps the placeholder for a slot that fails and reports it", async () => {

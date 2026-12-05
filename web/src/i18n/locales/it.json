@@ -7584,7 +7584,11 @@
         },
         "animationFrames": "{{name}} ({{count}} fotogrammi)",
         "stylesFailed": "Impossibile caricare gli stili artistici. Riprova oppure crea il gioco senza stile.",
-        "stylesFailedSummary": "Caricamento degli stili artistici del gioco non riuscito"
+        "stylesFailedSummary": "Caricamento degli stili artistici del gioco non riuscito",
+        "buildFailed": "La build si è interrotta: {{detail}}",
+        "buildFailedSummary": "Creazione del gioco non riuscita",
+        "noImageProvider": "Nessun provider di immagini è collegato. Collegane uno per disegnare la grafica. Il progetto resta salvato nel workflow.",
+        "connectReason": "Collega un provider che crea immagini per disegnare la grafica del gioco."
       }
     }
   },

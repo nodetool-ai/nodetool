@@ -76,6 +76,8 @@ export interface GameSetupFlowOptions {
   /** Why the styles could not be read, and how to ask again. */
   stylePresetsError?: string | null;
   onRetryStylePresets?: () => void;
+  /** No connected provider offers a text-to-image model. */
+  imageProviderMissing?: boolean;
   /** Makes a game without the design and leaves the flow. */
   onStartAlternative: (kind: GameStartAlternative) => Promise<void>;
   /** Runs when the build made the game — the host opens it. */
@@ -96,6 +98,7 @@ export const useGameSetupFlow = ({
   stylePresetsLoading,
   stylePresetsError = null,
   onRetryStylePresets,
+  imageProviderMissing = false,
   onStartAlternative,
   onFinish
 }: GameSetupFlowOptions): GameSetupFlowResult => {
@@ -104,8 +107,14 @@ export const useGameSetupFlow = ({
   const { setGame, setGameQuietly, editGame } = useGameSetupWriter(workflowId);
   const { designGame, cancelDesign, designing, filled, error: designError } =
     useDesignGame(workflowId);
-  const { buildGame, cancelBuild, building, progress } =
-    useBuildGame(workflowId);
+  const {
+    buildGame,
+    cancelBuild,
+    building,
+    progress,
+    joinedError: buildJoinedError,
+    dismissJoinedError: dismissBuildJoinedError
+  } = useBuildGame(workflowId);
   const [startingAlternative, setStartingAlternative] =
     useState<GameStartAlternative | null>(null);
   const [alternativeError, setAlternativeError] = useState<string | null>(null);
@@ -116,6 +125,8 @@ export const useGameSetupFlow = ({
   const slots = useMemo(() => template?.manifest.slots ?? [], [template]);
   const imageSlots = useMemo(() => gameImageSlots(slots), [slots]);
   const design: GameDesign | null = game?.design ?? null;
+  // What the designer left out, kept on the workflow so a reload still shows it.
+  const filledSlots = game?.design_filled ?? filled;
   const designerModel = game?.designer_model ?? defaultDesignerModel;
   const hasPinnedDesign =
     pinnedGameInspirationChip(templateId, brief) !== null;
@@ -302,7 +313,7 @@ export const useGameSetupFlow = ({
                 workflowId,
                 design,
                 slots,
-                filled,
+                filled: filledSlots,
                 onDesignChange: (next: GameDesign) => editGame({ design: next }),
                 onRedesign: () => {
                   void designGame({
@@ -351,7 +362,7 @@ export const useGameSetupFlow = ({
           : "Creating your game",
         // A stopped build keeps the game it made and the art drawn so far.
         canceledDescription:
-          "The build was stopped. The game it started stays in your project with the art drawn so far, and building again draws every piece again.",
+          "The build was stopped. The game it started stays in your project with the art drawn so far, and building again draws only the pieces that are missing or changed.",
         footerControls: (context) =>
           createElement(ImageModelFooterField, {
             model: imageModel,
@@ -372,6 +383,9 @@ export const useGameSetupFlow = ({
             name,
             onNameChange: (next: string) => editGame({ project_name: next }),
             imageSlots: imageSlots.map(describeGameSlot),
+            imageProviderMissing,
+            buildError: buildJoinedError,
+            onDismissBuildError: dismissBuildJoinedError,
             readOnly: context?.readOnly ?? false
           }),
         // The build writes `done` itself once the art is in.
@@ -391,7 +405,10 @@ export const useGameSetupFlow = ({
                   ? null
                   : gameStyleChoice(stylePresets, styleEntityId),
               imageModel,
-              ...(game?.game_id && { gameId: game.game_id }),
+              ...(game?.game_id && {
+                gameId: game.game_id,
+                drawnSlots: game.drawn_slots
+              }),
               setGame
             },
             context?.signal
@@ -417,7 +434,7 @@ export const useGameSetupFlow = ({
       designing,
       editGame,
       estimate,
-      filled,
+      filledSlots,
       game?.game_id,
       game?.template,
       handleAlternative,
@@ -436,6 +453,9 @@ export const useGameSetupFlow = ({
       styleEntityId,
       stylePresets,
       stylePresetsError,
+      imageProviderMissing,
+      buildJoinedError,
+      dismissBuildJoinedError,
       stylePresetsLoading,
       onRetryStylePresets,
       template,

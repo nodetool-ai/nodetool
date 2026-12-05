@@ -7484,7 +7484,11 @@
         },
         "animationFrames": "{{name}} ({{count}} rammer)",
         "stylesFailed": "Kunststilene kunne ikke lastes inn. Prøv igjen, eller bygg uten stil.",
-        "stylesFailedSummary": "Kunne ikke laste inn spillets kunststiler"
+        "stylesFailedSummary": "Kunne ikke laste inn spillets kunststiler",
+        "buildFailed": "Byggingen stoppet: {{detail}}",
+        "buildFailedSummary": "Kunne ikke bygge spillet",
+        "noImageProvider": "Ingen bildeleverandør er koblet til. Koble til en for å tegne grafikken. Designen din er lagret i arbeidsflyten.",
+        "connectReason": "Koble til en leverandør som lager bilder for å tegne grafikken i spillet."
       }
     }
   },

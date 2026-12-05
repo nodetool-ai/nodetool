@@ -18,6 +18,10 @@ jest.mock("../../../properties/ImageModelSelect", () => ({
   __esModule: true,
   default: () => null
 }));
+const openProviderOnboarding = jest.fn();
+jest.mock("../../../../stores/ProviderOnboardingStore", () => ({
+  openProviderOnboarding: (...args: unknown[]) => openProviderOnboarding(...args)
+}));
 jest.mock("../../../support/ReportBugButton", () => ({
   __esModule: true,
   default: () => null
@@ -93,4 +97,37 @@ it("says the art styles failed to load and retries", async () => {
   );
   await userEvent.click(screen.getByRole("button", { name: /try again|retry/i }));
   expect(onRetryPresets).toHaveBeenCalledTimes(1);
+});
+
+const lookStep = (props: Partial<React.ComponentProps<typeof GameLookStep>>) =>
+  wrap(
+    <GameLookStep
+      presets={[]}
+      presetsLoading={false}
+      styleEntityId={null}
+      onStyleSelect={jest.fn()}
+      name="Last Acorn"
+      onNameChange={jest.fn()}
+      imageSlots={["Player"]}
+      {...props}
+    />
+  );
+
+it("offers to connect an image provider when none draws images", async () => {
+  lookStep({ imageProviderMissing: true });
+  expect(screen.getByText(/No image provider is connected/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Connect a provider" }));
+  expect(openProviderOnboarding).toHaveBeenCalledWith(
+    expect.objectContaining({ capability: "text_to_image" })
+  );
+});
+
+it("shows why a build it was following failed", async () => {
+  const onDismissBuildError = jest.fn();
+  lookStep({ buildError: "No key for fal_ai", onDismissBuildError });
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The build stopped: No key for fal_ai"
+  );
+  await userEvent.click(screen.getByRole("button", { name: /dismiss/i }));
+  expect(onDismissBuildError).toHaveBeenCalledTimes(1);
 });

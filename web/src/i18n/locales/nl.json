@@ -7484,7 +7484,11 @@
         },
         "animationFrames": "{{name}} ({{count}} kaders)",
         "stylesFailed": "De kunststijlen konden niet worden geladen. Probeer het opnieuw of bouw zonder stijl.",
-        "stylesFailedSummary": "Laden van de kunststijlen voor het spel mislukt"
+        "stylesFailedSummary": "Laden van de kunststijlen voor het spel mislukt",
+        "buildFailed": "De build is gestopt: {{detail}}",
+        "buildFailedSummary": "Het bouwen van de game is mislukt",
+        "noImageProvider": "Er is geen beeldprovider verbonden. Verbind er een om de graphics te tekenen. Je ontwerp blijft bewaard in de workflow.",
+        "connectReason": "Verbind een provider die afbeeldingen maakt om de graphics van je game te tekenen."
       }
     }
   },

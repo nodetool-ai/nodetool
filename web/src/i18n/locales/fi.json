@@ -7484,7 +7484,11 @@
         },
         "animationFrames": "{{name}} ({{count}} kuvaa)",
         "stylesFailed": "Taidetyylejä ei voitu ladata. Yritä uudelleen tai rakenna ilman tyyliä.",
-        "stylesFailedSummary": "Pelin taidetyylien lataus epäonnistui"
+        "stylesFailedSummary": "Pelin taidetyylien lataus epäonnistui",
+        "buildFailed": "Rakennus pysähtyi: {{detail}}",
+        "buildFailedSummary": "Pelin rakentaminen epäonnistui",
+        "noImageProvider": "Kuvapalveluntarjoajaa ei ole yhdistetty. Yhdistä sellainen grafiikan piirtämiseksi. Suunnitelmasi on tallennettu työnkulkuun.",
+        "connectReason": "Yhdistä kuvia tekevä palveluntarjoaja pelisi grafiikan piirtämiseksi."
       }
     }
   },

@@ -7484,7 +7484,11 @@
         },
         "animationFrames": "{{name}} ({{count}} フレーム)",
         "stylesFailed": "アートスタイルを読み込めませんでした。もう一度試すか、スタイルなしでビルドできます。",
-        "stylesFailedSummary": "ゲームのアートスタイルの読み込みに失敗しました"
+        "stylesFailedSummary": "ゲームのアートスタイルの読み込みに失敗しました",
+        "buildFailed": "ビルドが停止しました: {{detail}}",
+        "buildFailedSummary": "ゲームのビルドに失敗しました",
+        "noImageProvider": "画像プロバイダーが接続されていません。アートを描くには接続してください。デザインはワークフローに保存されています。",
+        "connectReason": "ゲームのアートを描くには、画像を生成するプロバイダーを接続してください。"
       }
     }
   },

@@ -181,6 +181,7 @@ const GameSetupHost: React.FC<GameSetupHostProps> = ({
     stylePresetsLoading: presets.isLoading,
     stylePresetsError: presets.isError ? presets.error.message : null,
     onRetryStylePresets: retryPresets,
+    imageProviderMissing: !image.isLoading && !image.error && image.models.length === 0,
     onStartAlternative,
     onFinish: handleFinish
   });

@@ -7484,7 +7484,11 @@
         },
         "animationFrames": "{{name}} ({{count}} frames)",
         "stylesFailed": "The art styles could not be loaded. You can try again, or build without a style.",
-        "stylesFailedSummary": "Loading the game art styles failed"
+        "stylesFailedSummary": "Loading the game art styles failed",
+        "buildFailed": "The build stopped: {{detail}}",
+        "buildFailedSummary": "Building the game failed",
+        "noImageProvider": "No image provider is connected. Connect one to draw the art. Your design is saved with the workflow.",
+        "connectReason": "Connect a provider that makes images to draw your game's art."
       }
     }
   },

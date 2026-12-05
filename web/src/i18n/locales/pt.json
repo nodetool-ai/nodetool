@@ -7584,7 +7584,11 @@
         },
         "animationFrames": "{{name}} (quadros {{count}})",
         "stylesFailed": "Não foi possível carregar os estilos de arte. Tente novamente ou crie o jogo sem estilo.",
-        "stylesFailedSummary": "Falha ao carregar os estilos de arte do jogo"
+        "stylesFailedSummary": "Falha ao carregar os estilos de arte do jogo",
+        "buildFailed": "A compilação parou: {{detail}}",
+        "buildFailedSummary": "Falha ao criar o jogo",
+        "noImageProvider": "Nenhum fornecedor de imagens está ligado. Ligue um para desenhar a arte. O seu design fica guardado no fluxo de trabalho.",
+        "connectReason": "Ligue um fornecedor que gere imagens para desenhar a arte do seu jogo."
       }
     }
   },

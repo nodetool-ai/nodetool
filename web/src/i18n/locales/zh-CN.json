@@ -7484,7 +7484,11 @@
         },
         "animationFrames": "{{name}}（{{count}} 帧）",
         "stylesFailed": "无法加载美术风格。可以重试，或不使用风格直接构建。",
-        "stylesFailedSummary": "加载游戏美术风格失败"
+        "stylesFailedSummary": "加载游戏美术风格失败",
+        "buildFailed": "构建已停止：{{detail}}",
+        "buildFailedSummary": "构建游戏失败",
+        "noImageProvider": "尚未连接图像提供方。连接一个即可绘制美术。你的设计已保存在工作流中。",
+        "connectReason": "连接一个能生成图像的提供方来绘制你的游戏美术。"
       }
     }
   },

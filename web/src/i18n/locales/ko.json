@@ -7484,7 +7484,11 @@
         },
         "animationFrames": "{{name}}({{count}} 프레임)",
         "stylesFailed": "아트 스타일을 불러오지 못했습니다. 다시 시도하거나 스타일 없이 빌드할 수 있습니다.",
-        "stylesFailedSummary": "게임 아트 스타일을 불러오지 못했습니다"
+        "stylesFailedSummary": "게임 아트 스타일을 불러오지 못했습니다",
+        "buildFailed": "빌드가 중단되었습니다: {{detail}}",
+        "buildFailedSummary": "게임 빌드 실패",
+        "noImageProvider": "연결된 이미지 제공자가 없습니다. 아트를 그리려면 하나를 연결하세요. 디자인은 워크플로에 저장되어 있습니다.",
+        "connectReason": "게임 아트를 그리려면 이미지를 만드는 제공자를 연결하세요."
       }
     }
   },
