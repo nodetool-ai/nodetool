@@ -96,6 +96,8 @@ endif()
 # headless game libraries do not.
 
 add_library(game_editor_host STATIC
+  src/editor/host/DatabaseSnapshot.cpp
+  src/editor/host/DatabaseSnapshot.h
   src/editor/host/EditorMode.cpp
   src/editor/host/EditorMode.h
   src/editor/host/FileGameStore.cpp
@@ -113,6 +115,7 @@ add_library(game_editor_host STATIC
 target_include_directories(game_editor_host PUBLIC src)
 target_link_libraries(game_editor_host PUBLIC game_core nodetool_core nodetool_net nodetool_server_session
   nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host Qt6::Core Qt6::Network)
+target_link_libraries(game_editor_host PRIVATE gr_sqlite)
 # Local mode (A6a) opens the documents module bundle the build tree makes.
 get_target_property(GAME_DOCUMENTS_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
 target_compile_definitions(game_editor_host PRIVATE GAME_DOCUMENTS_MODULE_DIR="${GAME_DOCUMENTS_MODULE_DIR}")
@@ -254,7 +257,7 @@ if(BUILD_TESTING)
     find_program(NODETOOL_DOCUMENTS_NODE node REQUIRED)
   endif()
   add_executable(game-host-local-tests tests/LocalGameHostTest.cpp)
-  target_link_libraries(game-host-local-tests PRIVATE game_editor_model Qt6::Test)
+  target_link_libraries(game-host-local-tests PRIVATE game_editor_model gr_sqlite Qt6::Test)
   target_compile_definitions(game-host-local-tests PRIVATE
     GAME_NODE_EXECUTABLE="${NODETOOL_DOCUMENTS_NODE}"
     GAME_WRITE_FIXTURE_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/../documents/tests/make-write-fixture.mjs")

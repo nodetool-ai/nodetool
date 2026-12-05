@@ -1,4 +1,6 @@
 #include "editor/host/GameHost.h"
+
+#include "editor/host/DatabaseSnapshot.h"
 #include <QCoreApplication>
 #include <system_error>
 
@@ -74,13 +76,13 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
                      QStringLiteral(" The game is open read-only: saves are refused.");
     std::filesystem::remove_all(options.snapshotDir, ec);
     std::filesystem::create_directories(options.snapshotDir, ec);
-    for (const char *name : {"nodetool.sqlite3", "nodetool.sqlite3-wal"}) {
-      const auto from = options.dataDir / name;
-      if (std::filesystem::exists(from, ec)) {
-        std::filesystem::copy_file(from, options.snapshotDir / name, std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec) {
-          return nodetool::Error{nodetool::Errc::Internal, "cannot copy the database for a read-only open: " + ec.message(), {}};
-        }
+    // The online backup API reads one consistent snapshot while the other
+    // app commits. A plain file copy of the database and its -wal can tear.
+    const auto from = options.dataDir / "nodetool.sqlite3";
+    if (std::filesystem::exists(from, ec)) {
+      auto copied = snapshotDatabase(from, options.snapshotDir / "nodetool.sqlite3");
+      if (!copied) {
+        return copied.error();
       }
     }
     local.dataDir = options.snapshotDir;

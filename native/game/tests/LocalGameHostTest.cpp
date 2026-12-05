@@ -1,6 +1,7 @@
 #include "NativeGameJsonCodec.h"
 #include "document/Document.h"
 #include "editor/EditorController.h"
+#include "editor/host/DatabaseSnapshot.h"
 #include "editor/host/GameHost.h"
 #include "editor/host/HostGameAssetStage.h"
 #include "editor/host/HostGameStore.h"
@@ -17,6 +18,9 @@
 #include <future>
 #include <nodetool/secrets/secrets.h>
 #include <optional>
+#include <sqlite3.h>
+#include <atomic>
+#include <thread>
 
 // Local mode (game-editor-migration A6): GameHost::openLocal against a
 // scratch data folder made by the documents module's write fixture.
@@ -171,6 +175,61 @@ private slots:
       store.setHost(nullptr);
     }
     closeOffThread(std::move(host));
+  }
+
+  // R7: the read-only snapshot uses the online backup API. A copy taken
+  // while a writer commits in a loop passes integrity_check, and every
+  // transaction in it is whole: each commit adds one row to both tables.
+  void snapshotWhileWriterCommitsIsConsistent() {
+    QTemporaryDir scratch;
+    const fs::path source = toPath(scratch.filePath(QStringLiteral("nodetool.sqlite3")));
+    sqlite3 *writer = nullptr;
+    QCOMPARE(sqlite3_open(source.string().c_str(), &writer), SQLITE_OK);
+    QCOMPARE(sqlite3_exec(writer,
+                          "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=50;"
+                          "CREATE TABLE a(id INTEGER PRIMARY KEY, pad BLOB);"
+                          "CREATE TABLE b(id INTEGER PRIMARY KEY, pad BLOB);",
+                          nullptr, nullptr, nullptr),
+             SQLITE_OK);
+    std::atomic<bool> stop{false};
+    std::atomic<int> commits{0};
+    std::thread loop([&] {
+      sqlite3_busy_timeout(writer, 5000);
+      while (!stop.load()) {
+        if (sqlite3_exec(writer,
+                         "BEGIN IMMEDIATE; INSERT INTO a(pad) VALUES (randomblob(3000));"
+                         "INSERT INTO b(pad) VALUES (randomblob(3000)); COMMIT;",
+                         nullptr, nullptr, nullptr) == SQLITE_OK) {
+          commits.fetch_add(1);
+        }
+      }
+    });
+    QVERIFY(QTest::qWaitFor([&] { return commits.load() > 200; }, 20000));
+    for (int round = 0; round < 10; ++round) {
+      const fs::path copy = toPath(scratch.filePath(QStringLiteral("copy-%1.sqlite3").arg(round)));
+      auto made = snapshotDatabase(source, copy);
+      QVERIFY2(made.has_value(), made ? "" : made.error().message.c_str());
+      sqlite3 *reader = nullptr;
+      QCOMPARE(sqlite3_open_v2(copy.string().c_str(), &reader, SQLITE_OPEN_READONLY, nullptr), SQLITE_OK);
+      sqlite3_stmt *query = nullptr;
+      QCOMPARE(sqlite3_prepare_v2(reader,
+                                  "SELECT (SELECT group_concat(integrity_check) FROM pragma_integrity_check),"
+                                  " (SELECT count(*) FROM a), (SELECT count(*) FROM b)",
+                                  -1, &query, nullptr),
+               SQLITE_OK);
+      QCOMPARE(sqlite3_step(query), SQLITE_ROW);
+      const QString integrity = QString::fromUtf8(reinterpret_cast<const char *>(sqlite3_column_text(query, 0)));
+      const int rowsA = sqlite3_column_int(query, 1);
+      const int rowsB = sqlite3_column_int(query, 2);
+      sqlite3_finalize(query);
+      sqlite3_close(reader);
+      QCOMPARE(integrity, QStringLiteral("ok"));
+      QVERIFY(rowsA > 0);
+      QCOMPARE(rowsA, rowsB);
+    }
+    stop.store(true);
+    loop.join();
+    sqlite3_close(writer);
   }
 
   // A6c: a writer-lock conflict opens the game read-only, with the
