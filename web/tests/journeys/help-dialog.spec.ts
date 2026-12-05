@@ -44,16 +44,12 @@ test("mobile Help survives navigation sheet dismissal and reopens", async ({
   }
 });
 
-test("desktop More and app menu produce a single Help dialog", async ({
-  page
-}) => {
+test("desktop More opens a single Help dialog", async ({ page }) => {
   await page.goto("/workspace");
   await waitForAppReady(page);
   await page.getByRole("button", { name: "More", exact: true }).click();
-  await page
-    .getByRole("button", { name: "Open app menu", exact: true })
-    .click();
-  await page.getByText("Help", { exact: true }).click();
+  const helpRow = page.getByRole("button", { name: "Help", exact: true });
+  await helpRow.click();
   const help = page
     .getByRole("dialog")
     .filter({ has: page.getByRole("tablist", { name: "help tabs" }) });
@@ -67,9 +63,6 @@ test("desktop More and app menu produce a single Help dialog", async ({
   await expect(help).toHaveCount(0);
   await expect(page.locator(".MuiBackdrop-root:visible")).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Open app menu", exact: true })
+    page.getByRole("button", { name: "More", exact: true })
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Open app menu", exact: true })
-  ).toBeFocused();
 });

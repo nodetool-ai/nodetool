@@ -6572,6 +6572,7 @@
         "newProjectHint": "Start dette i et nytt prosjekt, oppkalt etter ledeteksten",
         "newProjectError": "Kunne ikke opprette prosjektet: {{error}}",
         "blankDocument": "Tomt dokument",
+        "blankDocumentHint": "Et dokument, en skisse, en tidslinje eller en arbeidsflyt, fra en tom side",
         "blankDocumentDescription": "— åpnes som en løs flik, utenfor ethvert prosjekt",
         "browseExamples": "Bla gjennom eksempler",
         "tutorials": "Veiledninger",
@@ -6637,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "Utforsk alle skapelsestyper",
-          "description": "Ferdige eksempler, 3D, spill, manus, høytlesning og mer"
+          "title": "Flere opprettingstyper",
+          "description": "Ferdige eksempler, tomme dokumenter, 3D, spill, manus, høytlesning og mer"
         },
         "recentProjects": {
           "heading": "Nylige prosjekter",
           "viewAll": "Se alle prosjekter",
-          "edited": "Redigert {{time}}"
+          "edited": "Redigert {{time}}",
+          "continue": "Fortsett {{name}}"
         },
         "exploreExamples": {
           "heading": "Utforsk eksempler",
@@ -6692,12 +6694,19 @@
         },
         "showAllWays": "Vis alle måter å starte på",
         "showAllWaysHint": "Studioer, ferdigheter, ferdige eksempler, prosjektene dine og tomme dokumenter",
+        "showAllWaysHintFirstRun": "Studioer, ferdigheter, ferdige eksempler og prosjektene dine",
+        "showAllWaysHintReturning": "Studioer, ferdigheter og ferdige eksempler",
         "needHelp": "Ny i NodeTool? Se en veiledning, eller åpne et eksempel som kjører som det er.",
         "community": {
           "label": "Fellesskap",
           "lead": "NodeTool er åpen kildekode.",
           "star": "Gi en stjerne på GitHub",
           "discord": "Bli med på Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Beskriv bildet du vil ha",
+          "video": "Beskriv klippet du vil ha",
+          "audio": "Skriv teksten som skal leses høyt"
         }
       }
     }
@@ -11045,7 +11054,8 @@
         "assets": "Eiendeler",
         "library": "Bibliotek",
         "more": "Mer",
-        "files": "Filer"
+        "files": "Filer",
+        "projectFiles": "Prosjektfiler"
       },
       "categoryDescriptions": {
         "documents": "Bla gjennom hvert dokument i det gjeldende prosjektet.",
@@ -16343,7 +16353,8 @@
       "assets": "Eiendeler",
       "library": "Bibliotek",
       "more": "Mer",
-      "files": "Filer"
+      "files": "Filer",
+      "projectFiles": "Prosjektfiler"
     }
   },
   "i18n-next55": {
@@ -20741,7 +20752,8 @@
       "pasteIntoItself": "En mappe kan ikke limes inn i seg selv eller i en av undermappene sine.",
       "moveIntoItself": "En mappe kan ikke flyttes inn i seg selv eller en av undermappene sine.",
       "notAnAsset": "Denne filen er ikke blant prosjektets ressurser, så den kan ikke endres her.",
-      "actionFailed": "Endringen ble ikke lagret: {{error}}"
+      "actionFailed": "Endringen ble ikke lagret: {{error}}",
+      "projectFiles": "Prosjektfiler"
     },
     "documentFile": {
       "invalidTitle": "Denne filen har en feil",

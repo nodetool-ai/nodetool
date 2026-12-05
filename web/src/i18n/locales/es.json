@@ -6652,6 +6652,7 @@
         "newProjectHint": "Comience esto en un nuevo proyecto, llamado según su mensaje",
         "newProjectError": "No se pudo crear el proyecto: {{error}}",
         "blankDocument": "Documento en blanco",
+        "blankDocumentHint": "Un documento, boceto, línea de tiempo o flujo de trabajo, desde una página en blanco",
         "blankDocumentDescription": "— se abre como una pestaña suelta, fuera de cualquier proyecto",
         "browseExamples": "Explorar ejemplos",
         "tutorials": "Tutoriales",
@@ -6717,13 +6718,14 @@
           }
         },
         "allTypes": {
-          "title": "Explora todos los tipos de creación",
-          "description": "Ejemplos listos para usar, 3D, juegos, guiones, lectura en voz alta y más"
+          "title": "Más tipos de creación",
+          "description": "Ejemplos listos para usar, documentos en blanco, 3D, juegos, guiones, lectura en voz alta y más"
         },
         "recentProjects": {
           "heading": "Proyectos recientes",
           "viewAll": "Ver todos los proyectos",
-          "edited": "Editado {{time}}"
+          "edited": "Editado {{time}}",
+          "continue": "Continuar {{name}}"
         },
         "exploreExamples": {
           "heading": "Explorar ejemplos",
@@ -6777,12 +6779,19 @@
         },
         "showAllWays": "Mostrar todas las formas de empezar",
         "showAllWaysHint": "Estudios, habilidades, ejemplos listos, tus proyectos y documentos en blanco",
+        "showAllWaysHintFirstRun": "Estudios, habilidades, ejemplos listos y tus proyectos",
+        "showAllWaysHintReturning": "Estudios, habilidades y ejemplos listos",
         "needHelp": "¿Nuevo en NodeTool? Mira un tutorial o abre un ejemplo que funciona tal cual.",
         "community": {
           "label": "Comunidad",
           "lead": "NodeTool es de código abierto.",
           "star": "Dar una estrella en GitHub",
           "discord": "Unirse al Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Describe la imagen que quieres",
+          "video": "Describe el clip que quieres",
+          "audio": "Escribe el texto que se leerá en voz alta"
         }
       }
     }
@@ -11208,7 +11217,8 @@
         "assets": "Activos",
         "library": "Biblioteca",
         "more": "Más",
-        "files": "Archivos"
+        "files": "Archivos",
+        "projectFiles": "Archivos del proyecto"
       },
       "categoryDescriptions": {
         "documents": "Explore todos los documentos del proyecto actual.",
@@ -16619,7 +16629,8 @@
       "assets": "Activos",
       "library": "Biblioteca",
       "more": "Más",
-      "files": "Archivos"
+      "files": "Archivos",
+      "projectFiles": "Archivos del proyecto"
     }
   },
   "i18n-next55": {
@@ -21053,7 +21064,8 @@
       "pasteIntoItself": "No se puede pegar una carpeta dentro de sí misma ni de una de sus subcarpetas.",
       "moveIntoItself": "Una carpeta no se puede mover dentro de sí misma ni de una de sus subcarpetas.",
       "notAnAsset": "Este archivo no está en los recursos del proyecto, así que no se puede cambiar aquí.",
-      "actionFailed": "No se guardó el cambio: {{error}}"
+      "actionFailed": "No se guardó el cambio: {{error}}",
+      "projectFiles": "Archivos del proyecto"
     },
     "documentFile": {
       "invalidTitle": "Este archivo tiene un error",

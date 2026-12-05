@@ -6572,6 +6572,7 @@
         "newProjectHint": "Start this in a new project, named after your prompt",
         "newProjectError": "Could not create the project: {{error}}",
         "blankDocument": "Blank document",
+        "blankDocumentHint": "A document, sketch, timeline or workflow, from an empty page",
         "blankDocumentDescription": "— opens as a loose tab, outside any project",
         "browseExamples": "Browse examples",
         "tutorials": "Tutorials",
@@ -6637,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "Explore all creation types",
-          "description": "Ready-made examples, 3D, games, scripts, read aloud and more"
+          "title": "More creation types",
+          "description": "Ready-made examples, blank documents, 3D, games, scripts, read aloud and more"
         },
         "recentProjects": {
           "heading": "Recent projects",
           "viewAll": "View all projects",
-          "edited": "Edited {{time}}"
+          "edited": "Edited {{time}}",
+          "continue": "Continue {{name}}"
         },
         "exploreExamples": {
           "heading": "Explore examples",
@@ -6692,12 +6694,19 @@
         },
         "showAllWays": "Show all ways to start",
         "showAllWaysHint": "Studios, skills, ready-made examples, your projects and blank documents",
+        "showAllWaysHintFirstRun": "Studios, skills, ready-made examples and your projects",
+        "showAllWaysHintReturning": "Studios, skills and ready-made examples",
         "needHelp": "New to NodeTool? Watch a tutorial, or open an example that runs as is.",
         "community": {
           "label": "Community",
           "lead": "NodeTool is open source.",
           "star": "Star on GitHub",
           "discord": "Join the Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Describe the picture you want",
+          "video": "Describe the clip you want",
+          "audio": "Type the words to read aloud"
         }
       }
     }
@@ -11045,7 +11054,8 @@
         "assets": "Assets",
         "library": "Library",
         "more": "More",
-        "files": "Files"
+        "files": "Files",
+        "projectFiles": "Project files"
       },
       "categoryDescriptions": {
         "documents": "Browse every document in the current project.",
@@ -16343,7 +16353,8 @@
       "assets": "Assets",
       "library": "Library",
       "more": "More",
-      "files": "Files"
+      "files": "Files",
+      "projectFiles": "Project files"
     }
   },
   "i18n-next55": {
@@ -20741,7 +20752,8 @@
       "pasteIntoItself": "A folder cannot be pasted into itself or a folder inside it.",
       "moveIntoItself": "A folder cannot move into itself or a folder inside it.",
       "notAnAsset": "This file is not in the project's assets, so it cannot be changed here.",
-      "actionFailed": "The change was not saved: {{error}}"
+      "actionFailed": "The change was not saved: {{error}}",
+      "projectFiles": "Project files"
     },
     "documentFile": {
       "invalidTitle": "This file has an error",

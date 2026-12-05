@@ -12,7 +12,7 @@ A project is a folder. In the desktop app it is a real folder on your disk, `~/N
 | Where the folder is | `~/NodeTool/<project name>` on your disk, or a folder you choose | Cloud storage, one folder per project |
 | Choose the place | **Location** in **New project**, or **PROJECTS DIR** under **Settings → Integrations → Folders** | No |
 | Open a folder you already have | **New project → Open folder…** | No |
-| Use the files in other apps | Yes: Finder, File Explorer, git, a text editor | No. The **Files** panel and the asset browser show them |
+| Use the files in other apps | Yes: Finder, File Explorer, git, a text editor | No. The **Project files** panel and the asset browser show them |
 
 The project card reads status, stills, and spend from the documents in the project. Chats, version history, jobs and spend records stay in NodeTool's database, not in the folder.
 

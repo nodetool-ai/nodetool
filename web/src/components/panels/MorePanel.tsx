@@ -130,7 +130,6 @@ const MorePanel: React.FC<MorePanelProps> = ({
             query={query}
             showSectionTitle
             showEmptyState={filteredGroups.length === 0}
-            scope={isMobile ? "all" : "sidebar"}
           />
         </FlexColumn>
       </ScrollArea>

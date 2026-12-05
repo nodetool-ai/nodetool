@@ -14,7 +14,7 @@ type AddExampleModelAsset = (
 
 /**
  * Copy a shipped example model into the project's assets. Every surface that
- * takes an example model (the gallery, the Examples panel, model dropzones,
+ * takes an example model (the gallery, model dropzones,
  * the workflow canvas) works on the uploaded asset, never the package file.
  */
 export const useAddExampleModelAsset = (): AddExampleModelAsset => {

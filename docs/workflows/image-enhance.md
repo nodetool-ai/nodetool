@@ -42,7 +42,7 @@ graph TD
 
 ## How to Use
 
-1. Open NodeTool, click **Examples** in the app menu, and load "Image Enhance"
+1. Open NodeTool, click **Examples** on the left rail, and load "Image Enhance"
 2. Click the Image Input node and upload a photo
 3. Adjust the filter properties on each node
 4. Press <kbd>Ctrl/⌘ + Enter</kbd> or click Run

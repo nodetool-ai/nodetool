@@ -46,22 +46,18 @@ interface AppPagesListProps {
   readonly showSectionTitle?: boolean;
   /** Show a no-results message when a shared query filters every destination. */
   readonly showEmptyState?: boolean;
-  /** Mobile combines both menus; desktop shows sidebar destinations only. */
-  readonly scope?: "all" | "sidebar";
 }
 
 /**
- * The app-level destinations (Settings, Help, Downloads, …) as rows in the
- * mobile browse sheet. On desktop the same list is the logo popover
- * (RailAppMenu); mobile folds it into the one sheet the hamburger opens rather
- * than carrying a second menu button in the top row.
+ * The app-level destinations (Tutorials, Help, Downloads, …) as rows in the
+ * rail's More panel, on desktop and in the mobile browse sheet. Entries with
+ * placement "palette" stay out: they have a door on every screen.
  */
 const AppPagesList: React.FC<AppPagesListProps> = ({
   onAction,
   query = "",
   showSectionTitle = false,
-  showEmptyState = false,
-  scope = "sidebar"
+  showEmptyState = false
 }) => {
   const theme = useTheme();
   const { t } = useTranslation();
@@ -70,7 +66,7 @@ const AppPagesList: React.FC<AppPagesListProps> = ({
   const normalizedQuery = query.trim().toLowerCase();
   const filteredActions = actions.filter(
     (action) =>
-      (scope === "all" || action.placement !== "logo") &&
+      action.placement === "more" &&
       `${action.label} ${action.secondary ?? ""}`
         .toLowerCase()
         .includes(normalizedQuery)

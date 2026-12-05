@@ -6572,6 +6572,7 @@
         "newProjectHint": "Aloita tämä uudessa projektissa, joka nimetään kehotteesi mukaan",
         "newProjectError": "Projektia ei voitu luoda: {{error}}",
         "blankDocument": "Tyhjä dokumentti",
+        "blankDocumentHint": "Dokumentti, luonnos, aikajana tai työnkulku tyhjältä sivulta",
         "blankDocumentDescription": "— avautuu irralliseksi välilehdeksi, minkään projektin ulkopuolelle",
         "browseExamples": "Selaa esimerkkejä",
         "tutorials": "Opetusohjelmat",
@@ -6637,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "Tutustu kaikkiin luontityyppeihin",
-          "description": "Valmiit esimerkit, 3D, pelit, käsikirjoitukset, ääneen luku ja paljon muuta"
+          "title": "Lisää luontityyppejä",
+          "description": "Valmiit esimerkit, tyhjät dokumentit, 3D, pelit, käsikirjoitukset, ääneen luku ja paljon muuta"
         },
         "recentProjects": {
           "heading": "Viimeisimmät projektit",
           "viewAll": "Näytä kaikki projektit",
-          "edited": "Muokattu {{time}}"
+          "edited": "Muokattu {{time}}",
+          "continue": "Jatka: {{name}}"
         },
         "exploreExamples": {
           "heading": "Tutustu esimerkkeihin",
@@ -6692,12 +6694,19 @@
         },
         "showAllWays": "Näytä kaikki aloitustavat",
         "showAllWaysHint": "Studiot, taidot, valmiit esimerkit, projektisi ja tyhjät dokumentit",
+        "showAllWaysHintFirstRun": "Studiot, taidot, valmiit esimerkit ja projektisi",
+        "showAllWaysHintReturning": "Studiot, taidot ja valmiit esimerkit",
         "needHelp": "Uusi NodeToolissa? Katso opetusvideo tai avaa esimerkki, joka toimii sellaisenaan.",
         "community": {
           "label": "Yhteisö",
           "lead": "NodeTool on avointa lähdekoodia.",
           "star": "Anna tähti GitHubissa",
           "discord": "Liity Discordiin"
+        },
+        "goalPlaceholders": {
+          "image": "Kuvaile haluamasi kuva",
+          "video": "Kuvaile haluamasi video",
+          "audio": "Kirjoita ääneen luettava teksti"
         }
       }
     }
@@ -11045,7 +11054,8 @@
         "assets": "Aineistot",
         "library": "Kirjasto",
         "more": "Lisää",
-        "files": "Tiedostot"
+        "files": "Tiedostot",
+        "projectFiles": "Projektin tiedostot"
       },
       "categoryDescriptions": {
         "documents": "Selaa nykyisen projektin kaikkia dokumentteja.",
@@ -16343,7 +16353,8 @@
       "assets": "Aineistot",
       "library": "Kirjasto",
       "more": "Lisää",
-      "files": "Tiedostot"
+      "files": "Tiedostot",
+      "projectFiles": "Projektin tiedostot"
     }
   },
   "i18n-next55": {
@@ -20741,7 +20752,8 @@
       "pasteIntoItself": "Kansiota ei voi liittää itseensä tai johonkin sen alikansioista.",
       "moveIntoItself": "Kansiota ei voi siirtää itseensä tai sen alikansioon.",
       "notAnAsset": "Tämä tiedosto ei kuulu projektin resursseihin, joten sitä ei voi muuttaa täällä.",
-      "actionFailed": "Muutosta ei tallennettu: {{error}}"
+      "actionFailed": "Muutosta ei tallennettu: {{error}}",
+      "projectFiles": "Projektin tiedostot"
     },
     "documentFile": {
       "invalidTitle": "Tässä tiedostossa on virhe",

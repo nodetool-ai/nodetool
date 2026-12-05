@@ -6572,6 +6572,7 @@
         "newProjectHint": "在以提示命名的新项目中开始",
         "newProjectError": "无法创建项目：{{error}}",
         "blankDocument": "空白文档",
+        "blankDocumentHint": "从空白页开始创建文档、草图、时间线或工作流",
         "blankDocumentDescription": "— 将作为独立标签页打开，不属于任何项目",
         "browseExamples": "浏览示例",
         "tutorials": "教程",
@@ -6637,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "浏览所有创建类型",
-          "description": "现成示例、3D、游戏、脚本、朗读等"
+          "title": "更多创作类型",
+          "description": "现成示例、空白文档、3D、游戏、脚本、朗读等"
         },
         "recentProjects": {
           "heading": "最近的项目",
           "viewAll": "查看所有项目",
-          "edited": "编辑于{{time}}"
+          "edited": "编辑于{{time}}",
+          "continue": "继续 {{name}}"
         },
         "exploreExamples": {
           "heading": "浏览示例",
@@ -6692,12 +6694,19 @@
         },
         "showAllWays": "显示所有开始方式",
         "showAllWaysHint": "工作室、技能、现成示例、你的项目和空白文档",
+        "showAllWaysHintFirstRun": "工作室、技能、现成示例和你的项目",
+        "showAllWaysHintReturning": "工作室、技能和现成示例",
         "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。",
         "community": {
           "label": "社区",
           "lead": "NodeTool 是开源软件。",
           "star": "在 GitHub 上加星标",
           "discord": "加入 Discord"
+        },
+        "goalPlaceholders": {
+          "image": "描述你想要的图片",
+          "video": "描述你想要的视频片段",
+          "audio": "输入要朗读的文字"
         }
       }
     }
@@ -11045,7 +11054,8 @@
         "assets": "素材",
         "library": "素材库",
         "more": "更多",
-        "files": "文件"
+        "files": "文件",
+        "projectFiles": "项目文件"
       },
       "categoryDescriptions": {
         "documents": "浏览当前项目中的所有文档。",
@@ -16343,7 +16353,8 @@
       "assets": "素材",
       "library": "库",
       "more": "更多",
-      "files": "文件"
+      "files": "文件",
+      "projectFiles": "项目文件"
     }
   },
   "i18n-next55": {
@@ -20741,7 +20752,8 @@
       "pasteIntoItself": "无法将文件夹粘贴到其自身或其子文件夹中。",
       "moveIntoItself": "文件夹不能移动到自身或其子文件夹中。",
       "notAnAsset": "此文件不在项目素材中，因此无法在此处更改。",
-      "actionFailed": "更改未保存：{{error}}"
+      "actionFailed": "更改未保存：{{error}}",
+      "projectFiles": "项目文件"
     },
     "documentFile": {
       "invalidTitle": "此文件有错误",

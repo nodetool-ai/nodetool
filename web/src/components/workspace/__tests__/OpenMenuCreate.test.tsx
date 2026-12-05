@@ -11,6 +11,7 @@ import {
   mockOpenMenu,
   renderOpenMenu
 } from "../openMenuTestHarness";
+import useOnboardingStore from "../../../stores/OnboardingStore";
 
 const stubCanvas = () => {
   Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
@@ -59,6 +60,19 @@ describe("OpenMenu create into the selected project", () => {
       undefined,
       undefined,
       { projectId: "p1" }
+    );
+  });
+
+  // Home's checklist pill "Open an example or a blank doc" opens this menu,
+  // so a document made here finishes that step.
+  it("marks the keep-creating onboarding step once a document opens", async () => {
+    useOnboardingStore.setState({ completedSteps: [] });
+    const user = userEvent.setup();
+    renderOpenMenu();
+    await user.click(screen.getByText("New chat"));
+
+    await waitFor(() =>
+      expect(useOnboardingStore.getState().completedSteps).toContain("keep-creating")
     );
   });
 

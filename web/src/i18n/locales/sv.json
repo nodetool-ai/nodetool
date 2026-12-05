@@ -6572,6 +6572,7 @@
         "newProjectHint": "Starta detta i ett nytt projekt, döpt efter din prompt",
         "newProjectError": "Kunde inte skapa projektet: {{error}}",
         "blankDocument": "Tomt dokument",
+        "blankDocumentHint": "Ett dokument, en skiss, en tidslinje eller ett arbetsflöde, från en tom sida",
         "blankDocumentDescription": "— öppnas som en lös flik utanför alla projekt",
         "browseExamples": "Bläddra bland exempel",
         "tutorials": "Handledningar",
@@ -6637,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "Utforska alla typer av skapande",
-          "description": "Färdiga exempel, 3D, spel, manus, högläsning med mera"
+          "title": "Fler skapandetyper",
+          "description": "Färdiga exempel, tomma dokument, 3D, spel, manus, högläsning med mera"
         },
         "recentProjects": {
           "heading": "Senaste projekten",
           "viewAll": "Se alla projekt",
-          "edited": "Redigerat {{time}}"
+          "edited": "Redigerat {{time}}",
+          "continue": "Fortsätt {{name}}"
         },
         "exploreExamples": {
           "heading": "Utforska exempel",
@@ -6692,12 +6694,19 @@
         },
         "showAllWays": "Visa alla sätt att börja",
         "showAllWaysHint": "Studior, färdigheter, färdiga exempel, dina projekt och tomma dokument",
+        "showAllWaysHintFirstRun": "Studior, färdigheter, färdiga exempel och dina projekt",
+        "showAllWaysHintReturning": "Studior, färdigheter och färdiga exempel",
         "needHelp": "Ny i NodeTool? Titta på en självstudie eller öppna ett exempel som fungerar direkt.",
         "community": {
           "label": "Gemenskap",
           "lead": "NodeTool är öppen källkod.",
           "star": "Ge en stjärna på GitHub",
           "discord": "Gå med i Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Beskriv bilden du vill ha",
+          "video": "Beskriv klippet du vill ha",
+          "audio": "Skriv texten som ska läsas upp"
         }
       }
     }
@@ -11045,7 +11054,8 @@
         "assets": "Tillgångar",
         "library": "Bibliotek",
         "more": "Mer",
-        "files": "Filer"
+        "files": "Filer",
+        "projectFiles": "Projektfiler"
       },
       "categoryDescriptions": {
         "documents": "Bläddra i alla dokument i det aktuella projektet.",
@@ -16343,7 +16353,8 @@
       "assets": "Tillgångar",
       "library": "Bibliotek",
       "more": "Mer",
-      "files": "Filer"
+      "files": "Filer",
+      "projectFiles": "Projektfiler"
     }
   },
   "i18n-next55": {
@@ -20741,7 +20752,8 @@
       "pasteIntoItself": "En mapp kan inte klistras in i sig själv eller i någon av sina undermappar.",
       "moveIntoItself": "En mapp kan inte flyttas in i sig själv eller en av dess undermappar.",
       "notAnAsset": "Den här filen finns inte bland projektets tillgångar och kan inte ändras här.",
-      "actionFailed": "Ändringen sparades inte: {{error}}"
+      "actionFailed": "Ändringen sparades inte: {{error}}",
+      "projectFiles": "Projektfiler"
     },
     "documentFile": {
       "invalidTitle": "Den här filen har ett fel",

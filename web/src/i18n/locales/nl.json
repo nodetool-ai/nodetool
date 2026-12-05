@@ -6572,6 +6572,7 @@
         "newProjectHint": "Start dit in een nieuw project, genoemd naar uw prompt",
         "newProjectError": "Kon het project niet aanmaken: {{error}}",
         "blankDocument": "Leeg document",
+        "blankDocumentHint": "Een document, schets, tijdlijn of workflow, vanaf een lege pagina",
         "blankDocumentDescription": "— wordt geopend als een los tabblad, buiten elk project",
         "browseExamples": "Blader door voorbeelden",
         "tutorials": "Handleidingen",
@@ -6637,13 +6638,14 @@
           }
         },
         "allTypes": {
-          "title": "Ontdek alle creatietypes",
-          "description": "Kant-en-klare voorbeelden, 3D, games, scripts, voorlezen en meer"
+          "title": "Meer soorten creaties",
+          "description": "Kant-en-klare voorbeelden, lege documenten, 3D, games, scripts, voorlezen en meer"
         },
         "recentProjects": {
           "heading": "Recente projecten",
           "viewAll": "Bekijk alle projecten",
-          "edited": "Bewerkt {{time}}"
+          "edited": "Bewerkt {{time}}",
+          "continue": "Verder met {{name}}"
         },
         "exploreExamples": {
           "heading": "Ontdek voorbeelden",
@@ -6692,12 +6694,19 @@
         },
         "showAllWays": "Alle manieren om te beginnen tonen",
         "showAllWaysHint": "Studio's, vaardigheden, kant-en-klare voorbeelden, je projecten en lege documenten",
+        "showAllWaysHintFirstRun": "Studio's, vaardigheden, kant-en-klare voorbeelden en je projecten",
+        "showAllWaysHintReturning": "Studio's, vaardigheden en kant-en-klare voorbeelden",
         "needHelp": "Nieuw bij NodeTool? Bekijk een tutorial of open een voorbeeld dat direct werkt.",
         "community": {
           "label": "Community",
           "lead": "NodeTool is open source.",
           "star": "Geef een ster op GitHub",
           "discord": "Doe mee op Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Beschrijf de afbeelding die je wilt",
+          "video": "Beschrijf de clip die je wilt",
+          "audio": "Typ de tekst die voorgelezen moet worden"
         }
       }
     }
@@ -11045,7 +11054,8 @@
         "assets": "Activa",
         "library": "Bibliotheek",
         "more": "Meer",
-        "files": "Bestanden"
+        "files": "Bestanden",
+        "projectFiles": "Projectbestanden"
       },
       "categoryDescriptions": {
         "documents": "Blader door elk document in het huidige project.",
@@ -16343,7 +16353,8 @@
       "assets": "Activa",
       "library": "Bibliotheek",
       "more": "Meer",
-      "files": "Bestanden"
+      "files": "Bestanden",
+      "projectFiles": "Projectbestanden"
     }
   },
   "i18n-next55": {
@@ -20741,7 +20752,8 @@
       "pasteIntoItself": "Een map kan niet in zichzelf of in een van de submappen worden geplakt.",
       "moveIntoItself": "Een map kan niet naar zichzelf of een van de submappen worden verplaatst.",
       "notAnAsset": "Dit bestand hoort niet bij de assets van het project en kan hier niet worden gewijzigd.",
-      "actionFailed": "De wijziging is niet opgeslagen: {{error}}"
+      "actionFailed": "De wijziging is niet opgeslagen: {{error}}",
+      "projectFiles": "Projectbestanden"
     },
     "documentFile": {
       "invalidTitle": "Dit bestand bevat een fout",
