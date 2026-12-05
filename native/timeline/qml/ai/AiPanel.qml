@@ -1,6 +1,8 @@
 // nt-panel: slot=right id=ai order=91 title="AI"
-// Generate and regenerate for the selected clip, plus the tracking tools
-// (Follow object, Smart reframe). The Assistant next to it is the chat surface.
+// The Generate form (tools for the selected clip, a new clip at the playhead, and take
+// review), plus the tracking tools (Follow object, Smart reframe). The form belongs to the
+// toolbar's Generate host; this panel only gives it a place. The Assistant next to it is the
+// chat surface.
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
@@ -48,10 +50,20 @@ Rectangle {
         clock: root.editor && root.visible ? root.editor.clock : null
         clipId: root.selection.length === 1 ? root.selection[0] : ""
     }
+    // The registry revision is part of the binding so a late host registration refreshes it.
+    readonly property QtObject host: AiHostRegistry.revision >= 0 && gestures ? AiHostRegistry.host(gestures) : null
+    property QtObject hostedBy: null
+    function placeForm() {
+        if (hostedBy && hostedBy !== host) hostedBy.releaseForm(formSlot)
+        hostedBy = host
+        if (host) host.hostForm(formSlot)
+    }
+    onHostChanged: placeForm()
+    Component.onDestruction: if (hostedBy) hostedBy.releaseForm(formSlot)
     readonly property string mediaType: inspector.mediaType || ""
     // Follow object and Smart reframe apply to any clip with a picture.
     readonly property bool hasPicture: !!inspector.selectedClipId && mediaType !== "audio" && mediaType !== "midi"
-    readonly property bool hasTools: section.eligible || hasPicture
+    readonly property bool hasTools: !!host || section.eligible || hasPicture
     Ui.EmptyState {
         objectName: "aiPanelEmpty"
         anchors.centerIn: parent
@@ -78,10 +90,19 @@ Rectangle {
             id: content
             width: viewport.width - scrollBar.width
             spacing: Ui.Metrics.lg
+            Item {
+                id: formSlot
+                objectName: "aiPanelGenerateSlot"
+                width: parent.width
+                height: childrenRect.height
+                visible: !!root.host
+            }
+            // Without a Generate host the clip tools still show here on their own.
             AiInspectorSection {
                 id: section
                 width: parent.width
                 embedded: true
+                visible: eligible && !root.host
                 timelineModel: inspector.timeline
                 gestures: root.gestures
                 controller: inspector

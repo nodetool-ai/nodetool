@@ -36,7 +36,7 @@ P.InspectorSection {
                 variant: Ui.EditorButton.Outlined
                 iconName: "playlistPlay"
                 text: "Review takes"
-                description: "Open the Generate dialog to preview, rename and apply takes."
+                description: "Open the AI panel to preview, rename and apply takes."
                 onClicked: root.host.openReview()
             }
         }
