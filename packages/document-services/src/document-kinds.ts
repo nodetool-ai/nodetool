@@ -40,6 +40,7 @@ import type { PatchStoryboardInput } from "@nodetool-ai/protocol/api-schemas/sto
 import type { PatchTimelineInput } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { hasDocumentRole } from "./access.js";
 import { sketchSaveContent, type DocumentContent } from "./refs.js";
+import type { NativeGameSaveHost } from "./native-game-save.js";
 import {
   DocumentSaveRefusal,
   acceptedSchemaVersion,
@@ -109,7 +110,7 @@ export interface SnapshotRows {
 }
 
 /** What a host adds to a save. */
-export interface SaveHost {
+export interface SaveHost extends Omit<NativeGameSaveHost, "afterCommitFailed"> {
   /** Refuses when `userId` may not make a workflow public. */
   allowPublic?(userId: string): Promise<void>;
   /** Runs after the commit with the workflow stored now, also on a replay. */

@@ -9,7 +9,7 @@ import { serveModule } from "@nodetool-ai/service-module/guest";
 import { documents } from "@nodetool-ai/document-services/module";
 import { settings } from "@nodetool-ai/document-services/settings-module";
 import * as reads from "@nodetool-ai/document-services/reads";
-import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models/documents";
+import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, findNativeGameRow, initWritableDb, isNativeGameRow, readNativeGameSource } from "@nodetool-ai/models/documents";
 import { MigrationRunner, SQLiteMigrationAdapter } from "@nodetool-ai/models/migrations";
 import Database from "better-sqlite3";
 import { setProjectFolderResolver } from "@nodetool-ai/runtime/workspace";
@@ -44,12 +44,29 @@ setProjectFolderResolver(async (projectId, userId) => {
   return { ok: true, projectId: project.id, workspace: makeWorkspace(row.path) };
 });
 
+// The folder of a native game's workspace, limited to the granted folders.
+async function nativeGameWorkspace(game) {
+  const row = await WorkspaceRow.find(game.user_id, game.workspace_id);
+  if (!row || row.isVirtual() || !granted(row.path)) return null;
+  return makeWorkspace(row.path);
+}
+
+// A native game loads as its document, the body nativeGames.get answers.
+async function getNativeGame(userId, id) {
+  const row = await findNativeGameRow(userId, id);
+  if (!row || !isNativeGameRow(row)) return null;
+  const workspace = await nativeGameWorkspace(row);
+  if (!workspace) throw Object.assign(new Error("Native game workspace not granted"), { status: 403 });
+  return readNativeGameSource(row, workspace);
+}
+
 const DOCUMENT_READS = {
   workflow: reads.getWorkflow,
   script: reads.getScript,
   storyboard: reads.getStoryboard,
   image_document: reads.getImageDocument,
-  timeline: reads.getTimeline
+  timeline: reads.getTimeline,
+  native_game: getNativeGame
 };
 
 const passthrough = { parse: (value) => value };
@@ -133,6 +150,8 @@ const writeInstance = defineModule({
 // commit and runs phase 3 before the next call (H:7.4).
 const host = {
   answerAtCommit: true,
+  // The Host validated the document before the save (game-editor-migration.md D4).
+  nativeGameWorkspace,
   folderLockOps: createQuickJsFolderLockOps(),
   // The settings module: no cloud profile, no env fallback, no DB secrets or secret cache in the guest.
   cloud: false,

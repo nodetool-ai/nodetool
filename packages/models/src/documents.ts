@@ -316,3 +316,12 @@ export { WorkflowVersion } from "./workflow-version.js";
 
 export { Workspace } from "./workspace.js";
 export type { WorkspaceOrigin } from "./workspace.js";
+
+export {
+  commitNativeGameSource,
+  findNativeGameRow,
+  isNativeGameRow,
+  readNativeGameSource,
+  writeNativeGameSource
+} from "./native-game-source.js";
+export type { NativeGameRow, NativeGameSourceWorkspace } from "./native-game-source.js";

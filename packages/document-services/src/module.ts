@@ -45,7 +45,13 @@ import {
   scriptUpdateInput
 } from "@nodetool-ai/protocol/schema-checks/scripts.js";
 import { imageDocumentUpdateInput } from "@nodetool-ai/protocol/schema-checks/sketch.js";
+import { nativeGameDocument } from "@nodetool-ai/protocol/native-game";
 import { saveDocument, type SaveHost, type WorkflowSaveBody } from "./save.js";
+import {
+  saveNativeGame,
+  type NativeGameSaveInput,
+  type NativeGameSaveOutput
+} from "./native-game-save.js";
 import { isDocumentSaveRefusal } from "./save-rules.js";
 import type {
   JsScriptUpdateInput,
@@ -60,6 +66,16 @@ export type {
   UpdateApplicationInput,
   UpdateApplicationOutput
 } from "./app-document-saves.js";
+export type { NativeGameSaveInput, NativeGameSaveOutput } from "./native-game-save.js";
+
+/** A native game save: the document and the integer base revision as a decimal string. */
+const nativeGameSaveInput = z.strictObject({
+  id: z.string(),
+  document: nativeGameDocument,
+  baseUpdatedAt: z.string().regex(/^\d+$/).optional(),
+  mutationId: z.string().optional(),
+  editingInstance: z.string().optional()
+});
 
 /** The save schemas of JS scripts and applications, built at first use. */
 const appSaves = () => import("./app-document-saves.js");
@@ -114,6 +130,7 @@ export interface DocumentSaves {
   jsscript: { input: JsScriptUpdateInput; output: JsScriptUpdateOutput };
   application: { input: UpdateApplicationInput; output: UpdateApplicationOutput };
   workflow: { input: WorkflowSaveInput; output: WorkflowSaveOutput };
+  nativegame: { input: NativeGameSaveInput; output: NativeGameSaveOutput };
 }
 
 export type DocumentSaveKind = keyof DocumentSaves;
@@ -142,6 +159,7 @@ const kindChecks = {
   sketch: imageDocumentUpdateInput,
   jsscript: { parse: async (value) => (await appSaves()).jsScriptUpdateInput.parse(value) },
   application: { parse: async (value) => (await appSaves()).updateApplicationInput.parse(value) },
+  nativegame: nativeGameSaveInput,
   workflow: {
     parse(value) {
       // SAFETY: the check covers the graph the save reads. The other body
@@ -233,6 +251,17 @@ async function save(
     editingInstance: input.editingInstance,
     host
   };
+  if (input.kind === "nativegame") {
+    const saved = await saveNativeGame(input, ctx.caller.userId, host);
+    if (!host.answerAtCommit) return saved;
+    return {
+      updatedAt: saved.updatedAt,
+      schemaVersion: saved.schemaVersion,
+      projectId: saved.projectId,
+      replayed: saved.replayed,
+      ...(input.mutationId !== undefined && { mutationId: input.mutationId })
+    };
+  }
   if (host.answerAtCommit) {
     const { legacyClient, ...withoutLegacy } = input as DocumentSaveInput & {
       legacyClient?: boolean;
