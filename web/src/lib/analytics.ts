@@ -29,6 +29,8 @@ import {
   type AnalyticsEvent,
   type AnalyticsPlatform,
   type AnalyticsStore,
+  type ModeDocumentKind,
+  type EditorMode,
   type ExecutionMode,
   type ExportFormat,
   type ExportDocumentKind,
@@ -221,6 +223,17 @@ export const noteCutExported = (
   trackProductEvent({
     event: "cut_exported",
     properties: { documentKind, format, viewport: currentViewport() }
+  });
+};
+
+/** The person switched a document between its Simple and Expert editor. */
+export const noteEditorModeSet = (
+  documentKind: ModeDocumentKind,
+  mode: EditorMode
+): void => {
+  trackProductEvent({
+    event: "editor_mode_set",
+    properties: { documentKind, mode, viewport: currentViewport() }
   });
 };
 

@@ -11748,7 +11748,8 @@
         "redo": "Redo",
         "redoNamed": "Redo {{label}}",
         "renderBlender": "Render with Blender",
-        "hideBlenderRender": "Hide Blender render"
+        "hideBlenderRender": "Hide Blender render",
+        "render": "Render"
       },
       "tools": {
         "move": "Move",
@@ -11822,7 +11823,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Resize Blender render panel",
-      "blenderDescription": "Render the scene with Blender at full quality"
+      "blenderDescription": "Render the scene with Blender at full quality",
+      "exportDialog": {
+        "title": "Export 3D model",
+        "what": "What to export",
+        "scene": "Whole scene",
+        "selection": "Selection only",
+        "format": "Format",
+        "open": "Export…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -14332,7 +14341,11 @@
       "clickForZoomPresets": "Click for zoom presets",
       "fitSelection": "Fit selection",
       "hidePortLabels": "Hide port labels",
-      "showPortLabels": "Show port labels"
+      "showPortLabels": "Show port labels",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fitView": "Fit to screen",
+      "zoomPresets": "Zoom presets"
     },
     "customEdge": {
       "items": "items",
@@ -15066,7 +15079,7 @@
       "left": "Left",
       "top": "Top",
       "bottom": "Bottom",
-      "view": "View",
+      "view": "Camera",
       "cameraViews": "Camera views",
       "frameAll": "Frame all",
       "frameAllObjects": "Frame all objects",
@@ -19145,7 +19158,10 @@
       "rename": "Document name",
       "renameHint": "Double-click to rename",
       "moreActions": "More actions",
-      "copyContents": "Copy contents"
+      "copyContents": "Copy contents",
+      "assistant": "Assistant",
+      "showAssistant": "Show assistant",
+      "hideAssistant": "Hide assistant"
     }
   },
   "i18n-next105": {
@@ -19366,7 +19382,12 @@
       "loading": "Looking up the voices your providers offer…"
     },
     "appBuilder": {
-      "appData": "App data"
+      "appData": "App data",
+      "previewWidth": {
+        "phone": "Phone width",
+        "tablet": "Tablet width",
+        "fit": "Fit to window"
+      }
     }
   },
   "i18n-next116": {
@@ -21482,10 +21503,11 @@
     "bar": {
       "snapshot": "Snapshot",
       "snapshotTooltip": "Save a snapshot of the current document",
-      "snapshotSaved": "Snapshot saved",
+      "snapshotSaved": "Version saved",
       "openSnapshots": "Snapshots",
-      "closeSnapshots": "Close snapshots",
-      "saveAs": "Save as"
+      "closeSnapshots": "Close version history",
+      "saveAs": "Save as",
+      "export": "Export…"
     },
     "proposal": {
       "title": "Assistant proposed changes",

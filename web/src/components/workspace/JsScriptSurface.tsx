@@ -32,7 +32,8 @@ import {
   FlexRow,
   SPACING,
   TabGroup,
-  ToolbarIconButton
+  ToolbarIconButton,
+  AssistantToggle
 } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
 import JsScriptEditorPane from "../jsScript/JsScriptEditorPane";
@@ -183,12 +184,9 @@ const JsScriptSurface = ({
         aria-pressed={dockTab === "settings"}
         onClick={() => toggleDock("settings")}
       />
-      <ToolbarIconButton
-        icon={<AutoAwesomeIcon />}
-        tooltip={t("i18n-next51.jsScript.assistant")}
-        active={dockTab === "assistant"}
-        aria-pressed={dockTab === "assistant"}
-        onClick={() => toggleDock("assistant")}
+      <AssistantToggle
+        open={dockTab === "assistant"}
+        onToggle={() => toggleDock("assistant")}
       />
     </>
   );

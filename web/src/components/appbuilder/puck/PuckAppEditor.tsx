@@ -1,4 +1,5 @@
 /** @jsxImportSource @emotion/react */
+import { useTranslation } from "react-i18next";
 import React, { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Puck, useGetPuck, type Data } from "@puckeditor/core";
 import "@puckeditor/core/puck.css";
@@ -97,7 +98,9 @@ type PreviewWidth = "phone" | "tablet" | "fit";
 const PreviewWidthToggle: React.FC<{
   value: PreviewWidth;
   onChange: (value: PreviewWidth) => void;
-}> = ({ value, onChange }) => (
+}> = ({ value, onChange }) => {
+  const { t } = useTranslation();
+  return (
   <ToggleGroup
     segmented
     exclusive
@@ -106,11 +109,12 @@ const PreviewWidthToggle: React.FC<{
       if (next) onChange(next);
     }}
   >
-    <ToggleOption value="phone" icon={<PhoneIphoneIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
-    <ToggleOption value="tablet" icon={<TabletMacIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
-    <ToggleOption value="fit" icon={<AspectRatioIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
+    <ToggleOption value="phone" aria-label={t("i18n-next115.appBuilder.previewWidth.phone")} title={t("i18n-next115.appBuilder.previewWidth.phone")} icon={<PhoneIphoneIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
+    <ToggleOption value="tablet" aria-label={t("i18n-next115.appBuilder.previewWidth.tablet")} title={t("i18n-next115.appBuilder.previewWidth.tablet")} icon={<TabletMacIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
+    <ToggleOption value="fit" aria-label={t("i18n-next115.appBuilder.previewWidth.fit")} title={t("i18n-next115.appBuilder.previewWidth.fit")} icon={<AspectRatioIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
   </ToggleGroup>
-);
+  );
+};
 
 /**
  * The WYSIWYG editor: Puck supplies the component drawer, outline, canvas and
@@ -226,7 +230,7 @@ const PuckAppEditor: React.FC<PuckAppEditorProps> = ({
                 dataPanel={dataPanel}
                 assistantPanel={assistantPanel}
                 barSlots={barSlots}
-                actions={
+                canvasActions={
                   <PreviewWidthToggle value={previewWidth} onChange={setPreviewWidth} />
                 }
                 trailingActions={<SaveButton onSave={onPublish} saving={saving} />}

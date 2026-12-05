@@ -82,6 +82,19 @@ describe("validateEnvelope", () => {
     );
   });
 
+  it("accepts editor_mode_set only for documents with two editors", () => {
+    const modeSet = (properties: Record<string, unknown>) =>
+      reason(envelope({ event: "editor_mode_set", properties }));
+    expect(modeSet({ documentKind: "timeline", mode: "expert", viewport: "desktop" })).toBe("ok");
+    expect(modeSet({ documentKind: "image", mode: "simple", viewport: "phone" })).toBe("ok");
+    expect(modeSet({ documentKind: "workflow", mode: "simple", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:documentKind"
+    );
+    expect(modeSet({ documentKind: "sketch", mode: "advanced", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:mode"
+    );
+  });
+
   it("rejects exact numbers and free text where a bucket is expected", () => {
     expect(
       reason(envelope({ properties: { executionMode: "local", nodeCountBucket: 37 } }))

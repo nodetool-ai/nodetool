@@ -5,6 +5,7 @@
  */
 import { useCallback, useMemo, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
+import CloseIcon from "@mui/icons-material/Close";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import RestoreIcon from "@mui/icons-material/Restore";
@@ -18,6 +19,7 @@ import {
   ContextMenu,
   Dialog,
   EmptyState,
+  EditorButton,
   FlexColumn,
   FlexRow,
   GAP,
@@ -28,7 +30,8 @@ import {
   ScrollArea,
   SelectableListItem,
   Text,
-  TextInput
+  TextInput,
+  ToolbarIconButton
 } from "../ui_primitives";
 
 export interface SnapshotVersionSummary {
@@ -47,6 +50,11 @@ export interface DocumentSnapshotsListProps {
   onRename: (version: number, name: string | null) => Promise<void>;
   onRestore: (version: number) => Promise<void>;
   onDelete: (version: number) => Promise<void>;
+  /** Saves the document as it is now as a new version. */
+  onSaveVersion?: () => void;
+  isSavingVersion?: boolean;
+  /** Closes the version history and returns to the two-panel layout. */
+  onClose?: () => void;
   isMutating?: boolean;
 }
 
@@ -69,6 +77,9 @@ export const DocumentSnapshotsList = ({
   onRename,
   onRestore,
   onDelete,
+  onSaveVersion,
+  isSavingVersion = false,
+  onClose,
   isMutating = false
 }: DocumentSnapshotsListProps) => {
   const { t } = useTranslation();
@@ -197,8 +208,33 @@ export const DocumentSnapshotsList = ({
   return (
     <FlexColumn fullWidth sx={{ flex: 1, minHeight: 0 }}>
       <PanelHeader
-        title={t("documentEditor.snapshots.listTitle", "Snapshots")}
+        title={t("documentEditor.versions.title", "Versions")}
         count={sortedVersions.length > 0 ? sortedVersions.length : undefined}
+        actions={
+          onSaveVersion || onClose ? (
+            <FlexRow gap={GAP.tight} align="center">
+              {onSaveVersion && (
+                <EditorButton
+                  variant="outlined"
+                  density="compact"
+                  loading={isSavingVersion}
+                  onClick={onSaveVersion}
+                >
+                  {t("documentEditor.versions.save", "Save version")}
+                </EditorButton>
+              )}
+              {onClose && (
+                <ToolbarIconButton
+                  icon={<CloseIcon fontSize="small" />}
+                  tooltip={t("documentEditor.bar.closeSnapshots")}
+                  ariaLabel={t("documentEditor.bar.closeSnapshots")}
+                  onClick={onClose}
+                  size="small"
+                />
+              )}
+            </FlexRow>
+          ) : undefined
+        }
       />
       {error ? (
         <ErrorBanner

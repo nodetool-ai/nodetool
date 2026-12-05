@@ -12094,7 +12094,8 @@
         "redo": "Повторить",
         "redoNamed": "Повторить: {{label}}",
         "renderBlender": "Рендер в Blender",
-        "hideBlenderRender": "Скрыть рендер Blender"
+        "hideBlenderRender": "Скрыть рендер Blender",
+        "render": "Рендер"
       },
       "tools": {
         "move": "Перемещение",
@@ -12170,7 +12171,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Изменить размер панели рендера Blender",
-      "blenderDescription": "Отрендерить сцену в Blender в полном качестве"
+      "blenderDescription": "Отрендерить сцену в Blender в полном качестве",
+      "exportDialog": {
+        "title": "Экспорт 3D-модели",
+        "what": "Что экспортировать",
+        "scene": "Вся сцена",
+        "selection": "Только выделенное",
+        "format": "Формат",
+        "open": "Экспорт…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -14812,7 +14821,11 @@
       "clickForZoomPresets": "Щёлкните для выбора масштаба",
       "fitSelection": "Вписать выделение",
       "hidePortLabels": "Скрыть подписи портов",
-      "showPortLabels": "Показать подписи портов"
+      "showPortLabels": "Показать подписи портов",
+      "zoomIn": "Увеличить",
+      "zoomOut": "Уменьшить",
+      "fitView": "По размеру экрана",
+      "zoomPresets": "Масштабы"
     },
     "customEdge": {
       "items": "элементов",
@@ -15576,7 +15589,7 @@
       "left": "Слева",
       "top": "Сверху",
       "bottom": "Снизу",
-      "view": "Вид",
+      "view": "Камера",
       "cameraViews": "Виды камеры",
       "frameAll": "Показать все",
       "frameAllObjects": "Показать все объекты",
@@ -19763,7 +19776,10 @@
       "rename": "Название документа",
       "renameHint": "Дважды щёлкните, чтобы переименовать",
       "moreActions": "Другие действия",
-      "copyContents": "Копировать содержимое"
+      "copyContents": "Копировать содержимое",
+      "assistant": "Ассистент",
+      "showAssistant": "Показать ассистента",
+      "hideAssistant": "Скрыть ассистента"
     }
   },
   "i18n-next105": {
@@ -19988,7 +20004,12 @@
       "loading": "Ищем голоса, доступные у ваших провайдеров…"
     },
     "appBuilder": {
-      "appData": "Данные приложения"
+      "appData": "Данные приложения",
+      "previewWidth": {
+        "phone": "Ширина телефона",
+        "tablet": "Ширина планшета",
+        "fit": "По размеру окна"
+      }
     }
   },
   "i18n-next116": {
@@ -22116,10 +22137,11 @@
     "bar": {
       "snapshot": "Снимок",
       "snapshotTooltip": "Сохранить снимок текущего документа",
-      "snapshotSaved": "Снимок сохранён",
+      "snapshotSaved": "Версия сохранена",
       "openSnapshots": "Открыть снимки",
-      "closeSnapshots": "Закрыть снимки",
-      "saveAs": "Сохранить как"
+      "closeSnapshots": "Закрыть историю версий",
+      "saveAs": "Сохранить как",
+      "export": "Экспорт…"
     },
     "proposal": {
       "title": "Изменения, предложенные ассистентом",

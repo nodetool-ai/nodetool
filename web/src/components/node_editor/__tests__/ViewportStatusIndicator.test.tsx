@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import ViewportStatusIndicator from "../ViewportStatusIndicator";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
+import { useMiniMapStore } from "../../../stores/MiniMapStore";
 
 jest.mock("@xyflow/react", () => {
   const actual = jest.requireActual("@xyflow/react");
@@ -242,5 +243,18 @@ describe("ViewportStatusIndicator", () => {
     
     const panel = screen.getByTestId("viewport-status-indicator");
     expect(panel).toHaveStyle({ opacity: "1", pointerEvents: "auto" });
+  });
+
+  it("names every zoom button and toggles the mini map", async () => {
+    useMiniMapStore.setState({ visible: false });
+    renderWithTheme(<ViewportStatusIndicator />);
+    for (const name of ["Zoom out", "Zoom in", "Fit to screen", "Fit selection", "Zoom presets"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    const miniMap = screen.getByRole("button", { name: "Mini map" });
+    expect(miniMap).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(miniMap);
+    expect(useMiniMapStore.getState().visible).toBe(true);
+    expect(miniMap).toHaveAttribute("aria-pressed", "true");
   });
 });

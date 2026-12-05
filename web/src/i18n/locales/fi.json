@@ -11748,7 +11748,8 @@
         "redo": "Tee uudelleen",
         "redoNamed": "Tee uudelleen {{label}}",
         "renderBlender": "Renderöi Blenderillä",
-        "hideBlenderRender": "Piilota Blender-renderöinti"
+        "hideBlenderRender": "Piilota Blender-renderöinti",
+        "render": "Renderöi"
       },
       "tools": {
         "move": "Siirrä",
@@ -11822,7 +11823,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Muuta Blender-renderöintipaneelin kokoa",
-      "blenderDescription": "Renderöi näkymä Blenderillä täydellä laadulla"
+      "blenderDescription": "Renderöi näkymä Blenderillä täydellä laadulla",
+      "exportDialog": {
+        "title": "Vie 3D-malli",
+        "what": "Mitä viedään",
+        "scene": "Koko näkymä",
+        "selection": "Vain valinta",
+        "format": "Muoto",
+        "open": "Vie…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -14332,7 +14341,11 @@
       "clickForZoomPresets": "Näytä zoomausesiasetukset napsauttamalla",
       "fitSelection": "Sovita valinta",
       "hidePortLabels": "Piilota porttien nimet",
-      "showPortLabels": "Näytä porttien nimet"
+      "showPortLabels": "Näytä porttien nimet",
+      "zoomIn": "Lähennä",
+      "zoomOut": "Loitonna",
+      "fitView": "Sovita näyttöön",
+      "zoomPresets": "Zoomaustasot"
     },
     "customEdge": {
       "items": "kohdetta",
@@ -15066,7 +15079,7 @@
       "left": "Vasemmalta",
       "top": "Ylhäältä",
       "bottom": "Alhaalta",
-      "view": "Näkymä",
+      "view": "Kamera",
       "cameraViews": "Kameranäkymät",
       "frameAll": "Rajaa kaikki",
       "frameAllObjects": "Rajaa kaikki objektit näkymään",
@@ -19145,7 +19158,10 @@
       "rename": "Asiakirjan nimi",
       "renameHint": "Nimeä uudelleen kaksoisnapsauttamalla",
       "moreActions": "Lisää toimintoja",
-      "copyContents": "Kopioi sisältö"
+      "copyContents": "Kopioi sisältö",
+      "assistant": "Avustaja",
+      "showAssistant": "Näytä avustaja",
+      "hideAssistant": "Piilota avustaja"
     }
   },
   "i18n-next105": {
@@ -19366,7 +19382,12 @@
       "loading": "Haetaan palveluntarjoajiesi tarjoamia ääniä…"
     },
     "appBuilder": {
-      "appData": "Sovelluksen tiedot"
+      "appData": "Sovelluksen tiedot",
+      "previewWidth": {
+        "phone": "Puhelimen leveys",
+        "tablet": "Tabletin leveys",
+        "fit": "Sovita ikkunaan"
+      }
     }
   },
   "i18n-next116": {
@@ -21482,10 +21503,11 @@
     "bar": {
       "snapshot": "Tilannekuva",
       "snapshotTooltip": "Tallenna tilannekuva nykyisestä asiakirjasta",
-      "snapshotSaved": "Tilannekuva tallennettu",
+      "snapshotSaved": "Versio tallennettu",
       "openSnapshots": "Avaa tilannekuvat",
-      "closeSnapshots": "Sulje tilannekuvat",
-      "saveAs": "Tallenna nimellä"
+      "closeSnapshots": "Sulje versiohistoria",
+      "saveAs": "Tallenna nimellä",
+      "export": "Vie…"
     },
     "proposal": {
       "title": "Avustajan ehdottamat muutokset",

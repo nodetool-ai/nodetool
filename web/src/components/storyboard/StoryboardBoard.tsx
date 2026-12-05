@@ -108,7 +108,8 @@ import {
   Z_INDEX,
   type DocumentBarRender,
   type DocumentBarSlots,
-  type SaveStatusValue
+  type SaveStatusValue,
+  AssistantToggle
 } from "../ui_primitives";
 import {
   useBoard,
@@ -1501,12 +1502,9 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 aria-controls={settingsPanelId}
               />
               {onToggleAssistant && (
-                <ToolbarIconButton
-                  icon={<AutoAwesomeIcon />}
-                  tooltip={t("screens4_20.storyboardBoard.assistant")}
-                  onClick={onToggleAssistant}
-                  active={assistantOpen}
-                  aria-pressed={assistantOpen}
+                <AssistantToggle
+                  open={assistantOpen}
+                  onToggle={onToggleAssistant}
                 />
               )}
             </>

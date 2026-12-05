@@ -26,6 +26,7 @@ export { DialogActionButtons } from "./DialogActionButtons";
 export type { DialogActionButtonsProps } from "./DialogActionButtons";
 
 export { ToolbarIconButton } from "./ToolbarIconButton";
+export { AssistantToggle } from "./AssistantToggle";
 export { Toolbar, ToolbarGroup, ToolbarDivider, TOOLBAR_HEIGHT } from "./Toolbar";
 export type {
   ToolbarProps,

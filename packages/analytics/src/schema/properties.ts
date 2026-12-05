@@ -171,6 +171,17 @@ export const SHARED_DOCUMENT_KINDS = [
 ] as const;
 export type SharedDocumentKind = (typeof SHARED_DOCUMENT_KINDS)[number];
 
+/**
+ * Documents with a Simple and an Expert editor. `image` is the sketch editor
+ * opened on a picture from the library.
+ */
+export const MODE_DOCUMENT_KINDS = ["sketch", "image", "timeline"] as const;
+export type ModeDocumentKind = (typeof MODE_DOCUMENT_KINDS)[number];
+
+/** Which editor a document with two editors was switched to. */
+export const EDITOR_MODES = ["simple", "expert"] as const;
+export type EditorMode = (typeof EDITOR_MODES)[number];
+
 /** What a share link grants. `public` opens without an account. */
 export const SHARE_LINK_ROLES = ["viewer", "editor", "public"] as const;
 export type ShareLinkRole = (typeof SHARE_LINK_ROLES)[number];

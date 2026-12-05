@@ -11748,7 +11748,8 @@
         "redo": "Opnieuw uitvoeren",
         "redoNamed": "Opnieuw {{label}}",
         "renderBlender": "Renderen met Blender",
-        "hideBlenderRender": "Blender-weergave verbergen"
+        "hideBlenderRender": "Blender-weergave verbergen",
+        "render": "Renderen"
       },
       "tools": {
         "move": "Verplaatsen",
@@ -11822,7 +11823,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Formaat van het renderpaneel van Blender wijzigen",
-      "blenderDescription": "Render de scène met Blender op volledige kwaliteit"
+      "blenderDescription": "Render de scène met Blender op volledige kwaliteit",
+      "exportDialog": {
+        "title": "3D-model exporteren",
+        "what": "Wat exporteren",
+        "scene": "Hele scène",
+        "selection": "Alleen selectie",
+        "format": "Formaat",
+        "open": "Exporteren…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -14332,7 +14341,11 @@
       "clickForZoomPresets": "Klik voor zoomvoorinstellingen",
       "fitSelection": "Passende selectie",
       "hidePortLabels": "Poortlabels verbergen",
-      "showPortLabels": "Toon poortlabels"
+      "showPortLabels": "Toon poortlabels",
+      "zoomIn": "Inzoomen",
+      "zoomOut": "Uitzoomen",
+      "fitView": "Aanpassen aan scherm",
+      "zoomPresets": "Zoomniveaus"
     },
     "customEdge": {
       "items": "artikelen",
@@ -15066,7 +15079,7 @@
       "left": "Links",
       "top": "Boven",
       "bottom": "Onderkant",
-      "view": "Bekijk",
+      "view": "Camera",
       "cameraViews": "Cameraweergaven",
       "frameAll": "Lijst alles in",
       "frameAllObjects": "Lijst alle objecten in",
@@ -19145,7 +19158,10 @@
       "rename": "Documentnaam",
       "renameHint": "Dubbelklik om de naam te wijzigen",
       "moreActions": "Meer acties",
-      "copyContents": "Kopieer de inhoud"
+      "copyContents": "Kopieer de inhoud",
+      "assistant": "Assistent",
+      "showAssistant": "Assistent tonen",
+      "hideAssistant": "Assistent verbergen"
     }
   },
   "i18n-next105": {
@@ -19366,7 +19382,12 @@
       "loading": "De stemmen opzoeken die uw providers bieden..."
     },
     "appBuilder": {
-      "appData": "App-gegevens"
+      "appData": "App-gegevens",
+      "previewWidth": {
+        "phone": "Telefoonbreedte",
+        "tablet": "Tabletbreedte",
+        "fit": "Aanpassen aan venster"
+      }
     }
   },
   "i18n-next116": {
@@ -21482,10 +21503,11 @@
     "bar": {
       "snapshot": "Momentopname",
       "snapshotTooltip": "Een momentopname van het huidige document opslaan",
-      "snapshotSaved": "Momentopname opgeslagen",
+      "snapshotSaved": "Versie opgeslagen",
       "openSnapshots": "Momentopnamen openen",
-      "closeSnapshots": "Momentopnamen sluiten",
-      "saveAs": "Opslaan als"
+      "closeSnapshots": "Versiegeschiedenis sluiten",
+      "saveAs": "Opslaan als",
+      "export": "Exporteren…"
     },
     "proposal": {
       "title": "Door de assistent voorgestelde wijzigingen",

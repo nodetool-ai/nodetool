@@ -11748,7 +11748,8 @@
         "redo": "やり直し",
         "redoNamed": "やり直し {{label}}",
         "renderBlender": "Blenderでレンダリングする",
-        "hideBlenderRender": "Blender レンダリングを非表示にする"
+        "hideBlenderRender": "Blender レンダリングを非表示にする",
+        "render": "レンダリング"
       },
       "tools": {
         "move": "移動",
@@ -11822,7 +11823,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Blender レンダーパネルのサイズ変更",
-      "blenderDescription": "Blender を使用してシーンをフル品質でレンダリングする"
+      "blenderDescription": "Blender を使用してシーンをフル品質でレンダリングする",
+      "exportDialog": {
+        "title": "3D モデルを書き出し",
+        "what": "書き出す対象",
+        "scene": "シーン全体",
+        "selection": "選択範囲のみ",
+        "format": "形式",
+        "open": "書き出し…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -14332,7 +14341,11 @@
       "clickForZoomPresets": "クリックしてズームのプリセットを表示",
       "fitSelection": "フィットの選択",
       "hidePortLabels": "ポートラベルを非表示にする",
-      "showPortLabels": "ポートラベルを表示する"
+      "showPortLabels": "ポートラベルを表示する",
+      "zoomIn": "拡大",
+      "zoomOut": "縮小",
+      "fitView": "画面に合わせる",
+      "zoomPresets": "ズームプリセット"
     },
     "customEdge": {
       "items": "アイテム",
@@ -15066,7 +15079,7 @@
       "left": "左",
       "top": "上",
       "bottom": "下",
-      "view": "表示",
+      "view": "カメラ",
       "cameraViews": "カメラビュー",
       "frameAll": "すべてをフレーム化する",
       "frameAllObjects": "すべてのオブジェクトをフレームに収める",
@@ -19145,7 +19158,10 @@
       "rename": "文書名",
       "renameHint": "ダブルクリックして名前を変更します",
       "moreActions": "さらなるアクション",
-      "copyContents": "コンテンツをコピーする"
+      "copyContents": "コンテンツをコピーする",
+      "assistant": "アシスタント",
+      "showAssistant": "アシスタントを表示",
+      "hideAssistant": "アシスタントを隠す"
     }
   },
   "i18n-next105": {
@@ -19366,7 +19382,12 @@
       "loading": "プロバイダーが提供する声を調べてみると…"
     },
     "appBuilder": {
-      "appData": "アプリデータ"
+      "appData": "アプリデータ",
+      "previewWidth": {
+        "phone": "スマートフォン幅",
+        "tablet": "タブレット幅",
+        "fit": "ウィンドウに合わせる"
+      }
     }
   },
   "i18n-next116": {
@@ -21482,10 +21503,11 @@
     "bar": {
       "snapshot": "スナップショット",
       "snapshotTooltip": "現在のドキュメントのスナップショットを保存",
-      "snapshotSaved": "スナップショットを保存しました",
+      "snapshotSaved": "バージョンを保存しました",
       "openSnapshots": "スナップショットを開く",
-      "closeSnapshots": "スナップショットを閉じる",
-      "saveAs": "名前を付けて保存"
+      "closeSnapshots": "バージョン履歴を閉じる",
+      "saveAs": "名前を付けて保存",
+      "export": "書き出し…"
     },
     "proposal": {
       "title": "アシスタントが提案した変更",

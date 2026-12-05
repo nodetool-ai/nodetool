@@ -11748,7 +11748,8 @@
         "redo": "Gör om",
         "redoNamed": "Gör om {{label}}",
         "renderBlender": "Rendera med blender",
-        "hideBlenderRender": "Dölj blenderrendering"
+        "hideBlenderRender": "Dölj blenderrendering",
+        "render": "Rendera"
       },
       "tools": {
         "move": "Flytta",
@@ -11822,7 +11823,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Ändra storlek på Blenderrenderingspanelen",
-      "blenderDescription": "Återge scenen med Blender i full kvalitet"
+      "blenderDescription": "Återge scenen med Blender i full kvalitet",
+      "exportDialog": {
+        "title": "Exportera 3D-modell",
+        "what": "Vad som ska exporteras",
+        "scene": "Hela scenen",
+        "selection": "Endast markering",
+        "format": "Format",
+        "open": "Exportera…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -14332,7 +14341,11 @@
       "clickForZoomPresets": "Klicka för zoomförinställningar",
       "fitSelection": "Passa val",
       "hidePortLabels": "Dölj portetiketter",
-      "showPortLabels": "Visa portetiketter"
+      "showPortLabels": "Visa portetiketter",
+      "zoomIn": "Zooma in",
+      "zoomOut": "Zooma ut",
+      "fitView": "Anpassa till skärmen",
+      "zoomPresets": "Zoomnivåer"
     },
     "customEdge": {
       "items": "föremål",
@@ -15066,7 +15079,7 @@
       "left": "Vänster",
       "top": "Överst",
       "bottom": "Nederst",
-      "view": "Visa",
+      "view": "Kamera",
       "cameraViews": "Kameravyer",
       "frameAll": "Rama in alla",
       "frameAllObjects": "Rama in alla objekt",
@@ -19145,7 +19158,10 @@
       "rename": "Dokumentnamn",
       "renameHint": "Dubbelklicka för att byta namn",
       "moreActions": "Fler åtgärder",
-      "copyContents": "Kopiera innehållet"
+      "copyContents": "Kopiera innehållet",
+      "assistant": "Assistent",
+      "showAssistant": "Visa assistent",
+      "hideAssistant": "Dölj assistent"
     }
   },
   "i18n-next105": {
@@ -19366,7 +19382,12 @@
       "loading": "Söker upp rösterna som dina leverantörer erbjuder..."
     },
     "appBuilder": {
-      "appData": "Appdata"
+      "appData": "Appdata",
+      "previewWidth": {
+        "phone": "Telefonbredd",
+        "tablet": "Surfplattebredd",
+        "fit": "Anpassa till fönstret"
+      }
     }
   },
   "i18n-next116": {
@@ -21482,10 +21503,11 @@
     "bar": {
       "snapshot": "Ögonblicksbild",
       "snapshotTooltip": "Spara en ögonblicksbild av det aktuella dokumentet",
-      "snapshotSaved": "Ögonblicksbild sparad",
+      "snapshotSaved": "Version sparad",
       "openSnapshots": "Öppna ögonblicksbilder",
-      "closeSnapshots": "Stäng ögonblicksbilder",
-      "saveAs": "Spara som"
+      "closeSnapshots": "Stäng versionshistorik",
+      "saveAs": "Spara som",
+      "export": "Exportera…"
     },
     "proposal": {
       "title": "Ändringar föreslagna av assistenten",
