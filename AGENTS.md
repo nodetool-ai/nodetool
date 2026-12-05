@@ -427,7 +427,8 @@ that `PATH_CHECKS` lists for it, such as `validate:examples` for an example
 generator. A change under a native CMake project such as `native/graph-runner/`
 runs `npm run test:affected:native`. It reads the project's configured build
 directory and runs only the ctest tests whose sources, headers, scripts or
-bundles changed. Any other non-documentation file outside every workspace selects all
+bundles changed. Nested projects such as `native/media-store` count as projects,
+and `--components` lists the projects a change reaches without a build. Any other non-documentation file outside every workspace selects all
 suites. Use `-- --base <ref>` to change the base or pass file paths to inspect
 selection. If you change `buildPlan` in `scripts/test-affected.mjs`, update
 `scripts/__tests__/test-affected.test.mjs`.

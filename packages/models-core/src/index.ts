@@ -20,8 +20,8 @@ export interface Repository {
 }
 export class AmbiguousResourceIdError extends Error {
   readonly code = "AMBIGUOUS_RESOURCE_ID";
-  constructor(id: string) {
-    super(`Resource ID ${id} is ambiguous`);
+  constructor(readonly id: string, message = `Resource ID ${id} is ambiguous`) {
+    super(message);
     this.name = "AmbiguousResourceIdError";
   }
 }

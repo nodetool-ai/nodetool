@@ -1,0 +1,398 @@
+// gr::ModuleRuntime: manifest checks, the bytecode hash, grants, query_only,
+// cancel and shutdown of a running SQLite statement, and the serial scheduler.
+//   tst_module_runtime [case]   cases: mismatch hash grant queryonly cancel shutdown serial folders jobguest
+//                                      passthrough afterreply
+#include "nodetool/graph_runner.h"
+#include "nodetool/module_runtime.h"
+
+#include <sqlite3.h>
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <thread>
+#include <unistd.h>
+
+namespace {
+
+namespace fs = std::filesystem;
+using Clock = std::chrono::steady_clock;
+
+int failures = 0;
+#define CHECK(cond)                                                              \
+  do {                                                                           \
+    if (!(cond)) {                                                               \
+      ++failures;                                                                \
+      std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+    }                                                                            \
+  } while (0)
+
+const char* kManifest = R"({"name":"probe","version":1,"hostApi":1,"concurrency":"serial","needs":{"db":"read"},
+  "procedures":{"count":{"shape":"call","effect":"read"},"spin":{"shape":"call","effect":"read"},
+  "write":{"shape":"call","effect":"read"},"hang":{"shape":"call","effect":"read"},
+  "raw":{"shape":"call","effect":"read"},"later":{"shape":"call","effect":"read"},
+  "laterDone":{"shape":"call","effect":"read"}}})";
+
+// A module on the raw sqlite capability, without the guest shims.
+const char* kModule = R"JS(
+const manifest = {name:"probe",version:1,hostApi:1,concurrency:"serial",needs:{db:"read"},
+  procedures:{count:{shape:"call",effect:"read"},spin:{shape:"call",effect:"read"},
+  write:{shape:"call",effect:"read"},hang:{shape:"call",effect:"read"},
+  raw:{shape:"call",effect:"read"},later:{shape:"call",effect:"read"},
+  laterDone:{shape:"call",effect:"read"}}};
+let laterDone = false;
+const sql = globalThis.__host.sqlite;
+let db = 0;
+const open = () => db || (db = sql.open(globalThis.__host.grants.db, false, true, 5000));
+const one = (text) => { const s = sql.prepare(open(), text, false); const r = sql.query(s.id, [], "", false, 1); sql.finalize(s.id); return r[0]; };
+const procedures = {
+  count: () => one("select count(*) from items"),
+  spin: () => one("with recursive c(x) as (select 1 union all select x + 1 from c where x < 2000000000) select count(*) from c"),
+  write: () => {
+    const errors = [];
+    try { sql.exec(open(), "insert into items values (99)"); } catch (e) { errors.push(String(e.message)); }
+    try { sql.exec(open(), "pragma query_only = off"); } catch (e) { errors.push(String(e.message)); }
+    try { sql.exec(open(), "insert into items values (98)"); } catch (e) { errors.push(String(e.message)); }
+    return errors;
+  },
+  hang: () => new Promise(() => {}),
+  laterDone: () => laterDone,
+};
+globalThis.__module = {
+  manifest: () => JSON.stringify(manifest),
+  start(id, name, caller, payload) {
+    // A value text that a parse and dump would change.
+    if (name === "raw") return globalThis.__host.end(id, '{"ok":true,"value":{"a" : 1.0,"s":"\\u00e9"}}');
+    if (name === "later") {
+      laterDone = false;
+      globalThis.__host.end(id, JSON.stringify({ok: true, value: 1}), true);
+      globalThis.__host.timers.set(() => { laterDone = true; globalThis.__host.settled(id); }, 50);
+      return;
+    }
+    Promise.resolve().then(() => procedures[name]()).then(
+      (value) => globalThis.__host.end(id, JSON.stringify({ok: true, value})),
+      (e) => globalThis.__host.end(id, JSON.stringify({ok: false, error: {code: "Internal", message: String(e.message)}})));
+  },
+  cancel() {},
+};
+)JS";
+
+// kManifest with the bundle hash of the bytecode, as module-build.mjs writes it.
+std::string hashedManifest;
+
+std::string withHash(std::string_view manifest, std::string_view hash) {
+  std::string out(manifest);
+  out.insert(out.rfind('}'), std::string(",\"bundle\":{\"bytecodeSha256\":\"") + std::string(hash) + "\"}");
+  return out;
+}
+
+fs::path makeDatabase() {
+  const fs::path dir = fs::temp_directory_path() / ("module-runtime-" + std::to_string(::getpid()));
+  fs::create_directories(dir);
+  const fs::path file = dir / "nodetool.sqlite3";
+  fs::remove(file);
+  sqlite3* db = nullptr;
+  sqlite3_open(file.c_str(), &db);
+  sqlite3_exec(db, "create table items(x); insert into items values (1), (2), (3);", nullptr, nullptr, nullptr);
+  sqlite3_close(db);
+  return file;
+}
+
+int countRows(const fs::path& file) {
+  sqlite3* db = nullptr;
+  sqlite3_open(file.c_str(), &db);
+  sqlite3_stmt* s = nullptr;
+  sqlite3_prepare_v2(db, "select count(*) from items", -1, &s, nullptr);
+  sqlite3_step(s);
+  const int n = sqlite3_column_int(s, 0);
+  sqlite3_finalize(s);
+  sqlite3_close(db);
+  return n;
+}
+
+std::unique_ptr<gr::ModuleRuntime> load(const std::vector<uint8_t>& bytecode, const fs::path& db,
+                                        std::string_view manifest = hashedManifest) {
+  gr::ModuleGrants grants;
+  grants.db = gr::SqliteGrant{db, true};
+  auto loaded = gr::ModuleRuntime::load(bytecode, manifest, grants);
+  if (auto* error = std::get_if<gr::ModuleLoadError>(&loaded)) {
+    std::fprintf(stderr, "load failed: %s\n", error->message.c_str());
+    return nullptr;
+  }
+  return std::move(std::get<std::unique_ptr<gr::ModuleRuntime>>(loaded));
+}
+
+gr::ModuleEnd call(gr::ModuleRuntime& runtime, const char* procedure) {
+  std::optional<gr::ModuleEnd> end;
+  const auto id = runtime.start(procedure, {"user", ""}, "{}", {}, [&](gr::ModuleEnd e) { end = std::move(e); });
+  CHECK(id != 0);
+  runtime.pump();
+  CHECK(end.has_value());
+  return end.value_or(gr::ModuleEnd{});
+}
+
+void mismatch(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  std::string other = hashedManifest;
+  other.replace(other.find("\"version\":1"), 11, "\"version\":2");
+  gr::ModuleGrants grants;
+  grants.db = gr::SqliteGrant{db, true};
+  auto loaded = gr::ModuleRuntime::load(bytecode, other, grants);
+  const auto* error = std::get_if<gr::ModuleLoadError>(&loaded);
+  CHECK(error && error->code == gr::ModuleLoadErrc::ManifestMismatch);
+  auto ok = load(bytecode, db);
+  CHECK(ok != nullptr);
+}
+
+void grant(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto loaded = gr::ModuleRuntime::load(bytecode, hashedManifest, {});
+  const auto* error = std::get_if<gr::ModuleLoadError>(&loaded);
+  CHECK(error && error->code == gr::ModuleLoadErrc::NeedNotGranted);
+  gr::ModuleGrants writable;
+  writable.db = gr::SqliteGrant{db, false};
+  auto refused = gr::ModuleRuntime::load(bytecode, hashedManifest, writable);
+  CHECK(std::holds_alternative<gr::ModuleLoadError>(refused));
+}
+
+// The loader refuses bytecode whose hash the manifest does not name.
+void hash(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  const std::string_view abc = "abc";
+  CHECK(gr::moduleBytecodeHash({reinterpret_cast<const uint8_t*>(abc.data()), abc.size()}) ==
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  gr::ModuleGrants grants;
+  grants.db = gr::SqliteGrant{db, true};
+  for (const std::string& manifest : {std::string(kManifest), withHash(kManifest, std::string(64, '0'))}) {
+    auto loaded = gr::ModuleRuntime::load(bytecode, manifest, grants);
+    const auto* error = std::get_if<gr::ModuleLoadError>(&loaded);
+    CHECK(error && error->code == gr::ModuleLoadErrc::ManifestMismatch);
+    if (error) std::fprintf(stderr, "refused: %s\n", error->message.c_str());
+  }
+  std::vector<uint8_t> changed = bytecode;
+  changed.back() ^= 1;
+  auto loaded = gr::ModuleRuntime::load(changed, hashedManifest, grants);
+  const auto* error = std::get_if<gr::ModuleLoadError>(&loaded);
+  CHECK(error && error->code == gr::ModuleLoadErrc::ManifestMismatch);
+  CHECK(load(bytecode, db) != nullptr);
+}
+
+void queryOnly(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) { ++failures; return; }
+  const auto count = call(*runtime, "count");
+  CHECK(count.ok && count.json == "3");
+  const auto write = call(*runtime, "write");
+  std::fprintf(stderr, "write: %s\n", write.json.c_str());
+  CHECK(write.ok);
+  CHECK(write.json.find("SQLITE_READONLY") != std::string::npos);
+  CHECK(write.json.find("SQLITE_AUTH") != std::string::npos);
+  CHECK(countRows(db) == 3);
+}
+
+// The canceller runs on another thread while the statement runs.
+void cancel(const std::vector<uint8_t>& bytecode, const fs::path& db, bool shutdown) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) { ++failures; return; }
+  std::optional<gr::ModuleEnd> end;
+  const auto canceller = runtime->canceller();
+  gr::ModuleCallId id = 0;
+  Clock::time_point cancelledAt;
+  std::thread other([&, canceller] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    cancelledAt = Clock::now();
+    if (shutdown) canceller->shutdown();
+    else canceller->cancel(1);
+  });
+  id = runtime->start("spin", {"user", ""}, "{}", {}, [&](gr::ModuleEnd e) { end = std::move(e); });
+  runtime->pump();
+  const auto ended = Clock::now();
+  other.join();
+  CHECK(id == 1);
+  CHECK(end && !end->ok && end->code == "Cancelled");
+  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(ended - cancelledAt).count();
+  std::fprintf(stderr, "%s ended %lld ms after the request\n", shutdown ? "shutdown" : "cancel", static_cast<long long>(ms));
+  CHECK(ms < 500);
+  if (shutdown) {
+    CHECK(runtime->start("count", {"user", ""}, "{}", {}, {}) == 0);
+  } else {
+    const auto again = call(*runtime, "count");
+    CHECK(again.ok && again.json == "3");
+  }
+}
+
+void serial(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) { ++failures; return; }
+  std::optional<gr::ModuleEnd> end;
+  const auto id = runtime->start("hang", {"user", ""}, "{}", {}, [&](gr::ModuleEnd e) { end = std::move(e); });
+  CHECK(id != 0);
+  CHECK(runtime->start("count", {"user", ""}, "{}", {}, {}) == 0);
+  runtime->cancel(id);
+  runtime->pump();
+  CHECK(end && end->code == "Cancelled");
+  const auto after = call(*runtime, "count");
+  CHECK(after.ok);
+}
+
+// A folders write need: refused without a grant. With one, the lock file
+// operations reach the granted folder and the database's directory, and
+// nothing outside them.
+const char* kFoldersManifest = R"({"name":"files","version":1,"hostApi":1,"concurrency":"serial","needs":{"db":"write","folders":"write"},
+  "procedures":{"run":{"shape":"call","effect":"write"}}})";
+const char* kFoldersModule = R"JS(
+const manifest = {name:"files",version:1,hostApi:1,concurrency:"serial",needs:{db:"write",folders:"write"},
+  procedures:{run:{shape:"call",effect:"write"}}};
+const f = globalThis.__host.folders;
+const attempt = (fn) => { try { return String(fn()); } catch (e) { return "error " + String(e.message).slice(0, 6); } };
+globalThis.__module = {
+  manifest: () => JSON.stringify(manifest),
+  start(id, name, caller, payload) {
+    const { inside, outside, beside } = JSON.parse(payload);
+    const out = {};
+    const h = f.openExclusive(inside + "/lock");
+    f.write(h, "owner"); f.fsync(h); f.touch(h); f.close(h);
+    out.again = attempt(() => f.openExclusive(inside + "/lock"));
+    out.outside = attempt(() => f.openExclusive(outside + "/lock"));
+    out.beside = attempt(() => { const b = f.openExclusive(beside + "/x.lock"); f.close(b); return "ok"; });
+    out.link = attempt(() => { f.link(inside + "/lock", inside + "/lock2"); return "ok"; });
+    out.linkOut = attempt(() => { f.link(inside + "/lock", outside + "/lock2"); return "ok"; });
+    out.dir = f.isDirectory(inside);
+    out.dirOut = f.isDirectory(outside);
+    out.uuid = f.randomUUID().length;
+    out.sha = f.sha256("abc");
+    out.grants = globalThis.__host.grants.folders.length;
+    out.files = typeof globalThis.__host.files;
+    globalThis.__host.end(id, JSON.stringify({ok: true, value: out}));
+  },
+  cancel() {},
+};
+)JS";
+
+void folders(const fs::path& db) {
+  const auto bytecode = gr::compileBundle(kFoldersModule, "files.js");
+  const std::string manifest = withHash(kFoldersManifest, gr::moduleBytecodeHash(bytecode));
+  const fs::path inside = db.parent_path() / "project";
+  const fs::path outside = fs::temp_directory_path() / ("module-runtime-out-" + std::to_string(::getpid()));
+  fs::create_directories(inside);
+  fs::create_directories(outside);
+  {
+    auto refused = gr::ModuleRuntime::load(bytecode, manifest, {gr::SqliteGrant{db, false}, {}});
+    const auto* error = std::get_if<gr::ModuleLoadError>(&refused);
+    CHECK(error && error->code == gr::ModuleLoadErrc::NeedNotGranted);
+  }
+  auto loaded = gr::ModuleRuntime::load(bytecode, manifest, {gr::SqliteGrant{db, false}, {inside}});
+  auto* runtime = std::get_if<std::unique_ptr<gr::ModuleRuntime>>(&loaded);
+  CHECK(runtime != nullptr);
+  if (!runtime) return;
+  std::optional<gr::ModuleEnd> end;
+  const std::string payload = std::string(R"({"inside":")") + fs::canonical(inside).string() + R"(","outside":")" +
+                              fs::canonical(outside).string() + R"(","beside":")" + fs::canonical(db.parent_path()).string() + "\"}";
+  (*runtime)->start("run", {"user", ""}, payload, {}, [&](gr::ModuleEnd e) { end = std::move(e); });
+  (*runtime)->pump();
+  CHECK(end && end->ok);
+  if (end) std::fprintf(stderr, "folders: %s\n", end->json.c_str());
+  const std::string j = end ? end->json : "";
+  CHECK(j.find(R"("again":"error EEXIST")") != std::string::npos);
+  CHECK(j.find(R"("outside":"error EACCES")") != std::string::npos);
+  CHECK(j.find(R"("beside":"ok")") != std::string::npos);
+  CHECK(j.find(R"("link":"ok")") != std::string::npos);
+  CHECK(j.find(R"("linkOut":"error EACCES")") != std::string::npos);
+  CHECK(j.find(R"("dir":true)") != std::string::npos);
+  CHECK(j.find(R"("dirOut":false)") != std::string::npos);
+  CHECK(j.find(R"("uuid":36)") != std::string::npos);
+  CHECK(j.find("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") != std::string::npos);
+  CHECK(j.find(R"("grants":1)") != std::string::npos);
+  CHECK(j.find(R"("files":"object")") != std::string::npos);
+  CHECK(!fs::exists(outside / "lock"));
+  fs::remove_all(outside);
+}
+
+// The folders capability belongs to modules that declare the need. A job
+// guest keeps its files capability and has no folders object.
+void jobGuest() {
+  const fs::path dir = fs::temp_directory_path() / ("gr-module-jobguest-" + std::to_string(getpid()));
+  fs::create_directories(dir);
+  std::ofstream(dir / "guest.mjs") << R"JS(
+globalThis.__nodetool = {
+  types() { return Promise.resolve("{}"); },
+  callService() { return JSON.stringify({ folders: typeof __host.folders, files: typeof __host.files }); }
+};
+)JS";
+  {
+    gr::HostOptions options;
+    options.spareContext = false;
+    gr::GraphRunner runner((dir / "guest.mjs").string(), std::move(options));
+    CHECK(runner.waitUntilLoaded(10000));
+    const auto result = runner.call("probe", "{}");
+    CHECK(result.ok());
+    std::fprintf(stderr, "job guest: %s\n", result.json.c_str());
+    CHECK(result.json == R"({"folders":"undefined","files":"object"})");
+  }
+  fs::remove_all(dir);
+}
+
+// The value text of an ok end reaches the embedder as the guest wrote it.
+void passthrough(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) return ++failures, void();
+  const auto end = call(*runtime, "raw");
+  CHECK(end.ok);
+  std::fprintf(stderr, "passthrough: %s\n", end.json.c_str());
+  CHECK(end.json == R"({"a" : 1.0,"s":"\u00e9"})");
+}
+
+// An end with work after the reply reaches the embedder at once. pump()
+// returns after the guest settles, and no call starts before.
+void afterReply(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) return ++failures, void();
+  std::optional<Clock::time_point> endedAt;
+  gr::ModuleCallId refused = 1;
+  const auto t0 = Clock::now();
+  const auto id = runtime->start("later", {"user", ""}, "{}", {}, [&](gr::ModuleEnd e) {
+    CHECK(e.ok);
+    endedAt = Clock::now();
+    refused = runtime->start("count", {"user", ""}, "{}", {}, [](gr::ModuleEnd) {});
+  });
+  CHECK(id != 0);
+  runtime->pump();
+  const auto pumped = Clock::now();
+  CHECK(endedAt.has_value());
+  CHECK(refused == 0);
+  if (endedAt) {
+    const auto endMs = std::chrono::duration_cast<std::chrono::milliseconds>(*endedAt - t0).count();
+    const auto pumpMs = std::chrono::duration_cast<std::chrono::milliseconds>(pumped - t0).count();
+    std::fprintf(stderr, "after reply: end at %lld ms, pump returned at %lld ms\n", static_cast<long long>(endMs),
+                 static_cast<long long>(pumpMs));
+    CHECK(endMs < 40);
+    CHECK(pumpMs >= 45);
+  }
+  const auto done = call(*runtime, "laterDone");
+  CHECK(done.ok && done.json == "true");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  const std::string which = argc > 1 ? argv[1] : "all";
+  gr::runOnModuleStack([&] {
+    const auto bytecode = gr::compileBundle(kModule, "probe.js");
+    hashedManifest = withHash(kManifest, gr::moduleBytecodeHash(bytecode));
+    const fs::path db = makeDatabase();
+    if (which == "all" || which == "mismatch") mismatch(bytecode, db);
+    if (which == "all" || which == "hash") hash(bytecode, db);
+    if (which == "all" || which == "grant") grant(bytecode, db);
+    if (which == "all" || which == "queryonly") queryOnly(bytecode, db);
+    if (which == "all" || which == "cancel") cancel(bytecode, db, false);
+    if (which == "all" || which == "shutdown") cancel(bytecode, db, true);
+    if (which == "all" || which == "serial") serial(bytecode, db);
+    if (which == "all" || which == "folders") folders(db);
+    if (which == "all" || which == "jobguest") jobGuest();
+    if (which == "all" || which == "passthrough") passthrough(bytecode, db);
+    if (which == "all" || which == "afterreply") afterReply(bytecode, db);
+    fs::remove_all(db.parent_path());
+  });
+  std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);
+  return failures == 0 ? 0 : 1;
+}

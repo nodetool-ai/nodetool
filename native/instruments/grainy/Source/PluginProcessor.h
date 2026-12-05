@@ -7,15 +7,58 @@
 #include "DSP/Modulation.h"
 #include "DSP/CinematicEffects.h"
 #include "Presets/FactoryPresets.h"
+#include <array>
 #include <atomic>
+#include <cstdint>
 
 namespace strata
 {
+    struct StrataUiMidiEvent
+    {
+        int note = 60;
+        float velocity = 0.0f;
+        bool isOn = false;
+    };
+
+    template <size_t Capacity>
+    class StrataUiMidiSpscQueue
+    {
+        static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be a power of two");
+
+    public:
+        bool push(const StrataUiMidiEvent& ev) noexcept
+        {
+            const uint32_t w = writeIdx.load(std::memory_order_relaxed);
+            const uint32_t next = (w + 1u) & kMask;
+            if (next == readIdx.load(std::memory_order_acquire))
+                return false;
+            ring[w] = ev;
+            writeIdx.store(next, std::memory_order_release);
+            return true;
+        }
+
+        bool pop(StrataUiMidiEvent& out) noexcept
+        {
+            const uint32_t r = readIdx.load(std::memory_order_relaxed);
+            if (r == writeIdx.load(std::memory_order_acquire))
+                return false;
+            out = ring[r];
+            readIdx.store((r + 1u) & kMask, std::memory_order_release);
+            return true;
+        }
+
+    private:
+        static constexpr uint32_t kMask = static_cast<uint32_t>(Capacity - 1);
+        std::array<StrataUiMidiEvent, Capacity> ring {};
+        std::atomic<uint32_t> writeIdx { 0u };
+        std::atomic<uint32_t> readIdx { 0u };
+    };
+
     class StrataAudioProcessor : public juce::AudioProcessor
     {
     public:
         StrataAudioProcessor();
-        ~StrataAudioProcessor() override = default;
+        ~StrataAudioProcessor() override;
 
         void prepareToPlay(double sampleRate, int samplesPerBlock) override;
         void releaseResources() override;
@@ -32,7 +75,7 @@ namespace strata
         double getTailLengthSeconds() const override { return 8.0; }
 
         int getNumPrograms() override;
-        int getCurrentProgram() override { return currentPresetIndex.load(); }
+        int getCurrentProgram() override { return currentPresetIndex.load(std::memory_order_relaxed); }
         void setCurrentProgram(int index) override;
         const juce::String getProgramName(int index) override;
         void changeProgramName(int, const juce::String&) override {}
@@ -43,6 +86,7 @@ namespace strata
         // Public API for Editor & Tests
         juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts; }
         juce::MidiKeyboardState& getKeyboardState() noexcept { return keyboardState; }
+        const std::array<std::atomic<bool>, 128>& getHostHeldNotes() const noexcept { return hostHeldNotes; }
         const dsp::SampleBank& getSampleBank() const noexcept { return sampleBank; }
         std::shared_ptr<const dsp::SampleData> getCurrentSample() const;
         bool loadUserSampleFile(const juce::File& file, juce::String& errorOut);
@@ -65,7 +109,24 @@ namespace strata
         float getOutputLevelR() const noexcept { return uiMeterR.load(std::memory_order_relaxed); }
 
     private:
+        struct KeyboardSpscBridge : public juce::MidiKeyboardStateListener
+        {
+            explicit KeyboardSpscBridge(StrataUiMidiSpscQueue<256>& q) : queue(q) {}
+            void handleNoteOn(juce::MidiKeyboardState*, int, int midiNoteNumber, float velocity) override
+            {
+                queue.push({ std::clamp(midiNoteNumber, 0, 127), std::clamp(velocity, 0.05f, 1.0f), true });
+            }
+            void handleNoteOff(juce::MidiKeyboardState*, int, int midiNoteNumber, float) override
+            {
+                queue.push({ std::clamp(midiNoteNumber, 0, 127), 0.0f, false });
+            }
+            StrataUiMidiSpscQueue<256>& queue;
+        };
+
         float getParam(const char* id) const noexcept;
+        void handleMidiMessage(const juce::MidiMessage& msg) noexcept;
+
+        static constexpr int kModControlInterval = 16;
 
         juce::AudioProcessorValueTreeState apvts;
         dsp::SampleBank sampleBank;
@@ -73,9 +134,15 @@ namespace strata
         dsp::CinematicEffects effects;
         dsp::DriftLfo lfo1, lfo2;
 
-        // Orbit Lissajous oscillator phase
+        // Deterministic fixed-interval modulation state (prime block-size invariant!)
         double orbitPhase = 0.0;
         double currentSampleRate = 48000.0;
+        int modCountdown = 0;
+        bool modPrimed = false;
+        float cachedLfo1Val = 0.0f;
+        float cachedLfo2Val = 0.0f;
+        float cachedEffX = 0.5f;
+        float cachedEffY = 0.5f;
 
         // MIDI performance state
         float midiModWheel = 0.0f;
@@ -84,12 +151,14 @@ namespace strata
         bool sustainPedalDown = false;
         std::array<bool, 128> sustainedNotes {};
 
-        // Thread-safe GUI audition & on-screen keyboard state
+        // Lock-free SPSC queue for GUI audition & on-screen keyboard events (zero audio-thread locks!)
         juce::MidiKeyboardState keyboardState;
-        juce::MidiMessageCollector midiCollector;
+        std::array<std::atomic<bool>, 128> hostHeldNotes {}; // host MIDI notes for UI display
+        StrataUiMidiSpscQueue<256> uiMidiQueue;
+        KeyboardSpscBridge keyboardBridge { uiMidiQueue };
         std::atomic<int> currentPresetIndex { 0 };
         int lastSourceIndex = -1;
-        bool lastUserSampleReady = false;
+        const dsp::SampleData* lastSamplePtr = nullptr;
 
         // UI telemetry
         std::atomic<float> uiEffectiveX { 0.42f };

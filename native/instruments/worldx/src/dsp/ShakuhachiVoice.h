@@ -45,6 +45,9 @@ public:
         chiffBp1.setBandpass(2450.0f, 1.35f, sampleRate);
         chiffBp2.setBandpass(4650.0f, 1.8f, sampleRate);
         overblowBp.setBandpass(1200.0f, 2.8f, sampleRate);
+        meriDecay = std::exp(-1.0f / (0.032f * sampleRate));
+        chiffDecay = std::exp(-1.0f / (0.055f * sampleRate));
+        vibDecay = std::exp(-1.0f / (0.020f * sampleRate));
         noise.seed(0x54A40811u);
         reset();
     }
@@ -62,6 +65,7 @@ public:
         overblowBp.reset();
         breathEnv.reset();
         breathSmooth.reset(0.0f);
+        noise.reset();
         active = false;
         currentFreq = 440.0f;
         targetFreq = 440.0f;
@@ -140,14 +144,14 @@ public:
         currentFreq = freqSmooth.process(targetFreq);
 
         // Meri/kari onset inflection decays quickly (~65ms) so steady note is exact pitch
-        meriScoop *= std::exp(-1.0f / (0.032f * sampleRate));
-        chiffBurstEnv *= std::exp(-1.0f / (0.055f * sampleRate));
+        meriScoop = flushDenormal(meriScoop * meriDecay);
+        chiffBurstEnv = flushDenormal(chiffBurstEnv * chiffDecay);
 
         // Kubi-furi (head-shake) vibrato
         if (env > 0.45f)
             vibDelayEnv = std::min(1.0f, vibDelayEnv + 1.0f / (0.35f * sampleRate));
         else
-            vibDelayEnv *= 0.999f;
+            vibDelayEnv = flushDenormal(vibDelayEnv * vibDecay);
 
         vibPhase += clampf(p.vibratoRate, 1.5f, 9.0f) / sampleRate;
         if (vibPhase >= 1.0f) vibPhase -= 1.0f;
@@ -194,9 +198,9 @@ public:
         const float boreNext = 0.82f * boreFilt + 0.42f * jetFlow;
         boreDelay.push(fastTanh(boreNext * 1.05f));
 
-        // Breath-linked harmonic overblow emphasis (2x fundamental)
+        // Breath-linked harmonic overblow emphasis (2x fundamental) via modulation-safe ZDF-SVF
         overblowBp.setBandpass(clampf(instFreq * 2.0f, 180.0f, sampleRate * 0.40f), 3.0f, sampleRate);
-        const float overblowSig = overblowBp.process(jetFlow) * (0.22f + 0.48f * expr * p.exciter);
+        const float overblowSig = overblowBp.processBandpass(jetFlow) * (0.22f + 0.48f * expr * p.exciter);
 
         // Bamboo wall resonance + expressive muraiki breathy chiff air radiation
         const float bodySig = bambooBody.process(boreOut) * (0.28f + 0.52f * p.bodyRes);
@@ -216,7 +220,9 @@ private:
     OnePole boreLp;
     DcBlocker boreDc, outDc;
     ModalBody<3> bambooBody;
-    Biquad chiffBp1, chiffBp2, overblowBp;
+    Biquad chiffBp1, chiffBp2;
+    ZdfSvf overblowBp;
+    float meriDecay = 0.9993f, chiffDecay = 0.9996f, vibDecay = 0.999f;
     Envelope breathEnv;
     OnePole breathSmooth, freqSmooth;
     NoiseGen noise;

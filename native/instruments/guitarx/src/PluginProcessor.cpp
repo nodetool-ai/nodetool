@@ -23,6 +23,7 @@ GuitarXAudioProcessor::GuitarXAudioProcessor()
     pAmpMid        = apvts.getRawParameterValue(ParamIds::ampMid);
     pAmpTreble     = apvts.getRawParameterValue(ParamIds::ampTreble);
     pAmpPresence   = apvts.getRawParameterValue(ParamIds::ampPresence);
+    pAmpNoise      = apvts.getRawParameterValue(ParamIds::ampNoise);
     pFeedback      = apvts.getRawParameterValue(ParamIds::feedback);
     pCabModel      = apvts.getRawParameterValue(ParamIds::cabModel);
     pMaster        = apvts.getRawParameterValue(ParamIds::master);
@@ -105,6 +106,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout GuitarXAudioProcessor::creat
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.005f), 0.58f));
 
     params.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ ParamIds::ampNoise, 1 }, "Amp Noise",
+        juce::NormalisableRange<float>(0.0f, 1.0f, 0.005f), 0.5f));
+
+    params.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ ParamIds::feedback, 1 }, "Feedback",
         juce::NormalisableRange<float>(0.0f, 1.0f, 0.005f), 0.0f));
 
@@ -165,6 +170,7 @@ void GuitarXAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlo
 {
     engine.prepare(sampleRate);
     engine.setParameters(readParameters());
+    setLatencySamples(engine.getLatencySamples());
 }
 
 void GuitarXAudioProcessor::releaseResources()
@@ -174,11 +180,13 @@ void GuitarXAudioProcessor::releaseResources()
 
 bool GuitarXAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
-    return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo();
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
 GuitarParameters GuitarXAudioProcessor::readParameters() const noexcept
 {
+    static_assert(std::atomic<float>::is_always_lock_free, "Atomic float must be lock-free on audio thread");
     GuitarParameters p;
     p.guitarBody    = static_cast<int>(std::lround(pGuitarBody->load(std::memory_order_relaxed)));
     p.pickupPos     = static_cast<int>(std::lround(pPickupPos->load(std::memory_order_relaxed)));
@@ -194,6 +202,7 @@ GuitarParameters GuitarXAudioProcessor::readParameters() const noexcept
     p.ampMid        = pAmpMid->load(std::memory_order_relaxed);
     p.ampTreble     = pAmpTreble->load(std::memory_order_relaxed);
     p.ampPresence   = pAmpPresence->load(std::memory_order_relaxed);
+    p.ampNoise      = pAmpNoise->load(std::memory_order_relaxed);
     p.feedback      = pFeedback->load(std::memory_order_relaxed);
     p.cabModel      = static_cast<int>(std::lround(pCabModel->load(std::memory_order_relaxed)));
     p.master        = pMaster->load(std::memory_order_relaxed);
@@ -223,7 +232,10 @@ void GuitarXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     juce::ScopedNoDenormals noDenormals;
 
     const int numSamples = buffer.getNumSamples();
+    const int numChannels = buffer.getNumChannels();
     buffer.clear();
+    if (numSamples <= 0 || numChannels <= 0)
+        return;
 
 #if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
@@ -231,7 +243,27 @@ void GuitarXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     engine.setParameters(readParameters());
 
     auto* outL = buffer.getWritePointer(0);
-    auto* outR = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : outL;
+    auto* outR = numChannels > 1 ? buffer.getWritePointer(1) : nullptr;
+    std::array<float, 256> monoScratchR{};
+    auto renderSlice = [&](int start, int count)
+    {
+        if (outR != nullptr)
+        {
+            engine.processBlock(outL + start, outR + start, count);
+        }
+        else
+        {
+            int done = 0;
+            while (done < count)
+            {
+                const int chunk = std::min(count - done, static_cast<int>(monoScratchR.size()));
+                engine.processBlock(outL + start + done, monoScratchR.data(), chunk);
+                for (int i = 0; i < chunk; ++i)
+                    outL[start + done + i] = 0.5f * (outL[start + done + i] + monoScratchR[static_cast<size_t>(i)]);
+                done += chunk;
+            }
+        }
+    };
 
     int samplePos = 0;
     for (const auto metadata : midiMessages)
@@ -239,7 +271,7 @@ void GuitarXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         const int eventPos = juce::jlimit(0, numSamples, metadata.samplePosition);
         if (eventPos > samplePos)
         {
-            engine.processBlock(outL + samplePos, outR + samplePos, eventPos - samplePos);
+            renderSlice(samplePos, eventPos - samplePos);
             samplePos = eventPos;
         }
 
@@ -265,17 +297,23 @@ void GuitarXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
                 engine.setModWheel(static_cast<float>(val) / 127.0f);
             else if (cc == 64)
                 engine.setSustainPedal(val >= 64);
-            else if (cc == 120 || cc == 123)
+            else if (cc == 120)
+                engine.reset();        // All Sound Off: voices and tails (preallocated buffers only)
+            else if (cc == 123)
                 engine.allNotesOff();
         }
-        else if (msg.isAllNotesOff() || msg.isAllSoundOff())
+        else if (msg.isAllSoundOff())
+        {
+            engine.reset();
+        }
+        else if (msg.isAllNotesOff())
         {
             engine.allNotesOff();
         }
     }
 
     if (samplePos < numSamples)
-        engine.processBlock(outL + samplePos, outR + samplePos, numSamples - samplePos);
+        renderSlice(samplePos, numSamples - samplePos);
 }
 
 const juce::String GuitarXAudioProcessor::getProgramName(int index)
@@ -315,6 +353,7 @@ void GuitarXAudioProcessor::applyFactoryPreset(int index)
     setParam(ParamIds::ampMid,        p.ampMid);
     setParam(ParamIds::ampTreble,     p.ampTreble);
     setParam(ParamIds::ampPresence,   p.ampPresence);
+    setParam(ParamIds::ampNoise,      p.ampNoise);
     setParam(ParamIds::feedback,      p.feedback);
     setParam(ParamIds::cabModel,      static_cast<float>(p.cabModel));
     setParam(ParamIds::master,        p.master);
@@ -336,16 +375,15 @@ void GuitarXAudioProcessor::applyFactoryPreset(int index)
     setParam(ParamIds::reverbMode,    static_cast<float>(p.reverbMode));
     setParam(ParamIds::reverbDecay,   p.reverbDecay);
     setParam(ParamIds::reverbMix,     p.reverbMix);
-
-    engine.setParameters(p);
 }
 
 void GuitarXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty("schemaVersion", 1, nullptr);
     state.setProperty("presetIndex", currentPresetIndex.load(), nullptr);
-    std::unique_ptr<juce::XmlElement> xml(state.createXml());
-    copyXmlToBinary(*xml, destData);
+    if (std::unique_ptr<juce::XmlElement> xml{ state.createXml() })
+        copyXmlToBinary(*xml, destData);
 }
 
 void GuitarXAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
@@ -354,8 +392,15 @@ void GuitarXAudioProcessor::setStateInformation(const void* data, int sizeInByte
     if (xmlState != nullptr && xmlState->hasTagName(apvts.state.getType()))
     {
         auto tree = juce::ValueTree::fromXml(*xmlState);
-        currentPresetIndex.store(static_cast<int>(tree.getProperty("presetIndex", 0)));
+        const int maxPreset = std::max(0, static_cast<int>(getFactoryPresets().size()) - 1);
+        const int idx = std::clamp(static_cast<int>(tree.getProperty("presetIndex", 0)), 0, maxPreset);
+        currentPresetIndex.store(idx);
+        const bool preportState = !tree.hasProperty("schemaVersion");
         apvts.replaceState(tree);
+        // State saved before the port has no ampNoise parameter. Keep the old sound: no hiss or hum.
+        if (preportState)
+            if (auto* noise = apvts.getParameter(ParamIds::ampNoise))
+                noise->setValueNotifyingHost(noise->convertTo0to1(0.0f));
     }
 }
 

@@ -9,7 +9,7 @@
  * already an encoded image.
  */
 import { importOptionalModule } from "@nodetool-ai/config";
-import { isRawRgbaImage, missingRuntimePackageError, type ImageRef } from "@nodetool-ai/protocol";
+import { isRawRgbaImage, missingRuntimePackageError, type ImageRef } from "@nodetool-ai/protocol/guest";
 import { withTaskSpan } from "./tracing-helpers.js";
 import { isSvgBytes, sniffImageMime } from "./providers/image-mime.js";
 

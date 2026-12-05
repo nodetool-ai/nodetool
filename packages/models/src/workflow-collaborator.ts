@@ -18,7 +18,7 @@
 
 import { eq, and, inArray, isNull } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { workflowCollaborators } from "./schema/workflow-sharing.js";
 import {
   applyShareOptions,

@@ -2,15 +2,22 @@
 
 // Saving a server timeline (PLAN.md M5b; DESIGN.md D4, D31, D34).
 //
-// A save is `POST /trpc/timeline.update` with `{id, baseUpdatedAt, document, fps, width, height}`.
+// A save goes through Host Documents (`timeline.update` on a server) with
+// `{id, baseUpdatedAt, mutationId, editingInstance, document, fps, width, height}`.
+// The request runs on the Host's lanes. The UI thread only waits in an event loop.
+// One save stays pending until the server answers it: a lost reply (Timeout,
+// Offline, Cancelled, a server error) keeps its mutation id, base and body,
+// and the next save repeats it before it sends a newer edit with a new id
+// on the revision that the repeat returned (host interface, section 7.4).
 // `document` is the raw sequence the editor holds (every field the server
 // sent, edited clips included) without the sequence-row fields (id, name,
 // fps, size, duration, timestamps). The server compares `baseUpdatedAt` and
 // swaps atomically:
 //   - success: the response's `updatedAt` becomes the next base, and the sent
-//     content becomes the acknowledged content. A non-empty `stripped` list is
-//     a warning: the server dropped those fields. The sent document is kept
-//     as `<id>.stripped.json` in the backup folder or a fallback folder.
+//     content becomes the acknowledged content.
+//   - refusal for undeclared keys (Invalid with unknown fields): nothing was
+//     saved. The save is over and is not retried. The edits stay, the current
+//     document goes to `<id>.recovery.json`, and `unknownFields` names the paths.
 //   - conflict (`error.data.apiCode` ALREADY_EXISTS, or `code` CONFLICT):
 //     write the current local document to `<id>.local.json`, fetch and merge
 //     the newer server copy without ops, then retry on the
@@ -37,8 +44,7 @@
 // Explicit saves also refuse previews. `flushBeforeQuit` saves what is pending
 // within a bounded elapsed time, or leaves a recovery file (in a fallback
 // folder when the backup folder takes none). Fallbacks are namespaced by
-// serverKey/userKey. Acknowledged content is preserved only if the server
-// kept every field or a written copy holds it. `keptCopy` names only the
+// serverKey/userKey. `keptCopy` names only the
 // current raw document. Recovery stays until a replacement is written.
 // If every folder rejects quit recovery, compact JSON goes to stderr between
 // explicit markers. No file was kept, so the exit code still reports loss.
@@ -65,11 +71,13 @@
 // edit, preserving the loaded sequence row and save base. Even after server
 // acknowledgement the archive stays offered until explicit Discard.
 
-#include "server/ServerClient.h"
 #include "server/ServerTimeline.h"
 #include "server/sync/ResourceChangeClient.h"
 #include "server/sync/TimelineMerge.h"
 #include "model/generated/TimelineSchema.h"
+
+#include <nodetool/documents/documents.h>
+#include <nodetool/session/session.h>
 
 #include <QElapsedTimer>
 #include <QDeadlineTimer>
@@ -85,6 +93,7 @@
 #include <cstdio>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QUndoStack;
@@ -92,23 +101,30 @@ class QThread;
 
 namespace nt::server {
 
+class TimelineHost;
+
 struct SaveTarget {
     QUrl server;
     QString token;
     QString timelineId;
     QString backupDir;  // the folder that holds `<id>.json`, the raw backup of the last load
-    // When set, a save goes only to the server that answers with this
-    // instance token (ServerClient::setExpectedInstance).
+    // When set, a save goes only to the server that answers with this instance token.
     QString expectedInstance = {};
+    // The Documents handle that saves. Empty: uses host->documents() or opens a server handle.
+    // Shared because the app's other document users can hold the same handle.
+    std::shared_ptr<nodetool::documents::Documents> documents = {};
+    // Optional unified TimelineHost (Local Datastore or Remote ServerSession).
+    // Shared across Documents, MediaStore, Rows, and ResourceChangeClient.
+    std::shared_ptr<TimelineHost> host = {};
 };
 
 struct SaveResult {
     bool ok = false;
     bool conflict = false;
     QString updatedAt;
-    QStringList stripped;
+    QStringList unknownFields;  // the document paths the server's schema does not declare
     QString error;
-    QString keptCopy;  // the local document written on a conflict or a strip
+    QString keptCopy;  // the local document written on a conflict or a failure
     QString recoveryError;  // a recovery or conflict file that could not be written
 };
 
@@ -143,7 +159,8 @@ class AutosaveController : public QObject {
     Q_PROPERTY(bool dirty READ dirty NOTIFY stateChanged)
     Q_PROPERTY(bool saving READ saving NOTIFY stateChanged)
     Q_PROPERTY(bool conflict READ conflict NOTIFY stateChanged)
-    Q_PROPERTY(QStringList stripped READ stripped NOTIFY stateChanged)
+    // The paths of the last refused save that the server's schema does not declare.
+    Q_PROPERTY(QStringList unknownFields READ unknownFields NOTIFY stateChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY stateChanged)
     // A written copy of the current raw document, or empty.
     Q_PROPERTY(QString keptCopy READ keptCopy NOTIFY stateChanged)
@@ -162,6 +179,8 @@ public:
                        QString baseUpdatedAt, QObject* parent = nullptr);
     ~AutosaveController() override;
     const AssetCacheRoot& assetCache() const { return m_cache; }
+    const std::shared_ptr<TimelineHost>& host() const noexcept { return m_host; }
+    const std::shared_ptr<nodetool::session::ServerSession>& session() const noexcept { return m_session; }
 
     // Test seam: scheduled or running fetch workers, across controllers.
     static int liveFetchWorkers();
@@ -181,11 +200,15 @@ public:
     bool dirty() const;
     bool saving() const { return m_saving; }
     bool conflict() const { return m_conflict; }
-    QStringList stripped() const { return m_stripped; }
+    QStringList unknownFields() const { return m_unknownFields; }
+    // Deduplicated, sorted 32-hex asset IDs scanned by nodetool::protocol::refsOf during the last save preflight.
+    QStringList lastAssetRefs() const { return m_lastAssetRefs; }
     QString lastError() const { return m_lastError; }
     QString keptCopy() const;
     QString recoveryError() const;
     QString baseUpdatedAt() const { return m_base; }
+    // The mutation id of the save that has no answer yet, or empty.
+    QString pendingMutationId() const { return m_pending ? m_pending->mutationId : QString(); }
     QString earlierCopy() const { return m_earlierCopies.value(0); }
     QString earlierCopyError() const { return m_earlierCopyError; }
     bool restoringEarlier() const { return m_restoringEarlier; }
@@ -196,7 +219,7 @@ public:
     void setMaxDeferMs(int ms) { m_deadline.setInterval(ms); }
     void setAutosave(bool on);
     void setRetryBaseMs(int ms) { m_retryBaseMs = ms; }
-    // Fallback roots for quit recovery and strip copies, each with server/user
+    // Fallback roots for quit recovery, each with server/user
     // subfolders. Default: the app's local data folder, then the temp folder.
     void setQuitFallbackDirs(const QStringList& dirs);
     // Borrowed stream for the final quit recovery log.
@@ -211,8 +234,7 @@ public:
     // time. Returns true when the server holds the current document; otherwise
     // the current document is in `<id>.recovery.json` (or `<id>.local.json` on
     // a conflict), in the backup folder or else a fallback folder; `keptCopy`
-    // names it, and is empty when no folder took it. A clean but unpreserved
-    // strip writes a copy without another server save. Total write failure
+    // names it, and is empty when no folder took it. Total write failure
     // also logs the full document to the last-resort stream.
     bool flushBeforeQuit(int timeoutMs);
     // The document changed outside the undo stack's index (a merge).
@@ -224,7 +246,6 @@ signals:
     void contentHashed() const;
     void saved(const QString& updatedAt);
     void conflictDetected();
-    void strippedWarning(const QStringList& paths);
     // A save response filed the timeline under another project.
     void projectChanged(const QString& projectId);
     // Pushed by the server for the open project's folder (sync::ResourceChangeClient).
@@ -243,12 +264,26 @@ private:
     void scheduleSave();
     void debounceExpired();
     void findEarlierCopies();
+    QString fallbackSubdir() const;
     QStringList copyDirs() const;
     SaveResult keepConflictCopy();
-    SaveResult save(ServerClient& client);
+    // `deadlineMs` > 0 cancels the wait after that time; the save stays pending.
+    SaveResult save(int deadlineMs = 0);
+    struct PendingSave {
+        QString mutationId;
+        QString base;
+        nt::schema::Root root;  // the captured root
+        QJsonObject sequence;  // its full sequence
+        QByteArray body;  // its saveContent as JSON
+        std::vector<std::string> assetRefs;  // deduplicated sorted 32-hex refs from preflight
+    };
+    nodetool::Result<nodetool::documents::SaveResult> send(const PendingSave& save, int deadlineMs);
     struct Encoded {
         QJsonObject document;  // the full sequence of the captured root
         QJsonObject content;  // saveContent of the captured root
+        QByteArray body;  // content as compact JSON
+        std::vector<std::string> assetRefs;  // deduplicated sorted 32-hex refs from preflight
+        std::optional<nodetool::Error> validationError;  // strict protocol preflight refusal, if any
     };
     // Encodes `root` on a worker while this thread runs its event loop (D8, D22).
     Encoded encodeOnWorker(const nt::schema::Root& root);
@@ -268,13 +303,22 @@ private:
     QUndoStack* m_undo;
     DocumentFn m_document;
     QString m_base;
-    std::unique_ptr<ServerClient> m_client;
+    // Shared with the app/engine host when wired through TimelineHost.
+    std::shared_ptr<TimelineHost> m_host;
+    // Shared across Documents and ResourceChangeClient in remote mode.
+    std::shared_ptr<nodetool::session::ServerSession> m_session;
+    std::shared_ptr<nodetool::documents::Documents> m_documents;
+    // Ops hold it weakly. Thread-safe post onto this controller's thread.
+    std::shared_ptr<nodetool::Receiver> m_receiver;
+    std::unique_ptr<nodetool::Subscription> m_localWatch;
+    std::optional<PendingSave> m_pending;
     QTimer m_timer;
     QTimer m_deadline;
     QTimer m_retry;
     bool m_retryRecovery = false;
     QPointer<QThread> m_fetchWorker;
     QPointer<QThread> m_restoreWorker;
+    std::unique_ptr<nt::TimelineMediaBinding> m_restoredMedia;
     bool m_restoringEarlier = false;
     QTimer m_externalRetry;
     std::unique_ptr<sync::ResourceChangeClient> m_changes;
@@ -283,9 +327,12 @@ private:
     struct ExternalConflict {
         sync::MergeConflict unit;
         std::vector<nt::Clip> media;
-        std::vector<AssetCache::Lease> mediaLeases;
+        std::vector<AssetCacheRoot::Lease> mediaLeases;
+        // Shared with TimelineMedia bindings until the conflict is accepted or discarded.
+        std::shared_ptr<const nt::TimelineMedia> pendingMedia;
     };
     QList<ExternalConflict> m_externalConflicts;
+    std::vector<std::unique_ptr<nt::TimelineMediaBinding>> m_conflictMedia;
     QString m_externalState = QStringLiteral("idle");
     bool m_externalSync = true;
     bool m_fetching = false;
@@ -302,7 +349,7 @@ private:
     bool m_flushing = false;
     std::optional<QDeadlineTimer> m_quitDeadline;
     std::optional<nt::Timeline> m_fetched;
-    std::vector<AssetCache::Lease> m_fetchedLeases;
+    std::vector<AssetCacheRoot::Lease> m_fetchedLeases;
     QElapsedTimer m_fetchElapsed;
     int m_retryBaseMs = 1000;
     int m_retryAttempt = 0;
@@ -310,7 +357,6 @@ private:
     // immutable snapshot that several owners keep (typed-document.md D3).
     nt::schema::Root m_ackRoot;  // the root whose save the server acknowledged (or the load)
     nt::schema::Root m_committedRoot;  // updated only by committed-change notifications
-    bool m_ackComplete = true;  // false when the server stripped fields
     nt::schema::Root m_copyRoot;  // the document in m_keptCopy
     std::function<void()> m_beforeEncode;
     bool m_syncing = false;
@@ -318,7 +364,8 @@ private:
     bool m_saving = false;
     bool m_conflict = false;
     bool m_recoveryStopped = false;
-    QStringList m_stripped;
+    QStringList m_unknownFields;
+    QStringList m_lastAssetRefs;
     QString m_lastError;
     QString m_keptCopy;
     QString m_recoveryError;

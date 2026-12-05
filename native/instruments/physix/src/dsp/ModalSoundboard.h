@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DspSafety.h"
 #include "PianoParameters.h"
 #include <algorithm>
 #include <array>
@@ -24,9 +25,10 @@ public:
     void prepare(double sampleRate)
     {
         fs_ = std::max(8000.0, sampleRate);
+        dcPole_ = physix_rt::dcPoleFromCutoff(30.6, fs_);
         initModes();
         initFdn();
-        updateDecay(1.0);
+        updateDecay(decayScale_); // keep the decay the synth set, so a re-prepare does not drop it
         reset();
     }
 
@@ -107,8 +109,8 @@ public:
     // Process mono bridge force into rich stereo spruce soundboard + lid enclosure radiation
     void process(double bridgeForce, double& outL, double& outR) noexcept
     {
-        // High-pass DC blocker
-        const double hp = bridgeForce - dcX_ + 0.996 * dcY_;
+        // High-pass DC blocker (SR-invariant ~30.6 Hz)
+        const double hp = physix_rt::flushDenormal(bridgeForce - dcX_ + dcPole_ * dcY_);
         dcX_ = bridgeForce;
         dcY_ = hp;
 
@@ -123,8 +125,8 @@ public:
         const double tv3 = thumpIn - thumpS2_;
         const double tv1 = thumpA1_ * thumpS1_ + thumpA2_ * tv3;
         const double tv2 = thumpS2_ + thumpA2_ * thumpS1_ + thumpA3_ * tv3;
-        thumpS1_ = 2.0 * tv1 - thumpS1_;
-        thumpS2_ = 2.0 * tv2 - thumpS2_;
+        thumpS1_ = physix_rt::flushDenormal(2.0 * tv1 - thumpS1_);
+        thumpS2_ = physix_rt::flushDenormal(2.0 * tv2 - thumpS2_);
 
         // 2. Low/Mid spruce plate eigenmodes (warm body resonance 68 Hz - 1.4 kHz)
         double modalL = 0.0;
@@ -139,8 +141,8 @@ public:
             const double v1 = m.a1 * m.s1 + m.a2 * v3;
             const double v2 = m.s2 + m.a2 * m.s1 + m.a3 * v3;
 
-            m.s1 = 2.0 * v1 - m.s1;
-            m.s2 = 2.0 * v2 - m.s2;
+            m.s1 = physix_rt::flushDenormal(2.0 * v1 - m.s1);
+            m.s2 = physix_rt::flushDenormal(2.0 * v2 - m.s2);
 
             const double rad = v1 * m.gain;
             modalL += rad * m.panL;
@@ -157,8 +159,8 @@ public:
             if (readIdx < 0) readIdx += size;
             const double d = fdnBuf_[i][static_cast<size_t>(readIdx)];
 
-            // Frequency-dependent wood absorption (1-pole lowpass in feedback path)
-            fdnLp_[i] = (1.0 - fdnLpCoeff_[i]) * d + fdnLpCoeff_[i] * fdnLp_[i];
+            // Frequency-dependent wood absorption (SR-invariant 1-pole lowpass in feedback path)
+            fdnLp_[i] = physix_rt::flushDenormal((1.0 - fdnLpCoeff_[i]) * d + fdnLpCoeff_[i] * fdnLp_[i]);
             x[i] = fdnLp_[i] * fdnGain_[i];
         }
 
@@ -195,8 +197,8 @@ public:
         const double rawL = modalL * 0.14 + fdnL * 0.30 + tv1 * 0.20;
         const double rawR = modalR * 0.14 + fdnR * 0.30 + tv1 * 0.20;
 
-        warmLpL_ += warmAlpha_ * (rawL - warmLpL_);
-        warmLpR_ += warmAlpha_ * (rawR - warmLpR_);
+        warmLpL_ = physix_rt::flushDenormal(warmLpL_ + warmAlpha_ * (rawL - warmLpL_));
+        warmLpR_ = physix_rt::flushDenormal(warmLpR_ + warmAlpha_ * (rawR - warmLpR_));
 
         outL = warmLpL_;
         outR = warmLpR_;
@@ -256,13 +258,14 @@ private:
             fdnBuf_[i].assign(static_cast<size_t>(samples + 8), 0.0);
             fdnWrite_[i]   = 0;
             fdnLp_[i]      = 0.0;
-            // Open-lid reflection absorption (retains crisp steel-wire shimmer)
-            fdnLpCoeff_[i] = 0.16 + 0.032 * static_cast<double>(i);
+            // Open-lid reflection absorption (SR-invariant cutoff calibrated to 48 kHz)
+            fdnLpCoeff_[i] = physix_rt::fdnLpFromRef48k(0.16 + 0.032 * static_cast<double>(i), fs_);
         }
     }
 
     double fs_         = 48000.0;
     double decayScale_ = 1.0;
+    double dcPole_     = 0.996;
     double dcX_        = 0.0;
     double dcY_        = 0.0;
 

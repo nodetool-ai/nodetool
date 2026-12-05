@@ -16,6 +16,7 @@ public:
     void prepare(float sampleRate) noexcept
     {
         sr_ = std::max(sampleRate, 8000.0f);
+        quickFadeCoeff_ = std::exp(-6.907755f / (0.015f * sr_));
         dcL_.prepare(sr_, 12.0f);
         dcR_.prepare(sr_, 12.0f);
         reset();
@@ -24,8 +25,20 @@ public:
     void reset() noexcept
     {
         active_ = false;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
+        sampleIndex_ = 0;
+        phase_ = 0.0f;
+        clickEnv_ = 0.0f;
+        clickFilter_.reset();
+        subSat_.reset();
         dcL_.reset();
         dcR_.reset();
+    }
+
+    void quickRelease() noexcept
+    {
+        if (active_) quickReleasing_ = true;
     }
 
     bool isActive() const noexcept { return active_; }
@@ -35,6 +48,9 @@ public:
         params_ = params;
         velocity_ = clampf(velocity, 0.05f, 1.0f);
         active_ = true;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
+        subSat_.reset();
 
         const float tuneRatio = semitonesToRatio(params.tuneSemitones) * pitchMultiplier;
         startFreq_ = clampf(82.0f * tuneRatio, 36.0f, 340.0f);
@@ -90,10 +106,10 @@ public:
 
         const float pureSub = std::sin(phase_) * ampEnv;
 
-        // Controlled odd-harmonic sub-saturation (clean sine at drive=0, warm presence as drive rises)
+        // Controlled odd-harmonic ADAA1 sub-saturation (clean sine at drive=0, warm presence as drive rises)
         const float drive = params_.drive;
         const float oddDrive = 1.0f + drive * 1.8f;
-        const float satSub = (drive > 0.01f) ? (std::tanh(pureSub * oddDrive) / std::tanh(oddDrive)) : pureSub;
+        const float satSub = (drive > 0.01f) ? (subSat_.process(pureSub * oddDrive) / std::tanh(oddDrive)) : pureSub;
         const float harmonicsOnly = (satSub - pureSub);
 
         // Chest-thump attack transient
@@ -112,14 +128,24 @@ public:
         float panL = 0.707f, panR = 0.707f;
         constantPowerPan(params_.pan * 0.35f, panL, panR);
 
-        outL = dcL_.process((monoCore + harmMix * (1.0f + stereoWidth)) * panL);
-        outR = dcR_.process((monoCore + harmMix * (1.0f - stereoWidth)) * panR);
+        if (quickReleasing_)
+        {
+            quickFade_ = flushDenormal(quickFade_ * quickFadeCoeff_);
+            if (quickFade_ < 1.0e-4f)
+                active_ = false;
+        }
+
+        outL = dcL_.process((monoCore + harmMix * (1.0f + stereoWidth)) * panL * quickFade_);
+        outR = dcR_.process((monoCore + harmMix * (1.0f - stereoWidth)) * panR * quickFade_);
         ++sampleIndex_;
     }
 
 private:
     float sr_ = 48000.0f;
     bool active_ = false;
+    bool quickReleasing_ = false;
+    float quickFade_ = 1.0f;
+    float quickFadeCoeff_ = 0.99f;
     PadParams params_{};
     float velocity_ = 1.0f;
     float startFreq_ = 80.0f;
@@ -132,6 +158,7 @@ private:
     float clickEnv_ = 0.0f;
     float clickDecay_ = 0.99f;
     SvfFilter clickFilter_;
+    AdaaTanh subSat_;
     FastRng rng_{};
     DcBlocker dcL_;
     DcBlocker dcR_;
@@ -155,6 +182,23 @@ public:
     {
         active_ = false;
         releasing_ = false;
+        sampleIndex_ = 0;
+        subPhase_ = 0.0f;
+        fifthPhase_ = 0.0f;
+        ampEnv_ = 0.0f;
+        bloomEnv_ = 0.0f;
+        spitEnv_ = 0.0f;
+        spitBp_.reset();
+        brassLpL_.reset();
+        brassLpR_.reset();
+        formant1L_.reset();
+        formant1R_.reset();
+        formant2L_.reset();
+        formant2R_.reset();
+        preSatL_.reset();
+        preSatR_.reset();
+        tapeSatL_.reset();
+        tapeSatR_.reset();
         dcL_.reset();
         dcR_.reset();
     }
@@ -211,6 +255,10 @@ public:
         brassLpL_.reset();
         brassLpR_.reset();
         spitBp_.reset();
+        preSatL_.reset();
+        preSatR_.reset();
+        tapeSatL_.reset();
+        tapeSatR_.reset();
         spitBp_.setParams(sr_, clampf(baseFreq_ * 6.0f, 450.0f, 2400.0f), 1.4f);
     }
 
@@ -245,9 +293,9 @@ public:
             if (oscPhase_[i] >= 1.0f)
                 oscPhase_[i] -= 1.0f;
 
-            // Alias-free PolyBLEP sawtooth blended with brassy pulse harmonic
+            // Alias-free PolyBLEP sawtooth blended with brassy pulse harmonic (exact falling edge at pw = 0.32)
             float saw = 2.0f * oscPhase_[i] - 1.0f - polyBlep(oscPhase_[i], dt);
-            const float p2 = (oscPhase_[i] + 0.32f >= 1.0f) ? (oscPhase_[i] + 0.32f - 1.0f) : (oscPhase_[i] + 0.32f);
+            const float p2 = (oscPhase_[i] >= 0.32f) ? (oscPhase_[i] - 0.32f) : (oscPhase_[i] + 0.68f);
             float pulse = (oscPhase_[i] < 0.32f ? 1.0f : -1.0f) + polyBlep(oscPhase_[i], dt) - polyBlep(p2, dt);
             const float brassOsc = saw * 0.72f + pulse * 0.28f;
 
@@ -288,10 +336,10 @@ public:
             formant2R_.setParams(sr_, f2Hz * 0.97f, 2.6f);
         }
 
-        // Pre-filter brass saturation for authentic orchestral brass rasp without fuzz
+        // Pre-filter ADAA1 brass saturation for authentic orchestral brass rasp without fuzz/aliasing
         const float preDrive = 1.0f + drive * 1.15f;
-        const float satL = std::tanh(stackL * preDrive) / preDrive;
-        const float satR = std::tanh(stackR * preDrive) / preDrive;
+        const float satL = preSatL_.process(stackL * preDrive) / preDrive;
+        const float satR = preSatR_.process(stackR * preDrive) / preDrive;
 
         const float lpL = brassLpL_.process(satL, SvfFilter::Type::LowPass);
         const float lpR = brassLpR_.process(satR, SvfFilter::Type::LowPass);
@@ -312,8 +360,8 @@ public:
         float mixL = (lpL * 0.62f + growlL * 0.36f + subLock * 0.42f + bellBloom + spit) * ampEnv_ * velocity_;
         float mixR = (lpR * 0.62f + growlR * 0.36f + subLock * 0.42f - bellBloom + spit) * ampEnv_ * velocity_;
 
-        mixL = tapeSaturate(mixL, 0.12f + drive * 0.38f);
-        mixR = tapeSaturate(mixR, 0.12f + drive * 0.38f);
+        mixL = tapeSatL_.process(mixL, 0.12f + drive * 0.38f);
+        mixR = tapeSatR_.process(mixR, 0.12f + drive * 0.38f);
 
         outL = dcL_.process(mixL);
         outR = dcR_.process(mixR);
@@ -353,6 +401,8 @@ private:
     SvfFilter brassLpL_, brassLpR_;
     SvfFilter formant1L_, formant1R_;
     SvfFilter formant2L_, formant2R_;
+    AdaaTanh preSatL_, preSatR_;
+    AdaaTapeSaturator tapeSatL_, tapeSatR_;
     FastRng rng_{};
     DcBlocker dcL_;
     DcBlocker dcR_;
@@ -367,6 +417,9 @@ public:
     void prepare(float sampleRate) noexcept
     {
         sr_ = std::max(sampleRate, 8000.0f);
+        boomFreqDecay_ = std::exp(-1.0f / (0.0833f * sr_));
+        boomEnvDecay_ = std::exp(-1.0f / (0.24f * sr_));
+        quickFadeCoeff_ = std::exp(-6.907755f / (0.015f * sr_));
         dcL_.prepare(sr_, 20.0f);
         dcR_.prepare(sr_, 20.0f);
         reset();
@@ -375,8 +428,23 @@ public:
     void reset() noexcept
     {
         active_ = false;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
+        sampleIndex_ = 0;
+        boomPhase_ = 0.0f;
+        boomEnv_ = 0.0f;
+        boomTriggered_ = false;
+        svfL_.reset();
+        svfR_.reset();
+        tapeSatL_.reset();
+        tapeSatR_.reset();
         dcL_.reset();
         dcR_.reset();
+    }
+
+    void quickRelease() noexcept
+    {
+        if (active_) quickReleasing_ = true;
     }
 
     bool isActive() const noexcept { return active_; }
@@ -387,6 +455,10 @@ public:
         params_ = params;
         velocity_ = clampf(velocity, 0.05f, 1.0f);
         active_ = true;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
+        tapeSatL_.reset();
+        tapeSatR_.reset();
 
         // Controllable duration 1.0s .. 4.0s (or tempo-quantized feel when character == Alternate)
         float durationSec = 1.0f + clampf(params.decay, 0.0f, 1.0f) * 3.0f;
@@ -502,10 +574,10 @@ public:
                 boomPhase_ += kTwoPi * boomFreq_ / sr_;
                 if (boomPhase_ >= kTwoPi)
                     boomPhase_ -= kTwoPi;
-                boomFreq_ = std::max(32.0f, boomFreq_ * 0.99975f);
+                boomFreq_ = std::max(32.0f, boomFreq_ * boomFreqDecay_);
                 const float sub = std::sin(boomPhase_) * boomEnv_;
                 const float crack = rng_.nextBipolar() * boomEnv_ * boomEnv_ * 0.30f;
-                boomEnv_ = flushDenormal(boomEnv_ * std::exp(-1.0f / (0.24f * sr_)));
+                boomEnv_ = flushDenormal(boomEnv_ * boomEnvDecay_);
                 mixL = sub + crack;
                 mixR = sub - crack * 0.85f;
             }
@@ -516,18 +588,30 @@ public:
 
         if (params_.drive > 0.02f)
         {
-            mixL = tapeSaturate(mixL, params_.drive * 0.65f);
-            mixR = tapeSaturate(mixR, params_.drive * 0.65f);
+            mixL = tapeSatL_.process(mixL, params_.drive * 0.65f);
+            mixR = tapeSatR_.process(mixR, params_.drive * 0.65f);
         }
 
-        outL = dcL_.process(mixL);
-        outR = dcR_.process(mixR);
+        if (quickReleasing_)
+        {
+            quickFade_ = flushDenormal(quickFade_ * quickFadeCoeff_);
+            if (quickFade_ < 1.0e-4f)
+                active_ = false;
+        }
+
+        outL = dcL_.process(mixL * quickFade_);
+        outR = dcR_.process(mixR * quickFade_);
         ++sampleIndex_;
     }
 
 private:
     float sr_ = 48000.0f;
     bool active_ = false;
+    bool quickReleasing_ = false;
+    float quickFade_ = 1.0f;
+    float quickFadeCoeff_ = 0.99f;
+    float boomFreqDecay_ = 0.99975f;
+    float boomEnvDecay_ = 0.9999f;
     PadParams params_{};
     float velocity_ = 1.0f;
     int riserSamples_ = 96000;
@@ -545,6 +629,7 @@ private:
     bool boomTriggered_ = false;
 
     SvfFilter svfL_, svfR_;
+    AdaaTapeSaturator tapeSatL_, tapeSatR_;
     FastRng rng_{};
     DcBlocker dcL_;
     DcBlocker dcR_;
@@ -557,6 +642,9 @@ public:
     void prepare(float sampleRate) noexcept
     {
         sr_ = std::max(sampleRate, 8000.0f);
+        hitFreqDecay_ = std::exp(-1.0f / (0.0347f * sr_));
+        hitEnvDecay_ = std::exp(-1.0f / (0.11f * sr_));
+        quickFadeCoeff_ = std::exp(-6.907755f / (0.015f * sr_));
         dcL_.prepare(sr_, 18.0f);
         dcR_.prepare(sr_, 18.0f);
         reset();
@@ -565,8 +653,23 @@ public:
     void reset() noexcept
     {
         active_ = false;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
+        sampleIndex_ = 0;
+        windPhase_ = 0.0f;
+        hitPhase_ = 0.0f;
+        hitEnv_ = 0.0f;
+        hitTriggered_ = false;
+        bpFilter_.reset();
+        lpFilter_.reset();
+        tapeSat_.reset();
         dcL_.reset();
         dcR_.reset();
+    }
+
+    void quickRelease() noexcept
+    {
+        if (active_) quickReleasing_ = true;
     }
 
     bool isActive() const noexcept { return active_; }
@@ -577,7 +680,10 @@ public:
         params_ = params;
         velocity_ = clampf(velocity, 0.05f, 1.0f);
         active_ = true;
+        quickReleasing_ = false;
+        quickFade_ = 1.0f;
         sampleIndex_ = 0;
+        tapeSat_.reset();
 
         const float durationSec = 0.45f + clampf(params.decay, 0.0f, 1.0f) * 1.95f;
         totalSamples_ = static_cast<int>(durationSec * sr_);
@@ -655,9 +761,9 @@ public:
             hitPhase_ += kTwoPi * hitFreq_ / sr_;
             if (hitPhase_ >= kTwoPi)
                 hitPhase_ -= kTwoPi;
-            hitFreq_ = std::max(38.0f, hitFreq_ * 0.9994f);
+            hitFreq_ = std::max(38.0f, hitFreq_ * hitFreqDecay_);
             hitSig = (std::sin(hitPhase_) * 0.85f + noise * 0.35f) * hitEnv_;
-            hitEnv_ = flushDenormal(hitEnv_ * std::exp(-1.0f / (0.11f * sr_)));
+            hitEnv_ = flushDenormal(hitEnv_ * hitEnvDecay_);
         }
 
         // Sweeping stereo Doppler panner (-spread -> +spread or reverse)
@@ -668,16 +774,28 @@ public:
 
         float core = (midAir * 0.46f + subAir * 0.42f + subWind * 0.68f) * amp;
         if (params_.drive > 0.02f)
-            core = tapeSaturate(core, params_.drive * 0.65f);
+            core = tapeSat_.process(core, params_.drive * 0.65f);
 
-        outL = dcL_.process(core * panL + hitSig * 0.45f);
-        outR = dcR_.process(core * panR + hitSig * 0.45f);
+        if (quickReleasing_)
+        {
+            quickFade_ = flushDenormal(quickFade_ * quickFadeCoeff_);
+            if (quickFade_ < 1.0e-4f)
+                active_ = false;
+        }
+
+        outL = dcL_.process((core * panL + hitSig * 0.45f) * quickFade_);
+        outR = dcR_.process((core * panR + hitSig * 0.45f) * quickFade_);
         ++sampleIndex_;
     }
 
 private:
     float sr_ = 48000.0f;
     bool active_ = false;
+    bool quickReleasing_ = false;
+    float quickFade_ = 1.0f;
+    float quickFadeCoeff_ = 0.99f;
+    float hitFreqDecay_ = 0.9994f;
+    float hitEnvDecay_ = 0.9998f;
     PadParams params_{};
     float velocity_ = 1.0f;
     int totalSamples_ = 48000;
@@ -693,6 +811,7 @@ private:
 
     SvfFilter bpFilter_;
     SvfFilter lpFilter_;
+    AdaaTapeSaturator tapeSat_;
     FastRng rng_{};
     DcBlocker dcL_;
     DcBlocker dcR_;

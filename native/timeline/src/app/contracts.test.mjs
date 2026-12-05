@@ -84,8 +84,10 @@ test('QML-only packages discover resources, singletons, panels and nested module
     for (const entry of ['packages', 'web']) {
       symlinkSync(path.resolve(source, '../..', entry), path.join(scratch, entry), 'dir');
     }
-    for (const sibling of ['account', 'chat', 'model-picker', 'ui_primitives', 'media', 'files', 'entities', 'storyboard', 'script', 'kernels', 'timeline-player', 'audio-io', 'media-player']) {
-      symlinkSync(path.resolve(source, '..', sibling), path.join(scratch, 'native', sibling), 'dir');
+    // Every native package except the timeline, so a new add_subdirectory needs no entry here.
+    for (const sibling of readdirSync(path.resolve(source, '..'), { withFileTypes: true })) {
+      if (!sibling.isDirectory() || sibling.name === 'timeline') continue;
+      symlinkSync(path.resolve(source, '..', sibling.name), path.join(scratch, 'native', sibling.name), 'dir');
     }
     for (const entry of readdirSync(source)) {
       if (/^build/.test(entry)) continue;

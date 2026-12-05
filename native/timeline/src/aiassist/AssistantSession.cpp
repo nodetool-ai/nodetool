@@ -2,14 +2,14 @@
 #include "aiassist/AgentBridge.h"
 #include "aiassist/AssistDocument.h"
 #include "edit/ClipOps.h"
-#include "server/ServerClient.h"
 #include "server/ServerSource.h"
+#include "server/SessionRpc.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QNetworkRequest>
+#include <QMetaObject>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
@@ -17,10 +17,51 @@
 #include <QThread>
 #include <QUuid>
 #include <cmath>
-#include "nodetool/account/qt/ServerToken.h"
+
+namespace {
+struct DeleteLater {
+  void operator()(QObject *obj) const noexcept {
+    if (obj) { obj->deleteLater(); }
+  }
+};
+
+// Thread-safe post onto the UI thread; the anchor is deleted via deleteLater().
+class AssistantUiReceiver final : public nodetool::Receiver {
+public:
+  AssistantUiReceiver() : m_anchor(std::make_unique<QObject>().release()) {}
+  ~AssistantUiReceiver() override = default;
+  AssistantUiReceiver(const AssistantUiReceiver &) = delete;
+  AssistantUiReceiver &operator=(const AssistantUiReceiver &) = delete;
+  void post(std::function<void()> fn) override {
+    QMetaObject::invokeMethod(m_anchor.get(), std::move(fn),
+                              Qt::QueuedConnection);
+  }
+
+private:
+  std::unique_ptr<QObject, DeleteLater> m_anchor;
+};
+
+bool sameAssistantServerOrigin(const QUrl &a, const QUrl &b) {
+  const auto normalize = [](const QString &scheme) {
+    if (scheme == u"wss") { return QStringLiteral("https"); }
+    if (scheme == u"ws") { return QStringLiteral("http"); }
+    return scheme;
+  };
+  const QString schemeA = normalize(a.scheme());
+  const QString schemeB = normalize(b.scheme());
+  if (schemeA != schemeB || (schemeA != u"http" && schemeA != u"https") ||
+      a.host().isEmpty()) {
+    return false;
+  }
+  const int defaultPort = schemeA == u"https" ? 443 : 80;
+  return a.host().compare(b.host(), Qt::CaseInsensitive) == 0 &&
+         a.port(defaultPort) == b.port(defaultPort);
+}
+}  // namespace
+
 AssistantSession::AssistantSession(QObject *parent)
     : QObject(parent), m_planningTimeout(this),
-      m_socket(QString(), QWebSocketProtocol::VersionLatest, this),
+      m_receiver(std::make_shared<AssistantUiReceiver>()),
       m_modeTimeout(this) {
   m_planningTimeout.setSingleShot(true);
   m_planningTimeout.setInterval(120000);
@@ -37,55 +78,21 @@ AssistantSession::AssistantSession(QObject *parent)
   m_modeTimeout.setInterval(5000);
   connect(&m_modeTimeout, &QTimer::timeout, this, [this] {
     m_error = "Server did not acknowledge text mode.";
-    m_socket.abort();
-    emit changed();
-  });
-  connect(&m_socket, &QWebSocket::connected, this, [this] {
-    sendFrame(
-        {{"command", "set_mode"}, {"data", QJsonObject{{"mode", "text"}}}});
-    m_modeTimeout.start();
-  });
-  connect(&m_socket, &QWebSocket::textMessageReceived, this,
-          [this](const QString &text) {
-            const auto doc = QJsonDocument::fromJson(text.toUtf8());
-            if (doc.isObject()) {
-              receive(doc.object());
-            }
-          });
-  connect(
-      &m_socket, &QWebSocket::binaryMessageReceived, this,
-      [this](const QByteArray &bytes) {
-        // set_mode replies in the previous MsgPack mode before switching.
-        if (bytes ==
-                QByteArray::fromHex(
-                    "81a76d657373616765b04d6f64652073657420746f2074657874") ||
-            bytes == QByteArray::fromHex("de0001a76d657373616765b04d6f646520736"
-                                         "57420746f2074657874")) {
-          m_modeTimeout.stop();
-          m_ready = true;
-          sendFrame({{"type", "client_tools_manifest"},
-                     {"tools", nt::aiassist::assistantTools()}});
-          emit changed();
-        }
-      });
-  connect(&m_socket, &QWebSocket::disconnected, this, [this] {
-    m_modeTimeout.stop();
+    abortSocket();
     m_ready = false;
-    if (m_busy) {
-      m_error = "Assistant disconnected. The turn was not resent.";
-    }
-    m_busy = false;
     emit changed();
   });
-  connect(&m_socket, &QWebSocket::errorOccurred, this,
-          [this](QAbstractSocket::SocketError) {
-            m_error = m_socket.errorString();
-            emit changed();
-          });
 }
 AssistantSession::~AssistantSession() {
-  m_socket.disconnect(this);
-  m_socket.abort();
+  abortSocket();
+}
+void AssistantSession::abortSocket() {
+  ++m_socketGeneration;
+  m_modeTimeout.stop();
+  if (m_socket) {
+    (void)m_socket.shutdown();
+    m_socket = {};
+  }
 }
 void AssistantSession::bindGenerationController(QObject *editor) {
   m_generationHost = editor;
@@ -109,7 +116,7 @@ void AssistantSession::setTimeline(TimelineModel *value) {
     return;
   }
   stop();
-  m_socket.abort();
+  abortSocket();
   m_ready = false;
   if (m_timeline) {
     disconnect(m_timeline, nullptr, this, nullptr);
@@ -129,7 +136,7 @@ void AssistantSession::setTimeline(TimelineModel *value) {
       m_planningReview = {};
       m_planRequestId.clear();
       stop();
-      m_socket.abort();
+      abortSocket();
       m_ready = false;
       m_threadId.clear();
       m_answer.clear();
@@ -156,22 +163,111 @@ bool AssistantSession::connectServer() {
     emit changed();
     return false;
   }
-  m_socket.abort();
+  abortSocket();
   m_ready = false;
   auto url = target->server;
   url.setScheme(url.scheme() == "https" ? "wss" : "ws");
   url.setPath("/ws");
   url.setQuery(QString{});
   url.setFragment(QString{});
-  QNetworkRequest request(url);
-  request.setRawHeader("X-Nodetool-Client", nt::server::kClientHeader);
-  nodetool::account::qt::attachServerToken(request, target->server, target->token);
-  m_socket.open(request);
+  nodetool::net::WsRequest request;
+  request.url = url.toEncoded().toStdString();
+  request.headers.push_back({"X-Nodetool-Client", nt::server::kClientHeader});
+  if (!target->token.isEmpty() &&
+      sameAssistantServerOrigin(url, target->server)) {
+    request.headers.push_back(
+        {"Authorization", "Bearer " + target->token.toStdString()});
+  }
+  request.useSystemProxy = false;
+
+  const quint64 generation = ++m_socketGeneration;
+  const std::weak_ptr<nodetool::Receiver> weakReceiver = m_receiver;
+  const QPointer<AssistantSession> guard(this);
+  nodetool::net::WsHandlers handlers;
+  handlers.onOpen = [weakReceiver, guard, generation](const nodetool::net::ResponseHead &) {
+    if (auto rx = weakReceiver.lock()) {
+      rx->post([guard, generation] {
+        if (!guard || guard->m_socketGeneration != generation) { return; }
+        guard->sendFrame(
+            {{"command", "set_mode"}, {"data", QJsonObject{{"mode", "text"}}}});
+        guard->m_modeTimeout.start();
+      });
+    }
+  };
+  handlers.onMessage = [weakReceiver, guard, generation](nodetool::net::WsMessage msg) {
+    const bool isBinary = msg.kind == nodetool::net::WsFrameKind::Binary;
+    QByteArray payload;
+    if (!msg.payload.empty()) {
+      const auto span = msg.payload.view();
+      payload = QByteArray(reinterpret_cast<const char *>(span.data()),
+                           static_cast<qsizetype>(span.size()));
+    }
+    if (auto rx = weakReceiver.lock()) {
+      rx->post([guard, generation, isBinary, payload = std::move(payload)] {
+        if (!guard || guard->m_socketGeneration != generation) { return; }
+        if (isBinary) {
+          // set_mode replies in the previous MsgPack mode before switching.
+          if (payload ==
+                  QByteArray::fromHex(
+                      "81a76d657373616765b04d6f64652073657420746f2074657874") ||
+              payload ==
+                  QByteArray::fromHex(
+                      "de0001a76d657373616765b04d6f64652073657420746f2074657874")) {
+            guard->m_modeTimeout.stop();
+            guard->m_ready = true;
+            guard->sendFrame({{"type", "client_tools_manifest"},
+                              {"tools", nt::aiassist::assistantTools()}});
+            emit guard->changed();
+          }
+        } else {
+          const auto doc = QJsonDocument::fromJson(payload);
+          if (doc.isObject()) {
+            guard->receive(doc.object());
+          }
+        }
+      });
+    }
+  };
+  handlers.onClose = [weakReceiver, guard, generation](std::uint16_t, std::string) {
+    if (auto rx = weakReceiver.lock()) {
+      rx->post([guard, generation] {
+        if (!guard || guard->m_socketGeneration != generation) { return; }
+        guard->abortSocket();
+        guard->m_ready = false;
+        if (guard->m_busy) {
+          guard->m_error = "Assistant disconnected. The turn was not resent.";
+        }
+        guard->m_busy = false;
+        emit guard->changed();
+      });
+    }
+  };
+  handlers.onError = [weakReceiver, guard, generation](nodetool::Error err) {
+    QString text = QString::fromStdString(err.message);
+    if (auto rx = weakReceiver.lock()) {
+      rx->post([guard, generation, text = std::move(text)] {
+        if (!guard || guard->m_socketGeneration != generation) { return; }
+        guard->abortSocket();
+        guard->m_ready = false;
+        guard->m_error = text;
+        guard->m_busy = false;
+        emit guard->changed();
+      });
+    }
+  };
+  m_socket =
+      nodetool::net::WebSocket::connect(std::move(request), std::move(handlers));
   return true;
 }
-void AssistantSession::sendFrame(const QJsonObject &frame) {
-  m_socket.sendTextMessage(
-      QString::fromUtf8(QJsonDocument(frame).toJson(QJsonDocument::Compact)));
+bool AssistantSession::sendFrame(const QJsonObject &frame) {
+  if (!m_socket) {
+    return false;
+  }
+  const QByteArray encoded = QJsonDocument(frame).toJson(QJsonDocument::Compact);
+  return m_socket
+      .sendText(std::string_view(encoded.constData(),
+                                 static_cast<std::size_t>(encoded.size())))
+      .has_value();
 }
 QJsonObject AssistantSession::message(const QString &text,
                                       const QString &threadId,
@@ -238,6 +334,8 @@ void AssistantSession::stop() {
                {"data", QJsonObject{{"thread_id", m_threadId}}}});
     // End this socket scope so late tool calls cannot enter a later turn.
     // Keep the persisted thread so reconnecting continues its conversation.
+    ++m_socketGeneration;
+    m_modeTimeout.stop();
     m_socket.close();
     m_ready = false;
   }
@@ -691,7 +789,7 @@ QJsonObject AssistantSession::normalizePlanningReferences(
                "Open a server timeline to resolve production references."}};
     }
     transport = [target](const QString &procedure, const QJsonObject &input) {
-      nt::server::ServerClient client(target->server, target->token);
+      nt::server::SessionRpcClient client(target->server, target->token);
       client.setExpectedInstance(target->expectedInstance);
       return client.query(procedure, input);
     };
@@ -1450,7 +1548,7 @@ bool AssistantSession::queryHistory(const QString &procedure,
       return false;
     }
     transport = [target](const QString &name, const QJsonObject &data) {
-      nt::server::ServerClient server(target->server, target->token);
+      nt::server::SessionRpcClient server(target->server, target->token);
       return server.query(name, data);
     };
   }
@@ -1466,7 +1564,7 @@ bool AssistantSession::queryHistory(const QString &procedure,
                                   transport, procedure, input, append] {
     auto resolvedInput = input;
     auto effectiveProcedure = procedure;
-    nt::server::QueryResult response;
+    nt::server::RpcResult response;
     if (procedure == "threads.resolve") {
       QString cursor;
       QSet<QString> cursors;
@@ -1667,11 +1765,9 @@ bool AssistantSession::approvePlanning(bool approve) {
     const bool sent =
         m_planningSend
             ? m_planningSend("generate_text", request, m_planRequestId)
-            : m_socket.sendTextMessage(QString::fromUtf8(
-                  QJsonDocument(QJsonObject{{"command", "generate_text"},
-                                            {"request_id", m_planRequestId},
-                                            {"data", request}})
-                      .toJson(QJsonDocument::Compact))) > 0;
+            : sendFrame(QJsonObject{{"command", "generate_text"},
+                                    {"request_id", m_planRequestId},
+                                    {"data", request}});
     if (!sent) {
       m_planRequestId.clear();
       m_planningReview.insert("kind", "directorRequest");

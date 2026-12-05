@@ -9,7 +9,7 @@
 
 import { eq, and, desc, asc, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { timelineSequenceVersions } from "./schema/timeline-sequence-versions.js";
 import type { TimelineSequence } from "./timeline-sequence.js";
 
@@ -126,6 +126,22 @@ export class TimelineSequenceVersion extends DBModel {
       .from(timelineSequenceVersions)
       .where(eq(timelineSequenceVersions.timeline_id, timelineId));
     return Number(rows[0]?.value ?? 0) + 1;
+  }
+
+  /** When the newest autosave was made, or null when there is none. */
+  static async newestAutosaveAt(timelineId: string): Promise<string | null> {
+    const [row] = await getPortableDb()
+      .select({ created_at: timelineSequenceVersions.created_at })
+      .from(timelineSequenceVersions)
+      .where(
+        and(
+          eq(timelineSequenceVersions.timeline_id, timelineId),
+          eq(timelineSequenceVersions.save_type, "autosave")
+        )
+      )
+      .orderBy(desc(timelineSequenceVersions.version))
+      .limit(1);
+    return row?.created_at ?? null;
   }
 
   /**

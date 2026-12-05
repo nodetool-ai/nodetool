@@ -108,11 +108,18 @@ ChatSession::ChatSession(QObject *parent)
             m_client.send(result);
           }
         } else if (status == "disconnected") {
+          m_beforeSendPending = false;
+          ++m_beforeSendToken;
           const auto pendingRequests = m_hostRequests.keys();
           m_hostRequests.clear();
           for (const auto &requestId : pendingRequests) {
             emit hostResponseReceived({{"type", "rpc_response"}, {"request_id", requestId},
                                        {"error", QJsonObject{{"message", "Chat connection closed."}}}});
+          }
+          const auto pendingTextRequests = m_generateTextRequests.keys();
+          m_generateTextRequests.clear();
+          for (const auto &requestId : pendingTextRequests) {
+            emit textGenerated(requestId, {}, QStringLiteral("Chat connection closed."));
           }
           for (auto &[id, s] : m_states) {
             if (s.reconciling) {
@@ -131,6 +138,10 @@ ChatSession::ChatSession(QObject *parent)
       });
 }
 ChatSession::~ChatSession() {
+  m_beforeSendPending = false;
+  ++m_beforeSendToken;
+  m_beforeSendHook = nullptr;
+  m_generateTextRequests.clear();
   m_client.disconnect(this);
   m_client.disconnectFromServer();
 }
@@ -192,6 +203,19 @@ void ChatSession::connectToServer(const QUrl &url, const QString &token) {
   m_model = m_catalog.selectedModelId();
   emit stateChanged();
 }
+void ChatSession::connectToBackend(ChatBackend *backend) {
+  if (m_serverUrl.isValid()) {
+    disconnectFromServer();
+  }
+  // The catalogs load only with an identity. It also keys the stored model
+  // choice, so a local backend keeps its own.
+  const auto identity = backend ? QStringLiteral("in-process-backend") : QString{};
+  m_catalog.setIdentity(identity);
+  m_mediaCatalog.setIdentity(identity);
+  m_provider = m_catalog.selectedProvider();
+  m_model = m_catalog.selectedModelId();
+  m_client.useBackend(backend);
+}
 void ChatSession::useServerDefaultModel() { m_catalog.clearSelection(); }
 void ChatSession::openProviderSettings() {
   if (m_serverUrl.scheme() != "http" && m_serverUrl.scheme() != "https") {
@@ -211,7 +235,10 @@ void ChatSession::resumeConnection() {
   }
 }
 void ChatSession::disconnectFromServer() {
+  m_beforeSendPending = false;
+  ++m_beforeSendToken;
   m_hostRequests.clear();
+  m_generateTextRequests.clear();
     auto uiContext = m_hostContext.value("ui_context").toMap();
     uiContext.remove("run");
     m_hostContext["ui_context"] = uiContext;
@@ -243,6 +270,7 @@ void ChatSession::disconnectFromServer() {
   m_hostCalls.clear();
   m_hostResults.clear();
   m_hostRequests.clear();
+  m_generateTextRequests.clear();
   m_historyOrder.clear();
   m_threadWorkflows.clear();
   m_workflowThreads.clear();
@@ -709,7 +737,14 @@ bool ChatSession::modelReady(bool media) {
     }
   return true;
 }
+void ChatSession::setBeforeSendHook(
+    std::function<void(std::function<void(bool ok)>)> hook) {
+  m_beforeSendHook = std::move(hook);
+}
 void ChatSession::send() {
+  if (m_beforeSendPending) {
+    return;
+  }
   const bool media = composer::isMediaMode(m_mediaMode);
   if (!media && !m_model.isEmpty() && m_catalog.selectedModelId() == m_model &&
       m_catalog.selectedProvider() == m_provider && m_catalog.loaded() &&
@@ -755,15 +790,124 @@ void ChatSession::send() {
                                                                           : item["contentType"].toString();
         content.append(composer::assetContent(item["assetId"].toString(), item["name"].toString(), contentType));
   }
+  const auto threadId = m_selected;
+  const auto draft = s.draft;
+  const auto attachments = s.attachments;
+  if (!m_beforeSendHook) {
+    finishSend(threadId, content, draft, attachments);
+    return;
+  }
+  const auto token = ++m_beforeSendToken;
+  const auto clientEpoch = m_client.epoch();
+  m_beforeSendPending = true;
+  QPointer<ChatSession> self(this);
+  auto hook = m_beforeSendHook;
+  hook([self, token, threadId, clientEpoch, content, draft, attachments](bool ok) {
+    if (!self || !self->m_beforeSendPending || self->m_beforeSendToken != token) {
+      return;
+    }
+    self->m_beforeSendPending = false;
+    if (!ok || self->m_client.epoch() != clientEpoch) {
+      return;
+    }
+    self->finishSend(threadId, content, draft, attachments);
+  });
+}
+void ChatSession::finishSend(const QString &threadId, const QJsonArray &content,
+                             const QString &draft, const QVariantList &attachments) {
+  if (m_selected != threadId || !m_client.ready()) {
+    return;
+  }
+  auto &s = state(threadId);
+  if (s.reconciling || s.status == "loading" || s.status == "streaming" ||
+      s.status == "stopping") {
+    return;
+  }
   if (!dispatch(content)) {
     return;
   }
-    s.lastPrompt = s.draft;
-    s.lastAttachments = s.attachments;
+  s.lastPrompt = draft;
+  s.lastAttachments = attachments;
   s.draft.clear();
   s.attachments.clear();
   emit stateChanged();
 }
+namespace {
+QJsonObject buildUiContext(const QVariantMap &hostContext) {
+  auto ui = QJsonObject::fromVariantMap(hostContext.value(QStringLiteral("ui_context")).toMap());
+  auto source = ui.value(QStringLiteral("source")).toString();
+  if (source.isEmpty()) {
+    source = ui.value(QStringLiteral("chat_source")).toString();
+  }
+  if (source.isEmpty()) {
+    source = hostContext.value(QStringLiteral("chat_source")).toString();
+  }
+  if (source.isEmpty()) {
+    source = hostContext.value(QStringLiteral("chatSource")).toString();
+  }
+  if (source.isEmpty()) {
+    source = hostContext.value(QStringLiteral("source")).toString();
+  }
+  ui.remove(QStringLiteral("chat_source"));
+  if (!source.isEmpty()) {
+    ui.insert(QStringLiteral("source"), source);
+  }
+
+  if (!ui.value(QStringLiteral("focused")).isObject()) {
+    const auto focused = hostContext.value(QStringLiteral("focused")).toMap();
+    if (!focused.isEmpty()) {
+      ui.insert(QStringLiteral("focused"), QJsonObject::fromVariantMap(focused));
+    }
+  }
+  if (ui.value(QStringLiteral("focused")).isObject()) {
+    const auto focused = ui.value(QStringLiteral("focused")).toObject();
+    const auto focusedType = focused.value(QStringLiteral("type")).toString();
+    const auto focusedId = focused.value(QStringLiteral("id")).toString();
+    if (!focusedType.isEmpty() && !focusedId.isEmpty()) {
+      auto open = ui.value(QStringLiteral("open")).toArray();
+      bool present = false;
+      for (const auto &entry : open) {
+        const auto ref = entry.toObject();
+        if (ref.value(QStringLiteral("type")).toString() == focusedType &&
+            ref.value(QStringLiteral("id")).toString() == focusedId) {
+          present = true;
+          break;
+        }
+      }
+      if (!present) {
+        open.append(focused);
+        ui.insert(QStringLiteral("open"), open);
+      }
+    }
+  }
+
+  if (!ui.value(QStringLiteral("selection")).isObject()) {
+    const auto selection = hostContext.value(QStringLiteral("selection")).toMap();
+    if (!selection.isEmpty()) {
+      ui.insert(QStringLiteral("selection"), QJsonObject::fromVariantMap(selection));
+    }
+  }
+
+  auto editMode = ui.value(QStringLiteral("document_edit_mode")).toString();
+  if (editMode.isEmpty()) {
+    editMode = ui.value(QStringLiteral("documentEditMode")).toString();
+  }
+  if (editMode.isEmpty()) {
+    editMode = hostContext.value(QStringLiteral("document_edit_mode")).toString();
+  }
+  if (editMode.isEmpty()) {
+    editMode = hostContext.value(QStringLiteral("documentEditMode")).toString();
+  }
+  ui.remove(QStringLiteral("documentEditMode"));
+  if (editMode == QStringLiteral("staged") || editMode == QStringLiteral("direct")) {
+    ui.insert(QStringLiteral("document_edit_mode"), editMode);
+  } else {
+    ui.remove(QStringLiteral("document_edit_mode"));
+  }
+
+  return ui;
+}
+} // namespace
 bool ChatSession::dispatch(const QJsonArray &content) {
   const bool media = composer::isMediaMode(m_mediaMode);
   auto &s = state(m_selected);
@@ -798,10 +942,14 @@ bool ChatSession::dispatch(const QJsonArray &content) {
   if (!m_hostContext.isEmpty()) {
     const auto workflowId = m_hostContext.value("workflow_id").toString();
     message["workflow_id"] = workflowId.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(workflowId);
-    const auto uiContext = m_hostContext.value("ui_context").toMap();
-    if (!uiContext.isEmpty()) message["ui_context"] = QJsonObject::fromVariantMap(uiContext);
+    const auto uiContext = buildUiContext(m_hostContext);
+    if (!uiContext.isEmpty()) {
+      message["ui_context"] = uiContext;
+    }
     const auto prompt = m_hostContext.value("system_prompt").toString();
-    if (!prompt.isEmpty()) message["system_prompt"] = prompt;
+    if (!prompt.isEmpty()) {
+      message["system_prompt"] = prompt;
+    }
   }
   if (!m_client.send({{"command", "chat_message"}, {"data", message}})) {
     return false;
@@ -1018,6 +1166,58 @@ bool ChatSession::sendHostRequest(const QString &command,
                      {"data", data}})) return true;
   m_hostRequests.remove(requestId);
   return false;
+}
+QString ChatSession::generateText(const QString &provider, const QString &model,
+                                  const QString &system, const QVariantList &messages,
+                                  int maxTokens) {
+  if (!m_client.ready() || m_generateTextRequests.size() >= 16) {
+    return {};
+  }
+  const auto requestId = QUuid::createUuid().toString(QUuid::Id128);
+  QJsonObject data;
+  if (!provider.isEmpty()) {
+    data.insert(QStringLiteral("provider"), provider);
+  }
+  if (!model.isEmpty()) {
+    data.insert(QStringLiteral("model"), model);
+  }
+  if (!system.isEmpty()) {
+    data.insert(QStringLiteral("system"), system);
+  }
+  data.insert(QStringLiteral("messages"), QJsonArray::fromVariantList(messages));
+  if (maxTokens > 0) {
+    data.insert(QStringLiteral("max_tokens"), maxTokens);
+  }
+  const auto epoch = m_client.epoch();
+  m_generateTextRequests.insert(requestId, epoch);
+  if (!m_client.send({{QStringLiteral("command"), QStringLiteral("generate_text")},
+                      {QStringLiteral("request_id"), requestId},
+                      {QStringLiteral("data"), data}})) {
+    m_generateTextRequests.remove(requestId);
+    return {};
+  }
+  QPointer<ChatSession> self(this);
+  QTimer::singleShot(120000, this, [self, requestId, epoch] {
+    if (!self) {
+      return;
+    }
+    const auto it = self->m_generateTextRequests.constFind(requestId);
+    if (it == self->m_generateTextRequests.cend() || it.value() != epoch) {
+      return;
+    }
+    self->m_generateTextRequests.erase(it);
+    if (self->m_client.epoch() != epoch) {
+      return;
+    }
+    emit self->textGenerated(requestId, {}, QStringLiteral("Text generation timed out."));
+  });
+  return requestId;
+}
+void ChatSession::cancelGenerateText(const QString &requestId) {
+  if (requestId.isEmpty()) {
+    return;
+  }
+  m_generateTextRequests.remove(requestId);
 }
 void ChatSession::completeHostTool(const QString &id, const QVariantMap &result,
                                    const QString &error) {
@@ -1270,6 +1470,16 @@ namespace {
 bool turnRunning(const QString &status) {
   return status == "loading" || status == "streaming" || status == "stopping";
 }
+QVariantMap documentProposalFromEvent(const QJsonObject &event) {
+  return QVariantMap{
+      {QStringLiteral("proposal_id"), event.value(QStringLiteral("proposal_id")).toString()},
+      {QStringLiteral("asset_id"), event.value(QStringLiteral("asset_id")).toString()},
+      {QStringLiteral("thread_id"), event.value(QStringLiteral("thread_id")).toString()},
+      {QStringLiteral("turn_id"), event.value(QStringLiteral("turn_id")).toString()},
+      {QStringLiteral("base_content"), event.value(QStringLiteral("base_content")).toString()},
+      {QStringLiteral("proposed_content"), event.value(QStringLiteral("proposed_content")).toString()},
+  };
+}
 } // namespace
 void ChatSession::applyEvent(const QJsonObject &event) {
   const auto id = event["thread_id"].toString();
@@ -1286,14 +1496,37 @@ void ChatSession::applyEvent(const QJsonObject &event) {
 void ChatSession::reduceEvent(const QJsonObject &event) {
   const auto id = event["thread_id"].toString();
   const auto type = event["type"].toString();
-  if (type == "rpc_response" &&
-      m_hostRequests.remove(event["request_id"].toString())) {
-    emit hostResponseReceived(event);
-    return;
+  if (type == "rpc_response") {
+    const auto requestId = event["request_id"].toString();
+    if (m_hostRequests.remove(requestId)) {
+      emit hostResponseReceived(event);
+      return;
+    }
+    if (m_generateTextRequests.remove(requestId)) {
+      QString text;
+      QString error;
+      const auto errorValue = event.value(QStringLiteral("error"));
+      if (errorValue.isObject()) {
+        error = errorValue.toObject().value(QStringLiteral("message")).toString();
+        if (error.isEmpty()) {
+          error = QStringLiteral("Text generation failed.");
+        }
+      } else if (errorValue.isString() && !errorValue.toString().isEmpty()) {
+        error = errorValue.toString();
+      } else if (!errorValue.isUndefined() && !errorValue.isNull()) {
+        error = QStringLiteral("Text generation failed.");
+      } else {
+        text = event.value(QStringLiteral("result")).toObject().value(QStringLiteral("text")).toString();
+      }
+      emit textGenerated(requestId, text, error);
+      return;
+    }
   }
   if (id.isEmpty()) {
     if (type == "error") {
       fail(event["message"].toString());
+    } else if (type == "document_proposal") {
+      emit documentProposalReceived(documentProposalFromEvent(event));
     }
     return;
   }
@@ -1346,6 +1579,10 @@ void ChatSession::reduceEvent(const QJsonObject &event) {
   }
   if (type == "generation_batch_update") {
     s.messages->setBatch(event);
+    return;
+  }
+  if (type == "document_proposal") {
+    emit documentProposalReceived(documentProposalFromEvent(event));
     return;
   }
   if (type == "chunk") {

@@ -2,6 +2,10 @@ nt_sources(core
     src/app/startup/DecodeDefault.h
     src/app/startup/DecodeDefault.cpp
 )
+nt_sources(server
+    src/app/startup/LocalDatastoreStartup.h
+    src/app/startup/LocalDatastoreStartup.cpp
+)
 nt_sources(app src/app/startup/LocalDocumentSaver.h src/app/startup/LocalDocumentSaver.cpp)
 function(nt_startup_hook_tests)
     qt_add_executable(tst_startuphooks src/app/startup/tst_startuphooks.cpp

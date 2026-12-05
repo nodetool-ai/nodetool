@@ -23,11 +23,39 @@ if(NOT TARGET nodetool_kernels)
   add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../kernels ${CMAKE_CURRENT_BINARY_DIR}/kernels)
 endif()
 
+# The shared HTTP / egress client (native/net) behind the http capability
+# (src/host/http.cpp). Optional: when libcurl is absent or HTTP is disabled,
+# the runner builds cleanly with the disabled-fetch implementation in http.cpp.
+option(NODETOOL_GRAPH_RUNNER_ENABLE_HTTP "Enable HTTP host capability via nodetool_net" ON)
+set(GR_HTTP_ENABLED OFF)
+if(NODETOOL_GRAPH_RUNNER_ENABLE_HTTP)
+  find_package(CURL QUIET)
+  if(CURL_FOUND)
+    if(NOT TARGET nodetool_net)
+      if(DEFINED BUILD_TESTING)
+        set(_gr_saved_build_testing "${BUILD_TESTING}")
+      endif()
+      set(BUILD_TESTING OFF)
+      add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../net ${CMAKE_CURRENT_BINARY_DIR}/net EXCLUDE_FROM_ALL)
+      if(DEFINED _gr_saved_build_testing)
+        set(BUILD_TESTING "${_gr_saved_build_testing}")
+        unset(_gr_saved_build_testing)
+      else()
+        unset(BUILD_TESTING)
+      endif()
+    endif()
+    set(GR_HTTP_ENABLED ON)
+  endif()
+endif()
+
 include(FetchContent)
 
 # QuickJS-ng v0.18.0, pinned by commit. Always a static library, so a host
 # that enables BUILD_SHARED_LIBS still ships without a separate libqjs.
 set(BUILD_SHARED_LIBS OFF)
+# QuickJS-ng's option(BUILD_SHARED_LIBS) keeps that normal variable only
+# under CMP0077 NEW, and warns under the old policy.
+set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 set(QJS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 set(QJS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(quickjs
@@ -150,6 +178,7 @@ add_library(gr_kernel STATIC
   src/host/sqlite_schema_guard.cpp
   src/host/paths.cpp
   src/host/files.cpp
+  src/host/folders.cpp
   src/host/file_jobs.cpp
   src/host/assets.cpp
   src/host/asset_destinations.cpp
@@ -171,6 +200,15 @@ include(cmake/host-media.cmake)
 include(cmake/host-code-media.cmake)
 target_link_libraries(gr_kernel PUBLIC nodetool_jobs nlohmann_json::nlohmann_json Threads::Threads)
 include(src/host/canvas.cmake)
+if(APPLE AND NOT ICU_ROOT)
+  foreach(_gr_icu_prefix IN ITEMS "/opt/homebrew/opt/icu4c" "/usr/local/opt/icu4c")
+    if(EXISTS "${_gr_icu_prefix}/include/unicode/uversion.h")
+      set(ICU_ROOT "${_gr_icu_prefix}")
+      list(PREPEND CMAKE_PREFIX_PATH "${_gr_icu_prefix}")
+      break()
+    endif()
+  endforeach()
+endif()
 find_package(ICU REQUIRED COMPONENTS i18n uc)
 target_link_libraries(gr_kernel PRIVATE ICU::i18n ICU::uc)
 target_link_libraries(gr_kernel PRIVATE qjs gr_sqlite nodetool_kernels ${CMAKE_DL_LIBS})
@@ -179,18 +217,16 @@ include(cmake/host-ocr.cmake)
 include(cmake/webassembly.cmake)
 include(cmake/runtime-assets.cmake)
 
-# libcurl backs the http capability (src/host/http.cpp). Without it the
-# runner builds, and fetching a URL fails with a message saying so.
-find_package(CURL QUIET)
-if(CURL_FOUND)
+# nodetool_net backs the http capability (src/host/http.cpp) when enabled and libcurl is found.
+if(GR_HTTP_ENABLED)
   target_compile_definitions(gr_kernel PRIVATE GR_HAVE_CURL)
-  target_link_libraries(gr_kernel PUBLIC CURL::libcurl)
+  target_link_libraries(gr_kernel PRIVATE nodetool_net)
 endif()
 target_link_libraries(gr_kernel PUBLIC nlohmann_json::nlohmann_json gr_host_gpu)
 
 # The library hosts link: one worker thread with a loaded guest. Its public
 # header (include/nodetool/graph_runner.h) exposes no engine or JSON types.
-add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/provider_jobs.cpp)
+add_library(nodetool_graph_runner STATIC src/graph_runner.cpp src/provider_jobs.cpp src/module_runtime.cpp)
 target_include_directories(nodetool_graph_runner PUBLIC include)
 target_link_libraries(nodetool_graph_runner PRIVATE gr_kernel gr_js Threads::Threads)
 
@@ -250,8 +286,8 @@ if(PROJECT_IS_TOP_LEVEL)
   # fs/promises, file handles, asset writes and fetches as native jobs
   # (rollout step 5). Fetches reach only a loopback server of the test.
   add_executable(gr_files_async_tests unittests/files_async.cpp)
-  target_link_libraries(gr_files_async_tests PRIVATE gr_kernel gr_js nodetool_jobs_test_support Threads::Threads)
-  if(CURL_FOUND)
+  target_link_libraries(gr_files_async_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nodetool_jobs_test_support Threads::Threads)
+  if(GR_HTTP_ENABLED)
     target_compile_definitions(gr_files_async_tests PRIVATE GR_HAVE_CURL)
   endif()
   add_test(NAME gr_files_async_tests COMMAND gr_files_async_tests)
@@ -279,11 +315,11 @@ if(PROJECT_IS_TOP_LEVEL)
 
   # The host capabilities (src/host/), called from JavaScript.
   add_executable(gr_host_tests unittests/host.cpp)
-  target_link_libraries(gr_host_tests PRIVATE gr_kernel gr_js nodetool_kernels)
+  target_link_libraries(gr_host_tests PRIVATE nodetool_graph_runner gr_kernel gr_js nodetool_kernels)
   # The address table fixture shared with packages/runtime-core/src/safe-url.ts.
   target_compile_definitions(gr_host_tests PRIVATE
     GR_IP_LITERAL_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../../packages/runtime-core/tests/fixtures/ip-literals.json")
-  if(CURL_FOUND)
+  if(GR_HTTP_ENABLED)
     target_compile_definitions(gr_host_tests PRIVATE GR_HAVE_CURL)
   endif()
   add_test(NAME gr_host_tests COMMAND gr_host_tests)
@@ -343,6 +379,22 @@ if(PROJECT_IS_TOP_LEVEL)
   target_link_libraries(gr_runner_call_tests PRIVATE nodetool_graph_runner gr_sqlite
                         nlohmann_json::nlohmann_json Threads::Threads)
   add_test(NAME gr_runner_call_tests COMMAND gr_runner_call_tests)
+  # gr::ModuleRuntime: manifest, grants, query_only, cancel and shutdown.
+  add_executable(tst_module_runtime unittests/module_runtime.cpp)
+  target_link_libraries(tst_module_runtime PRIVATE nodetool_graph_runner gr_sqlite Threads::Threads)
+  foreach(case IN ITEMS mismatch hash grant queryonly cancel shutdown serial folders jobguest)
+    add_test(NAME module_runtime_${case} COMMAND tst_module_runtime ${case})
+    set_tests_properties(module_runtime_${case} PROPERTIES TIMEOUT 60)
+  endforeach()
+  # QuickJS FolderLockOps adapter and module-serve save/settings/sketch checks.
+  if(GR_NODE_EXECUTABLE)
+    add_test(NAME gr_documents_folder_lock_ops_tests
+      COMMAND "${GR_NODE_EXECUTABLE}" --test
+        "${CMAKE_CURRENT_SOURCE_DIR}/guest/modules/documents/folder-lock-ops.test.mjs")
+    set_tests_properties(gr_documents_folder_lock_ops_tests PROPERTIES
+      ENVIRONMENT "NODETOOL_GRAPH_RUNNER=$<TARGET_FILE:nodetool-graph-runner>;NODETOOL_GRAPH_RUNNER_BIN=$<TARGET_FILE:nodetool-graph-runner>"
+      TIMEOUT 180)
+  endif()
   find_program(GR_ESBUILD esbuild
     HINTS "${CMAKE_CURRENT_SOURCE_DIR}/../../node_modules/.bin" NO_DEFAULT_PATH)
   if(GR_ESBUILD)
@@ -372,6 +424,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_custom_target(gr_process_test_bundle ALL
       COMMAND "${GR_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-process-memfs.mjs" "${GR_PROCESS_TEST}"
       VERBATIM)
+    add_dependencies(gr_env_tests gr_process_test_bundle)
     add_test(NAME gr_env_tests COMMAND gr_env_tests "${NODETOOL_GUEST_BUNDLE}" "${GR_PROCESS_TEST}")
   else()
     add_test(NAME gr_env_tests COMMAND gr_env_tests "${NODETOOL_GUEST_BUNDLE}")
@@ -557,6 +610,7 @@ if(PROJECT_IS_TOP_LEVEL)
     add_custom_target(gr_render_test_bundle ALL
       COMMAND "${GR_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/unittests/build-render.mjs" "${GR_RENDER_TEST}"
       VERBATIM)
+    add_dependencies(gr_gpu_tests gr_render_test_bundle)
   endif()
   add_test(NAME gr_gpu_tests COMMAND gr_gpu_tests "${NODETOOL_GPU_CATALOG}" "${GR_RENDER_TEST}")
   set(_lavapipe /usr/share/vulkan/icd.d/lvp_icd.json)

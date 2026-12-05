@@ -151,6 +151,7 @@ public:
     ~TimelineModel() override;
 
     void setTimeline(nt::Timeline timeline);
+    void setMediaPlayhead(double timeMs);
     AutomationRecorder* automationRecorder();
     // Rewrites one undo checkpoint (a raw sequence) for an adopted external change.
     using HistoryRebase = std::function<QJsonObject(const QJsonObject&)>;
@@ -435,6 +436,8 @@ private:
     quint64 m_externalEditGeneration = 0;
     qint64 m_keyedListenerCalls = 0;
     // D13: resolved runtime media paths keyed by mediaKey(schema::TimelineClip) and matte assetId.
+    double m_mediaPlayhead = 0;
+    std::unique_ptr<nt::TimelineMediaBinding> m_mediaBinding;
     QHash<QString, nt::app::ResolvedMediaPaths> m_media;
     QHash<QString, std::string> m_mattes;
 };

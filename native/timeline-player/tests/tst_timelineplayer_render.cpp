@@ -11,7 +11,7 @@
 #include "preview/StandardHooks.h"
 #include "preview/SourcePool.h"
 #include "preview/StillImageSource.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
 #include "preview/SyntheticSource.h"
 #include "preview/hw/HwWindow.h"
 
@@ -28,8 +28,10 @@
 #include <QTimer>
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <semaphore>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -70,6 +72,25 @@ class TestTimelinePlayerRender : public QObject {
     Q_OBJECT
 
 private slots:
+    void stillImageDestructorJoinsDecode() {
+        // The decode thread holds the media pins. Destruction joins it, so no
+        // decode outlives the pool or the application.
+        QTemporaryDir dir;
+        const QString path = dir.filePath("still.png");
+        QImage png(16, 16, QImage::Format_RGBA8888);
+        png.fill(Qt::red);
+        QVERIFY(png.save(path));
+        auto lease = nodetool::MediaLease::openLocal(path.toStdU16String());
+        QVERIFY(lease);
+        // The test and the decode thread both observe the pins.
+        auto pins = std::make_shared<int>(0);
+        const std::weak_ptr<int> observed = pins;
+        {
+            const nt::StillImageSource still(nt::LeasedInput(std::move(lease.value()), "png"), QSize(16, 16),
+                std::move(pins), [] { std::this_thread::sleep_for(std::chrono::milliseconds(100)); });
+        }
+        QVERIFY(observed.expired());
+    }
     void playsThroughTheItemAndPinsTheLastRenderedDocument() {
         const nt::HookRegistrations hooks = nt::registerStandardHooks();
         DeferredLoader loader;

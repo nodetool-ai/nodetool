@@ -11,6 +11,8 @@
 #include <QGuiApplication>
 #include <QInputMethodEvent>
 #include <QQmlComponent>
+#include <QQmlExpression>
+#include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -90,10 +92,13 @@ private slots:
             for (auto* child : item->childItems()) if (auto* found = findNamed(child, name)) return found;
             return nullptr;
         };
-        QTRY_VERIFY(findNamed(root, QStringLiteral("inspectorAiSection")));
-        auto* section = findNamed(root, QStringLiteral("inspectorAiSection"));
-        QTRY_COMPARE(section->property("host").value<QObject*>(), toolbar);
-        QTRY_VERIFY(section->isVisible());
+        // The AI panel holds the toolbar's Generate form, with the clip tools at its top.
+        QTRY_VERIFY(findNamed(root, QStringLiteral("aiPanelGenerateSlot")));
+        auto* section = findNamed(root, QStringLiteral("aiPanelGenerateSlot"));
+        auto* form = toolbar->findChild<QQuickItem*>("generateForm");
+        QVERIFY(form);
+        QTRY_COMPARE(form->parentItem(), section);
+        QTRY_VERIFY(form->isVisible());
         QTRY_VERIFY(findNamed(section, QStringLiteral("regenerateClip")));
         auto* regenerate = findNamed(section, QStringLiteral("regenerateClip"));
         QVERIFY(regenerate->parentItem());
@@ -125,14 +130,12 @@ private slots:
         QTRY_VERIFY(findNamed(section, QStringLiteral("workflowCost")));
         auto* cost = findNamed(section, QStringLiteral("workflowCost"));
         QTRY_VERIFY(cost->property("text").toString().contains(QStringLiteral("$0.25")));
-        auto* review = findNamed(section, QStringLiteral("inspectorReviewTakes"));
-        QVERIFY(review);
-        review->forceActiveFocus();
-        QTest::keyClick(&window, Qt::Key_Space);
-        auto* dialog = toolbar->findChild<QObject*>("generateDialog");
-        QVERIFY(dialog);
-        QTRY_VERIFY(dialog->property("visible").toBool());
-        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        // The toolbar entry reveals the AI panel again after another panel took its place.
+        QVariant libraryShown;
+        QVERIFY(QMetaObject::invokeMethod(editor.get(), "focusPanel", Q_RETURN_ARG(QVariant, libraryShown), Q_ARG(QVariant, QStringLiteral("assistant"))));
+        QTRY_VERIFY(!form->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(toolbar, "openReview"));
+        QTRY_VERIFY(form->isVisible());
         auto* dockStore = root->findChild<QObject*>("dockLayoutStore");
         QVERIFY(dockStore);
         QVERIFY(QMetaObject::invokeMethod(dockStore, "switchWorkspace", Q_ARG(int, 1)));
@@ -173,6 +176,86 @@ private slots:
         clock.play(); clock.tick(); clock.pause();
         QCOMPARE(changes.count(), 0);
     }
+    // Image assets dragged from the Library land in the form's references; other assets do not.
+    void dropsLibraryImagesAsReferences() {
+        auto parsed = nt::parseTimelineJson(R"({"name":"Fixture","fps":30,"width":640,"height":360,
+          "tracks":[{"id":"v","name":"Video","type":"video","index":0}],"clips":[]})");
+        QVERIFY(parsed.timeline);
+        TimelineModel timeline;
+        timeline.setTimeline(std::move(*parsed.timeline));
+        PlaybackClock clock;
+        ClipGestureController gestures;
+        gestures.setTimeline(&timeline);
+        gestures.setClock(&clock);
+        TestAssetCacheRoot assetCache;
+        QQmlEngine engine;
+        assetCache.install(engine);
+        QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/Timeline/qml/ai/GenerateToolbar.qml"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties(
+            {{"timeline", QVariant::fromValue(&timeline)}, {"gestures", QVariant::fromValue(&gestures)}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QQuickWindow window;
+        window.resize(800, 800);
+        qobject_cast<QQuickItem*>(object.get())->setParentItem(window.contentItem());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        QVERIFY(QMetaObject::invokeMethod(object.get(), "hostForm", Q_ARG(QVariant, QVariant::fromValue(window.contentItem()))));
+        object->setProperty("mediaMode", QStringLiteral("Music"));
+        auto* form = object->findChild<QQuickItem*>("generateForm");
+        QVERIFY(form);
+        QTRY_VERIFY(form->height() > 0);
+
+        // A stand-in for a Library tile: the same drag key, with the asset (or selection) on its source.
+        QQmlComponent dragComponent(&engine);
+        dragComponent.setData(R"(import QtQuick
+            Item { property var asset; width: 1; height: 1
+                   Drag.keys: ["application/x-nodetool-asset"]; Drag.source: this
+                   Drag.supportedActions: Qt.CopyAction; Drag.proposedAction: Qt.CopyAction })", QUrl());
+        auto* drop = form->findChild<QObject*>("generationReferenceDrop");
+        QVERIFY(drop);
+        const QVariantMap image{{"id", "img-1"}, {"content_type", "image/png"}};
+        const QVariantMap video{{"id", "vid-1"}, {"content_type", "video/mp4"}};
+
+        std::unique_ptr<QObject> dragObject(dragComponent.create());
+        QVERIFY2(dragObject, qPrintable(dragComponent.errorString()));
+        auto* drag = qobject_cast<QQuickItem*>(dragObject.get());
+        drag->setParentItem(window.contentItem());
+        const QPointF centre = form->mapToItem(window.contentItem(), QPointF(form->width() / 2, form->height() / 2));
+        drag->setPosition(centre);
+        const auto setActive = [&](bool on) {
+            QQmlExpression(qmlContext(drag), drag, on ? QStringLiteral("Drag.active = true") : QStringLiteral("Drag.active = false")).evaluate();
+        };
+        const auto dropIt = [&] { QQmlExpression(qmlContext(drag), drag, QStringLiteral("Drag.drop()")).evaluate(); };
+
+        // One image, then a selection with a duplicate and a video: only new images are added.
+        drag->setProperty("asset", image);
+        setActive(true);
+        QTRY_VERIFY(drop->property("containsDrag").toBool());
+        dropIt();
+        QTRY_COMPARE(object->property("referenceIds").toStringList(), QStringList{QStringLiteral("img-1")});
+        QCOMPARE(object->property("mediaMode").toString(), QStringLiteral("Video"));
+
+        setActive(false);
+        // A Library selection drags a JavaScript array of assets.
+        QQmlExpression(qmlContext(drag), drag, QStringLiteral(
+            "asset = [{id: 'img-1', content_type: 'image/png'}, {id: 'vid-1', content_type: 'video/mp4'}, {id: 'img-2', content_type: 'image/jpeg'}]")).evaluate();
+        // The form grew when it switched to Video: aim at its new centre.
+        QTRY_VERIFY(form->height() > 0);
+        drag->setPosition(form->mapToItem(window.contentItem(), QPointF(form->width() / 2, qMin(form->height(), window.height() * 1.0) / 2)));
+        setActive(true);
+        QTRY_VERIFY(drop->property("containsDrag").toBool());
+        dropIt();
+        QTRY_COMPARE(object->property("referenceIds").toStringList(), (QStringList{QStringLiteral("img-1"), QStringLiteral("img-2")}));
+
+        setActive(false);
+        // A video asset alone is refused.
+        drag->setProperty("asset", video);
+        setActive(true);
+        QCoreApplication::processEvents();
+        QVERIFY(!drop->property("containsDrag").toBool());
+        setActive(false);
+    }
     void entryAndReview() {
         auto parsed = nt::parseTimelineJson(R"({"name":"Fixture","fps":30,"width":640,"height":360,
           "tracks":[{"id":"v","name":"Video","type":"video","index":0}],
@@ -212,9 +295,12 @@ private slots:
         QVERIFY(entryItem);
         entryItem->forceActiveFocus();
         QTest::keyClick(&window, Qt::Key_Space);
-        auto* dialog = object->findChild<QObject*>("generateDialog");
-        QVERIFY(dialog);
-        QTRY_VERIFY(dialog->property("visible").toBool());
+        // Alone, the toolbar has no AI panel: the entry asks for one, and the test gives the form a place.
+        auto* form = object->findChild<QQuickItem*>("generateForm");
+        QVERIFY(form);
+        QVERIFY(!form->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(object.get(), "hostForm", Q_ARG(QVariant, QVariant::fromValue(window.contentItem()))));
+        QTRY_VERIFY(form->isVisible());
         auto* mode = object->findChild<QObject*>("generationMode");
         auto* model = object->findChild<QObject*>("generationModel");
         auto* duration = object->findChild<QObject*>("generationDuration");
@@ -316,7 +402,8 @@ private slots:
         previewPlayItem->forceActiveFocus();
         QTest::keyClick(&window, Qt::Key_Space);
         QVERIFY(!clock.playing());
-        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QVERIFY(QMetaObject::invokeMethod(object.get(), "releaseForm", Q_ARG(QVariant, QVariant::fromValue(window.contentItem()))));
+        QVERIFY(!form->isVisible());
         item->setParentItem(nullptr);
     }
 };

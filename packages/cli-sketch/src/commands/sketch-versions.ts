@@ -124,10 +124,10 @@ async function defaultValidate(
 }
 
 async function defaultStore(): Promise<SketchVersionStore> {
-  const { initDb, ImageDocument, ImageDocumentVersion } =
+  const { ImageDocument, ImageDocumentVersion } =
     await import("@nodetool-ai/models");
-  const { getDefaultDbPath } = await import("@nodetool-ai/config");
-  initDb(getDefaultDbPath());
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+  await setupLocalDb({ unlockSecrets: false });
 
   return {
     load: async (id) => await ImageDocument.findById(id),

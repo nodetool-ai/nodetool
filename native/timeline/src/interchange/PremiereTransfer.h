@@ -28,7 +28,8 @@
 #include <functional>
 #include <optional>
 
-// native-rules #9: used across threads (QThread worker) and declares no thread affinity at its top
+// UI thread only. Export and import transfers run on a QThread worker and
+// post progress and completion outcomes back via Qt::QueuedConnection.
 class PremiereTransfer : public QObject {
     Q_OBJECT
     QML_ELEMENT

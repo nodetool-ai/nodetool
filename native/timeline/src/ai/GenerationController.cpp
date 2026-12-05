@@ -16,8 +16,7 @@
 #include "model/TimelineJson.h"
 #include "playback/PlaybackClock.h"
 #include "preview/FfmpegSource.h"
-#include "server/ServerClient.h"
-#include "server/AssetCache.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -244,7 +243,7 @@ void GenerationController::loadWorkflowInputs(const QString& clipId) {
     const auto target = *m_target; const auto model = m_timeline; const auto generation = model->documentGeneration();
     const QPointer<GenerationController> self(this);
     auto* worker = QThread::create([self, target, model, generation, workflowId, clipId, revision] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         client.setExpectedInstance(target.expectedInstance);
         const auto result = client.query("workflows.get", {{"id", workflowId}});
         if (!self) return;
@@ -303,7 +302,7 @@ void GenerationController::startWorkflowCost() {
     const auto workflowId = m_workflowInputWorkflowId;
     const QPointer<GenerationController> self(this);
     auto* worker = QThread::create([self, target, model, generation, clipId, workflowId, revision, inputs] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         client.setExpectedInstance(target.expectedInstance);
         const auto cost = nt::ai::estimateWorkflowCost(client, workflowId, inputs);
         if (!self) return;
@@ -512,7 +511,7 @@ void GenerationController::recoverWorkflow() {
     const auto target = *m_target; const auto model = m_timeline; const auto generation = model->documentGeneration();
     const QPointer<GenerationController> self(this);
     auto* thread = QThread::create([self, target, model, generation, context] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         const auto result = client.query("jobs.get", {{"id", context.value("jobId")}});
         if (!self) return;
         QMetaObject::invokeMethod(self, [self, model, generation, context, result] {
@@ -557,7 +556,7 @@ void GenerationController::submitWorkflow(const QString& clipId) {
     const auto target = *m_target; const auto model = m_timeline; const auto generation = model->documentGeneration();
     const QPointer<GenerationController> self(this); m_resolving = true; emit changed();
     auto* thread = QThread::create([self, target, model, generation, clip, clipId, workflowId] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         const auto result = client.query("workflows.get", {{"id", workflowId}});
         if (!self) return;
         QMetaObject::invokeMethod(self, [self, model, generation, clip, clipId, result] {
@@ -601,7 +600,7 @@ void GenerationController::submitLineDelivery(const QString& clipId, const QVari
     const QPointer<GenerationController> self(this);
     m_resolving = true; emit changed();
     auto* thread = QThread::create([self, target, model, generation, clip, clipId, scriptId, lineId, options] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         const auto result = client.query("scripts.get", {{"id", scriptId}});
         if (!self) return;
         QMetaObject::invokeMethod(self, [self, model, generation, clip, clipId, scriptId, lineId, options, result] {
@@ -902,7 +901,7 @@ void GenerationController::cancel() {
         const auto target = *m_target; const auto model = m_timeline; const auto generation = model->documentGeneration();
         const auto context = m_job.value("workflowContext").toObject(); const QPointer<GenerationController> self(this);
         auto* thread = QThread::create([self, target, model, generation, input, context] {
-            nt::server::ServerClient client(target.server, target.token); client.setExpectedInstance(target.expectedInstance);
+            nt::server::SessionRpcClient client(target.server, target.token); client.setExpectedInstance(target.expectedInstance);
             const auto response = client.mutate("jobs.cancel", input);
             if (!self) return;
             QMetaObject::invokeMethod(self, [self, model, generation, context, response] {
@@ -1123,7 +1122,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
     const auto protection = mediaProtection();
     const auto mediaGeneration = protection->generation();
     auto* thread = QThread::create([self, model, generation, target, take, sourceClip, rawClip, clipId, takeId, assetId, applyResult, generatedCandidate, protection, mediaGeneration, timing] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         auto result = client.getAsset(assetId);
         nt::Clip media;
         double baselineDurationMs = 0;

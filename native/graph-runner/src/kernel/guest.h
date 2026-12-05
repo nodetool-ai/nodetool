@@ -44,6 +44,10 @@ public:
   void load(const std::vector<uint8_t>& bundle, const std::string& filename,
             const std::function<bool()>& stop = {});
   static bool isBytecode(const std::vector<uint8_t>& bundle);
+  // The engine bytecode inside a compiled bundle, after its header checks.
+  // Throws when the header is truncated, from another QuickJS version, or
+  // its hash does not match.
+  static std::span<const uint8_t> bytecodePayload(const std::vector<uint8_t>& bundle);
   // Compiles bundle source, an ES module, to bytecode for this engine build.
   std::vector<uint8_t> compile(const std::string& source,
                                const std::string& filename);

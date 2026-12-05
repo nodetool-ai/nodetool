@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../../src/dsp/DspSafety.h"
 #include <algorithm>
 #include <cmath>
 
@@ -60,6 +61,7 @@ public:
     {
         fs_ = std::max(8000.0, sampleRate);
         k_  = 1.0 / fs_;
+        zDecay_ = physix_rt::expDecayPole(0.00207, fs_);
         reset();
     }
 
@@ -78,7 +80,7 @@ public:
     {
         if (bowForceN <= 1.0e-5)
         {
-            z_ *= 0.99;
+            z_ = physix_rt::flushDenormal(z_ * zDecay_);
             lastVRel_   = vIncoming - vBow;
             lastForce_  = 0.0;
             isSticking_ = false;
@@ -165,7 +167,7 @@ public:
         }
 
         evalFriction(v, zSol, fSol);
-        z_          = std::clamp(zSol, -0.01, 0.01);
+        z_          = physix_rt::flushDenormal(std::clamp(zSol, -0.01, 0.01));
         lastVRel_   = v;
         lastForce_  = std::clamp(fSol, -25.0, 25.0);
         isSticking_ = (std::abs(v) < 0.045);
@@ -181,6 +183,7 @@ public:
 private:
     double fs_         = 48000.0;
     double k_          = 1.0 / 48000.0;
+    double zDecay_     = 0.99;
     double z_          = 0.0;
     double lastVRel_   = 0.0;
     double lastForce_  = 0.0;

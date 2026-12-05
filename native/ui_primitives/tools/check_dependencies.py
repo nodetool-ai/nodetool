@@ -37,6 +37,14 @@ FORBIDDEN_TIMELINE_PLAYER = re.compile(
     r'(?:^|[\s/"\'])web/|'
     r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
     r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The document editor host adapter links native/chat's ChatSession and the
+# native host stack while keeping QML and core models free of timeline/web.
+FORBIDDEN_DOCUMENT_EDITOR = re.compile(
+    r'NodeTool\.(?:Timeline|ModelPicker|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
 ARGUMENTS = re.compile(r'#[^\n]*|"(?:\\.|[^"\\])*"|[()]|[^\s()"]+')
 
 
@@ -96,6 +104,32 @@ def module_policy(module):
             'qt': {'Network'},
             'forbidden': FORBIDDEN_FILES,
         }
+    # The Activity panel decodes server records with the Qt-free nodetool_rows
+    # core. Hosts feed it ActivitySource objects, so no host app leaks into it.
+    if module.name == 'activity':
+        return {
+            'subdirs': {'../ui_primitives', '../rows'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Activity'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_rows', 'nodetool_activity', 'nodetool_activityplugin',
+            },
+            'forbidden': FORBIDDEN_FILES,
+        }
+    # The provider settings dialog edits the nodetool_settings and
+    # nodetool_secrets facades. Hosts feed it a ProviderSettingsSource, so no
+    # host app leaks into it.
+    if module.name == 'provider-settings':
+        return {
+            'subdirs': {'../ui_primitives', '../settings', '../secrets'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.ProviderSettings'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_settings', 'nodetool_secrets',
+                'nodetool_provider_settings', 'nodetool_provider_settingsplugin',
+            },
+            'forbidden': FORBIDDEN_FILES,
+        }
     if module.name == 'entities':
         return {
             'subdirs': {'../ui_primitives', '../media'},
@@ -118,6 +152,34 @@ def module_policy(module):
             },
             'forbidden': FORBIDDEN,
         }
+    if module.name == 'document-editor':
+        return {
+            'subdirs': {
+                '../ui_primitives', '../code-editor',
+                '../core', '../net', '../qt-bridge', '../server-session',
+                '../datastore', '../media-store', '../documents', '../rows', '../chat',
+                # The standalone preview app hosts the shared project files panel.
+                '../files',
+            },
+            'qml_imports': {
+                'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.DocumentEditor', 'NodeTool.Files',
+            },
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_code_editor', 'nodetool_code_editorplugin',
+                'nodetool_markdown_blocks',
+                'nodetool_document_editor', 'nodetool_document_editorplugin',
+                'nodetool_document_editor_host',
+                'nodetool_chat', 'nodetool_core', 'nodetool_net', 'nodetool_qt_bridge',
+                'nodetool_datastore', 'nodetool_server_session', 'nodetool_media_store',
+                'nodetool_documents', 'nodetool_documents_local', 'nodetool_documents_server',
+                'nodetool_rows', 'nodetool_rows_local', 'nodetool_rows_server',
+                'gr_sqlite',
+                'nodetool_files', 'nodetool_filesplugin',
+            },
+            'qt': {'Network', 'WebSockets'},
+            'forbidden': FORBIDDEN_DOCUMENT_EDITOR,
+        }
     if module.name == 'storyboard':
         return {
             'subdirs': {'../ui_primitives', '../media', '../model-picker'},
@@ -132,13 +194,15 @@ def module_policy(module):
         }
     if module.name == 'timeline-player':
         return {
-            'subdirs': {'../ui_primitives', '../kernels', '../audio-io'},
+            # Legacy AssetCache, ServerClient and ServerIdentity live in
+            # nodetool_legacy_server_client. The player server library forwards to it.
+            'subdirs': {'../ui_primitives', '../kernels', '../audio-io', '../core', '../net', '../qt-bridge', '../media-store', '../documents', '../rows', '../providers', '../secrets', '../settings', '../legacy-server-client'},
             'include_paths': {('nodetool_timeline_player_server', '../account/qt/include')},
             # The pinned immer of the typed document (timeline docs, D11 and D12).
             'cmake_includes': {'${CMAKE_CURRENT_LIST_DIR}/../cmake/Immer.cmake'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.TimelinePlayer'},
             'targets': {
-                'nodetool_timeline_scene', 'yogacore', 'immer',
+                'nodetool_timeline_scene', 'nodetool_timeline_media_io', 'nodetool_core', 'nodetool_net', 'nodetool_qt_bridge', 'nodetool_media_store', 'nodetool_documents', 'nodetool_documents_server', 'nodetool_documents_fake', 'nodetool_rows', 'nodetool_providers', 'nodetool_secrets', 'nodetool_settings', 'nodetool_legacy_server_client', 'yogacore', 'immer',
                 'nodetool_timeline_decode', 'nodetool_timeline_audio', 'nodetool_timeline_hooks',
                 'nodetool_timeline_player', 'nodetool_timeline_playerplugin', 'nodetool_timeline_player_server',
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_kernels',
@@ -446,7 +510,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
     files = []
     errors = []
     for root in roots:

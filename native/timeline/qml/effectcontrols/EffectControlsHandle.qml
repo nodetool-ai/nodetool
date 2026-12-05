@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
 // A Bezier influence handle of the segment arriving at a key. A drag previews through the
 // controller's gesture, so the Inspector follows, and release makes one undo step.
@@ -19,7 +18,10 @@ Rectangle {
     width: Ui.Metrics.md
     height: Ui.Metrics.md
     radius: Ui.Metrics.radiusPill
-    color: area.pressed ? Ui.Theme.accentPrimary : Ui.Theme.statusInfo
+    color: area.pressed ? Ui.Theme.accentPrimary : area.containsMouse ? Ui.Theme.textPrimary : Ui.Theme.statusInfo
+    // The outline keeps the handle apart from the curve of the same ink under it.
+    border.width: Ui.Metrics.border
+    border.color: Ui.Theme.surfacePanel
     Accessible.role: Accessible.Slider
     Accessible.name: (side === "out" ? "Outgoing" : "Incoming") + " influence handle"
     MouseArea {
@@ -29,6 +31,7 @@ Rectangle {
         enabled: root.graph.editable
         preventStealing: true
         cursorShape: Qt.SizeAllCursor
+        hoverEnabled: true
         property bool dragging: false
         onPressed: {
             root.graph.holdRange()

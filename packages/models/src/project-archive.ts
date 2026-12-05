@@ -11,7 +11,7 @@
  */
 import { and, eq, getTableColumns, inArray } from "drizzle-orm";
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
-import { getDbType, getPortableDb, type DbTransaction } from "./db.js";
+import { getDbType, getPortableDb, type DbTransaction } from "./db-runtime.js";
 import { applications, applicationVersions } from "./schema/applications.js";
 import { assets } from "./schema/assets.js";
 import { gameDraftChanges } from "./schema/game-draft-changes.js";

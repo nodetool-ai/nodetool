@@ -6,7 +6,7 @@ import {
   type SandboxModuleStatus,
   type SandboxModuleSummary,
   type SandboxPackSkillDisclosure
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 
 /**
  * Read-only sandbox module catalog injected by the host that discovered packs.

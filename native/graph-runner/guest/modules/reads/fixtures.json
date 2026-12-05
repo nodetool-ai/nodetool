@@ -1,0 +1,119 @@
+{
+  "$user": "u1",
+  "documents.load": {
+    "kind": "workflow",
+    "id": "00000000000000000000000000000004"
+  },
+  "assets.get": {
+    "id": "00000000000000000000000000000001"
+  },
+  "assets.getMany": {
+    "ids": [
+      "00000000000000000000000000000001"
+    ]
+  },
+  "assets.list": {
+    "query": {}
+  },
+  "workflows.get": {
+    "id": "00000000000000000000000000000004"
+  },
+  "workflows.getMany": {
+    "ids": [
+      "00000000000000000000000000000004"
+    ]
+  },
+  "workflows.list": {
+    "query": {}
+  },
+  "jobs.get": {
+    "id": "ffffffffffffffffffffffffffffffff"
+  },
+  "jobs.getMany": {
+    "ids": [
+      "ffffffffffffffffffffffffffffffff"
+    ]
+  },
+  "jobs.list": {
+    "query": {}
+  },
+  "threads.get": {
+    "id": "ffffffffffffffffffffffffffffffff"
+  },
+  "threads.getMany": {
+    "ids": [
+      "ffffffffffffffffffffffffffffffff"
+    ]
+  },
+  "threads.list": {
+    "query": {}
+  },
+  "messages.get": {
+    "id": "ffffffffffffffffffffffffffffffff"
+  },
+  "messages.getMany": {
+    "ids": [
+      "ffffffffffffffffffffffffffffffff"
+    ]
+  },
+  "messages.list": {
+    "query": {
+      "thread_id": "ffffffffffffffffffffffffffffffff"
+    }
+  },
+  "projects.get": {
+    "id": "ffffffffffffffffffffffffffffffff"
+  },
+  "projects.getMany": {
+    "ids": [
+      "ffffffffffffffffffffffffffffffff"
+    ]
+  },
+  "projects.list": {
+    "query": {}
+  },
+  "scripts.get": {
+    "id": "ffffffffffffffffffffffffffffffff"
+  },
+  "scripts.getMany": {
+    "ids": [
+      "ffffffffffffffffffffffffffffffff"
+    ]
+  },
+  "scripts.list": {
+    "query": {}
+  },
+  "storyboards.get": {
+    "id": "ffffffffffffffffffffffffffffffff"
+  },
+  "storyboards.getMany": {
+    "ids": [
+      "ffffffffffffffffffffffffffffffff"
+    ]
+  },
+  "storyboards.list": {
+    "query": {}
+  },
+  "imageDocuments.get": {
+    "id": "ffffffffffffffffffffffffffffffff"
+  },
+  "imageDocuments.getMany": {
+    "ids": [
+      "ffffffffffffffffffffffffffffffff"
+    ]
+  },
+  "imageDocuments.list": {
+    "query": {}
+  },
+  "timelines.get": {
+    "id": "ffffffffffffffffffffffffffffffff"
+  },
+  "timelines.getMany": {
+    "ids": [
+      "ffffffffffffffffffffffffffffffff"
+    ]
+  },
+  "timelines.list": {
+    "query": {}
+  }
+}

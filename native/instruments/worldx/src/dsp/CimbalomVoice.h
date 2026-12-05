@@ -48,6 +48,8 @@ public:
         malletLp.setLowpass(8500.0f, 0.75f, sampleRate);
         strikeBp.setBandpass(3800.0f, 1.1f, sampleRate);
         brightHp.setHighpass(1400.0f, 0.707f, sampleRate);
+        // SR-invariant exponential energy decay (matches 0.99995^n at 48 kHz -> ~2.80s to 0.0012)
+        energyDecayCoeff = std::exp(-1.0f / (0.4167f * sampleRate));
         noise.seed(0xC1BBA109u);
         reset();
     }
@@ -67,6 +69,7 @@ public:
         strikeBp.reset();
         brightHp.reset();
         env.reset();
+        noise.reset();
         active = false;
         baseFreq = 440.0f;
         malletSamplesLeft = 0;
@@ -122,7 +125,7 @@ public:
             return 0.0f;
 
         const float ampEnv = env.process();
-        energyDecay *= 0.99995f;
+        energyDecay = flushDenormal(energyDecay * energyDecayCoeff);
         if ((!env.isActive() && std::abs(lastOut) < 1.0e-4f) || energyDecay < 0.0012f)
         {
             active = false;
@@ -212,6 +215,7 @@ private:
     float lastOut = 0.0f;
     float lastMeter = 0.0f;
     float energyDecay = 0.0f;
+    float energyDecayCoeff = 0.99995f;
 };
 
 } // namespace worldx::dsp

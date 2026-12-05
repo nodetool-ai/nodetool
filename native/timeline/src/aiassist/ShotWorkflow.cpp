@@ -6,7 +6,7 @@
 #include "scene/TimeRemap.h"
 #include "edit/EditActions.h"
 #include "server/ServerSource.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include <QDateTime>
 #include <QCryptographicHash>
 #include <QLockFile>
@@ -150,7 +150,7 @@ void ShotWorkflow::render(const QJsonObject& board, const QString& shotId, const
     auto runtimeModel = selectedModel; runtimeModel.insert("productionBatchId", id());
     m_state = "planning";
     auto* worker = QThread::create([guard, epoch, generation, timeline, target, call, boardSnapshot, shot, kind, runtimeModel, hasReviewedRequest, reviewedRequests] {
-        nt::server::ServerClient server(target.server, target.token);
+        nt::server::SessionRpcClient server(target.server, target.token);
         const auto fresh = call ? call(false, "storyboards.get", {{"id", boardSnapshot.value("id")}}) : server.query("storyboards.get", {{"id", boardSnapshot.value("id")}});
         QString error; std::optional<double> duration; nt::aiassist::ShotRenderPlan enrichedPlan;
         if (!fresh.ok()) { error = fresh.describe(); }
@@ -310,15 +310,15 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
     const auto target = *m_target; const auto call = m_call; const auto candidate = m_candidate; const auto shotId = m_shotId; const auto kind = m_kind; const auto generation = m_generation; const auto epoch = m_epoch; const auto model = m_timeline; const QPointer<ShotWorkflow> guard(this);
     m_state = "saving"; emit changed();
     auto* worker = QThread::create([guard, target, call, board, candidate, shotId, kind, generation, epoch, model, localEdit, mediaClips, resolver, protection, mediaGeneration, expectedAcceptance, acceptance] {
-        nt::server::ServerClient server(target.server, target.token); server.setExpectedInstance(target.expectedInstance);
+        nt::server::SessionRpcClient server(target.server, target.token); server.setExpectedInstance(target.expectedInstance);
         std::vector<nt::Clip> resolvedMedia;
-        nt::server::QueryResult mediaError;
+        nt::server::RpcResult mediaError;
         for (const auto& value : mediaClips) {
             const auto raw = value.toObject(); const auto assetId = raw.value("currentAssetId").toString();
             const auto asset = call ? call(false, "assets.get", {{"id", assetId}}) : server.getAsset(assetId);
             if (!asset.ok()) { mediaError = asset; break; }
 
-            auto media = resolver ? resolver(server, protection->cache().path(), asset.data.toObject(), raw, *protection, mediaGeneration)
+            auto media = resolver ? resolver(server, protection->cachePath(), asset.data.toObject(), raw, *protection, mediaGeneration)
                 : nt::assets::resolveDroppedMedia(server, asset.data.toObject(), raw, *protection, mediaGeneration);
             const auto path = QString::fromStdString(raw.value("mediaType") == "audio" ? media.audioPath : media.mediaPath);
             if (path.isEmpty() || !QFileInfo::exists(path)) { mediaError.error = {"Selected shot media could not be resolved", "MEDIA_UNAVAILABLE", {}, 0}; break; }
@@ -340,9 +340,9 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
         }
         const QJsonObject input{{"id", board.value("id")}, {"baseUpdatedAt", board.value("updatedAt")}, {"document", document}};
         const auto response = acceptance && !acceptance->current.load()
-            ? nt::server::QueryResult{{}, {"The linked shot clips changed. Select the take again.", "STALE_DOCUMENT", {}, 0}}
+            ? nt::server::RpcResult{{}, {"The linked shot clips changed. Select the take again.", "STALE_DOCUMENT", {}, 0}}
             : !mediaError.ok() ? mediaError : QThread::currentThread()->isInterruptionRequested()
-            ? nt::server::QueryResult{{}, {"Shot save cancelled", "CANCELLED", {}, 0}}
+            ? nt::server::RpcResult{{}, {"Shot save cancelled", "CANCELLED", {}, 0}}
             : call ? call(true, "storyboards.update", input) : server.mutate("storyboards.update", input);
         if (!guard) { return; }
         QMetaObject::invokeMethod(guard, [guard, response, generation, epoch, model, localEdit, resolvedMedia, expectedAcceptance, acceptance] {
@@ -436,8 +436,8 @@ void ShotWorkflow::derive(const QJsonObject& board, const QString& clipId, int f
     ++m_epoch; m_generation = m_timeline->documentGeneration(); m_state = "deriving"; m_error.clear();
     const auto epoch = m_epoch; const auto generation = m_generation; const auto model = m_timeline; const auto target = *m_target; const QPointer<ShotWorkflow> guard(this);
     auto* worker = QThread::create([guard, epoch, generation, model, target, board, source, sourceId, sourcePath, times, action, newShotId] {
-        nt::server::QueryResult response; QJsonObject updated; QString error; QJsonArray references;
-        nt::server::ServerClient server(target.server, target.token); server.setExpectedInstance(target.expectedInstance);
+        nt::server::RpcResult response; QJsonObject updated; QString error; QJsonArray references;
+        nt::server::SessionRpcClient server(target.server, target.token); server.setExpectedInstance(target.expectedInstance);
         QTemporaryDir folder;
         if (!folder.isValid()) { error = "Could not create a temporary frame folder."; }
         for (qsizetype i = 0; error.isEmpty() && i < times.size(); ++i) {

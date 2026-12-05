@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - "native/**"
+      - "native/document-editor/**"
       - ".github/workflows/native-ui-primitives.yml"
       - "docker/ci-native/**"
 
@@ -115,6 +116,14 @@ jobs:
 
       - name: Test native controls
         run: ctest --test-dir native/ui_primitives/build --output-on-failure
+
+      - name: Build and test document-editor (standalone)
+        run: |
+          cmake -S native/document-editor -B native/document-editor/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT_PREFIX" \
+            -DBUILD_TESTING=ON -DNODETOOL_DOCUMENT_EDITOR_BUILD_HOST=OFF
+          cmake --build native/document-editor/build --parallel 2
+          ctest --test-dir native/document-editor/build -E markdown_blocks_oracle --output-on-failure
 
       - name: Diagnose Windows process startup
         if: failure() && runner.os == 'Windows'

@@ -1,6 +1,7 @@
 #include "aiassist/CandidatePreview.h"
 #include "model/DocumentFields.h"
 #include "server/ServerSource.h"
+#include "server/SessionRpc.h"
 #include "assets/librarypreview/PreviewDuration.h"
 #include "model/TimelineJson.h"
 #include <QThread>
@@ -102,12 +103,12 @@ bool CandidatePreview::start(const PendingPreview& request) {
     const auto protectionGeneration = protection->generation();
     auto* worker = QThread::create([self, model, generation, serial, target, protection, protectionGeneration, assetId, localPath, mediaType, durationMs]() {
         const bool local = !localPath.isEmpty();
-        std::optional<nt::server::ServerClient> client;
+        std::optional<nt::server::SessionRpcClient> client;
         if (!local) {
             client.emplace(target->server, target->token, 10000);
             client->setExpectedInstance(target->expectedInstance);
         }
-        const auto result = local ? nt::server::QueryResult{} : client->getAsset(assetId);
+        const auto result = local ? nt::server::RpcResult{} : client->getAsset(assetId);
         QJsonObject asset = result.data.toObject();
         QJsonObject raw{{"id", "review"}, {"name", "Candidate review"}, {"fps", 30}, {"width", asset.value("width").toInt(1920)},
             {"height", asset.value("height").toInt(1080)}, {"durationMs", durationMs},

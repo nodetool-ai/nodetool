@@ -16,8 +16,9 @@ Item {
         : 0
     readonly property real length: Math.max(0, (horizontal ? width : height) - Ui.Metrics.sm * Math.max(0, groupIds.length - 1))
 
+    // Reads layoutRevision so a binding follows weight changes that keep the total weight.
     function groupLength(index: int): real {
-        if (totalWeight <= 0 || index < 0 || index >= groupIds.length) {
+        if (root.dock.layoutRevision < 0 || totalWeight <= 0 || index < 0 || index >= groupIds.length) {
             return 0
         }
         return length * root.dock.store.groupWeight(groupIds[index]) / totalWeight

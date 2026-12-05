@@ -169,59 +169,62 @@ bool JunoXAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) con
 
 JunoParamValues JunoXAudioProcessor::readParametersFromApvts() const noexcept
 {
+    static_assert(std::atomic<float>::is_always_lock_free, "APVTS atomics must be lock-free");
+    auto ld = [](const std::atomic<float>* p) noexcept { return p->load(std::memory_order_relaxed); };
+
     JunoParamValues v;
-    v.bendDco      = pBendDco->load();
-    v.bendVcf      = pBendVcf->load();
-    v.bendLfo      = pBendLfo->load();
-    v.lfoTrig      = (pLfoTrig->load() > 0.5f) || uiLfoTrigger.load(std::memory_order_relaxed);
-    v.masterTune   = pMasterTune->load();
-    v.transpose    = static_cast<int>(std::lround(pTranspose->load()));
-    v.portamento   = pPortamento->load();
+    v.bendDco      = ld(pBendDco);
+    v.bendVcf      = ld(pBendVcf);
+    v.bendLfo      = ld(pBendLfo);
+    v.lfoTrig      = (ld(pLfoTrig) > 0.5f) || uiLfoTrigger.load(std::memory_order_relaxed);
+    v.masterTune   = ld(pMasterTune);
+    v.transpose    = static_cast<int>(std::lround(ld(pTranspose)));
+    v.portamento   = ld(pPortamento);
 
-    v.arpOn        = pArpOn->load() > 0.5f;
-    v.arpHold      = pArpHold->load() > 0.5f;
-    v.arpMode      = static_cast<int>(std::lround(pArpMode->load()));
-    v.arpRange     = static_cast<int>(std::lround(pArpRange->load()));
-    v.arpRate      = pArpRate->load();
-    v.arpSync      = pArpSync->load() > 0.5f;
+    v.arpOn        = ld(pArpOn) > 0.5f;
+    v.arpHold      = ld(pArpHold) > 0.5f;
+    v.arpMode      = static_cast<int>(std::lround(ld(pArpMode)));
+    v.arpRange     = static_cast<int>(std::lround(ld(pArpRange)));
+    v.arpRate      = ld(pArpRate);
+    v.arpSync      = ld(pArpSync) > 0.5f;
 
-    v.lfoRate      = pLfoRate->load();
-    v.lfoDelay     = pLfoDelay->load();
-    v.lfoTrigMode  = static_cast<int>(std::lround(pLfoTrigMode->load()));
+    v.lfoRate      = ld(pLfoRate);
+    v.lfoDelay     = ld(pLfoDelay);
+    v.lfoTrigMode  = static_cast<int>(std::lround(ld(pLfoTrigMode)));
 
-    v.dcoRange     = static_cast<int>(std::lround(pDcoRange->load()));
-    v.dcoLfo       = pDcoLfo->load();
-    v.dcoPwm       = pDcoPwm->load();
-    v.dcoPwmMode   = static_cast<int>(std::lround(pDcoPwmMode->load()));
-    v.dcoPulseOn   = pDcoPulseOn->load() > 0.5f;
-    v.dcoSawOn     = pDcoSawOn->load() > 0.5f;
-    v.dcoSubLevel  = pDcoSubLevel->load();
-    v.dcoNoiseLevel = pDcoNoiseLevel->load();
+    v.dcoRange     = static_cast<int>(std::lround(ld(pDcoRange)));
+    v.dcoLfo       = ld(pDcoLfo);
+    v.dcoPwm       = ld(pDcoPwm);
+    v.dcoPwmMode   = static_cast<int>(std::lround(ld(pDcoPwmMode)));
+    v.dcoPulseOn   = ld(pDcoPulseOn) > 0.5f;
+    v.dcoSawOn     = ld(pDcoSawOn) > 0.5f;
+    v.dcoSubLevel  = ld(pDcoSubLevel);
+    v.dcoNoiseLevel = ld(pDcoNoiseLevel);
 
-    v.hpfFreq      = static_cast<int>(std::lround(pHpfFreq->load()));
+    v.hpfFreq      = static_cast<int>(std::lround(ld(pHpfFreq)));
 
-    v.vcfFreq      = pVcfFreq->load();
-    v.vcfRes       = pVcfRes->load();
-    v.vcfEnvPol    = static_cast<int>(std::lround(pVcfEnvPol->load()));
-    v.vcfEnv       = pVcfEnv->load();
-    v.vcfLfo       = pVcfLfo->load();
-    v.vcfKybd      = pVcfKybd->load();
+    v.vcfFreq      = ld(pVcfFreq);
+    v.vcfRes       = ld(pVcfRes);
+    v.vcfEnvPol    = static_cast<int>(std::lround(ld(pVcfEnvPol)));
+    v.vcfEnv       = ld(pVcfEnv);
+    v.vcfLfo       = ld(pVcfLfo);
+    v.vcfKybd      = ld(pVcfKybd);
 
-    v.vcaMode      = static_cast<int>(std::lround(pVcaMode->load()));
-    v.vcaLevel     = pVcaLevel->load();
+    v.vcaMode      = static_cast<int>(std::lround(ld(pVcaMode)));
+    v.vcaLevel     = ld(pVcaLevel);
 
-    v.envA         = pEnvA->load();
-    v.envD         = pEnvD->load();
-    v.envS         = pEnvS->load();
-    v.envR         = pEnvR->load();
+    v.envA         = ld(pEnvA);
+    v.envD         = ld(pEnvD);
+    v.envS         = ld(pEnvS);
+    v.envR         = ld(pEnvR);
 
-    v.chorusMode   = static_cast<int>(std::lround(pChorusMode->load()));
+    v.chorusMode   = static_cast<int>(std::lround(ld(pChorusMode)));
 
-    v.analogAge    = pAnalogAge->load();
-    v.chorusNoise  = pChorusNoise->load();
-    v.unison       = pUnison->load() > 0.5f;
-    v.velocitySens = pVelocitySens->load();
-    v.masterVol    = pMasterVol->load();
+    v.analogAge    = ld(pAnalogAge);
+    v.chorusNoise  = ld(pChorusNoise);
+    v.unison       = ld(pUnison) > 0.5f;
+    v.velocitySens = ld(pVelocitySens);
+    v.masterVol    = ld(pMasterVol);
     return v;
 }
 
@@ -231,6 +234,8 @@ void JunoXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
 
     const int numSamples = buffer.getNumSamples();
     const int numChannels = buffer.getNumChannels();
+    if (numChannels <= 0)
+        return;
     buffer.clear();
 
     // Update host BPM if available
@@ -307,7 +312,11 @@ void JunoXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
             {
                 synth.handleSustainPedal(val >= 64);
             }
-            else if (cc == 120 || cc == 123) // All Sound Off / All Notes Off
+            else if (cc == 120) // All Sound Off
+            {
+                synth.allSoundOff();
+            }
+            else if (cc == 123) // All Notes Off
             {
                 synth.allNotesOff();
             }
@@ -409,6 +418,7 @@ void JunoXAudioProcessor::applyFactoryPreset(int index)
 void JunoXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty("schemaVersion", 1, nullptr);
     state.setProperty("presetIndex", currentPresetIndex.load(std::memory_order_relaxed), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
@@ -416,13 +426,21 @@ void JunoXAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 
 void JunoXAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
+    if (data == nullptr || sizeInBytes <= 0)
+        return;
+
     if (auto xml = getXmlFromBinary(data, sizeInBytes))
     {
         if (xml->hasTagName(apvts.state.getType()))
         {
             auto tree = juce::ValueTree::fromXml(*xml);
+            const auto& presets = getFactoryPresets();
+            const int maxPreset = std::max(0, static_cast<int>(presets.size()) - 1);
             if (tree.hasProperty("presetIndex"))
-                currentPresetIndex.store(static_cast<int>(tree.getProperty("presetIndex")), std::memory_order_relaxed);
+            {
+                const int loadedIdx = static_cast<int>(tree.getProperty("presetIndex"));
+                currentPresetIndex.store(std::clamp(loadedIdx, 0, maxPreset), std::memory_order_relaxed);
+            }
             apvts.replaceState(tree);
         }
     }

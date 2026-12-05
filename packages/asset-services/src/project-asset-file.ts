@@ -19,7 +19,7 @@ import {
   NestedFolders,
   getProjectFolderResolver,
   type Workspace
-} from "@nodetool-ai/runtime";
+} from "@nodetool-ai/runtime/workspace";
 
 /** The row fields that place an asset's file in a project folder. */
 export interface ProjectAssetFileFields {

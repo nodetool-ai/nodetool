@@ -1,10 +1,10 @@
 #pragma once
 
 #include "dsp/BrassSynth.h"
+#include "../../src/dsp/DspSafety.h"
 #include "../../src/dsp/MidiFilePlayer.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_utils/juce_audio_utils.h>
-#include <mutex>
 
 class PhysixBrassAudioProcessor final : public juce::AudioProcessor
 {
@@ -51,9 +51,24 @@ private:
     physix::MidiFilePlayer             midiPlayer_;
     physix_brass::BrassSynth           synth_;
 
-    mutable std::mutex           telemetryMutex_;
-    physix_brass::BrassTelemetry latestTelemetry_;
-    int                          currentPresetIndex_ = 0;
+    static_assert(std::atomic<float>::is_always_lock_free, "APVTS atomic<float> must be lock-free");
+    std::atomic<float>* pInstrument_     = nullptr;
+    std::atomic<float>* pBreathPressure_ = nullptr;
+    std::atomic<float>* pLipTension_     = nullptr;
+    std::atomic<float>* pCuivreDrive_    = nullptr;
+    std::atomic<float>* pEnsembleSpread_ = nullptr;
+    std::atomic<float>* pAttackSec_      = nullptr;
+    std::atomic<float>* pReleaseSec_     = nullptr;
+    std::atomic<float>* pVibratoRate_    = nullptr;
+    std::atomic<float>* pVibratoDepth_   = nullptr;
+    std::atomic<float>* pFlareBright_    = nullptr;
+    std::atomic<float>* pSlideGlideSec_  = nullptr;
+    std::atomic<float>* pRoomMix_        = nullptr;
+    std::atomic<float>* pMasterGain_     = nullptr;
+
+    physix::MidiFilePlayer::BlockEvents                  midiPlayerEvents_{};
+    physix_rt::TripleBuffer<physix_brass::BrassTelemetry> telemetryBuffer_{};
+    int                                                  currentPresetIndex_ = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PhysixBrassAudioProcessor)
 };

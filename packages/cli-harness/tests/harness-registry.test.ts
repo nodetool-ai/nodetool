@@ -236,7 +236,13 @@ const repoRoot = resolve(
 function realRootDirs(): string[] {
   const packagesDir = join(repoRoot, "packages");
   const pkgDirs = readdirSync(packagesDir)
-    .filter((d) => statSync(join(packagesDir, d)).isDirectory())
+    .filter((d) => {
+      const full = join(packagesDir, d);
+      if (!statSync(full).isDirectory()) return false;
+      return readdirSync(full).some(
+        (entry) => entry !== "dist" && entry !== ".turbo" && entry !== "node_modules" && !entry.endsWith(".tsbuildinfo")
+      );
+    })
     .map((d) => `packages/${d}`);
   return [...pkgDirs, "web", "electron", "mobile"];
 }
@@ -548,14 +554,14 @@ describe("harness gate", () => {
       .toBe("node native/chat/scripts/check.mjs");
   });
 
-  it("reports native host verification as manual work requiring Qt 6.12", () => {
-    const plan = planGate(["native/host/src/HostClient.cpp"]);
+  it("reports flat native domain module verification as manual work requiring Qt 6.12", () => {
+    const plan = planGate(["native/net/src/client.cpp", "native/documents/src/local.cpp"]);
     expect(plan.surfaces.map((surface) => surface.id)).toEqual(["native-host"]);
     expect(plan.manual.map((entry) => entry.harnessId)).toEqual(["native-host"]);
     expect(plan.unmappedFiles).toEqual([]);
     expect(plan.checks).toEqual([]);
     expect(HARNESSES.find((entry) => entry.id === "native-host")?.command)
-      .toBe("ctest --test-dir native/host/build --output-on-failure");
+      .toBe("npm run test:affected:native");
     expect(SURFACES.find((entry) => entry.id === "native-host")?.gap).toContain("Qt 6.12");
   });
 

@@ -172,7 +172,7 @@ ColumnLayout {
                 role: Ui.Typography.MonoCaption
                 tight: true
                 text: header.detail
-                tone: Ui.Text.Disabled
+                tone: Ui.Text.Secondary
                 elide: Text.ElideRight
                 Layout.preferredWidth: header.detailWidth
             }
@@ -183,7 +183,7 @@ ColumnLayout {
                 role: Ui.Typography.MonoCaption
                 tight: true
                 text: header.note
-                tone: Ui.Text.Disabled
+                tone: Ui.Text.Secondary
                 elide: Text.ElideRight
                 Layout.preferredWidth: header.noteWidth
             }
@@ -195,7 +195,7 @@ ColumnLayout {
                 role: Ui.Typography.MonoCaption
                 tight: true
                 text: header.failed ? qsTr("Failed") : header.timing
-                tone: header.failed ? Ui.Text.Error : Ui.Text.Disabled
+                tone: header.failed ? Ui.Text.Error : Ui.Text.Secondary
             }
             Ui.BusyIndicator {
                 objectName: "toolRowBusy"
@@ -245,16 +245,25 @@ ColumnLayout {
                 id: section
                 required property var modelData
                 Layout.fillWidth: true
+                // CodeBlock.tsx header: a quiet language caption over the
+                // block, with Copy at its trailing edge.
                 RowLayout {
                     visible: !!section.modelData.code
                     Layout.fillWidth: true
+                    spacing: Ui.Metrics.sm
                     Ui.Text {
                         text: section.modelData.language || qsTr("Code")
-                        role: Ui.Typography.MonoLabel
+                        role: Ui.Typography.MonoCaption
+                        tone: Ui.Text.Secondary
+                        elide: Text.ElideRight
                         Layout.fillWidth: true
+                        Layout.leftMargin: Ui.Metrics.md
                     }
                     Ui.EditorButton {
                         text: qsTr("Copy code")
+                        iconName: "copy"
+                        variant: Ui.EditorButton.Flat
+                        density: Ui.EditorButton.Compact
                         onClicked: if (paged.chatSession) paged.chatSession.copyText(section.modelData.copy)
                     }
                 }
@@ -377,7 +386,11 @@ ColumnLayout {
         Ui.EditorButton {
             objectName: "copyTextButton"
             visible: paged.copyLabel.length > 0
+            Layout.alignment: Qt.AlignLeft
             text: paged.copyLabel
+            iconName: "copy"
+            variant: Ui.EditorButton.Flat
+            density: Ui.EditorButton.Compact
             onClicked: if (paged.chatSession) paged.chatSession.copyText(paged.sourceText)
         }
         Flow {
@@ -863,7 +876,7 @@ ColumnLayout {
                     text: partFrame.part.language ? qsTr("Code · %1").arg(partFrame.part.language) : qsTr("Code")
                     // tool-section-title: a quiet caption over each section.
                     role: Ui.Typography.SansCaption
-                    tone: Ui.Text.Disabled
+                    tone: Ui.Text.Secondary
                 }
                 PagedText {
                     Layout.fillWidth: true
@@ -880,7 +893,7 @@ ColumnLayout {
                     text: qsTr("Arguments")
                     // tool-section-title: a quiet caption over each section.
                     role: Ui.Typography.SansCaption
-                    tone: Ui.Text.Disabled
+                    tone: Ui.Text.Secondary
                 }
                 PagedText {
                     Layout.fillWidth: true
@@ -894,7 +907,7 @@ ColumnLayout {
                     text: qsTr("Result")
                     // tool-section-title: a quiet caption over each section.
                     role: Ui.Typography.SansCaption
-                    tone: Ui.Text.Disabled
+                    tone: Ui.Text.Secondary
                 }
                 // SearchResults.tsx: a numbered list of title, source and
                 // snippet in place of the raw result.
@@ -911,7 +924,7 @@ ColumnLayout {
                             Layout.alignment: Qt.AlignTop
                             text: String(searchResult.index + 1).padStart(2, "0")
                             role: Ui.Typography.MonoCaption
-                            tone: Ui.Text.Disabled
+                            tone: Ui.Text.Secondary
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -939,7 +952,7 @@ ColumnLayout {
                                     Layout.maximumWidth: partContent.width * 0.4
                                     text: searchResult.modelData.source || ""
                                     role: Ui.Typography.SansCaption
-                                    tone: Ui.Text.Disabled
+                                    tone: Ui.Text.Secondary
                                     elide: Text.ElideRight
                                 }
                             }
@@ -1180,81 +1193,106 @@ ColumnLayout {
             }
         }
     }
-    // MessageView.tsx: Edit and Copy under a prompt, Copy and Retry under a
-    // reply, icon only, shown on hover. The latest reply and a message with
-    // versions keep the row showing.
-    RowLayout {
+    // MessageView.tsx: Edit and Copy on a prompt, Copy and Retry on a reply,
+    // icon only. The toolbar floats just above the top right corner on hover
+    // or keyboard focus, so it never covers text. It lives in the row's parent, so the column layout
+    // never sizes or moves around it.
+    readonly property alias actionBar: messageActions
+    // The first row has no space above it in the list, so its toolbar sits
+    // below the row.
+    property bool first: false
+    Ui.Surface {
         id: messageActions
         objectName: "messageActions"
-        readonly property bool shown: rowHover.hovered || root.versionNav !== null || (root.latest && !root.userMessage)
-        // A hidden row takes no height, so blocks keep the stream gap.
-        visible: !root.editingPrompt && (root.text.length > 0 || root.versionNav !== null) && (root.userMessage || root.role === "assistant")
+        parent: root.parent
+        variant: Ui.Surface.Overlay
+        elevated: true
+        radius: Ui.Metrics.radiusPill
+        readonly property bool focusInside: {
+            for (let item = root.Window.activeFocusItem; item; item = item.parent) {
+                if (item === messageActions) { return true; }
+            }
+            return false
+        }
+        readonly property bool shown: rowHover.hovered || barHover.hovered || focusInside
+        visible: root.visible && !root.editingPrompt && (root.text.length > 0 || root.versionNav !== null) && (root.userMessage || root.role === "assistant")
         opacity: shown ? 1 : 0
-        Layout.preferredHeight: shown ? implicitHeight : Ui.Metrics.none
-        Layout.alignment: root.userMessage ? Qt.AlignRight : Qt.AlignLeft
-        Layout.leftMargin: root.userMessage ? 0 : Ui.Metrics.md
-        spacing: Ui.Metrics.micro
+        z: Ui.Metrics.layerOverlay
+        x: root.x + root.width - width
+        y: root.first ? root.y + root.height : root.y - height
+        width: actionRow.implicitWidth + 2 * Ui.Metrics.micro
+        height: actionRow.implicitHeight + 2 * Ui.Metrics.micro
+        Accessible.role: Accessible.ToolBar
+        Accessible.name: qsTr("Message actions")
+        HoverHandler { id: barHover }
         Behavior on opacity {
             enabled: !Ui.Theme.reducedMotion
             NumberAnimation { duration: Ui.Metrics.motionQuick }
         }
         RowLayout {
-            objectName: "versionSwitcher"
-            visible: root.versionNav !== null
-            spacing: Ui.Metrics.none
-            Accessible.role: Accessible.Grouping
-            Accessible.name: root.versionNav ? qsTr("Version %1 of %2").arg(root.versionNav.index).arg(root.versionNav.count) : ""
+            id: actionRow
+            anchors.centerIn: parent
+            spacing: Ui.Metrics.micro
+            RowLayout {
+                objectName: "versionSwitcher"
+                visible: root.versionNav !== null
+                spacing: Ui.Metrics.none
+                Accessible.role: Accessible.Grouping
+                Accessible.name: root.versionNav ? qsTr("Version %1 of %2").arg(root.versionNav.index).arg(root.versionNav.count) : ""
+                Ui.ToolbarIconButton {
+                    objectName: "previousVersionButton"
+                    iconName: "chevronLeft"
+                    text: qsTr("Previous version")
+                    enabled: root.canResend && !!root.versionNav && root.versionNav.index > 1
+                    onClicked: root.session.selectVersion(root.messageId, root.versionNav.index - 1)
+                }
+                Ui.Text {
+                    objectName: "versionLabel"
+                    role: Ui.Typography.SansCaption
+                    tone: Ui.Text.Secondary
+                    text: root.versionNav ? root.versionNav.index + "/" + root.versionNav.count : ""
+                }
+                Ui.ToolbarIconButton {
+                    objectName: "nextVersionButton"
+                    iconName: "chevronRight"
+                    text: qsTr("Next version")
+                    enabled: root.canResend && !!root.versionNav && root.versionNav.index < root.versionNav.count
+                    onClicked: root.session.selectVersion(root.messageId, root.versionNav.index + 1)
+                }
+            }
             Ui.ToolbarIconButton {
-                objectName: "previousVersionButton"
-                iconName: "chevronLeft"
-                text: qsTr("Previous version")
-                enabled: root.canResend && !!root.versionNav && root.versionNav.index > 1
-                onClicked: root.session.selectVersion(root.messageId, root.versionNav.index - 1)
-            }
-            Ui.Text {
-                objectName: "versionLabel"
-                role: Ui.Typography.SansCaption
-                tone: Ui.Text.Secondary
-                text: root.versionNav ? root.versionNav.index + "/" + root.versionNav.count : ""
+                objectName: "editMessageButton"
+                visible: root.userMessage && root.text.length > 0
+                iconName: "editOutlined"
+                text: qsTr("Edit")
+                enabled: root.canResend
+                disabledReason: qsTr("Wait for the reply to finish")
+                onClicked: root.startEdit()
             }
             Ui.ToolbarIconButton {
-                objectName: "nextVersionButton"
-                iconName: "chevronRight"
-                text: qsTr("Next version")
-                enabled: root.canResend && !!root.versionNav && root.versionNav.index < root.versionNav.count
-                onClicked: root.session.selectVersion(root.messageId, root.versionNav.index + 1)
+                objectName: "copyMessageButton"
+                visible: root.text.length > 0
+                iconName: "copy"
+                text: qsTr("Copy")
+                onClicked: root.session.copyText(root.text)
             }
-        }
-        Ui.ToolbarIconButton {
-            objectName: "editMessageButton"
-            visible: root.userMessage && root.text.length > 0
-            iconName: "editOutlined"
-            text: qsTr("Edit")
-            enabled: root.canResend
-            disabledReason: qsTr("Wait for the reply to finish")
-            onClicked: root.startEdit()
-        }
-        Ui.ToolbarIconButton {
-            objectName: "copyMessageButton"
-            visible: root.text.length > 0
-            iconName: "copy"
-            text: qsTr("Copy")
-            onClicked: root.session.copyText(root.text)
-        }
-        Ui.ToolbarIconButton {
-            objectName: "retryReplyButton"
-            visible: !root.userMessage && root.latest
-            iconName: "refresh"
-            text: qsTr("Retry")
-            enabled: root.canResend
-            disabledReason: qsTr("Wait for the reply to finish")
-            onClicked: root.session.retryLatest()
+            Ui.ToolbarIconButton {
+                objectName: "retryReplyButton"
+                visible: !root.userMessage && root.latest
+                iconName: "refresh"
+                text: qsTr("Retry")
+                enabled: root.canResend
+                disabledReason: qsTr("Wait for the reply to finish")
+                onClicked: root.session.retryLatest()
+            }
         }
     }
-    Ui.Text {
-        role: Ui.Typography.SansCaption
+    // A failed reply says so in words, not only in colour.
+    Ui.Status {
         visible: root.status === "error"
-        text: root.status
-        tone: Ui.Text.Error
+        status: Ui.Status.Error
+        message: qsTr("This reply failed.")
+        wrap: true
+        Layout.fillWidth: true
     }
 }

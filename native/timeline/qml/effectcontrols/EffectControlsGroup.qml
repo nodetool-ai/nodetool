@@ -50,6 +50,11 @@ Column {
     property bool hasBeenOpen: false
     onOpenChanged: if (open) hasBeenOpen = true
     Component.onCompleted: hasBeenOpen = open
+    // Why a heading button does nothing now. EditorButton shows it as the disabled button's tooltip.
+    readonly property string lockedReason: panel.locked ? "Unlock the clip or its track to change its effects." : ""
+    readonly property string switchReason: lockedReason !== "" ? lockedReason
+        : group.kind === "camera" ? "The camera of a 3D clip is always on."
+        : !switchable ? root.label + " is always on." : ""
     readonly property int audioEffectIndex: group.kind === "audioEffect" ? (panel.clipData.audioEffects || []).findIndex(e => e.id === group.effectId) : -1
     function moveAudioEffect(delta) {
         controller.timeline.applyEdit("moveClipAudioEffect", {clipId: panel.clipData.id, effectId: group.effectId, delta: delta})
@@ -74,7 +79,7 @@ Column {
         height: visible ? Ui.Metrics.compact : 0
         Rectangle { width: parent.width; height: parent.height; color: Ui.Theme.surfaceOverlay }
         Ui.Text {
-            x: Ui.Metrics.sm
+            x: Ui.Metrics.md
             height: parent.height
             verticalAlignment: Text.AlignVCenter
             text: root.category
@@ -90,7 +95,7 @@ Column {
         Rectangle { width: root.panel.listWidth; height: parent.height; color: Ui.Theme.surfacePanel }
         RowLayout {
             x: Ui.Metrics.xs
-            width: root.panel.listWidth - Ui.Metrics.md
+            width: Math.max(0, root.panel.listWidth - Ui.Metrics.md)
             height: parent.height
             spacing: Ui.Metrics.micro
             Ui.ToolbarIconButton {
@@ -112,6 +117,7 @@ Column {
                 textTone: root.groupOn && root.switchable ? Ui.Text.Primary : Ui.Text.Disabled
                 accessibleName: root.label + " enabled"
                 description: (root.groupOn ? "Turn off " : "Turn on ") + root.label
+                disabledReason: root.switchReason
                 Binding { target: enableSwitch; property: "checked"; value: root.groupOn }
                 onClicked: root.setOn(!root.groupOn)
                 Rectangle {
@@ -140,6 +146,7 @@ Column {
                 iconName: "dragIndicator"
                 accessibleName: "Reorder " + root.label
                 description: "Drag to reorder, or use Alt + arrow keys"
+                disabledReason: root.lockedReason
                 Keys.onPressed: event => {
                     if ((event.modifiers & Qt.AltModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {
                         root.panel.effectEdits.move(root.group.effectId, event.key === Qt.Key_Up ? -1 : 1)
@@ -193,6 +200,7 @@ Column {
                 iconName: "arrowUpward"
                 accessibleName: "Move " + root.label + " up"
                 description: "Move earlier in the chain"
+                disabledReason: root.lockedReason !== "" ? root.lockedReason : root.label + " is first in the chain."
                 onClicked: root.moveAudioEffect(-1)
             }
             Ui.ToolbarIconButton {
@@ -204,6 +212,7 @@ Column {
                 iconName: "arrowDownward"
                 accessibleName: "Move " + root.label + " down"
                 description: "Move later in the chain"
+                disabledReason: root.lockedReason !== "" ? root.lockedReason : root.label + " is last in the chain."
                 onClicked: root.moveAudioEffect(1)
             }
             Ui.ToolbarIconButton {
@@ -215,6 +224,7 @@ Column {
                 iconName: "close"
                 accessibleName: "Remove " + root.label + " effect"
                 description: accessibleName
+                disabledReason: root.lockedReason
                 onClicked: root.panel.effectEdits.remove(root.group.effectId)
             }
             Ui.ToolbarIconButton {
@@ -226,6 +236,7 @@ Column {
                 iconName: "close"
                 accessibleName: "Remove " + root.label
                 description: accessibleName
+                disabledReason: root.lockedReason
                 onClicked: root.controller.timeline.applyEdit("removeClipAudioEffect", {clipId: root.panel.clipData.id, effectId: root.group.effectId})
             }
         }
@@ -236,9 +247,11 @@ Column {
             height: root.height
             enabled: root.group.kind === "effect" && root.panel.effectEdits.processingStage(root.effect) === 0
             keys: ["clip-effect"]
+            function draggedGroup(source) { return source ? source.group : undefined }
             onDropped: drop => {
-                if (drop.source && drop.source.group && !root.panel.locked) {
-                    root.panel.effectEdits.drop(drop.source.group.effectId, root.group.effectId)
+                const dragged = draggedGroup(drop.source)
+                if (dragged && !root.panel.locked) {
+                    root.panel.effectEdits.drop(dragged.effectId, root.group.effectId)
                     drop.acceptProposedAction()
                 }
             }
@@ -262,9 +275,10 @@ Column {
             objectName: "effectControlsSection_" + root.group.id
             active: !!root.group.source
             visible: active
-            x: Ui.Metrics.md
-            width: root.panel.listWidth - x - Ui.Metrics.md
-            height: item ? item.implicitHeight : 0
+            x: Ui.Metrics.lg
+            width: Math.max(0, root.panel.listWidth - x - Ui.Metrics.md)
+            readonly property var section: item
+            height: section ? section.implicitHeight : 0
             Component.onCompleted: {
                 if (active) setSource(root.group.source, {
                     timelineModel: Qt.binding(() => root.controller.timeline),
@@ -278,8 +292,8 @@ Column {
             objectName: "effectsStage_" + root.group.effectId
             readonly property int stage: root.group.kind === "effect" ? root.panel.effectEdits.processingStage(root.effect) : 0
             visible: stage !== 0
-            x: Ui.Metrics.md
-            width: root.panel.listWidth - x - Ui.Metrics.md
+            x: Ui.Metrics.lg
+            width: Math.max(0, root.panel.listWidth - x - Ui.Metrics.md)
             wrapMode: Text.WordWrap
             role: Ui.Typography.SansCaption
             tone: Ui.Text.Secondary
@@ -288,8 +302,8 @@ Column {
         Loader {
             active: root.group.kind === "effect" && root.open
             visible: active
-            x: Ui.Metrics.md
-            width: root.panel.listWidth - x - Ui.Metrics.md
+            x: Ui.Metrics.lg
+            width: Math.max(0, root.panel.listWidth - x - Ui.Metrics.md)
             enabled: root.groupOn
             sourceComponent: ClipFx.EffectFields {
                 editor: root.panel.effectEdits
@@ -299,8 +313,8 @@ Column {
         Loader {
             active: root.group.kind === "audioEffect" && root.open
             visible: active
-            x: Ui.Metrics.md
-            width: root.panel.listWidth - x - Ui.Metrics.md
+            x: Ui.Metrics.lg
+            width: Math.max(0, root.panel.listWidth - x - Ui.Metrics.md)
             enabled: root.groupOn
             sourceComponent: AudioEffectsFields {
                 effect: root.effect
@@ -310,5 +324,6 @@ Column {
                 onPatch: patch => root.controller.timeline.applyEdit("patchClipAudioEffect", {clipId: root.panel.clipData.id, effectId: root.group.effectId, patch: patch})
             }
         }
+        Item { width: root.width; height: Ui.Metrics.xs }
     }
 }

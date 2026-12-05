@@ -22,6 +22,7 @@
 
 #include "model/TimelineModel.h"
 #include "server/AutosaveController.h"
+#include "server/SessionRpc.h"
 
 #include "nodetool/account/project_lock.h"
 #include "nodetool/account/qt/ProjectLockState.h"
@@ -146,7 +147,7 @@ private:
         bool refreshAfter = false;
         QString error;
     };
-    using Work = std::function<Result(nt::server::ServerClient&)>;
+    using Work = std::function<Result(nt::server::SessionRpcClient&)>;
     // Runs one call on its own thread with its own client. The result is
     // read on the UI thread after `finished`.
     class Worker : public QThread {

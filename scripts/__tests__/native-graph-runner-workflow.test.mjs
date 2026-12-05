@@ -34,9 +34,23 @@ describe("native graph runner workflow", () => {
     expect(workflow.concurrency.group).toContain("${{ github.event_name }}");
   });
 
-  it("builds, tests, and lints native/host across matrix legs with Qt 6.12", () => {
+  it("builds, tests, and lints flat native domain modules across matrix legs with Qt 6.12", () => {
     for (const path of [
-      "native/host/**",
+      "native/account/**",
+      "native/core/**",
+      "native/net/**",
+      "native/qt-bridge/**",
+      "native/app-host/**",
+      "native/datastore/**",
+      "native/server-session/**",
+      "native/media-store/**",
+      "native/documents/**",
+      "native/rows/**",
+      "native/protocol/**",
+      "native/providers/**",
+      "native/secrets/**",
+      "native/settings/**",
+      "native/legacy-server-client/**",
       "packages/sdk/**",
       "packages/runtime-core/**",
       "packages/protocol/**",
@@ -48,20 +62,34 @@ describe("native graph runner workflow", () => {
     }
     const qtStep = build.steps.find((step) => step.id === "editor_qt");
     expect(qtStep).toBeDefined();
-    expect(qtStep.if).not.toContain("matrix.name == 'Release'");
     expect(qtStep.run).toContain("qtwebsockets");
     expect(qtStep.run).toContain("QT_PREFIX=");
+    // The build job does not build the removed native/host umbrella.
+    expect(build.steps.some((step) => (step.run ?? "").includes("cmake -S native/host"))).toBe(false);
+  });
 
-    const hostStep = build.steps.find((step) => step.name === "Build and test native/host (NodeTool.Host)");
-    expect(hostStep).toBeDefined();
-    expect(hostStep.if).not.toContain("matrix.name == 'Release'");
-    expect(hostStep.run).toContain("cmake -S native/host -B native/host/build");
-    expect(hostStep.run).toContain("--target host-tests");
-    expect(hostStep.run).toContain("ctest --test-dir native/host/build --output-on-failure --timeout 300");
+  it("builds and tests each affected flat native domain module as its own project, in every sanitizer leg", () => {
+    const select = workflow.jobs["host-select"].steps.find((step) => step.id === "select");
+    expect(select.run).toContain("node scripts/test-affected-native.mjs --components --json --base HEAD^1");
+    expect(select.run).toContain(
+      'IN("account", "core", "net", "qt-bridge", "app-host", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings")',
+    );
 
-    const hostLint = build.steps.find((step) => step.name === "Lint changed native/host C++ (clang-tidy, clazy)");
-    expect(hostLint).toBeDefined();
-    expect(hostLint.run).toContain("node scripts/native-lint.mjs --build native/host/build --require-clazy --base HEAD^1");
-    expect(hostLint.run).toContain("--paths native/host/");
+    const host = workflow.jobs.host;
+    expect(host.needs).toEqual(["changes", "ci-image", "host-select"]);
+    expect(host.strategy.matrix.component).toBe("${{ fromJSON(needs.host-select.outputs.components) }}");
+    expect(host.strategy.matrix.leg.map((leg) => leg.name)).toEqual(["Release", "ASan and UBSan", "TSan"]);
+    const step = (name) => host.steps.find((s) => s.name === name);
+    expect(step("Configure").run).toContain('cmake -S "native/$COMPONENT" -B "native/$COMPONENT/build"');
+    expect(step("Test").run).toContain('ctest --test-dir "native/$COMPONENT/build" --output-on-failure --no-tests=error');
+    const lintRun = step("Lint changed C++ (clang-tidy, clazy)").run;
+    expect(lintRun).toContain('lint_paths=("native/$COMPONENT/")');
+    expect(lintRun).toContain('if [[ "$COMPONENT" == "protocol" ]]; then');
+    expect(lintRun).toContain("native/protocol/src/validation.cpp");
+    expect(lintRun).toContain("native/protocol/src/refs.cpp");
+    expect(lintRun).toContain("native/protocol/src/rules.cpp");
+    expect(lintRun).toContain("native/protocol/tests/");
+    expect(lintRun).toContain('--paths "${lint_paths[@]}"');
+    expect(step("Pinned native dependencies").uses).toBe("./.github/actions/graph-runner-deps");
   });
 });

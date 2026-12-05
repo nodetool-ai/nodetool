@@ -1,0 +1,16 @@
+{
+  "name": "documents",
+  "version": 4,
+  "hostApi": 1,
+  "concurrency": "serial",
+  "needs": { "db": "write", "folders": "write" },
+  "procedures": {
+    "migrate": { "shape": "call", "effect": "write", "transaction": false },
+    "save": { "shape": "call", "effect": "write", "transaction": false },
+    "load": { "shape": "call", "effect": "read", "transaction": false },
+    "settings.list": { "shape": "call", "effect": "read", "transaction": false },
+    "settings.update": { "shape": "call", "effect": "write", "transaction": false },
+    "settings.toolRules": { "shape": "call", "effect": "read", "transaction": false },
+    "settings.setToolRule": { "shape": "call", "effect": "write", "transaction": false }
+  }
+}

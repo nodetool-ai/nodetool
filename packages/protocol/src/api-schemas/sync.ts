@@ -53,6 +53,15 @@ export const editingInstanceId = z
   .string()
   .regex(/^[0-9a-f]{32}$/, "An editing instance id is 32 lowercase hex characters");
 
+/**
+ * The id of one save: 32 lowercase hex characters. A client draws a new one
+ * for each body it saves and sends it again when it repeats that save. A
+ * repeat of a committed save changes nothing and answers with its result.
+ */
+export const documentMutationId = z
+  .string()
+  .regex(/^[0-9a-f]{32}$/, "A mutation id is 32 lowercase hex characters");
+
 /** A document schema version a save says it was written in. */
 export const documentSchemaVersion = z.number().int().min(1);
 

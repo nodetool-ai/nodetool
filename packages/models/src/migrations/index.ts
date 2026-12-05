@@ -34,3 +34,14 @@ export { migrations } from "./versions.js";
 
 export type { Migration, AppliedMigration, MigrationStatus } from "./runner.js";
 export { MigrationRunner } from "./runner.js";
+
+export {
+  AbortableSQLiteMigrationAdapter,
+  runGuardedSqliteMigration
+} from "./guarded-sqlite.js";
+export type {
+  AbortableSQLiteMigrationAdapterOptions,
+  CloseableSqliteHandle,
+  GuardedMigrationLockHandle,
+  GuardedSqliteMigrationOptions
+} from "./guarded-sqlite.js";

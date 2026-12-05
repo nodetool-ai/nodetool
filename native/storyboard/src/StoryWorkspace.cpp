@@ -84,6 +84,11 @@ bool StoryWorkspace::removeShotVersion(const QString& shotId, const QString& kin
     const auto result = nt::storyworkspace::removeShotVersion(QJsonObject::fromVariantMap(resource()), shotId, kind, index);
     return retain(result.resource, result.error);
 }
+bool StoryWorkspace::assignShotMedia(const QString& shotId, const QString& kind,
+                                     const QString& assetId, const QString& uri) {
+    const auto result = nt::storyworkspace::assignShotMedia(QJsonObject::fromVariantMap(resource()), shotId, kind, assetId, uri);
+    return retain(result.resource, result.error);
+}
 QString StoryWorkspace::insertShot(const QString& afterShotId) {
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
     const auto result = nt::storyworkspace::insertShot(QJsonObject::fromVariantMap(resource()), afterShotId, id);

@@ -113,7 +113,7 @@ MF14. **acestep.cpp publishes no tagged release and no macOS binary.** NodeTool 
 | Context bounce | `src/music/MusicBounce.*`, `src/assets/AssetWav.*` | New, float WAV writer added |
 | Jobs | `src/music/MusicJobs.*` | New |
 | Edits | `src/music/MusicEdits.cpp` through `registerEdit` | New |
-| Panel and layout | `qml/music/`, `qml/dock/DockLayout.js` | New panel, new preset |
+| Panel and layout | `qml/music/`, `src/dock/TimelineDockPolicy.cpp` | New panel, new preset |
 | Loop and engine rate | `src/audio/AudioEngine.*`, `src/audio/AppAudio.cpp`, `src/playback/` | Changed |
 | Request schema | `packages/protocol/src/ws-commands.ts` | Changed |
 | Server handler | `packages/websocket/src/session/music-generation.ts`, `inference.ts`, `commands.ts` | New file, two changed |
@@ -467,7 +467,7 @@ Switching a take is an edit, and edits already reach the engine without a transp
 
 **Entry (UI-1, UI-5).** The timeline list and the File menu get New music project. It asks for tempo, signature and key, and creates a sequence with the `music` object and four audio tracks with the roles drums, bass, keyboard and guitar. A `--music` launch flag opens the app on that dialog.
 
-**Layout (UI-4).** A Music preset in `qml/dock/DockLayout.js` shows the tracks, the music panel on the right and the mixer below. The ruler is in bars mode and the Range tool is active. The program monitor is hidden while the sequence has no video track and shown when it has one. Video behaviour does not change.
+**Layout (UI-4).** A Music preset in `src/dock/TimelineDockPolicy.cpp` shows the tracks, the music panel on the right and the mixer below. The ruler is in bars mode and the Range tool is active. The program monitor is hidden while the sequence has no video track and shown when it has one. Video behaviour does not change.
 
 **Music panel (UI-2).** `qml/music/MusicPanel.qml` registers in the right slot. From top to bottom it shows:
 
@@ -551,7 +551,7 @@ MM0, MM1 and MM4 can start on the first day. The server and native halves of MM3
 ### MM2: Music project, range selection, panel (1 week)
 
 - **Scope.** This milestone adds New music project, the Music preset, the Range tool and its overlay, the role chip, and the panel with target, operation and prompt. The Generate button is present and disabled.
-- **Files.** `src/music/{MusicSelection,MusicProject}.*`, `qml/music/{MusicPanel,MusicRangeOverlay}.qml`, `src/edit/ClipGestureController.*`, `src/edit/KeymapData.h`, `qml/dock/DockLayout.js`, `qml/Tracks/TrackHeader.qml`, `src/server/TimelineList/TimelineListController.cpp`.
+- **Files.** `src/music/{MusicSelection,MusicProject}.*`, `qml/music/{MusicPanel,MusicRangeOverlay}.qml`, `src/edit/ClipGestureController.*`, `src/edit/KeymapData.h`, `src/dock/TimelineDockPolicy.cpp`, `qml/Tracks/TrackHeader.qml`, `src/server/TimelineList/TimelineListController.cpp`.
 - **Exit.**
   1. New music project produces a sequence with the `music` object, the chosen tempo and key, four audio tracks with roles, bars ruler and the Music layout.
   2. A range drag ends on frames equal to `barStartFrame` values. With Alt held it ends on the pointer's frame.

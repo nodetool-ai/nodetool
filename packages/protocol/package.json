@@ -3,6 +3,7 @@
   "version": "0.8.20",
   "description": "Shared message types and protocol definitions for the NodeTool workflow runtime",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=22.0.0"
   },
@@ -52,6 +53,12 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./guest": {
+      "nodetool-dev": "./src/guest.ts",
+      "types": "./dist/guest.d.ts",
+      "import": "./dist/guest.js",
+      "default": "./dist/guest.js"
     },
     "./blend-modes": {
       "nodetool-dev": "./src/blend-modes.ts",

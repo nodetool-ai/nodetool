@@ -5,7 +5,7 @@ import OpenAI, { toFile } from "openai";
 // pulls its native binding into anything that re-exports this provider —
 // notably the Electron main bundle, where Vite/Rollup can't resolve sharp's
 // dynamic require for `@img/sharp-*.node` and the app crashes at launch.
-import type { Chunk } from "@nodetool-ai/protocol";
+import type { Chunk } from "@nodetool-ai/protocol/guest";
 import { createLogger, importHidden } from "@nodetool-ai/config";
 import {
   BaseProvider,
@@ -48,7 +48,7 @@ import {
   isRecord,
   isString,
   supportsReasoningEffort
-} from "@nodetool-ai/protocol";
+} from "@nodetool-ai/protocol/guest";
 import {
   isProviderMessageEvent,
   isProviderSessionUpdate,

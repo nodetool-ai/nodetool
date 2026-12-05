@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, gte, inArray, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { TRACE_SPAN_LIMIT, TRACE_RESTRICTED_CAPABILITY_MODULES, RUN_READER_CONTENT_LIMIT, runTraceRegistrationSchema, type RunListOptions, type RunTraceRegistration, type GetRunResult } from "@nodetool-ai/protocol";
-import { getDatabase } from "./db.js";
+import { getDatabase } from "./db-runtime.js";
 import { RunTraceError } from "./run-trace.js";
 import type { runSpans } from "./schema/run-traces.js";
 

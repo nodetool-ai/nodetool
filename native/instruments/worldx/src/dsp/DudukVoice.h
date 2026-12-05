@@ -45,6 +45,8 @@ public:
 
         warmLp.setLowpass(2150.0f, 0.72f, sampleRate);
         breathBp.setBandpass(1450.0f, 1.6f, sampleRate);
+        scoopDecayCoeff = std::exp(-1.0f / (0.042f * sampleRate));
+        vibDecayCoeff = std::exp(-1.0f / (0.026f * sampleRate));
         noise.seed(0xD0D0C123u);
         reset();
     }
@@ -60,6 +62,7 @@ public:
         breathBp.reset();
         breathEnv.reset();
         breathSmooth.reset(0.0f);
+        noise.reset();
         active = false;
         currentFreq = 293.66f;
         targetFreq = 293.66f;
@@ -91,12 +94,13 @@ public:
             scoopEnv = 0.0f;
         }
 
-        // Seed tiny warm air impulse into bore so reed catches immediately without clicks
+        // Seed SR-invariant warm air impulse (~0.5 ms) into bore so reed catches immediately at all sample rates
         if (!active)
         {
             boreDelay.clear();
-            for (int i = 0; i < 8; ++i)
-                boreDelay.push(0.015f * noise.nextPink());
+            const int seedLen = std::max(8, static_cast<int>(sampleRate * 0.0005f));
+            for (int i = 0; i < seedLen; ++i)
+                boreDelay.push(0.025f * noise.nextPink());
         }
         active = true;
     }
@@ -132,15 +136,15 @@ public:
         freqSmooth.setCutoff(clampf(glideHz * 1.4f, 4.0f, 180.0f), sampleRate);
         currentFreq = freqSmooth.process(targetFreq);
 
-        // Microtonal attack scoop (decays exponentially in ~90ms so sustained notes are 100% in tune)
-        scoopEnv *= std::exp(-1.0f / (0.042f * sampleRate));
+        // Microtonal attack scoop (SR-invariant precomputed decay)
+        scoopEnv = flushDenormal(scoopEnv * scoopDecayCoeff);
         const float scoopRatio = std::pow(2.0f, (-0.38f * scoopEnv) / 12.0f);
 
-        // Delayed emotional Armenian vibrato
+        // Delayed emotional Armenian vibrato (SR-invariant decay)
         if (env > 0.5f)
             vibDelayEnv = std::min(1.0f, vibDelayEnv + 1.0f / (0.42f * sampleRate));
         else
-            vibDelayEnv *= 0.9992f;
+            vibDelayEnv = flushDenormal(vibDelayEnv * vibDecayCoeff);
 
         vibPhase += clampf(p.vibratoRate, 1.5f, 8.5f) / sampleRate;
         if (vibPhase >= 1.0f) vibPhase -= 1.0f;
@@ -165,8 +169,8 @@ public:
         const float boreCutoff = 1250.0f + 1350.0f * p.exciter + 600.0f * expr;
         boreLp.setCutoff(boreCutoff, sampleRate);
         const float filterDelay = boreLp.phaseDelayAt(instFreq, sampleRate);
-        // Compensate loop DC-blocker phase lead + reed compliance (~1.1 samples) for exact 12-TET tuning
-        const float halfPeriod = 0.5f * (sampleRate / instFreq) - filterDelay + 1.1f;
+        // Compensate loop DC-blocker phase lead + SR-invariant reed compliance (~23 us) for exact 12-TET tuning
+        const float halfPeriod = 0.5f * (sampleRate / instFreq) - filterDelay + 1.1f * (sampleRate / 48000.0f);
 
         const float boreOut = boreDelay.read(std::max(2.0f, halfPeriod));
         const float reflected = -0.945f * boreLp.process(boreOut);
@@ -215,6 +219,8 @@ private:
     float scoopEnv = 0.0f;
     float lastOut = 0.0f;
     float lastBreathMeter = 0.0f;
+    float scoopDecayCoeff = 0.9995f;
+    float vibDecayCoeff = 0.9992f;
 };
 
 } // namespace worldx::dsp

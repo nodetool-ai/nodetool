@@ -14,7 +14,7 @@ import {
 } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb, getDbType, type DbTransaction } from "./db.js";
+import { getPortableDb, getDbType, type DbTransaction } from "./db-runtime.js";
 import { predictions } from "./schema/predictions.js";
 import { generationAttempts } from "./schema/generation-attempts.js";
 import { generationWebhookDeliveries } from "./schema/generation-webhook-deliveries.js";

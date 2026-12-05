@@ -2,7 +2,7 @@
 #include "assets/TimelineMediaConsumer.h"
 #include "assets/AssetMedia.h"
 #include "model/TimelineModel.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include <QPointer>
 #include <QThread>
 #include <functional>
@@ -17,8 +17,8 @@ class ProductionReview : public nt::assets::TimelineMediaConsumer {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool approved READ approved NOTIFY changed)
 public:
-    using ReadCall = std::function<nt::server::QueryResult(const QString&, const QJsonObject&)>;
-    using MediaResolver = std::function<nt::Clip(nt::server::ServerClient&, const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
+    using ReadCall = std::function<nt::server::RpcResult(const QString&, const QJsonObject&)>;
+    using MediaResolver = std::function<nt::Clip(nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
     explicit ProductionReview(QObject* parent = nullptr);
     explicit ProductionReview(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
     ~ProductionReview() override;

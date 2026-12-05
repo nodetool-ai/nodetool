@@ -43,7 +43,7 @@ struct AVFrame;
 namespace nt::hw {
 using PlatformInterop = VideoToolboxInterop;
 }
-#elif defined(_WIN32) && !defined(NT_HW_NONE)
+#elif defined(_WIN32) && !defined(NT_HW_NONE) && !defined(NT_HW_SYNTAX_CHECK_VAAPI)
 #define NT_HW_D3D11VA 1
 #include "preview/hw/D3D11Interop.h"
 namespace nt::hw {
@@ -96,7 +96,12 @@ int pixelFormat();
 // and get_format. `device` receives the reference the caller keeps. Empty on
 // success, else why not; the source then decodes in software (D15).
 // native-rules #5: raw AVCodecContext* and AVBufferRef** cross a module boundary
+#if NT_HW_D3D11VA
+std::string setUpDecoder(AVCodecContext* ctx, const AVCodec* codec, const std::string& codecName, AVBufferRef** device,
+                         void* windowDevice = nullptr);
+#else
 std::string setUpDecoder(AVCodecContext* ctx, const AVCodec* codec, const std::string& codecName, AVBufferRef** device);
+#endif
 
 // Empty when a decoded hardware frame is one the interop can wrap (8-bit
 // 4:2:0), else why not.

@@ -1,9 +1,12 @@
 #include "entities/EntityLibrary.h"
 #include "TestHttpServer.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHost.h"
+#include <QDir>
 #include <QJsonArray>
 #include <QEventLoop>
+#include <QScopeGuard>
 #include <QTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,6 +15,8 @@
 #include <QUrlQuery>
 #include <QFile>
 #include <QTemporaryDir>
+#include <sqlite3.h>
+#include <filesystem>
 
 namespace {
 const auto pngBytes = QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg==");
@@ -590,7 +595,7 @@ private slots:
             for (const auto& row : rows) if (row.toMap().value("id") == id) return row.toMap();
             return QVariantMap{};
         };
-        nt::server::ServerClient client{QUrl(base)};
+        nt::server::SessionRpcClient client{QUrl(base)};
         const auto metadata = [&] { return client.getAsset(first).data.toObject().value("metadata").toObject(); };
         EntityLibrary lib;
         // Creating a project moves loose assets to the personal project, so start where the image is.
@@ -698,6 +703,82 @@ private slots:
         QCOMPARE(uploaded.size(), 1);
         QCOMPARE(uploaded[0][0].toStringList(), QStringList{"uploaded"});
         QVERIFY(!lib.imagesError().isEmpty());
+    }
+
+    void localPaginationTraversesCursorsPastFiftyItems() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto toFs = [](const QString& p) {
+            const QByteArray u8 = p.toUtf8();
+            return std::filesystem::path(
+                std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
+        };
+
+        nodetool::datastore::DatastoreOptions dsOpts;
+        dsOpts.dataDir = toFs(dir.path());
+        std::filesystem::path probe = toFs(QCoreApplication::applicationDirPath());
+        for (int depth = 0; depth < 6 && !probe.empty(); ++depth) {
+            const auto c1 = probe / "native" / "datastore" / "build" / "modules";
+            if (std::filesystem::is_regular_file(c1 / "documents.bin")) { dsOpts.writeModuleDir = c1; break; }
+            const auto c2 = probe / "datastore" / "build" / "modules";
+            if (std::filesystem::is_regular_file(c2 / "documents.bin")) { dsOpts.writeModuleDir = c2; break; }
+            probe = probe.parent_path();
+        }
+        QVERIFY2(!dsOpts.writeModuleDir.empty(), "Could not locate native/datastore/build/modules");
+        dsOpts.projectFolders = {dsOpts.dataDir};
+        const auto migrated = nodetool::datastore::Datastore::migrateDatabase(dsOpts);
+        QVERIFY2(migrated.has_value(), migrated ? "" : migrated.error().message.c_str());
+
+        sqlite3* db = nullptr;
+        const QString dbPath = QDir(dir.path()).filePath(QStringLiteral("nodetool.sqlite3"));
+        QCOMPARE(sqlite3_open(dbPath.toUtf8().constData(), &db), SQLITE_OK);
+        const auto closeDb = qScopeGuard([db] { sqlite3_close(db); });
+
+        sqlite3_exec(db, "BEGIN;", nullptr, nullptr, nullptr);
+        {
+            const char* sql =
+                "INSERT INTO nodetool_assets (id, user_id, parent_id, project_id, name, content_type, metadata, created_at) "
+                "VALUES (?1, 'local-u', 'local-u', 'proj-1', ?2, 'image/png', ?3, ?4)";
+            sqlite3_stmt* stmt = nullptr;
+            QCOMPARE(sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr), SQLITE_OK);
+            for (int i = 0; i < 65; ++i) {
+                sqlite3_reset(stmt);
+                const QString id = QStringLiteral("%1").arg(i + 1, 32, 16, QLatin1Char('0'));
+                const QString name = QStringLiteral("img-%1.png").arg(i);
+                // Put the entity marker on an early timestamp so it lands on page 2 (past the 50-row page 1 limit).
+                const QByteArray meta =
+                    (i == 2)
+                        ? QByteArray(
+                              R"({"nodetool_entity":{"kind":"character","name":"PageTwoHero","descriptor":"Red coat"}})")
+                        : QByteArray("{}");
+                const QString ts = QStringLiteral("2026-10-01T00:%1:%2.000Z")
+                                       .arg(i / 60, 2, 10, QLatin1Char('0'))
+                                       .arg(i % 60, 2, 10, QLatin1Char('0'));
+                sqlite3_bind_text(stmt, 1, id.toUtf8().constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 2, name.toUtf8().constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 3, meta.constData(), -1, SQLITE_TRANSIENT);
+                sqlite3_bind_text(stmt, 4, ts.toUtf8().constData(), -1, SQLITE_TRANSIENT);
+                QCOMPARE(sqlite3_step(stmt), SQLITE_DONE);
+            }
+            sqlite3_finalize(stmt);
+        }
+        sqlite3_exec(db, "COMMIT;", nullptr, nullptr, nullptr);
+
+        nt::server::LocalHostOptions hostOpts;
+        hostOpts.dataDir = toFs(dir.path());
+        hostOpts.userId = "local-u";
+        auto opened = nt::server::TimelineHost::openLocal(std::move(hostOpts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        const auto hostCleanup = qScopeGuard([&] { (void)host->shutdown(); });
+
+        EntityLibrary lib;
+        lib.setProjectId(QStringLiteral("proj-1"));
+        lib.setHostForTest(host);
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.loading(), 10000);
+        QVERIFY2(lib.error().isEmpty(), qPrintable(lib.error()));
+        QCOMPARE(lib.entities().size(), 1);
+        QCOMPARE(lib.entities().first().toMap().value("name").toString(), QStringLiteral("PageTwoHero"));
     }
 
 };

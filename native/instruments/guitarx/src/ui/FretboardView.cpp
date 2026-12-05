@@ -313,8 +313,35 @@ void FretboardView::paint(juce::Graphics& g)
             g.drawLine(nutX, sy, bridgeAnchorX, sy, gaugeThick);
         }
 
-        // Glowing Fretted Note Pill Badge!
-        if (isActive && midi >= 0)
+        // Currently held (gated) note: vivid, unmistakable marker + lit string
+        const bool isHeld = gates[static_cast<size_t>(s)] && fret >= 0 && midi >= 0;
+        if (isHeld)
+        {
+            float cx = nutX + 16.0f;
+            if (fret > 0)
+            {
+                const int cf = std::min(fret, kNumFrets);
+                cx = 0.5f * (fretX[static_cast<size_t>(cf - 1)] + fretX[static_cast<size_t>(cf)]);
+            }
+            const juce::Colour hot(0xFFFF7A00);
+            g.setColour(hot.withAlpha(0.45f));
+            g.drawLine(fretAnchorX, sy, bridgeAnchorX, sy, gaugeThick + 6.0f);
+            g.setColour(juce::Colour(0xFFFFD36B));
+            g.drawLine(fretAnchorX, sy, bridgeAnchorX, sy, gaugeThick + 1.0f);
+
+            const auto pillR = juce::Rectangle<float>(cx - 18.0f, sy - 11.0f, 36.0f, 22.0f);
+            g.setColour(hot.withAlpha(0.45f));
+            g.fillRoundedRectangle(pillR.expanded(5.0f), 14.0f);
+            g.setColour(hot);
+            g.fillRoundedRectangle(pillR, 11.0f);
+            g.setColour(juce::Colours::white);
+            g.drawRoundedRectangle(pillR, 11.0f, 2.0f);
+            g.setColour(juce::Colour(0xFF140F0B));
+            g.setFont(juce::Font(juce::FontOptions(11.5f, juce::Font::bold)));
+            g.drawFittedText(midiNoteName(midi), pillR.toNearestInt(), juce::Justification::centred, 1);
+        }
+        // Glowing Fretted Note Pill Badge (released, decaying)
+        else if (isActive && midi >= 0)
         {
             // Open strings sit cleanly just right of the ivory nut so left tuning labels are never obscured
             float pillCx = nutX + 16.0f;

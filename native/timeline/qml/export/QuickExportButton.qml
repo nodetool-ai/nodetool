@@ -2,7 +2,6 @@
 // and carries on. The full dialog stays on the Export button and Ctrl+M.
 import QtQuick
 import NodeTool.Timeline
-import NodeTool.UiPrimitives as Ui
 
 ToolButton {
     id: button

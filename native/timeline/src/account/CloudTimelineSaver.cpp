@@ -4,8 +4,8 @@
 #include "model/TimelineModel.h"
 #include "nodetool/account/account_session.h"
 #include "nodetool/account/cloud_drafts.h"
+#include "nodetool/account/net_http_transport.h"
 #include "nodetool/account/qt/CloudDocument.h"
-#include "nodetool/account/qt/QtHttpTransport.h"
 #include "server/AutosaveController.h"
 
 #include <QCoreApplication>
@@ -70,7 +70,7 @@ CloudTimelineSaver::CloudTimelineSaver(TimelineModel& model, std::shared_ptr<acc
     services.session = std::move(session);
     services.store = m_options.draftStore
                          ? m_options.draftStore()
-                         : accountlib::makeLocalServerDraftStore(std::make_unique<accountlib::qt::QtHttpTransport>(),
+                         : accountlib::makeLocalServerDraftStore(std::make_unique<accountlib::NetHttpTransport>(),
                                                                  local.toString(QUrl::StripTrailingSlash).toStdString(),
                                                                  std::move(headers));
     if (m_options.transport) {
@@ -313,6 +313,12 @@ void CloudTimelineSaver::applyDraft(const QString& text) {
             self->updateReadOnly();
             self->fail(tr("The edits kept on this computer could not be applied."));
             return;
+        }
+        if (result.timeline->pendingMedia) {
+            const QPointer<TimelineModel> model(&self->m_model);
+            self->m_recoveredMedia = result.timeline->pendingMedia->bind(self->m_model, [model](const nt::Clip& media) {
+                if (model) { model->registerMedia(media); }
+            });
         }
         QJsonObject settings;
         bool changed = false;

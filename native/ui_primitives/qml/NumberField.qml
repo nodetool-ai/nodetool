@@ -471,10 +471,11 @@ Basic.TextField {
             : root.variant === Ui.NumberField.NodeEditing ? Theme.surfaceInput
             : root.enabled ? Theme.surfaceInput : Theme.actionDisabled
         radius: Metrics.radiusControl
+        readonly property color hoverBorder: Qt.tint(Theme.borderControl, Theme.actionPressed)
         border.width: !root.boxed ? 0 : (root.variant === Ui.NumberField.NodeEditing || root.activeFocus || root.dragging) ? Metrics.focus : Metrics.border
         border.color: !root.valid || (root.variant !== Ui.NumberField.Node && !root.draftValid) ? Theme.borderError
             : (root.variant === Ui.NumberField.NodeEditing || root.activeFocus || root.dragging) ? Theme.borderFocus
-            : root.variant === Ui.NumberField.Field ? Theme.borderControl
+            : root.variant === Ui.NumberField.Field ? (root.pointerHovered && root.enabled && !root.readOnly ? hoverBorder : Theme.borderControl)
             : (root.pointerHovered && root.enabled) ? Theme.borderSubtle : "transparent"
 
         Rectangle {

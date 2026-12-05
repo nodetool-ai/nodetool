@@ -9,7 +9,7 @@
 
 import { eq, and, desc, asc, max } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { imageDocumentVersions } from "./schema/image-document-versions.js";
 import type { ImageDocument } from "./image-document.js";
 
@@ -123,6 +123,22 @@ export class ImageDocumentVersion extends DBModel {
       .from(imageDocumentVersions)
       .where(eq(imageDocumentVersions.image_document_id, imageDocumentId));
     return Number(rows[0]?.value ?? 0) + 1;
+  }
+
+  /** When the newest autosave was made, or null when there is none. */
+  static async newestAutosaveAt(imageDocumentId: string): Promise<string | null> {
+    const [row] = await getPortableDb()
+      .select({ created_at: imageDocumentVersions.created_at })
+      .from(imageDocumentVersions)
+      .where(
+        and(
+          eq(imageDocumentVersions.image_document_id, imageDocumentId),
+          eq(imageDocumentVersions.save_type, "autosave")
+        )
+      )
+      .orderBy(desc(imageDocumentVersions.version))
+      .limit(1);
+    return row?.created_at ?? null;
   }
 
   /**

@@ -30,6 +30,7 @@
 #include "app/startup/LocalDocumentSaver.h"
 #include "render2d/Rasterizer.h"
 #include "preview/FfmpegSource.h"
+#include "preview/StillImageSource.h"
 #include "preview/SceneEval.h"
 #include "preview/hw/HwInterop.h"
 #include "preview/hw/HwWindow.h"
@@ -43,12 +44,17 @@
 #include "audio/AppAudio.h"
 #include "audio/AudioCli.h"
 #include "audio/AudioMode.h"
+#include "app/startup/LocalDatastoreStartup.h"
 #include "server/FieldAudit.h"
 #include "server/SaveCli.h"
 #include "server/BundledServer.h"
 #include <QCryptographicHash>
+#include <QScopeGuard>
 #include "server/ServerSource.h"
 #include "server/TimelineAssetCacheContext.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineHostContext.h"
+#include "server/TimelineMediaHost.h"
 #include "music/MusicJobs.h"
 #include "server/TimelineList/TimelineSession.h"
 #include "takes/TakeSwitcher.h"
@@ -103,6 +109,7 @@ extern "C" {
 #include <QSurfaceFormat>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <limits>
 #include <memory>
@@ -717,6 +724,8 @@ int main(int argc, char** argv) {
     }
     // --server URL --timeline ID replaces the fixture argument (src/server/ServerSource.h).
     if (const int rc = nt::server::takeServerArgs(argc, argv)) return rc;
+    nt::app::LocalDatastoreConfig localDatastoreConfig;
+    if (const int rc = nt::app::takeLocalDatastoreArgs(argc, argv, localDatastoreConfig)) return rc;
     if (nt::server::listTimelinesRequested()) {
         QCoreApplication app(argc, argv);
         return nt::server::listTimelinesMain();
@@ -763,16 +772,37 @@ int main(int argc, char** argv) {
     nt::app::limitQmlGcStep();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
-    // A window opened from one that runs the bundled server keeps that server running.
-    nt::server::joinBundledServer();
+    app.setApplicationName(QStringLiteral("nodetool-timeline"));
+    app.setApplicationVersion(QStringLiteral(NT_APP_VERSION));
+    nt::StillImageSource::prepareImagePlugins();
+    // Shared with QML context, AutosaveController, and MediaHost for the window's lifetime.
+    std::shared_ptr<nt::server::TimelineHost> activeHost;
+    const auto hostCleanup = qScopeGuard([&activeHost] {
+        if (activeHost) {
+            (void)activeHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+            nt::server::clearActiveTimelineHost();
+            activeHost.reset();
+        }
+    });
+    if (localDatastoreConfig.enabled) {
+        // Local datastore mode runs directly on nodetool_datastore without BundledServer.
+        const auto openedLocal = nt::app::openLocalDatastoreHost(localDatastoreConfig);
+        if (!openedLocal.host) {
+            std::fprintf(stderr, "error: %s\n", qPrintable(openedLocal.error));
+            return 1;
+        }
+        activeHost = openedLocal.host;
+        nt::server::setActiveTimelineHost(activeHost);
+    } else {
+        // A window opened from one that runs the bundled server keeps that server running.
+        nt::server::joinBundledServer();
+    }
     // NT_QMLPROF=PORT: accept `qmlprofiler --attach localhost -p PORT`.
     if (const int port = qEnvironmentVariableIntValue("NT_QMLPROF"); port > 0) {
         QQmlDebuggingEnabler::enableDebugging(true);
         QQmlDebuggingEnabler::startTcpDebugServer(port, QQmlDebuggingEnabler::DoNotWaitForClient);
     }
     nt::render2d::loadTimelineFonts();
-    app.setApplicationName(QStringLiteral("nodetool-timeline"));
-    app.setApplicationVersion(QStringLiteral(NT_APP_VERSION));
     // The user step pattern library (SQ44): saved patterns and templates as JSON files.
     nt::midi::setUserStepPatternLibraryRoot(
         nt::midi::stepPatternLibraryRootForAppData(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
@@ -950,7 +980,7 @@ int main(int argc, char** argv) {
     const auto cloudSource = nt::server::cloudTimelineSource();
     std::shared_ptr<nodetool::account::AccountSession> cloudSession;
     QString cloudToken;
-    nt::server::RequestAuthorizer cloudAuthorizer;
+    nt::server::RpcAuthorizer cloudAuthorizer;
     // The account of the cloud timeline's server, for the share dialog.
     // AccountServers owns it.
     nodetool::account::qt::AccountController* cloudAccount = nullptr;
@@ -971,17 +1001,30 @@ int main(int argc, char** argv) {
             return 1;
         }
         cloudToken = QString::fromStdString(credential.accessToken);
+        // The UI watcher and worker authorizers independently retain cancellation.
+        const auto accountStopped = std::make_shared<std::atomic_bool>(false);
+        const QPointer<nodetool::account::qt::AccountController> accountGuard(controller);
+        QObject::connect(controller, &nodetool::account::qt::AccountController::changed, &app,
+                         [accountGuard, accountStopped, accountId = cloudSession->accountId()] {
+            const auto current = accountGuard ? accountGuard->session() : nullptr;
+            if (!current || current->accountId() != accountId) { accountStopped->store(true); }
+        });
+        QObject::connect(controller, &QObject::destroyed, &app, [accountStopped] { accountStopped->store(true); });
         // Each cloud request asks the account for its credential, so a
         // sign-out in either app reaches a load that is still running.
-        cloudAuthorizer = [session = cloudSession] {
-            const nodetool::account::Authorization authorization = session->authorizeRequest();
-            nt::server::RequestAuthorization out;
+        cloudAuthorizer = [session = cloudSession, accountStopped](std::stop_token stop) {
+            if (accountStopped->load()) {
+                return nt::server::RpcAuthorization{{}, [] { return true; }, QString::fromStdString(session->accountId())};
+            }
+            const nodetool::account::Authorization authorization = session->authorizeRequest(stop);
+            nt::server::RpcAuthorization out;
             if (authorization.status == nodetool::account::CredentialStatus::Ready) {
                 out.token = QString::fromStdString(authorization.accessToken);
             }
             const bool signedOut = authorization.status == nodetool::account::CredentialStatus::SignedOut;
-            out.signedOut = [cancel = authorization.cancel, signedOut] {
-                return signedOut || (cancel && cancel->cancelled());
+            out.accountKey = QString::fromStdString(session->accountId());
+            out.signedOut = [cancel = authorization.cancel, signedOut, accountStopped] {
+                return accountStopped->load() || signedOut || (cancel && cancel->cancelled());
             };
             return out;
         };
@@ -1069,11 +1112,16 @@ int main(int argc, char** argv) {
     }
 
     TimelineModel model;
+    model.setMediaPlayhead(parser.value(seekOpt).toDouble());
     model.setTimeline(*loaded.timeline);
     TakeSwitcher::attach(model, assetCache);
     nt::music::MusicJobs::attach(model, assetCache);
     PlaybackClock clock;
     clock.setDurationMs(model.durationMs());
+    QObject::connect(&clock, &PlaybackClock::timeChanged, &model,
+        [timeline = QPointer<TimelineModel>(&model), playback = QPointer<PlaybackClock>(&clock)] {
+            if (timeline && playback) { timeline->setMediaPlayhead(playback->time()); }
+        });
     clock.seek(parser.value(seekOpt).toDouble());
     nt::audio::AppAudio audio;
     audio.setPublishLoudness(true);
@@ -1183,7 +1231,25 @@ int main(int argc, char** argv) {
         }
     };
     refreshMedia();
-    session.attachInitialServer(loaded.timeline->document().updatedAtOr());
+    if (!activeHost) {
+        if (const auto target = nt::server::serverSaveTarget(); target && target->server.isValid()) {
+            nt::server::RemoteHostOptions remoteOpts;
+            remoteOpts.baseUrl = target->server;
+            remoteOpts.token = target->token;
+            remoteOpts.expectedInstance = target->expectedInstance;
+            remoteOpts.cacheRoot = assetCache.path();
+            if (auto openedRemote = nt::server::TimelineHost::openRemote(std::move(remoteOpts))) {
+                activeHost = std::move(openedRemote).value();
+                nt::server::setActiveTimelineHost(activeHost);
+            }
+        }
+    }
+    if (source.startsWith(QStringLiteral("local://timeline/")) && activeHost && activeHost->isLocal()) {
+        session.attachInitialHost(activeHost, source.sliced(QStringLiteral("local://timeline/").size()),
+                                  loaded.timeline->document().updatedAtOr());
+    } else {
+        session.attachInitialServer(loaded.timeline->document().updatedAtOr());
+    }
     if (!session.autosaveController() && allowLocalSave && QFileInfo(source).isFile()) {
         attachLocal(source);
     }
@@ -1195,6 +1261,9 @@ int main(int argc, char** argv) {
     });
     QQuickView view;
     nt::server::TimelineAssetCacheContext::install(*view.engine(), assetCache);
+    if (activeHost) {
+        nt::server::installTimelineHost(*view.engine(), activeHost);
+    }
     nt::hw::prepareWindow(&view);
     view.setResizeMode(QQuickView::SizeRootObjectToView);
     view.setColor(QColor(18, 18, 20));
@@ -1619,8 +1688,15 @@ int main(int argc, char** argv) {
     const int appRc = app.exec();
     const int rc = nt::app::exitCodeAfterLocalSave(localSaver.get(),
         nt::server::exitCodeAfterQuit(session.autosaveController(), appRc, 5000));
+    if (activeHost) {
+        (void)activeHost->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+        nt::server::clearActiveTimelineHost();
+        activeHost.reset();
+    }
     // The save above may need the bundled server, so it stops only now.
-    nt::server::stopBundledServer();
+    if (!localDatastoreConfig.enabled) {
+        nt::server::stopBundledServer();
+    }
     if ((bench || parser.isSet(teardownOpt)) && !*completed) {
         std::fprintf(stderr, "error: the window closed before the %s finished; no report\n",
                      "bench");

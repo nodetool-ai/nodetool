@@ -3,7 +3,6 @@
 #include "app/startup/LocalDocumentSaver.h"
 #include "server/ServerTimelineProbe.h"
 #include "server/AutosaveController.h"
-#include "server/ServerClient.h"
 #include "app/CliModes.h"
 #include "app/PanelRegistry.h"
 #include "model/TimelineJson.h"
@@ -203,7 +202,9 @@ private slots:
         QTemporaryDir cache;
         QVERIFY(cache.isValid());
         const nt::server::AssetCacheRoot root(cache.path());
-        const auto loaded = nt::server::openProbedServerTimeline({server.base(), "settings-test", root, {}, true, {}, {}});
+        const auto loaded = runOnTestWorker([&] {
+            return nt::server::openProbedServerTimeline({server.base(), "settings-test", root, {}, true, {}, {}});
+        });
         QVERIFY2(loaded.timeline, qPrintable(loaded.error));
         TimelineModel model;
         model.setTimeline(*loaded.timeline);

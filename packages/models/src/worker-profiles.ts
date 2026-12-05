@@ -9,7 +9,7 @@
 
 import { eq } from "drizzle-orm";
 import { createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { workerProfiles } from "./schema/workers.js";
 
 export type WorkerTarget = "runpod" | "vast" | "verda";

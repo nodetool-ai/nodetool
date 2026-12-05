@@ -38,9 +38,7 @@ async function localTools(): Promise<AuthoringTools> {
           `Unknown tool: ${name}. Use nodetool tools list to discover names.`
         );
       }
-      const { getDefaultDbPath } = await import("@nodetool-ai/config");
-      const { migrateSqliteDb, Project } = await import("@nodetool-ai/models");
-      await migrateSqliteDb(getDefaultDbPath());
+      const { Project } = await import("@nodetool-ai/models");
       await setupLocalDb();
       await Project.ensurePersonal(LOCAL_USER_ID);
       const { buildConfiguredProviders } = await import("@nodetool-ai/cli-providers");

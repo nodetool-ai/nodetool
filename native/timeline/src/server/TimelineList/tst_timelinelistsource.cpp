@@ -95,7 +95,9 @@ private slots:
         QVERIFY(server.base().port() > 0);
         QVERIFY(server.base().port() != 7777);
         serveTimeline(server);
-        const auto loaded = nt::server::loadTimelineSource(server.base().toString() + "#timeline=label-cut", nt::server::AssetCacheRoot(m_cache.path()));
+        const auto loaded = runOnTestWorker([&] {
+            return nt::server::loadTimelineSource(server.base().toString() + "#timeline=label-cut", nt::server::AssetCacheRoot(m_cache.path()));
+        });
         const auto target = nt::server::serverSaveTarget();
         QVERIFY(target.has_value());
         QCOMPARE(target->server, server.base());
@@ -120,7 +122,9 @@ private slots:
         QVERIFY(server.base().port() > 0);
         QVERIFY(server.base().port() != 7777);
         serveTimeline(server);
-        const auto loaded = nt::server::loadTimelineSource(server.base().toString() + "/path#timeline=label-cut", nt::server::AssetCacheRoot(m_cache.path()));
+        const auto loaded = runOnTestWorker([&] {
+            return nt::server::loadTimelineSource(server.base().toString() + "/path#timeline=label-cut", nt::server::AssetCacheRoot(m_cache.path()));
+        });
         QVERIFY2(loaded.timeline.has_value(), qPrintable(loaded.error));
         QCOMPARE(loaded.timeline->id, std::string("label-cut"));
         const auto target = nt::server::serverSaveTarget();
@@ -158,13 +162,17 @@ private slots:
         QCOMPARE(nt::server::takeServerArgs(argc, argv.data()), 0);
         QCOMPARE(argc, 2);
         const auto commandLineLabel = QString::fromUtf8(argv[1]);
-        const auto explicitOpen = nt::server::loadTimelineSource(QString::fromUtf8(argv[1]), nt::server::AssetCacheRoot(QString::fromUtf8(cache)));
+        const auto explicitOpen = runOnTestWorker([&] {
+            return nt::server::loadTimelineSource(QString::fromUtf8(argv[1]), nt::server::AssetCacheRoot(QString::fromUtf8(cache)));
+        });
         QVERIFY2(explicitOpen.timeline.has_value(), qPrintable(explicitOpen.error));
         const auto explicitTarget = nt::server::serverSaveTarget();
         QVERIFY(explicitTarget.has_value());
         QCOMPARE(explicitTarget->token, QString("explicit-token"));
         QVERIFY(explicitTarget->backupDir.startsWith(QString::fromUtf8(cache) + '/'));
-        const auto loaded = nt::server::loadTimelineSource(selected.base().toString() + "#timeline=chosen", nt::server::AssetCacheRoot(m_cache.path()));
+        const auto loaded = runOnTestWorker([&] {
+            return nt::server::loadTimelineSource(selected.base().toString() + "#timeline=chosen", nt::server::AssetCacheRoot(m_cache.path()));
+        });
         QVERIFY2(loaded.timeline.has_value(), qPrintable(loaded.error));
         QCOMPARE(QString::fromUtf8(argv[1]), commandLineLabel);
         const auto target = nt::server::serverSaveTarget();
@@ -204,9 +212,9 @@ private slots:
         // Takes and mattes of a cloud timeline are read from the cloud
         // server, each request asking the account for its credential.
         int authorized = 0;
-        nt::server::setCloudToken("account-token", [&authorized] {
+        nt::server::setCloudToken("account-token", [&authorized](std::stop_token) {
             ++authorized;
-            return nt::server::RequestAuthorization{QStringLiteral("fresh-token"), {}};
+            return nt::server::RpcAuthorization{QStringLiteral("fresh-token"), {}};
         });
         const auto media = nt::server::mediaSource();
         QVERIFY(media.has_value());
@@ -214,7 +222,7 @@ private slots:
         QCOMPARE(media->token, QString("account-token"));
         QVERIFY(media->expectedInstance.isEmpty());
         QVERIFY(media->authorizer);
-        QCOMPARE(media->authorizer().token, QString("fresh-token"));
+        QCOMPARE(media->authorizer({}).token, QString("fresh-token"));
         QCOMPARE(authorized, 1);
         QVERIFY(media->client(1000) != nullptr);
 

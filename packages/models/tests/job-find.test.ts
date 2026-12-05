@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { initTestDb } from "../src/db.js";
 import { Job } from "../src/job.js";
+import { Asset } from "../src/asset.js";
+import { AmbiguousResourceIdError } from "../src/index.js";
 
 const PREFIX = "aabbccddeeff";
 const OWNER_ID = `${PREFIX}${"1".repeat(20)}`;
@@ -24,6 +26,18 @@ describe("Job.find owner-scoped resource IDs", () => {
     expect((await Job.find("owner", OWNER_ID))?.id).toBe(OWNER_ID);
     expect(await Job.find("owner", PREFIX.slice(0, 11))).toBeNull();
     expect(await Job.find("owner", `${PREFIX}1`)).toBeNull();
+  });
+
+  it("throws the typed error for an ambiguous compact ID", async () => {
+    for (const suffix of ["1", "2"]) {
+      await Job.create({ id: `${PREFIX}${suffix.repeat(20)}`, user_id: "owner", workflow_id: "workflow" });
+      await Asset.create({ id: `${PREFIX}${suffix.repeat(20)}`, user_id: "owner", name: "a.png", content_type: "image/png" });
+    }
+    const scoped = await Job.find("owner", PREFIX).catch((error: unknown) => error);
+    expect(scoped).toBeInstanceOf(AmbiguousResourceIdError);
+    expect((scoped as Error).message).toBe(`short id "${PREFIX}" matches more than one row; use the full id`);
+    const unscoped = await Asset.get<Asset>(PREFIX).catch((error: unknown) => error);
+    expect(unscoped).toBeInstanceOf(AmbiguousResourceIdError);
   });
 
   it("preserves exact named and legacy IDs", async () => {

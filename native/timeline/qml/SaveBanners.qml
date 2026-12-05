@@ -8,12 +8,13 @@
 //   server saving stopped, while committed edits keep updating a local copy.
 // - Earlier (`autosave.earlierCopy`): Restore is one undo entry. The file
 //   stays available after acknowledgement until explicit Discard.
-// - Stripped (`autosave.stripped`): the server dropped fields of the saved
-//   document. The web has no such warning, so the wording here is new.
+// - Unknown fields (`autosave.unknownFields`): the server refused the save
+//   because its schema does not declare these fields. Nothing was saved and
+//   the editor keeps the document. The server is older than the app.
 //
 // A banner names a recovery copy only when the controller says where it is
 // (`keptCopy`) or why it is missing (`recoveryError`). The named copy always
-// contains the current document, including fields stripped by the server.
+// contains the current document.
 import QtQuick
 import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
@@ -23,11 +24,11 @@ Column {
     objectName: "saveBanners"
     property QtObject autosave: null
     property string manualError: ""
-    property bool strippedDismissed: false
+    property bool unknownFieldsDismissed: false
 
     readonly property bool showConflict: autosave !== null && autosave.conflict
-    readonly property var strippedPaths: autosave !== null ? autosave.stripped : []
-    readonly property bool showStripped: strippedPaths.length > 0 && !strippedDismissed
+    readonly property var unknownFields: autosave !== null && autosave.unknownFields !== undefined ? autosave.unknownFields : []
+    readonly property bool showUnknownFields: unknownFields.length > 0 && !unknownFieldsDismissed
     // Optional controller properties (see above): empty when absent.
     readonly property string keptCopy: autosave !== null && autosave.keptCopy !== undefined ? autosave.keptCopy : ""
     readonly property string recoveryError: autosave !== null && autosave.recoveryError !== undefined
@@ -56,8 +57,8 @@ Column {
         accessibleName: text
     }
 
-    // A new strip warning shows again after a dismissed one.
-    onStrippedPathsChanged: strippedDismissed = false
+    // A new refusal shows again after a dismissed one.
+    onUnknownFieldsChanged: unknownFieldsDismissed = false
 
     component Alert: Rectangle {
         id: alert
@@ -159,13 +160,14 @@ Column {
         detail: banners.autosave !== null ? banners.autosave.lastError + banners.copySentence : ""
     }
     Alert {
-        objectName: "strippedBanner"
-        visible: banners.showStripped
+        objectName: "unknownFieldsBanner"
+        visible: banners.showUnknownFields
         dismissible: true
-        title: banners.strippedPaths.length === 1
-               ? "The server did not keep 1 field of the saved timeline."
-               : "The server did not keep " + banners.strippedPaths.length + " fields of the saved timeline."
-        detail: banners.strippedPaths.join(", ") + "." + banners.copySentence
-        onDismissed: banners.strippedDismissed = true
+        title: (banners.unknownFields.length === 1
+                ? "The server does not know 1 field of this timeline, so it did not save it."
+                : "The server does not know " + banners.unknownFields.length + " fields of this timeline, so it did not save it.")
+               + " Your edits are kept here. Update the app or the server so both know the same fields."
+        detail: banners.unknownFields.join(", ") + "." + banners.copySentence
+        onDismissed: banners.unknownFieldsDismissed = true
     }
 }

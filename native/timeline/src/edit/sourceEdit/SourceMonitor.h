@@ -1,18 +1,22 @@
 #pragma once
-#include "server/AssetCache.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
 #include "assets/AssetMedia.h"
 #include "audio/AppAudio.h"
 #include <QPointer>
 #include <QSize>
+#include <QString>
 #include <QUrl>
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <concepts>
 #include <optional>
+#include <stop_token>
 
 class QThread;
-// native-rules #9: owns a QThread worker whose lambda touches shared state, no thread affinity comment
+// UI thread only. Background asset metadata lookup and media acquisition run on
+// one worker QThread at a time, cancelled cooperatively via m_openStop and
+// QThread::requestInterruption() in close() and ~SourceMonitor().
 class SourceMonitor : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -34,7 +38,13 @@ class SourceMonitor : public QObject {
     Q_PROPERTY(QSize frameSize READ frameSize NOTIFY changed)
     Q_PROPERTY(bool audible READ audible NOTIFY audibleChanged)
 public:
-    explicit SourceMonitor(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);
+    explicit SourceMonitor(QString cacheDir, QObject* parent = nullptr);
+    template <typename CacheLike>
+        requires requires(const CacheLike& cache) {
+            { cache.path() } -> std::convertible_to<QString>;
+        }
+    explicit SourceMonitor(const CacheLike& cache, QObject* parent = nullptr)
+        : SourceMonitor(QString(cache.path()), parent) {}
     ~SourceMonitor() override;
     TimelineModel* timeline() const { return m_model; }
     PlaybackClock* clock() const { return m_clock; }
@@ -99,6 +109,8 @@ private:
     std::shared_ptr<const nt::Timeline> m_silent;
     std::unique_ptr<nt::audio::AppAudio> m_audio;
     double m_recordSeconds = 0;
+    // Shared with the active worker so close() and ~SourceMonitor() cancel blocked waits immediately.
+    std::shared_ptr<std::stop_source> m_openStop;
     // native-rules #1: raw owning QThread* (QThread::create), owner is only implied by setParent and deleteLater
     QThread* m_worker = nullptr;
     std::optional<Request> m_pending;

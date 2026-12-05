@@ -53,43 +53,70 @@ Rectangle {
     }
     readonly property string mediaType: inspector.mediaType || ""
     readonly property bool hasPicture: !!inspector.selectedClipId && mediaType !== "audio" && mediaType !== "midi"
+    // The type, length and frame size of the clip, as the Inspector's identity card shows them.
+    readonly property var clipMetadata: {
+        if (!root.hasPicture) return []
+        const parts = [mediaType.charAt(0).toUpperCase() + mediaType.slice(1), (inspector.durationMs / 1000).toFixed(inspector.durationMs < 10000 ? 2 : 1) + "s"]
+        if (inspector.clipWidth && inspector.clipHeight) parts.push(inspector.clipWidth + "×" + inspector.clipHeight)
+        return parts
+    }
     Ui.EmptyState {
         objectName: "motionPanelEmpty"
         anchors.centerIn: parent
         visible: !root.hasPicture
-        maxTextWidth: Math.min(root.width - Ui.Metrics.xxl, Ui.Metrics.dialogCompactWidth)
+        // Keep a positive width, so the text wraps in a narrow dock instead of running past the edges.
+        maxTextWidth: Math.max(Ui.Metrics.panelWidth / 4, Math.min(root.width - Ui.Metrics.xxl, Ui.Metrics.dialogCompactWidth))
         title: root.selection.length > 1 ? "Several clips selected" : inspector.selectedClipId ? "This clip has no picture" : "No clip selected"
         message: root.selection.length > 1 ? "Select one clip to animate it." : "Select a video, image or text clip on the timeline to animate it."
     }
     Flickable {
         id: viewport
         objectName: "motionPanelViewport"
+        // The viewport spans the panel, so the scroll bar sits on the panel edge inside the content padding.
         anchors.fill: parent
-        anchors.leftMargin: Ui.Metrics.lg
-        anchors.rightMargin: Ui.Metrics.lg
-        anchors.topMargin: Ui.Metrics.md
         visible: root.hasPicture
         contentWidth: width
-        contentHeight: content.height + Ui.Metrics.xl
+        contentHeight: content.y + content.height + Ui.Metrics.xl
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: Ui.ScrollBar { id: scrollBar }
+        ScrollBar.vertical: Ui.ScrollBar {}
         Column {
             id: content
-            width: viewport.width - scrollBar.width
-            spacing: Ui.Metrics.xs
-            KeyframeAnimations {
-                objectName: "motionPanelAnimate"
+            x: Ui.Metrics.lg
+            y: Ui.Metrics.md
+            width: Math.max(0, viewport.width - 2 * Ui.Metrics.lg)
+            spacing: Ui.Metrics.md
+            // The clip this panel animates, for when the Inspector sits behind another tab.
+            ClipIdentityCard {
+                objectName: "motionPanelClip"
                 width: parent.width
-                controller: inspector
-                defaultOpen: true
+                name: inspector.clipName || ""
+                metadata: root.clipMetadata
+                accentColor: TimelineVisuals.clipAccent(root.mediaType || "video")
             }
-            Sections.RegisteredInspectorSections {
+            Ui.Banner {
+                objectName: "motionPanelLocked"
                 width: parent.width
-                panel: "motion"
-                timelineModel: inspector.timeline
-                gestures: root.gestures
-                controller: inspector
+                visible: inspector.locked
+                status: Ui.Status.Info
+                message: "This clip or its track is locked. Unlock it to change its motion."
+            }
+            Column {
+                width: parent.width
+                spacing: Ui.Metrics.xs
+                KeyframeAnimations {
+                    objectName: "motionPanelAnimate"
+                    width: parent.width
+                    controller: inspector
+                    defaultOpen: true
+                }
+                Sections.RegisteredInspectorSections {
+                    width: parent.width
+                    panel: "motion"
+                    timelineModel: inspector.timeline
+                    gestures: root.gestures
+                    controller: inspector
+                }
             }
         }
     }

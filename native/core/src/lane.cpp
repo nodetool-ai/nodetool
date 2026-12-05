@@ -1,0 +1,165 @@
+#include "nodetool/core/lane.h"
+#include "nodetool/core/detail/thread_role.h"
+
+#include <algorithm>
+#include <array>
+#include <deque>
+
+namespace nodetool {
+namespace {
+thread_local ThreadRole role = ThreadRole::Worker;
+} // namespace
+
+void setThreadRole(ThreadRole value) noexcept { role = value; }
+ThreadRole detail::threadRole() noexcept { return role; }
+
+// Thread-safe. mutex guards queues, active jobs, stopping and exited.
+// shutdownMutex serializes joining. Workers own state independently of the facade.
+struct Lane::State {
+    std::mutex mutex;
+    std::timed_mutex shutdownMutex;
+    std::condition_variable changed;
+    std::condition_variable ended;
+    // The executing worker and stop() independently retain each active job.
+    std::array<std::deque<std::shared_ptr<detail::LaneJob>>, 3> queues;
+    std::vector<std::shared_ptr<detail::LaneJob>> active;
+    std::vector<std::jthread> threads;
+    std::size_t depth = 0;
+    unsigned busy = 0;
+    unsigned exited = 0;
+    bool stopping = false;
+    // Intentional retention on TimedOut: no detached thread or static registry.
+    // A shutdown retry breaks this pin only after every worker has exited.
+    std::shared_ptr<State> retained;
+};
+
+Lane::Lane(unsigned threads) : m_state(std::make_shared<State>()) {
+    threads = std::max(1U, threads);
+    m_state->active.resize(threads);
+    for (unsigned index = 0; index < threads; ++index) {
+        m_state->threads.emplace_back([state = m_state, index, threads] {
+            setThreadRole(ThreadRole::HostLane);
+            std::unique_lock lock(state->mutex);
+            for (;;) {
+                auto ready = [&] {
+                    return state->stopping || !state->queues[0].empty() || !state->queues[1].empty() ||
+                        (!state->queues[2].empty() && (threads == 1 || state->busy < threads - 1));
+                };
+                state->changed.wait(lock, ready);
+                if (state->stopping) break;
+                std::size_t priority = 0;
+                while (state->queues[priority].empty()) ++priority;
+                auto job = std::move(state->queues[priority].front());
+                state->queues[priority].pop_front();
+                --state->depth;
+                ++state->busy;
+                state->active[index] = job;
+                lock.unlock();
+                job->run();
+                lock.lock();
+                state->active[index].reset();
+                --state->busy;
+                // Destroy user captures outside the queue lock.
+                lock.unlock();
+                job.reset();
+                state->changed.notify_all();
+                lock.lock();
+            }
+            ++state->exited;
+            std::notify_all_at_thread_exit(state->ended, std::move(lock));
+        });
+    }
+}
+
+Lane::~Lane() {
+    // Idle workers exit at once. A job still running after the T10 bound keeps
+    // its state retained, as a timed-out shutdown does.
+    try { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::milliseconds(20)); }
+    catch (...) {
+        // Even an allocation failure during stop must retain running thread objects.
+        std::lock_guard lock(m_state->mutex);
+        m_state->retained = m_state;
+    }
+}
+
+unsigned Lane::workThreads(unsigned cores) noexcept { return std::clamp(cores / 2, 2U, 4U); }
+
+std::optional<Error> Lane::enqueue(Priority priority, std::unique_ptr<detail::LaneJob> job) {
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->stopping) return detail::cancelled();
+        if (m_state->depth >= 1024 || (priority == Priority::Background && m_state->depth >= 256)) {
+            return Error{Errc::Busy, "lane queue is full", {}, true};
+        }
+        m_state->queues[static_cast<std::size_t>(priority)].push_back(
+            std::move(job));
+        ++m_state->depth;
+    }
+    m_state->changed.notify_one();
+    return {};
+}
+
+Result<void> Lane::post(Priority priority, std::function<void(std::stop_token)> work) {
+    // Thread-safe stop source, run is called only by its lane worker.
+    class PostedJob final : public detail::LaneJob {
+    public:
+        explicit PostedJob(std::function<void(std::stop_token)> function) : work(std::move(function)) {}
+        void run() override { if (!stop.stop_requested()) work(stop.get_token()); }
+        void cancel() override { stop.request_stop(); }
+    private:
+        std::stop_source stop;
+        std::function<void(std::stop_token)> work;
+    };
+    auto error = enqueue(priority, std::make_unique<PostedJob>(std::move(work)));
+    if (error) return *error;
+    return {};
+}
+
+void Lane::stop() {
+    std::vector<std::shared_ptr<detail::LaneJob>> jobs;
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->stopping) return;
+        m_state->stopping = true;
+        for (auto& queue : m_state->queues) {
+            for (auto& job : queue) jobs.push_back(std::move(job));
+            queue.clear();
+        }
+        m_state->depth = 0;
+        for (auto& job : m_state->active) if (job) jobs.push_back(job);
+    }
+    m_state->changed.notify_all();
+    for (const auto& job : jobs) job->cancel();
+}
+
+ShutdownStatus Lane::shutdown(std::chrono::steady_clock::time_point deadline) {
+    using Clock = std::chrono::steady_clock;
+    const auto remaining = std::max(deadline - Clock::now(), Clock::duration::zero());
+    // Reserve timer wakeup and join time within the caller's budget.
+    const auto reserve = std::min(remaining / 2, std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(2)));
+    const auto waitDeadline = deadline - reserve;
+    std::unique_lock shutdownLock(m_state->shutdownMutex, std::defer_lock);
+    if (!shutdownLock.try_lock_until(waitDeadline)) {
+        std::lock_guard lock(m_state->mutex);
+        m_state->retained = m_state;
+        return ShutdownStatus::TimedOut;
+    }
+    stop();
+    std::unique_lock lock(m_state->mutex);
+    if (!m_state->ended.wait_until(lock, waitDeadline, [&] { return m_state->exited == m_state->threads.size(); })) {
+        m_state->retained = m_state;
+        return ShutdownStatus::TimedOut;
+    }
+    lock.unlock();
+    for (auto& thread : m_state->threads) if (thread.joinable()) thread.join();
+    lock.lock();
+    m_state->retained.reset();
+    return ShutdownStatus::Complete;
+}
+
+unsigned Lane::liveThreads() const {
+    std::lock_guard lock(m_state->mutex);
+    return static_cast<unsigned>(m_state->threads.size()) - m_state->exited;
+}
+
+} // namespace nodetool

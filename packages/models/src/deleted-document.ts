@@ -25,7 +25,7 @@ import {
   getDbType,
   getPortableDb,
   type DbTransaction
-} from "./db.js";
+} from "./db-runtime.js";
 import { deletedDocuments } from "./schema/deleted-documents.js";
 import { projects } from "./schema/projects.js";
 import {
@@ -33,6 +33,7 @@ import {
   documentRefSets,
   documentRefs
 } from "./schema/document-refs.js";
+import { documentMutations } from "./schema/document-mutations.js";
 
 /** The rows of one table that belong to a deleted document. */
 export type RetainedRows = Record<string, unknown>[];
@@ -301,6 +302,17 @@ export async function deleteDocumentKeeping(
     for (const { table, where } of spec.dependents) {
       yield runOf(tx.delete(table).where(where));
     }
+    // Save results are never kept: a restored document starts without them.
+    yield runOf(
+      tx
+        .delete(documentMutations)
+        .where(
+          and(
+            eq(documentMutations.kind, spec.kind),
+            eq(documentMutations.document_id, spec.describe(row).documentId)
+          )
+        )
+    );
     yield runOf(tx.delete(spec.table).where(spec.where));
     return { row, sharedWith };
   });
@@ -336,6 +348,11 @@ export function registerDeletedDocumentKind(
   handler: DeletedDocumentKind
 ): void {
   kinds.set(kind, handler);
+}
+
+/** @internal */
+export function hasDeletedDocumentKind(kind: string): boolean {
+  return kinds.has(kind);
 }
 
 interface KeptInput {
@@ -578,7 +595,8 @@ class RestoreRefused extends Error {}
  * first wins, and a purge that comes later finds no row. Any failure leaves
  * the kept row as it was, so the restore can be tried again.
  */
-export async function restoreDeletedDocument(
+/** @internal */
+export async function restoreDeletedDocumentRegistered(
   userId: string,
   kind: string,
   documentId: string,

@@ -24,7 +24,7 @@ import {
   ModelChangeEvent,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { predictions } from "./schema/predictions.js";
 import { workflows } from "./schema/workflows.js";
 import { providerKeySource } from "./user-quota.js";

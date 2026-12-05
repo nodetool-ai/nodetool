@@ -1,15 +1,29 @@
 #include "TimelineProjectFiles.h"
 
+#include "assets/AssetBrowser.h"
+#include "assets/AssetClip.h"
+#include "assets/AssetDrop.h"
+#include "assets/AssetImport.h"
+#include "assets/AssetMedia.h"
+#include "model/TimelineModel.h"
 #include "server/AutosaveController.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include "server/TimelineList/TimelineSession.h"
+#include "server/TimelineHostContext.h"
+#include "server/TimelineMediaHost.h"
+#include "server/WorkerStopBridge.h"
 #include "server/projectfolder/ProjectFolderState.h"
 
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QQmlEngine>
+#include <QSet>
 
 void TimelineProjectFiles::LookupWorker::run() {
-    nt::server::ServerClient client(m_server, m_token, 10000);
+    nt::server::SessionRpcClient client(m_server, m_token, 10000);
     client.setExpectedInstance(m_expectedInstance);
     const auto response = client.query(QStringLiteral("projects.documentByFile"),
                                        {{"id", m_projectId}, {"path", m_path}});
@@ -250,4 +264,387 @@ void TimelineProjectFiles::syncFolder() {
     }
     // Reveal needs the folder on this machine, as ProjectFolderState::canReveal says.
     m_files.setFolder(m_folder->workspaceId(), m_folder->canReveal() ? m_folder->folderPath() : QString());
+}
+
+namespace {
+// The instance token a save to `server` expects, as TimelineProjectFiles::openFile pins it.
+QString expectedInstanceFor(const QUrl& server) {
+    if (const auto live = nt::server::serverSaveTarget();
+        live && live->server.adjusted(QUrl::StripTrailingSlash) == server.adjusted(QUrl::StripTrailingSlash)) {
+        return live->expectedInstance;
+    }
+    return qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE");
+}
+
+// `relativePath` under `folder`, or empty when it leaves the folder or is not a file.
+QString fileInFolder(const QString& folder, const QString& relativePath) {
+    if (folder.isEmpty() || relativePath.isEmpty() || QDir::isAbsolutePath(relativePath)) { return {}; }
+    const auto root = QDir::cleanPath(folder);
+    const auto path = QDir::cleanPath(root + u'/' + relativePath);
+    return path.startsWith(root + u'/') ? path : QString();
+}
+
+// The pages of assets.list a folder lookup reads at most, as AssetBrowser::refresh bounds its own.
+constexpr int kMaxLookupPages = 50;
+}  // namespace
+
+void TimelineFileDrop::Worker::run() {
+    nt::server::WorkerStopBridge stop;
+    nt::server::SessionRpcClient client(m_job.server, m_job.token, 30000);
+    client.setExpectedInstance(m_job.expectedInstance);
+    const auto local = !m_job.localPath.isEmpty() && QFileInfo(m_job.localPath).isFile() ? m_job.localPath : QString();
+    if (!m_job.path.isEmpty()) {
+        const nt::assets::ProjectFileRef file{m_job.projectId, m_job.path, m_job.directoryId};
+        const auto lookupInScope = [&](const QString& parentId, bool requireWorkspacePath) -> QString {
+            QString cursor;
+            QSet<QString> seen;
+            for (int page = 0; page < kMaxLookupPages && asset.isEmpty(); ++page) {
+                if (isInterruptionRequested()) { return {}; }
+                QJsonObject input{{"project_id", m_job.projectId}, {"page_size", 200}};
+                if (!parentId.isEmpty()) { input.insert("parent_id", parentId); }
+                if (!cursor.isEmpty()) { input.insert("cursor", cursor); }
+                const auto response = client.query(QStringLiteral("assets.list"), input, stop.token());
+                if (!response.ok()) {
+                    return QStringLiteral("Could not find \"%1\" in the project: %2").arg(m_job.name, response.describe());
+                }
+                const auto data = response.data.toObject();
+                const auto rows = data.value("assets").toArray();
+                if (requireWorkspacePath) {
+                    QJsonArray withPath;
+                    for (const auto& row : rows) {
+                        if (!row.toObject().value("workspace_path").toString().isEmpty()) { withPath.append(row); }
+                    }
+                    asset = nt::assets::projectFileAsset(withPath, file);
+                } else {
+                    asset = nt::assets::projectFileAsset(rows, file);
+                }
+                cursor = data.value("next").toString();
+                if (cursor.isEmpty() || seen.contains(cursor)) { break; }
+                seen.insert(cursor);
+            }
+            return {};
+        };
+        const QString firstError = lookupInScope(m_job.directoryId, false);
+        if (!firstError.isEmpty()) {
+            error = firstError;
+            return;
+        }
+        if (isInterruptionRequested()) { return; }
+        if (asset.isEmpty() && !m_job.directoryId.isEmpty()) {
+            // Fall back to a project-wide workspace_path scan in case the asset sits under a
+            // legacy parent_id or the server does not index this project by directory ID.
+            const QString secondError = lookupInScope({}, true);
+            if (!secondError.isEmpty() && local.isEmpty()) {
+                error = secondError;
+                return;
+            }
+        }
+        if (isInterruptionRequested()) { return; }
+        if (asset.isEmpty() && !local.isEmpty() && QFileInfo(local).isReadable()) {
+            // Files dropped straight from a project folder on disk may not have an asset row
+            // in the database yet; import the local file into the project automatically.
+            QJsonObject fields;
+            if (!m_job.projectId.isEmpty()) { fields.insert("project_id", m_job.projectId); }
+            if (!m_job.directoryId.isEmpty() && !m_job.directoryId.endsWith(u':')) {
+                fields.insert("parent_id", m_job.directoryId);
+            }
+            const auto imported = nt::assets::importFile(client, local, fields);
+            if (!imported.ok()) {
+                error = QStringLiteral("Could not import \"%1\": %2").arg(m_job.name, imported.error);
+                return;
+            }
+            asset = imported.asset;
+        }
+        if (asset.isEmpty()) {
+            error = QStringLiteral("\"%1\" has no library asset yet, so it cannot become a clip. "
+                                   "Refresh the Files panel and drop it again.").arg(m_job.name);
+            return;
+        }
+    } else {
+        if (local.isEmpty() || !QFileInfo(local).isReadable()) {
+            error = QStringLiteral("Cannot read \"%1\".").arg(m_job.name);
+            return;
+        }
+        QJsonObject fields;
+        if (!m_job.importProject.isEmpty()) { fields.insert("project_id", m_job.importProject); }
+        const auto imported = nt::assets::importFile(client, local, fields);
+        if (!imported.ok()) {
+            error = QStringLiteral("Could not import \"%1\": %2").arg(m_job.name, imported.error);
+            return;
+        }
+        asset = imported.asset;
+    }
+    if (isInterruptionRequested()) { return; }
+    // A server that cannot name the file's type (an .mts as octet-stream) still gives a clip.
+    if (nt::assets::assetMediaType(asset).isEmpty()) { asset.insert("content_type", m_job.contentType); }
+    if (asset.value("name").toString().isEmpty()) { asset.insert("name", m_job.name); }
+    if (!local.isEmpty()) {
+        asset = nt::assets::withProbedFileDuration(std::move(asset), local);
+    } else if (m_media) {
+        asset = nt::assets::withProbedMediaDuration(*m_media, std::move(asset), stop.token());
+    }
+}
+
+TimelineFileDrop::TimelineFileDrop(QObject* parent) : QObject(parent) {}
+
+TimelineFileDrop::~TimelineFileDrop() { stopWorker(); }
+
+void TimelineFileDrop::stopWorker() {
+    ++m_generation;
+    if (auto* worker = m_worker.data()) {
+        disconnect(worker, nullptr, this, nullptr);
+        worker->requestInterruption();
+        if (!worker->wait(1000)) {
+            // An upload or probe may still be finishing. Never delete a running child thread.
+            worker->setParent(nullptr);
+            connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+            if (worker->isFinished()) { worker->deleteLater(); }
+        }
+        m_worker.clear();
+    }
+}
+
+void TimelineFileDrop::setFolder(ProjectFolderState* folder) {
+    if (folder == m_folder) { return; }
+    m_folder = folder;
+    emit folderChanged();
+}
+
+void TimelineFileDrop::setServerForTest(const QUrl& server, const QString& token) {
+    m_testServer = server;
+    m_testToken = token;
+}
+
+void TimelineFileDrop::clearError() { setError({}); }
+
+void TimelineFileDrop::setError(const QString& error) {
+    if (m_error == error) { return; }
+    m_error = error;
+    emit stateChanged();
+}
+
+QVariantMap TimelineFileDrop::describe(const QString& dragText, const QList<QUrl>& urls) const {
+    QString name;
+    qsizetype count = 0;
+    if (const auto file = nt::assets::parseProjectFileDrag(dragText)) {
+        name = file->name();
+        count = 1;
+    } else {
+        count = urls.size();
+        if (count == 1 && urls.front().isLocalFile()) { name = QFileInfo(urls.front().toLocalFile()).fileName(); }
+    }
+    const auto type = nt::assets::fileContentType(name);
+    return {{"id", type.isEmpty() ? QString() : QStringLiteral("pending-file")},
+            {"name", name},
+            {"kind", nt::assets::fileMediaKind(name)},
+            {"content_type", type},
+            {"count", static_cast<int>(count)}};
+}
+
+bool TimelineFileDrop::place(QObject* object, const QString& dragText, const QList<QUrl>& urls,
+                             const QString& trackId, double startMs, const QString& mode, double snapMs) {
+    auto* browser = qobject_cast<AssetBrowser*>(object);
+    if (!browser || !browser->timeline()) {
+        setError(QStringLiteral("Open a timeline before you drop files on it."));
+        return false;
+    }
+    if (busy()) {
+        setError(QStringLiteral("Wait for the last file to reach the timeline, then drop again."));
+        return false;
+    }
+    const auto standIn = describe(dragText, urls);
+    const auto name = standIn.value("name").toString();
+    const auto kind = standIn.value("kind").toString();
+    if (standIn.value("count").toInt() != 1 || name.isEmpty()) {
+        setError(QStringLiteral("Drop one file at a time onto a track."));
+        return false;
+    }
+    if (kind.isEmpty()) {
+        setError(QStringLiteral("Cannot add \"%1\": a track takes video, image and audio files.").arg(name));
+        return false;
+    }
+    if (!browser->canDrop(standIn, trackId)) {
+        setError((kind == u"audio" ? QStringLiteral("Drop \"%1\" on an unlocked audio track, or below the last track.")
+                                   : QStringLiteral("Drop \"%1\" on an unlocked video or overlay track, or below the last track."))
+                     .arg(name));
+        return false;
+    }
+
+    Job job;
+    job.name = name;
+    job.contentType = standIn.value("content_type").toString();
+    const auto live = nt::server::serverSaveTarget();
+    if (const auto file = nt::assets::parseProjectFileDrag(dragText)) {
+        job.projectId = file->projectId;
+        job.path = file->path;
+        job.directoryId = file->directoryId;
+        if (m_folder && !m_folder->folderPath().isEmpty()) {
+            const auto candidate = fileInFolder(m_folder->folderPath(), file->path);
+            if (!candidate.isEmpty() && QFileInfo(candidate).isFile()) { job.localPath = candidate; }
+        }
+        if (job.localPath.isEmpty() && urls.size() == 1 && urls.front().isLocalFile()) {
+            job.localPath = urls.front().toLocalFile();
+        }
+        if (m_folder && m_folder->configured() && m_folder->serverUrl().isValid() && !m_folder->serverUrl().isEmpty()) {
+            job.server = m_folder->serverUrl();
+            job.token = m_folder->serverToken();
+        }
+    } else {
+        job.localPath = urls.front().toLocalFile();
+        job.importProject = browser->timeline()->timeline().document().projectIdOr();
+    }
+    if (job.server.isEmpty() && live) {
+        job.server = live->server;
+        job.token = live->token;
+    }
+    if (!m_testServer.isEmpty()) {
+        job.server = m_testServer;
+        job.token = m_testToken;
+    }
+    if (job.server.isEmpty() || !job.server.isValid()) {
+        setError(QStringLiteral("Cannot add \"%1\": files become clips through a NodeTool server, "
+                                "and this timeline is not connected to one.").arg(name));
+        return false;
+    }
+    job.expectedInstance = expectedInstanceFor(job.server);
+
+    // A file only the server has is probed through the host's media store, when it serves this server.
+    std::shared_ptr<nodetool::MediaStore> media;
+    if (job.localPath.isEmpty()) {
+        auto host = nt::server::timelineHost(qmlEngine(this));
+        if (!host) { host = nt::server::activeTimelineHost(); }
+        nt::server::SaveTarget target;
+        target.server = job.server;
+        target.token = job.token;
+        target.expectedInstance = job.expectedInstance;
+        if (host && !host->isLocal() && nt::server::matchesTarget(*host, target)) { media = host->media(); }
+    }
+
+    m_error.clear();
+    const quint64 generation = ++m_generation;
+    auto* worker = new Worker(std::move(job), std::move(media), this);  // NOLINT(cppcoreguidelines-owning-memory): parented to this
+    m_worker = worker;
+    const QPointer<AssetBrowser> target(browser);
+    const QPointer<TimelineModel> model(browser->timeline());
+    connect(worker, &QThread::finished, this,
+            [this, guard = QPointer<Worker>(worker), generation, target, model, trackId, startMs, mode, snapMs, name] {
+                if (!guard) { return; }
+                const auto asset = guard->asset;
+                const auto error = guard->error;
+                m_worker.clear();
+                guard->deleteLater();
+                if (generation != m_generation) {
+                    emit stateChanged();
+                    return;
+                }
+                if (!error.isEmpty() || asset.isEmpty()) {
+                    m_error = error.isEmpty() ? QStringLiteral("Could not add \"%1\".").arg(name) : error;
+                    emit stateChanged();
+                    return;
+                }
+                // The editor closed or opened another timeline while the file was found.
+                if (!target || !model || target->timeline() != model) {
+                    emit stateChanged();
+                    return;
+                }
+                if (!target->drop(asset.toVariantMap(), trackId, startMs, mode, snapMs)) {
+                    m_error = target->error().isEmpty() ? QStringLiteral("Could not add \"%1\" to this track.").arg(name)
+                                                        : target->error();
+                    emit stateChanged();
+                    return;
+                }
+                emit stateChanged();
+                emit placed(name);
+            });
+    emit stateChanged();
+    worker->start();
+    return true;
+}
+
+bool TimelineFileDrop::resolveFile(const QString& targetId, const QString& dragText, const QList<QUrl>& urls,
+                                   const QString& fallbackProjectId) {
+    if (busy()) {
+        setError(QStringLiteral("Wait for the last file to finish before dropping another."));
+        return false;
+    }
+    const auto standIn = describe(dragText, urls);
+    const auto name = standIn.value("name").toString();
+    const auto kind = standIn.value("kind").toString();
+    if (standIn.value("count").toInt() != 1 || name.isEmpty()) {
+        setError(QStringLiteral("Drop one image or video file at a time."));
+        return false;
+    }
+    if (kind != u"image" && kind != u"video") {
+        setError(QStringLiteral("Cannot assign \"%1\": a storyboard shot takes image or video files.").arg(name));
+        return false;
+    }
+
+    Job job;
+    job.name = name;
+    job.contentType = standIn.value("content_type").toString();
+    const auto live = nt::server::serverSaveTarget();
+    if (const auto file = nt::assets::parseProjectFileDrag(dragText)) {
+        job.projectId = file->projectId;
+        job.path = file->path;
+        job.directoryId = file->directoryId;
+        if (m_folder && !m_folder->folderPath().isEmpty()) {
+            const auto candidate = fileInFolder(m_folder->folderPath(), file->path);
+            if (!candidate.isEmpty() && QFileInfo(candidate).isFile()) { job.localPath = candidate; }
+        }
+        if (job.localPath.isEmpty() && urls.size() == 1 && urls.front().isLocalFile()) {
+            job.localPath = urls.front().toLocalFile();
+        }
+        if (m_folder && m_folder->configured() && m_folder->serverUrl().isValid() && !m_folder->serverUrl().isEmpty()) {
+            job.server = m_folder->serverUrl();
+            job.token = m_folder->serverToken();
+        }
+    } else {
+        job.localPath = urls.front().toLocalFile();
+        job.importProject = !fallbackProjectId.isEmpty() ? fallbackProjectId
+                            : (m_folder ? m_folder->projectId() : QString{});
+    }
+    if (job.server.isEmpty() && live) {
+        job.server = live->server;
+        job.token = live->token;
+    }
+    if (!m_testServer.isEmpty()) {
+        job.server = m_testServer;
+        job.token = m_testToken;
+    }
+    if (job.server.isEmpty() || !job.server.isValid()) {
+        setError(QStringLiteral("Cannot assign \"%1\": connect to a NodeTool server to drop files onto shots.").arg(name));
+        return false;
+    }
+    job.expectedInstance = expectedInstanceFor(job.server);
+
+    m_error.clear();
+    const quint64 generation = ++m_generation;
+    auto* worker = new Worker(std::move(job), nullptr, this);  // NOLINT(cppcoreguidelines-owning-memory): parented to this
+    m_worker = worker;
+    connect(worker, &QThread::finished, this,
+            [this, guard = QPointer<Worker>(worker), generation, targetId, kind, name] {
+                if (!guard) { return; }
+                const auto asset = guard->asset;
+                const auto error = guard->error;
+                m_worker.clear();
+                guard->deleteLater();
+                if (generation != m_generation) {
+                    emit stateChanged();
+                    return;
+                }
+                const auto assetId = asset.value("id").toString();
+                if (!error.isEmpty() || assetId.isEmpty()) {
+                    m_error = error.isEmpty() ? QStringLiteral("Could not assign \"%1\".").arg(name) : error;
+                    emit stateChanged();
+                    return;
+                }
+                const auto uri = !asset.value("get_url").toString().isEmpty()
+                                     ? asset.value("get_url").toString()
+                                     : QStringLiteral("asset://") + assetId;
+                emit stateChanged();
+                emit resolved(targetId, kind, assetId, uri);
+            });
+    emit stateChanged();
+    worker->start();
+    return true;
 }

@@ -7,16 +7,64 @@ namespace dxxx {
 namespace {
 constexpr double kPi    = 3.14159265358979323846;
 constexpr double kTwoPi = 6.28318530717958647692;
+constexpr double kLn2   = 0.69314718055994530942;
 
-inline float readFracDelay(const std::vector<float>& buf, int writePos, float delaySamples) {
-    int sz = static_cast<int>(buf.size());
-    float readPos = static_cast<float>(writePos) - delaySamples;
-    while (readPos < 0.0f) readPos += static_cast<float>(sz);
-    while (readPos >= static_cast<float>(sz)) readPos -= static_cast<float>(sz);
-    int idx0 = static_cast<int>(readPos);
-    int idx1 = (idx0 + 1) % sz;
-    float frac = readPos - static_cast<float>(idx0);
-    return buf[idx0] + frac * (buf[idx1] - buf[idx0]);
+inline float flushDenormal(float x) noexcept {
+    return (std::abs(x) < 1.0e-20f) ? 0.0f : x;
+}
+
+inline uint32_t nextPowerOfTwo(uint32_t n) noexcept {
+    uint32_t p = 64;
+    while (p < n && p < (1u << 24u)) p <<= 1u;
+    return p;
+}
+
+// Overflow-proof first antiderivative of tanh(x): F1(x) = ln(cosh(x)) = |x| + log1p(exp(-2|x|)) - ln(2)
+// Satisfies F1(0) = 0, F1'(x) = tanh(x), and never overflows for arbitrary |x|.
+inline double tanhF1(double x) noexcept {
+    const double ax = std::abs(x);
+    return ax + std::log1p(std::exp(-2.0 * ax)) - kLn2;
+}
+
+// 1st-order Anti-Derivative Antialiasing (ADAA1) for tanh(x)
+inline double adaa1Tanh(double x, double& prevX, double& prevF1) noexcept {
+    const double f1 = tanhF1(x);
+    const double dx = x - prevX;
+    double y;
+    if (std::abs(dx) < 1.0e-5) {
+        y = std::tanh(0.5 * (x + prevX));
+    } else {
+        y = (f1 - prevF1) / dx;
+    }
+    prevX = x;
+    prevF1 = f1;
+    return y;
+}
+
+// 4-point Cubic Hermite fractional delay read with unsigned power-of-two bitmasking
+inline float readHermiteDelay(const std::vector<float>& buf, uint32_t mask,
+                              uint32_t writePos, float delaySamples) noexcept {
+    const float maxDelay = static_cast<float>(mask) - 3.0f;
+    const float clamped = std::clamp(delaySamples, 1.0f, maxDelay);
+    const uint32_t intDelay = static_cast<uint32_t>(clamped);
+    const float frac = clamped - static_cast<float>(intDelay);
+
+    // Note: larger delay looks further back in time, so fractional step moves backward
+    const uint32_t i0 = (writePos - intDelay) & mask;
+    const uint32_t im1 = (i0 + 1u) & mask;
+    const uint32_t i1 = (i0 - 1u) & mask;
+    const uint32_t i2 = (i0 - 2u) & mask;
+
+    const float ym1 = buf[im1];
+    const float y0  = buf[i0];
+    const float y1  = buf[i1];
+    const float y2  = buf[i2];
+
+    const float c0 = y0;
+    const float c1 = 0.5f * (y1 - ym1);
+    const float c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2;
+    const float c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1);
+    return ((c3 * frac + c2) * frac + c1) * frac + c0;
 }
 } // namespace
 
@@ -90,7 +138,15 @@ void EffectsChain::Biquad::setHighPass(double sr, double freq, double q) {
 }
 
 void EffectsChain::prepare(double sampleRate) {
-    sampleRate_ = sampleRate;
+    sampleRate_ = std::max(8000.0, sampleRate);
+
+    // Exact SR-invariant exponential coefficients
+    smoothAlpha_      = static_cast<float>(1.0 - std::exp(-1.0 / (0.010 * sampleRate_)));
+    dcPole_           = static_cast<float>(std::exp(-kTwoPi * 12.0 / sampleRate_));
+    bbdAlpha_         = static_cast<float>(1.0 - std::exp(-kTwoPi * 7500.0 / sampleRate_));
+    ldrAttackAlpha_   = static_cast<float>(1.0 - std::exp(-1.0 / (0.012 * sampleRate_)));
+    ldrReleaseAlpha_  = static_cast<float>(1.0 - std::exp(-1.0 / (0.024 * sampleRate_)));
+    fdnModDepthSamples_ = static_cast<float>(0.00014739 * sampleRate_); // 0.1474 ms (~6.5 samples @ 44.1 kHz)
 
     // Vintage Fender Suitcase / Twin Reverb 2x12 Jensen Speaker Cabinet Voicing
     cabLowPunchL_.setPeaking(sampleRate_, 115.0, 0.85, 2.2);
@@ -102,35 +158,43 @@ void EffectsChain::prepare(double sampleRate) {
     cabRollOffL_.setLowPass(sampleRate_, 5400.0, 0.72);
     cabRollOffR_.setLowPass(sampleRate_, 5400.0, 0.72);
 
-    // Reverb input HPF (keeps Rhodes bass chords tight & crystal clear)
+    // Reverb input HPF
     reverbHpfL_.setHighPass(sampleRate_, 170.0, 0.707);
     reverbHpfR_.setHighPass(sampleRate_, 170.0, 0.707);
 
-    // Chorus delay buffers (~50 ms capacity)
-    int chorusLen = static_cast<int>(sampleRate_ * 0.055) + 16;
-    chorusBufL_.assign(chorusLen, 0.0f);
-    chorusBufR_.assign(chorusLen, 0.0f);
+    // Power-of-two chorus delay buffers (~55 ms capacity up to 192 kHz)
+    uint32_t chorusPow2 = nextPowerOfTwo(static_cast<uint32_t>(std::ceil(sampleRate_ * 0.055)) + 16u);
+    chorusMask_ = chorusPow2 - 1u;
+    chorusBufL_.assign(chorusPow2, 0.0f);
+    chorusBufR_.assign(chorusPow2, 0.0f);
 
-    // 8-Line FDN Reverb prime delay times (in ms) -> dense, silky plate tail
+    // 8-Line FDN Reverb prime delay times (in ms) with power-of-two ring buffers
     static constexpr double kBaseMs[kFdnLines] = {
         29.7, 34.3, 41.1, 47.9, 53.3, 61.7, 68.9, 77.3
     };
     for (int i = 0; i < kFdnLines; ++i) {
-        int len = std::max(64, static_cast<int>(std::round(kBaseMs[i] * 0.001 * sampleRate_)));
-        fdnLengths_[i] = len;
-        fdnBufs_[i].assign(len + 32, 0.0f);
+        const float baseSamples = std::max(64.0f, static_cast<float>(kBaseMs[i] * 0.001 * sampleRate_));
+        fdnBaseSamples_[i] = baseSamples;
+        const uint32_t req = static_cast<uint32_t>(std::ceil(baseSamples + fdnModDepthSamples_ + 16.0f));
+        const uint32_t pow2 = nextPowerOfTwo(req);
+        fdnMasks_[i] = pow2 - 1u;
+        fdnBufs_[i].assign(pow2, 0.0f);
     }
 
     lastBass_ = -99.0f;
     lastTreble_ = -99.0f;
+    cachedRevDampParam_ = -1.0f;
     updatePreampEQ(0.0f, 0.0f);
     reset();
 }
 
 void EffectsChain::reset() {
+    smoothersInitialized_ = false;
     vibPhase_ = 0.0f;
-    lampL_ = 1.0f;
-    lampR_ = 1.0f;
+    lampLState_ = 1.0f;
+    lampRState_ = 1.0f;
+    lampL_.store(1.0f, std::memory_order_relaxed);
+    lampR_.store(1.0f, std::memory_order_relaxed);
 
     lowShelfL_.reset(); lowShelfR_.reset();
     highShelfL_.reset(); highShelfR_.reset();
@@ -142,6 +206,9 @@ void EffectsChain::reset() {
 
     tubeDcPrevXL_ = tubeDcPrevYL_ = 0.0f;
     tubeDcPrevXR_ = tubeDcPrevYR_ = 0.0f;
+    preampAdaaInit_ = false;
+    preampPrevXL_ = preampPrevF1L_ = 0.0;
+    preampPrevXR_ = preampPrevF1R_ = 0.0;
 
     std::fill(chorusBufL_.begin(), chorusBufL_.end(), 0.0f);
     std::fill(chorusBufR_.begin(), chorusBufR_.end(), 0.0f);
@@ -155,16 +222,36 @@ void EffectsChain::reset() {
         fdnDampState_[i] = 0.0f;
     }
     reverbModPhase_ = 0.0f;
+    limPrevExcess_ = 0.0;
+    limPrevF1_ = 0.0;
+}
+
+void EffectsChain::snapSmoothers(const FxChainParams& params) {
+    smVibRate_      = std::clamp(params.vibRate, 0.3f, 14.0f);
+    smVibDepth_     = std::clamp(params.vibDepth, 0.0f, 1.0f);
+    smVibStereo_    = std::clamp(params.vibStereo, 0.0f, 1.0f);
+    smPreampDrive_  = std::clamp(params.preampDrive, 0.0f, 1.0f);
+    smPreampBass_   = std::clamp(params.preampBass, -1.0f, 1.0f);
+    smPreampTreble_ = std::clamp(params.preampTreble, -1.0f, 1.0f);
+    smCabMix_       = params.cabSimEnabled ? 1.0f : 0.0f;
+    smChorusRate_   = std::clamp(params.chorusRate, 0.08f, 6.0f);
+    smChorusDepth_  = std::clamp(params.chorusDepth, 0.0f, 1.0f);
+    smChorusMix_    = std::clamp(params.chorusMix, 0.0f, 1.0f);
+    smReverbSize_   = std::clamp(params.reverbSize, 0.05f, 0.98f);
+    smReverbDamp_   = std::clamp(params.reverbDamp, 0.0f, 1.0f);
+    smReverbMix_    = std::clamp(params.reverbMix, 0.0f, 1.0f);
+    smMasterVolume_ = std::clamp(params.masterVolume, 0.0f, 1.5f);
+    smoothersInitialized_ = true;
 }
 
 void EffectsChain::updatePreampEQ(float bass, float treble) {
-    if (std::abs(bass - lastBass_) > 0.002f) {
+    if (std::abs(bass - lastBass_) > 0.001f) {
         lastBass_ = bass;
         double bassDb = std::clamp(static_cast<double>(bass), -1.0, 1.0) * 10.5;
         lowShelfL_.setLowShelf(sampleRate_, 135.0, bassDb);
         lowShelfR_.setLowShelf(sampleRate_, 135.0, bassDb);
     }
-    if (std::abs(treble - lastTreble_) > 0.002f) {
+    if (std::abs(treble - lastTreble_) > 0.001f) {
         lastTreble_ = treble;
         double trebDb = std::clamp(static_cast<double>(treble), -1.0, 1.0) * 10.5;
         highShelfL_.setHighShelf(sampleRate_, 3100.0, trebDb);
@@ -173,146 +260,185 @@ void EffectsChain::updatePreampEQ(float bass, float treble) {
 }
 
 void EffectsChain::processStereoSample(const FxChainParams& params, float& left, float& right) {
-    updatePreampEQ(params.preampBass, params.preampTreble);
+    if (!smoothersInitialized_) {
+        snapSmoothers(params);
+    } else {
+        const float a = smoothAlpha_;
+        smVibRate_      += a * (std::clamp(params.vibRate, 0.3f, 14.0f) - smVibRate_);
+        smVibDepth_     += a * (std::clamp(params.vibDepth, 0.0f, 1.0f) - smVibDepth_);
+        smVibStereo_    += a * (std::clamp(params.vibStereo, 0.0f, 1.0f) - smVibStereo_);
+        smPreampDrive_  += a * (std::clamp(params.preampDrive, 0.0f, 1.0f) - smPreampDrive_);
+        smPreampBass_   += a * (std::clamp(params.preampBass, -1.0f, 1.0f) - smPreampBass_);
+        smPreampTreble_ += a * (std::clamp(params.preampTreble, -1.0f, 1.0f) - smPreampTreble_);
+        smCabMix_       += a * ((params.cabSimEnabled ? 1.0f : 0.0f) - smCabMix_);
+        smChorusRate_   += a * (std::clamp(params.chorusRate, 0.08f, 6.0f) - smChorusRate_);
+        smChorusDepth_  += a * (std::clamp(params.chorusDepth, 0.0f, 1.0f) - smChorusDepth_);
+        smChorusMix_    += a * (std::clamp(params.chorusMix, 0.0f, 1.0f) - smChorusMix_);
+        smReverbSize_   += a * (std::clamp(params.reverbSize, 0.05f, 0.98f) - smReverbSize_);
+        smReverbDamp_   += a * (std::clamp(params.reverbDamp, 0.0f, 1.0f) - smReverbDamp_);
+        smReverbMix_    += a * (std::clamp(params.reverbMix, 0.0f, 1.0f) - smReverbMix_);
+        smMasterVolume_ += a * (std::clamp(params.masterVolume, 0.0f, 1.5f) - smMasterVolume_);
+    }
+
+    updatePreampEQ(smPreampBass_, smPreampTreble_);
 
     // =========================================================================
-    // 1. SUITCASE PREAMP: Baxandall EQ + Asymmetric 12AX7 Triode Tube Warmth + 2x12 Cab
+    // 1. SUITCASE PREAMP: Baxandall EQ + ADAA1 Asymmetric 12AX7 Tube Warmth + 2x12 Cab
     // =========================================================================
     left  = highShelfL_.process(lowShelfL_.process(left));
     right = highShelfR_.process(lowShelfR_.process(right));
 
-    if (params.preampDrive > 0.005f) {
-        // Gentle, clean analog warmth stage (unity small-signal gain, zero fuzz on clean patches!)
-        float drive = 1.0f + params.preampDrive * 1.65f;
-        float bias  = 0.06f * params.preampDrive;
-        float dcBias = std::tanh(drive * bias);
-        float invNorm = 1.0f / drive;
+    if (smPreampDrive_ > 1.0e-4f) {
+        const double drive = 1.0 + static_cast<double>(smPreampDrive_) * 1.65;
+        const double bias  = 0.06 * static_cast<double>(smPreampDrive_);
+        const double dcBias = std::tanh(drive * bias);
+        const double invNorm = 1.0 / drive;
 
-        float satL = (std::tanh(drive * (left + bias)) - dcBias) * invNorm;
-        float satR = (std::tanh(drive * (right + bias)) - dcBias) * invNorm;
+        if (!preampAdaaInit_) {
+            const double biasIn = drive * bias;
+            const double biasF1 = tanhF1(biasIn);
+            preampPrevXL_ = preampPrevXR_ = biasIn;
+            preampPrevF1L_ = preampPrevF1R_ = biasF1;
+            preampAdaaInit_ = true;
+        }
 
-        // Subtle DC blocker after asymmetric warmth
-        float dL = satL - tubeDcPrevXL_ + 0.9985f * tubeDcPrevYL_;
+        const double inL = drive * (static_cast<double>(left) + bias);
+        const double inR = drive * (static_cast<double>(right) + bias);
+        const float satL = static_cast<float>((adaa1Tanh(inL, preampPrevXL_, preampPrevF1L_) - dcBias) * invNorm);
+        const float satR = static_cast<float>((adaa1Tanh(inR, preampPrevXR_, preampPrevF1R_) - dcBias) * invNorm);
+
+        // Exact SR-invariant DC blocker after asymmetric warmth
+        float dL = flushDenormal(satL - tubeDcPrevXL_ + dcPole_ * tubeDcPrevYL_);
         tubeDcPrevXL_ = satL; tubeDcPrevYL_ = dL;
-        float dR = satR - tubeDcPrevXR_ + 0.9985f * tubeDcPrevYR_;
+        float dR = flushDenormal(satR - tubeDcPrevXR_ + dcPole_ * tubeDcPrevYR_);
         tubeDcPrevXR_ = satR; tubeDcPrevYR_ = dR;
 
-        left = dL;
-        right = dR;
+        // Smooth blend at very low drive so enabling/disabling drive never pops
+        const float driveBlend = std::min(1.0f, smPreampDrive_ * 50.0f);
+        left  = left  + driveBlend * (dL - left);
+        right = right + driveBlend * (dR - right);
+    } else {
+        // Keep ADAA1 & DC blocker states cleanly zeroed when completely bypassed
+        preampAdaaInit_ = false;
+        preampPrevXL_ = preampPrevF1L_ = 0.0;
+        preampPrevXR_ = preampPrevF1R_ = 0.0;
+        tubeDcPrevXL_ = tubeDcPrevYL_ = 0.0f;
+        tubeDcPrevXR_ = tubeDcPrevYR_ = 0.0f;
     }
 
-    if (params.cabSimEnabled) {
-        left  = cabRollOffL_.process(cabPresenceL_.process(cabMidDipL_.process(cabLowPunchL_.process(left))));
-        right = cabRollOffR_.process(cabPresenceR_.process(cabMidDipR_.process(cabLowPunchR_.process(right))));
+    if (smCabMix_ > 1.0e-4f) {
+        const float cabL = cabRollOffL_.process(cabPresenceL_.process(cabMidDipL_.process(cabLowPunchL_.process(left))));
+        const float cabR = cabRollOffR_.process(cabPresenceR_.process(cabMidDipR_.process(cabLowPunchR_.process(right))));
+        left  += smCabMix_ * (cabL - left);
+        right += smCabMix_ * (cabR - right);
     }
 
     // =========================================================================
     // 2. SUITCASE STEREO VIBRATO (Peterson / Janus Optical Bulb-LDR Autopan)
     // =========================================================================
-    float vibRate = std::clamp(params.vibRate, 0.3f, 14.0f);
-    vibPhase_ += static_cast<float>(vibRate / sampleRate_);
+    vibPhase_ += static_cast<float>(smVibRate_ / sampleRate_);
     if (vibPhase_ >= 1.0f) vibPhase_ -= 1.0f;
 
-    float depth = std::clamp(params.vibDepth, 0.0f, 1.0f);
-    if (depth > 0.002f) {
-        // Slightly rounded trapezoid-sine characteristic of incandescent suitcase lamp + CdS LDR
+    if (smVibDepth_ > 1.0e-4f) {
         float sL = std::sin(vibPhase_ * static_cast<float>(kTwoPi));
-        float sR = std::sin((vibPhase_ + 0.5f * std::clamp(params.vibStereo, 0.0f, 1.0f)) * static_cast<float>(kTwoPi));
-        float shapeL = std::tanh(sL * 1.35f) / std::tanh(1.35f); // soft flat-top optical curve
-        float shapeR = std::tanh(sR * 1.35f) / std::tanh(1.35f);
+        float sR = std::sin((vibPhase_ + 0.5f * smVibStereo_) * static_cast<float>(kTwoPi));
+        constexpr float kInvTanh135 = 1.0f / 0.87405327f; // 1 / tanh(1.35)
+        float shapeL = std::tanh(sL * 1.35f) * kInvTanh135;
+        float shapeR = std::tanh(sR * 1.35f) * kInvTanh135;
 
-        float targetL = 1.0f - depth * (0.46f * (1.0f - shapeL));
-        float targetR = 1.0f - depth * (0.46f * (1.0f - shapeR));
+        float targetL = 1.0f - smVibDepth_ * (0.46f * (1.0f - shapeL));
+        float targetR = 1.0f - smVibDepth_ * (0.46f * (1.0f - shapeR));
 
-        // Optical LDR slew smoothing (~12 ms rise, ~24 ms release)
-        float alphaL = (targetL > lampL_) ? static_cast<float>(1.0 / (0.012 * sampleRate_))
-                                          : static_cast<float>(1.0 / (0.024 * sampleRate_));
-        float alphaR = (targetR > lampR_) ? static_cast<float>(1.0 / (0.012 * sampleRate_))
-                                          : static_cast<float>(1.0 / (0.024 * sampleRate_));
-        lampL_ += (targetL - lampL_) * std::min(1.0f, alphaL);
-        lampR_ += (targetR - lampR_) * std::min(1.0f, alphaR);
+        // Exact SR-invariant optical LDR slew smoothing (~12 ms rise, ~24 ms release)
+        float alphaL = (targetL > lampLState_) ? ldrAttackAlpha_ : ldrReleaseAlpha_;
+        float alphaR = (targetR > lampRState_) ? ldrAttackAlpha_ : ldrReleaseAlpha_;
+        lampLState_ += (targetL - lampLState_) * alphaL;
+        lampRState_ += (targetR - lampRState_) * alphaR;
 
-        // Compensate average perceived loudness gently when deep tremolo is engaged
-        float comp = 1.0f + 0.25f * depth;
-        left  *= lampL_ * comp;
-        right *= lampR_ * comp;
+        float comp = 1.0f + 0.25f * smVibDepth_;
+        left  *= lampLState_ * comp;
+        right *= lampRState_ * comp;
     } else {
-        lampL_ = 1.0f;
-        lampR_ = 1.0f;
+        lampLState_ += (1.0f - lampLState_) * ldrAttackAlpha_;
+        lampRState_ += (1.0f - lampRState_) * ldrAttackAlpha_;
     }
+    lampL_.store(lampLState_, std::memory_order_relaxed);
+    lampR_.store(lampRState_, std::memory_order_relaxed);
 
     // =========================================================================
-    // 3. ANALOG BBD STEREO CHORUS (Roland JC-120 / Dyno-My-Piano)
+    // 3. ANALOG BBD STEREO CHORUS (Cubic Hermite + Power-of-Two Bitmask)
     // =========================================================================
     chorusBufL_[chorusWritePos_] = left;
     chorusBufR_[chorusWritePos_] = right;
 
-    float chorusMix = std::clamp(params.chorusMix, 0.0f, 1.0f);
-    if (chorusMix > 0.002f) {
-        float cRate = std::clamp(params.chorusRate, 0.08f, 6.0f);
-        chorusPhase_ += static_cast<float>(cRate / sampleRate_);
+    if (smChorusMix_ > 1.0e-4f) {
+        chorusPhase_ += static_cast<float>(smChorusRate_ / sampleRate_);
         if (chorusPhase_ >= 1.0f) chorusPhase_ -= 1.0f;
 
-        float lfo1 = std::sin(chorusPhase_ * static_cast<float>(kTwoPi));
-        float lfo2 = std::cos(chorusPhase_ * static_cast<float>(kTwoPi)); // Quadrature 90 deg stereo width!
+        const float ang = chorusPhase_ * static_cast<float>(kTwoPi);
+        const float lfo1 = std::sin(ang);
+        const float lfo2 = std::cos(ang);
 
-        float cDepth = std::clamp(params.chorusDepth, 0.0f, 1.0f);
-        float delayMsL = 9.5f + 5.5f * cDepth * lfo1;
-        float delayMsR = 11.2f + 5.5f * cDepth * lfo2;
+        const float delayMsL = 9.5f + 5.5f * smChorusDepth_ * lfo1;
+        const float delayMsR = 11.2f + 5.5f * smChorusDepth_ * lfo2;
 
-        float wetL = readFracDelay(chorusBufL_, chorusWritePos_, delayMsL * 0.001f * static_cast<float>(sampleRate_));
-        float wetR = readFracDelay(chorusBufR_, chorusWritePos_, delayMsR * 0.001f * static_cast<float>(sampleRate_));
+        const float srMs = 0.001f * static_cast<float>(sampleRate_);
+        const float wetL = readHermiteDelay(chorusBufL_, chorusMask_, chorusWritePos_, delayMsL * srMs);
+        const float wetR = readHermiteDelay(chorusBufR_, chorusMask_, chorusWritePos_, delayMsR * srMs);
 
-        // Gentle BBD low-pass warmth (~7.5 kHz)
-        float bbdAlpha = std::clamp(static_cast<float>(kTwoPi * 7500.0 / (sampleRate_ + kTwoPi * 7500.0)), 0.05f, 0.98f);
-        bbdLpfL_ += bbdAlpha * (wetL - bbdLpfL_);
-        bbdLpfR_ += bbdAlpha * (wetR - bbdLpfR_);
+        bbdLpfL_ = flushDenormal(bbdLpfL_ + bbdAlpha_ * (wetL - bbdLpfL_));
+        bbdLpfR_ = flushDenormal(bbdLpfR_ + bbdAlpha_ * (wetR - bbdLpfR_));
 
-        // Cross-blend slightly for lush stereo dimension
-        left  = left  * (1.0f - 0.35f * chorusMix) + (0.85f * bbdLpfL_ + 0.15f * bbdLpfR_) * chorusMix * 0.72f;
-        right = right * (1.0f - 0.35f * chorusMix) + (0.85f * bbdLpfR_ + 0.15f * bbdLpfL_) * chorusMix * 0.72f;
+        left  = left  * (1.0f - 0.35f * smChorusMix_) + (0.85f * bbdLpfL_ + 0.15f * bbdLpfR_) * smChorusMix_ * 0.72f;
+        right = right * (1.0f - 0.35f * smChorusMix_) + (0.85f * bbdLpfR_ + 0.15f * bbdLpfL_) * smChorusMix_ * 0.72f;
     }
 
-    chorusWritePos_ = (chorusWritePos_ + 1) % static_cast<int>(chorusBufL_.size());
+    chorusWritePos_ = (chorusWritePos_ + 1u) & chorusMask_;
 
     // =========================================================================
-    // 4. 8-LINE HADAMARD FDN STUDIO PLATE REVERB
+    // 4. 8-LINE HADAMARD FDN STUDIO PLATE REVERB (SR-invariant & Cubic Hermite)
     // =========================================================================
-    float revMix = std::clamp(params.reverbMix, 0.0f, 1.0f);
-    if (revMix > 0.002f) {
-        float inL = reverbHpfL_.process(left);
-        float inR = reverbHpfR_.process(right);
+    if (smReverbMix_ > 1.0e-4f) {
+        const float inL = reverbHpfL_.process(left);
+        const float inR = reverbHpfR_.process(right);
 
         reverbModPhase_ += static_cast<float>(0.65 / sampleRate_);
         if (reverbModPhase_ >= 1.0f) reverbModPhase_ -= 1.0f;
-        float modSin = std::sin(reverbModPhase_ * static_cast<float>(kTwoPi));
-        float modCos = std::cos(reverbModPhase_ * static_cast<float>(kTwoPi));
+        const float revAng = reverbModPhase_ * static_cast<float>(kTwoPi);
+        const float modSin = std::sin(revAng);
+        const float modCos = std::cos(revAng);
 
-        float size = std::clamp(params.reverbSize, 0.05f, 0.98f);
-        float fbGain = 0.56f + 0.37f * size; // 0.58 .. 0.92 (unconditionally stable since Hadamard norm = 1!)
-        float dampCoeff = 0.12f + 0.74f * std::clamp(params.reverbDamp, 0.0f, 1.0f);
+        const float fbGain = 0.56f + 0.37f * smReverbSize_;
+
+        // Exact SR-invariant damping lowpass cutoff (14 kHz bright -> 1.2 kHz dark)
+        if (std::abs(smReverbDamp_ - cachedRevDampParam_) > 1.0e-4f) {
+            cachedRevDampParam_ = smReverbDamp_;
+            const double fc = 14000.0 * std::pow(1200.0 / 14000.0, static_cast<double>(smReverbDamp_));
+            cachedRevDampAlpha_ = static_cast<float>(1.0 - std::exp(-kTwoPi * fc / sampleRate_));
+        }
+        const float dampAlpha = cachedRevDampAlpha_;
 
         std::array<float, kFdnLines> x{};
+        const float sizeScale = 0.65f + 0.35f * smReverbSize_;
         for (int i = 0; i < kFdnLines; ++i) {
-            float modOffset = ((i & 1) ? modSin : modCos) * 6.5f;
-            float tapDelay = static_cast<float>(fdnLengths_[i]) * (0.65f + 0.35f * size) + modOffset;
-            float tap = readFracDelay(fdnBufs_[i], fdnPos_[i], tapDelay);
-            // One-pole low-pass damping inside reverb tank
-            fdnDampState_[i] += (1.0f - dampCoeff) * (tap - fdnDampState_[i]);
+            const float modOffset = ((i % 2 != 0) ? modSin : modCos) * fdnModDepthSamples_;
+            const float tapDelay = fdnBaseSamples_[i] * sizeScale + modOffset;
+            const float tap = readHermiteDelay(fdnBufs_[i], fdnMasks_[i], fdnPos_[i], tapDelay);
+            fdnDampState_[i] = flushDenormal(fdnDampState_[i] + dampAlpha * (tap - fdnDampState_[i]));
             x[i] = fdnDampState_[i];
         }
 
-        // Fast 8x8 normalized Walsh-Hadamard orthogonal mixing matrix (O(N log N), factor 1/sqrt(8) = 0.353553)
-        float a0 = x[0] + x[1], a1 = x[0] - x[1];
-        float a2 = x[2] + x[3], a3 = x[2] - x[3];
-        float a4 = x[4] + x[5], a5 = x[4] - x[5];
-        float a6 = x[6] + x[7], a7 = x[6] - x[7];
+        // Fast 8x8 normalized Walsh-Hadamard orthogonal mixing matrix (1/sqrt(8))
+        const float a0 = x[0] + x[1], a1 = x[0] - x[1];
+        const float a2 = x[2] + x[3], a3 = x[2] - x[3];
+        const float a4 = x[4] + x[5], a5 = x[4] - x[5];
+        const float a6 = x[6] + x[7], a7 = x[6] - x[7];
 
-        float b0 = a0 + a2, b1 = a1 + a3, b2 = a0 - a2, b3 = a1 - a3;
-        float b4 = a4 + a6, b5 = a5 + a7, b6 = a4 - a6, b7 = a5 - a7;
+        const float b0 = a0 + a2, b1 = a1 + a3, b2 = a0 - a2, b3 = a1 - a3;
+        const float b4 = a4 + a6, b5 = a5 + a7, b6 = a4 - a6, b7 = a5 - a7;
 
         constexpr float kNorm8 = 0.35355339f;
-        std::array<float, kFdnLines> mixed = {
+        const std::array<float, kFdnLines> mixed = {
             (b0 + b4) * kNorm8, (b1 + b5) * kNorm8, (b2 + b6) * kNorm8, (b3 + b7) * kNorm8,
             (b0 - b4) * kNorm8, (b1 - b5) * kNorm8, (b2 - b6) * kNorm8, (b3 - b7) * kNorm8
         };
@@ -320,35 +446,36 @@ void EffectsChain::processStereoSample(const FxChainParams& params, float& left,
         float wetL = 0.0f;
         float wetR = 0.0f;
         for (int i = 0; i < kFdnLines; ++i) {
-            float inject = ((i & 1) == 0) ? inL : inR;
-            fdnBufs_[i][fdnPos_[i]] = inject * 0.32f + mixed[i] * fbGain;
-            fdnPos_[i] = (fdnPos_[i] + 1) % static_cast<int>(fdnBufs_[i].size());
+            const float inject = (i % 2 == 0) ? inL : inR;
+            fdnBufs_[i][fdnPos_[i]] = flushDenormal(inject * 0.32f + mixed[i] * fbGain);
+            fdnPos_[i] = (fdnPos_[i] + 1u) & fdnMasks_[i];
             if ((i & 1) == 0) wetL += x[i];
             else              wetR += x[i];
         }
 
-        left  += wetL * revMix * 0.36f;
-        right += wetR * revMix * 0.36f;
+        left  += wetL * smReverbMix_ * 0.36f;
+        right += wetR * smReverbMix_ * 0.36f;
     }
 
     // =========================================================================
-    // 5. MASTER VOLUME & TRANSPARENT SOFT LIMITER
+    // 5. MASTER VOLUME & STEREO-LINKED ADAA1 C1 SOFT LIMITER
     // =========================================================================
-    float vol = std::clamp(params.masterVolume, 0.0f, 1.5f);
-    left  *= vol;
-    right *= vol;
+    left  *= smMasterVolume_;
+    right *= smMasterVolume_;
 
-    // Gentle transparent limiter above 0.78 to preserve dynamics while preventing harsh digital clipping
-    auto softLimit = [](float s) -> float {
-        float ax = std::abs(s);
-        if (ax <= 0.78f) return s;
-        float excess = (ax - 0.78f) / 0.22f;
-        float limited = 0.78f + 0.21f * std::tanh(excess);
-        return (s < 0.0f) ? -limited : limited;
-    };
+    // Exact C1-continuous threshold at 0.78 with 0.21 knee -> asymptotic ceiling 0.99
+    constexpr double kThresh = 0.78;
+    constexpr double kKnee   = 0.21;
+    const double peak = static_cast<double>(std::max(std::abs(left), std::abs(right)));
+    const double excess = (peak > kThresh) ? ((peak - kThresh) / kKnee) : 0.0;
+    const double shaped = adaa1Tanh(excess, limPrevExcess_, limPrevF1_);
 
-    left  = softLimit(left);
-    right = softLimit(right);
+    if (peak > kThresh) {
+        const double limitedPeak = kThresh + kKnee * std::clamp(shaped, 0.0, 1.0);
+        const float gain = static_cast<float>(std::min(1.0, limitedPeak / peak));
+        left  *= gain;
+        right *= gain;
+    }
 }
 
 } // namespace dxxx

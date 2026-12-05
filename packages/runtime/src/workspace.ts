@@ -5,6 +5,7 @@ export {
   RESERVED_WORKSPACE_DIR,
   NestedFolders,
   WorkspaceFolderCheckError,
+  assertLocalPathIsOwn,
   isReservedWorkspaceKey,
   observeWorkspace,
   getProjectFolderResolver,

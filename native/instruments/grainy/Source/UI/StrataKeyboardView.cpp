@@ -194,19 +194,16 @@ namespace strata::ui
             if (isBlackKey(note)) continue;
 
             const auto r = getKeyRect(note).reduced(0.75f, 0.5f);
-            const bool active = keyboardState.isNoteOnForChannels(0xFFFF, note);
+            const bool active = isNoteActive(note);
             const bool hovered = (note == hoverNote);
 
             if (active)
             {
-                juce::ColourGradient grad(Palette::accentGold.withAlpha(0.32f), r.getX(), r.getY(),
-                                          Palette::accentGold.withAlpha(0.82f), r.getX(), r.getBottom(), false);
-                g.setGradientFill(grad);
+                // Vivid pressed key: solid fully-saturated accent + bright outline
+                g.setColour(Palette::accentGold.withSaturation(1.0f).withBrightness(1.0f));
                 g.fillRoundedRectangle(r, 2.5f);
-
-                // Luminous top key cap indicator
-                g.setColour(Palette::accentGold);
-                g.fillRect(r.getX() + 2.0f, r.getBottom() - 3.5f, r.getWidth() - 4.0f, 2.5f);
+                g.setColour(juce::Colours::white);
+                g.drawRoundedRectangle(r.reduced(1.0f), 2.5f, 2.0f);
             }
             else
             {
@@ -217,8 +214,11 @@ namespace strata::ui
                 g.fillRoundedRectangle(r, 2.5f);
             }
 
-            g.setColour(active ? Palette::accentGold.withAlpha(0.85f) : Palette::bgCanvas);
-            g.drawRoundedRectangle(r, 2.5f, 0.9f);
+            if (! active)
+            {
+                g.setColour(Palette::bgCanvas);
+                g.drawRoundedRectangle(r, 2.5f, 0.9f);
+            }
 
             // Subtle octave C labels (C2, C3, C4, C5, C6)
             if ((note % 12) == 0)
@@ -239,7 +239,7 @@ namespace strata::ui
             if (!isBlackKey(note)) continue;
 
             const auto r = getKeyRect(note);
-            const bool active = keyboardState.isNoteOnForChannels(0xFFFF, note);
+            const bool active = isNoteActive(note);
             const bool hovered = (note == hoverNote);
 
             // Soft drop shadow
@@ -248,12 +248,10 @@ namespace strata::ui
 
             if (active)
             {
-                juce::ColourGradient grad(Palette::accentCyan.withAlpha(0.85f), r.getX(), r.getY(),
-                                          Palette::accentGold.withAlpha(0.95f), r.getX(), r.getBottom(), false);
-                g.setGradientFill(grad);
+                g.setColour(Palette::accentGold.withSaturation(1.0f).withBrightness(1.0f));
                 g.fillRoundedRectangle(r, 2.5f);
-                g.setColour(Palette::textPrimary.withAlpha(0.85f));
-                g.drawRoundedRectangle(r.reduced(0.4f), 2.5f, 0.9f);
+                g.setColour(juce::Colours::white);
+                g.drawRoundedRectangle(r.reduced(1.0f), 2.5f, 2.0f);
             }
             else
             {

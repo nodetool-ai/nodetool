@@ -1,4 +1,5 @@
 #include "preview/FfmpegSource.h"
+#include "preview/StillImageSource.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -107,6 +108,7 @@ const char* lastDecodeWorkerQos() {
 namespace {
 
 struct FormatCloser {
+    std::unique_ptr<LeaseIo> io;  // outlives avformat_close_input, including during move assignment
     void operator()(AVFormatContext* f) const { avformat_close_input(&f); }
 };
 struct CodecCloser {
@@ -187,11 +189,15 @@ struct Opened {
 
 // Opens the container. `interrupt` (may be null) lets the owner cancel any
 // blocking I/O FFmpeg does here and in later reads.
-Opened openStream(const std::string& path, const AVIOInterruptCB* interrupt) {
+Opened openStream(const MediaInput& input, const AVIOInterruptCB* interrupt, std::stop_token stop) {
     Opened o;
     AVFormatContext* raw = avformat_alloc_context();
+    if (!raw) {
+        o.facts.error = "cannot allocate video demuxer";
+        return o;
+    }
     if (interrupt) raw->interrupt_callback = *interrupt;
-    int rc = avformat_open_input(&raw, path.c_str(), nullptr, nullptr);
+    int rc = LeaseIo::openInput(&raw, input, stop, o.fmt.get_deleter().io);
     if (rc < 0) {
         o.facts.error = "open: " + avError(rc);
         return o;  // avformat_open_input freed the context
@@ -251,7 +257,7 @@ struct Stream {
 // Allocates and opens one codec context on an already-opened stream container.
 bool openCodecEngine(CodecEngine& eng, const Opened& o, bool hardware, std::string* hwReason,
                      bool failHardwareForTest = false, std::string* errorOut = nullptr,
-                     int softwareThreads = 0) {
+                     int softwareThreads = 0, [[maybe_unused]] void* windowDevice = nullptr) {
     eng.ctx.reset();
     eng.hwDevice.reset();
     eng.hardware = false;
@@ -268,7 +274,11 @@ bool openCodecEngine(CodecEngine& eng, const Opened& o, bool hardware, std::stri
             reason = std::string(hw::apiName()) + " setup failed (test)";
         } else {
             AVBufferRef* device = nullptr;
+#if NT_HW_D3D11VA
+            reason = hw::setUpDecoder(eng.ctx.get(), o.codec, o.facts.codec, &device, windowDevice);
+#else
             reason = hw::setUpDecoder(eng.ctx.get(), o.codec, o.facts.codec, &device);
+#endif
             if (device) eng.hwDevice.reset(device);
         }
         eng.hardware = reason.empty();
@@ -293,15 +303,15 @@ bool openCodecEngine(CodecEngine& eng, const Opened& o, bool hardware, std::stri
 
 // Opens the container and the codec. With `hardware`, it tries VideoToolbox
 // first and writes why not into `hwReason` when that fails.
-bool openDecoder(Stream& s, const std::string& path, const AVIOInterruptCB* interrupt, bool hardware,
-                 std::string* hwReason, bool failHardwareForTest = false, int softwareThreads = 0) {
-    s.o = openStream(path, interrupt);
+bool openDecoder(Stream& s, const MediaInput& input, const AVIOInterruptCB* interrupt, std::stop_token stop, bool hardware,
+                 std::string* hwReason, bool failHardwareForTest = false, int softwareThreads = 0, void* windowDevice = nullptr) {
+    s.o = openStream(input, interrupt, stop);
     s.engine = CodecEngine{};
     s.nalLengthSize = 0;
     s.hevcTemporalLayers = 0;
     if (!s.o.facts.usable()) return false;
     if (!openCodecEngine(s.engine, s.o, hardware, hwReason, failHardwareForTest, &s.o.facts.error,
-                         softwareThreads)) {
+                         softwareThreads, windowDevice)) {
         return false;
     }
     AVStream* st = s.o.stream;
@@ -403,7 +413,13 @@ std::string checkHardwareFrame(const AVFrame* frame) {
 
 MediaFacts probeMedia(const std::string& path) {
     // Facts only; the decoder in use is known once a source decodes.
-    return openStream(path, nullptr).facts;
+    MediaInput input(path);
+    if (auto error = acquireLocalInput(input)) {
+        MediaFacts facts;
+        facts.error = "open: " + error->message;
+        return facts;
+    }
+    return openStream(input, nullptr, {}).facts;
 }
 
 size_t frameBytes(const DecodedFrame& f) {
@@ -426,12 +442,16 @@ DecodedFrame::~DecodedFrame() {
     av_frame_free(&frame);
 }
 
-FfmpegDecoder::FfmpegDecoder(std::string path, double initialSec, std::optional<DecodeMode> mode,
+FfmpegDecoder::FfmpegDecoder(MediaInput input, double initialSec, std::optional<DecodeMode> mode,
                              std::shared_ptr<void> mediaLeases, std::function<void()> beforeRead,
-                             int softwareThreads)
+                             int softwareThreads, std::shared_ptr<FrameCache> cache, bool image,
+                             std::shared_ptr<void> windowDevice)
     : m_mediaLeases(std::move(mediaLeases)),
       m_beforeRead(std::move(beforeRead)),
-      m_path(std::move(path)),
+      m_input(std::move(input)),
+      m_cache(cache),
+      m_windowDevice(std::move(windowDevice)),
+      m_image(image),
       m_mode(mode.value_or(decodeMode())),
       m_failAfterPackets(g_testFailAfterPackets.load()),
       m_failHardwareOnOpen(g_testFailHardwareOnOpen.load()),
@@ -442,6 +462,7 @@ FfmpegDecoder::FfmpegDecoder(std::string path, double initialSec, std::optional<
       m_softwareThreads(std::max(0, softwareThreads)),
       m_targetSec(initialSec),
       m_restartSec(initialSec) {
+    if (m_image) StillImageSource::prepareImagePlugins();
     beat();
     // native-rules #12: lambda captures raw this and runs on the worker thread (detached after stopWithin grace)
     m_thread = std::thread([this] {
@@ -573,7 +594,8 @@ void FfmpegDecoder::reportImportFailure(const std::string& reason, bool hardware
 }
 
 void FfmpegDecoder::requestStop() {
-    m_stop = true;
+    if (auto cache = m_cache.lock()) cache->stopInserts(m_insertsStopped);
+    m_readStop.request_stop();
     {
         std::lock_guard lock(m_wakeMutex);
         m_wakePending = true;
@@ -587,7 +609,7 @@ FfmpegDecoder::~FfmpegDecoder() {
 }
 
 int FfmpegDecoder::interruptCallback(void* opaque) {
-    return static_cast<FfmpegDecoder*>(opaque)->m_stop.load() ? 1 : 0;
+    return static_cast<FfmpegDecoder*>(opaque)->m_readStop.stop_requested() ? 1 : 0;
 }
 
 void FfmpegDecoder::publishFacts(const MediaFacts& facts) {
@@ -676,7 +698,8 @@ std::shared_ptr<DecodedFrame> FfmpegDecoder::frameAt(double targetSec, FrameAcce
         clearLandedUpTo(gen);
     }
     if (!queueHasPick && access == FrameAccess::Cached) {
-        if (auto cached = FrameCache::shared().lookup(m_path, targetSec)) {
+        const auto cache = m_cache.lock();
+        if (auto cached = cache && leasedInput() ? cache->lookup(m_cacheKey, targetSec) : nullptr) {
             m_shown = std::move(cached);
             m_shownLandedGen = std::max(m_shownLandedGen, gen);
             clearLandedUpTo(gen);
@@ -764,6 +787,14 @@ void FfmpegDecoder::run() {
     if (auto beforeRead = std::exchange(m_beforeRead, {})) {
         beforeRead();
     }
+    if (auto error = acquireLocalInput(m_input, m_readStop.get_token())) {
+        MediaFacts failed;
+        failed.error = "open: " + error->message;
+        publishFacts(failed);
+        return;
+    }
+    if (auto* local = std::get_if<LeasedInput>(&m_input)) m_cacheKey = local->lease.cacheKey();
+    m_inputReady.store(true);
     g_decodeWorkerQos = cpu::currentThreadQos();
     const AVIOInterruptCB interrupt{&FfmpegDecoder::interruptCallback, this};
     const DecodeMode mode = m_mode;
@@ -779,8 +810,8 @@ void FfmpegDecoder::run() {
         m_hardwareActive = false;
         activeSwThreads = m_softwareThreads.load(std::memory_order_relaxed);
         std::string reason;
-        bool ok = openDecoder(s, m_path, &interrupt, wantHardware, &reason, m_failHardwareOnOpen == opens++,
-                              activeSwThreads);
+        bool ok = openDecoder(s, m_input, &interrupt, m_readStop.get_token(), wantHardware, &reason, m_failHardwareOnOpen == opens++,
+                              activeSwThreads, m_windowDevice.get());
         const bool streamFine = s.o.facts.opened && s.o.facts.rejection.empty();
         if (wantHardware && streamFine && (!ok || !s.engine.hardware)) {
             if (!ok) reason = s.o.facts.error;  // the codec did not open with VideoToolbox
@@ -792,9 +823,12 @@ void FfmpegDecoder::run() {
                 return false;
             }
             fallback = reason;
-            if (!ok) ok = openDecoder(s, m_path, &interrupt, false, nullptr, false, activeSwThreads);
+            if (!ok) ok = openDecoder(s, m_input, &interrupt, m_readStop.get_token(), false, nullptr, false, activeSwThreads);
         }
         MediaFacts facts = s.o.facts;
+        if (m_image && facts.rejection == "alpha" && leasedInput()) {
+            facts.stillSize = StillImageSource::imageSize(*leasedInput(), m_readStop.get_token());
+        }
         facts.fallback = fallback;
         if (!ok && facts.error.empty() && facts.rejection.empty()) facts.error = "open failed";
         publishFacts(facts);
@@ -886,7 +920,8 @@ void FfmpegDecoder::run() {
             const double latestTarget = m_targetSec.load(std::memory_order_acquire);
             const bool needChain = latestTarget < seekTarget - kTimestampEpsilonSec ||
                                    latestTarget - seekTarget > kMaxSequentialGapSec;
-            if (needChain && !FrameCache::shared().contains(m_path, latestTarget)) {
+            const auto cache = m_cache.lock();
+            if (needChain && (!cache || !cache->contains(m_cacheKey, latestTarget))) {
                 std::lock_guard lock(m_requestMutex);
                 if (m_requestGen.load(std::memory_order_relaxed) == workerGen) {
                     const bool back = latestTarget < seekTarget - kTimestampEpsilonSec &&
@@ -1028,7 +1063,7 @@ void FfmpegDecoder::run() {
     // frame (seen on open-GOP HEVC under fast seeking), reach the end of the
     // stream and sit there with the target never decoded. A worker blocked in
     // a call makes no progress either.
-    while (!m_stop) {
+    while (!m_readStop.stop_requested()) {
         const long long gen = m_requestGen.load(std::memory_order_acquire);
         const double target = m_targetSec.load(std::memory_order_acquire);
         if (m_importFailed.exchange(false)) {
@@ -1074,14 +1109,14 @@ void FfmpegDecoder::run() {
             resetSeekDrainState();
             backwardScrubRun = m_backwardScrub.load(std::memory_order_relaxed);
             backwardCacheFloorSec = -1e300;
-            if (backwardScrubRun) {
+            if (const auto cache = m_cache.lock(); cache && backwardScrubRun) {
                 // Only decode without skipping for the window behind seekTarget that fits
                 // in FrameCache (75% of budget), so 4K backward drags do not decode and
                 // immediately evict doomed frames at the start of a long GOP.
                 const size_t estBytes = std::max<size_t>(
                     1u, static_cast<size_t>(std::max(1, s.o.facts.width)) *
                             static_cast<size_t>(std::max(1, s.o.facts.height)) * 3u / 2u);
-                const size_t usableBudget = FrameCache::shared().budgetBytes() * 3u / 4u;
+                const size_t usableBudget = cache->budgetBytes() * 3u / 4u;
                 const double maxFramesInCache = std::max(4.0, static_cast<double>(usableBudget / estBytes));
                 backwardCacheFloorSec = seekTarget - maxFramesInCache * s.frameDur;
             }
@@ -1172,7 +1207,7 @@ void FfmpegDecoder::run() {
             }
             std::unique_lock lock(m_wakeMutex);
             m_wake.wait_for(lock, waitFor, [&] {
-                return m_wakePending || m_stop.load(std::memory_order_relaxed) ||
+                return m_wakePending || m_readStop.stop_requested() ||
                        m_importFailed.load(std::memory_order_relaxed) ||
                        m_requestGen.load(std::memory_order_acquire) != workerGen;
             });
@@ -1187,7 +1222,7 @@ void FfmpegDecoder::run() {
             if (!s.eof) beat();
             std::unique_lock lock(m_wakeMutex);
             m_wake.wait_for(lock, std::chrono::milliseconds(10), [&] {
-                return m_wakePending || m_stop.load(std::memory_order_relaxed) ||
+                return m_wakePending || m_readStop.stop_requested() ||
                        m_importFailed.load(std::memory_order_relaxed) ||
                        m_requestGen.load(std::memory_order_acquire) != workerGen;
             });
@@ -1242,7 +1277,7 @@ void FfmpegDecoder::run() {
             hybrid = false;
             parkedEngine = CodecEngine{};
             const double keySec = static_cast<double>(switchKeyTs - s.start) * s.tb;
-            if (!seekTo(keySec)) m_stop = true;
+            if (!seekTo(keySec)) requestStop();
             switchFloorSec = m_ring.newestPts();
         };
 
@@ -1289,7 +1324,7 @@ void FfmpegDecoder::run() {
                     continue;
                 }
                 if (rc < 0) {
-                    if (m_stop) return;  // the interrupt callback ended the read
+                    if (m_readStop.stop_requested()) return;  // the interrupt callback ended the read
                     if (!decodeError(rc, "read")) return;
                     continue;
                 }
@@ -1618,7 +1653,7 @@ void FfmpegDecoder::run() {
         const bool shouldCache = pts >= runSkipFloor - kTimestampEpsilonSec &&
                                  pts >= backwardCacheFloorSec - kTimestampEpsilonSec;
         std::shared_ptr<DecodedFrame> cached;
-        if (shouldCache) {
+        if (shouldCache && !m_cacheKey.empty() && !m_cache.expired()) {
             cached = out;
 #if NT_HW_VAAPI || NT_HW_D3D11VA
             if (out->hardware) {
@@ -1653,9 +1688,10 @@ void FfmpegDecoder::run() {
             // only frames at or after runSkipFloor (and within the backward
             // cache window) can form a provable successor interval without
             // thrashing usable entries.
-            if (cached) {
+            if (auto cache = m_cache.lock(); cached && cache) {
                 const bool contiguous = lastCachedPts >= 0.0 && lastCachedPts >= runSkipFloor - kTimestampEpsilonSec;
-                FrameCache::shared().insert(m_path, pts, std::move(cached), bytes, contiguous ? lastCachedPts : -1.0);
+                cache->insert(m_cacheKey, pts, std::move(cached), bytes, contiguous ? lastCachedPts : -1.0,
+                              &m_insertsStopped);
                 lastCachedPts = pts;
             } else {
                 lastCachedPts = -1.0;  // the next frame has no cached predecessor
@@ -1667,11 +1703,13 @@ void FfmpegDecoder::run() {
     }
 }
 
-FfmpegSource::FfmpegSource(std::string path, double initialSec, QSize nominalSize,
+FfmpegSource::FfmpegSource(MediaInput input, double initialSec, QSize nominalSize,
                            std::optional<DecodeMode> mode, std::shared_ptr<void> mediaLeases,
-                           std::function<void()> beforeRead, int softwareThreads)
-    : m_decoder(std::make_unique<FfmpegDecoder>(std::move(path), initialSec, mode, std::move(mediaLeases),
-                                                std::move(beforeRead), softwareThreads)),
+                           std::function<void()> beforeRead, int softwareThreads, std::shared_ptr<FrameCache> cache, bool image,
+                             std::shared_ptr<void> windowDevice)
+    : m_decoder(std::make_unique<FfmpegDecoder>(std::move(input), initialSec, mode, std::move(mediaLeases),
+                                                std::move(beforeRead), softwareThreads, std::move(cache), image,
+                                                std::move(windowDevice))),
       m_nominalSize(nominalSize) {}
 
 FfmpegSource::~FfmpegSource() {

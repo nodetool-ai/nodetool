@@ -236,7 +236,7 @@ export const addAiAssist = (bundle, manifest, concept) => {
   bundle.scripts.push({key: "apply_ad_option-v1", name: "Fill the ad from the picked option", version: 1, document: {schemaVersion: 1, code: APPLY_CODE,
     inputs: [{name: "brief", type: "dict"}, {name: "options", type: "list[dict]"}, {name: "choice", type: "str"}],
     outputs: [...copy.map(name => ({name, type: "str"})), ...images.map(name => ({name, type: "image"})), {name: "fillReport", type: "str"}, {name: "approval", type: "str"}],
-    packages: [], secrets: [], timeoutSeconds: 120, tests: []}});
+    secrets: [], timeoutSeconds: 120, tests: []}});
   const toVariables = (names, prefix = "") => Object.fromEntries(names.map(name => [prefix + name, {to: "variable", variableId: name}]));
   app.operations.push(
     {id: "suggest", name: "Suggest options from a website", workflowId: "suggest", policy: "replace", agentTask: suggestAgentTask(brief),

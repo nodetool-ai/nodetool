@@ -211,7 +211,7 @@ private slots:
     }
     void conflictDoesNotDuplicateManualError() {
         QQmlComponent component(view->engine());
-        component.setData("import QtQuick\nimport NodeTool.Timeline\nSaveBanners { manualError: \"conflict\"; autosave: QtObject { property bool conflict: true; property var stripped: []; property string lastError: \"conflict\" } }", QUrl());
+        component.setData("import QtQuick\nimport NodeTool.Timeline\nSaveBanners { manualError: \"conflict\"; autosave: QtObject { property bool conflict: true; property var unknownFields: []; property string lastError: \"conflict\" } }", QUrl());
         std::unique_ptr<QObject> banners(component.create());
         QVERIFY2(banners, qPrintable(component.errorString()));
         auto* error = banners->findChild<QObject*>("saveErrorBanner");
@@ -378,7 +378,7 @@ private slots:
     }
     void failedManualSaveConsumesShortcut() {
         QQmlComponent component(view->engine());
-        component.setData("import QtQml\nQtObject { property int calls: 0; property bool conflict: false; property var stripped: []; property string lastError: \"\"; function saveDocument() { ++calls; return {ok: false, error: \"Save rejected\"}; } }", QUrl());
+        component.setData("import QtQml\nQtObject { property int calls: 0; property bool conflict: false; property var unknownFields: []; property string lastError: \"\"; function saveDocument() { ++calls; return {ok: false, error: \"Save rejected\"}; } }", QUrl());
         std::unique_ptr<QObject> saver(component.create());
         QVERIFY2(saver, qPrintable(component.errorString()));
         QVERIFY(view->rootObject()->setProperty("saver", QVariant::fromValue(saver.get())));

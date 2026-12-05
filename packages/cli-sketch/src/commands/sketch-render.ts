@@ -49,11 +49,11 @@ export function defaultOutputPath(ref: string, format: "png" | "psd", label: str
 async function localImageLoader(): Promise<(uri: string) => Promise<Uint8Array>> {
   let context: Promise<import("@nodetool-ai/runtime").ProcessingContext> | undefined;
   const open = async () => {
-    const { initDb } = await import("@nodetool-ai/models");
-    const { getDefaultAssetsPath, getDefaultDbPath } = await import("@nodetool-ai/config");
+    const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
+    const { getDefaultAssetsPath } = await import("@nodetool-ai/config");
     const { ProcessingContext } = await import("@nodetool-ai/runtime");
     const { FileStorageAdapter } = await import("@nodetool-ai/storage");
-    initDb(getDefaultDbPath());
+    await setupLocalDb({ unlockSecrets: false });
     return new ProcessingContext({
       jobId: `sketch-render-${Date.now()}`,
       workflowId: null,

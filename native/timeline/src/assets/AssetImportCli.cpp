@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
     if (argc != 3 && argc != 4) { return 2; }
     const QUrl url(QString::fromLocal8Bit(argv[1]));
     if (!url.isValid() || url.port() == 7777 || url.host().isEmpty()) { return 2; }
-    nt::server::ServerClient client(url);
+    nt::server::SessionRpcClient client(url);
     client.setExpectedInstance(qEnvironmentVariable("NODETOOL_TIMELINE_EXPECT_INSTANCE"));
     if (argc == 4) {
         const auto fields = QJsonDocument::fromJson(QByteArray(argv[3])).object();

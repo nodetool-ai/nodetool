@@ -1,0 +1,19 @@
+{
+  "$user": "u1",
+  "migrate": {},
+  "load": {
+    "kind": "timeline",
+    "id": "$timelineId"
+  },
+  "save": {
+    "kind": "timeline",
+    "id": "$timelineId",
+    "baseUpdatedAt": "$updatedAt",
+    "mutationId": "0123456789abcdef0123456789abcdef",
+    "document": { "tracks": [], "clips": [], "markers": [] }
+  },
+  "settings.list": {},
+  "settings.update": { "settings": { "FONT_PATH": "/tmp/fonts" } },
+  "settings.toolRules": {},
+  "settings.setToolRule": { "name": "web_fetch", "rule": "always_allow" }
+}

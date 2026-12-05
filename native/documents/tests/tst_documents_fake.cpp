@@ -1,0 +1,246 @@
+// Regression check for N-4: Qt defines `emit` to empty when <QObject> is included first.
+#define emit
+#include <nodetool/documents/fake.h>
+#undef emit
+
+#include <chrono>
+#include <condition_variable>
+#include <future>
+#include <iostream>
+#include <mutex>
+#include <queue>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+using namespace nodetool;
+using namespace nodetool::documents;
+using namespace std::chrono_literals;
+
+namespace {
+
+void require(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+
+Bytes bytes(std::string_view text) {
+    auto span = std::as_bytes(std::span(text));
+    return Bytes(std::vector<std::byte>(span.begin(), span.end()));
+}
+
+std::string text(const Bytes& b) {
+    const auto view = b.view();
+    return {reinterpret_cast<const char*>(view.data()), view.size()};
+}
+
+constexpr std::string_view kA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+constexpr std::string_view kB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+struct SampleDoc {
+    std::string payload;
+};
+
+} // namespace
+
+template<> struct nodetool::documents::DocumentCodec<SampleDoc> {
+    static constexpr DocumentKind kind = DocumentKind::Timeline;
+    static Result<SampleDoc> decode(std::span<const std::byte> json) {
+        return SampleDoc{std::string(reinterpret_cast<const char*>(json.data()), json.size())};
+    }
+    static Result<Bytes> encode(const SampleDoc& doc) { return bytes(doc.payload); }
+};
+
+namespace {
+
+// Thread-safe queue receiver driven from the test thread.
+class ManualReceiver final : public Receiver {
+public:
+    void post(std::function<void()> fn) override {
+        {
+            std::lock_guard lock(m_mutex);
+            m_queue.push(std::move(fn));
+        }
+        m_cv.notify_all();
+    }
+    bool waitAndDrainOne(std::chrono::milliseconds timeout) {
+        std::function<void()> fn;
+        {
+            std::unique_lock lock(m_mutex);
+            if (!m_cv.wait_for(lock, timeout, [this] { return !m_queue.empty(); })) return false;
+            fn = std::move(m_queue.front());
+            m_queue.pop();
+        }
+        fn();
+        return true;
+    }
+    std::size_t drainAll() {
+        std::size_t count = 0;
+        for (;;) {
+            std::function<void()> fn;
+            {
+                std::lock_guard lock(m_mutex);
+                if (m_queue.empty()) break;
+                fn = std::move(m_queue.front());
+                m_queue.pop();
+            }
+            fn();
+            ++count;
+        }
+        return count;
+    }
+
+private:
+    std::mutex m_mutex;
+    std::condition_variable m_cv;
+    std::queue<std::function<void()>> m_queue;
+};
+
+// Test-thread owner of FakeDocuments and its scripted rows.
+struct Fixture {
+    std::shared_ptr<fake::DocumentServer> rows = std::make_shared<fake::DocumentServer>();
+    std::unique_ptr<Documents> docs;
+    Fixture() {
+        DocumentGrants grants;
+        grants.ownerId = "u1";
+        grants.projectId = "p0";
+        grants.readDocuments = grants.writeDocuments = {DocumentKind::Timeline};
+        docs = fake::make({std::make_shared<Lane>(2), "test", rows}, grants);
+        rows->put(DocumentKind::Timeline, "t", "{}", "p0");
+    }
+    Fixture(const Fixture&) = delete;
+    Fixture& operator=(const Fixture&) = delete;
+    ~Fixture() { (void)docs->shutdown(std::chrono::steady_clock::now() + 1s); }
+
+    Result<SaveResult> save(std::string_view mutation, const std::string& base, std::string_view body) {
+        return docs->save({DocumentKind::Timeline, "t", std::string(mutation), {base, 0}, bytes(body), {}}).wait();
+    }
+};
+
+void replay() {
+    Fixture f;
+    f.rows->loseNextReply(Errc::Timeout);
+    auto lost = f.save(kA, "r0", "{\"a\":1}");
+    require(!lost && lost.error().code == Errc::Timeout, "lost reply is Timeout");
+    require(f.rows->writes(DocumentKind::Timeline, "t") == 1, "the lost save committed once");
+    auto again = f.save(kA, "r0", "{\"a\":1}");
+    require(bool(again), "the repeat succeeds");
+    require(again.value().replayed, "the repeat is replayed");
+    require(again.value().revision.updatedAt == "r1", "the repeat returns the committed revision");
+    require(f.rows->writes(DocumentKind::Timeline, "t") == 1, "the repeat writes nothing");
+    auto next = f.save(kB, again.value().revision.updatedAt, "{\"b\":1}");
+    require(next && !next.value().replayed && next.value().revision.updatedAt == "r2",
+            "the next edit commits on the returned base");
+}
+
+void conflict() {
+    Fixture f;
+    f.rows->writeConcurrently(DocumentKind::Timeline, "t", "{\"other\":1}");
+    auto saved = f.save(kA, "r0", "{\"a\":1}");
+    require(!saved && saved.error().code == Errc::Conflict, "a stale base is a Conflict");
+    require(saved.error().subject == "r1", "Conflict names the current revision");
+    require(f.rows->body(DocumentKind::Timeline, "t") == "{\"other\":1}", "the other writer's edit stays");
+}
+
+void invalid() {
+    Fixture f;
+    require(f.save("", "r0", "{}").error().code == Errc::Invalid, "an empty mutation id is Invalid");
+    require(f.save(kA, "", "{}").error().code == Errc::Invalid, "an empty base is Invalid");
+    require(f.save("ABC", "r0", "{}").error().code == Errc::Invalid, "a malformed mutation id is Invalid");
+}
+
+void shutdownDuringSave() {
+    Fixture f;
+    f.rows->hold(true);
+    auto waited = std::async(std::launch::async, [&f] { return f.save(kA, "r0", "{}"); });
+    while (!f.rows->saving()) std::this_thread::sleep_for(1ms);
+    const auto start = std::chrono::steady_clock::now();
+    const auto status = f.docs->shutdown(start + 100ms);
+    const auto result = waited.get();
+    const auto took = std::chrono::steady_clock::now() - start;
+    std::cout << "shutdown-during-save ms=" << std::chrono::duration<double, std::milli>(took).count() << '\n';
+    require(status == ShutdownStatus::Complete, "shutdown completes");
+    require(!result && result.error().code == Errc::Cancelled, "the held save is Cancelled");
+}
+
+void crud() {
+    Fixture f;
+    require(f.docs->backend() == "fake", "backend is fake");
+    require(f.docs->instanceId() == "test", "instanceId is test");
+    auto created = f.docs->create(DocumentKind::Timeline, bytes("{\"fresh\":true}")).wait();
+    require(bool(created), "create succeeds");
+    const std::string id = created.value().id;
+    require(created.value().revision.updatedAt == "r0", "create starts at r0");
+    auto loaded = f.docs->load(DocumentKind::Timeline, id).wait();
+    require(loaded && text(loaded.value().body) == "{\"fresh\":true}", "load reads created doc");
+    auto removed = f.docs->remove(DocumentKind::Timeline, id).wait();
+    require(bool(removed), "remove succeeds");
+    auto gone = f.docs->load(DocumentKind::Timeline, id).wait();
+    require(!gone && gone.error().code == Errc::NotFound, "removed doc is NotFound");
+}
+
+void codec() {
+    Fixture f;
+    auto loaded = f.docs->loadAs<SampleDoc>("t").wait();
+    require(loaded && loaded.value().document.payload == "{}" && loaded.value().revision.updatedAt == "r0",
+            "loadAs decodes document");
+    auto saved = f.docs->saveAs<SampleDoc>("t", std::string(kA), loaded.value().revision, SampleDoc{"{\"v\":2}"}).wait();
+    require(saved && saved.value().revision.updatedAt == "r1", "saveAs encodes and saves");
+    auto reloaded = f.docs->loadAs<SampleDoc>("t").wait();
+    require(reloaded && reloaded.value().document.payload == "{\"v\":2}", "reloaded matches saved");
+}
+
+void watch() {
+    Fixture f;
+    auto receiver = std::make_shared<ManualReceiver>();
+    std::vector<std::string> seen;
+    {
+        auto sub = f.docs->watch(DocumentKind::Timeline, "t", receiver,
+                                 [&seen](const DocumentEvent& ev) { seen.push_back(ev.revision.updatedAt); });
+        f.rows->publish({DocumentKind::Timeline, "t", ChangeEvent::Updated, {"r1", 1}, "other", {}});
+        f.rows->publish({DocumentKind::Timeline, "other-id", ChangeEvent::Updated, {"r2", 1}, "other", {}});
+        require(receiver->waitAndDrainOne(500ms), "matching event delivered");
+        require(receiver->drainAll() == 0, "non-matching event ignored");
+        require(seen.size() == 1 && seen[0] == "r1", "saw r1");
+    }
+    // Subscription dropped: subsequent events are silenced.
+    f.rows->publish({DocumentKind::Timeline, "t", ChangeEvent::Updated, {"r3", 1}, "other", {}});
+    receiver->drainAll();
+    require(seen.size() == 1, "unsubscribed event silenced");
+}
+
+void grants() {
+    Fixture f;
+    f.docs->setProject("p9");
+    require(f.docs->grants().projectId == "p9", "setProject updates grants");
+    auto deniedRead = f.docs->load(DocumentKind::Workflow, "w1").wait();
+    require(!deniedRead && deniedRead.error().code == Errc::NotGranted && deniedRead.error().subject == "readDocuments",
+            "ungranted read rejected");
+    auto deniedWrite = f.docs->save({DocumentKind::Workflow, "w1", std::string(kA), {"r0", 0}, bytes("{}"), {}}).wait();
+    require(!deniedWrite && deniedWrite.error().code == Errc::NotGranted &&
+                deniedWrite.error().subject == "writeDocuments",
+            "ungranted write rejected");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        const std::string_view name = argc > 1 ? argv[1] : "";
+        if (name == "replay") replay();
+        else if (name == "conflict") conflict();
+        else if (name == "invalid") invalid();
+        else if (name == "shutdown") shutdownDuringSave();
+        else if (name == "crud") crud();
+        else if (name == "codec") codec();
+        else if (name == "watch") watch();
+        else if (name == "grants") grants();
+        else throw std::runtime_error("unknown case");
+        std::cout << "PASS documents_fake_" << name << '\n';
+        return 0;
+    } catch (const std::exception& error) {
+        std::cerr << "FAIL " << (argc > 1 ? argv[1] : "") << ": " << error.what() << '\n';
+        return 1;
+    }
+}

@@ -88,6 +88,7 @@ public:
   // DragMime that a host's canvas turns into a constant node.
   static constexpr auto EntryMime = "application/x-nodetool-project-entry";
   static constexpr auto DragMime = "application/x-nodetool-drag";
+  static constexpr auto UriListMime = "text/uri-list";
 
   // Drops every listing and request. An empty origin stops listing.
   void configure(const QUrl &origin, const QString &token, const QString &userId);
@@ -160,6 +161,8 @@ public:
 
   // Drag and drop (the web WorkspaceTree.tsx).
   // The mime data of a row's drag: { mime: text }. Empty for a placeholder.
+  // A file that is on this machine also carries UriListMime, so a drop
+  // target outside NodeTool (a file manager, another app) can take it.
   Q_INVOKABLE QVariantMap dragData(int row) const;
   // The directory a drop on a row lands in: a folder row is that folder, a
   // file row is the folder it is in, and no row (-1) is the root ".".
@@ -266,6 +269,9 @@ private:
   void updatePreview();
   QString resolveLocalEntry(const QString &relativePath, bool requireDir) const;
   QUrl localFileUrl(const QString &relativePath) const;
+  // The canonical absolute path of a project file on this machine, or empty:
+  // inside the local-only folder, or inside the folder a workspace syncs to.
+  QString localFileOnDisk(const QString &relativePath) const;
   QJsonArray listLocalDirectory(const QString &relativePath, QString &error) const;
   void stopLocalWatch();
   void syncLocalWatch();

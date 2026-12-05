@@ -5,7 +5,7 @@
 #include "audio/AudioEngine.h"
 #include "model/DocumentEdit.h"
 #include "music/MusicTime.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 
 #include <QFileInfo>
 #include <QJsonArray>
@@ -229,7 +229,7 @@ bool MusicBounce::start(Job job) {
             result.wavPath = path;
         }
         if (job.upload) {
-            nt::server::ServerClient client(job.upload->server, job.upload->token);
+            nt::server::SessionRpcClient client(job.upload->server, job.upload->token);
             client.setExpectedInstance(job.upload->expectedInstance);
             auto metadata = job.metadata;
             metadata.insert("generation_context", "music");

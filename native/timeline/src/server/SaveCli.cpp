@@ -1,5 +1,4 @@
 #include "server/SaveCli.h"
-#include "server/ServerIdentity/ServerIdentity.h"
 
 #include "model/TimelineModel.h"
 #include "server/AutosaveController.h"
@@ -140,22 +139,6 @@ int saveCli(int argc, char** argv) {
         }
     }
 
-    if (parser.isSet(writeWaitOpt)) {
-        identity::setBeforeWriteHook([file = parser.value(writeWaitOpt)]() -> QString {
-            printLine(QJsonObject{{QStringLiteral("beforeWrite"), file}});
-            QElapsedTimer waited;
-            waited.start();
-            while (!QFileInfo::exists(file)) {
-                if (waited.elapsed() >= 120000) {
-                    return QStringLiteral("timed out waiting for %1").arg(file);
-                }
-                QEventLoop loop;
-                QTimer::singleShot(20, &loop, &QEventLoop::quit);
-                loop.exec();
-            }
-            return {};
-        });
-    }
     SaveResult r;
     if (parser.isSet(autoOpt)) {
         // The debounced save: the edits above started the 750 ms timer.
@@ -163,7 +146,6 @@ int saveCli(int argc, char** argv) {
         QObject::connect(&save, &AutosaveController::saved, &loop, [&](const QString& updatedAt) {
             r.ok = true;
             r.updatedAt = updatedAt;
-            r.stripped = save.stripped();
             loop.quit();
         });
         QObject::connect(&save, &AutosaveController::conflictDetected, &loop, [&]() {
@@ -175,15 +157,15 @@ int saveCli(int argc, char** argv) {
         QTimer::singleShot(10000, &loop, &QEventLoop::quit);
         loop.exec();
         out.insert(QStringLiteral("autosaveAfterMs"), static_cast<double>(t.elapsed()));
+        r.unknownFields = save.unknownFields();
         if (!r.ok && !r.conflict) r.error = save.lastError().isEmpty() ? QStringLiteral("no autosave") : save.lastError();
     } else {
         r = save.saveNow();
     }
-    identity::setBeforeWriteHook({});
     out.insert(QStringLiteral("ok"), r.ok);
     out.insert(QStringLiteral("conflict"), r.conflict);
     out.insert(QStringLiteral("updatedAt"), r.updatedAt);
-    out.insert(QStringLiteral("stripped"), QJsonArray::fromStringList(r.stripped));
+    out.insert(QStringLiteral("unknownFields"), QJsonArray::fromStringList(r.unknownFields));
     out.insert(QStringLiteral("dirtyAfter"), save.dirty());
     if (!r.error.isEmpty()) out.insert(QStringLiteral("error"), r.error);
     if (!r.keptCopy.isEmpty()) out.insert(QStringLiteral("keptCopy"), r.keptCopy);

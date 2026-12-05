@@ -2,8 +2,9 @@
 #include "app/Menus/ShellMenus.h"
 #include "model/TimelineModel.h"
 #include "server/AutosaveController.h"
-#include "server/ServerClient.h"
 #include "server/ServerSource.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
@@ -230,9 +231,36 @@ void drive(QQuickWindow *window, QQuickItem *editor, const QString &mode) {
             if (!require(target.has_value(), "scratch save target must exist")) {
                 return;
             }
-            nt::server::ServerClient client(target->server, target->token);
-            client.setExpectedInstance(target->expectedInstance);
-            if (!require(client.mutate("timeline.delete", {{"id", target->timelineId}}).ok(),
+            nt::server::RemoteHostOptions opts;
+            opts.baseUrl = target->server;
+            opts.token = target->token;
+            opts.expectedInstance = target->expectedInstance;
+            auto opened = nt::server::TimelineHost::openRemote(std::move(opts));
+            bool deleted = false;
+            if (opened) {
+                auto host = std::move(opened).value();
+                QEventLoop loop;
+                struct LoopRecv final : nodetool::Receiver {
+                    QPointer<QEventLoop> loop;
+                    explicit LoopRecv(QEventLoop* l) : loop(l) {}
+                    void post(std::function<void()> fn) override {
+                        if (!loop) { return; }
+                        QMetaObject::invokeMethod(loop, [l = loop, fn = std::move(fn)]() mutable {
+                            if (l) { fn(); }
+                        }, Qt::QueuedConnection);
+                    }
+                };
+                auto recv = std::make_shared<LoopRecv>(&loop);
+                auto task = host->documents()
+                                ->remove(nodetool::documents::DocumentKind::Timeline, target->timelineId.toStdString())
+                                .then(recv, [&loop, &deleted](nodetool::Result<void> res) {
+                                    deleted = res.has_value();
+                                    loop.quit();
+                                });
+                loop.exec();
+                (void)host->shutdown();
+            }
+            if (!require(deleted,
                          "delete only the scratch current document to force a save failure")) {
                 return;
             }

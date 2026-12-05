@@ -1,9 +1,18 @@
 #include "model/DocumentJsonView.h"
 #include "server/AutosaveController.h"
+#include "server/ServerTimelineMedia.h"
 #include "server/ServerTimelineProbe.h"
-#include "server/AssetCache.h"
+#include "server/CacheRoot.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
 #include "server/sync/DocumentApplier.h"
 
+#include <nodetool/core/detail/tsan.h>
+#include <nodetool/documents/server.h>
+#include <nodetool/protocol/refs.h>
+#include <nodetool/session/session.h>
+
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QEventLoop>
@@ -77,16 +86,110 @@ bool sameDocument(const nt::schema::Root& a, const nt::schema::Root& b) {
     return a == b || (a && b && *a == *b);
 }
 
+namespace host = nodetool;
+namespace docs = nodetool::documents;
+
 // No answer, a server error or throttling: worth another try. A conflict or
 // a rejected document is not.
-bool transient(const QueryResult& r) {
-    if (r.error.code == u"WRONG_SERVER") return false;  // never written, never retried
-    const int status = r.error.httpStatus;
-    if (status >= 400 && status < 500) {
-        return status == 408 || status == 429;
+bool transient(const host::Error& e) {
+    return e.code == host::Errc::Offline || e.code == host::Errc::Timeout ||
+           ((e.code == host::Errc::Internal || e.code == host::Errc::Busy) && e.retryable);
+}
+
+// The server may have committed the save: keep it pending and repeat it.
+bool outcomeUnknown(const host::Error& e) { return transient(e) || e.code == host::Errc::Cancelled; }
+
+QString describe(const host::Error& e) {
+    return e.message.empty() ? QStringLiteral("request failed") : QString::fromStdString(e.message);
+}
+
+// Thread-safe post. Callbacks run on the anchor's thread. The anchor is
+// deleted on its own thread, so the last owner may be any thread.
+class QtReceiver final : public host::Receiver {
+public:
+    QtReceiver() : m_anchor(std::make_unique<QObject>().release()) {}  // released into m_anchor, freed by deleteLater
+    ~QtReceiver() override { m_anchor->deleteLater(); }
+    QtReceiver(const QtReceiver&) = delete;
+    QtReceiver& operator=(const QtReceiver&) = delete;
+    void post(std::function<void()> fn) override {
+        QMetaObject::invokeMethod(m_anchor, std::move(fn), Qt::QueuedConnection);
     }
-    return r.error.code == u"NETWORK" || r.error.code == u"TIMEOUT" || r.error.code == u"TOO_MANY_REQUESTS" ||
-           r.error.code == u"INTERNAL_SERVER_ERROR" || status == 0 || status == 429 || status >= 500;
+private:
+    QObject* m_anchor;  // owned: deleted through deleteLater in the destructor
+};
+
+std::shared_ptr<docs::Documents> shareDocumentsWithSession(
+    std::unique_ptr<docs::Documents> documents,
+    std::shared_ptr<nodetool::session::ServerSession> ownedSession) {
+    return {documents.release(), [session = std::move(ownedSession)](docs::Documents* raw) mutable {
+        std::unique_ptr<docs::Documents> owned(raw);
+        if (!QCoreApplication::instance()) {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            (void)owned->shutdown(deadline);
+            owned.reset();
+            if (session) {
+                (void)session->shutdown(deadline);
+                session.reset();
+            }
+            return;
+        }
+        auto* thread = QThread::create([owned = std::move(owned), session = std::move(session)]() mutable { // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            (void)owned->shutdown(deadline);
+            owned.reset();
+            if (session) {
+                (void)session->shutdown(deadline);
+                session.reset();
+            }
+        });
+        QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+        thread->moveToThread(QCoreApplication::instance()->thread());
+        QObject::connect(QCoreApplication::instance(), &QObject::destroyed, thread, [thread] { thread->wait(); },
+                         Qt::DirectConnection);
+        thread->start();
+    }};
+}
+
+struct OpenedServerDocuments {
+    std::shared_ptr<nodetool::session::ServerSession> session;
+    std::shared_ptr<docs::Documents> documents;
+};
+
+OpenedServerDocuments openServerDocuments(const SaveTarget& target) {
+    if (!target.server.isValid() || target.server.host().isEmpty()) {
+        return {};
+    }
+    nodetool::session::SessionOptions sessionOpts;
+    sessionOpts.baseUrl = target.server.toEncoded().toStdString();
+    sessionOpts.token = target.token.toStdString();
+    sessionOpts.accountKey = userKeyFor({}, target.token).toStdString();
+    sessionOpts.expectedInstance = target.expectedInstance.toStdString();
+    auto createdSession = nodetool::session::ServerSession::create(std::move(sessionOpts));
+    if (!createdSession) {
+        qCWarning(syncLog, "save: no ServerSession for %s: %s", qPrintable(target.server.toString()),
+                  createdSession.error().message.c_str());
+        return {};
+    }
+    auto session = std::move(createdSession).value();
+
+    docs::server::ServerOptions options;
+    options.baseUrl = session->baseUrl();
+    options.token = session->token();
+    options.accountKey = session->accountKey();
+    options.expectedInstance = session->expectedInstance();
+    options.workThreads = 2;
+    options.session = session;
+    docs::DocumentGrants grants;
+    grants.readDocuments = grants.writeDocuments = {docs::DocumentKind::Timeline};
+    auto opened = docs::server::open(std::move(options), std::move(grants));
+    if (!opened) {
+        qCWarning(syncLog, "save: no Documents for %s: %s", qPrintable(target.server.toString()),
+                  opened.error().message.c_str());
+        (void)session->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+        return {};
+    }
+    auto sharedDocs = shareDocumentsWithSession(std::move(opened).value(), session);
+    return {std::move(session), std::move(sharedDocs)};
 }
 
 }  // namespace
@@ -124,8 +227,30 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
       m_undo(undo),
       m_document(std::move(document)),
       m_base(std::move(baseUpdatedAt)),
-      m_client(std::make_unique<ServerClient>(m_target.server, m_target.token)) {
-    m_client->setExpectedInstance(m_target.expectedInstance);
+      m_receiver(std::make_shared<QtReceiver>()) {
+    m_host = m_target.host;
+    if (!m_host && !m_target.documents) {
+        if (const auto active = activeTimelineHost()) {
+            const bool matchesLocal = active->isLocal() && m_target.server.isEmpty();
+            const bool matchesRemote = active->isRemote() && active->baseUrl() == m_target.server &&
+                                       active->token() == m_target.token &&
+                                       active->expectedInstance() == m_target.expectedInstance;
+            if (matchesLocal || matchesRemote) {
+                m_host = active;
+            }
+        }
+    }
+    m_documents = m_target.documents;
+    if (m_host) {
+        m_session = m_host->session();
+        if (!m_documents) {
+            m_documents = m_host->documents();
+        }
+    } else if (!m_documents) {
+        auto opened = openServerDocuments(m_target);
+        m_session = std::move(opened.session);
+        m_documents = std::move(opened.documents);
+    }
     m_ackRoot = m_document();  // the loaded content is what the server holds
     m_committedRoot = m_ackRoot;
     m_mergeBase = sync::mergeDocumentOf(rawOf(m_ackRoot));
@@ -161,6 +286,7 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
 
 AutosaveController::~AutosaveController() {
     if ((m_timer.isActive() || m_deadline.isActive()) && !m_quitDeadline) { flushBeforeQuit(2000); }
+    m_localWatch.reset();
     m_changes.reset();
     // Fetch workers own their inputs and result and delete themselves after
     // finishing. Both workers share one shutdown wait budget.
@@ -200,6 +326,7 @@ int AutosaveController::liveFetchWorkers() { return liveWorkers.load(); }
 void AutosaveController::setExternalSync(bool on) {
     m_externalSync = on;
     if (!on) {
+        m_localWatch.reset();
         m_changes.reset();
     } else {
         startExternalSync();
@@ -207,11 +334,56 @@ void AutosaveController::setExternalSync(bool on) {
 }
 
 void AutosaveController::startExternalSync() {
-    if (!m_externalSync || m_changes || m_deleted) {
+    if (!m_externalSync || m_changes || m_localWatch || m_deleted) {
         return;
     }
-    m_changes = std::make_unique<sync::ResourceChangeClient>(m_syncUrl.isEmpty() ? m_target.server : m_syncUrl,
-        m_target.timelineId, m_target.token);
+    if ((m_host && m_host->isLocal()) || (m_documents && m_documents->backend() == "local")) {
+        if (!m_documents) { return; }
+        const QPointer<AutosaveController> guard(this);
+        m_localWatch = std::make_unique<nodetool::Subscription>(m_documents->watch(
+            docs::DocumentKind::Timeline, m_target.timelineId.toStdString(), m_receiver,
+            [guard](const docs::DocumentEvent& ev) {
+                if (!guard) { return; }
+                if (ev.event == docs::ChangeEvent::Resync) {
+                    guard->refreshExternal();
+                    return;
+                }
+                if (ev.event == docs::ChangeEvent::Deleted) {
+                    guard->externalChanged(QStringLiteral("deleted"), {}, {}, false);
+                    return;
+                }
+                if (!ev.writerInstance.empty() && guard->m_documents &&
+                    ev.writerInstance == guard->m_documents->instanceId()) {
+                    return;
+                }
+                QJsonArray ops;
+                bool hasOps = false;
+                if (!ev.ops.empty()) {
+                    const auto span = ev.ops.view();
+                    const auto parsed = QJsonDocument::fromJson(QByteArray(
+                        reinterpret_cast<const char*>(span.data()), static_cast<qsizetype>(span.size())));
+                    if (parsed.isArray()) {
+                        ops = parsed.array();
+                        hasOps = true;
+                    }
+                }
+                guard->externalChanged(QStringLiteral("updated"),
+                                       QString::fromStdString(ev.revision.updatedAt), ops, hasOps);
+            }));
+        return;
+    }
+    if (m_host && m_host->isRemote()) {
+        m_changes = m_host->createChangeClient(m_target.timelineId, m_syncUrl);
+    } else {
+        m_changes = std::make_unique<sync::ResourceChangeClient>(m_syncUrl.isEmpty() ? m_target.server : m_syncUrl,
+            m_target.timelineId, m_target.token);
+        if (m_session) {
+            m_changes->setSession(m_session);
+        }
+    }
+    if (!m_changes) {
+        return;
+    }
     connect(m_changes.get(), &sync::ResourceChangeClient::changed, this, &AutosaveController::externalChanged);
     connect(m_changes.get(), &sync::ResourceChangeClient::refreshNeeded, this, &AutosaveController::refreshExternal);
     connect(m_changes.get(), &sync::ResourceChangeClient::workspaceFilesChanged, this,
@@ -329,6 +501,11 @@ void AutosaveController::fetchExternal(bool recovery) {
     if (m_fetching || m_deleted) {
         return;
     }
+    if ((m_host && m_host->isLocal()) && !m_target.server.isValid()) {
+        m_externalState = QStringLiteral("idle");
+        emit stateChanged();
+        return;
+    }
     m_fetching = true;
     m_recovering = recovery;
     if (recovery) {
@@ -349,10 +526,12 @@ void AutosaveController::fetchExternal(bool recovery) {
     ++liveWorkers;
     auto* worker = QThread::create([options, result] {
         const auto finished = qScopeGuard([] { --liveWorkers; });
-        // openServerTimeline owns its ServerClient on this worker thread.
+        // openServerTimeline runs off the UI thread on this worker.
         *result = openProbedServerTimeline(options);
+        NT_TSAN_RELEASE(result.get());
     });
     connect(worker, &QThread::finished, this, [guard, result, recovery] {
+        NT_TSAN_ACQUIRE(result.get());
         if (!guard) {
             return;
         }
@@ -470,8 +649,10 @@ bool AutosaveController::applyFetched() {
     }
     m_base = revision;
     m_ackRoot = rootFromJson(serverRaw);
-    m_ackComplete = true;
     m_mergeBase = nextBase;
+    // The fetched revision holds the pending save's outcome: the merge kept
+    // the edit if the server did not. A repeat would move the base back.
+    m_pending.reset();
     m_committedRoot = m_document();
     QHash<QString, const nt::Clip*> resolvedClips;
     if (!conflicts.isEmpty()) {
@@ -483,7 +664,7 @@ bool AutosaveController::applyFetched() {
         if (conflict.id.isEmpty()) {
             conflict.id = conflict.kind;
         }
-        ExternalConflict candidate{conflict, {}, {}};
+        ExternalConflict candidate{conflict, {}, {}, resolved.pendingMedia};
         if (conflict.kind == u"document") {
             candidate.media = resolved.clips;
         } else if (conflict.kind == u"clip") {
@@ -558,7 +739,14 @@ bool AutosaveController::acceptExternalConflict(const QString& id, QObject* time
         if (!invoked || token == 0) {
             return false;
         }
+        auto pendingMedia = candidate.pendingMedia;
         m_externalConflicts.removeAt(i);
+        if (pendingMedia) {
+            QPointer<QObject> target(timeline);
+            m_conflictMedia.push_back(pendingMedia->bind(*timeline, [target](const nt::Clip& media) {
+                if (target) { sync::registerMedia(target.data(), media); }
+            }));
+        }
         emit stateChanged();
         return true;
     }
@@ -581,11 +769,6 @@ void AutosaveController::clearLocalCopyIfClean() {
         return;
     }
     m_conflict = false;
-    // A successful stripped save resolves CAS too, provided its complete
-    // document has reached the strip copy. Keep the local file if that failed.
-    if (!m_ackComplete && (keptCopy().isEmpty() || !m_keptCopy.endsWith(QStringLiteral(".stripped.json")))) {
-        return;
-    }
     m_casRecoveries = 0;
     // Only this session's files. Never touch earlierCopy archives.
     for (const auto& path : m_sessionCopies) {
@@ -686,11 +869,19 @@ void AutosaveController::debounceExpired() {
     emit stateChanged();
 }
 
+QString AutosaveController::fallbackSubdir() const {
+    if (m_host && m_host->isLocal()) {
+        return localAutosaveSubdir(*m_host);
+    }
+    return safePathPart(serverKeyFor(m_target.server)) + u'/' + safePathPart(userKeyFor({}, m_target.token));
+}
+
 QStringList AutosaveController::copyDirs() const {
     QStringList dirs;
     if (!m_target.backupDir.isEmpty()) dirs << m_target.backupDir;
+    const QString subdir = fallbackSubdir();
     for (const auto& root : m_fallbackDirs) {
-        dirs << QDir(root).filePath(safePathPart(m_client->serverKey()) + u'/' + safePathPart(m_client->userKey()));
+        dirs << QDir(root).filePath(subdir);
     }
     dirs.removeDuplicates();
     return dirs;
@@ -748,8 +939,9 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
     }
     QFile file(earlierCopy());
     if (!file.open(QIODevice::ReadOnly)) return fail(file.errorString());
+    const QByteArray rawBytes = file.readAll();
     QJsonParseError error{};
-    const auto json = QJsonDocument::fromJson(file.readAll(), &error);
+    const auto json = QJsonDocument::fromJson(rawBytes, &error);
     if (error.error != QJsonParseError::NoError || !json.isObject()) {
         return fail(QStringLiteral("The earlier copy is not a timeline document."));
     }
@@ -778,13 +970,16 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         emit stateChanged();
         return true;
     };
-    bool needsMedia = false;
-    for (const auto& value : raw.value("clips").toArray()) {
-        const auto clip = value.toObject();
-        if (!clip.value("currentAssetId").toString().isEmpty() ||
-            !clip.value("generatedMatte").toObject().value("assetId").toString().isEmpty()) {
-            needsMedia = true;
-            break;
+    bool needsMedia = !nodetool::protocol::refsOf(
+        std::string_view(rawBytes.constData(), static_cast<std::size_t>(rawBytes.size()))).empty();
+    if (!needsMedia) {
+        for (const auto& value : raw.value("clips").toArray()) {
+            const auto clip = value.toObject();
+            if (!clip.value("currentAssetId").toString().isEmpty() ||
+                !clip.value("generatedMatte").toObject().value("assetId").toString().isEmpty()) {
+                needsMedia = true;
+                break;
+            }
         }
     }
     if (!needsMedia) return apply(nullptr, {});
@@ -822,6 +1017,11 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         if (!invoked || token == 0) {
             guard->m_earlierCopyError = QStringLiteral("The earlier copy made no change or could not be restored.");
         } else {
+            if (result->timeline->pendingMedia) {
+                guard->m_restoredMedia = result->timeline->pendingMedia->bind(*target, [target](const nt::Clip& media) {
+                    if (target) { sync::registerMedia(target.data(), media); }
+                });
+            }
             const auto missing = result->report.value("missingAssets").toArray();
             const auto rejected = result->report.value("rejectedMedia").toArray();
             guard->m_earlierCopyError = missing.isEmpty() && rejected.isEmpty() ? QString() :
@@ -893,10 +1093,10 @@ QString AutosaveController::writeCopyWithFallbacks(const QString& suffix, const 
     QString path = writeCopy(suffix, doc, &why);
     QStringList failures;
     if (path.isEmpty()) failures << why;
+    const QString subdir = fallbackSubdir();
     for (const QString& fallback : m_fallbackDirs) {
         if (!path.isEmpty()) break;
-        const QString dir = QDir(fallback).filePath(safePathPart(m_client->serverKey()) + u'/' +
-                                                   safePathPart(m_client->userKey()));
+        const QString dir = QDir(fallback).filePath(subdir);
         path = writeCopyIn(dir, suffix, doc, &why);
         if (path.isEmpty()) failures << why;
     }
@@ -909,21 +1109,56 @@ void AutosaveController::removeCopy(const QString& suffix) const {
     if (m_sessionCopies.contains(path) && !m_earlierCopies.contains(path)) QFile::remove(path);
 }
 
-SaveResult AutosaveController::saveNow() { return save(*m_client); }
+SaveResult AutosaveController::saveNow() { return save(); }
+
+host::Result<docs::SaveResult> AutosaveController::send(const PendingSave& pending, int deadlineMs) {
+    if (!m_documents) return host::Error{host::Errc::Offline, "no Documents handle for the server", {}};
+    auto body = std::make_shared<const QByteArray>(pending.body);
+    const auto view = std::as_bytes(std::span(body->constData(), static_cast<std::size_t>(body->size())));
+    docs::SaveRequest request{docs::DocumentKind::Timeline, m_target.timelineId.toStdString(), pending.mutationId.toStdString(),
+                              docs::Revision{pending.base.toStdString(), 0}, host::Bytes::adopt(body, view), {}};
+    // The callback and this frame share the reply. The Task silences the callback
+    // before this frame ends, so the loop pointer is only read while it lives.
+    auto reply = std::make_shared<std::optional<host::Result<docs::SaveResult>>>();
+    QEventLoop loop;
+    QPointer<QEventLoop> waiting(&loop);
+    auto task = m_documents->save(std::move(request)).then(m_receiver, [reply, waiting](host::Result<docs::SaveResult> r) {
+        reply->emplace(std::move(r));
+        if (waiting) waiting->quit();
+    });
+    QTimer deadline;
+    if (deadlineMs > 0) {
+        deadline.setSingleShot(true);
+        connect(&deadline, &QTimer::timeout, &loop, [&task] { task.cancel(); });
+        deadline.start(deadlineMs);
+    }
+    if (!reply->has_value()) loop.exec();
+    if (!reply->has_value()) return host::Error{host::Errc::Cancelled, "save wait ended", {}};
+    return std::move(**reply);
+}
 
 AutosaveController::Encoded AutosaveController::encodeOnWorker(const nt::schema::Root& root) {
     // The worker owns the promise and a copy of the root pointer. The nodes
     // are immutable, so it reads them with no lock (D8). This thread waits in
-    // an event loop, as ServerClient::mutate does, so edits can arrive.
+    // an event loop while awaiting completion, so edits can arrive.
     std::promise<Encoded> done;
     auto result = done.get_future();
     QEventLoop loop;
+    const bool isLocal = (m_host && m_host->isLocal()) || (m_documents && m_documents->backend() == "local");
     std::unique_ptr<QThread> worker(QThread::create(
-        [root, hook = m_beforeEncode, done = std::move(done)]() mutable {
+        [root, hook = m_beforeEncode, isLocal, done = std::move(done)]() mutable {
             if (hook) { hook(); }
             Encoded encoded;
             encoded.document = rawOf(root);
             encoded.content = saveContentOf(encoded.document);
+            encoded.body = QJsonDocument(encoded.content).toJson(QJsonDocument::Compact);
+            const std::string_view bodyView(encoded.body.constData(), static_cast<std::size_t>(encoded.body.size()));
+            encoded.assetRefs = nodetool::protocol::refsOf(bodyView);
+            if (isLocal) {
+                if (auto valid = docs::validateTimelineSaveInput(bodyView); !valid) {
+                    encoded.validationError = std::move(valid).error();
+                }
+            }
             done.set_value(std::move(encoded));
         }));
     connect(worker.get(), &QThread::finished, &loop, &QEventLoop::quit);
@@ -959,7 +1194,7 @@ SaveResult AutosaveController::keepConflictCopy() {
     return result;
 }
 
-SaveResult AutosaveController::save(ServerClient& client) {
+SaveResult AutosaveController::save(int deadlineMs) {
     SaveResult result;
     if (m_saving || m_fetching) {
         result.error = QStringLiteral("a save is in flight");
@@ -984,14 +1219,33 @@ SaveResult AutosaveController::save(ServerClient& client) {
     m_timer.stop();
     m_deadline.stop();
     emit stateChanged();
-    // D22: the request holds the root that it captured until its result arrives.
-    const auto captured = m_document();
-    const Encoded encoded = encodeOnWorker(captured);
-    const QJsonObject& raw = encoded.document;
-    QJsonObject input = encoded.content;
-    input.insert(QStringLiteral("id"), m_target.timelineId);
-    input.insert(QStringLiteral("baseUpdatedAt"), m_base);
-    const QueryResult r = client.mutate(QStringLiteral("timeline.update"), input);
+    QElapsedTimer elapsed;
+    elapsed.start();
+    // A pending save goes first, with its own id, base and body (section 7.4).
+    const bool repeat = m_pending.has_value();
+    std::optional<host::Error> preflightError;
+    if (!repeat) {
+        // D22: the request holds the root that it captured until its result arrives.
+        const auto captured = m_document();
+        Encoded encoded = encodeOnWorker(captured);
+        m_lastAssetRefs.clear();
+        m_lastAssetRefs.reserve(static_cast<qsizetype>(encoded.assetRefs.size()));
+        for (const auto& ref : encoded.assetRefs) {
+            m_lastAssetRefs.append(QString::fromStdString(ref));
+        }
+        if (encoded.validationError) {
+            preflightError = std::move(encoded.validationError);
+        } else {
+            m_pending = PendingSave{QUuid::createUuid().toString(QUuid::Id128), m_base, captured,
+                                    std::move(encoded.document), std::move(encoded.body),
+                                    std::move(encoded.assetRefs)};
+        }
+    }
+    const std::optional<PendingSave> sent = preflightError ? std::nullopt : m_pending;
+    const host::Result<docs::SaveResult> r =
+        preflightError ? host::Result<docs::SaveResult>(*preflightError)
+                       : (sent ? send(*sent, deadlineMs)
+                               : host::Result<docs::SaveResult>(host::Error{host::Errc::Internal, "missing pending save", {}}));
     m_saving = false;
     if (m_pendingExternal) {
         m_externalRetry.start();
@@ -999,57 +1253,38 @@ SaveResult AutosaveController::save(ServerClient& client) {
     if (m_deleted) {
         return keepConflictCopy();
     }
-    if (r.ok()) {
-        const QJsonObject data = r.data.toObject();
+    if (r && sent) {
+        const QJsonObject& raw = sent->sequence;
+        const auto& captured = sent->root;
+        m_pending.reset();
+        const auto& reply = r.value();
         result.ok = true;
-        result.updatedAt = data.value(u"updatedAt").toString();
+        result.updatedAt = QString::fromStdString(reply.revision.updatedAt);
         // The server can file a loose timeline under another project while it is open.
-        const QString project = data.value(u"projectId").toString();
+        const QString project = QString::fromStdString(reply.projectId);
         if (!project.isEmpty() && project != raw.value(u"projectId").toString()) {
             emit projectChanged(project);
             if (m_changes) { m_changes->setOpenProject(project); }
         }
-        for (const QJsonValue& p : data.value(u"stripped").toArray()) result.stripped << p.toString();
         m_base = result.updatedAt;
         m_mergeBase = sync::mergeDocumentOf(raw);
         m_casRecoveries = 0;
         // The captured root, never the current one: an edit made while the
         // worker encoded or the request was out stays dirty (D22).
-        m_ackRoot = captured;  // acknowledged even when fields were dropped
-        m_ackComplete = result.stripped.isEmpty();
+        m_ackRoot = captured;
         m_retryAttempt = 0;
         m_retry.stop();
         m_lastError.clear();
-        m_stripped = result.stripped;
-        bool stripCopyWritten = false;
-        if (!result.stripped.isEmpty()) {
-            // D4: the server dropped these; the sent document keeps them.
-            QString why;
-            const auto current = m_document();
-            const QString previousCopy = keptCopy();
-            result.keptCopy = writeCopyWithFallbacks(QStringLiteral("stripped"), rawOf(current), &why);
-            stripCopyWritten = !result.keptCopy.isEmpty();
-            if (!stripCopyWritten) result.keptCopy = previousCopy;
-            result.recoveryError = why;
-            result.ok = !result.keptCopy.isEmpty();
-            m_keptCopy = result.keptCopy;
-            m_copyRoot = current;
-            m_recoveryError = why;
-            std::fprintf(stderr, "save: warning: the server dropped %d field(s): %s; sent document kept in %s\n",
-                         static_cast<int>(result.stripped.size()), qPrintable(result.stripped.join(u", ")),
-                         qPrintable(result.keptCopy.isEmpty() ? why : result.keptCopy));
-            emit strippedWarning(result.stripped);
-        }
+        m_unknownFields.clear();
         syncClean();
-        // A recovery copy stays until a copy that replaces it is written: the
-        // server copy, or the strip copy of what the server dropped.
+        // A recovery copy stays until the server holds the current document.
         // An edit made while the save was in flight is not in the server copy.
         if (dirty()) {
             scheduleSave();
-        } else if (result.stripped.isEmpty() || stripCopyWritten) {
+        } else {
             removeCopy(QStringLiteral("recovery"));
         }
-        if (result.stripped.isEmpty() && !dirty()) {
+        if (!dirty()) {
             m_keptCopy.clear();
             m_copyRoot = {};
             m_recoveryError.clear();
@@ -1057,16 +1292,25 @@ SaveResult AutosaveController::save(ServerClient& client) {
         clearLocalCopyIfClean();
         emit saved(result.updatedAt);
         emit stateChanged();
+        // The repeat advanced the base: the newer edit goes now, with a new id.
+        if (repeat && dirty() && !previewActive() && !m_deleted) {
+            const int left = deadlineMs > 0 ? deadlineMs - static_cast<int>(elapsed.elapsed()) : 0;
+            if (deadlineMs <= 0 || left > 0) return save(left);
+        }
         return result;
     }
+    const host::Error& failure = r.error();
+    if (failure.code != host::Errc::Conflict && !outcomeUnknown(failure)) m_pending.reset();
     // The current document, edits made during the request included.
     const auto current = m_document();
     QString why;
-    if (r.error.apiCode == u"ALREADY_EXISTS" || r.error.code == u"CONFLICT") {
+    if (failure.code == host::Errc::Conflict) {
+        // The other writer's revision is never overwritten. The repeat is over.
+        m_pending.reset();
         m_conflict = true;
         result = keepConflictCopy();
         m_retry.stop();
-        m_lastError = QStringLiteral("conflict: %1").arg(r.error.message);
+        m_lastError = QStringLiteral("conflict: %1").arg(describe(failure));
         emit conflictDetected();
         // web/src/stores/documentSync.ts:76,138-166 bounds a CAS chain.
         if (m_casRecoveries >= 5 || (m_flushing && m_casRecoveries > 0)) {
@@ -1079,7 +1323,11 @@ SaveResult AutosaveController::save(ServerClient& client) {
         emit stateChanged();
         return result;
     }
-    result.error = r.describe();
+    result.error = describe(failure);
+    // Undeclared keys: the server kept nothing, and the same body would be refused again.
+    m_unknownFields.clear();
+    for (const auto& path : failure.unknownFields) m_unknownFields << QString::fromStdString(path);
+    result.unknownFields = m_unknownFields;
     result.keptCopy = writeCopy(QStringLiteral("recovery"), rawOf(current), &why);
     result.recoveryError = why;
     m_keptCopy = result.keptCopy;
@@ -1090,7 +1338,7 @@ SaveResult AutosaveController::save(ServerClient& client) {
     std::fprintf(stderr, "save: failed: %s; %s\n", qPrintable(result.error),
                  result.keptCopy.isEmpty() ? qPrintable(QStringLiteral("recovery copy NOT written: ") + why)
                                            : qPrintable(QStringLiteral("recovery copy in ") + result.keptCopy));
-    if (transient(r)) {
+    if (transient(failure)) {
         const int delay = std::min(30000, m_retryBaseMs << std::min(m_retryAttempt, 15));
         ++m_retryAttempt;
         m_retry.start(delay);
@@ -1108,16 +1356,15 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
     m_timer.stop();
     m_deadline.stop();
     m_retry.stop();
-    if (!dirty() && m_ackComplete && !m_deleted) {
+    // A pending save of unknown outcome may have committed an edit that the
+    // document no longer holds, so it is settled even when nothing is dirty.
+    if (!dirty() && !m_pending && !m_deleted) {
         return true;
     }
-    if (dirty() && !m_recoveryStopped && !m_deleted) {
+    if ((dirty() || m_pending) && !m_recoveryStopped && !m_deleted) {
         // `timeoutMs` bounds the elapsed time; the transfer timeout only
         // bounds silence, which a slow answer never reaches.
-        ServerClient bounded(m_target.server, m_target.token, timeoutMs);
-        bounded.setExpectedInstance(m_target.expectedInstance);
-        bounded.setDeadlineMs(timeoutMs);
-        save(bounded);
+        save(timeoutMs);
         // The explicit closing flush may wait for one worker recovery. Normal
         // external fetches never spin a nested event loop on the GUI thread.
         if (m_fetching && budget.elapsed() < timeoutMs) {
@@ -1134,21 +1381,17 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
             wait.exec();
             if (!m_fetching && !m_recoveryStopped && !m_deleted && dirty() && budget.elapsed() < timeoutMs) {
                 const int remaining = timeoutMs - static_cast<int>(budget.elapsed());
-                ServerClient retry(m_target.server, m_target.token, remaining);
-                retry.setExpectedInstance(m_target.expectedInstance);
-                retry.setDeadlineMs(remaining);
-                save(retry);
+                save(remaining);
             }
         }
         m_retry.stop();
-        if (!dirty() && m_ackComplete && !m_deleted) {
+        if (!dirty() && !m_pending && !m_deleted) {
             return true;
         }
     }
     if (!dirty() && !keptCopy().isEmpty()) return false;
     const QString suffix = m_recoveryStopped || m_deleted || m_casRecoveries > 0 ? QStringLiteral("local")
-                                     : !dirty() && !m_ackComplete ? QStringLiteral("stripped")
-                                                                  : QStringLiteral("recovery");
+                                                                              : QStringLiteral("recovery");
     const auto root = m_document();
     const QJsonObject doc = rawOf(root);
     const QString path = writeCopyWithFallbacks(suffix, doc, &m_recoveryError);

@@ -5,7 +5,9 @@
  */
 
 import { isDeepStrictEqual } from "node:util";
+import { AmbiguousResourceIdError } from "@nodetool-ai/models-core";
 import { eq, and, or, like, desc, isNull, isNotNull, lt, ne, not, inArray, sql, count } from "drizzle-orm";
+import { projectScopeCondition } from "./project-scope.js";
 import {
   PROJECT_DIRECTORY_ID_PREFIX,
   WORKSPACE_MOVE_TARGET_KEY,
@@ -18,7 +20,7 @@ import {
   ModelObserver,
   createTimeOrderedUuid
 } from "./base-model.js";
-import { getPortableDb, getDatabase } from "./db.js";
+import { getPortableDb, getDatabase } from "./db-runtime.js";
 import { assets } from "./schema/assets.js";
 
 /** What an asset row says about where its bytes are. */
@@ -491,7 +493,7 @@ export class Asset extends DBModel {
       ? await connection.db.select().from(connection.schema.assets).where(prefixWhere).limit(2)
       : await connection.db.select().from(connection.schema.assets).where(prefixWhere).limit(2);
     if (matches.length > 1) {
-      throw new Error(`short id "${assetId}" matches more than one row; use the full id`);
+      throw new AmbiguousResourceIdError(assetId, `short id "${assetId}" matches more than one row; use the full id`);
     }
     return matches[0] ? new Asset(matches[0]) : null;
   }
@@ -1081,7 +1083,7 @@ export class Asset extends DBModel {
       conditions.push(eq(assets.job_id, jobId));
     }
     if (projectId) {
-      conditions.push(eq(assets.project_id, projectId));
+      conditions.push(projectScopeCondition(assets.project_id, userId, projectId));
     }
     if (favorite) {
       conditions.push(eq(assets.favorite, true));

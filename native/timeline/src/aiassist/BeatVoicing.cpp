@@ -4,7 +4,7 @@
 #include "aiassist/AssistDocument.h"
 #include "aiassist/StoryEdits.h"
 #include "app/EditRegistry.h"
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include "server/ServerSource.h"
 #include <QDateTime>
 #include <QCryptographicHash>
@@ -198,11 +198,11 @@ void BeatVoicing::persist(const QJsonObject& transcription) {
     const auto createdAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
     const QPointer<BeatVoicing> self(this);
     auto worker = QThread::create([self, target, assetId, lineId, generationId, transcription, prompt, createdAt, epoch, mediaClip, resolver, protection, mediaGeneration] {
-        nt::server::ServerClient client(target.server, target.token);
+        nt::server::SessionRpcClient client(target.server, target.token);
         const auto asset = client.getAsset(assetId);
         nt::Clip media;
         if (asset.ok() && resolver && !QThread::currentThread()->isInterruptionRequested()) {
-            media = resolver(client, protection->cache().path(), asset.data.toObject(), mediaClip, *protection, mediaGeneration);
+            media = resolver(client, protection->cachePath(), asset.data.toObject(), mediaClip, *protection, mediaGeneration);
         }
         const auto path = QString::fromStdString(media.audioPath.empty() ? media.mediaPath : media.audioPath);
         const bool resolved = asset.ok() && !path.isEmpty() && QFileInfo::exists(path);

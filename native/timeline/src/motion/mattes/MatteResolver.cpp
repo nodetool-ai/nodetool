@@ -1,8 +1,13 @@
 #include "motion/mattes/MatteResolver.h"
 #include "model/TimelineModel.h"
-#include "server/ServerClient.h"
+#include "server/CacheRoot.h"
 #include "server/ServerTimeline.h"
+#include "server/ServerTimelineMedia.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
+#include <nodetool/media/remote.h>
 #include <QFileInfo>
+#include <chrono>
 
 namespace nt::motion {
 MatteResolver::MatteResolver(TimelineModel& model, nt::server::MediaSource source, nt::server::AssetCacheRoot cache)
@@ -73,13 +78,56 @@ void MatteResolver::next() {
     // reads it after the worker ends.
     auto result = std::make_shared<nt::Clip>();
     const auto source = m_source;
-    auto* worker = QThread::create([source, lookupId, protection = m_protection, protectionGeneration, result] {
-        const auto client = source.client(10000);
+    const auto activeHost = nt::server::activeTimelineHost();
+    std::shared_ptr<nodetool::MediaStore> activeMedia;
+    if (activeHost &&
+        (activeHost->isLocal() ||
+         nt::server::hostMatchesRemoteTarget(*activeHost, source.server, source.token, source.expectedInstance))) {
+        activeMedia = activeHost->media();
+    }
+    auto* worker = QThread::create([source, activeMedia = std::move(activeMedia), lookupId, protection = m_protection, protectionGeneration, result] {
         if (protection->generation() != protectionGeneration || QThread::currentThread()->isInterruptionRequested()) return;
-        const auto asset = client->getAsset(lookupId);
-        if (!asset.ok()) return;
-        *result = nt::assets::resolveDroppedMedia(*client, asset.data.toObject(),
-            QJsonObject{{"mediaType", "image"}}, *protection, protectionGeneration);
+        const QJsonObject asset{{QStringLiteral("id"), lookupId}};
+        const QJsonObject rawClip{{QStringLiteral("mediaType"), QStringLiteral("image")}};
+        if (activeMedia) {
+            *result = nt::assets::resolveDroppedMedia(*activeMedia, asset, rawClip, protection->cachePath());
+            nt::assets::bindClipLeasesToStore(*result, activeMedia);
+            protection->pinLease(result->media.picture, protectionGeneration);
+            protection->pinLease(result->media.original, protectionGeneration);
+            return;
+        }
+        QString accountKey;
+        if (source.authorizer) {
+            accountKey = source.authorizer({}).accountKey;
+        }
+        if (accountKey.isEmpty()) {
+            accountKey = nt::server::userKeyFor({}, source.token);
+        }
+        nodetool::media::remote::Options opts;
+        opts.baseUrl = source.server.toEncoded().toStdString();
+        opts.token = source.token.toStdString();
+        opts.accountKey = accountKey.toStdString();
+        opts.cacheRoot = protection->cachePath().toStdString();
+        opts.workThreads = 1;
+        if (source.authorizer) {
+            opts.authorizer = [authorize = source.authorizer](std::stop_token stop)
+                -> nodetool::Result<nodetool::media::remote::Authorization> {
+                if (stop.stop_requested()) { return nodetool::detail::cancelled(); }
+                auto auth = authorize(stop);
+                return nodetool::media::remote::Authorization{auth.token.toStdString(), std::move(auth.signedOut)};
+            };
+        }
+        nodetool::MediaGrants grants;
+        grants.ownerId = opts.accountKey;
+        grants.readAssetMedia = true;
+        grants.readPackageMedia = true;
+        auto opened = nodetool::media::remote::open(std::move(opts), std::move(grants));
+        if (!opened) return;
+        auto store = nt::server::shareMediaStore(std::move(opened).value());
+        *result = nt::assets::resolveDroppedMedia(*store, asset, rawClip, protection->cachePath());
+        nt::assets::bindClipLeasesToStore(*result, store);
+        protection->pinLease(result->media.picture, protectionGeneration);
+        protection->pinLease(result->media.original, protectionGeneration);
     });
     worker->setParent(this);
     m_worker = worker;

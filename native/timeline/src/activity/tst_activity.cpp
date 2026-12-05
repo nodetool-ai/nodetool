@@ -1,8 +1,10 @@
 #include "model/DocumentEdit.h"
 #include "ActivityController.h"
+#include "ActivityRows.h"
 #include "local/LocalActivity.h"
 #include <QQmlEngine>
 #include <QQmlComponent>
+#include <QQmlListReference>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QJsonArray>
@@ -13,6 +15,7 @@
 #include <QJsonDocument>
 #include <QSet>
 #include <atomic>
+#include <tuple>
 
 class ActivityTest : public QObject {
     Q_OBJECT
@@ -53,8 +56,16 @@ private slots:
             QVERIFY(controller);
             QCOMPARE(controller->timeline(), model.get());
             QVERIFY(!controller->connected());
+            auto* local = qobject_cast<LocalActivity*>(panel->property("localController").value<QObject*>());
+            QVERIFY(local);
+            QCOMPARE(local->timeline(), model.get());
+            const QQmlListReference sources(panel, "sources");
+            QCOMPARE(sources.count(), 2);
+            QCOMPARE(sources.at(0), local);
+            QCOMPARE(sources.at(1), controller);
         }
-        if (!retained) { model.release(); }
+        // QML deleted the model: drop the dangling pointer instead of deleting it twice.
+        if (!retained) { std::ignore = model.release(); }
         QVERIFY(retained);
         QCOMPARE(ownership, QJSEngine::CppOwnership);
     }
@@ -70,7 +81,7 @@ private slots:
                     socket->setProperty("request", bytes);
                     if (!bytes.contains("\r\n\r\n")) { return; }
                     ++requests;
-                    authorization = authorization && bytes.contains("Authorization: Bearer account-token");
+                    authorization = authorization && bytes.toLower().contains("authorization: bearer account-token");
                     QJsonObject data;
                     if (bytes.startsWith("GET /trpc/jobs.list?")) {
                         data = {{"jobs", QJsonArray{QJsonObject{{"id", "fedcba9876543210fedcba9876543210"}, {"project_id", "project-a"}, {"name", "Persisted render"}, {"status", "completed"}, {"cost", 0.25}}}}, {"next_start_key", QJsonValue::Null}};
@@ -103,7 +114,7 @@ private slots:
         TimelineModel model; nt::Timeline document; document.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "project-a"}})); model.setTimeline(document);
         ActivityController controller;
         int calls = 0;
-        controller.setCall([&](bool, const QString&, const QJsonObject&) { ++calls; return nt::server::QueryResult{QJsonObject{{"jobs", QJsonArray{}}, {"generations", QJsonArray{}}, {"assets", QJsonArray{}}, {"next", QJsonValue::Null}}, {}}; });
+        controller.setCall([&](bool, const QString&, const QJsonObject&) { ++calls; return nt::server::RpcResult{QJsonObject{{"jobs", QJsonArray{}}, {"generations", QJsonArray{}}, {"assets", QJsonArray{}}, {"next", QJsonValue::Null}}, {}}; });
         controller.setTarget(nt::server::SaveTarget{QUrl("http://127.0.0.1:1"), "", "timeline", "", {}});
         controller.setTimeline(&model);
         QVERIFY(!controller.polling());
@@ -116,16 +127,16 @@ private slots:
         QVERIFY(!controller.polling());
     }
     void costsAndStates() {
-        auto job = ActivityController::jobRow({{"id", "0123456789abcdef0123456789abcdef"}, {"status", "running"}, {"cost", 0}});
+        auto job = nodetool::activity::jobRow(QJsonObject{{"id", "0123456789abcdef0123456789abcdef"}, {"status", "running"}, {"cost", 0}});
         QCOMPARE(job.value("cost").toString(), "0 (currency not reported)");
         QCOMPARE(job.value("progress").toDouble(), -1.0);
         QVERIFY(job.value("cancellable").toBool());
         QCOMPARE(job.value("id").toString().size(), 32);
-        auto generation = ActivityController::generationRow({{"generation_id", "full-id"}, {"status", "running"}, {"cost", 2.4}, {"currency", "EUR"}, {"quantity", 3}, {"billing_unit", "seconds"}, {"price_source", "provider_reported"}, {"cancellation_requested", true}});
+        auto generation = nodetool::activity::generationRow(QJsonObject{{"generation_id", "full-id"}, {"status", "running"}, {"cost", 2.4}, {"currency", "EUR"}, {"quantity", 3}, {"billing_unit", "seconds"}, {"price_source", "provider_reported"}, {"cancellation_requested", true}});
         QCOMPARE(generation.value("cost").toString(), "2.4 EUR (provider_reported) · 3 seconds");
         QVERIFY(!generation.value("cancellable").toBool());
-        QCOMPARE(ActivityController::generationRow({{"cost", 1}}).value("cost").toString(), "Not reported");
-        QCOMPARE(ActivityController::jobRow({{"cost", -1}}).value("cost").toString(), "Not reported");
+        QCOMPARE(nodetool::activity::generationRow(QJsonObject{{"cost", 1}}).value("cost").toString(), "Not reported");
+        QCOMPARE(nodetool::activity::jobRow(QJsonObject{{"cost", -1}}).value("cost").toString(), "Not reported");
     }
     void paginationSurvivesPollingAndLargeProxyList() {
         TimelineModel model; nt::Timeline document; document.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"projectId", "project-a"}})); model.setTimeline(document);
@@ -137,13 +148,13 @@ private slots:
             if (procedure == "assets.list") {
                 QJsonArray assets;
                 for (int i = 0; i < 10000; ++i) { assets.append(QJsonObject{{"id", QString("proxy-%1").arg(i)}, {"project_id", "project-a"}, {"proxy_status", "ready"}, {"name", "Video"}}); }
-                return nt::server::QueryResult{QJsonObject{{"assets", assets}, {"next", QJsonValue::Null}}, {}};
+                return nt::server::RpcResult{QJsonObject{{"assets", assets}, {"next", QJsonValue::Null}}, {}};
             }
-            if (procedure == "generations.list") { return nt::server::QueryResult{QJsonObject{{"generations", QJsonArray{}}, {"next", QJsonValue::Null}}, {}}; }
+            if (procedure == "generations.list") { return nt::server::RpcResult{QJsonObject{{"generations", QJsonArray{}}, {"next", QJsonValue::Null}}, {}}; }
             const auto cursor = input.value("start_key").toString(); cursors.append(cursor);
             const auto id = cursor.isEmpty() ? "first" : cursor == "page-2" ? "second" : "third";
             const auto next = cursor.isEmpty() ? "page-2" : cursor == "page-2" ? "page-3" : "";
-            return nt::server::QueryResult{QJsonObject{{"jobs", QJsonArray{QJsonObject{{"id", id}, {"project_id", "project-a"}, {"status", "completed"}}}}, {"next_start_key", next}}, {}};
+            return nt::server::RpcResult{QJsonObject{{"jobs", QJsonArray{QJsonObject{{"id", id}, {"project_id", "project-a"}, {"status", "completed"}}}}, {"next_start_key", next}}, {}};
         });
         controller.setTimeline(&model);
         QTRY_VERIFY_WITH_TIMEOUT(!controller.busy() && controller.rows().size() == 10001, 15000);
@@ -178,7 +189,7 @@ private slots:
         controller.setCall([&](bool, const QString& requested, const QJsonObject& input) {
             if (requested != procedure) {
                 const QString key = requested == "assets.list" ? "assets" : generations ? "jobs" : "generations";
-                return nt::server::QueryResult{QJsonObject{{key, QJsonArray{}}, {"next", QJsonValue::Null}}, {}};
+                return nt::server::RpcResult{QJsonObject{{key, QJsonArray{}}, {"next", QJsonValue::Null}}, {}};
             }
             const int call = ++listCalls;
             QJsonArray rows;
@@ -193,7 +204,7 @@ private slots:
                 }
                 if (!older) { next = "new-history-page-2"; }
             }
-            return nt::server::QueryResult{QJsonObject{{rowsKey, rows}, {nextKey, next}}, {}};
+            return nt::server::RpcResult{QJsonObject{{rowsKey, rows}, {nextKey, next}}, {}};
         });
         controller.setTimeline(&model);
         QTRY_VERIFY(listCalls.load() == 1 && !controller.busy());
@@ -224,12 +235,12 @@ private slots:
         controller.setCall([&](bool write, const QString& procedure, const QJsonObject& input) {
             QMutexLocker lock(&mutex);
             calls.append(procedure);
-            if (input.value("project_id") != "project-a" && procedure != "jobs.cancel") { return nt::server::QueryResult{{}, {"Wrong project", "TEST", {}, 400}}; }
-            if (offline) { return nt::server::QueryResult{{}, {"Offline", "NETWORK", {}, 0}}; }
-            if (write) { cancelled = input.value("id") == "0123456789abcdef0123456789abcdef"; return nt::server::QueryResult{QJsonObject{}, {}}; }
-            if (procedure == "assets.list") { return nt::server::QueryResult{QJsonObject{{"assets", QJsonArray{QJsonObject{{"id", "proxy-id"}, {"project_id", "project-a"}, {"proxy_status", "failed"}, {"name", "Video"}}}}, {"next", QJsonValue::Null}}, {}}; }
-            if (procedure == "jobs.list") { return nt::server::QueryResult{QJsonObject{{"jobs", QJsonArray{QJsonObject{{"id", "0123456789abcdef0123456789abcdef"}, {"project_id", "project-a"}, {"status", cancelled ? "cancelled" : "running"}, {"cost", 0}}, QJsonObject{{"id", "other"}, {"project_id", "project-b"}}}}, {"next_start_key", QJsonValue::Null}}, {}}; }
-            return nt::server::QueryResult{QJsonObject{{"generations", QJsonArray{}}, {"next", QJsonValue::Null}}, {}};
+            if (input.value("project_id") != "project-a" && procedure != "jobs.cancel") { return nt::server::RpcResult{{}, {"Wrong project", "TEST", {}, 400}}; }
+            if (offline) { return nt::server::RpcResult{{}, {"Offline", "NETWORK", {}, 0}}; }
+            if (write) { cancelled = input.value("id") == "0123456789abcdef0123456789abcdef"; return nt::server::RpcResult{QJsonObject{}, {}}; }
+            if (procedure == "assets.list") { return nt::server::RpcResult{QJsonObject{{"assets", QJsonArray{QJsonObject{{"id", "proxy-id"}, {"project_id", "project-a"}, {"proxy_status", "failed"}, {"name", "Video"}}}}, {"next", QJsonValue::Null}}, {}}; }
+            if (procedure == "jobs.list") { return nt::server::RpcResult{QJsonObject{{"jobs", QJsonArray{QJsonObject{{"id", "0123456789abcdef0123456789abcdef"}, {"project_id", "project-a"}, {"status", cancelled ? "cancelled" : "running"}, {"cost", 0}}, QJsonObject{{"id", "other"}, {"project_id", "project-b"}}}}, {"next_start_key", QJsonValue::Null}}, {}}; }
+            return nt::server::RpcResult{QJsonObject{{"generations", QJsonArray{}}, {"next", QJsonValue::Null}}, {}};
         });
         controller.setTimeline(&model);
         QTRY_VERIFY(!controller.busy() && controller.rows().size() == 2);

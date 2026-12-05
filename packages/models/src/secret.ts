@@ -6,7 +6,7 @@
 
 import { eq, and, inArray } from "drizzle-orm";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
-import { getPortableDb } from "./db.js";
+import { getPortableDb } from "./db-runtime.js";
 import { secrets } from "./schema/secrets.js";
 import {
   encryptFernet,

@@ -3,7 +3,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { packContext } from "../src/context-packer.js";
-import { countTokens } from "../src/token-counter.js";
+import { countTokens, MESSAGE_OVERHEAD_TOKENS } from "../src/token-counter.js";
 import type { Message } from "../src/providers/types.js";
 
 function msg(role: Message["role"], text: string): Message {
@@ -31,8 +31,8 @@ describe("T-MSG-1: packContext", () => {
     // Budget tight enough to force dropping the first message
     const sysPrompt = "sys";
     const sysTokens = estimateTokens(sysPrompt);
-    const msg2Tokens = estimateTokens("second message");
-    const msg3Tokens = estimateTokens("reply");
+    const msg2Tokens = MESSAGE_OVERHEAD_TOKENS + estimateTokens("second message");
+    const msg3Tokens = MESSAGE_OVERHEAD_TOKENS + estimateTokens("reply");
     // Budget = system + last 2 messages + small margin
     const budget = sysTokens + msg2Tokens + msg3Tokens + 2;
 
@@ -66,7 +66,8 @@ describe("T-MSG-1: packContext", () => {
     const messages = [msg("user", "old message"), msg("user", "new")];
     const sysPrompt = "s";
     // Budget for system + last message only
-    const budget = estimateTokens("s") + estimateTokens("new") + 1;
+    const budget =
+      estimateTokens("s") + MESSAGE_OVERHEAD_TOKENS + estimateTokens("new") + 1;
     const result = packContext(messages, sysPrompt, budget);
     expect(result.messages.length).toBeGreaterThanOrEqual(1);
     expect(result.messages[result.messages.length - 1]).toEqual(messages[1]);

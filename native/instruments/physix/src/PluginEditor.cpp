@@ -71,15 +71,18 @@ PhysixPianoAudioProcessorEditor::PhysixPianoAudioProcessorEditor(PhysixPianoAudi
     {
         irFileChooser_ = std::make_unique<juce::FileChooser>(
             "Load Soundboard / Room Impulse Response (.wav, .aif)",
-            juce::File("/Users/mg/dev/physix/ir"),
+            juce::File::getSpecialLocation(juce::File::userDocumentsDirectory),
             "*.wav;*.aif;*.aiff;*.flac");
 
         auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        irFileChooser_->launchAsync(flags, [this](const juce::FileChooser& fc)
+        juce::Component::SafePointer<PhysixPianoAudioProcessorEditor> safeThis(this);
+        irFileChooser_->launchAsync(flags, [safeThis](const juce::FileChooser& fc)
         {
+            if (safeThis == nullptr)
+                return;
             const auto file = fc.getResult();
             if (file.existsAsFile())
-                processor_.loadCustomIR(file);
+                safeThis->processor_.loadCustomIR(file);
         });
     };
     addAndMakeVisible(loadIrBtn_);
@@ -126,19 +129,22 @@ PhysixPianoAudioProcessorEditor::PhysixPianoAudioProcessorEditor(PhysixPianoAudi
             "*.mid;*.midi");
 
         auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
-        fileChooser_->launchAsync(flags, [this](const juce::FileChooser& fc)
+        juce::Component::SafePointer<PhysixPianoAudioProcessorEditor> safeThis(this);
+        fileChooser_->launchAsync(flags, [safeThis](const juce::FileChooser& fc)
         {
+            if (safeThis == nullptr)
+                return;
             const auto file = fc.getResult();
             if (file.existsAsFile())
             {
-                if (processor_.getMidiPlayer().loadFile(file))
+                if (safeThis->processor_.getMidiPlayer().loadFile(file))
                 {
-                    if (demoBox_.getNumItems() < 4)
-                        demoBox_.addItem(file.getFileNameWithoutExtension(), 4);
+                    if (safeThis->demoBox_.getNumItems() < 4)
+                        safeThis->demoBox_.addItem(file.getFileNameWithoutExtension(), 4);
                     else
-                        demoBox_.changeItemText(4, file.getFileNameWithoutExtension());
-                    demoBox_.setSelectedId(4, juce::dontSendNotification);
-                    processor_.getMidiPlayer().play();
+                        safeThis->demoBox_.changeItemText(4, file.getFileNameWithoutExtension());
+                    safeThis->demoBox_.setSelectedId(4, juce::dontSendNotification);
+                    safeThis->processor_.getMidiPlayer().play();
                 }
             }
         });
@@ -455,6 +461,8 @@ void PhysixPianoAudioProcessorEditor::timerCallback()
 {
     const auto t      = processor_.getTelemetrySnapshot();
     const auto params = processor_.readCurrentParams();
+
+    keyboard_.repaint(); // keep pressed keys in sync at the 30 Hz editor rate
 
     dispersionVis_.setState(t.lastF0, t.lastB, t.lastCourant, t.lastFdtdGridN, params.paradigm);
     stringVis_.setTelemetry(t, params.strikePosition, params.paradigm);

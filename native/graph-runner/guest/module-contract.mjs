@@ -69,7 +69,7 @@ export const MODULES = {
   [RT]: {
     provider: "host/runtime.mjs",
     exports: {
-      ACTIVE_MODEL_CONTEXT_KEY: pure("a constant of the runtime's processing context"),
+      ACTIVE_MODEL_CONTEXT_KEY: realRuntime("active-model.js"),
       APPROVAL_DECISIONS: realRuntime("permission-gate.js"),
       AntigravityProvider: unavailable("host-binary", "runs the Antigravity CLI (agy)"),
       BaseProvider: realRuntime("providers/base-provider.js"),
@@ -105,7 +105,7 @@ export const MODULES = {
       comfyCloudFetch: comfy,
       configureRunTraceStore: unavailable("server-only", "configures the server's run trace store"),
       connectPythonBridgeForGraph: python,
-      countTokens: unavailable("native-addon", "loads the tiktoken tokenizer through importOptionalModule"),
+      countTokens: realRuntime("token-counter.js"),
       createLocalWorkspace: unavailable("server-only", "creates a server workspace instead of using context.workspace"),
       createPythonBridge: python,
       createRunBudget: realRuntime("turn-budget.js"),
@@ -154,14 +154,14 @@ export const MODULES = {
       imageModelSupportsTask: pure("a pure helper of the runtime's image model table"),
       inAppRunCostAccount: unavailable("server-only", "part of the server's app run billing"),
       initTelemetry: unavailable("server-only", "starts the server's OpenTelemetry exporter"),
-      initializeTokenCounter: unavailable("native-addon", "loads the tiktoken tokenizer through importOptionalModule"),
       isApprovingDecision: realRuntime("permission-gate.js"),
       isChunk: guest("@nodetool-ai/protocol"),
       isHostError: guest("@nodetool-ai/runtime-core/host"),
       isPreapproved: realRuntime("permission-gate.js"),
       isProviderConfigured: providerRegistry,
       isProviderGenerationsUnsupported: pure("a pure helper of the runtime's provider generations"),
-      isProviderMessageEvent: pure("a pure helper of the runtime's provider types"),
+      isProviderMessageEvent: realRuntime("providers/types.js"),
+      isProviderSessionUpdate: realRuntime("providers/types.js"),
       isProviderStop: realRuntime("providers/types.js"),
       isRecoverableNodeError: realRuntime("recoverable-node-error.js"),
       isRunBudget: pure("a pure helper of the runtime's turn budget"),
@@ -178,7 +178,7 @@ export const MODULES = {
       mapPromptAssetsToInputs: realRuntime("prompt-asset-refs"),
       markWan2GPModelAvailable: wan2gp,
       maxConcurrentHostBinaries: hostBinaries,
-      mediaResolverFor: pure("a helper of the runtime's processing context"),
+      mediaResolverFor: realRuntime("active-model.js"),
       memoryKeys: unavailable("server-only", "part of the server's agent memory store"),
       messageText: realRuntime("providers/structured-output.js"),
       mimeFromFilename: hostBinaries,
@@ -292,8 +292,8 @@ export const MODULES = {
     exports: {
       FileStorageAdapter: unavailable("server-only", "stores in a server directory instead of the assets capability"),
       InMemoryStorageAdapter: impl("host/storage.mjs"),
-      assetKeyCandidates: pure("a pure helper of the storage package"),
-      assetObjectKey: pure("a pure helper of the storage package"),
+      assetKeyCandidates: guest("@nodetool-ai/storage/storage-keys"),
+      assetObjectKey: guest("@nodetool-ai/storage/storage-keys"),
       getMaxLocalUploadBytes: unavailable("server-only", "reads the server's upload limit")
     }
   },
@@ -301,6 +301,8 @@ export const MODULES = {
   "@nodetool-ai/storage/storage-keys": {
     provider: "host/storage.mjs",
     exports: {
+      assetKeyCandidates: guest("@nodetool-ai/storage/storage-keys"),
+      assetObjectKey: guest("@nodetool-ai/storage/storage-keys"),
       joinStorageKey: guest("@nodetool-ai/storage/storage-keys"),
       normalizeStorageKey: guest("@nodetool-ai/storage/storage-keys")
     }

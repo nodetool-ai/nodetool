@@ -22,12 +22,12 @@ public:
 
     void prepare(double sr, int /*maxBlockSize*/ = 512) {
         sampleRate = static_cast<float>(std::max(sr, 8000.0));
+        stealDecayCoeff = std::exp(-6.907755f / (0.005f * sampleRate));
         for (int i = 0; i < kMaxVoices; ++i) {
             voices[static_cast<size_t>(i)].prepare(sr, static_cast<uint32_t>(i + 1) * 0x27D4EB2Du);
         }
         texture.prepare(sr, 0xD1B54A35u);
         effects.prepare(sr);
-        dreadSmoother.reset(params.dread);
         dreadSmoother.setCutoff(18.0f, sampleRate);
         presenceHpL.reset();
         presenceHpR.reset();
@@ -38,17 +38,22 @@ public:
         for (auto& v : voices) v.reset();
         texture.reset();
         effects.reset();
+        dreadSmoother.reset(params.dread);
+        paramsInitialized = false;
         presenceHpL.reset();
         presenceHpR.reset();
-        modWheel = 0.0f;
+        cachedPresenceHpHz = -1.0f;
+        modWheel.store(0.0f, std::memory_order_relaxed);
         pitchBendSemis = 0.0f;
         lastPlayedNote = 36; // C2 dark root fallback for HOLD latch
         prevDroneHold = false;
+        sustainPedalDown = false;
         voiceAgeCounter = 0;
+        scopeSubSample = 0;
         scopeWriteIdx.store(0, std::memory_order_relaxed);
         for (int i = 0; i < kScopeSize; ++i) {
-            scopeL[static_cast<size_t>(i)] = 0.0f;
-            scopeR[static_cast<size_t>(i)] = 0.0f;
+            scopeL[static_cast<size_t>(i)].store(0.0f, std::memory_order_relaxed);
+            scopeR[static_cast<size_t>(i)].store(0.0f, std::memory_order_relaxed);
         }
         meterL.store(0.0f, std::memory_order_relaxed);
         meterR.store(0.0f, std::memory_order_relaxed);
@@ -62,6 +67,10 @@ public:
         const bool holdTurnedOff = !p.droneHold && prevDroneHold;
         params = p;
         prevDroneHold = p.droneHold;
+        if (!paramsInitialized) {
+            dreadSmoother.reset(params.dread);
+            paramsInitialized = true;
+        }
 
         if (holdTurnedOn) {
             bool anyHeld = false;
@@ -80,7 +89,7 @@ public:
             for (auto& v : voices) {
                 if (v.latched) {
                     v.latched = false;
-                    if (!v.physicallyHeld) {
+                    if (!v.physicallyHeld && !v.sustained) {
                         v.gate = false;
                     }
                 }
@@ -91,6 +100,10 @@ public:
 
     void noteOn(int midiNote, float velocity) noexcept {
         if (midiNote < 0 || midiNote > 127) return;
+        if (velocity <= 0.0f) {
+            noteOff(midiNote);
+            return;
+        }
         lastPlayedNote = midiNote;
 
         // If HOLD is engaged and the user plays a fresh chord/note while no physical keys are down,
@@ -107,6 +120,7 @@ public:
                 for (auto& v : voices) {
                     if (v.latched) {
                         v.latched = false;
+                        v.sustained = false;
                         v.gate = false;
                     }
                 }
@@ -121,7 +135,9 @@ public:
         for (auto& v : voices) {
             if (v.active && v.midiNote == midiNote) {
                 v.physicallyHeld = false;
-                if (!v.latched) {
+                if (sustainPedalDown) {
+                    v.sustained = true;
+                } else if (!v.latched) {
                     v.gate = false;
                 }
             }
@@ -129,17 +145,47 @@ public:
         updateActiveNoteMask();
     }
 
+    void setSustainPedal(bool down) noexcept {
+        if (sustainPedalDown && !down) {
+            sustainPedalDown = false;
+            for (auto& v : voices) {
+                if (v.sustained) {
+                    v.sustained = false;
+                    if (!v.physicallyHeld && !v.latched) {
+                        v.gate = false;
+                    }
+                }
+            }
+            updateActiveNoteMask();
+        } else {
+            sustainPedalDown = down;
+        }
+    }
+
     void allNotesOff() noexcept {
+        sustainPedalDown = false;
         for (auto& v : voices) {
             v.physicallyHeld = false;
             v.latched = false;
+            v.sustained = false;
             v.gate = false;
         }
         updateActiveNoteMask();
     }
 
+    // All Sound Off: silence voices, texture and FX tails (delay, FDN reverb) at once.
+    void allSoundOff() noexcept {
+        allNotesOff();
+        for (auto& v : voices) v.reset();
+        texture.reset();
+        effects.reset();
+        presenceHpL.reset();
+        presenceHpR.reset();
+        updateActiveNoteMask();
+    }
+
     void setModWheel(float value01) noexcept {
-        modWheel = dsp::clampf(value01, 0.0f, 1.0f);
+        modWheel.store(dsp::clampf(value01, 0.0f, 1.0f), std::memory_order_relaxed);
     }
 
     void setPitchBend(float semitones) noexcept {
@@ -147,7 +193,7 @@ public:
     }
 
     void process(float* outL, float* outR, int numSamples) noexcept {
-        if (numSamples <= 0) return;
+        if (numSamples <= 0 || outL == nullptr) return;
 
         const auto mode = static_cast<EngineMode>(std::clamp(params.mode, 0, kNumEngineModes - 1));
         const auto texType = static_cast<dsp::TextureType>(std::clamp(params.textureType, 0, kNumTextureTypes - 1));
@@ -188,16 +234,13 @@ public:
         }
 
         // Combined DREAD macro: knob baseline + CC1 Mod Wheel sweeps cleanly up to 1.0
-        const float targetDread = dsp::clampf(params.dread + modWheel * (1.0f - params.dread), 0.0f, 1.0f);
+        const float mw = modWheel.load(std::memory_order_relaxed);
+        const float targetDread = dsp::clampf(params.dread + mw * (1.0f - params.dread), 0.0f, 1.0f);
 
         const float attackSec = dsp::clampf(params.attack, 0.005f, 4.5f);
         const float releaseSec = 0.25f + params.metallicDecay * 3.6f;
         const float attCoeff = 1.0f - std::exp(-1.0f / std::max(attackSec * sampleRate, 1.0f));
         const float relCoeff = 1.0f - std::exp(-1.0f / std::max(releaseSec * sampleRate, 1.0f));
-
-        // Highpass filter for DREAD harshness/screech presence enhancer
-        presenceHpL.setParams(1800.0f + targetDread * 1400.0f, 0.9f, sampleRate);
-        presenceHpR.setParams(1800.0f + targetDread * 1400.0f, 0.9f, sampleRate);
 
         float blockPeakL = 0.0f;
         float blockPeakR = 0.0f;
@@ -211,12 +254,31 @@ public:
             const float effDread = dreadSmoother.process(targetDread);
             latestDread = effDread;
 
+            // Update presence HPF from per-sample smoothed effDread (block-size invariant!)
+            const float hpHz = 1800.0f + effDread * 1400.0f;
+            if (std::abs(hpHz - cachedPresenceHpHz) > 0.25f) {
+                cachedPresenceHpHz = hpHz;
+                presenceHpL.setParams(hpHz, 0.9f, sampleRate);
+                presenceHpR.setParams(hpHz, 0.9f, sampleRate);
+            }
+
             float voiceSumL = 0.0f;
             float voiceSumR = 0.0f;
             float envSum = 0.0f;
             float anchorFreq = dsp::midiToHz(static_cast<float>(lastPlayedNote)) * bendMult;
 
             for (auto& v : voices) {
+                // Smooth 5ms anti-click decay of any stolen voice tail
+                if (std::abs(v.stealTailL) > 1.0e-6f || std::abs(v.stealTailR) > 1.0e-6f) {
+                    v.stealTailL *= stealDecayCoeff;
+                    v.stealTailR *= stealDecayCoeff;
+                    voiceSumL += v.stealTailL;
+                    voiceSumR += v.stealTailR;
+                } else {
+                    v.stealTailL = 0.0f;
+                    v.stealTailR = 0.0f;
+                }
+
                 if (!v.active) continue;
 
                 // Envelope progression
@@ -226,6 +288,8 @@ public:
                     v.env -= v.env * relCoeff;
                     if (v.env < 1.0e-4f) {
                         v.env = 0.0f;
+                        v.lastOutL = 0.0f;
+                        v.lastOutR = 0.0f;
                         v.active = false;
                         continue;
                     }
@@ -259,8 +323,10 @@ public:
 
                 const float lGainM = params.layerMetal * modeMetalBoost;
                 const float lGainD = params.layerDrone * modeDroneBoost;
-                voiceSumL += (mL * lGainM + dL * lGainD) * v.env;
-                voiceSumR += (mR * lGainM + dR * lGainD) * v.env;
+                v.lastOutL = (mL * lGainM + dL * lGainD) * v.env;
+                v.lastOutR = (mR * lGainM + dR * lGainD) * v.env;
+                voiceSumL += v.lastOutL;
+                voiceSumR += v.lastOutR;
                 envSum += v.env;
             }
 
@@ -313,8 +379,12 @@ public:
             sL = dsp::softLimit(dsp::sanitize(sL * gain));
             sR = dsp::softLimit(dsp::sanitize(sR * gain));
 
-            outL[n] = sL;
-            outR[n] = sR;
+            if (outR != nullptr) {
+                outL[n] = sL;
+                outR[n] = sR;
+            } else {
+                outL[n] = 0.5f * (sL + sR);
+            }
 
             // Telemetry for Chaos Orb & Output Meter
             blockPeakL = std::max(blockPeakL, std::abs(sL));
@@ -325,17 +395,18 @@ public:
             // Downsample into 128-point Lissajous Chaos Orb ring buffer (every 4th sample)
             if ((scopeSubSample++ & 3) == 0) {
                 const int idx = scopeWriteIdx.load(std::memory_order_relaxed);
-                scopeL[static_cast<size_t>(idx)] = sL;
-                scopeR[static_cast<size_t>(idx)] = sR;
+                scopeL[static_cast<size_t>(idx)].store(sL, std::memory_order_relaxed);
+                scopeR[static_cast<size_t>(idx)].store(sR, std::memory_order_relaxed);
                 scopeWriteIdx.store((idx + 1) & (kScopeSize - 1), std::memory_order_release);
             }
         }
 
-        // Update smoothed meter & energy atomics
+        // Update smoothed meter & energy atomics (SR-invariant decay)
+        const float meterDecay = std::exp(-static_cast<float>(numSamples) / (0.04f * sampleRate));
         const float prevML = meterL.load(std::memory_order_relaxed);
         const float prevMR = meterR.load(std::memory_order_relaxed);
-        meterL.store(std::max(blockPeakL, prevML * 0.86f), std::memory_order_relaxed);
-        meterR.store(std::max(blockPeakR, prevMR * 0.86f), std::memory_order_relaxed);
+        meterL.store(std::max(blockPeakL, prevML * meterDecay), std::memory_order_relaxed);
+        meterR.store(std::max(blockPeakR, prevMR * meterDecay), std::memory_order_relaxed);
         effectiveDreadAtom.store(latestDread, std::memory_order_relaxed);
 
         const float rms = std::sqrt(blockTotalEnergy / static_cast<float>(numSamples));
@@ -352,15 +423,15 @@ public:
     float getMeterR() const noexcept { return meterR.load(std::memory_order_relaxed); }
     float getEffectiveDread() const noexcept { return effectiveDreadAtom.load(std::memory_order_relaxed); }
     float getSpectralEnergy() const noexcept { return spectralEnergyAtom.load(std::memory_order_relaxed); }
-    float getModWheel() const noexcept { return modWheel; }
+    float getModWheel() const noexcept { return modWheel.load(std::memory_order_relaxed); }
 
     void copyScope(float* destL, float* destR, int count) const noexcept {
         const int n = std::min(count, kScopeSize);
         const int wIdx = scopeWriteIdx.load(std::memory_order_acquire);
         for (int i = 0; i < n; ++i) {
             const int idx = (wIdx + i) & (kScopeSize - 1);
-            destL[i] = scopeL[static_cast<size_t>(idx)];
-            destR[i] = scopeR[static_cast<size_t>(idx)];
+            destL[i] = scopeL[static_cast<size_t>(idx)].load(std::memory_order_relaxed);
+            destR[i] = scopeR[static_cast<size_t>(idx)].load(std::memory_order_relaxed);
         }
     }
 
@@ -379,10 +450,15 @@ private:
         int midiNote = 36;
         float velocity = 0.8f;
         float env = 0.0f;
+        float lastOutL = 0.0f;
+        float lastOutR = 0.0f;
+        float stealTailL = 0.0f;
+        float stealTailR = 0.0f;
         bool active = false;
         bool gate = false;
         bool physicallyHeld = false;
         bool latched = false;
+        bool sustained = false;
         uint64_t age = 0;
 
         void prepare(double sr, uint32_t seed) {
@@ -395,10 +471,15 @@ private:
             metal.reset();
             drone.reset();
             env = 0.0f;
+            lastOutL = 0.0f;
+            lastOutR = 0.0f;
+            stealTailL = 0.0f;
+            stealTailR = 0.0f;
             active = false;
             gate = false;
             physicallyHeld = false;
             latched = false;
+            sustained = false;
             age = 0;
         }
     };
@@ -429,6 +510,17 @@ private:
             }
         }
 
+        // Anti-click voice steal fade when reassigning an active voice to a different note
+        if (target->active && target->midiNote != midiNote) {
+            target->stealTailL += target->lastOutL;
+            target->stealTailR += target->lastOutR;
+            target->env = 0.0f;
+            target->lastOutL = 0.0f;
+            target->lastOutR = 0.0f;
+            target->metal.reset();
+            target->drone.reset();
+        }
+
         const auto mode = static_cast<EngineMode>(std::clamp(params.mode, 0, kNumEngineModes - 1));
         dsp::MetalModel mModel = dsp::MetalModel::Waterphone;
         if (mode == EngineMode::BowedMetal) mModel = dsp::MetalModel::BowedMetal;
@@ -439,8 +531,9 @@ private:
         target->velocity = dsp::clampf(velocity, 0.1f, 1.0f);
         target->active = true;
         target->gate = true;
-        target->physicallyHeld = !latch || true;
+        target->physicallyHeld = !latch;
         target->latched = latch;
+        target->sustained = false;
         target->age = ++voiceAgeCounter;
         target->metal.trigger(freqHz, target->velocity, mModel);
         target->drone.trigger(freqHz, target->velocity);
@@ -460,6 +553,8 @@ private:
     }
 
     float sampleRate = 48000.0f;
+    float stealDecayCoeff = 0.9716f;
+    float cachedPresenceHpHz = -1.0f;
     DreadParams params;
     std::array<Voice, kMaxVoices> voices;
     dsp::HorrorTexture texture;
@@ -467,15 +562,17 @@ private:
     dsp::OnePoleLP dreadSmoother;
     dsp::TptSvf presenceHpL, presenceHpR;
 
-    float modWheel = 0.0f;
+    std::atomic<float> modWheel{0.0f};
     float pitchBendSemis = 0.0f;
     int lastPlayedNote = 36;
     bool prevDroneHold = false;
+    bool sustainPedalDown = false;
+    bool paramsInitialized = false;
     uint64_t voiceAgeCounter = 0;
     uint32_t scopeSubSample = 0;
 
-    std::array<float, kScopeSize> scopeL{};
-    std::array<float, kScopeSize> scopeR{};
+    std::array<std::atomic<float>, kScopeSize> scopeL{};
+    std::array<std::atomic<float>, kScopeSize> scopeR{};
     std::atomic<int> scopeWriteIdx{0};
 
     std::atomic<float> meterL{0.0f};

@@ -187,6 +187,7 @@ InspectorSection {
             value: root.style.d ?? ""
             ariaLabel: "Shape path data"
             placeholder: "M 0 0 L 1 0 L 1 1 Z"
+            monospace: true
             allowEmpty: true
             disabled: root.locked
             onCommit: raw => styleEdits.set("d", raw.trim() || undefined)

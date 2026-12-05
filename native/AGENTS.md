@@ -13,9 +13,47 @@ and its provisional milestone gates. [Audio I/O rules](audio-io/AGENTS.md) cover
 device layer that the realtime engine and the timeline player share. [Timeline player rules](timeline-player/AGENTS.md)
 cover the preview module that the timeline app and the node editor share.
 
+`native/document-editor/` holds the `NodeTool.DocumentEditor` Markdown editor
+QML module, the QtCore-only `nodetool_markdown_blocks` library (verified
+against `@nodetool-ai/protocol` by the Node/C++ oracle), and the
+`nodetool_document_editor_host` adapter connecting `DocumentController` and
+`DocumentSyncController` to `Documents`, `Rows`, `MediaStore`, and
+`ChatSession` without blocking the UI thread.
+
+[`native/activity/`](activity/README.md) holds the `NodeTool.Activity` background
+activity panel. Hosts feed it `ActivitySource` objects, so it depends on no host
+app. The timeline's server and local render sources stay in
+`timeline/src/activity/`.
+
+[`native/provider-settings/`](provider-settings/README.md) holds the
+`NodeTool.ProviderSettings` provider and API key dialog. Hosts feed it a
+`ProviderSettingsSource`, so it depends only on the UI primitives and the
+`settings` and `secrets` facades. The timeline's source stays in
+`timeline/src/providersettings/`.
+
+[`native/entities/`](entities/README.md) holds the `NodeTool.Entities` entity
+panel, its editor and the entity cards. Hosts feed the panel an `EntitySource`,
+and pass their AI picture dialog and writing assistant as components. The
+timeline's `EntityLibrary` and `EntityAssist` stay in `timeline/src/entities/`.
+
+[Core rules](core/AGENTS.md) cover the standalone async operation and lane primitives (`nodetool_core`).
+
+[Media store rules](media-store/AGENTS.md) cover media leases, byte readers, cache, partial range scheduling, and local, fake, and remote stores (`nodetool_media_store`).
+
+The shared Qt-free host foundations under `native/` are `protocol/`
+(`nodetool_protocol`: generated C++20 protocol DTOs, `nlohmann::json` codecs,
+strict Zod-compatible validators, and single-pass `refsOf` asset scanner from
+`packages/protocol/src/api-schemas/`, verified with
+`npx tsx packages/protocol/scripts/generate-protocol-cpp.ts --check`, documented
+in [protocol/README.md](protocol/README.md)), `net/`
+(`nodetool_net`: HTTP client, WebSocket client, and egress checks),
+`datastore/` (`nodetool_datastore`: local SQLite `Datastore`, `WriterLock`, and
+in-process `ChangeBus`, Qt-free and network-free), and `server-session/`
+(`nodetool_server_session`: server `Session`, pinned instance `Identity`,
+buffered HTTP `Transport`, and WebSocket `ChangeFeed` over `nodetool_net`).
+
 [Instrument library rules](instruments/AGENTS.md) cover the imported JUCE synths
-and their shared dependency and console tests. [Native host rules](host/AGENTS.md)
-cover the `NodeTool.Host` Qt/QML module backed by `GraphRunner::call`.
+and their shared dependency and console tests.
 
 The memory and thread ownership rules below are non-negotiable. Code that
 breaks any of them has a bug, even when it compiles and its tests pass. If a

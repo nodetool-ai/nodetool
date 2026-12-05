@@ -24,6 +24,21 @@ on:
     paths:
       - "native/timeline/**"
       - "native/timeline-player/**"
+      - "native/legacy-server-client/**"
+      - "native/core/**"
+      - "native/net/**"
+      - "native/qt-bridge/**"
+      - "native/app-host/**"
+      - "native/datastore/**"
+      - "native/server-session/**"
+      - "native/media-store/**"
+      - "native/documents/**"
+      - "native/rows/**"
+      - "native/protocol/**"
+      - "native/providers/**"
+      - "native/secrets/**"
+      - "native/settings/**"
+      - "native/account/**"
       - "native/juce-bridge/**"
       - "native/instruments/**"
       - "native/cmake/Juce.cmake"
@@ -32,7 +47,13 @@ on:
       - "native/chat/**"
       - "native/model-picker/**"
       - "native/storyboard/**"
+      - "native/activity/**"
+      - "native/provider-settings/**"
+      - "native/entities/**"
+      - "native/media/**"
       - "native/kernels/**"
+      - "packages/protocol/src/**"
+      - "packages/protocol/scripts/**"
       - ".github/workflows/native-timeline.yml"
       - ".github/actions/setup-native-timeline/**"
       - "docker/ci-native/**"
@@ -46,6 +67,21 @@ on:
     paths:
       - "native/timeline/**"
       - "native/timeline-player/**"
+      - "native/legacy-server-client/**"
+      - "native/core/**"
+      - "native/net/**"
+      - "native/qt-bridge/**"
+      - "native/app-host/**"
+      - "native/datastore/**"
+      - "native/server-session/**"
+      - "native/media-store/**"
+      - "native/documents/**"
+      - "native/rows/**"
+      - "native/protocol/**"
+      - "native/providers/**"
+      - "native/secrets/**"
+      - "native/settings/**"
+      - "native/account/**"
       - "native/juce-bridge/**"
       - "native/instruments/**"
       - "native/cmake/Juce.cmake"
@@ -54,7 +90,13 @@ on:
       - "native/chat/**"
       - "native/model-picker/**"
       - "native/storyboard/**"
+      - "native/activity/**"
+      - "native/provider-settings/**"
+      - "native/entities/**"
+      - "native/media/**"
       - "native/kernels/**"
+      - "packages/protocol/src/**"
+      - "packages/protocol/scripts/**"
       - ".github/workflows/native-timeline.yml"
       - ".github/actions/setup-native-timeline/**"
       - "docker/ci-native/**"
@@ -332,6 +374,10 @@ jobs:
             native/timeline/scripts/measure-psnr.test.mjs \
             native/timeline/src/server/sync/sync-e2e-transport.test.mjs
           native/timeline/scripts/make-fixtures.sh
+
+      - name: Check generated protocol C++ drift
+        if: github.event_name != 'push' && runner.os == 'Linux'
+        run: npx tsx packages/protocol/scripts/generate-protocol-cpp.ts --check
 
       # A pull request runs only the tests that depend on its changed files:
       # the selection of `npm run test:affected:native`, read from this

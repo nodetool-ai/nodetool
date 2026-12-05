@@ -16,6 +16,7 @@ Rectangle {
         anchors.fill: parent
         readonly property string viewKey: root.visible
             ? root.panel.scrollMs + "|" + root.panel.pxPerMs + "|" + root.panel.clipStartMs + "|" + root.panel.durationMs + "|" + root.panel.fps + "|" + width
+              + "|" + Ui.Theme.textSecondary + "|" + Ui.Theme.borderControl
             : ""
         onViewKeyChanged: if (root.visible && visible) requestPaint()
         onPaint: {

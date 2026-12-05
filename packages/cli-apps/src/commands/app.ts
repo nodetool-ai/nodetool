@@ -91,18 +91,16 @@ export function registerAppCommands(program: Command): void {
     .option("--json", "Print the full AppDebugReport as JSON to stdout")
     .action(async (ref: string, opts: AppDebugCliOptions) => {
       try {
-        const { initDb, migrateSqliteDb, Application, Workflow, WorkflowVersion, AppRunError, resolveAppInstanceApplicationId } =
+        const { Application, Workflow, WorkflowVersion, AppRunError, resolveAppInstanceApplicationId } =
           await import("@nodetool-ai/models");
         const { initMasterKey } = await import("@nodetool-ai/security");
-        const { getDefaultDbPath } = await import("@nodetool-ai/config");
+        const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
         const { runAppDebug } = await import("../app-debug/index.js");
         const { debugGraphOf } = await import("@nodetool-ai/execution/app-debug");
         type InteractionSteps =
           import("@nodetool-ai/execution/app-debug").InteractionStep[];
 
-        const dbPath = getDefaultDbPath();
-        await migrateSqliteDb(dbPath);
-        initDb(dbPath);
+        await setupLocalDb({ unlockSecrets: false });
         try {
           await initMasterKey();
         } catch {
@@ -276,10 +274,11 @@ async function runAppBuild(
     { buildFullRegistry },
     { runOnServer },
     { defaultBuildOutDir, writeBuildBundle, writeRunMessages },
-    { initDb, migrateSqliteDb, Workflow },
+    { Workflow },
     { resolveLocalSecret },
+    { setupLocalDb },
     { initMasterKey },
-    { getDefaultAssetsPath, getDefaultDbPath },
+    { getDefaultAssetsPath },
     { ProcessingContext },
     { FileStorageAdapter }
   ] = await Promise.all([
@@ -290,16 +289,14 @@ async function runAppBuild(
     import("../app-build/bundle.js"),
     import("@nodetool-ai/models"),
     import("@nodetool-ai/cli-local/local-secrets"),
+    import("@nodetool-ai/cli-local/local-db"),
     import("@nodetool-ai/security"),
     import("@nodetool-ai/config"),
     import("@nodetool-ai/runtime"),
     import("@nodetool-ai/storage")
   ]);
 
-  // Migrate before opening, as `app debug` does: a bare `initDb` leaves every
-  // column added after the SQLite baseline missing on a fresh data dir.
-  await migrateSqliteDb(getDefaultDbPath());
-  initDb(getDefaultDbPath());
+  await setupLocalDb({ unlockSecrets: false });
   try {
     await initMasterKey();
   } catch {

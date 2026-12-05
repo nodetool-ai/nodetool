@@ -45,12 +45,12 @@ interface TimelineDebugCliOptions {
 async function sequenceLoader(): Promise<
   (id: string) => Promise<TimelineSequenceRecord | null>
 > {
-  const { initDb, TimelineSequence } = await import("@nodetool-ai/models");
-  const { getDefaultDbPath } = await import("@nodetool-ai/config");
+  const { TimelineSequence } = await import("@nodetool-ai/models");
+  const { setupLocalDb } = await import("@nodetool-ai/cli-local/local-db");
   let ready = false;
   return async (id: string) => {
     if (!ready) {
-      initDb(getDefaultDbPath());
+      await setupLocalDb({ unlockSecrets: false });
       ready = true;
     }
     const row = await TimelineSequence.findById(id);

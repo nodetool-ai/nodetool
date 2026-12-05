@@ -10,6 +10,9 @@ row-level model notifications on the GUI thread. QML renders state and invokes
 session actions. It must not implement the wire protocol.
 
 The server owns persisted history, agent execution, credentials, and approvals.
+With a local Host backend (no server), the Host owns history, provider calls,
+credentials and approvals, as the
+[Host design](../../docs/plans/native-apps/host-interface-native.md) defines.
 Never save a native projection over server messages. Preserve unknown payloads
 and full resource IDs. Resolve media through the authenticated client boundary.
 Clear protected state on account changes. Advertise only implemented host tools.

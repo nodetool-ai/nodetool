@@ -10,7 +10,7 @@
 
 import { and, eq } from "drizzle-orm";
 import { DBModel, createStableUuid } from "./base-model.js";
-import { getDatabase } from "./db.js";
+import { getDatabase } from "./db-runtime.js";
 import { externalIdentities } from "./schema/external-identities.js";
 
 export interface LinkExternalIdentityParams {

@@ -8,7 +8,7 @@
 #include <QThread>
 #include <QTimer>
 #include <functional>
-#include "server/ServerClient.h"
+#include "server/SessionRpc.h"
 #include <QtQmlIntegration/qqmlintegration.h>
 class ShotWorkflow : public nt::assets::TimelineMediaConsumer {
     Q_OBJECT
@@ -21,9 +21,9 @@ class ShotWorkflow : public nt::assets::TimelineMediaConsumer {
     Q_PROPERTY(QVariantMap board READ board NOTIFY changed)
     Q_PROPERTY(QVariantMap pendingCandidate READ pendingCandidate NOTIFY changed)
 public:
-    using Call = std::function<nt::server::QueryResult(bool, const QString&, const QJsonObject&)>;
+    using Call = std::function<nt::server::RpcResult(bool, const QString&, const QJsonObject&)>;
     void setCall(Call call) { m_call = std::move(call); }
-    using MediaResolver = std::function<nt::Clip(nt::server::ServerClient&, const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
+    using MediaResolver = std::function<nt::Clip(nt::server::SessionRpcClient&, const QString&, const QJsonObject&, const QJsonObject&, nt::assets::MediaProtection&, quint64)>;
     void setMediaResolver(MediaResolver resolver) { m_mediaResolver = std::move(resolver); }
     explicit ShotWorkflow(QObject* parent = nullptr);
     explicit ShotWorkflow(const nt::server::AssetCacheRoot& cache, QObject* parent = nullptr);

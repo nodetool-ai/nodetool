@@ -295,7 +295,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
     if (!transport) {
         if (const auto target = nt::server::serverSaveTarget()) {
             transport = [target](bool write, const QString& procedure, const QJsonObject& input) {
-                nt::server::ServerClient server(target->server, target->token);
+                nt::server::SessionRpcClient server(target->server, target->token);
                 server.setExpectedInstance(target->expectedInstance);
                 return write ? server.mutate(procedure, input) : server.query(procedure, input);
             };
@@ -323,7 +323,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             const auto protection = mediaProtection();
             const auto mediaGeneration = protection->generation();
             mediaResolver = [target, protection, mediaGeneration](const QJsonObject& raw) {
-                nt::server::ServerClient server(target->server, target->token);
+                nt::server::SessionRpcClient server(target->server, target->token);
                 const auto asset = server.getAsset(raw.value("currentAssetId").toString());
                 if (!asset.ok()) { return nt::Clip{}; }
 
@@ -367,7 +367,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             if (self) { QMetaObject::invokeMethod(self, [self]() { if (self) { self->setBusy(false); self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } }, Qt::QueuedConnection); }
             return;
         }
-        nt::server::QueryResult response;
+        nt::server::RpcResult response;
         if (procedure == "storyboards.assembleNative") {
             auto board = input.value("board").toObject();
             QJsonObject script;
