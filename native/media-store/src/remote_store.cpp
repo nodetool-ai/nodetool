@@ -657,7 +657,7 @@ struct State : std::enable_shared_from_this<State> {
         }
         if (hit) { done(std::move(*hit)); return; }
         if (!start) return;
-        if (ref.kind == MediaRef::Kind::File) { lookup(ref, priority); return; }
+        if (ref.kind == MediaRef::Kind::File && !detail::isWorkspaceRef(ref)) { lookup(ref, priority); return; }
         auto self = shared_from_this();
         prove([self, ref = std::move(ref), priority] { self->lookup(ref, priority); });
     }
@@ -677,6 +677,18 @@ struct State : std::enable_shared_from_this<State> {
 
     void lookup(MediaRef ref, Priority priority) {
         auto self = shared_from_this();
+        if (detail::isWorkspaceRef(ref)) {
+            auto file = detail::parseWorkspaceRef(ref);
+            if (!file) { save(ref, file.error()); return; }
+            // The digest in the path names the content, so it is the revision. The
+            // download route serves whole files without validators.
+            Resolved value;
+            value.original.key = {ref.id, MediaVariant::Original, file.value().digest, {}, {}};
+            value.original.url = resolveUrl(base.raw, "/api/workspaces/" + percentEncode(file.value().workspaceId) +
+                                                          "/download/" + percentEncode(file.value().path, "/"));
+            save(ref, value);
+            return;
+        }
         if (ref.kind == MediaRef::Kind::File) {
             std::error_code error;
             const auto canonical = fs::canonical(ref.id, error);

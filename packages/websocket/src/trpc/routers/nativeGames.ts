@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { Game, NativeGameStore, Project, Workspace } from "@nodetool-ai/models";
+import { Game, ModelChangeEvent, ModelObserver, NativeGameStore, Project, Workspace } from "@nodetool-ai/models";
 import { nativeGameDocument } from "@nodetool-ai/protocol/native-game";
 import { isShortResourceId } from "@nodetool-ai/protocol";
 import { nativeCppExecutable } from "@nodetool-ai/game-runtime/native";
 import { NativeGameWorker } from "../../lib/native-game-worker.js";
 import { workspaceFromRow } from "../../lib/workflow-workspace.js";
+import { documentSaveHost, documentSaver } from "../../lib/document-save-host.js";
+import { withDocumentRefusal } from "../error-formatter.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import { TRPCError } from "@trpc/server";
@@ -63,12 +65,17 @@ export const nativeGamesRouter = router({
     .output(nativeGameDocument).mutation(async ({ ctx, input }) => {
       const { game, workspace } = await owned(ctx.userId, input.id);
       await validate(input.document);
-      const result = await NativeGameStore.save(ctx.userId, game.id, input.expectedRevision, input.document, workspace);
-      if (!result) {
-        const current = await NativeGameStore.read(ctx.userId, game.id, workspace);
-        throw new TRPCError({ code: "CONFLICT", message: `Native game revision changed. Current revision: ${current?.document.revision ?? "unavailable"}. Reopen before retrying.`,
-          cause: { currentRevision: current?.document.revision } });
-      }
-      return result.document;
+      // The input has no mutation id (R2). The same payload against the same base
+      // derives the same id, so a retry after a lost reply replays (G3).
+      const mutationId = createHash("sha256")
+        .update(`${game.id}\n${input.expectedRevision}\n${JSON.stringify(input.document)}`).digest("hex").slice(0, 32);
+      const save = documentSaver({
+        ...documentSaveHost,
+        nativeGameWorkspace: async () => workspace,
+        nativeGameSaved: (row) => ModelObserver.notify(new Game(row), ModelChangeEvent.UPDATED)
+      });
+      const saved = await withDocumentRefusal(() => save({ kind: "nativegame", id: game.id,
+        baseUpdatedAt: String(input.expectedRevision), mutationId, document: input.document }, { userId: ctx.userId }));
+      return saved.document;
     })
 });

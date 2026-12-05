@@ -87,6 +87,7 @@ struct Fixture {
     std::string projectId;
     std::string timelineId;
     std::string updatedAt;
+    std::string gameId;
     local::LocalOptions options;
 };
 
@@ -111,6 +112,7 @@ Fixture makeFixture(const std::string& tag) {
     f.projectId = made.at("projectId");
     f.timelineId = made.at("timelineId");
     f.updatedAt = made.at("updatedAt");
+    f.gameId = made.at("gameId");
     const fs::path modules = NODETOOL_DOCUMENTS_MODULE_DIR;
     const std::string b = readText(modules / "documents.bin");
     f.options.database = f.database;
@@ -208,6 +210,51 @@ void save(const Fixture& f) {
         CHECK(!refused && refused.error().code == Errc::NotGranted);
         CHECK(readOnly.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
     }
+}
+
+// The local backend saves a native game through documents.save and replays a lost reply.
+// Its revision is the integer document revision as a decimal string (R3).
+void nativeGame(const Fixture& f) {
+    DocumentGrants g;
+    g.ownerId = "u1";
+    g.readDocuments = g.writeDocuments = {DocumentKind::NativeGame};
+    auto opened = local::LocalDocuments::open(f.options, g);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+    auto loaded = std::move(docs->load(DocumentKind::NativeGame, f.gameId)).wait();
+    CHECK(loaded && loaded.value().revision.updatedAt == "0");
+    if (!loaded) {
+        std::fprintf(stderr, "load: %s\n", loaded.error().message.c_str());
+        return;
+    }
+    Json document = Json::parse(text(loaded.value().body));
+    CHECK(document.value("title", std::string()) == "Write fixture game");
+    const auto save = [&](char mutation, const std::string& base, int revision, const std::string& title) {
+        Json candidate = document;
+        candidate["revision"] = revision;
+        candidate["title"] = title;
+        return std::move(docs->save(SaveRequest{DocumentKind::NativeGame, f.gameId, std::string(32, mutation), {base, 0},
+                                                bytes(Json{{"document", candidate}}.dump()), {}})).wait();
+    };
+    auto first = save('a', "0", 1, "First");
+    CHECK(first && !first.value().replayed && first.value().revision.updatedAt == "1" && !first.value().projectId.empty());
+    if (!first) std::fprintf(stderr, "save: %s\n", first.error().message.c_str());
+    // The reply to the first save was lost. Its retry replays.
+    auto again = save('a', "0", 1, "First");
+    CHECK(again && again.value().replayed && again.value().revision.updatedAt == "1");
+    auto stale = save('b', "0", 1, "Stale");
+    CHECK(!stale && stale.error().code == Errc::Conflict && stale.error().subject == "1");
+    auto second = save('c', "1", 2, "Second");
+    CHECK(second && !second.value().replayed && second.value().revision.updatedAt == "2");
+    auto now = std::move(docs->load(DocumentKind::NativeGame, f.gameId)).wait();
+    CHECK(now && now.value().revision.updatedAt == "2" && text(now.value().body).find("Second") != std::string::npos);
+    bool sourceWritten = false;
+    for (const auto& entry : fs::directory_iterator(f.folder / "games" / f.gameId / "native")) {
+        if (readText(entry.path()).find("\"Second\"") != std::string::npos) sourceWritten = true;
+    }
+    CHECK(sourceWritten);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
 }
 
 template<class T>
@@ -939,6 +986,7 @@ int main(int argc, char** argv) try {
     else if (which == "lock") lockContention(f);
     else if (which == "watch") watchLocal(f);
     else if (which == "validate") validateLocal(f);
+    else if (which == "native_game") nativeGame(f);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", which.c_str());
         ++failures;

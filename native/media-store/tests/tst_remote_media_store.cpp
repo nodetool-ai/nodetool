@@ -667,6 +667,24 @@ void runProtocol(const std::string& test, bool loopback) {
         CHECK(readBytes(lease) == "media"); CHECK(fixture.cached() == 0);
         CHECK(opened->compatibilityPath(lease) == fixture.path);
         CHECK(authorizations == 0); CHECK(fixture.count("/") == 0);
+    } else if (test == "workspace-file") {
+        // A native game asset in a server workspace: games/<id>/assets/<sha256>.
+        const std::string digest(64, 'e');
+        const std::string uri = "workspace://w1/games/g1/assets/" + digest;
+        auto opened = makeStore(fixture, {"", "p1", false, false, {}});
+        auto lease = acquire(*opened, MediaRef{MediaRef::Kind::File, uri}); complete(lease);
+        CHECK(readBytes(lease) == "media");
+        CHECK(fixture.count("/api/workspaces/w1/download/games/g1/assets/" + digest) == 1);
+        auto again = acquire(*opened, MediaRef{MediaRef::Kind::File, uri}); complete(again);
+        CHECK(fixture.count("/api/workspaces/w1/download/") == 1);
+        for (const auto& bad : {std::string("workspace://w1/games/g1/assets/not-a-digest"),
+                                "workspace://w1/games/../secret/" + digest, std::string("workspace://w1")}) {
+            auto refused = std::move(opened->acquire(MediaRef{MediaRef::Kind::File, bad}, original())).wait();
+            CHECK(!refused && refused.error().code == Errc::Invalid);
+        }
+        auto noProject = makeStore(fixture, {"", "", false, false, {fixture.root}});
+        auto denied = std::move(noProject->acquire(MediaRef{MediaRef::Kind::File, uri}, original())).wait();
+        CHECK(!denied && denied.error().code == Errc::NotGranted && denied.error().subject == "projectId");
     } else if (test == "file-alias") {
         fs::create_directory_symlink(fixture.root / "project", fixture.root / "alias");
         auto opened = makeStore(fixture, {"", "", false, false, {fixture.root / "project"}});

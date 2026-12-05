@@ -45,6 +45,17 @@ describe("native game routes", () => {
     expect(executable).toHaveBeenCalledWith("worker");
     expect(workers).toHaveBeenLastCalledWith({ executable: "/installed/native-game-worker" });
   });
+  it("replays a retried save whose reply was lost, also after a later save", async () => {
+    const document = nativeGameDocument.parse({ schemaVersion: 4, engine: "native-cpp-1", dimension: "3d", id: "candidate", title: "Replay", initialSceneId: "scene", scenes: [{ id: "scene" }] });
+    const created = await caller("owner").create({ projectId: "project", workspaceId, document });
+    const first = { id: created.id, expectedRevision: 0, document: { ...created, revision: 1, title: "First" } };
+    expect((await caller("owner").save(first)).title).toBe("First");
+    const later = await caller("owner").save({ id: created.id, expectedRevision: 1, document: { ...created, revision: 2, title: "Later" } });
+    // The reply to `first` was lost. Its retry is not a conflict.
+    const retried = await caller("owner").save(first);
+    expect(retried).toEqual(later);
+    await expect(caller("owner").save({ ...first, document: { ...first.document, title: "Other" } })).rejects.toThrow("revision changed");
+  });
   it("reports unavailable installed execution as a precondition failure", async () => {
     executable.mockImplementationOnce(() => { throw new Error("missing installed worker"); });
     const document = nativeGameDocument.parse({ schemaVersion: 4, engine: "native-cpp-1", dimension: "3d", id: "candidate", title: "Unavailable", initialSceneId: "scene", scenes: [{ id: "scene" }] });
