@@ -112,6 +112,17 @@ describe.skipIf(process.platform === "win32")("managed Wan2GP server", () => {
     ]);
   });
 
+  it("restarts a server that a signal killed", async () => {
+    const { log } = await install();
+    const first = (await withWan2GPClient({}, (client) => client.callTool("wangp_session", {}))) as { pid: number };
+    // A crash or the OOM killer ends the child by a signal, which leaves exitCode null.
+    process.kill(first.pid, "SIGKILL");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const second = (await withWan2GPClient({}, (client) => client.callTool("wangp_session", {}))) as { pid: number };
+    expect(second.pid).not.toBe(first.pid);
+    expect((await readFile(log, "utf8")).trim().split("\n")).toHaveLength(2);
+  });
+
   it("restarts a server that stopped", async () => {
     const { log } = await install();
     await withWan2GPClient({}, async () => undefined);

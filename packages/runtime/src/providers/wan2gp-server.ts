@@ -176,9 +176,12 @@ export async function stopWan2GPServer(): Promise<void> {
 }
 
 async function ensureServer(launch: Wan2GPLaunch, signal?: AbortSignal): Promise<RunningServer> {
+  // A child killed by a signal (a crash, or the OOM killer) keeps exitCode
+  // null, so check both before reusing it.
   if (
     running &&
     running.child.exitCode === null &&
+    running.child.signalCode === null &&
     running.launch.python === launch.python &&
     running.launch.sourceDir === launch.sourceDir
   ) {
