@@ -19568,6 +19568,14 @@
     "description": "Anyone signed in to this server who opens a view or edit link gets the role assigned to that link. Viewers can open the document. Editors can also save changes. Only you can delete it or change who has access. Revoking a link stops new people from joining. People who already joined remain listed below.",
     "shareAction": "Share…",
     "shareNamed": "Share {{name}}",
+    "review": {
+      "role": "Review link",
+      "copyLink": "Copy review link",
+      "description": "A review link plays the storyboard to anyone who has it, without an account. They see the shots and their descriptions and cannot change anything.",
+      "loading": "Loading storyboard",
+      "unavailableTitle": "This storyboard is not available",
+      "unavailableDescription": "The review link is invalid or has been revoked. Ask the person who sent it for a new one."
+    },
     "accept": {
       "invalidLink": "This share link is invalid or has been revoked. Ask the document owner for a new one.",
       "goToWorkspace": "Go to workspace",

@@ -19568,6 +19568,14 @@
     "description": "Iedereen die is aangemeld bij deze server en een link opent om deze te bekijken of te bewerken, krijgt de rol die aan die link is toegewezen. Kijkers kunnen het document openen. Bewerkers kunnen ook wijzigingen opslaan. Alleen jij kunt het verwijderen of wijzigen wie er toegang heeft. Als u een link intrekt, kunnen nieuwe mensen zich niet meer aanmelden. Mensen die al lid zijn, blijven hieronder vermeld.",
     "shareAction": "Deel…",
     "shareNamed": "Deel {{name}}",
+    "review": {
+      "role": "Reviewlink",
+      "copyLink": "Reviewlink kopiëren",
+      "description": "Een reviewlink speelt het storyboard af voor iedereen die de link heeft, zonder account. Ze zien de shots en de beschrijvingen en kunnen niets wijzigen.",
+      "loading": "Storyboard laden",
+      "unavailableTitle": "Dit storyboard is niet beschikbaar",
+      "unavailableDescription": "De reviewlink is ongeldig of ingetrokken. Vraag de afzender om een nieuwe."
+    },
     "accept": {
       "invalidLink": "Deze deellink is ongeldig of is ingetrokken. Vraag de documenteigenaar om een ​​nieuw document.",
       "goToWorkspace": "Ga naar werkruimte",

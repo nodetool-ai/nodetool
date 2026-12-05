@@ -19568,6 +19568,14 @@
     "description": "Kuka tahansa tälle palvelimelle kirjautunut, joka avaa katselu- tai muokkauslinkin, saa linkille määritetyn roolin. Katselijat voivat avata asiakirjan. Muokkaajat voivat myös tallentaa muutoksia. Vain sinä voit poistaa sen tai muuttaa, kenellä on pääsy. Linkin kumoaminen estää uusia henkilöitä liittymästä. Jo liittyneet henkilöt pysyvät alla olevassa luettelossa.",
     "shareAction": "Jaa…",
     "shareNamed": "Jaa {{name}}",
+    "review": {
+      "role": "Katselmointilinkki",
+      "copyLink": "Kopioi katselmointilinkki",
+      "description": "Katselmointilinkki toistaa kuvakäsikirjoituksen kenelle tahansa, jolla linkki on, ilman tiliä. Hän näkee otokset ja niiden kuvaukset eikä voi muuttaa mitään.",
+      "loading": "Ladataan kuvakäsikirjoitusta",
+      "unavailableTitle": "Tämä kuvakäsikirjoitus ei ole saatavilla",
+      "unavailableDescription": "Katselmointilinkki on virheellinen tai se on peruttu. Pyydä lähettäjältä uusi."
+    },
     "accept": {
       "invalidLink": "Tämä jakolinkki on virheellinen tai se on kumottu. Pyydä asiakirjan omistajalta uusi linkki.",
       "goToWorkspace": "Siirry työtilaan",

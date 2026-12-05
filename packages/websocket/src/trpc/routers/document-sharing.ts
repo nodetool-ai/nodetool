@@ -8,7 +8,8 @@
  *
  * Procedures:
  *   get                (query)    — collaborators and links (owner)
- *   createLink         (mutation) — mint or reuse the active link for a role
+ *   createLink         (mutation) — mint or reuse the active link for a role;
+ *                                   "public" is a storyboard's review link
  *   revokeLink         (mutation) — disable a link: it admits nobody new
  *   setLinkOptions     (mutation) — history, download, duplicate on a link
  *   dismissNotice      (mutation) — clear the owner notice on a link
@@ -33,6 +34,7 @@ import {
 import {
   documentRefInput,
   documentSharedWithMeOutput,
+  REVIEW_LINK_DOCUMENT_TYPES,
   documentSharingAcceptInput,
   documentSharingAcceptOutput,
   documentSharingAccessOutput,
@@ -175,7 +177,20 @@ export const documentSharingRouter = router({
     .output(documentShareItem)
     .mutation(async ({ ctx, input }) => {
       const document = await requireOwner(input.type, input.id, ctx.userId);
-      await requirePermission(ctx.userId, "share_links");
+      const isReviewLink = input.role === "public";
+      if (
+        isReviewLink &&
+        !(REVIEW_LINK_DOCUMENT_TYPES as readonly string[]).includes(input.type)
+      ) {
+        throwApiError(
+          ApiErrorCode.INVALID_INPUT,
+          "This kind of document has no review link"
+        );
+      }
+      await requirePermission(
+        ctx.userId,
+        isReviewLink ? "share_public" : "share_links"
+      );
       const share = await DocumentShare.ensure({
         documentType: input.type,
         documentId: document.id,
@@ -326,7 +341,8 @@ export const documentSharingRouter = router({
     .output(documentSharingAcceptOutput)
     .mutation(async ({ ctx, input }) => {
       const share = await DocumentShare.findByToken(input.token);
-      if (!share || share.isRevoked) {
+      // A review link is read without an account and is never redeemed.
+      if (!share || share.isRevoked || share.role === "public") {
         throwApiError(
           ApiErrorCode.NOT_FOUND,
           "Share link is invalid or revoked"

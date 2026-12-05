@@ -19879,6 +19879,14 @@
     "description": "Toute personne connectée à ce serveur qui ouvre un lien d’affichage ou de modification obtient le rôle attribué à ce lien. Les téléspectateurs peuvent ouvrir le document. Les éditeurs peuvent également enregistrer les modifications. Vous seul pouvez le supprimer ou modifier qui y a accès. La révocation d'un lien empêche de nouvelles personnes de le rejoindre. Les personnes déjà inscrites restent répertoriées ci-dessous.",
     "shareAction": "Partager…",
     "shareNamed": "Partager {{name}}",
+    "review": {
+      "role": "Lien de relecture",
+      "copyLink": "Copier le lien de relecture",
+      "description": "Un lien de relecture lit le storyboard pour toute personne qui le possède, sans compte. Elle voit les plans et leurs descriptions et ne peut rien modifier.",
+      "loading": "Chargement du storyboard",
+      "unavailableTitle": "Ce storyboard n’est pas disponible",
+      "unavailableDescription": "Le lien de relecture est invalide ou a été révoqué. Demandez-en un nouveau à la personne qui vous l’a envoyé."
+    },
     "accept": {
       "invalidLink": "Ce lien de partage n'est pas valide ou a été révoqué. Demandez-en un nouveau au propriétaire du document.",
       "goToWorkspace": "Aller à l'espace de travail",

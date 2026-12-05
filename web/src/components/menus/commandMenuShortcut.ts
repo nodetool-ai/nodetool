@@ -18,7 +18,7 @@ export const isCommandMenuShortcut = (event: KeyboardEvent): boolean =>
     : event.ctrlKey && !event.metaKey);
 
 /** Routes a visitor reaches without an account, where app commands mean nothing. */
-const PUBLIC_PATH_PREFIXES = ["/login", "/a/", "/view/", "/oauth/"];
+const PUBLIC_PATH_PREFIXES = ["/login", "/a/", "/view/", "/review/", "/oauth/"];
 
 /**
  * Open or close the menu from its shortcut. Code editors that consume the key

@@ -20190,6 +20190,14 @@
     "description": "Każda osoba zalogowana na tym serwerze, która otworzy łącze przeglądania lub edytowania, otrzymuje rolę przypisaną do tego łącza. Przeglądający mogą otworzyć dokument. Redaktorzy mogą także zapisywać zmiany. Tylko Ty możesz go usunąć lub zmienić osobę mającą do niego dostęp. Unieważnienie łącza uniemożliwia dołączenie nowych osób. Osoby, które już dołączyły, pozostają wymienione poniżej.",
     "shareAction": "Udostępnij…",
     "shareNamed": "Udostępnij {{name}}",
+    "review": {
+      "role": "Link do recenzji",
+      "copyLink": "Kopiuj link do recenzji",
+      "description": "Link do recenzji odtwarza storyboard każdemu, kto go ma, bez konta. Taka osoba widzi ujęcia i ich opisy i nie może niczego zmienić.",
+      "loading": "Wczytywanie storyboardu",
+      "unavailableTitle": "Ten storyboard jest niedostępny",
+      "unavailableDescription": "Link do recenzji jest nieprawidłowy lub został unieważniony. Poproś nadawcę o nowy."
+    },
     "accept": {
       "invalidLink": "Ten link do udostępniania jest nieprawidłowy lub został unieważniony. Poproś właściciela dokumentu o nowy.",
       "goToWorkspace": "Przejdź do obszaru roboczego",

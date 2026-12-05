@@ -19568,6 +19568,14 @@
     "description": "Wer auf diesem Server angemeldet ist und einen Ansichts- oder Bearbeitungslink öffnet, erhält die Rolle dieses Links. Betrachter können das Dokument öffnen. Bearbeiter können außerdem Änderungen speichern. Nur Sie können es löschen oder ändern, wer Zugriff hat. Wenn Sie einen Link widerrufen, kann niemand Neues mehr beitreten. Personen, die bereits beigetreten sind, bleiben unten aufgeführt.",
     "shareAction": "Teilen…",
     "shareNamed": "{{name}} teilen",
+    "review": {
+      "role": "Review-Link",
+      "copyLink": "Review-Link kopieren",
+      "description": "Ein Review-Link spielt das Storyboard für alle ab, die ihn haben, ohne Konto. Sie sehen die Shots und ihre Beschreibungen und können nichts ändern.",
+      "loading": "Storyboard wird geladen",
+      "unavailableTitle": "Dieses Storyboard ist nicht verfügbar",
+      "unavailableDescription": "Der Review-Link ist ungültig oder wurde widerrufen. Bitten Sie die Person, die ihn gesendet hat, um einen neuen."
+    },
     "accept": {
       "invalidLink": "Dieser Freigabelink ist ungültig oder wurde widerrufen. Bitten Sie die Person, der das Dokument gehört, um einen neuen Link.",
       "goToWorkspace": "Zum Arbeitsbereich",
