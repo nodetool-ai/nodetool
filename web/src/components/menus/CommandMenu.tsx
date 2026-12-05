@@ -85,7 +85,7 @@ import GridOffRoundedIcon from "@mui/icons-material/GridOffRounded";
 
 // Icons — Panels
 import ChatRoundedIcon from "@mui/icons-material/ChatRounded";
-import FolderRoundedIcon from "@mui/icons-material/FolderRounded";
+import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import PermMediaRoundedIcon from "@mui/icons-material/PermMediaRounded";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
@@ -579,7 +579,7 @@ const PanelCommands = memo(function PanelCommands() {
       <Command.Item
         onSelect={() => runCommandAndClose(() => leftPanelToggle("files"))}
       >
-        <FolderRoundedIcon /> {t("i18n-next50-node-menu.quickAccess.files")}
+        <FolderOutlinedIcon /> {t("i18n-next50-node-menu.quickAccess.files")}
       </Command.Item>
       <Command.Item
         onSelect={() => runCommandAndClose(() => leftPanelToggle("library"))}
