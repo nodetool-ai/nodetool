@@ -6,6 +6,21 @@ using namespace nodetool::game;
 class EditorModeTest final : public QObject {
   Q_OBJECT
 private slots:
+  void sessionOptionsReadTheEnvironmentOnce() {
+    qputenv("NODETOOL_SERVER_URL", "http://127.0.0.1:7801");
+    qputenv("NODETOOL_TOKEN", "env-token");
+    auto options = readSessionOptions({});
+    QCOMPARE(options.server, QUrl(QStringLiteral("http://127.0.0.1:7801")));
+    QCOMPARE(options.token, QStringLiteral("env-token"));
+    // --server wins over the variable.
+    options = readSessionOptions(QStringLiteral(" https://api.example.test "));
+    QCOMPARE(options.server, QUrl(QStringLiteral("https://api.example.test")));
+    qunsetenv("NODETOOL_SERVER_URL");
+    qunsetenv("NODETOOL_TOKEN");
+    options = readSessionOptions({});
+    QCOMPARE(options.server, QUrl(QStringLiteral("http://127.0.0.1:7777")));
+    QVERIFY(options.token.isEmpty());
+  }
   void pathGivesFileMode() {
     auto mode = parseEditorMode({"/tmp/game.json"}, {}, {});
     QVERIFY(mode.has_value());

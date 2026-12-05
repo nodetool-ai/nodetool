@@ -1,6 +1,23 @@
 #include "editor/EditorBootstrap.h"
 #include "editor/EditorController.h"
 #include "editor/GameChatHost.h"
+#if GAME_EDITOR_HAS_CHAT
+#include "editor/GameChatConnection.h"
+#include "editor/host/GameHost.h"
+#include "runtime/ChatSession.h"
+#include <QAbstractItemModel>
+#include <QJsonDocument>
+#include <QMetaProperty>
+#include <QPointer>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QWebSocket>
+#include <QWebSocketServer>
+#include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <thread>
+#endif
 
 #include <QByteArray>
 #include <QDir>
@@ -95,12 +112,225 @@ Json makeSample2D() {
   };
 }
 
+#if GAME_EDITOR_HAS_CHAT
+// A loopback chat server: answers every tRPC call with empty data and
+// accepts the chat WebSocket. Records the raw request heads.
+class FakeChatServer final : public QObject {
+public:
+  QTcpServer http;
+  QWebSocketServer websocket{QStringLiteral("game-chat-test"), QWebSocketServer::NonSecureMode};
+  QPointer<QWebSocket> peer;
+  QList<QByteArray> requests;
+  FakeChatServer() {
+    connect(&http, &QTcpServer::newConnection, this, [this] {
+      while (http.hasPendingConnections()) {
+        auto *socket = http.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
+          const auto pending = socket->peek(socket->bytesAvailable());
+          const auto headerEnd = pending.indexOf("\r\n\r\n");
+          if (headerEnd < 0) {
+            return;
+          }
+          requests.append(pending.left(headerEnd));
+          if (pending.toLower().contains("upgrade: websocket")) {
+            QObject::disconnect(socket, nullptr, this, nullptr);
+            websocket.handleConnection(socket);
+            return;
+          }
+          socket->readAll();
+          const QByteArray body = R"({"result":{"data":{}}})";
+          socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
+                        QByteArray::number(body.size()) + "\r\n\r\n" + body);
+          socket->disconnectFromHost();
+        });
+      }
+    });
+    connect(&websocket, &QWebSocketServer::newConnection, this, [this] {
+      peer = websocket.nextPendingConnection();
+      connect(peer, &QWebSocket::textMessageReceived, this, [this](const QString &text) {
+        if (text.contains(QStringLiteral("set_mode"))) {
+          // The server's first acknowledgement is MsgPack.
+          peer->sendBinaryMessage(QByteArray::fromHex("81a76d657373616765b04d6f64652073657420746f2074657874"));
+        }
+      });
+    });
+  }
+  bool listen() { return http.listen(QHostAddress::LocalHost, 0); }
+  QUrl url() const { return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(http.serverPort())); }
+  bool sawBearer(const QByteArray &token) const {
+    return std::any_of(requests.cbegin(), requests.cend(),
+                       [&](const QByteArray &head) { return head.contains("Bearer " + token); });
+  }
+};
+
+// Collects every Qt log message while it lives. One at a time.
+class LogCapture {
+public:
+  LogCapture() {
+    instance() = this;
+    previous_ = qInstallMessageHandler(&LogCapture::handle);
+  }
+  ~LogCapture() {
+    qInstallMessageHandler(previous_);
+    instance() = nullptr;
+  }
+  LogCapture(const LogCapture &) = delete;
+  LogCapture &operator=(const LogCapture &) = delete;
+  QString text() const {
+    std::lock_guard lock(mutex_);
+    return lines_.join(QLatin1Char('\n'));
+  }
+
+private:
+  static LogCapture *&instance() {
+    static LogCapture *current = nullptr;
+    return current;
+  }
+  static void handle(QtMsgType type, const QMessageLogContext &context, const QString &message) {
+    if (auto *self = instance()) {
+      {
+        std::lock_guard lock(self->mutex_);
+        self->lines_.append(message);
+      }
+      if (self->previous_) {
+        self->previous_(type, context, message);
+      }
+    }
+  }
+  mutable std::mutex mutex_;
+  QStringList lines_;
+  QtMessageHandler previous_ = nullptr;
+};
+
+// Every readable property of `object` and of its child objects, as text, the
+// way QML reads them.
+QString exposedText(const QObject *object, int depth = 0) {
+  QString out;
+  const auto *meta = object->metaObject();
+  for (int i = 0; i < meta->propertyCount(); ++i) {
+    const auto property = meta->property(i);
+    if (!property.isReadable()) {
+      continue;
+    }
+    const QVariant value = property.read(object);
+    out += QString::fromLatin1(property.name()) + QLatin1Char('=');
+    if (auto *child = value.value<QObject *>(); child && depth < 2) {
+      out += exposedText(child, depth + 1);
+    } else if (auto *model = value.value<QAbstractItemModel *>(); model) {
+      for (int row = 0; row < model->rowCount(); ++row) {
+        const auto roles = model->roleNames();
+        for (auto it = roles.cbegin(); it != roles.cend(); ++it) {
+          out += model->data(model->index(row, 0), it.key()).toString();
+        }
+      }
+    } else {
+      out += QString::fromUtf8(QJsonDocument::fromVariant(QVariantList{value}).toJson(QJsonDocument::Compact));
+    }
+    out += QLatin1Char('\n');
+  }
+  if (depth < 2) {
+    for (const auto *child : object->children()) {
+      out += exposedText(child, depth + 1);
+    }
+  }
+  return out;
+}
+
+struct SignedOutFlag {
+  std::atomic<bool> signedOut{false};
+};
+
+// A ServerSession on `url` whose authorizer hands out `token` until the flag is set.
+std::shared_ptr<nodetool::session::ServerSession> makeSession(const QUrl &url, const std::string &token,
+                                                              std::shared_ptr<SignedOutFlag> flag) {
+  nodetool::session::SessionOptions options;
+  options.baseUrl = url.toString().toStdString();
+  options.accountKey = "game-chat-test";
+  options.authorizer = [token, flag](std::stop_token) -> nodetool::Result<nodetool::session::Authorization> {
+    return nodetool::session::Authorization{token, [flag] { return flag->signedOut.load(); }};
+  };
+  auto created = nodetool::session::ServerSession::create(std::move(options));
+  return created ? std::move(created).value() : nullptr;
+}
+#endif
+
 } // namespace
 
 class GameChatHostTest final : public QObject {
   Q_OBJECT
 
 private slots:
+#if GAME_EDITOR_HAS_CHAT
+  // A5a: host mode with a server takes the URL and the authorizer token from
+  // the host. A sign-out of the host's account ends the chat connection, and
+  // the token reaches neither a log nor a property QML reads.
+  void hostChatUsesTheHostAuthorizerAndSignOutRevokesIt() {
+    const QByteArray secret = "tok-game-secret-7f3a91";
+    FakeChatServer server;
+    QVERIFY(server.listen());
+    LogCapture logs;
+    auto flag = std::make_shared<SignedOutFlag>();
+    auto session = makeSession(server.url(), secret.toStdString(), flag);
+    QVERIFY(session);
+    auto host = GameHost::adopt(nullptr, nullptr, session);
+    nt::chat::ChatSession chat;
+    {
+      GameChatConnection connection(&chat);
+      connection.connectToHost(host);
+      QTRY_COMPARE_WITH_TIMEOUT(connection.state(), GameChatConnection::State::Server, 5000);
+      QTRY_COMPARE_WITH_TIMEOUT(chat.connectionStatus(), QStringLiteral("connected"), 10000);
+      QVERIFY(server.sawBearer(secret));
+      QVERIFY(!exposedText(&chat).contains(QString::fromLatin1(secret)));
+      QVERIFY(!exposedText(&connection).contains(QString::fromLatin1(secret)));
+
+      flag->signedOut = true;
+      QTRY_COMPARE_WITH_TIMEOUT(connection.state(), GameChatConnection::State::SignedOut,
+                                GameChatConnection::kSignOutCheckMs * 5);
+      QVERIFY(session->isRevoked());
+      QCOMPARE(chat.connectionStatus(), QStringLiteral("disconnected"));
+      QTRY_VERIFY_WITH_TIMEOUT(!server.peer || server.peer->state() != QAbstractSocket::ConnectedState, 5000);
+      QVERIFY(!exposedText(&chat).contains(QString::fromLatin1(secret)));
+      QVERIFY(!connection.error().contains(QString::fromLatin1(secret)));
+    }
+    QVERIFY(!logs.text().contains(QString::fromLatin1(secret)));
+    GameHost::release(std::move(host));
+  }
+
+  // A revocation that the server reports, with no sign-out, also ends the chat.
+  void hostChatEndsWhenTheSessionIsRevoked() {
+    FakeChatServer server;
+    QVERIFY(server.listen());
+    auto session = makeSession(server.url(), "tok-revoked", std::make_shared<SignedOutFlag>());
+    QVERIFY(session);
+    auto host = GameHost::adopt(nullptr, nullptr, session);
+    nt::chat::ChatSession chat;
+    GameChatConnection connection(&chat);
+    connection.connectToHost(host);
+    QTRY_COMPARE_WITH_TIMEOUT(connection.state(), GameChatConnection::State::Server, 5000);
+    // Revoked from a thread that is not the UI thread.
+    std::thread([session] { session->markRevoked(); }).join();
+    QTRY_COMPARE_WITH_TIMEOUT(connection.state(), GameChatConnection::State::SignedOut, 5000);
+    QCOMPARE(chat.connectionStatus(), QStringLiteral("disconnected"));
+    GameHost::release(std::move(host));
+  }
+
+  // A host that is already signed out never connects the chat.
+  void signedOutHostDoesNotConnect() {
+    FakeChatServer server;
+    QVERIFY(server.listen());
+    auto flag = std::make_shared<SignedOutFlag>();
+    flag->signedOut = true;
+    auto session = makeSession(server.url(), "tok-old", flag);
+    QVERIFY(session);
+    auto host = GameHost::adopt(nullptr, nullptr, session);
+    nt::chat::ChatSession chat;
+    GameChatConnection connection(&chat);
+    connection.connectToHost(host);
+    QTRY_COMPARE_WITH_TIMEOUT(connection.state(), GameChatConnection::State::SignedOut, 5000);
+    QVERIFY(server.requests.isEmpty());
+    GameHost::release(std::move(host));
+  }
+#endif
   void manifestAndScopeValidation() {
     const QVariantList toolList = GameChatHost::tools();
     QCOMPARE(toolList.size(), 26);

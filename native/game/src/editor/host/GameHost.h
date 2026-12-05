@@ -8,14 +8,17 @@
 #include <nodetool/core/result.h>
 #include <nodetool/documents/documents.h>
 #include <nodetool/media/media.h>
+#include <nodetool/secrets/secrets.h>
+#include <nodetool/session/session.h>
 #include <stop_token>
 
 namespace nodetool::game {
 
 // The foundation services the game editor uses in host mode
-// (game-editor-migration A4a): Documents for the game document and
-// MediaStore for its assets. It wraps nodetool::app::AppHost, or two adopted
-// services in tests.
+// (game-editor-migration A4a): Documents for the game document, MediaStore
+// for its assets, and for the assistant (A5) the ServerSession of a remote
+// host or the Secrets of a host with no server. It wraps
+// nodetool::app::AppHost, or adopted services in tests.
 //
 // Ownership: held by std::shared_ptr. The store, the asset stage and main
 // share it past a reconnect. Thread affinity: thread-safe after
@@ -29,9 +32,11 @@ public:
   // Blocks while the session opens. Call off the UI thread.
   static nodetool::Result<std::shared_ptr<GameHost>> openRemote(nodetool::app::RemoteOptions options);
   // Wraps services a caller owns, for tests and other compositions. shutdown()
-  // shuts both down.
+  // shuts down the documents, the media store and the session.
   static std::shared_ptr<GameHost> adopt(std::shared_ptr<nodetool::documents::Documents> documents,
-                                         std::shared_ptr<nodetool::MediaStore> media);
+                                         std::shared_ptr<nodetool::MediaStore> media,
+                                         std::shared_ptr<nodetool::session::ServerSession> session = nullptr,
+                                         std::shared_ptr<nodetool::Secrets> secrets = nullptr);
 
   ~GameHost();
   GameHost(const GameHost &) = delete;
@@ -40,7 +45,11 @@ public:
   std::shared_ptr<nodetool::documents::Documents> documents() const { return documents_; }
   // Null when the host opened without a media cache.
   std::shared_ptr<nodetool::MediaStore> media() const { return media_; }
-  bool isRemote() const noexcept { return app_ && app_->isRemote(); }
+  // The server connection. Null for a host with no server.
+  std::shared_ptr<nodetool::session::ServerSession> session() const { return session_; }
+  // Provider keys. Null when the host has none.
+  std::shared_ptr<nodetool::Secrets> secrets() const { return secrets_; }
+  bool isRemote() const noexcept { return session_ != nullptr; }
 
   nodetool::ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 
@@ -54,13 +63,17 @@ private:
 public:
   GameHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app,
            std::shared_ptr<nodetool::documents::Documents> documents,
-           std::shared_ptr<nodetool::MediaStore> media);
+           std::shared_ptr<nodetool::MediaStore> media,
+           std::shared_ptr<nodetool::session::ServerSession> session,
+           std::shared_ptr<nodetool::Secrets> secrets);
 
 private:
   // Immutable after construction.
   const std::shared_ptr<nodetool::app::AppHost> app_;
   const std::shared_ptr<nodetool::documents::Documents> documents_;
   const std::shared_ptr<nodetool::MediaStore> media_;
+  const std::shared_ptr<nodetool::session::ServerSession> session_;
+  const std::shared_ptr<nodetool::Secrets> secrets_;
 
   std::mutex shutdownMutex_;
   bool shutdownDone_ = false; // guarded by shutdownMutex_

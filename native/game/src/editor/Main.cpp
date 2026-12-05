@@ -10,6 +10,7 @@
 #include <thread>
 #if GAME_EDITOR_HAS_CHAT
 #include "GameChatHost.h"
+#include "editor/GameChatConnection.h"
 #include "runtime/ChatSession.h"
 #include <QSettings>
 #include <QUrl>
@@ -105,6 +106,17 @@ int main(int argc, char **argv) {
     return 2;
   }
   const EditorMode mode = parsedMode.value();
+  // The one read of NODETOOL_SERVER_URL and NODETOOL_TOKEN (A5a).
+  const SessionOptions sessionOptions = readSessionOptions(optional("server"));
+  // The host the assistant connects through in host mode. Released on a
+  // helper thread on every return, so its shutdown never blocks this thread.
+  struct ChatHostRef {
+    std::shared_ptr<GameHost> host;
+    ChatHostRef() = default;
+    ChatHostRef(const ChatHostRef &) = delete;
+    ChatHostRef &operator=(const ChatHostRef &) = delete;
+    ~ChatHostRef() { GameHost::release(std::move(host)); }
+  } chatHost;
   // Removes the host-mode session directory of staged assets on every return.
   // Declared before the controller, so it runs after the controller and its
   // asset stage are gone.
@@ -136,7 +148,7 @@ int main(int argc, char **argv) {
       QEventLoop waitForHost;
       nodetool::app::RemoteOptions options;
       options.baseUrl = mode.server;
-      options.token = qEnvironmentVariable("NODETOOL_TOKEN");
+      options.token = sessionOptions.token;
       options.cacheRoot = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation))
                               .filePath(QStringLiteral("game-media"));
       auto receiver = nodetool::qt::Receiver::create(&waitForHost);
@@ -170,7 +182,7 @@ int main(int argc, char **argv) {
       return workspaces->of(gameId);
     });
     controller.useStorage(std::move(store), std::make_unique<HostGameAssetStage>(host, sessionDir, std::move(refFor)));
-    GameHost::release(std::move(host));
+    chatHost.host = std::move(host);
   }
   if (mode.kind != EditorMode::Kind::Empty) {
     // The document loads on the store's lane. Wait for it before the window exists.
@@ -196,22 +208,22 @@ int main(int argc, char **argv) {
 
 #if GAME_EDITOR_HAS_CHAT
   nt::chat::ChatSession chatSession;
-  GameChatHost chatHost(controller);
+  GameChatHost gameChatHost(controller);
   const bool interactiveSession = !parser.isSet("screenshot") && !parser.isSet("quit-after");
   if (interactiveSession) {
     chatSession.usePreferences(std::make_unique<QSettings>("NodeTool", "GameEditorChat"));
   }
   controller.setAssistantSession(&chatSession);
-  const auto syncHostContext = [&chatSession, &chatHost] {
-    chatSession.setProperty("hostContext", chatHost.hostContext());
+  const auto syncHostContext = [&chatSession, &gameChatHost] {
+    chatSession.setProperty("hostContext", gameChatHost.hostContext());
   };
   syncHostContext();
-  QObject::connect(&chatHost, &GameChatHost::contextChanged, &chatSession, syncHostContext);
+  QObject::connect(&gameChatHost, &GameChatHost::contextChanged, &chatSession, syncHostContext);
   chatSession.setHostTools(GameChatHost::tools());
   QObject::connect(
-      &chatSession, &nt::chat::ChatSession::hostToolRequested, &chatHost,
-      [&chatSession, &chatHost](const QString &id, const QString &name, const QVariantMap &args) {
-        const QVariantMap result = chatHost.execute(name, args, id);
+      &chatSession, &nt::chat::ChatSession::hostToolRequested, &gameChatHost,
+      [&chatSession, &gameChatHost](const QString &id, const QString &name, const QVariantMap &args) {
+        const QVariantMap result = gameChatHost.execute(name, args, id);
         if (result.value(QStringLiteral("deferred")).toBool()) {
           return;
         }
@@ -221,21 +233,22 @@ int main(int argc, char **argv) {
         chatSession.completeHostTool(id, result, error);
       });
   QObject::connect(
-      &chatHost, &GameChatHost::toolCompleted, &chatSession,
+      &gameChatHost, &GameChatHost::toolCompleted, &chatSession,
       [&chatSession](const QString &id, const QVariantMap &result, const QString &error) {
         chatSession.completeHostTool(id, result, error);
       });
+  // Declared after the session, so it is destroyed first.
+  GameChatConnection chatConnection(&chatSession);
   if (interactiveSession) {
-    QString serverUrl = parser.isSet("server") ? parser.value("server").trimmed() : QString();
-    if (serverUrl.isEmpty()) {
-      serverUrl = qEnvironmentVariable("NODETOOL_SERVER_URL").trimmed();
+    if (chatHost.host) {
+      // A5a: the host's server and authorizer. A sign-out disconnects the chat.
+      chatConnection.connectToHost(chatHost.host);
+    } else {
+      chatSession.connectToServer(sessionOptions.server, sessionOptions.token);
     }
-    if (serverUrl.isEmpty()) {
-      serverUrl = QStringLiteral("http://127.0.0.1:7777");
-    }
-    chatSession.connectToServer(QUrl(serverUrl), qEnvironmentVariable("NODETOOL_TOKEN"));
   }
 #endif
+  GameHost::release(std::move(chatHost.host));
 
   if (parser.isSet("screenshot")) {
     const QString screenshotPath = parser.value("screenshot").trimmed();

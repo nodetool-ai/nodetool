@@ -1,4 +1,5 @@
 #include "editor/host/EditorMode.h"
+#include <QtGlobal>
 
 namespace nodetool::game {
 
@@ -35,6 +36,20 @@ nodetool::Result<EditorMode> parseEditorMode(const QStringList &positional, cons
     return nodetool::Error{Errc::Invalid, "--server needs an http or https URL", server.toStdString()};
   }
   return mode;
+}
+
+SessionOptions readSessionOptions(const QString &serverFlag) {
+  SessionOptions options;
+  QString server = serverFlag.trimmed();
+  if (server.isEmpty()) {
+    server = qEnvironmentVariable("NODETOOL_SERVER_URL").trimmed();
+  }
+  if (server.isEmpty()) {
+    server = QStringLiteral("http://127.0.0.1:7777");
+  }
+  options.server = QUrl(server);
+  options.token = qEnvironmentVariable("NODETOOL_TOKEN");
+  return options;
 }
 
 } // namespace nodetool::game

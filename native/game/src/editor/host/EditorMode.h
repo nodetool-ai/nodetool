@@ -24,4 +24,18 @@ struct EditorMode {
 nodetool::Result<EditorMode> parseEditorMode(const QStringList &positional, const QString &gameId,
                                              const QString &server);
 
+// The server and the token that the remote host and the file-mode assistant
+// use (game-editor-migration A5a). main reads them once, here, and passes the
+// value on. Immutable value.
+struct SessionOptions {
+  // --server, else NODETOOL_SERVER_URL, else http://127.0.0.1:7777.
+  QUrl server;
+  // NODETOOL_TOKEN. Empty when unset.
+  QString token;
+};
+
+// Reads NODETOOL_SERVER_URL and NODETOOL_TOKEN. `serverFlag` is the --server
+// value, null when unset. The only reader of these variables in the editor.
+SessionOptions readSessionOptions(const QString &serverFlag);
+
 } // namespace nodetool::game

@@ -214,8 +214,19 @@ if(GAME_EDITOR_HAS_CHAT)
   target_link_libraries(game_editor_qml PUBLIC nodetool_chat nodetool_chatplugin nodetool_model_pickerplugin)
 endif()
 
+if(GAME_EDITOR_HAS_CHAT)
+  # The assistant's connection to its server or in-process backend (A5).
+  add_library(game_editor_chat STATIC
+    src/editor/GameChatConnection.cpp
+    src/editor/GameChatConnection.h)
+  target_link_libraries(game_editor_chat PUBLIC game_editor_host nodetool_chat nodetool_chat_host_backend nodetool_qt_bridge)
+endif()
+
 add_executable(game-editor src/editor/Main.cpp)
 target_link_libraries(game-editor PRIVATE game_editor_qml game_editor_qmlplugin Qt6::QuickControls2)
+if(GAME_EDITOR_HAS_CHAT)
+  target_link_libraries(game-editor PRIVATE game_editor_chat)
+endif()
 nodetool_use_dock(game-editor)
 nodetool_use_code_editor(game-editor)
 
@@ -261,6 +272,9 @@ if(BUILD_TESTING)
 
   add_executable(game-chat-host-tests tests/GameChatHostTest.cpp)
   target_link_libraries(game-chat-host-tests PRIVATE game_editor_qml game_editor_qmlplugin Qt6::QuickControls2 Qt6::Test)
+  if(GAME_EDITOR_HAS_CHAT)
+    target_link_libraries(game-chat-host-tests PRIVATE game_editor_chat Qt6::WebSockets)
+  endif()
   nodetool_use_dock(game-chat-host-tests)
   nodetool_use_code_editor(game-chat-host-tests)
   add_test(NAME native-game-chat-host COMMAND game-chat-host-tests)
