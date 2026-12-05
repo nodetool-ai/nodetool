@@ -32,6 +32,7 @@ const connection = (overrides: Partial<OAuthConnection> = {}): OAuthConnection =
   isSubmittingManual: false,
   submitManualCode: jest.fn(async () => undefined),
   cancelManual: jest.fn(),
+  error: null,
   ...overrides
 });
 

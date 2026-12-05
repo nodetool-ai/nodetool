@@ -1792,7 +1792,8 @@
         "text_to_video": "videoiden luonti",
         "generate_embedding": "upotukset",
         "text_to_3d": "3D-luonti",
-        "image_to_3d": "3D-luonti kuvista"
+        "image_to_3d": "3D-luonti kuvista",
+        "lip_sync": "huulisynkronoitu video"
       },
       "stepPrompt": "Mikään yhdistetyistä palveluntarjoajistasi ei pysty tähän vaiheeseen. Yhdistä jokin näistä käyttääksesi sitä.",
       "welcomeIntro": "Valitse helpoin vaihtoehto. Yksi riittää alkuun, ja voit lisätä muita milloin tahansa Asetuksissa.",
@@ -1806,7 +1807,9 @@
       "searchProviders": "Hae palveluntarjoajia",
       "noProviderMatch": "Mikään näistä {{count}} palveluntarjoajasta ei vastaa hakua ”{{query}}”. Asetuksissa on myös paikalliset palvelimet ja mukautetut palveluntarjoajat.",
       "directoryCapabilityNote": "Kaikki tämän luettelon palveluntarjoajat eivät tarjoa ominaisuutta {{capability}}. Tarkista sen dokumentaatio ennen kuin lisäät avaimen.",
-      "setUpInSettings": "Määritä Asetuksissa"
+      "setUpInSettings": "Määritä Asetuksissa",
+      "credentialsRejected": "Ajo pysähtyi, koska {{provider}} hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi.",
+      "credentialsRejectedUnknown": "Ajo pysähtyi, koska palveluntarjoaja hylkäsi tunnistetiedot. Yhdistä se uudelleen jatkaaksesi."
     }
   },
   "batch2_8": {},
@@ -14624,9 +14627,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Määritetty",
+        "configured": "Tallennettu",
         "verified": "Vahvistettu",
-        "unavailable": "Ei käytettävissä",
+        "unavailable": "Ei tarkistettu",
         "rejected": "Hylätty"
       },
       "connected": "{{provider}} yhdistetty",
@@ -20583,7 +20586,9 @@
       "label": "Ensimmäinen kehotteesi",
       "prompt": "Anna kolme ideaa 30 sekunnin videoon ketusta ensilumessa, yksi rivi kustakin.",
       "hint": "Vastaa sekunneissa ilmaisella oletusmallilla.",
-      "action": "Lähetä"
+      "action": "Lähetä",
+      "hintConnect": "Tarvitsee tekoälymallin. Yhdistät sen seuraavassa vaiheessa.",
+      "actionConnect": "Yhdistä malli ja lähetä"
     },
     "game": {
       "title": "Tee pieni peli",
@@ -20596,7 +20601,8 @@
     },
     "template": {
       "title": "Suorita malli",
-      "description": "Mainosteksti kolmella sävyllä, tuote on jo täytetty. Paina Suorita."
+      "description": "Mainosteksti kolmella sävyllä, tuote on jo täytetty. Paina Suorita.",
+      "descriptionConnect": "Mainosteksti kolmella sävyllä, tuote on jo täytetty. Toimii, kun malli on yhdistetty."
     },
     "opening": "Avataan…",
     "startFailed": "Aloitusta ei voitu avata: {{error}}"
@@ -21712,5 +21718,19 @@
       "promptOnly": "Tämä malli ei ota vastaan referenssivideota. Harmaata renderöintiä ei lähetetä, ja kameran liike lisätään kehotteeseen tekstinä: {{move}}",
       "tooLong": "Blockout kestää {{blockout}} s, ja tämä malli tekee enintään {{max}} s:n ottoja. Otto seuraa vain kameraliikkeen alkua. Lyhennä 3D-leike sopivaksi."
     }
+  },
+  "oauth": {
+    "connecting": "Yhdistetään palveluun {{provider}}…",
+    "connected": "Yhteys palveluun {{provider}} muodostettu",
+    "checkFailed": "Yhteyttä palveluun {{provider}} ei voitu tarkistaa",
+    "listenerStillOpen": "Kirjautuminen pysäytetty. Paikallinen paluukuuntelija sulkeutuu, kun se vanhenee.",
+    "startFailed": "Kirjautumista palveluun {{provider}} ei voitu aloittaa",
+    "completeFailed": "Kirjautumista palveluun {{provider}} ei voitu viimeistellä",
+    "timedOut": "Kirjautuminen aikakatkaistiin. Yritä uudelleen.",
+    "failed": "Kirjautuminen epäonnistui. Yritä uudelleen.",
+    "cancelled": "Tämä kirjautuminen peruttiin. Aloita uudelleen.",
+    "expired": "Kirjautuminen vanheni. Aloita uudelleen.",
+    "disconnected": "Yhteys palveluun {{provider}} katkaistu",
+    "disconnectFailed": "Yhteyden katkaisu palveluun {{provider}} epäonnistui"
   }
 }

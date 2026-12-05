@@ -1820,7 +1820,8 @@
         "text_to_video": "generowanie wideo",
         "generate_embedding": "osadzania",
         "text_to_3d": "Generacja 3D",
-        "image_to_3d": "Generowanie 3D z obrazów"
+        "image_to_3d": "Generowanie 3D z obrazów",
+        "lip_sync": "wideo z synchronizacją ruchu ust"
       },
       "stepPrompt": "Żaden z podłączonych dostawców nie może wykonać tego kroku. Podłącz jeden z nich, aby z niego skorzystać.",
       "welcomeIntro": "Wybierz to, co jest najłatwiejsze. Na początek wystarczy jeden, w dowolnej chwili możesz dodać kolejne w Ustawieniach.",
@@ -1834,7 +1835,9 @@
       "searchProviders": "Dostawcy wyszukiwania",
       "noProviderMatch": "Żaden z tych dostawców {{count}} nie pasuje do „{{query}}”. Ustawienia zawierają także listę serwerów lokalnych i niestandardowych dostawców.",
       "directoryCapabilityNote": "Nie każdy dostawca tutaj oferuje {{capability}}. Zanim dodasz klucz, sprawdź jego dokumentację.",
-      "setUpInSettings": "Skonfiguruj w Ustawieniach"
+      "setUpInSettings": "Skonfiguruj w Ustawieniach",
+      "credentialsRejected": "Uruchomienie zatrzymało się, ponieważ {{provider}} odrzucił dane uwierzytelniające. Połącz go ponownie, aby kontynuować.",
+      "credentialsRejectedUnknown": "Uruchomienie zatrzymało się, ponieważ dostawca odrzucił dane uwierzytelniające. Połącz go ponownie, aby kontynuować."
     }
   },
   "batch2_8": {},
@@ -15114,9 +15117,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Skonfigurowane",
+        "configured": "Zapisany",
         "verified": "Zweryfikowano",
-        "unavailable": "Niedostępne",
+        "unavailable": "Niesprawdzony",
         "rejected": "Odrzucony"
       },
       "connected": "{{provider}} podłączony",
@@ -21205,7 +21208,9 @@
       "label": "Twój pierwszy prompt",
       "prompt": "Podaj trzy pomysły na 30-sekundowy film o lisie w pierwszym śniegu, każdy w jednej linijce.",
       "hint": "Odpowiada w kilka sekund na darmowym modelu domyślnym.",
-      "action": "Wyślij"
+      "action": "Wyślij",
+      "hintConnect": "Wymaga modelu AI. Połączysz go w następnym kroku.",
+      "actionConnect": "Połącz model i wyślij"
     },
     "game": {
       "title": "Zrób małą grę",
@@ -21218,7 +21223,8 @@
     },
     "template": {
       "title": "Uruchom szablon",
-      "description": "Tekst reklamowy w trzech tonach, z produktem już wpisanym. Naciśnij Uruchom."
+      "description": "Tekst reklamowy w trzech tonach, z produktem już wpisanym. Naciśnij Uruchom.",
+      "descriptionConnect": "Tekst reklamowy w trzech tonach, z produktem już wpisanym. Działa po połączeniu modelu."
     },
     "opening": "Otwieranie…",
     "startFailed": "Nie udało się otworzyć startera: {{error}}"
@@ -22348,5 +22354,19 @@
       "promptOnly": "Ten model nie przyjmuje wideo referencyjnego. Szary render nie jest wysyłany, a ruch kamery jest dodawany do promptu jako tekst: {{move}}",
       "tooLong": "Blockout trwa {{blockout}} s, a ten model tworzy ujęcia najwyżej {{max}} s. Ujęcie podąża tylko za początkiem ruchu kamery. Skróć klip 3D, aby się zmieścił."
     }
+  },
+  "oauth": {
+    "connecting": "Łączenie z {{provider}}…",
+    "connected": "Połączono z {{provider}}",
+    "checkFailed": "Nie udało się sprawdzić połączenia z {{provider}}",
+    "listenerStillOpen": "Logowanie zatrzymane. Lokalny nasłuch wywołania zwrotnego zamknie się po wygaśnięciu.",
+    "startFailed": "Nie udało się rozpocząć logowania do {{provider}}",
+    "completeFailed": "Nie udało się dokończyć logowania do {{provider}}",
+    "timedOut": "Upłynął limit czasu logowania. Spróbuj ponownie.",
+    "failed": "Logowanie nie powiodło się. Spróbuj ponownie.",
+    "cancelled": "To logowanie zostało anulowane. Zacznij ponownie.",
+    "expired": "Logowanie wygasło. Zacznij ponownie.",
+    "disconnected": "Rozłączono z {{provider}}",
+    "disconnectFailed": "Nie udało się rozłączyć z {{provider}}"
   }
 }

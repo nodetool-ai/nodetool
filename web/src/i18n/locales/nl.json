@@ -1792,7 +1792,8 @@
         "text_to_video": "video generatie",
         "generate_embedding": "inbedding",
         "text_to_3d": "3D-generatie",
-        "image_to_3d": "3D-generatie uit afbeeldingen"
+        "image_to_3d": "3D-generatie uit afbeeldingen",
+        "lip_sync": "lipsync-video"
       },
       "stepPrompt": "Geen van uw aangesloten providers kan deze stap uitvoeren. Sluit een van deze aan om deze te gebruiken.",
       "welcomeIntro": "Kies wat het gemakkelijkst is. Eén is genoeg om te beginnen, en je kunt er op elk gewenst moment meer toevoegen via Instellingen.",
@@ -1806,7 +1807,9 @@
       "searchProviders": "Zoekaanbieders",
       "noProviderMatch": "Geen van deze {{count}}-providers komt overeen met “{{query}}”. Instellingen vermelden ook lokale servers en aangepaste providers.",
       "directoryCapabilityNote": "Niet elke aanbieder hier biedt {{capability}} aan. Controleer de documentatie voordat u een sleutel toevoegt.",
-      "setUpInSettings": "Instellen in Instellingen"
+      "setUpInSettings": "Instellen in Instellingen",
+      "credentialsRejected": "De run is gestopt omdat {{provider}} de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan.",
+      "credentialsRejectedUnknown": "De run is gestopt omdat de provider de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan."
     }
   },
   "batch2_8": {},
@@ -14624,9 +14627,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Geconfigureerd",
+        "configured": "Opgeslagen",
         "verified": "Geverifieerd",
-        "unavailable": "Niet beschikbaar",
+        "unavailable": "Niet gecontroleerd",
         "rejected": "Afgewezen"
       },
       "connected": "{{provider}} verbonden",
@@ -20583,7 +20586,9 @@
       "label": "Je eerste prompt",
       "prompt": "Geef me drie ideeën voor een video van 30 seconden over een vos in de eerste sneeuw, elk in één regel.",
       "hint": "Antwoordt binnen seconden met het gratis standaardmodel.",
-      "action": "Versturen"
+      "action": "Versturen",
+      "hintConnect": "Heeft een AI-model nodig. Je verbindt er een in de volgende stap.",
+      "actionConnect": "Model verbinden en versturen"
     },
     "game": {
       "title": "Maak een klein spel",
@@ -20596,7 +20601,8 @@
     },
     "template": {
       "title": "Voer een sjabloon uit",
-      "description": "Advertentietekst in drie tonen, met het product al ingevuld. Druk op Uitvoeren."
+      "description": "Advertentietekst in drie tonen, met het product al ingevuld. Druk op Uitvoeren.",
+      "descriptionConnect": "Advertentietekst in drie tonen, met het product al ingevuld. Werkt zodra een model is verbonden."
     },
     "opening": "Openen…",
     "startFailed": "Kan de starter niet openen: {{error}}"
@@ -21712,5 +21718,19 @@
       "promptOnly": "Dit model accepteert geen referentievideo. De grijze render wordt niet verstuurd, en de camerabeweging wordt als tekst aan de prompt toegevoegd: {{move}}",
       "tooLong": "De blockout duurt {{blockout}} s en dit model maakt takes van hooguit {{max}} s. De take volgt alleen het begin van de camerabeweging. Kort de 3D-clip in zodat hij past."
     }
+  },
+  "oauth": {
+    "connecting": "Verbinden met {{provider}}…",
+    "connected": "Verbonden met {{provider}}",
+    "checkFailed": "Kan de verbinding met {{provider}} niet controleren",
+    "listenerStillOpen": "Inloggen gestopt. De lokale callback-listener sluit wanneer hij verloopt.",
+    "startFailed": "Kan het inloggen bij {{provider}} niet starten",
+    "completeFailed": "Kan het inloggen bij {{provider}} niet voltooien",
+    "timedOut": "Time-out bij het inloggen. Probeer het opnieuw.",
+    "failed": "Inloggen mislukt. Probeer het opnieuw.",
+    "cancelled": "Dit inloggen is geannuleerd. Begin opnieuw.",
+    "expired": "Het inloggen is verlopen. Begin opnieuw.",
+    "disconnected": "Verbinding met {{provider}} verbroken",
+    "disconnectFailed": "Kan de verbinding met {{provider}} niet verbreken"
   }
 }
