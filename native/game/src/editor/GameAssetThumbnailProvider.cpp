@@ -1,4 +1,5 @@
 #include "GameAssetThumbnailProvider.h"
+#include "editor/host/UiReceiver.h"
 #include <QImage>
 #include <QImageReader>
 #include <QMetaObject>
@@ -11,10 +12,16 @@
 namespace nodetool::game {
 namespace {
 
-// Thread affinity: created and destroyed on the Qt Quick request thread; worker pool
-// decodes image bytes off the GUI thread and posts completion via Qt::QueuedConnection.
-// SharedState is guarded by SharedState::mutex; image_ and errorString_ are guarded by
-// resultMutex_ so textureFactory() may safely read them from the render thread.
+// Thread affinity: created and destroyed on the Qt Quick request thread. A pool
+// worker decodes the image. The result crosses back through anchor_, whose
+// queue is guarded by a std::mutex, so no handed-off data travels inside a Qt
+// event that TSan cannot see.
+// SharedState is guarded by SharedState::mutex. image_ and errorString_ are
+// guarded by resultMutex_ so textureFactory() may read them from the render
+// thread.
+// Ownership and destruction: Qt Quick owns the response. The destructor clears
+// SharedState::owner under the mutex before anchor_ dies, so a worker that
+// holds the mutex can still enqueue, and a later worker sees no owner.
 class ThumbnailImageResponse final : public QQuickImageResponse {
 public:
   ThumbnailImageResponse(QString filePath, const QSize &requestedSize)
@@ -25,21 +32,7 @@ public:
     }
 
     if (filePath.isEmpty()) {
-      std::shared_ptr<SharedState> shared = state_;
-      QMetaObject::invokeMethod(
-          this,
-          [shared = std::move(shared)]() {
-            ThumbnailImageResponse *target = nullptr;
-            {
-              std::scoped_lock lock(shared->mutex);
-              if (shared->cancelled || shared->owner == nullptr) {
-                return;
-              }
-              target = shared->owner;
-            }
-            target->complete(QImage{}, QStringLiteral("Asset thumbnail path not found"));
-          },
-          Qt::QueuedConnection);
+      anchor_.enqueue([shared = state_]() { deliver(shared, QImage{}, QStringLiteral("Asset thumbnail path not found")); });
       return;
     }
 
@@ -82,22 +75,10 @@ public:
       if (shared->cancelled || shared->owner == nullptr) {
         return;
       }
-      // Qt::QueuedConnection only posts an event to owner's thread while lock keeps owner
-      // alive until ~ThumbnailImageResponse() can acquire the same mutex.
-      QMetaObject::invokeMethod(
-          shared->owner,
-          [shared, img = std::move(decoded), err = std::move(error)]() mutable {
-            ThumbnailImageResponse *target = nullptr;
-            {
-              std::scoped_lock innerLock(shared->mutex);
-              if (shared->cancelled || shared->owner == nullptr) {
-                return;
-              }
-              target = shared->owner;
-            }
-            target->complete(std::move(img), std::move(err));
-          },
-          Qt::QueuedConnection);
+      // The lock keeps owner, and so its anchor, alive until the function is queued.
+      shared->owner->anchor_.enqueue([shared, img = std::move(decoded), err = std::move(error)]() mutable {
+        deliver(shared, std::move(img), std::move(err));
+      });
     });
   }
 
@@ -141,6 +122,20 @@ public:
   }
 
 private:
+  struct SharedState;
+  // Runs on the response's thread, from anchor_.
+  static void deliver(const std::shared_ptr<SharedState> &shared, QImage image, QString error) {
+    ThumbnailImageResponse *target = nullptr;
+    {
+      std::scoped_lock lock(shared->mutex);
+      if (shared->cancelled || shared->owner == nullptr) {
+        return;
+      }
+      target = shared->owner;
+    }
+    target->complete(std::move(image), std::move(error));
+  }
+
   struct SharedState {
     std::mutex mutex;
     // Guarded by mutex.
@@ -170,6 +165,9 @@ private:
 
   // Shared with worker lambda so async decode can observe cancellation/destruction safely.
   std::shared_ptr<SharedState> state_;
+  // Lives on the response's thread. Declared after state_ and destroyed before
+  // it, after the destructor cleared the owner.
+  UiReceiverAnchor anchor_;
   mutable std::mutex resultMutex_;
   // Guarded by resultMutex_.
   QImage image_;
