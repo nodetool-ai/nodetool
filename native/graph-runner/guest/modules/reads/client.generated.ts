@@ -34,6 +34,8 @@ export const readsProcedures = [
   "timelines.get",
   "timelines.getMany",
   "timelines.list",
+  "versions.list",
+  "workspaces.folders",
 ] as const;
 
 export type ReadsProcedure = (typeof readsProcedures)[number];
@@ -81,5 +83,7 @@ export function createReadsClient(transport: ModuleTransport) {
     "timelines.get": (input: unknown, caller: ModuleCaller, signal?: AbortSignal) => transport.call("timelines.get", input, caller, signal),
     "timelines.getMany": (input: unknown, caller: ModuleCaller, signal?: AbortSignal) => transport.call("timelines.getMany", input, caller, signal),
     "timelines.list": (input: unknown, caller: ModuleCaller, signal?: AbortSignal) => transport.call("timelines.list", input, caller, signal),
+    "versions.list": (input: unknown, caller: ModuleCaller, signal?: AbortSignal) => transport.call("versions.list", input, caller, signal),
+    "workspaces.folders": (input: unknown, caller: ModuleCaller, signal?: AbortSignal) => transport.call("workspaces.folders", input, caller, signal),
   };
 }

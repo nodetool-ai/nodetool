@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #ifdef _WIN32
@@ -34,22 +35,59 @@ std::int64_t currentPid() noexcept {
 #endif
 }
 
-std::string buildLockMetadata(const std::string& instanceId, const std::string& appName) {
-    const auto nowMs =
-        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-            .count();
+std::int64_t nowMs() noexcept {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+// `database` and `draining` are additive: a reader that does not know them
+// ignores them (packages/config/src/writer-lock.ts, WriterLockHolderRecord).
+std::string buildLockMetadata(const LockRecord& record, std::int64_t acquiredAtMs) {
     nlohmann::json payload = {
         {"pid", currentPid()},
-        {"acquiredAtMs", nowMs},
+        {"acquiredAtMs", acquiredAtMs},
     };
-    if (!instanceId.empty()) {
-        payload["instanceId"] = instanceId;
+    if (!record.instanceId.empty()) {
+        payload["instanceId"] = record.instanceId;
     }
-    if (!appName.empty()) {
-        payload["appName"] = appName;
+    if (!record.appName.empty()) {
+        payload["appName"] = record.appName;
+    }
+    if (!record.database.empty()) {
+        payload["database"] = record.database;
+    }
+    if (record.draining) {
+        payload["draining"] = true;
     }
     return payload.dump() + "\n";
 }
+
+LockHolder parseHolder(const std::string& holderRaw) {
+    LockHolder holder;
+    if (holderRaw.empty()) return holder;
+    const auto parsed = nlohmann::json::parse(holderRaw, nullptr, false);
+    if (!parsed.is_object()) return holder;
+    const auto text = [&parsed](const char* key) {
+        const auto it = parsed.find(key);
+        return it != parsed.end() && it->is_string() ? it->get<std::string>() : std::string();
+    };
+    if (const auto it = parsed.find("pid"); it != parsed.end() && it->is_number_integer()) {
+        const auto value = it->get<std::int64_t>();
+        if (value > 0) holder.pid = value;
+    }
+    holder.instanceId = text("instanceId");
+    holder.appName = text("appName");
+    holder.database = text("database");
+    if (const auto it = parsed.find("draining"); it != parsed.end() && it->is_boolean()) {
+        holder.draining = it->get<bool>();
+    }
+    return holder;
+}
+
+// How long a contender reads an empty holder record again: the holder writes
+// its record after it takes the lock.
+constexpr auto kHolderReadWindow = std::chrono::milliseconds(250);
+constexpr auto kHolderReadStep = std::chrono::milliseconds(10);
 
 std::string formatLockedErrorMessage(const std::string& holderRaw) {
     std::string appName;
@@ -104,7 +142,7 @@ private:
 };
 
 std::string readHolderMetadata(int fd) {
-    std::array<char, 512> buf{};
+    std::array<char, 4096> buf{};
     ssize_t n = 0;
     do {
         n = ::pread(fd, buf.data(), buf.size(), 0);
@@ -113,22 +151,24 @@ std::string readHolderMetadata(int fd) {
     return trimDiagnostic(std::string(buf.data(), static_cast<std::size_t>(n)));
 }
 
-void writeLockMetadata(int fd, const std::string& text) noexcept {
-    int rc = 0;
-    do {
-        rc = ::ftruncate(fd, 0);
-    } while (rc != 0 && errno == EINTR);
-    (void)::lseek(fd, 0, SEEK_SET);
+// Writes the record over the old one and then cuts the file to its length, so
+// a reader without the lock never finds the file empty during a rewrite.
+bool writeLockMetadata(int fd, const std::string& text) noexcept {
     std::size_t written = 0;
     while (written < text.size()) {
-        const ssize_t n = ::write(fd, text.data() + written, text.size() - written);
+        const ssize_t n = ::pwrite(fd, text.data() + written, text.size() - written, static_cast<off_t>(written));
         if (n < 0) {
             if (errno == EINTR) continue;
-            break;
+            return false;
         }
-        if (n == 0) break;
+        if (n == 0) return false;
         written += static_cast<std::size_t>(n);
     }
+    int rc = 0;
+    do {
+        rc = ::ftruncate(fd, static_cast<off_t>(text.size()));
+    } while (rc != 0 && errno == EINTR);
+    return rc == 0;
 }
 
 #else
@@ -170,32 +210,44 @@ std::string readHolderMetadata(HANDLE handle) noexcept {
     return out;
 }
 
-void writeLockMetadata(HANDLE handle, const std::string& text) noexcept {
+// Writes the record over the old one and then cuts the file to its length, so
+// a reader without the lock never finds the file empty during a rewrite.
+bool writeLockMetadata(HANDLE handle, const std::string& text) noexcept {
     LARGE_INTEGER zero{};
-    if (!::SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN)) return;
-    (void)::SetEndOfFile(handle);
+    if (!::SetFilePointerEx(handle, zero, nullptr, FILE_BEGIN)) return false;
     DWORD total = 0;
     while (total < static_cast<DWORD>(text.size())) {
         DWORD chunk = 0;
         if (!::WriteFile(handle, text.data() + total, static_cast<DWORD>(text.size()) - total, &chunk, nullptr) ||
             chunk == 0) {
-            break;
+            return false;
         }
         total += chunk;
     }
+    // The file pointer is at the end of the record.
+    return ::SetEndOfFile(handle) != 0;
 }
 
 #endif
 
 } // namespace
 
-WriterLock::WriterLock(NativeHandle handle, std::filesystem::path path) noexcept
-    : m_handle(handle), m_path(std::move(path)) {}
+// One attempt at the lock: the lock, or the raw record of its holder.
+// Value type owned by the calling thread.
+struct WriterLock::Attempt {
+    WriterLock lock;
+    bool busy = false;
+    std::string holderRaw;
+};
+
+WriterLock::WriterLock(NativeHandle handle, std::filesystem::path path, std::int64_t acquiredAtMs) noexcept
+    : m_handle(handle), m_path(std::move(path)), m_acquiredAtMs(acquiredAtMs) {}
 
 WriterLock::~WriterLock() { release(); }
 
 WriterLock::WriterLock(WriterLock&& other) noexcept
-    : m_handle(std::exchange(other.m_handle, kInvalidHandle)), m_path(std::move(other.m_path)) {
+    : m_handle(std::exchange(other.m_handle, kInvalidHandle)), m_path(std::move(other.m_path)),
+      m_acquiredAtMs(other.m_acquiredAtMs) {
     other.m_path.clear();
 }
 
@@ -204,6 +256,7 @@ WriterLock& WriterLock::operator=(WriterLock&& other) noexcept {
         release();
         m_handle = std::exchange(other.m_handle, kInvalidHandle);
         m_path = std::move(other.m_path);
+        m_acquiredAtMs = other.m_acquiredAtMs;
         other.m_path.clear();
     }
     return *this;
@@ -247,6 +300,68 @@ void WriterLock::release() noexcept {
 
 Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std::string instanceId,
                                        std::string appName) {
+    auto attempt = tryAcquire(dataDir, LockRecord{std::move(instanceId), std::move(appName), {}, false});
+    if (!attempt) return attempt.error();
+    if (attempt.value().busy) {
+        return Error{Errc::Busy, formatLockedErrorMessage(attempt.value().holderRaw), "writer_locked", false};
+    }
+    return std::move(attempt.value().lock);
+}
+
+Result<std::variant<WriterLock, LockHolder>> WriterLock::acquire(const std::filesystem::path& dataDir,
+                                                                 const LockRecord& record) {
+    auto attempt = tryAcquire(dataDir, record);
+    if (!attempt) return attempt.error();
+    if (!attempt.value().busy) {
+        return std::variant<WriterLock, LockHolder>(std::move(attempt.value().lock));
+    }
+    LockHolder holder = parseHolder(attempt.value().holderRaw);
+    const auto deadline = std::chrono::steady_clock::now() + kHolderReadWindow;
+    while (holder.pid == 0 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(kHolderReadStep);
+        if (auto again = readHolder(dataDir)) holder = std::move(again).value();
+    }
+    return std::variant<WriterLock, LockHolder>(std::move(holder));
+}
+
+Result<LockHolder> WriterLock::readHolder(const std::filesystem::path& dataDir) {
+    const std::filesystem::path lockPath = dataDir / kFileName;
+#ifdef _WIN32
+    ScopedHandle handle(::CreateFileW(lockPath.c_str(), GENERIC_READ,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    if (handle.get() == INVALID_HANDLE_VALUE || handle.get() == nullptr) {
+        const DWORD err = ::GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+            return Error{Errc::NotFound, "no writer.lock in the data folder", "writer_locked"};
+        }
+        return Error{Errc::Internal,
+                     "cannot open writer.lock: " + std::error_code(static_cast<int>(err), std::system_category()).message(),
+                     "writer_locked"};
+    }
+    return parseHolder(trimDiagnostic(readHolderMetadata(handle.get())));
+#else
+    ScopedFd fd(::open(lockPath.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
+    if (fd.get() < 0) {
+        const int err = errno;
+        if (err == ENOENT) return Error{Errc::NotFound, "no writer.lock in the data folder", "writer_locked"};
+        return Error{Errc::Internal,
+                     "cannot open writer.lock: " + std::error_code(err, std::generic_category()).message(),
+                     "writer_locked"};
+    }
+    return parseHolder(readHolderMetadata(fd.get()));
+#endif
+}
+
+Result<void> WriterLock::rewriteRecord(const LockRecord& record) {
+    if (!isLocked()) return Error{Errc::Invalid, "writer.lock is not held", "writer_locked"};
+    if (!writeLockMetadata(m_handle, buildLockMetadata(record, m_acquiredAtMs))) {
+        return Error{Errc::Internal, "cannot write the holder record of writer.lock", "writer_locked"};
+    }
+    return {};
+}
+
+Result<WriterLock::Attempt> WriterLock::tryAcquire(const std::filesystem::path& dataDir, const LockRecord& record) {
     if (dataDir.empty()) {
         return Error{Errc::Invalid, "writer.lock requires a non-empty data folder", "writer_locked"};
     }
@@ -286,15 +401,16 @@ Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std
                       &overlapped)) {
         const DWORD err = ::GetLastError();
         if (err == ERROR_LOCK_VIOLATION) {
-            return Error{Errc::Busy, formatLockedErrorMessage(readHolderMetadata(handle.get())), "writer_locked", false};
+            return Attempt{WriterLock(), true, trimDiagnostic(readHolderMetadata(handle.get()))};
         }
         return Error{Errc::Internal,
                      "failed to lock writer.lock: " +
                          std::error_code(static_cast<int>(err), std::system_category()).message(),
                      "writer_locked"};
     }
-    writeLockMetadata(handle.get(), buildLockMetadata(instanceId, appName));
-    return WriterLock(handle.release(), std::move(lockPath));
+    const std::int64_t acquiredAtMs = nowMs();
+    (void)writeLockMetadata(handle.get(), buildLockMetadata(record, acquiredAtMs));
+    return Attempt{WriterLock(handle.release(), std::move(lockPath), acquiredAtMs), false, {}};
 #else
     ScopedFd fd(::open(lockPath.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
     if (fd.get() < 0) {
@@ -323,15 +439,15 @@ Result<WriterLock> WriterLock::acquire(const std::filesystem::path& dataDir, std
     if (rc != 0) {
         const int err = errno;
         if (err == EWOULDBLOCK || err == EAGAIN) {
-            const std::string holder = readHolderMetadata(fd.get());
-            return Error{Errc::Busy, formatLockedErrorMessage(holder), "writer_locked", false};
+            return Attempt{WriterLock(), true, readHolderMetadata(fd.get())};
         }
         return Error{Errc::Internal,
                      "failed to lock writer.lock: " + std::error_code(err, std::generic_category()).message(),
                      "writer_locked"};
     }
-    writeLockMetadata(fd.get(), buildLockMetadata(instanceId, appName));
-    return WriterLock(fd.release(), std::move(lockPath));
+    const std::int64_t acquiredAtMs = nowMs();
+    (void)writeLockMetadata(fd.get(), buildLockMetadata(record, acquiredAtMs));
+    return Attempt{WriterLock(fd.release(), std::move(lockPath), acquiredAtMs), false, {}};
 #endif
 }
 

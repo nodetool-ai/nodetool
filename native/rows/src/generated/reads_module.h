@@ -15,7 +15,7 @@ inline constexpr std::string_view kName = "reads";
 inline constexpr int kVersion = 1;
 inline constexpr int kHostApi = 1;
 
-inline constexpr std::array<std::string_view, 31> kProcedures = {
+inline constexpr std::array<std::string_view, 33> kProcedures = {
     "documents.load",
     "assets.get",
     "assets.getMany",
@@ -47,6 +47,8 @@ inline constexpr std::array<std::string_view, 31> kProcedures = {
     "timelines.get",
     "timelines.getMany",
     "timelines.list",
+    "versions.list",
+    "workspaces.folders",
 };
 
 constexpr bool hasProcedure(std::string_view name) {
@@ -181,6 +183,14 @@ template<class Instance> Op<Bytes> timelinesGetMany(Instance& instance, std::str
 // call, read
 template<class Instance> Op<Bytes> timelinesList(Instance& instance, std::string input, Priority priority = Priority::Default) {
     return instance.call("timelines.list", std::move(input), priority);
+}
+// call, read
+template<class Instance> Op<Bytes> versionsList(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("versions.list", std::move(input), priority);
+}
+// call, read
+template<class Instance> Op<Bytes> workspacesFolders(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("workspaces.folders", std::move(input), priority);
 }
 
 } // namespace nodetool::rows::modules::reads

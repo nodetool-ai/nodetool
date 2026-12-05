@@ -19,6 +19,15 @@ import { createQuickJsFolderLockOps } from "./folder-lock-ops.mjs";
 import manifest from "./manifest.json";
 
 const grants = globalThis.__host.grants ?? {};
+
+// The logger of @nodetool-ai/config writes through console, which a module
+// instance does not have. Without it a warning on a failure path throws
+// "console is not defined" and replaces the failure it describes.
+if (typeof globalThis.console === "undefined") {
+  const line = (level) => (...args) => globalThis.__host.log(level, args.map((arg) => String(arg)).join(" "));
+  globalThis.console = { log: line("info"), info: line("info"), debug: line("debug"), warn: line("warn"), error: line("error") };
+}
+
 let opened = false;
 function openDatabase() {
   if (opened) return;
@@ -28,7 +37,20 @@ function openDatabase() {
 }
 
 const folders = (grants.folders ?? []).map((dir) => dir.replace(/\/+$/, ""));
-const granted = (path) => folders.some((dir) => path === dir || path.startsWith(`${dir}/`));
+// folderSource "rows": the Host authorizes project folders by their workspace
+// rows and confines every file operation to them itself, so this list is not
+// the check (daemon.md D13).
+const byRows = grants.folderSource === "rows";
+const granted = byRows ? () => true : (path) => folders.some((dir) => path === dir || path.startsWith(`${dir}/`));
+// With "rows", a project whose folder cannot be used is a failure of the
+// save's file step, which the Host gets with the settled result (D12). The
+// file sync itself only logs a folder it cannot write.
+const refused = (projectId, reason) => {
+  if (byRows) globalThis.__host.report?.("", "file", "", reason);
+  return { ok: false, projectId, reason };
+};
+// Whether the Host's confinement lets the module reach the folder now.
+const reachable = (path) => !byRows || globalThis.__host.folders.isDirectory(path);
 
 // The folder of a project, as resolveProjectWorkspace of @nodetool-ai/execution
 // finds it, limited to the granted folders. It never makes a folder.
@@ -37,10 +59,13 @@ setProjectFolderResolver(async (projectId, userId) => {
     !projectId || projectId === LOOSE_PROJECT_ID || projectId === `personal:${userId}`
       ? await Project.ensurePersonal(userId)
       : await Project.findOwned(userId, projectId);
-  if (!project) return { ok: false, projectId: projectId ?? null, reason: `Project not found: ${projectId}` };
+  if (!project) return refused(projectId ?? null, `Project not found: ${projectId}`);
   const row = project.workspace_id ? await WorkspaceRow.find(userId, project.workspace_id) : null;
-  if (!row || row.isVirtual()) return { ok: false, projectId: project.id, reason: `Project folder not found: project "${project.name}" has no folder` };
-  if (!granted(row.path)) return { ok: false, projectId: project.id, reason: `Project folder not granted: ${row.path}` };
+  if (!row || row.isVirtual()) return refused(project.id, `Project folder not found: project "${project.name}" has no folder`);
+  if (!granted(row.path)) return refused(project.id, `Project folder not granted: ${row.path}`);
+  if (!reachable(row.path)) {
+    return refused(project.id, `EACCES: project folder ${row.path} is outside the folders the Host authorizes, or is missing`);
+  }
   return { ok: true, projectId: project.id, workspace: makeWorkspace(row.path) };
 });
 
@@ -139,8 +164,11 @@ const host = {
   env: () => undefined,
   secretKeys: async () => [],
   clearSecretCache: () => {},
+  // The Host gets each failure with the settled result of the save (D12).
   afterCommitFailed(step, documentId, error) {
-    globalThis.__host.log("warn", `documents.save ${documentId}: ${step} failed after the commit: ${error?.message ?? error}`);
+    const message = String(error?.message ?? error);
+    globalThis.__host.log("warn", `documents.save ${documentId}: ${step} failed after the commit: ${message}`);
+    globalThis.__host.report?.("", String(step), String(documentId ?? ""), message);
   }
 };
 

@@ -39,9 +39,18 @@ if(NOT TARGET nodetool_datastore)
     endif()
 endif()
 
-if(BUILD_TESTING AND NOT TARGET tst_datastore)
-    find_program(NODETOOL_DATASTORE_NODE node REQUIRED)
-    set(NODETOOL_DATASTORE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules")
+# The service module bundles (documents.bin, reads.bin and their manifests),
+# for the tests here and for a host that ships them, such as the daemon. The
+# targets are not part of `all`: a consumer adds a dependency on
+# datastore_write_module_bundle and datastore_read_module_bundle and reads the
+# files from NODETOOL_DATASTORE_MODULE_DIR.
+find_program(NODETOOL_DATASTORE_NODE node)
+if(BUILD_TESTING AND NOT NODETOOL_DATASTORE_NODE)
+    message(FATAL_ERROR "node is required to build the service modules for the datastore tests")
+endif()
+if(NODETOOL_DATASTORE_NODE AND NOT TARGET datastore_write_module_bundle)
+    set(NODETOOL_DATASTORE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/modules"
+        CACHE INTERNAL "Directory of the built service module bundles")
 
     add_executable(datastore_compile_module tests/compile_module.cpp)
     target_link_libraries(datastore_compile_module PRIVATE nodetool_graph_runner)
@@ -100,20 +109,27 @@ if(BUILD_TESTING AND NOT TARGET tst_datastore)
         DEPENDS ${DATASTORE_READ_MODULE_INPUTS} datastore_compile_module
         VERBATIM)
     add_custom_target(datastore_read_module_bundle DEPENDS "${NODETOOL_DATASTORE_MODULE_DIR}/reads.bin")
+endif()
 
+if(BUILD_TESTING AND NOT TARGET tst_datastore)
     add_executable(tst_datastore tests/tst_datastore.cpp)
     add_dependencies(tst_datastore datastore_write_module_bundle datastore_read_module_bundle)
     target_compile_definitions(tst_datastore PRIVATE
-        NODETOOL_DATASTORE_MODULE_DIR="${NODETOOL_DATASTORE_MODULE_DIR}")
+        NODETOOL_DATASTORE_MODULE_DIR="${NODETOOL_DATASTORE_MODULE_DIR}"
+        NODETOOL_DATASTORE_NODE="${NODETOOL_DATASTORE_NODE}"
+        NODETOOL_DATASTORE_WRITE_FIXTURE="${CMAKE_CURRENT_LIST_DIR}/../documents/tests/make-write-fixture.mjs")
+    # nodetool_graph_runner: gr::FolderRoots of nodetool/module_runtime.h.
     target_link_libraries(tst_datastore
-        PRIVATE nodetool_datastore gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
+        PRIVATE nodetool_datastore nodetool_graph_runner gr_sqlite nlohmann_json::nlohmann_json Threads::Threads)
     if(NOT MSVC)
         target_compile_options(tst_datastore PRIVATE -Wall -Wextra)
     endif()
     foreach(case IN ITEMS
             writer_lock_basic writer_lock_contention writer_lock_crash writer_lock_symlink
             change_bus_basic change_bus_concurrent
-            datastore_open datastore_schema datastore_cancel)
+            writer_lock_record
+            datastore_open datastore_schema datastore_cancel
+            datastore_borrowed_lock datastore_settled datastore_dynamic_folders)
         add_test(NAME datastore_${case} COMMAND tst_datastore ${case})
         set_tests_properties(datastore_${case} PROPERTIES TIMEOUT 120)
     endforeach()

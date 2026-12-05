@@ -29,6 +29,51 @@ struct SqliteGrant {
   bool queryOnly = true;
 };
 
+// A set of project folders that the embedder can replace while a module runs
+// (docs/plans/native-apps/daemon.md, D13). The `files` and `folders`
+// capabilities read it at every operation, so a replaced set takes effect at
+// the next one. The guest has no host function that changes it.
+//
+// Thread-safe: mutex_ guards folders_ and generation_. The list behind a
+// snapshot is immutable, so a reader keeps it without the mutex.
+class FolderRoots {
+public:
+  // Shared: the set and every snapshot hold the same immutable list.
+  using List = std::shared_ptr<const std::vector<std::filesystem::path>>;
+  struct Snapshot {
+    List folders;
+    std::uint64_t generation = 0;
+  };
+
+  FolderRoots() : folders_(std::make_shared<const std::vector<std::filesystem::path>>()) {}
+  explicit FolderRoots(std::vector<std::filesystem::path> folders)
+      : folders_(std::make_shared<const std::vector<std::filesystem::path>>(std::move(folders))) {}
+  FolderRoots(const FolderRoots&) = delete;
+  FolderRoots& operator=(const FolderRoots&) = delete;
+
+  // Swaps the list and raises the generation. Returns the new generation.
+  std::uint64_t replace(std::vector<std::filesystem::path> folders) {
+    auto next = std::make_shared<const std::vector<std::filesystem::path>>(std::move(folders));
+    std::lock_guard lock(mutex_);
+    folders_ = std::move(next);
+    return ++generation_;
+  }
+  // The current list and its generation. `folders` is never null.
+  Snapshot snapshot() const {
+    std::lock_guard lock(mutex_);
+    return {folders_, generation_};
+  }
+  std::uint64_t generation() const {
+    std::lock_guard lock(mutex_);
+    return generation_;
+  }
+
+private:
+  mutable std::mutex mutex_;
+  List folders_;
+  std::uint64_t generation_ = 0;
+};
+
 // Built by the embedder from the manifest's needs. A need without a grant
 // fails the load. Only granted APIs are installed.
 struct ModuleGrants {
@@ -36,6 +81,12 @@ struct ModuleGrants {
   // The project folders a folders need may reach. Writable for a folders
   // write need, with the database's directory for the folder lock files.
   std::vector<std::filesystem::path> folders;
+  // Optional folders beside `folders` that the embedder replaces while the
+  // module runs (D13). Granted as `folders` are: writable for a folders write
+  // need. When set, `__host.grants.folderSource` is "rows" and the C++
+  // confinement of the capabilities is the one folder check. Shared: the
+  // embedder replaces the set, the capabilities read it.
+  std::shared_ptr<FolderRoots> dynamicFolders;
 };
 
 struct ModuleLimits {
@@ -92,6 +143,23 @@ struct ModuleEnd {
   std::string message;
 };
 
+// One failure of the work a call left for after its reply, as the guest
+// reported it through `__host.report` (D12).
+struct ModuleReport {
+  std::string step;
+  std::string documentId;
+  std::string message;
+  bool operator==(const ModuleReport&) const = default;
+};
+
+// The end of the work after a call's reply. `settled` is false when that work
+// stopped or could make no more progress. `reports` holds every report of the
+// call, in order, those made before its end included.
+struct ModuleSettled {
+  bool settled = true;
+  std::vector<ModuleReport> reports;
+};
+
 using ModuleCallId = std::uint64_t;
 
 // Cancellation of one runtime from any thread. It outlives the runtime, so a
@@ -123,6 +191,7 @@ class ModuleRuntime {
 public:
   using ItemSink = std::function<void(std::string json)>;
   using EndSink = std::function<void(ModuleEnd end)>;
+  using SettledSink = std::function<void(ModuleSettled settled)>;
   using Loaded = std::variant<std::unique_ptr<ModuleRuntime>, ModuleLoadError>;
 
   // Loads a bundle that compileBundle wrote. `expectedManifest` is the
@@ -138,8 +207,12 @@ public:
   // Starts a call. Returns 0 while a serial instance has an open call: the
   // embedder queues calls, so this is a refusal and not a queue. `payload`
   // is the JSON input. The sinks run on the owning thread during pump().
+  // `onSettled` runs once for a call that started, after `onEnd`: at once for
+  // a call with no work after its reply, otherwise when the guest settles that
+  // work or pump() finds that it cannot settle. The runtime's destructor
+  // drops a pending `onSettled` without a call.
   ModuleCallId start(std::string_view procedure, const ModuleCaller& caller, std::string payload,
-                     ItemSink onItem, EndSink onEnd);
+                     ItemSink onItem, EndSink onEnd, SettledSink onSettled = {});
   // Runs jobs, timers and completions until no call is open or `stop` is
   // requested. A call that can make no more progress ends with Internal.
   // A guest may end a call with work after the reply: onEnd runs at the

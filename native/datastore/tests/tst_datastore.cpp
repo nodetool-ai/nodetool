@@ -5,6 +5,8 @@
 #include <nodetool/datastore/writer_lock.h>
 #undef emit
 
+#include <nodetool/module_runtime.h>
+
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
 
@@ -816,6 +818,498 @@ void testDatastoreOpen(const fs::path& dir) {
     }
 }
 
+// The holder record of D2: `database` and `draining`, the overload that
+// returns the holder, and the rewrite under the held lock.
+void testWriterLockRecord(const fs::path& dir, const std::string& selfPath) {
+    CHECK(!WriterLock::readHolder(dir / "no-such-folder").has_value());
+    CHECK(WriterLock::readHolder(dir / "no-such-folder").error().code == Errc::NotFound);
+
+    const LockRecord record{"daemon-instance", "nodetool-daemon", "nodetool.sqlite3", false};
+    auto first = WriterLock::acquire(dir, record);
+    CHECK(first.has_value());
+    if (!first || !std::holds_alternative<WriterLock>(first.value())) {
+        CHECK(false);
+        return;
+    }
+    WriterLock lock = std::get<WriterLock>(std::move(first).value());
+    CHECK(lock.isLocked());
+
+    const auto written = Json::parse(readText(lock.path()), nullptr, false);
+    CHECK(written.is_object());
+    CHECK(written.value("instanceId", std::string{}) == "daemon-instance");
+    CHECK(written.value("appName", std::string{}) == "nodetool-daemon");
+    CHECK(written.value("database", std::string{}) == "nodetool.sqlite3");
+    // A false `draining` is left out, so the record of a serving holder has no such key.
+    CHECK(!written.contains("draining"));
+    CHECK(written.value("pid", std::int64_t{0}) == currentPid());
+    const auto acquiredAt = written.value("acquiredAtMs", std::int64_t{0});
+    CHECK(acquiredAt > 0);
+
+    // A contender gets the holder as a struct and no error.
+    auto second = WriterLock::acquire(dir, LockRecord{"contender", "nodetool-timeline", "other.sqlite3", false});
+    CHECK(second.has_value());
+    if (second) {
+        CHECK(std::holds_alternative<LockHolder>(second.value()));
+        if (const auto* holder = std::get_if<LockHolder>(&second.value())) {
+            CHECK(holder->pid == currentPid());
+            CHECK(holder->instanceId == "daemon-instance");
+            CHECK(holder->appName == "nodetool-daemon");
+            CHECK(holder->database == "nodetool.sqlite3");
+            CHECK(!holder->draining);
+        }
+    }
+    // The contender wrote nothing into the holder's record.
+    CHECK(Json::parse(readText(lock.path()), nullptr, false).value("instanceId", std::string{}) == "daemon-instance");
+
+    // The existing overload keeps its message.
+    auto prose = WriterLock::acquire(dir, "contender", "nodetool-timeline");
+    CHECK(!prose.has_value() && prose.error().code == Errc::Busy);
+    if (!prose) {
+        CHECK(prose.error().message == "Database is already open in another app (nodetool-daemon, PID " +
+                                           std::to_string(currentPid()) + "). Close the other app and try again.");
+    }
+
+    // The holder sets `draining` under the lock it holds. The pid and the acquire time stay.
+    LockRecord draining = record;
+    draining.draining = true;
+    CHECK(lock.rewriteRecord(draining).has_value());
+    CHECK(lock.isLocked());
+    const auto rewritten = Json::parse(readText(lock.path()), nullptr, false);
+    CHECK(rewritten.is_object());
+    CHECK(rewritten.value("draining", false));
+    CHECK(rewritten.value("database", std::string{}) == "nodetool.sqlite3");
+    CHECK(rewritten.value("pid", std::int64_t{0}) == currentPid());
+    CHECK(rewritten.value("acquiredAtMs", std::int64_t{0}) == acquiredAt);
+    auto read = WriterLock::readHolder(dir);
+    CHECK(read.has_value());
+    if (read) {
+        CHECK(read.value().draining);
+        CHECK(read.value().instanceId == "daemon-instance");
+        CHECK(read.value().pid == currentPid());
+    }
+    auto whileDraining = WriterLock::acquire(dir, LockRecord{"contender", "nodetool-timeline", {}, false});
+    CHECK(whileDraining.has_value());
+    if (whileDraining) {
+        const auto* holder = std::get_if<LockHolder>(&whileDraining.value());
+        CHECK(holder != nullptr && holder->draining && holder->database == "nodetool.sqlite3");
+    }
+    // A shorter record leaves no tail of the longer one behind.
+    CHECK(lock.rewriteRecord(LockRecord{"d", {}, {}, false}).has_value());
+    const auto shorter = Json::parse(readText(lock.path()), nullptr, false);
+    CHECK(shorter.is_object() && shorter.value("instanceId", std::string{}) == "d" && !shorter.contains("database"));
+
+    // A released lock has no record to rewrite, and its file is empty.
+    lock.release();
+    CHECK(!lock.rewriteRecord(record).has_value());
+    CHECK(lock.rewriteRecord(record).error().code == Errc::Invalid);
+    auto empty = WriterLock::readHolder(dir);
+    CHECK(empty.has_value() && empty.value().pid == 0 && empty.value().database.empty());
+
+    // A record of the form a Node server or an older app writes has neither field.
+    const fs::path ready = dir / "record.ready";
+    const fs::path release = dir / "record.release";
+    auto child = spawnProcess({selfPath, "--hold", pathToUtf8(dir), pathToUtf8(ready), pathToUtf8(release),
+                               "server-instance", "nodetool-server"});
+    CHECK(child.has_value());
+    if (!child) return;
+    CHECK(waitForFile(ready, std::chrono::milliseconds(5000)));
+    auto other = WriterLock::acquire(dir, record);
+    CHECK(other.has_value());
+    if (other) {
+        const auto* holder = std::get_if<LockHolder>(&other.value());
+        CHECK(holder != nullptr);
+        if (holder != nullptr) {
+            CHECK(holder->pid > 0 && holder->pid != currentPid());
+            CHECK(holder->instanceId == "server-instance");
+            CHECK(holder->appName == "nodetool-server");
+            CHECK(holder->database.empty());
+            CHECK(!holder->draining);
+        }
+    }
+    writeFile(release, "go");
+    CHECK(child->wait() == 0);
+    auto free = WriterLock::acquire(dir, record);
+    CHECK(free.has_value() && std::holds_alternative<WriterLock>(free.value()));
+}
+
+// One migrated database with a project in a folder outside the data folder
+// and one timeline in it.
+struct WriteFixture {
+    fs::path database;
+    fs::path folder;
+    std::string timelineId;
+    std::string updatedAt;
+    bool ok = false;
+};
+
+WriteFixture makeWriteFixture(const fs::path& dir) {
+    WriteFixture f;
+    fs::create_directories(dir / "data");
+    f.database = dir / "data" / "nodetool.sqlite3";
+    f.folder = dir / "project";
+    const fs::path out = dir / "fixture.json";
+    const fs::path script = dir / "fixture.sh";
+    // spawnProcess passes no stdout file, so a shell line redirects it.
+    writeFile(script, std::string("exec \"") + NODETOOL_DATASTORE_NODE + "\" \"" + NODETOOL_DATASTORE_WRITE_FIXTURE +
+                          "\" \"" + pathToUtf8(f.database) + "\" \"" + pathToUtf8(f.folder) + "\" u1 > \"" +
+                          pathToUtf8(out) + "\"\n");
+    auto child = spawnProcess({"/bin/sh", pathToUtf8(script)});
+    if (!child || child->wait() != 0) return f;
+    const auto made = Json::parse(readText(out), nullptr, false);
+    if (!made.is_object()) return f;
+    f.timelineId = made.value("timelineId", std::string{});
+    f.updatedAt = made.value("updatedAt", std::string{});
+    f.ok = !f.timelineId.empty() && !f.updatedAt.empty();
+    return f;
+}
+
+std::string saveInput(const WriteFixture& f, char mutation, const std::string& base, const std::string& label) {
+    return Json{{"kind", "timeline"},
+                {"id", f.timelineId},
+                {"baseUpdatedAt", base},
+                {"mutationId", std::string(32, mutation)},
+                {"editingInstance", std::string(32, 'e')},
+                {"document",
+                 {{"tracks", Json::array()},
+                  {"clips", Json::array()},
+                  {"markers", Json::array({{{"id", "m1"}, {"timeMs", 0}, {"label", label}}})}}}}
+        .dump();
+}
+
+std::string projectFileText(const fs::path& folder) {
+    std::error_code ec;
+    for (const auto& entry : fs::recursive_directory_iterator(folder, ec)) {
+        if (entry.is_regular_file() && entry.path().string().ends_with(".timeline.json")) return readText(entry.path());
+    }
+    return {};
+}
+
+DatastoreOptions fixtureOptions(const WriteFixture& f, const char* appName) {
+    DatastoreOptions opts;
+    opts.database = f.database;
+    opts.writeModuleDir = NODETOOL_DATASTORE_MODULE_DIR;
+    opts.readModuleDir = NODETOOL_DATASTORE_MODULE_DIR;
+    opts.userId = "u1";
+    opts.appName = appName;
+    return opts;
+}
+
+// Datastore::open and migrateDatabase on a lock the caller holds and keeps (6.2).
+void testDatastoreBorrowedLock(const fs::path& dir) {
+    const fs::path dbPath = dir / "nodetool.sqlite3";
+    DatastoreOptions opts;
+    opts.database = dbPath;
+    opts.writeModuleDir = NODETOOL_DATASTORE_MODULE_DIR;
+    opts.readModuleDir = NODETOOL_DATASTORE_MODULE_DIR;
+    opts.userId = "u1";
+    opts.projectFolders = {dir};
+    opts.appName = "must-not-be-written";
+
+    const LockRecord record{"daemon-instance", "nodetool-daemon", "nodetool.sqlite3", false};
+    auto acquired = WriterLock::acquire(dir, record);
+    CHECK(acquired.has_value() && std::holds_alternative<WriterLock>(acquired.value()));
+    if (!acquired || !std::holds_alternative<WriterLock>(acquired.value())) return;
+    // Shared with the lanes, which borrow it until their workers end.
+    auto lock = std::make_shared<WriterLock>(std::get<WriterLock>(std::move(acquired).value()));
+    const auto heldByUs = [&dir] {
+        auto contender = WriterLock::acquire(dir, LockRecord{"contender", "x", {}, false});
+        const auto* holder = contender ? std::get_if<LockHolder>(&contender.value()) : nullptr;
+        return holder != nullptr && holder->instanceId == "daemon-instance" && holder->appName == "nodetool-daemon";
+    };
+
+    // A lock that is not held, or that guards another folder, is refused.
+    {
+        auto elsewhere = WriterLock::acquire(dir / "elsewhere", "other");
+        CHECK(elsewhere.has_value());
+        if (elsewhere) {
+            auto wrong = std::make_shared<WriterLock>(std::move(elsewhere).value());
+            auto migrated = Datastore::migrateDatabase(opts, wrong);
+            CHECK(!migrated.has_value() && migrated.error().code == Errc::Invalid);
+            wrong->release();
+            auto released = Datastore::migrateDatabase(opts, wrong);
+            CHECK(!released.has_value() && released.error().code == Errc::Invalid);
+        }
+        CHECK(!fs::exists(dbPath));
+    }
+
+    // The migration runs under the held lock and leaves it held, with its record.
+    auto applied = Datastore::migrateDatabaseApplied(opts, lock);
+    CHECK(applied.has_value());
+    if (!applied) {
+        std::fprintf(stderr, "migrate failed: %s\n", applied.error().message.c_str());
+        return;
+    }
+    CHECK(applied.value() > 0);
+    CHECK(lock->isLocked());
+    CHECK(lock.use_count() == 1);  // the migrate lane's worker has ended and returned the lock
+    CHECK(heldByUs());
+    CHECK(hasLocalWriteSchema(dbPath));
+    // No gap between the migration and the open: the same lock object serves both.
+    auto again = Datastore::migrateDatabaseApplied(opts, lock);
+    CHECK(again.has_value() && again.value() == 0);
+
+    auto opened = Datastore::open(opts, lock);
+    CHECK(opened.has_value());
+    if (!opened) {
+        std::fprintf(stderr, "open failed: %s\n", opened.error().message.c_str());
+        return;
+    }
+    auto store = std::move(opened).value();
+    CHECK(store->holdsWriterLock());
+    auto set = store->callWrite("settings.setToolRule", R"({"name":"web_fetch","rule":"always_allow"})").wait();
+    CHECK(set.has_value());
+    auto listed = store->callRead("projects.list", R"({"query":{}})").wait();
+    CHECK(listed.has_value());
+    // The open wrote no record of its own.
+    CHECK(heldByUs());
+
+    // A second open on the same borrowed lock is refused by nothing here: the
+    // lock is the caller's. A folder mismatch is.
+    {
+        auto elsewhere = WriterLock::acquire(dir / "elsewhere", "other");
+        CHECK(elsewhere.has_value());
+        if (elsewhere) {
+            auto wrong = Datastore::open(opts, std::make_shared<WriterLock>(std::move(elsewhere).value()));
+            CHECK(!wrong.has_value() && wrong.error().code == Errc::Invalid);
+        }
+    }
+
+    // The shutdown ends the workers and returns the lock, still held.
+    CHECK(store->shutdown(Clock::now() + std::chrono::seconds(static_cast<long long>(5) * kSlow)) ==
+          ShutdownStatus::Complete);
+    CHECK(!store->holdsWriterLock());
+    store.reset();
+    CHECK(lock.use_count() == 1);
+    CHECK(lock->isLocked());
+    CHECK(heldByUs());
+    auto blocked = Datastore::open(opts);
+    CHECK(!blocked.has_value() && blocked.error().code == Errc::Busy);
+
+    lock->release();
+    auto afterRelease = Datastore::open(opts);
+    CHECK(afterRelease.has_value());
+    if (afterRelease) {
+        (void)afterRelease.value()->shutdown(Clock::now() + std::chrono::seconds(static_cast<long long>(5) * kSlow));
+    }
+}
+
+// WriteLane::callSettled (D12): the Op completes after the work that follows
+// the commit, with the events and the guest's own error, and publishes nothing.
+void testDatastoreSettled(const fs::path& dir) {
+    const WriteFixture f = makeWriteFixture(dir);
+    CHECK(f.ok);
+    if (!f.ok) return;
+    DatastoreOptions opts = fixtureOptions(f, "nodetool-settled-test");
+    opts.projectFolders = {f.folder};
+    auto opened = Datastore::open(opts);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto store = std::move(opened).value();
+
+    auto busRx = std::make_shared<ManualReceiver>();
+    std::vector<ChangeEvent> busEvents;
+    auto busSub = store->changes().subscribe(busRx, [&busEvents](ChangeEvent ev) { busEvents.push_back(std::move(ev)); });
+
+    // 1. A save completes with its events, and the project file is in place by then.
+    auto a = store->callWriteSettledAs("u1", "save", saveInput(f, 'a', f.updatedAt, "edit-a"), Priority::Interactive)
+                 .wait();
+    CHECK(a.has_value());
+    if (!a) {
+        std::fprintf(stderr, "settled save failed: %s\n", a.error().message.c_str());
+        return;
+    }
+    CHECK(projectFileText(f.folder).find("edit-a") != std::string::npos);
+    CHECK(a.value().end.ok);
+    CHECK(a.value().settled);
+    CHECK(a.value().reports.empty());
+    const Json rowA = Json::parse(a.value().end.json, nullptr, false);
+    const std::string r1 = rowA.is_object() ? rowA.value("updatedAt", std::string{}) : std::string{};
+    CHECK(!r1.empty() && r1 != f.updatedAt);
+    CHECK(rowA.is_object() && !rowA.value("replayed", false));
+    CHECK(a.value().events.size() == 1);
+    if (a.value().events.size() == 1) {
+        const ChangeEvent& ev = a.value().events[0];
+        CHECK(ev.kind == "timeline" && ev.id == f.timelineId && ev.change == "updated");
+        CHECK(ev.revision == r1);
+        CHECK(ev.writerInstanceId == std::string(32, 'e'));
+        CHECK(ev.ownerId == "u1");
+        CHECK(!ev.projectId.empty());
+    }
+    // The lane published nothing: the caller owns the events.
+    CHECK(!busRx->waitAndDrainOne(std::chrono::milliseconds(200 * kSlow)));
+    CHECK(busEvents.empty());
+
+    // 2. A replayed save has its `updated` event again.
+    auto replay = store->callWriteSettledAs("u1", "save", saveInput(f, 'a', f.updatedAt, "edit-a")).wait();
+    CHECK(replay.has_value());
+    if (replay) {
+        const Json row = Json::parse(replay.value().end.json, nullptr, false);
+        CHECK(replay.value().end.ok && row.is_object() && row.value("replayed", false));
+        CHECK(replay.value().settled);
+        CHECK(replay.value().events.size() == 1);
+        if (replay.value().events.size() == 1) {
+            CHECK(replay.value().events[0].change == "updated" && replay.value().events[0].revision == r1);
+        }
+    }
+    // The in-process call keeps one bus event per commit: a replay publishes none.
+    auto inProcessReplay = store->callWriteAs("u1", "save", saveInput(f, 'a', f.updatedAt, "edit-a")).wait();
+    CHECK(inProcessReplay.has_value());
+    CHECK(!busRx->waitAndDrainOne(std::chrono::milliseconds(200 * kSlow)));
+    CHECK(busEvents.empty());
+
+    // 3. A refusal is a value with the guest's code, apiCode, message and data, unchanged.
+    auto conflict = store->callWriteSettledAs("u1", "save", saveInput(f, 'c', f.updatedAt, "edit-c")).wait();
+    CHECK(conflict.has_value());
+    if (conflict) {
+        const WriteEnd& end = conflict.value().end;
+        CHECK(!end.ok);
+        CHECK(end.code == "Conflict");
+        CHECK(!end.message.empty());
+        CHECK(!end.apiCode.empty());
+        const Json data = Json::parse(end.dataJson, nullptr, false);
+        CHECK(data.is_object() && data.value("currentUpdatedAt", std::string{}) == r1);
+        const Json whole = Json::parse(end.json, nullptr, false);
+        CHECK(whole.is_object() && whole.value("code", std::string{}) == "Conflict");
+        CHECK(conflict.value().events.empty());
+        CHECK(conflict.value().settled);
+        CHECK(conflict.value().reports.empty());
+    }
+    CHECK(projectFileText(f.folder).find("edit-c") == std::string::npos);
+
+    // 4. Order: two writes queued together. The first completes with its file
+    // written before the second starts, so the second sees the first.
+    {
+        std::mutex orderMutex;
+        std::vector<std::string> order;  // guarded by orderMutex
+        bool fileAtCompletion = false;   // guarded by orderMutex
+        auto b = store->callWriteSettledAs("u1", "save", saveInput(f, 'b', r1, "edit-b"));
+        auto rule = store->callWriteSettledAs("u1", "settings.setToolRule",
+                                              R"({"name":"after_b","rule":"always_allow"})");
+        auto bDone = std::move(b).forward([&](Result<SettledWrite> result) {
+            // Runs on the lane's worker, at the completion.
+            const bool written = projectFileText(f.folder).find("edit-b") != std::string::npos;
+            std::lock_guard lock(orderMutex);
+            fileAtCompletion = written && result.has_value() && result.value().end.ok;
+            order.emplace_back("save");
+        });
+        auto ruleResult = std::move(rule).wait();
+        CHECK(ruleResult.has_value() && ruleResult.value().end.ok);
+        if (ruleResult) {
+            CHECK(ruleResult.value().events.size() == 1);
+            if (ruleResult.value().events.size() == 1) CHECK(ruleResult.value().events[0].kind == "setting");
+        }
+        {
+            std::lock_guard lock(orderMutex);
+            order.emplace_back("rule");
+            CHECK(order == (std::vector<std::string>{"save", "rule"}));
+            CHECK(fileAtCompletion);
+        }
+        (void)bDone;
+    }
+
+    // 5. A procedure the module lacks fails the Op, as call() does.
+    auto unsupported = store->callWriteSettledAs("u1", "no.such.proc", "{}").wait();
+    CHECK(!unsupported.has_value() && unsupported.error().code == Errc::Unsupported);
+
+    CHECK(store->shutdown(Clock::now() + std::chrono::seconds(static_cast<long long>(5) * kSlow)) ==
+          ShutdownStatus::Complete);
+    auto afterStop = store->callWriteSettledAs("u1", "settings.toolRules", "{}").wait();
+    CHECK(!afterStop.has_value() && afterStop.error().code == Errc::Cancelled);
+}
+
+// The dynamicFolders option (D13): the project folder is authorized by a set
+// the owner replaces, and a folder outside it gives an afterCommit report.
+void testDatastoreDynamicFolders(const fs::path& dir) {
+    const WriteFixture f = makeWriteFixture(dir);
+    CHECK(f.ok);
+    if (!f.ok) return;
+    DatastoreOptions opts = fixtureOptions(f, "nodetool-dynamic-test");
+    // The fixed root is the data folder, which the module needs to load. The
+    // project folder is outside it.
+    opts.projectFolders = {f.database.parent_path()};
+    // Shared with the write lane's worker, which reads it at every file operation.
+    auto roots = std::make_shared<gr::FolderRoots>();
+    opts.dynamicFolders = roots;
+    auto opened = Datastore::open(opts);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto store = std::move(opened).value();
+
+    // The source of the set: the workspace rows of the owner.
+    auto folders = store->callReadAs("u1", "workspaces.folders", "{}").wait();
+    CHECK(folders.has_value());
+    std::vector<fs::path> fromRows;
+    if (folders) {
+        const Json answer = Json::parse(textOf(folders.value()), nullptr, false);
+        CHECK(answer.is_object() && answer.contains("folders") && answer["folders"].is_array());
+        if (answer.is_object() && answer.contains("folders")) {
+            for (const auto& folder : answer["folders"]) fromRows.emplace_back(folder.get<std::string>());
+        }
+    }
+    CHECK(fromRows.size() == 1);
+    if (fromRows.size() == 1) CHECK(fs::equivalent(fromRows[0], f.folder));
+    auto otherUser = store->callReadAs("u2", "workspaces.folders", "{}").wait();
+    CHECK(otherUser.has_value());
+    if (otherUser) CHECK(Json::parse(textOf(otherUser.value()))["folders"].empty());
+
+    // 1. The set is empty: the save commits and reports the file step.
+    auto a = store->callWriteSettledAs("u1", "save", saveInput(f, 'a', f.updatedAt, "edit-a")).wait();
+    CHECK(a.has_value());
+    if (!a) return;
+    CHECK(a.value().end.ok);
+    CHECK(a.value().settled);
+    CHECK(a.value().events.size() == 1);
+    CHECK(!a.value().reports.empty());
+    if (!a.value().reports.empty()) {
+        const AfterCommitReport& report = a.value().reports.front();
+        CHECK(report.step == "file");
+        CHECK(report.documentId == f.timelineId);
+        CHECK(report.message.find("EACCES") != std::string::npos);
+        for (const auto& each : a.value().reports) {
+            std::fprintf(stderr, "report: %s %s: %s\n", each.step.c_str(), each.documentId.c_str(), each.message.c_str());
+        }
+    }
+    CHECK(projectFileText(f.folder).find("edit-a") == std::string::npos);
+    const std::string r1 = Json::parse(a.value().end.json).value("updatedAt", std::string{});
+    CHECK(!r1.empty());
+
+    // 2. The folder joins the set after the lane started: the next save writes the file.
+    roots->replace(fromRows);
+    auto b = store->callWriteSettledAs("u1", "save", saveInput(f, 'b', r1, "edit-b")).wait();
+    CHECK(b.has_value());
+    if (!b) return;
+    CHECK(b.value().end.ok && b.value().settled);
+    for (const auto& each : b.value().reports) {
+        std::fprintf(stderr, "unexpected report: %s: %s\n", each.step.c_str(), each.message.c_str());
+    }
+    CHECK(b.value().reports.empty());
+    CHECK(projectFileText(f.folder).find("edit-b") != std::string::npos);
+    const std::string r2 = Json::parse(b.value().end.json).value("updatedAt", std::string{});
+
+    // 3. The folder leaves the set: the next save reports again and the file keeps its bytes.
+    roots->replace({});
+    auto c = store->callWriteSettledAs("u1", "save", saveInput(f, 'c', r2, "edit-c")).wait();
+    CHECK(c.has_value());
+    if (c) {
+        CHECK(c.value().end.ok && c.value().settled);
+        CHECK(!c.value().reports.empty() && c.value().reports.front().step == "file");
+    }
+    CHECK(projectFileText(f.folder).find("edit-b") != std::string::npos);
+    CHECK(projectFileText(f.folder).find("edit-c") == std::string::npos);
+
+    // The in-process call takes the same roots and logs the failure, as before.
+    roots->replace(fromRows);
+    const std::string r3 = c ? Json::parse(c.value().end.json).value("updatedAt", std::string{}) : std::string{};
+    auto d = store->callWriteAs("u1", "save", saveInput(f, 'd', r3, "edit-d")).wait();
+    CHECK(d.has_value());
+    // call() answers at the commit, so wait for the lane with one more job.
+    CHECK(store->callWrite("settings.toolRules", "{}").wait().has_value());
+    CHECK(projectFileText(f.folder).find("edit-d") != std::string::npos);
+
+    CHECK(store->shutdown(Clock::now() + std::chrono::seconds(static_cast<long long>(5) * kSlow)) ==
+          ShutdownStatus::Complete);
+}
+
 void testDatastoreSchema(const fs::path& dir) {
     // WriteLane rejects an unlocked WriterLock.
     {
@@ -1100,6 +1594,10 @@ int main(int argc, char** argv) try {
     else if (mode == "datastore_open") testDatastoreOpen(dir);
     else if (mode == "datastore_schema") testDatastoreSchema(dir);
     else if (mode == "datastore_cancel") testDatastoreCancel(dir);
+    else if (mode == "writer_lock_record") testWriterLockRecord(dir, argv[0]);
+    else if (mode == "datastore_borrowed_lock") testDatastoreBorrowedLock(dir);
+    else if (mode == "datastore_settled") testDatastoreSettled(dir);
+    else if (mode == "datastore_dynamic_folders") testDatastoreDynamicFolders(dir);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", mode.c_str());
         ++failures;

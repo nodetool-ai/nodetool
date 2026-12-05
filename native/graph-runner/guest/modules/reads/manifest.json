@@ -35,6 +35,8 @@
     "imageDocuments.list": { "shape": "call", "effect": "read" },
     "timelines.get": { "shape": "call", "effect": "read" },
     "timelines.getMany": { "shape": "call", "effect": "read" },
-    "timelines.list": { "shape": "call", "effect": "read" }
+    "timelines.list": { "shape": "call", "effect": "read" },
+    "versions.list": { "shape": "call", "effect": "read" },
+    "workspaces.folders": { "shape": "call", "effect": "read" }
   }
 }

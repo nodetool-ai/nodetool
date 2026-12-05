@@ -13,6 +13,9 @@
  *   `more` is true when the call left work for after the reply
  *   (`ctx.afterReply`). The guest then runs that work and calls
  *   `__host.settled(callId)`, and the Host starts no call before it.
+ * - `__host.report(callId, step, documentId, message)` once per failure of
+ *   that work. The Host hands the reports to its caller when the work has
+ *   settled. An empty `callId` names the call that runs or settles.
  */
 
 import { cancelled, runAfterReply, runCall, type CallOptions } from "./run-call.js";
@@ -33,6 +36,8 @@ export interface HostGlobal {
   end(callId: string, result: string, more?: boolean): void;
   /** The work after the reply of a call that ended with `more` is done. */
   settled?(callId: string): void;
+  /** One failure of the work after the reply. `callId` can be empty. */
+  report?(callId: string, step: string, documentId: string, message: string): void;
   log?(level: string, message: string): void;
 }
 
@@ -128,9 +133,10 @@ export function serveModule<Env, P extends Record<string, AnyProcedure<Env>>>(
           return;
         }
         host().end(callId, JSON.stringify(result), true);
-        void runAfterReply(later, (message) => log("warn", message)).then(() =>
-          host().settled?.(callId)
-        );
+        void runAfterReply(later, (message) => {
+          log("warn", message);
+          host().report?.(callId, "after reply", "", message);
+        }).then(() => host().settled?.(callId));
       };
       const procedure: AnyProcedure<Env> | undefined = Object.hasOwn(module.procedures, name)
         ? module.procedures[name]

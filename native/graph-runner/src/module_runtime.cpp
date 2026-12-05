@@ -7,6 +7,7 @@
 #include "kernel/json.h"
 #include "kernel/task.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -139,6 +140,11 @@ struct ModuleRuntime::Impl {
   std::optional<Call> call;
   // The call whose end said that work follows, until the guest settles it.
   ModuleCallId settling = 0;
+  // The newest call that started: the one `__host.report` may name, and the
+  // one whose `settledSink` is pending.
+  ModuleCallId reporting = 0;
+  SettledSink settledSink;
+  std::vector<ModuleReport> reports;
   ModuleCallId nextId = 1;
   // Shared with ModuleRuntime and the embedder's threads.
   std::shared_ptr<ModuleCancel> cancel;
@@ -154,6 +160,18 @@ struct ModuleRuntime::Impl {
       if (end.message.empty()) end.message = "the call was cancelled";
     }
     if (done.onEnd) done.onEnd(std::move(end));
+    // A call with no work after its reply settles at its end.
+    if (settling != done.id) settle(true);
+  }
+
+  // Hands the reports to the embedder once per call. `settled` is false
+  // when the work after the reply stopped or made no more progress.
+  void settle(bool settled) {
+    SettledSink sink = std::move(settledSink);
+    settledSink = nullptr;
+    ModuleSettled result{settled, std::move(reports)};
+    reports.clear();
+    if (sink) sink(std::move(result));
   }
 
   void onGuestEnd(ModuleCallId id, const std::string& text, bool more) {
@@ -210,6 +228,8 @@ ModuleRuntime::~ModuleRuntime() {
     std::lock_guard lock(cancel_->mutex_);
     cancel_->wake_ = nullptr;
   }
+  // A pending settled sink is dropped: its embedder is ending the runtime.
+  impl_->settledSink = nullptr;
   if (impl_->call) impl_->finish({false, {}, "Cancelled", "the module instance ended"});
   Loop::current().setPump(nullptr);
   Loop::current().clearTimers();
@@ -286,6 +306,7 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
     for (const auto& folder : grants.folders) {
       (expected.folders == "write" ? options.writeRoots : options.readRoots).push_back(pathToUtf8(folder));
     }
+    (expected.folders == "write" ? options.dynamicWriteRoots : options.dynamicReadRoots) = grants.dynamicFolders;
     installed.insert("files");
     installed.insert("folders");
   }
@@ -309,7 +330,28 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
       return en.undefined();
     }));
     e.set(host, "settled", e.function("settled", 1, [self](js::Engine& en, Args a) {
-      if (self->settling == static_cast<ModuleCallId>(std::stoull(en.toString(a.at(0))))) self->settling = 0;
+      if (self->settling == static_cast<ModuleCallId>(std::stoull(en.toString(a.at(0))))) {
+        self->settling = 0;
+        self->settle(true);
+      }
+      return en.undefined();
+    }));
+    // report(callId, step, documentId, message): one failure of the work a
+    // call does after its commit (D12). The embedder gets it with the call's
+    // settled result. A report that names another call is dropped.
+    e.set(host, "report", e.function("report", 4, [self](js::Engine& en, Args a) {
+      // An empty call id names the call that runs or settles: a serial
+      // instance has one, and the code that reports does not always know it.
+      const std::string named = a.empty() ? std::string() : en.toString(a[0]);
+      const ModuleCallId open = self->call ? self->call->id : self->settling;
+      const ModuleCallId id = named.empty() ? open : static_cast<ModuleCallId>(std::stoull(named));
+      if (id == 0 || id != open || id != self->reporting || !self->settledSink) return en.undefined();
+      const auto text = [&](std::size_t i) { return a.size() > i ? en.toString(a[i]) : std::string(); };
+      ModuleReport report{text(1), text(2), text(3)};
+      // One save asks for its folder more than once. The same failure counts once.
+      if (std::find(self->reports.begin(), self->reports.end(), report) == self->reports.end()) {
+        self->reports.push_back(std::move(report));
+      }
       return en.undefined();
     }));
     e.set(host, "emit", e.function("emit", 2, [self](js::Engine& en, Args a) {
@@ -337,6 +379,10 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
       std::uint32_t i = 0;
       for (const auto& folder : grants.folders) e.setIndex(list, i++, e.string(pathToUtf8(folder)));
       e.set(granted, "folders", list);
+      // "rows": the embedder authorizes project folders by their workspace
+      // rows and replaces the set itself, so the guest skips its own list
+      // test and the C++ confinement is the one check (D13).
+      e.set(granted, "folderSource", e.string(grants.dynamicFolders ? "rows" : "grants"));
     }
     e.set(host, "grants", granted);
     e.set(e.global(), "__host", host);
@@ -390,10 +436,13 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
 }
 
 ModuleCallId ModuleRuntime::start(std::string_view procedure, const ModuleCaller& caller, std::string payload,
-                                  ItemSink onItem, EndSink onEnd) {
+                                  ItemSink onItem, EndSink onEnd, SettledSink onSettled) {
   Impl& s = *impl_;
   if (s.call || s.settling != 0 || cancel_->shuttingDown()) return 0;
   const ModuleCallId id = s.nextId++;
+  s.reporting = id;
+  s.reports.clear();
+  s.settledSink = std::move(onSettled);
   s.call = Impl::Call{id, std::move(onItem), std::move(onEnd), std::nullopt, false};
   cancel_->open_.store(id);
   js::Engine& e = *s.engine;
@@ -434,6 +483,7 @@ void ModuleRuntime::pump(std::stop_token stop) {
     // replay of the call repeats it.
     std::fprintf(stderr, "[module] the work after call %llu did not settle\n", static_cast<unsigned long long>(s.settling));
     s.settling = 0;
+    s.settle(false);
   }
   if (!s.call && s.settling == 0) loop.clearTimers();
 }
