@@ -9,7 +9,12 @@ import { serveModule } from "@nodetool-ai/service-module/guest";
 import { documents } from "@nodetool-ai/document-services/module";
 import { settings } from "@nodetool-ai/document-services/settings-module";
 import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
-import { keepBeforeRestore, writerOf } from "@nodetool-ai/document-services/save-rules";
+import {
+  acceptedSchemaVersion,
+  keepBeforeRestore,
+  writerOf
+} from "@nodetool-ai/document-services/save-rules";
+import { effectiveAccess, mayReadHistory } from "@nodetool-ai/document-services/access";
 import * as reads from "@nodetool-ai/document-services/reads";
 import {
   LOOSE_PROJECT_ID,
@@ -93,6 +98,16 @@ async function versionedWorkflow(input, userId, minimum) {
   return found;
 }
 
+// The workflow of a history read: an editor, the owner, or a viewer with the
+// history option, as requireHistory of the router checks it.
+async function historyWorkflow(input, userId) {
+  const found = await versionedWorkflow(input, userId, "viewer");
+  if (found.role === "viewer" && !mayReadHistory(await effectiveAccess(userId, "workflow", found.workflow.id))) {
+    throw notFound("Workflow not found");
+  }
+  return found;
+}
+
 // A procedure on the writable connection that gets the caller's user id.
 const call = (effect, run) => ({
   shape: "call",
@@ -110,13 +125,13 @@ const call = (effect, run) => ({
 // workflows.versions.* of the server, on the local database.
 const versionProcedures = {
   "versions.list": call("read", async (input, userId) => {
-    const { workflow } = await versionedWorkflow(input, userId, "editor");
+    const { workflow } = await historyWorkflow(input, userId);
     const limit = Number.isInteger(input.limit) ? input.limit : undefined;
     const versions = await WorkflowVersion.listForWorkflow(workflow.id, { limit });
     return { versions: versions.map((v) => plain(versionResponse(v))) };
   }),
   "versions.get": call("read", async (input, userId) => {
-    const { workflow } = await versionedWorkflow(input, userId, "editor");
+    const { workflow } = await historyWorkflow(input, userId);
     const version =
       typeof input.version_id === "string"
         ? await WorkflowVersion.get(input.version_id)
@@ -148,7 +163,13 @@ const versionProcedures = {
     const restored = await Workflow.updateFieldsIfUnchanged(
       workflow.id,
       workflow.updated_at,
-      { graph: version.graph, last_writer_instance: writerOf(userId, input.editing_instance) },
+      {
+        graph: version.graph,
+        // The restored revision is in the schema this app writes, and a
+        // workflow a newer app wrote refuses it, as the server's restore does.
+        schema_version: acceptedSchemaVersion("workflow", workflow.schema_version, undefined, false),
+        last_writer_instance: writerOf(userId, input.editing_instance)
+      },
       undefined,
       keepBeforeRestore("workflow", input.version)
     );
@@ -227,7 +248,8 @@ const writeInstance = defineModule({
       async run(input, ctx, env) {
         openDatabase();
         if (input?.kind !== "workflow") throw invalid(`create does not take the kind ${input?.kind}`);
-        const { kind, projectId, ...body } = input;
+        // checkAttach is a service option that skips the attach check, never a caller field.
+        const { kind, projectId, checkAttach: _skip, ...body } = input;
         if (typeof body.name !== "string" || !body.name) throw invalid("name is required");
         if (!body.graph || typeof body.graph !== "object") throw invalid("graph is required");
         if (body.project_id === undefined && typeof projectId === "string" && projectId) body.project_id = projectId;

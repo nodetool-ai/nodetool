@@ -1142,6 +1142,76 @@ void validateLocal(const Fixture& f) {
     }
 }
 
+// History reads follow the server: an editor, the owner, or a viewer with the
+// history option. A restore refuses a workflow a newer app wrote.
+void historyLocal(const Fixture& f) {
+    const auto openAs = [&](const std::string& user) {
+        DocumentGrants g = grants();
+        g.ownerId = user;
+        g.projectId = f.projectId;
+        g.readDocuments.push_back(DocumentKind::Workflow);
+        g.writeDocuments.push_back(DocumentKind::Workflow);
+        auto opened = local::LocalDocuments::open(f.options, g);
+        if (!opened) throw std::runtime_error("open failed: " + opened.error().message);
+        return std::move(opened).value();
+    };
+    const auto versions = [](auto& docs, VersionCall call, const Json& input) {
+        auto reply = std::move(docs->workflowVersions(call, bytes(input.dump()))).wait();
+        if (!reply) return Result<Json>(reply.error());
+        return Result<Json>(Json::parse(text(reply.value())));
+    };
+    const auto exec = [&](const std::string& sql) {
+        sqlite3* raw = nullptr;
+        CHECK(sqlite3_open(tp::pathToUtf8(f.database).c_str(), &raw) == SQLITE_OK);
+        const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
+        char* error = nullptr;
+        const bool ok = sqlite3_exec(db.get(), sql.c_str(), nullptr, nullptr, &error) == SQLITE_OK;
+        if (!ok) std::fprintf(stderr, "sql: %s\n", error ? error : "?");
+        sqlite3_free(error);
+        CHECK(ok);
+    };
+    const Json graph{{"nodes", Json::array({{{"id", "h1"}, {"type", "nodetool.constant.String"}}})},
+                     {"edges", Json::array()}};
+    const std::string shared(32, 'd'), closed(32, 'e');
+    int number = 0;
+    {
+        auto docs = openAs("u1");
+        for (const auto& id : {shared, closed}) {
+            auto created = std::move(docs->create(DocumentKind::Workflow,
+                                                  bytes(Json{{"id", id}, {"name", "History"}, {"graph", graph}}.dump())))
+                               .wait();
+            CHECK(created.has_value());
+            auto named = versions(docs, VersionCall::Create, {{"id", id}, {"name", "first"}});
+            CHECK(named.has_value());
+            if (named) number = named.value()["version"].get<int>();
+        }
+        CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    }
+    exec("insert into nodetool_workflow_collaborators (id, workflow_id, user_id, role, invited_by, created_at, "
+         "allow_history) values ('c1', '" + shared + "', 'u2', 'viewer', 'u1', '2026-12-05T00:00:00.000Z', 1), "
+         "('c2', '" + closed + "', 'u2', 'viewer', 'u1', '2026-12-05T00:00:00.000Z', 0)");
+    {
+        auto docs = openAs("u2");
+        auto listed = versions(docs, VersionCall::List, {{"id", shared}});
+        CHECK(listed && listed.value()["versions"].size() == 1);
+        auto got = versions(docs, VersionCall::Get, {{"id", shared}, {"version", number}});
+        CHECK(got && got.value()["name"] == "first");
+        auto refused = versions(docs, VersionCall::List, {{"id", closed}});
+        CHECK(!refused && refused.error().code == Errc::NotFound);
+        auto restore = versions(docs, VersionCall::Restore, {{"id", shared}, {"version", number}});
+        CHECK(!restore && restore.error().code == Errc::NotFound);
+        CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    }
+    exec("update nodetool_workflows set schema_version = 999 where id = '" + shared + "'");
+    {
+        auto docs = openAs("u1");
+        auto restore = versions(docs, VersionCall::Restore, {{"id", shared}, {"version", number}});
+        CHECK(!restore);
+        if (!restore) std::fprintf(stderr, "newer schema restore: %s\n", restore.error().message.c_str());
+        CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -1158,6 +1228,7 @@ int main(int argc, char** argv) try {
     else if (which == "autosave") autosave(f);
     else if (which == "workflow") workflowLocal(f);
     else if (which == "versions") versionsLocal(f);
+    else if (which == "history") historyLocal(f);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", which.c_str());
         ++failures;
