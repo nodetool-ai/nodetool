@@ -1795,10 +1795,11 @@ async function initializeDatabaseAndServices(
   const indexerMode = sqliteIsTransient ? "off" : searchIndexerMode();
   if (indexerMode === "child") {
     assertWriterLockHealthy("before forking search indexer");
-    searchIndexer = superviseSearchIndexer({
-      ...(resolvedSqliteDbPath ? { dbPath: resolvedSqliteDbPath } : {}),
-      canStart: canStartSearchIndexer
-    });
+    searchIndexer = superviseSearchIndexer(
+      resolvedSqliteDbPath
+        ? { dbPath: resolvedSqliteDbPath, canStart: canStartSearchIndexer }
+        : { canStart: canStartSearchIndexer }
+    );
   }
   installLibraryQueryEmbedder(searchIndexer);
   if (indexerMode === "off") {

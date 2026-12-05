@@ -1152,7 +1152,7 @@ export async function createProgram(): Promise<CommanderCommand> {
           asJson(imported.created);
         } else {
           for (const c of imported.created) {
-            console.log(String(c["id"]));
+            console.log(String(c.id));
           }
         }
       } catch (e) {

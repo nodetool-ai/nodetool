@@ -23,14 +23,17 @@ type NodeFsSync = {
 };
 type NodePathModule = PlatformPath & { win32: PlatformPath };
 
+/** A loaded builtin module's namespace object. */
+type ModuleNamespace = object;
+
 function loadNodeBuiltinSync<T>(name: string): T | null {
   const proc = globalThis.process as
-    | { getBuiltinModule?: (id: string) => unknown }
+    | { getBuiltinModule?: (id: string) => ModuleNamespace | undefined }
     | undefined;
   if (typeof proc?.getBuiltinModule === "function") {
     return (proc.getBuiltinModule(name) as T | undefined) ?? null;
   }
-  const req = (globalThis as { require?: (id: string) => unknown }).require;
+  const req = (globalThis as { require?: (id: string) => ModuleNamespace }).require;
   if (typeof req === "function") {
     try {
       return req(name) as T;

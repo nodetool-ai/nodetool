@@ -234,9 +234,8 @@ async function save(
     host
   };
   if (host.answerAtCommit) {
-    const { legacyClient, ...withoutLegacy } = input as DocumentSaveInput & {
-      legacyClient?: boolean;
-    };
+    const withLegacyFlag: DocumentSaveInput & { legacyClient?: boolean } = input;
+    const { legacyClient, ...withoutLegacy } = withLegacyFlag;
     const versioned = input.kind === "timeline" || input.kind === "workflow";
     const saved = await saveDocument({
       ...common,

@@ -62,6 +62,7 @@ import { hostname, uptime } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createLogger } from "@nodetool-ai/config";
+import { isCallable } from "@nodetool-ai/protocol";
 import {
   getDbType,
   getFolderLockOps,
@@ -103,19 +104,30 @@ interface NodeFsPromisesLockSubset {
   rmdir(path: string): Promise<void>;
 }
 
+/**
+ * The `process.getBuiltinModule` accessor (Node 18.19+), typed for the one
+ * module this file loads through it.
+ */
 interface ProcessWithBuiltinModule {
-  getBuiltinModule?(name: string): unknown;
+  getBuiltinModule?(name: "node:fs/promises"): NodeFsPromisesLockSubset | undefined;
+}
+
+/** Whether this Node build exposes the `process.getBuiltinModule` accessor. */
+function hasGetBuiltinModule(
+  proc: ProcessWithBuiltinModule | undefined
+): proc is Required<ProcessWithBuiltinModule> {
+  return typeof proc?.getBuiltinModule === "function";
 }
 
 let cachedNodeOps: FolderLockOps | null = null;
 
 function defaultNodeFolderLockOps(): FolderLockOps {
   if (cachedNodeOps) return cachedNodeOps;
+  // SAFETY: `getBuiltinModule` is absent from the `@types/node` `Process` this
+  // repo compiles against, and `process` is absent outside Node; the guard
+  // below decides whether the accessor is really there.
   const proc = (globalThis as { process?: ProcessWithBuiltinModule }).process;
-  const fsp =
-    typeof proc?.getBuiltinModule === "function"
-      ? (proc.getBuiltinModule("node:fs/promises") as NodeFsPromisesLockSubset | undefined)
-      : undefined;
+  const fsp = hasGetBuiltinModule(proc) ? proc.getBuiltinModule("node:fs/promises") : undefined;
   if (!fsp) {
     throw new Error(
       "FolderLockOps is not configured for this runtime (pass folderLockOps on SaveHost or call setDefaultFolderLockOps)"
@@ -556,7 +568,7 @@ class LockFile {
       (info.ino === expected.ino && info.dev === expected.dev);
     if (info.isDirectory()) {
       const removeEmptyDir = async (dir: string): Promise<void> => {
-        if (typeof this.ops.rmdir !== "function") {
+        if (!isCallable(this.ops.rmdir)) {
           log.warn("Preserving legacy folder lock guard directory because FolderLockOps.rmdir is unavailable", {
             path: dir
           });
