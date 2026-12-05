@@ -102,3 +102,10 @@ if(NOT COMMAND nodetool_node_editor_test_sanitizers)
     include(../../cmake/sanitizers/Tests.cmake)
 endif()
 nodetool_node_editor_test_sanitizers()
+
+add_executable(node_editor_workflow_store_tests WorkflowStoreTest.cpp
+ ../../src/server/WorkflowStore.cpp ../../src/server/WorkflowStore.h)
+target_include_directories(node_editor_workflow_store_tests PRIVATE ../../src)
+target_link_libraries(node_editor_workflow_store_tests PRIVATE node_editor_host node_editor_document nodetool_documents_fake Qt6::Core Qt6::Network Qt6::Test)
+add_test(NAME node_editor_workflow_store COMMAND node_editor_workflow_store_tests)
+set_tests_properties(node_editor_workflow_store PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
