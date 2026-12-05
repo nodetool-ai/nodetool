@@ -11,7 +11,12 @@
  */
 
 import { useCallback, useMemo } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient
+} from "@tanstack/react-query";
 import {
   ApiErrorCode,
   isTRPCErrorWithCode
@@ -31,6 +36,11 @@ export interface MessageVersionNav {
   count: number;
   /** Show the version at this 1-based position. */
   select: (index: number) => void;
+  /**
+   * The switcher shows but does not switch: a turn is running or a switch
+   * is on its way. Claude keeps the switcher in view during a reply.
+   */
+  disabled: boolean;
 }
 
 export const threadVersionsQueryKey = (
@@ -46,7 +56,8 @@ interface UseThreadVersionsResult {
 
 /**
  * @param signature changes whenever the thread's live messages do
- * @param enabled false while a turn runs, when the history is still moving
+ * @param enabled false while a turn runs, when the history is still moving.
+ *   The last answer stays in view meanwhile, with its switchers disabled.
  * @param onSwitchError reports a switch the server refused
  */
 export const useThreadVersions = (
@@ -79,7 +90,11 @@ export const useThreadVersions = (
       }
     },
     enabled: Boolean(threadId) && enabled && hasStoredMessages,
-    staleTime: Infinity
+    staleTime: Infinity,
+    // A running turn changes the signature on every streamed row. Keep the
+    // forks known before it, which the turn cannot change, instead of
+    // dropping every switcher until it ends.
+    placeholderData: keepPreviousData
   });
 
   const switchMutation = useMutation({
@@ -103,10 +118,10 @@ export const useThreadVersions = (
   const selectVersion = useCallback(
     (fork: ThreadFork, index: number) => {
       const branchId = fork.versions[index - 1];
-      if (!branchId || isPending) return;
+      if (!branchId || isPending || !enabled) return;
       mutate({ after: fork.after, branchId });
     },
-    [mutate, isPending]
+    [mutate, isPending, enabled]
   );
 
   const forks = query.data;
@@ -117,11 +132,12 @@ export const useThreadVersions = (
       nav[fork.first_message_id] = {
         index: fork.active + 1,
         count: fork.versions.length,
-        select: (index: number) => selectVersion(fork, index)
+        select: (index: number) => selectVersion(fork, index),
+        disabled: !enabled || isPending
       };
     }
     return nav;
-  }, [forks, selectVersion]);
+  }, [forks, selectVersion, enabled, isPending]);
 
   return { navByMessageId, isSwitching: isPending };
 };

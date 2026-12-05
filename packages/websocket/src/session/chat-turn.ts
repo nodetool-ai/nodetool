@@ -1417,7 +1417,8 @@ export class ChatTurnHandler {
    */
   private async requestToolApproval(
     threadId: string,
-    request: ApprovalRequest
+    request: ApprovalRequest,
+    alwaysAsk: boolean
   ): Promise<ApprovalDecision> {
     const approvalId = `appr_${randomUUID()}`;
     await this.session.send({
@@ -1428,7 +1429,12 @@ export class ChatTurnHandler {
       category: request.category,
       message: request.message,
       description: request.description ?? "",
-      args: request.args
+      args: request.args,
+      // A card Auto would still ask: switching to Auto must not answer it.
+      asks_in_auto: alwaysAsk || request.asksInAuto === true,
+      // An Always allow answer is not saved for this call, so the card
+      // should not offer it.
+      always_ask: alwaysAsk
     });
     try {
       // No timeout — the user may take a while; `stop` cancels this thread.
@@ -2241,12 +2247,10 @@ export class ChatTurnHandler {
       requestApproval: async (
         request: ApprovalRequest
       ): Promise<ApprovalDecision> => {
-        const decision = await this.requestToolApproval(threadId, request);
         const spec = capabilitySpec(request.toolName);
-        if (
-          decision === "allow_always" &&
-          !(spec && capabilityAlwaysAsks(spec, request.args))
-        ) {
+        const alwaysAsk = spec !== undefined && capabilityAlwaysAsks(spec, request.args);
+        const decision = await this.requestToolApproval(threadId, request, alwaysAsk);
+        if (decision === "allow_always" && !alwaysAsk) {
           const ruleKey = request.ruleKey ?? request.toolName;
           alwaysAllow.add(ruleKey);
           await this.saveAlwaysAllow(userId, ruleKey);

@@ -744,7 +744,7 @@ const ChatView = ({
               externalScroll={externalScroll}
               onResendFrom={canResend ? handleResendFrom : undefined}
               versionNavByMessageId={
-                canResend ? versionNavByMessageId : undefined
+                externalScroll ? undefined : versionNavByMessageId
               }
             />
           ) : (

@@ -989,7 +989,7 @@ user does not own. Clients must render the readout only once a frame arrives.
 | `supervisor_decision` | The supervisor answered an escalation | `node_id`, `escalation`, `verdict`, `decided_by`, `cost` |
 | `message` | A chat turn persisted a message (assistant or tool) | `role`, `content`, `thread_id`, `tool_calls`, `tool_call_id`, `provider`, `model` |
 | `tool_call` | A tool the client owns must run | `thread_id`, `tool_call_id`, `name`, `args`. Answer with a `tool_result` frame. Waits 300 s |
-| `tool_approval_request` | A gated tool call needs approval | `thread_id`, `approval_id`, `tool_name`, `category`, `message`, `description`, `args`. Answer with `tool_approval_response` |
+| `tool_approval_request` | A gated tool call needs approval | `thread_id`, `approval_id`, `tool_name`, `category`, `message`, `description`, `args`, `asks_in_auto` (the call asks even in auto mode, so a client must not answer it when the user switches to auto), `always_ask` (an `allow_always` answer is not saved for this call). Answer with `tool_approval_response` |
 | `secret_request` | Sandboxed code needs a credential the install lacks | `thread_id`, `approval_id`, `key`, `description`, `reason`, `help_url`. Answer with `secret_request_response` |
 | `generation_stopped` | A `stop` command was processed | `job_id`, `thread_id` |
 | `inference_done` | An `inference` call finished | `seq` |
