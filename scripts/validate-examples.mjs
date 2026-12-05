@@ -34,6 +34,7 @@ import {
   statSync,
   writeFileSync
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -46,6 +47,7 @@ const scriptDir = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(scriptDir, "..");
 const cliValidate = join(repoRoot, "packages/cli-execution/dist/validate/index.js");
 const cliRender = join(repoRoot, "packages/cli-workflow/dist/commands/validate.js");
+const cliEntry = join(repoRoot, "packages/cli/dist/nodetool.js");
 
 // Examples whose graphs drive nodes that exist only in the Python worker. The
 // TypeScript registry cannot know those types, so `unknown_node` for exactly
@@ -105,7 +107,7 @@ if (!isMainThread) {
   const { runValidate } = await import(pathToFileURL(cliValidate).href);
   const { renderValidation } = await import(pathToFileURL(cliRender).href);
 
-  // Every target here is a JSON file, so the DB is never consulted.
+  // Every target here is a JSON or DSL file, so the DB is never consulted.
   const deps = {
     loadFromDb: async () => {
       throw new Error("example validation never resolves a workflow by id");
@@ -202,6 +204,20 @@ export function expandBundle(file) {
  * document the timeline validator accepts. Returns a problem description, or
  * null when the composition is sound.
  */
+function checkDslExample(file) {
+  const result = spawnSync(
+    process.execPath,
+    [cliEntry, "validate", file, "--warnings-as-errors"],
+    { cwd: repoRoot, encoding: "utf8" }
+  );
+  if (result.status === 0) return null;
+  const output = `${result.stdout}${result.stderr}`
+    .split("\n")
+    .filter((line) => line.trim() && !/ExperimentalWarning|--trace-warnings|^Warning: /.test(line))
+    .join("\n");
+  return output || `nodetool validate exited with status ${result.status}`;
+}
+
 async function checkComposition(file) {
   let composition;
   try {
@@ -608,6 +624,7 @@ async function main() {
 
   console.log(
     `Validating ${workflowExamples.length} example workflow(s), ` +
+      `the DSL examples, ` +
       `${bundles.length} app bundle(s), ` +
       `${storyboards.length} storyboard(s), ` +
       `${timelines.length} timeline(s), ` +
@@ -626,6 +643,23 @@ async function main() {
       path: file,
       pythonOnlyNodes: PYTHON_ONLY_NODES[label] ?? []
     });
+  }
+
+  // The DSL examples in examples/workflows/ are TypeScript files that
+  // `nodetool run` accepts directly. `runValidate` loads them the same way, so
+  // a removed DSL namespace or node factory fails here instead of on a user's
+  // first run. Loading one changes the working directory, which a worker
+  // thread cannot do, so each runs through the built CLI in its own process.
+  const dslExamples = readdirSync(join(repoRoot, "examples/workflows"))
+    .filter((entry) => entry.endsWith(".ts"))
+    .sort()
+    .map((entry) => join(repoRoot, "examples/workflows", entry));
+  if (dslExamples.length === 0) {
+    console.error("No DSL examples (*.ts) found under examples/workflows/ — check the search path.");
+    process.exit(1);
+  }
+  for (const file of dslExamples) {
+    jobs.push({ label: relative(repoRoot, file).split(sep).join("/"), failure: checkDslExample(file) });
   }
 
   const declaredFiles = Object.keys(PYTHON_ONLY_NODES).filter(
