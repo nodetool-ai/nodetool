@@ -127,6 +127,19 @@ private slots:
         const QString msg = QString::fromStdString(secondOpened.error().message);
         QVERIFY2(msg.contains(QStringLiteral("Close the other NodeTool app")), qPrintable(msg));
 
+        // readOnly opens beside the lock holder and leaves it the writer.
+        LocalOptions viewer;
+        viewer.dataDir = toFsPath(dir.path());
+        viewer.appName = "nodetool-app-host-viewer";
+        viewer.readOnly = true;
+        auto viewerOpened = AppHost::openLocal(std::move(viewer));
+        QVERIFY2(viewerOpened.has_value(), viewerOpened ? "" : viewerOpened.error().message.c_str());
+        QVERIFY(!viewerOpened.value()->holdsWriterLock());
+        QVERIFY(viewerOpened.value()->datastore() != nullptr);
+        QVERIFY(firstHost->holdsWriterLock());
+        QCOMPARE(viewerOpened.value()->shutdown(), nodetool::ShutdownStatus::Complete);
+        QVERIFY(firstHost->holdsWriterLock());
+
         QCOMPARE(firstHost->shutdown(), nodetool::ShutdownStatus::Complete);
         firstHost.reset();
 

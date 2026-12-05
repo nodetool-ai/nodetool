@@ -8,6 +8,7 @@ import { defineModule } from "@nodetool-ai/service-module";
 import { serveModule } from "@nodetool-ai/service-module/guest";
 import { documents } from "@nodetool-ai/document-services/module";
 import { settings } from "@nodetool-ai/document-services/settings-module";
+import { createDocument } from "@nodetool-ai/document-services/lifecycle";
 import * as reads from "@nodetool-ai/document-services/reads";
 import { LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, initWritableDb } from "@nodetool-ai/models/documents";
 import { MigrationRunner, SQLiteMigrationAdapter } from "@nodetool-ai/models/migrations";
@@ -102,6 +103,24 @@ const writeInstance = defineModule({
         if (typeof input.id !== "string" || !input.id) throw invalid("id is required");
         const row = await get(ctx.caller.userId, input.id);
         if (!row) throw Object.assign(new Error(`${input.kind} ${input.id} not found`), { status: 404 });
+        return JSON.parse(JSON.stringify(row));
+      }
+    },
+    // Creates a workflow, as workflows.create of the server does. A retried
+    // create with the same id answers the caller's existing row.
+    create: {
+      shape: "call",
+      effect: "write",
+      input: passthrough,
+      output: { trusted: true },
+      async run(input, ctx, env) {
+        openDatabase();
+        if (input?.kind !== "workflow") throw invalid(`create does not take the kind ${input?.kind}`);
+        const { kind, projectId, ...body } = input;
+        if (typeof body.name !== "string" || !body.name) throw invalid("name is required");
+        if (!body.graph || typeof body.graph !== "object") throw invalid("graph is required");
+        if (body.project_id === undefined && typeof projectId === "string" && projectId) body.project_id = projectId;
+        const row = await createDocument({ kind, userId: ctx.caller.userId, body, host: env });
         return JSON.parse(JSON.stringify(row));
       }
     },

@@ -7,14 +7,11 @@
 #include <nodetool/secrets/secrets.h>
 
 #include <QCoreApplication>
-#include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
 #include <QtTest>
-
-#include <sqlite3.h>
 
 using namespace nodetool;
 using namespace nodetool::node_editor;
@@ -31,11 +28,6 @@ QString text(const Bytes &bytes) {
     const auto view = bytes.view();
     return QString::fromUtf8(reinterpret_cast<const char *>(view.data()), static_cast<qsizetype>(view.size()));
 }
-// LocalDocuments::load leaves a workflow's revision empty: the row sits under "workflow".
-documents::Revision workflowRevision(const documents::DocumentEnvelope &envelope) {
-    const auto row = QJsonDocument::fromJson(text(envelope.body).toUtf8()).object()["workflow"].toObject();
-    return {row["updated_at"].toString().toStdString(), 0};
-}
 QStringList workflowIds(EditorHost &host) {
     auto page = std::move(host.rows()->listPage(rows::Kind::Workflow, {})).wait();
     if (!page) { qWarning() << "list failed:" << page.error().message.c_str(); return {}; }
@@ -45,28 +37,17 @@ QStringList workflowIds(EditorHost &host) {
     for (const auto &row : listed.value()) { ids.append(row.toObject()["id"].toString()); }
     return ids;
 }
-// The local documents module has no create procedure yet, so the test seeds
-// the workflow row as the server would.
-QString seedWorkflow(const QString &dataDir, const QString &name) {
-    const QString id = QStringLiteral("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6");
-    sqlite3 *db = nullptr;
-    if (sqlite3_open(QDir(dataDir).filePath(QStringLiteral("nodetool.sqlite3")).toUtf8().constData(), &db) != SQLITE_OK) { return {}; }
-    const auto sql = QStringLiteral(
-        "insert into nodetool_workflows (id, user_id, access, created_at, updated_at, name, graph) values "
-        "('%1', '1', 'private', '2026-12-05T00:00:00.000Z', '2026-12-05T00:00:00.000Z', '%2', '{\"nodes\":[],\"edges\":[]}')")
-        .arg(id, name).toUtf8();
-    char *error = nullptr;
-    const bool ok = sqlite3_exec(db, sql.constData(), nullptr, nullptr, &error) == SQLITE_OK;
-    if (!ok) { qWarning() << "seed failed:" << error; sqlite3_free(error); }
-    sqlite3_close(db);
-    return ok ? id : QString();
-}
-// Opens, migrates and closes the data folder, then seeds one workflow.
+// Opens and migrates the data folder, creates one workflow through the
+// documents module's create procedure, and closes the folder.
 QString prepare(const QString &dataDir, const QString &name) {
     auto opened = EditorHost::openLocal(options(dataDir));
     if (!opened) { qWarning() << opened.error().message.c_str(); return {}; }
+    const QJsonObject body{{"name", name}, {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
+    auto created = std::move(opened.value()->documents()->create(documents::DocumentKind::Workflow,
+        rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact)))).wait();
+    if (!created) { qWarning() << "create failed:" << created.error().message.c_str(); }
     (void)opened.value()->shutdown();
-    return seedWorkflow(dataDir, name);
+    return created ? QString::fromStdString(created.value().id) : QString();
 }
 } // namespace
 
@@ -92,7 +73,7 @@ private slots:
             const QJsonObject edited{{"name", "Local"}, {"graph", QJsonObject{
                 {"nodes", QJsonArray{QJsonObject{{"id", "n1"}, {"type", "nodetool.constant.String"}}}}, {"edges", QJsonArray{}}}}};
             auto saved = std::move(host->documents()->save({documents::DocumentKind::Workflow, id.toStdString(),
-                std::string(32, 'a'), workflowRevision(made.value()), rowjson::bytesOf(QJsonDocument(edited).toJson(QJsonDocument::Compact)),
+                std::string(32, 'a'), made.value().revision, rowjson::bytesOf(QJsonDocument(edited).toJson(QJsonDocument::Compact)),
                 {}, {"autosave", false, {}, 10}})).wait();
             QVERIFY2(saved, saved ? "" : saved.error().message.c_str());
 
@@ -138,7 +119,7 @@ private slots:
         QVERIFY(writable);
         const QJsonObject body{{"name", "Shared"}, {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
         auto refused = std::move(host->documents()->save({documents::DocumentKind::Workflow, id.toStdString(),
-            std::string(32, 'b'), workflowRevision(writable.value()), rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact)),
+            std::string(32, 'b'), writable.value().revision, rowjson::bytesOf(QJsonDocument(body).toJson(QJsonDocument::Compact)),
             {}, {}})).wait();
         QVERIFY(!refused);
         QCOMPARE(refused.error().code, Errc::NotGranted);

@@ -12,13 +12,14 @@
 namespace nodetool::documents::modules::documents {
 
 inline constexpr std::string_view kName = "documents";
-inline constexpr int kVersion = 4;
+inline constexpr int kVersion = 5;
 inline constexpr int kHostApi = 1;
 
-inline constexpr std::array<std::string_view, 7> kProcedures = {
+inline constexpr std::array<std::string_view, 8> kProcedures = {
     "migrate",
     "save",
     "load",
+    "create",
     "settings.list",
     "settings.update",
     "settings.toolRules",
@@ -45,6 +46,10 @@ template<class Instance> Op<Bytes> save(Instance& instance, std::string input, P
 // call, read
 template<class Instance> Op<Bytes> load(Instance& instance, std::string input, Priority priority = Priority::Default) {
     return instance.call("load", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> create(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("create", std::move(input), priority);
 }
 // call, read
 template<class Instance> Op<Bytes> settingsList(Instance& instance, std::string input, Priority priority = Priority::Default) {

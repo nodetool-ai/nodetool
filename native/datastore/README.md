@@ -157,7 +157,7 @@ From the repository root, run `npm run test:affected:native` to build and execut
 - **`datastore_writer_lock_symlink`**: rejects symlinked, dangling-symlink, and directory `writer.lock` paths without modifying target files.
 - **`datastore_change_bus_basic`**: multi-subscriber delivery, unsubscribe silencing queued thunks, destroyed `Receiver`, re-entrant unsubscribe inside callbacks.
 - **`datastore_change_bus_concurrent`**: 4 publisher threads concurrent with subscriber churn and receiver-thread affinity checks.
-- **`datastore_datastore_open`**: `NotFound` before migration, `migrateDatabaseApplied`, write/read RPCs, commit-path `ChangeEvent` delivery, `writeCaller()`, `Unsupported` procedure refusal, single-app contention, read-only datastore lock retention, shared `WriterLock` across both lanes, and reopen persistence.
+- **`datastore_datastore_open`**: `NotFound` before migration, `migrateDatabaseApplied`, write/read RPCs, commit-path `ChangeEvent` delivery, `writeCaller()`, `Unsupported` procedure refusal, single-app contention, read-only datastore lock retention, a `readOnly` open beside the lock holder (reads work, writes fail `Errc::NotGranted`), shared `WriterLock` across both lanes, and reopen persistence.
 - **`datastore_datastore_schema`**: rejects unlocked or mismatched-directory `WriterLock`, verifies UTF-8 paths (`café-utf8`), and refuses writes with `Errc::SchemaMismatch` when `document_mutations` is missing.
 - **`datastore_datastore_cancel`**: pre-stopped `std::stop_token` fast fail without SQLite mutation, synchronous external cancellation of a queued write blocked behind an external SQLite transaction, and 40-iteration concurrent `ReadLane` cancellation stress.
 

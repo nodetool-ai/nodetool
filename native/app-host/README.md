@@ -36,6 +36,7 @@ cmake --build native/app-host/build --target tst_app_host
 QT_QPA_PLATFORM=offscreen ctest --test-dir native/app-host/build -R app_host
 ```
 
-`tst_app_host` covers a local open, writer-lock contention, a remote open
+`tst_app_host` covers a local open, writer-lock contention, a `readOnly` open
+beside the lock holder, a remote open
 against a loopback server, a borrowed session, and shutdown within its
 deadline.

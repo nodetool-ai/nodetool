@@ -43,8 +43,10 @@ Bytes bytesOf(const std::string& text) {
     return Bytes(std::move(out));
 }
 
-// A row's revision, camelCase or, for a workflow row, snake_case.
-Revision revisionOf(const Json& row) {
+// A row's revision, camelCase or, for a workflow row, snake_case. A workflow
+// load answers {role, workflow}, so the revision is in the nested row.
+Revision revisionOf(const Json& reply) {
+    const Json& row = reply.contains("workflow") && reply["workflow"].is_object() ? reply["workflow"] : reply;
     Revision revision;
     if (row.contains("updatedAt") && row["updatedAt"].is_string()) revision.updatedAt = row["updatedAt"];
     else if (row.contains("updated_at") && row["updated_at"].is_string()) revision.updatedAt = row["updated_at"];

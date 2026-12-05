@@ -141,8 +141,8 @@ void output(EditorWindow &window, const QString &job, const QJsonValue &value, b
 }
 void setup(EditorWindow &window) {
   window.resize(1400, 1000);
-  window.setCatalog(QJsonArray{QJsonObject{{"node_type", "Fixture.Gallery"}, {"title", "Mixed output gallery"}, {"outputs", QJsonArray{QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}}}});
-  const auto loaded = window.document()->load({{"name", "Mixed gallery fixture"}, {"graph", QJsonObject{{"nodes", QJsonArray{QJsonObject{{"id", NodeId}, {"type", "Fixture.Gallery"}, {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}}}}}}, {"edges", QJsonArray{}}}}});
+  window.setCatalog(QJsonArray{QJsonObject{{"node_type", "nodetool.output.Output"}, {"title", "Mixed output gallery"}, {"outputs", QJsonArray{QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}}}});
+  const auto loaded = window.document()->load({{"name", "Mixed gallery fixture"}, {"graph", QJsonObject{{"nodes", QJsonArray{QJsonObject{{"id", NodeId}, {"type", "nodetool.output.Output"}, {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}}}}}}, {"edges", QJsonArray{}}}}});
   Q_ASSERT(loaded);
   window.show(); window.fit();
 }
@@ -226,7 +226,7 @@ private slots:
         {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "image"}}}}}}};
     };
     window.setCatalog(QJsonArray{
-      QJsonObject{{"node_type", "Fixture.Gallery"}, {"title", "Mixed output gallery"}, {"outputs", QJsonArray{QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}}},
+      QJsonObject{{"node_type", "nodetool.output.Output"}, {"title", "Mixed output gallery"}, {"outputs", QJsonArray{QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}}},
       imageNode("nodetool.image.Upscale", "Upscale"), imageNode("nodetool.image.ImageToImage", "Image To Image")});
     window.runOutput()->beginRun("quick-actions");
     output(window, "quick-actions", mediaValue("image", imageUri(Qt::blue)));

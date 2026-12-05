@@ -52,6 +52,15 @@ With the bundle built at `native/graph-runner/build/guest.js`,
 `runs_local_runner` in `native/runs` also passes on the same bundle under
 ASan and UBSan.
 
+`node_editor_media_gallery_host` failed because its fixture node type
+`Fixture.Gallery` has a generic card. Since the web-parity card visibility,
+only Output, Preview and content cards show run output on the canvas. The
+fixture now uses `nodetool.output.Output`, and 11 of 13 cases pass. The two
+cases that still fail press Return on a context menu entry
+(`rasterImageOpensFromKeyboardMenu`, `imageQuickActionsCreateConnectedNodes`).
+The menu does not activate the entry under the offscreen platform, as in
+`node_editor_menus`.
+
 | Test | Result | Seconds |
 |---|---|---|
 | `node_editor_data_table` | Failed | 0.74 |

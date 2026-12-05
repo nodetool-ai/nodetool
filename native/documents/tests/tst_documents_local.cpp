@@ -385,6 +385,65 @@ void create(const Fixture& f) {
     CHECK(set && Json::parse(text(set.value()))["alwaysAllow"] == Json::array({"web_fetch"}));
 }
 
+// A workflow load answers {role, workflow}; the revision comes from the nested
+// row. create makes a workflow, a retried create answers the same row, and a
+// save of the new row adds a version row.
+void workflowLocal(const Fixture& f) {
+    DocumentGrants g = grants();
+    g.projectId = f.projectId;
+    g.readDocuments.push_back(DocumentKind::Workflow);
+    g.writeDocuments.push_back(DocumentKind::Workflow);
+    auto opened = local::LocalDocuments::open(f.options, g);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+    auto loaded = std::move(docs->load(DocumentKind::Workflow, f.workflowId)).wait();
+    CHECK(loaded && loaded.value().revision.updatedAt == f.workflowUpdatedAt);
+
+    const Json graph{{"nodes", Json::array({{{"id", "c1"}, {"type", "nodetool.constant.String"}}})},
+                     {"edges", Json::array()}};
+    const std::string newId(32, 'e');
+    const std::string input = Json{{"id", newId}, {"name", "Created"}, {"graph", graph}}.dump();
+    auto created = std::move(docs->create(DocumentKind::Workflow, bytes(input))).wait();
+    CHECK(created.has_value());
+    if (!created) {
+        std::fprintf(stderr, "create: %s\n", created.error().message.c_str());
+        return;
+    }
+    CHECK(created.value().id == newId && !created.value().revision.updatedAt.empty());
+    CHECK(Json::parse(text(created.value().body)).value("project_id", std::string()) == f.projectId);
+    auto retried = std::move(docs->create(DocumentKind::Workflow, bytes(input))).wait();
+    CHECK(retried && retried.value().revision.updatedAt == created.value().revision.updatedAt);
+    auto noGraph = std::move(docs->create(DocumentKind::Workflow, bytes(R"({"name":"X"})"))).wait();
+    CHECK(!noGraph && noGraph.error().code == Errc::Invalid);
+    auto timeline = std::move(docs->create(DocumentKind::Timeline, bytes(R"({"name":"T"})"))).wait();
+    CHECK(!timeline && timeline.error().code == Errc::Invalid);
+
+    auto reloaded = std::move(docs->load(DocumentKind::Workflow, newId)).wait();
+    CHECK(reloaded && reloaded.value().revision.updatedAt == created.value().revision.updatedAt);
+    const Json edited{{"nodes", Json::array({{{"id", "c2"}, {"type", "nodetool.constant.String"}}})},
+                      {"edges", Json::array()}};
+    auto saved = std::move(docs->save(SaveRequest{DocumentKind::Workflow, newId, std::string(32, 'f'),
+                                                  created.value().revision,
+                                                  bytes(Json{{"name", "Created"}, {"graph", edited}}.dump()),
+                                                  {}, SaveOptions{"checkpoint", false, "first", 10}}))
+                     .wait();
+    CHECK(saved && saved.value().revision.updatedAt != created.value().revision.updatedAt);
+    auto after = std::move(docs->load(DocumentKind::Workflow, newId)).wait();
+    CHECK(after && saved && after.value().revision.updatedAt == saved.value().revision.updatedAt);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+
+    sqlite3* raw = nullptr;
+    CHECK(sqlite3_open_v2(tp::pathToUtf8(f.database).c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK);
+    const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
+    sqlite3_stmt* stmt = nullptr;
+    CHECK(sqlite3_prepare_v2(db.get(), "select count(*) from nodetool_workflow_versions where workflow_id = ?", -1,
+                             &stmt, nullptr) == SQLITE_OK);
+    const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
+    sqlite3_bind_text(stmt, 1, newId.c_str(), -1, SQLITE_TRANSIENT);
+    CHECK(sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int(stmt, 0) >= 1);
+}
+
 void lockContention(const Fixture& f) {
     // Production single-writer opt-out must not exist on LocalOptions, and WriteLane rejects unlocked WriterLock.
     CHECK(!HasRequireSingleWriterField<local::LocalOptions>);
@@ -1000,6 +1059,7 @@ int main(int argc, char** argv) try {
     else if (which == "watch") watchLocal(f);
     else if (which == "validate") validateLocal(f);
     else if (which == "autosave") autosave(f);
+    else if (which == "workflow") workflowLocal(f);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", which.c_str());
         ++failures;

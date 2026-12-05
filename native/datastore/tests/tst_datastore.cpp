@@ -750,6 +750,29 @@ void testDatastoreOpen(const fs::path& dir) {
         }
     }
 
+    // DatastoreOptions::readOnly opens beside the lock holder: reads work, writes fail NotGranted.
+    {
+        auto writer = Datastore::open(opts);
+        CHECK(writer.has_value());
+        auto viewerOpts = opts;
+        viewerOpts.readOnly = true;
+        viewerOpts.appName = "nodetool-viewer";
+        auto viewer = Datastore::open(viewerOpts);
+        CHECK(viewer.has_value());
+        if (writer && viewer) {
+            CHECK(writer.value()->holdsWriterLock());
+            CHECK(!viewer.value()->holdsWriterLock());
+            auto listed = viewer.value()->callRead("projects.list", R"({"query":{}})").wait();
+            CHECK(listed.has_value());
+            auto refused = viewer.value()->callWrite("settings.toolRules", bytesOf("{}")).wait();
+            CHECK(!refused.has_value() && refused.error().code == Errc::NotGranted);
+            const auto deadline = Clock::now() + std::chrono::seconds(static_cast<long long>(5) * kSlow);
+            CHECK(viewer.value()->shutdown(deadline) == ShutdownStatus::Complete);
+            CHECK(writer.value()->holdsWriterLock());
+            CHECK(writer.value()->shutdown(deadline) == ShutdownStatus::Complete);
+        }
+    }
+
     // A3-3: Shared WriterLock stays held until BOTH WriteLane and ReadLane close their SQLite handles.
     {
         auto sharedLockRes = WriterLock::acquire(dir, "shared-lanes", "nodetool-shared-lanes");
