@@ -2,14 +2,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import NodeTool.Game 1.0
 import NodeTool.UiPrimitives as Ui
 
 Ui.Dialog {
     id: root
     objectName: "shortcutsDialog"
 
-    required property EditorController editor
+    required property CommandRegistry registry
 
     property string conflictWarning: ""
 
@@ -19,24 +18,24 @@ Ui.Dialog {
     function applyShortcut(commandId: string, sequence: string): void {
         const trimmed = sequence.trim()
         if (trimmed.length > 0) {
-            const conflictId = root.editor.commandRegistry.shortcutConflict(commandId, trimmed)
+            const conflictId = root.registry.shortcutConflict(commandId, trimmed)
             if (conflictId.length > 0) {
                 root.conflictWarning = qsTr("Shortcut '%1' conflicts with '%2'.").arg(trimmed).arg(conflictId)
                 return
             }
         }
         root.conflictWarning = ""
-        root.editor.commandRegistry.setShortcut(commandId, trimmed)
+        root.registry.setShortcut(commandId, trimmed)
     }
 
     onOpened: {
         root.conflictWarning = ""
-        root.editor.commandRegistry.filterText = ""
+        root.registry.filterText = ""
     }
 
     onClosed: {
         root.conflictWarning = ""
-        root.editor.commandRegistry.filterText = ""
+        root.registry.filterText = ""
     }
 
     contentItem: ColumnLayout {
@@ -54,9 +53,9 @@ Ui.Dialog {
                 clearable: true
                 placeholderText: qsTr("Filter shortcuts...")
                 accessibleName: qsTr("Filter keyboard shortcuts")
-                value: root.editor.commandRegistry.filterText
-                onValuePreviewed: v => root.editor.commandRegistry.filterText = v
-                onValueCommitted: v => root.editor.commandRegistry.filterText = v
+                value: root.registry.filterText
+                onValuePreviewed: v => root.registry.filterText = v
+                onValueCommitted: v => root.registry.filterText = v
             }
 
             Ui.EditorButton {
@@ -67,7 +66,7 @@ Ui.Dialog {
                 text: qsTr("Reset all")
                 onClicked: {
                     root.conflictWarning = ""
-                    root.editor.commandRegistry.resetAllShortcuts()
+                    root.registry.resetAllShortcuts()
                 }
             }
         }
@@ -90,8 +89,8 @@ Ui.Dialog {
                 anchors.fill: parent
                 clip: true
                 reuseItems: true
-                visible: root.editor.commandRegistry.count > 0
-                model: root.editor.commandRegistry
+                visible: root.registry.count > 0
+                model: root.registry
                 ScrollBar.vertical: Ui.ScrollBar {}
 
                 delegate: Rectangle {
@@ -153,7 +152,7 @@ Ui.Dialog {
                             accessibleName: qsTr("Reset shortcut for %1").arg(rowItem.label)
                             onClicked: {
                                 root.conflictWarning = ""
-                                root.editor.commandRegistry.resetShortcut(rowItem.commandId)
+                                root.registry.resetShortcut(rowItem.commandId)
                             }
                         }
                     }
@@ -168,9 +167,9 @@ Ui.Dialog {
 
             Ui.EmptyState {
                 anchors.centerIn: parent
-                visible: root.editor.commandRegistry.count === 0
+                visible: root.registry.count === 0
                 title: qsTr("No matching shortcuts")
-                message: qsTr("Clear the filter to see all editor commands.")
+                message: qsTr("Clear the filter to see all commands.")
             }
         }
 

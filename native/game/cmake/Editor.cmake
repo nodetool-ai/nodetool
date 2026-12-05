@@ -15,6 +15,12 @@ if(NOT TARGET nodetool_dock)
                    EXCLUDE_FROM_ALL)
 endif()
 
+if(NOT TARGET nodetool_commands)
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../commands"
+                   "${CMAKE_CURRENT_BINARY_DIR}/commands"
+                   EXCLUDE_FROM_ALL)
+endif()
+
 if(NOT TARGET nodetool_code_editor)
   add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../code-editor"
                    "${CMAKE_CURRENT_BINARY_DIR}/code-editor"
@@ -64,8 +70,8 @@ add_library(game_editor_model
   src/editor/GameAssetThumbnailProvider.h
   src/editor/GameChatHost.cpp
   src/editor/GameChatHost.h
-  src/editor/GameCommandRegistry.cpp
-  src/editor/GameCommandRegistry.h
+  src/editor/GameCommands.cpp
+  src/editor/GameCommands.h
   src/editor/InspectorModel.cpp
   src/editor/InspectorModel.h
   src/editor/ParticleEmitterModel.cpp
@@ -77,7 +83,7 @@ add_library(game_editor_model
   src/editor/ScriptListModel.cpp
   src/editor/ScriptListModel.h)
 target_include_directories(game_editor_model PUBLIC src)
-target_link_libraries(game_editor_model PUBLIC game_core game_render Qt6::Network)
+target_link_libraries(game_editor_model PUBLIC game_core game_render nodetool_commands Qt6::Network)
 if(GAME_EDITOR_HAS_MEDIA_PLAYER)
   target_compile_definitions(game_editor_model PUBLIC GAME_EDITOR_HAS_MEDIA_PLAYER=1)
 endif()
@@ -107,8 +113,6 @@ set(GAME_EDITOR_QML_NAMES
   SceneSettingsSection
   CollisionMatrixEditor
   GameSettingsTab
-  CommandPaletteDialog
-  ShortcutsDialog
   GameAssistantPanel)
 if(GAME_EDITOR_HAS_MEDIA_PLAYER)
   list(APPEND GAME_EDITOR_QML_NAMES AudioPreviewEmbed)
@@ -137,6 +141,7 @@ target_link_libraries(game_editor_qml PUBLIC
   nodetool_ui_primitives
   nodetool_dock
   nodetool_code_editor
+  nodetool_commandsplugin
   Qt6::QuickControls2
   Qt6::QuickShapes)
 if(GAME_EDITOR_HAS_MEDIA_PLAYER)

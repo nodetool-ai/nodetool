@@ -5,7 +5,7 @@
 #include "ConsoleLogModel.h"
 #include "EntityTreeModel.h"
 #include "GameAssetThumbnailProvider.h"
-#include "GameCommandRegistry.h"
+#include "GameCommands.h"
 #include "InspectorModel.h"
 #include "ParticleEmitterModel.h"
 #include "ProfilerSampleModel.h"
@@ -62,7 +62,7 @@ class EditorController final : public QObject {
       nodetool::game::ParticleEmitterModel *particleEmitterModel READ particleEmitterModel CONSTANT)
   Q_PROPERTY(
       nodetool::game::AnimationGraphModel *animationGraphModel READ animationGraphModel CONSTANT)
-  Q_PROPERTY(nodetool::game::GameCommandRegistry *commandRegistry READ commandRegistry CONSTANT)
+  Q_PROPERTY(nodetool::commands::CommandRegistry *commandRegistry READ commandRegistry CONSTANT)
 
   // Active scene and selection state
   Q_PROPERTY(QString activeSceneId READ activeSceneId WRITE selectScene NOTIFY activeSceneChanged)
@@ -177,7 +177,7 @@ public:
   ProfilerSampleModel *profilerSampleModel() noexcept { return &profilerSampleModel_; }
   ParticleEmitterModel *particleEmitterModel() noexcept { return &particleEmitterModel_; }
   AnimationGraphModel *animationGraphModel() noexcept { return &animationGraphModel_; }
-  GameCommandRegistry *commandRegistry() noexcept { return &commandRegistry_; }
+  commands::CommandRegistry *commandRegistry() noexcept { return &commandRegistry_; }
   std::unique_ptr<GameAssetThumbnailProvider> createThumbnailProvider() const;
 
   // Legacy QVariant accessors
@@ -473,7 +473,7 @@ private:
   ProfilerSampleModel profilerSampleModel_;
   ParticleEmitterModel particleEmitterModel_;
   AnimationGraphModel animationGraphModel_;
-  GameCommandRegistry commandRegistry_;
+  commands::CommandRegistry commandRegistry_{QString::fromLatin1(kGameShortcutsSettingsGroup)};
   // Shared with QQmlEngine-owned GameAssetThumbnailProvider instances.
   std::shared_ptr<AssetPathStore> thumbnailPathStore_ = std::make_shared<AssetPathStore>();
 

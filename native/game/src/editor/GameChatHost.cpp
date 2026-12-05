@@ -6,7 +6,7 @@
 #include "ConsoleLogModel.h"
 #include "EditorController.h"
 #include "EntityTreeModel.h"
-#include "GameCommandRegistry.h"
+#include "GameCommands.h"
 #include "InspectorModel.h"
 #include "ParticleEmitterModel.h"
 #include "ProfilerSampleModel.h"
@@ -683,7 +683,7 @@ QVariantList GameChatHost::tools() {
 
       makeTool(
           QStringLiteral("ui_game_list_commands"),
-          QStringLiteral("List registered GameCommandRegistry commands available to ui_game_run_command."),
+          QStringLiteral("List registered game editor commands available to ui_game_run_command."),
           {{QStringLiteral("filter"), prop(QStringLiteral("string"))},
            {QStringLiteral("enabled_only"), prop(QStringLiteral("boolean"))}},
           {}),
@@ -697,7 +697,7 @@ QVariantList GameChatHost::tools() {
       makeTool(
           QStringLiteral("ui_game_shortcuts"),
           QStringLiteral(
-              "List, rebind, conflict-check, or reset keyboard shortcuts in GameCommandRegistry."),
+              "List, rebind, conflict-check, or reset keyboard shortcuts in the game command registry."),
           {{QStringLiteral("action"),
             enumProp({QStringLiteral("list"), QStringLiteral("set"), QStringLiteral("reset"),
                       QStringLiteral("reset_all"), QStringLiteral("find_conflict")})},
@@ -1130,27 +1130,31 @@ QVariantList GameChatHost::serializeCommands(const QString &filter, bool enabled
   out.reserve(rows);
   for (int i = 0; i < rows; ++i) {
     const QModelIndex idx = reg->index(i, 0);
-    const bool enabled = reg->data(idx, GameCommandRegistry::EnabledRole).toBool();
+    const bool enabled = reg->data(idx, commands::CommandRegistry::EnabledRole).toBool();
     if (enabledOnly && !enabled) {
       continue;
     }
     out.append(QVariantMap{
         {QStringLiteral("commandId"),
-         reg->data(idx, GameCommandRegistry::CommandIdRole).toString()},
-        {QStringLiteral("label"), reg->data(idx, GameCommandRegistry::LabelRole).toString()},
-        {QStringLiteral("category"), reg->data(idx, GameCommandRegistry::CategoryRole).toString()},
-        {QStringLiteral("scope"), reg->data(idx, GameCommandRegistry::ScopeRole).toString()},
-        {QStringLiteral("shortcut"), reg->data(idx, GameCommandRegistry::ShortcutRole).toString()},
+         reg->data(idx, commands::CommandRegistry::CommandIdRole).toString()},
+        {QStringLiteral("label"), reg->data(idx, commands::CommandRegistry::LabelRole).toString()},
+        {QStringLiteral("category"), reg->data(idx, commands::CommandRegistry::CategoryRole).toString()},
+        {QStringLiteral("scope"), reg->data(idx, commands::CommandRegistry::ScopeRole).toString()},
+        {QStringLiteral("shortcut"), reg->data(idx, commands::CommandRegistry::ShortcutRole).toString()},
         {QStringLiteral("shortcutDisplay"),
-         reg->data(idx, GameCommandRegistry::ShortcutDisplayRole).toString()},
+         reg->data(idx, commands::CommandRegistry::ShortcutDisplayRole).toString()},
         {QStringLiteral("defaultShortcut"),
-         reg->data(idx, GameCommandRegistry::DefaultShortcutRole).toString()},
+         reg->data(idx, commands::CommandRegistry::DefaultShortcutRole).toString()},
         {QStringLiteral("isCustomized"),
-         reg->data(idx, GameCommandRegistry::IsCustomizedRole).toBool()},
+         reg->data(idx, commands::CommandRegistry::IsCustomizedRole).toBool()},
         {QStringLiteral("whilePlaying"),
-         reg->data(idx, GameCommandRegistry::WhilePlayingRole).toBool()},
-        {QStringLiteral("supports2D"), reg->data(idx, GameCommandRegistry::Supports2DRole).toBool()},
-        {QStringLiteral("supports3D"), reg->data(idx, GameCommandRegistry::Supports3DRole).toBool()},
+         !reg->data(idx, commands::CommandRegistry::WhenNotRole)
+              .toStringList()
+              .contains(QString::fromLatin1(kGameContextPlaying))},
+        {QStringLiteral("supports2D"), !reg->data(idx, commands::CommandRegistry::WhenRole)
+                                            .toStringList()
+                                            .contains(QString::fromLatin1(kGameContext3D))},
+        {QStringLiteral("supports3D"), true},
         {QStringLiteral("enabled"), enabled},
     });
   }

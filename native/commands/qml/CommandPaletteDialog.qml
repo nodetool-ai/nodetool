@@ -2,14 +2,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import NodeTool.Game 1.0
 import NodeTool.UiPrimitives as Ui
 
 Ui.Dialog {
     id: root
     objectName: "commandPaletteDialog"
 
-    required property EditorController editor
+    required property CommandRegistry registry
 
     signal commandTriggered(string commandId)
 
@@ -17,12 +16,11 @@ Ui.Dialog {
     width: parent ? Math.min(Ui.Metrics.dialogWidth, parent.width - Ui.Metrics.xl) : Ui.Metrics.dialogWidth
 
     function activateCurrent(): void {
-        const model = root.editor.commandRegistry
-        if (model.count <= 0) {
+        if (root.registry.count <= 0) {
             return
         }
-        const row = Math.max(0, Math.min(model.count - 1, commandList.currentIndex))
-        const cmdId = String(model.data(model.index(row, 0), GameCommandRegistry.CommandIdRole))
+        const row = Math.max(0, Math.min(root.registry.count - 1, commandList.currentIndex))
+        const cmdId = root.registry.commandIdAt(row)
         if (cmdId.length > 0) {
             root.activateCommand(cmdId)
         }
@@ -34,13 +32,13 @@ Ui.Dialog {
     }
 
     onOpened: {
-        root.editor.commandRegistry.filterText = ""
+        root.registry.filterText = ""
         commandList.currentIndex = 0
         searchField.forceActiveFocus()
     }
 
     onClosed: {
-        root.editor.commandRegistry.filterText = ""
+        root.registry.filterText = ""
     }
 
     contentItem: ColumnLayout {
@@ -55,25 +53,25 @@ Ui.Dialog {
             handleReturn: false
             placeholderText: qsTr("Type a command or shortcut...")
             accessibleName: qsTr("Search commands")
-            value: root.editor.commandRegistry.filterText
+            value: root.registry.filterText
             onValuePreviewed: v => {
-                root.editor.commandRegistry.filterText = v
+                root.registry.filterText = v
                 commandList.currentIndex = 0
             }
             onValueCommitted: v => {
-                root.editor.commandRegistry.filterText = v
+                root.registry.filterText = v
             }
             Keys.onDownPressed: event => {
-                if (root.editor.commandRegistry.count > 0) {
+                if (root.registry.count > 0) {
                     commandList.currentIndex = Math.min(
-                        root.editor.commandRegistry.count - 1,
+                        root.registry.count - 1,
                         commandList.currentIndex + 1)
                     commandList.positionViewAtIndex(commandList.currentIndex, ListView.Contain)
                 }
                 event.accepted = true
             }
             Keys.onUpPressed: event => {
-                if (root.editor.commandRegistry.count > 0) {
+                if (root.registry.count > 0) {
                     commandList.currentIndex = Math.max(0, commandList.currentIndex - 1)
                     commandList.positionViewAtIndex(commandList.currentIndex, ListView.Contain)
                 }
@@ -99,8 +97,8 @@ Ui.Dialog {
                 anchors.fill: parent
                 clip: true
                 reuseItems: true
-                visible: root.editor.commandRegistry.count > 0
-                model: root.editor.commandRegistry
+                visible: root.registry.count > 0
+                model: root.registry
                 ScrollBar.vertical: Ui.ScrollBar {}
 
                 delegate: Ui.ListRow {
@@ -158,7 +156,7 @@ Ui.Dialog {
 
             Ui.EmptyState {
                 anchors.centerIn: parent
-                visible: root.editor.commandRegistry.count === 0
+                visible: root.registry.count === 0
                 title: qsTr("No matching commands")
                 message: qsTr("Try a different search term.")
             }

@@ -1831,16 +1831,16 @@ private slots:
     profiler->showLive();
     QVERIFY(!profiler->viewingCapture());
 
-    // 5. GameCommandRegistry defaults, matchShortcut (2D/3D, playing/paused), conflicts, overrides
+    // 5. Game command registry defaults, matchShortcut (2D/3D, playing/paused), conflicts, overrides
     auto *commands = editor.commandRegistry();
     commands->resetAllShortcuts();
     QVERIFY(commands->rowCount() > 10);
-    QCOMPARE(commands->matchShortcut("W", false, false), QString("tool.move"));
-    QCOMPARE(commands->matchShortcut("W", true, false), QString("tool.move"));
-    QCOMPARE(commands->matchShortcut("W", false, true), QString());
-    QCOMPARE(commands->matchShortcut("Ctrl+S", false, true), QString("editor.save"));
-    QCOMPARE(commands->matchShortcut("Num+1", false, false), QString("view.front"));
-    QCOMPARE(commands->matchShortcut("Num+1", true, false), QString());
+    QCOMPARE(commands->matchShortcutIn("W", gameCommandContexts(false, false)), QString("tool.move"));
+    QCOMPARE(commands->matchShortcutIn("W", gameCommandContexts(true, false)), QString("tool.move"));
+    QCOMPARE(commands->matchShortcutIn("W", gameCommandContexts(false, true)), QString());
+    QCOMPARE(commands->matchShortcutIn("Ctrl+S", gameCommandContexts(false, true)), QString("editor.save"));
+    QCOMPARE(commands->matchShortcutIn("Num+1", gameCommandContexts(false, false)), QString("view.front"));
+    QCOMPARE(commands->matchShortcutIn("Num+1", gameCommandContexts(true, false)), QString());
     QCOMPARE(commands->shortcutConflict("tool.rotate", "W"), QString("tool.move"));
     QVERIFY(commands->setShortcut("play.toggle", "F5"));
     QCOMPARE(commands->shortcutForCommand("play.toggle"), QString("F5"));
@@ -2361,9 +2361,9 @@ private slots:
   }
   void externalPlayerResolutionAndTempDocument() {
     EditorController editor;
-    QCOMPARE(editor.commandRegistry()->matchShortcut("Ctrl+Shift+P", false, false),
+    QCOMPARE(editor.commandRegistry()->matchShortcutIn("Ctrl+Shift+P", gameCommandContexts(false, false)),
              QString("play.external"));
-    QCOMPARE(editor.commandRegistry()->matchShortcut("Ctrl+Shift+P", true, true),
+    QCOMPARE(editor.commandRegistry()->matchShortcutIn("Ctrl+Shift+P", gameCommandContexts(true, true)),
              QString("play.external"));
 
     const QString playerExe = editor.resolveExternalPlayerExecutable();

@@ -911,6 +911,8 @@ std::string makeUniqueBehaviorId(const std::string &scriptId,
 } // namespace
 
 EditorController::EditorController(QObject *parent) : QObject(parent) {
+  registerGameCommands(commandRegistry_);
+  setGameCommandContexts(commandRegistry_, false, false);
   assetTimer_.setInterval(20);
   connect(&assetTimer_, &QTimer::timeout, this, [this] {
     if (!assetLoad_.valid() ||
@@ -1138,7 +1140,7 @@ void EditorController::resume() {
   playbackError_.clear();
   lastLoggedPlaybackError_.clear();
   lastProfilerSampleTime_.reset();
-  commandRegistry_.setPlaying(playing());
+  setGameCommandContexts(commandRegistry_, is2D(), playing());
   timer_.start();
   const bool docIs2D = is2D();
   const auto tickPeriodUs = std::chrono::microseconds(std::max<std::int64_t>(
@@ -1180,7 +1182,7 @@ void EditorController::resume() {
                 self->viewport_->setInputEnabled(false);
               }
               self->timer_.stop();
-              self->commandRegistry_.setPlaying(self->playing());
+              setGameCommandContexts(self->commandRegistry_, self->is2D(), self->playing());
               emit self->diagnosticChanged();
               emit self->playbackChanged();
               emit self->changed();
@@ -1609,8 +1611,7 @@ void EditorController::syncModels() {
     std::scoped_lock lock(thumbnailPathStore_->mutex);
     thumbnailPathStore_->paths = assetBrowserModel_.resolvedAssetPaths();
   }
-  commandRegistry_.setIs2D(is2D());
-  commandRegistry_.setPlaying(playing());
+  setGameCommandContexts(commandRegistry_, is2D(), playing());
   profilerSampleModel_.setTickRate(documentTickRate_);
   syncValidationDiagnostics();
   syncViewportOverlay();
@@ -3954,7 +3955,7 @@ bool EditorController::start() {
       pendingRuntimeLogs_.clear();
     }
     diagnostic_ = "Play saves use temporary memory and are cleared when play restarts.";
-    commandRegistry_.setPlaying(true);
+    setGameCommandContexts(commandRegistry_, is2D(), true);
     publish();
     resume();
     syncViewportOverlay();
@@ -3975,7 +3976,7 @@ void EditorController::stop() {
   if (viewport_) {
     viewport_->setInputEnabled(false);
   }
-  commandRegistry_.setPlaying(false);
+  setGameCommandContexts(commandRegistry_, is2D(), false);
   publish();
   syncViewportOverlay();
   animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
@@ -4045,7 +4046,7 @@ void EditorController::pause() {
   if (viewport_) {
     viewport_->setInputEnabled(false);
   }
-  commandRegistry_.setPlaying(playing());
+  setGameCommandContexts(commandRegistry_, is2D(), playing());
   publish();
   syncViewportOverlay();
   animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
@@ -4061,7 +4062,7 @@ bool EditorController::resumePlay() {
     return fail(Error("script_error", playbackError_));
   }
   resume();
-  commandRegistry_.setPlaying(playing());
+  setGameCommandContexts(commandRegistry_, is2D(), playing());
   publish();
   syncViewportOverlay();
   animationGraphModel_.syncLiveFrame(mailbox_ ? mailbox_->latestTyped().get() : nullptr, playing());
@@ -4109,7 +4110,7 @@ bool EditorController::loadPlayState() {
     session_->restoreTyped(*savedPlaySnapshot_);
     playbackError_.clear();
     lastLoggedPlaybackError_.clear();
-    commandRegistry_.setPlaying(playing());
+    setGameCommandContexts(commandRegistry_, is2D(), playing());
     diagnostic_ = QStringLiteral("Play state restored to tick %1.")
                       .arg(static_cast<qulonglong>(savedPlaySnapshot_->tick));
     publish();

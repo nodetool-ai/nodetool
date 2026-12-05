@@ -5,6 +5,7 @@ import QtQuick.Dialogs
 import QtQuick.Layouts
 import QtQuick.Window
 import NodeTool.Game 1.0
+import NodeTool.Commands as Commands
 import NodeTool.Dock as Dock
 import NodeTool.UiPrimitives as Ui
 
@@ -533,15 +534,15 @@ Item {
         z: Ui.Metrics.layerOverlay
     }
 
-    CommandPaletteDialog {
+    Commands.CommandPaletteDialog {
         id: commandPaletteDialog
-        editor: root.editor
+        registry: root.editor.commandRegistry
         onCommandTriggered: commandId => root.executeCommand(commandId)
     }
 
-    ShortcutsDialog {
+    Commands.ShortcutsDialog {
         id: shortcutsDialog
-        editor: root.editor
+        registry: root.editor.commandRegistry
     }
 
     Ui.Dialog {
