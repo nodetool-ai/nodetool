@@ -90,11 +90,16 @@ bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input
                               std::function<void(QJsonObject, QString)> &callback) { // json-boundary: tRPC wire values
     const auto rows = m_rowsSource ? m_rowsSource() : nullptr;
     if (!rows) { return false; }
-    const auto deliver = [self = QPointer(this), callback](nodetool::Result<QJsonObject> data) { // json-boundary: tRPC wire values
+    const std::weak_ptr<nodetool::rows::Rows> served = rows;
+    const auto deliver = [self = QPointer(this), callback, served](nodetool::Result<QJsonObject> data) { // json-boundary: tRPC wire values
         if (!self) { return; }
         if (!data) {
             const auto code = data.error().code;
-            self->m_hostLost = code == nodetool::Errc::Cancelled || code == nodetool::Errc::SignedOut;
+            // Only a host replaced (or closed) since the request counts as lost. The
+            // same host failing again reports the error instead of retrying at once.
+            const auto now = self->m_rowsSource ? self->m_rowsSource() : nullptr;
+            self->m_hostLost = (code == nodetool::Errc::Cancelled || code == nodetool::Errc::SignedOut) &&
+                               (!now || now != served.lock());
             callback({}, QString::fromStdString(data.error().message));
             return;
         }

@@ -5,6 +5,7 @@
 #include <nodetool/rows/fake.h>
 
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QtTest>
 
 using namespace nodetool::node_editor;
@@ -92,12 +93,47 @@ private slots:
     QCOMPARE(server_->reads(), std::size_t{2});
   }
 
-  void noHostAndNoServerAsksToConnect() {
+  void refreshWithoutAHostWaitsQuietlyAndRunsOnArrival() {
+    server_->put(rows::Kind::Asset, "image", imageRow("image"));
     ExecutionGenerationStore store;
     GenerationHistory history(&store);
     history.setWorkflow(workflow());
     history.refresh();
+    QVERIFY(history.error().isEmpty());
+    QCOMPARE(server_->reads(), std::size_t{0});
+    history.setRows(rows_, "one");
+    QTRY_VERIFY(history.contains("node", "image"));
+    QVERIFY(history.error().isEmpty());
+  }
+
+  void refreshWithoutAWorkflowAsksToConnect() {
+    ExecutionGenerationStore store;
+    GenerationHistory history(&store);
+    history.refresh();
     QVERIFY(history.error().contains("Connect"));
+  }
+
+  void crossOriginTextDownloadsWithoutCredentials() {
+    server_->put(rows::Kind::Asset, "text",
+                 QJsonDocument(QJsonObject{{"id", "text"}, {"user_id", "one"}, {"workflow_id", "workflow"}, {"node_id", "node"}, {"job_id", "job"}, {"name", "t.txt"}, {"content_type", "text/plain"}, {"created_at", "2026-11-05T00:00:00.000Z"}, {"get_url", "https://storage.example/t.txt?sig=1"}}).toJson().toStdString());
+    QList<QPair<QString, bool>> targets;
+    ExecutionGenerationStore store;
+    GenerationHistory history(&store);
+    history.setRows(rows_, "one", [&targets](const QString &target, bool external) {
+      targets.append({target, external});
+      nodetool::Completion<QByteArray> completion;
+      auto op = completion.operation();
+      completion.complete(QByteArray("hello"));
+      return op;
+    }, QUrl("https://api.example"));
+    history.setWorkflow(workflow());
+    history.refresh();
+    QTRY_VERIFY(!history.loading());
+    QVERIFY2(history.error().isEmpty(), qPrintable(history.error()));
+    QCOMPARE(targets.size(), 1);
+    QCOMPARE(targets.first().first, QString("https://storage.example/t.txt?sig=1"));
+    QVERIFY(targets.first().second);
+    QCOMPARE(history.outputs("node", "text")["output"].toString(), QString("hello"));
   }
 };
 

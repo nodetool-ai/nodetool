@@ -160,7 +160,8 @@ void LibraryBrowser::workspaceFilesChanged(const QString &workspaceId) {
   list();
 }
 void LibraryBrowser::relink(const QString &id, const QUrl &file) {
-  if (!configured() || id.isEmpty() || !file.isLocalFile()) { return; }
+  if (id.isEmpty() || !file.isLocalFile()) { return; }
+  if (!configured()) { relinkError_ = tr("Connect to a server to relink files."); emit changed(); return; }
   relinkError_.clear();
   emit changed();
   send("POST", "assets.relinkExternal", {{"id", id}, {"path", file.toLocalFile()}}, [this](nodetool::Result<QJsonValue> result) { // json-boundary: tRPC wire value
@@ -185,7 +186,8 @@ void LibraryBrowser::setTypeFilter(const QString &value) {
 void LibraryBrowser::setTagFilter(const QString &value) { if (tag_ != value) { tag_ = value; filterChanged(); } }
 void LibraryBrowser::setFavoritesOnly(bool value) { if (favorites_ != value) { favorites_ = value; filterChanged(); } }
 void LibraryBrowser::createFolder(const QString &name) {
-  if (!configured() || name.trimmed().isEmpty()) { return; }
+  if (name.trimmed().isEmpty()) { return; }
+  if (!configured()) { error_ = tr("Connect to a server to create folders."); emit changed(); return; }
   QJsonObject fields{{"name", name.trimmed()}, {"content_type", "folder"}, {"parent_id", folder_.isEmpty() ? user_ : folder_}}; // json-boundary: REST body
   // Inside a project the server makes a directory of its folder, not a folder row.
   if (!project_.isEmpty()) { fields.insert("project_id", project_); }
@@ -195,7 +197,8 @@ void LibraryBrowser::createFolder(const QString &name) {
   });
 }
 void LibraryBrowser::moveAsset(const QString &id, const QString &parentId) {
-  if (!configured() || id.isEmpty() || id == parentId) { return; }
+  if (id.isEmpty() || id == parentId) { return; }
+  if (!configured()) { error_ = tr("Connect to a server to move assets."); emit changed(); return; }
   send("POST", "assets.update", {{"id", id}, {"parent_id", parentId.isEmpty() ? user_ : parentId}}, [this](nodetool::Result<QJsonValue> result) { // json-boundary: tRPC wire value
     if (!result) { error_ = tr("Could not move the asset (%1).").arg(QString::fromStdString(result.error().message)); emit changed(); return; }
     list();

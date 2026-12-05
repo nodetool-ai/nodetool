@@ -59,5 +59,7 @@ private:
  std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
  // One read per key. Declared after m_receiver, so destroyed first. Cleared by cancel().
  QHash<QString, std::shared_ptr<nodetool::Task>> m_tasks;
+ // Searches and describes asked for before the host arrives, by key. setRows runs them.
+ QHash<QString, std::function<void()>> m_pending;
 };
 }

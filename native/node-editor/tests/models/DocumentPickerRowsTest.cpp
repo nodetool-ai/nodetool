@@ -64,6 +64,19 @@ private slots:
     QTRY_COMPARE(failed.size(), 2);
   }
 
+  void loadWithoutAHostRunsOnArrival() {
+    server_->put(rows::Kind::Script, "s1", R"({"id":"s1"})");
+    DocumentPickerController picker;
+    QSignalSpy listed(&picker, &DocumentPickerController::listed);
+    QSignalSpy failed(&picker, &DocumentPickerController::failed);
+    picker.load("k", "script");
+    QCOMPARE(failed.size(), 0);
+    picker.setRows(rows_, QUrl("https://example.test"));
+    QTRY_COMPARE(listed.size(), 1);
+    QCOMPARE(listed.first().at(0).toString(), QString("k"));
+    QCOMPARE(failed.size(), 0);
+  }
+
   void hostChangeDropsAPendingList() {
     server_->put(rows::Kind::Script, "s1", R"({"id":"s1"})");
     DocumentPickerController picker;

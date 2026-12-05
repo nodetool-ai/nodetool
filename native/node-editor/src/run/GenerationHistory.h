@@ -24,11 +24,16 @@ public:
   // Forgets the workflow and the error, as on a disconnect.
   void reset();
   // Lists the workflow's assets through the host's Rows and downloads text and
-  // JSON outputs through EditorRpc::rest. A refresh asked for without a host
-  // runs when the host arrives. A host of another account clears the store.
+  // JSON outputs through EditorRpc::rest on the host's server, or through
+  // EditorRpc::fetchExternal without credentials for another http(s) origin,
+  // such as a signed storage URL. A refresh asked for without a host runs when
+  // the host arrives, with no error while it waits. A host of another account
+  // clears the store.
   void setHost(const std::shared_ptr<EditorHost> &host);
-  // A GET of a path on the host's server. Completes with the 2xx body.
-  using Download = std::function<nodetool::Op<QByteArray>(const QString &path)>;
+  // A GET of a path on the host's server (`external` false), or of an absolute
+  // URL on another origin without credentials (`external` true). Completes
+  // with the 2xx body.
+  using Download = std::function<nodetool::Op<QByteArray>(const QString &target, bool external)>;
   // The seam setHost uses, with the account the rows must belong to and the
   // server base that absolute download URLs must match. Tests pass
   // nodetool_rows_fake.

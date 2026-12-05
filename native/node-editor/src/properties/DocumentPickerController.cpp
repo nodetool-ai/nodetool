@@ -3,6 +3,7 @@
 #include <QJsonArray> // json-boundary: document rows
 #include <QJsonObject> // json-boundary: document rows
 #include <optional>
+#include <utility>
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
 
@@ -20,15 +21,19 @@ DocumentPickerController::DocumentPickerController(QObject* parent) : QObject(pa
 void DocumentPickerController::cancel(const QString& key) {
     epochs_.remove(key);
     tasks_.remove(key);
+    pending_.remove(key);
 }
 void DocumentPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
     setRows(host ? host->rows() : nullptr, host ? host->baseUrl() : QUrl{});
 }
 void DocumentPickerController::setRows(std::shared_ptr<nodetool::rows::Rows> rows, const QUrl& base) {
+    auto pending = std::exchange(pending_, {});
     for (const auto& key : epochs_.keys()) { cancel(key); }
     rows_ = std::move(rows);
     rowsBase_ = base;
     emit cleared();
+    if (!rows_) { pending_ = std::move(pending); return; }
+    for (auto item = pending.cbegin(); item != pending.cend(); ++item) { request(item.key(), item.value()); }
 }
 void DocumentPickerController::accept(const QString& key, const QJsonArray& rows) { // json-boundary: document rows
     for (const auto& row : rows) {
@@ -44,10 +49,12 @@ void DocumentPickerController::load(const QString& key, const QString& kind) {
 }
 void DocumentPickerController::request(const QString& key, const QString& kind) {
     cancel(key);
-    if (key.isEmpty() || !rows_ || !rowKind(kind)) {
-        emit failed(key, tr("Connect to a server to choose a supported document."));
+    if (key.isEmpty() || !rowKind(kind)) {
+        emit failed(key, tr("Choose a supported document."));
         return;
     }
+    // A load asked for before the host arrives runs when setRows delivers one.
+    if (!rows_) { pending_.insert(key, kind); return; }
     const auto epoch = ++nextEpoch_;
     epochs_.insert(key, epoch);
     auto task = std::make_shared<nodetool::Task>();

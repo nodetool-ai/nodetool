@@ -107,6 +107,21 @@ private slots:
     QCOMPARE(listed.size(), 0);
   }
 
+  void searchAndDescribeWithoutAHostRunOnArrival() {
+    AssetPickerController picker;
+    QSignalSpy listed(&picker, &AssetPickerController::listed);
+    QSignalSpy described(&picker, &AssetPickerController::described);
+    QSignalSpy failed(&picker, &AssetPickerController::failed);
+    picker.search("list", "image", {});
+    picker.describe("one", "img");
+    QCOMPARE(failed.size(), 0);
+    picker.setRows(rows_, query({}), QUrl("https://example.test"));
+    QTRY_COMPARE(listed.size(), 1);
+    QTRY_COMPARE(described.size(), 1);
+    QCOMPARE(described.first().at(1).toMap()["id"].toString(), QString("img"));
+    QCOMPARE(failed.size(), 0);
+  }
+
   void uploadWithoutAServerClientFails() {
     AssetPickerController picker;
     picker.setRows(rows_, query({}), QUrl("https://example.test"));

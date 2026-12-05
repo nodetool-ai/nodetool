@@ -206,7 +206,7 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
     if (!tab || tab == opener) { return; }
     const auto &session = opener ? opener->session_ : tab->session_;
     tab->storyId_ = id;
-    tab->storySource_ = new node_editor::StoryDocumentSource(kind, tab);
+    tab->storySource_ = new node_editor::StoryDocumentSource(kind, session.serverUrl(), session.userId(), tab);
     tab->storySource_->setHost(session.host());
     // The host opens after the connect, so a load asked for before it runs then.
     connect(&session, &node_editor::WorkflowSession::hostChanged, tab->storySource_, &node_editor::StoryDocumentSource::setHost);

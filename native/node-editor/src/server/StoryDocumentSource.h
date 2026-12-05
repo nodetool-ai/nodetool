@@ -21,10 +21,13 @@ class StoryDocumentSource final : public QObject {
   Q_PROPERTY(QString error READ error NOTIFY changed)
   Q_PROPERTY(QString name READ name NOTIFY changed)
 public:
-  // kind is "storyboards" or "scripts".
-  explicit StoryDocumentSource(QString kind, QObject *parent = nullptr);
+  // kind is "storyboards" or "scripts". `server` and `user` name the draft
+  // scope until the first host arrives.
+  explicit StoryDocumentSource(QString kind, const QUrl &server = {}, const QString &user = {}, QObject *parent = nullptr);
   // Loads and saves through the host's Documents. A load asked for without a
-  // host runs when the host arrives. Saves without a host return false.
+  // host, or in flight when the host is replaced, runs when the next host
+  // arrives, and busy stays true until then. A save without a host returns
+  // false and sets a "Connect to a server" error.
   void setHost(const std::shared_ptr<EditorHost> &host);
   // The seam setHost uses. Tests pass nodetool_documents_fake.
   void setDocuments(std::shared_ptr<nodetool::documents::Documents> documents);
@@ -54,6 +57,8 @@ private:
   QString scope_;
   // The id of a load asked for before a host arrived.
   QString pendingLoad_;
+  // The id of the load in flight, so a replaced host can run it again.
+  QString loadingId_;
   QString error_;
   QVariant result_;
   bool busy_ = false;

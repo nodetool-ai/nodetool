@@ -288,7 +288,9 @@ emits `hostChanged` when it opens and `hostChanged(nullptr)` on a
 disconnect. `credentialsChanged` stays beside it until the controllers move
 to the host. A disconnect or a new Connect revokes the old host's session,
 so its requests fail as signed out. The token, from `NODETOOL_TOKEN` or the
-status bar, is the session's authorizer. The host opens for `https://`, for
+status bar, is the session's authorizer. When the host has a user id, its
+session sends `x-user-id` on every request (`SessionOptions::extraHeaders`),
+as the Qt clients did, so a server without tokens reads the right account. The host opens for `https://`, for
 loopback `http://`, and for a remote `http://` server without a token. A token
 over remote plain `http://` is refused, and the status bar detail names the
 reason.
@@ -298,20 +300,22 @@ Controllers that read through the host take `setHost(host)`, and
 through the host's `Rows`, `Documents` and `EditorRpc`, and name no Qt
 network type. The host opens after the Connect, so a load or refresh asked
 for without a host runs when `setHost` delivers one. A user action without a
-host fails with a "Connect to a server" error. Each has `setRows` (or the matching seam) for its test
+host fails with a "Connect to a server" error. The asset and document
+pickers queue a describe, search or load per key, and a load in flight on a
+replaced host runs again on the next one. Each has `setRows` (or the matching seam) for its test
 on `nodetool_rows_fake`. `RowJson` re-encodes typed rows in the server's
 field names, so each controller keeps its decoder.
 
 | Controller | Host path | Test on the fake |
 |---|---|---|
 | `PreviewSourceAssets` | `Rows::listPage(Asset)` | `node_editor_preview_source_assets_rows` |
-| `AccountJobs` | `Rows::listPage(Job)`, `Rows::get(Workflow)` for names, `Rows::listPage(Asset)` for outputs. An injected mutation (EditorRpc) for `jobs.cancel` until A5. No `Rows::watch(Job)` yet: the feed's second `/ws` socket confuses the single-socket wire fakes | `node_editor_account_jobs_rows` |
+| `AccountJobs` | `Rows::listPage(Job)`, `Rows::get(Workflow)` for names, `Rows::listPage(Asset)` for outputs. An injected mutation (EditorRpc) for `jobs.cancel` until A5. The list refresh is not yet `Rows::watch(Job)`: the feed's second `/ws` socket confuses the single-socket wire fakes, so the run socket's job messages call `refresh()`. A list that fails as cancelled or signed out lists again only when the host was replaced, else it shows the error | `node_editor_account_jobs_rows` |
 | `AssetPickerController` | `Rows::listPage(Asset)` to browse, `Rows::get` to describe, an injected query for `assets.search`. Uploads go to `EditorRpc::upload`, which reports no progress | `node_editor_asset_picker_rows` |
 | `DocumentPickerController` | `Rows::list(Script, Storyboard, ImageDocument, Timeline)` | `node_editor_document_picker_rows` |
 | `LibraryBrowser` | `Rows::listPage(Asset)` for folders. An injected call (EditorRpc) for `assets.search` and the writes (`assets.update`, `relinkExternal`, `POST /api/assets`), so P4 moves it without `EditorRpc` | `node_editor_library_browser_rows` |
 | `ProjectFolder` | `Rows::listPage(Project)`. An injected call (EditorRpc) for `projects.documents`, `relocate` and `restoreDocumentFile`, so P6 moves it without `EditorRpc` | `node_editor_project_folder_rows` |
 | `StoryDocumentSource` | `Documents::load` and `Documents::save(Script, Storyboard)`, then a load for the new revision | `node_editor_story_document_source` (on `nodetool_documents_fake`) |
-| `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs download through `EditorRpc::rest` from the host's server only | `node_editor_generation_history_rows` |
+| `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs download through `EditorRpc::rest` from the host's server, or through `EditorRpc::fetchExternal` without credentials from another http(s) origin, such as a signed storage URL | `node_editor_generation_history_rows` |
 | `ChildSourceLoader` | `Documents::load(Workflow)` for a Workflow node's source and an App node's workflow, an injected query (EditorRpc) for `applications.get`. `EditorWindow` owns one per tab and keeps the cycle check and snapshot in `EditorChildSources.cpp` | `node_editor_child_source_loader` (on `nodetool_documents_fake`) |
 | `ResourcePickerController` | `Rows::listPage(Workflow)` and `Rows::get(Workflow)` for workflow pickers, `Rows::listPage(Asset)` for folders and `Rows::get(Asset)` to check an asset. An injected call (EditorRpc) for `applications.list`, `collections.list`, `fonts.list`, `assets.search` (entities), `models.*ByProvider` and a new folder (`POST /api/assets`). `EditorWindow` also clears it on `credentialsChanged` | `node_editor_resource_picker_rows` |
 | `WorkflowBrowser` | `Rows::listPage(Workflow, Project)`, an injected query (EditorRpc) for `jobs.triggersRunning`, and `Documents::create`, `load`, `save` and `remove(Workflow)` to create, rename, edit, duplicate and delete. A `documentfile` push or a tab save reloads the list. `EditorWindow` also clears it on `credentialsChanged`, because a new Connect sends no null host | `node_editor_workflow_browser_rows` (also on `nodetool_documents_fake`) |

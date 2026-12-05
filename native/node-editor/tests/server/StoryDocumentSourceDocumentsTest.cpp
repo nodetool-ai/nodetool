@@ -67,7 +67,7 @@ private slots:
     QVERIFY(!source.error().isEmpty());
   }
 
-  void hostChangeDropsAPendingLoad() {
+  void hostChangeRunsAnInFlightLoadAgain() {
     server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot"})");
     server_->hold(true);
     StoryDocumentSource source("scripts");
@@ -76,8 +76,28 @@ private slots:
     source.setDocuments(nullptr);
     server_->hold(false);
     QTest::qWait(50);
-    QVERIFY(!source.busy());
+    QVERIFY(source.busy());
     QVERIFY(!source.result().isValid());
+    source.setDocuments(documents_);
+    QTRY_VERIFY(!source.busy());
+    QCOMPARE(source.name(), QString("Pilot"));
+  }
+
+  void loadWithoutAHostRunsOnArrival() {
+    server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot"})");
+    StoryDocumentSource source("scripts", QUrl("https://api.example"), "u1");
+    QCOMPARE(source.draftScope(), QString("https://api.example\nu1"));
+    QVERIFY(source.load("s1"));
+    QVERIFY(source.busy());
+    source.setDocuments(documents_);
+    QTRY_VERIFY(!source.busy());
+    QCOMPARE(source.name(), QString("Pilot"));
+  }
+
+  void saveWithoutAHostAsksToConnect() {
+    StoryDocumentSource source("scripts");
+    QVERIFY(!source.saveScript({{"id", "s1"}, {"updatedAt", "2026-01-01"}, {"document", QJsonObject{}}}));
+    QVERIFY(source.error().contains("Connect"));
   }
 };
 

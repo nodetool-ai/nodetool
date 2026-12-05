@@ -49,6 +49,25 @@ private slots:
     rows_.reset();
   }
 
+  void refreshWithoutAHostListsOnArrival() {
+    LibraryBrowser library;
+    library.refresh();
+    QVERIFY(!library.configured());
+    library.setRows(rows_, call(), "u1");
+    QTRY_COMPARE(library.assetModel()->rowCount(), 3);
+  }
+
+  void writesWithoutAHostAskToConnect() {
+    LibraryBrowser library;
+    library.createFolder("New");
+    QVERIFY(library.error().contains("Connect"));
+    library.moveAsset("old", "dir");
+    QVERIFY(library.error().contains("Connect"));
+    library.relink("old", QUrl::fromLocalFile("/tmp/x.png"));
+    QVERIFY(library.relinkError().contains("Connect"));
+    QVERIFY(calls_.isEmpty());
+  }
+
   void homeFolderListsThroughRowsFoldersFirst() {
     LibraryBrowser library;
     library.setRows(rows_, call(), "u1");

@@ -7,7 +7,8 @@
 #include "../host/RowJson.h"
 
 namespace nodetool::node_editor {
-StoryDocumentSource::StoryDocumentSource(QString kind, QObject *parent) : QObject(parent), kind_(std::move(kind)) {}
+StoryDocumentSource::StoryDocumentSource(QString kind, const QUrl &server, const QString &user, QObject *parent)
+    : QObject(parent), kind_(std::move(kind)), scope_(server.toString() + QLatin1Char('\n') + user) {}
 QString StoryDocumentSource::name() const {
   return result_.toMap().value("name").toString();
 }
@@ -16,23 +17,31 @@ void StoryDocumentSource::setHost(const std::shared_ptr<EditorHost> &host) {
   setDocuments(host ? host->documents() : nullptr);
 }
 void StoryDocumentSource::setDocuments(std::shared_ptr<nodetool::documents::Documents> documents) {
+  // A load in flight on the old host runs again on the new one.
+  if (!loadingId_.isEmpty() && pendingLoad_.isEmpty()) { pendingLoad_ = loadingId_; }
   task_ = nodetool::Task{};
-  busy_ = false;
+  loadingId_.clear();
+  busy_ = !pendingLoad_.isEmpty();
   documents_ = std::move(documents);
   emit changed();
-  if (documents_ && !pendingLoad_.isEmpty()) { (void)loadDocument(std::exchange(pendingLoad_, {})); }
+  if (documents_ && !pendingLoad_.isEmpty()) {
+    busy_ = false;
+    (void)loadDocument(std::exchange(pendingLoad_, {}));
+  }
 }
 nodetool::documents::DocumentKind StoryDocumentSource::documentKind() const {
   return kind_ == "scripts" ? nodetool::documents::DocumentKind::Script : nodetool::documents::DocumentKind::Storyboard;
 }
 void StoryDocumentSource::finish(const QString &error) {
   busy_ = false;
+  loadingId_.clear();
   error_ = error;
   emit changed();
 }
 bool StoryDocumentSource::loadDocument(const QString &id) {
   if (busy_) { return false; }
   busy_ = true;
+  loadingId_ = id;
   error_.clear();
   emit changed();
   task_ = documents_->load(documentKind(), id.toStdString())
@@ -79,18 +88,21 @@ bool StoryDocumentSource::load(const QString &id) {
   if (id.isEmpty()) { return false; }
   if (documents_) { return loadDocument(id); }
   pendingLoad_ = id;
+  busy_ = true;
+  error_.clear();
+  emit changed();
   return true;
 }
 bool StoryDocumentSource::saveStoryboard(const QJsonObject &storyboard) { // json-boundary: QML StoryWorkspace tRPC payload
   if (kind_ != "storyboards" || storyboard.value("updatedAt").toString().isEmpty()) { return false; }
-  if (!documents_) { return false; }
+  if (!documents_) { error_ = tr("Connect to a server to save."); emit changed(); return false; }
   QJsonObject input{{"document", storyboard.value("document")}}; // json-boundary: document save input
   if (!storyboard.value("name").toString().trimmed().isEmpty()) { input.insert("name", storyboard.value("name")); }
   return saveDocument(storyboard, input);
 }
 bool StoryDocumentSource::saveScript(const QJsonObject &script) { // json-boundary: QML StoryWorkspace tRPC payload
   if (kind_ != "scripts" || script.value("updatedAt").toString().isEmpty()) { return false; }
-  if (!documents_) { return false; }
+  if (!documents_) { error_ = tr("Connect to a server to save."); emit changed(); return false; }
   return saveDocument(script, {{"document", script.value("document")}});
 }
 } // namespace nodetool::node_editor

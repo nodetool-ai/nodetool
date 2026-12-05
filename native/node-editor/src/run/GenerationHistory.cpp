@@ -41,12 +41,15 @@ void GenerationHistory::selectNode(const QString &id){if(selectedNode_==id){retu
 void GenerationHistory::liveChanged(){emit changed();}
 void GenerationHistory::fail(const QString &message){loading_=false;error_=message;pending_.clear();hydrated_.clear();emit changed();}
 void GenerationHistory::fetch(const QString &getUrl,quint64 epoch,std::function<void(QByteArray)> done){
-  // Downloads go to the host's server only: a relative /api/ path, or an absolute URL on the same origin.
-  QUrl url(getUrl);QString path;
+  // A relative /api/ path or an absolute URL on the host's origin goes to the host's server with
+  // its credentials. Another http(s) origin, such as a signed storage URL, downloads without them.
+  QUrl url(getUrl);QString path;bool external=false;
+  const auto port=[](const QUrl &value){return value.port(value.scheme()=="https"?443:80);};
   if(url.isRelative() && url.path().startsWith("/api/") && !getUrl.startsWith("//")){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority);}
-  else if(url.isValid() && !base_.isEmpty() && url.userInfo().isEmpty() && url.scheme()==base_.scheme() && url.host()==base_.host() && url.port(base_.scheme()=="https"?443:80)==base_.port(base_.scheme()=="https"?443:80)){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority|QUrl::RemoveFragment);}
+  else if(url.isValid() && !base_.isEmpty() && url.userInfo().isEmpty() && url.scheme()==base_.scheme() && url.host()==base_.host() && port(url)==port(base_)){path=url.toString(QUrl::RemoveScheme|QUrl::RemoveAuthority|QUrl::RemoveFragment);}
+  else if(url.isValid() && (url.scheme()=="https" || (url.scheme()=="http" && base_.scheme()!="https")) && !url.host().isEmpty() && url.userInfo().isEmpty()){path=url.toString(QUrl::RemoveFragment);external=true;}
   if(path.isEmpty() || !download_){fail(tr("Generation asset has no supported download URL"));return;}
-  downloadTask_=download_(path).then(receiver_,[self=QPointer(this),epoch,done=std::move(done)](nodetool::Result<QByteArray> body){
+  downloadTask_=download_(path,external).then(receiver_,[self=QPointer(this),epoch,done=std::move(done)](nodetool::Result<QByteArray> body){
     if(!self || epoch!=self->epoch_){return;}
     if(!body){self->fail(tr("Generation request failed (%1). Refresh history to retry.").arg(QString::fromStdString(body.error().message)));return;}
     if(body.value().size()>ItemLimit){self->fail(tr("Generation exceeds the lossless execution value limit"));return;}
@@ -55,7 +58,7 @@ void GenerationHistory::fetch(const QString &getUrl,quint64 epoch,std::function<
 }
 void GenerationHistory::refresh(){
   cancel();error_.clear();store_->replacePersisted(workflow_,{});
-  if(!rows_ || workflow_.isEmpty()){pending_refresh_=!rows_ && !workflow_.isEmpty();error_=tr("Connect and open a saved workflow to load generations.");emit changed();return;}
+  if(!rows_ || workflow_.isEmpty()){pending_refresh_=!rows_ && !workflow_.isEmpty();if(!pending_refresh_){error_=tr("Connect and open a saved workflow to load generations.");}emit changed();return;}
   loading_=true;emit changed();const auto epoch=epoch_;
   nodetool::rows::ListOptions options;
   options.rawQueryJson=QJsonDocument(QJsonObject{{"workflow_id",workflow_},{"page_size",10000}}).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
@@ -98,8 +101,8 @@ void GenerationHistory::setHost(const std::shared_ptr<EditorHost> &host){
   if(!account_.isEmpty() && account_!=account){store_->clear();}
   account_=account;
   std::weak_ptr<EditorHost> weak=host;
-  setRows(host->rows(),host->userId(),[weak](const QString &path)->nodetool::Op<QByteArray>{
-    if(auto live=weak.lock()){return live->rpc().rest("GET",path);}
+  setRows(host->rows(),host->userId(),[weak](const QString &target,bool external)->nodetool::Op<QByteArray>{
+    if(auto live=weak.lock()){return external?live->rpc().fetchExternal(target,ItemLimit+1):live->rpc().rest("GET",target);}
     return rowjson::failedOp<QByteArray>(nodetool::Error{nodetool::Errc::Cancelled,"host closed",{}});
   },host->baseUrl());
 }

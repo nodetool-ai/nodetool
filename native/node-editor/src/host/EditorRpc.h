@@ -44,6 +44,11 @@ public:
     // `method` is GET or POST. Completes with the body of a 2xx reply.
     nodetool::Op<QByteArray> rest(const QByteArray &method, const QString &path, const QByteArray &body = {});
 
+    // A GET of an absolute http(s) URL off the session's server, such as a signed
+    // storage URL, without credentials: no session header and no token. It
+    // follows no redirect and fails when the body exceeds `maxBytes`.
+    nodetool::Op<QByteArray> fetchExternal(const QString &url, qsizetype maxBytes);
+
     // A multipart POST to `path` with the file at `filePath` as part "file"
     // and `json` as part "json". Completes with the body of a 2xx reply.
     nodetool::Op<QByteArray> upload(const QString &path, const QString &filePath, const QJsonObject &json);

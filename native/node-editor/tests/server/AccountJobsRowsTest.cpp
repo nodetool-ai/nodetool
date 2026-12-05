@@ -66,6 +66,24 @@ private slots:
     QVERIFY(!jobs.stopping("j2"));
   }
 
+  void refreshWithoutAHostRunsOnArrival() {
+    AccountJobs jobs;
+    jobs.refresh();
+    QVERIFY(jobs.typedRows().isEmpty());
+    jobs.setRows(rows_, mutate());
+    QTRY_COMPARE(jobs.typedRows().size(), 2);
+  }
+
+  void signedOutOnTheSameHostIsKeptWithoutARetry() {
+    server_->failNext(nodetool::Errc::SignedOut);
+    AccountJobs jobs;
+    jobs.setRows(rows_, mutate());
+    jobs.refresh();
+    QTRY_VERIFY(!jobs.error().isEmpty());
+    QTest::qWait(50);
+    QCOMPARE(server_->reads(), std::size_t{1});
+  }
+
   void listErrorIsKept() {
     server_->failNext(nodetool::Errc::Offline);
     AccountJobs jobs;

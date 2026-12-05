@@ -5,6 +5,7 @@
 #include <QJsonObject> // json-boundary: asset rows
 #include <QMimeDatabase>
 #include <memory>
+#include <utility>
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
 namespace nodetool::node_editor {
@@ -12,6 +13,7 @@ AssetPickerController::AssetPickerController(QObject* parent) : QObject(parent) 
 void AssetPickerController::cancel(const QString& key) {
  m_serials.remove(key);
  m_tasks.remove(key);
+ m_pending.remove(key);
 }
 quint64 AssetPickerController::begin(const QString& key) { cancel(key); const auto serial = ++m_next; m_serials.insert(key, serial); return serial; }
 bool AssetPickerController::current(const QString& key, quint64 serial) const { return m_serials.value(key) == serial; }
@@ -20,12 +22,13 @@ bool AssetPickerController::ready(const QString& key, const QString& kind) {
         emit failed(key, tr("Choose a supported media type"));
         return false;
     }
- if (!m_rows) { emit failed(key, tr("Connect to a server to choose media")); return false; }
  return true;
 }
 void AssetPickerController::search(const QString& key, const QString& kind, const QString& text, const QString& cursor) {
  const auto serial = begin(key);
  if (!ready(key, kind)) { return; }
+ // A search asked for before the host arrives runs when setRows delivers one.
+ if (!m_rows) { m_pending.insert(key, [this, key, kind, text, cursor] { search(key, kind, text, cursor); }); return; }
  searchRows(key, serial, kind, text, cursor);
 }
 void AssetPickerController::emitListed(const QString& key, const QString& kind, const QJsonArray& assets, const QString& next) {
@@ -52,10 +55,13 @@ void AssetPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
  });
 }
 void AssetPickerController::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Query query, const QUrl& base, Upload upload) {
+ auto pending = std::exchange(m_pending, {});
  const auto keys = m_serials.keys();
  for (const auto& key : keys) { cancel(key); }
  m_rows = std::move(rows); m_query = std::move(query); m_rowsBase = base; m_upload = std::move(upload);
  emit cleared();
+ if (!m_rows) { m_pending = std::move(pending); return; }
+ for (const auto& run : std::as_const(pending)) { run(); }
 }
 void AssetPickerController::searchRows(const QString& key, quint64 serial, const QString& kind, const QString& text, const QString& cursor) {
  const auto finish = [self = QPointer(this), key, serial, kind](nodetool::Result<QJsonArray> assets, const QString& next) {
@@ -108,12 +114,13 @@ void AssetPickerController::describeRows(const QString& key, quint64 serial, con
 void AssetPickerController::describe(const QString& key, const QString& id) {
     const auto serial = begin(key);
     if (!ready(key, "asset")) { return; }
+    if (!m_rows) { m_pending.insert(key, [this, key, id] { describe(key, id); }); return; }
     describeRows(key, serial, id);
 }
 void AssetPickerController::upload(const QString& key, const QString& kind, const QUrl& url, const QString& workflowId) {
  const auto serial = begin(key);
  if (!ready(key, kind)) { return; }
- if (!m_upload) { emit failed(key, tr("Connect to a server to upload media")); return; }
+ if (!m_rows || !m_upload) { emit failed(key, tr("Connect to a server to upload media")); return; }
  if (!url.isLocalFile()) { emit failed(key, tr("Choose a local file to upload")); return; }
  const auto path = url.toLocalFile();
  const auto mime = QMimeDatabase{}.mimeTypeForFile(path).name();

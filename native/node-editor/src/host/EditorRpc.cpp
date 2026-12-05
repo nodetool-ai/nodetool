@@ -6,6 +6,7 @@
 #include <QFileInfo>
 #include <QJsonArray>    // json-boundary: tRPC wire values
 #include <QJsonDocument> // json-boundary: tRPC wire values
+#include <QUrl>
 #include <QUuid>
 
 #include <utility>
@@ -87,6 +88,41 @@ nodetool::Op<QJsonValue> EditorRpc::trpc(const QString &procedure, const QJsonVa
 
 nodetool::Op<QByteArray> EditorRpc::rest(const QByteArray &method, const QString &path, const QByteArray &body) {
     return send(method, path, body, body.isEmpty() ? QByteArray{} : QByteArrayLiteral("application/json"), {}, {});
+}
+
+nodetool::Op<QByteArray> EditorRpc::fetchExternal(const QString &url, qsizetype maxBytes) {
+    const QUrl parsed(url);
+    if (!parsed.isValid() || (parsed.scheme() != "http" && parsed.scheme() != "https") || parsed.host().isEmpty() ||
+        !parsed.userInfo().isEmpty()) {
+        return failed<QByteArray>(Error{Errc::Invalid, "external URL must be http(s) without user info", {}});
+    }
+    auto client = m_session->client();
+    if (!client) { return failed<QByteArray>(Error{Errc::Cancelled, "session closed", {}}); }
+    nodetool::net::Request request;
+    request.url = parsed.toString(QUrl::FullyEncoded).toStdString();
+    request.priority = nodetool::Priority::Interactive;
+    request.publicOnly = true;
+    request.credentialFreeProbe = true;
+    request.maxRedirects = 0;
+    request.timeout = std::chrono::seconds(30);
+    request.maxResponseBytes = static_cast<std::uint64_t>(maxBytes);
+    Completion<QByteArray> completion;
+    auto op = completion.operation();
+    (void)client->send(std::move(request), completion.stopToken()).forward([completion](Result<nodetool::net::Response> response) {
+        if (!response) {
+            completion.complete(response.error());
+            return;
+        }
+        const auto body = response.value().body.view();
+        QByteArray bytes(reinterpret_cast<const char *>(body.data()), static_cast<qsizetype>(body.size()));
+        const int status = response.value().head.status;
+        if (status < 200 || status >= 300) {
+            completion.complete(EditorRpc::httpError(status, bytes));
+            return;
+        }
+        completion.complete(std::move(bytes));
+    });
+    return op;
 }
 
 nodetool::Op<QByteArray> EditorRpc::upload(const QString &path, const QString &filePath, const QJsonObject &json) {
