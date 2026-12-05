@@ -56,6 +56,7 @@ GameAssetStage::GameAssetStage(QObject *parent)
 GameAssetStage::~GameAssetStage() = default;
 
 void GameAssetStage::cancel() {
+  releaseGeneration();
   ++generation_;
   task_ = nodetool::Task{};
 }

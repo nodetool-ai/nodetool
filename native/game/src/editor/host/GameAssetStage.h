@@ -83,6 +83,9 @@ protected:
   virtual Stager stager() const = 0;
   // UI thread. Sets the root and starts a new generation.
   void resetRoot(QString root);
+  // UI thread. The current generation ends: a load, a cancel or a change of
+  // directory follows. The host stage drops its leases here.
+  virtual void releaseGeneration() {}
 
 private:
   QString root_;
@@ -111,6 +114,7 @@ protected:
 
 template <class T>
 void GameAssetStage::load(std::vector<AssetManifestEntry> manifest, Work<T> work, Done<T> done) {
+  releaseGeneration();
   ++generation_;
   const StagedAssets current{root_, generation_};
   QPointer<GameAssetStage> self(this);

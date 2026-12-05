@@ -101,6 +101,8 @@ add_library(game_editor_host STATIC
   src/editor/host/GameAssetStage.cpp
   src/editor/host/GameAssetStage.h
   src/editor/host/GameHost.cpp
+  src/editor/host/HostGameAssetStage.cpp
+  src/editor/host/HostGameAssetStage.h
   src/editor/host/GameHost.h
   src/editor/host/GameStore.h
   src/editor/host/HostGameStore.cpp
@@ -226,6 +228,10 @@ if(BUILD_TESTING)
   add_executable(game-host-store-tests tests/HostGameStoreTest.cpp)
   target_link_libraries(game-host-store-tests PRIVATE game_editor_model nodetool_documents_fake Qt6::Test)
   add_test(NAME native-game-host-store COMMAND game-host-store-tests)
+  add_executable(game-host-asset-stage-tests tests/HostGameAssetStageTest.cpp)
+  target_link_libraries(game-host-asset-stage-tests PRIVATE game_editor_host Qt6::Test)
+  add_test(NAME native-game-host-asset-stage COMMAND game-host-asset-stage-tests)
+  set_tests_properties(native-game-host-asset-stage PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   set_tests_properties(native-game-host-store PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   set_tests_properties(native-game-store native-game-asset-stage PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
