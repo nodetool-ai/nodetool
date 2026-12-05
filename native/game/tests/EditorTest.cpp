@@ -597,7 +597,7 @@ private slots:
                                   {"digest", std::string(64, '0')},
                                   {"size", 1}}});
     editor.openDocument(doc, path);
-    QTRY_VERIFY_WITH_TIMEOUT(!editor.diagnostic().isEmpty(), 2000);
+    QTRY_VERIFY_WITH_TIMEOUT(editor.diagnostic().contains("missing.gltf"), 2000);
   }
   void agentEditProtectsLocalHistory() {
     EditorController editor;

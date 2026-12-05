@@ -497,14 +497,8 @@ private slots:
                 .value(QStringLiteral("ok"))
                 .toBool());
 
-    // Save to disk and re-open. The asset load that follows a save with a path
-    // aborts on a missing file (pre-existing canonical() failure in PreparedAssets),
-    // so the model file exists. Its digest does not match, which reports a diagnostic.
-    {
-      QFile model(tmp.filePath(QStringLiteral("hero.glb")));
-      QVERIFY(model.open(QIODevice::WriteOnly));
-      model.write("not a model");
-    }
+    // Save to disk and re-open. hero.glb is missing: the asset load reports a
+    // diagnostic and the process keeps running.
     const QString savePath = tmp.filePath(QStringLiteral("saved-game.json"));
     QSignalSpy ioDone(&host, &GameChatHost::toolCompleted);
     // Without a call ID the result could not be delivered, so the call is refused.
