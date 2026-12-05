@@ -321,7 +321,7 @@ foundation interface. It never links `EditorRpc`.
 | P3 | `native/output-views` | After A2 | `NodeTool.NodeEditor.Media` |
 | P4 | `nodetool_media_library` in `native/media` | After A2 | The `LibraryBrowser` row of A2 moves into the package |
 | P6 | `native/project-folder` | After A2 | The `ProjectFolder` row of A2, and the timeline copy |
-| P5 | `native/activity` | After A5 | `GenerationActivity`, `AccountJobs`, the queue part of `RunState`, and the timeline `ActivityController` reads |
+| P5 | `native/activity` | After A5, and after the package is committed on `feat/host-native` | Adopt the package from `feat/host-native`. Do not create a second one. Add `GenerationActivity`, `AccountJobs` and the queue part of `RunState` to it |
 | P7 | `nodetool_model_picker_host` | With A5d | The A5d move of `ModelPickerController` |
 | P2 | `native/run-trace` | In A6 | The `RunTraceController` row of A6 |
 
