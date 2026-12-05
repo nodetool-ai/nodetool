@@ -130,6 +130,18 @@ const DOCUMENTS_BUNDLE_INPUTS = [
   /^native\/graph-runner\/guest\//
 ];
 
+const PROTOCOL_GENERATOR_INPUTS = [
+  "packages/protocol/src/api-schemas",
+  /^packages\/protocol\/scripts\/zod-cpp-[^/]+\.ts$/,
+  "packages/protocol/scripts/generate-protocol-cpp.ts"
+];
+
+const PROTOCOL_BUNDLE_INPUTS = [
+  /^packages\/protocol\/src\/api-schemas\//,
+  /^packages\/protocol\/scripts\/zod-cpp-[^/]+\.ts$/,
+  /^packages\/protocol\/scripts\/generate-protocol-cpp\.ts$/
+];
+
 /**
  * Per-project settings beyond the defaults. `prepare` lists build steps that
  * run outside CMake: a test whose arguments contain the path stored in
@@ -176,9 +188,10 @@ export const PROJECTS = {
   // as a file under native/timeline/ does.
   timeline: {
     // timeline-player builds media-store, documents and legacy-server-client,
+    // native/timeline builds documents, rows and protocol,
     // native/chat builds providers, secrets, settings, datastore, documents and qt-bridge,
     // and media-store/documents/settings bring in server-session and net.
-    dependsOn: ["kernels", "media-store", "documents", "datastore", "server-session", "net", "providers", "secrets", "settings", "qt-bridge"],
+    dependsOn: ["kernels", "media-store", "documents", "rows", "protocol", "datastore", "server-session", "net", "providers", "secrets", "settings", "qt-bridge"],
     sharedDirs: [
       "native/timeline-player",
       "native/legacy-server-client",
@@ -220,6 +233,10 @@ export const PROJECTS = {
   account: { dependsOn: ["net"] },
   // Flat domain modules under native/: each is an independent CMake project.
   core: {},
+  protocol: {
+    guestInputs: PROTOCOL_GENERATOR_INPUTS,
+    bundleInputs: PROTOCOL_BUNDLE_INPUTS
+  },
   net: { dependsOn: ["core"] },
   "qt-bridge": { dependsOn: ["core"] },
   datastore: {
@@ -230,12 +247,12 @@ export const PROJECTS = {
   "server-session": { dependsOn: ["core", "net"] },
   "media-store": { dependsOn: ["core", "server-session", "net"] },
   documents: {
-    dependsOn: ["core", "datastore", "server-session", "net", "graph-runner"],
+    dependsOn: ["core", "datastore", "protocol", "server-session", "net", "graph-runner"],
     guestInputs: DOCUMENTS_GUEST_INPUTS,
     bundleInputs: DOCUMENTS_BUNDLE_INPUTS
   },
   rows: {
-    dependsOn: ["core", "datastore", "documents", "server-session", "net", "graph-runner"],
+    dependsOn: ["core", "datastore", "documents", "protocol", "server-session", "net", "graph-runner"],
     guestInputs: DOCUMENTS_GUEST_INPUTS,
     bundleInputs: DOCUMENTS_BUNDLE_INPUTS
   },
@@ -929,12 +946,14 @@ export function projectHasOwnChanges(name, files) {
   );
 }
 
-/** A changed TypeScript/JS guest source input bundled by the project or any dependency. */
+/** A changed TypeScript/JS guest or generator source input used by the project or any dependency. */
 export function projectHasGuestChanges(name, files) {
   const projects = [name, ...dependencyClosure(name)];
-  const guestDirs = projects.flatMap((p) => projectConfig(p).guestInputs);
-  if (guestDirs.length === 0) return false;
-  return files.some((f) => guestDirs.some((dir) => under(f, dir)) && !DOC_ONLY.test(f));
+  const guestInputs = projects.flatMap((p) => projectConfig(p).guestInputs);
+  if (guestInputs.length === 0) return false;
+  return files.some(
+    (f) => guestInputs.some((input) => (input instanceof RegExp ? input.test(f) : under(f, input))) && !DOC_ONLY.test(f)
+  );
 }
 
 /**

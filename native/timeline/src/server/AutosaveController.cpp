@@ -9,6 +9,7 @@
 
 #include <nodetool/core/detail/tsan.h>
 #include <nodetool/documents/server.h>
+#include <nodetool/protocol/refs.h>
 #include <nodetool/session/session.h>
 
 #include <QCoreApplication>
@@ -938,8 +939,9 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
     }
     QFile file(earlierCopy());
     if (!file.open(QIODevice::ReadOnly)) return fail(file.errorString());
+    const QByteArray rawBytes = file.readAll();
     QJsonParseError error{};
-    const auto json = QJsonDocument::fromJson(file.readAll(), &error);
+    const auto json = QJsonDocument::fromJson(rawBytes, &error);
     if (error.error != QJsonParseError::NoError || !json.isObject()) {
         return fail(QStringLiteral("The earlier copy is not a timeline document."));
     }
@@ -968,13 +970,16 @@ bool AutosaveController::restoreEarlierCopy(QObject* timeline) {
         emit stateChanged();
         return true;
     };
-    bool needsMedia = false;
-    for (const auto& value : raw.value("clips").toArray()) {
-        const auto clip = value.toObject();
-        if (!clip.value("currentAssetId").toString().isEmpty() ||
-            !clip.value("generatedMatte").toObject().value("assetId").toString().isEmpty()) {
-            needsMedia = true;
-            break;
+    bool needsMedia = !nodetool::protocol::refsOf(
+        std::string_view(rawBytes.constData(), static_cast<std::size_t>(rawBytes.size()))).empty();
+    if (!needsMedia) {
+        for (const auto& value : raw.value("clips").toArray()) {
+            const auto clip = value.toObject();
+            if (!clip.value("currentAssetId").toString().isEmpty() ||
+                !clip.value("generatedMatte").toObject().value("assetId").toString().isEmpty()) {
+                needsMedia = true;
+                break;
+            }
         }
     }
     if (!needsMedia) return apply(nullptr, {});
@@ -1146,6 +1151,11 @@ AutosaveController::Encoded AutosaveController::encodeOnWorker(const nt::schema:
             encoded.document = rawOf(root);
             encoded.content = saveContentOf(encoded.document);
             encoded.body = QJsonDocument(encoded.content).toJson(QJsonDocument::Compact);
+            const std::string_view bodyView(encoded.body.constData(), static_cast<std::size_t>(encoded.body.size()));
+            encoded.assetRefs = nodetool::protocol::refsOf(bodyView);
+            if (auto valid = docs::validateTimelineSaveInput(bodyView); !valid) {
+                encoded.validationError = std::move(valid).error();
+            }
             done.set_value(std::move(encoded));
         }));
     connect(worker.get(), &QThread::finished, &loop, &QEventLoop::quit);
@@ -1210,17 +1220,29 @@ SaveResult AutosaveController::save(int deadlineMs) {
     elapsed.start();
     // A pending save goes first, with its own id, base and body (section 7.4).
     const bool repeat = m_pending.has_value();
+    std::optional<host::Error> preflightError;
     if (!repeat) {
         // D22: the request holds the root that it captured until its result arrives.
         const auto captured = m_document();
         Encoded encoded = encodeOnWorker(captured);
-        m_pending = PendingSave{QUuid::createUuid().toString(QUuid::Id128), m_base, captured, std::move(encoded.document),
-                                std::move(encoded.body)};
+        m_lastAssetRefs.clear();
+        m_lastAssetRefs.reserve(static_cast<qsizetype>(encoded.assetRefs.size()));
+        for (const auto& ref : encoded.assetRefs) {
+            m_lastAssetRefs.append(QString::fromStdString(ref));
+        }
+        if (encoded.validationError) {
+            preflightError = std::move(encoded.validationError);
+        } else {
+            m_pending = PendingSave{QUuid::createUuid().toString(QUuid::Id128), m_base, captured,
+                                    std::move(encoded.document), std::move(encoded.body),
+                                    std::move(encoded.assetRefs)};
+        }
     }
-    const PendingSave sent = *m_pending;
-    const QJsonObject& raw = sent.raw;
-    const auto& captured = sent.root;
-    const auto r = send(sent, deadlineMs);
+    const std::optional<PendingSave> sent = preflightError ? std::nullopt : m_pending;
+    const host::Result<docs::SaveResult> r =
+        preflightError ? host::Result<docs::SaveResult>(*preflightError)
+                       : (sent ? send(*sent, deadlineMs)
+                               : host::Result<docs::SaveResult>(host::Error{host::Errc::Internal, "missing pending save", {}}));
     m_saving = false;
     if (m_pendingExternal) {
         m_externalRetry.start();
@@ -1228,7 +1250,9 @@ SaveResult AutosaveController::save(int deadlineMs) {
     if (m_deleted) {
         return keepConflictCopy();
     }
-    if (r) {
+    if (r && sent) {
+        const QJsonObject& raw = sent->raw;
+        const auto& captured = sent->root;
         m_pending.reset();
         const auto& reply = r.value();
         result.ok = true;

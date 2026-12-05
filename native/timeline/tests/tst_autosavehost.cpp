@@ -42,8 +42,18 @@ QJsonObject rawDoc(int value) {
                        {QStringLiteral("height"), 1080},
                        {QStringLiteral("updatedAt"), QStringLiteral("r0")},
                        {QStringLiteral("tracks"), QJsonArray{}},
-                       {QStringLiteral("clips"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("a")},
-                                                                        {QStringLiteral("startMs"), value}}}}};
+                       {QStringLiteral("clips"),
+                        QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("a")},
+                                               {QStringLiteral("trackId"), QStringLiteral("t1")},
+                                               {QStringLiteral("name"), QStringLiteral("Clip A")},
+                                               {QStringLiteral("startMs"), value},
+                                               {QStringLiteral("durationMs"), 1000},
+                                               {QStringLiteral("mediaType"), QStringLiteral("video")},
+                                               {QStringLiteral("sourceType"), QStringLiteral("imported")},
+                                               {QStringLiteral("status"), QStringLiteral("generated")},
+                                               {QStringLiteral("locked"), false},
+                                               {QStringLiteral("versions"), QJsonArray{}}}}},
+                       {QStringLiteral("markers"), QJsonArray{}}};
 }
 
 int storedStart(const std::string& body) {
@@ -200,6 +210,95 @@ private slots:
         const auto roles = m_rows->saveRoles();
         QCOMPARE(roles.size(), std::size_t(3));
         for (const auto role : roles) QVERIFY(role == host::ThreadRole::HostLane);
+    }
+
+    // Strict protocol preflight rejects undeclared keys before calling Documents::save.
+    void preflightRejectsUnknownFieldsBeforeSend() {
+        QJsonObject invalid = rawDoc(1);
+        auto clips = invalid.value(u"clips").toArray();
+        auto clip = clips.at(0).toObject();
+        clip.insert(QStringLiteral("inventedKey"), 123);
+        clips[0] = clip;
+        invalid.insert(QStringLiteral("clips"), clips);
+        invalid.insert(QStringLiteral("tempo"),
+                       QJsonObject{{QStringLiteral("bpm"), 120},
+                                   {QStringLiteral("offsetMs"), 0},
+                                   {QStringLiteral("timeSignature"),
+                                    QJsonObject{{QStringLiteral("beatsPerBar"), 4}, {QStringLiteral("beatUnit"), 4}}},
+                                   {QStringLiteral("swing"), 0.5}});
+        bool useInvalid = false;
+        SaveTarget target{QUrl(QStringLiteral("http://127.0.0.1:1")), {}, QStringLiteral("seq"), m_dir.path(), {}, m_documents};
+        AutosaveController controller(AssetCacheRoot(m_dir.path()), target, m_undo.get(),
+                                      [&] { return rootFromJson(useInvalid ? invalid : rawDoc(m_value)); },
+                                      QStringLiteral("r0"));
+        controller.setQuitFallbackDirs({m_dir.filePath(QStringLiteral("fallback"))});
+        controller.setExternalSync(false);
+        controller.setAutosave(false);
+
+        useInvalid = true;
+        edit();
+        const auto saved = controller.saveNow();
+        QVERIFY(!saved.ok);
+        QVERIFY(!saved.conflict);
+        QCOMPARE(writes(), 0);
+        QVERIFY(controller.pendingMutationId().isEmpty());
+        const QStringList expected{QStringLiteral("document.clips[0].inventedKey"), QStringLiteral("document.tempo.swing")};
+        QCOMPARE(saved.unknownFields, expected);
+        QCOMPARE(controller.unknownFields(), expected);
+        QVERIFY(QFileInfo::exists(saved.keptCopy));
+        QVERIFY(controller.dirty());
+    }
+
+    // Strict protocol preflight rejects missing required fields before calling Documents::save.
+    void preflightRejectsSchemaInvalidDocumentBeforeSend() {
+        QJsonObject invalid = rawDoc(1);
+        invalid.insert(QStringLiteral("clips"),
+                       QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("bad")},
+                                              {QStringLiteral("startMs"), 1}}});
+        bool useInvalid = false;
+        SaveTarget target{QUrl(QStringLiteral("http://127.0.0.1:1")), {}, QStringLiteral("seq"), m_dir.path(), {}, m_documents};
+        AutosaveController controller(AssetCacheRoot(m_dir.path()), target, m_undo.get(),
+                                      [&] { return rootFromJson(useInvalid ? invalid : rawDoc(m_value)); },
+                                      QStringLiteral("r0"));
+        controller.setQuitFallbackDirs({m_dir.filePath(QStringLiteral("fallback"))});
+        controller.setExternalSync(false);
+        controller.setAutosave(false);
+
+        useInvalid = true;
+        edit();
+        const auto saved = controller.saveNow();
+        QVERIFY(!saved.ok);
+        QCOMPARE(writes(), 0);
+        QVERIFY(saved.unknownFields.isEmpty());
+        QVERIFY2(saved.error.contains(QStringLiteral("trackId")), qPrintable(saved.error));
+    }
+
+    // Preflight scans deduplicated sorted 32-hex asset references via nodetool::protocol::refsOf.
+    void preflightScansAssetRefsWithProtocolRefsOf() {
+        const QString idA = QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        const QString idB = QStringLiteral("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        QJsonObject withRefs = rawDoc(1);
+        auto clips = withRefs.value(u"clips").toArray();
+        auto clip = clips.at(0).toObject();
+        clip.insert(QStringLiteral("currentAssetId"), idB);
+        clip.insert(QStringLiteral("thumbnailAssetId"), idA);
+        clip.insert(QStringLiteral("referenceImageIds"), QJsonArray{idB, idA});
+        clips[0] = clip;
+        withRefs.insert(QStringLiteral("clips"), clips);
+        bool useRefs = false;
+        SaveTarget target{QUrl(QStringLiteral("http://127.0.0.1:1")), {}, QStringLiteral("seq"), m_dir.path(), {}, m_documents};
+        AutosaveController controller(AssetCacheRoot(m_dir.path()), target, m_undo.get(),
+                                      [&] { return rootFromJson(useRefs ? withRefs : rawDoc(m_value)); },
+                                      QStringLiteral("r0"));
+        controller.setQuitFallbackDirs({m_dir.filePath(QStringLiteral("fallback"))});
+        controller.setExternalSync(false);
+        controller.setAutosave(false);
+
+        useRefs = true;
+        edit();
+        const auto saved = controller.saveNow();
+        QVERIFY2(saved.ok, qPrintable(saved.error));
+        QCOMPARE(controller.lastAssetRefs(), (QStringList{idA, idB}));
     }
 
     // T6: Host work on the UI thread per event: submission and the delivered callback.

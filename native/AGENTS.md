@@ -17,7 +17,12 @@ cover the preview module that the timeline app and the node editor share.
 
 [Media store rules](media-store/AGENTS.md) cover media leases, byte readers, cache, partial range scheduling, and local, fake, and remote stores (`nodetool_media_store`).
 
-The shared Qt-free host foundations under `native/` are `net/`
+The shared Qt-free host foundations under `native/` are `protocol/`
+(`nodetool_protocol`: generated C++20 protocol DTOs, `nlohmann::json` codecs,
+strict Zod-compatible validators, and single-pass `refsOf` asset scanner from
+`packages/protocol/src/api-schemas/`, verified with
+`npx tsx packages/protocol/scripts/generate-protocol-cpp.ts --check`, documented
+in [protocol/README.md](protocol/README.md)), `net/`
 (`nodetool_net`: HTTP client, WebSocket client, and egress checks),
 `datastore/` (`nodetool_datastore`: local SQLite `Datastore`, `WriterLock`, and
 in-process `ChangeBus`, Qt-free and network-free), and `server-session/`

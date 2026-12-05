@@ -201,6 +201,8 @@ public:
     bool saving() const { return m_saving; }
     bool conflict() const { return m_conflict; }
     QStringList unknownFields() const { return m_unknownFields; }
+    // Deduplicated, sorted 32-hex asset IDs scanned by nodetool::protocol::refsOf during the last save preflight.
+    QStringList lastAssetRefs() const { return m_lastAssetRefs; }
     QString lastError() const { return m_lastError; }
     QString keptCopy() const;
     QString recoveryError() const;
@@ -273,12 +275,15 @@ private:
         nt::schema::Root root;  // the captured root
         QJsonObject raw;  // its full sequence
         QByteArray body;  // its saveContent as JSON
+        std::vector<std::string> assetRefs;  // deduplicated sorted 32-hex refs from preflight
     };
     nodetool::Result<nodetool::documents::SaveResult> send(const PendingSave& save, int deadlineMs);
     struct Encoded {
         QJsonObject document;  // the full sequence of the captured root
         QJsonObject content;  // saveContent of the captured root
         QByteArray body;  // content as compact JSON
+        std::vector<std::string> assetRefs;  // deduplicated sorted 32-hex refs from preflight
+        std::optional<nodetool::Error> validationError;  // strict protocol preflight refusal, if any
     };
     // Encodes `root` on a worker while this thread runs its event loop (D8, D22).
     Encoded encodeOnWorker(const nt::schema::Root& root);
@@ -360,6 +365,7 @@ private:
     bool m_conflict = false;
     bool m_recoveryStopped = false;
     QStringList m_unknownFields;
+    QStringList m_lastAssetRefs;
     QString m_lastError;
     QString m_keptCopy;
     QString m_recoveryError;

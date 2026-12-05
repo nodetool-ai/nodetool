@@ -89,7 +89,16 @@ QJsonObject sampleTimelineDoc(int startMs) {
         {QStringLiteral("tracks"), QJsonArray{}},
         {QStringLiteral("clips"),
          QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("c1")},
-                                {QStringLiteral("startMs"), startMs}}}},
+                                {QStringLiteral("trackId"), QStringLiteral("t1")},
+                                {QStringLiteral("name"), QStringLiteral("Clip 1")},
+                                {QStringLiteral("startMs"), startMs},
+                                {QStringLiteral("durationMs"), 1000},
+                                {QStringLiteral("mediaType"), QStringLiteral("video")},
+                                {QStringLiteral("sourceType"), QStringLiteral("imported")},
+                                {QStringLiteral("status"), QStringLiteral("generated")},
+                                {QStringLiteral("locked"), false},
+                                {QStringLiteral("versions"), QJsonArray{}}}}},
+        {QStringLiteral("markers"), QJsonArray{}},
     };
 }
 

@@ -6,7 +6,11 @@
 #include "server/TimelineMediaHost.h"
 #include "assets/AssetImport.h"
 
+#include <nodetool/protocol/generated/assets_codecs.h>
 #include <nodetool/rows/rows.h>
+#include <nodetool/rows/typed.h>
+
+#include <nlohmann/json.hpp>
 
 #include <QFileInfo>
 #include <QMimeDatabase>
@@ -47,13 +51,24 @@ QJsonObject parseObject(const nodetool::Bytes& bytes) {
     const auto doc = QJsonDocument::fromJson(bytesToQByteArray(bytes));
     return doc.isObject() ? doc.object() : QJsonObject{};
 }
-QJsonArray parseArray(const nodetool::Bytes& bytes) {
-    const auto doc = QJsonDocument::fromJson(bytesToQByteArray(bytes));
-    return doc.isArray() ? doc.array() : QJsonArray{};
+QJsonObject assetToJsonObject(const nodetool::rows::Asset& asset) {
+    const std::string dumped = nodetool::protocol::assets::toJson_AssetResponse(asset).dump();
+    return QJsonDocument::fromJson(QByteArray::fromStdString(dumped)).object();
 }
-QJsonObject parseObject(const std::string& text) {
-    const auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(text));
-    return doc.isObject() ? doc.object() : QJsonObject{};
+std::vector<nodetool::rows::Asset> decodeAssetArray(const nodetool::Bytes& bytes) {
+    const auto view = bytes.view();
+    if (view.empty()) { return {}; }
+    const std::string_view text(reinterpret_cast<const char*>(view.data()), view.size());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+    const nlohmann::json parsed = nlohmann::json::parse(text, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_array()) { return {}; }
+    std::vector<nodetool::rows::Asset> out;
+    out.reserve(parsed.size());
+    for (const auto& entry : parsed) {
+        if (entry.is_object()) {
+            out.push_back(nodetool::protocol::assets::fromJson_AssetResponse(entry));
+        }
+    }
+    return out;
 }
 QString projectFor(const std::shared_ptr<nodetool::rows::Rows>& rows, QString project, const QString& timeline,
                    std::stop_token stop, QString& error) {
@@ -70,9 +85,9 @@ bool validMarker(const QJsonObject& asset) {
     return !nt::ai::catalogEntities(QJsonArray{asset}).isEmpty();
 }
 QString imageUrl(const std::shared_ptr<nodetool::MediaStore>& media, bool isLocal, const QUrl& server,
-                 const QJsonObject& asset, std::stop_token stop) {
-    auto path = asset.value("thumb_url").toString();
-    if (path.isEmpty()) path = asset.value("get_url").toString();
+                 const nodetool::rows::Asset& asset, std::stop_token stop) {
+    QString path = asset.thumb_url ? QString::fromStdString(*asset.thumb_url) : QString{};
+    if (path.isEmpty() && asset.get_url) path = QString::fromStdString(*asset.get_url);
     if (!path.isEmpty()) {
         const QUrl parsed(path);
         if (parsed.isValid() && (parsed.scheme() == u"file" || parsed.scheme() == u"http" || parsed.scheme() == u"https")) {
@@ -80,17 +95,14 @@ QString imageUrl(const std::shared_ptr<nodetool::MediaStore>& media, bool isLoca
         }
         return server.isEmpty() ? QString{} : server.resolved(parsed).toString();
     }
-    if (isLocal && media && !stop.stop_requested()) {
-        const QString id = asset.value("id").toString();
-        if (!id.isEmpty()) {
-            const nodetool::MediaRef ref{nodetool::MediaRef::Kind::Asset, id.toStdString()};
-            auto acquired =
-                media->acquire(ref, {nodetool::MediaUse::Thumbnail, nodetool::Priority::Background}).wait(stop);
-            if (acquired) {
-                const auto compat = media->compatibilityPath(acquired.value());
-                if (!compat.empty()) {
-                    return QUrl::fromLocalFile(QString::fromStdString(compat.string())).toString();
-                }
+    if (isLocal && media && !stop.stop_requested() && !asset.id.empty()) {
+        const nodetool::MediaRef ref{nodetool::MediaRef::Kind::Asset, asset.id};
+        auto acquired =
+            media->acquire(ref, {nodetool::MediaUse::Thumbnail, nodetool::Priority::Background}).wait(stop);
+        if (acquired) {
+            const auto compat = media->compatibilityPath(acquired.value());
+            if (!compat.empty()) {
+                return QUrl::fromLocalFile(QString::fromStdString(compat.string())).toString();
             }
         }
     }
@@ -246,7 +258,7 @@ void EntityLibrary::load(bool images) {
         QVariantMap urls;
         QHash<QString, QJsonObject> markers;
         if (error.isEmpty() && !workStop.stop_requested()) {
-            QJsonArray assets;
+            std::vector<nodetool::rows::Asset> typedAssets;
             if (sessionSvc) {
                 const QJsonObject query{{"query", ""}, {"page_size", images ? 500 : 1000}, {"project_id", scope}};
                 const auto encoded = QJsonDocument(query).toJson(QJsonDocument::Compact).toStdString();
@@ -254,13 +266,17 @@ void EntityLibrary::load(bool images) {
                     sessionSvc->callTrpc("assets.search", encoded, false, nodetool::Priority::Interactive, workStop)
                         .wait(workStop);
                 if (!response) error = hostError(response.error());
-                else assets = parseObject(response.value()).value("assets").toArray();
+                else if (auto decoded = nodetool::rows::decodeAssetPage(response.value())) {
+                    typedAssets = std::move(decoded.value().assets);
+                } else {
+                    error = hostError(decoded.error());
+                }
             } else if (rowsSvc) {
                 constexpr int kMaxPages = 200;
-                constexpr int kMaxItems = 20000;
+                constexpr std::size_t kMaxItems = 20000;
                 QString cursor;
                 QSet<QString> seenCursors;
-                for (int pageIndex = 0; pageIndex < kMaxPages && assets.size() < kMaxItems; ++pageIndex) {
+                for (int pageIndex = 0; pageIndex < kMaxPages && typedAssets.size() < kMaxItems; ++pageIndex) {
                     if (workStop.stop_requested()) { break; }
                     QJsonObject query{{"project_id", scope}};
                     if (!cursor.isEmpty()) {
@@ -276,10 +292,14 @@ void EntityLibrary::load(bool images) {
                         error = hostError(response.error());
                         break;
                     }
-                    const auto pageAssets = parseObject(response.value().body).value("assets").toArray();
-                    for (const auto& entry : pageAssets) {
-                        assets.append(entry);
-                        if (assets.size() >= kMaxItems) { break; }
+                    auto decoded = nodetool::rows::decodeAssetPage(response.value());
+                    if (!decoded) {
+                        error = hostError(decoded.error());
+                        break;
+                    }
+                    for (auto& entry : decoded.value().assets) {
+                        typedAssets.push_back(std::move(entry));
+                        if (typedAssets.size() >= kMaxItems) { break; }
                     }
                     if (!response.value().hasMore || response.value().nextCursor.empty()) {
                         break;
@@ -294,15 +314,17 @@ void EntityLibrary::load(bool images) {
                 error = QStringLiteral("No asset host available.");
             }
             if (error.isEmpty() && !workStop.stop_requested()) {
+                QJsonArray assets;
                 QSet<QString> seen;
-                for (const auto& value : assets) {
-                    const auto asset = value.toObject();
-                    const auto id = asset.value("id").toString();
+                for (const auto& entry : typedAssets) {
+                    const auto id = QString::fromStdString(entry.id);
+                    const auto asset = assetToJsonObject(entry);
+                    assets.append(asset);
                     if (validMarker(asset)) markers.insert(id, asset.value("metadata").toObject().value(markerKey).toObject());
                     seen.insert(id);
-                    urls.insert(id, imageUrl(mediaSvc, isLocal, base, asset, workStop));
-                    if (images && asset.value("content_type").toString().startsWith("image/")) {
-                        rows.append(QVariantMap{{"id", id}, {"name", asset.value("name").toString()},
+                    urls.insert(id, imageUrl(mediaSvc, isLocal, base, entry, workStop));
+                    if (images && std::string_view(entry.content_type).starts_with("image/")) {
+                        rows.append(QVariantMap{{"id", id}, {"name", QString::fromStdString(entry.name)},
                             {"url", urls.value(id)}, {"isEntity", validMarker(asset)}});
                     }
                 }
@@ -321,11 +343,10 @@ void EntityLibrary::load(bool images) {
                         rowsSvc->getMany(nodetool::rows::Kind::Asset, missingIds, nodetool::Priority::Default)
                             .wait(workStop);
                     if (fetched) {
-                        for (const auto& entry : parseArray(fetched.value())) {
-                            const auto asset = entry.toObject();
-                            const auto id = asset.value("id").toString();
-                            if (!id.isEmpty()) {
-                                urls.insert(id, imageUrl(mediaSvc, isLocal, base, asset, workStop));
+                        for (const auto& asset : decodeAssetArray(fetched.value())) {
+                            if (!asset.id.empty()) {
+                                urls.insert(QString::fromStdString(asset.id),
+                                            imageUrl(mediaSvc, isLocal, base, asset, workStop));
                             }
                         }
                     }
@@ -591,11 +612,10 @@ void EntityLibrary::resolveImages(const QStringList& ids) {
         const auto fetched =
             rowsSvc->getMany(nodetool::rows::Kind::Asset, wantedIds, nodetool::Priority::Default).wait(workStop);
         if (fetched && !workStop.stop_requested()) {
-            for (const auto& entry : parseArray(fetched.value())) {
-                const auto asset = entry.toObject();
-                const auto id = asset.value("id").toString();
-                if (!id.isEmpty()) {
-                    urls.insert(id, imageUrl(mediaSvc, isLocal, base, asset, workStop));
+            for (const auto& asset : decodeAssetArray(fetched.value())) {
+                if (!asset.id.empty()) {
+                    urls.insert(QString::fromStdString(asset.id),
+                                imageUrl(mediaSvc, isLocal, base, asset, workStop));
                 }
             }
         }

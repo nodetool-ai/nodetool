@@ -409,6 +409,7 @@ describe("buildPlan", () => {
     "native/media-store/src/media.cpp",
     "native/documents/src/local.cpp",
     "native/rows/src/local.cpp",
+    "native/protocol/src/refs.cpp",
     "native/providers/src/providers.cpp",
     "native/secrets/src/secrets.cpp",
     "native/server-session/src/session.cpp",

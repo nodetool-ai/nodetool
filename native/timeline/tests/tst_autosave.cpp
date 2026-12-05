@@ -161,17 +161,37 @@ QJsonObject rawDoc(int value) {
                        {QStringLiteral("createdAt"), QStringLiteral("c")},
                        {QStringLiteral("updatedAt"), QStringLiteral("u0")},
                        {QStringLiteral("tracks"), QJsonArray{}},
-                       {QStringLiteral("clips"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("a")},
-                                                                        {QStringLiteral("startMs"), value}}}},
+                       {QStringLiteral("clips"),
+                        QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("a")},
+                                               {QStringLiteral("trackId"), QStringLiteral("t1")},
+                                               {QStringLiteral("name"), QStringLiteral("Clip A")},
+                                               {QStringLiteral("startMs"), value},
+                                               {QStringLiteral("durationMs"), 1000},
+                                               {QStringLiteral("mediaType"), QStringLiteral("video")},
+                                               {QStringLiteral("sourceType"), QStringLiteral("imported")},
+                                               {QStringLiteral("status"), QStringLiteral("generated")},
+                                               {QStringLiteral("locked"), false},
+                                               {QStringLiteral("versions"), QJsonArray{}}}}},
                        {QStringLiteral("markers"), QJsonArray{}},
-                       {QStringLiteral("tempo"), QJsonObject{{QStringLiteral("bpm"), 120}}}};
+                       {QStringLiteral("tempo"),
+                        QJsonObject{{QStringLiteral("bpm"), 120},
+                                    {QStringLiteral("offsetMs"), 0},
+                                    {QStringLiteral("timeSignature"),
+                                     QJsonObject{{QStringLiteral("beatsPerBar"), 4}, {QStringLiteral("beatUnit"), 4}}}}}};
 }
 
 QJsonObject syncDoc(int a, int b, const QString& revision) {
     return {{"id", "seq"}, {"name", "Sync"}, {"fps", 30}, {"width", 1920}, {"height", 1080},
-        {"updatedAt", revision}, {"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "video"}}}},
-        {"clips", QJsonArray{QJsonObject{{"id", "a"}, {"trackId", "t"}, {"mediaType", "shape"}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}}, {"startMs", a}, {"durationMs", 1000}},
-                              QJsonObject{{"id", "b"}, {"trackId", "t"}, {"mediaType", "shape"}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}}, {"startMs", b}, {"durationMs", 1000}}}}};
+        {"updatedAt", revision},
+        {"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"name", "Video 1"}, {"type", "video"}, {"index", 0},
+                                          {"visible", true}, {"locked", false}}}},
+        {"clips", QJsonArray{QJsonObject{{"id", "a"}, {"trackId", "t"}, {"name", "Clip A"}, {"mediaType", "shape"},
+                                         {"sourceType", "imported"}, {"status", "generated"}, {"locked", false},
+                                         {"versions", QJsonArray{}}, {"startMs", a}, {"durationMs", 1000}},
+                             QJsonObject{{"id", "b"}, {"trackId", "t"}, {"name", "Clip B"}, {"mediaType", "shape"},
+                                         {"sourceType", "imported"}, {"status", "generated"}, {"locked", false},
+                                         {"versions", QJsonArray{}}, {"startMs", b}, {"durationMs", 1000}}}},
+        {"markers", QJsonArray{}}};
 }
 
 }  // namespace

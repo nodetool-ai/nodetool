@@ -298,6 +298,7 @@ if(NT_TIMELINE_SERVER_TESTS_ONLY)
     add_library(timeline_server STATIC ${NT_server})
     target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode nodetool_timeline_player_server
         nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
+        nodetool_protocol_rows nodetool_protocol_timeline
         nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token nodetool_timeline_audio
         Qt6::Network Qt6::WebSockets)
     target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})
@@ -494,6 +495,7 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Network WebSockets)
 add_library(timeline_server STATIC ${NT_server})
 target_link_libraries(timeline_server PUBLIC timeline_core timeline_decode
     nodetool_datastore nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server
+    nodetool_protocol_rows nodetool_protocol_timeline
     nodetool_media_store nodetool_settings nodetool_secrets nodetool_server_session nodetool_net nodetool_account_server_token Qt6::Network Qt6::WebSockets
     nodetool_timeline_player_server)
 target_compile_options(timeline_server PRIVATE ${NT_WARNINGS})

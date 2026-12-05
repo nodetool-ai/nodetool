@@ -33,6 +33,7 @@ on:
       - "native/media-store/**"
       - "native/documents/**"
       - "native/rows/**"
+      - "native/protocol/**"
       - "native/providers/**"
       - "native/secrets/**"
       - "native/settings/**"
@@ -68,6 +69,7 @@ on:
       - "native/media-store/**"
       - "native/documents/**"
       - "native/rows/**"
+      - "native/protocol/**"
       - "native/providers/**"
       - "native/secrets/**"
       - "native/settings/**"
@@ -354,6 +356,7 @@ jobs:
         run: |
           node native/timeline/scripts/check-ci-prerequisites.mjs
           node native/timeline/scripts/generate-tool-manifest.mjs --check
+          npx tsx packages/protocol/scripts/generate-protocol-cpp.ts --check
           node --test native/timeline/scripts/check-ci-prerequisites.test.mjs \
             native/timeline/scripts/measure-psnr.test.mjs \
             native/timeline/src/server/sync/sync-e2e-transport.test.mjs

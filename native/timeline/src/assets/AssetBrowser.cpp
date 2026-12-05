@@ -12,7 +12,11 @@
 #include "server/TimelineHostContext.h"
 #include "server/TimelineMediaHost.h"
 
+#include <nodetool/protocol/generated/assets_codecs.h>
 #include <nodetool/rows/rows.h>
+#include <nodetool/rows/typed.h>
+
+#include <nlohmann/json.hpp>
 
 #include <QJsonDocument>
 #include <QCryptographicHash>
@@ -43,9 +47,32 @@ QJsonObject parseJsonObject(const nodetool::Bytes& bytes) {
     return doc.isObject() ? doc.object() : QJsonObject{};
 }
 
-QJsonObject parseJsonObject(const std::string& text) {
-    const auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(text));
-    return doc.isObject() ? doc.object() : QJsonObject{};
+QJsonObject assetToJsonObject(const nodetool::rows::Asset& asset) {
+    const std::string dumped = nodetool::protocol::assets::toJson_AssetResponse(asset).dump();
+    return QJsonDocument::fromJson(QByteArray::fromStdString(dumped)).object();
+}
+
+QJsonValue metadataValueOf(const nodetool::rows::Asset& asset) {
+    if (!asset.metadata.has_value()) { return QJsonValue::Null; }
+    nlohmann::json obj = nlohmann::json::object();
+    for (const auto& [key, val] : *asset.metadata) {
+        obj[key] = nodetool::protocol::assets::toJson(val);
+    }
+    return QJsonDocument::fromJson(QByteArray::fromStdString(obj.dump())).object();
+}
+
+bool assetHasTag(const nodetool::rows::Asset& asset, const QString& tag) {
+    if (!asset.metadata.has_value()) { return false; }
+    const auto it = asset.metadata->find("tags");
+    if (it == asset.metadata->end() || it->second.isNull()) { return false; }
+    const nlohmann::json parsed = nlohmann::json::parse(it->second.raw, nullptr, false);
+    if (!parsed.is_array()) { return false; }
+    for (const auto& entry : parsed) {
+        if (entry.is_string() && QString::fromStdString(entry.get<std::string>()).compare(tag, Qt::CaseInsensitive) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QString describeHostError(const nodetool::Error& err) {
@@ -557,14 +584,14 @@ void AssetBrowser::refresh() {
             result.error = QStringLiteral("No asset host available.");
             return result;
         }
-        QJsonArray candidates;
+        std::vector<nodetool::rows::Asset> candidates;
         const bool global = !search.isEmpty() || favorites || !tag.isEmpty() || !type.isEmpty();
         // A project's folders are the directories of its project folder. The host lists one
         // directory, its subdirectories and files, as it does for the web Library.
         const bool byDirectory = !global && listsByDirectory(project);
         if (byDirectory || !ctx.session) {
             constexpr int kMaxPages = 200;
-            constexpr int kMaxItems = 20000;
+            constexpr std::size_t kMaxItems = 20000;
             QString cursor;
             QSet<QString> seenCursors;
             for (int pageIndex = 0; pageIndex < kMaxPages && candidates.size() < kMaxItems; ++pageIndex) {
@@ -593,9 +620,10 @@ void AssetBrowser::refresh() {
                                        nodetool::Priority::Interactive)
                         .wait(ctx.stop);
                 if (!response) { result.error = describeHostError(response.error()); return result; }
-                const auto pageAssets = parseJsonObject(response.value().body).value("assets").toArray();
-                for (const auto& entry : pageAssets) {
-                    candidates.append(entry);
+                auto decoded = nodetool::rows::decodeAssetPage(response.value());
+                if (!decoded) { result.error = describeHostError(decoded.error()); return result; }
+                for (auto& entry : decoded.value().assets) {
+                    candidates.push_back(std::move(entry));
                     if (candidates.size() >= kMaxItems) { break; }
                 }
                 if (!response.value().hasMore || response.value().nextCursor.empty()) {
@@ -620,9 +648,10 @@ void AssetBrowser::refresh() {
                 const auto response =
                     ctx.session->callTrpc("assets.search", encoded, false, nodetool::Priority::Interactive, ctx.stop).wait(ctx.stop);
                 if (!response) { result.error = describeHostError(response.error()); return result; }
-                const auto page = parseJsonObject(response.value());
-                for (const auto& asset : page.value("assets").toArray()) { candidates.append(asset); }
-                cursor = page.value("next_cursor").toString();
+                auto decoded = nodetool::rows::decodeAssetPage(response.value());
+                if (!decoded) { result.error = describeHostError(decoded.error()); return result; }
+                for (auto& entry : decoded.value().assets) { candidates.push_back(std::move(entry)); }
+                cursor = decoded.value().next ? QString::fromStdString(*decoded.value().next) : QString{};
                 if (!cursor.isEmpty() && cursors.contains(cursor)) {
                     result.error = "The server repeated an asset page. Refresh the library to try again.";
                     return result;
@@ -632,27 +661,23 @@ void AssetBrowser::refresh() {
                      !QThread::currentThread()->isInterruptionRequested());
         }
         QSet<QString> seen;
-        for (const auto& value : candidates) {
-            const auto asset = value.toObject();
-            const auto id = asset.value("id").toString();
+        for (const auto& entry : candidates) {
+            const auto id = QString::fromStdString(entry.id);
             if (id.isEmpty() || seen.contains(id)) { continue; }
             seen.insert(id);
-            if (!project.isEmpty() && asset.value("project_id").toString() != project) { continue; }
+            const auto assetProject = entry.project_id ? QString::fromStdString(*entry.project_id) : QString{};
+            if (!project.isEmpty() && assetProject != project) { continue; }
             if (!global && (!byDirectory || !ctx.session)) {
-                const auto parent = asset.value("parent_id").toString();
-                if (folder.isEmpty() ? (!parent.isEmpty() && parent != asset.value("user_id").toString()) : parent != folder) { continue; }
+                const auto parent = entry.parent_id ? QString::fromStdString(*entry.parent_id) : QString{};
+                const auto owner = QString::fromStdString(entry.user_id);
+                if (folder.isEmpty() ? (!parent.isEmpty() && parent != owner) : parent != folder) { continue; }
             }
-            if (!search.isEmpty() && !asset.value("name").toString().contains(search, Qt::CaseInsensitive)) { continue; }
-            if (favorites && !asset.value("favorite").toBool()) { continue; }
-            if (!tag.isEmpty()) {
-                bool found = false;
-                for (const auto& entry : asset.value("metadata").toObject().value("tags").toArray()) {
-                    if (entry.toString().compare(tag, Qt::CaseInsensitive) == 0) { found = true; break; }
-                }
-                if (!found) { continue; }
-            }
+            if (!search.isEmpty() && !QString::fromStdString(entry.name).contains(search, Qt::CaseInsensitive)) { continue; }
+            if (favorites && !entry.favorite.value_or(false)) { continue; }
+            if (!tag.isEmpty() && !assetHasTag(entry, tag)) { continue; }
+            const auto asset = assetToJsonObject(entry);
             auto mediaType = nt::assets::assetMediaType(asset);
-            if (asset.value("content_type").toString() == "folder") { mediaType = "folder"; }
+            if (entry.content_type == "folder") { mediaType = "folder"; }
             if (mediaType.isEmpty()) { mediaType = "other"; }
             if (!type.isEmpty() && mediaType != type) { continue; }
             result.assets.append(asset);
@@ -763,9 +788,11 @@ void AssetBrowser::pollProxies() {
             const auto fresh =
                 ctx.rows->get(nodetool::rows::Kind::Asset, id.toStdString(), nodetool::Priority::Default).wait(ctx.stop);
             if (fresh) {
-                const auto obj = parseJsonObject(fresh.value());
-                if (!obj.isEmpty()) { result.assets.append(obj); }
-                else { result.failedWatchIds.append(id); }
+                if (const auto decoded = nodetool::rows::decodeAsset(fresh.value()); decoded && !decoded.value().id.empty()) {
+                    result.assets.append(assetToJsonObject(decoded.value()));
+                } else {
+                    result.failedWatchIds.append(id);
+                }
             } else {
                 result.failedWatchIds.append(id);
                 result.error = describeHostError(fresh.error());
@@ -786,20 +813,22 @@ void AssetBrowser::requestThumbnail(const QString& assetId) {
         const auto fresh =
             ctx.rows->get(nodetool::rows::Kind::Asset, assetId.toStdString(), nodetool::Priority::Default).wait(ctx.stop);
         if (fresh) {
-            auto asset = parseJsonObject(fresh.value());
-            if (!asset.isEmpty()) {
-                if (asset.value(u"thumb_url").toString().isEmpty() && ctx.isLocal && ctx.media) {
+            if (auto decoded = nodetool::rows::decodeAsset(fresh.value())) {
+                auto asset = std::move(decoded).value();
+                if ((!asset.thumb_url.has_value() || asset.thumb_url->empty()) && ctx.isLocal && ctx.media) {
                     const nodetool::MediaRef ref{nodetool::MediaRef::Kind::Asset, assetId.toStdString()};
                     auto acquired =
                         ctx.media->acquire(ref, {nodetool::MediaUse::Thumbnail, nodetool::Priority::Background}).wait(ctx.stop);
                     if (acquired) {
                         const auto compat = ctx.media->compatibilityPath(acquired.value());
                         if (!compat.empty()) {
-                            asset.insert(QStringLiteral("thumb_url"), QUrl::fromLocalFile(QString::fromStdString(compat.string())).toString());
+                            asset.thumb_url = QUrl::fromLocalFile(QString::fromStdString(compat.string())).toString().toStdString();
+                            asset.omittedFields_.reset(nodetool::protocol::assets::AssetResponse::kOmitted_thumb_url);
                         }
                     }
                 }
-                result.assets.append(asset);
+                const auto obj = assetToJsonObject(asset);
+                if (!obj.isEmpty()) { result.assets.append(obj); }
             }
         }
         return result;
@@ -830,8 +859,10 @@ void AssetBrowser::locateAsset(const QString& assetId) {
         const auto fresh =
             ctx.rows->get(nodetool::rows::Kind::Asset, assetId.toStdString(), nodetool::Priority::Interactive).wait(ctx.stop);
         if (fresh) {
-            const auto asset = parseJsonObject(fresh.value());
-            if (!asset.isEmpty()) { result.assets.append(asset); }
+            if (const auto decoded = nodetool::rows::decodeAsset(fresh.value())) {
+                const auto asset = assetToJsonObject(decoded.value());
+                if (!asset.isEmpty()) { result.assets.append(asset); }
+            }
         }
         return result;
     }, [this](const Result& result) {
@@ -1053,7 +1084,8 @@ void AssetBrowser::updateAsset(const QJsonObject& fields) {
                                              nodetool::Priority::Interactive)
                                    .wait(ctx.stop);
             if (!fresh) { return Result{{}, describeHostError(fresh.error()), false}; }
-            const auto owner = parseJsonObject(fresh.value()).value("user_id").toString();
+            const auto decoded = nodetool::rows::decodeAsset(fresh.value());
+            const auto owner = decoded ? QString::fromStdString(decoded.value().user_id) : QString{};
             if (owner.isEmpty()) { return Result{{}, "Cannot move this asset: the server returned no owner.", false}; }
             update.insert("parent_id", owner);
         }
@@ -1127,7 +1159,9 @@ void AssetBrowser::setAssetTags(const QString& id, const QStringList& tags) {
             const auto fresh = ctx.rows->get(nodetool::rows::Kind::Asset, id.toStdString(), nodetool::Priority::Interactive)
                                    .wait(ctx.stop);
             if (!fresh) { return Result{{}, describeHostError(fresh.error()), false}; }
-            const auto previous = parseJsonObject(fresh.value()).value("metadata");
+            const auto decoded = nodetool::rows::decodeAsset(fresh.value());
+            if (!decoded) { return Result{{}, describeHostError(decoded.error()), false}; }
+            const auto previous = metadataValueOf(decoded.value());
             auto metadata = previous.toObject();
             metadata.insert("tags", normalized);
             const auto response = client->mutate("assets.update", {{"id", id}, {"metadata", metadata},

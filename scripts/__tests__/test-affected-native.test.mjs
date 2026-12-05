@@ -482,6 +482,7 @@ describe("Flat native domain modules", () => {
     "documents",
     "media-store",
     "net",
+    "protocol",
     "providers",
     "qt-bridge",
     "rows",
@@ -504,10 +505,28 @@ describe("Flat native domain modules", () => {
     expect(configureCommand("documents", "linux")).toBe("cmake -S native/documents -B native/documents/build");
   });
 
-  it("selects every domain module, chat, and timeline when core changes", () => {
-    expect(affected(["native/core/src/lane.cpp"])).toEqual(
-      expect.arrayContaining([...DOMAIN_MODULES, "chat", "timeline"])
+  it("selects every core-based domain module, chat, and timeline when core changes", () => {
+    const names = affected(["native/core/src/lane.cpp"]);
+    expect(names).toEqual(
+      expect.arrayContaining([...DOMAIN_MODULES.filter((mod) => mod !== "protocol"), "chat", "timeline"])
     );
+    expect(names).not.toContain("protocol");
+  });
+
+  it("selects protocol, documents, rows, chat, and timeline when native/protocol or protocol generator inputs change", () => {
+    for (const file of [
+      "native/protocol/src/refs.cpp",
+      "packages/protocol/src/api-schemas/timeline.ts",
+      "packages/protocol/scripts/zod-cpp-ir.ts",
+      "packages/protocol/scripts/zod-cpp-validator-emitter.ts",
+      "packages/protocol/scripts/generate-protocol-cpp.ts"
+    ]) {
+      const names = affected([file]);
+      expect(names, file).toEqual(expect.arrayContaining(["protocol", "documents", "rows", "chat", "timeline"]));
+      for (const other of ["core", "net", "datastore", "server-session", "media-store", "providers", "secrets", "settings", "graph-runner", "account"]) {
+        expect(names, `${file} should not select ${other}`).not.toContain(other);
+      }
+    }
   });
 
   it("selects providers, chat, and timeline when providers changes", () => {

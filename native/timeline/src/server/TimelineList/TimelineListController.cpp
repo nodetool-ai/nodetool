@@ -6,7 +6,12 @@
 
 #include <nodetool/core/result.h>
 #include <nodetool/documents/documents.h>
+#include <nodetool/protocol/generated/projects_codecs.h>
+#include <nodetool/protocol/generated/timeline_codecs.h>
 #include <nodetool/rows/rows.h>
+#include <nodetool/rows/typed.h>
+
+#include <nlohmann/json.hpp>
 
 #include <QDateTime>
 #include <QEventLoop>
@@ -155,18 +160,66 @@ QString describeHostError(const nodetool::Error& error) {
     }
 }
 
-QJsonArray extractArray(const QJsonDocument& doc, const char* fallbackKey) {
-    if (doc.isArray()) { return doc.array(); }
-    if (doc.isObject()) {
-        const auto obj = doc.object();
-        if (obj.value(QLatin1String(fallbackKey)).isArray()) {
-            return obj.value(QLatin1String(fallbackKey)).toArray();
+QVariantMap projectToVariantMap(const nodetool::rows::Project& project) {
+    auto normalized = project;
+    if (normalized.isPersonal || normalized.kind == "personal") {
+        normalized.isPersonal = true;
+        normalized.omittedFields_.reset(nodetool::protocol::projects::ProjectResponse::kOmitted_isPersonal);
+    }
+    const std::string dumped = nodetool::protocol::projects::toJson_ProjectResponse(normalized).dump();
+    return QJsonDocument::fromJson(QByteArray::fromStdString(dumped)).object().toVariantMap();
+}
+
+QVariantMap timelineListItemToVariantMap(const nodetool::protocol::timeline::TimelineSequenceListItem& item) {
+    using Item = nodetool::protocol::timeline::TimelineSequenceListItem;
+    QVariantMap row;
+    if (!item.extras.empty()) {
+        nlohmann::json extraObj = nlohmann::json::object();
+        for (const auto& [key, val] : item.extras) {
+            extraObj[key] = nodetool::protocol::timeline::toJson(val);
         }
-        if (obj.value(u"items").isArray()) {
-            return obj.value(u"items").toArray();
+        row = QJsonDocument::fromJson(QByteArray::fromStdString(extraObj.dump())).object().toVariantMap();
+    }
+    if (!item.omittedFields_.test(Item::kOmitted_id)) {
+        row.insert(QStringLiteral("id"), QString::fromStdString(item.id));
+    }
+    if (!item.omittedFields_.test(Item::kOmitted_projectId)) {
+        row.insert(QStringLiteral("projectId"), QString::fromStdString(item.projectId));
+    }
+    if (!item.omittedFields_.test(Item::kOmitted_name)) {
+        row.insert(QStringLiteral("name"), QString::fromStdString(item.name));
+    }
+    if (!item.omittedFields_.test(Item::kOmitted_updatedAt)) {
+        row.insert(QStringLiteral("updatedAt"), QString::fromStdString(item.updatedAt));
+    }
+    return row;
+}
+
+std::vector<nodetool::protocol::timeline::TimelineSequenceListItem> decodeTimelineList(const nodetool::Bytes& bytes) {
+    const auto view = bytes.view();
+    if (view.empty()) { return {}; }
+    const std::string_view text(reinterpret_cast<const char*>(view.data()), view.size());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+    const nlohmann::json parsed = nlohmann::json::parse(text, nullptr, false);
+    if (parsed.is_discarded()) { return {}; }
+    const nlohmann::json* items = nullptr;
+    if (parsed.is_array()) {
+        items = &parsed;
+    } else if (parsed.is_object()) {
+        if (const auto it = parsed.find("timelines"); it != parsed.end() && it->is_array()) {
+            items = &(*it);
+        } else if (const auto itemsIt = parsed.find("items"); itemsIt != parsed.end() && itemsIt->is_array()) {
+            items = &(*itemsIt);
         }
     }
-    return {};
+    if (!items) { return {}; }
+    std::vector<nodetool::protocol::timeline::TimelineSequenceListItem> out;
+    out.reserve(items->size());
+    for (const auto& entry : *items) {
+        if (entry.is_object()) {
+            out.push_back(nodetool::protocol::timeline::fromJson_TimelineSequenceListItem(entry));
+        }
+    }
+    return out;
 }
 
 }  // namespace
@@ -340,11 +393,12 @@ void TimelineListController::reloadDocuments() {
         return;
     }
     m_documents.clear();
-    const auto rows = extractArray(parseBytes(result.value()), "timelines");
-    for (const auto& value : rows) {
-        auto row = value.toObject().toVariantMap();
-        row.insert(QStringLiteral("group"), dateGroup(row.value(QStringLiteral("updatedAt")).toString()));
-        m_documents.push_back(row);
+    const auto items = decodeTimelineList(result.value());
+    m_documents.reserve(static_cast<qsizetype>(items.size()));
+    for (const auto& item : items) {
+        auto row = timelineListItemToVariantMap(item);
+        row.insert(QStringLiteral("group"), dateGroup(QString::fromStdString(item.updatedAt)));
+        m_documents.push_back(std::move(row));
     }
     std::stable_sort(m_documents.begin(), m_documents.end(), [](const QVariant& a, const QVariant& b) {
         return QDateTime::fromString(a.toMap().value(QStringLiteral("updatedAt")).toString(), Qt::ISODateWithMs) >
@@ -364,49 +418,50 @@ void TimelineListController::refresh() {
         return;
     }
     m_projects.clear();
-    const auto rawProjects = extractArray(parseBytes(projectsRes.value()), "projects");
+    const auto decodedProjects = nodetool::rows::decodeProjectPage(projectsRes.value());
+    if (!decodedProjects) {
+        finish(describeHostError(decodedProjects.error()));
+        return;
+    }
     const QString desired = !m_projectId.isEmpty() ? m_projectId : m_preferredProjectId;
     const bool wantPersonal = desired.isEmpty() || desired == u"default";
     bool selected = false;
     QString personal;
-    for (const auto& projectVal : rawProjects) {
-        auto row = projectVal.toObject().toVariantMap();
-        const auto id = row.value(QStringLiteral("id")).toString();
-        const bool isPersonal = row.value(QStringLiteral("isPersonal")).toBool() ||
-                                row.value(QStringLiteral("kind")).toString() == u"personal";
+    for (const auto& project : decodedProjects.value().projects) {
+        const auto id = QString::fromStdString(project.id);
+        const bool isPersonal = project.isPersonal || project.kind == "personal";
         if (isPersonal) {
-            row.insert(QStringLiteral("isPersonal"), true);
             personal = id;
         }
         if (!wantPersonal && id == desired) {
             m_projectId = id;
             selected = true;
         }
-        m_projects.push_back(std::move(row));
+        m_projects.push_back(projectToVariantMap(project));
     }
     if (!selected && !wantPersonal) {
-        QJsonArray archivedRows;
+        std::vector<nodetool::rows::Project> archivedProjects;
         if (auto sess = m_host->session()) {
             const auto archived =
                 awaitOnUi(sess->callTrpc("projects.archived", "{}", false, nodetool::Priority::Interactive));
             if (archived) {
-                archivedRows = extractArray(parseStdString(archived.value()), "projects");
+                if (auto decoded = nodetool::rows::decodeProjectPage(archived.value())) {
+                    archivedProjects = std::move(decoded.value().projects);
+                }
             }
         } else if (auto rows = m_host->rows()) {
             const auto archived =
                 awaitOnUi(rows->list(nodetool::rows::Kind::Project, R"({"archived":true})",
                                      nodetool::Priority::Interactive));
             if (archived) {
-                archivedRows = extractArray(parseBytes(archived.value()), "projects");
+                if (auto decoded = nodetool::rows::decodeProjectPage(archived.value())) {
+                    archivedProjects = std::move(decoded.value().projects);
+                }
             }
         }
-        for (const auto& value : archivedRows) {
-            auto row = value.toObject().toVariantMap();
-            if (row.value(QStringLiteral("kind")).toString() == u"personal") {
-                row.insert(QStringLiteral("isPersonal"), true);
-            }
-            if (row.value(QStringLiteral("id")).toString() == desired) {
-                m_projects.push_back(std::move(row));
+        for (const auto& project : archivedProjects) {
+            if (QString::fromStdString(project.id) == desired) {
+                m_projects.push_back(projectToVariantMap(project));
                 m_projectId = desired;
                 selected = true;
                 break;
@@ -521,7 +576,7 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
             input.insert(QStringLiteral("location"), newProjectLocation);
         }
         const std::string encoded = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString();
-        QJsonObject createdProject;
+        nodetool::rows::Project createdProject;
         if (m_host->session()) {
             const auto project = awaitOnUi(
                 m_host->session()->callTrpc("projects.create", encoded, true, nodetool::Priority::Interactive));
@@ -529,7 +584,12 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
                 finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
                 return {};
             }
-            createdProject = parseStdString(project.value()).object();
+            auto decoded = nodetool::rows::decodeProject(project.value());
+            if (!decoded) {
+                finish(QStringLiteral("Could not create the project folder: invalid server response."));
+                return {};
+            }
+            createdProject = std::move(decoded).value();
         } else if (m_host->datastore()) {
             const auto project = awaitOnUi(
                 m_host->datastore()->callWrite("projects.create", encoded, nodetool::Priority::Interactive));
@@ -537,17 +597,22 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
                 finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
                 return {};
             }
-            createdProject = parseBytes(project.value()).object();
+            auto decoded = nodetool::rows::decodeProject(project.value());
+            if (!decoded) {
+                finish(QStringLiteral("Could not create the project folder: invalid server response."));
+                return {};
+            }
+            createdProject = std::move(decoded).value();
         } else {
             finish(QStringLiteral("Could not create the project folder: no host backend."));
             return {};
         }
-        target = createdProject.value(u"id").toString();
+        target = QString::fromStdString(createdProject.id);
         if (target.isEmpty()) {
             finish(QStringLiteral("Could not create the project folder: invalid server response."));
             return {};
         }
-        m_projects.push_back(createdProject.toVariantMap());
+        m_projects.push_back(projectToVariantMap(createdProject));
     }
     const auto id = QUuid::createUuid().toString(QUuid::Id128);
     const QJsonObject createInput{
