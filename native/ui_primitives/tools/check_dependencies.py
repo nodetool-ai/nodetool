@@ -78,6 +78,14 @@ FORBIDDEN_PROJECT_FOLDER = re.compile(
     r'(?:^|[\s/"\'])web/|'
     r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
     r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The model picker host speaks /ws/download over nodetool_net, so Qt Network
+# stays out and neither host app may leak into the picker or its host. Its
+# catalog rules cite the web functions they port, so only a ../web path fails.
+FORBIDDEN_MODEL_PICKER = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|QNetwork\w*|node_modules)\b|'
+    r'(?:\.\./)+(?:timeline|chat|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
 ARGUMENTS = re.compile(r'#[^\n]*|"(?:\\.|[^"\\])*"|[()]|[^\s()"]+')
 
 
@@ -265,6 +273,17 @@ def module_policy(module):
                 'nodetool_storyboard', 'nodetool_storyboardplugin', 'nodetool_storyboard_markdown',
             },
             'forbidden': FORBIDDEN_STORYBOARD,
+        }
+    if module.name == 'model-picker':
+        return {
+            'subdirs': {'../ui_primitives', '../net', '../qt-bridge'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.ModelPicker'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_model_picker', 'nodetool_model_pickerplugin', 'nodetool_model_picker_host',
+                'nodetool_net', 'nodetool_qt_bridge', 'nodetool_core',
+            },
+            'forbidden': FORBIDDEN_MODEL_PICKER,
         }
     if module.name == 'timeline-player':
         return {
@@ -584,7 +603,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'output-views', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'output-views', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor', MODULE.parent / 'model-picker']
     files = []
     errors = []
     for root in roots:
