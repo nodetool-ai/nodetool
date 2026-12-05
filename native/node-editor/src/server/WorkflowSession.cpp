@@ -23,6 +23,18 @@
 #include <QUuid>
 namespace nodetool::node_editor {
 namespace {
+// The account jobs cache's view of a host: its Rows and EditorRpc mutations,
+// held weakly. A revoked host reads as closed.
+nodetool::activity::AccountJobsHost accountJobsHost(const std::shared_ptr<EditorHost> &host) {
+  const std::weak_ptr<EditorHost> weak = host;
+  return {[weak]() -> std::shared_ptr<nodetool::rows::Rows> {
+            auto live = weak.lock();
+            return live && !live->revoked() ? live->rows() : nullptr;
+          },
+          [call = trpcCall(host)](const QString &procedure, const QJsonObject &input) { // json-boundary: tRPC wire values
+            return call(procedure, input, true);
+          }};
+}
 // UI thread only. Store encoded clip bytes before bounded output previews see them.
 QJsonValue storeLocalClips(const QJsonValue &value, const QString &run) { // json-boundary: dynamic runner output payload
   if (value.isArray()) {
@@ -452,8 +464,8 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
   m_token = token;
   m_userId = userId;
     const auto accountEpoch = m_epoch;
-    m_accountJobs = AccountJobs::acquire(m_base, m_token, m_userId);
-    connect(m_accountJobs.data(), &AccountJobs::changed, this, [this, accountEpoch] {
+    m_accountJobs = nodetool::activity::AccountJobs::acquire(m_base, m_token, m_userId);
+    connect(m_accountJobs.data(), &nodetool::activity::AccountJobs::changed, this, [this, accountEpoch] {
         if (accountEpoch != m_epoch) {
             return;
         }
@@ -465,7 +477,7 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
         }
         emit stateChanged();
     });
-    connect(m_accountJobs.data(), &AccountJobs::cancelled, this, [this, accountEpoch](QString id, QString status) {
+    connect(m_accountJobs.data(), &nodetool::activity::AccountJobs::cancelled, this, [this, accountEpoch](QString id, QString status) {
         if (accountEpoch != m_epoch) {
             return;
         }
@@ -475,7 +487,7 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
             emit stateChanged();
         }
     });
-    connect(m_accountJobs.data(), &AccountJobs::errorOccurred, this, &WorkflowSession::errorOccurred);
+    connect(m_accountJobs.data(), &nodetool::activity::AccountJobs::errorOccurred, this, &WorkflowSession::errorOccurred);
     m_accountJobs->refresh(true);
   emit credentialsChanged(m_base, m_token, m_userId);
   openHost();
@@ -531,7 +543,7 @@ void WorkflowSession::openHost() {
                      }
                      self->m_runs.setServer(self->m_host->runs());
                      self->m_runs.setOpenProject(self->m_openProject);
-                     if (self->m_accountJobs) { self->m_accountJobs->setHost(self->m_host); }
+                     if (self->m_accountJobs) { self->m_accountJobs->addHost(accountJobsHost(self->m_host)); }
                      emit self->hostChanged(self->m_host);
                    });
 }

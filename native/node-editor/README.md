@@ -65,8 +65,12 @@ take `PanelLayout` and `StatusModel`. The run output takes `PanelLayout`,
 `TypeIcons` and `OutputStyle` singletons.
 The canvas chat window takes [`ChatWindow`](src/interfaces/ChatWindow.h) for
 its drag and resize.
-The queue overlay takes `RunState`, which also carries the run output's runs
-and models, and the asset library dock, [`LibraryDock`](qml/LibraryDock.qml),
+The queue overlay takes `RunState`. Its `jobs` member is the job queue, a
+`JobQueue` from [`native/activity`](../activity/README.md), and it also carries
+the run output's runs and models. The Generations panel takes
+`GenerationActivity` and `GenerationRowsModel` from the same package, and
+`EditorWindow` gives the activity the builder that turns a recorded
+generation into a workflow (`run/GenerationWorkflow.h`), and the asset library dock, [`LibraryDock`](qml/LibraryDock.qml),
 binds the shared `LibraryPanel` of `NodeTool.Media` to
 [`LibraryBrowser`](src/library/LibraryBrowser.h). The window starts the
 platform drag on `dragRequested`.
@@ -388,7 +392,7 @@ field names, so each controller keeps its decoder.
 | Controller | Host path | Test on the fake |
 |---|---|---|
 | `PreviewSourceAssets` | `Rows::listPage(Asset)` | `node_editor_preview_source_assets_rows` |
-| `AccountJobs` | `Rows::listPage(Job)`, `Rows::get(Workflow)` for names, `Rows::listPage(Asset)` for outputs. An injected mutation (EditorRpc) for `jobs.cancel` of jobs that are not this tab's runs; a tab's own run cancels through `Runs`. `Rows::watch(Job)` on the Rows of every open tab with these credentials refreshes the list, debounced, on job changes and resyncs, so closing one tab keeps the others' events. The host's server run backend is the session change feed's external source: it forwards each `resource_change` to the feed, so a session opens one `/ws`. A list that fails as cancelled or signed out lists again only when the host was replaced, else it shows the error. One tab's failed host open fails a waiting list only when no other tab's host is live | `node_editor_account_jobs_rows` |
+| `AccountJobs` (in `native/activity`, `nodetool_activity_host`) | `WorkflowSession` adds each host as an `AccountJobsHost`: its `Rows` and an EditorRpc mutation, held weakly. `Rows::listPage(Job)`, `Rows::get(Workflow)` for names, `Rows::listPage(Asset)` for outputs. An injected mutation (EditorRpc) for `jobs.cancel` of jobs that are not this tab's runs; a tab's own run cancels through `Runs`. `Rows::watch(Job)` on the Rows of every open tab with these credentials refreshes the list, debounced, on job changes and resyncs, so closing one tab keeps the others' events. The host's server run backend is the session change feed's external source: it forwards each `resource_change` to the feed, so a session opens one `/ws`. A list that fails as cancelled or signed out lists again only when the host was replaced, else it shows the error. One tab's failed host open fails a waiting list only when no other tab's host is live | `node_editor_account_jobs_rows` |
 | `AssetPickerController` | `Rows::listPage(Asset)` to browse, `Rows::get` to describe, an injected query for `assets.search`. Uploads go to `EditorRpc::upload`, which reports no progress | `node_editor_asset_picker_rows` |
 | `DocumentPickerController` | `Rows::list(Script, Storyboard, ImageDocument, Timeline)` | `node_editor_document_picker_rows` |
 | `LibraryBrowser` (`AssetLibrary` in `native/media`) | `Rows::listPage(Asset)` for folders. An injected call (EditorRpc, bound by `setLibraryHost`) for `assets.search` and the writes (`assets.update`, `relinkExternal`, `POST /api/assets`). A project or host change cancels the REST call in flight | `media-library-tests` |

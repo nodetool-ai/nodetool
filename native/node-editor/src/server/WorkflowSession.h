@@ -223,7 +223,7 @@ signals:
   void documentFileChanged(QJsonObject resource); // json-boundary: MsgPack documentfile wire signal
 
 private:
-  QSharedPointer<AccountJobs> m_accountJobs;
+  QSharedPointer<nodetool::activity::AccountJobs> m_accountJobs;
   void openHost();
   // UI thread. Delivers host opens to this session; dropped once it is gone.
   std::shared_ptr<nodetool::qt::Receiver> m_hostReceiver;

@@ -45,8 +45,6 @@ add_library(node_editor_interfaces STATIC
  src/graph/NodeDocumentation.cpp src/graph/NodeDocumentation.h
  src/interfaces/PropertyHost.cpp src/interfaces/PropertyHost.h
  src/interfaces/GenerationReplay.cpp src/interfaces/GenerationReplay.h
- src/interfaces/GenerationActivity.cpp src/interfaces/GenerationActivity.h
- src/interfaces/GenerationRowsModel.cpp src/interfaces/GenerationRowsModel.h
  src/host/WorkerFleetBinding.cpp src/host/WorkerFleetBinding.h
  src/run/GenerationWorkflow.cpp src/run/GenerationWorkflow.h
  src/interfaces/DocumentTabs.cpp src/interfaces/DocumentTabs.h
@@ -75,7 +73,7 @@ add_library(node_editor_interfaces STATIC
 target_include_directories(node_editor_interfaces PUBLIC src)
 # nodetool_media_library for AssetLibrary, the Library panel's model.
 # node_editor_host for the panels that read through EditorHost (A2).
-target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema nodetool_output_values nodetool_media nodetool_media_library nodetool_workers nodetool_account_qt nodetool_project_folder_host Qt6::Core Qt6::Gui Qt6::Network)
+target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema nodetool_output_values nodetool_media nodetool_media_library nodetool_workers nodetool_account_qt nodetool_project_folder_host nodetool_activity Qt6::Core Qt6::Gui Qt6::Network)
 # QML_FOREIGN in the module and qmllint read these types from the metatypes.
 qt_extract_metatypes(node_editor_interfaces)
 # The editor's QML as the NodeTool.NodeEditor module, compiled by qmlcachegen.
@@ -160,6 +158,7 @@ if(BUILD_TESTING)
 endif()
 if(NODETOOL_NODE_EDITOR_COMPONENTS_ONLY)
     add_subdirectory(../project-folder project-folder)
+    add_subdirectory(../activity activity EXCLUDE_FROM_ALL)
     return()
 endif()
 include(cmake/GraphRunner.cmake)
@@ -179,6 +178,9 @@ endforeach()
 # The project folder notice, file banner and folder model (native/project-folder).
 # It comes after the row and Qt bridge targets, which its model and test need.
 add_subdirectory(../project-folder project-folder)
+# The generations, job queue and account jobs models (native/activity, P5).
+# After the Qt bridge, so its nodetool_activity_host target is defined.
+add_subdirectory(../activity activity EXCLUDE_FROM_ALL)
 # Workflow runs (native/runs): the in-process and server run backends.
 if(NOT TARGET nodetool_runs)
     set(_editor_saved_build_testing "${BUILD_TESTING}")
@@ -204,7 +206,7 @@ set(_editor_module_files "${_editor_documents_module_dir}/documents.bin" "${_edi
 add_library(node_editor_run STATIC src/run/RunController.cpp src/run/RunController.h src/media/LocalMediaStore.h
  src/server/ActivityReads.cpp src/server/ActivityReads.h src/server/CatalogSource.cpp src/server/CatalogSource.h)
 target_include_directories(node_editor_run PUBLIC src)
-target_link_libraries(node_editor_run PUBLIC node_editor_host nodetool_runs_local Qt6::Core)
+target_link_libraries(node_editor_run PUBLIC node_editor_host nodetool_runs_local nodetool_activity_host Qt6::Core)
 if(BUILD_TESTING)
  qt_add_executable(node_editor_rpc_tests tests/host/EditorRpcTest.cpp
   src/properties/ResourcePickerController.cpp src/properties/ResourcePickerController.h)
@@ -237,7 +239,6 @@ endif()
 add_library(node_editor_core STATIC
  third_party/qtnodes/AbstractGraphModel.cpp third_party/qtnodes/AbstractGraphModel.hpp
  third_party/qtnodes/Definitions.hpp
- src/server/AccountJobs.cpp src/server/AccountJobs.h
  src/server/StoryDocumentSource.cpp src/server/StoryDocumentSource.h
  src/server/SetupController.cpp src/server/SetupController.h
  src/layout/AutoLayout.cpp src/layout/AutoLayout.h

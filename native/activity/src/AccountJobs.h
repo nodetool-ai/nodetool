@@ -4,6 +4,8 @@
 #include <QJsonObject> // json-boundary: tRPC wire values
 #include <QSharedPointer>
 #include <QTimer>
+#include <QUrl>
+#include <QJsonValue> // json-boundary: tRPC wire values
 #include <QHash>
 #include <QSet>
 #include <QVariantMap>
@@ -16,8 +18,7 @@
 #include <nodetool/qt/receiver.h>
 #include <nodetool/rows/rows.h>
 
-namespace nodetool::node_editor {
-class EditorHost;
+namespace nodetool::activity {
 struct AccountJobRow {
     QString id;
     QString workflowId;
@@ -35,6 +36,14 @@ struct AccountJobAsset {
     QVariantMap toVariantMap() const;
     QJsonObject toJson() const; // json-boundary: legacy JSON facade
 };
+// One host of the tabs that share an AccountJobs cache. The functions hold
+// the host weakly.
+struct AccountJobsHost {
+    // The host's Rows, or null once the host closed or signed out.
+    std::function<std::shared_ptr<nodetool::rows::Rows>()> rows;
+    // A tRPC mutation with no domain library yet (jobs.cancel of other runs).
+    std::function<nodetool::Op<QJsonValue>(const QString &procedure, const QJsonObject &input)> mutate; // json-boundary: tRPC wire values
+};
 // One authenticated query cache shared by every tab using these credentials:
 // the account's recent jobs and the outputs of each completed one.
 //
@@ -47,13 +56,12 @@ public:
     AccountJobs();
     // A tRPC mutation with no domain library yet (jobs.cancel; Runs in A5).
     using Mutate = std::function<nodetool::Op<QJsonValue>(const QString &procedure, const QJsonObject &input)>; // json-boundary: tRPC wire values
-    // Reads jobs, workflow names and outputs through the host's Rows. The cache
-    // holds the host weakly. Without a live host a refresh waits for the next
-    // setHost and a cancel fails with "Connect to a server".
-    void setHost(const std::shared_ptr<EditorHost> &host);
-    // The seam setHost uses. Tests pass nodetool_rows_fake. Held weakly, like a
-    // tab's host: each call adds one, reads use the newest live one, and every
-    // live one is watched.
+    // Reads jobs, workflow names and outputs through the host's Rows. Each
+    // call adds one host (one per tab). Reads and cancels use the newest live
+    // one, and every live one is watched. Without a live host a refresh waits
+    // for the next addHost and a cancel fails with "Connect to a server".
+    void addHost(AccountJobsHost host);
+    // addHost over `rows`, held weakly. Tests pass nodetool_rows_fake.
     void setRows(const std::shared_ptr<nodetool::rows::Rows> &rows, Mutate mutate);
     const QVector<AccountJobRow> &typedRows() const { return m_rows; }
     QVector<AccountJobAsset> typedOutputs(const QString &id) const { return m_outputs.value(id); }
@@ -100,10 +108,9 @@ private:
     QTimer m_watchDebounce;
     // Host reads (A2). The live Rows of every tab, oldest first.
     std::function<std::vector<std::shared_ptr<nodetool::rows::Rows>>()> m_liveRows;
-    std::vector<std::weak_ptr<nodetool::rows::Rows>> m_testRows;
     Mutate m_mutate;
-    // The hosts of the tabs using this cache, oldest first. Held weakly.
-    std::vector<std::weak_ptr<EditorHost>> m_hosts;
+    // The hosts of the tabs using this cache, oldest first. Each holds its host weakly.
+    std::vector<AccountJobsHost> m_hosts;
     // Owned. Delivers completions and watch events on this object's thread.
     std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
     // Declared after m_receiver, so destroyed first.

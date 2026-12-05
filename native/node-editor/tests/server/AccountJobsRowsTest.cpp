@@ -1,5 +1,5 @@
 // AccountJobs over nodetool_rows_fake (A2 of the node editor migration).
-#include "server/AccountJobs.h"
+#include "AccountJobs.h"
 
 #include <nodetool/core/lane.h>
 #include <nodetool/rows/fake.h>
@@ -7,7 +7,7 @@
 #include <QSignalSpy>
 #include <QtTest>
 
-using namespace nodetool::node_editor;
+using namespace nodetool::activity;
 namespace rows = nodetool::rows;
 
 class AccountJobsRowsTest final : public QObject {

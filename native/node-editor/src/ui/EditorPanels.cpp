@@ -450,7 +450,7 @@ void EditorWindow::refreshGenerations() {
   }
   activity->setWorkflowNames(names);
   activity->setLoading(true);
-  const QPointer<node_editor::GenerationActivity> target(activity);
+  const QPointer<nodetool::activity::GenerationActivity> target(activity);
   session_.listGenerations([target](const QJsonArray &records, const QString &error) { // json-boundary: tRPC generations.list wire response
     if (!target) { return; }
     target->setLoading(false, error);

@@ -109,10 +109,10 @@ private slots:
         QCOMPARE(runs.richEntries(), nullptr);
         QSignalSpy select(&runs, &RunState::selectRunRequested);
         QSignalSpy clear(&runs, &RunState::clearOutputRequested);
-        QSignalSpy cancel(&runs, &RunState::cancelRequested);
+        QSignalSpy cancel(runs.jobs(), &nodetool::activity::JobQueue::cancelRequested);
         runs.selectRun("b");
         runs.clearOutput();
-        runs.cancelJob("c");
+        runs.jobs()->cancelJob("c");
         QCOMPARE(select.size(), 1);
         QCOMPARE(select.first().first().toString(), "b");
         QCOMPARE(clear.size(), 1);
@@ -123,10 +123,10 @@ private slots:
         RunState runs;
         runs.setConnected(true);
         runs.setWorkflowId("current");
-        runs.setQueue({QVariantMap{{"jobId", "a"}, {"status", "running"}, {"name", "Workflow a"}, {"workflow_id", "current"}},
+        runs.jobs()->setQueue({QVariantMap{{"jobId", "a"}, {"status", "running"}, {"name", "Workflow a"}, {"workflow_id", "current"}},
                        QVariantMap{{"jobId", "b"}, {"status", "running"}, {"name", "Workflow b"}, {"workflow_id", "other"}}});
         QSignalSpy select(&runs, &RunState::selectRunRequested);
-        QSignalSpy cancel(&runs, &RunState::cancelRequested);
+        QSignalSpy cancel(runs.jobs(), &nodetool::activity::JobQueue::cancelRequested);
         QQmlEngine engine;
         QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/QueueOverlay.qml"));
         std::unique_ptr<QObject> overlay(component.createWithInitialProperties({{"runs", QVariant::fromValue(&runs)}}));

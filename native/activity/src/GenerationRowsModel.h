@@ -4,7 +4,7 @@
 #include <QStringList>
 #include <QVariantMap>
 
-namespace nodetool::node_editor {
+namespace nodetool::activity {
 
 class GenerationActivity;
 
@@ -46,4 +46,4 @@ private:
   QList<QVariantMap> rows_;
 };
 
-}  // namespace nodetool::node_editor
+}  // namespace nodetool::activity

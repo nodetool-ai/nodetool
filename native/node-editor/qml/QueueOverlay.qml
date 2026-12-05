@@ -29,7 +29,7 @@ Ui.Surface {
     signal moveFinished
     signal nudgeRequested(real dx, real dy)
     signal resetPositionRequested
-    readonly property var source: runs.queue
+    readonly property var source: runs.jobs.queue
     readonly property var live: source.map((job, index) => Object.assign({}, job, {
             queueIndex: index
         }))
@@ -448,7 +448,7 @@ Ui.Surface {
                 // QueuePanel.tsx's error state when the account's jobs fail to load.
                 Ui.Status {
                     objectName: "queue-jobs-error"
-                    visible: root.runs.jobsError !== ""
+                    visible: root.runs.jobs.jobsError !== ""
                     Layout.fillWidth: true
                     Layout.topMargin: Ui.Metrics.lg
                     status: Ui.Status.Error
@@ -604,7 +604,7 @@ Ui.Surface {
                                             accessibleName: card.isRunning ? "Stop run" : "Remove from queue"
                                             description: accessibleName
                                             enabled: root.runs.connected && !card.modelData.stopping
-                                            onClicked: root.runs.cancelJob(card.jobId)
+                                            onClicked: root.runs.jobs.cancelJob(card.jobId)
                                         }
                                     }
                                     Ui.Progress {
@@ -706,7 +706,7 @@ Ui.Surface {
                                 Accessible.description: root.historyMeta(modelData)
                                 function open() {
                                     if (opens) {
-                                        root.runs.openJobWorkflow(modelData.workflow_id);
+                                        root.runs.jobs.openJobWorkflow(modelData.workflow_id);
                                     }
                                 }
                                 Keys.onReturnPressed: open()
@@ -812,8 +812,8 @@ Ui.Surface {
                                             Accessible.role: Accessible.Button
                                             Accessible.name: "Open job output"
                                             Accessible.description: modelData.name || contentType
-                                            Keys.onReturnPressed: root.runs.openJobOutput(modelData.get_url || "")
-                                            Keys.onSpacePressed: root.runs.openJobOutput(modelData.get_url || "")
+                                            Keys.onReturnPressed: root.runs.jobs.openJobOutput(modelData.get_url || "")
+                                            Keys.onSpacePressed: root.runs.jobs.openJobOutput(modelData.get_url || "")
                                             Loader {
                                                 anchors.fill: parent
                                                 active: thumb.isImage && !!root.resolver && !!thumb.modelData.id
@@ -846,7 +846,7 @@ Ui.Surface {
                                                 anchors.fill: parent
                                                 enabled: !!thumb.modelData.get_url
                                                 cursorShape: Qt.PointingHandCursor
-                                                onClicked: root.runs.openJobOutput(thumb.modelData.get_url)
+                                                onClicked: root.runs.jobs.openJobOutput(thumb.modelData.get_url)
                                             }
                                         }
                                     }
@@ -858,7 +858,7 @@ Ui.Surface {
                                         variant: Ui.EditorButton.Flat
                                         text: qsTr("Report")
                                         accessibleName: qsTr("Report this job failure")
-                                        onClicked: root.runs.reportJob(historyRow.jobId)
+                                        onClicked: root.runs.jobs.reportJob(historyRow.jobId)
                                     }
                                 }
                             }

@@ -8,7 +8,7 @@
 #include "interfaces/DocumentTabs.h"
 #include "ui/DockedOverlay.h"
 #include "interfaces/ExampleGallery.h"
-#include "interfaces/GenerationActivity.h"
+#include "GenerationActivity.h"
 #include "WorkerFleet.h"
 #include "interfaces/NodeCatalog.h"
 #include "interfaces/NodeInfo.h"
@@ -142,7 +142,7 @@ public:
     // instead of the dialog.
     void setComfyRentConfirm(std::function<bool(const QVariantMap &)> confirm) { comfyRentConfirm_ = std::move(confirm); }
     // The Generations panel's list, shared by every tab and held by the root window.
-    node_editor::GenerationActivity *generationActivity() { return tabOwner_ ? &tabOwner_->generations_ : &generations_; }
+    nodetool::activity::GenerationActivity *generationActivity() { return tabOwner_ ? &tabOwner_->generations_ : &generations_; }
     // The root window has no panels of its own, so it returns the active tab's.
     node_editor::NodeCatalog *nodeCatalog() { return activeEditor() == this ? &nodeCatalog_ : activeEditor()->nodeCatalog(); }
     node_editor::DocumentTabs *documentTabs() { return activeEditor() == this ? &documentTabs_ : activeEditor()->documentTabs(); }
@@ -778,7 +778,7 @@ private:
     // The root window's generations, which every tab's Generations panel reads
     // through generationActivity(). Owned by value, UI thread, destroyed with
     // the root window after its tabs and their panels.
-    node_editor::GenerationActivity generations_;
+    nodetool::activity::GenerationActivity generations_;
     // The root window's GPU workers, which every tab's Workers panel reads.
     // Owned by value, UI thread, destroyed with the root window after its
     // tabs and their panels.

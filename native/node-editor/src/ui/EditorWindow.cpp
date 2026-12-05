@@ -3,6 +3,7 @@
 #include "ui/CanvasOverlay.h"
 #include "document/ChildPorts.h"
 #include "EditorWindow.h"
+#include "run/GenerationWorkflow.h"
 #include "nodetool/account/project_lock.h"
 #include "media/LocalMediaStore.h"
 #include "graph/CardBodies.h"
@@ -214,14 +215,20 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     activeEditor_->chat_.setFreshThreadPending(false);
     installTabShortcuts();
     installApplicationMenu();
+    // Open as workflow rebuilds a recorded generation as the web's eject does.
+    generations_.setWorkflowBuilder([](const nodetool::activity::RecordedGenerationRequest &request) {
+      return node_editor::recordedGenerationWorkflow({.provider = request.provider, .model = request.model, .capability = request.capability,
+                                                      .prompt = request.prompt, .params = request.params},
+                                                     QStringLiteral("Open as workflow"));
+    });
     // The shared Generations list asks the active tab, which holds the session.
-    connect(&generations_, &node_editor::GenerationActivity::refreshRequested, this, [this] { activeEditor_->refreshGenerations(); });
-    connect(&generations_, &node_editor::GenerationActivity::openSourceRequested, this, &EditorWindow::openWorkflow);
-    connect(&generations_, &node_editor::GenerationActivity::openAsWorkflowRequested, this,
+    connect(&generations_, &nodetool::activity::GenerationActivity::refreshRequested, this, [this] { activeEditor_->refreshGenerations(); });
+    connect(&generations_, &nodetool::activity::GenerationActivity::openSourceRequested, this, &EditorWindow::openWorkflow);
+    connect(&generations_, &nodetool::activity::GenerationActivity::openAsWorkflowRequested, this,
             [this](const QJsonObject &workflow) { activeEditor_->openWorkflowDocument(workflow); }); // json-boundary: generation workflow payload
-    connect(&generations_, &node_editor::GenerationActivity::errorOccurred, this, [this](const QString &message) { notify("error", message); });
+    connect(&generations_, &nodetool::activity::GenerationActivity::errorOccurred, this, [this](const QString &message) { notify("error", message); });
     // Every tab's status bar counts the running generations.
-    connect(&generations_, &node_editor::GenerationActivity::rowsChanged, this, [this] {
+    connect(&generations_, &nodetool::activity::GenerationActivity::rowsChanged, this, [this] {
       for (auto *tab : tabs_) { tab->schedulePanelChanged(); }
     });
     installComfy();
@@ -502,10 +509,10 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&runOutput_, &node_editor::RunOutputModel::changed, this, syncRunOutput);
   connect(&runState_, &node_editor::RunState::selectRunRequested, this, [this](const QString &runId) { shownRunOutput_->selectRun(runId); });
   connect(&runState_, &node_editor::RunState::clearOutputRequested, this, [this] { shownRunOutput_->clear(); });
-  connect(&runState_, &node_editor::RunState::cancelRequested, &session_, &node_editor::WorkflowSession::cancelJob);
-  connect(&runState_, &node_editor::RunState::reportJobRequested, this, &EditorWindow::reportJob);
-  connect(&runState_, &node_editor::RunState::openJobWorkflowRequested, this, &EditorWindow::openWorkflow);
-  connect(&runState_, &node_editor::RunState::openJobOutputRequested, this, &EditorWindow::openJobOutput);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::cancelRequested, &session_, &node_editor::WorkflowSession::cancelJob);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::reportJobRequested, this, &EditorWindow::reportJob);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::openJobWorkflowRequested, this, &EditorWindow::openWorkflow);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::openJobOutputRequested, this, &EditorWindow::openJobOutput);
   connect(&mediaResolver_, &node_editor::MediaResolver::resolved, this, [this](const QString &key, const QUrl &url) {
     if (!key.startsWith("node-image:")) { return; }
     const auto id = key.mid(11);
@@ -3088,9 +3095,9 @@ void EditorWindow::syncRuns() {
   // A subgraph surface shows the run state of the workflow it belongs to.
   const auto *host = workflowHost();
   editorCommands_.setRunning(host->shownRunActive());
-  runState_.setQueue(host->shownQueue());
+  runState_.jobs()->setQueue(host->shownQueue());
   runState_.setConnected(host->session_.connected());
-  runState_.setJobsError(host->session_.jobsError());
+  runState_.jobs()->setJobsError(host->session_.jobsError());
   runState_.setWorkflowId(host->session_.workflow()["id"].toString());
 }
 EditorWindow *EditorWindow::workflowHost() {

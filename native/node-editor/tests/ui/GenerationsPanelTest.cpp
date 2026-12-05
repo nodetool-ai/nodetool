@@ -3,7 +3,8 @@
 // GenerationsPanel, GenerationTile, OpenAsWorkflowAction, QueuePanel and the
 // Report control on a failed JobItem. Links the QML module and the media QML
 // types, so it builds in the components-only configuration.
-#include "interfaces/GenerationActivity.h"
+#include "GenerationActivity.h"
+#include "GenerationRowsModel.h"
 #include "interfaces/RunState.h"
 #include "run/GenerationWorkflow.h"
 
@@ -23,6 +24,8 @@ Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 
 using namespace nodetool::node_editor;
+using nodetool::activity::GenerationActivity;
+using nodetool::activity::GenerationHistoryRecord;
 
 namespace {
 
@@ -183,6 +186,12 @@ private slots:
         QSignalSpy refresh(&activity, &GenerationActivity::refreshRequested);
         QSignalSpy open(&activity, &GenerationActivity::openSourceRequested);
         QSignalSpy eject(&activity, &GenerationActivity::openAsWorkflowRequested);
+        // The editor's builder, as EditorWindow installs it.
+        activity.setWorkflowBuilder([](const nodetool::activity::RecordedGenerationRequest &request) {
+            return recordedGenerationWorkflow({.provider = request.provider, .model = request.model, .capability = request.capability,
+                                               .prompt = request.prompt, .params = request.params},
+                                              QStringLiteral("Open as workflow"));
+        });
         QQuickView view;
         show(view, {{"activity", QVariant::fromValue(&activity)}}, "GenerationsPanel.qml", {900, 520});
         auto *root = view.rootObject();
@@ -232,7 +241,7 @@ private slots:
     // QueuePanel.tsx opens at any time, lists finished jobs and offers Report on a failed one.
     void queueOpensWithoutJobsAndReportsFailures() {
         RunState runs;
-        QSignalSpy report(&runs, &RunState::reportJobRequested);
+        QSignalSpy report(runs.jobs(), &nodetool::activity::JobQueue::reportJobRequested);
         QQuickView view;
         show(view, {{"runs", QVariant::fromValue(&runs)}}, "QueueOverlay.qml", {304, 640});
         auto *root = view.rootObject();
@@ -249,7 +258,7 @@ private slots:
             return QVariantMap{{"jobId", id}, {"status", status}, {"name", "Workflow " + id}, {"error", error},
                                {"finished_at", today.toString(Qt::ISODateWithMs)}};
         };
-        runs.setQueue({job("done", "completed"), job("broke", "failed", "Node crashed"), job("stop", "cancelled")});
+        runs.jobs()->setQueue({job("done", "completed"), job("broke", "failed", "Node crashed"), job("stop", "cancelled")});
         QTRY_VERIFY(named(root, "queue-history-broke"));
         QVERIFY(!named(root, "queue-history-empty")->isVisible());
         QVERIFY(named(root, "queue-day-Today"));
@@ -270,10 +279,10 @@ private slots:
         QVERIFY(named(root, "queue-history-broke"));
 
         // An active job brings the queue's own sections back.
-        runs.setQueue({job("broke", "failed", "Node crashed"), job("now", "running")});
+        runs.jobs()->setQueue({job("broke", "failed", "Node crashed"), job("now", "running")});
         QTRY_VERIFY(!named(root, "queue-active-empty")->isVisible());
         QCOMPARE(named(root, "queue-active-summary")->property("text").toString(), QString("1 running"));
-        runs.setQueue({job("broke", "failed", "Node crashed")});
+        runs.jobs()->setQueue({job("broke", "failed", "Node crashed")});
         QTRY_VERIFY(named(root, "queue-active-empty")->isVisible());
         // Without active jobs the header button closes the opened queue.
         click(view, named(root, "queue-collapse"));
@@ -312,8 +321,8 @@ private slots:
     // opens the workflow, and QueuePanel.tsx's "Could not load jobs" state.
     void queueHistoryRowsMatchJobItem() {
         RunState runs;
-        QSignalSpy openWorkflow(&runs, &RunState::openJobWorkflowRequested);
-        QSignalSpy openOutput(&runs, &RunState::openJobOutputRequested);
+        QSignalSpy openWorkflow(runs.jobs(), &nodetool::activity::JobQueue::openJobWorkflowRequested);
+        QSignalSpy openOutput(runs.jobs(), &nodetool::activity::JobQueue::openJobOutputRequested);
         QQuickView view;
         show(view, {{"runs", QVariant::fromValue(&runs)}}, "QueueOverlay.qml", {420, 640});
         auto *root = view.rootObject();
@@ -322,7 +331,7 @@ private slots:
         const auto started = finished.addMSecs(-2534);
         const QVariantList outputs{QVariantMap{{"id", "a1"}, {"name", "fox.png"}, {"content_type", "image/png"}, {"get_url", "/api/storage/a1.png"}},
                                    QVariantMap{{"id", "a2"}, {"name", "fox2.png"}, {"content_type", "image/png"}, {"get_url", "/api/storage/a2.png"}}};
-        runs.setQueue({QVariantMap{{"jobId", "abcd1234ef"}, {"status", "completed"}, {"name", "Fox"}, {"workflow_id", "wf-a"},
+        runs.jobs()->setQueue({QVariantMap{{"jobId", "abcd1234ef"}, {"status", "completed"}, {"name", "Fox"}, {"workflow_id", "wf-a"},
                                    {"started_at", started.toString(Qt::ISODateWithMs)}, {"finished_at", finished.toString(Qt::ISODateWithMs)},
                                    {"outputAssets", outputs}},
                        QVariantMap{{"jobId", "stop5678"}, {"status", "cancelled"}, {"name", "Stopped"},
@@ -349,10 +358,10 @@ private slots:
         QCOMPARE(openWorkflow.size(), 1);
 
         QVERIFY(!named(root, "queue-jobs-error")->isVisible());
-        runs.setJobsError("HTTP 500");
+        runs.jobs()->setJobsError("HTTP 500");
         QTRY_VERIFY(named(root, "queue-jobs-error")->isVisible());
         QCOMPARE(named(root, "queue-jobs-error")->property("message").toString(), QString("Could not load jobs"));
-        runs.setJobsError({});
+        runs.jobs()->setJobsError({});
         QTRY_VERIFY(!named(root, "queue-jobs-error")->isVisible());
     }
 };

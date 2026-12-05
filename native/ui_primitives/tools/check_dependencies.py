@@ -186,6 +186,7 @@ def module_policy(module):
             'targets': {
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
                 'nodetool_rows', 'nodetool_activity', 'nodetool_activityplugin',
+                'nodetool_activity_host', 'nodetool_qt_bridge', 'nodetool_core',
             },
             'forbidden': FORBIDDEN_FILES,
         }

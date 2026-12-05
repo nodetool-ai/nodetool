@@ -3,13 +3,34 @@
 #include <QJsonDocument> // json-boundary: list query
 #include <QJsonObject> // json-boundary: tRPC wire values
 #include <QPointer>
-#include "../host/EditorHost.h"
-#include "../host/RowJson.h"
+#include <nodetool/protocol/generated/assets_codecs.h>
+#include <nodetool/protocol/generated/jobs_codecs.h>
 #include <nodetool/rows/typed.h>
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <utility>
 
-namespace nodetool::node_editor {
+namespace nodetool::activity {
+namespace {
+QJsonObject toQt(const nlohmann::json &value) { // json-boundary: protocol JSON to Qt JSON
+    const auto text = value.dump();
+    return QJsonDocument::fromJson(QByteArray(text.data(), static_cast<qsizetype>(text.size()))).object(); // json-boundary: protocol JSON to Qt JSON
+}
+// A decoded row page re-encoded in the server's wire field names.
+template<class Page, class Items, class Encode>
+nodetool::Result<QJsonArray> encodePage(nodetool::Result<Page> decoded, Items items, Encode encode) { // json-boundary: row page to wire JSON
+    if (!decoded) { return decoded.error(); }
+    QJsonArray out; // json-boundary: row page to wire JSON
+    for (const auto &row : decoded.value().*items) { out.append(toQt(encode(row))); }
+    return out;
+}
+template<class T> nodetool::Op<T> failedOp(nodetool::Error error) {
+    nodetool::Completion<T> completion;
+    auto op = completion.operation();
+    completion.complete(std::move(error));
+    return op;
+}
+} // namespace
 QJsonObject AccountJobRow::toJson() const { // json-boundary: legacy JSON facade
     auto obj = QJsonObject::fromVariantMap(fields); // json-boundary: legacy JSON facade
     obj.insert(QStringLiteral("id"), id);
@@ -78,49 +99,33 @@ void AccountJobs::watchJobs() {
         m_jobWatches.push_back(JobWatch{rows, std::move(subscription)});
     }
 }
-void AccountJobs::setHost(const std::shared_ptr<EditorHost> &host) {
-    if (!host) { return; }
+void AccountJobs::addHost(AccountJobsHost host) {
+    if (!host.rows) { return; }
     // Every tab with these credentials opens its own host. Reads use the
     // newest one still open, so closing one tab keeps the cache working.
-    std::erase_if(m_hosts, [](const std::weak_ptr<EditorHost> &weak) { auto live = weak.lock(); return !live || live->revoked(); });
-    m_hosts.push_back(host);
+    std::erase_if(m_hosts, [](const AccountJobsHost &known) { return !known.rows(); });
+    m_hosts.push_back(std::move(host));
     m_liveRows = [this]() {
         std::vector<std::shared_ptr<nodetool::rows::Rows>> result;
-        for (const auto &weak : m_hosts) {
-            auto live = weak.lock();
-            if (!live || live->revoked()) { continue; }
-            if (auto rows = live->rows()) { result.push_back(std::move(rows)); }
+        for (const auto &known : m_hosts) {
+            if (auto rows = known.rows()) { result.push_back(std::move(rows)); }
         }
         return result;
     };
-    const auto current = [this]() -> std::shared_ptr<EditorHost> {
+    // Without any mutation a cancel fails at once with "Connect to a server first".
+    const bool canMutate = std::any_of(m_hosts.begin(), m_hosts.end(), [](const AccountJobsHost &known) { return bool(known.mutate); });
+    m_mutate = canMutate ? Mutate([this](const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
         for (auto it = m_hosts.rbegin(); it != m_hosts.rend(); ++it) {
-            auto live = it->lock();
-            if (live && !live->revoked()) { return live; }
+            if (it->rows() && it->mutate) { return it->mutate(procedure, input); }
         }
-        return nullptr;
-    };
-    m_mutate = [current](const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
-        auto live = current();
-        if (!live) { return rowjson::failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}}); }
-        return live->rpc().mutate(procedure, input);
-    };
+        return failedOp<QJsonValue>(nodetool::Error{nodetool::Errc::Cancelled, "host closed", {}});
+    }) : Mutate{};
     watchJobs();
     if (std::exchange(m_pending, false)) { refresh(); }
 }
 void AccountJobs::setRows(const std::shared_ptr<nodetool::rows::Rows> &rows, Mutate mutate) {
-    std::erase_if(m_testRows, [](const std::weak_ptr<nodetool::rows::Rows> &weak) { return weak.expired(); });
-    m_testRows.push_back(rows);
-    m_liveRows = [this]() {
-        std::vector<std::shared_ptr<nodetool::rows::Rows>> result;
-        for (const auto &weak : m_testRows) {
-            if (auto live = weak.lock()) { result.push_back(std::move(live)); }
-        }
-        return result;
-    };
-    m_mutate = std::move(mutate);
-    watchJobs();
-    if (std::exchange(m_pending, false)) { refresh(); }
+    const std::weak_ptr<nodetool::rows::Rows> weak = rows;
+    addHost({[weak] { return weak.lock(); }, std::move(mutate)});
 }
 std::shared_ptr<nodetool::rows::Rows> AccountJobs::currentRows() const {
     if (!m_liveRows) { return nullptr; }
@@ -157,7 +162,8 @@ bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input
         options.limit = static_cast<std::uint32_t>(input.value("limit").toInt(20));
         m_tasks.push_back(rows->listPage(nodetool::rows::Kind::Job, std::move(options)).then(m_receiver, [deliver](nodetool::Result<nodetool::rows::RowPage> page) {
             if (!page) { deliver(page.error()); return; }
-            auto jobs = rowjson::jobs(page.value());
+            auto jobs = encodePage(nodetool::rows::decodeJobPage(page.value()), &nodetool::rows::JobPage::jobs,
+                                   nodetool::protocol::jobs::toJson_JobResponse);
             if (!jobs) { deliver(jobs.error()); return; }
             deliver(QJsonObject{{"jobs", jobs.value()}});
         }));
@@ -166,7 +172,8 @@ bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input
         options.rawQueryJson = QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(); // json-boundary: list query
         m_tasks.push_back(rows->listPage(nodetool::rows::Kind::Asset, std::move(options)).then(m_receiver, [deliver](nodetool::Result<nodetool::rows::RowPage> page) {
             if (!page) { deliver(page.error()); return; }
-            auto assets = rowjson::assets(page.value());
+            auto assets = encodePage(nodetool::rows::decodeAssetPage(page.value()), &nodetool::rows::AssetPage::assets,
+                                     nodetool::protocol::assets::toJson_AssetResponse);
             if (!assets) { deliver(assets.error()); return; }
             deliver(QJsonObject{{"assets", assets.value()}});
         }));

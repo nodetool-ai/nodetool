@@ -1,6 +1,8 @@
 # NodeTool.Activity: the background activity panel that the timeline hosts in
-# a dock. Hosts feed it ActivitySource objects. It depends on the UI
-# primitives, and on nodetool_rows for the server record rows.
+# a dock, and the generations and job queue models the node editor shows.
+# Hosts feed it ActivitySource objects. It depends on the UI primitives, and
+# on nodetool_rows for the server record rows. nodetool_activity_host adds
+# the account jobs cache over Rows when the host defines nodetool_qt_bridge.
 cmake_minimum_required(VERSION 3.28)
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     project(NodeToolActivity LANGUAGES C CXX)
@@ -43,9 +45,24 @@ qt_add_qml_module(nodetool_activity
         src/ActivityModel.h
         src/ActivityModel.cpp
         src/ActivityRows.h
-        src/ActivityRows.cpp)
+        src/ActivityRows.cpp
+        src/GenerationActivity.h
+        src/GenerationActivity.cpp
+        src/GenerationRowsModel.h
+        src/GenerationRowsModel.cpp
+        src/JobQueue.h
+        src/JobQueue.cpp)
 target_include_directories(nodetool_activity PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(nodetool_activity PUBLIC nodetool_ui_primitives nodetool_rows Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick)
+
+# The account's recent jobs over the hosts' Rows, shared by every tab with the
+# same credentials. Only for hosts that bring nodetool_qt_bridge.
+if(TARGET nodetool_qt_bridge AND NOT TARGET nodetool_activity_host)
+    add_library(nodetool_activity_host STATIC src/AccountJobs.h src/AccountJobs.cpp)
+    set_target_properties(nodetool_activity_host PROPERTIES AUTOMOC ON)
+    target_include_directories(nodetool_activity_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_link_libraries(nodetool_activity_host PUBLIC nodetool_rows nodetool_qt_bridge nodetool_core Qt6::Core)
+endif()
 
 function(nodetool_use_activity target)
     nodetool_use_ui_primitives(${target})

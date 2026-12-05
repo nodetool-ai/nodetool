@@ -3,7 +3,7 @@
 #include "ui/CanvasSurface.h"
 #include "ui/EditorWindow.h"
 #include "../support/MsgPack.h"
-#include "server/AccountJobs.h"
+#include "AccountJobs.h"
 #include <QApplication>
 #include <QJsonDocument>
 #include "EntryMenuSupport.h"
@@ -381,14 +381,14 @@ private slots:
         auto unnamed = JobsServer::job("done", "completed", "wf-unnamed");
         unnamed["name"] = "";
         server.jobs = {unnamed};
-        AccountJobs jobs;
+        nodetool::activity::AccountJobs jobs;
         const auto host = nodetool::node_editor::testhost::openHost(server.url());
         QVERIFY(host);
-        jobs.setHost(host);
+        jobs.setRows(host->rows(), {});
         jobs.refresh();
         QTRY_COMPARE(jobs.rows().isEmpty() ? QString() : jobs.rows().at(0).toObject()["name"].toString(), QString("Fallback workflow"));
         QCOMPARE(server.workflowGets, 1);
-        QSignalSpy changed(&jobs, &AccountJobs::changed);
+        QSignalSpy changed(&jobs, &nodetool::activity::AccountJobs::changed);
         jobs.refresh();
         QTRY_VERIFY(!changed.isEmpty());
         QCOMPARE(jobs.rows().at(0).toObject()["name"].toString(), QString("Fallback workflow"));

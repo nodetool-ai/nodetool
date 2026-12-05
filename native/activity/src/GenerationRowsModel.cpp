@@ -2,7 +2,7 @@
 
 #include "GenerationActivity.h"
 
-namespace nodetool::node_editor {
+namespace nodetool::activity {
 
 GenerationRowsModel::GenerationRowsModel(QObject *parent) : QAbstractListModel(parent) {}
 
@@ -80,4 +80,4 @@ void GenerationRowsModel::sync() {
   }
 }
 
-}  // namespace nodetool::node_editor
+}  // namespace nodetool::activity

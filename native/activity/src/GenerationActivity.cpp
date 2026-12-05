@@ -1,15 +1,13 @@
-#include "interfaces/GenerationActivity.h"
+#include "GenerationActivity.h"
 
 #include <QDateTime>
 #include <QRegularExpression>
 #include <QSet>
 #include <algorithm>
 
-#include "run/GenerationWorkflow.h"
-
-namespace nodetool::node_editor {
+namespace nodetool::activity {
 namespace {
-// MEDIA_PREDICTION_CAPABILITIES in web/src/core/chat/mediaPrediction.ts.
+// MEDIA_PREDICTION_CAPABILITIES in the web app's mediaPrediction.ts.
 bool mediaCapability(const QString &capability) {
   static const QSet<QString> capabilities{"text_to_image", "image_to_image", "text_to_video", "image_to_video",
                                           "reference_to_video", "video_to_video", "extend_video", "lip_sync",
@@ -17,7 +15,7 @@ bool mediaCapability(const QString &capability) {
   return capabilities.contains(capability);
 }
 
-// mediaKindOf in web/src/stores/GenerationActivityStore.ts.
+// mediaKindOf in the web app's GenerationActivityStore.ts.
 QString mediaKind(const QString &capability) {
   static const QRegularExpression video(QStringLiteral("video|retake|extend|lip_sync|motion"));
   static const QRegularExpression audio(QStringLiteral("audio|speech|music|tts|voice"));
@@ -28,7 +26,7 @@ QString mediaKind(const QString &capability) {
   return QStringLiteral("other");
 }
 
-// settledStatus in web/src/hooks/useGenerationActivityTracking.ts. An empty
+// settledStatus in the web app's useGenerationActivityTracking.ts. An empty
 // string means the generation still runs.
 QString settledStatus(const QString &status) {
   if (status == "completed") { return QStringLiteral("generated"); }
@@ -63,15 +61,30 @@ QString kindLabel(const QString &kind) {
 }
 }  // namespace
 
+GenerationPrediction GenerationPrediction::fromJson(const QJsonObject &message) { // json-boundary: wire prediction decode
+  GenerationPrediction out;
+  out.id = wireString(message, "id");
+  out.capability = wireString(message, "capability");
+  out.status = wireString(message, "status");
+  out.provider = wireString(message, "provider");
+  out.model = wireString(message, "model");
+  out.workflowId = wireString(message, "workflow_id");
+  out.error = wireString(message, "error");
+  if (message.value("params").isObject()) { out.params = message.value("params").toObject(); }
+  out.presetIds = nonEmptyStrings(message.value("preset_ids"));
+  if (message.value("asset_ids").isArray()) { out.assetIds = nonEmptyStrings(message.value("asset_ids")); }
+  return out;
+}
+
 GenerationActivity::GenerationActivity(QObject *parent) : QObject(parent) {}
 
 GenerationActivity::~GenerationActivity() = default;
 
-void GenerationActivity::ingestPrediction(const schema::Prediction &message, qint64 now) {
-  const auto capability = message.capabilityOr();
+void GenerationActivity::ingestPrediction(const GenerationPrediction &message, qint64 now) {
+  const auto &capability = message.capability;
   const auto &id = message.id;
   if (!mediaCapability(capability) || id.isEmpty()) { return; }
-  const auto statusText = message.statusOr(QStringLiteral("running"));
+  const auto statusText = message.status.isEmpty() ? QStringLiteral("running") : message.status;
   const auto outcome = settledStatus(statusText);
   auto existing = entries_.find(id);
   if (existing == entries_.end()) {
@@ -82,14 +95,12 @@ void GenerationActivity::ingestPrediction(const schema::Prediction &message, qin
     entry.status = QStringLiteral("generating");
     entry.capability = capability;
     entry.kind = mediaKind(capability);
-    entry.provider = message.providerOr();
-    entry.model = message.modelOr();
-    entry.workflowId = message.workflow_idOr();
-    if (message.params.has_value() && message.params->isObject()) {
-      entry.params = message.params->toObject();
-    }
+    entry.provider = message.provider;
+    entry.model = message.model;
+    entry.workflowId = message.workflowId;
+    entry.params = message.params;
     entry.prompt = entry.params.value("prompt").isString() ? entry.params.value("prompt").toString() : QString();
-    entry.presetIds = nonEmptyStrings(message.extras.value(QLatin1String("preset_ids")));
+    entry.presetIds = message.presetIds;
     entry.recorded = true;
     entry.startedAt = now;
     entries_.insert(id, entry);
@@ -101,20 +112,15 @@ void GenerationActivity::ingestPrediction(const schema::Prediction &message, qin
   // A settled generation keeps its first outcome.
   if (outcome.isEmpty() || existing->status != "generating") { return; }
   existing->status = outcome;
-  existing->assetIds.clear();
-  if (message.asset_ids.has_value()) {
-    for (const auto &assetId : *message.asset_ids) {
-      if (!assetId.isEmpty()) { existing->assetIds.append(assetId); }
-    }
-  }
-  existing->error = message.errorOr();
+  existing->assetIds = message.assetIds.value_or(QStringList{});
+  existing->error = message.error;
   existing->endedAt = now;
   prune();
   emit rowsChanged();
 }
 
 void GenerationActivity::ingestPrediction(const QJsonObject &message, qint64 now) { // json-boundary: wire prediction decode
-  ingestPrediction(schema::Prediction::fromJson(message), now);
+  ingestPrediction(GenerationPrediction::fromJson(message), now);
 }
 
 void GenerationActivity::replaceHistory(const QList<GenerationHistoryRecord> &records, qint64 now) {
@@ -213,12 +219,12 @@ void GenerationActivity::openSource(const QString &id) {
 void GenerationActivity::openAsWorkflow(const QString &id) {
   const auto entry = entries_.constFind(id);
   if (entry == entries_.constEnd()) { return; }
-  const auto workflow = recordedGenerationWorkflow({.provider = entry->provider,
-                                                    .model = entry->model,
-                                                    .capability = entry->capability,
-                                                    .prompt = entry->prompt,
-                                                    .params = entry->params},
-                                                   QStringLiteral("Open as workflow"));
+  const auto workflow = workflowBuilder_ ? workflowBuilder_({.provider = entry->provider,
+                                                             .model = entry->model,
+                                                             .capability = entry->capability,
+                                                             .prompt = entry->prompt,
+                                                             .params = entry->params})
+                                         : QJsonObject{};
   if (workflow.isEmpty()) {
     // ejection.failed with ejection.unavailable in the web locale.
     emit errorOccurred(QStringLiteral("Could not open as workflow: The exact inputs for this older render were not recorded. "
@@ -292,4 +298,4 @@ QVariantMap GenerationActivity::counts() const {
   return {{"all", entries_.size()}, {"generating", generating}, {"failed", failed}};
 }
 
-}  // namespace nodetool::node_editor
+}  // namespace nodetool::activity

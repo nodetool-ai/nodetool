@@ -2,7 +2,7 @@
 #include <QWebSocket>
 #include "../../src/server/WorkflowSession.h"
 #include "../../src/host/EditorHost.h"
-#include "../../src/server/AccountJobs.h"
+#include "AccountJobs.h"
 #include "../../src/server/CatalogSource.h"
 #include <QTemporaryDir>
 #include <QJsonArray>
@@ -813,7 +813,7 @@ private slots:
     session.connectToServer(base, {});
     QTRY_VERIFY(session.connected());
     QTRY_COMPARE(hosts.size(), 1);
-    auto jobs = AccountJobs::acquire(base, {}, QStringLiteral("1"));
+    auto jobs = nodetool::activity::AccountJobs::acquire(base, {}, QStringLiteral("1"));
     QTRY_VERIFY(jobLists >= 1);
     QTest::qWait(400);
     const auto listsBefore = jobLists;

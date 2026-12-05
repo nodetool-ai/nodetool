@@ -4,8 +4,9 @@
 
 #include "interfaces/DocumentTabs.h"
 #include "interfaces/ExampleGallery.h"
-#include "interfaces/GenerationActivity.h"
-#include "interfaces/GenerationRowsModel.h"
+#include "GenerationActivity.h"
+#include "GenerationRowsModel.h"
+#include "JobQueue.h"
 #include "interfaces/GenerationReplay.h"
 #include "interfaces/NodeCatalog.h"
 #include "interfaces/NodeInfo.h"
@@ -147,14 +148,14 @@ struct ExampleGalleryForeign {
 
 struct GenerationActivityForeign {
     Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::GenerationActivity)
+    QML_FOREIGN(nodetool::activity::GenerationActivity)
     QML_NAMED_ELEMENT(GenerationActivity)
     QML_UNCREATABLE("A GenerationActivity comes from its owner.")
 };
 
 struct GenerationRowsModelForeign {
     Q_GADGET
-    QML_FOREIGN(nodetool::node_editor::GenerationRowsModel)
+    QML_FOREIGN(nodetool::activity::GenerationRowsModel)
     QML_NAMED_ELEMENT(GenerationRowsModel)
 };
 
@@ -212,6 +213,13 @@ struct SelectionForeign {
     QML_FOREIGN(nodetool::node_editor::Selection)
     QML_NAMED_ELEMENT(Selection)
     QML_UNCREATABLE("A Selection comes from its owner.")
+};
+
+struct JobQueueForeign {
+    Q_GADGET
+    QML_FOREIGN(nodetool::activity::JobQueue)
+    QML_NAMED_ELEMENT(JobQueue)
+    QML_UNCREATABLE("A JobQueue comes from its RunState.")
 };
 
 struct RunStateForeign {
