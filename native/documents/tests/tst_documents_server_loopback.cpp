@@ -250,6 +250,17 @@ Answer route(std::string_view method, std::string_view path, const Json& input) 
     if (method == "POST" && path == "/trpc/timeline.delete") {
         return {200, R"({"result":{"data":{"deleted":true}}})"};
     }
+    if (method == "POST" && path == "/trpc/workflows.autosave") {
+        if (jsonString(input, "id") == "limited" && !input.value("force", false)) {
+            return {200,
+                    R"json({"result":{"data":{"version":null,"message":"Autosave skipped (rate limited)","skipped":true,"updated_at":"2026-12-03T10:00:00.000Z"}}})json"};
+        }
+        return {200,
+                R"({"result":{"data":{"version":{"id":"v1","version":2,"workflow_id":"w","save_type":"autosave","created_at":null},"message":"Autosaved successfully","skipped":false,"updated_at":"2026-12-03T10:00:04.000Z","project_id":"p"}}})"};
+    }
+    if (method == "POST" && path == "/trpc/workflows.update") {
+        return {200, R"({"result":{"data":{"id":"w","project_id":"p","updated_at":"2026-12-03T10:00:05.000Z"}}})"};
+    }
     if (method == "POST" && path == "/trpc/timeline.update") {
         if (jsonString(input, "id") == "gone") {
             return {404,
@@ -814,6 +825,7 @@ void run(const std::string& name) {
     DocumentGrants grants;
     grants.ownerId = "u1";
     grants.readDocuments = grants.writeDocuments = {DocumentKind::Timeline};
+    if (name == "autosave") grants.writeDocuments.push_back(DocumentKind::Workflow);
     auto opened = server::open(std::move(options), grants);
     CHECK(opened);
     auto docs = std::move(opened).value();
@@ -827,7 +839,35 @@ void run(const std::string& name) {
             .wait();
     };
 
-    if (name == "conflict") {
+    if (name == "autosave") {
+        const auto workflowSave = [&](std::string id, SaveOptions options) {
+            SaveRequest request{DocumentKind::Workflow, std::move(id), std::string(kMutation), {"r0", 0},
+                                jsonBytes(R"({"graph":{"nodes":[],"edges":[]},"name":"W","description":"d","tags":["x"]})"), {}};
+            request.options = std::move(options);
+            return docs->save(std::move(request)).wait();
+        };
+        // A manual save stays on workflows.update with the whole body.
+        auto manual = workflowSave("w", {});
+        CHECK(manual && manual.value().revision.updatedAt == "2026-12-03T10:00:05.000Z");
+        CHECK(router.last().contains("tags") && !router.last().contains("save_type"));
+        // An autosave sends the strict autosave input.
+        auto saved = workflowSave("w", {"autosave", false, "Before run", 5});
+        CHECK(saved && saved.value().revision.updatedAt == "2026-12-03T10:00:04.000Z" && saved.value().projectId == "p");
+        const auto sent = router.last();
+        CHECK(jsonString(sent, "save_type") == "autosave" && jsonString(sent, "description") == "Before run");
+        CHECK(jsonString(sent, "expected_updated_at") == "r0" && jsonString(sent, "mutation_id") == kMutation);
+        CHECK(sent.contains("graph") && jsonString(sent, "name") == "W" && !sent.contains("tags") && !sent.contains("force"));
+        // The rate limit maps to Busy with the retry-after.
+        auto limited = workflowSave("limited", {"autosave", false, {}, 5});
+        CHECK(!limited && limited.error().code == Errc::Busy && limited.error().retryable &&
+              limited.error().retryAfterMs == 30000);
+        auto forced = workflowSave("limited", {"autosave", true, {}, 5});
+        CHECK(forced && router.last().value("force", false));
+        auto checkpoint = workflowSave("w", {"checkpoint", false, {}, 5});
+        CHECK(checkpoint && jsonString(router.last(), "save_type") == "checkpoint");
+        auto invalid = workflowSave("w", {"weekly", false, {}, 5});
+        CHECK(!invalid && invalid.error().code == Errc::Invalid);
+    } else if (name == "conflict") {
         auto result = save("t", kMutation, "stale");
         CHECK(!result);
         CHECK(result.error().code == Errc::Conflict);

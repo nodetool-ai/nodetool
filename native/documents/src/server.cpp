@@ -130,6 +130,9 @@ std::string field(const Json& object, std::string_view camel, std::string_view s
     return jsonString(object, snake);
 }
 
+// workflows.autosave's AUTOSAVE_RATE_LIMIT_MS in packages/websocket.
+constexpr std::int64_t kAutosaveRateLimitMs = 30000;
+
 Revision revisionOf(const Json& row) {
     int version = 0;
     if (row.is_object()) {
@@ -577,19 +580,41 @@ private:
                     completion.complete(Error{Errc::Invalid, "save input is not a JSON object", {}});
                     return;
                 }
-                Json input = body;
                 const bool workflow = request.kind == DocumentKind::Workflow;
+                const auto& options = request.options;
+                const bool versioned = workflow && !options.saveType.empty();
+                if (versioned && options.saveType != "autosave" && options.saveType != "checkpoint") {
+                    completion.complete(Error{Errc::Invalid, "saveType is autosave, checkpoint or empty", {}});
+                    return;
+                }
+                // workflows.autosave takes a strict input: the graph, name and access only.
+                Json input = versioned ? Json::object() : body;
+                if (versioned) {
+                    for (const char* key : {"graph", "name", "access"}) {
+                        if (body.contains(key)) input[key] = body[key];
+                    }
+                    input["save_type"] = options.saveType;
+                    if (options.force) input["force"] = true;
+                    if (!options.description.empty()) input["description"] = options.description;
+                }
                 input["id"] = request.id;
                 input[workflow ? "expected_updated_at" : "baseUpdatedAt"] = request.base.updatedAt;
                 input[workflow ? "mutation_id" : "mutationId"] = request.mutationId;
                 input[workflow ? "editing_instance" : "editingInstance"] = request.editingInstance;
-                state->mutate(routerOf(request.kind) + ".update", input, completion.stopToken(),
+                state->mutate(routerOf(request.kind) + (versioned ? ".autosave" : ".update"), input, completion.stopToken(),
                               [completion](Result<Json> data) {
                                   if (!data) {
                                       completion.complete(data.error());
                                       return;
                                   }
                                   const Json row = data.value().is_object() ? data.value() : Json::object();
+                                  // The server skips an autosave within its rate limit (30 s) and writes nothing.
+                                  if (jsonBool(row, "skipped", false)) {
+                                      Error busy{Errc::Busy, "autosave rate limited", {}, true};
+                                      busy.retryAfterMs = kAutosaveRateLimitMs;
+                                      completion.complete(std::move(busy));
+                                      return;
+                                  }
                                   SaveResult result{revisionOf(row), field(row, "projectId", "project_id"),
                                                     jsonBool(row, "replayed", false)};
                                   if (result.revision.updatedAt.empty()) {

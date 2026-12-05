@@ -42,6 +42,7 @@ struct DocumentServer::State {
         std::string projectId;
         unsigned revision = 0;
         std::size_t writes = 0;
+        std::vector<std::string> saveTypes;
     };
 
     mutable std::mutex mutex;
@@ -51,6 +52,7 @@ struct DocumentServer::State {
     std::vector<std::weak_ptr<Watch>> watches;
     std::optional<Errc> lose;
     std::optional<Errc> fail;
+    std::optional<std::int64_t> rateLimit;
     bool held = false;
     unsigned saving = 0;
     std::vector<ThreadRole> roles;
@@ -88,6 +90,17 @@ struct DocumentServer::State {
             return result;
         }
         if (found == rows.end()) return Error{Errc::NotFound, "document is gone", request.id};
+        const auto& options = request.options;
+        if (!options.saveType.empty() && options.saveType != "autosave" && options.saveType != "checkpoint") {
+            return Error{Errc::Invalid, "saveType is autosave, checkpoint or empty", {}};
+        }
+        if (options.saveType == "autosave" && !options.force) {
+            if (auto wait = std::exchange(rateLimit, std::nullopt)) {
+                Error busy{Errc::Busy, "autosave rate limited", {}, true};
+                busy.retryAfterMs = *wait;
+                return busy;
+            }
+        }
         auto& existing = found->second;
         if (request.base.updatedAt != name(existing.revision)) {
             return Error{Errc::Conflict, "document changed", name(existing.revision)};
@@ -95,6 +108,7 @@ struct DocumentServer::State {
         existing.body = text(request.body);
         ++existing.revision;
         ++existing.writes;
+        existing.saveTypes.push_back(options.saveType);
         SaveResult result{{name(existing.revision), 0}, existing.projectId, false};
         mutations.insert_or_assign(key, result);
         if (auto code = std::exchange(lose, std::nullopt)) return Error{*code, "scripted lost reply", {}, true};
@@ -144,6 +158,16 @@ void DocumentServer::loseNextReply(Errc code) {
 void DocumentServer::failNext(Errc code) {
     std::lock_guard lock(m_state->mutex);
     m_state->fail = code;
+}
+
+void DocumentServer::rateLimitNextAutosave(std::int64_t retryAfterMs) {
+    std::lock_guard lock(m_state->mutex);
+    m_state->rateLimit = retryAfterMs;
+}
+
+std::vector<std::string> DocumentServer::saveTypes(DocumentKind kind, const std::string& id) const {
+    std::lock_guard lock(m_state->mutex);
+    return m_state->row(kind, id).saveTypes;
 }
 
 void DocumentServer::writeConcurrently(DocumentKind kind, const std::string& id, std::string body) {

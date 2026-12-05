@@ -134,6 +134,28 @@ void replay() {
             "the next edit commits on the returned base");
 }
 
+void autosave() {
+    Fixture f;
+    const auto save = [&](std::string_view mutation, const std::string& base, SaveOptions options) {
+        SaveRequest request{DocumentKind::Timeline, "t", std::string(mutation), {base, 0}, bytes("{}"), {}};
+        request.options = std::move(options);
+        return f.docs->save(std::move(request)).wait();
+    };
+    f.rows->rateLimitNextAutosave(1500);
+    auto manual = save(kA, "r0", {});
+    require(bool(manual), "a manual save passes the rate limit");
+    auto limited = save(kB, "r1", {"autosave", false, {}, 10});
+    require(!limited && limited.error().code == Errc::Busy && limited.error().retryAfterMs == 1500,
+            "a rate-limited autosave is Busy with the retry-after");
+    require(f.rows->writes(DocumentKind::Timeline, "t") == 1, "the limited autosave writes nothing");
+    auto again = save(kB, "r1", {"autosave", false, {}, 10});
+    require(again && again.value().revision.updatedAt == "r2", "the retry commits");
+    auto invalid = save("cccccccccccccccccccccccccccccccc", "r2", {"weekly", false, {}, 10});
+    require(!invalid && invalid.error().code == Errc::Invalid, "an unknown saveType is Invalid");
+    require((f.rows->saveTypes(DocumentKind::Timeline, "t") == std::vector<std::string>{"", "autosave"}),
+            "the server records each save type");
+}
+
 void conflict() {
     Fixture f;
     f.rows->writeConcurrently(DocumentKind::Timeline, "t", "{\"other\":1}");
@@ -236,6 +258,7 @@ int main(int argc, char** argv) {
         else if (name == "codec") codec();
         else if (name == "watch") watch();
         else if (name == "grants") grants();
+        else if (name == "autosave") autosave();
         else throw std::runtime_error("unknown case");
         std::cout << "PASS documents_fake_" << name << '\n';
         return 0;

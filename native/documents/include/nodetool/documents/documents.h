@@ -45,6 +45,16 @@ struct DocumentEnvelope {
 
 using Document = DocumentEnvelope;
 
+// How a workflow save is recorded. Other kinds ignore it. An empty saveType is
+// a manual save (workflows.update). "autosave" and "checkpoint" go to
+// workflows.autosave on the server and make a version row of that type.
+struct SaveOptions {
+    std::string saveType;
+    bool force = false;            // skip the server's autosave rate limit
+    std::string description;       // the version row's description
+    int maxAutosaves = 10;         // autosave versions to keep, for the local backend
+};
+
 struct SaveRequest {
     DocumentKind kind = DocumentKind::Timeline;
     std::string id;
@@ -52,6 +62,7 @@ struct SaveRequest {
     Revision base;
     Bytes body;                   // the kind's save input, a JSON object
     std::string editingInstance;  // optional override, defaults to Documents::instanceId()
+    SaveOptions options;
 };
 
 using DocumentSave = SaveRequest;

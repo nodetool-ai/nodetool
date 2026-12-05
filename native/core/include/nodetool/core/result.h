@@ -32,6 +32,8 @@ struct Error {
     bool retryable = false;
     // Invalid from a save the server refused for undeclared keys: those document paths.
     std::vector<std::string> unknownFields = {};
+    // Busy from a rate limit: milliseconds until the call can succeed. 0 when unknown.
+    std::int64_t retryAfterMs = 0;
 };
 
 // One owning thread until moved to another thread.

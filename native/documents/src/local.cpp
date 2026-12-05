@@ -80,6 +80,17 @@ Result<std::string> buildLocalSaveInput(const SaveRequest& request) {
         return Error{Errc::Invalid, "save input is not a JSON object", {}};
     }
     Json input = request.kind == DocumentKind::Workflow ? Json{{"body", body}} : body;
+    if (request.kind == DocumentKind::Workflow && !request.options.saveType.empty()) {
+        const auto& options = request.options;
+        if (options.saveType != "autosave" && options.saveType != "checkpoint") {
+            return Error{Errc::Invalid, "saveType is autosave, checkpoint or empty", {}};
+        }
+        // saveWorkflowDocument makes a version row of this type and prunes old autosaves.
+        // The local backend has no rate limit, so force has no effect.
+        Json version{{"saveType", options.saveType}, {"maxAutosaves", options.maxAutosaves}};
+        if (!options.description.empty()) version["description"] = options.description;
+        input["body"]["version"] = std::move(version);
+    }
     input["kind"] = saveKindName(request.kind);
     input["id"] = request.id;
     input["baseUpdatedAt"] = request.base.updatedAt;
