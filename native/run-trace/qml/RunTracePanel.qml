@@ -2,10 +2,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
+import NodeTool.RunTrace
 
 Rectangle {
     id: root
-    required property var controller
+    required property RunTraceController controller
     readonly property bool hasDetails: controller.view === "trace" ? !!controller.focusedSpanId : !!controller.selectedLog.id
     signal closeRequested()
     signal askAgentRequested(string runId, string spanId)

@@ -41,7 +41,7 @@
 #include "server/WorkflowSession.h"
 #include "run/BugReport.h"
 #include "run/RunOutputModel.h"
-#include "run/RunTraceController.h"
+#include "RunTraceController.h"
 #include "run/NodeRuntimeModel.h"
 #include "media/MediaResolver.h"
 #include "properties/DynamicPortsController.h"
@@ -985,7 +985,7 @@ private:
   node_editor::RunOutputModel sourcePreviews_;
   node_editor::PreviewSourceAssets previewAssets_;
   QVector<SourcePreviewEntry> sourcePreviewValues_;
-  node_editor::RunTraceController runTrace_;
+  runtrace::RunTraceController runTrace_;
   node_editor::NodeRuntimeModel runtime_;
   node_editor::MediaResolver mediaResolver_;
   node_editor::ModelPickerController modelPicker_;

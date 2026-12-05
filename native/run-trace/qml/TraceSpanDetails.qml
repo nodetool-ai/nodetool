@@ -2,10 +2,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
+import NodeTool.RunTrace
 
 ColumnLayout {
     id: root
-    required property var controller
+    required property RunTraceController controller
     signal askAgentRequested(string runId, string spanId)
     signal reportRequested(string source, string text)
     readonly property var span: controller.focus

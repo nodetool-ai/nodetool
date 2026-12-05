@@ -1,5 +1,4 @@
 #include "RunTraceController.h"
-#include "../server/WorkflowVersions.h"
 #include <QLocale>
 #include <cmath>
 #include <QClipboard>
@@ -7,15 +6,13 @@
 #include <QGuiApplication>
 #include <QJsonArray>    // json-boundary: tRPC response decode
 #include <QJsonDocument> // json-boundary: tRPC JSON I/O and span JSON export
-#include <QNetworkCookieJar>
-#include <QNetworkReply>
-#include <QNetworkRequest>
+#include <QTimeZone>
+#include <QPointer>
 #include <QSet>
 #include <algorithm>
 #include <limits>
-#include "nodetool/account/qt/ServerToken.h"
 
-namespace nodetool::node_editor {
+namespace nodetool::runtrace {
 namespace {
 constexpr int RunPageSize = 50;
 constexpr int TraceLimit = 500;
@@ -23,7 +20,6 @@ constexpr int LogPageSize = 100;
 constexpr int LogMessageLimit = 200;
 constexpr int PollInterval = 2000;
 constexpr int CopyNotice = 2000;
-constexpr qint64 ResponseLimit = 32 * 1024 * 1024;
 constexpr int DisplayLimit = 32000;
 
 QString boundedText(const QString &text)
@@ -280,7 +276,7 @@ bool terminalRun(const QString &status)
 }
 }
 
-RunTraceController::RunTraceController(QObject *parent) : QObject(parent), m_network(this)
+RunTraceController::RunTraceController(QObject *parent) : QObject(parent)
 {
     m_poll.setInterval(PollInterval);
     connect(&m_poll, &QTimer::timeout, this, &RunTraceController::tick);
@@ -292,12 +288,52 @@ RunTraceController::RunTraceController(QObject *parent) : QObject(parent), m_net
     });
 }
 
+// "3 min ago": the web relativeTime helper, as the editor's WorkflowVersions shows it.
+QString RunTraceController::relativeTime(const QDateTime &pastTime, const QDateTime &nowTime)
+{
+    const auto ago = [](qint64 count, const QString &singular, const QString &plural) {
+        return count == 1 ? QStringLiteral("1 %1 ago").arg(singular) : QStringLiteral("%1 %2 ago").arg(count).arg(plural);
+    };
+    const auto seconds = pastTime.msecsTo(nowTime) / 1000;
+    if (seconds < 1) {
+        return QStringLiteral("just now");
+    }
+    // Months and years follow the calendar, as date-fns does for the web.
+    const auto past = pastTime.toLocalTime();
+    const auto now = nowTime.toLocalTime();
+    int months = (now.date().year() - past.date().year()) * 12 + now.date().month() - past.date().month();
+    if (past.addMonths(months) > now) {
+        --months;
+    }
+    if (months >= 12) {
+        return ago(months / 12, QStringLiteral("year"), QStringLiteral("years"));
+    }
+    if (months >= 1) {
+        return ago(months, QStringLiteral("month"), QStringLiteral("months"));
+    }
+    auto days = past.date().daysTo(now.date());
+    if (past.addDays(days) > now) {
+        --days;
+    }
+    const auto weeks = days / 7;
+    if (weeks >= 1) {
+        return ago(weeks, QStringLiteral("week"), QStringLiteral("weeks"));
+    }
+    if (days >= 1) {
+        return ago(days, QStringLiteral("day"), QStringLiteral("days"));
+    }
+    if (seconds >= 3600) {
+        return ago(seconds / 3600, QStringLiteral("hour"), QStringLiteral("hours"));
+    }
+    if (seconds >= 60) {
+        return ago(seconds / 60, QStringLiteral("min"), QStringLiteral("min"));
+    }
+    return ago(seconds, QStringLiteral("sec"), QStringLiteral("sec"));
+}
+
 void RunTraceController::cancel()
 {
     ++m_scope;
-    for (auto reply : m_network.findChildren<QNetworkReply *>()) {
-        reply->abort();
-    }
     for (int kind = 0; kind < KindCount; ++kind) {
         ++m_sequence[kind];
         m_loading[kind] = false;
@@ -305,17 +341,13 @@ void RunTraceController::cancel()
     m_moreLogs = false;
 }
 
-void RunTraceController::configure(const QUrl &origin, const QString &token, const QString &userId)
+void RunTraceController::setQuery(Query query)
 {
     cancel();
-    m_network.clearAccessCache();
-    m_network.setCookieJar(new QNetworkCookieJar(&m_network));
     m_copied.clear();
     m_copyTimer.stop();
     m_logsExpired = false;
-    m_origin = QUrl{};
-    m_token.clear();
-    m_user.clear();
+    m_query = {};
     m_runs.clear();
     m_run = {};
     m_summary = {};
@@ -341,26 +373,7 @@ void RunTraceController::configure(const QUrl &origin, const QString &token, con
     for (auto &message : m_errors) {
         message.clear();
     }
-    if (origin.isEmpty()) {
-        emit changed();
-        return;
-    }
-    if ((origin.scheme() != QStringLiteral("http") && origin.scheme() != QStringLiteral("https")) || origin.host().isEmpty()
-        || !origin.userInfo().isEmpty() || origin.hasQuery() || origin.hasFragment()
-        || (!origin.path().isEmpty() && origin.path() != QStringLiteral("/"))) {
-        m_errors[ListKind] = tr("Enter an HTTP or HTTPS server origin without credentials or a path");
-        emit changed();
-        return;
-    }
-    if (!token.isEmpty() && origin.scheme() == QStringLiteral("http") && origin.host() != QStringLiteral("localhost")
-        && origin.host() != QStringLiteral("127.0.0.1") && origin.host() != QStringLiteral("::1")) {
-        m_errors[ListKind] = tr("Authentication requires HTTPS for remote servers");
-        emit changed();
-        return;
-    }
-    m_origin = origin;
-    m_token = token;
-    m_user = userId;
+    m_query = std::move(query);
     emit changed();
 }
 
@@ -429,7 +442,7 @@ QVariantList RunTraceController::runs() const
     for (const auto &run : rows) {
         const auto title = runTitle(run, m_workflowName, m_workflowId);
         const auto started = QDateTime::fromString(run.startedAt, Qt::ISODateWithMs);
-        const auto when = started.isValid() ? WorkflowVersions::relativeTime(started, now) : QString{};
+        const auto when = started.isValid() ? relativeTime(started, now) : QString{};
         const auto status = statusWord(run.status);
         QStringList parts{title, status};
         if (!when.isEmpty()) {
@@ -487,50 +500,32 @@ void RunTraceController::fail(Kind kind, const QString &message)
 
 void RunTraceController::request(Kind kind, const QString &procedure, const QJsonObject &input, Result done) // json-boundary: tRPC request/reply
 {
-    if (m_origin.isEmpty()) {
+    if (!m_query) {
         fail(kind, tr("Connect to a server first"));
         return;
     }
-    const auto input_text = QJsonDocument(input).toJson(QJsonDocument::Compact); // json-boundary: tRPC query input encode
-    const auto path = QStringLiteral("/trpc/") + procedure + QStringLiteral("?input=") + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(input_text)));
-    QNetworkRequest request(m_origin.resolved(QUrl(path)));
-    request.setTransferTimeout(30000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    nodetool::account::qt::attachServerToken(request, m_origin, m_token);
-    request.setRawHeader("x-user-id", m_user.toUtf8());
     const auto scope = m_scope;
     const auto sequence = ++m_sequence[kind];
     m_loading[kind] = true;
     m_errors[kind].clear();
     emit changed();
-    auto reply = m_network.get(request);
-    connect(reply, &QNetworkReply::readyRead, this, [reply] {
-        if (reply->bytesAvailable() > ResponseLimit) {
-            reply->abort();
-        }
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, kind, scope, sequence, done = std::move(done)] {
-        reply->deleteLater();
-        if (scope != m_scope || sequence != m_sequence[kind]) {
-            return;
-        }
-        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto body = reply->readAll();
-        QJsonParseError parse; // json-boundary: tRPC response decode
-        const auto document = QJsonDocument::fromJson(body, &parse); // json-boundary: tRPC response decode
-        if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300) {
-            const auto message = document.object()["error"].toObject()["message"].toString();
-            fail(kind, message.isEmpty() ? tr("Server request failed (HTTP %1)").arg(status) : message);
-            return;
-        }
-        const QJsonValue data = document.object()["result"].toObject()["data"]; // json-boundary: tRPC response decode
-        if (parse.error != QJsonParseError::NoError || !data.isObject()) { // json-boundary: tRPC response decode
-            fail(kind, tr("Server returned an invalid run response"));
-            return;
-        }
-        m_loading[kind] = false;
-        done(data.toObject());
-    });
+    m_query(procedure, input,
+            [self = QPointer<RunTraceController>(this), kind, scope, sequence, done = std::move(done)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC response decode
+                auto *that = self.data();
+                if (!that || scope != that->m_scope || sequence != that->m_sequence[kind]) {
+                    return;
+                }
+                if (!error.isEmpty()) {
+                    that->fail(kind, error);
+                    return;
+                }
+                if (!data.isObject()) {
+                    that->fail(kind, tr("Server returned an invalid run response"));
+                    return;
+                }
+                that->m_loading[kind] = false;
+                done(data.toObject());
+            });
 }
 
 void RunTraceController::refresh()

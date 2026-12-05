@@ -12,7 +12,7 @@ namespace {
 
 // The receiver and the pending tasks of one binding. Owned by the tree's
 // injected functions and destroyed with them, on the tree's thread.
-struct FilesCalls {
+struct PanelCalls {
     std::shared_ptr<nodetool::qt::Receiver> receiver;
     std::vector<nodetool::Task> tasks;
 
@@ -34,7 +34,7 @@ void bindProjectFiles(files::ProjectFiles &files, const std::shared_ptr<EditorHo
         files.setBackend(origin, {});
         return;
     }
-    auto calls = std::make_shared<FilesCalls>();
+    auto calls = std::make_shared<PanelCalls>();
     calls->receiver = nodetool::qt::Receiver::create(&files);
     const std::weak_ptr<EditorHost> weak = host;
     using Backend = files::ProjectFiles::Backend;
@@ -80,6 +80,30 @@ void bindProjectFiles(files::ProjectFiles &files, const std::shared_ptr<EditorHo
         calls->add(live->rpc().upload(QStringLiteral("/api/assets"), localFile, json).then(calls->receiver, bytes(std::move(reply))));
     };
     files.setBackend(origin, std::move(backend));
+}
+
+void bindRunTrace(runtrace::RunTraceController &trace, const std::shared_ptr<EditorHost> &host) {
+    if (!host) {
+        trace.setQuery({});
+        return;
+    }
+    auto calls = std::make_shared<PanelCalls>();
+    calls->receiver = nodetool::qt::Receiver::create(&trace);
+    const std::weak_ptr<EditorHost> weak = host;
+    trace.setQuery([calls, weak](const QString &procedure, const QJsonObject &input, runtrace::RunTraceController::Reply reply) { // json-boundary: tRPC wire values
+        auto live = weak.lock();
+        if (!live) {
+            reply({}, kClosed);
+            return;
+        }
+        calls->add(live->rpc().query(procedure, input).then(calls->receiver, [reply = std::move(reply)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
+            if (!data) {
+                reply({}, message(data.error()));
+            } else {
+                reply(data.value(), {});
+            }
+        }));
+    });
 }
 
 } // namespace nodetool::node_editor

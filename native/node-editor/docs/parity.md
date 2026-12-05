@@ -3497,7 +3497,8 @@ panels is outside the chrome work.
 ### Run trace evidence
 
 The status bar Trace entry and More → Run trace open a bottom dock with
-`RunTracePanel.qml` and `RunTraceController`. It lists stored runs through the
+`RunTracePanel.qml` and `RunTraceController` from
+[NodeTool.RunTrace](../../run-trace/README.md). It lists stored runs through the
 existing `runs.*` server queries. Run selection, span inspection, failure focus,
 log filtering and selection, and raw JSON copy are reachable. The controller
 bounds displayed payloads while copying the original JSON. Document and account

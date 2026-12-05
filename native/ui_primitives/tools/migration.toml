@@ -3761,11 +3761,11 @@ qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.Select, Ui.EditorButton, Ui.Text, Ui.EmptyState, Ui.ScrollBar, Ui.Separator"
 
 [[file]]
-path = "native/node-editor/qml/RunTracePanel.qml"
+path = "native/run-trace/qml/RunTracePanel.qml"
 category = "chrome"
 controls = ["Rectangle", "ColumnLayout", "RowLayout", "Ui.Text", "Item", "Ui.EditorButton", "Ui.Select", "Ui.Banner", "Ui.CheckBox", "Ui.TextField", "GridLayout", "TraceSpanPicker", "Ui.ScrollArea", "TraceSpanLane", "TraceLogList", "TraceSpanDetails", "TraceLogDetails"]
 signals = ["closeRequested", "askAgentRequested", "reportRequested"]
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
 qml_callers = []
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.Select, Ui.Banner, Ui.CheckBox, Ui.TextField, Ui.ScrollArea"
@@ -3901,63 +3901,63 @@ qml_callers = ["native/node-editor/qml/PropertyField.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/TraceAttributeList.qml"
+path = "native/run-trace/qml/TraceAttributeList.qml"
 category = "chrome"
 controls = ["Item", "ColumnLayout", "Ui.Text", "Repeater", "RowLayout", "Ui.ScrollArea", "Ui.TextArea"]
 signals = []
 test_host = "native/node-editor/tests/ui/EditorTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/TraceLogDetails.qml", "native/node-editor/qml/TraceSpanDetails.qml"]
+qml_callers = ["native/run-trace/qml/TraceLogDetails.qml", "native/run-trace/qml/TraceSpanDetails.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.ScrollArea, Ui.TextArea"
 
 [[file]]
-path = "native/node-editor/qml/TraceLogDetails.qml"
+path = "native/run-trace/qml/TraceLogDetails.qml"
 category = "chrome"
 controls = ["ColumnLayout", "Ui.Text", "Flow", "Ui.EditorButton", "Ui.ScrollArea", "TraceAttributeList", "Connections"]
 signals = ["askAgentRequested"]
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.ScrollArea"
 
 [[file]]
-path = "native/node-editor/qml/TraceLogList.qml"
+path = "native/run-trace/qml/TraceLogList.qml"
 category = "pending"
 controls = ["ColumnLayout", "RowLayout", "Ui.Text", "ListView", "Ui.ScrollBar", "Ui.EditorButton"]
 signals = ["logSelected", "spanFocused"]
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/TraceSpanDetails.qml"
+path = "native/run-trace/qml/TraceSpanDetails.qml"
 category = "chrome"
 controls = ["ColumnLayout", "RowLayout", "Ui.Text", "Ui.EditorButton", "Ui.ScrollArea", "Ui.Banner", "TraceAttributeList", "Repeater", "Connections"]
 signals = ["askAgentRequested", "reportRequested"]
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "NodeTool.UiPrimitives: Ui.Text, Ui.EditorButton, Ui.ScrollArea, Ui.Banner"
 
 [[file]]
-path = "native/node-editor/qml/TraceSpanLane.qml"
+path = "native/run-trace/qml/TraceSpanLane.qml"
 category = "pending"
 controls = ["Item", "ColumnLayout", "RowLayout", "Ui.Text", "ListView", "Ui.ScrollBar", "Ui.EditorButton", "Rectangle"]
 signals = ["spanFocused"]
 test_host = "native/node-editor/tests/ui/EditorTest.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "unreviewed"
 
 [[file]]
-path = "native/node-editor/qml/TraceSpanPicker.qml"
+path = "native/run-trace/qml/TraceSpanPicker.qml"
 category = "pending"
 controls = ["Ui.EditorButton", "RowLayout", "Ui.Text", "Ui.Icon", "Ui.Popover", "ColumnLayout", "Ui.TextField", "ListView", "Ui.ScrollBar", "Ui.Status"]
 signals = []
-test_host = "native/node-editor/tests/ui/RunTraceTest.cpp"
+test_host = "native/run-trace/tests/tst_run_trace.cpp"
 test_scope = "build/import"
-qml_callers = ["native/node-editor/qml/RunTracePanel.qml"]
+qml_callers = ["native/run-trace/qml/RunTracePanel.qml"]
 replacement = "unreviewed"
 
 [[file]]

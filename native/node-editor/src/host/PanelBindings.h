@@ -4,6 +4,7 @@
 
 #include "EditorHost.h"
 #include "ProjectFiles.h"
+#include "RunTraceController.h"
 
 #include <memory>
 
@@ -18,5 +19,9 @@ namespace nodetool::node_editor {
 // the tree's thread through a receiver of the tree. The tree owns them, so
 // replacing them or destroying the tree silences every pending reply.
 void bindProjectFiles(files::ProjectFiles &files, const std::shared_ptr<EditorHost> &host);
+
+// Points `trace` at `host`: runs.* queries go through EditorRpc::query. A
+// null host clears the query. Same thread and ownership rules as above.
+void bindRunTrace(runtrace::RunTraceController &trace, const std::shared_ptr<EditorHost> &host);
 
 } // namespace nodetool::node_editor

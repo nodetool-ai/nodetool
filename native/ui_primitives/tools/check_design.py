@@ -9,10 +9,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 MODULE = Path(__file__).resolve().parents[1]
-ROOTS = ('native/code-editor/qml', 'native/dock/qml', 'native/document-editor/qml', 'native/files/qml', 'native/workers/qml', 'native/game/qml', 'native/media-player/qml', 'native/timeline/qml', 'native/timeline/src', 'native/timeline-player/qml', 'native/chat/qml', 'native/model-picker/qml', 'native/media/qml', 'native/entities/qml', 'native/storyboard/qml', 'native/script/qml', 'native/node-editor/qml', 'native/account/qt/qml')
+ROOTS = ('native/code-editor/qml', 'native/dock/qml', 'native/document-editor/qml', 'native/files/qml', 'native/workers/qml', 'native/run-trace/qml', 'native/game/qml', 'native/media-player/qml', 'native/timeline/qml', 'native/timeline/src', 'native/timeline-player/qml', 'native/chat/qml', 'native/model-picker/qml', 'native/media/qml', 'native/entities/qml', 'native/storyboard/qml', 'native/script/qml', 'native/node-editor/qml', 'native/account/qt/qml')
 # Roots still being migrated. A pending file under one does not fail --strict, so
 # its reviewed files are gated while the rest await review.
-MIGRATING = ('native/node-editor/qml/',)
+MIGRATING = ('native/node-editor/qml/', 'native/run-trace/qml/')
 TOKEN = re.compile(r'''(?P<space>\s+)|(?P<comment>//[^\n]*|/\*[\s\S]*?\*/)|(?P<string>"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(?P<ident>[A-Za-z_$][\w$]*)|(?P<number>0[xX][\da-fA-F]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(?P<punct>.)''')
 RAW_CONTROLS = {
     'Button', 'ToolButton', 'RoundButton', 'TextField', 'TextArea', 'ComboBox',

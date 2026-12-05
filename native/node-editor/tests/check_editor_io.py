@@ -14,8 +14,6 @@ TOKENS = re.compile(r"QNetworkAccessManager|QNetworkReply|QNetworkRequest|QWebSo
 ALLOWED = {
     "properties/ModelPickerController.cpp",
     "properties/ModelPickerController.h",
-    "run/RunTraceController.cpp",
-    "run/RunTraceController.h",
     "server/BundledServer.cpp",
     "server/WorkflowSession.cpp",
     "server/WorkflowSession.h",

@@ -25,6 +25,7 @@ add_subdirectory(../model-picker model-picker)
 add_subdirectory(../media media)
 add_subdirectory(../files files)
 add_subdirectory(../workers workers)
+add_subdirectory(../run-trace run-trace)
 add_subdirectory(../code-editor code-editor)
 if(NOT TARGET nodetool_storyboard)
     add_subdirectory(../storyboard storyboard)
@@ -270,7 +271,6 @@ add_library(node_editor_core STATIC
  src/graph/BodyConnectionRules.cpp src/graph/BodyConnectionRules.h
  src/graph/NodeCreation.cpp src/graph/NodeCreation.h
  src/graph/RerouteTypes.cpp src/graph/RerouteTypes.h
- src/run/RunTraceController.cpp src/run/RunTraceController.h
  src/run/GenerationHistory.cpp src/run/GenerationHistory.h
  src/run/PreviewSourceAssets.cpp src/run/PreviewSourceAssets.h
  src/run/PartialRunPlanner.cpp src/run/PartialRunPlanner.h
@@ -297,7 +297,7 @@ target_include_directories(node_editor_core PUBLIC src third_party)
 target_compile_definitions(node_editor_core PUBLIC NODE_EDITOR_STATIC)
 target_link_libraries(node_editor_core PRIVATE nodetool_graph_runner)
 target_link_libraries(node_editor_core PUBLIC node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host)
-target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_pickerplugin nodetool_chat nodetool_chatplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Network Qt6::WebSockets Qt6::Multimedia)
+target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_pickerplugin nodetool_chat nodetool_chatplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Network Qt6::WebSockets Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
 option(NT_MACOS_BUNDLE "macOS: build nodetool-node-editor as an .app bundle" OFF)
 set_target_properties(nodetool-node-editor PROPERTIES MACOSX_BUNDLE ${NT_MACOS_BUNDLE}

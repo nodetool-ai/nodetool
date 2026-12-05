@@ -451,6 +451,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     mediaResolver_.setHost(host);
     setup_.setHost(host);
     node_editor::bindProjectFiles(projectFiles_, host);
+    node_editor::bindRunTrace(runTrace_, host);
     host_ = host;
     exampleGallery_.setHost(host);
     if (examplesVisible()) { exampleGallery_.refresh(); }
@@ -482,7 +483,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   browser_.setOpenWorkflowEditor([this](const QString &id, const QVariantMap &patch) { return editOpenWorkflow(id, patch); });
   // A Connect clears the previews. The host it opens arrives through hostChanged.
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] { mediaResolver_.setHost(nullptr); });
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &runTrace_, &node_editor::RunTraceController::configure);
+  // The trace queries once the new host opens (bindRunTrace).
+  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &runTrace_, [this] { runTrace_.setQuery({}); });
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &modelPicker_, &node_editor::ModelPickerController::configure);
   // A new Connect revokes the old host without a null hostChanged.
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this](const QUrl &origin) {
@@ -1504,14 +1506,14 @@ void EditorWindow::showRunTrace() {
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
   content->setInitialProperties({{"controller", QVariant::fromValue(&runTrace_)}});
-  content->setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/RunTracePanel.qml"));
+  content->setSource(QUrl("qrc:/qt/qml/NodeTool/RunTrace/RunTracePanel.qml"));
   dock->setWidget(content);
   if (content->rootObject()) {
     connect(content->rootObject(), SIGNAL(closeRequested()), dock, SLOT(close()));
     connect(content->rootObject(), SIGNAL(askAgentRequested(QString,QString)), this, SLOT(askRunAgent(QString,QString)));
     connect(content->rootObject(), SIGNAL(reportRequested(QString,QString)), this, SLOT(reportError(QString,QString)));
   }
-  connect(dock, &QDockWidget::visibilityChanged, &runTrace_, &node_editor::RunTraceController::setActive);
+  connect(dock, &QDockWidget::visibilityChanged, &runTrace_, &runtrace::RunTraceController::setActive);
   connect(this, &EditorWindow::documentEpochChanged, dock, &QDockWidget::close);
   connect(this, &EditorWindow::credentialsEpochChanged, dock, &QDockWidget::close);
   connect(dock, &QObject::destroyed, &runTrace_, [this] { runTrace_.setActive(false); });

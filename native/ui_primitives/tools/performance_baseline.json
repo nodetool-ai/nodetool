@@ -293,7 +293,7 @@
     "R1": 4,
     "R2": 1
   },
-  "native/node-editor/qml/RunTracePanel.qml": {
+  "native/run-trace/qml/RunTracePanel.qml": {
     "R1": 1
   },
   "native/node-editor/qml/ServerSyncPanel.qml": {
@@ -325,22 +325,22 @@
     "R1": 7,
     "R2": 2
   },
-  "native/node-editor/qml/TraceAttributeList.qml": {
+  "native/run-trace/qml/TraceAttributeList.qml": {
     "R1": 2
   },
-  "native/node-editor/qml/TraceLogDetails.qml": {
+  "native/run-trace/qml/TraceLogDetails.qml": {
     "R1": 2
   },
-  "native/node-editor/qml/TraceLogList.qml": {
+  "native/run-trace/qml/TraceLogList.qml": {
     "R1": 2
   },
-  "native/node-editor/qml/TraceSpanDetails.qml": {
+  "native/run-trace/qml/TraceSpanDetails.qml": {
     "R1": 3
   },
-  "native/node-editor/qml/TraceSpanLane.qml": {
+  "native/run-trace/qml/TraceSpanLane.qml": {
     "R1": 2
   },
-  "native/node-editor/qml/TraceSpanPicker.qml": {
+  "native/run-trace/qml/TraceSpanPicker.qml": {
     "R1": 5,
     "R2": 2
   },

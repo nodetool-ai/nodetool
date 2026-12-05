@@ -1,21 +1,29 @@
 #pragma once
 #include <QJsonObject> // json-boundary: tRPC request/response transport
+#include <QDateTime>
 #include <QList>
-#include <QNetworkAccessManager>
 #include <QObject>
 #include <QTimer>
-#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+#include <QJsonValue> // json-boundary: tRPC transport reply
 #include <functional>
 #include <optional>
 
-namespace nodetool::node_editor {
+namespace nodetool::runtrace {
 // Stored run inspection over the server's runs.* tRPC queries: packages/websocket/src/trpc/routers/runs.ts.
 // Response shapes follow packages/protocol/src/run-readers.ts and run-trace.ts.
-// The web counterpart is web/src/components/panels/TracePanel.tsx. Credentials stay in this object's memory.
+// The web counterpart is the TracePanel component.
+//
+// The host injects the query function (setQuery), so this package has no
+// network client and holds no credentials. UI thread only. The host owns the
+// controller and passes a non-owning pointer to RunTracePanel.qml. Replies of
+// a replaced query, a cleared scope or a destroyed controller are dropped.
 class RunTraceController final : public QObject {
   Q_OBJECT
+  QML_ELEMENT
+  QML_UNCREATABLE("A RunTraceController comes from its owner.")
   Q_PROPERTY(QVariantList runs READ runs NOTIFY changed)
   Q_PROPERTY(bool hasMoreRuns READ hasMoreRuns NOTIFY changed)
   Q_PROPERTY(QString selectedRunId READ selectedRunId NOTIFY changed)
@@ -97,8 +105,15 @@ public:
     QVariantList attributes;
   };
 
+  // The data of a tRPC query reply, or a non-empty error. Runs on the UI thread, once.
+  using Reply = std::function<void(const QJsonValue &data, const QString &error)>; // json-boundary: tRPC transport reply
+  // Runs the tRPC query `procedure` (runs.list, runs.get, runs.trace, runs.logs).
+  using Query = std::function<void(const QString &procedure, const QJsonObject &input, Reply reply)>; // json-boundary: tRPC transport
+
   explicit RunTraceController(QObject *parent = nullptr);
-  void configure(const QUrl &origin, const QString &token = {}, const QString &userId = "1");
+  // A new query clears every run, span and log. A null query leaves the
+  // panel unconfigured. Replies of the previous query are dropped.
+  void setQuery(Query query);
   // The workflow whose runs the panel lists. An empty ID lists every run.
   void setWorkflow(const QString &id, const QString &name);
   // Polls a running run while the panel is shown.
@@ -140,7 +155,7 @@ public:
   bool moreLogsLoading() const { return m_moreLogs; }
   QString error() const;
   QString focusError() const { return m_errors[FocusKind]; }
-  bool configured() const { return !m_origin.isEmpty(); }
+  bool configured() const { return bool(m_query); }
   QString copied() const { return m_copied; }
   Q_INVOKABLE void refresh();
   Q_INVOKABLE void loadMoreRuns();
@@ -161,6 +176,7 @@ signals:
 private:
   enum Kind { ListKind, SummaryKind, TraceKind, FocusKind, LogsKind, KindCount };
   using Result = std::function<void(QJsonObject)>; // json-boundary: tRPC reply decode
+  static QString relativeTime(const QDateTime &past, const QDateTime &now);
   void cancel();
   void request(Kind kind, const QString &procedure, const QJsonObject &input, Result done); // json-boundary: tRPC request/reply
   void fail(Kind kind, const QString &message);
@@ -177,9 +193,8 @@ private:
   void rebuildLogs();
   void resolvePendingNode();
   void tick();
-  QNetworkAccessManager m_network;
-  QUrl m_origin;
-  QString m_token, m_user, m_workflowId, m_workflowName;
+  Query m_query;
+  QString m_workflowId, m_workflowName;
   QString m_selectedRun, m_view = QStringLiteral("trace");
   QString m_nextRuns, m_nextLogs, m_name, m_focusedSpan, m_logLevel, m_logSource, m_selectedLog, m_pendingNode;
   QString m_copied;

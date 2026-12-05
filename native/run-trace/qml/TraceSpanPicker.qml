@@ -3,10 +3,11 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
+import NodeTool.RunTrace
 
 Ui.EditorButton {
     id: root
-    required property var controller
+    required property RunTraceController controller
     property string query: ""
     readonly property var choices: controller.spanChoices
     readonly property var matches: choices.filter(choice => (choice.name + " " + choice.status).toLowerCase().includes(query.trim().toLowerCase()))

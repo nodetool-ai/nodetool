@@ -14,6 +14,7 @@ Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_FilesPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_WorkersPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_RunTracePlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_StoryboardPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_ScriptPlugin)
 
