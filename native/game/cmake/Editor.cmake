@@ -96,6 +96,8 @@ endif()
 # headless game libraries do not.
 
 add_library(game_editor_host STATIC
+  src/editor/host/EditorMode.cpp
+  src/editor/host/EditorMode.h
   src/editor/host/FileGameStore.cpp
   src/editor/host/FileGameStore.h
   src/editor/host/GameAssetStage.cpp
@@ -232,6 +234,10 @@ if(BUILD_TESTING)
   target_link_libraries(game-host-asset-stage-tests PRIVATE game_editor_host Qt6::Test)
   add_test(NAME native-game-host-asset-stage COMMAND game-host-asset-stage-tests)
   set_tests_properties(native-game-host-asset-stage PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+  add_executable(game-editor-mode-tests tests/EditorModeTest.cpp)
+  target_link_libraries(game-editor-mode-tests PRIVATE game_editor_host Qt6::Test)
+  add_test(NAME native-game-editor-mode COMMAND game-editor-mode-tests)
+  set_tests_properties(native-game-editor-mode PROPERTIES LABELS "editor")
   set_tests_properties(native-game-host-store PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   set_tests_properties(native-game-store native-game-asset-stage PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 

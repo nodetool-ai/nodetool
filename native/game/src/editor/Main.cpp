@@ -1,5 +1,13 @@
 #include "EditorBootstrap.h"
 #include "EditorController.h"
+#include "editor/host/EditorMode.h"
+#include "editor/host/GameHost.h"
+#include "editor/host/HostGameAssetStage.h"
+#include "editor/host/HostGameStore.h"
+#include <QCoreApplication>
+#include <QPointer>
+#include <QStandardPaths>
+#include <QThread>
 #if GAME_EDITOR_HAS_CHAT
 #include "GameChatHost.h"
 #include "runtime/ChatSession.h"
@@ -35,7 +43,8 @@ int main(int argc, char **argv) {
   parser.addOption(
       {"quit-after", "Close after a bounded test interval in milliseconds", "milliseconds"});
   parser.addOption({"server", "Optional NodeTool server URL for assistant integration", "url"});
-  parser.addOption({"game-id", "Optional cloud game identifier", "id"});
+  parser.addOption({"game-id", "Open a game from the server by id (host mode)", "id"});
+  parser.addOption({"workspace-id", "Workspace that holds the game assets in host mode", "id"});
   parser.addOption({"theme", "Initial UI color scheme (dark, light, or system)", "mode"});
   parser.addOption({"size", "Initial editor window size in WxH pixels", "WxH"});
   parser.addOption({"screenshot", "Render initial window to a PNG path and exit cleanly", "path"});
@@ -88,6 +97,16 @@ int main(int argc, char **argv) {
     return 1;
   }
 #endif
+  const auto optional = [&parser](const char *name) {
+    return parser.isSet(name) ? parser.value(name) : QString();
+  };
+  auto parsedMode = parseEditorMode(parser.positionalArguments(), optional("game-id"), optional("server"),
+                                    optional("workspace-id"));
+  if (!parsedMode) {
+    std::cerr << parsedMode.error().message << '\n';
+    return 2;
+  }
+  const EditorMode mode = parsedMode.value();
   EditorController controller;
   if (parser.isSet("server")) {
     controller.setServerUrl(parser.value("server").trimmed());
@@ -95,11 +114,51 @@ int main(int argc, char **argv) {
   if (parser.isSet("game-id")) {
     controller.setCloudGameId(parser.value("game-id").trimmed());
   }
-  if (!parser.positionalArguments().empty()) {
+  if (mode.kind == EditorMode::Kind::Host) {
+    // The host opens on a helper thread. The UI thread waits in its event loop.
+    std::optional<nodetool::Result<std::shared_ptr<GameHost>>> openedHost;
+    QEventLoop waitForHost;
+    nodetool::app::RemoteOptions options;
+    options.baseUrl = mode.server;
+    options.token = qEnvironmentVariable("NODETOOL_TOKEN");
+    options.cacheRoot =
+        QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("game-media"));
+    QPointer<QCoreApplication> context(&app);
+    auto *opener = QThread::create([options = std::move(options), context, &openedHost, &waitForHost]() mutable {
+      auto result = GameHost::openRemote(std::move(options));
+      if (context) {
+        QMetaObject::invokeMethod(
+            context, [&openedHost, &waitForHost, result = std::move(result)]() mutable {
+              openedHost.emplace(std::move(result));
+              waitForHost.quit();
+            },
+            Qt::QueuedConnection);
+      }
+    });
+    QObject::connect(opener, &QThread::finished, opener, &QObject::deleteLater);
+    opener->start();
+    waitForHost.exec();
+    if (!openedHost || !openedHost->has_value()) {
+      std::cerr << "Cannot connect to " << mode.server.toString().toStdString() << ": "
+                << (openedHost ? openedHost->error().message : std::string("no answer")) << '\n';
+      return 1;
+    }
+    auto host = openedHost->value();
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    const QString sessionDir = QDir(QDir::tempPath())
+                                   .filePath(QStringLiteral("nodetool-game-editor-%1")
+                                                 .arg(QCoreApplication::applicationPid()));
+    controller.useStorage(
+        std::make_unique<HostGameStore>(host, QDir(dataDir).filePath(QStringLiteral("game-drafts"))),
+        std::make_unique<HostGameAssetStage>(host, sessionDir, remoteGameAssetRef(mode.workspaceId.toStdString())));
+    GameHost::release(std::move(host));
+  }
+  if (mode.kind != EditorMode::Kind::Empty) {
     // The document loads on the store's lane. Wait for it before the window exists.
     std::optional<bool> opened;
     QEventLoop waitForOpen;
-    controller.open(parser.positionalArguments().first(), true, [&opened, &waitForOpen](bool ok) {
+    controller.open(mode.kind == EditorMode::Kind::Host ? mode.gameId : mode.path, true,
+                    [&opened, &waitForOpen](bool ok) {
       opened = ok;
       waitForOpen.quit();
     });
