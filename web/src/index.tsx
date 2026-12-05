@@ -68,6 +68,7 @@ import { useCustomNodeMetadata } from "./serverState/useCustomNodeMetadata";
 import { WorkflowManagerProvider } from "./contexts/WorkflowManagerContext";
 import KeyboardProvider from "./components/KeyboardProvider";
 import { MenuProvider } from "./providers/MenuProvider";
+import FallbackAlertHost from "./components/node_editor/FallbackAlertHost";
 const DownloadManagerDialog = React.lazy(
   () => import("./components/hugging_face/DownloadManagerDialog")
 );
@@ -894,6 +895,7 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                       >
                         <RouterProvider router={router} />
                       </Suspense>
+                      <FallbackAlertHost />
                       <DownloadManagerDialog />
                       <RunWarningDialog />
                       <SearchProviderSetupDialog />
