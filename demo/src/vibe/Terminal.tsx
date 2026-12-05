@@ -1,7 +1,7 @@
 import React from "react";
-import { Img, interpolate, staticFile, useCurrentFrame } from "remotion";
-import { backOut, clamp01, easeOut } from "./fx";
-import { COLOR, FONT } from "./theme";
+import { Img, staticFile } from "remotion";
+import { clamp01, easeOut } from "./fx";
+import { COLOR, FONT, useDesignFrame } from "./theme";
 
 export interface TermLine {
   at: number;
@@ -40,15 +40,14 @@ export function Terminal({
   fontSize = 26,
   title = "~/kindle — agent",
 }: TerminalProps): React.JSX.Element | null {
-  const frame = useCurrentFrame();
-  const inT = easeOut((frame - enter) / 10);
-  const outT = exit === undefined ? 0 : clamp01((frame - exit) / 8);
+  const frame = useDesignFrame();
+  const inT = easeOut((frame - enter) / 16);
+  const outT = exit === undefined ? 0 : easeOut((frame - exit) / 12);
   if (frame < enter || outT >= 1) return null;
   const chars = Math.floor(clamp01((frame - typeFrom) / typeFrames) * prompt.length);
   const typing = frame < typeFrom + typeFrames;
-  const cursorOn = typing || Math.floor(frame / 8) % 2 === 0;
-  const tx = interpolate(inT, [0, 1], [-160, 0]) + outT * -300;
-  const skew = (1 - inT) * -10 + outT * 10;
+  const cursorOn = typing || Math.floor(frame / 16) % 2 === 0;
+  const ty = (1 - inT) * 20 - outT * 12;
 
   return (
     <div
@@ -57,7 +56,7 @@ export function Terminal({
         left: x,
         top: y,
         width,
-        transform: `translateX(${tx}px) skewX(${skew}deg)`,
+        transform: `translateY(${ty}px)`,
         opacity: inT * (1 - outT),
         background: "rgba(8,12,18,0.92)",
         border: `1px solid ${COLOR.line}`,
@@ -86,7 +85,6 @@ export function Terminal({
         {lines.map((line, i) => {
           if (frame < line.at) return null;
           const t = frame - line.at;
-          const pop = backOut(t / 6, 1.6);
           const done = line.progress === undefined || t >= line.progress;
           const icon = line.kind === "ok" ? "✓" : line.kind === "tool" ? "●" : "└";
           const iconColor =
@@ -98,8 +96,7 @@ export function Terminal({
                 marginTop: line.kind === "dim" ? 2 : 12,
                 paddingLeft: line.kind === "dim" ? 28 : 0,
                 color: line.kind === "dim" ? COLOR.dim : COLOR.text,
-                transform: `translateX(${(1 - pop) * 40}px)`,
-                opacity: clamp01(t / 3),
+                opacity: easeOut(t / 8),
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -114,7 +111,6 @@ export function Terminal({
                       height: "100%",
                       width: `${clamp01(t / line.progress) * 100}%`,
                       background: `linear-gradient(90deg, ${COLOR.ember}, ${COLOR.flame})`,
-                      boxShadow: `0 0 16px ${COLOR.ember}`,
                     }}
                   />
                 </div>
@@ -148,7 +144,7 @@ export function GenImage({
   stepFrames?: number;
   style?: React.CSSProperties;
 }): React.JSX.Element | null {
-  const frame = useCurrentFrame();
+  const frame = useDesignFrame();
   const t = frame - at;
   if (t < 0) return null;
   const step = Math.min(steps, Math.floor(t / stepFrames));
@@ -174,9 +170,9 @@ export function GenImage({
             left: 0,
             right: 0,
             top: `${scan * 100}%`,
-            height: 6,
+            height: 3,
             background: COLOR.flame,
-            boxShadow: `0 0 30px 8px ${COLOR.ember}`,
+            opacity: 0.6,
           }}
         />
       ) : null}

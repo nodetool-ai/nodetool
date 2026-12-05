@@ -39,8 +39,8 @@ export const contentDates: {
       "hash": "be686cd6f5c7d508"
     },
     "/developers": {
-      "date": "2026-11-09",
-      "hash": "f6cbe1983f0825ce"
+      "date": "2026-12-05",
+      "hash": "bf3b4fe235442841"
     },
     "/studio": {
       "date": "2026-12-05",
