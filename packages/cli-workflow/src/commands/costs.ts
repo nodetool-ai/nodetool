@@ -15,6 +15,7 @@ import type { Command } from "commander";
 import { Prediction } from "@nodetool-ai/models";
 
 import { asJson, printTable, printKv } from "@nodetool-ai/cli-common/commands/output";
+import { numericOptionParser } from "@nodetool-ai/cli-common/numeric-options";
 import { setupLocalDb, LOCAL_USER_ID } from "@nodetool-ai/cli-local/local-db";
 
 function fail(e: unknown): never {
@@ -131,20 +132,21 @@ export function registerCostsCommands(program: Command): void {
     .description("List recent provider calls with cost, tokens and billed units")
     .option("--provider <name>", "Filter by provider")
     .option("--model <id>", "Filter by model")
-    .option("--limit <n>", "Max results", "50")
+    .option(
+      "--limit <n>",
+      "Max results",
+      numericOptionParser("--limit", { integer: true, min: 1 }),
+      50
+    )
     .option("--json", "Output as JSON")
     .action(
       async (opts: {
         provider?: string;
         model?: string;
-        limit: string;
+        limit: number;
         json?: boolean;
       }) => {
-        const limit = Number.parseInt(opts.limit, 10);
-        if (!Number.isFinite(limit) || limit <= 0) {
-          console.error(`Invalid --limit value: ${opts.limit}`);
-          process.exit(1);
-        }
+        const limit = opts.limit;
         try {
           await setupLocalDb();
           const page: Parameters<typeof Prediction.paginate>[1] = { limit };
