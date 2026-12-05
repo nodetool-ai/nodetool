@@ -18,7 +18,7 @@ target_link_libraries(node_editor_generation_history_rows_tests PRIVATE node_edi
 add_test(NAME node_editor_generation_history_rows COMMAND node_editor_generation_history_rows_tests)
 
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/GraphRunner.cmake)
-add_executable(node_editor_generation_history_live_tests GenerationHistoryLiveTest.cpp ../../src/server/WorkflowSession.cpp ../../src/server/WorkflowSession.h ../../src/document/WorkflowMerge.cpp ../../src/server/AccountJobs.cpp ../../src/server/AccountJobs.h ../../src/server/MsgPack.cpp ../../src/run/GenerationHistory.cpp ../../src/run/GenerationHistory.h ../../src/run/PartialRunPlanner.cpp)
+add_executable(node_editor_generation_history_live_tests GenerationHistoryLiveTest.cpp ../../src/server/WorkflowSession.cpp ../../src/server/WorkflowSession.h ../../src/server/WorkflowStore.cpp ../../src/server/WorkflowStore.h ../../src/document/WorkflowMerge.cpp ../../src/server/AccountJobs.cpp ../../src/server/AccountJobs.h ../../src/server/MsgPack.cpp ../../src/run/GenerationHistory.cpp ../../src/run/GenerationHistory.h ../../src/run/PartialRunPlanner.cpp)
 target_link_libraries(node_editor_generation_history_live_tests PRIVATE node_editor_host)
 target_include_directories(node_editor_generation_history_live_tests PRIVATE ../../src)
 target_include_directories(node_editor_generation_history_live_tests PRIVATE ../../../account/qt/include)

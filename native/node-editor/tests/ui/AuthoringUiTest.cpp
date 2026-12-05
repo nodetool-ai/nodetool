@@ -212,7 +212,7 @@ private slots:
     auto next = remote(); next["graph"] = QJsonObject{{"nodes",QJsonArray{QJsonObject{{"id","b"},{"type","Node"}}}},{"edges",QJsonArray{}}};
     server.response = [metadata,next](const QByteArray &request) -> QByteArray {
       if (request.startsWith("GET /api/nodes/")) { return QJsonDocument(QJsonObject{{"nodes",metadata}}).toJson(); }
-      return QJsonDocument(next).toJson();
+      return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",next}}}}).toJson();
     };
     EditorWindow window; window.show(); window.session()->connectToServer(server.url(),{});
     QTRY_VERIFY(!window.session()->catalog().isEmpty());
@@ -244,9 +244,9 @@ private slots:
       if (request.startsWith("POST ") || request.startsWith("PUT ")) {
         const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n")+4)).object();
         workflow["name"] = body["name"];
-        return QJsonDocument(workflow).toJson();
+        return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",workflow}}}}).toJson();
       }
-      return QJsonDocument(workflow).toJson();
+      return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",workflow}}}}).toJson();
     };
     EditorWindow window; window.resize(1400,1200); window.show();
     window.session()->connectToServer(server.url(), "fixture-token", "fixture-user"); window.action("Open");
@@ -268,17 +268,17 @@ private slots:
     QVERIFY(window.document()->applyCommand({{"op","addNode"},{"node",QJsonObject{{"id","unsaved"},
       {"type","nodetool.workflows.base_node.Comment"},{"data",QJsonObject{{"comment","unsaved"}}},
       {"ui_properties",QJsonObject{{"position",QJsonObject{{"x",100},{"y",100}}}}}}}}));
-    const auto gets = server.count("GET /api/workflows/created ");
+    const auto gets = server.count("GET /trpc/workflows.get?");
     // A double-click on the row renames in place.
     doubleClick(browser,item(window,"workflow-row-created"));
     QTRY_VERIFY(item(window,"workflow-rename-created")->isVisible());
     type(browser,item(window,"workflow-rename-created"),"Renamed through UI");
     QTest::keyClick(browser->quickWindow(),Qt::Key_Return);
     QTRY_COMPARE(window.workflowName(),QString("Renamed through UI"));
-    QTRY_COMPARE(server.count("PUT /api/workflows/created "),1);
-    QCOMPARE(server.count("GET /api/workflows/created "),gets);
+    QTRY_COMPARE(server.count("POST /trpc/workflows.update "),1);
+    QCOMPARE(server.count("GET /trpc/workflows.get?"),gets);
     for (const auto &request : server.requests) {
-      if (request.startsWith("PUT /api/workflows/created ")) { QVERIFY(request.contains("\"id\":\"unsaved\"")); }
+      if (request.startsWith("POST /trpc/workflows.update ")) { QVERIFY(request.contains("\"id\":\"unsaved\"")); }
     }
     QTRY_VERIFY(!window.session()->dirty());
   }
@@ -311,7 +311,7 @@ private slots:
     server.response = [&failFirstPage](const QByteArray &request) -> QByteArray {
       if (request.startsWith("GET /api/nodes/")) { return R"({"nodes":[]})"; }
       if (request.startsWith("GET /trpc/projects.list")) { return R"({"result":{"data":[{"id":"project","name":"Project"}]}})"; }
-      if (request.startsWith("GET /api/workflows/remote")) { return QJsonDocument(remote()).toJson(QJsonDocument::Compact); }
+      if (request.startsWith("GET /trpc/workflows.get?")) { return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",remote()}}}}).toJson(QJsonDocument::Compact); }
       if (request.startsWith("GET /trpc/workflows.list")) {
         // Every try fails until the test clears it, as the session retries a query.
         if (failFirstPage) { return "invalid JSON"; }
@@ -348,7 +348,7 @@ private slots:
     const auto unsaved = window.document()->snapshot();
     // Opening leaves unsaved work in its own tab, as WorkspaceTabsStore.openTab does.
     click(browser,item(window,"workflow-row-remote"));
-    QTRY_COMPARE(server.count("GET /api/workflows/remote"),1);
+    QTRY_COMPARE(server.count("GET /trpc/workflows.get?"),1);
     QTRY_COMPARE(window.workflowName(),QString("Remote workflow")); QVERIFY(!window.browserVisible());
     QCOMPARE(window.workflowTabs().size(),2);
     window.activateTab(0); QCOMPARE(window.document()->snapshot(),unsaved); window.activateTab(1);

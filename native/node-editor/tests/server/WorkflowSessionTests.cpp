@@ -467,7 +467,7 @@ private slots:
                                                {"edges", QJsonArray{}}}}});
     session.save();
     QTRY_COMPARE(requests.size(), 1);
-    QVERIFY(requests[0].startsWith("POST /api/workflows "));
+    QVERIFY(requests[0].startsWith("POST /trpc/workflows.create "));
     QVERIFY(!requests[0].contains("expected_updated_at"));
     QVERIFY(requests[0].contains("\"access\":\"private\""));
     auto edited = session.workflow();
@@ -475,21 +475,21 @@ private slots:
     session.setSnapshot(edited);
     respond(
         sockets[0],
-        R"({"id":"created","updated_at":"r1","name":"new","graph":{"nodes":[],"edges":[]}})");
+        R"({"result":{"data":{"id":"created","updated_at":"r1","name":"new","graph":{"nodes":[],"edges":[]}}}})");
     QTRY_COMPARE(saved.count(), 1);
     QVERIFY(session.dirty());
     QCOMPARE(session.workflow()["id"].toString(), QString("created"));
     QCOMPARE(session.workflow()["name"].toString(), QString("newer"));
     session.openWorkflow("forbidden");
     QTRY_COMPARE(requests.size(), 2);
-    respond(sockets[1], "{}", 401);
+    respond(sockets[1], R"({"error":{"message":"Unauthorized","data":{"code":"UNAUTHORIZED","httpStatus":401}}})", 401);
     QTRY_VERIFY(!session.saving());
     QTest::qWait(20);
     session.save();
     QTRY_COMPARE(requests.size(), 3);
-    QVERIFY(requests[2].startsWith("PUT /api/workflows/created "));
+    QVERIFY(requests[2].startsWith("POST /trpc/workflows.update "));
     QVERIFY(requests[2].contains("\"expected_updated_at\":\"r1\""));
-    respond(sockets[2], "{}", 403);
+    respond(sockets[2], R"({"error":{"message":"Forbidden","data":{"code":"FORBIDDEN","httpStatus":403}}})", 403);
     QTRY_VERIFY(!session.saving());
     QVERIFY(session.dirty());
     session.openWorkflow("old");
@@ -498,11 +498,11 @@ private slots:
     QTRY_COMPARE(requests.size(), 5);
     respond(
         sockets[4],
-        R"({"id":"latest","updated_at":"r8","graph":{"nodes":[],"edges":[]}})");
+        R"({"result":{"data":{"id":"latest","updated_at":"r8","graph":{"nodes":[],"edges":[]}}}})");
     QTRY_COMPARE(session.workflow()["id"].toString(), QString("latest"));
     respond(
         sockets[3],
-        R"({"id":"old","updated_at":"r2","graph":{"nodes":[],"edges":[]}})");
+        R"({"result":{"data":{"id":"old","updated_at":"r2","graph":{"nodes":[],"edges":[]}}}})");
     QTest::qWait(20);
     QCOMPARE(session.workflow()["id"].toString(), QString("latest"));
     session.openWorkflow("old-account");
@@ -511,7 +511,7 @@ private slots:
     if (sockets[5]) {
       respond(
           sockets[5],
-          R"({"id":"old-account","updated_at":"r2","graph":{"nodes":[],"edges":[]}})");
+          R"({"result":{"data":{"id":"old-account","updated_at":"r2","graph":{"nodes":[],"edges":[]}}}})");
     }
     QTest::qWait(20);
     QVERIFY(session.workflow().isEmpty());
@@ -535,7 +535,7 @@ private slots:
         if (!b.contains("\r\n\r\n")) {
           return;
         }
-        if (b.startsWith("PUT")) {
+        if (b.startsWith("POST /trpc/workflows.update")) {
           const auto header = b.left(b.indexOf("\r\n\r\n"));
           int length = 0;
           for (const auto &line : header.split('\n')) {
@@ -557,7 +557,7 @@ private slots:
         const QByteArray body =
             b.startsWith("GET /api/nodes")
                 ? R"([{"node_type":"test.node","properties":[{"name":"value","default":7}]}])"
-                : R"({"id":"test","updated_at":"r1","name":"old","graph":{"nodes":[],"edges":[]}})";
+                : R"({"result":{"data":{"id":"test","updated_at":"r1","name":"old","graph":{"nodes":[],"edges":[]}}}})";
         socket->write(
             "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
             QByteArray::number(body.size()) + "\r\n\r\n" + body);
@@ -582,12 +582,12 @@ private slots:
     session.setSnapshot(snapshot);
     session.save();
     QTRY_VERIFY(!put.isEmpty());
-    QVERIFY(put.contains("Authorization: Bearer secret"));
+    QVERIFY(put.toLower().contains("authorization: bearer secret"));
     QVERIFY(put.contains("\"expected_updated_at\":\"r1\""));
     snapshot.insert("name", "second");
     session.setSnapshot(snapshot);
     const QByteArray response =
-        R"({"id":"test","name":"first","updated_at":"r2"})";
+        R"({"result":{"data":{"id":"test","name":"first","updated_at":"r2"}}})";
     pending->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
                    QByteArray::number(response.size()) + "\r\n\r\n" + response);
     pending->disconnectFromHost();
@@ -599,8 +599,9 @@ private slots:
     session.save();
     QTRY_VERIFY(!put.isEmpty());
     QVERIFY(put.contains("\"expected_updated_at\":\"r2\""));
-    pending->write("HTTP/1.1 409 Conflict\r\nConnection: "
-                   "close\r\nContent-Length: 2\r\n\r\n{}");
+    const QByteArray conflict = R"({"error":{"message":"Conflict","data":{"code":"CONFLICT","httpStatus":409}}})";
+    pending->write("HTTP/1.1 409 Conflict\r\nConnection: close\r\nContent-Length: " +
+                   QByteArray::number(conflict.size()) + "\r\n\r\n" + conflict);
     pending->disconnectFromHost();
     QTRY_COMPARE(conflicts.count(), 1);
     QVERIFY(session.dirty());

@@ -157,13 +157,13 @@ QJsonObject versionRow(const QString &id, int version, const QString &saveType, 
 
 QByteArray workflowBody(const QString &revision)
 {
-    return QJsonDocument(QJsonObject{{"id", "bound"}, {"name", "Original"}, {"updated_at", revision}, {"graph", QJsonObject{{"nodes", QJsonArray()}, {"edges", QJsonArray()}}}}).toJson(QJsonDocument::Compact);
+    return envelope(QJsonObject{{"id", "bound"}, {"name", "Original"}, {"updated_at", revision}, {"graph", QJsonObject{{"nodes", QJsonArray()}, {"edges", QJsonArray()}}}});
 }
 
 // A server workflow whose graph has a node, so a run has something to execute.
 QByteArray workflowBodyWithNode(const QString &revision)
 {
-    return QJsonDocument(QJsonObject{{"id", "bound"}, {"name", "Original"}, {"updated_at", revision}, {"graph", QJsonObject{{"nodes", QJsonArray{QJsonObject{{"id", "source"}, {"type", "nodetool.constant.String"}, {"data", QJsonObject{{"value", "hello"}}}, {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}}}}}}, {"edges", QJsonArray()}}}}).toJson(QJsonDocument::Compact);
+    return envelope(QJsonObject{{"id", "bound"}, {"name", "Original"}, {"updated_at", revision}, {"graph", QJsonObject{{"nodes", QJsonArray{QJsonObject{{"id", "source"}, {"type", "nodetool.constant.String"}, {"data", QJsonObject{{"value", "hello"}}}, {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}}}}}}, {"edges", QJsonArray()}}}});
 }
 
 QJsonObject requestBody(const QByteArray &request)
@@ -333,13 +333,13 @@ private slots:
         History history;
         server.respond = [&history](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
-            if (line.startsWith("PUT /api/workflows/")) {
+            if (line.startsWith("POST /trpc/workflows.update")) {
                 auto body = requestBody(request);
                 body.insert("updated_at", "r2");
-                return QJsonDocument(body).toJson(QJsonDocument::Compact);
+                return envelope(body);
             }
             if (line.contains("versions.create")) {
                 history.created = true;
@@ -369,7 +369,7 @@ private slots:
         QTRY_COMPARE(server.count("versions.create"), 1);
         QTRY_COMPARE(controller->rows().size(), 2);
         QTRY_VERIFY(!controller->busy());
-        const auto put = server.indexOf("PUT /api/workflows/");
+        const auto put = server.indexOf("POST /trpc/workflows.update");
         const auto create = server.indexOf("versions.create");
         QVERIFY2(put >= 0 && put < create, "local edits must reach the server before it snapshots its row");
         QVERIFY(QString::fromUtf8(server.requests[put]).contains("draft_marker"));
@@ -393,7 +393,7 @@ private slots:
         History history;
         server.respond = [&history](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.create")) {
@@ -413,7 +413,7 @@ private slots:
         QTRY_COMPARE(server.count("versions.create"), 1);
         QVERIFY(!requestBody(server.requests[server.indexOf("versions.create")]).contains("name"));
         // A clean document sends no save first.
-        QCOMPARE(server.count("PUT /api/workflows/"), 0);
+        QCOMPARE(server.count("POST /trpc/workflows.update"), 0);
         QTRY_COMPARE(controllerOf(widget)->rows().size(), 2);
     }
 
@@ -424,7 +424,7 @@ private slots:
         bool failing = true;
         server.respond = [&history, &failing](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.create")) {
@@ -473,11 +473,11 @@ private slots:
         History history;
         server.respond = [&history](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
-            if (line.startsWith("PUT /api/workflows/")) {
-                return QByteArray(R"({"detail":"Disk is full"})");
+            if (line.startsWith("POST /trpc/workflows.update")) {
+                return trpcError("Disk is full", "INTERNAL_SERVER_ERROR", 500);
             }
             if (line.contains("versions.create")) {
                 history.created = true;
@@ -485,7 +485,7 @@ private slots:
             return line.contains("versions.list") ? history.list() : trpcError("Unexpected request", "NOT_FOUND", 404);
         };
         server.status = [](QByteArray request) {
-            return request.startsWith("PUT") ? 500 : 200;
+            return request.startsWith("POST /trpc/workflows.update") ? 500 : 200;
         };
         EditorWindow window;
         connectWorkflow(window, server);
@@ -497,7 +497,7 @@ private slots:
         click(widget, "save-version");
         QTRY_VERIFY(find(widget->quickWindow()->contentItem(), "save-version-name"));
         click(widget, "confirm-save-version");
-        QTRY_COMPARE(server.count("PUT /api/workflows/"), 1);
+        QTRY_COMPARE(server.count("POST /trpc/workflows.update"), 1);
         QTRY_VERIFY(!controller->busy());
         QVERIFY(!find(widget->rootObject(), "versions-error")->property("text").toString().isEmpty());
         QCOMPARE(server.count("versions.create"), 0);
@@ -546,7 +546,7 @@ private slots:
         Fixture server;
         server.respond = [](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.list")) {
@@ -617,7 +617,7 @@ private slots:
         history.created = true;
         server.respond = [&history](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             return line.contains("versions.list") ? history.list() : trpcError("Unexpected request", "NOT_FOUND", 404);
@@ -709,7 +709,7 @@ private slots:
         Fixture server;
         server.respond = [](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.list")) {
@@ -862,7 +862,7 @@ private slots:
         Fixture server;
         server.respond = [&nodes](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.list")) {
@@ -909,7 +909,7 @@ private slots:
         Fixture server;
         server.respond = [](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.list")) {
@@ -963,7 +963,7 @@ private slots:
         Fixture server;
         server.respond = [](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.list")) {
@@ -995,7 +995,7 @@ private slots:
             {"edges", QJsonArray()}};
         server.respond = [&graph](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.list")) {
@@ -1060,7 +1060,7 @@ private slots:
         Fixture server;
         server.respond = [&](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.list")) {
@@ -1195,13 +1195,13 @@ private slots:
         bool answered = false;
         server.respond = [&answered](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBodyWithNode("r1");
             }
-            if (line.startsWith("PUT /api/workflows/")) {
+            if (line.startsWith("POST /trpc/workflows.update")) {
                 auto body = requestBody(request);
                 body.insert("updated_at", "r3");
-                return QJsonDocument(body).toJson(QJsonDocument::Compact);
+                return envelope(body);
             }
             if (line.contains("workflows.autosave")) {
                 return answered ? envelope(QJsonObject{{"version", QJsonObject{{"id", "cp"}, {"version", 3}, {"workflow_id", "bound"}, {"save_type", "checkpoint"}, {"created_at", "2026-06-15T12:00:00Z"}}}, {"message", "Autosaved successfully"}, {"skipped", false}, {"updated_at", "r2"}, {"etag", "etag-2"}}) : QByteArray();
@@ -1222,7 +1222,8 @@ private slots:
         QCOMPARE(body["save_type"].toString(), QString("checkpoint"));
         QCOMPARE(body["description"].toString(), QString("Before execution"));
         QVERIFY(body["force"].toBool());
-        QCOMPARE(body["client_id"].toString(), QString("system"));
+        // Documents sends no client_id or max_versions: the server's defaults apply.
+        QVERIFY(!body.contains("client_id"));
         QCOMPARE(body["expected_updated_at"].toString(), QString("r1"));
         QCOMPARE(body["graph"].toObject()["nodes"].toArray().size(), 1);
         // The run does not start while the checkpoint is unanswered.
@@ -1242,8 +1243,8 @@ private slots:
         // The next save sends the revision the checkpoint left, so it is not a conflict.
         editLocally(window);
         window.session()->save();
-        QTRY_COMPARE(server.count("PUT /api/workflows/"), 1);
-        QCOMPARE(requestBody(server.requests[server.indexOf("PUT /api/workflows/")])["expected_updated_at"].toString(), QString("r2"));
+        QTRY_COMPARE(server.count("POST /trpc/workflows.update"), 1);
+        QCOMPARE(requestBody(server.requests[server.indexOf("POST /trpc/workflows.update")])["expected_updated_at"].toString(), QString("r2"));
         QTRY_VERIFY(!window.session()->saving());
         QVERIFY(!window.session()->conflictPending());
     }
@@ -1268,7 +1269,7 @@ private slots:
         server.webSocket = &sockets;
         server.respond = [](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBodyWithNode("r1");
             }
             if (line.contains("workflows.autosave")) {
@@ -1314,7 +1315,7 @@ private slots:
         server.webSocket = &sockets;
         server.respond = [](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            return line.startsWith("GET /api/workflows/") ? workflowBody("r1") : trpcError("Unexpected request", "NOT_FOUND", 404);
+            return line.startsWith("GET /trpc/workflows.get?") ? workflowBody("r1") : trpcError("Unexpected request", "NOT_FOUND", 404);
         };
         EditorWindow window;
         connectWorkflow(window, server);
@@ -1332,7 +1333,7 @@ private slots:
         Fixture server;
         server.respond = [](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.list")) {
@@ -1382,7 +1383,7 @@ private slots:
         Fixture server;
         server.respond = [&](QByteArray request) {
             const auto line = request.left(request.indexOf("\r\n"));
-            if (line.startsWith("GET /api/workflows/")) {
+            if (line.startsWith("GET /trpc/workflows.get?")) {
                 return workflowBody("r1");
             }
             if (line.contains("versions.list")) {

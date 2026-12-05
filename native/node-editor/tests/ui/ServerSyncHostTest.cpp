@@ -8,6 +8,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QtTest>
+#include "../support/TrpcReply.h"
 #include <QLineEdit>
 #include "ui/EditorWindow.h"
 #include <QQuickWidget>
@@ -57,11 +58,12 @@ public:
           socket->setProperty("done", true);
           const auto path = bytes.split(' ').value(1);
           const auto body = QJsonDocument::fromJson(bytes.mid(end + 4)).object();
-          if (path == "/trpc/workflows.autosave" || (bytes.startsWith("PUT") && path == "/api/workflows/bound")) {
-            writes.append(body);
-            if (delay) { pending = socket; pendingBody = body; return; }
-            finish(socket, body, path.startsWith("/trpc"));
-          } else if (path == "/api/workflows/bound") { ++reads; if (delayRemote) pendingRemote = socket; else reply(socket, remote); }
+          if (nodetool::node_editor::testtrpc::isWrite(path)) {
+            auto write = body; write.insert("_autosave", path.endsWith(".autosave"));
+            writes.append(write);
+            if (delay) { pending = socket; pendingBody = write; return; }
+            finish(socket, write);
+          } else if (nodetool::node_editor::testtrpc::isGet(path)) { ++reads; if (delayRemote) pendingRemote = socket; else replyRemote(socket, remote); }
           else if (path.startsWith("/trpc/assets.list")) reply(socket, QJsonObject{{"result", QJsonObject{{"data", QJsonObject{{"assets", QJsonArray{}}, {"next", QJsonValue::Null}}}}}});
           else reply(socket, {});
         });
@@ -69,16 +71,17 @@ public:
     });
   }
   QUrl url() const { return QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())); }
+  void replyRemote(QTcpSocket *socket, const QJsonObject &value) { reply(socket, nodetool::node_editor::testtrpc::data(value)); }
   void reply(QTcpSocket *socket, const QJsonObject &value, int code = 200) {
     auto data = QJsonDocument(value).toJson(QJsonDocument::Compact);
     socket->write("HTTP/1.1 " + QByteArray::number(code) + " Response\r\nConnection: close\r\nContent-Length: " + QByteArray::number(data.size()) + "\r\n\r\n" + data);
     socket->disconnectFromHost();
   }
-  void finish(QTcpSocket *socket, const QJsonObject &body, bool autosave = true) {
-    if (status != 200) { reply(socket, {}, status); return; }
+  void finish(QTcpSocket *socket, const QJsonObject &body) {
+    if (status != 200) { reply(socket, nodetool::node_editor::testtrpc::error(status), status); return; }
     if (!skip) { remote["graph"] = body["graph"]; remote["updated_at"] = "r" + QString::number(writes.size() + 1); }
-    if (autosave) reply(socket, QJsonObject{{"result", QJsonObject{{"data", QJsonObject{{"updated_at", remote["updated_at"]}, {"skipped", skip}, {"etag", "etag"}}}}}});
-    else reply(socket, remote);
+    if (body["_autosave"].toBool()) reply(socket, nodetool::node_editor::testtrpc::data(QJsonObject{{"updated_at", remote["updated_at"]}, {"skipped", skip}, {"etag", "etag"}}));
+    else reply(socket, nodetool::node_editor::testtrpc::data(remote));
   }
 };
 using namespace nodetool;

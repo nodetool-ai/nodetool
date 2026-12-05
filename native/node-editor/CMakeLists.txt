@@ -239,7 +239,7 @@ add_library(node_editor_core STATIC
  src/properties/ModelPickerController.cpp src/properties/ModelPickerController.h
  src/properties/CodeInference.cpp src/properties/CodeInference.h src/document/ChildPorts.cpp src/document/ChildPorts.h src/document/ChildSources.cpp src/document/ChildSources.h
  src/properties/DynamicPortsController.cpp src/properties/DynamicPortsController.h src/properties/ComfyWorkflowLoader.cpp src/properties/ComfyWorkflowLoader.h src/properties/CompositorLayoutEditor.cpp src/properties/CompositorLayoutEditor.h
- src/server/MsgPack.cpp src/server/WorkflowSession.cpp src/server/WorkflowSession.h
+ src/server/MsgPack.cpp src/server/WorkflowSession.cpp src/server/WorkflowSession.h src/server/WorkflowStore.cpp src/server/WorkflowStore.h
  src/server/BundledServer.cpp src/server/BundledServer.h
  src/graph/WorkflowGraphModel.cpp src/graph/WorkflowGraphModel.h
  src/graph/NodeLayout.cpp src/graph/NodeLayout.h

@@ -116,10 +116,9 @@ private:
         }
         socket->setProperty("done", true);
         const auto path = QString::fromLatin1(bytes.split(' ').value(1));
-        const auto workflowPath = QStringLiteral("/api/workflows/") + workflow["id"].toString();
         const bool trpcSave = path == QStringLiteral("/trpc/workflows.autosave");
-        const bool restSave = bytes.startsWith("PUT") && path == workflowPath;
-        if (trpcSave || restSave) {
+        const bool fullSave = path == QStringLiteral("/trpc/workflows.update");
+        if (trpcSave || fullSave) {
             ++saves;
             if (holdSaves) {
                 held_.append({socket, trpcSave});
@@ -138,8 +137,8 @@ private:
             reply(socket, QJsonObject{{"result", QJsonObject{{"data", QJsonObject{{"secrets", secrets}}}}}});
         } else if (path.startsWith(QStringLiteral("/api/nodes/metadata"))) {
             reply(socket, QJsonObject{{"nodes", metadata}});
-        } else if (!workflow.isEmpty() && path == workflowPath) {
-            reply(socket, workflow);
+        } else if (!workflow.isEmpty() && path.startsWith(QStringLiteral("/trpc/workflows.get?"))) {
+            reply(socket, QJsonObject{{"result", QJsonObject{{"data", workflow}}}});
         } else {
             reply(socket, {});
         }
@@ -149,7 +148,9 @@ private:
         if (saveStatus != 200) {
             // The server keeps another revision, so the conflict check finds it.
             workflow["updated_at"] = QStringLiteral("remote");
-            reply(socket, {}, saveStatus);
+            const char *code = saveStatus == 409 ? "CONFLICT" : saveStatus == 404 ? "NOT_FOUND" : "INTERNAL_SERVER_ERROR";
+            reply(socket, QJsonObject{{"error", QJsonObject{{"message", QStringLiteral("HTTP %1").arg(saveStatus)},
+                {"data", QJsonObject{{"code", code}, {"httpStatus", saveStatus}}}}}}, saveStatus);
             return;
         }
         workflow["updated_at"] = QStringLiteral("r%1").arg(saves + 1);
@@ -157,7 +158,7 @@ private:
             reply(socket, QJsonObject{{"result", QJsonObject{{"data", QJsonObject{
                 {"updated_at", workflow["updated_at"]}, {"skipped", false}}}}}});
         } else {
-            reply(socket, workflow);
+            reply(socket, QJsonObject{{"result", QJsonObject{{"data", workflow}}}});
         }
     }
 

@@ -79,7 +79,7 @@ public:
           const auto target = bytes.split(' ').value(1); const auto url = QUrl("http://fixture" + QString::fromUtf8(target));
           QJsonObject response; int status = 200;
           if (target.startsWith("/api/nodes/metadata")) response = {{"nodes", metadata()}};
-          else if (target == "/api/workflows/bound") response = workflow;
+          else if (target.startsWith("/trpc/workflows.get?")) response = {{"result", QJsonObject{{"data", workflow}}}};
           else if (target == "/api/assets" && bytes.startsWith("POST")) {
             ++uploads;
             const auto marker = bytes.indexOf("name=\"json\""); const auto begin = bytes.indexOf("\r\n\r\n", marker) + 4;

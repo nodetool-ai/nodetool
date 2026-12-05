@@ -39,10 +39,27 @@ public:
   // Quiet time after the last edit before an autosave. Default 2000 ms.
   void setAutosaveDelay(int ms);
   void setMerge(Merge merge);
+  // Reads the current local snapshot before a save or comparison. Without a
+  // source the store keeps the snapshot that edit() gave it.
+  void setSnapshotSource(std::function<QJsonObject()> source); // json-boundary: workflow snapshot
+  void setAutosaveEnabled(bool enabled);
+  bool autosaveEnabled() const { return m_autosaveEnabled; }
 
   void open(const QString &id);
   // A local edit: marks the document dirty and schedules an autosave.
   void edit(const QJsonObject &snapshot); // json-boundary: workflow snapshot
+  // A local edit whose snapshot the snapshot source reads later.
+  void markEdited();
+  // Runs a pending autosave now. During a save it runs after that save.
+  void flush();
+  // Creates the document from an unbound snapshot (workflows.create), then binds it.
+  void create(const QJsonObject &snapshot); // json-boundary: workflow snapshot
+  // Refetches the server copy and compares it, as a Resync does.
+  void compare();
+  // Forgets the bound document. Local edits stay with the caller.
+  void detach();
+  // A restored version became the server copy at `revision`.
+  void acknowledge(const QJsonObject &response); // json-boundary: workflow snapshot
   // A manual save (workflows.update). Refused during a conflict or after a deletion.
   void save();
   // A forced checkpoint described "Before execution". done(true) lets the run go ahead.
@@ -58,6 +75,10 @@ public:
   QJsonObject remote() const { return m_remote; } // json-boundary: workflow snapshot
   bool dirty() const { return m_dirty; }
   bool saving() const { return m_saving; }
+  // A remote comparison is in flight.
+  bool comparing() const { return m_comparing; }
+  // Keeps the merged document but holds writes until the user picks a copy.
+  void holdConflict();
   // saved, unsaved, saving, conflict, deleted, reloaded or error.
   QString state() const { return m_state; }
   QString error() const { return m_error; }
@@ -68,21 +89,35 @@ signals:
   void saved(QString revision);
   void conflict();
   void failed(QString message);
+  // An ops merge produced this snapshot. The caller applies its graph.
+  void merged(QJsonObject snapshot); // json-boundary: workflow snapshot
 
 private:
   void submit(nodetool::documents::SaveOptions options, std::function<void(bool)> done);
   void onEvent(const nodetool::documents::DocumentEvent &event);
   void compareRemote(std::optional<QList<MergeOpTouch>> ops);
+  void compared(nodetool::Result<nodetool::documents::DocumentEnvelope> loaded, const std::optional<QList<MergeOpTouch>> &ops);
   void adopt(const QJsonObject &remote); // json-boundary: workflow snapshot
   void watch();
   void setState(const QString &state);
   bool writable() const;
+  void pull();
+  void afterSave();
 
   std::shared_ptr<nodetool::documents::Documents> m_documents;
   Merge m_merge;
   QString m_id, m_revision, m_state = QStringLiteral("saved"), m_error;
   QJsonObject m_snapshot, m_persisted, m_remote; // json-boundary: workflow snapshots
   bool m_dirty = false, m_saving = false, m_deleted = false, m_conflict = false;
+  bool m_autosaveEnabled = true, m_flushAgain = false, m_comparing = false, m_compareAgain = false;
+  // Ops from events that arrived during a save. An event without ops rules out a merge.
+  QList<MergeOpTouch> m_pendingOps;
+  bool m_pendingWithoutOps = false;
+  // The compared remote revision a deferred Keep local applies to.
+  QString m_keepLocalRevision;
+  std::function<QJsonObject()> m_source; // json-boundary: workflow snapshot
+  // Checkpoints that wait for the save in flight.
+  QList<std::function<void(bool)>> m_waitingCheckpoints;
   quint64 m_edit = 0;
   quint64 m_epoch = 0;
   // The last payload sent and its mutationId. A retry of the same payload on
@@ -97,6 +132,7 @@ private:
   nodetool::Task m_load;
   nodetool::Task m_save;
   nodetool::Task m_remoteRead;
+  nodetool::Task m_create;
   nodetool::Subscription m_watch;
 };
 

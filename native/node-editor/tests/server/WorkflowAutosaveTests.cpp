@@ -9,6 +9,7 @@
 #include <QTcpSocket>
 #include <QElapsedTimer>
 #include <QtTest>
+#include "../support/TrpcReply.h"
 using namespace nodetool::node_editor;
 static QJsonObject graphValue(const QJsonValue &value) {
   return {{"nodes", QJsonArray{QJsonObject{{"id", "node"}, {"type", "fixture"}, {"data", QJsonObject{{"value", value}}}}}}, {"edges", QJsonArray{}}};
@@ -47,14 +48,15 @@ public:
           socket->setProperty("done", true);
           const auto path = bytes.split(' ').value(1);
           const auto body = QJsonDocument::fromJson(bytes.mid(end + 4)).object();
-          if (path == "/trpc/workflows.autosave" || (bytes.startsWith("PUT") && path == "/api/workflows/bound")) {
-            writes.append(body);
-            if (delay) { pending = socket; pendingBody = body; return; }
-            finish(socket, body, path.startsWith("/trpc"));
-          } else if (path == "/api/workflows/bound") {
+          if (testtrpc::isWrite(path)) {
+            auto write = body; write.insert("_autosave", path.endsWith(".autosave"));
+            writes.append(write);
+            if (delay) { pending = socket; pendingBody = write; return; }
+            finish(socket, write);
+          } else if (testtrpc::isGet(path)) {
             ++reads;
             if (delayReads) { pendingRead = socket; return; }
-            reply(socket, remote);
+            replyRemote(socket, remote);
           }
           else if (path.startsWith("/trpc/assets.list")) reply(socket, QJsonObject{{"result", QJsonObject{{"data", QJsonObject{{"assets", QJsonArray{}}, {"next", QJsonValue::Null}}}}}});
           else reply(socket, {});
@@ -63,16 +65,17 @@ public:
     });
   }
   QUrl url() const { return QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())); }
+  void replyRemote(QTcpSocket *socket, const QJsonObject &value) { reply(socket, testtrpc::data(value)); }
   void reply(QTcpSocket *socket, const QJsonObject &value, int code = 200) {
     auto data = QJsonDocument(value).toJson(QJsonDocument::Compact);
     socket->write("HTTP/1.1 " + QByteArray::number(code) + " Response\r\nConnection: close\r\nContent-Length: " + QByteArray::number(data.size()) + "\r\n\r\n" + data);
     socket->disconnectFromHost();
   }
-  void finish(QTcpSocket *socket, const QJsonObject &body, bool autosave = true) {
-    if (status != 200) { reply(socket, {}, status); return; }
+  void finish(QTcpSocket *socket, const QJsonObject &body) {
+    if (status != 200) { reply(socket, testtrpc::error(status), status); return; }
     if (!skip) { remote["graph"] = body["graph"]; remote["updated_at"] = "r" + QString::number(writes.size() + 1); }
-    if (autosave) reply(socket, QJsonObject{{"result", QJsonObject{{"data", QJsonObject{{"updated_at", remote["updated_at"]}, {"skipped", skip}, {"etag", "etag"}}}}}});
-    else reply(socket, remote);
+    if (body["_autosave"].toBool()) reply(socket, testtrpc::data(QJsonObject{{"updated_at", remote["updated_at"]}, {"skipped", skip}, {"etag", "etag"}}));
+    else reply(socket, testtrpc::data(remote));
   }
 };
 class AutosaveTests final : public QObject {
@@ -206,7 +209,7 @@ private slots:
       http.status = 200; http.delayReads = true; session.refreshRemoteWorkflow(); QTRY_VERIFY(http.pendingRead);
       session.keepLocalWorkflow(); QTest::qWait(20); QCOMPARE(http.writes.size(), writes);
       if (newerRemote) { http.remote["updated_at"] = "external2"; }
-      http.delayReads = false; http.reply(http.pendingRead, http.remote);
+      http.delayReads = false; http.replyRemote(http.pendingRead, http.remote);
       if (newerRemote) {
         // The compared copy changed, so the earlier choice does not apply to it.
         QTest::qWait(100); QCOMPARE(http.writes.size(), writes); QVERIFY(session.conflictPending());
@@ -223,7 +226,7 @@ private slots:
     auto draft = session.workflow(); draft["graph"] = graphValue("local"); session.setSnapshot(draft);
     http.delayReads = true; session.refreshRemoteWorkflow(); QTRY_VERIFY(http.pendingRead);
     session.flushAutosave(); QTest::qWait(20); QCOMPARE(http.writes.size(), 0);
-    http.delayReads = false; http.reply(http.pendingRead, http.remote);
+    http.delayReads = false; http.replyRemote(http.pendingRead, http.remote);
     // The debounce is 60 s, so only the deferred flush can write within the wait.
     QTRY_COMPARE(http.writes.size(), 1);
     QCOMPARE(http.writes[0]["expected_updated_at"].toString(), QString("r1"));
@@ -338,19 +341,6 @@ private slots:
     session.detachServerWorkflow(); // Local file provenance also works for the same workflow id.
     session.setSnapshot(draft); http.finish(http.pending, http.pendingBody);
     QTest::qWait(20); QCOMPARE(session.workflow(), draft); QVERIFY(session.dirty()); QVERIFY(!session.serverBound()); QVERIFY(!session.saving());
-  }
-  // A rate-limit retry delays one save. It must not change the debounce of later edits.
-  void retryDelayDoesNotStickToLaterEdits() {
-    int fired = 0;
-    QObject context;
-    WorkflowAutosave autosave(&context, [&fired] { ++fired; });
-    autosave.setDelay(20);
-    autosave.later(60000);
-    autosave.cancel();
-    QElapsedTimer clock; clock.start();
-    autosave.changed();
-    QTRY_COMPARE_WITH_TIMEOUT(fired, 1, 2000);
-    QVERIFY2(clock.elapsed() < 1000, qPrintable(QString::number(clock.elapsed())));
   }
 };
 QTEST_GUILESS_MAIN(AutosaveTests)

@@ -75,14 +75,16 @@ class ChatServer : public QObject {
                         socket->disconnectFromHost();
                         return;
                     }
-                    if (target.startsWith("/api/workflows")) {
-                        const auto body = QJsonDocument(QJsonObject{
-                                              {"id", CreatedWorkflowId},
+                    if (target.startsWith("/api/workflows") || target.startsWith("/trpc/workflows.get?")) {
+                        const QJsonObject row{{"id", CreatedWorkflowId},
                                               {"name", "Spiral"},
                                               {"access", "private"},
                                               {"updated_at", "2026-11-15T00:00:00Z"},
-                                              {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}})
-                                              .toJson(QJsonDocument::Compact);
+                                              {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
+                        // The chat tool creates over REST. The session loads through Documents (tRPC).
+                        const auto body = QJsonDocument(target.startsWith("/trpc/")
+                                                            ? QJsonObject{{"result", QJsonObject{{"data", row}}}}
+                                                            : row).toJson(QJsonDocument::Compact);
                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: "
                                       "close\r\nContent-Length: " +
                                       QByteArray::number(body.size()) + "\r\n\r\n" + body);

@@ -275,9 +275,34 @@ bool WorkflowSession::assetsAreLocal(const QJsonArray &nodes) const { // json-bo
   return true;
 }
 WorkflowSession::WorkflowSession(QObject *parent)
-    : QObject(parent), m_autosave(this, [this] { flushAutosave(); }), m_history(&m_generations, this), m_network(this),
+    : QObject(parent), m_history(&m_generations, this), m_network(this),
       m_socket(QString(), QWebSocketProtocol::VersionLatest, this),
       m_hostReceiver(nodetool::qt::Receiver::create(this)) {
+  m_store.setAutosaveDelay(750);
+  m_store.setSnapshotSource([this] { return workflow(); });
+  // The merge keeps the draft's side of a contested unit and lists it for review.
+  // A document that refuses the merged graph gets the whole-workflow review.
+  m_store.setMerge([this](const QJsonObject &base, const QJsonObject &local, const QJsonObject &remote, // json-boundary: workflow snapshots
+                          const QList<MergeOpTouch> &ops) -> std::optional<QJsonObject> {
+    const auto result = mergeWorkflowSnapshotsTyped(schema::WorkflowResponse::fromJson(base), schema::WorkflowResponse::fromJson(local),
+                                                    schema::WorkflowResponse::fromJson(remote), ops);
+    auto merged = result.snapshot.toJson();
+    QVariantList conflicts;
+    for (const auto &conflict : result.conflicts) {
+      conflicts.append(QVariantMap{{"kind", conflict.kind}, {"id", conflict.id}, {"label", conflict.label},
+                                   {"reason", conflict.reason}, {"remoteDeleted", conflict.external.isNull()}});
+    }
+    const auto graph = merged["graph"].toObject();
+    if (m_graphApplier && graph != local["graph"].toObject() && !m_graphApplier(graph)) { return std::nullopt; }
+    m_heldConflicts = conflicts;
+    return merged;
+  });
+  connect(&m_store, &WorkflowStore::opened, this, &WorkflowSession::storeOpened);
+  connect(&m_store, &WorkflowStore::changed, this, &WorkflowSession::syncStore);
+  connect(&m_store, &WorkflowStore::merged, this, &WorkflowSession::storeMerged);
+  connect(&m_store, &WorkflowStore::saved, this, [this] { syncStore(); emit saved(m_id); });
+  connect(&m_store, &WorkflowStore::conflict, this, [this] { syncStore(); emit saveConflict(m_id); });
+  connect(&m_store, &WorkflowStore::failed, this, &WorkflowSession::errorOccurred);
   m_localRunner = sharedLocalRunner();
   if (m_localRunner) {
     m_localRelay = std::make_shared<LocalRunRelay>();
@@ -315,7 +340,6 @@ WorkflowSession::WorkflowSession(QObject *parent)
     if (m_accountJobs) {
         m_accountJobs->refresh(true);
     }
-    if (serverBound()) refreshRemoteWorkflow();
   });
   connect(&m_socket, &QWebSocket::disconnected, this, [this] {
     m_connected = false;
@@ -433,10 +457,8 @@ QJsonObject WorkflowSession::workflow() const { // json-boundary: persisted work
 void WorkflowSession::documentChanged() {
     ++m_edit;
     m_dirty = true;
-    m_autosaveState = "unsaved";
-    if (serverBound() && !m_conflictPending) {
-        m_autosave.changed();
-    }
+    if (!m_conflictPending) { m_autosaveState = "unsaved"; }
+    m_store.markEdited();
     // Presentation may wait for the next turn. The edit counter and dirty
     // state above, and every workflow() read, already reflect this edit.
     if (!m_documentNotificationPending) {
@@ -546,15 +568,20 @@ void WorkflowSession::disconnectFromServer() {
   if (hadHost && !m_reconnecting) {
     emit hostChanged(nullptr);
   }
-  m_autosave.cancel();
-  clearConflict();
+  m_pendingOpen.clear();
+  m_saveWhenHost = false;
+  m_store.detach();
+  m_store.setDocuments(nullptr);
+  m_mergeConflicts.clear();
+  m_heldConflicts.clear();
+  m_conflictPending = false;
+  m_remoteWorkflow = {};
   m_autosaveState = "saved";
   m_history.reset();
   m_history.expectHost(false);
   m_generations.clear();
   m_runMetadata = {};
   ++m_epoch;
-  ++m_documentEpoch;
   // Closing on purpose is not a drop. Stop retries before the socket reports its close.
   m_autoReconnect = false;
   m_gaveUp = false;
@@ -580,7 +607,6 @@ void WorkflowSession::disconnectFromServer() {
   if (!m_snapshotProvider) {
     m_snapshotEdit = m_edit;
   }
-  m_persistedWorkflow = {};
   m_catalog = {};
   m_id.clear();
   m_revision.clear();
@@ -679,12 +705,21 @@ void WorkflowSession::openHost() {
                        emit self->stateChanged();
                        emit self->errorOccurred(self->m_hostError);
                        self->m_history.failWaiting(self->m_hostError);
+                       self->m_pendingOpen.clear();
+                       self->m_saveWhenHost = false;
                        if (self->m_accountJobs) { self->m_accountJobs->failWaiting(self->m_hostError); }
                        emit self->hostFailed(self->m_hostError);
                        return;
                      }
                      self->m_host = std::move(opened).value();
                      self->m_history.setHost(self->m_host);
+                     self->m_store.setDocuments(self->m_host->documents());
+                     if (std::exchange(self->m_saveWhenHost, false)) { self->save(); }
+                     if (!self->m_pendingOpen.isEmpty()) {
+                       // The edit count from the original request decides whether the load still applies.
+                       self->m_opening = true;
+                       self->m_store.open(std::exchange(self->m_pendingOpen, QString{}));
+                     }
                      if (self->m_connected) {
                        if (auto *feed = self->hostChangeFeed()) { feed->deliverResync(); }
                      }
@@ -794,534 +829,152 @@ void WorkflowSession::loadCatalog() {
           });
 }
 void WorkflowSession::openWorkflow(const QString &id) {
-  const auto loadEpoch = ++m_loadEpoch;
-  const auto epoch = m_documentEpoch;
-  const auto edit = m_edit;
-  request(
-      "GET",
-      "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)), {},
-      [this, epoch, loadEpoch, edit, id](QJsonObject o, int, QString error) { // json-boundary: REST workflow wire response
-        if (epoch != m_documentEpoch || loadEpoch != m_loadEpoch ||
-            edit != m_edit) {
-          return;
-        }
-        if (!error.isEmpty()) {
-          emit errorOccurred(error);
-          return;
-        }
-        // The server resolves an exact 12-character id prefix to the full id.
-        const auto full = o["id"].toString();
-        const bool prefix =
-            QRegularExpression("^[0-9a-f]{12}$").match(id).hasMatch() &&
-            QRegularExpression("^[0-9a-f]{32}$").match(full).hasMatch() &&
-            full.startsWith(id);
-        if ((full != id && !prefix) || o["updated_at"].toString().isEmpty() ||
-            !o["graph"].isObject()) {
-          emit errorOccurred("Invalid workflow response");
-          return;
-        }
-        ++m_documentEpoch;
-        m_autosave.cancel();
-        clearConflict();
-        m_autosaveState = "saved";
-        m_saving = false;
-        m_id = full;
-        m_workflow = o;
-        m_persistedWorkflow = o;
-        m_revision = o["updated_at"].toString();
-        m_dirty = false;
-        ++m_edit;
-        m_snapshotEdit = m_edit;
-        m_history.setWorkflow(schema::WorkflowResponse::fromJson(o));
-        m_history.refresh();
-        emit workflowOpened();
-        emit workflowChanged();
-        emit stateChanged();
-      });
-}
-void WorkflowSession::acknowledgeRestoredVersion(const QJsonObject &response) { // json-boundary: tRPC restore wire response
-    if (response["id"].toString() != m_id || response["updated_at"].toString().isEmpty()) {
-        return;
+  // Documents comes with the host. A load asked for before it opens runs then.
+  if (!m_host) {
+    if (m_base.isEmpty() || (!m_hostOpen.pending() && !m_hostError.isEmpty())) {
+      emit errorOccurred(m_hostError.isEmpty() ? QStringLiteral("Connect to a server first") : m_hostError);
+      return;
     }
-    workflow();
-    m_revision = response["updated_at"].toString();
-    m_workflow.insert("updated_at", m_revision);
-    m_persistedWorkflow = response;
-    clearConflict();
-    emit workflowChanged();
-    emit stateChanged();
-}
-void WorkflowSession::setSnapshot(const QJsonObject &snapshot) { // json-boundary: persisted workflow wire snapshot
-    if (snapshot == m_workflow && m_snapshotEdit == m_edit) {
-        return;
-    }
-    if (snapshot.value("id") != m_workflow.value("id")) {
-        ++m_documentEpoch;
-        m_autosave.cancel();
-        clearConflict();
-        m_id.clear();
-        m_revision.clear();
-        m_saving = false;
-    }
-    m_workflow = snapshot;
-    ++m_edit;
-    m_snapshotEdit = m_edit;
-    m_dirty = true;
-    m_autosaveState = "unsaved";
-    if (serverBound() && !m_conflictPending) {
-        m_autosave.changed();
-    }
-    emit workflowChanged();
-    emit stateChanged();
-}
-void WorkflowSession::save() {
-  if (m_saving) {
+    m_pendingOpen = id;
+    m_openEdit = m_edit;
     return;
   }
-  if (m_remoteLoading) {
-    emit errorOccurred("Wait for the remote workflow comparison before saving");
-    return;
-  }
-  if (m_conflictPending) {
-    emit errorOccurred("Compare the remote workflow, then reload or keep local before saving");
-    return;
-  }
-    workflow();
-  m_autosave.cancel();
-  const bool creating = m_id.isEmpty();
-  if (!creating &&
-      (m_revision.isEmpty() || m_workflow["id"].toString() != m_id)) {
-    emit errorOccurred("Reload the workflow revision before saving");
-    return;
-  }
-  auto body = m_workflow;
-  body.remove("expected_updated_at");
-  if (creating) {
-    body.remove("id");
-    if (body["name"].toString().isEmpty()) {
-      body.insert("name", "New Workflow");
-    }
-    if (!body.contains("access")) {
-      body.insert("access", "private");
-    }
-  } else {
-    body.insert("expected_updated_at", m_revision);
-  }
-  const auto edit = m_edit, epoch = m_documentEpoch;
-  m_saving = true;
-  m_autosaveState = "saving";
-  emit stateChanged();
-  request(
-      creating ? "POST" : "PUT",
-      creating ? "/api/workflows"
-               : "/api/workflows/" +
-                     QString::fromLatin1(QUrl::toPercentEncoding(m_id)),
-      body,
-      [this, edit, epoch, creating](QJsonObject o, int status, QString error) { // json-boundary: REST workflow save wire response
-        if (epoch != m_documentEpoch) {
-          return;
-        }
-        m_saving = false;
-        if (!error.isEmpty()) {
-          m_autosaveState = "error";
-          if (status == 409) {
-            m_conflictPending = true;
-            m_autosaveState = "conflict";
-            refreshRemoteWorkflow();
-            emit saveConflict(m_id);
-          }
-          emit errorOccurred(error);
-        } else if (o["updated_at"].toString().isEmpty() ||
-                   o["id"].toString().isEmpty() ||
-                   (!creating && o["id"].toString() != m_id)) {
-          emit errorOccurred(
-              "Save response omitted revision. Reload before saving again");
-          m_revision.clear();
-        } else {
-            workflow();
-          m_persistedWorkflow = o;
-          m_id = o["id"].toString();
-          m_revision = o["updated_at"].toString();
-          if (edit == m_edit) {
-            // Full-save responses may omit extension metadata retained locally.
-            for (auto it = o.begin(); it != o.end(); ++it) { m_workflow.insert(it.key(), it.value()); }
-            m_dirty = false;
-            emit workflowChanged();
-          }
-          if (creating && edit != m_edit) {
-            m_workflow.insert("id", m_id);
-            m_workflow.insert("updated_at", m_revision);
-            emit workflowChanged();
-          }
-          if (!m_conflictPending) {
-            m_autosaveState = m_dirty ? "unsaved" : "saved";
-            if (m_dirty) m_autosave.changed();
-          }
-          emit saved(m_id);
-        }
-        emit stateChanged();
-        resumeKeepLocal();
-        if (m_remoteAgain) { m_remoteAgain = false; refreshRemoteWorkflow(); }
-      });
+  m_pendingOpen.clear();
+  m_opening = true;
+  m_openEdit = m_edit;
+  m_store.open(id);
 }
-void WorkflowSession::detachServerWorkflow() {
-  ++m_documentEpoch;
-  ++m_loadEpoch;
-  m_autosave.cancel();
-  clearConflict();
-  m_id.clear();
-  m_revision.clear();
-  m_saving = false;
-  m_autosaveState = m_dirty ? "unsaved" : "saved";
-  emit stateChanged();
-}
-void WorkflowSession::setAutosaveEnabled(bool enabled) {
-  m_autosave.setEnabled(enabled);
-  if (enabled && m_dirty && serverBound() && !m_conflictPending) m_autosave.changed();
-  emit stateChanged();
-}
-void WorkflowSession::flushAutosave() {
-  if (!m_autosave.enabled() || !m_dirty || !serverBound() || m_conflictPending) return;
-  // An explicit flush waits for the save or remote comparison in flight, then runs.
-  if (m_saving || m_remoteLoading) {
-    m_flushAgain = true;
+void WorkflowSession::storeOpened() {
+  // An edit made while the load was in flight keeps the local document unbound.
+  if (std::exchange(m_opening, false) && m_openEdit != m_edit) {
+    m_store.detach();
     return;
   }
-  submitAutosave(false, {});
-}
-void WorkflowSession::submitAutosave(bool checkpoint, std::function<void(bool)> done) {
-  m_flushAgain = false;
-  m_autosave.cancel();
-    workflow();
-  const auto graph = m_workflow["graph"].toObject();
-  bool compatible = m_workflow["graph"].isObject() && graph["nodes"].isArray() && graph["edges"].isArray();
-  for (auto it = graph.begin(); it != graph.end(); ++it)
-    if (it.key() != "nodes" && it.key() != "edges" && it.key() != "links") compatible = false;
-  if (graph.contains("links") && !graph["links"].isArray()) compatible = false;
-  for (const auto &entry : graph["links"].toArray()) {
-    if (!entry.isObject()) { compatible = false; continue; }
-    const auto link = entry.toObject();
-    for (auto it = link.begin(); it != link.end(); ++it)
-      if (it.key() != "id" && it.key() != "source" && it.key() != "target" && it.key() != "label" && it.key() != "kind") compatible = false;
-  }
-  if (!compatible && checkpoint) {
-    // A checkpoint rewrites the graph the way an autosave does, so it has the same limits.
-    // The run goes ahead without one.
-    if (done) done(true);
-    return;
-  }
-  if (!compatible) {
-    m_autosaveState = "error";
-    emit errorOccurred("Autosave cannot preserve unsupported graph metadata. Local edits are preserved. Save a local file before editing this document on the server.");
-    emit stateChanged();
-    return;
-  }
-  const auto epoch = m_documentEpoch, edit = m_edit;
-  const auto id = m_id;
-  auto body = QJsonObject{{"id", id}, {"save_type", checkpoint ? "checkpoint" : "autosave"}, // json-boundary: tRPC autosave wire request
-    {"force", checkpoint}, {"client_id", "system"}, {"max_versions", 50},
-    {"graph", m_workflow["graph"]}, {"expected_updated_at", m_revision}};
-  if (checkpoint) body.insert("description", "Before execution");
-  const auto sent = m_workflow;
-  m_saving = true;
-  m_autosaveState = "saving";
-  emit stateChanged();
-  request("POST", "/trpc/workflows.autosave", body,
-    [this, epoch, edit, id, sent, checkpoint, done](QJsonObject response, int status, QString error) { // json-boundary: tRPC autosave wire response
-      if (epoch != m_documentEpoch || id != m_id) {
-        if (done) done(false);
-        return;
-      }
-      m_saving = false;
-      auto result = response["result"].toObject()["data"].toObject();
-      if (result["json"].isObject()) result = result["json"].toObject();
-      if (!error.isEmpty()) {
-        // The web logs a failed checkpoint and runs anyway. Only a conflict needs the user.
-        m_autosaveState = checkpoint ? (m_dirty ? "unsaved" : "saved") : "error";
-        // An operation notice already explains the stale revision. Its comparison
-        // merges the remote edits, as the web does after a failed autosave.
-        const bool merging = status == 409 && !m_pendingOps.isEmpty() && !m_pendingWithoutOps;
-        if (merging) {
-          m_autosaveState = "unsaved";
-          refreshRemoteWorkflow();
-        } else if (status == 409) {
-          m_conflictPending = true;
-          m_autosaveState = "conflict";
-          refreshRemoteWorkflow();
-          emit saveConflict(id);
-        }
-        if (!merging && (!checkpoint || status == 409)) emit errorOccurred(error);
-      } else if (result["skipped"].toBool() && checkpoint) {
-        m_autosaveState = m_dirty ? "unsaved" : "saved";
-      } else if (result["skipped"].toBool()) {
-        // Rate limiting does not acknowledge our snapshot. Retry after the server window.
-        m_autosaveState = "unsaved";
-        m_autosave.later(30000);
-      } else if (result["updated_at"].toString().isEmpty() || !result.contains("skipped")) {
-        m_autosaveState = "error";
-        m_revision.clear();
-        emit errorOccurred("Autosave response omitted revision. Reopen the remote workflow before saving.");
-      } else {
-        workflow();
-        m_revision = result["updated_at"].toString();
-        m_workflow.insert("updated_at", m_revision);
-        if (result.contains("etag")) m_workflow.insert("etag", result["etag"]);
-        // Autosave only persists these supported fields. Metadata edited by
-        // another surface still requires an explicit full save.
-        auto unsupported = [](QJsonObject value) { // json-boundary: wire workflow diff excluding autosave-persisted keys
-          for (const auto &key : {"graph", "updated_at", "etag"}) value.remove(key);
-          return value;
-        };
-        const bool fullyPersisted = unsupported(sent) == unsupported(m_persistedWorkflow);
-        m_persistedWorkflow["graph"] = sent["graph"];
-        m_persistedWorkflow["updated_at"] = m_revision;
-        if (edit == m_edit && fullyPersisted) m_dirty = false;
-        if (!m_conflictPending) {
-          m_autosaveState = m_dirty ? "unsaved" : "saved";
-          if (m_dirty && edit != m_edit) {
-            if (std::exchange(m_flushAgain, false)) {
-              flushAutosave();
-            } else {
-              m_autosave.changed();
-            }
-          }
-        }
-        emit workflowChanged();
-        emit saved(id);
-      }
-      emit stateChanged();
-      resumeKeepLocal();
-        if (m_remoteAgain) { m_remoteAgain = false; refreshRemoteWorkflow(); }
-      if (done) done(true);
-    });
-}
-void WorkflowSession::checkpointBeforeRun(std::function<void(bool)> done) {
-  // Mirrors handleRun in web/src/hooks/useFloatingToolbarActions.ts lines 156 to 180: a forced
-  // "checkpoint" autosave described "Before execution", skipped for an empty graph, and awaited
-  // before the run starts. The web waits only for that one request, and so does this.
-  if (!serverBound() || m_conflictPending) {
-    done(true);
-    return;
-  }
-  if (m_saving || m_remoteLoading) {
-    // The web queues the checkpoint behind a save in flight (queueWorkflowSave), so the token
-    // that save leaves is the one the checkpoint sends.
-    const auto epoch = m_documentEpoch;
-    // native-rules #1: shared_ptr<Connection> shared by lambda copies, no justification comment
-    auto link = std::make_shared<QMetaObject::Connection>();
-    *link = connect(this, &WorkflowSession::stateChanged, this, [this, epoch, done, link] {
-      if (m_saving || m_remoteLoading) return;
-      disconnect(*link);
-      if (epoch != m_documentEpoch) {
-        done(false);
-        return;
-      }
-      checkpointBeforeRun(done);
-    });
-    return;
-  }
-  if (workflow()["graph"].toObject()["nodes"].toArray().isEmpty()) {
-    done(true);
-    return;
-  }
-  submitAutosave(true, std::move(done));
-}
-void WorkflowSession::clearConflict() {
-  ++m_remoteEpoch;
-  m_remoteWorkflow = {};
-  m_conflictPending = false;
-  m_remoteLoading = false;
-  m_remoteAgain = false;
-  m_flushAgain = false;
-  m_keepLocalRevision.clear();
-  m_mergeConflicts.clear();
-  m_pendingOps = {};
-  m_pendingWithoutOps = false;
-}
-void WorkflowSession::refreshRemoteWorkflow() {
-  if (m_id.isEmpty()) return;
-  if (m_saving || m_remoteLoading) { m_remoteAgain = true; return; }
-  const auto epoch = m_documentEpoch, remoteEpoch = ++m_remoteEpoch;
-  const auto id = m_id;
-  // This comparison consumes the notices received so far. Later notices queue another one.
-  const auto ops = std::exchange(m_pendingOps, QList<MergeOpTouch>{});
-  const bool withoutOps = std::exchange(m_pendingWithoutOps, false);
-  m_remoteLoading = true;
-  m_autosave.cancel();
-  emit stateChanged();
-  request("GET", "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)), {},
-    [this, epoch, remoteEpoch, id, ops, withoutOps](QJsonObject remote, int status, QString error) { // json-boundary: REST remote workflow wire response
-      if (epoch != m_documentEpoch || remoteEpoch != m_remoteEpoch || id != m_id) return;
-      m_remoteLoading = false;
-      if (!error.isEmpty()) {
-        // A deleted/unreadable remote must never turn into an unconditional create.
-        m_conflictPending = true;
-        m_remoteWorkflow = {};
-        m_autosaveState = status == 404 ? "deleted" : "error";
-        emit errorOccurred(status == 404 ? "Remote workflow was deleted. Local edits are preserved." : error);
-      } else if (remote["id"].toString() != id || remote["updated_at"].toString().isEmpty() || !remote["graph"].isObject()) {
-        m_conflictPending = true;
-        m_autosaveState = "error";
-        emit errorOccurred("Invalid remote workflow response. Local edits are preserved.");
-      } else if (remote["updated_at"].toString() == m_revision) {
-        if (!m_conflictPending && m_dirty) {
-          if (std::exchange(m_flushAgain, false)) {
-            flushAutosave();
-          } else {
-            m_autosave.changed();
-          }
-        }
-      } else if (m_dirty && !m_conflictPending && !withoutOps && !ops.isEmpty() && mergeRemoteWorkflow(remote, ops)) {
-        // Merged. True conflicts, if any, now wait for review.
-      } else if (m_dirty || m_conflictPending) {
-        const bool newConflict = !m_conflictPending;
-        m_remoteWorkflow = remote;
-        m_conflictPending = true;
-        m_autosaveState = "conflict";
-        if (newConflict) emit saveConflict(id);
-      } else {
-        m_remoteWorkflow = remote;
-        reloadRemoteWorkflow();
-      }
-      emit stateChanged();
-      resumeKeepLocal();
-        if (m_remoteAgain) { m_remoteAgain = false; refreshRemoteWorkflow(); }
-    });
-}
-void WorkflowSession::reloadRemoteWorkflow() {
-  if (m_remoteWorkflow.isEmpty() || m_remoteWorkflow["id"].toString() != m_id || m_saving) return;
-  m_workflow = m_remoteWorkflow;
-  m_persistedWorkflow = m_remoteWorkflow;
-  m_revision = m_workflow["updated_at"].toString();
+  // A load or a reload of the server copy replaces the local document.
+  m_workflow = m_store.snapshot();
   ++m_edit;
-    m_snapshotEdit = m_edit;
-  ++m_documentEpoch;
+  m_snapshotEdit = m_edit;
+  m_mergeConflicts.clear();
+  syncStore();
   m_dirty = false;
-  m_autosave.cancel();
-  clearConflict();
-  m_autosaveState = "reloaded";
   m_history.setWorkflow(schema::WorkflowResponse::fromJson(m_workflow));
   m_history.refresh();
   emit workflowOpened();
   emit workflowChanged();
   emit stateChanged();
 }
-void WorkflowSession::keepLocalWorkflow() {
-  if (!m_conflictPending || m_remoteWorkflow.isEmpty()) return;
-  // A click during a save or comparison runs when that work ends.
-  if (m_remoteLoading || m_saving) {
-    m_keepLocalRevision = m_remoteWorkflow["updated_at"].toString();
-    return;
-  }
-  // Explicit user consent advances CAS to the compared remote revision. A newer
-  // concurrent write still conflicts on the next save.
-  m_revision = m_remoteWorkflow["updated_at"].toString();
-  clearConflict();
-  m_dirty = true;
-  m_autosaveState = "unsaved";
-  ++m_edit;
-  emit stateChanged();
-  save();
-}
-void WorkflowSession::resumeKeepLocal() {
-  if (m_keepLocalRevision.isEmpty()) return;
-  const auto revision = std::exchange(m_keepLocalRevision, QString{});
-  // The user chose the compared server copy. A newer one needs a new decision.
-  if (m_conflictPending && m_remoteWorkflow["updated_at"].toString() == revision) {
-    keepLocalWorkflow();
-  }
-}
-void WorkflowSession::externalWorkflowChange(const QJsonObject &event) { // json-boundary: MsgPack resource_change wire event
-  if (event["resource_type"] != "workflow" || !serverBound()) return;
-  const auto resource = event["resource"].toObject();
-  if (resource["id"].toString() != m_id) return;
-  if (event["event"] == "deleted") {
-    clearConflict();
-    m_autosave.cancel();
-    m_conflictPending = true;
-    m_remoteWorkflow = {};
-    m_autosaveState = "deleted";
-    emit saveConflict(m_id);
-    emit stateChanged();
-    return;
-  }
-  if (event["event"] != "updated" && event["event"] != "created") return;
-  if (resource["updated_at"].toString() == m_revision) return;
-  // A notice without ops is a whole-document replacement (resourceChangeMessageOutSchema).
-  const auto ops = event["ops"].toArray();
-  if (ops.isEmpty()) {
-    m_pendingWithoutOps = true;
-  } else {
-    const auto text = [](const QJsonObject &input, const char *key) { // json-boundary: decode wire merge op input
-      const auto value = input.value(QLatin1String(key));
-      return value.isString() ? value.toString() : QString{};
-    };
-    for (const auto &entry : ops) {
-      const auto op = entry.toObject();
-      const auto tool = op.value(QLatin1String("tool")).toString();
-      const auto input = op.value(QLatin1String("input")).toObject();
-      QString nodeId;
-      for (const auto *key : {"id", "node_id", "source_node_id"}) {
-        if (nodeId.isEmpty()) { nodeId = text(input, key); }
-      }
-      auto edgeId = text(input, "edge_id");
-      if (edgeId.isEmpty()) { edgeId = text(input, "id"); }
-      m_pendingOps.append(MergeOpTouch{tool, nodeId, edgeId});
+void WorkflowSession::syncStore() {
+  const bool bound = !m_store.id().isEmpty();
+  if (bound) {
+    if (m_id != m_store.id() || m_revision != m_store.revision()) {
+      workflow();
+      m_id = m_store.id();
+      m_revision = m_store.revision();
+      m_workflow.insert("id", m_id);
+      m_workflow.insert("updated_at", m_revision);
+      emit workflowChanged();
     }
+    m_dirty = m_store.dirty();
   }
-  // Notices carry row metadata, never an authoritative editable snapshot.
-  refreshRemoteWorkflow();
+  m_saving = m_store.saving();
+  const auto state = m_store.state();
+  m_conflictPending = state == QLatin1String("conflict") || state == QLatin1String("deleted");
+  m_remoteWorkflow = m_conflictPending ? m_store.remote() : QJsonObject{};
+  if (!m_conflictPending) { m_mergeConflicts.clear(); }
+  m_autosaveState = state;
+  emit stateChanged();
 }
-bool WorkflowSession::mergeRemoteWorkflow(const QJsonObject &remote, const QList<MergeOpTouch> &ops) { // json-boundary: REST remote workflow wire object
-  // Mirrors mergeExternalGraph in web/src/stores/WorkflowManagerStore.ts: merge
-  // against the last server copy, then roll the base and revision to the remote.
-  const auto local = workflow();
-  const auto result = mergeWorkflowSnapshotsTyped(schema::WorkflowResponse::fromJson(m_persistedWorkflow),
-                                                  schema::WorkflowResponse::fromJson(local),
-                                                  schema::WorkflowResponse::fromJson(remote), ops);
-  const auto mergedSnapshot = result.snapshot.toJson();
-  const auto graph = mergedSnapshot["graph"].toObject();
-  QVariantList conflicts;
-  for (const auto &conflict : result.conflicts) {
-    conflicts.append(QVariantMap{{"kind", conflict.kind}, {"id", conflict.id}, {"label", conflict.label},
-      {"reason", conflict.reason}, {"remoteDeleted", conflict.external.isNull()}});
-  }
-  const auto persisted = std::exchange(m_persistedWorkflow, remote);
-  const auto revision = std::exchange(m_revision, remote["updated_at"].toString());
-  // Set before the host applies the graph, so its edit notification pauses writes.
-  if (!conflicts.isEmpty()) {
-    m_conflictPending = true;
-    m_remoteWorkflow = remote;
-    m_mergeConflicts = conflicts;
-    m_autosaveState = "conflict";
-  }
-  if (m_graphApplier && graph != local["graph"].toObject() && !m_graphApplier(graph)) {
-    // The document refused the merged graph. Offer the whole-workflow comparison instead.
-    m_persistedWorkflow = persisted;
-    m_revision = revision;
-    m_conflictPending = false;
-    m_remoteWorkflow = {};
-    m_mergeConflicts.clear();
-    return false;
-  }
+void WorkflowSession::storeMerged(const QJsonObject &snapshot) { // json-boundary: merged workflow snapshot
   // The applied edit already holds the graph. Root members and the revision live here.
-  auto merged = mergedSnapshot;
-  if (m_graphApplier) merged["graph"] = workflow()["graph"];
+  auto merged = snapshot;
+  if (m_graphApplier) { merged["graph"] = workflow()["graph"]; }
   m_workflow = merged;
   ++m_edit;
   m_snapshotEdit = m_edit;
   m_dirty = true;
-  if (m_conflictPending) {
-    // The host's edit notification marks the state unsaved. The review still waits.
-    m_autosaveState = "conflict";
-    emit saveConflict(m_id);
-  } else {
-    m_autosaveState = "unsaved";
-    m_autosave.changed();
+  if (!m_heldConflicts.isEmpty()) {
+    m_mergeConflicts = std::exchange(m_heldConflicts, {});
+    m_store.holdConflict();
   }
   emit workflowChanged();
-  return true;
 }
+void WorkflowSession::acknowledgeRestoredVersion(const QJsonObject &response) { // json-boundary: tRPC restore wire response
+  if (response["id"].toString() != m_id || response["updated_at"].toString().isEmpty()) {
+    return;
+  }
+  m_store.acknowledge(response);
+  syncStore();
+}
+void WorkflowSession::setSnapshot(const QJsonObject &snapshot) { // json-boundary: persisted workflow wire snapshot
+  if (snapshot == m_workflow && m_snapshotEdit == m_edit) {
+    return;
+  }
+  if (snapshot.value("id") != m_workflow.value("id")) {
+    // Another document: the server binding ends.
+    m_store.detach();
+    m_id.clear();
+    m_revision.clear();
+  }
+  m_workflow = snapshot;
+  ++m_edit;
+  m_snapshotEdit = m_edit;
+  m_dirty = true;
+  m_autosaveState = m_conflictPending ? m_autosaveState : QStringLiteral("unsaved");
+  m_store.markEdited();
+  syncStore();
+  emit workflowChanged();
+}
+void WorkflowSession::save() {
+  if (m_saving) {
+    return;
+  }
+  if (remoteLoading()) {
+    emit errorOccurred("Wait for the remote workflow comparison before saving");
+    return;
+  }
+  if (m_id.isEmpty()) {
+    // Documents comes with the host. A save asked for before it opens runs then.
+    if (!m_host && m_hostOpen.pending()) {
+      m_saveWhenHost = true;
+      return;
+    }
+    m_store.create(workflow());
+    return;
+  }
+  if (m_revision.isEmpty() || workflow()["id"].toString() != m_id) {
+    emit errorOccurred("Reload the workflow revision before saving");
+    return;
+  }
+  m_store.save();
+}
+void WorkflowSession::detachServerWorkflow() {
+  m_pendingOpen.clear();
+  m_store.detach();
+  m_id.clear();
+  m_revision.clear();
+  syncStore();
+  m_autosaveState = m_dirty ? "unsaved" : "saved";
+  emit stateChanged();
+}
+void WorkflowSession::setAutosaveEnabled(bool enabled) {
+  m_store.setAutosaveEnabled(enabled);
+  emit stateChanged();
+}
+void WorkflowSession::flushAutosave() { m_store.flush(); }
+void WorkflowSession::checkpointBeforeRun(std::function<void(bool)> done) {
+  // Mirrors handleRun in web/src/hooks/useFloatingToolbarActions.ts: a forced "checkpoint"
+  // autosave described "Before execution", skipped for an empty graph, awaited before the run.
+  if (!serverBound() || m_conflictPending) {
+    done(true);
+    return;
+  }
+  m_store.checkpoint(std::move(done));
+}
+void WorkflowSession::refreshRemoteWorkflow() {
+  if (!m_id.isEmpty()) { m_store.compare(); }
+}
+void WorkflowSession::reloadRemoteWorkflow() { m_store.reloadRemote(); }
+void WorkflowSession::keepLocalWorkflow() { m_store.keepLocal(); }
 void WorkflowSession::setOpenProject(const QString &projectKey) {
   if (projectKey == m_openProject) { return; }
   m_openProject = projectKey;
@@ -1644,7 +1297,6 @@ void WorkflowSession::receive(const QByteArray &bytes) {
       emit documentFileChanged(resource);
       return;
     }
-    externalWorkflowChange(event);
     return;
   }
   ingestRunEvent(event);

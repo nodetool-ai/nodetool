@@ -31,7 +31,7 @@ public:
  QJsonObject saved=workflow();bool deleted=false;QByteArray png,red;
  Server(){QImage image(8,8,QImage::Format_RGB32);image.fill(Qt::blue);QBuffer buffer(&png);buffer.open(QIODevice::WriteOnly);image.save(&buffer,"PNG");image.fill(Qt::red);QBuffer redBuffer(&red);redBuffer.open(QIODevice::WriteOnly);image.save(&redBuffer,"PNG");listen(QHostAddress::LocalHost);connect(this,&QTcpServer::newConnection,this,[this]{auto socket=nextPendingConnection();socket->setParent(this);connect(socket,&QTcpSocket::readyRead,this,[this,socket]{const auto request=socket->readAll();if(request.startsWith("GET /ws")){socket->disconnectFromHost();return;}QByteArray body;
  if(request.startsWith("GET /api/nodes/")){body=QJsonDocument(metadata()).toJson(QJsonDocument::Compact);}
- else if(request.startsWith("GET /api/workflows/")){body=QJsonDocument(saved).toJson(QJsonDocument::Compact);}
+ else if(request.startsWith("GET /trpc/workflows.get?")){body=trpc(saved);}
  else if(request.startsWith("GET /trpc/assets.list")){body=trpc({{"assets",deleted?QJsonArray{}:QJsonArray{asset(First),asset(Second),asset(Image)}},{"next",QJsonValue::Null}});}
  else if(request.startsWith("GET /trpc/assets.get")){body=trpc(asset(request.contains(OtherImage.toUtf8())?OtherImage:Image));}
  else if(request.startsWith(("GET /api/content/"+OtherImage).toUtf8())){body=red;}

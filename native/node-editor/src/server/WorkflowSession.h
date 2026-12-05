@@ -1,7 +1,7 @@
 #pragma once
 #include "../document/WorkflowMerge.h"
 #include "../run/PartialRunPlanner.h"
-#include "WorkflowAutosave.h"
+#include "WorkflowStore.h"
 #include "AccountJobs.h"
 #include "ReconnectPolicy.h"
 #include "../run/GenerationHistory.h"
@@ -91,11 +91,11 @@ public:
   void flushDocumentNotification();
   QJsonObject catalog() const { return m_catalog; } // json-boundary: REST catalog wire payload
   bool dirty() const { return m_dirty; }
-  bool saving() const { return m_saving; }
-  bool remoteLoading() const { return m_remoteLoading; }
-  bool autosaveEnabled() const { return m_autosave.enabled(); }
+  bool saving() const { return m_saving || m_restoreBusy; }
+  bool remoteLoading() const { return m_store.comparing(); }
+  bool autosaveEnabled() const { return m_store.autosaveEnabled(); }
   void setAutosaveEnabled(bool enabled);
-  void setAutosaveDelay(int milliseconds) { m_autosave.setDelay(milliseconds); }
+  void setAutosaveDelay(int milliseconds) { m_store.setAutosaveDelay(qBound(1, milliseconds, 3600000)); }
   QString autosaveState() const { return m_autosaveState; }
   bool conflictPending() const { return m_conflictPending; }
   QJsonObject conflictWorkflow() const { return m_remoteWorkflow; } // json-boundary: REST remote workflow wire payload
@@ -107,7 +107,7 @@ public:
   // replaces its own snapshot.
   void setGraphApplier(std::function<bool(const QJsonObject &)> applier) { m_graphApplier = std::move(applier); } // json-boundary: document replaceGraph command boundary
   bool serverBound() const { return !m_id.isEmpty() && !m_revision.isEmpty(); }
-  void setVersionRestoreBusy(bool busy) { m_saving = busy; emit stateChanged(); if (!busy) { refreshRemoteWorkflow(); } }
+  void setVersionRestoreBusy(bool busy) { m_restoreBusy = busy; emit stateChanged(); if (!busy) { refreshRemoteWorkflow(); } }
   void acknowledgeRestoredVersion(const QJsonObject &response); // json-boundary: tRPC restore wire response
   Q_INVOKABLE void flushAutosave();
   // Saves a "Before execution" checkpoint version, then calls done(true). Calls done(false) when
@@ -261,29 +261,29 @@ private:
   void openSocket();
   void socketClosed();
   void scheduleReconnect();
-  void clearConflict();
-  void submitAutosave(bool checkpoint, std::function<void(bool)> done);
-  void externalWorkflowChange(const QJsonObject &event); // json-boundary: MsgPack resource_change wire event
+  // Copies the store's persistence state into the facade and notifies QML.
+  void syncStore();
+  void storeOpened();
+  void storeMerged(const QJsonObject &snapshot); // json-boundary: merged workflow snapshot
   // Hands a resource_change from this socket to the host session's change feed,
   // which runs with an external source, so Rows::watch subscribers see it.
   void forwardResourceChange(const QJsonObject &event); // json-boundary: MsgPack resource_change wire event
   // The host session's change feed, or null without a host.
   nodetool::session::ResourceChangeFeed *hostChangeFeed() const;
-  bool mergeRemoteWorkflow(const QJsonObject &remote, const QList<MergeOpTouch> &ops); // json-boundary: REST remote workflow wire object
-  WorkflowAutosave m_autosave;
+  // Owns load, save, autosave, checkpoint and live sync over the host's Documents (A3).
+  WorkflowStore m_store;
+  // A workflow asked for before the host opened.
+  QString m_pendingOpen;
+  // A load is in flight, started at edit m_openEdit.
+  bool m_opening = false, m_saveWhenHost = false;
+  quint64 m_openEdit = 0;
   std::function<bool(const QJsonObject &)> m_graphApplier; // json-boundary: document replaceGraph command boundary
   QVariantList m_mergeConflicts;
-  // Ops from workflow notices since the last comparison. A notice without ops
-  // replaces the whole document and so rules out an operation-level merge.
-  QList<MergeOpTouch> m_pendingOps;
-  bool m_pendingWithoutOps = false;
+  // Conflicts of the merge in progress, held once the store applies it.
+  QVariantList m_heldConflicts;
   QString m_autosaveState = "saved";
-  QJsonObject m_remoteWorkflow; // json-boundary: REST remote workflow wire snapshot
-  bool m_conflictPending = false, m_remoteLoading = false, m_remoteAgain = false, m_flushAgain = false;
-  // The compared server revision a deferred Keep local applies to.
-  QString m_keepLocalRevision;
-  void resumeKeepLocal();
-  quint64 m_remoteEpoch = 0;
+  QJsonObject m_remoteWorkflow; // json-boundary: remote workflow snapshot
+  bool m_conflictPending = false, m_restoreBusy = false;
   ExecutionGenerationStore m_generations;
   GenerationHistory m_history;
   QHash<QString, schema::NodeMetadata> m_runMetadata;
@@ -315,11 +315,11 @@ private:
   mutable QJsonObject m_workflow; // json-boundary: persisted workflow wire snapshot
   mutable quint64 m_snapshotEdit = 0;
   bool m_documentNotificationPending = false;
-  QJsonObject m_catalog, m_persistedWorkflow; // json-boundary: REST catalog & persisted workflow wire snapshots
+  QJsonObject m_catalog; // json-boundary: REST catalog wire payload
   QHash<QString, TrackedRun> m_runs;
   quint64 m_queueOrder = 0;
   QVariantMap m_systemStats;
-  quint64 m_epoch = 0, m_documentEpoch = 0, m_loadEpoch = 0, m_edit = 0;
+  quint64 m_epoch = 0, m_edit = 0;
   bool m_connected = false, m_dirty = false, m_saving = false;
   bool m_reconnecting = false;
   // Retries run only while a server is chosen and the user has not closed it.

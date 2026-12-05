@@ -289,9 +289,8 @@ private slots:
         QVERIFY(host);
         auto conflict = await(this, host->rpc().mutate("workflows.autosave", QJsonObject{{"id", "wf-1"}}));
         QVERIFY(!conflict.has_value());
-        // The fake answers 409 with an empty body, without the tRPC CONFLICT code,
-        // so the session maps it as a refused request.
-        QCOMPARE(conflict.error().code, nodetool::Errc::Invalid);
+        // The fake answers 409 with the tRPC CONFLICT code, as the server does.
+        QCOMPARE(conflict.error().code, nodetool::Errc::Conflict);
         QCOMPARE(server.saves, 1);
 
         auto badInput = await(this, host->rpc().query("workflows.get", QJsonValue(3)));
