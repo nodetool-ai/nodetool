@@ -63,6 +63,25 @@ describe("validateEnvelope", () => {
     );
   });
 
+  it("accepts an export and a share link, and only with values from their enums", () => {
+    const exported = (properties: Record<string, unknown>) =>
+      reason(envelope({ event: "cut_exported", properties }));
+    expect(exported({ documentKind: "timeline", format: "fcpxml", viewport: "desktop" })).toBe("ok");
+    expect(exported({ documentKind: "storyboard", format: "media_zip", viewport: "phone" })).toBe("ok");
+    expect(exported({ documentKind: "timeline", format: "My Cut.mp4", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:format"
+    );
+    expect(exported({ documentKind: "timeline", format: "video" })).toBe("properties_keys_mismatch");
+
+    const shared = (properties: Record<string, unknown>) =>
+      reason(envelope({ event: "share_link_created", properties }));
+    expect(shared({ documentKind: "storyboard", role: "viewer", viewport: "desktop" })).toBe("ok");
+    expect(shared({ documentKind: "workflow", role: "public", viewport: "tablet" })).toBe("ok");
+    expect(shared({ documentKind: "storyboard", role: "owner", viewport: "desktop" })).toBe(
+      "property_value_not_allowed:role"
+    );
+  });
+
   it("rejects exact numbers and free text where a bucket is expected", () => {
     expect(
       reason(envelope({ properties: { executionMode: "local", nodeCountBucket: 37 } }))

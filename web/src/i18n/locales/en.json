@@ -9274,6 +9274,7 @@
         "For a run: local or cloud, the node count as a range (such as 6–20), the duration as a range, and for a failure a category such as provider or timeout.",
         "For a first session: that the getting-started choices were shown, which one was picked, the kind of the first result (such as chat or storyboard) with the time to it as a range, and the screen class (phone, tablet or desktop).",
         "Which kinds of tabs, pages and panels were opened in a session, such as a timeline, Settings or the inspector, each counted once per session. Never which document or project.",
+        "That a cut was exported or a share link was made, with the kind of document and the file format, never its name or contents.",
         "A random ID kept in this browser that changes every 30 days, and a random ID for this session."
       ],
       "never": "Never",

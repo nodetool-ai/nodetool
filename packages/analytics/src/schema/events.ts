@@ -11,10 +11,14 @@ import {
   DURATION_BUCKETS,
   ERROR_CATEGORIES,
   EXECUTION_MODES,
+  EXPORT_FORMATS,
+  EXPORT_DOCUMENT_KINDS,
   FEATURES,
   FIRST_RUN_STARTERS,
   NODE_COUNT_BUCKETS,
   PANELS,
+  SHARED_DOCUMENT_KINDS,
+  SHARE_LINK_ROLES,
   VIEWPORT_CLASSES
 } from "./properties.js";
 
@@ -86,6 +90,27 @@ export const ANALYTICS_EVENTS = {
   panel_opened: {
     clients: GUI_CLIENT_TYPES,
     properties: { panel: PANELS, viewport: VIEWPORT_CLASSES }
+  },
+  /**
+   * An export finished and the file reached the person: a download started or
+   * the asset was saved. A cancelled or failed export sends nothing.
+   */
+  cut_exported: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      documentKind: EXPORT_DOCUMENT_KINDS,
+      format: EXPORT_FORMATS,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /** The owner made a share link. Invitations by name are not counted. */
+  share_link_created: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      documentKind: SHARED_DOCUMENT_KINDS,
+      role: SHARE_LINK_ROLES,
+      viewport: VIEWPORT_CLASSES
+    }
   },
   workflow_run: {
     clients: INTERACTIVE_CLIENT_TYPES,

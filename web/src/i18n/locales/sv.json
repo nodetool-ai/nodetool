@@ -9274,6 +9274,7 @@
         "För en körning: lokal eller moln, noden räknas som ett intervall (som 6–20), varaktigheten som ett intervall och för ett misslyckande en kategori som leverantör eller timeout.",
         "För en första session: att startvalen visades, vilket som valdes, typen av det första resultatet (som chatt eller storyboard) med tiden dit som ett intervall och skärmklassen (telefon, surfplatta eller dator).",
         "Vilka typer av flikar, sidor och paneler som öppnades under en session, till exempel en tidslinje, Inställningar eller inspektören, var och en räknad en gång per session. Aldrig vilket dokument eller projekt.",
+        "Att ett klipp exporterades eller att en delningslänk skapades, med dokumenttyp och filformat, aldrig namn eller innehåll.",
         "Ett slumpmässigt ID sparat i den här webbläsaren som ändras var 30:e dag, och ett slumpmässigt ID för denna session."
       ],
       "never": "Aldrig",

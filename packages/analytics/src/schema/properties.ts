@@ -137,6 +137,41 @@ export const PANELS = [
 ] as const;
 export type Panel = (typeof PANELS)[number];
 
+/** The document a cut left from. */
+export const EXPORT_DOCUMENT_KINDS = ["timeline", "storyboard"] as const;
+export type ExportDocumentKind = (typeof EXPORT_DOCUMENT_KINDS)[number];
+
+/**
+ * What an export wrote: a rendered video file, a rendered video saved to the
+ * asset library, the project archive, an editor sequence with its media, or
+ * the media files alone.
+ */
+export const EXPORT_FORMATS = [
+  "video",
+  "asset",
+  "project_zip",
+  "premiere_xml",
+  "fcpxml",
+  "media_zip"
+] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
+/** The kind of document a share link was made for. Never which document. */
+export const SHARED_DOCUMENT_KINDS = [
+  "workflow",
+  "storyboard",
+  "script",
+  "timeline",
+  "sketch",
+  "application",
+  "jsscript"
+] as const;
+export type SharedDocumentKind = (typeof SHARED_DOCUMENT_KINDS)[number];
+
+/** What a share link grants. `public` opens without an account. */
+export const SHARE_LINK_ROLES = ["viewer", "editor", "public"] as const;
+export type ShareLinkRole = (typeof SHARE_LINK_ROLES)[number];
+
 /** The product area a backend execution belongs to. */
 export const FEATURES = [
   "workflow",

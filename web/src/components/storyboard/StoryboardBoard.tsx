@@ -132,6 +132,7 @@ import VideoModelSelect from "../properties/VideoModelSelect";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import { useEntities } from "../../serverState/useEntities";
+import { noteCutExported } from "../../lib/analytics";
 import { boardRenderContext } from "../../lib/storyboard/boardRenderContext";
 import { exportStoryboardZip } from "../../utils/storyboardZip";
 import { flushStoryboardSave } from "../../hooks/storyboard/storyboardSaveRegistry";
@@ -1167,6 +1168,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           }
         }
         await exportStoryboardZip(boardId, title || "storyboard");
+        noteCutExported("storyboard", "media_zip");
       } catch (error) {
         useNotificationStore.getState().addNotification({
           type: "error",
