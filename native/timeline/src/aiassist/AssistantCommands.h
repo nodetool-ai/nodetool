@@ -16,9 +16,11 @@
 #include <QStringList>
 #include <QThreadPool>
 #include <QVariantMap>
+#include <memory>
 #include <optional>
 #include <stop_token>
 
+class AssetBrowser;
 class ClipGestureController;
 class FrameCapture;
 class ScopesController;
@@ -70,6 +72,9 @@ private:
     TimelineModel& m_model;
     PlaybackClock& m_clock;
     QPointer<QObject> m_editor;
+    // Resolves the media of a clip that add_media_clip places, as a drop does. Built in setEditor
+    // with the editor's asset cache and QML context, so it reads through the editor's host.
+    std::unique_ptr<AssetBrowser> m_media;
     ScopesController* m_scopes = nullptr;
     std::stop_source m_pluginStop;
     QThreadPool m_encoder;

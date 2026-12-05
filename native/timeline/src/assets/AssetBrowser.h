@@ -101,6 +101,9 @@ public:
     Q_INVOKABLE bool drop(const QVariantMap& asset, const QString& trackId, double startMs,
                           const QString& mode, double snapMs);
     Q_INVOKABLE bool placeSource(const QJsonObject& payload);
+    // Runs `edit` as the placement edit `editName` and resolves the media of the clips it adds,
+    // as a drop does. The Assistant's add_media_clip goes through here with its checked edit.
+    bool placeAsset(const QString& editName, const QJsonObject& payload, const nt::app::Edit& edit);
     Q_INVOKABLE void resolveClipMedia(const QVariantMap& asset, const QString& clipId);
     Q_INVOKABLE QUrl mediaUrl(const QString& path) const;
     QObject* autosave() const { return m_autosave; }
@@ -189,7 +192,9 @@ private:
     void receive(const Result& result);
     // Diffs next into the model. reset clears the view, for a new folder, project or filter.
     void applyAssets(const QJsonArray& next, bool reset = false);
-    bool applyDrop(const QJsonObject& payload, const QString& editName = "assets.dropAsset");
+    // `edit` is null for the registered edit of `editName`.
+    bool applyDrop(const QJsonObject& payload, const QString& editName = "assets.dropAsset",
+                   const nt::app::Edit* edit = nullptr);
     void queueMedia(const QJsonObject& asset, const QJsonObject& clip,
                     QPointer<TimelineModel> model, quint64 generation);
     void queueLinkedAudio(const QJsonObject& asset, const QString& audioClipId,

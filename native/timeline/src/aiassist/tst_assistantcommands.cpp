@@ -11,11 +11,15 @@
 #include "app/MenuRegistry.h"
 #include "edit/trim/TrimMode.h"
 #include "export/FrameCapture.h"
+#include "server/ServerSource.h"
 #include "takes/TakeSwitcher.h"
+#include "../../tests/TestHttpServer.h"
 #include "wiring/KeyActions.h"
 #include "wiring/WiringFixture.h"
+#include <QDataStream>
 #include <QJsonArray>
 #include <QSignalSpy>
+#include <QUrlQuery>
 #include <QTemporaryDir>
 #include <QFile>
 #include <QElapsedTimer>
@@ -148,6 +152,67 @@ private slots:
     }
     void init() { loadDocument(); }
 
+    // A clip that the Assistant adds resolves its media as a dropped clip does, so the lane
+    // draws its waveform. The asset is one second of a 16-bit mono square wave.
+    void addMediaClipResolvesMedia() {
+        const QString assetId = QStringLiteral("abcdefabcdef00000000000000000042");
+        QByteArray wav;
+        {
+            QDataStream out(&wav, QIODevice::WriteOnly);
+            out.setByteOrder(QDataStream::LittleEndian);
+            const quint32 rate = 8000;
+            const quint32 bytes = rate * 2;
+            out.writeRawData("RIFF", 4);
+            out << quint32(36 + bytes);
+            out.writeRawData("WAVEfmt ", 8);
+            out << quint32(16) << quint16(1) << quint16(1) << rate << quint32(rate * 2) << quint16(2) << quint16(16);
+            out.writeRawData("data", 4);
+            out << bytes;
+            for (quint32 i = 0; i < rate; ++i) { out << qint16(i / 40 % 2 == 0 ? 12000 : -12000); }
+        }
+        TestHttpServer http;
+        http.setFile("/tone.wav", ServedFile{wav});
+        const QJsonObject asset{{"id", assetId}, {"name", "tone.wav"}, {"content_type", "audio/wav"},
+            {"get_url", "/tone.wav"}, {"size", wav.size()}, {"duration", 1}};
+        http.setJson([asset](const QByteArray& path, const QUrl&) {
+            if (path == "/trpc/assets.get") {
+                return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact);
+            }
+            return QByteArray{};
+        });
+        QTemporaryDir cache;
+        QVERIFY(cache.isValid());
+        nt::server::setActiveServerTarget(http.base(), TIMELINE, {}, cache.path());
+        const auto clearTarget = qScopeGuard([] { nt::server::clearActiveServerTarget(); });
+        AssistantCommands placing(model, clock);
+        placing.setEditor(view->rootObject());
+
+        const auto result = placing.execute("ui_timeline_run_command", {{"timeline_id", TIMELINE}, {"command", "add_media_clip"},
+            {"params", QVariantMap{{"trackId", TRACK_A}, {"startMs", 7000}, {"asset", asset.toVariantMap()}}}});
+        QVERIFY2(result.value("ok").toBool(), qPrintable(result.value("error").toString()));
+        const auto placed = [&]() -> const nt::Clip* {
+            for (const auto& row : model.timeline().clips) {
+                if (row.node.get().currentAssetIdOr() == assetId) { return &row; }
+            }
+            return nullptr;
+        };
+        QVERIFY(placed());
+        QCOMPARE(model.undoStack()->count(), 1);
+        QTRY_VERIFY2_WITH_TIMEOUT(placed() && !placed()->audioPath.empty(),
+                                  "the Assistant's clip has no resolved media, so the lane draws no waveform", 5000);
+        const QString source = QString::fromStdString(placed()->audioPath);
+        QVERIFY2(QFileInfo::exists(source), qPrintable(source));
+        const std::function<QQuickItem*(QQuickItem*)> waveform = [&](QQuickItem* root) -> QQuickItem* {
+            if (root->objectName() == u"waveform" && root->property("source").toString() == source) { return root; }
+            for (auto* child : root->childItems()) {
+                if (auto* found = waveform(child)) { return found; }
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY2_WITH_TIMEOUT(waveform(view->contentItem()), "the lane built no waveform for the clip", 5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(waveform(view->contentItem())->property("loaded").toBool(), "the waveform has no peaks", 5000);
+        QCOMPARE(model.undoStack()->count(), 1);
+    }
     void saveResultSurvivesEditsDuringSave_data() {
         QTest::addColumn<bool>("saveOk");
         QTest::newRow("failure") << false;

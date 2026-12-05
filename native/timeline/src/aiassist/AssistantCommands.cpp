@@ -7,6 +7,7 @@
 #include "aiassist/AssistantCommandTable.h"
 #include "app/EditRegistry.h"
 #include "app/MenuRegistry.h"
+#include "assets/AssetBrowser.h"
 #include "color/ScopeNumbers.h"
 #include "colorpanel/ScopesController.h"
 #include "edit/ClipGestureController.h"
@@ -23,6 +24,8 @@
 #include "wiring/w/SceneItems.h"
 #include <QBuffer>
 #include <QJsonArray>
+#include <QQmlContext>
+#include <QQmlEngine>
 #include <QSet>
 #include <QRegularExpression>
 #include <QTimer>
@@ -727,6 +730,13 @@ AssistantCommands::~AssistantCommands() {
 }
 void AssistantCommands::setEditor(QObject* editor) {
     m_editor = editor;
+    m_media.reset();
+    // A host without the asset cache has no media to resolve.
+    if (auto* engine = qmlEngine(editor); engine && engine->rootContext()->contextProperty(QStringLiteral("timelineAssetCache")).isValid()) {
+        m_media = std::make_unique<AssetBrowser>(nt::server::TimelineAssetCacheContext::require(engine));
+        QQmlEngine::setContextForObject(m_media.get(), engine->rootContext());
+        m_media->setTimeline(&m_model);
+    }
     // The first reply builds the summary of every clip and marker. Build them when the event
     // loop is idle after the editor opens, so the first Assistant edit costs no more than the next.
     QTimer::singleShot(0, this, [this] {
@@ -1082,7 +1092,9 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
                     throw;
                 }
             }));
-        ran = m_model.applyEdit(id, payload, checked) != 0;
+        // A placed asset needs its media resolved, or the clip shows no picture and plays nothing.
+        ran = id == u"add_media_clip" && m_media ? m_media->placeAsset(id, payload, checked)
+                                                 : m_model.applyEdit(id, payload, checked) != 0;
         if (!editError.isEmpty()) { return disabled(editError); }
         ran = ran || (validNoop && !m_model.readOnly());
     } else {

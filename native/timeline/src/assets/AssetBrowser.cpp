@@ -966,7 +966,11 @@ bool AssetBrowser::drop(const QVariantMap& asset, const QString& trackId, double
 
 bool AssetBrowser::placeSource(const QJsonObject& payload) { return applyDrop(payload, "source.place"); }
 
-bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName) {
+bool AssetBrowser::placeAsset(const QString& editName, const QJsonObject& payload, const nt::app::Edit& edit) {
+    return applyDrop(payload, editName, &edit);
+}
+
+bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName, const nt::app::Edit* edit) {
     const auto model = m_timeline;
     if (!model) { return false; }
     const auto generation = model->documentGeneration();
@@ -976,7 +980,7 @@ bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName
     for (const auto& track : model->timeline().document().tracks) {
         existingTracks.insert(track.get().idOr());
     }
-    const auto token = model->applyEdit(editName, payload);
+    const auto token = edit ? model->applyEdit(editName, payload, *edit) : model->applyEdit(editName, payload);
     if (!token) { return false; }
     const auto capturedResult = model->documentObject();  // json-boundary: queueLinkedAudio takes a JSON document
     for (const auto& row : model->timeline().clips) {
