@@ -2,7 +2,6 @@
 #include "assets/AssetClip.h"
 #include "assets/AssetImport.h"
 #include "assets/AssetDuration.h"
-#include "assets/AssetAudio.h"
 #include "assets/AssetDrop.h"
 #include "assets/AssetMedia.h"
 #include "edit/EditActions.h"
@@ -27,7 +26,6 @@
 #include <QUuid>
 #include <QDir>
 #include <QSet>
-#include <QScopedValueRollback>
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -169,6 +167,7 @@ AssetBrowser::AssetBrowser(QObject* parent) : TimelineMediaConsumer(parent),
 
 void AssetBrowser::setHostForTest(std::shared_ptr<nt::server::TimelineHost> host) {
     m_testHost = std::move(host);
+    if (m_resolver) { m_resolver->setHostForTest(m_testHost); }
     emit libraryScopeChanged();
 }
 
@@ -246,18 +245,20 @@ void AssetBrowser::setTimeline(TimelineModel* model) {
     if (model == m_timeline) { return; }
     if (m_timeline) {
         disconnect(m_timeline, nullptr, this, nullptr);
-        disconnect(m_timeline->undoStack(), nullptr, this, nullptr);
     }
     m_timeline = model;
+    m_resolver = model ? ClipMediaResolver::attach(*model, cacheRoot()) : nullptr;
+    if (m_resolver) {
+        if (auto* engine = qmlEngine(this)) { m_resolver->setEngine(engine); }
+        if (m_testHost) { m_resolver->setHostForTest(m_testHost); }
+    }
     resetDocumentState();
     if (model) {
         connect(model, &TimelineModel::documentReplaced, this, &AssetBrowser::resetDocumentState);
         connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
             if (!(changes.clipFieldsChanged({"mediaPath", "audioPath", "originalMediaPath", "generatedMattePath", "currentAssetId", "versions", "linkedAudioClipId", "linkedVideoClipId", "linkGroupId", "mediaType", "status"}))) { return; }
             scheduleProtectDocumentMedia();
-            reconcileLinkedAudio();
         });
-        connect(model->undoStack(), &QUndoStack::indexChanged, this, &AssetBrowser::reconcileLinkedAudio);
     }
     emit timelineChanged();
     emit libraryScopeChanged();
@@ -318,7 +319,6 @@ void AssetBrowser::resetDocumentState() {
     }
     m_thumbnails.clear(); m_originals.clear(); m_details.clear();
     emit thumbnailsChanged();
-    m_settlements.clear();
     const auto project = projectId();
     const QUrl server = m_target ? m_target->server : QUrl{};
     if (m_libraryProject != project || m_libraryServer != server) {
@@ -350,36 +350,6 @@ void AssetBrowser::scheduleProtectDocumentMedia() {
 void AssetBrowser::protectDocumentMedia() {
     if (!m_timeline) { return; }
     mediaProtection()->replaceCurrent(m_timeline->resolvedMediaPaths());
-}
-
-void AssetBrowser::reconcileLinkedAudio() {
-    if (!m_timeline || m_reconciling || m_settlements.isEmpty()) { return; }
-    const QScopedValueRollback guard(m_reconciling, true);
-    for (auto it = m_settlements.begin(); it != m_settlements.end();) {
-        // Keep an untracked deletion at the current history cursor deleted.
-        if (!m_timeline->findClip(it.key()) && m_timeline->undoStack()->index() == m_timeline->undoStack()->count()) {
-            ++it;
-            continue;
-        }
-        const auto settled = nt::assets::settleLinkedAudio(it->capturedDocument, it->payload);
-        if (m_timeline->settleCommand(it->token, settled)) {
-            it = m_settlements.erase(it);
-            continue;
-        }
-        ++it;
-    }
-    // A later drop's captured document can still contain earlier placeholders.
-    // Patch them after every command settlement has finished replacing it.
-    auto current = m_timeline->documentObject();  // json-boundary: settleLinkedAudio and settleDocument take and return a JSON document
-    for (auto it = m_settlements.cbegin(); it != m_settlements.cend(); ++it) {
-        const auto clips = current.value("clips").toArray();
-        const bool generating = std::any_of(clips.begin(), clips.end(), [&it](const QJsonValue& value) {
-            const auto clip = value.toObject();
-            return clip.value("id").toString() == it.key() && clip.value("status").toString() == "generating";
-        });
-        if (generating) { current = nt::assets::settleLinkedAudio(current, it->payload); }
-    }
-    m_timeline->settleDocument(current);
 }
 
 void AssetBrowser::request(std::function<Result(RequestContext&)> work,
@@ -966,121 +936,23 @@ bool AssetBrowser::drop(const QVariantMap& asset, const QString& trackId, double
 
 bool AssetBrowser::placeSource(const QJsonObject& payload) { return applyDrop(payload, "source.place"); }
 
-bool AssetBrowser::placeAsset(const QString& editName, const QJsonObject& payload, const nt::app::Edit& edit) {
-    return applyDrop(payload, editName, &edit);
-}
-
-bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName, const nt::app::Edit* edit) {
+bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName) {
     const auto model = m_timeline;
     if (!model) { return false; }
-    const auto generation = model->documentGeneration();
-    QSet<QString> existing;
-    for (const auto& row : model->timeline().clips) { existing.insert(row.node.get().idOr()); }
-    QSet<QString> existingTracks;
-    for (const auto& track : model->timeline().document().tracks) {
-        existingTracks.insert(track.get().idOr());
+    // The resolver extracts the linked audio of a video from this asset row.
+    if (m_resolver) { m_resolver->beginPlacement(payload.value("asset").toObject()); }
+    const auto token = model->applyEdit(editName, payload);
+    if (m_resolver) {
+        if (token) { m_resolver->resolvePending(); }
+        m_resolver->endPlacement();
     }
-    const auto token = edit ? model->applyEdit(editName, payload, *edit) : model->applyEdit(editName, payload);
-    if (!token) { return false; }
-    const auto capturedResult = model->documentObject();  // json-boundary: queueLinkedAudio takes a JSON document
-    for (const auto& row : model->timeline().clips) {
-        const auto& node = row.node.get();
-        const auto id = node.idOr();
-        if (existing.contains(id)) { continue; }
-        queueMedia(payload.value("asset").toObject(), model->clipObject(row) /* json-boundary: queueMedia stores the clip JSON in a media request */, model, generation);
-        if (node.mediaTypeOr() == u"audio" && node.statusOr() == u"generating") {
-            const auto trackId = node.trackIdOr();
-            queueLinkedAudio(payload.value("asset").toObject(), id, model, generation, token,
-                capturedResult, existingTracks.contains(trackId) ? QString{} : trackId);
-        }
-    }
-    return true;
+    return token != 0;
 }
 
 void AssetBrowser::resolveClipMedia(const QVariantMap& asset, const QString& clipId) {
-    if (!m_timeline) { return; }
-    if (const nt::Clip* clip = m_timeline->findClip(clipId)) {
-        queueMedia(QJsonObject::fromVariantMap(asset), m_timeline->clipObject(*clip) /* json-boundary: queueMedia stores the clip JSON in a media request */,
-                   m_timeline, m_timeline->documentGeneration());
-    }
-}
-
-void AssetBrowser::queueMedia(const QJsonObject& asset, const QJsonObject& clip,
-                             QPointer<TimelineModel> model, quint64 generation) {
-    const auto type = clip.value("mediaType").toString();
-    if (!configured() || (type != "video" && type != "image" && type != "audio" && type != "model3d") ||
-        clip.value("currentAssetId").toString() != asset.value("id").toString()) { return; }
-
-    protectDocumentMedia();
-    const auto mediaGeneration = mediaProtection()->generation();
-    const QPointer<AssetBrowser> self(this);
-    request([asset, clip, protection = mediaProtection(), mediaGeneration](RequestContext& ctx) {
-        Result result;
-        if (protection->generation() == mediaGeneration && !ctx.stop.stop_requested() &&
-            !QThread::currentThread()->isInterruptionRequested() && ctx.media) {
-            auto media =
-                nt::assets::resolveDroppedMedia(*ctx.media, asset, clip, protection->cachePath(), ctx.stop);
-            nt::assets::bindClipLeasesToStore(media, ctx.media);
-            if (!media.mediaPath.empty()) { protection->protect(QString::fromStdString(media.mediaPath), mediaGeneration); }
-            if (!media.audioPath.empty()) { protection->protect(QString::fromStdString(media.audioPath), mediaGeneration); }
-            if (!media.originalMediaPath.empty()) {
-                protection->protect(QString::fromStdString(media.originalMediaPath), mediaGeneration);
-            }
-            protection->pinLease(media.media.picture, mediaGeneration);
-            protection->pinLease(media.media.audio, mediaGeneration);
-            protection->pinLease(media.media.original, mediaGeneration);
-            if (!media.mediaPath.empty()) {
-                protection->evictIfConfigured(QString::fromStdString(media.mediaPath));
-            } else if (!media.audioPath.empty()) {
-                protection->evictIfConfigured(QString::fromStdString(media.audioPath));
-            }
-            result.media = std::move(media);
-        }
-        return result;
-    }, [self, model, generation](const Result& result) {
-        if (!self || !model || self->m_timeline != model || model->documentGeneration() != generation) { return; }
-        if (result.media) { model->registerMedia(*result.media); }
-    });
-}
-
-void AssetBrowser::queueLinkedAudio(const QJsonObject& asset, const QString& audioClipId,
-                                   QPointer<TimelineModel> model, quint64 generation, quint64 token,
-                                   const QJsonObject& capturedResult, const QString& createdAudioTrackId) {
-    const QPointer<AssetBrowser> self(this);
-    const auto settle = [self, model, generation, audioClipId, token, capturedResult, createdAudioTrackId](const Result& result) {
-        if (!self || !model || self->m_timeline != model || model->documentGeneration() != generation) { return; }
-        auto payload = result.settlement;
-        payload.insert("audioClipId", audioClipId);
-        payload.insert("createdAudioTrackId", createdAudioTrackId);
-        const auto settled = nt::assets::settleLinkedAudio(capturedResult, payload);
-        self->m_settlements.insert(audioClipId, {token, payload, capturedResult});
-        self->reconcileLinkedAudio();
-        if (payload.value("outcome").toString() == "audio") {
-            for (const auto& value : settled.value("clips").toArray()) {
-                const auto clip = value.toObject();
-                if (clip.value("id").toString() == audioClipId) {
-                    self->queueMedia(payload.value("asset").toObject(), clip, model, generation);
-                    break;
-                }
-            }
-        }
-    };
-    if (!m_target) {
-        Result result;
-        result.settlement = {{"outcome", "failed"}};
-        settle(result);
-        return;
-    }
-    request([asset](RequestContext& ctx) {
-        Result result;
-        auto* client = ctx.writeClient();
-        if (client && ctx.media) {
-            result.settlement = nt::assets::extractLinkedAudio(*ctx.media, *client, asset, ctx.stop);
-        } else {
-            result.settlement = {{"outcome", "failed"}};
-        }
-        return result;
-    }, settle);
+    if (!m_timeline || !m_resolver) { return; }
+    const nt::Clip* clip = m_timeline->findClip(clipId);
+    if (clip && clip->node.get().currentAssetIdOr() == asset.value("id").toString()) { m_resolver->resolveClip(clipId); }
 }
 
 void AssetBrowser::updateAsset(const QJsonObject& fields) {

@@ -1,4 +1,5 @@
 #pragma once
+#include "assets/ClipMediaResolver.h"
 #include "assets/TimelineMediaConsumer.h"
 #include "server/AutosaveController.h"
 #include "server/SessionRpc.h"
@@ -101,9 +102,6 @@ public:
     Q_INVOKABLE bool drop(const QVariantMap& asset, const QString& trackId, double startMs,
                           const QString& mode, double snapMs);
     Q_INVOKABLE bool placeSource(const QJsonObject& payload);
-    // Runs `edit` as the placement edit `editName` and resolves the media of the clips it adds,
-    // as a drop does. The Assistant's add_media_clip goes through here with its checked edit.
-    bool placeAsset(const QString& editName, const QJsonObject& payload, const nt::app::Edit& edit);
     Q_INVOKABLE void resolveClipMedia(const QVariantMap& asset, const QString& clipId);
     Q_INVOKABLE QUrl mediaUrl(const QString& path) const;
     QObject* autosave() const { return m_autosave; }
@@ -141,9 +139,7 @@ private:
         QString error;
         bool replace = false;
         QStringList failedWatchIds = {};
-        QJsonObject settlement = {};
         std::optional<QString> folder = {};
-        std::optional<nt::Clip> media = {};
         std::optional<quint64> queryGeneration = {};
         bool display = true;
         // The project the server files the timeline under, when the work asked.
@@ -192,31 +188,19 @@ private:
     void receive(const Result& result);
     // Diffs next into the model. reset clears the view, for a new folder, project or filter.
     void applyAssets(const QJsonArray& next, bool reset = false);
-    // `edit` is null for the registered edit of `editName`.
-    bool applyDrop(const QJsonObject& payload, const QString& editName = "assets.dropAsset",
-                   const nt::app::Edit* edit = nullptr);
-    void queueMedia(const QJsonObject& asset, const QJsonObject& clip,
-                    QPointer<TimelineModel> model, quint64 generation);
-    void queueLinkedAudio(const QJsonObject& asset, const QString& audioClipId,
-                          QPointer<TimelineModel> model, quint64 generation, quint64 token,
-                          const QJsonObject& capturedResult, const QString& createdAudioTrackId);
+    // Runs the placement edit. The timeline's ClipMediaResolver gives the new clips their media.
+    bool applyDrop(const QJsonObject& payload, const QString& editName = "assets.dropAsset");
     void resetDocumentState();
     void protectDocumentMedia();
     void scheduleProtectDocumentMedia();
     bool m_protectQueued = false;
-    void reconcileLinkedAudio();
-    struct AudioSettlement {
-        quint64 token;
-        QJsonObject payload;
-        QJsonObject capturedDocument;
-    };
-    QHash<QString, AudioSettlement> m_settlements;
-    bool m_reconciling = false;
     std::optional<nt::server::SaveTarget> m_target;
     std::shared_ptr<nt::server::TimelineHost> m_testHost;
     std::shared_ptr<nt::server::TimelineHost> m_cachedHost;
     QString m_cachedHostKey;
     QPointer<TimelineModel> m_timeline;
+    // The resolver of m_timeline, which the model owns.
+    QPointer<ClipMediaResolver> m_resolver;
     QPointer<nt::server::AutosaveController> m_autosave;
     QString m_folderWorkspaceId;
     QElapsedTimer m_projectCheck;

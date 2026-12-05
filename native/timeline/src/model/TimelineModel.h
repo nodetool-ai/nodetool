@@ -167,6 +167,8 @@ public:
     void registerMedia(const nt::Clip& media);
     void registerMatteMedia(const QString& assetId, const std::string& path);
     QSet<QString> resolvedMediaPaths() const;
+    // True while the loaded document's media plan delivers its clips' media (setTimeline).
+    bool mediaBound() const { return m_mediaBinding != nullptr; }
 
     // The immutable typed document root (authority, D3/D8).
     const nt::schema::Root& root() const { return m_root; }
@@ -310,6 +312,14 @@ public:
     // Settlement (typed-document.md): binds to the last undo entry matching `token`.
     bool settleCommand(quint64 token, const QJsonObject& document);
     bool settleDocument(const QJsonObject& document);
+    // The newest undo entry while it is the current state: its settlement token and the document
+    // before it. Token 0 and a null root for an empty stack, a cursor below the top, or an entry
+    // that is not a document command.
+    struct LastCommand {
+        quint64 token = 0;
+        nt::schema::Root before;
+    };
+    LastCommand lastCommand() const;
     // Updates `projectId` with no undo entry. Undo and redo keep the current projectId (D4).
     bool setProjectId(const QString& projectId);
 

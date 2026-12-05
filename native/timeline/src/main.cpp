@@ -58,6 +58,7 @@
 #include "music/MusicJobs.h"
 #include "server/TimelineList/TimelineSession.h"
 #include "takes/TakeSwitcher.h"
+#include "assets/ClipMediaResolver.h"
 
 #include "aiassist/AgentBridge.h"
 #include "aiassist/AssistantCommands.h"
@@ -1115,6 +1116,8 @@ int main(int argc, char** argv) {
     model.setMediaPlayhead(parser.value(seekOpt).toDouble());
     model.setTimeline(*loaded.timeline);
     TakeSwitcher::attach(model, assetCache);
+    // The model owns the resolver that gives each asset-backed clip its media.
+    ClipMediaResolver::attach(model, assetCache);
     nt::music::MusicJobs::attach(model, assetCache);
     PlaybackClock clock;
     clock.setDurationMs(model.durationMs());

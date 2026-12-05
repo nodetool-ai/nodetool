@@ -11,6 +11,7 @@
 #include "app/MenuRegistry.h"
 #include "edit/trim/TrimMode.h"
 #include "export/FrameCapture.h"
+#include "assets/ClipMediaResolver.h"
 #include "server/ServerSource.h"
 #include "takes/TakeSwitcher.h"
 #include "../../tests/TestHttpServer.h"
@@ -184,6 +185,8 @@ private slots:
         QVERIFY(cache.isValid());
         nt::server::setActiveServerTarget(http.base(), TIMELINE, {}, cache.path());
         const auto clearTarget = qScopeGuard([] { nt::server::clearActiveServerTarget(); });
+        // The editor attaches the resolver to its model (main.cpp).
+        ClipMediaResolver::attach(model, m_testCache.root());
         AssistantCommands placing(model, clock);
         placing.setEditor(view->rootObject());
 
