@@ -9,9 +9,28 @@ GameHost::GameHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app,
                    std::shared_ptr<nodetool::MediaStore> media,
                    std::shared_ptr<nodetool::session::ServerSession> session,
                    std::shared_ptr<nodetool::Secrets> secrets,
-                   std::vector<std::filesystem::path> projectFolders)
+                   std::vector<std::filesystem::path> projectFolders,
+                   std::filesystem::path providerGuestBundle)
     : app_(std::move(app)), documents_(std::move(documents)), media_(std::move(media)),
-      session_(std::move(session)), secrets_(std::move(secrets)), projectFolders_(std::move(projectFolders)) {}
+      session_(std::move(session)), secrets_(std::move(secrets)), projectFolders_(std::move(projectFolders)),
+      providerGuestBundle_(std::move(providerGuestBundle)) {}
+
+namespace {
+std::filesystem::path installedProviderGuestBundle() {
+  namespace fs = std::filesystem;
+  if (!QCoreApplication::instance()) {
+    return {};
+  }
+  const fs::path appDir = QCoreApplication::applicationDirPath().toStdU16String();
+  for (const fs::path &candidate : {appDir / "provider-guest.js", appDir / ".." / "Resources" / "provider-guest.js"}) {
+    std::error_code ec;
+    if (fs::is_regular_file(candidate, ec)) {
+      return candidate.lexically_normal();
+    }
+  }
+  return {};
+}
+} // namespace
 
 std::filesystem::path localDocumentsModuleDir() {
   namespace fs = std::filesystem;
@@ -54,7 +73,8 @@ nodetool::Result<std::shared_ptr<GameHost>> GameHost::openLocal(LocalGameOptions
   auto media = app->media();
   auto secrets = app->secrets();
   return std::make_shared<GameHost>(PrivateTag{}, std::move(app), std::move(documents), std::move(media), nullptr,
-                                    std::move(secrets), std::move(options.projectFolders));
+                                    std::move(secrets), std::move(options.projectFolders),
+                                    installedProviderGuestBundle());
 }
 
 GameHost::~GameHost() { (void)shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2)); }

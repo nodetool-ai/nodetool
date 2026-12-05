@@ -81,6 +81,10 @@ public:
   // Local mode: the granted project folders, which hold games/<id>/assets.
   // Empty for a remote or adopted host.
   const std::vector<std::filesystem::path> &projectFolders() const noexcept { return projectFolders_; }
+  // Local mode: the provider guest of an installed editor, which openLocal
+  // found beside the executable or in Resources of a macOS bundle. Empty in a
+  // build tree, where the chat uses the bundle the build made.
+  const std::filesystem::path &providerGuestBundle() const noexcept { return providerGuestBundle_; }
 
   nodetool::ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
 
@@ -97,7 +101,8 @@ public:
            std::shared_ptr<nodetool::MediaStore> media,
            std::shared_ptr<nodetool::session::ServerSession> session,
            std::shared_ptr<nodetool::Secrets> secrets,
-           std::vector<std::filesystem::path> projectFolders = {});
+           std::vector<std::filesystem::path> projectFolders = {},
+           std::filesystem::path providerGuestBundle = {});
 
 private:
   // Immutable after construction.
@@ -107,6 +112,7 @@ private:
   const std::shared_ptr<nodetool::session::ServerSession> session_;
   const std::shared_ptr<nodetool::Secrets> secrets_;
   const std::vector<std::filesystem::path> projectFolders_;
+  const std::filesystem::path providerGuestBundle_;
 
   std::mutex shutdownMutex_;
   bool shutdownDone_ = false; // guarded by shutdownMutex_

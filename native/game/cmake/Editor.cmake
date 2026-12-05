@@ -112,7 +112,7 @@ add_library(game_editor_host STATIC
 )
 target_include_directories(game_editor_host PUBLIC src)
 target_link_libraries(game_editor_host PUBLIC game_core nodetool_core nodetool_net nodetool_server_session
-  nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host Qt6::Core)
+  nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host Qt6::Core Qt6::Network)
 # Local mode (A6a) opens the documents module bundle the build tree makes.
 get_target_property(GAME_DOCUMENTS_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
 target_compile_definitions(game_editor_host PRIVATE GAME_DOCUMENTS_MODULE_DIR="${GAME_DOCUMENTS_MODULE_DIR}")
@@ -262,7 +262,7 @@ if(BUILD_TESTING)
   set_tests_properties(native-game-host-local PROPERTIES LABELS "player;editor" TIMEOUT 300
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
   add_executable(game-editor-mode-tests tests/EditorModeTest.cpp)
-  target_link_libraries(game-editor-mode-tests PRIVATE game_editor_host Qt6::Test)
+  target_link_libraries(game-editor-mode-tests PRIVATE game_editor_host Qt6::Network Qt6::Test)
   add_test(NAME native-game-editor-mode COMMAND game-editor-mode-tests)
   set_tests_properties(native-game-editor-mode PROPERTIES LABELS "editor")
   set_tests_properties(native-game-host-store PROPERTIES LABELS "player;editor" ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

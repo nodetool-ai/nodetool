@@ -23,10 +23,12 @@ private:
   const std::shared_ptr<nodetool::Secrets> secrets_;
 };
 
+// `guestBundle` is the installed provider guest the host found. Empty uses
+// the bundle the build tree made.
 std::unique_ptr<nt::chat::ChatBackend> makeProviderBackend(std::shared_ptr<nodetool::Secrets> secrets,
-                                                           QString *error) {
+                                                           const std::filesystem::path &guestBundle, QString *error) {
   nodetool::ProviderOptions options;
-  options.guestBundle = NODETOOL_PROVIDER_GUEST_BUNDLE;
+  options.guestBundle = guestBundle.empty() ? std::filesystem::path(NODETOOL_PROVIDER_GUEST_BUNDLE) : guestBundle;
   auto backend = std::make_unique<nt::chat::HostProviderChatBackend>(
       std::move(options), std::make_unique<SharedSecrets>(std::move(secrets)), nullptr);
   if (!backend->openError().isEmpty()) {
@@ -129,7 +131,7 @@ void GameChatConnection::connectToHost(std::shared_ptr<GameHost> host, BackendFa
   }
   QString error;
   backend_ = backendFactory ? backendFactory(std::move(secrets), &error)
-                            : makeProviderBackend(std::move(secrets), &error);
+                            : makeProviderBackend(std::move(secrets), host_->providerGuestBundle(), &error);
   if (!backend_) {
     setState(State::Failed, error.isEmpty() ? QStringLiteral("Cannot start the assistant") : error);
     return;

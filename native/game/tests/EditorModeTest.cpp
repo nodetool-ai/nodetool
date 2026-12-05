@@ -1,5 +1,8 @@
 #include "editor/host/EditorMode.h"
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QtTest>
+#include <future>
 
 using namespace nodetool::game;
 
@@ -58,10 +61,70 @@ private slots:
     QVERIFY(!mode.has_value());
     QCOMPARE(mode.error().code, nodetool::Errc::Invalid);
   }
-  void gameIdWithoutServerIsUnsupported() {
+  void gameIdWithoutServerLeavesTheBackendToTheProbe() {
     auto mode = parseEditorMode({}, QStringLiteral("abc"), {});
-    QVERIFY(!mode.has_value());
-    QCOMPARE(mode.error().code, nodetool::Errc::Unsupported);
+    QVERIFY(mode.has_value());
+    QCOMPARE(mode.value().kind, EditorMode::Kind::Host);
+    QCOMPARE(mode.value().gameId, QStringLiteral("abc"));
+    QVERIFY(mode.value().server.isEmpty());
+  }
+  void probeFindsALiveServer() {
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QByteArray request;
+    connect(&server, &QTcpServer::newConnection, &server, [&server, &request] {
+      auto *socket = server.nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, socket, [socket, &request] {
+        request += socket->readAll();
+        if (request.contains("\r\n\r\n")) {
+          socket->write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+          socket->disconnectFromHost();
+        }
+      });
+    });
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+    auto probe = std::async(std::launch::async, [url] { return probeServer(url, std::chrono::seconds(5)); });
+    QVERIFY(QTest::qWaitFor([&] { return probe.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }, 10000));
+    QVERIFY(probe.get());
+    QVERIFY(request.startsWith("GET /health HTTP/1.1\r\n"));
+  }
+  void probeRejectsAnotherService() {
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    connect(&server, &QTcpServer::newConnection, &server, [&server] {
+      auto *socket = server.nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+        socket->readAll();
+        socket->write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
+        socket->disconnectFromHost();
+      });
+    });
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort()));
+    auto probe = std::async(std::launch::async, [url] { return probeServer(url, std::chrono::seconds(5)); });
+    QVERIFY(QTest::qWaitFor([&] { return probe.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }, 10000));
+    QVERIFY(!probe.get());
+  }
+  void probeOfAClosedPortIsQuick() {
+    quint16 port = 0;
+    {
+      QTcpServer reserve;
+      QVERIFY(reserve.listen(QHostAddress::LocalHost));
+      port = reserve.serverPort();
+    }
+    QElapsedTimer timer;
+    timer.start();
+    QVERIFY(!probeServer(QUrl(QStringLiteral("http://127.0.0.1:%1").arg(port)), kServerProbeTimeout));
+    QVERIFY(timer.elapsed() < 2000);
+    QVERIFY(!probeServer(QUrl(QStringLiteral("https://127.0.0.1:%1").arg(port)), kServerProbeTimeout));
+  }
+  void localDataDirFollowsTheServer() {
+    QCOMPARE(localDataDir(QStringLiteral("/tmp/scratch-data/")), std::filesystem::path("/tmp/scratch-data"));
+#ifndef Q_OS_WIN
+    qputenv("XDG_DATA_HOME", "/tmp/xdg-data");
+    QCOMPARE(localDataDir({}), std::filesystem::path("/tmp/xdg-data/nodetool"));
+    qunsetenv("XDG_DATA_HOME");
+    QCOMPARE(localDataDir({}), std::filesystem::path((QDir::homePath() + "/.local/share/nodetool").toStdString()));
+#endif
   }
   void badServerIsAnError() {
     QVERIFY(!parseEditorMode({}, QStringLiteral("abc"), QStringLiteral("not a url")).has_value());
