@@ -100,8 +100,8 @@ if(BUILD_TESTING AND NOT TARGET tst_runs)
         endforeach()
     endforeach()
     list(APPEND _runs_cases server_wire server_open_project server_give_up server_untracked server_open_project_race
-        server_concurrent_shutdown server_deep_text server_jitter_reenters server_settled_cancel
-        local_admits local_shutdown_race local_submit_throws local_cancel_not_blocked)
+        server_concurrent_shutdown server_deep_text server_jitter_reenters server_settled_cancel server_refused_frame server_reused_job_id
+        local_admits local_shutdown_race local_submit_throws local_cancel_not_blocked local_stop_before_submit)
     if(NODETOOL_RUNS_BUILD_LOCAL)
         target_compile_definitions(tst_runs PRIVATE NODETOOL_RUNS_TEST_LOCAL=1)
         target_link_libraries(tst_runs PRIVATE nodetool_runs_local)

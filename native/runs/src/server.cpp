@@ -129,6 +129,9 @@ struct State : std::enable_shared_from_this<State> {
         std::string workflowId;
         double lastSeq = 0;
         bool terminal = false;
+        // run_job is queued on the socket. A cancel before that waits for it.
+        bool sent = false;
+        bool cancelWanted = false;
     };
 
     std::mutex mutex;
@@ -339,8 +342,11 @@ struct State : std::enable_shared_from_this<State> {
                                             event["replay_count"].get<double>() > 0;
                 if ((lifecycle && settles(status) && !awaitingReplay) || (type == "job_resumed" && status == "unknown") ||
                     (type == "error" && text(event, "node_id").empty())) {
-                    if (!job.terminal) markSettled(id);
-                    job.terminal = true;
+                    // markSettled() may evict this record, so it comes last.
+                    if (!job.terminal) {
+                        job.terminal = true;
+                        markSettled(id);
+                    }
                 }
             }
         }
@@ -455,12 +461,26 @@ public:
                 if (state->stopping) return detail::cancelledError();
                 if (!state->connected) return Error{Errc::Offline, "Connect before running", {}};
                 socket = state->ws;
+                // A reused job ID starts a new record, so the old record's settled entry goes.
+                std::erase(state->settled, id);
                 state->jobs[id] = State::Job{request.workflowId};
             }
             if (auto sent = state->send(socket, bytes); !sent) {
-                // The frame may have left: the job stays tracked, so a reconnect asks for it.
-                return Error{Errc::Offline, "Run submission uncertain. Reconnect using its job ID before retrying", id};
+                // A send error queues nothing, so the run never left: forget it.
+                std::lock_guard lock(state->mutex);
+                state->jobs.erase(id);
+                return Error{sent.error().code, "The run was not sent: " + sent.error().message, {}};
             }
+            bool cancelWanted = false;
+            {
+                std::lock_guard lock(state->mutex);
+                if (const auto it = state->jobs.find(id); it != state->jobs.end()) {
+                    it->second.sent = true;
+                    cancelWanted = std::exchange(it->second.cancelWanted, false);
+                }
+            }
+            // A Stop that came before run_job was queued follows it now.
+            if (cancelWanted) (void)cancelNow(*state, id);
             return id;
         });
     }
@@ -488,6 +508,11 @@ public:
             if (state.stopping) return detail::cancelledError();
             const auto it = state.jobs.find(jobId);
             if (it == state.jobs.end() || it->second.terminal) return Error{Errc::NotFound, "Unknown job ID", jobId};
+            // start() sends this cancel once its run_job is queued.
+            if (!it->second.sent) {
+                it->second.cancelWanted = true;
+                return {};
+            }
             if (!state.connected) return Error{Errc::Offline, "Connect before sending a run command", {}};
             workflowId = it->second.workflowId;
             socket = state.ws;

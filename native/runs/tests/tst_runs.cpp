@@ -168,6 +168,8 @@ public:
         bool throwOnSubmit = false;
         // Runs inside canRun(), unlocked, so a test can hold a start() on the lane.
         std::function<void()> onCanRun;
+        // Runs inside submit(), unlocked, before the job is known.
+        std::function<void()> onSubmit;
     };
     explicit ScriptedEngine(std::shared_ptr<Records> records) : m_records(std::move(records)) {}
     bool ready() const override {
@@ -184,6 +186,12 @@ public:
         return graphJson.find("Unsupported") == std::string::npos;
     }
     void submit(std::string jobId, std::string, std::string graphJson, std::string, Handler onMessage) override {
+        std::function<void()> hook;
+        {
+            std::lock_guard lock(m_records->mutex);
+            hook = std::exchange(m_records->onSubmit, {});
+        }
+        if (hook) hook();
         std::lock_guard lock(m_records->mutex);
         if (m_records->throwOnSubmit) throw std::runtime_error("submit failed");
         m_records->handlers[jobId] = std::move(onMessage);
@@ -965,6 +973,41 @@ void caseLocalCancelNotBlocked() {
     CHECK(waitOp(std::move(slow)));
 }
 
+// A Stop that comes after start() tracks the job but before the engine knows
+// it still cancels the run.
+void caseLocalStopBeforeSubmit() {
+    LocalHarness h;
+    std::mutex gate;
+    std::condition_variable cv;
+    bool entered = false, release = false;
+    {
+        std::lock_guard lock(h.records->mutex);
+        h.records->onSubmit = [&] {
+            std::unique_lock lock(gate);
+            entered = true;
+            cv.notify_all();
+            cv.wait_for(lock, 5s, [&] { return release; });
+        };
+    }
+    auto r = request();
+    r.jobId = std::string(32, 'a');
+    auto started = h.runs->start(r);
+    {
+        std::unique_lock lock(gate);
+        CHECK(cv.wait_for(lock, 5s, [&] { return entered; }));
+    }
+    auto stopped = waitOp(h.runs->cancel(r.jobId));
+    {
+        std::lock_guard lock(gate);
+        release = true;
+    }
+    cv.notify_all();
+    CHECK(stopped);
+    CHECK(waitOp(std::move(started)));
+    CHECK(h.cancelled(r.jobId));
+    CHECK(h.runs->shutdown(Clock::now() + 2s) == ShutdownStatus::Complete);
+}
+
 #ifdef NODETOOL_RUNS_GUEST_BUNDLE
 void caseLocalRunner() {
     auto runner = local::startRunner(NODETOOL_RUNS_GUEST_BUNDLE, {}, {}, {});
@@ -1160,6 +1203,57 @@ void caseServerSettledCancel() {
     CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
 }
 
+// A run frame the socket refused to queue never left: the job is forgotten,
+// and the next run starts.
+void caseServerRefusedFrame() {
+    RunSocketServer socket;
+    auto runs = openServer(socket);
+    auto receiver = std::make_shared<QueueReceiver>();
+    CHECK(waitLink(*runs, *receiver, LinkState::Ready));
+    auto big = request();
+    Json graph = Json::parse(kGraph);
+    graph["graph"]["nodes"][0]["data"]["value"] = std::string(std::size_t{17} << 20U, 'x');
+    big.graph = bytesOf(graph.dump());
+    big.jobId = std::string(32, 'b');
+    auto refused = waitOp(runs->start(big));
+    CHECK(!refused && refused.error().code == Errc::Busy);
+    auto late = waitOp(runs->cancel(big.jobId));
+    CHECK(!late && late.error().code == Errc::NotFound);
+    auto next = waitOp(runs->start(request()));
+    CHECK(next);
+    CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
+}
+
+// A job ID reused after its run settled starts a fresh record that later
+// evictions of the settled queue cannot free under the event handler.
+void caseServerReusedJobId() {
+    RunSocketServer socket;
+    auto runs = openServer(socket);
+    auto receiver = std::make_shared<QueueReceiver>();
+    CHECK(waitLink(*runs, *receiver, LinkState::Ready));
+    Collector events(*runs);
+    const auto settle = [&](const std::string& id) {
+        socket.sendJson(R"({"type":"job_update","status":"completed","job_id":")" + id + R"("})");
+    };
+    auto reused = request();
+    reused.jobId = std::string(32, 'c');
+    CHECK(waitOp(runs->start(reused)));
+    settle(reused.jobId);
+    CHECK(waitOp(runs->start(reused)));
+    for (int i = 0; i < 255; ++i) {
+        auto id = waitOp(runs->start(request()));
+        CHECK(id);
+        settle(id.value());
+    }
+    settle(reused.jobId);
+    CHECK(events.receiver->pumpUntil([&] {
+        return std::count_if(events.events.begin(), events.events.end(), [&](const Json& e) {
+                   return e.value("__job", "") == reused.jobId && e.value("status", "") == "completed";
+               }) >= 2;
+    }, 30s));
+    CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
+}
+
 void caseServerGiveUp() {
     RunSocketServer socket;
     socket.refuse(true);
@@ -1202,6 +1296,7 @@ void run(const std::string& name) {
     if (name == "local_shutdown_race") return caseLocalShutdownRace();
     if (name == "local_submit_throws") return caseLocalSubmitThrows();
     if (name == "local_cancel_not_blocked") return caseLocalCancelNotBlocked();
+    if (name == "local_stop_before_submit") return caseLocalStopBeforeSubmit();
 #ifdef NODETOOL_RUNS_GUEST_BUNDLE
     if (name == "local_runner") return caseLocalRunner();
 #endif
@@ -1216,6 +1311,8 @@ void run(const std::string& name) {
     if (name == "server_deep_text") return caseServerDeepText();
     if (name == "server_jitter_reenters") return caseServerJitterReenters();
     if (name == "server_settled_cancel") return caseServerSettledCancel();
+    if (name == "server_refused_frame") return caseServerRefusedFrame();
+    if (name == "server_reused_job_id") return caseServerReusedJobId();
 #endif
     const auto underscore = name.find('_');
     if (underscore == std::string::npos) throw std::runtime_error("unknown case " + name);

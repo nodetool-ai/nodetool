@@ -86,6 +86,8 @@ struct Shared {
     mutable std::mutex mutex;
     std::condition_variable_any finished;
     std::set<std::string> active;               // guarded by mutex: jobs before their last message
+    std::set<std::string> submitting;           // guarded by mutex: active jobs before engine->submit() returns
+    std::set<std::string> cancelWanted;         // guarded by mutex: Stops that came while submitting
     mutable std::set<std::string> localAssets;  // guarded by mutex: a found file stays found
     bool stopped = false;                       // guarded by mutex
     detail::Hub<const RunEvent&> events;
@@ -178,6 +180,7 @@ public:
                     std::lock_guard lock(shared->mutex);
                     if (shared->stopped) return detail::cancelledError();
                     shared->active.insert(id);
+                    shared->submitting.insert(id);
                 }
                 const std::string params = request.params.empty() ? std::string("{}") : textOf(request.params);
                 std::weak_ptr<Shared> weak = shared;
@@ -185,6 +188,8 @@ public:
                     {
                         std::lock_guard lock(shared->mutex);
                         shared->active.erase(id);
+                        shared->submitting.erase(id);
+                        shared->cancelWanted.erase(id);
                     }
                     shared->finished.notify_all();
                 };
@@ -208,6 +213,14 @@ public:
                     untrack();
                     return Error{Errc::Internal, "The runner refused the run", id};
                 }
+                bool cancel = false;
+                {
+                    std::lock_guard lock(shared->mutex);
+                    shared->submitting.erase(id);
+                    cancel = shared->cancelWanted.erase(id) > 0;
+                }
+                // A Stop that came before the engine knew the job cancels it now.
+                if (cancel) (void)engine->cancel(id);
                 return id;
             });
     }
@@ -220,6 +233,11 @@ public:
             std::lock_guard lock(m_shared->mutex);
             if (m_shared->stopped) return detail::ready<void>(detail::cancelledError());
             if (!m_shared->active.contains(jobId)) return queuedCancel(std::move(jobId));
+            // start() cancels the job once engine->submit() returns.
+            if (m_shared->submitting.contains(jobId)) {
+                m_shared->cancelWanted.insert(jobId);
+                return detail::ready<void>(Result<void>{});
+            }
         }
         // The lock ends before cancel(): the engine delivers the job's last message inside it.
         return detail::ready<void>(cancelNow(*m_engine, jobId));
