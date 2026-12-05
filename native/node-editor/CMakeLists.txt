@@ -15,6 +15,11 @@ include(cmake/OutputValues.cmake)
 option(NODETOOL_NODE_EDITOR_COMPONENTS_ONLY "Build only the QML components and the parity host" OFF)
 option(NODETOOL_NODE_EDITOR_RHI_TESTS "Run node editor GPU tests under Xvfb" OFF)
 option(NODETOOL_PARITY_HOST "Build the native/parity component host" ON)
+# The account service with its Qt half, for the Account control (native cloud
+# sign-in, WP1.11). It comes first, because the modules below add the account
+# library without its Qt half when it is not yet a target.
+set(NODETOOL_ACCOUNT_QT ON)
+add_subdirectory(../account account)
 add_subdirectory(../ui_primitives ui_primitives)
 add_subdirectory(../model-picker model-picker)
 add_subdirectory(../media media)
@@ -26,10 +31,6 @@ if(NOT TARGET nodetool_script)
     add_subdirectory(../script script)
 endif()
 add_subdirectory(../chat chat)
-# The account service with its Qt half, for the Account control (native cloud
-# sign-in, WP1.11).
-set(NODETOOL_ACCOUNT_QT ON)
-add_subdirectory(../account account)
 # The C++ interfaces that editor QML components take as required properties,
 # with what they need and nothing of the editor window. A component test links
 # these, node_editor_qml and the UI primitives only.
@@ -997,3 +998,10 @@ if(BUILD_TESTING)
 endif()
 
 nodetool_stage_editor_executables()
+
+# Network I/O stays in the files on the allowlist (migration step A0).
+if(BUILD_TESTING)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    add_test(NAME node_editor_io_guard
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_editor_io.py)
+endif()
