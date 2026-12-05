@@ -27,8 +27,6 @@ ALLOWED = {
     "server/BundledServer.cpp",
     "server/WorkflowSession.cpp",
     "server/WorkflowSession.h",
-    "server/WorkflowVersions.cpp",
-    "server/WorkflowVersions.h",
     "ui/EditorChatTools.cpp",
     "ui/EditorTabs.cpp",
 }

@@ -3,6 +3,8 @@
 #include "../document/WorkflowDocument.h"
 #include <QDateTime>
 #include <QTimer>
+#include "../host/HostCall.h"
+#include <nodetool/qt/receiver.h>
 #include <functional>
 namespace nodetool::node_editor {
 class WorkflowVersions final : public QObject {
@@ -88,13 +90,13 @@ private:
     // Loads a panel's data again after a mutation, unless another panel was opened since.
     void reloadIfShowing(const QString &kind);
     void selectVersionId(const QString &id);
- void request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done); // json-boundary: tRPC HTTP wire boundary
+ void request(const QString &procedure, QJsonObject input, bool mutation, std::function<void(QJsonObject)> done); // json-boundary: tRPC wire values
  void reset();
  WorkflowSession *m_session;
  WorkflowDocument *m_document;
- QNetworkAccessManager m_network;
- QUrl m_origin;
- QString m_token, m_user, m_id, m_error, m_preview;
+ // workflows.versions.* through the session's host (EditorRpc, A6). Null without one.
+ TrpcCall m_call;
+ QString m_id, m_error, m_preview;
  QString m_lockReason;
  mutable bool m_diffValid = false;
  mutable QVariantMap m_diff;
@@ -121,5 +123,8 @@ private:
     // The panel the most recent load() served. A queued or late reload for another panel is dropped.
     QString m_panel;
     qreal m_panelMinimumWidth = 0;
+ std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
+ // Declared after m_receiver, so destroyed first.
+ HostTasks m_tasks;
 };
 }
