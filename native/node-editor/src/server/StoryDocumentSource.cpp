@@ -13,21 +13,40 @@ QString StoryDocumentSource::name() const {
   return result_.toMap().value("name").toString();
 }
 void StoryDocumentSource::setHost(const std::shared_ptr<EditorHost> &host) {
-  if (host) { scope_ = host->baseUrl().toString() + QLatin1Char('\n') + host->userId(); }
-  setDocuments(host ? host->documents() : nullptr);
+  if (!host) { setDocuments(nullptr); return; }
+  setDocuments(host->documents(), host->baseUrl().toString() + QLatin1Char('\n') + host->userId());
 }
-void StoryDocumentSource::setDocuments(std::shared_ptr<nodetool::documents::Documents> documents) {
-  // A load in flight on the old host runs again on the new one.
+void StoryDocumentSource::setDocuments(std::shared_ptr<nodetool::documents::Documents> documents, const QString &account) {
+  const bool sameAccount = account.isEmpty() || hostAccount_.isEmpty() || account == hostAccount_;
+  if (!account.isEmpty()) { scope_ = account; hostAccount_ = account; }
+  const bool saving = !savingId_.isEmpty();
+  // A load in flight on the old host runs again on a host of the same account.
   if (!loadingId_.isEmpty() && pendingLoad_.isEmpty()) { pendingLoad_ = loadingId_; }
   task_ = nodetool::Task{};
   loadingId_.clear();
-  busy_ = !pendingLoad_.isEmpty();
+  savingId_.clear();
   documents_ = std::move(documents);
+  if (saving) {
+    pendingLoad_.clear();
+    finish(tr("The save did not finish because the server connection changed. Save again."));
+    return;
+  }
+  if (!pendingLoad_.isEmpty() && !sameAccount) {
+    pendingLoad_.clear();
+    finish(tr("The document did not load because the account changed. Open it again."));
+    return;
+  }
+  busy_ = !pendingLoad_.isEmpty();
   emit changed();
   if (documents_ && !pendingLoad_.isEmpty()) {
     busy_ = false;
     (void)loadDocument(std::exchange(pendingLoad_, {}));
   }
+}
+void StoryDocumentSource::failWaiting(const QString &message) {
+  if (documents_ || pendingLoad_.isEmpty()) { return; }
+  pendingLoad_.clear();
+  finish(message);
 }
 nodetool::documents::DocumentKind StoryDocumentSource::documentKind() const {
   return kind_ == "scripts" ? nodetool::documents::DocumentKind::Script : nodetool::documents::DocumentKind::Storyboard;
@@ -35,6 +54,7 @@ nodetool::documents::DocumentKind StoryDocumentSource::documentKind() const {
 void StoryDocumentSource::finish(const QString &error) {
   busy_ = false;
   loadingId_.clear();
+  savingId_.clear();
   error_ = error;
   emit changed();
 }
@@ -74,12 +94,14 @@ bool StoryDocumentSource::saveDocument(const QJsonObject &saved, QJsonObject bod
   error_.clear();
   emit changed();
   const auto id = saved.value("id").toString();
+  savingId_ = id;
   task_ = documents_->save(std::move(request))
               .then(receiver_, [self = QPointer(this), id](nodetool::Result<nodetool::documents::SaveResult> result) {
                 if (!self) { return; }
                 if (!result) { self->finish(QString::fromStdString(result.error().message)); return; }
                 // The editor shows the saved row, so read it back with its new revision.
                 self->busy_ = false;
+                self->savingId_.clear();
                 (void)self->loadDocument(id);
               });
   return true;

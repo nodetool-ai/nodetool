@@ -71,16 +71,53 @@ private slots:
     server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot"})");
     server_->hold(true);
     StoryDocumentSource source("scripts");
-    source.setDocuments(documents_);
+    source.setDocuments(documents_, "https://a\nu1");
     QVERIFY(source.load("s1"));
     source.setDocuments(nullptr);
     server_->hold(false);
     QTest::qWait(50);
     QVERIFY(source.busy());
     QVERIFY(!source.result().isValid());
-    source.setDocuments(documents_);
+    // A host of the same account runs the load again.
+    source.setDocuments(documents_, "https://a\nu1");
     QTRY_VERIFY(!source.busy());
     QCOMPARE(source.name(), QString("Pilot"));
+  }
+
+  void anotherAccountClearsAnInFlightLoad() {
+    server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot"})");
+    server_->hold(true);
+    StoryDocumentSource source("scripts");
+    source.setDocuments(documents_, "https://a\nu1");
+    QVERIFY(source.load("s1"));
+    source.setDocuments(nullptr);
+    source.setDocuments(documents_, "https://a\nu2");
+    server_->hold(false);
+    QVERIFY(!source.busy());
+    QVERIFY(source.error().contains("account"));
+    QTest::qWait(50);
+    QVERIFY(!source.result().isValid());
+  }
+
+  void hostChangeReportsADroppedSave() {
+    server_->put(docs::DocumentKind::Script, "s1", R"({"id":"s1","name":"Pilot","document":{}})");
+    StoryDocumentSource source("scripts");
+    source.setDocuments(documents_, "https://a\nu1");
+    server_->hold(true);
+    QVERIFY(source.saveScript({{"id", "s1"}, {"updatedAt", "r0"}, {"document", QJsonObject{}}}));
+    source.setDocuments(nullptr);
+    server_->hold(false);
+    QVERIFY(!source.busy());
+    QVERIFY(source.error().contains("save"));
+  }
+
+  void hostFailureFailsAWaitingLoad() {
+    StoryDocumentSource source("scripts");
+    QVERIFY(source.load("s1"));
+    QVERIFY(source.busy());
+    source.failWaiting("Server connection failed: refused");
+    QVERIFY(!source.busy());
+    QCOMPARE(source.error(), QString("Server connection failed: refused"));
   }
 
   void loadWithoutAHostRunsOnArrival() {

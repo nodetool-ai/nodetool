@@ -670,6 +670,8 @@ void WorkflowSession::openHost() {
                                                .arg(QString::fromStdString(opened.error().message));
                        emit self->stateChanged();
                        emit self->errorOccurred(self->m_hostError);
+                       self->m_history.failWaiting(self->m_hostError);
+                       if (self->m_accountJobs) { self->m_accountJobs->failWaiting(self->m_hostError); }
                        emit self->hostFailed(self->m_hostError);
                        return;
                      }

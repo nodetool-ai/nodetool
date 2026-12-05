@@ -87,7 +87,7 @@ void AccountJobs::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Mutate mut
     if (std::exchange(m_pending, false)) { refresh(); }
 }
 bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC wire values
-                              std::function<void(QJsonObject, QString)> &callback) { // json-boundary: tRPC wire values
+                              Delivered callback) {
     const auto rows = m_rowsSource ? m_rowsSource() : nullptr;
     if (!rows) { return false; }
     const std::weak_ptr<nodetool::rows::Rows> served = rows;
@@ -98,12 +98,12 @@ bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input
             // Only a host replaced (or closed) since the request counts as lost. The
             // same host failing again reports the error instead of retrying at once.
             const auto now = self->m_rowsSource ? self->m_rowsSource() : nullptr;
-            self->m_hostLost = (code == nodetool::Errc::Cancelled || code == nodetool::Errc::SignedOut) &&
-                               (!now || now != served.lock());
-            callback({}, QString::fromStdString(data.error().message));
+            const bool lost = (code == nodetool::Errc::Cancelled || code == nodetool::Errc::SignedOut) &&
+                              (!now || now != served.lock());
+            callback({}, QString::fromStdString(data.error().message), lost);
             return;
         }
-        callback(data.value(), {});
+        callback(data.value(), {}, false);
     };
     if (mutation) {
         m_tasks.push_back(m_mutate(procedure, input).then(m_receiver, [deliver](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire values
@@ -144,8 +144,14 @@ bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input
 }
 void AccountJobs::request(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC wire values
                           std::function<void(QJsonObject, QString)> callback) { // json-boundary: tRPC wire values
-    if (hostRequest(procedure, input, mutation, callback)) { return; }
+    const Delivered delivered = [callback](QJsonObject data, QString error, bool) { callback(std::move(data), std::move(error)); }; // json-boundary: tRPC wire values
+    if (hostRequest(procedure, input, mutation, delivered)) { return; }
     callback({}, QStringLiteral("Connect to a server first"));
+}
+void AccountJobs::failWaiting(const QString &message) {
+    if (!std::exchange(m_pending, false)) { return; }
+    m_error = message;
+    emit changed();
 }
 void AccountJobs::refresh(bool staleOnly) {
     if (staleOnly && m_updated > 0 && QDateTime::currentMSecsSinceEpoch() - m_updated < 10000) {
@@ -161,9 +167,9 @@ void AccountJobs::refresh(bool staleOnly) {
         return;
     }
     m_loading = true;
-    request("jobs.list", {{"limit", 20}}, false, [this](QJsonObject data, QString error) { // json-boundary: tRPC wire values
+    (void)hostRequest("jobs.list", {{"limit", 20}}, false, [this](QJsonObject data, QString error, bool hostLost) { // json-boundary: tRPC wire values
         m_loading = false;
-        if (!error.isEmpty() && std::exchange(m_hostLost, false)) {
+        if (!error.isEmpty() && hostLost) {
             refresh();
             return;
         }

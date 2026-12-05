@@ -27,12 +27,14 @@ void DocumentPickerController::setHost(const std::shared_ptr<EditorHost>& host) 
     setRows(host ? host->rows() : nullptr, host ? host->baseUrl() : QUrl{});
 }
 void DocumentPickerController::setRows(std::shared_ptr<nodetool::rows::Rows> rows, const QUrl& base) {
-    auto pending = std::exchange(pending_, {});
-    for (const auto& key : epochs_.keys()) { cancel(key); }
+    // In-flight requests end. Queued ones stay, so the cleared() handlers can still cancel them.
+    epochs_.clear();
+    tasks_.clear();
     rows_ = std::move(rows);
     rowsBase_ = base;
     emit cleared();
-    if (!rows_) { pending_ = std::move(pending); return; }
+    if (!rows_) { return; }
+    const auto pending = std::exchange(pending_, {});
     for (auto item = pending.cbegin(); item != pending.cend(); ++item) { request(item.key(), item.value()); }
 }
 void DocumentPickerController::accept(const QString& key, const QJsonArray& rows) { // json-boundary: document rows

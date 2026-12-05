@@ -56,6 +56,8 @@ public:
     QVector<AccountJobAsset> typedOutputs(const QString &id) const { return m_outputs.value(id); }
     QJsonArray rows() const; // json-boundary: legacy JSON facade
     void refresh(bool staleOnly = false);
+    // Fails a refresh that waits for a host, as when the host did not open.
+    void failWaiting(const QString &message);
     void cancel(const QString &id);
     bool stopping(const QString &id) const { return m_stopping.contains(id); }
     // The assets a completed job saved ({id, name, content_type, get_url,
@@ -86,9 +88,6 @@ private:
     bool m_again = false;
     // A refresh asked for without a host. The next setHost runs it.
     bool m_pending = false;
-    // Set when a host request failed because its host closed, as when the tab
-    // that opened it closes. The refresh runs again on the current host.
-    bool m_hostLost = false;
     // Host reads (A2). Each returns null when no host serves this cache.
     std::function<std::shared_ptr<nodetool::rows::Rows>()> m_rowsSource;
     Mutate m_mutate;
@@ -98,7 +97,9 @@ private:
     std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
     // Declared after m_receiver, so destroyed first.
     std::vector<nodetool::Task> m_tasks;
-    bool hostRequest(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC wire values
-                     std::function<void(QJsonObject, QString)> &callback); // json-boundary: tRPC wire values
+    // Data, error, and whether the request's own host was replaced or closed since
+    // it was sent, as when the tab that opened it closes.
+    using Delivered = std::function<void(QJsonObject, QString, bool)>; // json-boundary: tRPC wire values
+    bool hostRequest(const QString &procedure, const QJsonObject &input, bool mutation, Delivered callback); // json-boundary: tRPC wire values
 };
 }

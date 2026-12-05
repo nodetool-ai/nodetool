@@ -25,12 +25,18 @@ public:
   // scope until the first host arrives.
   explicit StoryDocumentSource(QString kind, const QUrl &server = {}, const QString &user = {}, QObject *parent = nullptr);
   // Loads and saves through the host's Documents. A load asked for without a
-  // host, or in flight when the host is replaced, runs when the next host
-  // arrives, and busy stays true until then. A save without a host returns
+  // host, or in flight when the host is replaced, runs when the next host of
+  // the same account (base URL and user id) arrives, and busy stays true until
+  // then. A host of another account clears it with an error. A save in flight
+  // when the host changes ends with an error. A save without a host returns
   // false and sets a "Connect to a server" error.
   void setHost(const std::shared_ptr<EditorHost> &host);
-  // The seam setHost uses. Tests pass nodetool_documents_fake.
-  void setDocuments(std::shared_ptr<nodetool::documents::Documents> documents);
+  // The seam setHost uses. Tests pass nodetool_documents_fake. `account` is
+  // the host's base URL and user id, joined by a newline; empty keeps the
+  // current account.
+  void setDocuments(std::shared_ptr<nodetool::documents::Documents> documents, const QString &account = {});
+  // Fails a load that waits for a host, as when the host did not open.
+  void failWaiting(const QString &message);
   QVariant result() const { return result_; }
   bool busy() const { return busy_; }
   QString error() const { return error_; }
@@ -55,10 +61,14 @@ private:
   QString kind_;
   // The host's base URL and user id, so drafts stay per server and account.
   QString scope_;
+  // The account of the last host, empty before the first one.
+  QString hostAccount_;
   // The id of a load asked for before a host arrived.
   QString pendingLoad_;
   // The id of the load in flight, so a replaced host can run it again.
   QString loadingId_;
+  // The id of the save in flight, so a replaced host can report it as lost.
+  QString savingId_;
   QString error_;
   QVariant result_;
   bool busy_ = false;

@@ -59,13 +59,13 @@ void AssetPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
  });
 }
 void AssetPickerController::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Query query, const QUrl& base, Upload upload) {
- auto pending = std::exchange(m_pending, {});
- const auto keys = m_serials.keys();
- for (const auto& key : keys) { cancel(key); }
+ // In-flight requests end. Queued ones stay, so the cleared() handlers can still cancel them.
+ m_serials.clear(); m_tasks.clear();
  m_rows = std::move(rows); m_query = std::move(query); m_rowsBase = base; m_upload = std::move(upload);
  emit cleared();
- if (!m_rows) { m_pending = std::move(pending); return; }
- for (const auto& run : std::as_const(pending)) { run(); }
+ if (!m_rows) { return; }
+ const auto pending = std::exchange(m_pending, {});
+ for (const auto& run : pending) { run(); }
 }
 void AssetPickerController::searchRows(const QString& key, quint64 serial, const QString& kind, const QString& text, const QString& cursor) {
  const auto finish = [self = QPointer(this), key, serial, kind](nodetool::Result<QJsonArray> assets, const QString& next) {
