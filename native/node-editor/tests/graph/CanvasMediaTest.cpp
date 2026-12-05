@@ -309,7 +309,7 @@ private slots:
     QTRY_VERIFY(f.player("video") && f.player("video")->duration() > 1000);
     QCOMPARE(f.player("video")->playbackState(), QMediaPlayer::StoppedState);
     previous = f.player("video");
-    f.resolver.configure(QUrl("https://different.example"), "different-token");
+    f.resolver.setHost(nullptr);
     f.presenter.clear();
     QCOMPARE(f.presenter.activeItems().size(), 0);
     QVERIFY(previous->source().isEmpty());

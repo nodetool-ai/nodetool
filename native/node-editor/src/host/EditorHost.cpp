@@ -1,5 +1,8 @@
 #include "EditorHost.h"
 
+#include <QDir>
+#include <QStandardPaths>
+
 #include <utility>
 
 namespace nodetool::node_editor {
@@ -16,6 +19,8 @@ nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::open(RemoteOptions opt
     nodetool::app::RemoteOptions appOptions;
     appOptions.baseUrl = options.baseUrl;
     appOptions.token = options.token;
+    appOptions.cacheRoot = !options.cacheRoot.isEmpty() ? options.cacheRoot
+        : QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("media"));
     if (!options.userId.isEmpty()) {
         // Matches the old Qt clients. The full server ignores a client x-user-id.
         appOptions.extraHeaders.emplace_back("x-user-id", options.userId.toStdString());

@@ -1,3 +1,4 @@
+#include "../host/TestEditorHost.h"
 #include "../support/OverlayProbe.h"
 #include "graph/CanvasDropController.h"
 #include "canvas/CanvasStyle.h"
@@ -114,7 +115,7 @@ private:
             return;
         }
         if (path == "/trpc/assets.get") {
-            const auto input = QJsonDocument::fromJson(QUrlQuery(QUrl("http://fixture" + target)).queryItemValue("input").toUtf8()).object();
+            const auto input = QJsonDocument::fromJson(QUrlQuery(QUrl("http://fixture" + target)).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
             const QJsonObject asset{{"id", input["id"]}, {"content_type", "image/png"}, {"get_url", "/api/storage/1/" + input["id"].toString() + ".png"}};
             send(socket, "application/json", QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", asset}}}}).toJson(QJsonDocument::Compact));
             return;
@@ -193,6 +194,7 @@ class MediaCardsTest final : public QObject {
     struct Host {
         MediaServer server;
         EditorWindow window;
+        std::shared_ptr<nodetool::node_editor::EditorHost> host;
         nodetool::CanvasSurface *view = nullptr;
 
         explicit Host(const QJsonArray &nodes, bool dark = true) {
@@ -205,6 +207,10 @@ class MediaCardsTest final : public QObject {
                                                                     {"graph", QJsonObject{{"nodes", nodes}, {"edges", QJsonArray{}}}}});
             Q_ASSERT(loaded.ok);
             emit window.session()->credentialsChanged(server.url(), QStringLiteral("media-token"), QStringLiteral("1"));
+            // The resolver reads through the host, which the session would open on a Connect.
+            host = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("media-token"));
+            Q_ASSERT(host);
+            emit window.session()->hostChanged(host);
             if (window.catalogVisible()) {
                 window.action(QStringLiteral("Toggle nodes"));
             }

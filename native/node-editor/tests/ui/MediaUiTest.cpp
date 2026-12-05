@@ -1,4 +1,6 @@
 #include "media/MediaResolver.h"
+#include "../host/TestEditorHost.h"
+#include "../support/FakeMediaStore.h"
 #include "media/AudioWaveform.h"
 #include "media/VideoFrameView.h"
 #include "ui/EditorWindow.h"
@@ -450,6 +452,9 @@ private slots:
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
     MediaResolver resolver;
+    const auto host = nodetool::node_editor::testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())));
+    QVERIFY(host);
+    resolver.setHost(host);
     QQmlEngine engine;
     QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
     QTRY_VERIFY(component.isReady());
@@ -494,7 +499,10 @@ private slots:
       });
       connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
     });
-    resolver.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "image-download-token");
+    // An asset resolves through the host's MediaStore, here the fake.
+    nodetool::node_editor::testmedia::FakeMedia media;
+    media.put({nodetool::MediaRef::Kind::Asset, "0123456789abcdef0123456789abcdef"}, bytes, "image/png");
+    resolver.setServices({media.store, {}, {}, {}, {}});
     const QVariant source = asset
       ? QVariant(QVariantMap{{"type", "image"}, {"asset_id", "0123456789abcdef0123456789abcdef"}})
       : QVariant("data:image/png;base64," + QString::fromLatin1(bytes.toBase64()));
@@ -540,12 +548,8 @@ private slots:
     QVERIFY(downloaded.open(QIODevice::ReadOnly));
     QCOMPARE(downloaded.readAll(), bytes);
     QCOMPARE(requests.size(), previewRequests);
-    if (asset) {
-      // One asset lookup and one download. A second resolve would cancel and repeat both.
-      QCOMPARE(requests.size(), 2);
-      QVERIFY(requests[0].contains("0123456789abcdef0123456789abcdef"));
-      for (const auto &request : requests) { QVERIFY(request.contains("Authorization: Bearer image-download-token")); }
-    }
+    // One asset lookup. A second resolve would repeat it.
+    QCOMPARE(media.link->lookups(), std::size_t(asset ? 1 : 0));
     QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
     resolver.clear();
     QVERIFY(!download->isEnabled());
@@ -696,7 +700,7 @@ private slots:
     inlineImage->forceActiveFocus(); QTRY_COMPARE(surface.activeFocusItem(), inlineImage);
     QTest::keyClick(&surface, Qt::Key_Return);
     QTRY_VERIFY(viewer->isVisible());
-    resolver.configure(QUrl("http://127.0.0.1:9"), "another-account");
+    resolver.setHost(nullptr);
     QTRY_VERIFY(!viewer->isVisible());
     surface.requestActivate(); QTRY_VERIFY(surface.isActive());
     inlineImage->forceActiveFocus(); QTRY_COMPARE(surface.activeFocusItem(), inlineImage);
@@ -733,6 +737,9 @@ private slots:
       while (server.hasPendingConnections()) { sockets.append(server.nextPendingConnection()); }
     });
     MediaResolver resolver;
+    const auto host = nodetool::node_editor::testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())));
+    QVERIFY(host);
+    resolver.setHost(host);
     QSignalSpy resolved(&resolver, &MediaResolver::resolved);
     QQmlEngine engine;
     QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/ImageViewer.qml"));
@@ -814,7 +821,9 @@ private slots:
       });
       connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
     });
-    MediaResolver resolver; resolver.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "save-account");
+    const auto host = nodetool::node_editor::testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "save-account");
+    QVERIFY(host);
+    MediaResolver resolver; resolver.setHost(host);
     QQmlEngine engine;
     QQmlComponent component(&engine, QUrl("qrc:/qt/qml/NodeTool/NodeEditor/MediaPreview.qml"));
     QTRY_VERIFY2(component.isReady(), qPrintable(component.errorString()));
@@ -832,10 +841,10 @@ private slots:
     QTRY_VERIFY_WITH_TIMEOUT(findItem(item, "1 file added to assets", true), 10000);
     QCOMPARE(posts, 1);
     QVERIFY(request.startsWith("POST /api/assets"));
-    QVERIFY(request.contains("Authorization: Bearer save-account"));
+    QVERIFY(request.toLower().contains("authorization: bearer save-account"));
     QVERIFY(request.contains("\"name\":\"Take one.mp4\""));
     QVERIFY(request.contains("\"content_type\":\"video/mp4\""));
-    request.clear(); status = 500; reply = "{}";
+    request.clear(); status = 400; reply = "{}";
     press();
     QTRY_VERIFY_WITH_TIMEOUT(findItem(item, "Failed to add video to assets", true), 10000);
     QVERIFY(!findItem(item, "1 file added to assets", true));

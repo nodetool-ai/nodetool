@@ -1,4 +1,8 @@
 #include "../../src/media/MediaResolver.h"
+#include "../host/TestEditorHost.h"
+#include "../support/FakeMediaStore.h"
+#include <nodetool/media/local.h>
+#include <cstring>
 #include <QtTest>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -6,6 +10,10 @@
 #include <QFile>
 #include <QTemporaryDir>
 using namespace nodetool::node_editor;
+namespace {
+std::shared_ptr<EditorHost> host(const QUrl &base, const QString &token) { return testhost::openHost(base, token); }
+using testmedia::FakeMedia;
+}
 class Tests : public QObject {
  Q_OBJECT
 private slots:
@@ -16,8 +24,8 @@ private slots:
    auto socket = server.nextPendingConnection();
    connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
     const auto request = socket->readAll();
-    QVERIFY(request.contains("Authorization: Bearer text-account"));
-    if (++attempts == 1) { socket->write("HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); }
+    QVERIFY(request.toLower().contains("authorization: bearer text-account"));
+    if (++attempts == 1) { socket->write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); }
     else { socket->write("HTTP/1.1 200 OK\r\nContent-Length: 12\r\nConnection: close\r\n\r\n# Saved text"); }
     socket->disconnectFromHost();
    });
@@ -25,7 +33,8 @@ private slots:
   });
   MediaResolver resolver;
   const QUrl base(QString("http://127.0.0.1:%1").arg(server.serverPort()));
-  resolver.configure(base, "text-account");
+  const auto first = host(base, "text-account"); QVERIFY(first);
+  resolver.setHost(first);
   QSignalSpy failed(&resolver, &MediaResolver::failed), loaded(&resolver, &MediaResolver::resolved);
   resolver.resolve("text", base.resolved(QUrl("/text")).toString());
   QTRY_COMPARE(failed.size(), 1);
@@ -33,7 +42,8 @@ private slots:
   resolver.resolve("text", base.resolved(QUrl("/text")).toString());
   QTRY_COMPARE(loaded.size(), 1);
   QCOMPARE(resolver.resolvedText("text"), QString("# Saved text"));
-  resolver.configure(base, "other-account");
+  const auto second = host(base, "other-account"); QVERIFY(second);
+  resolver.setHost(second);
   QCOMPARE(resolver.resolvedText("text"), QString());
  }
  void visibleGridDownloadsQueueWithoutDroppingRequests() {
@@ -52,6 +62,8 @@ private slots:
   MediaResolver resolver;
   QSignalSpy failed(&resolver, &MediaResolver::failed), loaded(&resolver, &MediaResolver::resolved);
   const QUrl base(QString("http://127.0.0.1:%1").arg(server.serverPort()));
+  const auto session = host(base, {}); QVERIFY(session);
+  resolver.setHost(session);
   for (int i = 0; i < 12; ++i) { resolver.resolve(QString::number(i), base.resolved(QUrl('/' + QString::number(i))).toString()); }
   QCOMPARE(failed.size(), 0);
   QTRY_COMPARE(requests.size(), 4);
@@ -88,17 +100,19 @@ private slots:
   });
   MediaResolver resolver;
   const QUrl base(QString("http://127.0.0.1:%1").arg(server.serverPort()));
-  resolver.configure(base, "account-one");
+  auto session = host(base, "account-one"); QVERIFY(session);
+  resolver.setHost(session);
   QSignalSpy failed(&resolver, &MediaResolver::failed), loaded(&resolver, &MediaResolver::resolved);
   for (int i = 0; i < 300; ++i) { resolver.resolve(QString::number(i), base.resolved(QUrl('/' + QString::number(i))).toString()); }
   QCOMPARE(failed.size(), 40);
   QVERIFY(failed.first()[1].toString().contains("pending"));
   QTRY_COMPARE(requests.size(), 4);
-  for (const auto &bytes : headers) { QVERIFY(bytes.contains("Authorization: Bearer account-one")); }
-  resolver.configure(base, "account-two");
+  for (const auto &bytes : headers) { QVERIFY(bytes.toLower().contains("authorization: bearer account-one")); }
+  session = host(base, "account-two"); QVERIFY(session);
+  resolver.setHost(session);
   resolver.resolve("0", base.resolved(QUrl("/fresh")).toString());
   QTRY_VERIFY(requests.contains("/fresh"));
-  QVERIFY(headers["/fresh"].contains("Authorization: Bearer account-two"));
+  QVERIFY(headers["/fresh"].toLower().contains("authorization: bearer account-two"));
   requests["/fresh"]->write("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nfresh");
   requests["/fresh"]->disconnectFromHost();
   QTRY_COMPARE(loaded.size(), 1);
@@ -160,7 +174,8 @@ private slots:
   });
   MediaResolver resolver;
   const QUrl base(QString("http://127.0.0.1:%1").arg(server.serverPort()));
-  resolver.configure(base, "assets-account");
+  const auto session = host(base, "assets-account"); QVERIFY(session);
+  resolver.setHost(session);
   QSignalSpy savedAsset(&resolver, &MediaResolver::assetSaved), failedAsset(&resolver, &MediaResolver::assetSaveFailed);
   QVERIFY(!resolver.saveToAssets("clip", "Take one", "video"));
   QCOMPARE(failedAsset.size(), 1);
@@ -171,7 +186,7 @@ private slots:
   QCOMPARE(savedAsset[0][0].toString(), QString("clip"));
   QCOMPARE(savedAsset[0][1].toString(), QString("0123456789abcdef0123456789abcdef"));
   QVERIFY(request.startsWith("POST /api/assets"));
-  QVERIFY(request.contains("Authorization: Bearer assets-account"));
+  QVERIFY(request.toLower().contains("authorization: bearer assets-account"));
   QVERIFY(request.toLower().contains("content-type: multipart/form-data"));
   QVERIFY(request.contains("name=\"json\""));
   QVERIFY(request.contains("\"content_type\":\"video/mp4\""));
@@ -181,10 +196,10 @@ private slots:
   QVERIFY(request.contains("movie"));
   QCOMPARE(failedAsset.size(), 0);
   // A server refusal reports once, keeps the preview, and allows a retry.
-  request.clear(); status = 500; reply = "{}";
+  request.clear(); status = 400; reply = "{}";
   QVERIFY(resolver.saveToAssets("clip", "Take one", "video"));
   QTRY_COMPARE(failedAsset.size(), 1);
-  QVERIFY(failedAsset[0][1].toString().contains("500"));
+  QVERIFY(failedAsset[0][1].toString().contains("Could not save to assets"));
   QCOMPARE(savedAsset.size(), 1);
   request.clear(); status = 200; reply = R"({"name":"no id"})";
   QVERIFY(resolver.saveToAssets("clip", "Take one", "video"));
@@ -246,7 +261,7 @@ private slots:
   QVERIFY(QFile::exists(playing.toLocalFile()));
   QVERIFY(!QFile::exists(oldest.toLocalFile()));
  }
- void redirectDropsCredentialsAndErrors() {
+ void redirectAndOffServerHttpFail() {
   QTcpServer origin, external;
   QVERIFY(origin.listen(QHostAddress::LocalHost));
   QVERIFY(external.listen(QHostAddress::LocalHost));
@@ -275,46 +290,40 @@ private slots:
   });
   MediaResolver resolver;
   const QUrl base(QString("http://127.0.0.1:%1").arg(origin.serverPort()));
-  resolver.configure(base, "secret");
+  const auto session = host(base, "secret"); QVERIFY(session);
+  resolver.setHost(session);
   QSignalSpy loaded(&resolver, &MediaResolver::resolved), failed(&resolver, &MediaResolver::failed);
+  // A server path goes through the session, which follows no redirect off the server.
   resolver.resolve("redirect", base.resolved(QUrl("/redirect")).toString());
-  QTRY_COMPARE(loaded.size(), 1);
-  QVERIFY(!externalRequest.contains("Authorization"));
-  resolver.resolve("error", base.resolved(QUrl("/error")).toString());
   QTRY_COMPARE(failed.size(), 1);
-  QVERIFY(failed[0][1].toString().contains("403"));
+  QTest::qWait(50);
+  QVERIFY(externalRequest.isEmpty());
+  QCOMPARE(loaded.size(), 0);
+  resolver.resolve("error", base.resolved(QUrl("/error")).toString());
+  QTRY_COMPARE(failed.size(), 2);
+  // An http:// URL off the server is refused before any request.
+  resolver.resolve("plain", QString("http://127.0.0.1:%1/bytes").arg(external.serverPort()));
+  QCOMPARE(failed.size(), 3);
  }
- void authenticatedAssetAndStale() {
-  QTcpServer server;
-  QVERIFY(server.listen(QHostAddress::LocalHost));
-  QList<QByteArray> requests;
-  connect(&server, &QTcpServer::newConnection, this, [&] {
-   auto *socket = server.nextPendingConnection();
-   connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
-    const auto request = socket->readAll();
-    requests.append(request);
-    if (request.contains("/slow")) { return; }
-    const auto body = request.contains("/trpc/assets.get") ? QByteArray("{\"result\":{\"data\":{\"get_url\":\"/api/storage/test.png\"}}}") : QByteArray("image-bytes");
-    socket->write("HTTP/1.1 200 OK\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\nConnection: close\r\n\r\n" + body);
-    socket->disconnectFromHost();
-   });
-   connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
-  });
+ // Asset, package and file refs resolve through the MediaStore, and a second
+ // resolve reuses the leased entry without a lookup.
+ void storeRefsResolveThroughTheMediaStore() {
+  FakeMedia media;
+  media.put({nodetool::MediaRef::Kind::Asset, "0123456789ab"}, "image-bytes", "image/png");
+  media.put({nodetool::MediaRef::Kind::Package, "pack/icon.png"}, "package-bytes", "image/png");
   MediaResolver resolver;
-  const QUrl base(QString("http://127.0.0.1:%1").arg(server.serverPort()));
-  resolver.configure(base, "fixture-secret");
-  QSignalSpy loaded(&resolver, &MediaResolver::resolved);
+  resolver.setServices({media.store, {}, {}, {}, {}});
+  QSignalSpy loaded(&resolver, &MediaResolver::resolved), failed(&resolver, &MediaResolver::failed);
   resolver.resolve("asset", QVariantMap{{"type", "image"}, {"asset_id", "0123456789ab"}});
   QTRY_COMPARE(loaded.size(), 1);
-  QCOMPARE(requests.size(), 2);
-  QVERIFY(requests[0].contains("Authorization: Bearer fixture-secret"));
-  QVERIFY(requests[1].contains("Authorization: Bearer fixture-secret"));
-  QVERIFY(requests[0].contains("input="));
   const auto firstUrl = loaded[0][1].toUrl();
-  resolver.resolve("asset", QVariantMap{{"asset_id", "0123456789ab"}});
+  QVERIFY(firstUrl.toLocalFile().endsWith(".png"));
+  const auto lookups = media.link->lookups();
+  resolver.resolve("other", QVariantMap{{"uri", "asset://0123456789ab.png"}});
   QCOMPARE(loaded.size(), 2);
   QCOMPARE(loaded[1][1].toUrl(), firstUrl);
-  QCOMPARE(requests.size(), 2);
+  QCOMPARE(media.link->lookups(), lookups);
+  QCOMPARE(resolver.resolvedBytes("asset"), QByteArray("image-bytes"));
   QTemporaryDir downloads;
   QVERIFY(downloads.isValid());
   const auto destination = QUrl::fromLocalFile(downloads.filePath("asset.png"));
@@ -322,14 +331,46 @@ private slots:
   QFile downloaded(destination.toLocalFile());
   QVERIFY(downloaded.open(QIODevice::ReadOnly));
   QCOMPARE(downloaded.readAll(), QByteArray("image-bytes"));
-  QCOMPARE(requests.size(), 2);
-  resolver.resolve("changing", base.resolved(QUrl("/slow")).toString());
-  QTRY_COMPARE(requests.size(), 3);
+  resolver.resolve("package", "package://pack/icon.png");
+  QTRY_COMPARE(loaded.size(), 3);
+  QCOMPARE(resolver.resolvedBytes("package"), QByteArray("package-bytes"));
+  // A missing asset fails, and a stale reply after a newer resolve changes nothing.
+  resolver.resolve("missing", QVariantMap{{"asset_id", "ffffffffffff"}});
+  QTRY_COMPARE(failed.size(), 1);
+  resolver.resolve("changing", QVariantMap{{"asset_id", "0123456789ab"}});
   resolver.resolve("changing", "data:image/png;base64,bmV3");
-  QCOMPARE(loaded.size(), 3);
+  QTest::qWait(50);
+  QCOMPARE(resolver.resolvedBytes("changing"), QByteArray("new"));
+  // Without a store, a ref fails at once.
+  resolver.setServices({});
+  resolver.resolve("asset", QVariantMap{{"asset_id", "0123456789ab"}});
+  QCOMPARE(failed.size(), 2);
+  QVERIFY(failed.last()[1].toString().contains("Connect to a server"));
+ }
+ // The store's file reaches QML as a link with an extension, and the entry's
+ // lease keeps the file until clear() drops the entry.
+ void storeFileReachesQmlThroughALink() {
+  QTemporaryDir root;
+  QVERIFY(root.isValid());
+  const auto path = root.filePath("clip");
+  { QFile file(path); QVERIFY(file.open(QIODevice::WriteOnly)); file.write("movie"); }
+  auto local = nodetool::media::local::open({}, [&] { nodetool::MediaGrants g; g.mediaRoots = {root.path().toStdString()}; return g; }());
+  QVERIFY(local);
+  std::shared_ptr<nodetool::MediaStore> store = std::move(local).value();
+  MediaResolver resolver;
+  resolver.setServices({store, {}, {}, {}, {}});
+  QSignalSpy loaded(&resolver, &MediaResolver::resolved), failed(&resolver, &MediaResolver::failed);
+  resolver.resolve("clip", QUrl::fromLocalFile(path).toString());
+  QTRY_COMPARE(loaded.size() + failed.size(), 1);
+  QCOMPARE(failed.size(), 0);
+  const QFileInfo link(loaded[0][1].toUrl().toLocalFile());
+  QVERIFY(link.isSymLink());
+  QCOMPARE(QFileInfo(link.symLinkTarget()).canonicalFilePath(), QFileInfo(path).canonicalFilePath());
+  QCOMPARE(resolver.resolvedBytes("clip"), QByteArray("movie"));
   resolver.clear();
-  QTest::qWait(30);
-  QCOMPARE(loaded.size(), 3);
+  QVERIFY(!QFileInfo(link.filePath()).isSymLink());
+  QVERIFY(QFile::exists(path));
+  (void)store->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(1));
  }
 };
 QTEST_GUILESS_MAIN(Tests)

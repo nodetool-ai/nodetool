@@ -36,6 +36,9 @@ public:
         // through ResourceChangeFeed::deliver, so the feed opens no socket.
         // open() fails when the feed refuses the switch.
         bool externalChangeFeed = false;
+        // The MediaStore's cache. Empty uses the "media" folder under the
+        // application's QStandardPaths::CacheLocation.
+        QString cacheRoot;
     };
 
     // Opens the remote services. It does no network I/O, but it starts worker
@@ -54,6 +57,9 @@ public:
     std::shared_ptr<nodetool::rows::Rows> rows() const noexcept { return m_app->rows(); }
     std::shared_ptr<nodetool::Settings> settings() const noexcept { return m_app->settings(); }
     std::shared_ptr<nodetool::Secrets> secrets() const noexcept { return m_app->secrets(); }
+    // The remote MediaStore for asset, file and package media. Shared with the
+    // AppHost, whose last release shuts it down on a thread of its own.
+    std::shared_ptr<nodetool::MediaStore> media() const noexcept { return m_app->media(); }
     EditorRpc &rpc() const noexcept { return *m_rpc; }
 
     const QUrl &baseUrl() const noexcept { return m_baseUrl; }

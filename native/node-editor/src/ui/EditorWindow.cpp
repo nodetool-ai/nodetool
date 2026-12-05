@@ -443,6 +443,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     browser_.setHost(host);
     resourcePicker_.setHost(host);
     childSources_.setHost(host);
+    mediaResolver_.setHost(host);
     setup_.setHost(host);
     host_ = host;
     exampleGallery_.setHost(host);
@@ -473,7 +474,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&browser_, &node_editor::WorkflowBrowser::deleteSelectedRequested, this, &EditorWindow::deleteWorkflows);
   connect(&browser_, &node_editor::WorkflowBrowser::reloadRequested, this, [this] { action("Refresh workflows"); });
   browser_.setOpenWorkflowEditor([this](const QString &id, const QVariantMap &patch) { return editOpenWorkflow(id, patch); });
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &mediaResolver_, &node_editor::MediaResolver::configure);
+  // A Connect clears the previews. The host it opens arrives through hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] { mediaResolver_.setHost(nullptr); });
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &runTrace_, &node_editor::RunTraceController::configure);
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &modelPicker_, &node_editor::ModelPickerController::configure);
   // A new Connect revokes the old host without a null hostChanged.

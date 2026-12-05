@@ -337,6 +337,7 @@ field names, so each controller keeps its decoder.
 | `WorkflowVersions` | An injected query and mutation (EditorRpc) for `workflows.versions.*`, taken from the session's host on `hostChanged` | `node_editor_versions` |
 | `ComfyWorkflowLoader` | An injected REST call (EditorRpc) for `POST /api/comfy/resolve-workflow`, from the window's last host | `node_editor_card_bodies` |
 | `ExampleGallery` | An injected REST call (EditorRpc) for `GET /api/workflows/examples` and the copy `POST /api/workflows?from_example_*` | `node_editor_examples_panel` |
+| `MediaResolver` | `EditorHost::media()` for asset, file and package refs: `MediaStore::acquire` with `MediaUse::Export` on two private worker threads. The store's file reaches QML as a link with an extension in the resolver's cache, and the cache entry holds the `MediaLease` until a key no longer leases it and the cache evicts it, or `clear()` runs. A file outside the store's media roots goes through `EditorRpc::rest` (`/api/files/local`). Server paths and server URLs go through `EditorRpc::rest`, other `https://` URLs through `EditorRpc::fetchExternal`. Uploads go to `EditorRpc::upload`. `local-media://` stays in `LocalMediaStore`. `EditorHost` opens the store with a cache under `QStandardPaths::CacheLocation` | `node_editor_media_tests` (on the fake and local stores) |
 
 ## Project folders
 

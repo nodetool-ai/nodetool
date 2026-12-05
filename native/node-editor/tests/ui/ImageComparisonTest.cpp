@@ -1,4 +1,6 @@
 #include "media/MediaResolver.h"
+#include "../host/TestEditorHost.h"
+#include "../support/FakeMediaStore.h"
 #include "media/VideoFrameView.h"
 #include <QApplication>
 #include <QBuffer>
@@ -244,32 +246,27 @@ private slots:
         const auto second = image.pixelColor(qRound((center.x() + 6) * ratio), qRound(center.y() * ratio));
         QVERIFY2(first != second, "Transparent comparison needs the alpha checker behind both layers");
     }
-    void authenticatedAssetAndPackageSources() {
-        FakeHttp http; QVERIFY(http.server.isListening()); MediaResolver resolver; resolver.configure(http.base(), "comparison-account");
+    void assetAndPackageSourcesResolveThroughTheMediaStore() {
+        nodetool::node_editor::testmedia::FakeMedia media;
+        media.put({nodetool::MediaRef::Kind::Asset, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}, png(Qt::red), "image/png");
+        media.put({nodetool::MediaRef::Kind::Package, "fixture/b.png"}, png(Qt::blue), "image/png");
+        MediaResolver resolver; resolver.setServices({media.store, {}, {}, {}, {}});
         Host h(pair({{"asset_id", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}, {{"uri", "package://fixture/b.png"}}), &resolver);
         QVERIFY2(h.root(), qPrintable(h.error)); QVERIFY(h.surface());
-        QTRY_VERIFY(!http.pathStarting("/trpc/assets.get?").isEmpty());
-        const auto lookup = http.pathStarting("/trpc/assets.get?");
-        QVERIFY(http.requests[lookup].contains("Authorization: Bearer comparison-account"));
-        http.reply(lookup, R"({"result":{"data":{"get_url":"/api/a.png"}}})", "application/json");
-        QTRY_VERIFY(http.requests.contains("/api/a.png"));
-        QTRY_VERIFY(http.requests.contains("/api/assets/packages/fixture/b.png"));
-        QVERIFY(http.requests["/api/a.png"].contains("Authorization: Bearer comparison-account"));
-        QVERIFY(http.requests["/api/assets/packages/fixture/b.png"].contains("Authorization: Bearer comparison-account"));
-        http.reply("/api/a.png", png(Qt::red)); http.reply("/api/assets/packages/fixture/b.png", png(Qt::blue));
         QTRY_VERIFY_WITH_TIMEOUT(near(h.pixel(0.25, 0.5), Qt::red) && near(h.pixel(0.75, 0.5), Qt::blue), 3000);
-        // Each side is fetched once. A duplicate request cancels the first one.
-        QCOMPARE(http.counts.value(lookup), 1);
-        QCOMPARE(http.counts.value("/api/a.png"), 1);
-        QCOMPARE(http.counts.value("/api/assets/packages/fixture/b.png"), 1);
+        // Each side is looked up once.
+        QCOMPARE(media.link->lookups(), std::size_t(2));
     }
     void replacementClearAndDestroyedInstanceRejectLateReplies() {
-        FakeHttp http; QVERIFY(http.server.isListening()); MediaResolver resolver; resolver.configure(http.base(), "first-account");
+        FakeHttp http; QVERIFY(http.server.isListening());
+        auto host = nodetool::node_editor::testhost::openHost(http.base(), "first-account"); QVERIFY(host);
+        MediaResolver resolver; resolver.setHost(host);
         auto h = std::make_unique<Host>(pair({{"uri", "/api/late.png"}}, inlineImage(Qt::blue)), &resolver);
         QVERIFY2(h->root(), qPrintable(h->error)); QVERIFY(h->surface()); QTRY_VERIFY(http.requests.contains("/api/late.png"));
         h->setPair(pair(inlineImage(Qt::green), inlineImage(Qt::blue))); http.reply("/api/late.png", png(Qt::red));
         QTRY_VERIFY_WITH_TIMEOUT(near(h->pixel(0.25, 0.5), Qt::green), 3000);
-        resolver.configure(http.base(), "second-account"); QTest::qWait(30);
+        host = nodetool::node_editor::testhost::openHost(http.base(), "second-account"); QVERIFY(host);
+        resolver.setHost(host); QTest::qWait(30);
         QVERIFY(!near(h->pixel(0.25, 0.5), Qt::green));
         h->setPair(pair({{"uri", "/api/destroyed.png"}}, inlineImage(Qt::blue)));
         QTRY_VERIFY(http.requests.contains("/api/destroyed.png")); const auto socket = http.sockets["/api/destroyed.png"];
@@ -281,9 +278,11 @@ private slots:
     void missingDataAndFailedSideRetry() {
         Host missing(pair({}, inlineImage(Qt::blue))); QVERIFY2(missing.root(), qPrintable(missing.error));
         QTRY_VERIFY(find(missing.root(), "Missing image data for comparison", true));
-        FakeHttp http; QVERIFY(http.server.isListening()); MediaResolver resolver; resolver.configure(http.base(), "retry-account");
+        FakeHttp http; QVERIFY(http.server.isListening());
+        const auto host = nodetool::node_editor::testhost::openHost(http.base(), "retry-account"); QVERIFY(host);
+        MediaResolver resolver; resolver.setHost(host);
         Host h(pair({{"uri", "/api/retry.png"}}, inlineImage(Qt::blue)), &resolver); QVERIFY2(h.root(), qPrintable(h.error)); QVERIFY(h.surface());
-        QTRY_VERIFY(http.requests.contains("/api/retry.png")); http.reply("/api/retry.png", {}, "image/png", 503);
+        QTRY_VERIFY(http.requests.contains("/api/retry.png")); http.reply("/api/retry.png", {}, "image/png", 404);
         // The full parallel suite slows this suite fivefold.
         QTRY_VERIFY_WITH_TIMEOUT(find(h.root(), "Retry A", true), 15000);
         http.requests.remove("/api/retry.png"); h.click(find(h.root(), "Retry A", true));
