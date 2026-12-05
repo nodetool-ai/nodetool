@@ -1,22 +1,9 @@
-import { stub } from "../../../test-utils/doubles";
+import { mockCoarsePointer } from "../../../test-utils/matchMedia";
 import { render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 
 import { ImageSizePresetsMenu } from "../ImageSizePresetsMenu";
-
-const mockMatchMedia = (coarse: boolean) => {
-  window.matchMedia = jest.fn((query: string) => stub<MediaQueryList>({
-    matches: query.includes("pointer: coarse") ? coarse : false,
-    media: query,
-    onchange: null,
-    addListener: jest.fn(),
-    removeListener: jest.fn(),
-    addEventListener: jest.fn(),
-    removeEventListener: jest.fn(),
-    dispatchEvent: jest.fn()
-  }));
-};
 
 const renderMenu = () =>
   render(
@@ -48,14 +35,14 @@ describe("ImageSizePresetsMenu search focus", () => {
   });
 
   it("focuses the search field on a fine pointer", () => {
-    mockMatchMedia(false);
+    mockCoarsePointer(false);
     renderMenu();
     expect(screen.getByRole("textbox")).toBeInTheDocument();
     expect(focusSpy).toHaveBeenCalled();
   });
 
   it("leaves the search field unfocused on a coarse pointer", () => {
-    mockMatchMedia(true);
+    mockCoarsePointer(true);
     renderMenu();
     // The virtual keyboard would otherwise cover the preset list.
     expect(screen.getByRole("textbox")).toBeInTheDocument();
