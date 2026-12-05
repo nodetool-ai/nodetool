@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include <string>
+#include <vector>
 
 namespace nodetool::node_editor::rowjson {
 namespace {
@@ -81,6 +82,11 @@ nodetool::Result<QJsonArray> items(const nodetool::Bytes &body, const char *key)
         return object.value(QStringLiteral("items")).toArray();
     }
     return nodetool::Error{nodetool::Errc::Corrupt, "list reply has no item array", {}};
+}
+
+nodetool::Bytes bytesOf(const QByteArray &json) {
+    const auto *begin = reinterpret_cast<const std::byte *>(json.constData());
+    return nodetool::Bytes(std::vector<std::byte>(begin, begin + json.size()));
 }
 
 } // namespace nodetool::node_editor::rowjson

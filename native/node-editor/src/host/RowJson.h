@@ -24,6 +24,9 @@ nodetool::Result<QJsonArray> projects(const nodetool::rows::RowPage &page);
 // other kinds without a typed decoder).
 nodetool::Result<QJsonArray> items(const nodetool::Bytes &body, const char *key);
 
+// Copies UTF-8 JSON into owned Bytes for a Rows or Documents request.
+nodetool::Bytes bytesOf(const QByteArray &json);
+
 // An operation that has already failed with `error`. For injected query
 // functions whose host is gone.
 template<class T> nodetool::Op<T> failedOp(nodetool::Error error) {

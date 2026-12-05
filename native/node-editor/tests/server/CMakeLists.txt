@@ -77,6 +77,13 @@ target_include_directories(node_editor_bundled_server_tests PRIVATE ../../src)
 target_link_libraries(node_editor_bundled_server_tests PRIVATE Qt6::Core Qt6::Network Qt6::Test)
 add_test(NAME node_editor_bundled_server_tests COMMAND node_editor_bundled_server_tests)
 
+add_executable(node_editor_story_document_source_tests StoryDocumentSourceDocumentsTest.cpp
+ ../../src/server/StoryDocumentSource.cpp ../../src/server/StoryDocumentSource.h)
+target_include_directories(node_editor_story_document_source_tests PRIVATE ../../src)
+target_link_libraries(node_editor_story_document_source_tests PRIVATE node_editor_host nodetool_documents_fake Qt6::Core Qt6::Network Qt6::Test)
+add_test(NAME node_editor_story_document_source COMMAND node_editor_story_document_source_tests)
+set_tests_properties(node_editor_story_document_source PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 if(NOT COMMAND nodetool_node_editor_test_sanitizers)
     include(../../cmake/sanitizers/Tests.cmake)
 endif()
