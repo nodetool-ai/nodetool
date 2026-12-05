@@ -94,3 +94,5 @@ Each part is its own CMake library (D26):
 
 - [host-interface-native.md](plans/native-apps/host-interface-native.md) — `D*` decisions, `M*` milestones, target budgets, and per-app needs (sections 3, 8.6, 9, 12, 12.1)
 - [service-modules.md](plans/native-apps/service-modules.md) — module contract, loader protocol, router inventory, and `S*` migration steps (section 9)
+- [node-editor-migration.md](plans/native-apps/node-editor-migration.md): steps A0 to A8 that move the node editor onto the foundation libraries
+- [game-editor-migration.md](plans/native-apps/game-editor-migration.md): steps A0 to A7 that add a host mode to the game editor

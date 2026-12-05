@@ -12,6 +12,29 @@ or `auto`, video decodes through the platform's hardware path (see
 [Platforms and packaging](#platforms-and-packaging-m6)). The editing commands
 that follow Premiere are in [Premiere editing](#premiere-editing).
 
+**Sections:** [Targets and dependencies](#targets-and-dependencies) · [Assistant and story documents](#assistant-and-story-documents) · [Build and test](#build-and-test) · [Run](#run) · [Tracks UI](#tracks-ui-m2) · [Editing](#editing-m4) · [Premiere editing](#premiere-editing) · [Bench](#bench) · [Media checks](#media-checks) · [Hardware decode](#hardware-decode) · [Scrub and seek](#scrub-and-seek-m1d) · [Audio](#audio-m3) · [Platforms and packaging](#platforms-and-packaging-m6) · [Plan check](#plan-check) · [Golden import](#golden-import) · [Server open](#server-open) · [Cloud timelines](#cloud-timelines) · [Project folders](#project-folders) · [Fixtures](#fixtures) · [Modelled fields](#modelled-fields) · [Layout](#layout)
+
+## Targets and dependencies
+
+| Target | Type | Key dependencies | Role |
+|---|---|---|---|
+| `nodetool-timeline` | Executable | `timeline_core`, `timeline_decode`, `timeline_audio`, `timeline_qml`, `timeline_server`, [`nodetool_chat`](../chat/README.md) | Desktop editor app and headless CLI modes (`--stills`, `--bench`, `--export`, `--dump-plan`, `--frame-server`) |
+| `timeline-ops` | Executable | `timeline_core` | Core-only headless CLI for `scripts/op-conformance.mjs` |
+| `timeline_core` | Static lib | [`nodetool_timeline_scene`](../timeline-player/README.md), [`nodetool_timeline_media_io`](../timeline-player/README.md), `immer`, [`nodetool_script_authoring`](../script/README.md), Qt Core | Document edits, keymap, undo actions, and core models shared by the app, `timeline-ops`, and tests |
+| `timeline_decode` | Static lib | `timeline_core`, [`nodetool_timeline_decode`](../timeline-player/README.md), Qt Gui/GuiPrivate, FFmpeg | Export capabilities and shot-detection media scanning over the shared decoder layer |
+| `timeline_audio` | Static lib | `timeline_core`, [`nodetool_timeline_audio`](../timeline-player/README.md), [`nt_juce_bridge`](../juce-bridge/README.md), [`vst-host`](../vst-host/README.md) | App audio controller, MIDI/synth tracks, VST hosting, remix DSP, and mixer automation |
+| `timeline_qml` | Static QML lib | [`nodetool_timeline_player`](../timeline-player/README.md), [`nodetool_ui_primitives`](../ui_primitives/README.md), [`nodetool_account_qt`](../account/README.md), [`nodetool_chat`](../chat/README.md), [`nodetool_media`](../media/README.md), [`nodetool_files`](../files/README.md), [`nodetool_entities`](../entities/README.md), [`nodetool_storyboard`](../storyboard/README.md), [`nodetool_model_picker`](../model-picker/README.md), `timeline_server` | `NodeTool.Timeline` QML module linked once with `WHOLE_ARCHIVE` by the editor and UI test hosts |
+| `timeline_server` | Static lib | `timeline_core`, `timeline_decode`, [`nodetool_timeline_player_server`](../timeline-player/README.md), [`nodetool_net`](../net/README.md), [`nodetool_server_session`](../server-session/README.md), [`nodetool_datastore`](../datastore/README.md), [`nodetool_documents`](../documents/README.md), [`nodetool_rows`](../rows/README.md), [`nodetool_protocol`](../protocol/README.md), [`nodetool_media_store`](../media-store/README.md), [`nodetool_settings`](../settings/README.md), [`nodetool_secrets`](../secrets/README.md) | `TimelineHost` (local datastore and remote `ServerSession` modes), `SessionRpcClient`, `AutosaveController`, sync, and bundled server lifecycle |
+| `bench_scene` | Executable | `timeline_core` | Manual per-frame scene-evaluation benchmark |
+| `conformance-helpers` | Custom target | `nodetool-timeline`, `timeline-ops`, and the oracle binaries | Builds the binaries required by `scripts/op-conformance.mjs` and `scripts/plan-conformance.mjs` |
+
+Key CMake options in `CMakeLists.txt`:
+
+- `NT_PORTABLE=ON`: macOS build without VideoToolbox, using `src/platform/PlatformStubs.cpp`.
+- `NT_MACOS_BUNDLE=ON`: package `nodetool-timeline` as a macOS `.app` bundle (used by `scripts/package-macos.sh`).
+- `NT_TIMELINE_SERVER_TESTS_ONLY=ON`: configure only the headless `TimelineHost`, autosave, sync, and server-loader tests.
+- `NT_SANITIZE=address,undefined` or `thread` (`CMakePresets.json`: `sanitize`, `tsan`), `NT_FUZZ=ON` (`fuzz`).
+
 ## Assistant and story documents
 
 The right dock's Assistant uses the [native chat component](../chat/README.md).
@@ -290,21 +313,26 @@ is run only by `scripts/window-checks.sh`.
 
 ### Toolbar, clip pictures, markers, save state (M2b)
 
-- Toolbar (`ToolToggle.tsx`): the pointer tools in Premiere's order, the
-  Ripple toggle, the drop modes (one exclusive choice), Snap, Linked and
-  Follow, then Help and the zoom. The tooltips show the shortcut of the
-  keyboard layout. The row drops its labels when it overflows and takes them
-  back only when the bar is as wide as the labelled row was
-  (`toolbarFit.ts`). The tools act as on the web: Cut splits at the pointer,
-  Slip moves the source (`planSlip`), Slide trims the neighbours
-  (`slideClip`), Track select selects from the pointer on (Shift: that
-  track), Rate stretch turns an edge drag into a speed change
+- Toolbar (`qml/Tracks/ToolToggle.qml`, `TimelineAddButton.qml`,
+  `TimelineOptionsButton.qml`): `ToolToggle.qml` shows `Select`, `Cut`, a
+  grouped specialist-tools popover (`Trim & edit`: Ripple edit, Rolling edit,
+  Rate stretch, Slip, Slide; `Track select`: forward and backward; `Navigate`:
+  Hand, Zoom), the drop-mode picker (`Overwrite`, `Insert`, `Overlap`), `Snap`,
+  and the `toolbar` extension slot. Next to it sit `Add` (Text clip, Generate
+  media), `Options` (Ripple edit mode, Linked selection, Follow playhead, Show
+  automation, Mixer, Zoom to selection, Keyboard shortcuts), and zoom controls.
+  Tooltips show the shortcut of the active keyboard layout. The row drops its
+  labels when it overflows and takes them back only when the bar is as wide as
+  the labelled row was (`toolbarFit.ts`). The tools act as on the web: Cut
+  splits at the pointer, Slip moves the source (`planSlip`), Slide trims the
+  neighbours (`slideClip`), Track select selects from the pointer on (Shift:
+  that track), Rate stretch turns an edge drag into a speed change
   (`rateStretchClip`), Hand drags the lanes, Zoom zooms x0.5 at the click
   (Alt: x2). `op-conformance.mjs` runs the package's `rateStretch` and
-  `slideEdit` tests against the native ops, and the store differential
-  covers `rateStretchClip`, `slideClip` and `planSlip`.
-- Help (`?` or the button) opens the shortcut sheet of
-  `TimelineShortcutsDialog.tsx`. `scripts/extract-keymap.mjs` reads its
+  `slideEdit` tests against the native ops, and the store differential covers
+  `rateStretchClip`, `slideClip` and `planSlip`.
+- Keyboard shortcuts (`?` or Options > Keyboard shortcuts…) opens the shortcut
+  sheet of `TimelineShortcutsDialog.tsx`. `scripts/extract-keymap.mjs` reads its
   groups and the English strings into `KeymapData.h`, next to the keymap.
   A row the native editor does not run yet is dimmed and says so
   (`ClipGestureController::availableActions`). Actions registered with a key
@@ -346,8 +374,9 @@ is run only by `scripts/window-checks.sh`.
 
 A merge that refuses some of the server's changes lists each one with Accept
 and Discard in `ExternalConflictsBanner` (D34), as the web's ConflictBanner
-does. Not here yet: Retry on a failed save (the controller has no invokable
-save).
+does. Transient save failures retry automatically with doubling backoff up to
+30 s; `saveErrorBanner` has no manual Retry button yet (explicit saves go
+through `AutosaveController::saveDocument()`).
 
 ## Editing (M4)
 
@@ -368,7 +397,7 @@ not own (D4).
   the pointer onto a lane whose type takes the clip, moves a multi-selection
   together, and settles the drop with the drop mode (Overwrite; Ctrl/Cmd on
   release inserts). A click selects; Shift adds, Ctrl/Cmd toggles.
-- Trim (the 8 px grips): plain, ripple (the Ripple toggle in the toolbar, or
+- Trim (the 8 px grips): plain, ripple (Options > Ripple edit mode, or
   the B tool) or roll (Ctrl/Cmd, or the N tool).
 - Keys (Premiere preset, the default): Ctrl+K split at the playhead, Delete,
   Shift+Delete ripple delete, Ctrl+A / Ctrl+Shift+A, Alt+arrows nudge a frame
@@ -1004,7 +1033,7 @@ the PLAN spelling):
   (`media X: ok (software), VideoToolbox fallback: ...`).
 
 A VideoToolbox frame keeps its IOSurface-backed NV12 `CVPixelBuffer`. On the
-render thread, `src/preview/hw/VideoToolboxInterop.mm` turns each plane into
+render thread, `../timeline-player/src/preview/hw/VideoToolboxInterop.mm` turns each plane into
 an `MTLTexture` through a `CVMetalTextureCache` on the QRhi's `MTLDevice`, and
 `QRhiTexture::createFrom()` wraps it. A `FrameRef` holds the pixel buffer, the
 Metal textures and the wrappers. When a newer frame replaces it, it goes to
@@ -1141,7 +1170,7 @@ child is killed and the verdict fails) and fails on:
 `node --test scripts/check-scrub.test.mjs` checks the verdict against broken
 reports and a run that never finishes.
 
-The scrub cache (`src/preview/FrameCache`, D19) keeps decoded frames after
+The scrub cache (`../timeline-player/src/preview/FrameCache`, D19) keeps decoded frames after
 they leave a decoder's queue, keyed by media and pts, least recently used out
 first, within a shared 256 MB of real allocations. A paused seek checks it
 before it seeks. A cached frame is shown only when the frame decoded right
@@ -1227,7 +1256,7 @@ renders at the device rate to no device.
   records a loopback capture device, and compares each click's arrival with
   the audio-master clock. It fails, before any sound, when no loopback
   device is present. It is not M3 exit 3, which needs the presentation time
-  of the flash frame on the drawable; no harness records that yet, so the
+  of the flash frame on the drawable; no test runner records that yet, so the
   window checks report exit 3 as not met. `--audio-devices` lists the devices and opens
   none.
 
@@ -1316,7 +1345,7 @@ release packaging still need a release run to establish platform
 verification.
 
 Hardware decode sits behind one compile-time seam,
-`src/preview/hw/HwInterop.h`: VideoToolbox on macOS, D3D11VA on Windows
+`../timeline-player/src/preview/hw/HwInterop.h`: VideoToolbox on macOS, D3D11VA on Windows
 (`D3D11Interop`: a GPU copy of each slice of the decoder's texture array
 into one NV12 texture, wrapped as R8 and RG8), VAAPI on Linux
 (`VulkanInterop`: DMA-BUF planes imported into the QRhi's Vulkan device),
@@ -1438,7 +1467,7 @@ time, a source-time curve, staggers, every transition type, and flex groups
 (`scene-flex.json`: wrap, justify and align values, percent and min/max sizes,
 absolute children, nested and rotated containers, path leaves, animated text).
 
-The flex layout (`src/scene/FlexLayout`) runs the web's algorithm on Yoga
+The flex layout (`../timeline-player/src/scene/FlexLayout`) runs the web's algorithm on Yoga
 3.2.1, the C++ source of the `yoga-layout` npm package, built without fused
 multiply-add so its float rounding matches the WebAssembly build. Text leaves
 measure with the scene model's fallback rule (`text.length * fontSizePx *
@@ -1503,11 +1532,30 @@ frame and the render targets the pool created and holds.
 ## Server open
 
 ```bash
-./build-m5/nodetool-timeline --server http://127.0.0.1:7777 --timeline <id>
-./build-m5/nodetool-timeline --server http://127.0.0.1:7777 --timeline <id> --dump-plan --times 0,500
-./build-m5/nodetool-timeline --server http://127.0.0.1:7777 --list-timelines
-node native/timeline/scripts/server-check.mjs       # M5a exit checks on scratch servers
+./build/nodetool-timeline --server http://127.0.0.1:7777 --timeline <id>
+./build/nodetool-timeline --server http://127.0.0.1:7777 --timeline <id> --dump-plan --times 0,500
+./build/nodetool-timeline --server http://127.0.0.1:7777 --list-timelines
+./build/nodetool-timeline --local-datastore --data-dir /path/to/data   # local SQLite datastore, no Node.js server
+node native/timeline/scripts/server-check.mjs       # M5a exit checks on scratch servers (defaults to build-m5/)
 ```
+
+`TimelineHost` (`src/server/TimelineHost.h`) provides one interface for
+persistence, row reads, media leases, and change notifications in two modes:
+
+- **Remote mode:** shares one [`ServerSession`](../server-session/README.md)
+  over [`nodetool_net`](../net/README.md) across
+  [`nodetool_documents_server`](../documents/README.md),
+  [`nodetool_rows_server`](../rows/README.md),
+  [`nodetool_media_store`](../media-store/README.md), `SessionRpcClient`
+  (`src/server/SessionRpc.h`), and `ResourceChangeClient`. Read and autosave
+  paths use typed decoders from [`native/protocol`](../protocol/README.md).
+- **Local datastore mode:** `--local-datastore` (or `--local-db`,
+  `--data-dir`, or `NODETOOL_LOCAL_DATASTORE=1`, parsed by
+  `src/app/startup/LocalDatastoreStartup.h`) opens
+  [`nodetool_datastore`](../datastore/README.md),
+  [`nodetool_documents_local`](../documents/README.md),
+  [`nodetool_rows_local`](../rows/README.md), and local media directly with
+  fail-fast single-app `writer.lock` exclusion and no bundled Node.js server.
 
 `--server URL --timeline ID` takes the place of the fixture file in every
 mode (`--stills`, `--dump-plan`, `--probe-media`, `--bench`). The client
@@ -1543,23 +1591,26 @@ A server timeline saves itself (M5b): after 5 s idle or 30 s of continued edits,
 undo stack is not clean, the app sends `timeline.update` with
 `baseUpdatedAt` from the load and the raw document (D4). On a conflict
 (`apiCode` ALREADY_EXISTS) it keeps the local document, writes it to
-`<server>/<user>/timelines/<id>.local.json`, stops autosaving and reports the
-conflict (`autosave.conflict` for QML). The server refuses a document with
+`<server>/<user>/timelines/<id>.local.json`, fetches and merges the newer
+server copy without ops, and retries on the debounce (D34), stopping only if
+recovery fails, the revision does not advance, or five recoveries in one chain
+do not settle the conflict (`autosave.conflict` for QML). The server refuses a document with
 keys its schema does not declare (`apiCode` UNKNOWN_FIELDS, the paths in
 `unknownFields`) and stores nothing. The app clears the pending save, keeps the
 edits and the recovery copy, and does not send the same document again. It
-never saves without a base. The harness:
+never saves without a base. The CLI save runner:
 
 ```bash
-./build-m5/nodetool-timeline --server URL --timeline ID --save [--move-clip CLIP:MS] \
+./build/nodetool-timeline --server URL --timeline ID --save [--move-clip CLIP:MS] \
     [--set-clip-field CLIP:KEY=JSON] [--wait-before-save FILE] [--autosave]
 ```
 
 prints one JSON line (ok, conflict, updatedAt, unknownFields, dirty before and
 after, the document it holds) and exits 0, 3 on a conflict, or 1.
 
-`server-check.mjs` starts its own servers from this checkout on port 7799,
-never 7777. Each server gets a fresh folder under `build-m5/scratch/` with its
+`server-check.mjs` defaults to `build-m5/nodetool-timeline` (pass `--bin` for
+another build) and starts its own servers from this checkout on port 7799,
+never 7777. Each server gets a fresh folder under `build-m5/` with its
 own `HOME`, `XDG_*`, `DB_PATH`, `ASSET_FOLDER`, `STORAGE_PATH` and
 `SECRETS_MASTER_KEY`. The script seeds the shipped example timelines, two media
 fixtures, and one timeline with a ready, pending (held encode), failed and
@@ -1569,7 +1620,7 @@ absent proxy. A second server whose `ffmpeg` hides libx264 makes a VP9 proxy
 ## Cloud timelines
 
 ```bash
-./build-m5/nodetool-timeline --cloud-server https://api.nodetool.ai --cloud-timeline <id> [--cloud-role editor]
+./build/nodetool-timeline --cloud-server https://api.nodetool.ai --cloud-timeline <id> [--cloud-role editor]
 ```
 
 The Open timeline list shows the Cloud and Shared with me groups of the
@@ -1577,7 +1628,8 @@ account signed in to the current server. A chosen timeline opens in a new
 window with these options. The window reads the timeline and its media from
 the cloud server with the account signed in at start
 (`AccountController::readSession`). Each of those requests asks the account
-for its credential (`ServerClient::setAuthorizer`), so a sign-out in either
+for its credential (`SessionRpcClient::setAuthorizer` via
+`ServerSource::setCloudToken`), so a sign-out in either
 app leaves the next request without the token and stops a running one. It refuses an address that is not HTTPS
 and a `--token`, so the local server's token never goes to the cloud.
 
@@ -1698,7 +1750,7 @@ All fixtures parse with `timelineSequenceResponse` from
 
 ## Modelled fields
 
-The model in `src/model/TimelineTypes.h` uses the schema's field names:
+The model in `../timeline-player/src/model/TimelineTypes.h` uses the schema's field names:
 
 - Sequence: `id`, `name`, `fps`, `width`, `height`, `durationMs`, `tracks`,
   `clips`, `master.volumeDb`, and the scene camera `camera2d`.
@@ -1709,8 +1761,8 @@ The model in `src/model/TimelineTypes.h` uses the schema's field names:
   `status`, `linkId`, `fadeInMs`, `fadeOutMs`, `fadeInShape`, `fadeOutShape`,
   `speedMultiplier`, `speedBaked`, `transform` (all eight fields) and
   `transitionIn` (every type, with easing, direction, color and softness).
-- Scene fields, parsed once into `src/scene/ClipScene.h`: `parentId`,
-  `animations` (presets and custom curves, `src/scene/Animation.h`),
+- Scene fields, parsed once into `../timeline-player/src/scene/ClipScene.h`: `parentId`,
+  `animations` (presets and custom curves, `../timeline-player/src/scene/Animation.h`),
   `repeater`, `temporalEcho`, `steppedTime`, `caption` words, `matte`,
   `generatedMatte`, `blendMode`, whether `effects` has an enabled entry, and
   whether a text, shape or 3D style is present.
@@ -1730,49 +1782,43 @@ Optional fields the native editor added to the schema, read from the raw documen
 | Clip | `bypassedFixedEffects` | What a switched-off Motion, Opacity or Volume set aside. The clip's own fields stay at identity, so renderers need no change |
 | Caption word | `cue` | `start` or `continue` pins a cue boundary against the 700 ms and 10-word rules |
 
-`src/preview/SceneEval` resolves a frame from these fields the way
+`../timeline-player/src/preview/SceneEval` resolves a frame from these fields the way
 `sceneModel.ts` does (see the table in DESIGN.md § Scene evaluation). Each
 sequence, track, and clip also keeps its raw `QJsonObject`, so a later save
 can write back the fields the model does not own.
 
 ## Layout
 
+Editor-specific modules live in `native/timeline/`; the shared preview, decode,
+compositor, shaders, and Yoga layout engine live in
+[`native/timeline-player`](../timeline-player/README.md), and `AudioClockFeed`
+lives in [`native/audio-io`](../audio-io/README.md).
+
 | Path | Contents |
 |---|---|
-| `src/model/` | Plain structs, JSON parsing, `TimelineModel`, `TrackListModel`, `TrackWindowModel` (visible rows) and `LaneClipModel` (visible clips) for QML |
+| `src/model/` | `TimelineModel`, `TrackListModel`, `TrackWindowModel` (visible rows), `LaneClipModel` (visible clips), document diff/index, and QML snapshot cache |
 | `src/ui/` | Tracks UI: `TimelineWheel` and `TimelineFormat` (pure math and labels), `TimelineViewState`, `TimelineGestureArea`, `RulerCanvas`, `UiBench` |
-| `src/playback/PlaybackClock` | Play, pause, seek, rate. The time comes from the audio device when one runs, else from a monotonic clock |
-| `src/playback/AudioClockFeed` | The seqlocked state between the clock and the device callback, and the callback half of the clock (`CallbackClockDriver`) |
-| `src/audio/` | `AppAudio`, the audio CLI modes, and mixer automation. The engine, mixer, loudness processing and miniaudio live in the [shared player](../timeline-player/README.md#audio) |
-| `third_party/yoga/` | Yoga 3.2.1, the flex layout engine (MIT, `LICENSE`), unchanged |
-| `licenses/FilmCraft-MIT.txt` | FilmCraft (MIT), the source of the ported algorithms. The macOS package copies it by name |
-| `src/scene/FlexLayout`, `TextBlock`, `TextAnimation`, `SvgPath` | Flex layout, the text block box, animated text styles and SVG path bounds, ported from `@nodetool-ai/timeline` |
-| `src/preview/SceneEval` | `activeLayersAt(timeline, t)` and the layer matrix. Pure functions |
-| `src/preview/PreviewCompositor` | `QQuickRhiItem`: layers into a canvas texture, then the canvas letterboxed into the item |
-| `src/preview/LayerSource.h` | The per-clip source interface. `SyntheticSource` and `FfmpegSource` implement it |
-| `src/preview/FfmpegSource` | `FfmpegDecoder`: open, demux and decode on a worker thread, decode ahead, the D17 frame pick. `FfmpegSource`: the decoder's planes as textures |
-| `src/preview/FrameRing` | The decode-ahead queue and the frame-pick rules. Pure rules, unit tested |
-| `src/preview/YuvFormat` | YUV to RGB matrices for BT.709 and BT.601, limited and full range |
-| `src/preview/hw/VideoToolboxInterop` | `CVMetalTextureCache` and `QRhiTexture::createFrom` wrappers for VideoToolbox frames; `FrameRef` |
-| `src/preview/hw/HwInterop`, `HwWindow` | The hardware decode seam (D15, M6): decoder setup, frame checks and wrapping per platform; graphics API and shared device |
-| `src/preview/hw/D3D11Interop`, `VulkanInterop` | Windows D3D11VA and Linux VAAPI-to-Vulkan frame import |
-| `src/platform/PlatformStubs.cpp` | Linux and Windows: no-op App Nap and occlusion hooks |
-| `src/preview/RetireQueue.h` | Releases a replaced frame's GPU resources after `FramesInFlight` frames (D11) |
-| `src/platform/` | `ProcessActivity` (no App Nap during measured runs) and `CpuUsage` (process and thread CPU time) |
-| `src/server/` | `ServerSource` (the `--server` arguments), autosave and the FFmpeg probe passed to the [shared server loader](../timeline-player/README.md#server-loader) |
-| `src/preview/SourcePool` | Opens, pre-rolls and closes decoders (D18), draws placeholders for rejected media, keeps the loader report. Decoders are stopped and joined on a retire thread, never on the render thread |
-| `shaders/` | Textured quad with a per-layer matrix and opacity, RGBA or YUV planes, premultiplied "over" |
-| `qml/` | `TimelineEditor`, `preview/PreviewArea`, `Tracks/*`, named after the React components in `web/src/components/timeline/` |
+| `src/audio/` | `AppAudio`, the audio CLI modes, mixer automation, VST/JUCE integration, and `loudness/` readout. The engine, mixer, loudness processing and miniaudio live in the [shared player](../timeline-player/README.md#audio) |
+| `src/platform/` | `ProcessActivity` (no App Nap during measured runs), `SchedulingDiagnostics`, and `PlatformStubs.cpp` (Linux and Windows no-op hooks) |
+| `src/server/` | `TimelineHost` (local datastore and remote `ServerSession` modes), `SessionRpc.h`, `ServerSource`, `AutosaveController`, `BundledServer`, `projectfolder/`, `sync/`, and the FFmpeg probe passed to the [shared server loader](../timeline-player/README.md#server-loader) |
+| `src/app/` | Application startup (`startup/LocalDatastoreStartup`), `Menus/StandardMenus.cpp`, `Preferences/` |
+| `qml/` | `TimelineEditor`, `preview/PreviewArea`, `Tracks/*`, `dock/`, `menus/`, named after the React components in `web/src/components/timeline/` |
 | `src/edit/keys/`, `src/edit/KeymapOverlay.h` | Key action handlers and the native preset changes |
 | `src/edit/sourceEdit/`, `src/edit/trim/`, `src/edit/framehold/`, `src/edit/audioroles/` | Source monitor and placement, trim mode, frame holds, audio roles |
-| `src/audio/loudness/` | The app's loudness readout for the active timeline |
 | `src/assets/libraryscrub/` | Library hover scrub |
 | `src/color/`, `src/colorpanel/` | Scope maths and Match, and their controllers |
 | `src/markers/`, `src/takes/`, `src/transcript/`, `src/reference/`, `src/remix/`, `src/scenedetect/` | Markers, take switching, the Text panel, the Reference panel, Remix, Scene Edit Detection |
 | `src/interchange/` | Premiere XML export and import transfers |
 | `src/export/` | Export engine, queue, frame export and `FrameCapture` |
-| `src/app/Menus/StandardMenus.cpp` | The menu bar table |
 | `src/aiassist/AssistantCommands.cpp`, `AssistantCommandTable.cpp` | The Assistant's command tools and allow and deny tables |
 | `src/bench/BenchReport` | Bench measurements, the budget parser, and the verdict. Pure |
+| `licenses/FilmCraft-MIT.txt` | FilmCraft (MIT), the source of the ported algorithms. The macOS package copies it by name |
 | `budgets/m1a.json`, `budgets/m1b.json`, `budgets/m1c.json` | The M1a, M1b and M1c exit budgets |
-| `tests/` | Qt Test suites for `SceneEval`, `TimelineJson`, `BenchReport`, `FrameRing`, `YuvFormat`, `FfmpegSource`, `SourcePool`, `RetireQueue`, `TimelineWheel` and the tracks UI (`tst_tracksui`) |
+| `tests/` | Qt Test suites (`tst_tracksui`, `tst_autosave`, `tst_audioclock`, `tst_timeline_perf`, etc.) and perf budget checkers (`tests/measure/`) |
+| `../timeline-player/src/model/`, `../timeline-player/src/scene/` | Plain document types (`TimelineTypes.h`), JSON parsing, `ClipScene.h`, `Animation.h`, `FlexLayout`, `TextBlock`, `TextAnimation`, `SvgPath` |
+| `../timeline-player/src/preview/` | `SceneEval`, `PreviewCompositor`, `LayerSource.h`, `FfmpegSource`, `FrameRing`, `FrameCache`, `YuvFormat`, `RetireQueue.h`, `SourcePool`, and `hw/` (`HwInterop`, `HwWindow`, `VideoToolboxInterop`, `D3D11Interop`, `VulkanInterop`) |
+| `../timeline-player/src/playback/PlaybackClock` | Play, pause, seek, rate (clock driven by the audio device when running, else monotonic) |
+| `../timeline-player/src/platform/CpuUsage` | Process and thread CPU time |
+| `../timeline-player/shaders/` | Compositor, effect, and 3D shaders |
+| `../timeline-player/third_party/yoga/` | Yoga 3.2.1, the flex layout engine (MIT, `LICENSE`), unchanged |
+| `../audio-io/src/playback/AudioClockFeed` | Seqlocked state between the clock and the device callback, and `CallbackClockDriver` |

@@ -126,6 +126,7 @@ ctest --test-dir native/dock/build --output-on-failure
 ```
 
 CTest registers three tests:
+
 - `tst_dock_model` — headless Qt Test suite for presets, strict JSON hydration/serialization, transitions, clamping, and resize cancel/persistence.
 - `dock_conformance_game` — runs `node tests/dock-conformance-game.mjs <tst_dock_model>`, bundling `web/src/stores/game/GamePanelLayout.ts` and `web/src/components/dock/dockTargets.ts` via `esbuild` and comparing outputs against `tst_dock_model --conformance` (requires `node` on `PATH` and repo `node_modules`).
 - `tst_dock_ui` — offscreen `QQuickRenderControl` UI test verifying tab switching, hide/reveal, `DockLayoutMenu`, workspace switches, group maximize/restore, resize drag + `Escape` cancel, and `StablePanelHost` item identity. CTest sets `QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software`; set those variables manually if running the binary directly.
