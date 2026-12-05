@@ -3,6 +3,7 @@
 #include "editor/EditorController.h"
 #include "editor/host/GameAssetStage.h"
 #include "editor/host/GameHost.h"
+#include "editor/host/HostGameAssetStage.h"
 #include "editor/host/HostGameStore.h"
 #include <QElapsedTimer>
 #include <QDir>
@@ -110,6 +111,23 @@ private slots:
     QCOMPARE(titleOf(loaded.result->value().document), std::string("Host fixture"));
     QCOMPARE(store.baseRevision(), std::string("0"));
     QCOMPARE(store.location(), QString::fromLatin1(kGame));
+  }
+
+  void loadRecordsTheWorkspaceForAssetRefs() {
+    auto row = fixtureJson();
+    row["workspaceId"] = "0123456789abcdef0123456789abcdef";
+    server_->put(DocumentKind::NativeGame, kGame, row.dump());
+    HostGameStore store(fakeHost(server_, "editor"));
+    auto refFor = remoteGameAssetRef([workspaces = store.workspaces()](const std::string &gameId) {
+      return workspaces->of(gameId);
+    });
+    AssetManifestEntry entry;
+    entry.digest = std::string(64, 'a');
+    QVERIFY(!refFor(kGame, entry).has_value());
+    loadInto(store);
+    const auto ref = refFor(kGame, entry);
+    QVERIFY(ref.has_value());
+    QCOMPARE(ref->id, "workspace://0123456789abcdef0123456789abcdef/games/" + std::string(kGame) + "/assets/" + entry.digest);
   }
 
   void loadOfAMissingGameFails() {

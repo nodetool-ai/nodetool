@@ -59,6 +59,13 @@ describe("native game routes", () => {
     expect(retried.revision).toBe(1);
     await expect(caller("owner").save({ ...first, document: { ...first.document, title: "Other" } })).rejects.toThrow("revision changed");
   });
+  it("answers the game's workspace beside the unchanged document", async () => {
+    const document = nativeGameDocument.parse({ schemaVersion: 4, engine: "native-cpp-1", dimension: "3d", id: "candidate", title: "Workspace", initialSceneId: "scene", scenes: [{ id: "scene" }] });
+    const created = await caller("owner").create({ projectId: "project", workspaceId, document });
+    const { workspaceId: answered, ...rest } = await caller("owner").get({ id: created.id });
+    expect(answered).toBe(workspaceId);
+    expect(rest).toEqual(created);
+  });
   it("reports unavailable installed execution as a precondition failure", async () => {
     executable.mockImplementationOnce(() => { throw new Error("missing installed worker"); });
     const document = nativeGameDocument.parse({ schemaVersion: 4, engine: "native-cpp-1", dimension: "3d", id: "candidate", title: "Unavailable", initialSceneId: "scene", scenes: [{ id: "scene" }] });
@@ -69,11 +76,11 @@ describe("native game routes", () => {
       title: "Course", initialSceneId: "scene", scenes: [{ id: "scene" }], scripts: [{ id: "script", source: "({onStart(){}})" }] });
     const created = await caller("owner").create({ projectId: "project", workspaceId, document });
     expect(created.id).toMatch(/^[a-f0-9]{32}$/);
-    expect(await caller("owner").get({ id: created.id.slice(0, 12) })).toEqual(created);
+    expect(await caller("owner").get({ id: created.id.slice(0, 12) })).toEqual({ ...created, workspaceId });
     await expect(caller("other").get({ id: created.id })).rejects.toThrow("not found");
     const saved = await caller("owner").save({ id: created.id, expectedRevision: 0, document: { ...created, revision: 1, title: "Changed" } });
     expect(saved.scripts).toEqual(created.scripts);
-    expect(await caller("owner").get({ id: created.id })).toEqual(saved);
+    expect(await caller("owner").get({ id: created.id })).toEqual({ ...saved, workspaceId });
     await expect(caller("owner").save({ id: created.id, expectedRevision: 0, document: { ...created, revision: 1 } })).rejects.toThrow("revision changed");
     await expect(caller("other").create({ projectId: "project", workspaceId, document })).rejects.toThrow("not found");
     // A second game with the same 12-character prefix makes the prefix ambiguous.

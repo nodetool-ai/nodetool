@@ -44,6 +44,9 @@ struct DocumentEnvelope {
     std::string id;
     Revision revision;
     Bytes body;  // the kind's response JSON, UTF-8
+    // NativeGame on the server backend: the workspace that holds the game's
+    // assets, which nativeGames.get answers beside the document. Empty elsewhere.
+    std::string workspaceId;
 };
 
 using Document = DocumentEnvelope;
@@ -140,6 +143,15 @@ std::optional<std::int64_t> nativeGameRevisionOf(std::span<const std::byte> save
 // The serialized candidate in a native game save body, the form a load answers,
 // or nullopt when the body has no document object. Pure function.
 std::optional<std::string> nativeGameDocumentOf(std::span<const std::byte> saveBody);
+
+// Splits a nativeGames.get reply into the document and its workspaceId. The
+// document is the reply without the workspaceId field. A reply that is not a
+// JSON object comes back unchanged with no workspace. Pure function.
+struct NativeGameReply {
+    std::string document;
+    std::string workspaceId;
+};
+NativeGameReply splitNativeGameReply(std::string_view reply);
 
 } // namespace detail
 

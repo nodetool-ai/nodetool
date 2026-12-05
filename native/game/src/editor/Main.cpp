@@ -44,7 +44,6 @@ int main(int argc, char **argv) {
       {"quit-after", "Close after a bounded test interval in milliseconds", "milliseconds"});
   parser.addOption({"server", "Optional NodeTool server URL for assistant integration", "url"});
   parser.addOption({"game-id", "Open a game from the server by id (host mode)", "id"});
-  parser.addOption({"workspace-id", "Workspace that holds the game assets in host mode", "id"});
   parser.addOption({"theme", "Initial UI color scheme (dark, light, or system)", "mode"});
   parser.addOption({"size", "Initial editor window size in WxH pixels", "WxH"});
   parser.addOption({"screenshot", "Render initial window to a PNG path and exit cleanly", "path"});
@@ -100,8 +99,7 @@ int main(int argc, char **argv) {
   const auto optional = [&parser](const char *name) {
     return parser.isSet(name) ? parser.value(name) : QString();
   };
-  auto parsedMode = parseEditorMode(parser.positionalArguments(), optional("game-id"), optional("server"),
-                                    optional("workspace-id"));
+  auto parsedMode = parseEditorMode(parser.positionalArguments(), optional("game-id"), optional("server"));
   if (!parsedMode) {
     std::cerr << parsedMode.error().message << '\n';
     return 2;
@@ -148,9 +146,12 @@ int main(int argc, char **argv) {
     const QString sessionDir = QDir(QDir::tempPath())
                                    .filePath(QStringLiteral("nodetool-game-editor-%1")
                                                  .arg(QCoreApplication::applicationPid()));
-    controller.useStorage(
-        std::make_unique<HostGameStore>(host, QDir(dataDir).filePath(QStringLiteral("game-drafts"))),
-        std::make_unique<HostGameAssetStage>(host, sessionDir, remoteGameAssetRef(mode.workspaceId.toStdString())));
+    auto store = std::make_unique<HostGameStore>(host, QDir(dataDir).filePath(QStringLiteral("game-drafts")));
+    // nativeGames.get names the workspace that holds the assets. The store records it per game.
+    auto refFor = remoteGameAssetRef([workspaces = store->workspaces()](const std::string &gameId) {
+      return workspaces->of(gameId);
+    });
+    controller.useStorage(std::move(store), std::make_unique<HostGameAssetStage>(host, sessionDir, std::move(refFor)));
     GameHost::release(std::move(host));
   }
   if (mode.kind != EditorMode::Kind::Empty) {

@@ -12,10 +12,9 @@ struct EditorMode {
   Kind kind = Kind::Empty;
   // File mode: the document path.
   QString path;
-  // Host mode: the game id, the server and the workspace that holds the assets.
+  // Host mode: the game id and the server.
   QString gameId;
   QUrl server;
-  QString workspaceId;
 };
 
 // A positional path gives file mode. --game-id gives host mode. Both
@@ -23,6 +22,6 @@ struct EditorMode {
 // lands (A6), --game-id needs --server. In file mode --server only feeds the
 // assistant. Pure function. Unset options are null strings.
 nodetool::Result<EditorMode> parseEditorMode(const QStringList &positional, const QString &gameId,
-                                             const QString &server, const QString &workspaceId);
+                                             const QString &server);
 
 } // namespace nodetool::game

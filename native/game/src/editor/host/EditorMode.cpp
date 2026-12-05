@@ -3,7 +3,7 @@
 namespace nodetool::game {
 
 nodetool::Result<EditorMode> parseEditorMode(const QStringList &positional, const QString &gameId,
-                                             const QString &server, const QString &workspaceId) {
+                                             const QString &server) {
   using nodetool::Errc;
   if (positional.size() > 1) {
     return nodetool::Error{Errc::Invalid, "Give one game document path", {}};
@@ -11,9 +11,6 @@ nodetool::Result<EditorMode> parseEditorMode(const QStringList &positional, cons
   const bool hostRequested = !gameId.isNull();
   if (hostRequested && !positional.isEmpty()) {
     return nodetool::Error{Errc::Invalid, "Give a document path or --game-id, not both", {}};
-  }
-  if (!workspaceId.isNull() && !hostRequested) {
-    return nodetool::Error{Errc::Invalid, "--workspace-id needs --game-id", {}};
   }
   if (!hostRequested) {
     EditorMode mode;
@@ -26,7 +23,6 @@ nodetool::Result<EditorMode> parseEditorMode(const QStringList &positional, cons
   EditorMode mode;
   mode.kind = EditorMode::Kind::Host;
   mode.gameId = gameId.trimmed();
-  mode.workspaceId = workspaceId.trimmed();
   if (mode.gameId.isEmpty()) {
     return nodetool::Error{Errc::Invalid, "--game-id needs a game id", {}};
   }

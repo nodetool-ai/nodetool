@@ -30,8 +30,9 @@ nodetool::Result<PlaceMethod> placeFile(const std::filesystem::path &from, const
 // no ref. Pure function, called on the lane worker.
 using GameAssetRef =
     std::function<std::optional<nodetool::MediaRef>(const std::string &gameId, const AssetManifestEntry &)>;
-// Remote: workspace://<workspaceId>/games/<gameId>/assets/<sha256>.
-GameAssetRef remoteGameAssetRef(std::string workspaceId);
+// Remote: workspace://<workspaceId>/games/<gameId>/assets/<sha256>, where
+// `workspaceOf` names the workspace of a game id. Thread-safe as `workspaceOf` is.
+GameAssetRef remoteGameAssetRef(std::function<std::string(const std::string &gameId)> workspaceOf);
 // Local: <projectFolder>/games/<gameId>/assets/<sha256>, an absolute path.
 GameAssetRef localGameAssetRef(std::filesystem::path projectFolder);
 

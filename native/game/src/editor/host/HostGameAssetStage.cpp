@@ -111,9 +111,10 @@ nodetool::Result<PlaceMethod> placeFile(const fs::path &from, const fs::path &to
   return PlaceMethod::Copy;
 }
 
-GameAssetRef remoteGameAssetRef(std::string workspaceId) {
-  return [workspaceId = std::move(workspaceId)](const std::string &gameId,
+GameAssetRef remoteGameAssetRef(std::function<std::string(const std::string &gameId)> workspaceOf) {
+  return [workspaceOf = std::move(workspaceOf)](const std::string &gameId,
                                                 const AssetManifestEntry &entry) -> std::optional<nodetool::MediaRef> {
+    const std::string workspaceId = gameId.empty() || !workspaceOf ? std::string() : workspaceOf(gameId);
     if (workspaceId.empty() || gameId.empty() || entry.digest.empty()) {
       return std::nullopt;
     }

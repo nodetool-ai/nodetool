@@ -142,9 +142,11 @@ void nativeGame() {
     grants.ownerId = "u1";
     grants.readDocuments = grants.writeDocuments = {DocumentKind::NativeGame};
     auto docs = fake::make({std::make_shared<Lane>(2), "test", rows}, grants);
-    rows->put(DocumentKind::NativeGame, "g", "{\"revision\":0}", "p0");
+    rows->put(DocumentKind::NativeGame, "g", "{\"revision\":0,\"workspaceId\":\"w0\"}", "p0");
     auto loaded = docs->load(DocumentKind::NativeGame, "g").wait();
     require(loaded && loaded.value().revision.updatedAt == "0", "a native game loads at revision 0");
+    require(loaded.value().workspaceId == "w0", "a native game load carries its workspace");
+    require(text(loaded.value().body) == "{\"revision\":0}", "the body is the document without the workspace");
     // The candidate carries the revision it writes, as on the local and server backends.
     const auto save = [&](std::string_view mutation, const std::string& base, int revision) {
         const auto body = "{\"document\":{\"revision\":" + std::to_string(revision) + "}}";

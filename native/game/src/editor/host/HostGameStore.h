@@ -1,8 +1,10 @@
 #pragma once
 #include "editor/host/GameStore.h"
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <nodetool/core/result.h>
 #include <nodetool/documents/documents.h>
 #include <optional>
@@ -30,6 +32,27 @@ DraftDisposition draftDisposition(const std::string &draftBase, const std::strin
 // <gameId>.<baseRevision>.draft.json. Empty for a game id that is not
 // 1 to 128 characters of [A-Za-z0-9_-], or a revision that is not decimal.
 QString hostDraftPath(const QString &directory, const QString &gameId, const std::string &baseRevision);
+
+// The workspace of each game the store loaded, as nativeGames.get answers it
+// (game-editor-migration D1). Thread-safe: a load job records, the asset
+// stage's lane job reads.
+class GameWorkspaces {
+public:
+  void record(const std::string &gameId, std::string workspaceId) {
+    std::lock_guard lock(mutex_);
+    workspaces_.insert_or_assign(gameId, std::move(workspaceId));
+  }
+  // Empty for a game the store did not load, or a backend that names no workspace.
+  std::string of(const std::string &gameId) const {
+    std::lock_guard lock(mutex_);
+    const auto found = workspaces_.find(gameId);
+    return found == workspaces_.end() ? std::string() : found->second;
+  }
+
+private:
+  mutable std::mutex mutex_;
+  std::map<std::string, std::string> workspaces_;
+};
 
 // A game document stored through nodetool::documents as kind NativeGame
 // (game-editor-migration A4b). The location is the game id. The store keeps
@@ -86,6 +109,8 @@ public:
   bool deleted() const { return deleted_; }
   // Watch events from this editor's own instance that were dropped.
   int droppedEchoes() const { return droppedEchoes_; }
+  // The workspaces of loaded games. Shared so an asset stage can outlive the store.
+  std::shared_ptr<const GameWorkspaces> workspaces() const { return workspaces_; }
 
 private:
   struct Pending {
@@ -126,6 +151,7 @@ private:
   bool draftInFlight_ = false;
 
   std::shared_ptr<GameHost> host_;
+  std::shared_ptr<GameWorkspaces> workspaces_ = std::make_shared<GameWorkspaces>();
   QString location_;
   std::string baseRevision_;
   bool deleted_ = false;

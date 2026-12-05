@@ -232,6 +232,12 @@ public:
                 std::lock_guard lock(rows->mutex);
                 auto found = rows->rows.find({kind, id});
                 if (found == rows->rows.end()) return Error{Errc::NotFound, "document not found", id};
+                if (kind == DocumentKind::NativeGame) {
+                    // As nativeGames.get: the row answers its workspace beside the document.
+                    auto reply = detail::splitNativeGameReply(found->second.body);
+                    return DocumentEnvelope{kind, id, {DocumentServer::State::name(kind, found->second.revision), 0},
+                                            DocumentServer::State::bytes(reply.document), std::move(reply.workspaceId)};
+                }
                 return DocumentEnvelope{kind, id, {DocumentServer::State::name(kind, found->second.revision), 0},
                                         DocumentServer::State::bytes(found->second.body)};
             });

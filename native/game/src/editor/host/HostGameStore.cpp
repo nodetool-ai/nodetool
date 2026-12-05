@@ -206,7 +206,8 @@ void HostGameStore::load(const QString &location, bool recover, Done<GameStoreLo
   const std::string id = location.trimmed().toStdString();
   QPointer<HostGameStore> self(this);
   run<Loaded>(
-      [documents, id, location, recover, draftDirectory = draftDirectory_](std::stop_token stop) -> nodetool::Result<Loaded> {
+      [documents, id, location, recover, draftDirectory = draftDirectory_,
+       workspaces = workspaces_](std::stop_token stop) -> nodetool::Result<Loaded> {
         if (!documents) {
           return nodetool::Error{nodetool::Errc::Offline, "No host is connected", {}};
         }
@@ -221,6 +222,7 @@ void HostGameStore::load(const QString &location, bool recover, Done<GameStoreLo
         if (!document) {
           return document.error();
         }
+        workspaces->record(location.trimmed().toStdString(), envelope.value().workspaceId);
         Loaded loaded{GameStoreLoad{.location = location.trimmed(),
                                     .document = document.value(),
                                     .base = document.value()},

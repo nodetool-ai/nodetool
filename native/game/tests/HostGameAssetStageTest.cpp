@@ -107,7 +107,9 @@ private slots:
 
   void refForms() {
     const auto entry = entryFor("a", "a.png", "abc");
-    auto remote = remoteGameAssetRef("fedcba9876543210fedcba9876543210")(kGame, entry);
+    auto remote = remoteGameAssetRef([](const std::string &) {
+      return std::string("fedcba9876543210fedcba9876543210");
+    })(kGame, entry);
     QVERIFY(remote.has_value());
     QCOMPARE(remote->id, "workspace://fedcba9876543210fedcba9876543210/games/" + std::string(kGame) + "/assets/" + entry.digest);
     QVERIFY(nodetool::detail::parseWorkspaceRef(*remote).has_value());
@@ -115,6 +117,7 @@ private slots:
     QVERIFY(local.has_value());
     QCOMPARE(local->id, "/projects/p/games/" + std::string(kGame) + "/assets/" + entry.digest);
     QVERIFY(!remoteGameAssetRef({})(kGame, entry).has_value());
+    QVERIFY(!remoteGameAssetRef([](const std::string &) { return std::string(); })(kGame, entry).has_value());
   }
 
   void stagesLeasesAndHoldsThemWhileCurrent() {

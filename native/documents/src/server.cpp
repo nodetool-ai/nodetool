@@ -387,8 +387,16 @@ public:
                     completion.complete(data.error());
                     return;
                 }
-                const Json row = data.value().is_object() ? data.value() : Json::object();
-                completion.complete(DocumentEnvelope{kind, id, revisionOf(kind, row), jsonBytes(row)});
+                Json row = data.value().is_object() ? data.value() : Json::object();
+                std::string workspaceId;
+                if (kind == DocumentKind::NativeGame) {
+                    // nativeGames.get answers the workspace beside the document. The body stays the document.
+                    if (auto found = row.find("workspaceId"); found != row.end()) {
+                        if (found->is_string()) workspaceId = found->get<std::string>();
+                        row.erase(found);
+                    }
+                }
+                completion.complete(DocumentEnvelope{kind, id, revisionOf(kind, row), jsonBytes(row), std::move(workspaceId)});
             },
             completion.stopToken(), !m_state->expectedInstance.empty());
         return op;

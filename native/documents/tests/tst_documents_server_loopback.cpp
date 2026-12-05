@@ -237,7 +237,7 @@ struct Answer {
 Answer route(std::string_view method, std::string_view path, const Json& input) {
     // nativeGames answers the document itself. Its integer revision is the Documents revision.
     if (method == "GET" && path == "/trpc/nativeGames.get") {
-        return {200, R"({"result":{"data":{"id":"g","revision":3,"title":"Game"}}})"};
+        return {200, R"({"result":{"data":{"id":"g","revision":3,"title":"Game","workspaceId":"w1"}}})"};
     }
     if (method == "POST" && path == "/trpc/nativeGames.create") {
         return {200, R"({"result":{"data":{"id":"new-g","revision":0,"title":"Created"}}})"};
@@ -803,6 +803,8 @@ void run(const std::string& name) {
         auto loaded = games->load(DocumentKind::NativeGame, "g").wait();
         CHECK(loaded && loaded.value().revision.updatedAt == "3");
         CHECK(loaded && textOf(loaded.value().body).find("\"title\":\"Game\"") != std::string::npos);
+        CHECK(loaded && loaded.value().workspaceId == "w1");
+        CHECK(loaded && textOf(loaded.value().body).find("workspaceId") == std::string::npos);
         auto created = games->create(DocumentKind::NativeGame, jsonBytes(R"({"projectId":"p","workspaceId":"w","document":{}})")).wait();
         CHECK(created && created.value().id == "new-g" && created.value().revision.updatedAt == "0");
         const auto gameSave = [&](std::string base) {

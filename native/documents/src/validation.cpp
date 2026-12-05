@@ -177,6 +177,17 @@ std::optional<std::string> detail::nativeGameDocumentOf(std::span<const std::byt
     return document->dump();
 }
 
+detail::NativeGameReply detail::splitNativeGameReply(std::string_view reply) {
+    Json parsed = Json::parse(reply, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) return {std::string(reply), {}};
+    std::string workspaceId;
+    if (const auto found = parsed.find("workspaceId"); found != parsed.end()) {
+        if (found->is_string()) workspaceId = found->get<std::string>();
+        parsed.erase(found);
+    }
+    return {parsed.dump(), std::move(workspaceId)};
+}
+
 std::vector<std::string> refsOf(std::span<const std::byte> json) {
     return protocol::refsOf(viewAsString(json));
 }
