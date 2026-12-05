@@ -12,6 +12,7 @@ import { useSecrets } from "../../hooks/useSecrets";
 import useProviderOnboardingStore from "../../stores/ProviderOnboardingStore";
 import { isElectron, isLocalhost } from "../../lib/env";
 import { openSettingsTab } from "../workspace/openPageTab";
+import { formatGenericProviderName } from "../../utils/providerDisplay";
 import ProviderOnboardingCard from "./ProviderOnboardingCard";
 import ProviderDirectory from "./ProviderDirectory";
 import LocalModelsRow from "./LocalModelsRow";
@@ -25,10 +26,10 @@ import {
 const ProviderOnboardingDialog: React.FC = () => {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
-  const { open, capability, stepCapabilities, reason, highlightSecretKey, dismiss } =
+  const { open, capability, stepCapabilities, reason, authFailure, highlightSecretKey, dismiss } =
     useProviderOnboardingStore(useShallow((s) => ({
       open: s.open, capability: s.capability, stepCapabilities: s.stepCapabilities,
-      reason: s.reason, highlightSecretKey: s.highlightSecretKey, dismiss: s.dismiss
+      reason: s.reason, authFailure: s.authFailure, highlightSecretKey: s.highlightSecretKey, dismiss: s.dismiss
     })));
   const { secrets } = useSecrets();
   const configuredKeys = useMemo(
@@ -71,6 +72,13 @@ const ProviderOnboardingDialog: React.FC = () => {
   }
   const showLocal = (isElectron || isLocalhost) &&
     (!capability || capability === "generate_message" || capability === "generate_embedding");
+  const authFailureReason = !authFailure
+    ? undefined
+    : authFailure.provider
+      ? t("batch2_7.providerOnboarding.credentialsRejected", {
+          provider: formatGenericProviderName(authFailure.provider)
+        })
+      : t("batch2_7.providerOnboarding.credentialsRejectedUnknown");
   const handleOpenSettings = useCallback(() => {
     dismiss();
     openSettingsTab("providers");
@@ -95,7 +103,7 @@ const ProviderOnboardingDialog: React.FC = () => {
       <FlexColumn gap={SPACING.xxl}>
         <FlexColumn gap={SPACING.md}>
           <Text sx={{ maxWidth: "60ch" }}>
-            {reason ?? (forStep
+            {reason ?? authFailureReason ?? (forStep
               ? t("batch2_7.providerOnboarding.stepPrompt")
               : capability
                 ? t("batch2_7.providerOnboarding.capabilityPrompt", { capability: t(`batch2_7.providerOnboarding.capabilities.${capability}`) })

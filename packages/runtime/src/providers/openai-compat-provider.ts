@@ -29,7 +29,8 @@ import type {
   ProviderId,
   ProviderStreamItem,
   ProviderTool,
-  ToolCall
+  ToolCall,
+  ProviderEffort
 } from "./types.js";
 import type { BaseProvider } from "./base-provider.js";
 
@@ -196,7 +197,7 @@ export class OpenAICompatProvider extends OpenAIProvider {
    * system prompt for the array form.
    */
   override async convertMessage(
-    message: Message
+    message: Message, model?: string
   ): Promise<Record<string, unknown>> {
     if (message.role === "system" && Array.isArray(message.content)) {
       const text = message.content
@@ -205,7 +206,14 @@ export class OpenAICompatProvider extends OpenAIProvider {
         .join("\n");
       return super.convertMessage({ ...message, content: text });
     }
-    return super.convertMessage(message);
+    const encoded = await super.convertMessage(message, model);
+    if (model && this.replaysChatToolReasoning(model) && message.role === "assistant") {
+      const reasoning = message.toolCalls?.find(
+        (call) => call._chatToolReasoning?.provider === this.provider && call._chatToolReasoning.model === model
+      )?._chatToolReasoning;
+      if (reasoning) encoded.reasoning_content = reasoning.content;
+    }
+    return encoded;
   }
 
   /** Shared request assembly for both streaming and non-streaming chat. */
@@ -221,6 +229,7 @@ export class OpenAICompatProvider extends OpenAIProvider {
       presencePenalty?: number;
       frequencyPenalty?: number;
       audio?: Record<string, unknown>;
+      effort?: ProviderEffort;
     },
     stream: boolean
   ): Promise<ChatCompletionsRequest> {
@@ -238,7 +247,7 @@ export class OpenAICompatProvider extends OpenAIProvider {
 
     const messages = this.convertSystemToUserForOModels(args.messages, model);
     const openaiMessages = await Promise.all(
-      messages.map((m) => this.convertMessage(m))
+      messages.map((m) => this.convertMessage(m, model))
     );
 
     const request: ChatCompletionsRequest = {
@@ -269,7 +278,7 @@ export class OpenAICompatProvider extends OpenAIProvider {
       }
     }
 
-    return this.transformChatRequest(request);
+    return this.transformChatRequest(request, args.effort);
   }
 
   /**
@@ -278,9 +287,15 @@ export class OpenAICompatProvider extends OpenAIProvider {
    * that only accepts `max_tokens` instead of `max_completion_tokens`.
    */
   protected transformChatRequest(
-    request: ChatCompletionsRequest
+    request: ChatCompletionsRequest,
+    _effort?: ProviderEffort
   ): ChatCompletionsRequest {
     return request;
+  }
+
+  /** Some Chat dialects require the original reasoning on subsequent tool turns. */
+  protected replaysChatToolReasoning(_model: string): boolean {
+    return false;
   }
 
   /**
@@ -314,6 +329,8 @@ export class OpenAICompatProvider extends OpenAIProvider {
 
     this.recordRequestPayload(request);
     const deltaToolCalls = new Map<number, MutableToolCall>();
+    const replayReasoning = this.replaysChatToolReasoning(model);
+    let toolReasoning = "";
 
     try {
       const stream = this.getCompatClient().chatCompletionsStream(request, {
@@ -338,6 +355,7 @@ export class OpenAICompatProvider extends OpenAIProvider {
         // `thinking`, or the UI shows nothing for the whole reasoning phase.
         const reasoning = delta?.reasoning_content ?? delta?.reasoning;
         if (isNonEmptyString(reasoning)) {
+          if (replayReasoning) toolReasoning += reasoning;
           const thinkingChunk: Chunk = {
             type: "chunk",
             content: reasoning,
@@ -390,6 +408,9 @@ export class OpenAICompatProvider extends OpenAIProvider {
               call.name,
               call.arguments
             );
+            if (toolReasoning) {
+              toolCall._chatToolReasoning = { provider: this.provider, model, content: toolReasoning };
+            }
             yield toolCall;
           }
           deltaToolCalls.clear();
@@ -444,9 +465,16 @@ export class OpenAICompatProvider extends OpenAIProvider {
 
     if (decoded.usage) this.trackUsage(model, decoded.usage);
 
-    const toolCalls = decoded.toolCalls?.map((tc) =>
-      this.buildToolCall(tc.id, tc.name, tc.arguments)
-    );
+    const reasoning = this.replaysChatToolReasoning(model)
+      ? completion.choices?.[0]?.message?.reasoning_content
+      : undefined;
+    const toolCalls = decoded.toolCalls?.map((tc) => {
+      const call = this.buildToolCall(tc.id, tc.name, tc.arguments);
+      if (isNonEmptyString(reasoning)) {
+        call._chatToolReasoning = { provider: this.provider, model, content: reasoning };
+      }
+      return call;
+    });
 
     return {
       role: "assistant",

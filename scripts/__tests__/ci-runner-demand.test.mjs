@@ -246,6 +246,18 @@ describe("Test workflow runner demand", { timeout: 30_000 }, () => {
     expect(jobs.built.if).toBe("${{ needs.changes.outputs.built-any == 'true' }}");
   });
 
+  it("builds the native game worker on the harness gate leg only when the plan asks for it", () => {
+    const gate = (plan) => selectLegs(plan).built.get("harness-gate");
+    expect(gate(FULL_PLAN)["game-worker"]).toBe("true");
+    expect(gate({ ...FULL_PLAN, harness_gate_game_worker: false })["game-worker"]).toBe("false");
+    // Only the gate leg carries the flag.
+    expect(selectLegs(FULL_PLAN).builtLegs.filter((leg) => "game-worker" in leg).map((leg) => leg.check)).toEqual(["harness-gate"]);
+    const step = yaml
+      .load(read(".github/workflows/quality-checks.yml"))
+      .jobs.built.steps.find((s) => s.name === "Prepare native game worker for isolated test shards");
+    expect(step.if).toContain("matrix.game-worker == 'true'");
+  });
+
   it("splits the serial agents suite across three runners with vitest shards", () => {
     const agents = selectLegs(FULL_PLAN).builtLegs.filter((leg) => leg.check === "test-packages-agents");
     expect(agents.map((leg) => [leg.shard, leg.shards])).toEqual([["1", "3"], ["2", "3"], ["3", "3"]]);

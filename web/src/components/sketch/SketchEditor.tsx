@@ -473,6 +473,17 @@ function SketchEditor({
   }, [assistantPanelOpen, dockStore]);
   const lastAssistantDockHidden = useRef(assistantDockHidden);
   useEffect(() => {
+    // The effect above may have just changed the dock in this same commit, so
+    // `assistantDockHidden` can be stale here. Acting on it would flip the
+    // flag back and the two effects would chase each other (the phone layout
+    // closes the assistant on mount, which started that loop). Wait for the
+    // render that carries the new layout.
+    const hiddenNow = dockStore
+      .getState()
+      .layout.hidden.includes("assistant");
+    if (hiddenNow !== assistantDockHidden) {
+      return;
+    }
     if (lastAssistantDockHidden.current === assistantDockHidden) {
       return;
     }
@@ -480,7 +491,7 @@ function SketchEditor({
     if (assistantDockHidden === assistantPanelOpen) {
       setAssistantPanelOpen(!assistantDockHidden);
     }
-  }, [assistantDockHidden, assistantPanelOpen, setAssistantPanelOpen]);
+  }, [assistantDockHidden, assistantPanelOpen, dockStore, setAssistantPanelOpen]);
 
   const layoutMenu = useMemo(
     () => (

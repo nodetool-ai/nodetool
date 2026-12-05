@@ -1806,7 +1806,8 @@
         "text_to_video": "generazione video",
         "generate_embedding": "incastri",
         "text_to_3d": "Generazione 3D",
-        "image_to_3d": "Generazione 3D da immagini"
+        "image_to_3d": "Generazione 3D da immagini",
+        "lip_sync": "video con sincronizzazione labiale"
       },
       "stepPrompt": "Nessuno dei tuoi fornitori collegati può eseguire questo passaggio. Collega uno di questi per usarlo.",
       "welcomeIntro": "Scegli quello che è più semplice. Uno è sufficiente per iniziare e puoi aggiungerne altri in qualsiasi momento nelle Impostazioni.",
@@ -1820,7 +1821,9 @@
       "searchProviders": "Cerca provider",
       "noProviderMatch": "Nessuno di questi provider {{count}} corrisponde a \"{{query}}\". Le impostazioni elencano anche server locali e provider personalizzati.",
       "directoryCapabilityNote": "Non tutti i provider qui offrono {{capability}}. Controlla i suoi documenti prima di aggiungere una chiave.",
-      "setUpInSettings": "Configura in Impostazioni"
+      "setUpInSettings": "Configura in Impostazioni",
+      "credentialsRejected": "L'esecuzione si è fermata perché {{provider}} ha rifiutato le credenziali. Ricollegalo per continuare.",
+      "credentialsRejectedUnknown": "L'esecuzione si è fermata perché il provider ha rifiutato le credenziali. Ricollegalo per continuare."
     }
   },
   "batch2_8": {},
@@ -3672,6 +3675,7 @@
           "style": "Stile"
         },
         "retakeImage": "Nuova immagine di {{name}}",
+        "newPicture": "Nuova immagine",
         "selectedCount_many": "{{count}} selezionato per questo storyboard"
       },
       "genre": {
@@ -9410,6 +9414,8 @@
         "Che l'app è stata avviata, è stato creato un flusso di lavoro o è stato eseguito un flusso di lavoro.",
         "Per un'esecuzione: locale o cloud, il nodo conta come un intervallo (ad esempio 6–20), la durata come un intervallo e in caso di errore una categoria come provider o timeout.",
         "Per una prima sessione: che le scelte iniziali sono state mostrate, quale è stata scelta, il tipo del primo risultato (come chat o storyboard) con il tempo per arrivarci come intervallo e la classe di schermo (telefono, tablet o desktop).",
+        "Quali tipi di schede, pagine e pannelli sono stati aperti in una sessione, come una timeline, le Impostazioni o l’ispettore, ciascuno contato una volta per sessione. Mai quale documento o progetto.",
+        "Che un montaggio è stato esportato o che è stato creato un link di condivisione, con il tipo di documento e il formato del file, mai il nome o il contenuto.",
         "Un ID casuale conservato in questo browser che cambia ogni 30 giorni e un ID casuale per questa sessione."
       ],
       "never": "Mai",
@@ -14867,9 +14873,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Configurato",
+        "configured": "Salvata",
         "verified": "Verificato",
-        "unavailable": "Non disponibile",
+        "unavailable": "Non verificata",
         "rejected": "Rifiutato"
       },
       "connected": "{{provider}} connesso",
@@ -19015,7 +19021,9 @@
         "high": "Alto",
         "highDescription": "Ragioni più lunghe. Più lento e costa di più.",
         "xhigh": "Molto alto",
-        "xhighDescription": "Ragiona più a lungo di tutti. Il più lento e il più costoso.",
+        "xhighDescription": "Ragiona più a fondo rispetto al livello alto.",
+        "max": "Massimo",
+        "maxDescription": "Il livello di ragionamento più alto del modello.",
         "level": "Livello di ragionamento",
         "title": "Ragionamento",
         "titleWithLevel": "Ragionamento: {{level}}"
@@ -20890,7 +20898,9 @@
       "label": "Il tuo primo prompt",
       "prompt": "Dammi tre idee per un video di 30 secondi su una volpe nella prima neve, una riga ciascuna.",
       "hint": "Risponde in pochi secondi con il modello gratuito predefinito.",
-      "action": "Invia"
+      "action": "Invia",
+      "hintConnect": "Serve un modello di IA. Lo colleghi nel passaggio successivo.",
+      "actionConnect": "Collega un modello e invia"
     },
     "game": {
       "title": "Crea un piccolo gioco",
@@ -20903,7 +20913,8 @@
     },
     "template": {
       "title": "Esegui un modello",
-      "description": "Testi pubblicitari in tre toni, con il prodotto già inserito. Premi Esegui."
+      "description": "Testi pubblicitari in tre toni, con il prodotto già inserito. Premi Esegui.",
+      "descriptionConnect": "Testi pubblicitari in tre toni, con il prodotto già inserito. Si esegue appena un modello è collegato."
     },
     "opening": "Apertura…",
     "startFailed": "Impossibile aprire l'esempio: {{error}}"
@@ -22026,5 +22037,19 @@
       "promptOnly": "Questo modello non accetta un video di riferimento. Il rendering grigio non viene inviato e il movimento di camera viene aggiunto al prompt come testo: {{move}}",
       "tooLong": "Il blockout dura {{blockout}} s e questo modello genera riprese di al massimo {{max}} s. La ripresa segue solo l'inizio del movimento di camera. Accorcia la clip 3D per farla rientrare."
     }
+  },
+  "oauth": {
+    "connecting": "Connessione a {{provider}}…",
+    "connected": "Connessione a {{provider}} riuscita",
+    "checkFailed": "Impossibile verificare la connessione a {{provider}}",
+    "listenerStillOpen": "Accesso interrotto. Il listener di callback locale si chiuderà alla scadenza.",
+    "startFailed": "Impossibile avviare l'accesso a {{provider}}",
+    "completeFailed": "Impossibile completare l'accesso a {{provider}}",
+    "timedOut": "Accesso scaduto. Riprova.",
+    "failed": "Accesso non riuscito. Riprova.",
+    "cancelled": "Questo accesso è stato annullato. Ricomincia.",
+    "expired": "Accesso scaduto. Ricomincia.",
+    "disconnected": "Disconnesso da {{provider}}",
+    "disconnectFailed": "Impossibile disconnettersi da {{provider}}"
   }
 }

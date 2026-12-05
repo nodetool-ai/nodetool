@@ -1792,7 +1792,8 @@
         "text_to_video": "video generation",
         "generate_embedding": "embeddings",
         "text_to_3d": "3D generation",
-        "image_to_3d": "3D generation from images"
+        "image_to_3d": "3D generation from images",
+        "lip_sync": "lip sync video"
       },
       "stepPrompt": "None of your connected providers can do this step. Connect one of these to use it.",
       "welcomeIntro": "Pick whichever is easiest. One is enough to start, and you can add more any time in Settings.",
@@ -1806,7 +1807,9 @@
       "searchProviders": "Search providers",
       "noProviderMatch": "None of these {{count}} providers matches “{{query}}”. Settings also lists local servers and custom providers.",
       "directoryCapabilityNote": "Not every provider here offers {{capability}}. Check its docs before you add a key.",
-      "setUpInSettings": "Set up in Settings"
+      "setUpInSettings": "Set up in Settings",
+      "credentialsRejected": "The run stopped because {{provider}} rejected the credentials. Reconnect it to continue.",
+      "credentialsRejectedUnknown": "The run stopped because the provider rejected the credentials. Reconnect it to continue."
     }
   },
   "batch2_8": {},
@@ -3641,7 +3644,8 @@
           "prop": "Prop",
           "style": "Style"
         },
-        "retakeImage": "New picture of {{name}}"
+        "retakeImage": "New picture of {{name}}",
+        "newPicture": "New picture"
       },
       "genre": {
         "shotCount_one": "{{count}} shot",
@@ -9272,6 +9276,8 @@
         "That the app started, a workflow was created, or a workflow ran.",
         "For a run: local or cloud, the node count as a range (such as 6–20), the duration as a range, and for a failure a category such as provider or timeout.",
         "For a first session: that the getting-started choices were shown, which one was picked, the kind of the first result (such as chat or storyboard) with the time to it as a range, and the screen class (phone, tablet or desktop).",
+        "Which kinds of tabs, pages and panels were opened in a session, such as a timeline, Settings or the inspector, each counted once per session. Never which document or project.",
+        "That a cut was exported or a share link was made, with the kind of document and the file format, never its name or contents.",
         "A random ID kept in this browser that changes every 30 days, and a random ID for this session."
       ],
       "never": "Never",
@@ -14622,9 +14628,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Configured",
+        "configured": "Saved",
         "verified": "Verified",
-        "unavailable": "Unavailable",
+        "unavailable": "Not checked",
         "rejected": "Rejected"
       },
       "connected": "{{provider}} connected",
@@ -18711,7 +18717,9 @@
         "high": "High",
         "highDescription": "Reasons longest. Slower and costs more.",
         "xhigh": "Extra high",
-        "xhighDescription": "Reasons longest of all. Slowest and costs the most.",
+        "xhighDescription": "Uses more reasoning than High.",
+        "max": "Maximum",
+        "maxDescription": "The highest reasoning effort this model offers.",
         "level": "Reasoning level",
         "title": "Reasoning",
         "titleWithLevel": "Reasoning: {{level}}"
@@ -20579,7 +20587,9 @@
       "label": "Your first prompt",
       "prompt": "Give me three ideas for a 30-second video about a fox in the first snow, one line each.",
       "hint": "Answers in seconds on the free default model.",
-      "action": "Send it"
+      "action": "Send it",
+      "hintConnect": "Needs an AI model. You connect one in the next step.",
+      "actionConnect": "Connect a model and send"
     },
     "game": {
       "title": "Make a tiny game",
@@ -20592,7 +20602,8 @@
     },
     "template": {
       "title": "Run a template",
-      "description": "Ad copy in three tones, with the product already filled in. Press Run."
+      "description": "Ad copy in three tones, with the product already filled in. Press Run.",
+      "descriptionConnect": "Ad copy in three tones, with the product already filled in. Runs once a model is connected."
     },
     "opening": "Opening…",
     "startFailed": "Could not open the starter: {{error}}"
@@ -21708,5 +21719,19 @@
       "promptOnly": "This model does not take a reference video. The grey render is not sent, and the camera move is added to the prompt as text: {{move}}",
       "tooLong": "The blockout runs {{blockout}} s, and this model makes takes of at most {{max}} s. The take follows only the start of the camera move. Shorten the 3D clip to fit."
     }
+  },
+  "oauth": {
+    "connecting": "Connecting to {{provider}}…",
+    "connected": "Successfully connected to {{provider}}",
+    "checkFailed": "Failed to check {{provider}} connection",
+    "listenerStillOpen": "Sign-in stopped. The local callback listener will close when it expires.",
+    "startFailed": "Failed to initiate {{provider}} login",
+    "completeFailed": "Could not complete the {{provider}} sign-in",
+    "timedOut": "Sign-in timed out. Please try again.",
+    "failed": "Sign-in failed. Please try again.",
+    "cancelled": "This sign-in was cancelled. Please start again.",
+    "expired": "Sign-in expired. Please start again.",
+    "disconnected": "Disconnected from {{provider}}",
+    "disconnectFailed": "Failed to disconnect from {{provider}}"
   }
 }

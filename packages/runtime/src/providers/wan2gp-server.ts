@@ -9,7 +9,10 @@
  */
 import {
   createLogger,
+  forgetWan2GPServer,
   importNodeBuiltin,
+  recordWan2GPServer,
+  stopRecordedWan2GPServer,
   runtimeLocations,
   wan2gpInstallStatus,
   type Wan2GPInstallStatus
@@ -176,9 +179,12 @@ export async function stopWan2GPServer(): Promise<void> {
 }
 
 async function ensureServer(launch: Wan2GPLaunch, signal?: AbortSignal): Promise<RunningServer> {
+  // A child killed by a signal (a crash, or the OOM killer) keeps exitCode
+  // null, so check both before reusing it.
   if (
     running &&
     running.child.exitCode === null &&
+    running.child.signalCode === null &&
     running.launch.python === launch.python &&
     running.launch.sourceDir === launch.sourceDir
   ) {
@@ -218,6 +224,14 @@ async function startServer(launch: Wan2GPLaunch): Promise<RunningServer> {
   await stopWan2GPServer();
   const childProcess = await importNodeBuiltin<typeof import("node:child_process")>("node:child_process");
   if (!childProcess) throw new Error("Wan2GP needs Node.js to start its server");
+  const path = await importNodeBuiltin<typeof import("node:path")>("node:path");
+  if (!path) throw new Error("Wan2GP needs Node.js to start its server");
+  // Releases sit at <install>/<release>/Wan2GP. The record lives in <install>.
+  const installDir = path.dirname(path.dirname(launch.sourceDir));
+  // A backend that died without stopping its server leaves it holding memory.
+  if (await stopRecordedWan2GPServer(installDir, { orphanOnly: true })) {
+    log.info("Stopped a Wan2GP server left running by an earlier NodeTool process");
+  }
   const port = await freePort();
   const url = `http://127.0.0.1:${port}/mcp`;
   const args = [
@@ -254,8 +268,12 @@ async function startServer(launch: Wan2GPLaunch): Promise<RunningServer> {
   };
   child.stdout?.on("data", collect);
   child.stderr?.on("data", collect);
+  const pid = child.pid;
   const exited = new Promise<void>((resolve) => {
-    child.once("exit", () => resolve());
+    child.once("exit", () => {
+      if (pid !== undefined) void forgetWan2GPServer(installDir, pid).catch(() => undefined);
+      resolve();
+    });
     child.once("error", () => resolve());
   });
   let spawnError: Error | null = null;
@@ -263,6 +281,12 @@ async function startServer(launch: Wan2GPLaunch): Promise<RunningServer> {
     spawnError = error;
   });
   installExitHook();
+  if (pid !== undefined) {
+    // Install, repair, update and uninstall run in other processes and stop it through this record.
+    await recordWan2GPServer(installDir, pid).catch((error: unknown) => {
+      log.warn("Could not record the Wan2GP server", { error: String(error) });
+    });
+  }
 
   const ready = (async (): Promise<void> => {
     const deadline = Date.now() + READY_TIMEOUT_MS;

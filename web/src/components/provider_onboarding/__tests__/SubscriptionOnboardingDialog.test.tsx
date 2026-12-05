@@ -78,7 +78,8 @@ beforeEach(() => {
     callbackUrl: null,
     isSubmittingManual: false,
     submitManualCode: jest.fn(),
-    cancelManual: jest.fn()
+    cancelManual: jest.fn(),
+    error: null
   });
   asMock(useSecretsStore).mockImplementation(
     <T,>(selector: (s: { updateSecret: jest.Mock; validateSecret: jest.Mock }) => T) =>
@@ -187,6 +188,51 @@ describe("SubscriptionOnboardingDialog", () => {
     mockUseExtensionStatus.mockReturnValue(extensionStatus(true));
     renderDialog();
     expect(screen.getByText(/You're connected to Gemini, Anthropic\./)).toBeInTheDocument();
+  });
+
+  it("leads with the extension step while nothing is connected", () => {
+    renderDialog();
+    const footer = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(footer).toContain("Set up later");
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Next: Chrome extension" })).toHaveClass(
+      "MuiButton-contained"
+    );
+  });
+
+  it("leads with Done after an API key, which needs no extension", async () => {
+    jest.mocked(useSecrets).mockReturnValue(secretsState(["ANTHROPIC_API_KEY"]));
+    renderDialog();
+    expect(screen.queryByRole("button", { name: "Set up later" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Next: Chrome extension" })).toHaveClass(
+      "MuiButton-text"
+    );
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done).toHaveClass("MuiButton-contained");
+    await userEvent.click(done);
+    expect(useSubscriptionOnboardingStore.getState().open).toBe(false);
+  });
+
+  it("keeps the extension step leading after a ChatGPT sign-in without the extension", () => {
+    jest.mocked(useOAuthConnection).mockImplementation((provider) => ({
+      label: "",
+      isConnected: provider === "openai",
+      isConnecting: false,
+      canDisconnect: false,
+      connect: jest.fn(),
+      disconnect: jest.fn(),
+      manualPrompt: null,
+      callbackUrl: null,
+      isSubmittingManual: false,
+      submitManualCode: jest.fn(),
+      cancelManual: jest.fn(),
+      error: null
+    }));
+    renderDialog();
+    expect(screen.getByRole("button", { name: "Next: Chrome extension" })).toHaveClass(
+      "MuiButton-contained"
+    );
+    expect(screen.getByRole("button", { name: "Done" })).toHaveClass("MuiButton-text");
   });
 
   it("moves to the extension step from the Gemini row", async () => {

@@ -9,6 +9,9 @@ import {
   providersForCapability
 } from "../providerOnboardingCatalog";
 import type { OnboardingCapability } from "../../../stores/ProviderOnboardingStore";
+import { capabilityForMode } from "../../chat/composer/modeProviderSetup";
+import type { MediaMode } from "../../../stores/MediaGenerationStore";
+import en from "../../../i18n/locales/en.json";
 
 describe("providerOnboardingCatalog", () => {
   it("gives every provider a label, key, icon, and cost hint", () => {
@@ -29,6 +32,24 @@ describe("providerOnboardingCatalog", () => {
     }
     for (const capability of capabilities) {
       expect(CAPABILITY_LABELS[capability]).toBeTruthy();
+    }
+  });
+
+  it("has a dialog label for every capability a provider or composer mode names", () => {
+    const labels: Record<string, string> =
+      en.batch2_7.providerOnboarding.capabilities;
+    const capabilities = new Set<OnboardingCapability>(
+      Object.keys(CAPABILITY_LABELS) as OnboardingCapability[]
+    );
+    for (const provider of ONBOARDING_PROVIDERS) {
+      provider.capabilities.forEach((c) => capabilities.add(c));
+    }
+    // Audio-to-video asks for lip sync, which once had no label.
+    const lipSync = capabilityForMode("audio_to_video" as MediaMode);
+    expect(lipSync).toBe("lip_sync");
+    expect(capabilities.size).toBeGreaterThan(0);
+    for (const capability of capabilities) {
+      expect(labels[capability]).toBeTruthy();
     }
   });
 

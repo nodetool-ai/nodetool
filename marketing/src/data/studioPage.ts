@@ -23,22 +23,9 @@ export const OWNERSHIP_FACTS: MarketingFact[] = [
     description:
       "Studio can work without a network when the project uses local files and supported local models. Remote providers, downloads, and online services still need a connection.",
   },
-];
-
-export const SETUP_FACTS: MarketingFact[] = [
   {
-    term: "Desktop platforms",
-    description: "Studio is available for macOS, Windows, and Linux.",
-  },
-  {
-    term: "Graphics hardware",
+    term: "What it does not do yet",
     description:
-      "A dedicated GPU is optional when you use hosted providers. It matters when you choose to run larger models locally.",
-  },
-  {
-    term: "Model downloads",
-    description:
-      "Use Studio with your provider accounts, or download supported models to run locally.",
+      "Open-weight video models need more GPU memory than most laptops have, so video usually runs at an online provider.",
   },
 ];
-
