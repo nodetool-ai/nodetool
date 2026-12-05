@@ -419,7 +419,7 @@ class EditorChatToolsTest final : public QObject {
         nodetool::EditorWindow window;
         setup(window, server);
         QVERIFY(!call(window, server, "ui_search_models", {{"kind", "text_generation"}})["ok"].toBool());
-        window.session()->credentialsChanged(server.url(), "fixture-token", "fixture-user");
+        window.session()->serverChanged();
         // The chat tools call through the host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), "fixture-token", "fixture-user");
         QVERIFY(editorHost);
@@ -443,7 +443,7 @@ class EditorChatToolsTest final : public QObject {
                  .toBool());
         const auto before = window.document()->snapshot();
         auto *oldPeer = server.peer.data();
-        window.session()->credentialsChanged({}, {}, {});
+        window.session()->serverChanged();
         if (oldPeer) {
             oldPeer->sendTextMessage(
                 QString::fromUtf8(QJsonDocument(QJsonObject{{"type", "tool_call"},

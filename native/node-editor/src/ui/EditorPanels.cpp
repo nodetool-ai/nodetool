@@ -71,7 +71,7 @@ void EditorWindow::initializePanels() {
   connect(costTimer_, &QTimer::timeout, this, &EditorWindow::requestCostEstimate);
   connect(&session_, &node_editor::WorkflowSession::workflowOpened, costTimer_, qOverload<>(&QTimer::start));
   connect(&session_, &node_editor::WorkflowSession::saved, costTimer_, qOverload<>(&QTimer::start));
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] {
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
     costTimer_->stop();
     costEstimate_.clear();
     emit costEstimateChanged();

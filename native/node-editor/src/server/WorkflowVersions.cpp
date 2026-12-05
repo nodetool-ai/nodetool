@@ -423,7 +423,7 @@ WorkflowVersions::WorkflowVersions(WorkflowSession *session, WorkflowDocument *d
  m_copiedTimer.setInterval(2000);
  connect(&m_copiedTimer, &QTimer::timeout, this, [this] { m_copied.clear(); emit copiedChanged(); });
  m_clock = m_now().toMSecsSinceEpoch();
- connect(session, &WorkflowSession::credentialsChanged, this, [this] { reset(); m_documents = {}; });
+ connect(session, &WorkflowSession::serverChanged, this, [this] { reset(); m_documents = {}; });
  connect(session, &WorkflowSession::hostChanged, this, [this](const std::shared_ptr<EditorHost> &host) { m_documents = host ? host->documents() : nullptr; });
  connect(session, &WorkflowSession::stateChanged, this, [this] {
   const auto id = available() ? m_session->workflow()["id"].toString() : QString{};

@@ -73,7 +73,7 @@ add_test(NAME node_editor_reroute_live COMMAND node_editor_reroute_live_tests)
 add_executable(node_editor_bundled_server_tests BundledServerTests.cpp
  ../../src/server/BundledServer.cpp ../../src/server/BundledServer.h)
 target_include_directories(node_editor_bundled_server_tests PRIVATE ../../src)
-target_link_libraries(node_editor_bundled_server_tests PRIVATE Qt6::Core Qt6::Network Qt6::Test)
+target_link_libraries(node_editor_bundled_server_tests PRIVATE nodetool_net Qt6::Core Qt6::Network Qt6::Test)
 add_test(NAME node_editor_bundled_server_tests COMMAND node_editor_bundled_server_tests)
 
 add_executable(node_editor_story_document_source_tests StoryDocumentSourceDocumentsTest.cpp

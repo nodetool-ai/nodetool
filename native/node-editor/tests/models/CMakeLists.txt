@@ -12,7 +12,7 @@ qt_add_executable(node_editor_model_tests ../../src/graph/NodeCreation.cpp Model
 node_editor_use_code_inference(node_editor_model_tests)
 target_include_directories(node_editor_model_tests PRIVATE ../../src)
 target_include_directories(node_editor_model_tests PRIVATE ../../../account/qt/include)
-target_link_libraries(node_editor_model_tests PRIVATE nodetool_model_picker nodetool_model_picker_host nodetool_model_pickerplugin Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets Qt6::WebSockets)
+target_link_libraries(node_editor_model_tests PRIVATE node_editor_host nodetool_model_picker nodetool_model_picker_host nodetool_model_pickerplugin Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets Qt6::WebSockets)
 qt_add_resources(node_editor_model_tests model_qml PREFIX /editor BASE ../../qml FILES ../../qml/ModelPropertyEditor.qml ../../qml/EditorRoles.qml)
 nodetool_use_ui_primitives(node_editor_model_tests)
 add_test(NAME node_editor_models COMMAND node_editor_model_tests)

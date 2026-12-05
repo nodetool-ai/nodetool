@@ -260,7 +260,7 @@ private slots:
     window.session()->connectToServer(first, {});
     window.newTab();
     QCOMPARE(window.session()->serverUrl(), first);
-    QSignalSpy active(window.session(), &node_editor::WorkflowSession::credentialsChanged);
+    QSignalSpy active(window.session(), &node_editor::WorkflowSession::serverChanged);
     window.session()->connectToServer(second, {});
     QCOMPARE(active.size(), 1);
     QCOMPARE(window.session()->serverUrl(), second);

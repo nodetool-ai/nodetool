@@ -29,7 +29,7 @@ to canvas, panels or QML, the cloud account library (`native/account`), and
 | F7 | `native/files/src/ProjectFiles.h` holds a Qt network client. The timeline uses the module too | `grep` |
 | F8 | `WorkflowSession` (1,982 lines) owns six jobs: connection and credentials, node catalog, workflow load and save, autosave and conflicts, runs on `/ws` and in process, and generation and pricing reads | `WorkflowSession.h` |
 | F9 | Credentials reach every controller through one signal, `WorkflowSession::credentialsChanged(QUrl, QString, QString)`. 14 controllers connect a `configure` slot to it | `EditorWindow.cpp:251-677` |
-| F10 | The server `Documents` backend saves a workflow with `workflows.update`. The editor autosaves with `workflows.autosave`, which takes `save_type`, `force` and version-retention inputs, and rate-limits at 30 s | `documents/src/server.cpp:606`, `docs/server-document-sync.md` |
+| F10 | The server `Documents` backend saves a workflow with `workflows.update`. The editor autosaves with `workflows.autosave`, which takes `save_type`, `force` and version-retention inputs, and rate-limits at 30 s | `documents/src/server.cpp:606`, [documents README](../../../native/documents/README.md) |
 | F11 | `rows/typed.h` has no workflow decoder. `nodetool_protocol` has generated workflow types | `typed.h`, `protocol/include/nodetool/protocol/generated/workflows_*.h` |
 | F12 | `setProject` on the server `Documents` and `Rows` only sets a grant field. The editor sends `set_open_project` on `/ws` to get `workspacefile` and `documentfile` events. `native/chat` already sends that command over `nodetool_net` | `documents/src/server.cpp:496`, `chat/tests/ChatClientTests.cpp:313` |
 | F13 | CI builds the editor in Release only, inside `native-graph-runner.yml`, and runs selected tests. No ASan or TSan job covers it | `.github/workflows/native-graph-runner.yml:407-451` |
@@ -99,6 +99,28 @@ Each gap is closed in the step named in the last column.
 | G7 | No sanitizer CI for the editor (F13) | Add ASan+UBSan and TSan jobs for the editor's non-render tests to `native-graph-runner.yml` | A0 |
 
 ## 5. Steps
+
+Status on 2026-12-05, branch `feat/node-editor-foundations`:
+
+| Step | Status |
+|---|---|
+| A0 | Done. `node_editor_io_guard` runs. The allowlist is empty since A8 |
+| A1 | Done (A1a to A1d) |
+| A2 | Done. The 12 classes read through the host |
+| A3 | Done (A3a to A3f). `WorkflowStore` owns persistence |
+| A4 | Done |
+| A5 | Done (A5a to A5e) |
+| A6 | Done |
+| A7 | Done. `node_editor_host_local` and `node_editor_session_local` cover open, autosave, restart and the read-only second instance |
+| A8 | Done. `credentialsChanged` became the argument-free `serverChanged`. No `configure(QUrl, QString, QString)` is left. `node_editor_core` and the executable link no Qt network module of their own. QtNetwork still loads through `Qt6::Qml`. TSan is not run, so the A8 TSan condition stays open |
+| P1 | Done. The editor links `nodetool_workers` |
+| P2 | Done with A6 |
+| P3 | Done |
+| P4 | Done |
+| P5 | Done |
+| P6 | Done |
+| P7 | Done with A5d |
+| P8 | Done. The editor links `native/code-editor` |
 
 A2, A4 and A6 depend only on A1 and can run in parallel. A3 and A5 both cut
 `WorkflowSession`, so A3 lands before A5. Each lettered sub-step is one commit
@@ -299,7 +321,8 @@ writer lock and opens read-only.
    `target_link_libraries` in `native/node-editor/CMakeLists.txt`. Tests that
    run fake servers keep them as test-only links.
 4. Empty the allowlist of `check_editor_io.py`.
-5. Update `native/node-editor/README.md`, `docs/server-document-sync.md`,
+5. Update `native/node-editor/README.md`, the
+   [documents README](../../../native/documents/README.md),
    [native-architecture.md](../../native-architecture.md) (the per-app
    table), section 12.1 of [host-interface-native.md](host-interface-native.md)
    and the `node-editor` entry of `scripts/test-affected-native.mjs`.
@@ -426,8 +449,9 @@ and A5 against a disposable backend.
   (their flags list `requires`). It holds only the resolver's fields: type
   strings, the title, property descriptions and limits, and the flags. It has
   no property defaults, node descriptions or layout.
-- Whether the local `documents` module accepts the `Workflow` kind end to end
-  with versions.
+- Answered by lane L2 on 2026-12-05: the local `documents` module accepts the
+  `Workflow` kind end to end. Saves write version rows. Local `versions.*`
+  list, read and restore are being added.
 - Whether `ServerSession` accepts a token over plain HTTP on loopback only,
   as the editor does today.
 - The editor's behavior under TSan.

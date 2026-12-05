@@ -148,9 +148,8 @@ void EditorWindow::newTab() {
     connect(&tab->browser_, &node_editor::WorkflowBrowser::changed, this, [this, tab] {
         harvestProjects(tab->browser_.projects());
     });
-    connect(&tab->session_, &node_editor::WorkflowSession::credentialsChanged, this,
-            [this](const QUrl &origin, const QString &, const QString &user) {
-        const auto account = origin.toString() + '\n' + user;
+    connect(&tab->session_, &node_editor::WorkflowSession::serverChanged, this, [this, tab] {
+        const auto account = tab->session_.serverUrl().toString() + '\n' + tab->session_.userId();
         if (account != projectsAccount_) {
             projectsAccount_ = account;
             projects_.clear();
@@ -186,7 +185,7 @@ void EditorWindow::newTab() {
     }
   });
   connect(&tab->session_, &node_editor::WorkflowSession::errorOccurred, tab, [tab] { tab->closeAfterServerSave_ = false; });
-  connect(&tab->session_, &node_editor::WorkflowSession::credentialsChanged, tab, [tab] { tab->closeAfterServerSave_ = false; });
+  connect(&tab->session_, &node_editor::WorkflowSession::serverChanged, tab, [tab] { tab->closeAfterServerSave_ = false; });
   activateSurface(tabs_.size() - 1);
 }
 void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
@@ -210,8 +209,8 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
     connect(&session, &node_editor::WorkflowSession::hostChanged, tab->storySource_, &node_editor::StoryDocumentSource::setHost);
     connect(&session, &node_editor::WorkflowSession::hostFailed, tab->storySource_, &node_editor::StoryDocumentSource::failWaiting);
     tab->storySource_->expectHost(session.hostOpening());
-    connect(&session, &node_editor::WorkflowSession::credentialsChanged, tab->storySource_,
-            [source = tab->storySource_](const QUrl &origin) { source->expectHost(!origin.isEmpty()); });
+    connect(&session, &node_editor::WorkflowSession::serverChanged, tab->storySource_,
+            [source = tab->storySource_, &session] { source->expectHost(!session.serverUrl().isEmpty()); });
     const auto file = kind == "scripts" ? QStringLiteral("qrc:/qt/qml/NodeTool/Script/qml/ScriptDocumentEditor.qml")
                                         : QStringLiteral("qrc:/qt/qml/NodeTool/Storyboard/qml/StoryboardDocumentEditor.qml");
     auto editor = tab->panel(file,
@@ -560,7 +559,7 @@ bool EditorWindow::closeSurface(int index) {
                 tab->deleteLater();
             }
         });
-        connect(&session_, &node_editor::WorkflowSession::credentialsChanged, tab,
+        connect(&session_, &node_editor::WorkflowSession::serverChanged, tab,
             [tab] { tab->chat_.disconnectFromServer(); });
     } else {
         // native-rules #2: naked delete on a Qt child that also has a parent or scene owner
@@ -1070,7 +1069,7 @@ void EditorWindow::openChild() {
                       ? data["workflow_id"].toString(snapshot["id"].toString())
                       : snapshot["workflow_id"].toString();
   if (key == "app_json" && graph.isEmpty() && id.isEmpty() &&
-      !data["app_id"].toString().isEmpty() && !owner->tabsOrigin_.isEmpty()) {
+      !data["app_id"].toString().isEmpty() && owner->remoteHost()) {
     const auto epoch = documentEpoch_, credentials = credentialsEpoch_;
     const auto nodeId = selected_;
     message_ = tr("Loading app workflow…");
@@ -1180,12 +1179,12 @@ void EditorWindow::openChild() {
             child->syncChild();
         }
     });
-    connect(&child->session_, &node_editor::WorkflowSession::credentialsChanged, child, [child] {
+    connect(&child->session_, &node_editor::WorkflowSession::serverChanged, child, [child] {
         if (!child->inlineChild_) {
             child->childParent_.clear();
         }
     });
-  if (key != "graph" && !id.isEmpty() && !owner->tabsOrigin_.isEmpty()) {
+  if (key != "graph" && !id.isEmpty() && owner->remoteHost()) {
       child->requestedWorkflow_ = id;
       child->session_.openWorkflow(id);
   }
@@ -1265,7 +1264,7 @@ void nodetool::EditorWindow::syncPackSetup() {
 
 namespace nodetool {
 void EditorWindow::refreshChildReferences() {
-  if (!tabOwner_ || tabOwner_->tabsOrigin_.isEmpty()) {
+  if (!tabOwner_ || !tabOwner_->remoteHost()) {
     return;
   }
   const auto epoch = documentEpoch_, credentials = credentialsEpoch_;

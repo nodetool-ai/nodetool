@@ -79,7 +79,8 @@ void bindProjectFiles(files::ProjectFiles &files, const std::shared_ptr<EditorHo
         }
         calls->add(live->rpc().upload(QStringLiteral("/api/assets"), localFile, json).then(calls->receiver, bytes(std::move(reply))));
     };
-    files.setBackend(origin, std::move(backend));
+    // The host names the server; a local host keeps the folder's origin.
+    files.setBackend(host->isLocal() ? origin : host->baseUrl(), std::move(backend));
 }
 
 void bindRunTrace(runtrace::RunTraceController &trace, const std::shared_ptr<EditorHost> &host) {

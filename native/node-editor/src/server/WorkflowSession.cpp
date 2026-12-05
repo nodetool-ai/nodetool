@@ -429,7 +429,7 @@ void WorkflowSession::disconnectFromServer() {
     emit systemStatsChanged();
   }
   if (!m_reconnecting) {
-    emit credentialsChanged({}, {}, {});
+    emit serverChanged();
   }
   emit workflowChanged();
   emit catalogChanged();
@@ -490,7 +490,7 @@ void WorkflowSession::connectToServer(const QUrl &base, const QString &token,
     });
     connect(m_accountJobs.data(), &nodetool::activity::AccountJobs::errorOccurred, this, &WorkflowSession::errorOccurred);
     m_accountJobs->refresh(true);
-  emit credentialsChanged(m_base, m_token, m_userId);
+  emit serverChanged();
   openHost();
   loadCatalog();
 }

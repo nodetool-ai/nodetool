@@ -4,6 +4,8 @@
 #include "document/WorkflowDocument.h"
 #include "graph/NodeCreation.h"
 #include "PropertyFields.h"
+#include "host/EditorHost.h"
+#include "host/HostCall.h"
 #include <QCryptographicHash>
 #include <QSettings>
 #include <QTimer>
@@ -15,31 +17,36 @@ ModelPickerController::ModelPickerController(QObject* parent) : QObject(parent),
  connect(&m_picker, &nt::modelpicker::Host::changed, this, &ModelPickerController::changed);
 }
 QString ModelPickerController::identity() const {
- return m_origin.isEmpty() ? QString{} : m_origin.toString() + QChar(0x1f) + m_user;
+ return m_account.origin.isEmpty() ? QString{} : m_account.origin.toString() + QChar(0x1f) + m_account.userId;
 }
-void ModelPickerController::configure(const QUrl& origin, const QString& token, const QString& userId) {
+void ModelPickerController::reset() {
  m_recommendedKeys.clear();
  m_recommendationsRequested = false;
  m_recommendationsLoaded = false;
- m_error.clear(); m_origin = QUrl{}; m_token.clear(); m_user.clear();
- const bool loopback = origin.host() == "localhost" || origin.host() == "127.0.0.1" || origin.host() == "::1";
- if (!origin.isEmpty() && ((origin.scheme() != "http" && origin.scheme() != "https") || origin.host().isEmpty() || !origin.userInfo().isEmpty() || origin.hasQuery() || origin.hasFragment() || (!origin.path().isEmpty() && origin.path() != "/") || (!token.isEmpty() && origin.scheme() == "http" && !loopback))) {
-  m_error = tr("Connect using an HTTPS server origin, or local HTTP");
- } else if (!origin.isEmpty()) {
-  m_origin = origin; m_token = token; m_user = userId;
- }
- // Downloads and replies belong to the account that started them.
+ m_error.clear();
+ m_account = {};
  m_picker.configure({}, {}, {});
+}
+void ModelPickerController::setHost(const std::shared_ptr<EditorHost>& host) {
+ reset();
+ if (host && host->session()) {
+  connectAccount({host->baseUrl(), host->token(), host->userId()}, trpcCall(host), host->session()->client());
+  return;
+ }
  if (m_document) { fillWorkflowDefaultsTyped(m_document, m_metadata); }
  emit changed();
 }
-void ModelPickerController::setTransport(nt::modelpicker::Host::Rpc rpc, std::shared_ptr<nodetool::net::Client> client) {
- if (m_origin.isEmpty() || !rpc) { return; }
- auto request = nt::modelpicker::downloadRequest(m_origin.toString().toStdString(), m_token.toStdString(), m_user.toStdString());
- m_picker.configure(identity(), std::move(rpc), [request = std::move(request), client = std::move(client)](nt::modelpicker::DownloadHandlers handlers) {
-  return nt::modelpicker::openWebSocket(request, std::move(handlers), client);
- });
+void ModelPickerController::connectAccount(Account account, nt::modelpicker::Host::Rpc rpc, std::shared_ptr<nodetool::net::Client> client) {
+ reset();
+ if (!account.origin.isEmpty() && rpc) {
+  m_account = std::move(account);
+  auto request = nt::modelpicker::downloadRequest(m_account.origin.toString().toStdString(), m_account.token.toStdString(), m_account.userId.toStdString());
+  m_picker.configure(identity(), std::move(rpc), [request = std::move(request), client = std::move(client)](nt::modelpicker::DownloadHandlers handlers) {
+   return nt::modelpicker::openWebSocket(request, std::move(handlers), client);
+  });
+ }
  if (m_document) { fillWorkflowDefaultsTyped(m_document, m_metadata); }
+ emit changed();
 }
 QObject* ModelPickerController::catalogFor(const QString& modelType, const QStringList& allowedProviders, const QStringList& tasks, const QString& nodeType) {
  return m_picker.catalogFor(modelType, allowedProviders, tasks, nodeType);
@@ -237,10 +244,10 @@ void ModelPickerController::applyWorkflowDefaults() {
     m_document->applyPropertyDefaults(changes);
 }
 void ModelPickerController::openProviderSettings(const QString& provider) {
-    if (m_origin.isEmpty()) {
+    if (m_account.origin.isEmpty()) {
         return;
     }
-    const auto url = m_origin.resolved(QUrl(QStringLiteral("/settings?tab=1")));
+    const auto url = m_account.origin.resolved(QUrl(QStringLiteral("/settings?tab=1")));
     emit providerSettingsRequested(url, provider);
     QDesktopServices::openUrl(url);
 }

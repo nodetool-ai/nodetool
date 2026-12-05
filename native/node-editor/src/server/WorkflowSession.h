@@ -208,9 +208,11 @@ signals:
   void workflowOpened();
   void catalogChanged();
   void stateChanged();
-  void credentialsChanged(QUrl server, QString token, QString userId);
-  // The host opened for a connect, or null after a disconnect. Emitted beside
-  // credentialsChanged until the controllers move to the host (A8).
+  // A Connect or a disconnect changed serverUrl(), token() and userId().
+  // Controllers drop work of the old account here and bind to hostChanged.
+  void serverChanged();
+  // The host opened for a connect, or null after a disconnect. A reconnect
+  // revokes the old host without a null hostChanged.
   void hostChanged(std::shared_ptr<nodetool::node_editor::EditorHost> host);
   // The host did not open for a connect. Loads that wait for a host fail with `message`.
   void hostFailed(QString message);

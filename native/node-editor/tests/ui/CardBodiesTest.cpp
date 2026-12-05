@@ -1140,7 +1140,7 @@ private slots:
     void agentModelChipUsesSharedPicker() {
         Server server;
         Host host;
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);
@@ -1213,7 +1213,7 @@ private slots:
         graph["nodes"] = nodes;
         workflow["graph"] = graph;
         Host host(workflow);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);
@@ -1289,7 +1289,7 @@ private slots:
     void dropZoneClickOpensFilePicker() {
         Server server;
         Host host;
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);
@@ -2292,7 +2292,7 @@ private slots:
         Server server;
         Host host(withNodes({partTwoNode("paint", "nodetool.image.Painter", QPointF(0, 700), {{"canvas_width", 200}, {"canvas_height", 100}})}),
                   allMetadata());
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);
@@ -2964,7 +2964,7 @@ private slots:
         auto catalog = fixture()["metadata"].toArray();
         for (const auto &entry : compositeMetadata()) { catalog.append(entry); }
         Host host(withNodes({partTwoNode("workflow", "nodetool.workflows.workflow_node.Workflow", QPointF(0, 900))}), catalog);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);
@@ -3019,7 +3019,7 @@ private slots:
         auto catalog = fixture()["metadata"].toArray();
         for (const auto &entry : compositeMetadata()) { catalog.append(entry); }
         Host host(withNodes({partTwoNode("app", "nodetool.workflows.app_node.App", QPointF(0, 900))}), catalog);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);
@@ -3145,7 +3145,7 @@ private slots:
         graph["edges"] = edges;
         workflow["graph"] = graph;
         Host host(workflow, catalog);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);
@@ -3219,7 +3219,7 @@ private slots:
     void modelConstantEditsThroughTheSharedPickerInOneStep() {
         Server server;
         Host host(withNodes({constantNode("LanguageModelConstant", {}, QPointF(0, 900))}), constantsCatalog());
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);
@@ -3439,7 +3439,7 @@ private slots:
     void dataFrameDropZoneTakesACsvFile() {
         Server server;
         Host host(withNodes({partTwoNode("frame", "nodetool.constant.DataFrame", QPointF(0, 900))}), constantsCatalog());
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);
@@ -3719,7 +3719,7 @@ private slots:
         auto catalog = allMetadata();
         catalog.append(metadata);
         Host host(withNodes({partTwoNode("tray", "nodetool.control.Collection", QPointF(0, 700), {{"items", QJsonArray{}}})}), catalog);
-        emit host.window.session()->credentialsChanged(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
+        emit host.window.session()->serverChanged();
         // The pickers read through a host, which the session opens after the connect.
         const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("card-token"), QStringLiteral("1"));
         QVERIFY(editorHost);

@@ -1,3 +1,4 @@
+#include "host/EditorHost.h"
 #include "ui/CanvasOverlay.h"
 #include "EditorWindow.h"
 #include "ui/CanvasSurface.h"
@@ -45,11 +46,21 @@ void EditorWindow::initializeChat() {
     connect(this, &EditorWindow::tabsChanged, this, &EditorWindow::syncChatContext);
     // A load or a first save gives the document its id with no panel change.
     connect(&document_, &node_editor::WorkflowDocument::changed, this, &EditorWindow::syncChatContext);
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this,
-            [this](const QUrl &origin, const QString &token, const QString &) {
+    connect(&session_, &node_editor::WorkflowSession::serverChanged, this,
+            [this] {
         chat_.disconnectFromServer();
-        chatOrigin_ = origin;
-        chatToken_ = token;
+        chatOrigin_ = session_.serverUrl();
+        chatToken_ = session_.token();
+        chatConnected_ = false;
+        ensureChatConnected();
+    });
+    // The host names the account the chat connects to.
+    connect(&session_, &node_editor::WorkflowSession::hostChanged, this,
+            [this](const std::shared_ptr<node_editor::EditorHost> &host) {
+        if (!host || !host->session() || (host->baseUrl() == chatOrigin_ && host->token() == chatToken_)) { return; }
+        chat_.disconnectFromServer();
+        chatOrigin_ = host->baseUrl();
+        chatToken_ = host->token();
         chatConnected_ = false;
         ensureChatConnected();
     });

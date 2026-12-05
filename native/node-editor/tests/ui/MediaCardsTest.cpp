@@ -206,7 +206,7 @@ class MediaCardsTest final : public QObject {
             const auto loaded = window.document()->load(QJsonObject{{"id", "media-cards"}, {"name", "Media cards"},
                                                                     {"graph", QJsonObject{{"nodes", nodes}, {"edges", QJsonArray{}}}}});
             Q_ASSERT(loaded.ok);
-            emit window.session()->credentialsChanged(server.url(), QStringLiteral("media-token"), QStringLiteral("1"));
+            emit window.session()->serverChanged();
             // The resolver reads through the host, which the session would open on a Connect.
             host = nodetool::node_editor::testhost::openHost(server.url(), QStringLiteral("media-token"));
             Q_ASSERT(host);
@@ -682,7 +682,7 @@ private slots:
             QVERIFY(QTest::qWaitForWindowExposed(&window));
             window.setCatalog(metadata);
             QVERIFY(window.document()->load(workflow).ok);
-            emit window.session()->credentialsChanged(server, QString(), QStringLiteral("1"));
+            emit window.session()->serverChanged();
             if (window.catalogVisible()) {
                 window.action(QStringLiteral("Toggle nodes"));
             }

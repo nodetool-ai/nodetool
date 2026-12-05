@@ -365,7 +365,7 @@ void EditorWindow::initializeChatTools() {
     // Shared by the two connections below, which this window owns, so it lives as long as they do.
     auto account = std::make_shared<ToolAccount>();
     account->receiver = nodetool::qt::Receiver::create(this);
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [account] {
+    connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [account] {
         ++account->epoch;
         account->tasks.clear();
     });

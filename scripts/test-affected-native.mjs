@@ -171,8 +171,10 @@ export const PROJECTS = {
   "node-editor": {
     windowsBuildDir: "build-windows",
     // node_editor_host links app-host, which builds the foundation modules.
+    // The editor does its network I/O through net only (A8), and runs through
+    // native/runs. It builds native/activity and native/chat as subdirectories.
     dependsOn: ["jobs", "kernels", "app-host", "core", "net", "qt-bridge", "server-session", "datastore",
-      "documents", "rows", "media-store", "settings", "secrets", "protocol"],
+      "documents", "rows", "media-store", "settings", "secrets", "protocol", "runs", "activity", "chat"],
     prepare: [
       {
         cacheVar: "NODETOOL_GUEST_BUNDLE",

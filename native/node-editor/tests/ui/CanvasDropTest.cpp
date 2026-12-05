@@ -1,6 +1,7 @@
 #include "../support/CanvasProbe.h"
 #include "ui/EditorWindow.h"
 #include "graph/CanvasDropController.h"
+#include <QWebSocket>
 #include "canvas/CanvasStyle.h"
 #include <QBuffer>
 #include <QDragEnterEvent>
@@ -462,7 +463,7 @@ private slots:
     auto next = window.document()->snapshot(); next["id"] = "other-workflow"; QVERIFY(window.document()->load(next)); server.release(); QTest::qWait(30);
     QVERIFY(drops->transfers().isEmpty()); QCOMPARE(window.document()->snapshot(), next); QVERIFY(window.document()->nodes().isEmpty());
     server.delayAsset = false; server.delayContent = true; QMimeData textDrop; assetMime(id, textDrop); QVERIFY(drop(window, textDrop, QPointF(180, 150))); QTRY_VERIFY(!server.pendingText.isEmpty());
-    window.session()->credentialsChanged(server.url(), "new-account-token", "2"); server.release(); QTest::qWait(30);
+    window.session()->serverChanged(); server.release(); QTest::qWait(30);
     QVERIFY(drops->transfers().isEmpty()); QCOMPARE(window.document()->snapshot(), next); QVERIFY(window.document()->nodes().isEmpty());
   }
   void failedUploadCancelRetryAndScopeIsolation() {
@@ -479,8 +480,8 @@ private slots:
     server.uploadStatus = 200; clickUpload(window, "canvas-drop-retry-" + key); QTRY_COMPARE(window.document()->nodes().size(), 1);
     window.action("Undo"); server.delayUpload = true; QVERIFY(drop(window, mime, QPointF(220, 170))); QTRY_VERIFY(!server.pending.isEmpty()); key = drops->transfers()[0].toMap()["key"].toString(); QTRY_VERIFY(uploadPanel(window)); clickUpload(window, "canvas-drop-cancel-" + key); server.release(); QTest::qWait(30); QVERIFY(window.document()->nodes().isEmpty()); QCOMPARE(drops->transfers()[0].toMap()["state"].toString(), QString("cancelled"));
     clickUpload(window, "canvas-drop-retry-" + key); QTRY_VERIFY(!server.pending.isEmpty()); const auto local = window.document()->snapshot();
-    window.session()->credentialsChanged(server.url(), "next-token", "2"); server.release(); QTest::qWait(30); QVERIFY(drops->transfers().isEmpty()); QCOMPARE(window.document()->snapshot(), local);
-    window.session()->credentialsChanged(server.url(), "drop-token", "1"); QVERIFY(drop(window, mime, QPointF(220, 170))); QTRY_VERIFY(!server.pending.isEmpty());
+    window.session()->serverChanged(); server.release(); QTest::qWait(30); QVERIFY(drops->transfers().isEmpty()); QCOMPARE(window.document()->snapshot(), local);
+    window.session()->serverChanged(); QVERIFY(drop(window, mime, QPointF(220, 170))); QTRY_VERIFY(!server.pending.isEmpty());
     auto next = local; next["id"] = "next-workflow"; QVERIFY(window.document()->load(next)); server.release(); QTest::qWait(30); QVERIFY(window.document()->nodes().isEmpty()); QVERIFY(drops->transfers().isEmpty());
   }
   // Saved sketches and timelines enter as constant nodes on the pane, with

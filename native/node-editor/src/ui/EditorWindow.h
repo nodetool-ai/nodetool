@@ -831,8 +831,10 @@ private:
     QUrl packOrigin_;
     QString packToken_, packUser_;
     // The session's host from the last hostChanged, for calls made on demand.
-    // Cleared on credentialsChanged. The session owns it.
+    // Cleared on serverChanged. The session owns it.
     std::weak_ptr<node_editor::EditorHost> host_;
+    // Whether the last hostChanged gave a server host.
+    bool remoteHost() const;
   // Local mode: owned here, shared with the panels bound to it. Its deleter
   // shuts it down off the UI thread. A server host replaces it.
   std::shared_ptr<node_editor::EditorHost> localHost_;

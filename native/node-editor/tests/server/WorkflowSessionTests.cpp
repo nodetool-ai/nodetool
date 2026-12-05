@@ -861,13 +861,13 @@ private slots:
   }
   void connectOpensHostBesideCredentials() {
     // A1d: Connect opens an EditorHost off the UI thread and announces it with
-    // hostChanged beside credentialsChanged. A disconnect revokes and drops it.
+    // hostChanged beside serverChanged. A disconnect revokes and drops it.
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
     const QUrl origin(QString("http://127.0.0.1:%1").arg(server.serverPort()));
     WorkflowSession session;
     QSignalSpy hosts(&session, &WorkflowSession::hostChanged);
-    QSignalSpy credentials(&session, &WorkflowSession::credentialsChanged);
+    QSignalSpy credentials(&session, &WorkflowSession::serverChanged);
     session.connectToServer(origin, "local-token", "user-7");
     QCOMPARE(credentials.size(), 1);
     QTRY_COMPARE(hosts.size(), 1);

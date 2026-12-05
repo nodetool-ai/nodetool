@@ -108,7 +108,7 @@ private slots:
     QCOMPARE(h.window.document()->undoStack()->count(),1); h.window.action("Undo"); QCOMPARE(h.window.document()->snapshot(),before);
     QVERIFY(h.window.selectNode("origin"));
     drag(h.view,h.port("origin",PortType::Out),h.body("target")); QTRY_VERIFY(h.picker->active()); const auto generation=h.picker->generation();
-    h.window.session()->credentialsChanged(QUrl{}, {},"new-account"); QVERIFY(!h.picker->active());
+    h.window.session()->serverChanged(); QVERIFY(!h.picker->active());
     h.picker->choose("prompt",generation); QCOMPARE(h.window.document()->snapshot(),before);
   }
   void inputToExistingProducerChoosesExplicitOutput() {
@@ -165,7 +165,7 @@ private slots:
     auto before=h.window.document()->snapshot();
     QTest::mousePress(h.view->viewport(),Qt::LeftButton,Qt::NoModifier,h.port("target",PortType::In));
     QVERIFY(nodetool::test::CanvasProbe(h.window).draft());
-    h.window.session()->credentialsChanged(QUrl{}, {},"switched-account");
+    h.window.session()->serverChanged();
     const auto move=h.view->viewport()->rect().center();
     QMouseEvent event(QEvent::MouseMove,QPointF(move),QPointF(h.view->viewport()->mapToGlobal(move)),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
     QApplication::sendEvent(h.view->viewport(),&event);

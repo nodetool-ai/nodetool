@@ -5,7 +5,7 @@
 #include <QStandardPaths>
 #include <QRegularExpression>
 #include <QTimer>
-#include <QHostAddress>
+#include <nodetool/net/egress.h>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QSet>
@@ -289,7 +289,7 @@ void SetupController::releaseInstallScope() {
 bool SetupController::localServer() const {
     const auto host = origin_.host().toLower();
     return (origin_.scheme() == "http" || origin_.scheme() == "https")
-        && (host == "localhost" || QHostAddress(host).isLoopback());
+        && (host == "localhost" || nodetool::net::isLoopbackIpLiteral(host.toStdString()));
 }
 bool SetupController::canInstall() const {
     return localServer() && !cli_.isEmpty();

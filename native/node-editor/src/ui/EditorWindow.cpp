@@ -256,20 +256,20 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   });
   installComfy();
   // A new Connect resets the setup state. The host it opens arrives through hostChanged.
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] { setup_.setHost(nullptr); host_.reset(); });
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] { setup_.setHost(nullptr); host_.reset(); });
   // Every prediction a run on this socket reports reaches the shared Generations list.
   connect(&session_, &node_editor::WorkflowSession::predictionReceived, this, [this](const QJsonObject &message) { // json-boundary: prediction wire signal
     generationActivity()->ingestPrediction(message, QDateTime::currentMSecsSinceEpoch());
   });
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this,
-            [this](const QUrl &origin, const QString &token, const QString &user) {
-        packOrigin_ = origin;
-        packToken_ = token;
-        packUser_ = user;
+    connect(&session_, &node_editor::WorkflowSession::serverChanged, this,
+            [this] {
+        packOrigin_ = session_.serverUrl();
+        packToken_ = session_.token();
+        packUser_ = session_.userId();
         syncPackSetup();
     });
 
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] {
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
     guideStarted_ = false;
     guideDismissed_ = false;
     refresh();
@@ -401,7 +401,10 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
                                         .documentPicker = &documentPicker_});
   model_.setRuntimeModel(&runtime_);
   connect(&session_, &node_editor::WorkflowSession::generationsChanged, this, &EditorWindow::schedulePanelChanged);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this](const QUrl &origin, const QString &token, const QString &userId) {
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
+    const auto origin = session_.serverUrl();
+    const auto token = session_.token();
+    const auto userId = session_.userId();
     auto owner = tabOwner_ ? tabOwner_ : this;
     if (owner->tabsOrigin_ != origin || owner->tabsToken_ != token || owner->tabsUser_ != userId) {
       owner->tabsOrigin_ = origin; owner->tabsToken_ = token; owner->tabsUser_ = userId;
@@ -477,12 +480,13 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&browser_, &node_editor::WorkflowBrowser::reloadRequested, this, [this] { action("Refresh workflows"); });
   browser_.setOpenWorkflowEditor([this](const QString &id, const QVariantMap &patch) { return editOpenWorkflow(id, patch); });
   // A Connect clears the previews. The host it opens arrives through hostChanged.
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] { mediaResolver_.setHost(nullptr); });
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] { mediaResolver_.setHost(nullptr); });
   // The trace queries once the new host opens (bindRunTrace).
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &runTrace_, [this] { runTrace_.setQuery({}); });
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &modelPicker_, &node_editor::ModelPickerController::configure);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, &runTrace_, [this] { runTrace_.setQuery({}); });
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, &modelPicker_, [this] { modelPicker_.setHost(nullptr); });
   // A new Connect revokes the old host without a null hostChanged.
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this](const QUrl &origin) {
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
+    const auto origin = session_.serverUrl();
     resourcePicker_.setHost(nullptr); childSources_.setHost(nullptr);
     resourcePicker_.expectHost(!origin.isEmpty()); childSources_.expectHost(!origin.isEmpty());
     assetPicker_.setHost(nullptr); documentPicker_.setHost(nullptr);
@@ -648,7 +652,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     reportBug(context);
   });
   connect(inlinePresenter_, &InlinePropertyPresenter::popupChanged, this, &EditorWindow::positionSelectionToolbar);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, inlinePresenter_, &InlinePropertyPresenter::cancel);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, inlinePresenter_, &InlinePropertyPresenter::cancel);
   connect(this, &EditorWindow::documentEpochChanged, inlinePresenter_, &InlinePropertyPresenter::cancel);
   inlineTitle_ = new InlineTitlePresenter(model_, canvas_->scene(), *canvas_, engine_, this);
   inlineTitle_->availableViewport = [this] {
@@ -680,15 +684,15 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     return apply({{"op", "batch"}, {"commands", commands}});
   };
   connect(this, &EditorWindow::zoomChanged, inlineTitle_, &InlineTitlePresenter::reposition);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, inlineTitle_, &InlineTitlePresenter::cancel);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, inlineTitle_, &InlineTitlePresenter::clearControls);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, inlineTitle_, &InlineTitlePresenter::cancel);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, inlineTitle_, &InlineTitlePresenter::clearControls);
   connect(this, &EditorWindow::documentEpochChanged, inlineTitle_, &InlineTitlePresenter::cancel);
   connect(inlineTitle_, &InlineTitlePresenter::activated, inlinePresenter_, &InlinePropertyPresenter::cancel);
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::inlineEditRequested, inlineTitle_, &InlineTitlePresenter::cancel);
   canvasMedia_ = new CanvasMediaPresenter(model_, *canvas_, engine_, mediaResolver_, this);
   cardMediaLoader_ = new CardMediaLoader(model_, mediaResolver_, this);
   connect(this, &EditorWindow::zoomChanged, canvasMedia_, &CanvasMediaPresenter::schedule);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasMedia_, &CanvasMediaPresenter::clear);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, canvasMedia_, &CanvasMediaPresenter::clear);
   compatiblePicker_ = new CompatibleNodePicker(model_, canvas_->scene(), *canvas_, engine_, this);
   compatiblePicker_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
   compatiblePicker_->recentTypes = [this] { return catalogRecent(); };
@@ -700,7 +704,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   });
   // The AI rows: the chat opens with a draft that names the new Code node.
   connect(compatiblePicker_, &CompatibleNodePicker::codeRequested, this, [this](const QString &, const QString &draft) { askAgent(draft); });
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
   connect(this, &EditorWindow::documentEpochChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
   canvasDrops_ = new CanvasDropController(model_, *canvas_, this);
   connect(canvasDrops_, &CanvasDropController::copyRequested, this, [this](const QString &node, const QString &property) {
@@ -711,7 +715,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   };
   canvasDrops_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
   // An account change drops every transfer. The new host arrives through hostChanged.
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasDrops_, &CanvasDropController::cancelAll);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, canvasDrops_, &CanvasDropController::cancelAll);
   connect(&session_, &node_editor::WorkflowSession::hostChanged, canvasDrops_, &CanvasDropController::setHost);
   canvasDrops_->setHost(session_.host());
   connect(this, &EditorWindow::documentEpochChanged, canvasDrops_, &CanvasDropController::cancelAll);
@@ -1833,11 +1837,15 @@ void EditorWindow::bindHost(const std::shared_ptr<node_editor::EditorHost> &host
   node_editor::bindRunTrace(runTrace_, host);
   // A trace panel opened before the host arrived loads now.
   if (host && traceVisible()) { runTrace_.refresh(); }
-  if (host && host->session()) { modelPicker_.setTransport(node_editor::trpcCall(host), host->session()->client()); }
+  modelPicker_.setHost(host);
   host_ = host;
   exampleGallery_.setHost(host);
   if (examplesVisible()) { exampleGallery_.refresh(); }
   syncPackSetup();
+}
+bool EditorWindow::remoteHost() const {
+  const auto host = host_.lock();
+  return host && !host->isLocal();
 }
 void EditorWindow::openLocal(node_editor::EditorHost::LocalOptions options) {
   if (!tabOwner_) { activeEditor_->openLocal(std::move(options)); return; }

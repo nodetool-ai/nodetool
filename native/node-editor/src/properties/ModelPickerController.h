@@ -11,6 +11,7 @@
 #include <memory>
 namespace nodetool::node_editor {
 class WorkflowDocument;
+class EditorHost;
 // The editor's side of the model picker: credential checks, provider settings
 // and workflow model defaults. nt::modelpicker::Host owns the catalogs, the
 // tRPC calls and the /ws/download socket.
@@ -22,11 +23,18 @@ public:
  explicit ModelPickerController(QObject* parent = nullptr);
  bool loading() const { return m_picker.loading(); }
  QString error() const { return m_error; }
- // Records the account and disconnects the catalogs until setTransport.
- Q_INVOKABLE void configure(const QUrl& origin, const QString& token, const QString& userId);
- // Connects the catalogs of the configured account: tRPC through `rpc`, and
- // /ws/download over nodetool::net::WebSocket, through `client` when it is set.
- void setTransport(nt::modelpicker::Host::Rpc rpc, std::shared_ptr<nodetool::net::Client> client);
+ struct Account {
+  QUrl origin;
+  QString token;
+  QString userId;
+ };
+ // Connects the catalogs of the host's account, or disconnects them for null
+ // and for a local host. Downloads and replies belong to the account that
+ // started them.
+ void setHost(const std::shared_ptr<EditorHost>& host);
+ // Connects the catalogs of `account`: tRPC through `rpc`, and /ws/download
+ // over nodetool::net::WebSocket, through `client` when it is set.
+ void connectAccount(Account account, nt::modelpicker::Host::Rpc rpc, std::shared_ptr<nodetool::net::Client> client);
  // `nodeType` selects the recommended downloads, as useRecommendedModelsForNode.
  Q_INVOKABLE QObject* catalogFor(const QString& modelType, const QStringList& allowedProviders, const QStringList& tasks, const QString& nodeType = {});
  // Opens provider settings on the server's web app, as PackSetup does.
@@ -51,7 +59,8 @@ private:
  bool m_recommendationsRequested = false, m_recommendationsLoaded = false;
  QString identity() const;
  nt::modelpicker::Host m_picker;
- QUrl m_origin;
- QString m_token, m_user, m_error;
+ void reset();
+ Account m_account;
+ QString m_error;
 };
 }

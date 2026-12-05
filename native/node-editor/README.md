@@ -84,7 +84,8 @@ no QML file reads a root context property.
 ## Build and run
 
 Install CMake, a C++20 compiler, Git, and Qt 6.12 with Widgets, QuickWidgets,
-Quick, Qml, QuickControls2, Svg, Network, WebSockets, Multimedia, and Test. If Qt is outside
+Quick, Qml, QuickControls2, Svg, Multimedia, and Test. Tests that run fake servers
+also need Network and WebSockets. If Qt is outside
 the system prefix, supply `-DCMAKE_PREFIX_PATH=/path/to/Qt/6.12/gcc_64`.
 
 `npm run node-editor` builds the guest bundle when it is missing, builds the
@@ -311,8 +312,8 @@ the window tests' loopback fake (`tests/ui/FakeRunServer.h`).
 Each Connect opens an `EditorHost` on a helper thread. `WorkflowSession`
 emits `hostChanged` when it opens and `hostChanged(nullptr)` on a
 disconnect. When the host does not open, it emits `hostFailed(message)`, and
-`EditorWindow` fails each load that waits for a host with that message. `credentialsChanged` stays beside it until the controllers move
-to the host. A disconnect or a new Connect revokes the old host's session,
+`EditorWindow` fails each load that waits for a host with that message. `serverChanged` (no arguments) reports a
+Connect or a disconnect, so controllers drop the old account's work. A disconnect or a new Connect revokes the old host's session,
 so its requests fail as signed out. The token, from `NODETOOL_TOKEN` or the
 status bar, is the session's authorizer. When the host has a user id, its
 session adds `x-user-id` (`SessionOptions::extraHeaders`) to each `Transport`
@@ -342,11 +343,18 @@ with `Errc::Unsupported` in local mode, so pack setup, workers, ComfyUI, the
 cloud account and generations keep their "Connect to a server" state.
 `EditorWindow::openLocal` owns the local host and binds the host panels
 (`bindHost`). It emits `localHostOpened`, which `WorkflowSession` must take
-as its host for workflow open and save. The local `documents` module has no
-`create` procedure yet, and a read-only host loads documents through
-`Rows::loadDocument`, because `Documents::load` runs on the write module.
-`node_editor_host_local` covers open, list, save, reload and the read-only
-second instance on a temporary folder with `secrets::memoryItems()`.
+as its host for workflow open and save. An open asked for before the local
+host opens waits for it (`WorkflowSession::expectLocalHost`). A read-only host
+loads documents through `Rows::loadDocument`, because `Documents::load` runs on
+the write module, and refuses saves with the writer-lock message.
+`node_editor_host_local` covers the host, and `node_editor_session_local`
+covers `WorkflowSession` open, autosave, reload after a restart and the
+read-only load, on a temporary folder with `secrets::memoryItems()`.
+
+The editor names no Qt network class under `src/` (`node_editor_io_guard`,
+empty allowlist). `node_editor_core` and the executable link no Qt network
+module of their own. `BundledServer`'s `/health` probe uses `nodetool_net`.
+QtNetwork still loads at run time, because Qt's own `Qt6::Qml` links it.
 
 Runs go through [native/runs](../runs/README.md). `EditorHost` opens the
 server backend on its `ServerSession` (`RemoteOptions::runSocket`), so the run
@@ -379,7 +387,7 @@ through the host's `Rows`, `Documents` and `EditorRpc`, and name no Qt
 network type. The host opens after the Connect, so a load or refresh asked
 for between a Connect and its host runs when `setHost` delivers one. The
 workflow browser, the resource picker and `ChildSourceLoader` take
-`expectHost(coming)` on each `credentialsChanged`. Before any Connect, after a
+`expectHost(coming)` on each `serverChanged`. Before any Connect, after a
 disconnect and after `hostFailed`, their loads fail at once with a "Connect to
 a server" error until the next Connect. A waiting trigger badge fails without
 an error. A user action without a host fails with a "Connect to a server"
@@ -400,9 +408,9 @@ field names, so each controller keeps its decoder.
 | `StoryDocumentSource` | `Documents::load` and `Documents::save(Script, Storyboard)`, then a load for the new revision. The account is the base URL, token and user id. A save dropped by a host change on the same account loads the document again, so a retry uses the current revision | `node_editor_story_document_source` (on `nodetool_documents_fake`) |
 | `WorkflowStore` | `Documents::load`, `save` and `watch(Workflow)` for one open workflow: debounced autosave, manual save, checkpoint, CAS revision, one `mutationId` per payload (a lost acknowledgement replays), rate-limit retry after `retryAfterMs`, echo drop, ops merge, conflict, deletion and `Resync`. A new workflow saves through `Documents::create`. `WorkflowSession` owns one store and keeps its signals and properties: it hands the store the host's `Documents` when the host opens, and a load or save asked for before then runs at that time. The host's run socket forwards `resource_change` and resyncs to the host's change feed, which drives the store's watch | `node_editor_workflow_store` (on `nodetool_documents_fake`), `node_editor_autosave_tests`, `node_editor_server_tests`, `node_editor_server_sync_panel`, `node_editor_server_sync_host`, `node_editor_autosave_host` (loopback tRPC fakes) |
 | `GenerationHistory` | `Rows::listPage(Asset)`. Text and JSON outputs download through `EditorRpc::rest` from the host's server, or through `EditorRpc::fetchExternal` without credentials from another https origin, such as a signed storage URL. Storage on a private or loopback address, or a URL the client refuses, skips that asset and lists the rest. Serve such storage through the server's own origin to restore those outputs | `node_editor_generation_history_rows` |
-| `ChildSourceLoader` | `Documents::load(Workflow)` for a Workflow node's source and an App node's workflow, an injected query (EditorRpc) for `applications.get`. `EditorWindow` owns one per tab, keeps the cycle check and snapshot in `EditorChildSources.cpp`, and clears it on `credentialsChanged`, which drops its waiting loads | `node_editor_child_source_loader` (on `nodetool_documents_fake`) |
-| `ResourcePickerController` | `Rows::listPage(Workflow)` and `Rows::get(Workflow)` for workflow pickers, `Rows::listPage(Asset)` for folders and `Rows::get(Asset)` to check an asset. An injected call (EditorRpc) for `applications.list`, `collections.list`, `fonts.list`, `assets.search` (entities), `models.*ByProvider` and a new folder (`POST /api/assets`). Lists and checks wait for a host. A new folder without one fails. `EditorWindow` also clears it on `credentialsChanged`. A Connect emits `cleared` once | `node_editor_resource_picker_rows`, `node_editor_rpc` for the folder POST |
-| `WorkflowBrowser` | `Rows::listPage(Workflow, Project)`, an injected query (EditorRpc) for `jobs.triggersRunning`, and `Documents::create`, `load`, `save` and `remove(Workflow)` to create, rename, edit, duplicate and delete. A `documentfile` push or a tab save reloads the list. `EditorWindow` also clears it on `credentialsChanged`, because a new Connect sends no null host | `node_editor_workflow_browser_rows` (also on `nodetool_documents_fake`) |
+| `ChildSourceLoader` | `Documents::load(Workflow)` for a Workflow node's source and an App node's workflow, an injected query (EditorRpc) for `applications.get`. `EditorWindow` owns one per tab, keeps the cycle check and snapshot in `EditorChildSources.cpp`, and clears it on `serverChanged`, which drops its waiting loads | `node_editor_child_source_loader` (on `nodetool_documents_fake`) |
+| `ResourcePickerController` | `Rows::listPage(Workflow)` and `Rows::get(Workflow)` for workflow pickers, `Rows::listPage(Asset)` for folders and `Rows::get(Asset)` to check an asset. An injected call (EditorRpc) for `applications.list`, `collections.list`, `fonts.list`, `assets.search` (entities), `models.*ByProvider` and a new folder (`POST /api/assets`). Lists and checks wait for a host. A new folder without one fails. `EditorWindow` also clears it on `serverChanged`. A Connect emits `cleared` once | `node_editor_resource_picker_rows`, `node_editor_rpc` for the folder POST |
+| `WorkflowBrowser` | `Rows::listPage(Workflow, Project)`, an injected query (EditorRpc) for `jobs.triggersRunning`, and `Documents::create`, `load`, `save` and `remove(Workflow)` to create, rename, edit, duplicate and delete. A `documentfile` push or a tab save reloads the list. `EditorWindow` also clears it on `serverChanged`, because a new Connect sends no null host | `node_editor_workflow_browser_rows` (also on `nodetool_documents_fake`) |
 | `PackSetup` | `Secrets::list` for provider key state, an injected call (EditorRpc) for `packs.listBuiltins` and `packs.setBuiltinEnabled`. Tabs on one server and account share its state | `node_editor_pack_setup_host` (memory secrets) |
 | `SetupController` | `Rows::listPage(Workflow)` for the first-workflow check, an injected call (EditorRpc) for `packs.*`, `workflows.examples` and `workflows.create` (the example seed has no `Documents` field). Runtimes stay on the `nodetool` CLI | `node_editor_runtime_install` |
 | `ComfyBackend` | `Settings::list` and `Settings::update` for `COMFY_TARGET`, `COMFY_SERVER_URL` and `COMFY_WORKER_URL`, `Secrets::set` for `COMFY_WORKER_TOKEN`. Injected calls (EditorRpc) for `/api/comfy/*`, `POST /api/workflows` and `worker.*`. Tabs on one server and account share its state | `node_editor_comfy_backend_host` (memory settings and secrets) |
@@ -521,8 +529,8 @@ in the library. Metadata-declared static append lists stay editable while
 connected. Other connected fields remain locked. Model properties open the shared model picker with search, provider
 groups, favorites, recents, provider restrictions, node task filters, provider
 setup rows, recommended downloads, Ollama pulls, and download progress over
-`/ws/download`. `ModelPickerController` checks the server origin and fills
-workflow model defaults. `nodetool_model_picker_host` in
+`/ws/download`. `ModelPickerController::setHost` takes the account from the
+host and fills workflow model defaults. `nodetool_model_picker_host` in
 [native/model-picker](../model-picker/README.md) owns the catalogs, sends their
 tRPC calls through the host's `EditorRpc` and opens `/ws/download` on
 `nodetool::net::WebSocket`. Language, embedding, image, video, TTS, ASR, music,

@@ -318,8 +318,7 @@ struct Host {
         engine->addImportPath(QStringLiteral("qrc:/qt/qml"));
     }
     void connectAs(const QString& user, const QString& token = QStringLiteral("secret")) {
-        controller->configure(server.url(), token, user);
-        controller->setTransport(httpRpc(&network, server.url(), token, user), {});
+        controller->connectAccount({server.url(), token, user}, httpRpc(&network, server.url(), token, user), {});
     }
     // A fresh controller and engine, as a restarted editor has.
     void restart() {
@@ -1142,21 +1141,17 @@ private slots:
         ModelPickerController controller;
         QNetworkAccessManager network;
         const QUrl origin(QString("http://127.0.0.1:%1").arg(server.serverPort()));
-        controller.configure(origin, "first-account", "first");
-        controller.setTransport(httpRpc(&network, origin, "first-account", "first"), {});
+        controller.connectAccount({origin, "first-account", "first"}, httpRpc(&network, origin, "first-account", "first"), {});
         auto* catalog = qobject_cast<nt::modelpicker::Catalog*>(controller.catalogFor("language_model", {}, {}));
         QVERIFY(catalog);
         QTRY_VERIFY(held);
         QVERIFY(controller.loading());
-        controller.configure({}, {}, {});
+        controller.setHost(nullptr);
         QVERIFY(!controller.loading());
         QVERIFY(!catalog->loading());
         QVERIFY(catalog->models().isEmpty());
         QCoreApplication::processEvents();
         QVERIFY(controller.error().isEmpty());
-        controller.configure(QUrl("http://remote.example"), "secret", "second");
-        QVERIFY(!controller.error().isEmpty());
-        QVERIFY(!controller.loading());
     }
     void typedBoundary() {
         const QJsonObject declaration{{"type", QJsonObject{{"type", "language_model"}}}, {"default", QJsonObject{{"provider", "locked"}}}};
