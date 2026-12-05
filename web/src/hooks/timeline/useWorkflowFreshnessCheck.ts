@@ -12,6 +12,7 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import { trpcClient } from "../../trpc/client";
+import { isString } from "../../utils/typePredicates";
 import {
   useTimelineStore,
   useTimelineStoreApi
@@ -30,6 +31,12 @@ interface GraphNode {
   id: string;
   type: string;
   data?: Record<string, unknown>;
+}
+
+/** The name an input node exposes to clip overrides: its `name` data, else its id. */
+function nodeInputName(node: GraphNode): string {
+  const name = node.data?.name;
+  return isString(name) ? name : node.id;
 }
 
 function isAfter(a: string | null | undefined, b: string | null | undefined): boolean {
@@ -87,8 +94,7 @@ export function useWorkflowFreshnessCheck(
         }
 
         const workflowUpdatedAt = workflow.updated_at ?? null;
-        const graphNodes: GraphNode[] =
-          (workflow.graph?.nodes ?? []) as GraphNode[];
+        const graphNodes: GraphNode[] = workflow.graph?.nodes ?? [];
 
         const currentInputNodes = graphNodes.filter((n) =>
           n.type?.startsWith(INPUT_PREFIX)
@@ -101,7 +107,7 @@ export function useWorkflowFreshnessCheck(
         const affectedClips = clips.filter((c) => c.workflowId === workflowId);
 
         const anyNeedsFreshness = affectedClips.some((clip) => {
-          const versions = clip.versions as ClipVersion[] | undefined;
+          const versions = clip.versions;
           const latestAt = latestSuccessfulWorkflowUpdatedAt(versions);
           return isAfter(workflowUpdatedAt, latestAt);
         });
@@ -118,14 +124,14 @@ export function useWorkflowFreshnessCheck(
 
           const currentInputNames = new Set(
             currentInputNodes.map(
-              (n) => (n.data?.name as string | undefined) ?? n.id
+              (n) => nodeInputName(n)
             )
           );
 
           const added: Array<{ name: string; defaultValue: unknown }> = [];
           for (const inputNode of currentInputNodes) {
             const name =
-              (inputNode.data?.name as string | undefined) ?? inputNode.id;
+              nodeInputName(inputNode);
             if (!existingOverrideKeys.has(name)) {
               added.push({
                 name,

@@ -360,6 +360,8 @@ export function applyBeatPlan(
   // `timelineSetup` is intentionally passthrough, but the store action's
   // public patch type predates this additive persisted field. Keep the cast at
   // this one boundary until the shared store contract is widened.
+  // SAFETY: the patch carries the fields the store's setup patch type names,
+  // plus the additive persisted `planFingerprint` that type predates.
   store
     .getState()
     .setSetup(
