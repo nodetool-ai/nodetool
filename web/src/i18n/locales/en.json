@@ -13066,11 +13066,13 @@
       "dawMode": "DAW mode",
       "editorLayout": "Editor layout",
       "exportForPremiere": "Export for Premiere Pro",
+      "exportForFinalCut": "Export for Final Cut Pro / Resolve",
       "exportMediaZip": "Export media (.zip)",
       "exportProjectZip": "Export project (.zip)",
       "exportVideo": "Export video",
       "exporting": "Exporting…",
       "exportingForPremiere": "Exporting for Premiere…",
+      "exportingForFinalCut": "Exporting for Final Cut…",
       "exportingMedia": "Exporting media…",
       "hideSidePanel": "Hide side panel",
       "hideTranscript": "Hide transcript",
@@ -14131,11 +14133,14 @@
         "label": {
           "bundle": "Project download",
           "premiere": "Premiere export",
+          "fcpxml": "Final Cut export",
           "media": "Media export"
         },
         "failed": "Export failed",
         "exportingVideo": "Exporting video",
-        "timelineFailed": "Timeline export failed"
+        "timelineFailed": "Timeline export failed",
+        "fcpxmlWarnings_one": "Final Cut export downloaded. {{count}} clip needs attention, see export-report.txt in the zip.",
+        "fcpxmlWarnings_other": "Final Cut export downloaded. {{count}} clips need attention, see export-report.txt in the zip."
       }
     },
     "jobs": {

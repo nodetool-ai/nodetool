@@ -13066,11 +13066,13 @@
       "dawMode": "DAW-modus",
       "editorLayout": "Editor layout",
       "exportForPremiere": "Eksporter for Premiere Pro",
+      "exportForFinalCut": "Eksporter for Final Cut Pro / Resolve",
       "exportMediaZip": "Eksporter media (.zip)",
       "exportProjectZip": "Eksporter prosjekt (.zip)",
       "exportVideo": "Eksporter video",
       "exporting": "Eksporterer …",
       "exportingForPremiere": "Eksporterer for Premiere …",
+      "exportingForFinalCut": "Eksporterer for Final Cut…",
       "exportingMedia": "Eksporterer media …",
       "hideSidePanel": "Skjul sidepanelet",
       "hideTranscript": "Skjul transkripsjon",
@@ -14131,11 +14133,14 @@
         "label": {
           "bundle": "Last ned prosjektet",
           "premiere": "Premiere eksport",
+          "fcpxml": "Final Cut-eksport",
           "media": "Medieeksport"
         },
         "failed": "Eksporten mislyktes",
         "exportingVideo": "Eksporterer video",
-        "timelineFailed": "Eksport av tidslinje mislyktes"
+        "timelineFailed": "Eksport av tidslinje mislyktes",
+        "fcpxmlWarnings_one": "Final Cut-eksport lastet ned. {{count}} klipp trenger oppmerksomhet, se export-report.txt i zip.",
+        "fcpxmlWarnings_other": "Final Cut-eksport lastet ned. {{count}} klipp trenger oppmerksomhet, se export-report.txt i zip."
       }
     },
     "jobs": {

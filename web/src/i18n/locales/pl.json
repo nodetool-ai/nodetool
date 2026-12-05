@@ -13462,11 +13462,13 @@
       "dawMode": "Tryb DAW-u",
       "editorLayout": "Układ edytora",
       "exportForPremiere": "Eksport dla Premiere Pro",
+      "exportForFinalCut": "Eksport dla Final Cut Pro / Resolve",
       "exportMediaZip": "Eksportuj multimedia (.zip)",
       "exportProjectZip": "Eksportuj projekt (.zip)",
       "exportVideo": "Eksportuj wideo",
       "exporting": "Eksportuję…",
       "exportingForPremiere": "Eksportowanie do premiery…",
+      "exportingForFinalCut": "Eksportowanie dla Final Cut…",
       "exportingMedia": "Eksportuję multimedia…",
       "hideSidePanel": "Ukryj panel boczny",
       "hideTranscript": "Ukryj transkrypcję",
@@ -14595,6 +14597,7 @@
         "label": {
           "bundle": "Pobieranie projektu",
           "premiere": "Premierowy eksport",
+          "fcpxml": "Eksport dla Final Cut",
           "media": "Eksport multimediów"
         },
         "failed": "Eksport nie powiódł się",
@@ -14603,7 +14606,11 @@
         "mediaMissing_few": "Pobrano multimedia. {{count}} pliki były niedostępne i pominięte.",
         "mediaMissing_many": "Pobrano multimedia. {{count}} plików było niedostępnych i pominiętych.",
         "premiereWarnings_few": "Pobrano eksport premiery. {{count}} klipy wymagają uwagi, zobacz plik eksportu-report.txt w zipie.",
-        "premiereWarnings_many": "Pobrano eksport premiery. {{count}} klipów wymaga uwagi, zobacz plik eksportu-report.txt w zipie."
+        "premiereWarnings_many": "Pobrano eksport premiery. {{count}} klipów wymaga uwagi, zobacz plik eksportu-report.txt w zipie.",
+        "fcpxmlWarnings_one": "Pobrano eksport dla Final Cut. Klip {{count}} wymaga uwagi, zobacz plik eksportu-report.txt w pliku ZIP.",
+        "fcpxmlWarnings_other": "Pobrano eksport dla Final Cut. Klipy {{count}} wymagają uwagi, zobacz plik eksportu-report.txt w zipie.",
+        "fcpxmlWarnings_few": "Pobrano eksport dla Final Cut. {{count}} klipy wymagają uwagi, zobacz plik eksportu-report.txt w zipie.",
+        "fcpxmlWarnings_many": "Pobrano eksport dla Final Cut. {{count}} klipów wymaga uwagi, zobacz plik eksportu-report.txt w zipie."
       }
     },
     "jobs": {

@@ -2,6 +2,7 @@
  * Timeline zip download and upload —
  *   `GET  /api/timelines/:id/export-zip`
  *   `GET  /api/timelines/:id/export-premiere`
+ *   `GET  /api/timelines/:id/export-fcpxml`
  *   `GET  /api/timelines/:id/export-media`
  *   `POST /api/timelines/import-zip` (a NodeTool bundle or a Premiere XML zip)
  *
@@ -477,6 +478,40 @@ const timelinesRoutes: FastifyPluginAsync<RouteOptions> = async (app, opts) => {
         headers: {
           "content-type": "application/zip",
           "content-disposition": `attachment; filename="${downloadName(seq.name)}-premiere.zip"`,
+          "cache-control": "no-store",
+          "x-nodetool-export-warnings": String(plan.report.warnings.length),
+          "x-nodetool-export-report": premiereReportHeader(plan.report)
+        }
+      });
+    });
+    return reply;
+  });
+
+  app.get("/api/timelines/:id/export-fcpxml", async (req, reply) => {
+    const { id } = req.params as { id: string };
+    await bridge(req, reply, async (request) => {
+      const userId = userIdOf(request);
+      const seq = await TimelineSequence.findById(id);
+      if (!seq || seq.user_id !== userId) {
+        return jsonError(404, "Timeline not found");
+      }
+      const sequence = toInterchangeSequence(seq);
+      // Probing happens before the first byte goes out, so the headers can
+      // carry the warning count and a failure is still a plain error.
+      const plan = await planPremiereExport({
+        sequence,
+        target: "fcpxml",
+        fetchAsset: (assetId) => fetchOwnedAsset(userId, assetId),
+        probe: probeExportSource
+      });
+      const body = streamZip((writer) =>
+        writePremiereExport(sequence.name, plan, writer)
+      );
+      return streamedResponse(body, {
+        status: 200,
+        headers: {
+          "content-type": "application/zip",
+          "content-disposition": `attachment; filename="${downloadName(seq.name)}-fcpxml.zip"`,
           "cache-control": "no-store",
           "x-nodetool-export-warnings": String(plan.report.warnings.length),
           "x-nodetool-export-report": premiereReportHeader(plan.report)

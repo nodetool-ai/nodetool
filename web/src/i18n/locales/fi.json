@@ -13066,11 +13066,13 @@
       "dawMode": "DAW-tila",
       "editorLayout": "Editorin asettelu",
       "exportForPremiere": "Vie Premiere Prohon",
+      "exportForFinalCut": "Vie Final Cut Prohon / Resolveen",
       "exportMediaZip": "Vie media (.zip)",
       "exportProjectZip": "Vie projekti (.zip)",
       "exportVideo": "Vie video",
       "exporting": "Viedään…",
       "exportingForPremiere": "Viedään Premiereen…",
+      "exportingForFinalCut": "Viedään Final Cutiin…",
       "exportingMedia": "Viedään mediaa…",
       "hideSidePanel": "Piilota sivupaneeli",
       "hideTranscript": "Piilota litterointi",
@@ -14131,11 +14133,14 @@
         "label": {
           "bundle": "Projektin lataus",
           "premiere": "Premiere-vienti",
+          "fcpxml": "Final Cut -vienti",
           "media": "Median vienti"
         },
         "failed": "Vienti epäonnistui",
         "exportingVideo": "Viedään videota",
-        "timelineFailed": "Aikajanan vienti epäonnistui"
+        "timelineFailed": "Aikajanan vienti epäonnistui",
+        "fcpxmlWarnings_one": "Final Cut -vienti ladattu. {{count}} leike vaatii huomiota, katso export-report.txt zip-tiedostosta.",
+        "fcpxmlWarnings_other": "Final Cut -vienti ladattu. {{count}} leikettä vaatii huomiota, katso export-report.txt zip-tiedostosta."
       }
     },
     "jobs": {

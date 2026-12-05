@@ -13066,11 +13066,13 @@
       "dawMode": "DAW-modus",
       "editorLayout": "Editor-indeling",
       "exportForPremiere": "Exporteren voor Premiere Pro",
+      "exportForFinalCut": "Exporteren voor Final Cut Pro / Resolve",
       "exportMediaZip": "Media exporteren (.zip)",
       "exportProjectZip": "Project exporteren (.zip)",
       "exportVideo": "Video exporteren",
       "exporting": "Exporteren…",
       "exportingForPremiere": "Exporteren voor première…",
+      "exportingForFinalCut": "Exporteren voor Final Cut…",
       "exportingMedia": "Media exporteren…",
       "hideSidePanel": "Zijpaneel verbergen",
       "hideTranscript": "Transcript verbergen",
@@ -14131,11 +14133,14 @@
         "label": {
           "bundle": "Project downloaden",
           "premiere": "Première exporteren",
+          "fcpxml": "Final Cut-export",
           "media": "Media-export"
         },
         "failed": "Exporteren is mislukt",
         "exportingVideo": "Video exporteren",
-        "timelineFailed": "Het exporteren van de tijdlijn is mislukt"
+        "timelineFailed": "Het exporteren van de tijdlijn is mislukt",
+        "fcpxmlWarnings_one": "Final Cut-export gedownload. {{count}} clip heeft aandacht nodig, zie export-report.txt in de zip.",
+        "fcpxmlWarnings_other": "Final Cut-export gedownload. {{count}} clips hebben aandacht nodig, zie export-report.txt in de zip."
       }
     },
     "jobs": {

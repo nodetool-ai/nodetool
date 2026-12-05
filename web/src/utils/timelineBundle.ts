@@ -87,6 +87,32 @@ export async function exportTimelinePremiere(
 }
 
 /**
+ * Download one timeline as a zip holding an FCPXML sequence for Final Cut Pro
+ * and DaVinci Resolve and the media it uses. Resolves to how many clips the
+ * export report flags, or null when the server did not say.
+ */
+export async function exportTimelineFcpxml(
+  timelineId: string,
+  fallbackName: string
+): Promise<number | null> {
+  const res = await restFetch(
+    `/api/timelines/${encodeURIComponent(timelineId)}/export-fcpxml`,
+    { method: "GET" }
+  );
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(detail || `Export failed (${res.status})`);
+  }
+  const warnings = Number.parseInt(
+    res.headers.get("x-nodetool-export-warnings") ?? "",
+    10
+  );
+  await saveResponseAsFile(res, `${sanitizeName(fallbackName)}-fcpxml.zip`);
+  noteCutExported("timeline", "fcpxml");
+  return Number.isFinite(warnings) ? warnings : null;
+}
+
+/**
  * Download every media file the timeline's clips show, plus `clips.csv`.
  * Resolves to how many files could not be packed, or null when the server
  * did not say.
