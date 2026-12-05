@@ -223,8 +223,8 @@ as a `required property` instead of reading the global:
 
 From `native/timeline/qml/`. The timeline already builds its QML as the
 `NodeTool.Timeline` module with `qt_add_qml_module`, and already imports the
-shared `NodeTool.ModelPicker`, `NodeTool.Chat`, `NodeTool.Media` and
-`NodeTool.NodeEditor.Media` modules.
+shared `NodeTool.ModelPicker`, `NodeTool.Chat` and `NodeTool.Media`
+modules.
 
 | Timeline component | Node editor counterpart | Notes |
 |---|---|---|

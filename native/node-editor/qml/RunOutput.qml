@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
+import NodeTool.OutputViews
 
 // The body of the web Logs view (components/panels/TracePanel.tsx): the run picker,
 // the empty state and compact rows. It opens above the status bar, with a title

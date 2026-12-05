@@ -4,7 +4,6 @@
 #include "properties/PropertyFields.h"
 #include "document/WorkflowDocument.h"
 #include "media/MediaResolver.h"
-#include "media/VideoFrameView.h"
 #include <QtTest>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -23,6 +22,7 @@
 #include "interfaces/PropertyHost.h"
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 using namespace nodetool::node_editor;
 // The property interface with a document whose replacement bumps its epoch,
 // and a count of the commits it asked for.
@@ -45,7 +45,6 @@ class AssetPickerTest final : public QObject {
  }
 private slots:
  void typedSelectionUploadAndIsolation() {
-  registerMediaTypes();
   const QString id = "abcdef0123456789abcdef0123456789";
   QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
   QList<QByteArray> requests;
@@ -143,7 +142,6 @@ private slots:
   QCoreApplication::processEvents(); QCOMPARE(uploaded.count(), 0); QCOMPARE(listed.count(), 2); QCOMPARE(failed.count(), 3);
  }
  void dispatchAndConnectedLock() {
-  registerMediaTypes();
   AssetPickerController controller;
   MediaResolver resolver;
   FieldHost host;
@@ -187,7 +185,6 @@ private slots:
   QCOMPARE(host.commits, 1);
  }
  void workflowDispatchAndScope() {
-  registerMediaTypes();
   ResourcePickerController controller;
   MediaResolver resolver;
   FieldHost host;
@@ -217,7 +214,6 @@ private slots:
   QVERIFY(QMetaObject::invokeMethod(editor, "valueCommitted", Q_ARG(QVariant, references))); QCoreApplication::processEvents(); QCOMPARE(host.commits, 1);
  }
  void mediaListsAndGenericAssets() {
-  registerMediaTypes();
   QTcpServer server; QVERIFY(server.listen(QHostAddress::LocalHost));
   QList<QByteArray> requests;
   int uploads = 0;

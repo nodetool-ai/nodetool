@@ -21,6 +21,7 @@
 #include <memory>
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 
 using nodetool::node_editor::RunState;
 using nodetool::node_editor::StatusModel;
@@ -52,7 +53,7 @@ private slots:
         QQmlComponent component(&engine);
         component.setData(
             "import QtQuick\n"
-            "import NodeTool.NodeEditor\n"
+            "import NodeTool.OutputViews\n"
             "TextEdit {\n"
             "textFormat: TextEdit.MarkdownText\n"
             "text: \"[link](https://example.com) and `code`\"\n"

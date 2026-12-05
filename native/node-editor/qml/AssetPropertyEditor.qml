@@ -3,6 +3,7 @@ import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Dialogs
 import NodeTool.UiPrimitives as Ui
+import NodeTool.OutputViews
 
 ColumnLayout {
     id: root

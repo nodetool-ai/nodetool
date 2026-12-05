@@ -3,7 +3,6 @@
 #include "properties/ResourcePickerController.h"
 #include "properties/PropertyFields.h"
 #include "properties/AssetPickerController.h"
-#include "media/VideoFrameView.h"
 #include <QDir>
 #include <QJsonDocument>
 #include <QJSValue>
@@ -42,7 +41,6 @@ private:
     }
 private slots:
     void initTestCase() {
-        registerMediaTypes();
     }
     void documentAsset() {
         QTcpServer server;
@@ -379,3 +377,5 @@ private slots:
 };
 QTEST_MAIN(RemainingPropertyTest)
 #include "RemainingPropertyTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

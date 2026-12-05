@@ -8,7 +8,6 @@ include(cmake/sanitizers/Tests.cmake)
 find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Widgets QuickWidgets Qml Quick QuickControls2 Svg Network WebSockets Multimedia Test)
 qt_standard_project_setup(REQUIRES 6.12)
 include(cmake/Schema.cmake)
-include(cmake/OutputValues.cmake)
 # Configures only the QML components, their interfaces, the chat module and the
 # parity harness host (native/parity/host), without QtNodes, the graph runner
 # or the editor window. A components-only build needs Qt and nothing else.
@@ -27,6 +26,7 @@ add_subdirectory(../files files)
 add_subdirectory(../workers workers)
 add_subdirectory(../run-trace run-trace)
 add_subdirectory(../code-editor code-editor)
+add_subdirectory(../output-views output-views)
 if(NOT TARGET nodetool_storyboard)
     add_subdirectory(../storyboard storyboard)
 endif()
@@ -75,10 +75,9 @@ add_library(node_editor_interfaces STATIC
 target_include_directories(node_editor_interfaces PUBLIC src)
 # nodetool_media_library for AssetLibrary, the Library panel's model.
 # node_editor_host for the panels that read through EditorHost (A2).
-target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema node_editor_output_values nodetool_media nodetool_media_library nodetool_workers nodetool_account_qt nodetool_project_folder_host Qt6::Core Qt6::Gui Qt6::Network)
+target_link_libraries(node_editor_interfaces PUBLIC node_editor_host node_editor_schema nodetool_output_values nodetool_media nodetool_media_library nodetool_workers nodetool_account_qt nodetool_project_folder_host Qt6::Core Qt6::Gui Qt6::Network)
 # QML_FOREIGN in the module and qmllint read these types from the metatypes.
 qt_extract_metatypes(node_editor_interfaces)
-qt_extract_metatypes(node_editor_output_values)
 # The editor's QML as the NodeTool.NodeEditor module, compiled by qmlcachegen.
 # Files load as qrc:/qt/qml/NodeTool/NodeEditor/<File>.qml: the alias drops the
 # qml/ source directory from the resource path.
@@ -103,10 +102,10 @@ qt_add_qml_module(node_editor_qml
     RESOURCE_PREFIX /qt/qml
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/NodeTool/NodeEditor
     QML_FILES ${node_editor_qml_files}
-    SOURCES src/qml/EditorQmlTypes.h src/qml/OutputStyle.cpp src/qml/OutputStyle.h src/qml/TypeIcons.cpp src/qml/TypeIcons.h)
+    SOURCES src/qml/EditorQmlTypes.h src/qml/TypeIcons.cpp src/qml/TypeIcons.h)
 # The generated type registrations include EditorQmlTypes.h by its bare name.
 target_include_directories(node_editor_qml PRIVATE src/qml)
-target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_ui_primitives nodetool_code_editor nodetool_code_editorplugin nodetool_project_folder nodetool_project_folderplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(node_editor_qml PUBLIC node_editor_interfaces nodetool_output_views nodetool_output_viewsplugin nodetool_ui_primitives nodetool_code_editor nodetool_code_editorplugin nodetool_project_folder nodetool_project_folderplugin Qt6::Qml Qt6::Quick Qt6::QuickControls2)
 if(NODETOOL_PARITY_HOST)
     add_subdirectory(../parity/host parity-host)
 endif()
@@ -116,42 +115,21 @@ if(BUILD_TESTING)
     # PropertyField loads every field type, so the test builds the editor's media
     # QML types and links the model picker, as node_editor_inspector_component_tests does.
     qt_add_executable(node_editor_data_table_tests tests/ui/DataTableEditorTest.cpp
-     src/media/MediaResolver.cpp src/media/MediaResolver.h
-     src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-     src/media/VideoFrameView.cpp src/media/VideoFrameView.h
-     src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-     src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-     src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-     src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+     src/media/MediaResolver.cpp src/media/MediaResolver.h)
     target_link_libraries(node_editor_data_table_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Multimedia Qt6::Test)
     nodetool_use_ui_primitives(node_editor_data_table_tests)
     add_test(NAME node_editor_data_table COMMAND node_editor_data_table_tests)
     set_tests_properties(node_editor_data_table PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     # The Generations panel and the queue history, with the same media QML types.
     qt_add_executable(node_editor_generations_panel_tests tests/ui/GenerationsPanelTest.cpp
-     src/media/MediaResolver.cpp src/media/MediaResolver.h
-     src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-     src/media/VideoFrameView.cpp src/media/VideoFrameView.h
-     src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-     src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-     src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-     src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+     src/media/MediaResolver.cpp src/media/MediaResolver.h)
     target_link_libraries(node_editor_generations_panel_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Multimedia Qt6::Test)
     nodetool_use_ui_primitives(node_editor_generations_panel_tests)
     add_test(NAME node_editor_generations_panel COMMAND node_editor_generations_panel_tests)
     set_tests_properties(node_editor_generations_panel PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     # The Examples panel, with the same media QML types for its preview images.
     qt_add_executable(node_editor_examples_panel_tests tests/ui/ExamplesPanelTest.cpp
-     src/media/MediaResolver.cpp src/media/MediaResolver.h
-     src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-     src/media/VideoFrameView.cpp src/media/VideoFrameView.h
-     src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-     src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-     src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-     src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+     src/media/MediaResolver.cpp src/media/MediaResolver.h)
     target_link_libraries(node_editor_examples_panel_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Multimedia Qt6::Network Qt6::Test)
     nodetool_use_ui_primitives(node_editor_examples_panel_tests)
     add_test(NAME node_editor_examples_panel COMMAND node_editor_examples_panel_tests)
@@ -295,14 +273,6 @@ add_library(node_editor_core STATIC
  src/run/OutputCollectionModel.cpp src/run/OutputCollectionModel.h
  src/run/NodeRuntimeModel.cpp src/run/NodeRuntimeModel.h
  src/media/MediaResolver.cpp src/media/MediaResolver.h
- src/media/PcmStream.cpp src/media/PcmStream.h
- src/media/AudioVisualAnalysis.h
- src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
- src/media/AudioWaveform.cpp src/media/AudioWaveform.h
- src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h
- src/media/VideoFrameView.cpp src/media/VideoFrameView.h
- src/media/Model3DView.cpp src/media/Model3DView.h
- src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
  src/ui/EditorChat.cpp src/ui/EditorChatTools.cpp src/ui/EditorChatSearch.cpp src/ui/EditorChatSearch.h
  src/ui/EditorWindow.cpp src/ui/EditorTabs.cpp src/ui/ChildSourceLoader.cpp src/ui/ChildSourceLoader.h src/ui/EditorChildSources.cpp src/ui/EditorComfy.cpp src/ui/CompositorLayoutDialog.cpp src/ui/CodeEditorDialog.cpp src/ui/EditorAppMenu.cpp src/ui/AccountMenu.cpp src/ui/AccountMenu.h src/ui/EditorWindow.h src/ui/CommandScore.h src/ui/EditorMenus.cpp src/ui/EditorViewport.cpp src/ui/EditorPanels.cpp src/ui/EditorPriceChip.cpp
  src/host/PanelBindings.cpp src/host/PanelBindings.h
@@ -313,7 +283,7 @@ target_include_directories(node_editor_core PUBLIC src third_party)
 target_compile_definitions(node_editor_core PUBLIC NODE_EDITOR_STATIC)
 target_link_libraries(node_editor_core PRIVATE nodetool_graph_runner)
 target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host)
-target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_pickerplugin nodetool_chat nodetool_chatplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Network Qt6::WebSockets Qt6::Multimedia)
+target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_pickerplugin nodetool_chat nodetool_chatplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin nodetool_output_views nodetool_output_viewsplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Network Qt6::WebSockets Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
 option(NT_MACOS_BUNDLE "macOS: build nodetool-node-editor as an .app bundle" OFF)
 set_target_properties(nodetool-node-editor PROPERTIES MACOSX_BUNDLE ${NT_MACOS_BUNDLE}
@@ -381,21 +351,14 @@ if(BUILD_TESTING)
     qt_add_executable(node_editor_remaining_property_tests tests/ui/RemainingPropertyTest.cpp
         src/document/WorkflowDocument.cpp src/document/WorkflowDocument.h
         src/properties/ResourcePickerController.cpp src/properties/ResourcePickerController.h
-        src/properties/AssetPickerController.cpp src/properties/AssetPickerController.h
-        src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-        src/media/VideoFrameView.cpp src/media/VideoFrameView.h
-     src/media/Model3DView.cpp src/media/Model3DView.h
-     src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-        src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-        src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-        src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+        src/properties/AssetPickerController.cpp src/properties/AssetPickerController.h)
     node_editor_use_code_inference(node_editor_remaining_property_tests)
     target_include_directories(node_editor_remaining_property_tests PRIVATE src)
-    target_link_libraries(node_editor_remaining_property_tests PRIVATE node_editor_host nodetool_account_server_token Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets Qt6::Multimedia)
+    target_link_libraries(node_editor_remaining_property_tests PRIVATE node_editor_host nodetool_output_views nodetool_output_viewsplugin nodetool_account_server_token Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets Qt6::Multimedia)
     qt_add_resources(node_editor_remaining_property_tests remaining_property_qml PREFIX /editor BASE qml FILES
         qml/RemainingResourcePropertyEditor.qml qml/PathPropertyEditor.qml qml/FilePropertyEditor.qml
         qml/ToolsPropertyEditor.qml qml/MediaParameterPropertyEditor.qml qml/AssetPropertyEditor.qml
-        qml/MediaPreview.qml qml/EditorRoles.qml)
+        qml/EditorRoles.qml)
     nodetool_use_ui_primitives(node_editor_remaining_property_tests)
     add_test(NAME node_editor_remaining_property COMMAND node_editor_remaining_property_tests)
     set_tests_properties(node_editor_remaining_property PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
@@ -652,14 +615,7 @@ set_tests_properties(node_editor_chat_window_component PROPERTIES ENVIRONMENT "Q
  # QtNodes. The property fields preview media, so it builds the editor's media
  # QML types and links the model picker, as node_editor_asset_picker_tests does.
  qt_add_executable(node_editor_inspector_component_tests tests/ui/InspectorComponentTest.cpp
-  src/media/MediaResolver.cpp src/media/MediaResolver.h
-  src/media/AudioWaveform.cpp src/media/AudioWaveform.h
-  src/media/VideoFrameView.cpp src/media/VideoFrameView.h
- src/media/Model3DView.cpp src/media/Model3DView.h
- src/media/ChartView.cpp src/media/ChartView.h src/media/RasterItem.h
-  src/media/PcmStream.cpp src/media/PcmStream.h src/media/AudioVisualAnalysis.h
-  src/media/LiveAudioVisualizer.cpp src/media/LiveAudioVisualizer.h
-  src/media/MediaGalleryModel.cpp src/media/MediaGalleryModel.h)
+  src/media/MediaResolver.cpp src/media/MediaResolver.h)
  target_link_libraries(node_editor_inspector_component_tests PRIVATE node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Quick Qt6::Multimedia Qt6::Test)
  nodetool_use_ui_primitives(node_editor_inspector_component_tests)
  add_test(NAME node_editor_inspector_component COMMAND node_editor_inspector_component_tests)

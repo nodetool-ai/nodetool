@@ -1,6 +1,6 @@
 #include "../support/OverlayProbe.h"
-#include "media/LiveAudioVisualizer.h"
-#include "media/PcmStream.h"
+#include "LiveAudioVisualizer.h"
+#include "PcmStream.h"
 #include "ui/EditorWindow.h"
 #include <QtTest>
 #include <QQuickWidget>
@@ -13,6 +13,7 @@
 #include <cstring>
 #include <numbers>
 using namespace nodetool::node_editor;
+using namespace nodetool::outputviews;
 namespace {
 struct Record {
  QAudioFormat format;
@@ -47,21 +48,16 @@ std::shared_ptr<Record> attach(PcmStream &stream, QAudioFormat::SampleFormat for
  auto record = std::make_shared<Record>(); record->format.setSampleRate(24000); record->format.setChannelCount(channels); record->format.setSampleFormat(format);
  stream.setSinkFactory([record] { return std::make_unique<Sink>(record); }); return record;
 }
-schema::WireChunk tone(int bin = 32, int channels = 1, bool opposed = false) {
+QJsonObject toneJson(int bin = 32, int channels = 1, bool opposed = false) {
  QByteArray bytes(2048 * channels * 4, Qt::Uninitialized);
  for (int i = 0; i < 2048; ++i) {
   const auto value = static_cast<float>(0.5 * std::sin(2 * std::numbers::pi * bin * i / 1024));
   for (int channel = 0; channel < channels; ++channel) { const auto sample = opposed && channel == 1 ? -value : value; std::memcpy(bytes.data() + (i * channels + channel) * 4, &sample, 4); }
  }
- schema::WireChunkContentMetadata meta;
- meta.encoding = QStringLiteral("f32le");
- meta.sample_rate = 24000.0;
- meta.channels = static_cast<double>(channels);
- schema::WireChunk chunk;
- chunk.content = QString::fromLatin1(bytes.toBase64());
- chunk.content_metadata = schema::Box<schema::WireChunkContentMetadata>(std::move(meta));
- return chunk;
+ return {{"content", QString::fromLatin1(bytes.toBase64())},
+         {"content_metadata", QJsonObject{{"encoding", "f32le"}, {"sample_rate", 24000}, {"channels", channels}}}};
 }
+PcmChunk tone(int bin = 32, int channels = 1, bool opposed = false) { return PcmChunk::fromJson(toneJson(bin, channels, opposed)); }
 QQuickItem *visibleItem(QQuickItem *root, const QString &name) {
  if (root->isVisible() && root->objectName() == name) { return root; }
  for (auto child : root->childItems()) { if (auto found = visibleItem(child, name)) { return found; } }
@@ -86,7 +82,7 @@ class LiveAudioVisualizerTest : public QObject {
 private slots:
  void analysisToneAndSilence() {
   AudioVisualAnalysis analysis; QAudioFormat format; format.setSampleRate(24000); format.setChannelCount(1); format.setSampleFormat(QAudioFormat::Float);
-  auto bytes = QByteArray::fromBase64(tone().content.toLatin1());
+  auto bytes = QByteArray::fromBase64(tone().content->toLatin1());
   analysis.accept(bytes, format); const auto frame = analysis.analyze();
   QCOMPARE(frame.sequence, quint64(2048)); QCOMPARE(frame.sampleRate, 24000);
   const auto maximum = std::max_element(frame.spectrum.begin(), frame.spectrum.end());
@@ -179,11 +175,11 @@ private slots:
   window.fit();
   window.runOutput()->beginRun("visual");
   auto inject = [&](int bin) {
-   auto chunk = tone(bin);
-   chunk.type = QStringLiteral("chunk");
-   chunk.content_type = schema::ContentType::Audio;
+   auto chunk = toneJson(bin);
+   chunk["type"] = "chunk";
+   chunk["content_type"] = "audio";
    record->capacity = 100000;
-   window.runOutput()->ingest("visual", {{"job_id", "visual"}, {"type", "output_update"}, {"node_id", node}, {"output_name", "value"}, {"value", chunk.toJson()}});
+   window.runOutput()->ingest("visual", {{"job_id", "visual"}, {"type", "output_update"}, {"node_id", node}, {"output_name", "value"}, {"value", chunk}});
   };
   inject(32); window.fit();
   nodetool::test::OverlayProbe canvas, panel;
@@ -216,7 +212,7 @@ private slots:
  }
  void sustainedAnalysisBound() {
   AudioVisualAnalysis analysis; QAudioFormat format; format.setSampleRate(24000); format.setChannelCount(1); format.setSampleFormat(QAudioFormat::Float);
-  const auto bytes = QByteArray::fromBase64(tone().content.toLatin1());
+  const auto bytes = QByteArray::fromBase64(tone().content->toLatin1());
   QElapsedTimer timer; timer.start();
   for (int i = 0; i < 1000; ++i) { analysis.accept(bytes, format); const auto frame = analysis.analyze(); QCOMPARE(frame.sequence, quint64(i + 1) * 2048); }
   qInfo() << "1000 analysis frames and 2048000 accepted mono frames, elapsed ms:" << timer.elapsed() << "fixed analysis bytes:" << sizeof(analysis);

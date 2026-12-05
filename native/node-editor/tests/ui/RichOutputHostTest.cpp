@@ -1,5 +1,4 @@
 #include "ui/EditorWindow.h"
-#include "media/VideoFrameView.h"
 #include <QApplication>
 #include <QDockWidget>
 #include <QtEndian>
@@ -364,8 +363,9 @@ private slots:
 };
 int main(int argc, char **argv) {
  QApplication app(argc, argv);
- node_editor::registerMediaTypes();
  RichOutputHostTest test;
  return QTest::qExec(&test, argc, argv);
 }
 #include "RichOutputHostTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

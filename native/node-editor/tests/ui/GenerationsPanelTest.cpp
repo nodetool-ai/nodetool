@@ -5,7 +5,6 @@
 // types, so it builds in the components-only configuration.
 #include "interfaces/GenerationActivity.h"
 #include "interfaces/RunState.h"
-#include "media/VideoFrameView.h"
 #include "run/GenerationWorkflow.h"
 
 #include <QDateTime>
@@ -21,6 +20,7 @@
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 
 using namespace nodetool::node_editor;
 
@@ -75,7 +75,6 @@ void show(QQuickView &view, const QVariantMap &properties, const QString &file, 
 class GenerationsPanelTest : public QObject {
     Q_OBJECT
 private slots:
-    void initTestCase() { registerMediaTypes(); }
 
     // renderedWorkflow in packages/presets/src/eject.ts.
     void recordedGenerationOpensAsTheWebGraph() {

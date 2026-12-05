@@ -7,8 +7,8 @@ The web card hands any value to
 picks a renderer from the value type. The native card draws a placeholder in
 [`layoutPreview`](../src/graph/CardBodies.cpp) and overlays
 [`CanvasMedia.qml`](../qml/CanvasMedia.qml) on `resultRect`. That overlay holds
-either a [`MediaGallery`](../qml/MediaGallery.qml) or a
-[`RichOutput`](../qml/RichOutput.qml), chosen in
+either a [`MediaGallery`](../../output-views/qml/MediaGallery.qml) or a
+[`RichOutput`](../../output-views/qml/RichOutput.qml), chosen in
 [`CanvasMediaPresenter`](../src/graph/CanvasMediaPresenter.cpp).
 
 ## What matches

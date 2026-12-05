@@ -61,6 +61,14 @@ FORBIDDEN_RUN_TRACE = re.compile(
     r'(?:^|[\s/"\'])web/|'
     r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
     r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The output views take a MediaSource from the host, so they need no Qt
+# Network or nodetool_net, and neither host app may leak into them.
+FORBIDDEN_OUTPUT_VIEWS = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|ModelPicker|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|QNetwork\w*|nodetool_net|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
 # The project folder package takes its project calls from the host and its
 # rows from Rows, so it needs no Qt Network or nodetool_net, and neither host
 # app may leak into it.
@@ -146,6 +154,17 @@ def module_policy(module):
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.RunTrace'},
             'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_run_trace', 'nodetool_run_traceplugin'},
             'forbidden': FORBIDDEN_RUN_TRACE,
+        }
+    if module.name == 'output-views':
+        return {
+            'subdirs': {'../ui_primitives', '../code-editor'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.OutputViews', 'QtMultimedia', 'QtCore'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_code_editor', 'nodetool_code_editorplugin',
+                'nodetool_output_values', 'nodetool_output_views', 'nodetool_output_viewsplugin',
+            },
+            'qt': {'Multimedia'},
+            'forbidden': FORBIDDEN_OUTPUT_VIEWS,
         }
     if module.name == 'project-folder':
         return {
@@ -564,7 +583,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'output-views', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor']
     files = []
     errors = []
     for root in roots:

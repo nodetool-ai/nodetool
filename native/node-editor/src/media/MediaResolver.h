@@ -1,4 +1,5 @@
 #pragma once
+#include "MediaSource.h"
 #include <QObject>
 #include <QHash>
 #include <QJsonObject> // json-boundary: asset upload metadata
@@ -18,7 +19,8 @@ class MediaStore;
 }
 namespace nodetool::node_editor {
 class EditorHost;
-// Resolves media values to local files for QML. Asset, file and package refs
+// Resolves media values to local files for the NodeTool.OutputViews views
+// (the MediaSource interface). Asset, file and package refs
 // go through the host's MediaStore. Server paths and server URLs go through
 // EditorRpc::rest, other https:// URLs through EditorRpc::fetchExternal.
 // local-media:// values come from LocalMediaStore, and inline bytes go to the
@@ -29,7 +31,7 @@ class EditorHost;
 // Ownership: the window or test owns it. The cache entry of a store item holds
 // its MediaLease, so the store keeps the file while the entry lives. An entry
 // lives while a key leases it, and until makeRoom evicts it or clear() runs.
-class MediaResolver final : public QObject {
+class MediaResolver final : public nodetool::outputviews::MediaSource {
   Q_OBJECT
 public:
   // The calls setHost binds to the host. Tests bind fakes.
@@ -49,29 +51,19 @@ public:
   // Clears every preview and binds the host. Null unbinds.
   void setHost(const std::shared_ptr<EditorHost> &host);
   void setServices(Services services);
-  Q_INVOKABLE void resolve(const QString &key, const QVariant &source);
-  Q_INVOKABLE QString resolvedText(const QString &key) const;
-  Q_INVOKABLE void cancel(const QString &key);
-  // Stop and clear every consumer for this key before releasing its URLs.
-  Q_INVOKABLE void release(const QString &key);
-  Q_INVOKABLE void clear();
-  Q_INVOKABLE QString suggestedFilename(const QString &key, const QString &requested, const QString &kind) const;
-  Q_INVOKABLE bool saveResolved(const QString &key, const QUrl &destination);
+  void resolve(const QString &key, const QVariant &source) override;
+  QString resolvedText(const QString &key) const override;
+  void cancel(const QString &key) override;
+  void release(const QString &key) override;
+  void clear() override;
+  QString suggestedFilename(const QString &key, const QString &requested, const QString &kind) const override;
+  bool saveResolved(const QString &key, const QUrl &destination) override;
   // Web "Save to assets": uploads the leased bytes through POST /api/assets as the account.
-  Q_INVOKABLE bool saveToAssets(const QString &key, const QString &requested, const QString &kind);
+  bool saveToAssets(const QString &key, const QString &requested, const QString &kind) override;
   // Web Preview Download and Add to assets for a value without media: the value as a text file.
-  Q_INVOKABLE bool saveText(const QString &key, const QString &text, const QUrl &destination);
-  Q_INVOKABLE bool saveTextToAssets(const QString &key, const QString &text, const QString &name, const QString &contentType);
-  // The leased bytes, for clipboard copy. Empty once the key is released or unresolved.
-  Q_INVOKABLE QByteArray resolvedBytes(const QString &key) const;
-signals:
-  void resolved(QString key, QUrl localUrl);
-  void failed(QString key, QString message);
-  void cleared();
-  void saved(QString key, QUrl destination);
-  void saveFailed(QString key, QString message);
-  void assetSaved(QString key, QString assetId);
-  void assetSaveFailed(QString key, QString message);
+  bool saveText(const QString &key, const QString &text, const QUrl &destination) override;
+  bool saveTextToAssets(const QString &key, const QString &text, const QString &name, const QString &contentType) override;
+  QByteArray resolvedBytes(const QString &key) const override;
 private:
   // A store item on the UI thread: the lease and the store's file, or the
   // bytes when the store names no file.

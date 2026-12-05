@@ -1,7 +1,6 @@
 #include "media/MediaResolver.h"
 #include "../host/TestEditorHost.h"
 #include "../support/FakeMediaStore.h"
-#include "media/VideoFrameView.h"
 #include <QApplication>
 #include <QBuffer>
 #include <QDir>
@@ -55,7 +54,7 @@ struct Host {
         if (scroll) {
             component.setData(R"(
                 import QtQuick
-                import NodeTool.NodeEditor as Editor
+                import NodeTool.OutputViews as Editor
                 Flickable {
                     id: fixture
                     objectName: "comparison-scroll"
@@ -71,7 +70,7 @@ struct Host {
             )", QUrl("qrc:/comparison-fixture.qml"));
             object.reset(component.createWithInitialProperties({{"resolver", QVariant::fromValue(resolver)}}));
         } else {
-            component.loadUrl(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/ImageComparisonOutput.qml"));
+            component.loadUrl(QUrl("qrc:/qt/qml/NodeTool/OutputViews/ImageComparisonOutput.qml"));
             object.reset(component.createWithInitialProperties({{"comparison", comparison}, {"resolver", QVariant::fromValue(resolver)}}));
         }
         error = component.errorString();
@@ -292,8 +291,9 @@ private slots:
 };
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
-    nodetool::node_editor::registerMediaTypes();
     ImageComparisonTest test;
     return QTest::qExec(&test, argc, argv);
 }
 #include "ImageComparisonTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

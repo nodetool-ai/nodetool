@@ -8,7 +8,6 @@
 #include "graph/WorkflowGraphModel.h"
 #include "interfaces/PropertyHost.h"
 #include "media/MediaResolver.h"
-#include "media/VideoFrameView.h"
 #include "run/NodeRuntimeModel.h"
 #include "ui/CanvasOverlay.h"
 #include <QApplication>
@@ -521,8 +520,9 @@ private slots:
 };
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
-  nodetool::node_editor::registerMediaTypes();
   CanvasMediaTest test;
   return QTest::qExec(&test, argc, argv);
 }
 #include "CanvasMediaTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

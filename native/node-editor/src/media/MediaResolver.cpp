@@ -1,5 +1,5 @@
 #include "MediaResolver.h"
-#include "run/OutputValues.h"
+#include "OutputValues.h"
 #include "LocalMediaStore.h"
 #include "host/EditorHost.h"
 #include <QBuffer>
@@ -22,6 +22,7 @@
 #include <span>
 #include <nodetool/app_host/app_host.h>
 #include <nodetool/media/media.h>
+using namespace nodetool::outputviews;
 namespace nodetool::node_editor {
 namespace {
 constexpr qint64 ItemLimit = 32 * 1024 * 1024;
@@ -31,7 +32,7 @@ bool httpUrl(const QUrl &url) {
          !url.host().isEmpty() && url.userInfo().isEmpty();
 }
 }
-MediaResolver::MediaResolver(QObject *parent) : QObject(parent), pool_(std::make_shared<QThreadPool>()) { pool_->setMaxThreadCount(2); }
+MediaResolver::MediaResolver(QObject *parent) : MediaSource(parent), pool_(std::make_shared<QThreadPool>()) { pool_->setMaxThreadCount(2); }
 MediaResolver::~MediaResolver() {
   // Drops every task first, which stops the store waits, then waits for the pool off the UI thread.
   fetches_.clear();

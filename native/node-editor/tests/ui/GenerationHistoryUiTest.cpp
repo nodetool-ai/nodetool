@@ -7,7 +7,6 @@
 #include <QJsonDocument>
 #include <QQmlContext>
 #include "media/MediaResolver.h"
-#include "media/VideoFrameView.h"
 #include <QQuickItem>
 #include <QQuickWidget>
 #include <QQuickWindow>
@@ -50,7 +49,6 @@ class GenerationHistoryUiTest final:public QObject{
  Q_OBJECT
 private slots:
  void distinctMediaPreviewsHaveIndependentRequests(){
-  node_editor::registerMediaTypes();
   Server server;node_editor::ExecutionGenerationStore store;store.submitted("multi",workflow(),metadata(),{NodeId});
   const auto media=[](const QString &id){return QJsonObject{{"type","image"},{"asset_id",id},{"uri","asset://"+id}};};
   store.ingest("multi",{{"type","generation_complete"},{"node_id",NodeId},{"outputs",QJsonObject{{"first",media(Image)},{"second",media(OtherImage)}}}},1000);
@@ -79,3 +77,5 @@ private slots:
 };
 QTEST_MAIN(GenerationHistoryUiTest)
 #include "GenerationHistoryUiTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

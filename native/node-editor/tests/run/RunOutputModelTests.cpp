@@ -1,4 +1,4 @@
-#include "../../src/run/OutputValues.h"
+#include "OutputValues.h"
 #include "../../src/run/RunOutputModel.h"
 #include "../../src/run/ValidationIssues.h"
 #include <QTest>
@@ -9,6 +9,7 @@
 #include <QSignalSpy>
 #include <QPersistentModelIndex>
 using namespace nodetool::node_editor;
+using namespace nodetool::outputviews;
 class RunOutputModelTests : public QObject {
  Q_OBJECT
 private slots:
@@ -80,15 +81,15 @@ private slots:
  }
  void pcmWireEncoding() {
   PcmBuffer buffer; buffer.reset("run");
-  QVERIFY(buffer.append("run", schema::WireChunk::fromJson({{"content", "AID/fw=="}, {"content_metadata", QJsonObject{{"encoding", "pcm16le"}}}})));
+  QVERIFY(buffer.append("run", PcmChunk::fromJson({{"content", "AID/fw=="}, {"content_metadata", QJsonObject{{"encoding", "pcm16le"}}}})));
  }
  void pcmEmptyDone() {
   PcmBuffer buffer; buffer.reset("run");
-  QVERIFY(buffer.append("run", schema::WireChunk::fromJson({{"content", ""}, {"done", true}})));
+  QVERIFY(buffer.append("run", PcmChunk::fromJson({{"content", ""}, {"done", true}})));
  }
  void pcmConsumedStorageDoesNotBlockLiveInput() {
   PcmBuffer buffer; buffer.reset("run", true);
-  const auto block = schema::WireChunk::fromJson({{"content", QString::fromLatin1(QByteArray(4096, '\0').toBase64())}});
+  const auto block = PcmChunk::fromJson({{"content", QString::fromLatin1(QByteArray(4096, '\0').toBase64())}});
   for (int i = 0; i < 1024; ++i) {
    QVERIFY2(buffer.append("run", block), "Consumed samples must not exhaust sustained monitoring storage");
    buffer.consume(buffer.pending().size());

@@ -24,14 +24,7 @@ if(TARGET node_editor_qml)
   ../../src/properties/ResourcePickerController.cpp ../../src/properties/ResourcePickerController.h
   ../../src/properties/AssetPickerController.cpp ../../src/properties/AssetPickerController.h
   ../../src/document/WorkflowDocument.cpp ../../src/document/WorkflowDocument.h
-  ../../src/media/MediaResolver.cpp ../../src/media/MediaResolver.h
-  ../../src/media/AudioWaveform.cpp ../../src/media/AudioWaveform.h
-  ../../src/media/VideoFrameView.cpp ../../src/media/VideoFrameView.h
-  ../../src/media/Model3DView.cpp ../../src/media/Model3DView.h
-  ../../src/media/ChartView.cpp ../../src/media/ChartView.h ../../src/media/RasterItem.h
-  ../../src/media/PcmStream.cpp ../../src/media/PcmStream.h ../../src/media/AudioVisualAnalysis.h
-  ../../src/media/LiveAudioVisualizer.cpp ../../src/media/LiveAudioVisualizer.h
-  ../../src/media/MediaGalleryModel.cpp ../../src/media/MediaGalleryModel.h)
+  ../../src/media/MediaResolver.cpp ../../src/media/MediaResolver.h)
  node_editor_use_code_inference(node_editor_asset_picker_tests)
  target_include_directories(node_editor_asset_picker_tests PRIVATE ../../src)
  target_link_libraries(node_editor_asset_picker_tests PRIVATE node_editor_host node_editor_interfaces node_editor_qml node_editor_qmlplugin nodetool_model_picker nodetool_model_pickerplugin Qt6::Network Qt6::Test Qt6::Quick Qt6::Widgets Qt6::Multimedia)

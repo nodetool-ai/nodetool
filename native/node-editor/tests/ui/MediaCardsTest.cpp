@@ -3,8 +3,8 @@
 #include "graph/CanvasDropController.h"
 #include "canvas/CanvasStyle.h"
 #include "graph/WorkflowGraphModel.h"
-#include "media/AudioWaveform.h"
-#include "media/VideoFrameView.h"
+#include "AudioWaveform.h"
+#include "VideoFrameView.h"
 #include "ui/EditorWindow.h"
 #include <QBuffer>
 #include <QClipboard>
@@ -496,7 +496,7 @@ private slots:
         for (const auto *resource : {"movie", "clip"}) {
             const QString id = QString::fromLatin1(resource);
             QTRY_VERIFY(host.overlay(id));
-            auto *frame = host.inOverlay<nodetool::node_editor::VideoFrameView>(id, "card-media-video");
+            auto *frame = host.inOverlay<nodetool::outputviews::VideoFrameView>(id, "card-media-video");
             QVERIFY(frame);
             QTRY_VERIFY2(frame->hasFrame(), "the poster frame is decoded without playing");
             auto *player = host.inOverlay<QMediaPlayer>(id, "card-media-player");
@@ -530,7 +530,7 @@ private slots:
         for (const auto *resource : {"tone", "voice"}) {
             const QString id = QString::fromLatin1(resource);
             QTRY_VERIFY(host.overlay(id));
-            auto *wave = host.inOverlay<nodetool::node_editor::AudioWaveform>(id, "card-media-waveform");
+            auto *wave = host.inOverlay<nodetool::outputviews::AudioWaveform>(id, "card-media-waveform");
             QVERIFY(wave);
             QTRY_VERIFY(!wave->peaks().isEmpty());
             const auto widget = host.overlay(id);
@@ -567,7 +567,7 @@ private slots:
         QTRY_VERIFY(near(host.render("images").pixelColor(QPoint(140, 114)), QColor(30, 60, 220)));
         QVERIFY(!near(host.render("images").pixelColor(QPoint(230, 114)), QColor(30, 60, 220)));
         QTRY_VERIFY(host.overlay("videos"));
-        auto *frame = host.inOverlay<nodetool::node_editor::VideoFrameView>("videos", "card-media-video");
+        auto *frame = host.inOverlay<nodetool::outputviews::VideoFrameView>("videos", "card-media-video");
         QVERIFY(frame);
         QTRY_VERIFY(frame->hasFrame());
         QTRY_VERIFY(host.overlay("sounds"));
@@ -639,8 +639,8 @@ private slots:
             settle();
             host.view->centerOn(QPointF(940, 330));
             QTRY_VERIFY(host.overlay("video") && host.overlay("voice") && host.overlay("videos"));
-            QTRY_VERIFY(host.inOverlay<nodetool::node_editor::VideoFrameView>("clip", "card-media-video")
-                        && host.inOverlay<nodetool::node_editor::VideoFrameView>("clip", "card-media-video")->hasFrame());
+            QTRY_VERIFY(host.inOverlay<nodetool::outputviews::VideoFrameView>("clip", "card-media-video")
+                        && host.inOverlay<nodetool::outputviews::VideoFrameView>("clip", "card-media-video")->hasFrame());
             QTest::qWait(1500);
             const auto theme = dark ? QStringLiteral("dark") : QStringLiteral("light");
             QVERIFY(host.window.grab().save(QStringLiteral("%1/media-cards-%2.png").arg(directory, theme)));

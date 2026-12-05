@@ -1530,7 +1530,7 @@ The AudioOutput node uses a bounded live buffer that drops stale frames. Generic
 output retains bounded replay data. Done drains accepted audio before promotion.
 Stop, cancellation, replacement and fatal errors release the relevant queue slot.
 
-[src/media/PcmStream](../src/media/PcmStream.h) negotiates device sample format,
+[src/media/PcmStream](../../output-views/src/PcmStream.h) negotiates device sample format,
 rate and mono/stereo channels. Conversion preserves interpolation across chunks.
 Unwritten converted bytes survive short device writes. Live lead includes source,
 converted and device-buffered frames. Compressed MP3 and Opus remain explicitly
@@ -1545,7 +1545,7 @@ Start, Stop and Restart controls, including arrivals while Stop is held, and
 check controller ownership through QML garbage collection. Incremental rich rows
 preserve the pressed delegate when sibling output arrives.
 
-Live PCM now uses [LiveAudioVisualizer](../src/media/LiveAudioVisualizer.h) in
+Live PCM now uses [LiveAudioVisualizer](../../output-views/src/LiveAudioVisualizer.h) in
 both the card and output panel. A fixed sample window produces frequency bars
 and a waveform from complete sink-accepted frames. Views share analysis and
 observe only while visible in the active window. Reduced motion captures a

@@ -14,13 +14,12 @@ hosts the scene in the window.
 | Target | Kind | Role |
 |---|---|---|
 | `nodetool-node-editor` | Executable | Desktop app (`src/main.cpp`); set `-DNT_MACOS_BUNDLE=ON` for a macOS `.app` bundle |
-| `node_editor_core` | Static library | `WorkflowDocument`, Quick canvas/scene, server session, media views, `EditorWindow`, and vendored QtNodes model headers |
-| `node_editor_qml` | QML module | `NodeTool.NodeEditor` (`qml/*.qml`, shared account QML from `../account/qt/qml`, `TypeIcons` and `OutputStyle` singletons) |
+| `node_editor_core` | Static library | `WorkflowDocument`, Quick canvas/scene, server session, `MediaResolver`, `EditorWindow`, and vendored QtNodes model headers |
+| `node_editor_qml` | QML module | `NodeTool.NodeEditor` (`qml/*.qml`, shared account QML from `../account/qt/qml`, `TypeIcons` singleton) |
 | `node_editor_interfaces` | Static library | Narrow `QObject` panel interfaces (`src/interfaces/`), catalog search, and browser models |
 | `node_editor_schema` | Static library | Generated immutable C++ schema (`immer`; regenerate with `npm run generate:node-editor-cpp`) |
-| `node_editor_output_values` | Static library | Typed run output value types shared by `RunOutputModel`, `MediaResolver`, and QML |
 
-The build integrates sibling native modules: [`ui_primitives`](../ui_primitives/README.md), [`model-picker`](../model-picker/README.md), [`media`](../media/README.md), [`media-player`](../media-player/README.md), [`files`](../files/README.md), [`storyboard`](../storyboard/README.md), [`script`](../script/README.md), [`chat`](../chat/README.md), [`account`](../account/README.md), [`graph-runner`](../graph-runner/README.md) (private to `node_editor_core`), and [`parity`](../parity/README.md) (`NODETOOL_PARITY_HOST=ON` by default). Configure with `-DNODETOOL_NODE_EDITOR_COMPONENTS_ONLY=ON` to build only `node_editor_interfaces`, `node_editor_qml`, `chat`, and the parity host with Qt alone.
+The build integrates sibling native modules: [`ui_primitives`](../ui_primitives/README.md), [`model-picker`](../model-picker/README.md), [`media`](../media/README.md), [`media-player`](../media-player/README.md), [`output-views`](../output-views/README.md) (the run output and media views), [`files`](../files/README.md), [`storyboard`](../storyboard/README.md), [`script`](../script/README.md), [`chat`](../chat/README.md), [`account`](../account/README.md), [`graph-runner`](../graph-runner/README.md) (private to `node_editor_core`), and [`parity`](../parity/README.md) (`NODETOOL_PARITY_HOST=ON` by default). Configure with `-DNODETOOL_NODE_EDITOR_COMPONENTS_ONLY=ON` to build only `node_editor_interfaces`, `node_editor_qml`, `chat`, and the parity host with Qt alone.
 
 ## Presentation
 

@@ -27,8 +27,8 @@
  * selection too: the timeline build compiles native/audio-io, native/ui_primitives,
  * native/chat, native/model-picker, native/storyboard and native/files and
  * runs their tests, and the node editor build compiles native/files,
- * native/workers, native/run-trace, native/project-folder, native/media
- * and native/code-editor. A
+ * native/workers, native/run-trace, native/project-folder, native/media,
+ * native/output-views and native/code-editor. A
  * directory with `partOf` is never a project of its own, even when it declares
  * tests: it is built only inside the named project, which lists it in
  * `sharedDirs` (native/timeline-player inside the timeline build).
@@ -183,10 +183,10 @@ export const PROJECTS = {
     ],
     bundleInputs: GUEST_INPUTS,
     // The editor compiles native/files, native/workers, native/run-trace,
-    // native/project-folder, native/media and native/code-editor through
-    // add_subdirectory, and runs the tests of all but the last. It registers
-    // media-library-tests for native/media.
-    sharedDirs: ["native/files", "native/workers", "native/run-trace", "native/project-folder", "native/media", "native/code-editor"]
+    // native/project-folder, native/media, native/output-views and
+    // native/code-editor through add_subdirectory, and runs the tests of all
+    // but the last. It registers media-library-tests for native/media.
+    sharedDirs: ["native/files", "native/workers", "native/run-trace", "native/project-folder", "native/media", "native/output-views", "native/code-editor"]
   },
   // The mixer's filters link native/kernels (native/timeline/CMakeLists.txt).
   // The timeline build compiles the shared directories through
@@ -222,6 +222,10 @@ export const PROJECTS = {
   // add_subdirectory (native/realtime/CMakeLists.txt).
   realtime: {
     sharedDirs: ["native/audio-io"]
+  },
+  // Built and tested only inside the node editor build.
+  "output-views": {
+    partOf: "node-editor"
   },
   // Built and tested only inside the timeline build.
   "timeline-player": {

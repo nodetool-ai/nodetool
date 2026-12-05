@@ -4,7 +4,6 @@
 // and the media QML types, so it builds in the components-only configuration.
 #include "interfaces/ExampleGallery.h"
 #include "../host/TestEditorHost.h"
-#include "media/VideoFrameView.h"
 
 #include <functional>
 
@@ -22,6 +21,7 @@
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
 Q_IMPORT_QML_PLUGIN(NodeTool_ModelPickerPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 
 using namespace nodetool::node_editor;
 
@@ -128,7 +128,6 @@ private:
 class ExamplesPanelTest : public QObject {
     Q_OBJECT
 private slots:
-    void initTestCase() { registerMediaTypes(); }
 
     // matchesSearch in web/src/utils/matchesSearch.ts.
     void searchMatchesEveryWordAndDropsEndings() {

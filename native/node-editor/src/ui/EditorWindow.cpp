@@ -24,7 +24,6 @@
 #include <QDragEnterEvent>
 #include <QMimeData>
 #include <QUuid>
-#include "media/VideoFrameView.h"
 #include "graph/InlinePropertyPresenter.h"
 #include "graph/InlineTitlePresenter.h"
 #include "graph/CanvasMediaPresenter.h"
@@ -85,6 +84,8 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 namespace nodetool {
 namespace {
 // The web node menu lists code snippets as virtual node types. Choosing one
@@ -227,7 +228,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   }
   setWindowTitle(tr("NodeTool Workflow[*]"));
   resize(1440, 900);
-  node_editor::registerMediaTypes();
   connect(&document_, &node_editor::WorkflowDocument::replaced, this, [this] {
     // A loaded workflow has other nodes than the run in progress.
     trackLiveRun({});

@@ -10,7 +10,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Network WebSockets Test)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/CodeInference.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/GraphRunner.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/Schema.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/OutputValues.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/OutputViews.cmake)
 add_executable(node_editor_server_tests WorkflowSessionTests.cpp
  ../../src/server/WorkflowSession.cpp ../../src/server/WorkflowSession.h ../../src/server/WorkflowStore.cpp ../../src/server/WorkflowStore.h ../../src/document/WorkflowMerge.cpp ../../src/server/AccountJobs.cpp ../../src/server/AccountJobs.h
  ../../src/run/PartialRunPlanner.cpp ../../src/run/GenerationHistory.cpp)
@@ -34,14 +34,13 @@ add_executable(node_editor_local_run_tests LocalRunTests.cpp
  ../../src/document/WorkflowMerge.cpp ../../src/run/PartialRunPlanner.cpp ../../src/run/GenerationHistory.cpp
  ../../src/run/NodeRuntimeModel.cpp ../../src/run/NodeRuntimeModel.h
  ../../src/run/RunOutputModel.cpp ../../src/run/RunOutputModel.h
- ../../src/run/OutputCollectionModel.cpp ../../src/run/OutputCollectionModel.h
- ../../src/media/PcmStream.cpp ../../src/media/PcmStream.h)
+ ../../src/run/OutputCollectionModel.cpp ../../src/run/OutputCollectionModel.h)
 target_link_libraries(node_editor_local_run_tests PRIVATE node_editor_run)
 target_include_directories(node_editor_local_run_tests PRIVATE ../../src)
 target_compile_definitions(node_editor_local_run_tests PRIVATE GUEST_BUNDLE="${NODETOOL_GUEST_BUNDLE}"
  EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../examples")
 target_include_directories(node_editor_local_run_tests PRIVATE ../../../account/qt/include)
-target_link_libraries(node_editor_local_run_tests PRIVATE node_editor_schema node_editor_output_values nodetool_graph_runner Qt6::Core Qt6::Network Qt6::WebSockets Qt6::Test Qt6::Multimedia Qt6::Gui Qt6::Svg)
+target_link_libraries(node_editor_local_run_tests PRIVATE node_editor_schema nodetool_output_views nodetool_graph_runner Qt6::Core Qt6::Network Qt6::WebSockets Qt6::Test Qt6::Multimedia Qt6::Gui Qt6::Svg)
 nodetool_stage_graph_runner_runtime(node_editor_local_run_tests)
 add_test(NAME node_editor_local_run COMMAND node_editor_local_run_tests)
 set_tests_properties(node_editor_local_run PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -106,7 +105,8 @@ set_tests_properties(node_editor_workflow_store PROPERTIES ENVIRONMENT "QT_QPA_P
 add_executable(node_editor_run_controller_tests RunControllerTest.cpp)
 target_include_directories(node_editor_run_controller_tests PRIVATE ../../src)
 # fake.h names a member emit, which the Qt keyword would erase.
-target_compile_definitions(node_editor_run_controller_tests PRIVATE QT_NO_EMIT)
+target_compile_definitions(node_editor_run_controller_tests PRIVATE QT_NO_EMIT GUEST_BUNDLE="${NODETOOL_GUEST_BUNDLE}"
+ EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../examples")
 target_link_libraries(node_editor_run_controller_tests PRIVATE node_editor_run nodetool_runs_fake Qt6::Core Qt6::Test)
 nodetool_stage_graph_runner_runtime(node_editor_run_controller_tests)
 add_test(NAME node_editor_run_controller COMMAND node_editor_run_controller_tests)
