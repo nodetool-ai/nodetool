@@ -1806,7 +1806,8 @@
         "text_to_video": "generación de vídeo",
         "generate_embedding": "incrustaciones",
         "text_to_3d": "generación 3D",
-        "image_to_3d": "Generación 3D a partir de imágenes."
+        "image_to_3d": "Generación 3D a partir de imágenes.",
+        "lip_sync": "vídeo con sincronización labial"
       },
       "stepPrompt": "Ninguno de sus proveedores conectados puede realizar este paso. Conecte uno de estos para usarlo.",
       "welcomeIntro": "Elija el que sea más fácil. Uno es suficiente para comenzar y puedes agregar más en cualquier momento en Configuración.",
@@ -1820,7 +1821,9 @@
       "searchProviders": "Proveedores de búsqueda",
       "noProviderMatch": "Ninguno de estos proveedores {{count}} coincide con \"{{query}}\". La configuración también enumera servidores locales y proveedores personalizados.",
       "directoryCapabilityNote": "No todos los proveedores aquí ofrecen {{capability}}. Consulte sus documentos antes de agregar una clave.",
-      "setUpInSettings": "Configurar en Configuración"
+      "setUpInSettings": "Configurar en Configuración",
+      "credentialsRejected": "La ejecución se detuvo porque {{provider}} rechazó las credenciales. Vuelve a conectarlo para continuar.",
+      "credentialsRejectedUnknown": "La ejecución se detuvo porque el proveedor rechazó las credenciales. Vuelve a conectarlo para continuar."
     }
   },
   "batch2_8": {},
@@ -14869,9 +14872,9 @@
     },
     "provider": {
       "status": {
-        "configured": "Configurado",
+        "configured": "Guardada",
         "verified": "Verificado",
-        "unavailable": "No disponible",
+        "unavailable": "Sin comprobar",
         "rejected": "Rechazado"
       },
       "connected": "{{provider}} conectado",
@@ -20894,7 +20897,9 @@
       "label": "Tu primer prompt",
       "prompt": "Dame tres ideas para un vídeo de 30 segundos sobre un zorro en la primera nevada, una línea cada una.",
       "hint": "Responde en segundos con el modelo gratuito predeterminado.",
-      "action": "Enviar"
+      "action": "Enviar",
+      "hintConnect": "Necesita un modelo de IA. Lo conectas en el siguiente paso.",
+      "actionConnect": "Conectar un modelo y enviar"
     },
     "game": {
       "title": "Crea un juego pequeño",
@@ -20907,7 +20912,8 @@
     },
     "template": {
       "title": "Ejecuta una plantilla",
-      "description": "Textos publicitarios en tres tonos, con el producto ya escrito. Pulsa Ejecutar."
+      "description": "Textos publicitarios en tres tonos, con el producto ya escrito. Pulsa Ejecutar.",
+      "descriptionConnect": "Textos publicitarios en tres tonos, con el producto ya escrito. Se ejecuta cuando hay un modelo conectado."
     },
     "opening": "Abriendo…",
     "startFailed": "No se pudo abrir el ejemplo: {{error}}"
@@ -22030,5 +22036,19 @@
       "promptOnly": "Este modelo no acepta un vídeo de referencia. El render gris no se envía, y el movimiento de cámara se añade al prompt como texto: {{move}}",
       "tooLong": "El blockout dura {{blockout}} s y este modelo genera tomas de {{max}} s como máximo. La toma solo sigue el inicio del movimiento de cámara. Acorta el clip 3D para que quepa."
     }
+  },
+  "oauth": {
+    "connecting": "Conectando con {{provider}}…",
+    "connected": "Conectado correctamente a {{provider}}",
+    "checkFailed": "No se pudo comprobar la conexión con {{provider}}",
+    "listenerStillOpen": "Inicio de sesión detenido. El receptor local de la respuesta se cerrará cuando caduque.",
+    "startFailed": "No se pudo iniciar la sesión en {{provider}}",
+    "completeFailed": "No se pudo completar el inicio de sesión en {{provider}}",
+    "timedOut": "El inicio de sesión tardó demasiado. Inténtalo de nuevo.",
+    "failed": "Error al iniciar sesión. Inténtalo de nuevo.",
+    "cancelled": "Este inicio de sesión se canceló. Empieza de nuevo.",
+    "expired": "El inicio de sesión caducó. Empieza de nuevo.",
+    "disconnected": "Desconectado de {{provider}}",
+    "disconnectFailed": "No se pudo desconectar de {{provider}}"
   }
 }

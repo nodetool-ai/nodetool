@@ -69,7 +69,8 @@ beforeEach(() => {
     callbackUrl: null,
     isSubmittingManual: false,
     submitManualCode: jest.fn(),
-    cancelManual: jest.fn()
+    cancelManual: jest.fn(),
+    error: null
   });
   mockUseSecretsStore.mockImplementation(
     <T,>(selector: (s: { updateSecret: jest.Mock }) => T) =>
@@ -156,6 +157,32 @@ describe("ProviderOnboardingDialog", () => {
     );
     renderDialog();
     expect(screen.queryByRole("button", { name: /^More providers/ })).toBeNull();
+  });
+
+  it("names the provider that refused the credentials by its display name", () => {
+    mockUseProviderOnboardingStore.mockImplementation(
+      <T,>(selector: (s: typeof storeState) => T) =>
+        selector({ ...storeState, authFailure: { provider: "openai" } } as never)
+    );
+    renderDialog();
+    expect(
+      screen.getByText(
+        "The run stopped because OpenAI rejected the credentials. Reconnect it to continue."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("explains a refused credential when the error names no provider", () => {
+    mockUseProviderOnboardingStore.mockImplementation(
+      <T,>(selector: (s: typeof storeState) => T) =>
+        selector({ ...storeState, authFailure: {} } as never)
+    );
+    renderDialog();
+    expect(
+      screen.getByText(
+        "The run stopped because the provider rejected the credentials. Reconnect it to continue."
+      )
+    ).toBeInTheDocument();
   });
 
   it("opens the settings tab via the router singleton, not useNavigate", async () => {

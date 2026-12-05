@@ -1792,7 +1792,8 @@
         "text_to_video": "ビデオ生成",
         "generate_embedding": "埋め込み",
         "text_to_3d": "3D生成",
-        "image_to_3d": "画像からの3D生成"
+        "image_to_3d": "画像からの3D生成",
+        "lip_sync": "リップシンク動画"
       },
       "stepPrompt": "接続されているプロバイダーはこの手順を実行できません。いずれかを接続して使用します。",
       "welcomeIntro": "最も簡単なものを選択してください。開始するには 1 つだけで十分で、[設定] でいつでも追加できます。",
@@ -1806,7 +1807,9 @@
       "searchProviders": "検索プロバイダー",
       "noProviderMatch": "これらの {{count}} プロバイダーはどれも「{{query}}」に一致しません。設定には、ローカル サーバーとカスタム プロバイダーもリストされます。",
       "directoryCapabilityNote": "ここのすべてのプロバイダーが {{capability}} を提供しているわけではありません。キーを追加する前にドキュメントを確認してください。",
-      "setUpInSettings": "設定で設定する"
+      "setUpInSettings": "設定で設定する",
+      "credentialsRejected": "{{provider}} が認証情報を拒否したため、実行が停止しました。続けるには再接続してください。",
+      "credentialsRejectedUnknown": "プロバイダーが認証情報を拒否したため、実行が停止しました。続けるには再接続してください。"
     }
   },
   "batch2_8": {},
@@ -14624,9 +14627,9 @@
     },
     "provider": {
       "status": {
-        "configured": "設定済み",
+        "configured": "保存済み",
         "verified": "確認済み",
-        "unavailable": "利用不可",
+        "unavailable": "未確認",
         "rejected": "拒否されました"
       },
       "connected": "{{provider}} が接続されました",
@@ -20583,7 +20586,9 @@
       "label": "最初のプロンプト",
       "prompt": "初雪の中のキツネを題材にした30秒動画のアイデアを3つ、それぞれ1行で教えて。",
       "hint": "無料のデフォルトモデルで数秒で返答します。",
-      "action": "送信"
+      "action": "送信",
+      "hintConnect": "AIモデルが必要です。次のステップで接続します。",
+      "actionConnect": "モデルを接続して送信"
     },
     "game": {
       "title": "小さなゲームを作る",
@@ -20596,7 +20601,8 @@
     },
     "template": {
       "title": "テンプレートを実行する",
-      "description": "3つのトーンの広告コピー。商品はすでに入力済みです。実行を押してください。"
+      "description": "3つのトーンの広告コピー。商品はすでに入力済みです。実行を押してください。",
+      "descriptionConnect": "3つのトーンの広告コピー。商品はすでに入力済みです。モデルを接続すると実行できます。"
     },
     "opening": "開いています…",
     "startFailed": "スターターを開けませんでした: {{error}}"
@@ -21712,5 +21718,19 @@
       "promptOnly": "このモデルはリファレンス動画を受け取りません。グレーのレンダリングは送信されず、カメラの動きはテキストとしてプロンプトに追加されます: {{move}}",
       "tooLong": "ブロックアウトは {{blockout}} 秒ですが、このモデルが作るテイクは最長 {{max}} 秒です。テイクはカメラの動きの冒頭だけをなぞります。3D クリップを短くしてください。"
     }
+  },
+  "oauth": {
+    "connecting": "{{provider}} に接続しています…",
+    "connected": "{{provider}} に接続しました",
+    "checkFailed": "{{provider}} の接続を確認できませんでした",
+    "listenerStillOpen": "サインインを停止しました。ローカルのコールバックリスナーは期限切れで閉じます。",
+    "startFailed": "{{provider}} のサインインを開始できませんでした",
+    "completeFailed": "{{provider}} のサインインを完了できませんでした",
+    "timedOut": "サインインがタイムアウトしました。もう一度お試しください。",
+    "failed": "サインインに失敗しました。もう一度お試しください。",
+    "cancelled": "このサインインはキャンセルされました。もう一度開始してください。",
+    "expired": "サインインの有効期限が切れました。もう一度開始してください。",
+    "disconnected": "{{provider}} から切断しました",
+    "disconnectFailed": "{{provider}} から切断できませんでした"
   }
 }
