@@ -145,18 +145,29 @@ int main(int argc, char **argv) {
     ChatHostRef &operator=(const ChatHostRef &) = delete;
     ~ChatHostRef() { GameHost::release(std::move(host)); }
   } chatHost;
-  // Removes the host-mode session directory of staged assets on every return.
-  // Declared before the controller, so it runs after the controller and its
-  // asset stage are gone.
+  // Removes the host-mode session directory of staged assets and the
+  // read-only database snapshot on every return. Declared before the
+  // controller, so it runs after the controller and its asset stage are gone.
+  // The host may still hold the snapshot open, so a helper thread shuts the
+  // host down first and then removes the directory, while the UI thread waits
+  // in its event loop.
   struct SessionDirectory {
     QString path;
+    std::shared_ptr<GameHost> host;
     SessionDirectory() = default;
     SessionDirectory(const SessionDirectory &) = delete;
     SessionDirectory &operator=(const SessionDirectory &) = delete;
     ~SessionDirectory() {
-      if (!path.isEmpty()) {
-        QDir(path).removeRecursively();
+      if (path.isEmpty() && !host) {
+        return;
       }
+      waitOffUiThread<bool>([path = path, host = std::move(host)]() mutable {
+        if (host) {
+          (void)host->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
+          host.reset();
+        }
+        return path.isEmpty() || QDir(path).removeRecursively();
+      });
     }
   } sessionDirectory;
   EditorController controller;
@@ -205,6 +216,7 @@ int main(int argc, char **argv) {
       return 1;
     }
     auto host = openedHost->value();
+    sessionDirectory.host = host;
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     const QString sessionDir = sessionDirectory.path;
     auto store = std::make_unique<HostGameStore>(host, QDir(dataDir).filePath(QStringLiteral("game-drafts")));
