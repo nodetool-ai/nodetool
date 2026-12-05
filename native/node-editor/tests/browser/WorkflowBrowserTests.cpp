@@ -1,4 +1,7 @@
+// WorkflowBrowser over an EditorHost on a loopback server: tRPC workflow
+// pages, projects, triggers and the workflow document procedures.
 #include "../../src/server/WorkflowBrowser.h"
+#include "../host/TestEditorHost.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -39,37 +42,68 @@ public:
         if (body.isNull()) { return; }
         // A body that is a whole response, such as an error status, goes out as it is.
         if (body.startsWith("HTTP/1.1 ")) { socket->write(body); socket->disconnectFromHost(); return; }
-        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        // Any other body is the tRPC `result.data`.
+        const auto envelope = "{\"result\":{\"data\":" + body + "}}";
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + QByteArray::number(envelope.size()) + "\r\n\r\n" + envelope);
         socket->disconnectFromHost();
       });
     });
   }
   QUrl url() const { return QUrl(QString("http://127.0.0.1:%1").arg(serverPort())); }
+  int count(const QByteArray &prefix) const {
+    return int(std::count_if(requests.cbegin(), requests.cend(), [&](const QByteArray &request) { return request.startsWith(prefix); }));
+  }
 };
+// The tRPC input of a request: the `input` query of a GET or the body of a POST.
+QJsonObject inputOf(const QByteArray &request) {
+  if (request.startsWith("GET ")) {
+    const QUrl target(QString::fromUtf8(request.split(' ').value(1)));
+    return QJsonDocument::fromJson(QUrlQuery(target).queryItemValue("input", QUrl::FullyDecoded).toUtf8()).object();
+  }
+  return QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+}
+QByteArray lastBody(const Fixture &server, const QByteArray &prefix) {
+  QByteArray found;
+  for (const auto &request : server.requests) { if (request.startsWith(prefix)) { found = request; } }
+  return found;
+}
+const QByteArray kList = "GET /trpc/workflows.list";
+const QByteArray kGet = "GET /trpc/workflows.get";
+const QByteArray kCreate = "POST /trpc/workflows.create";
+const QByteArray kUpdate = "POST /trpc/workflows.update";
+const QByteArray kDelete = "POST /trpc/workflows.delete";
 class Tests final : public QObject {
   Q_OBJECT
 private slots:
-  void configurationClearsScopeAndDisconnects() {
+  // Losing the host clears the scope and the list. A load asked for without
+  // a host runs when one arrives; a mutation without one fails.
+  void hostLossClearsScopeAndLoadsWait() {
     Fixture server;
     server.respond = [](QByteArray) { return QByteArray(R"({"workflows":[{"id":"a","name":"Alpha"}],"next":"next"})"); };
     WorkflowBrowser browser;
-    browser.configure(server.url(), "secret");
+    browser.refresh();
+    QVERIFY(!browser.loading());
+    QVERIFY(browser.error().isEmpty());
+    const auto host = testhost::openHost(server.url(), "secret");
+    QVERIFY(host);
+    browser.setHost(host);
+    QTRY_COMPARE(browser.rows().size(), 1);
+    QCOMPARE(server.count(kList), 1);
     browser.setProjectId("old-project");
     QTRY_VERIFY(!browser.loading());
     browser.setSearch("Alpha");
     QVERIFY(!browser.rows().isEmpty());
-    browser.configure(QUrl("http://localhost:7778"));
+    browser.setHost(nullptr);
     QVERIFY(browser.projectId().isEmpty());
     QVERIFY(browser.search().isEmpty());
     QVERIFY(browser.rows().isEmpty());
     QVERIFY(!browser.hasNext());
-    browser.configure(QUrl{});
     QVERIFY(browser.error().isEmpty());
     QVERIFY(browser.projects().isEmpty());
     QVERIFY(!browser.loading());
     QVERIFY(!browser.projectsLoading());
     QVERIFY(!browser.busy());
-    browser.refresh();
+    browser.createWorkflow("New");
     QVERIFY(browser.error().contains("Connect to a server first"));
   }
   // A documentfile push reloads a list that has loaded, because a file of one
@@ -78,7 +112,9 @@ private slots:
     Fixture server;
     server.respond = [](QByteArray) { return QByteArray(R"({"workflows":[{"id":"a","name":"Alpha"}],"next":null})"); };
     WorkflowBrowser browser;
-    browser.configure(server.url());
+    const auto host = testhost::openHost(server.url());
+    QVERIFY(host);
+    browser.setHost(host);
     browser.documentFileChanged({{"id", "a"}, {"type", "workflow"}});
     QTest::qWait(50);
     QCOMPARE(server.requests.size(), 0);
@@ -90,7 +126,7 @@ private slots:
     QCOMPARE(server.requests.size(), 1);
     browser.documentFileChanged({{"id", "a"}, {"type", "workflow"}, {"file_error", "Unexpected token"}});
     QTRY_COMPARE(server.requests.size(), 2);
-    QVERIFY(server.requests.last().startsWith("GET /api/workflows?"));
+    QVERIFY(server.requests.last().startsWith(kList));
     QTRY_VERIFY(!browser.loading());
     QCOMPARE(browser.rows().size(), 1);
   }
@@ -98,7 +134,9 @@ private slots:
     const auto origin = qEnvironmentVariable("NODETOOL_BROWSER_LIVE_URL");
     if (origin.isEmpty()) { QSKIP("Set NODETOOL_BROWSER_LIVE_URL for the disposable live contract test"); }
     WorkflowBrowser browser;
-    browser.configure(QUrl(origin), qEnvironmentVariable("NODETOOL_TOKEN"));
+    const auto host = testhost::openHost(QUrl(origin), qEnvironmentVariable("NODETOOL_TOKEN"));
+    QVERIFY(host);
+    browser.setHost(host);
     browser.loadProjects();
     QTRY_VERIFY_WITH_TIMEOUT(!browser.projects().isEmpty() || !browser.error().isEmpty(), 10000);
     QVERIFY2(browser.error().isEmpty(), qPrintable(browser.error()));
@@ -123,18 +161,21 @@ private slots:
   void pagesSearchAndProjects() {
     Fixture server;
     server.respond = [](QByteArray request) {
-      if (request.startsWith("GET /trpc/")) { return QByteArray(R"({"result":{"data":[{"id":"p","name":"Project"}]}})"); }
-      if (request.contains("cursor=next")) { return QByteArray(R"({"workflows":[{"id":"b","name":"Beta"}],"next":null})"); }
+      if (request.startsWith("GET /trpc/projects.list")) { return QByteArray(R"([{"id":"p","name":"Project"}])"); }
+      if (inputOf(request)["cursor"] == "next") { return QByteArray(R"({"workflows":[{"id":"b","name":"Beta"}],"next":null})"); }
       return QByteArray(R"({"workflows":[{"id":"a","name":"Alpha"}],"next":"next"})");
     };
     WorkflowBrowser browser;
-    browser.configure(server.url(), "secret");
+    const auto host = testhost::openHost(server.url(), "secret");
+    QVERIFY(host);
+    browser.setHost(host);
     browser.setProjectId("p & one");
     QTRY_VERIFY(!browser.loading());
     QCOMPARE(browser.rows().size(), 1);
     QVERIFY(browser.hasNext());
-    QVERIFY(server.requests.first().contains("project_id=p%20%26%20one"));
-    QVERIFY(server.requests.first().contains("Authorization: Bearer secret"));
+    QCOMPARE(inputOf(server.requests.first())["project_id"].toString(), QString("p & one"));
+    QCOMPARE(inputOf(server.requests.first())["limit"].toInt(), 100);
+    QVERIFY(server.requests.first().toLower().contains("authorization: bearer secret"));
     browser.loadNext();
     QTRY_COMPARE(browser.rows().size(), 2);
     QVERIFY(!browser.hasNext());
@@ -147,14 +188,18 @@ private slots:
   void mutationsPreserveRenameData() {
     Fixture server;
     server.respond = [](QByteArray request) {
-      if (request.startsWith("GET /api/workflows/a ")) {
-        return QByteArray(R"({"id":"a","name":"Before","updated_at":"revision","description":"Keep","access":"public","graph":{"nodes":[],"edges":[]},"tags":["keep"]})");
+      if (request.startsWith(kGet)) {
+        return QByteArray(R"({"id":"a","name":"Before","updated_at":"revision","description":"Keep","access":"public","graph":{"nodes":[],"edges":[]},"tags":["keep"],"etag":"e"})");
       }
+      if (request.startsWith(kUpdate)) { return QByteArray(R"({"id":"a","updated_at":"revision-2"})"); }
+      if (request.startsWith(kDelete)) { return QByteArray(R"({"ok":true})"); }
       if (request.startsWith("GET ")) { return QByteArray(R"({"workflows":[],"next":null})"); }
-      return QByteArray(R"({"id":"a"})");
+      return QByteArray(R"({"id":"a","updated_at":"revision"})");
     };
     WorkflowBrowser browser;
-    browser.configure(server.url());
+    const auto host = testhost::openHost(server.url());
+    QVERIFY(host);
+    browser.setHost(host);
     QSignalSpy created(&browser, &WorkflowBrowser::created);
     QSignalSpy renamed(&browser, &WorkflowBrowser::renamed);
     QSignalSpy deleted(&browser, &WorkflowBrowser::deleted);
@@ -164,10 +209,11 @@ private slots:
     browser.renameWorkflow("a", "After");
     QTRY_COMPARE(renamed.count(), 1);
     QTRY_VERIFY(!browser.loading());
-    QByteArray update;
-    for (const auto &request : server.requests) { if (request.startsWith("PUT ")) { update = request; } }
-    QVERIFY(!update.isEmpty());
-    const auto body = QJsonDocument::fromJson(update.mid(update.indexOf("\r\n\r\n") + 4)).object();
+    QCOMPARE(inputOf(lastBody(server, kCreate))["name"].toString(), QString("New"));
+    const auto body = inputOf(lastBody(server, kUpdate));
+    QCOMPARE(body["id"].toString(), QString("a"));
+    QCOMPARE(body["mutation_id"].toString().size(), 32);
+    QVERIFY(!body.contains("etag"));
     QCOMPARE(body["name"].toString(), QString("After"));
     QCOMPARE(body["description"].toString(), QString("Keep"));
     QCOMPARE(body["access"].toString(), QString("public"));
@@ -175,21 +221,24 @@ private slots:
     QVERIFY(body["graph"].isObject());
     browser.deleteWorkflow("a");
     QTRY_COMPARE(deleted.count(), 1);
+    QCOMPARE(inputOf(lastBody(server, kDelete))["id"].toString(), QString("a"));
     QTRY_VERIFY(!browser.loading());
   }
   void paginationCycleStopsAndRefreshRecovers() {
     Fixture server;
     server.respond = [](QByteArray request) {
-      if (request.contains("cursor=second")) {
+      if (inputOf(request)["cursor"] == "second") {
         return QByteArray(R"({"workflows":[{"id":"c","name":"Gamma"}],"next":"first"})");
       }
-      if (request.contains("cursor=first")) {
+      if (inputOf(request)["cursor"] == "first") {
         return QByteArray(R"({"workflows":[{"id":"b","name":"Beta"}],"next":"second"})");
       }
       return QByteArray(R"({"workflows":[{"id":"a","name":"Alpha"}],"next":"first"})");
     };
     WorkflowBrowser browser;
-    browser.configure(server.url());
+    const auto host = testhost::openHost(server.url());
+    QVERIFY(host);
+    browser.setHost(host);
     browser.refresh();
     QTRY_VERIFY(!browser.loading());
     browser.loadNext();
@@ -213,12 +262,18 @@ private slots:
     oldServer.respond = [](QByteArray) { return QByteArray(); };
     newServer.respond = [](QByteArray) { return QByteArray(R"({"workflows":[{"id":"new","name":"New"}],"next":null})"); };
     WorkflowBrowser browser;
-    browser.configure(oldServer.url(), "old-secret");
+    const auto oldHost = testhost::openHost(oldServer.url(), "old-secret");
+    QVERIFY(oldHost);
+    browser.setHost(oldHost);
     browser.refresh();
     QTRY_COMPARE(oldServer.requests.size(), 1);
-    browser.configure(newServer.url(), "new-secret");
+    browser.setHost(nullptr);
+    const auto newHost = testhost::openHost(newServer.url(), "new-secret");
+    QVERIFY(newHost);
+    browser.setHost(newHost);
     browser.refresh();
-    QTRY_VERIFY(!browser.loading());
+    QTRY_VERIFY(!browser.rows().isEmpty());
+    QVERIFY(!browser.loading());
     QCOMPARE(browser.rows().first().toMap()["id"].toString(), QString("new"));
     QVERIFY(newServer.requests.first().contains("new-secret"));
     QVERIFY(!newServer.requests.first().contains("old-secret"));
@@ -252,7 +307,9 @@ private slots:
         {"id":"mid","name":"Gamma","updated_at":"2026-11-12T09:00:00Z"}],"next":null})");
     };
     WorkflowBrowser browser;
-    browser.configure(server.url());
+    const auto host = testhost::openHost(server.url());
+    QVERIFY(host);
+    browser.setHost(host);
     browser.setNow(QDateTime::fromString("2026-11-13T12:00:00Z", Qt::ISODate));
     browser.refresh();
     QTRY_VERIFY(!browser.loading());
@@ -299,23 +356,26 @@ private slots:
   void duplicateEditAndBulkDelete() {
     Fixture server;
     server.respond = [](QByteArray request) {
-      if (request.startsWith("GET /api/workflows/a ")) {
+      if (request.startsWith(kGet)) {
         return QByteArray(R"({"id":"a","name":"Poster","updated_at":"revision","description":"Keep","access":"public","graph":{"nodes":[{"id":"n"}],"edges":[]},"tags":["keep"],"run_mode":"chat","project_id":"p"})");
       }
       if (request.startsWith("GET /trpc/jobs.triggersRunning")) {
-        return QByteArray(R"({"result":{"data":{"triggers":[
+        return QByteArray(R"({"triggers":[
           {"workflow_id":"a","enabled":true,"last_error":null,"disabled_reason":null},
-          {"workflow_id":"b","enabled":false,"last_error":null,"disabled_reason":"expired"}]}}})");
+          {"workflow_id":"b","enabled":false,"last_error":null,"disabled_reason":"expired"}]})");
       }
       if (request.startsWith("GET ")) { return QByteArray(R"j({"workflows":[{"id":"a","name":"Poster"},{"id":"b","name":"Poster (1)"}],"next":null})j"); }
-      if (request.startsWith("DELETE /api/workflows/bad")) {
-        return QByteArray("HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+      if (request.startsWith(kDelete) && inputOf(request)["id"] == "bad") {
+        return QByteArray("HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\nContent-Length: 32\r\nConnection: close\r\n\r\n{\"error\":{\"message\":\"exploded\"}}");
       }
-      if (request.startsWith("POST ")) { return QByteArray(R"({"id":"copy"})"); }
-      return QByteArray(R"({"id":"a"})");
+      if (request.startsWith(kDelete)) { return QByteArray(R"({"ok":true})"); }
+      if (request.startsWith(kCreate)) { return QByteArray(R"({"id":"copy","updated_at":"revision"})"); }
+      return QByteArray(R"({"id":"a","updated_at":"revision-2"})");
     };
     WorkflowBrowser browser;
-    browser.configure(server.url());
+    const auto host = testhost::openHost(server.url());
+    QVERIFY(host);
+    browser.setHost(host);
     browser.refresh();
     QTRY_VERIFY(!browser.loading());
     browser.loadTriggers();
@@ -326,12 +386,8 @@ private slots:
     QTRY_COMPARE(created.count(), 1);
     QCOMPARE(created.first().first().toString(), QString("copy"));
     QTRY_VERIFY(!browser.loading());
-    const auto body = [&](const QByteArray &method) {
-      QByteArray found;
-      for (const auto &request : server.requests) { if (request.startsWith(method)) { found = request; } }
-      return QJsonDocument::fromJson(found.mid(found.indexOf("\r\n\r\n") + 4)).object();
-    };
-    const auto copy = body("POST ");
+    const auto body = [&](const QByteArray &prefix) { return inputOf(lastBody(server, prefix)); };
+    const auto copy = body(kCreate);
     QCOMPARE(copy["name"].toString(), QString("Poster (2)"));
     QCOMPARE(copy["access"].toString(), QString("private"));
     QCOMPARE(copy["description"].toString(), QString("Keep"));
@@ -342,7 +398,7 @@ private slots:
     browser.updateWorkflow("a", {{"description", "New"}, {"tags", QStringList{"x", "y"}}, {"graph", "ignored"}});
     QTRY_COMPARE(renamed.count(), 1);
     QTRY_VERIFY(!browser.loading());
-    const auto update = body("PUT ");
+    const auto update = body(kUpdate);
     QCOMPARE(update["description"].toString(), QString("New"));
     QCOMPARE(update["tags"].toArray().size(), 2);
     QCOMPARE(update["name"].toString(), QString("Poster"));
@@ -379,7 +435,9 @@ private slots:
     Fixture server;
     server.respond = [](QByteArray) { return QByteArray("{}"); };
     WorkflowBrowser browser;
-    browser.configure(server.url());
+    const auto host = testhost::openHost(server.url());
+    QVERIFY(host);
+    browser.setHost(host);
     browser.refresh();
     QTRY_VERIFY(!browser.error().isEmpty());
     QVERIFY(!browser.loading());
@@ -387,9 +445,6 @@ private slots:
     browser.refresh();
     QTRY_VERIFY(!browser.loading());
     QVERIFY(browser.error().isEmpty());
-    browser.configure(QUrl("http://example.com"), "secret");
-    QVERIFY(browser.error().contains("HTTPS"));
-    QVERIFY(!browser.error().contains("secret"));
   }
 };
 QTEST_GUILESS_MAIN(Tests)

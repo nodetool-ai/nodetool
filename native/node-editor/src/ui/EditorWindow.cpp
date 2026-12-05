@@ -422,7 +422,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     if (lineage_) { lineage_->setSelectedLinkIds({}); }
     ++browserEpoch_;
     browserLoadingProjects_ = false;
-    browser_.configure(origin, token, userId);
+    // A server change revokes the old host before the new one opens, and the
+    // session reports no null host for it.
+    browser_.setHost(nullptr);
     projectFiles_.configure(origin, token, userId);
     exampleGallery_.configure(origin, token, userId);
     if (browserVisible() && !origin.isEmpty()) { loadBrowser(); }
@@ -438,6 +440,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     documentPicker_.setHost(host);
     projectFolder_.setHost(host);
     library_.setHost(host);
+    browser_.setHost(host);
   });
   connect(&previewAssets_, &node_editor::PreviewSourceAssets::changed, this, [this] { syncRuntimePreviews(); });
   connect(&browser_, &node_editor::WorkflowBrowser::changed, this, [this] {

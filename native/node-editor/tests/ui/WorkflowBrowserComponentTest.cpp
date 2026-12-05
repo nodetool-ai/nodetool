@@ -72,7 +72,7 @@ QQuickItem *visibleNamed(QQuickItem *root, const QString &name) {
     return item && item->isVisible() ? item : nullptr;
 }
 
-// Answers every request with one workflow page, so the panel has rows.
+// Answers every request with one workflow page as tRPC `result.data`, so the panel has rows.
 class PageServer final : public QTcpServer {
 public:
     QByteArray page;
@@ -83,8 +83,9 @@ public:
             connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
                 if (!socket->peek(socket->bytesAvailable()).contains("\r\n\r\n")) { return; }
                 socket->readAll();
+                const auto body = "{\"result\":{\"data\":" + page + "}}";
                 socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
-                              QByteArray::number(page.size()) + "\r\n\r\n" + page);
+                              QByteArray::number(body.size()) + "\r\n\r\n" + body);
                 socket->disconnectFromHost();
             });
         });
@@ -199,7 +200,9 @@ private slots:
         PanelLayout panels;
         StatusModel status;
         status.setStatus({.connected = true});
-        browser.configure(server.url());
+        const auto host = nodetool::node_editor::testhost::openHost(server.url());
+        QVERIFY(host);
+        browser.setHost(host);
         browser.setNow(QDateTime::fromString("2026-11-13T12:00:00Z", Qt::ISODate));
         browser.refresh();
         QTRY_VERIFY(!browser.loading());

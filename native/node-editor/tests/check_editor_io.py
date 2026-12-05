@@ -35,8 +35,6 @@ ALLOWED = {
     "server/PackSetup.h",
     "server/SetupController.cpp",
     "server/SetupController.h",
-    "server/WorkflowBrowser.cpp",
-    "server/WorkflowBrowser.h",
     "server/WorkflowSession.cpp",
     "server/WorkflowSession.h",
     "server/WorkflowVersions.cpp",
