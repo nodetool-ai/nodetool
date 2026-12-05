@@ -7,7 +7,7 @@ every decision in a structured spec that the existing execution skills render.
 
 The first slice (cinematography and directing) ships with this plan. The
 skills and their routing are summarised in
-[packages/system-skills/README.md § Filmmaking craft](../../packages/system-skills/README.md#filmmaking-craft).
+[packages/system-skills/README.md § Filmmaking craft](https://github.com/nodetool-ai/nodetool/blob/main/packages/system-skills/README.md#filmmaking-craft).
 
 ## Layers
 
