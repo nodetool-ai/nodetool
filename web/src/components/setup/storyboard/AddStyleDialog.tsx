@@ -159,11 +159,12 @@ export const AddStyleDialog: React.FC<AddStyleDialogProps> = ({
           ? t("pass3_10.storyboard.addStyle.readingReferences")
           : t("pass3_10.storyboard.addStyle.addStyle")
       }
-      // The primitive holds Cancel while it shows loading, and Cancel is what
-      // stops the save. The confirm button names the wait and stays disabled.
-      isLoading={saving && !onCancelSave}
+      // The confirm button spins and names the wait. Cancel stays live when
+      // it can stop the save.
+      isLoading={saving}
       confirmDisabled={saving || files.length === 0}
       cancelDisabled={saving && !onCancelSave}
+      actionButtonsProps={{ cancelableWhileLoading: !!onCancelSave }}
       cancelText={t("pass3_10.storyboard.addStyle.cancel")}
       onCancel={handleCancelButton}
     >

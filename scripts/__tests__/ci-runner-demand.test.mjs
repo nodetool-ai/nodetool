@@ -94,14 +94,16 @@ describe("Test workflow runner demand", { timeout: 30_000 }, () => {
     expect(triggers.push.branches).toEqual(["main"]);
   });
 
-  it("gives every leg a timeout of its own, at most an hour", () => {
+  // The harness gate may build the native game worker (about 10 minutes)
+  // and then run the game and capability suites (about 45), so it gets 75.
+  it("gives every leg a timeout of its own, at most 75 minutes for the gate", () => {
     const { static: staticLegs, builtLegs } = selectLegs(FULL_PLAN);
     const legs = [...staticLegs.values(), ...builtLegs];
     expect(legs.length).toBeGreaterThan(10);
     for (const leg of legs) {
       expect(Number.isInteger(leg.timeout), leg.check).toBe(true);
       expect(leg.timeout, leg.check).toBeGreaterThanOrEqual(20);
-      expect(leg.timeout, leg.check).toBeLessThanOrEqual(leg.check === "harness-gate" ? 60 : 35);
+      expect(leg.timeout, leg.check).toBeLessThanOrEqual(leg.check === "harness-gate" ? 75 : 35);
     }
     const workflow = yaml.load(read(".github/workflows/quality-checks.yml"));
     expect(workflow.jobs.static["timeout-minutes"]).toBe("${{ matrix.timeout }}");

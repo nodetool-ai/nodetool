@@ -53,6 +53,17 @@ describe("models feature provider filter", () => {
     expect(JSON.parse(await list([], ["providers", "info", "fal"]))).toEqual([{ provider: "fal", capabilities: ["text_generation"] }]);
   });
 
+  it("exits 1 with a JSON error when the named provider is not configured", async () => {
+    const failure = await list([], ["providers", "info", "anthropic"]).then(
+      () => null,
+      (error: { code?: number; stdout?: string }) => error
+    );
+    expect(failure?.code).toBe(1);
+    expect(JSON.parse(failure?.stdout ?? "{}")).toEqual({
+      error: "Provider 'anthropic' is unknown or has no credentials set. Configured providers: fal, openai."
+    });
+  });
+
   it("rejects an invalid provider before querying models", async () => {
     await expect(list(["--provider", "invalid provider"])).rejects.toThrow("Provider must be an identifier");
   });

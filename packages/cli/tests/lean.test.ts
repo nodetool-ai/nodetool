@@ -115,6 +115,25 @@ describe("lean execution CLI", () => {
     expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), command === "eval" ? "cli-harness" : "cli-script");
     expect(run).toHaveBeenCalledWith(argv.slice(2));
   });
+  it.each([
+    ["deploy", "users-list", "prod", "--token", "admin-token"],
+    ["generations", "preview", "--port", "0", "--token=gallery-token"],
+    ["runs", "list", "--api-url", "http://127.0.0.1:7777"],
+    ["export-dsl", "wf", "--api-url", "https://host/nodetool"]
+  ])("hands a feature's own %s %s flags to it in the order they were typed", async (...args) => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    await runCli(["node", "nodetool", ...args]);
+    expect(run).toHaveBeenCalledWith(args[0] === "export-dsl" ? ["workflows", ...args] : args);
+  });
+  it("still finds the authored-source file when --token comes before it", async () => {
+    const run = vi.fn(async (_argv: readonly string[]) => {});
+    vi.mocked(loadInstalledCommandFeature).mockResolvedValueOnce({ run });
+    const argv = ["node", "nodetool", "run", "--token", "t", "flow.ts"];
+    await runCli(argv);
+    expect(loadInstalledCommandFeature).toHaveBeenLastCalledWith(expect.any(String), "cli-workflow");
+    expect(run).toHaveBeenCalledWith(argv.slice(2));
+  });
   it("reports missing authored-source feature before parsing its feature-specific flags", async () => {
     vi.mocked(loadInstalledCommandFeature).mockRejectedValueOnce(Object.assign(new Error("Install cli-workflow"), { code: "FEATURE_NOT_INSTALLED", featureIds: ["cli-workflow"] }));
     await expect(runCli(["node", "nodetool", "--api-url", "http://localhost:7777", "run", "not-present.mts", "--json"])).rejects.toMatchObject({ code: "FEATURE_NOT_INSTALLED", featureIds: ["cli-workflow"] });

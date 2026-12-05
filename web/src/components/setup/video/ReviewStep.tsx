@@ -87,6 +87,8 @@ export interface ReviewStepProps {
   onValidationChange?: (reason: string | undefined) => void;
   /** What `Re-plan` costs, beside it: it is a paid Director run. */
   generation?: GenerationSummaryProps;
+  /** View mode: the plan is shown, not edited or re-planned. */
+  readOnly?: boolean;
 }
 
 /**
@@ -150,7 +152,8 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
   replanPending,
   error,
   onValidationChange,
-  generation
+  generation,
+  readOnly = false
 }) => {
   const { t } = useTranslation();
   const beats = useTimelineStore((state) => state.setup?.beats);
@@ -373,8 +376,11 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
         replanPending={replanPending}
         onRemoveSection={removeBeat}
         sectionNoun={t("pass3_13.video.review.fields.beat")}
+        readOnly={readOnly}
       />
-      {generation ? <GenerationSummary {...generation} compact /> : null}
+      {generation && !readOnly ? (
+        <GenerationSummary {...generation} compact />
+      ) : null}
       {error ? (
         <ErrorBanner
           report={{

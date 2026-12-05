@@ -227,6 +227,8 @@ const readPersisted = (): Partial<DirectGenPendingState> => {
       typeof parsed.state === "object" &&
       parsed.state !== null
     ) {
+      // SAFETY: storage is untrusted JSON. Every field of the partial is
+      // optional and the caller reads each one with its own fallback.
       return parsed.state as Partial<DirectGenPendingState>;
     }
   } catch {

@@ -1,3 +1,4 @@
+import { createAppI18n } from "../../../../i18n/i18n";
 import type { AppSpec } from "../../../../utils/applicationBuild";
 import {
   appBuildPendingLabel,
@@ -12,6 +13,8 @@ import {
   sweepClosedAppDrafts,
   writeAppSetupDraft
 } from "../appSetupModel";
+
+const enT = createAppI18n("en").t;
 
 const spec = (over: Partial<AppSpec> = {}): AppSpec => ({
   title: "Triage",
@@ -54,7 +57,7 @@ beforeEach(() => window.localStorage.clear());
 
 describe("appSpecGaps", () => {
   it("finds nothing missing in a complete design", () => {
-    expect(appSpecGaps(spec())).toEqual([]);
+    expect(appSpecGaps(spec(), enT)).toEqual([]);
   });
 
   it("names an empty title, an empty objective and a repeated label", () => {
@@ -66,7 +69,7 @@ describe("appSpecGaps", () => {
       widgets: base.widgets.map((widget) =>
         widget.role === "go" ? { ...widget, label: "Message" } : widget
       )
-    });
+    }, enT);
     expect(gaps).toEqual([
       "a title",
       "what Classify does",
@@ -80,7 +83,7 @@ describe("appSpecGaps", () => {
       appSpecGaps({
         ...base,
         operations: [{ ...base.operations[0], objective: "", workflowId: "w1" }]
-      })
+      }, enT)
     ).toEqual([]);
   });
 });
@@ -111,7 +114,7 @@ describe("renameWidget", () => {
 
 it("describes an interaction in words", () => {
   const value = spec();
-  expect(describeInteraction(value, value.interactions[0])).toBe(
+  expect(describeInteraction(value, value.interactions[0], enT)).toBe(
     "Change Message, then press Triage; Category must show a result."
   );
 });
@@ -170,20 +173,20 @@ describe("build progress", () => {
   });
 
   it("says what the build is doing, and when it is repairing", () => {
-    expect(appBuildPendingLabel(null, true)).toBe("Starting the build");
-    expect(appBuildPendingLabel({ stage: "plan", round: 0 }, true)).toBe(
+    expect(appBuildPendingLabel(null, true, enT)).toBe("Starting the build");
+    expect(appBuildPendingLabel({ stage: "plan", round: 0 }, true, enT)).toBe(
       "Planning the workflows"
     );
-    expect(appBuildPendingLabel({ stage: "plan", round: 0 }, false)).toBe(
+    expect(appBuildPendingLabel({ stage: "plan", round: 0 }, false, enT)).toBe(
       "Connecting your workflows"
     );
-    expect(appBuildPendingLabel({ stage: "author", round: 0 }, true)).toBe(
+    expect(appBuildPendingLabel({ stage: "author", round: 0 }, true, enT)).toBe(
       "Placing the screen and connecting it"
     );
-    expect(appBuildPendingLabel({ stage: "author", round: 1 }, true)).toBe(
+    expect(appBuildPendingLabel({ stage: "author", round: 1 }, true, enT)).toBe(
       "Fixing what the test run found"
     );
-    expect(appBuildPendingLabel({ stage: "run", round: 1 }, true)).toBe(
+    expect(appBuildPendingLabel({ stage: "run", round: 1 }, true, enT)).toBe(
       "Running the tests again"
     );
   });

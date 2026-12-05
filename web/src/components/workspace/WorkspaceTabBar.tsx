@@ -416,6 +416,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   );
 
   const handleCancelRename = useCallback(() => setEditingTabId(null), []);
+  const canRenameTab = useCallback((tab: WorkspaceTab) => tabCanRename(tab.type), []);
 
   // Phones keep the labelled "+ New" button in the document row.
   const mobileNewTabButton = (
@@ -475,6 +476,8 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
             onActivate={setActiveTab}
             onClose={handleClose}
             onCloseAll={handleCloseAll}
+            canRename={canRenameTab}
+            onRename={commitRename}
           />
           {mobileNewTabButton}
         </div>

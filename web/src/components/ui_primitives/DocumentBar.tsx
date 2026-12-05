@@ -133,12 +133,13 @@ const DocumentBarInternal: React.FC<DocumentBarProps> = ({
           "& .document-bar-status .save-state-label": visuallyHidden
         },
         // On a phone the title takes the first row and the slots follow on
-        // the next, so a long title never squeezes them. A rule would hang at
-        // the end or the start of a wrapped row; the gap alone separates the
-        // groups there.
+        // the next, so a long title never squeezes them. Without a title the
+        // save status stays inline: alone on a row it was a stray dot. A rule
+        // would hang at the end or the start of a wrapped row; the gap alone
+        // separates the groups there.
         [`@container (max-width: ${WRAPPING_BAR_WIDTH}px)`]: {
           columnGap: SPACING.sm,
-          "& > .document-bar-identity": { flexBasis: "100%" },
+          "& > .document-bar-identity.document-bar-identity--titled": { flexBasis: "100%" },
           "& > .document-bar-divider": { display: "none" },
           // An action set wider than the screen (the script editor's at
           // 360px) wraps inside its group rather than pushing its last
@@ -154,7 +155,7 @@ const DocumentBarInternal: React.FC<DocumentBarProps> = ({
     >
       {hasIdentity && (
         <Box
-          className="document-bar-identity"
+          className={`document-bar-identity${showTitle ? " document-bar-identity--titled" : ""}`}
           sx={{
             display: "flex",
             alignItems: "center",

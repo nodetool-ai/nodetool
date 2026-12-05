@@ -36,10 +36,12 @@ const styles = (_theme: Theme) =>
       display: "flex",
       flexDirection: "column"
     },
+    // The dock's header actions sit 8px in from the window edge. The
+    // composer lines up with them instead of touching the edge.
     "& .chat-view": {
-      padding: `0 ${getSpacingPx(SPACING.xs)} ${getSpacingPx(
-        SPACING.xs
-      )} ${getSpacingPx(SPACING.xs)}`
+      padding: `0 ${getSpacingPx(SPACING.md)} ${getSpacingPx(
+        SPACING.md
+      )} ${getSpacingPx(SPACING.md)}`
     },
     "& .chat-input-section": {
       width: "100%",

@@ -2801,10 +2801,12 @@ const PreviewSurface = memo((props: PreviewSurfaceProps) => {
             css={placeholderLayerStyles(theme)}
             style={{ zIndex: Z_INDEX.raised }}
           >
-            <span style={{ fontSize: FONT_SIZE_SANS.title, opacity: 0.15 }}>
+            {/* text.disabled is already the quiet tone. Fading it further
+                left the caption unreadable on the stage. */}
+            <span style={{ fontSize: FONT_SIZE_SANS.title, opacity: 0.6 }}>
               ▶
             </span>
-            <span style={{ fontSize: theme.fontSizeSmall, opacity: 0.25 }}>
+            <span style={{ fontSize: theme.fontSizeSmall }}>
               {t("i18n-next112-timeline.preview.noMediaAt", {
                 seconds: new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language).format(
                   Math.round(currentTimeMs / 1000)

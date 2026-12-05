@@ -91,6 +91,13 @@ models
     try {
       const all = await listConfiguredProviderInfo();
       const data = provider ? all.filter((item) => item.provider === provider) : all;
+      // A named provider that matched nothing is an error, not an empty table.
+      if (provider && data.length === 0) {
+        const known = all.map((item) => item.provider).join(", ") || "none";
+        throw new Error(
+          `Provider '${provider}' is unknown or has no credentials set. Configured providers: ${known}.`
+        );
+      }
       if (opts.json) {
         asJson(data);
         return;

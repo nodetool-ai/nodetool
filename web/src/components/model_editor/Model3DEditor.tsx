@@ -277,11 +277,22 @@ const styles = (theme: Theme) =>
         borderRight: "none",
         borderTop: `1px solid ${theme.vars.palette.divider}`
       },
-      // The camera bar is wider than a phone; it scrolls instead of clipping.
+      // The camera bar is wider than a phone. The frame buttons drop their
+      // labels to fit, which screen readers still hear, and anything left
+      // over scrolls instead of clipping.
       ".viewport-hud": {
         right: getSpacingPx(SPACING.md),
         overflowX: "auto",
-        "& > *": { flexShrink: 0 }
+        "& > *": { flexShrink: 0 },
+        "& .viewport-hud-label": {
+          position: "absolute",
+          width: 1,
+          height: 1,
+          overflow: "hidden",
+          clip: "rect(0 0 0 0)",
+          whiteSpace: "nowrap"
+        },
+        "& .MuiButton-root:has(.viewport-hud-label) .MuiButton-startIcon": { margin: 0 }
       }
     },
     ".side-panel": {

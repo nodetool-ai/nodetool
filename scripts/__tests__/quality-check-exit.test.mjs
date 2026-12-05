@@ -59,7 +59,7 @@ describe("quality check matrix exit status", () => {
     const builtJob = source.slice(source.indexOf("\n  built:"));
     // The leg's own limit covers the two 1500 s selfcheck budgets it may run.
     expect(builtJob).toContain("timeout-minutes: ${{ matrix.timeout }}");
-    expect(source).toMatch(/"check": "harness-gate",\n(?:\s+"[\w-]+": .+,\n)*?\s+"timeout": 60,/);
+    expect(source).toMatch(/"check": "harness-gate",\n(?:\s+"[\w-]+": .+,\n)*?\s+"timeout": 75,/);
     expect(builtJob).toContain("NODETOOL_TEST_WORKERS: ${{ (matrix.check == 'harness-gate' || matrix.check == 'test-packages-core' || matrix.check == 'test-packages-cli' || matrix.check == 'test-packages-engine' || matrix.check == 'test-packages-game' || matrix.check == 'test-packages-agents') && '1' || '' }}");
     expect(builtJob).toContain("NODETOOL_HARNESS_INCLUDE_SUITES: ${{ inputs.skip-tests && '--include-suites' || '' }}");
     for (const base of ["", "fixture-base"]) {

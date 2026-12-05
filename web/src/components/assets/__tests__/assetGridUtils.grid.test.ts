@@ -126,11 +126,22 @@ describe("calculateGridDimensions", () => {
     expect(result.columns).toBe(1);
   });
 
-  it("caps item size at maxItemSize (minItemSize * 1.1)", () => {
-    // With a very large width and small assetItemSize, items should not exceed cap
-    const result = calculateGridDimensions(5000, 1, 0);
-    const maxItemSize = 42 * 1 * 1.1;
-    expect(result.itemWidth).toBeLessThanOrEqual(maxItemSize);
+  it("fills the row on a phone-width sheet instead of leaving a column-wide gap", () => {
+    // The library sheet at 360px: 332px of grid at slider size 2 (84px).
+    const width = 332;
+    const spacing = 4;
+    const { columns, itemWidth } = calculateGridDimensions(width, 2, spacing);
+    expect(columns).toBe(3);
+    const used = columns * itemWidth + spacing * (columns + 1);
+    expect(width - used).toBeLessThan(columns);
+  });
+
+  it("grows tiles by less than one more column's share", () => {
+    for (const width of [300, 333, 512, 777, 1200]) {
+      const { columns, itemWidth } = calculateGridDimensions(width, 2, 4);
+      expect(itemWidth).toBeGreaterThanOrEqual(84);
+      expect(itemWidth).toBeLessThan(84 + (84 + 4) / columns + 1);
+    }
   });
 });
 

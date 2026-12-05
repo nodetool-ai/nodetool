@@ -78,6 +78,7 @@ import {
   setEntitySuggestions,
   startEntityFind,
   useEntityFindEmpty,
+  useEntityFindError,
   useEntityFindRunning,
   useEntitySuggestions
 } from "./setupChoices";
@@ -210,6 +211,7 @@ export const EntitiesStep = ({
   // Held per board, so a step remounted mid-call shows it running (B1).
   const suggesting = useEntityFindRunning(boardId);
   const foundNone = useEntityFindEmpty(boardId);
+  const findError = useEntityFindError(boardId);
   const [creatingKeys, setCreatingKeys] = useState<ReadonlySet<string>>(
     () => new Set()
   );
@@ -324,9 +326,11 @@ export const EntitiesStep = ({
       );
       return;
     }
+    const asked = buildEntitySuggestionsPrompt(screenplay);
     const controller = startEntityFind(boardId);
     setAssistError(null);
     let found: EntitySuggestion[] | null = null;
+    let failure: string | undefined;
     try {
       const answer = await rpcRequest(
         "generate_text",
@@ -334,7 +338,7 @@ export const EntitiesStep = ({
           provider: model.provider,
           model: model.id,
           system: ENTITY_SUGGESTIONS_SYSTEM_PROMPT,
-          prompt: buildEntitySuggestionsPrompt(screenplay),
+          prompt: asked,
           max_tokens: SUGGESTIONS_MAX_OUTPUT_TOKENS,
           schema: ENTITY_SUGGESTIONS_SCHEMA,
           schema_name: "storyboard_entity_suggestions",
@@ -347,20 +351,35 @@ export const EntitiesStep = ({
       // Kept per board, so an answer paid for after the creator moved on
       // (Continue, Back) is waiting when they return.
       found = parseEntitySuggestions(answer.data);
-    } catch (error) {
-      if (!mountedRef.current || controller.signal.aborted) return;
-      setAssistFailure("find");
-      setAssistError(
-        error instanceof Error
-          ? error.message
-          : t("pass3_10.storyboard.entities.findFailedFallback")
+      // A rewrite while the call ran: these names are for a screenplay that
+      // is gone, and must not replace what the new one is shown with.
+      const now = boardScreenplaySnapshot(
+        useStoryboardStore.getState().getBoard(boardId)
       );
+      if (!now || buildEntitySuggestionsPrompt(now) !== asked) {
+        found = null;
+        failure = t("pass3_10.storyboard.entities.findStale");
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        failure =
+          error instanceof Error
+            ? error.message
+            : t("pass3_10.storyboard.entities.findFailedFallback");
+      }
     } finally {
-      if (finishEntityFind(boardId, controller, found) && mountedRef.current) {
+      if (
+        finishEntityFind(boardId, controller, found, failure) &&
+        mountedRef.current
+      ) {
         setFindEnded(true);
       }
     }
   };
+
+  // A failed Find is held per board; the step's own failures come first.
+  const shownError = assistError ?? (suggesting ? null : findError);
+  const shownFailure = assistError ? assistFailure : "find";
 
   const cancelFind = (): void => {
     cancelEntityFind(boardId);
@@ -532,7 +551,7 @@ export const EntitiesStep = ({
       sx={{ maxWidth: 1040, width: "100%", minWidth: 0 }}
     >
       <FlexColumn gap={SPACING.xs}>
-        <Text size="big" component="h1">
+        <Text size="big" component="h2">
           {t("pass3_10.storyboard.entities.title")}
         </Text>
         <Text color="secondary" sx={{ maxWidth: "65ch" }}>
@@ -606,11 +625,11 @@ export const EntitiesStep = ({
           ) : null}
         </FlexColumn>
 
-        {assistError ? (
+        {shownError ? (
           <AlertBanner
             severity="error"
             title={
-              assistFailure === "find"
+              shownFailure === "find"
                 ? t("pass3_10.storyboard.entities.findFailureTitle")
                 : t("pass3_10.storyboard.entities.createFailureTitle")
             }
@@ -619,15 +638,15 @@ export const EntitiesStep = ({
                 context={{
                   source: "provider-call",
                   summary:
-                    assistFailure === "find"
+                    shownFailure === "find"
                       ? t("pass3_10.storyboard.entities.findFailureSummary")
                       : t("pass3_10.storyboard.entities.createFailureSummary"),
-                  errorText: assistError
+                  errorText: shownError
                 }}
               />
             }
           >
-            {assistError}
+            {shownError}
           </AlertBanner>
         ) : null}
 

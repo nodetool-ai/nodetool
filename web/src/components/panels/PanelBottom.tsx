@@ -608,7 +608,9 @@ const PanelBottom: React.FC = () => {
               onReselect={handleTabToggle}
             />
             <div className="meta-cluster" aria-label={t("i18n-next31.panels.workflowStats")}>
-              {currentWorkflowId && (
+              {/* The manager keeps the last workflow current after its tab
+                  loses focus, so the counts follow the active tab instead. */}
+              {workflowActive && currentWorkflowId && (
                 <span className="meta-pair">
                   <span className="meta-value">{nodeCount}</span>
                   <span className="meta-key">{t("i18n-next31.panels.nodes", { count: nodeCount })}</span>

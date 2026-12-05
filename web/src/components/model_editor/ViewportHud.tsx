@@ -101,7 +101,7 @@ const ViewportHud = ({
           sx={{ whiteSpace: "nowrap" }}
           onClick={onFrameAll}
         >
-          {t("i18n-next38.viewport.frameAll")}
+          <span className="viewport-hud-label">{t("i18n-next38.viewport.frameAll")}</span>
         </EditorButton>
       </Tooltip>
       <Tooltip title={withShortcut(t("i18n-next38.viewport.frameSelection"), "focusSelection")}>
@@ -115,7 +115,7 @@ const ViewportHud = ({
             onClick={onFocus}
             disabled={!canFocus}
           >
-            {t("i18n-next38.viewport.frameSelection")}
+            <span className="viewport-hud-label">{t("i18n-next38.viewport.frameSelection")}</span>
           </EditorButton>
         </span>
       </Tooltip>

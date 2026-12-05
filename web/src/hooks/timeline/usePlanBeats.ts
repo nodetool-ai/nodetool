@@ -343,13 +343,16 @@ export function applyBeatPlan(
   beats: readonly TimelineBeat[],
   planFingerprint?: string
 ): void {
+  // A finished sequence is in the editor. A new plan updates its beats and
+  // leaves it there rather than reopening the guided review.
+  const finished = store.getState().setup?.stage === "done";
   const patch: {
     beats: TimelineBeat[];
-    stage: "review";
+    stage: "review" | "done";
     planFingerprint?: string;
   } = {
     beats: [...beats],
-    stage: "review"
+    stage: finished ? "done" : "review"
   };
   if (planFingerprint) {
     patch.planFingerprint = planFingerprint;
@@ -357,6 +360,8 @@ export function applyBeatPlan(
   // `timelineSetup` is intentionally passthrough, but the store action's
   // public patch type predates this additive persisted field. Keep the cast at
   // this one boundary until the shared store contract is widened.
+  // SAFETY: the patch carries the fields the store's setup patch type names,
+  // plus the additive persisted `planFingerprint` that type predates.
   store
     .getState()
     .setSetup(

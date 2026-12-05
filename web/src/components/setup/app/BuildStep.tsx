@@ -8,6 +8,7 @@
  */
 
 import React, { memo } from "react";
+import { useTranslation } from "react-i18next";
 
 import {
   Box,
@@ -48,9 +49,6 @@ const phaseStatus = (
   return index < at ? "success" : index === at ? "running" : "pending";
 };
 
-const count = (n: number, one: string, many: string): string =>
-  `${n} ${n === 1 ? one : many}`;
-
 const BuildStepInternal: React.FC<AppBuildStepProps> = ({
   spec,
   name,
@@ -58,6 +56,7 @@ const BuildStepInternal: React.FC<AppBuildStepProps> = ({
   progress = null,
   readOnly = false
 }) => {
+  const { t } = useTranslation();
   const planned = spec.operations.filter((op) => !op.workflowId).length;
   const bound = spec.operations.length - planned;
   const widgets = spec.widgets.filter((w) => !isLayoutWidget(w.type)).length;
@@ -65,22 +64,22 @@ const BuildStepInternal: React.FC<AppBuildStepProps> = ({
     planned > 0
       ? {
           phase: "workflows" as const,
-          line: `Plan ${count(planned, "workflow", "workflows")} from what each one does`
+          line: t("appSetup.build.plan", { count: planned })
         }
       : null,
     bound > 0
       ? {
           phase: "workflows" as const,
-          line: `Connect ${count(bound, "workflow you already have", "workflows you already have")}`
+          line: t("appSetup.build.connect", { count: bound })
         }
       : null,
     {
       phase: "screen" as const,
-      line: `Place ${count(widgets, "part", "parts")} on the screen and connect them`
+      line: t("appSetup.build.place", { count: widgets })
     },
     {
       phase: "test" as const,
-      line: `Run ${count(spec.interactions.length, "test", "tests")}, and fix what fails`
+      line: t("appSetup.build.test", { count: spec.interactions.length })
     }
   ].filter((step): step is { phase: AppBuildPhase; line: string } => step !== null);
   // While the build runs, the list is its progress: done, now, next.
@@ -90,19 +89,18 @@ const BuildStepInternal: React.FC<AppBuildStepProps> = ({
     <FlexColumn gap={GAP.spacious}>
       <FlexColumn gap={GAP.tight}>
         <Text size="big" component="h2">
-          Build the app
+          {t("appSetup.build.heading")}
         </Text>
         <Text size="normal" color="secondary">
-          The build follows the design you reviewed. Nothing is added to your
-          project until every test passes.
+          {t("appSetup.build.description")}
         </Text>
       </FlexColumn>
 
       <Box sx={{ maxWidth: SETUP_FIELD_WIDTH }}>
         <TextInput
-          label="App name"
+          label={t("appSetup.build.nameLabel")}
           value={name}
-          placeholder="Untitled app"
+          placeholder={t("appSetup.build.namePlaceholder")}
           onChange={(event) => onNameChange(event.target.value)}
           disabled={readOnly}
         />
@@ -110,7 +108,7 @@ const BuildStepInternal: React.FC<AppBuildStepProps> = ({
 
       <FlexColumn gap={GAP.tight}>
         <Text size="small" component="h3">
-          What the build does
+          {t("appSetup.build.stepsHeading")}
         </Text>
         <FlexColumn gap={GAP.tight} component="ol" sx={{ m: 0 }}>
           {steps.map(({ phase, line }) =>

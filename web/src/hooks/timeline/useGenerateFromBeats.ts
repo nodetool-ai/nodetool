@@ -208,7 +208,7 @@ const beatDurationMs = (beat: TimelineBeat): number =>
 const isKnownTransition = (
   value: string
 ): value is (typeof KNOWN_TRANSITION_TYPE_LIST)[number] =>
-  (KNOWN_TRANSITION_TYPE_LIST as readonly string[]).includes(value);
+  KNOWN_TRANSITION_TYPE_LIST.some((known) => known === value);
 
 /** The music the plan asks for, in one line the model can render. */
 const musicPrompt = (brief: string): string =>

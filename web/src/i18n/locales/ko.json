@@ -3032,7 +3032,8 @@
         "blankImageFailed": "빈 이미지를 렌더링하지 못했습니다.",
         "blankStart": "빈 레퍼런스를 시작할 수 없습니다: {{detail}}",
         "referenceRequired": "레퍼런스를 만들기 전에 이미지를 선택하세요.",
-        "createdEntityUnreadable": "레퍼런스를 만든 뒤 읽을 수 없습니다."
+        "createdEntityUnreadable": "레퍼런스를 만든 뒤 읽을 수 없습니다.",
+        "blankStartSummary": "빈 레퍼런스를 시작하지 못했습니다"
       },
       "steps": {
         "details": {
@@ -3136,7 +3137,8 @@
           "takesLabel": "소요",
           "takeLabel": "{{number}}을 사용하세요.",
           "keepLook": "현재 모습을 유지하세요",
-          "keepLookDescription": "프롬프트만으로 그리는 대신 현재 사진을 편집하여 동일한 사람이나 장소를 계속 알아볼 수 있도록 하세요."
+          "keepLookDescription": "프롬프트만으로 그리는 대신 현재 사진을 편집하여 동일한 사람이나 장소를 계속 알아볼 수 있도록 하세요.",
+          "closeStillBills": "닫으면 기다리기만 멈춥니다. 제공업체가 이 생성을 끝내고 요금을 청구할 수 있습니다."
         },
         "modelHelper": {
           "choose": "참조를 생성하려면 이미지 모델을 선택하세요.",
@@ -3645,7 +3647,8 @@
           "style": "스타일"
         },
         "retakeImage": "{{name}}의 새 사진",
-        "newPicture": "새 사진"
+        "newPicture": "새 사진",
+        "findStale": "찾는 동안 시나리오가 바뀌었습니다. 새 버전으로 다시 찾으세요."
       },
       "genre": {
         "shotCount_one": "{{count}} 샷",
@@ -3933,7 +3936,8 @@
         "noProvider": "어떤 프로바이더도 언어 모델을 제공하지 않습니다. 설정에서 키를 추가하세요.",
         "modelLabel": "모델",
         "loadingProviders": "읽기 제공업체…",
-        "modelPlaceholder": "비트를 위한 모델"
+        "modelPlaceholder": "비트를 위한 모델",
+        "planUsesStored": "계획은 이전에 고른 모델 {{model}}을(를) 계속 사용합니다."
       },
       "format": {
         "title": "비디오 템플릿을 선택하세요",
@@ -7348,7 +7352,9 @@
       "legacy": {
         "title": "레거시 게임 설정",
         "description": "이 설정은 제거된 Godot 워크플로를 사용했습니다. 소스 파일과 생성된 에셋은 계속 사용할 수 있습니다. 게임 플레이를 재구성하기 위해 기본 게임을 만듭니다.",
-        "createNative": "네이티브 게임 만들기"
+        "createNative": "네이티브 게임 만들기",
+        "createFailed": "네이티브 게임을 만들지 못했습니다",
+        "creating": "게임 만들기"
       }
     }
   },
@@ -7441,7 +7447,11 @@
           "normal": "보통 (체력 4)",
           "hard": "어렵게 (체력 3, 빠른 적, 함정 증가)"
         },
-        "musicHint": "음악 모델을 사용할 수 있으면 반복 트랙으로 생성됩니다. 없으면 음악 없이 진행됩니다."
+        "musicHint": "음악 모델을 사용할 수 있으면 반복 트랙으로 생성됩니다. 없으면 음악 없이 진행됩니다.",
+        "missing": {
+          "title": "아직 디자인이 없습니다",
+          "description": "템플릿 단계로 돌아가 디자인을 작성하세요."
+        }
       },
       "look": {
         "title": "룩을 선택하세요",
@@ -7478,7 +7488,13 @@
           "pixelModern": "컬러 윤곽선과 림 라이트를 갖춘 포화된 현대 픽셀 아트입니다.",
           "painted2d": "눈에 띄는 브러시 텍스처가 있고 윤곽선이 없는 손으로 그린 구아슈입니다."
         },
-        "animationFrames": "{{name}}({{count}} 프레임)"
+        "animationFrames": "{{name}}({{count}} 프레임)",
+        "stylesFailed": "아트 스타일을 불러오지 못했습니다. 다시 시도하거나 스타일 없이 빌드할 수 있습니다.",
+        "stylesFailedSummary": "게임 아트 스타일을 불러오지 못했습니다",
+        "buildFailed": "빌드가 중단되었습니다: {{detail}}",
+        "buildFailedSummary": "게임 빌드 실패",
+        "noImageProvider": "연결된 이미지 제공자가 없습니다. 아트를 그리려면 하나를 연결하세요. 디자인은 워크플로에 저장되어 있습니다.",
+        "connectReason": "게임 아트를 그리려면 이미지를 만드는 제공자를 연결하세요."
       }
     }
   },
@@ -21746,5 +21762,310 @@
     "expired": "로그인이 만료되었습니다. 다시 시작하세요.",
     "disconnected": "{{provider}} 연결이 해제되었습니다",
     "disconnectFailed": "{{provider}} 연결을 해제할 수 없습니다"
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "제목 없는 앱"
+    },
+    "idea": {
+      "title": "앱이 무엇을 해야 하나요?",
+      "description": "사용자가 무엇을 입력하거나 고르는지, 버튼이 무엇을 하는지, 무엇을 돌려받는지 적어 주세요. 편집할 수 있는 디자인을 작성한 다음 빌드하고 테스트합니다.",
+      "briefLabel": "앱",
+      "briefPlaceholder": "고객 이메일을 붙여 넣고 버튼을 누르면 보낼 수 있는 정중한 답장을 받는 페이지",
+      "blank": {
+        "title": "빈 앱으로 시작",
+        "description": "디자인을 건너뛰고 위젯을 직접 배치합니다"
+      },
+      "creating": "앱을 만드는 중",
+      "blankFailed": "빈 앱을 만들지 못했습니다",
+      "examples": {
+        "triage": "고객 메시지를 붙여 넣고 분류를 누르면 버그인지, 결제 문의인지, 기능 요청인지 한 줄 이유와 함께 보여 주는 페이지",
+        "recipe": "레시피를 붙여 넣고 몇 인분인지 고르면 앱이 재료 양을 그 인원에 맞게 다시 계산합니다",
+        "flashcards": "강의 노트를 붙여 넣으면 한쪽에 질문, 다른 쪽에 답이 있는 플래시카드 열 장을 표로 받습니다"
+      },
+      "notEditable": "편집 불가능",
+      "alternativesLabel": "다른 시작 방법"
+    },
+    "review": {
+      "description": "빌드하기 전에 무엇이든 편집하세요. 아직 아무것도 빌드되지 않았습니다.",
+      "designFailed": "앱을 디자인하지 못했습니다",
+      "streams": "결과를 스트리밍합니다",
+      "whatItDoes": "하는 일",
+      "takes": "입력: {{fields}}.",
+      "gives": "출력: {{fields}}.",
+      "bound": "이미 가지고 있는 워크플로를 실행합니다.",
+      "appSection": "앱",
+      "operationsSection": "실행하는 것",
+      "operationsDescription": "각 항목은 화면 뒤의 워크플로가 됩니다. 무엇을 해야 하는지 쉬운 말로 적어 주세요.",
+      "screenSection": "화면에 표시되는 것",
+      "screenDescription": "각 부분에 표시되는 라벨이며, 배치되는 순서대로 나열됩니다.",
+      "testsHeading": "테스트 방법",
+      "testsDescription": "빌드는 무엇이든 설치하기 전에 이 테스트를 실행합니다. 하나라도 실패한 앱은 설치되지 않습니다.",
+      "interaction": {
+        "press": "{{name}} 누르기",
+        "change": "{{name}} 변경",
+        "fill": "{{name}} 입력",
+        "run": "{{name}} 실행",
+        "then": ", 그다음 ",
+        "open": "앱 열기",
+        "withChecks": "{{actions}}. {{checks}}에 결과가 표시되어야 합니다.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "디자인 검토",
+      "redesign": "재설계",
+      "redesigning": "재설계",
+      "cancelRedesign": "취소",
+      "titleField": "제목"
+    },
+    "build": {
+      "heading": "앱 빌드",
+      "description": "빌드는 검토한 디자인을 따릅니다. 모든 테스트가 통과할 때까지 프로젝트에 아무것도 추가되지 않습니다.",
+      "nameLabel": "앱 이름",
+      "stepsHeading": "빌드가 하는 일",
+      "namePlaceholder": "제목 없는 앱",
+      "plan_one": "설명에 따라 워크플로 {{count}}개 계획",
+      "plan_other": "설명에 따라 워크플로 {{count}}개 계획",
+      "connect_one": "이미 있는 워크플로 {{count}}개 연결",
+      "connect_other": "이미 있는 워크플로 {{count}}개 연결",
+      "place_one": "화면에 {{count}}개 부분을 배치하고 연결",
+      "place_other": "화면에 {{count}}개 부분을 배치하고 연결",
+      "test_one": "테스트 {{count}}개를 실행하고 실패한 부분 수정",
+      "test_other": "테스트 {{count}}개를 실행하고 실패한 부분 수정"
+    }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "이미지",
+      "storyboard": "스토리보드",
+      "video": "비디오",
+      "script": "스크립트",
+      "workflow": "워크플로",
+      "game": "게임",
+      "app": "앱"
+    },
+    "common": {
+      "idea": "아이디어",
+      "design": "디자인",
+      "build": "빌드",
+      "look": "룩",
+      "brief": "브리프",
+      "continue": "계속",
+      "continueToDesign": "디자인으로 계속",
+      "writeDesign": "디자인 작성",
+      "writingDesign": "디자인 작성 중",
+      "designUnchanged": "디자인이 바뀌지 않았으므로 그대로 유지됩니다.",
+      "finishDesignFirst": "먼저 디자인을 완성하세요",
+      "writeGaps": "작성할 항목: {{gaps}}",
+      "gapTitle": "제목",
+      "gapDesign": "디자인",
+      "connectProviderModel": "모델을 고르려면 제공자를 연결하세요"
+    },
+    "game": {
+      "redesignResult": "다시 디자인하면 아이디어로 새 디자인을 작성합니다",
+      "redesignNext": "위의 모든 필드를 바꾸며, 수정한 내용도 포함됩니다.",
+      "creatingGame": "게임을 만드는 중",
+      "describeGame": "게임을 설명하세요",
+      "redesign": "게임 다시 디자인",
+      "pickTemplate": "템플릿을 고르세요",
+      "pickDesigner": "디자인 모델을 고르거나 예시 아이디어 중 하나를 쓰세요",
+      "designResult": "디자인 작성: 전제, 플레이 방식, 캐릭터, 각 아트가 보여 줄 내용",
+      "designNext": "다음에 검토하고 수정합니다. 마지막 단계 전에는 아무것도 그리지 않습니다.",
+      "continueToLook": "룩으로 계속",
+      "redesigning": "게임을 다시 디자인하는 중",
+      "buildGame": "게임 빌드",
+      "draws": "{{images}}를 그리고 플레이할 수 있는 레벨을 만듭니다. 그다음 어시스턴트가 에디터에서 다듬습니다.",
+      "drawsPriced": "약 {{cost}}로 {{images}}를 그리고 플레이할 수 있는 레벨을 만듭니다. 그다음 어시스턴트가 에디터에서 다듬습니다.",
+      "pickImageModel": "이미지 모델을 고르세요",
+      "nameGame": "게임 이름을 정하세요",
+      "composing": "음악 작곡 중 ({{done}}/{{total}})",
+      "drawing": "{{label}} 그리는 중 ({{done}}/{{total}})",
+      "canceled": "빌드가 중단되었습니다. 시작된 게임은 지금까지 그린 아트와 함께 프로젝트에 남고, 다시 빌드하면 없거나 바뀐 부분만 그립니다.",
+      "gapLooks": "{{name}}의 생김새",
+      "gapArt": "{{slot}} 아트가 보여 줄 내용",
+      "imageCount_one": "이미지 {{count}}개",
+      "imageCount_other": "이미지 {{count}}개"
+    },
+    "app": {
+      "subline": "페이지를 설명하고 디자인을 검토한 다음 빌드하고 테스트 실행하세요.",
+      "redesign": "앱 다시 디자인",
+      "creatingApp": "앱을 만드는 중",
+      "describeFirst": "먼저 앱을 설명하세요",
+      "designResult": "디자인 작성: 앱이 실행할 워크플로, 화면 구성, 통과해야 할 테스트",
+      "designNext": "다음에 검토하고 수정합니다. 마지막 단계 전에는 아무것도 빌드하지 않습니다.",
+      "continueToBuild": "빌드로 계속",
+      "redesigning": "앱을 다시 디자인하는 중",
+      "redesignResult": "다시 디자인하면 설명으로 새 디자인을 작성합니다",
+      "redesignNext": "아래의 모든 내용을 바꾸며, 수정한 내용도 포함됩니다.",
+      "buildApp": "앱 빌드",
+      "buildDetail": "워크플로를 계획하고 화면을 배치한 뒤 테스트 실행합니다. 최대 {{cap}}",
+      "nameApp": "앱 이름을 정하세요",
+      "installFailed": "앱이 테스트를 통과했지만 프로젝트에 추가하지 못했습니다: {{detail}}",
+      "gapOperation": "{{name}}의 역할",
+      "gapLabel": "{{widget}} 레이블",
+      "gapDuplicate": "두 번째 \"{{label}}\"의 다른 레이블",
+      "pending": {
+        "starting": "빌드 시작 중",
+        "fixing": "테스트 실행에서 찾은 문제를 고치는 중",
+        "planning": "워크플로 계획 중",
+        "connecting": "워크플로 연결 중",
+        "placing": "화면을 배치하고 연결하는 중",
+        "testing": "테스트 실행 중",
+        "testingAgain": "테스트 다시 실행 중"
+      }
+    },
+    "image": {
+      "noBrief": "모델이 브리프를 반환하지 않았습니다.",
+      "refineResult": "문장을 수정 가능한 5개 필드 브리프로 확장합니다",
+      "refineNext": "다음에 브리프를 읽고 고칩니다. 여기서는 레이어를 추가하거나 이미지를 렌더링하지 않습니다.",
+      "reRefineResult": "다시 다듬기는 수정 내용으로 새 브리프를 작성합니다",
+      "reRefineNext": "위의 다섯 필드를 바꿉니다. 생성하기 전에는 이미지를 렌더링하지 않습니다.",
+      "generate": "이미지 생성",
+      "describeOrUpload": "이미지를 설명하거나 편집할 이미지를 올리세요",
+      "readingFile": "파일을 읽는 중",
+      "stepByStep": "단계별로 다듬기",
+      "continueToBrief": "브리프로 계속",
+      "refineBrief": "브리프 다듬기",
+      "pickUseCase": "이미지 용도를 고르세요",
+      "refining": "브리프를 다듬는 중",
+      "continueToLook": "룩으로 계속",
+      "writeBeforeLook": "룩을 고르기 전에 이미지가 보여 줄 내용을 쓰세요"
+    },
+    "script": {
+      "voicingLive": "이 스크립트는 이미 음성 생성 중입니다",
+      "cost": {
+        "unpriced": "음성으로 만들 {{lines}}",
+        "partial": "{{lines}} 중 {{priced}}줄에 약 {{cost}}, 나머지는 가격 미정입니다. 단어 타이밍 전사는 별도입니다.",
+        "full": "{{lines}} 음성 생성에 약 {{cost}}. 단어 타이밍 전사는 별도입니다."
+      },
+      "writerNoScript": "작성 모델이 스크립트를 반환하지 않았습니다.",
+      "unassigned": "{{lines}}의 화자를 고르세요. 화자가 없는 줄은 음성으로 만들지 않습니다.",
+      "est": {
+        "reimport": "가져온 내용에서 {{lines}}을 다시 준비하고 검토 중 수정한 내용을 바꿉니다",
+        "import": "문구를 그대로 두고 {{lines}}을 준비합니다",
+        "rewrite": "수정 내용을 참고해 {{lines}}을 약 {{seconds}}초 분량으로 다시 씁니다",
+        "write": "약 {{seconds}}초 분량의 텍스트 스크립트를 씁니다",
+        "next": "다음에 줄을 검토하고 수정합니다. 목소리 선택과 오디오 생성은 목소리 단계에서 따로 합니다."
+      },
+      "format": "형식",
+      "voices": "목소리",
+      "readingFile": "파일을 읽는 중",
+      "describeOrImport": "쓸 내용을 설명하거나 스크립트를 가져오세요",
+      "rewrite": "다시 쓰기",
+      "writeScript": "스크립트 작성",
+      "continueToReview": "검토로 계속",
+      "pickFormat": "스크립트 형식을 고르세요",
+      "pickWriter": "작성 모델을 고르세요",
+      "writing": "스크립트 작성 중",
+      "rewriting": "스크립트를 다시 쓰는 중",
+      "continueToVoices": "목소리로 계속",
+      "addLine": "스크립트 줄을 하나 이상 추가하세요",
+      "emptyLine": "모든 줄에 문구가 있어야 하며, 없으면 삭제하세요",
+      "voiceScript": "스크립트 음성 생성",
+      "chooseVoice": "모든 화자의 목소리를 고르세요",
+      "lineCount_one": "{{count}}줄",
+      "lineCount_other": "{{count}}줄",
+      "existingLines_one": "기존 {{count}}줄",
+      "existingLines_other": "기존 {{count}}줄"
+    },
+    "storyboard": {
+      "pickDirector": "시나리오를 쓸 모델을 고르세요",
+      "writeOneShot": "샷을 하나 이상 쓰세요",
+      "writeShots": "샷 쓰기",
+      "readingFile": "파일을 읽는 중",
+      "sentenceOrScript": "한 문장을 쓰거나 직접 쓴 스크립트를 가져오세요",
+      "directing": "{{shots}} 연출 중",
+      "writingShots": "{{shots}} 쓰는 중",
+      "rewritingShots": "{{shots}} 다시 쓰는 중",
+      "next": "다음에 장면과 샷을 검토하고 수정합니다. 룩 단계 전에는 스틸을 렌더링하지 않습니다.",
+      "chooseGenre": "먼저 장르 고르기",
+      "directorNoScreenplay": "감독이 시나리오를 반환하지 않았습니다.",
+      "story": "스토리",
+      "continueToScreenplay": "시나리오로 계속",
+      "redirect": "시나리오 다시 연출",
+      "generateScreenplay": "시나리오 생성",
+      "setUpReferences": "레퍼런스 설정",
+      "saving": "시나리오 저장 중",
+      "references": "레퍼런스",
+      "chooseLook": "룩 고르기",
+      "selectReference": "계속하려면 레퍼런스를 선택하세요",
+      "skipReferences": "레퍼런스 건너뛰기",
+      "generateStoryboard": "스토리보드 생성",
+      "shotCount_one": "{{count}}개 샷",
+      "shotCount_other": "{{count}}개 샷",
+      "emptyShots_one": "액션 줄이 빈 샷을 설명하세요",
+      "emptyShots_other": "액션 줄이 빈 샷 {{count}}개를 설명하세요",
+      "screenplayResult_one": "텍스트로 수정할 수 있는 {{count}}샷 시나리오를 씁니다",
+      "screenplayResult_other": "텍스트로 수정할 수 있는 {{count}}샷 시나리오를 씁니다",
+      "cameraResult_one": "{{count}}샷 스크립트에 카메라 연출을 더합니다",
+      "cameraResult_other": "{{count}}샷 스크립트에 카메라 연출을 더합니다",
+      "creatingReferences_one": "레퍼런스 만드는 중",
+      "creatingReferences_other": "레퍼런스 {{count}}개 만드는 중"
+    },
+    "video": {
+      "draft": "비트 초안 작성",
+      "replanNext": "수정한 계획이 새 비트를 이끌며, 새 비트가 지금 비트를 대체합니다.",
+      "uploading": "미디어 업로드 중",
+      "sayWhat": "미디어로 무엇을 만들지 말해 주세요",
+      "describeOrMedia": "비디오를 설명하거나 직접 가진 미디어를 가져오세요",
+      "beats": "비트",
+      "continueToBeats": "비트로 계속",
+      "replan": "비트 다시 계획",
+      "plan": "비트 계획",
+      "pickTemplate": "비디오 템플릿을 고르세요",
+      "loadingModels": "비트 초안을 쓸 수 있는 모델을 불러오는 중",
+      "modelListFailed": "모델 목록을 읽지 못했습니다",
+      "noLanguageProvider": "언어 모델을 제공하는 제공자가 없습니다",
+      "pickModel": "비트 초안을 쓸 모델을 고르세요",
+      "inputsChanged": "이 계획을 쓴 뒤 입력이 바뀌었습니다. 수정한 계획이 새 비트를 이끕니다.",
+      "reviewNext": "비트와 타이밍을 검토하세요. 미디어는 나중에 룩 단계에서 정합니다.",
+      "planning": "비트 계획 중",
+      "continueToLook": "룩으로 계속",
+      "planFirst": "먼저 비트를 계획하세요. 아직 검토할 내용이 없습니다",
+      "replanning": "비트 다시 계획 중",
+      "generateVideo": "비디오 생성",
+      "beingPlanned": "비트를 계획하는 중입니다",
+      "draftCount_one": "비트 {{count}}개 초안 작성",
+      "draftCount_other": "비트 {{count}}개 초안 작성",
+      "draftPerClip_one": "클립마다 하나씩 비트 {{count}}개 초안 작성",
+      "draftPerClip_other": "클립마다 하나씩 비트 {{count}}개 초안 작성",
+      "fillBeats_one": "비트 {{count}}개를 채우세요. 모든 비트에 설명과 길이가 필요합니다",
+      "fillBeats_other": "비트 {{count}}개를 채우세요. 모든 비트에 설명과 길이가 필요합니다"
+    },
+    "workflow": {
+      "readingFile": "파일을 읽는 중",
+      "copyingExample": "예시 복사 중",
+      "pickExample": "예시를 고르거나 아이디어로 돌아가세요",
+      "describeTask": "작업을 설명하세요",
+      "plan": "계획",
+      "continueToPlan": "계획으로 계속",
+      "replan": "단계 다시 계획",
+      "planSteps": "단계 계획",
+      "pickCategory": "워크플로 카테고리를 고르세요",
+      "pickPlanner": "계획 모델을 고르거나 기본 예시를 쓰세요",
+      "planResult": "입력, 처리 단계, 출력으로 된 계획 초안을 쓰고 확인합니다 (계획 호출 최대 {{rounds}}회)",
+      "planNext": "다음에 제안된 노드와 필요한 모델을 검토합니다. 노드는 빌드 단계에서 배치됩니다. 이 클릭으로 워크플로가 실행되지 않습니다.",
+      "planUnchanged": "계획이 바뀌지 않았으므로 그대로 유지됩니다.",
+      "checking": "계획 확인 중",
+      "planning": "단계 계획 중",
+      "continueToSetup": "설정으로 계속",
+      "replanning": "단계 다시 계획 중",
+      "addStep": "계획 단계를 추가하세요",
+      "nameSteps": "모든 단계와 출력에 이름을 붙이세요",
+      "readingModels": "제공자가 제공하는 모델을 읽는 중",
+      "resolveMissing": "위의 누락된 노드나 모델 제공자를 해결하세요",
+      "buildWorkflow": "워크플로 빌드",
+      "buildDetail": "빌드하고 확인한 뒤 한 번 실행합니다",
+      "retryModels": "위에서 모델을 다시 읽어 보세요",
+      "connectEvery": "위의 모든 모델에 제공자를 연결하세요",
+      "building": "그래프를 빌드한 뒤 한 번 실행하는 중"
+    },
+    "notices": {
+      "repairChatFailed": "수리 채팅을 열지 못했습니다: {{detail}}",
+      "repairChatTitle": "워크플로 수리",
+      "createAppFailed": "미니 앱을 만들지 못했습니다: {{detail}}",
+      "gameCleanupFailed": "게임을 열었지만 설정 워크플로를 삭제하지 못했습니다: {{detail}}",
+      "exampleCleanupFailed": "예시를 열었지만 빈 워크플로 \"{{name}}\"을 삭제하지 못했습니다: {{detail}}",
+      "canvasReady": "캔버스가 준비되었습니다. 입력을 바꾸고 준비되면 다시 실행하세요."
+    }
   }
 }
