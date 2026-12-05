@@ -96,7 +96,7 @@ Ownership and threads:
 | G1 | No shared host composition (F11) | `native/app-host`, as node A1a describes | A3 |
 | G2 | No game document kind (F7) | Add `DocumentKind::NativeGame` to the interface, the fake, the server backend and the local backend. The server backend maps `load`, `create` and `save` to the `nativeGames` procedures. The `documents` service module gets the `nativeGames` slice of S10 | A3 |
 | G3 | `nativeGames.save` has no mutation id (F6). A lost acknowledgement turns a retry into a conflict | The S10 slice routes the save through `documents.save`, which replays a known mutation id | A3 |
-| G4 | No `MediaRef` form is proven for game assets under `games/<id>/assets/` | Verify whether `MediaRef::Kind::File` with a project grant resolves them. If not, add the resolution to the local and remote stores | A3 |
+| G4 | No `MediaRef` form is proven for game assets under `games/<id>/assets/` | Verify whether `MediaRef::Kind::File` with a project grant resolves them. If not, add the resolution to the local and remote stores. Done: the local store resolves the absolute path under the project folder as it was. The remote store resolves `workspace://<workspaceId>/games/<id>/assets/<sha256>` through `GET /api/workspaces/<id>/download/<path>`, with the digest as the revision and `MediaGrants::projectId` as the grant | A3 |
 | G5 | No sanitizer CI for the editor (F10) | Add ASan+UBSan and TSan jobs for `game-editor-tests`, `game-chat-host-tests` and the new store tests | A0 |
 
 ## 5. Steps
@@ -281,9 +281,11 @@ definition of done applies only if a step touches `game_document`.
 
 ## 8. Not verified
 
-- How native game assets reach a server workspace. `games.ts` writes
-  `games/<id>/assets/<digest>.<ext>` for the web-engine routes. Whether native
-  games use the same path decides G4.
+- Answered: how native game assets reach a server workspace. The
+  `native-cpp-game` install capability writes `games/<id>/assets/<sha256>`,
+  without an extension, in the game's workspace. The manifest entry's `path`
+  is `assets/<sha256>`, relative to `games/<id>`. The web-engine routes of
+  `games.ts` add an extension. G4 covers both forms.
 - Whether the server emits a change event when `nativeGames.save` succeeds.
   A4c needs one.
 - How the `nodetool game` CLI and the harness stage a game for the editor, and

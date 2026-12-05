@@ -236,6 +236,10 @@ struct State {
     }
 
     Result<ResolvedFile> resolveUncached(const MediaRef& ref, MediaUse use, std::stop_token token) {
+        if (detail::isWorkspaceRef(ref)) {
+            // A local host names project files by absolute path under a media root.
+            return Error{Errc::Unsupported, "local store has no server workspace", ref.id};
+        }
         if (ref.kind == MediaRef::Kind::File) {
             return ResolvedFile{fs::path(ref.id), MediaVariant::Original, {}};
         }

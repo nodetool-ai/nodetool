@@ -254,6 +254,31 @@ void localStoreTests() {
     require(fileOnly->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "fileOnly shutdown");
 }
 
+// A native game stores each asset at games/<id>/assets/<sha256> in its project folder.
+// A File ref with the absolute path and the project folder as media root resolves it.
+void localGameAsset() {
+    const auto root = fs::temp_directory_path() / ("media-game-asset-" + std::to_string(std::random_device{}()));
+    const auto project = root / "project";
+    const auto assets = project / "games" / "0123456789abcdef0123456789abcdef" / "assets";
+    fs::create_directories(assets);
+    const auto file = assets / std::string(64, 'e');
+    std::ofstream(file, std::ios::binary) << "glb";
+    MediaGrants grants;
+    grants.projectId = "p1";
+    grants.mediaRoots = {project};
+    auto store = media::local::open({}, grants).value();
+    auto lease = store->acquire({MediaRef::Kind::File, file.string()}, {MediaUse::Export, Priority::Interactive}).wait();
+    require(bool(lease), "game asset lease");
+    std::array<std::byte, 8> buffer{};
+    auto read = lease.value().openReader()->read(0, buffer);
+    require(read && read.value() == 3, "game asset bytes");
+    auto workspace = store->acquire({MediaRef::Kind::File, "workspace://w1/games/g/assets/" + std::string(64, 'e')}, {}).wait();
+    require(!workspace && workspace.error().code == Errc::Unsupported, "local store refuses workspace refs");
+    require(store->shutdown(std::chrono::steady_clock::now() + 1s) == ShutdownStatus::Complete, "game asset shutdown");
+    std::error_code ec;
+    fs::remove_all(root, ec);
+}
+
 // ---------------- FakeMediaStore tests ----------------
 
 // Test-thread owner. Shutdown drains all workers before members are destroyed.
@@ -824,6 +849,7 @@ int main(int argc, char** argv) {
         leaseTests();
         localStoreTests();
         localResolveCachesAndExternalLane();
+        localGameAsset();
         fakeGrants();
         fakeErrors();
         fakeChunks();

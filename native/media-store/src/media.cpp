@@ -68,7 +68,41 @@ bool detail::pathInsideRoot(const fs::path& path, const fs::path& root) {
     return b == root.end();
 }
 
+bool detail::isWorkspaceRef(const MediaRef& ref) noexcept {
+    return ref.kind == MediaRef::Kind::File && std::string_view(ref.id).starts_with(kWorkspaceScheme);
+}
+
+Result<detail::WorkspaceFile> detail::parseWorkspaceRef(const MediaRef& ref) {
+    if (!isWorkspaceRef(ref)) return Error{Errc::Invalid, "not a workspace ref", ref.id};
+    const std::string_view rest = std::string_view(ref.id).substr(kWorkspaceScheme.size());
+    const auto slash = rest.find('/');
+    if (slash == std::string_view::npos || slash == 0 || slash + 1 >= rest.size()) {
+        return Error{Errc::Invalid, "workspace ref needs a workspace id and a path", ref.id};
+    }
+    WorkspaceFile file{std::string(rest.substr(0, slash)), std::string(rest.substr(slash + 1)), {}};
+    std::string_view segment;
+    for (std::string_view path = file.path; !path.empty();) {
+        const auto end = path.find('/');
+        segment = path.substr(0, end);
+        if (segment.empty() || segment == "." || segment == ".." || segment.find('\\') != std::string_view::npos) {
+            return Error{Errc::Invalid, "workspace ref has an unsafe path", ref.id};
+        }
+        path = end == std::string_view::npos ? std::string_view{} : path.substr(end + 1);
+    }
+    const auto stem = segment.substr(0, segment.find('.'));
+    const bool hex = stem.size() == 64 && std::all_of(stem.begin(), stem.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+    });
+    if (!hex) return Error{Errc::Invalid, "workspace ref does not end in a SHA-256 digest", ref.id};
+    file.digest = std::string(stem);
+    return file;
+}
+
 std::optional<Error> detail::checkMediaGrant(const MediaGrants& grants, const MediaRef& ref, bool canonicalizeFile) {
+    if (isWorkspaceRef(ref)) {
+        if (grants.projectId.empty()) return Error{Errc::NotGranted, "media grant denied", "projectId"};
+        return {};
+    }
     if (ref.kind == MediaRef::Kind::Asset && !grants.readAssetMedia) {
         return Error{Errc::NotGranted, "media grant denied", "readAssetMedia"};
     }
