@@ -40,7 +40,7 @@ void WorkflowBrowser::setHost(const std::shared_ptr<EditorHost> &host) {
   });
 }
 void WorkflowBrowser::reloadShown() {
-  if (!m_rowStore || (m_rows.isEmpty() && !m_loading)) { return; }
+  if (!m_rowStore || (!m_listed && !m_loading)) { return; }
   refresh();
 }
 void WorkflowBrowser::setServices(std::shared_ptr<nodetool::rows::Rows> rows,
@@ -51,6 +51,7 @@ void WorkflowBrowser::setServices(std::shared_ptr<nodetool::rows::Rows> rows,
   m_documents = std::move(documents);
   m_query = std::move(query);
   m_rows.clear();
+  m_listed = false;
   m_projects.clear();
   m_triggers.clear();
   m_selected.clear();
@@ -288,7 +289,7 @@ void WorkflowBrowser::refresh() {
 }
 void WorkflowBrowser::documentFileChanged(const QJsonObject &resource) { // json-boundary: WebSocket documentfile push payload
   if (!m_rowStore || resource.value("type").toString() == QLatin1String("timeline")) { return; }
-  if (m_rows.isEmpty() && !m_loading) { return; }
+  if (!m_listed && !m_loading) { return; }
   refresh();
 }
 void WorkflowBrowser::loadTriggers() {
@@ -389,7 +390,7 @@ void WorkflowBrowser::page(bool append) {
       return;
     }
     if (!next.isEmpty()) { m_pageCursors.insert(next); }
-    m_rows = std::move(rows); m_next = next; m_loading = false; emit changed();
+    m_rows = std::move(rows); m_next = next; m_loading = false; m_listed = true; emit changed();
   });
 }
 void WorkflowBrowser::loadProjects() {

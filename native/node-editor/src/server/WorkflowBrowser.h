@@ -178,6 +178,8 @@ private:
   bool m_waitProjects = false, m_waitRefresh = false, m_waitTriggers = false;
   // True between a Connect with a server and the arrival or failure of its host.
   bool m_hostComing = false;
+  // A page has loaded, so the list is shown even when it has no rows.
+  bool m_listed = false;
   QString m_project, m_search, m_next, m_error;
   QString m_sortBy = QStringLiteral("date"), m_current;
   QStringList m_favorites, m_selected, m_selectedTags;

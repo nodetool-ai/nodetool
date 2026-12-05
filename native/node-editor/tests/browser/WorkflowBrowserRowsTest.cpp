@@ -152,6 +152,20 @@ private slots:
     QTRY_COMPARE(browser.rows().size(), 2);
   }
 
+  // A shown, empty list still reloads on the first workflow made elsewhere.
+  void emptyShownListReloadsOnFirstCreate() {
+    rowServer_->remove(rows::Kind::Workflow, "w1");
+    rowServer_->remove(rows::Kind::Workflow, "w2");
+    WorkflowBrowser browser;
+    attach(browser);
+    browser.refresh();
+    QTRY_VERIFY(!browser.loading());
+    QCOMPARE(browser.rows().size(), 0);
+    rowServer_->put(rows::Kind::Workflow, "w3", workflow("w3", "Gamma"));
+    rowServer_->publish(rows::RowEvent{rows::Kind::Workflow, "w3", rows::ChangeEvent::Created, {}, {}});
+    QTRY_COMPARE(browser.rows().size(), 1);
+  }
+
   void projectsListThroughRows() {
     WorkflowBrowser browser;
     attach(browser);
