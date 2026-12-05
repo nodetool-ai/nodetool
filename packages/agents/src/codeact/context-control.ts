@@ -14,7 +14,6 @@
 
 import {
   estimatePromptTokens,
-  isProviderToolErrorResult,
   type BaseProvider,
   type Message,
   type MessageContent,
@@ -348,7 +347,8 @@ export class ContextEditor {
       costUsd: usage.cost - this.atStart.cost,
       elapsedMs: this.now() - this.startedAt
     });
-    if (isProviderToolErrorResult(result)) {
+    // Checked by shape: the native guest bundle has no runtime helper for it.
+    if (typeof result === "object" && !Array.isArray(result)) {
       const error: ProviderToolResult = {
         content: withMeter(result.content, line),
         isError: true
