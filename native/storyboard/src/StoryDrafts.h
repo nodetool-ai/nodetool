@@ -27,4 +27,7 @@ DraftResult moveShot(const QJsonObject& board, const QString& shotId, const QStr
 DraftResult patchBoard(const QJsonObject& board, const QString& field, const QJsonValue& value);
 // Remove one still ("image") or clip ("video") take. A removed current take passes to the take at its place.
 DraftResult removeShotVersion(const QJsonObject& board, const QString& shotId, const QString& kind, int index);
+// Assign an image ("image") as the shot's keyframe or a video ("video") as its clip, appending it to versions.
+DraftResult assignShotMedia(const QJsonObject& board, const QString& shotId, const QString& kind,
+                            const QString& assetId, const QString& uri = {});
 }

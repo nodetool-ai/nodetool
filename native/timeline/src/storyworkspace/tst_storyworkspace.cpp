@@ -7,6 +7,7 @@
 #include "aiassist/ScriptVoicing.h"
 #include "aiassist/CandidatePreview.h"
 #include "aiassist/ShotWorkflow.h"
+#include "storyworkspace/ScriptLineEditor.h"
 #include "model/TimelineJson.h"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -33,6 +34,34 @@ QJsonObject board(const QString& id = "board", const QString& revision = "rev1")
 nt::Timeline timeline(const QString& id = "timeline") {
     nt::Timeline result; result.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"id", id}, {"projectId", "project"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}})); return result;
 }
+// A script server that keeps one script and applies compare-and-swap saves.
+struct ScriptServer {
+    QJsonObject stored{{"id", "script"}, {"updatedAt", "rev0"}, {"document", QJsonObject{
+        {"cast", QJsonArray{QJsonObject{{"id", "ana"}, {"name", "Ana"}}}},
+        {"sections", QJsonArray{QJsonObject{{"id", "intro"}, {"title", "Intro"}, {"lines", QJsonArray{
+            QJsonObject{{"id", "a"}, {"speakerId", "ana"}, {"text", "Hello there"}, {"takes", QJsonArray{}}},
+            QJsonObject{{"id", "b"}, {"text", "Second line"}, {"takes", QJsonArray{}}}}}}}}}}};
+    int revision = 0;
+    bool failWrites = false;
+    AssistController::Call call() {
+        return [this](bool write, const QString& procedure, const QJsonObject& input) {
+            if (write && procedure == "scripts.update") {
+                if (failWrites || input.value("baseUpdatedAt") != stored.value("updatedAt")) { nt::server::RpcResult conflict; conflict.error.message = "Conflict"; return conflict; }
+                stored.insert("document", input.value("document")); stored.insert("updatedAt", QString("rev%1").arg(++revision));
+            }
+            return nt::server::RpcResult{stored, {}};
+        };
+    }
+};
+QStringList scriptLineIds(const AssistController& controller) {
+    QStringList ids;
+    for (const auto& value : controller.scriptRows()) { const auto row = value.toMap(); if (row.value("kind").toString() == "line") { ids.append(row.value("id").toString()); } }
+    return ids;
+}
+QVariantMap scriptRow(const AssistController& controller, const QString& id) {
+    for (const auto& value : controller.scriptRows()) { const auto row = value.toMap(); if (row.value("id").toString() == id) { return row; } }
+    return {};
+}
 QString action(const StoryWorkspace& workspace) {
     return QJsonObject::fromVariantMap(workspace.resource()).value("document").toObject().value("shots").toArray().first().toObject().value("action").toString();
 }
@@ -56,6 +85,7 @@ private slots:
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
+        qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
         AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
         StoryWorkspace workspace; workspace.setController(&controller);
@@ -138,6 +168,7 @@ private slots:
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
+        qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
         AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
         AssistController picker(m_testCache.root()); picker.setModel(&model); picker.setProperty("documentOnly", true);
@@ -223,6 +254,7 @@ private slots:
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
+        qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
         AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
         StoryWorkspace workspace; workspace.setController(&controller);
@@ -304,6 +336,7 @@ private slots:
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
+        qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
         AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
         StoryWorkspace workspace; workspace.setController(&controller);
@@ -375,6 +408,7 @@ private slots:
         qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
         qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
         qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
+        qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
         TimelineModel model; model.setTimeline(timeline());
         AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
         StoryWorkspace workspace; workspace.setController(&controller);
@@ -707,6 +741,161 @@ private slots:
         QVERIFY(workspace.dirty()); QCOMPARE(workspace.jsonDraft("shot", "production.references", QJsonArray{}), raw);
         QVERIFY(!workspace.save()); QCOMPARE(writes, 0);
         workspace.discard(); QVERIFY(!workspace.dirty()); QVERIFY(QJsonDocument::fromJson(workspace.jsonDraft("shot", "production.references", QJsonArray{}).toUtf8()).array().isEmpty());
+    }
+    void scriptLineEditorAppliesWebEditsWithUndo() {
+        TimelineModel model; model.setTimeline(timeline());
+        AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
+        ScriptServer server; controller.setCall(server.call());
+        QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
+        ScriptLineEditor edits; edits.setController(&controller);
+        // Enter in the middle of an edited line: the head keeps the draft's start and the tail continues the speaker.
+        controller.setScriptLineDraft("script", "a", "Hello there friend");
+        const auto tail = edits.splitLine("a", "Hello ", "there friend");
+        QVERIFY(!tail.isEmpty()); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptLineIds(controller), (QStringList{"a", tail, "b"}));
+        QCOMPARE(scriptRow(controller, "a").value("text").toString(), QString("Hello "));
+        QCOMPARE(scriptRow(controller, tail).value("text").toString(), QString("there friend"));
+        QCOMPARE(scriptRow(controller, tail).value("speakerId").toString(), QString("ana"));
+        QVERIFY(!controller.scriptDirty()); QVERIFY(edits.canUndo()); QVERIFY(!edits.canRedo());
+        // Delete and move, then undo and redo them one save at a time.
+        QVERIFY(edits.removeLine("b")); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptLineIds(controller), (QStringList{"a", tail}));
+        QVERIFY(edits.canMoveLine(tail, -1)); QVERIFY(!edits.canMoveLine("a", -1));
+        QVERIFY(edits.moveLine(tail, -1)); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptLineIds(controller), (QStringList{tail, "a"}));
+        QVERIFY(edits.undo()); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptLineIds(controller), (QStringList{"a", tail})); QVERIFY(edits.canRedo());
+        QVERIFY(edits.redo()); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptLineIds(controller), (QStringList{tail, "a"}));
+        for (int step = 0; step < 3; ++step) { QVERIFY(edits.undo()); QTRY_VERIFY(!controller.busy()); }
+        QCOMPARE(scriptLineIds(controller), (QStringList{"a", "b"}));
+        QCOMPARE(scriptRow(controller, "a").value("text").toString(), QString("Hello there"));
+        QVERIFY(!edits.canUndo()); QVERIFY(edits.canRedo());
+        // A new edit drops the redo steps. Line field edits are undoable too.
+        const auto inserted = edits.insertLine("a", false);
+        QVERIFY(!inserted.isEmpty()); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptLineIds(controller), (QStringList{"a", inserted, "b"})); QVERIFY(!edits.canRedo());
+        QVERIFY(edits.updateLine("a", {{"pauseAfterMs", 1000}})); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptRow(controller, "a").value("pauseAfterMs").toInt(), 1000);
+        QVERIFY(edits.undo()); QTRY_VERIFY(!controller.busy());
+        QVERIFY(!scriptRow(controller, "a").contains("pauseAfterMs"));
+        // A save made elsewhere clears the history, so undo cannot revert it.
+        QVERIFY(controller.updateScriptLine("a", {{"direction", "warm"}})); QTRY_VERIFY(!controller.busy());
+        QVERIFY(!edits.canUndo()); QVERIFY(!edits.canRedo());
+        // A failed save keeps the whole line draft.
+        controller.setScriptLineDraft("script", "a", "Keep me whole");
+        server.failWrites = true;
+        QVERIFY(!edits.splitLine("a", "Keep ", "me whole").isEmpty()); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptLineIds(controller), (QStringList{"a", inserted, "b"}));
+        QVERIFY(controller.hasScriptLineDraft("script", "a"));
+        QCOMPARE(scriptRow(controller, "a").value("text").toString(), QString("Keep me whole"));
+        QVERIFY(!edits.canUndo());
+        server.failWrites = false;
+        // Removing a line with a draft drops the draft instead of leaving an orphan.
+        controller.setScriptLineDraft("script", "b", "Draft of b");
+        QVERIFY(edits.removeLine("b")); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptLineIds(controller), (QStringList{"a", inserted}));
+        QVERIFY(!controller.hasScriptLineDraft("script", "b"));
+        // Sections and speakers.
+        const auto sectionLine = edits.addSection("Act two"); QVERIFY(!sectionLine.isEmpty()); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptRow(controller, sectionLine).value("text").toString(), QString(""));
+        const auto speaker = edits.addSpeaker(sectionLine); QVERIFY(!speaker.isEmpty()); QTRY_VERIFY(!controller.busy());
+        QCOMPARE(scriptRow(controller, sectionLine).value("speakerId").toString(), speaker);
+        QVERIFY(edits.removeSpeaker(speaker)); QTRY_VERIFY(!controller.busy());
+        QVERIFY(scriptRow(controller, sectionLine).value("speakerId").isNull());
+        QCOMPARE(model.undoStack()->count(), 0);
+    }
+    void mountedScriptEditorEditsLinesWithKeysButtonsAndUndo() {
+        qmlRegisterSingletonType(QUrl::fromLocalFile(QStringLiteral(NT_STORY_SOURCE "/qml/TimelineMetrics.qml")), "NodeTool.StoryWorkspaceTest", 1, 0, "TimelineMetrics");
+        qmlRegisterType<ScriptVoicing>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptVoicing");
+        qmlRegisterType<CandidatePreview>("NodeTool.StoryWorkspaceTest", 1, 0, "CandidatePreview");
+        qmlRegisterType<ShotWorkflow>("NodeTool.StoryWorkspaceTest", 1, 0, "ShotWorkflow");
+        qmlRegisterType<ScriptLineEditor>("NodeTool.StoryWorkspaceTest", 1, 0, "ScriptLineEditor");
+        TimelineModel model; model.setTimeline(timeline());
+        AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
+        StoryWorkspace workspace; workspace.setController(&controller);
+        ScriptServer server; controller.setCall(server.call());
+        QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
+        QQmlEngine engine;
+        m_testCache.install(engine);
+        QFile source(qEnvironmentVariable("NODETOOL_STORY_EDITOR_TEST", QStringLiteral(NT_STORY_SOURCE "/qml/storyworkspace/StoryWorkspaceEditor.qml")));
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        auto qml = source.readAll(); qml.replace("import NodeTool.Timeline", "import NodeTool.StoryWorkspaceTest");
+        QQmlComponent component(&engine); component.setData(qml, QUrl::fromLocalFile(source.fileName()));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> object(component.createWithInitialProperties({{"controller", QVariant::fromValue(&controller)}, {"workspace", QVariant::fromValue(&workspace)}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto* item = qobject_cast<QQuickItem*>(object.get()); QVERIFY(item);
+        QQuickWindow window; window.resize(480, 1400); item->setParentItem(window.contentItem()); item->setSize(window.size()); window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&window));
+        const auto findItem = [](QQuickItem* root, const QString& name, auto&& recurse) -> QQuickItem* {
+            if (root->objectName() == name && root->isVisible()) { return root; }
+            for (auto* child : root->childItems()) { if (auto* found = recurse(child, name, recurse)) { return found; } }
+            return nullptr;
+        };
+        const auto find = [&](const QString& name) { return findItem(window.contentItem(), name, findItem); };
+        const auto click = [&](QQuickItem* target) {
+            QTest::mouseClick(&window, Qt::LeftButton, Qt::NoModifier, target->mapToScene({target->width() / 2, target->height() / 2}).toPoint());
+        };
+        QQuickItem* first = nullptr;
+        QTRY_VERIFY((first = find("workspaceScriptLine_a")));
+        // Enter splits at the caret and moves focus to the new line.
+        first->forceActiveFocus(); first->setProperty("cursorPosition", 6);
+        QTest::keyClick(&window, Qt::Key_Return);
+        QTRY_VERIFY(!controller.busy()); QTRY_COMPARE(scriptLineIds(controller).size(), 3);
+        const auto tail = scriptLineIds(controller).at(1);
+        QCOMPARE(scriptRow(controller, "a").value("text").toString(), QString("Hello "));
+        QCOMPARE(scriptRow(controller, tail).value("text").toString(), QString("there"));
+        QQuickItem* tailField = nullptr;
+        QTRY_VERIFY((tailField = find("workspaceScriptLine_" + tail)) && tailField->hasActiveFocus());
+        // Enter at the end opens an empty line. Backspace there removes it and returns to the line above.
+        tailField->setProperty("cursorPosition", tailField->property("length"));
+        QTest::keyClick(&window, Qt::Key_Return);
+        QTRY_VERIFY(!controller.busy()); QTRY_COMPARE(scriptLineIds(controller).size(), 4);
+        const auto empty = scriptLineIds(controller).at(2);
+        QQuickItem* emptyField = nullptr;
+        QTRY_VERIFY((emptyField = find("workspaceScriptLine_" + empty)) && emptyField->hasActiveFocus());
+        QTest::keyClick(&window, Qt::Key_Backspace);
+        QTRY_VERIFY(!controller.busy()); QTRY_COMPARE(scriptLineIds(controller), (QStringList{"a", tail, "b"}));
+        QTRY_VERIFY((tailField = find("workspaceScriptLine_" + tail)) && tailField->hasActiveFocus());
+        // Alt+Up moves the focused line.
+        QTest::keyClick(&window, Qt::Key_Up, Qt::AltModifier);
+        QTRY_VERIFY(!controller.busy()); QTRY_COMPARE(scriptLineIds(controller), (QStringList{tail, "a", "b"}));
+        // The delete button appears for the focused row and removes it.
+        QQuickItem* second = nullptr;
+        QTRY_VERIFY((second = find("workspaceScriptLine_b")));
+        second->forceActiveFocus();
+        QQuickItem* remove = nullptr;
+        QTRY_VERIFY((remove = find("workspaceDeleteLine_b")) && remove->isEnabled() && remove->opacity() == 1.0);
+        click(remove);
+        QTRY_VERIFY(!controller.busy()); QTRY_COMPARE(scriptLineIds(controller), (QStringList{tail, "a"}));
+        // Undo puts the line back.
+        QQuickItem* undo = nullptr;
+        QTRY_VERIFY((undo = find("workspaceScriptUndo")) && undo->isEnabled());
+        click(undo);
+        QTRY_VERIFY(!controller.busy()); QTRY_COMPARE(scriptLineIds(controller), (QStringList{tail, "a", "b"}));
+        // The row menu duplicates the line.
+        QQuickItem* line = nullptr;
+        QTRY_VERIFY((line = find("workspaceScriptLine_a")));
+        line->forceActiveFocus();
+        QQuickItem* menuButton = nullptr;
+        QTRY_VERIFY((menuButton = find("workspaceLineMenu_a")) && menuButton->isEnabled()
+            && menuButton->width() > 0 && menuButton->height() > 0
+            && (tailField = find("workspaceScriptLine_" + tail))
+            && menuButton->mapToScene({0, 0}).y() > tailField->mapToScene({0, 0}).y());
+        click(menuButton);
+        auto* lineMenu = item->findChild<QObject*>("workspaceLineMenu");
+        QVERIFY(lineMenu);
+        QTRY_VERIFY(lineMenu->property("opened").toBool());
+        QCOMPARE(lineMenu->property("lineId").toString(), QString("a"));
+        QQuickItem* duplicate = nullptr;
+        QTRY_VERIFY((duplicate = find("menu-item-duplicate")) && duplicate->width() > 0 && duplicate->height() > 0 && duplicate->y() > 0);
+        click(duplicate);
+        QTRY_VERIFY(!controller.busy()); QTRY_COMPARE(scriptLineIds(controller).size(), 4);
+        QCOMPARE(scriptRow(controller, scriptLineIds(controller).at(2)).value("text").toString(), QString("Hello "));
+        QVERIFY(window.grabWindow().save(QDir::tempPath() + "/script-line-editing.png"));
+        QCOMPARE(model.undoStack()->count(), 0);
+        item->setParentItem(nullptr);
     }
     void unchangedTimelineClipEditsDoNotReemitWorkspaceSignals() {
         const QJsonObject doc{

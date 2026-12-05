@@ -23,7 +23,7 @@ Ui.Dialog {
     readonly property bool canSave: nameField.text.trim() !== "" && descriptorField.text.trim() !== ""
     readonly property string imageUrl: library && referenceAssetId !== "" && library.imageUrls[referenceAssetId] ? library.imageUrls[referenceAssetId] : ""
     readonly property string saveReason: "Add a name and a descriptor to save."
-    readonly property real previewSize: 96 * Ui.Theme.uiScale
+    readonly property real previewSize: Ui.Metrics.xxxl * 3
     signal changeImageRequested()
     signal newPictureRequested()
     readonly property alias descriptorText: descriptorField
@@ -168,7 +168,7 @@ Ui.Dialog {
             ColumnLayout {
                 id: body
                 // A scrollbar gutter appears only while the form is taller than the dialog.
-                width: scroll.width - (scroll.height + 2 < body.implicitHeight ? Ui.Metrics.md : 0)
+                width: scroll.width - (scroll.height + Ui.Metrics.micro < body.implicitHeight ? Ui.Metrics.md : 0)
                 spacing: Ui.Metrics.lg
                 GridLayout {
                     id: topRow
@@ -195,12 +195,23 @@ Ui.Dialog {
                                 fillMode: Image.PreserveAspectCrop
                                 visible: loaded
                             }
-                            Ui.Text {
+                            // The kind icon stands in for a missing picture, so the tile still says what it is.
+                            Column {
                                 anchors.centerIn: parent
                                 visible: !preview.visible && (dialog.imageUrl === "" || preview.status === Image.Error)
-                                text: "No image"
-                                role: Ui.Typography.SansCaption
-                                tone: Ui.Text.Secondary
+                                spacing: Ui.Metrics.xs
+                                Ui.Icon {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    name: EntityKind.icon(dialog.kind)
+                                    size: Ui.Metrics.iconLg
+                                    tone: Ui.Text.Secondary
+                                }
+                                Ui.Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: "No image"
+                                    role: Ui.Typography.SansCaption
+                                    tone: Ui.Text.Secondary
+                                }
                             }
                             Rectangle {
                                 anchors.fill: parent

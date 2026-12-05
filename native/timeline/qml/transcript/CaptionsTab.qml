@@ -23,7 +23,7 @@ Item {
     readonly property string lockedReason: "Unlock the clip to edit this caption."
     TextMetrics {
         id: timecodeWidth
-        font: Ui.Typography.font(Ui.Typography.SansLabel)
+        font: Ui.Typography.font(Ui.Typography.MonoLabel)
         text: "00:00:00:00"
     }
 
@@ -107,7 +107,7 @@ Item {
         visible: tab.session.cueCount > 0
         RowLayout {
             Layout.fillWidth: true
-            spacing: Ui.Metrics.md
+            spacing: Ui.Metrics.xs
             Ui.Text {
                 objectName: "captionCount"
                 Layout.fillWidth: true
@@ -120,6 +120,12 @@ Item {
                 iconName: "add"
                 accessibleName: "Add a caption at the playhead"
                 onClicked: tab.add()
+            }
+            // Add stands apart from the actions on the selected caption.
+            Ui.Separator {
+                Layout.preferredHeight: Ui.Metrics.iconSm
+                Layout.alignment: Qt.AlignVCenter
+                orientation: Qt.Vertical
             }
             Ui.ToolbarIconButton {
                 objectName: "captionSplit"
@@ -155,7 +161,8 @@ Item {
             model: tab.session.cues
             keyNavigationEnabled: false
             boundsBehavior: Flickable.StopAtBounds
-            spacing: Ui.Metrics.sm
+            spacing: Ui.Metrics.xs
+            cacheBuffer: Ui.Metrics.touch * 4
             ScrollBar.vertical: Ui.ScrollBar {}
             onMovementStarted: followPause.restart()
             onContentYChanged: Qt.callLater(tab.placeMark)
@@ -173,6 +180,8 @@ Item {
                 height: rowLayout.implicitHeight + 2 * Ui.Metrics.sm
                 radius: Ui.Metrics.radiusControl
                 color: chosen ? Ui.Theme.actionSelected : rowHover.hovered ? Ui.Theme.actionHover : "transparent"
+                border.width: chosen ? 0 : Ui.Metrics.border
+                border.color: Ui.Theme.borderSubtle
                 Accessible.role: Accessible.ListItem
                 Accessible.name: TimelineFormat.playheadTimecode(startMs, tab.fps) + ", " + text
                 Accessible.selected: chosen
@@ -193,17 +202,29 @@ Item {
                     Flow {
                         Layout.fillWidth: true
                         spacing: Ui.Metrics.xs
+                        // The in and out times read as one range: in, arrow, out, then a lock on a locked clip.
                         Ui.TextField {
                             id: startEdit
                             objectName: "captionIn"
                             width: timecodeWidth.width + leftPadding + rightPadding
                             density: Ui.EditorButton.Compact
                             accessibleName: "Caption in"
+                            role: Ui.Typography.MonoLabel
                             value: TimelineFormat.playheadTimecode(row.startMs, tab.fps)
                             enabled: !row.locked
                             selectByMouse: true
                             onActiveFocusChanged: if (activeFocus) tab.selectRow(row.index)
                             onValueCommitted: tab.commitTime(row.index, startEdit, startEdit, endEdit)
+                        }
+                        Item {
+                            width: Ui.Metrics.iconXs
+                            height: startEdit.height
+                            Ui.Icon {
+                                anchors.centerIn: parent
+                                name: "arrowForward"
+                                size: Ui.Metrics.iconXs
+                                tone: Ui.Text.Disabled
+                            }
                         }
                         Ui.TextField {
                             id: endEdit
@@ -211,11 +232,27 @@ Item {
                             width: timecodeWidth.width + leftPadding + rightPadding
                             density: Ui.EditorButton.Compact
                             accessibleName: "Caption out"
+                            role: Ui.Typography.MonoLabel
                             value: TimelineFormat.playheadTimecode(row.endMs, tab.fps)
                             enabled: !row.locked
                             selectByMouse: true
                             onActiveFocusChanged: if (activeFocus) tab.selectRow(row.index)
                             onValueCommitted: tab.commitTime(row.index, endEdit, startEdit, endEdit)
+                        }
+                        Item {
+                            id: lockMark
+                            objectName: "captionLocked"
+                            visible: row.locked
+                            width: Ui.Metrics.compact
+                            height: endEdit.height
+                            Ui.Icon {
+                                anchors.centerIn: parent
+                                name: "lock"
+                                size: Ui.Metrics.iconXs
+                                tone: Ui.Text.Secondary
+                            }
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: tab.lockedReason
                         }
                     }
                     Ui.TextField {

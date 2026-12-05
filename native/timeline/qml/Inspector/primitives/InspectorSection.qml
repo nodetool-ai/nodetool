@@ -29,7 +29,6 @@ Item {
         Ui.EditorButton {
             anchors.fill: parent
             text: ""
-            iconName: root.open ? "arrowDropDown" : "navigateNext"
             accessibleName: heading.title
             menuButton: true
             menuExpanded: root.open
@@ -38,9 +37,16 @@ Item {
             contentAlignment: Qt.AlignLeft
             onClicked: { root.open = !root.open; root.toggled(root.open) }
         }
+        // The chevron sits on the content edge, so the heading lines up with the rows.
+        Ui.Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            name: root.open ? "arrowDropDown" : "navigateNext"
+            size: Ui.Metrics.iconSm
+            tone: Ui.Text.Secondary
+        }
         InspectorSectionTitle {
             id: heading
-            x: Ui.Metrics.xxxl
+            x: Ui.Metrics.iconSm + Ui.Metrics.xs
             width: parent.width - x
             onCheckedChangedByUser: next => root.checkedChangedByUser(next)
         }
@@ -51,6 +57,6 @@ Item {
         x: root.embedded ? 0 : InspectorTokens.sectionIndent
         y: root.embedded ? 0 : header.y + header.height + Ui.Metrics.micro
         width: parent.width - x
-        spacing: Ui.Metrics.micro
+        spacing: InspectorTokens.rowSpacing
     }
 }

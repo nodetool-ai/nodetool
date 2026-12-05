@@ -39,6 +39,8 @@ public:
     Q_INVOKABLE bool applyShotDraft(const QString& shotId, const QJsonObject& patch);
     Q_INVOKABLE bool nudgeShot(const QString& shotId, int direction);
     Q_INVOKABLE bool removeShotVersion(const QString& shotId, const QString& kind, int index);
+    Q_INVOKABLE bool assignShotMedia(const QString& shotId, const QString& kind,
+                                     const QString& assetId, const QString& uri = {});
     // Board edits. insertShot and duplicateShot return the new shot's id, or an empty string.
     Q_INVOKABLE QString insertShot(const QString& afterShotId);
     Q_INVOKABLE QString duplicateShot(const QString& shotId);

@@ -317,6 +317,7 @@ private slots:
         QTest::mouseDClick(&e.window, Qt::LeftButton, Qt::NoModifier, e.center(blur));
         QTRY_COMPARE(effects("second").size(), 1);
         const auto id = effects("second")[0].toObject()["id"].toString();
+        QVERIFY(e.show("effectControls"));
         auto* effectControls = named(e.root(), "effectControlsPanel");
         QTRY_VERIFY(named(effectControls, "effectControlsGroup_effect:" + id));
         QVERIFY(named(panel, "effectsPanelStatus")->property("text").toString().contains("Second"));

@@ -108,6 +108,13 @@ ResolvedMediaFile resolveOriginalMedia(nodetool::MediaStore& media, const QStrin
 nt::Clip resolveDroppedMedia(nodetool::MediaStore& media, const QJsonObject& asset, const QJsonObject& clip,
                              const QString& cacheDir = {}, std::stop_token stop = {});
 
+// The asset with `duration` (seconds) from FFmpeg's probe of its file, when it is a video or
+// audio asset that has none. The first reads a file on this machine, the second acquires the
+// original through MediaStore. An asset that already has a duration, another media type, or a
+// file that does not open comes back unchanged. Blocking: call them off the UI thread.
+QJsonObject withProbedFileDuration(QJsonObject asset, const QString& localPath);
+QJsonObject withProbedMediaDuration(nodetool::MediaStore& media, QJsonObject asset, std::stop_token stop = {});
+
 // Remote-endpoint helpers backed internally by nodetool::media::remote::open (MediaStore).
 ResolvedMediaFile resolveOriginalMediaFromRemote(const QUrl& base, const QString& token, const QString& accountKey,
                                                  std::function<bool()> cancelled, const QString& assetId,

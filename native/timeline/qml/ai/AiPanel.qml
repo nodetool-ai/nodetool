@@ -67,16 +67,17 @@ Rectangle {
         anchors.fill: parent
         anchors.leftMargin: Ui.Metrics.lg
         anchors.rightMargin: Ui.Metrics.lg
-        anchors.topMargin: Ui.Metrics.md
+        anchors.topMargin: Ui.Metrics.lg
         visible: root.hasTools
         contentWidth: width
-        contentHeight: content.height + Ui.Metrics.xl
+        contentHeight: content.height + Ui.Metrics.xxl
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: Ui.ScrollBar { id: scrollBar }
         Column {
             id: content
             width: viewport.width - scrollBar.width
+            spacing: Ui.Metrics.lg
             AiInspectorSection {
                 id: section
                 width: parent.width

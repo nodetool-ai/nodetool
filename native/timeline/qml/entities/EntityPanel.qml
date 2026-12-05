@@ -32,6 +32,13 @@ Ui.Surface {
     readonly property bool configured: store.configured
     readonly property bool failed: configured && !store.loading && store.error !== ""
     readonly property bool listEmpty: store.entities.length === 0
+    // The search text and the kind the grid is narrowed to. An empty value shows everything.
+    property string searchText: ""
+    property string kindFilter: ""
+    readonly property bool filtering: searchText.trim() !== "" || kindFilter !== ""
+    // The rows the grid shows. It is rebuilt only when the list or a filter changes.
+    property var shown: []
+    readonly property bool noMatches: !listEmpty && shown.length === 0
     clip: true
     // A plain focus target for after a removal, so no neighbouring card looks selected.
     activeFocusOnTab: false
@@ -45,21 +52,50 @@ Ui.Surface {
         }
         return null
     }
+    function indexOfShown(id) {
+        const rows = shown
+        for (let index = 0; index < rows.length; ++index) if (rows[index].id === id) return index
+        return -1
+    }
     function reveal() {
         if (revealId === "") return
-        const rows = store.entities
-        for (let index = 0; index < rows.length; ++index) {
-            if (rows[index].id !== revealId) continue
-            grid.positionViewAtIndex(index, GridView.Contain)
-            revealId = ""
-            return
+        let index = indexOfShown(revealId)
+        // A saved entity that the filters hide clears them, so the person sees what they saved.
+        if (index < 0 && filtering && entityFor(revealId)) {
+            clearFilters()
+            index = indexOfShown(revealId)
         }
+        if (index < 0) return
+        grid.positionViewAtIndex(index, GridView.Contain)
+        revealId = ""
+    }
+    function matches(row, terms) {
+        if (kindFilter !== "" && row.kind !== kindFilter) return false
+        if (terms.length === 0) return true
+        const haystack = [row.name || "", row.descriptor || "", (row.tags || []).join(" "), EntityKind.label(row.kind)].join(" ").toLowerCase()
+        return terms.every(term => haystack.indexOf(term) >= 0)
+    }
+    function applyFilter() {
+        const rows = store.entities
+        if (!filtering) { shown = rows; return }
+        const terms = searchText.toLowerCase().split(/\s+/).filter(term => term !== "")
+        const result = []
+        for (const row of rows) if (matches(row, terms)) result.push(row)
+        shown = result
+    }
+    function clearFilters() {
+        searchDelay.stop()
+        search.cancelEdit()
+        search.value = ""
+        search.text = ""
+        searchText = ""
+        kindFilter = ""
     }
     function restoreFocus() {
         const id = restoreId
         restoreId = ""
         if (id === "") return
-        const rows = store.entities
+        const rows = shown
         for (let index = 0; index < rows.length; ++index) {
             if (rows[index].id !== id) continue
             grid.positionViewAtIndex(index, GridView.Contain)
@@ -139,8 +175,11 @@ Ui.Surface {
     }
     // The panel loads when first shown and refreshes whenever it is shown again.
     onVisibleChanged: if (visible) store.reload()
+    onSearchTextChanged: applyFilter()
+    onKindFilterChanged: applyFilter()
     onParentChanged: panel.hostEditor = Context.editorFor(panel)
     Component.onCompleted: {
+        applyFilter()
         Qt.callLater(() => { panel.hostEditor = Context.editorFor(panel) })
         if (visible) store.ensureLoaded()
     }
@@ -153,6 +192,7 @@ Ui.Surface {
             panel.restoreId = ""
             panel.pendingEditId = ""
             panel.entityMissing = false
+            panel.clearFilters()
             if (editor.opened) editor.close()
             if (picker.opened) picker.close()
             if (panel.referenceDialog && panel.referenceDialog.opened) panel.referenceDialog.close()
@@ -174,6 +214,7 @@ Ui.Surface {
     Connections {
         target: store
         function onEntitiesChanged() {
+            panel.applyFilter()
             Qt.callLater(() => { panel.reveal(); panel.restoreFocus() })
         }
         function onChanged() { panel.finishPendingEdit() }
@@ -199,13 +240,24 @@ Ui.Surface {
         spacing: Ui.Metrics.sm
         RowLayout {
             Layout.fillWidth: true
+            spacing: Ui.Metrics.xs
             Ui.Text {
-                Layout.fillWidth: true
                 Layout.alignment: Qt.AlignVCenter
                 text: "Entities"
                 role: Ui.Typography.SansLabel
+            }
+            Ui.Text {
+                objectName: "entityCount"
+                visible: panel.configured && !panel.listEmpty
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                Layout.leftMargin: Ui.Metrics.micro
+                text: panel.filtering ? panel.shown.length + " of " + store.entities.length : String(store.entities.length)
+                role: Ui.Typography.SansCaption
+                tone: Ui.Text.Secondary
                 elide: Text.ElideRight
             }
+            Item { visible: !panel.configured || panel.listEmpty; Layout.fillWidth: true }
             LibraryButton {
                 objectName: "entityRefreshButton"
                 iconName: "refresh"
@@ -221,6 +273,66 @@ Ui.Surface {
                 onClicked: panel.startCreate()
             }
         }
+        // Search and the kind filter. They appear once there is something to narrow.
+        RowLayout {
+            objectName: "entityFilterRow"
+            visible: panel.configured && !panel.listEmpty
+            Layout.fillWidth: true
+            spacing: Ui.Metrics.xs
+            LibraryField {
+                id: search
+                objectName: "entitySearch"
+                Layout.fillWidth: true
+                Layout.minimumWidth: Ui.Metrics.comfortable * 2
+                placeholderText: "Search entities"
+                leadingIcon: "search"
+                clearable: true
+                onTextEdited: searchDelay.restart()
+                onAccepted: { searchDelay.stop(); panel.searchText = search.text }
+                // Clear, Escape, and focus loss end the edit. The filter follows the text at once.
+                onValueCommitted: next => { searchDelay.stop(); panel.searchText = next }
+                onEditCanceled: { searchDelay.stop(); panel.searchText = search.text }
+                Timer { id: searchDelay; interval: 250; onTriggered: panel.searchText = search.text }
+            }
+            Ui.MenuButton {
+                id: kinds
+                objectName: "entityKindFilter"
+                readonly property string currentLabel: panel.kindFilter !== "" ? EntityKind.label(panel.kindFilter) : "All kinds"
+                density: Ui.EditorButton.Compact
+                variant: Ui.EditorButton.Flat
+                iconName: panel.kindFilter !== "" ? EntityKind.icon(panel.kindFilter) : "filterList"
+                active: panel.kindFilter !== ""
+                accessibleName: "Kind: " + currentLabel
+                description: "Show one kind of entity"
+                menu: kindMenu
+                Ui.ContextMenu {
+                    id: kindMenu
+                    objectName: "entityKindMenu"
+                    returnFocusTo: kinds
+                    Ui.MenuItem {
+                        objectName: "entityKindFilter_all"
+                        text: "All kinds"
+                        iconName: "filterList"
+                        checkable: true
+                        checked: panel.kindFilter === ""
+                        onTriggered: panel.kindFilter = ""
+                    }
+                    Ui.MenuSeparator {}
+                    Repeater {
+                        model: EntityKind.kinds
+                        delegate: Ui.MenuItem {
+                            required property string modelData
+                            objectName: "entityKindFilter_" + modelData
+                            text: EntityKind.label(modelData)
+                            iconName: EntityKind.icon(modelData)
+                            checkable: true
+                            checked: panel.kindFilter === modelData
+                            onTriggered: panel.kindFilter = modelData
+                        }
+                    }
+                }
+            }
+        }
         Ui.Text {
             objectName: "entityNotConfigured"
             visible: !panel.configured
@@ -233,8 +345,8 @@ Ui.Surface {
         RowLayout {
             objectName: "entityLoading"
             visible: panel.configured && store.loading && panel.listEmpty
-            Layout.fillWidth: true
             Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: Ui.Metrics.xl
             spacing: Ui.Metrics.md
             Ui.BusyIndicator { running: parent.visible; accessibleName: "Loading entities" }
             Ui.Text { text: "Loading entities"; role: Ui.Typography.SansBody; tone: Ui.Text.Secondary }
@@ -297,23 +409,38 @@ Ui.Surface {
             actionText: "New entity"
             onActionTriggered: panel.startCreate()
         }
-        Item { visible: panel.listEmpty; Layout.fillWidth: true; Layout.fillHeight: true }
+        Ui.EmptyState {
+            objectName: "entityNoMatches"
+            visible: panel.noMatches
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: Ui.Metrics.xl
+            maxTextWidth: panel.width - 2 * Ui.Metrics.md
+            title: "No matching entities"
+            message: panel.kindFilter !== "" && panel.searchText.trim() === ""
+                ? "There is no " + EntityKind.label(panel.kindFilter).toLowerCase() + " in this list yet."
+                : "Nothing matches “" + panel.searchText.trim() + "”" + (panel.kindFilter !== "" ? " in " + EntityKind.label(panel.kindFilter) : "") + "."
+            actionText: "Clear filters"
+            onActionTriggered: panel.clearFilters()
+        }
+        Item { visible: panel.shown.length === 0; Layout.fillWidth: true; Layout.fillHeight: true }
         GridView {
             id: grid
             objectName: "entityGrid"
-            readonly property real minimumCard: 140 * Ui.Theme.uiScale
+            // The narrowest card that still shows its name and kind beside the actions.
+            readonly property real minimumCard: Ui.Metrics.touch * 3 + Ui.Metrics.md
             readonly property real gap: Ui.Metrics.md
             readonly property real usableWidth: Math.max(0, width - Ui.Metrics.md)
             readonly property int columns: Math.max(1, Math.floor((usableWidth + gap) / (minimumCard + gap)))
             readonly property real cardWidth: Math.max(0, (usableWidth + gap) / columns - gap)
-            visible: !panel.listEmpty
+            visible: panel.shown.length > 0
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             cellWidth: cardWidth + gap
             cellHeight: probe.implicitHeight + gap
-            model: store.entities
+            model: panel.shown
             // A new model list snaps the view to the top before any handler can read the old offset.
             // So remember the last offset, and when a jump to zero is followed by a model change in
             // the same turn, put the view back where it was.

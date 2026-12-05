@@ -18,6 +18,10 @@ Item {
     property var mediaBrowser: null
     property Component clipPlayer: null
     property bool readOnly: false
+    // Optional host hook `(shotId, kind, dragText, urls) => bool` that resolves a Files-panel
+    // or OS file drop into a library asset and assigns it to the shot.
+    property var resolveDroppedFile: null
+    property string dropError: ""
     signal editShotRequested(string shotId)
     signal entityRequested(string entityId)
     signal scriptRequested(string scriptId)
@@ -214,6 +218,23 @@ Item {
             }
         }
     }
+    function handleCardMediaDrop(shotId, kind, assetId, uri, dragText, urls) {
+        dropError = ""
+        if (readOnly || !shotId || (kind !== "image" && kind !== "video")) return
+        if (assetId !== "") {
+            if (commit(workspace.assignShotMedia(shotId, kind, assetId, uri))) {
+                if (mediaBrowser) mediaBrowser.requestThumbnail(assetId)
+            } else if (workspace.error !== "") {
+                dropError = workspace.error
+            }
+            return
+        }
+        if (resolveDroppedFile) {
+            resolveDroppedFile(shotId, kind, dragText, urls)
+            return
+        }
+        dropError = "Drop an image or video from the Library to assign it to this shot."
+    }
     function confirmDelete(shotId) { deleteShotId = shotId; deleteDialog.open() }
 
     Flickable {
@@ -257,6 +278,15 @@ Item {
                 }
             }
             Ui.Text { Layout.fillWidth: true; text: board.summary; role: Ui.Typography.SansCaption; tone: Ui.Text.Secondary; wrapMode: Text.Wrap }
+            Ui.Banner {
+                objectName: "storyboardDropError"
+                Layout.fillWidth: true
+                visible: board.dropError !== ""
+                status: Ui.Status.Error
+                message: board.dropError
+                actionText: "Dismiss"
+                onActionTriggered: board.dropError = ""
+            }
             Flow {
                 Layout.fillWidth: true
                 visible: board.shots.length > 0 || !board.readOnly
@@ -583,6 +613,7 @@ Item {
                                         onDragStarted: board.dragShotId = slot.modelData.id
                                         onDragMoved: point => board.dragTo(point)
                                         onDragEnded: board.dropDragged()
+                                        onMediaDropped: (kind, assetId, uri, dragText, urls) => board.handleCardMediaDrop(slot.modelData.id, kind, assetId, uri, dragText, urls)
                                     }
                                     // The + between cards inserts a shot after this one.
                                     Ui.ToolbarIconButton {

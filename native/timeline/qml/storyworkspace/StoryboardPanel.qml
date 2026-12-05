@@ -10,6 +10,7 @@ Ui.Surface {
     variant: Ui.Surface.Canvas
     objectName: "timelineStoryboardPanel"
     property var timeline: null
+    property var projectFolder: null
     function openResource(id) { editor.openResource(id, "storyboards") }
     onVisibleChanged: if (visible) Qt.callLater(() => {
         if (panel.visible && panel.timeline && editor.unlinked) editor.loadLinked()
@@ -18,12 +19,14 @@ Ui.Surface {
     AssistController { id: picker; timeline: panel.timeline; documentOnly: true; linkedResourcesActive: panel.visible }
     StoryWorkspace { id: drafts; objectName: "storyboardDrafts"; controller: documents }
     AssetBrowser { id: media; timeline: panel.timeline }
+    TimelineFileDrop { id: fileDrop; folder: panel.projectFolder }
     StoryWorkspaceEditor {
         id: editor
         anchors.fill: parent
         controller: documents
         workspace: drafts
         mediaBrowser: media
+        fileDrop: fileDrop
         picker: picker
         fixedKind: "storyboards"
         onLinkedResourceRequested: (kind, id) => {
@@ -33,7 +36,10 @@ Ui.Surface {
     }
     Component.onCompleted: Qt.callLater(() => {
         const host = Context.editorFor(panel)
-        if (host) panel.timeline = host.timeline
+        if (host) {
+            panel.timeline = host.timeline
+            panel.projectFolder = Qt.binding(() => host.projectFolder || null)
+        }
         if (panel.timeline) editor.loadLinked()
     })
 }

@@ -264,6 +264,47 @@ DraftResult removeShotVersion(const QJsonObject& board, const QString& shotId, c
     }
     return invalid("The shot is no longer on this storyboard.");
 }
+DraftResult assignShotMedia(const QJsonObject& board, const QString& shotId, const QString& kind,
+                            const QString& assetId, const QString& uri) {
+    if (kind != "image" && kind != "video") { return invalid("Drop an image or video onto a shot card."); }
+    if (assetId.isEmpty() && uri.isEmpty()) { return invalid("The dropped media has no asset reference."); }
+    auto document = board.value("document").toObject();
+    auto shots = document.value("shots").toArray();
+    const QString key = kind == "image" ? QStringLiteral("keyframe") : QStringLiteral("clip");
+    const QString versionsKey = key + QStringLiteral("_versions");
+    QJsonObject mediaRef{{"type", kind}};
+    if (!assetId.isEmpty()) { mediaRef.insert("asset_id", assetId); }
+    mediaRef.insert("uri", !uri.isEmpty() ? uri : QStringLiteral("asset://") + assetId);
+    const auto same = [](const QJsonObject& a, const QJsonObject& b) {
+        return b.value("asset_id").toString().isEmpty() ? a.value("uri") == b.value("uri")
+                                                        : a.value("asset_id") == b.value("asset_id");
+    };
+    for (qsizetype i = 0; i < shots.size(); ++i) {
+        auto shot = shots[i].toObject();
+        if (shot.value("id").toString() != shotId) { continue; }
+        auto versions = shot.value(versionsKey).toArray();
+        if (!shot.contains(versionsKey) && shot.value(key).isObject()) { versions.append(shot.value(key)); }
+        bool exists = false;
+        for (const auto& entry : versions) {
+            if (same(entry.toObject(), mediaRef)) { exists = true; break; }
+        }
+        if (!exists) { versions.append(mediaRef); }
+        shot.insert(key, mediaRef);
+        shot.insert(versionsKey, versions);
+        const auto status = shot.value("status").toString();
+        if (kind == "video") {
+            shot.insert("status", QStringLiteral("rendered"));
+        } else if (status.isEmpty() || status == "planned" || (status == "failed" && !shot.value("clip").isObject())) {
+            shot.insert("status", QStringLiteral("keyframe_ready"));
+        }
+        shots[i] = shot;
+        document.insert("shots", shots);
+        auto result = board;
+        result.insert("document", document);
+        return {result, {}};
+    }
+    return invalid("The shot is no longer on this storyboard.");
+}
 DraftResult insertShot(const QJsonObject& board, const QString& afterShotId, const QString& newShotId) {
     auto shots = sceneOrdered(board.value("document").toObject().value("shots").toArray());
     if (!board.value("document").toObject().value("shots").isArray() || newShotId.isEmpty()) { return invalid("Open a storyboard before adding a shot."); }

@@ -46,6 +46,15 @@ Rectangle {
     // tree moves into the directory under the drop, and files from the OS are
     // copied into it. `row` is -1 below the last row, which is the root.
     readonly property string entryMime: "application/x-nodetool-project-entry"
+    // A row drag carries this when the file is on this machine (ProjectFiles::UriListMime).
+    readonly property string uriListMime: "text/uri-list"
+    // The folder a drop at the pointer lands in, while a drag that the panel
+    // takes is over it. "." is the project root. Empty for no drag or a refused move.
+    property string dropTargetPath: ""
+    // The project entry of the drag over the panel, or empty for files from the OS.
+    property string dropEntry: ""
+    // The grab of the last row drag picture. Kept so its url stays valid while the drag runs.
+    property var dragPicture: null
     // The list row under a point of the panel, or -1.
     function rowAt(x: real, y: real): int {
         const point = list.mapFromItem(root, x, y)
@@ -56,6 +65,10 @@ Rectangle {
         const directory = files.dropDirectory(row)
         if (entryPath !== "") return files.moveEntry(entryPath, directory)
         return files.copyIn(urls, directory) > 0
+    }
+    function updateDropTarget(x: real, y: real) {
+        const directory = files.dropDirectory(rowAt(x, y))
+        dropTargetPath = dropEntry === "" || files.canMoveInto(dropEntry, directory) ? directory : ""
     }
 
     function openMenu(path: string, item: Item, x: real, y: real) {
@@ -229,9 +242,12 @@ Rectangle {
                 // The focused row takes Enter, which opens a file, not the click that toggles.
                 Keys.onReturnPressed: root.files.activate(row.index)
                 Keys.onEnterPressed: root.files.activate(row.index)
-                // Drag a row onto a folder to move it, or a media file onto
-                // the workflow canvas to add its constant node.
-                // The mime data is built when a drag starts, not for every row.
+                // The left edge of this row's chevron, by its depth in the tree.
+                readonly property real inset: Ui.Metrics.xs + row.depth * root.indent
+                // Drag a row onto a folder to move it, a media file onto the
+                // workflow canvas to add its constant node, or a file on this
+                // machine to the timeline or another app.
+                // The mime data and the picture are made when a drag starts, not for every row.
                 Drag.dragType: Drag.Automatic
                 Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
                 Drag.proposedAction: Qt.MoveAction
@@ -241,8 +257,32 @@ Rectangle {
                     target: null
                     enabled: !row.placeholder
                     onActiveChanged: {
-                        if (active) row.Drag.mimeData = root.files.dragData(row.index)
-                        row.Drag.active = active
+                        if (!active) {
+                            row.Drag.active = false
+                            return
+                        }
+                        const data = root.files.dragData(row.index)
+                        // A file manager moves a file that it may move, which takes
+                        // the file out of the project. A drag of a file on disk only copies.
+                        const onDisk = data[root.uriListMime] !== undefined
+                        row.Drag.mimeData = data
+                        row.Drag.supportedActions = onDisk ? Qt.CopyAction : Qt.CopyAction | Qt.MoveAction
+                        row.Drag.proposedAction = onDisk ? Qt.CopyAction : Qt.MoveAction
+                        dragGhost.name = row.name
+                        dragGhost.iconName = row.iconName
+                        dragGhost.tone = kindIcon.tone
+                        // The drag starts when its picture is ready, one frame later.
+                        // A drag released before then does not start.
+                        const grabbing = dragGhost.grabToImage(result => {
+                            if (!rowDrag.active) return
+                            root.dragPicture = result
+                            row.Drag.imageSource = result.url
+                            row.Drag.active = true
+                        })
+                        if (!grabbing) {
+                            row.Drag.imageSource = ""
+                            row.Drag.active = true
+                        }
                     }
                 }
                 TapHandler {
@@ -253,9 +293,19 @@ Rectangle {
                         root.openMenu(row.path, row, eventPoint.position.x, eventPoint.position.y)
                     }
                 }
+                // The folder that a drop at the pointer moves or copies into.
+                Rectangle {
+                    objectName: "files-row-drop-target"
+                    anchors.fill: parent
+                    visible: row.isDir && root.dropTargetPath === row.path
+                    color: Ui.Theme.actionSelected
+                    radius: Ui.Metrics.radiusControl
+                    border.color: Ui.Theme.accentPrimary
+                    border.width: Ui.Metrics.border
+                }
                 Ui.Icon {
                     objectName: "files-chevron"
-                    x: Ui.Metrics.xs + row.depth * root.indent
+                    x: row.inset
                     anchors.verticalCenter: parent.verticalCenter
                     visible: row.isDir
                     name: "chevronRight"
@@ -265,7 +315,7 @@ Rectangle {
                 Ui.Icon {
                     id: kindIcon
                     objectName: "files-kind-icon"
-                    x: Ui.Metrics.xs + row.depth * root.indent + Ui.Metrics.iconXs + Ui.Metrics.xs + (root.thumbSize - width) / 2
+                    x: thumb.x + (root.thumbSize - width) / 2
                     anchors.verticalCenter: parent.verticalCenter
                     visible: row.iconName !== "" && thumb.status !== Image.Ready
                     name: row.iconName
@@ -274,7 +324,7 @@ Rectangle {
                 Image {
                     id: thumb
                     objectName: "files-thumbnail"
-                    x: Ui.Metrics.xs + row.depth * root.indent + Ui.Metrics.iconXs + Ui.Metrics.xs
+                    x: row.inset + Ui.Metrics.iconXs + Ui.Metrics.xs
                     anchors.verticalCenter: parent.verticalCenter
                     width: root.thumbSize
                     height: root.thumbSize
@@ -297,7 +347,8 @@ Rectangle {
                     weight: row.isDir ? Font.Medium : Font.Normal
                     tone: row.kind === "error" ? Ui.Text.Warning : row.placeholder ? Ui.Text.Secondary : Ui.Text.Primary
                     tight: true
-                    elide: Text.ElideRight
+                    // The middle elides, so a narrow dock still shows the extension.
+                    elide: Text.ElideMiddle
                 }
             }
         }
@@ -399,24 +450,81 @@ Rectangle {
         objectName: "files-drop-area"
         anchors.fill: parent
         enabled: root.files.hasFolder && !root.files.localOnly
+        // A row of this tree moves. A drag that allows only a copy (a file
+        // on disk, see the row DragHandler) still moves: the server moves it.
+        function actionFor(entry: bool, supported: int): int {
+            return entry && (supported & Qt.MoveAction) ? Qt.MoveAction : Qt.CopyAction
+        }
         onEntered: drag => {
             const entry = drag.formats.indexOf(root.entryMime) >= 0
             if (!entry && !drag.hasUrls) { drag.accepted = false; return }
-            drag.accept(entry ? Qt.MoveAction : Qt.CopyAction)
+            root.dropEntry = entry ? drag.getDataAsString(root.entryMime) : ""
+            root.updateDropTarget(drag.x, drag.y)
+            drag.accept(panelDrop.actionFor(entry, drag.supportedActions))
+        }
+        onPositionChanged: drag => root.updateDropTarget(drag.x, drag.y)
+        onExited: {
+            root.dropTargetPath = ""
+            root.dropEntry = ""
         }
         onDropped: drop => {
+            root.dropTargetPath = ""
+            root.dropEntry = ""
             const entry = drop.formats.indexOf(root.entryMime) >= 0 ? drop.getDataAsString(root.entryMime) : ""
             if (root.dropOn(root.rowAt(drop.x, drop.y), entry, drop.hasUrls ? drop.urls : []))
-                drop.accept(entry !== "" ? Qt.MoveAction : Qt.CopyAction)
+                drop.accept(panelDrop.actionFor(entry !== "", drop.supportedActions))
         }
+        // A drop on the root outlines the panel. A drop on a folder outlines its row.
         Rectangle {
             objectName: "files-drop-highlight"
             anchors.fill: parent
-            visible: panelDrop.containsDrag
+            visible: panelDrop.containsDrag && root.dropTargetPath === "."
             color: "transparent"
             radius: Ui.Metrics.radiusControl
             border.color: Ui.Theme.accentPrimary
             border.width: Ui.Metrics.border
+        }
+    }
+
+    // The picture of a row drag: the row's kind glyph and name on an overlay
+    // chip. The zero-size clip keeps it off screen. A drag start renders it
+    // once with grabToImage.
+    Item {
+        width: 0
+        height: 0
+        clip: true
+        Rectangle {
+            id: dragGhost
+            objectName: "files-drag-ghost"
+            property string name: ""
+            property string iconName: ""
+            property int tone: Ui.Text.Secondary
+            width: Math.min(Ui.Metrics.panelWidth, ghostName.x + ghostName.implicitWidth + Ui.Metrics.md)
+            height: Ui.Metrics.compact
+            radius: Ui.Metrics.radiusControl
+            color: Ui.Theme.surfaceOverlay
+            border.color: Ui.Theme.accentPrimary
+            border.width: Ui.Metrics.border
+            Ui.Icon {
+                id: ghostIcon
+                x: Ui.Metrics.md
+                anchors.verticalCenter: parent.verticalCenter
+                name: dragGhost.iconName
+                size: Ui.Metrics.iconSm
+                tone: dragGhost.tone
+            }
+            Ui.Text {
+                id: ghostName
+                x: ghostIcon.x + ghostIcon.width + Ui.Metrics.sm
+                width: dragGhost.width - x - Ui.Metrics.md
+                anchors.verticalCenter: parent.verticalCenter
+                text: dragGhost.name
+                textFormat: Text.PlainText
+                role: Ui.Typography.SansLabel
+                tone: Ui.Text.Primary
+                tight: true
+                elide: Text.ElideMiddle
+            }
         }
     }
 

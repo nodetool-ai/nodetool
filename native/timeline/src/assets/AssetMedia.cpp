@@ -1,5 +1,8 @@
 #include "assets/AssetMedia.h"
 
+#include "assets/AssetClip.h"
+#include "preview/FfmpegSource.h"
+
 #include "model/DocumentFields.h"
 #include "server/CacheRoot.h"
 #include "server/ServerTimelineMedia.h"
@@ -13,6 +16,7 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <iterator>
 #include <utility>
 
@@ -287,6 +291,29 @@ nt::Clip resolveDroppedMedia(nodetool::MediaStore& media, const QJsonObject& ass
         clip.media = {};
     }
     return clip;
+}
+
+namespace {
+bool needsDuration(const QJsonObject& asset) {
+    const auto type = assetMediaType(asset);
+    const auto duration = asset.value(u"duration");
+    return (type == u"video" || type == u"audio") && (duration.isNull() || duration.isUndefined());
+}
+}  // namespace
+
+QJsonObject withProbedFileDuration(QJsonObject asset, const QString& localPath) {
+    if (localPath.isEmpty() || !needsDuration(asset)) { return asset; }
+    const auto facts = nt::probeMedia(localPath.toStdString());
+    if (facts.opened && std::isfinite(facts.durationSec) && facts.durationSec > 0) {
+        asset.insert(QStringLiteral("duration"), facts.durationSec);
+    }
+    return asset;
+}
+
+QJsonObject withProbedMediaDuration(nodetool::MediaStore& media, QJsonObject asset, std::stop_token stop) {
+    if (!needsDuration(asset)) { return asset; }
+    const auto resolved = resolveOriginalMedia(media, asset.value(u"id").toString(), std::move(stop));
+    return resolved.ok() ? withProbedFileDuration(std::move(asset), resolved.path) : asset;
 }
 
 ResolvedMediaFile resolveOriginalMediaFromRemote(const QUrl& base, const QString& token, const QString& accountKey,

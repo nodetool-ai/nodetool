@@ -16,6 +16,12 @@ Column {
     readonly property bool active: panel.activeRow === rowId
     property bool graphsOpen: false
     readonly property real laneCenterY: controls.height / 2
+    // The values sit right before the keyframe navigator, so every row's controls end on one line,
+    // as the Inspector rows' fixed controls do. A row whose label would have no room puts its values
+    // on a line of their own. The minimum pill widths decide, so a scrub never moves the row.
+    readonly property real valuesMinWidth: row.inputs.length * Ui.Metrics.touch * 1.45 + Math.max(0, row.inputs.length - 1) * Ui.Metrics.micro
+    readonly property real labelRoom: panel.listWidth - panel.rowLabelX - valuesMinWidth - navigator.width - 3 * Ui.Metrics.xs
+    readonly property bool stacked: panel.stackedRows || (row.inputs.length > 0 && labelRoom < InspectorTokens.rowLabelMinWidth)
     objectName: "effectControlsRow_" + rowId
     opacity: bypassed ? 0.6 : 1
     Component.onCompleted: panel.registerRow(rowId, root)
@@ -27,11 +33,19 @@ Column {
     Item {
         id: controls
         width: root.width
-        height: Ui.Metrics.compact * (root.panel.stackedRows ? 2 : 1)
+        height: Ui.Metrics.compact * (root.stacked ? 2 : 1)
         Rectangle {
             width: root.panel.listWidth
             height: parent.height
             color: root.active ? Ui.Theme.actionSelected : "transparent"
+        }
+        // The active row, which Alt+K and the keyframe keys act on, also has an edge mark.
+        Rectangle {
+            objectName: "effectControlsActiveMark_" + root.rowId
+            visible: root.active
+            width: Ui.Metrics.micro
+            height: parent.height
+            color: Ui.Theme.borderFocus
         }
         MouseArea {
             objectName: "effectControlsRowArea_" + root.rowId
@@ -41,8 +55,9 @@ Column {
         }
         // Rows sit one step in from their group's heading, as Premiere indents a property under its effect.
         RowLayout {
+            id: line
             x: Ui.Metrics.lg
-            width: root.panel.listWidth - Ui.Metrics.lg - Ui.Metrics.xs
+            width: Math.max(0, root.panel.listWidth - Ui.Metrics.lg - Ui.Metrics.xs)
             height: Ui.Metrics.compact
             spacing: Ui.Metrics.xs
             Ui.ToolbarIconButton {
@@ -72,13 +87,14 @@ Column {
                 Layout.minimumWidth: Ui.Metrics.xxl
                 text: root.row.label
                 elide: Text.ElideRight
-                role: Ui.Typography.SansCaption
-                tone: root.editable ? Ui.Text.Primary : Ui.Text.Disabled
+                role: Ui.Typography.SansLabel
+                tone: !root.editable ? Ui.Text.Disabled : root.active ? Ui.Text.Primary : Ui.Text.Secondary
             }
-            // The values start in one column for all rows, after the labels.
+            // The room the values take, between the label and the navigator.
             Item {
-                visible: !root.panel.stackedRows
-                Layout.preferredWidth: Math.max(inputs.width, root.panel.listWidth - root.panel.valueX - navigator.width - Ui.Metrics.sm)
+                id: valueSlot
+                visible: !root.stacked && root.row.inputs.length > 0
+                Layout.preferredWidth: inputs.width
                 Layout.preferredHeight: 1
             }
             Row {
@@ -121,8 +137,8 @@ Column {
         Row {
             id: inputs
             spacing: Ui.Metrics.micro
-            x: root.panel.stackedRows ? Ui.Metrics.lg + Ui.Metrics.iconLg * 2 : root.panel.valueX
-            y: root.panel.stackedRows ? Ui.Metrics.compact : (Ui.Metrics.compact - height) / 2
+            x: root.stacked ? root.panel.rowLabelX : line.x + valueSlot.x
+            y: root.stacked ? Ui.Metrics.compact : (Ui.Metrics.compact - height) / 2
             Repeater {
                 model: root.row.inputs
                 delegate: InspectorPillInput {

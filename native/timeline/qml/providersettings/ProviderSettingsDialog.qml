@@ -64,6 +64,22 @@ Ui.Dialog {
     function providerFor(group) {
         return controller.providers.find(p => p.name === group || (p.name + " (" + p.provider + ")") === group) || ({})
     }
+    // The buttons of a confirmation, right-aligned below a divider. The test
+    // module builds this file alone, so the footer is defined here.
+    component ConfirmFooter: Item {
+        default property alias buttons: confirmRow.data
+        implicitWidth: confirmRow.implicitWidth + 2 * Ui.Metrics.xl
+        implicitHeight: confirmRow.implicitHeight + Ui.Metrics.lg + Ui.Metrics.xl
+        Ui.Separator { width: parent.width }
+        Row {
+            id: confirmRow
+            anchors.right: parent.right
+            anchors.rightMargin: Ui.Metrics.xl
+            anchors.top: parent.top
+            anchors.topMargin: Ui.Metrics.lg
+            spacing: Ui.Metrics.md
+        }
+    }
     readonly property var activeProvider: providerFor(controller.selectedGroup)
     property string groupFilter: ""
     property bool groupPicked: false
@@ -75,28 +91,16 @@ Ui.Dialog {
     }
     contentItem: ColumnLayout {
         spacing: Ui.Metrics.lg
-        Ui.InspectorCard {
+        Ui.Banner {
+            objectName: "providerSettingsMessage"
+            readonly property string text: sheet.controller.message
             Layout.fillWidth: true
-            visible: sheet.controller.message.length > 0
-            RowLayout {
-                width: parent.width
-                spacing: Ui.Metrics.md
-                Ui.Icon { Layout.alignment: Qt.AlignTop; name: "info"; tone: Ui.Text.Info }
-                Ui.Text {
-                    objectName: "providerSettingsMessage"
-                    Layout.fillWidth: true
-                    text: sheet.controller.message
-                    wrapMode: Text.WordWrap
-                    role: Ui.Typography.SansBody
-                    Accessible.role: Accessible.AlertMessage
-                }
-                Ui.EditorButton {
-                    text: "Reload"
-                    visible: !sheet.controller.dirty
-                    enabled: !sheet.controller.busy
-                    onClicked: sheet.controller.reload()
-                }
-            }
+            visible: text.length > 0
+            status: Ui.Status.Info
+            message: text
+            actionText: !sheet.controller.dirty && !sheet.controller.busy ? "Reload" : ""
+            onActionTriggered: sheet.controller.reload()
+            Accessible.role: Accessible.AlertMessage
         }
         Ui.BusyIndicator {
             Layout.alignment: Qt.AlignCenter
@@ -228,93 +232,113 @@ Ui.Dialog {
                         spacing: Ui.Metrics.xl
                         Repeater {
                             model: sheet.controller.fields
-                            delegate: Column {
+                            // One card for each setting: its key and state, the input, and the help.
+                            delegate: Rectangle {
                                 id: field
                                 required property var modelData
                                 readonly property bool secret: !!modelData.secret
                                 readonly property bool envOnly: secret && !!modelData.configured && !modelData.removable
                                 width: parent.width
-                                spacing: Ui.Metrics.sm
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: Ui.Metrics.md
-                                    Ui.Text {
-                                        Layout.fillWidth: true
-                                        text: field.modelData.key
-                                        wrapMode: Text.WrapAnywhere
-                                        role: Ui.Typography.MonoLabel
-                                    }
-                                    Ui.Text {
-                                        visible: field.secret
-                                        text: field.modelData.unreadable ? "Replace key" : field.envOnly ? "From server" : field.modelData.configured ? "Saved" : "Not set"
-                                        role: Ui.Typography.SansCaption
-                                        tone: field.modelData.unreadable ? Ui.Text.Error : field.modelData.configured ? Ui.Text.Success : Ui.Text.Secondary
-                                    }
-                                }
-                                RowLayout {
-                                    width: parent.width
-                                    spacing: Ui.Metrics.md
-                                    Ui.TextField {
-                                        id: input
-                                        objectName: "providerField_" + field.modelData.key
-                                        Layout.fillWidth: true
-                                        visible: !field.modelData.options || field.modelData.options.length === 0
-                                        enabled: !sheet.controller.busy
-                                        value: field.secret ? "" : String(field.modelData.value || "")
-                                        placeholderText: field.secret ? (field.modelData.configured ? "••••••••  Paste a new key to replace" : "Paste your API key") : ""
-                                        echoMode: field.secret ? TextInput.Password : TextInput.Normal
-                                        inputMethodHints: field.secret ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
-                                        accessibleName: field.modelData.key
-                                        onActiveFocusChanged: { if (activeFocus) sheet.reveal(input) }
-                                        onValuePreviewed: value => sheet.controller.draft(field.modelData.key, value)
-                                        Connections {
-                                            target: sheet.controller
-                                            function onDraftsCleared() { input.text = field.secret ? "" : String(field.modelData.value || "") }
+                                implicitHeight: fieldBody.implicitHeight + Ui.Metrics.lg * 2
+                                height: implicitHeight
+                                radius: Ui.Metrics.radiusCard
+                                color: Ui.Theme.surfacePanel
+                                border.width: Ui.Metrics.border
+                                border.color: field.modelData.unreadable ? Ui.Theme.borderError : Ui.Theme.borderSubtle
+                                Column {
+                                    id: fieldBody
+                                    x: Ui.Metrics.lg
+                                    y: Ui.Metrics.lg
+                                    width: parent.width - Ui.Metrics.lg * 2
+                                    spacing: Ui.Metrics.sm
+                                    RowLayout {
+                                        width: parent.width
+                                        spacing: Ui.Metrics.md
+                                        Ui.Text {
+                                            Layout.fillWidth: true
+                                            text: field.modelData.key
+                                            wrapMode: Text.WrapAnywhere
+                                            role: Ui.Typography.MonoLabel
+                                        }
+                                        Ui.Icon {
+                                            visible: field.secret
+                                            name: field.modelData.unreadable ? "error" : field.modelData.configured ? "check" : "info"
+                                            size: Ui.Metrics.iconXs
+                                            tone: field.modelData.unreadable ? Ui.Text.Error : field.modelData.configured ? Ui.Text.Success : Ui.Text.Secondary
+                                        }
+                                        Ui.Text {
+                                            visible: field.secret
+                                            text: field.modelData.unreadable ? "Replace key" : field.envOnly ? "From server" : field.modelData.configured ? "Saved" : "Not set"
+                                            role: Ui.Typography.SansCaption
+                                            tone: field.modelData.unreadable ? Ui.Text.Error : field.modelData.configured ? Ui.Text.Success : Ui.Text.Secondary
                                         }
                                     }
-                                    Ui.Select {
-                                        id: choice
-                                        objectName: "providerChoice_" + field.modelData.key
-                                        Layout.fillWidth: true
-                                        visible: !!field.modelData.options && field.modelData.options.length > 0
-                                        enabled: !sheet.controller.busy
-                                        options: (field.modelData.options || []).map(value => ({label: value, value: value}))
-                                        value: String(field.modelData.value || "")
-                                        displayText: currentIndex < 0 ? "Not set" : currentText
-                                        accessibleName: field.modelData.key
-                                        onActiveFocusChanged: { if (activeFocus) sheet.reveal(choice) }
-                                        onValueCommitted: value => sheet.controller.draft(field.modelData.key, value)
+                                    RowLayout {
+                                        width: parent.width
+                                        spacing: Ui.Metrics.md
+                                        Ui.TextField {
+                                            id: input
+                                            objectName: "providerField_" + field.modelData.key
+                                            Layout.fillWidth: true
+                                            visible: !field.modelData.options || field.modelData.options.length === 0
+                                            enabled: !sheet.controller.busy
+                                            value: field.secret ? "" : String(field.modelData.value || "")
+                                            placeholderText: field.secret ? (field.modelData.configured ? "••••••••  Paste a new key to replace" : "Paste your API key") : ""
+                                            echoMode: field.secret ? TextInput.Password : TextInput.Normal
+                                            inputMethodHints: field.secret ? Qt.ImhSensitiveData | Qt.ImhNoPredictiveText : Qt.ImhNone
+                                            accessibleName: field.modelData.key
+                                            onActiveFocusChanged: { if (activeFocus) sheet.reveal(input) }
+                                            onValuePreviewed: value => sheet.controller.draft(field.modelData.key, value)
+                                            Connections {
+                                                target: sheet.controller
+                                                function onDraftsCleared() { input.text = field.secret ? "" : String(field.modelData.value || "") }
+                                            }
+                                        }
+                                        Ui.Select {
+                                            id: choice
+                                            objectName: "providerChoice_" + field.modelData.key
+                                            Layout.fillWidth: true
+                                            visible: !!field.modelData.options && field.modelData.options.length > 0
+                                            enabled: !sheet.controller.busy
+                                            options: (field.modelData.options || []).map(value => ({label: value, value: value}))
+                                            value: String(field.modelData.value || "")
+                                            displayText: currentIndex < 0 ? "Not set" : currentText
+                                            accessibleName: field.modelData.key
+                                            onActiveFocusChanged: { if (activeFocus) sheet.reveal(choice) }
+                                            onValueCommitted: value => sheet.controller.draft(field.modelData.key, value)
+                                        }
+                                        Ui.EditorButton {
+                                            id: testButton
+                                            objectName: "testProvider_" + field.modelData.key
+                                            visible: field.secret
+                                            text: "Test"
+                                            accessibleName: "Test " + field.modelData.key
+                                            enabled: !sheet.controller.busy
+                                            onActiveFocusChanged: { if (activeFocus) sheet.reveal(testButton) }
+                                            onClicked: sheet.controller.test(field.modelData.key)
+                                        }
+                                        Ui.EditorButton {
+                                            id: removeButton
+                                            objectName: "removeProvider_" + field.modelData.key
+                                            visible: field.secret && !!field.modelData.removable
+                                            variant: Ui.EditorButton.Flat
+                                            iconName: "deleteOutline"
+                                            text: ""
+                                            accessibleName: "Remove stored " + field.modelData.key
+                                            enabled: !sheet.controller.busy && !sheet.controller.dirty
+                                            disabledReason: sheet.controller.dirty ? "Save or discard your changes first." : ""
+                                            onActiveFocusChanged: { if (activeFocus) sheet.reveal(removeButton) }
+                                            onClicked: { sheet.pendingRemoval = field.modelData.key; removeDialog.open() }
+                                        }
                                     }
-                                    Ui.EditorButton {
-                                        id: testButton
-                                        objectName: "testProvider_" + field.modelData.key
-                                        visible: field.secret
-                                        text: "Test"
-                                        accessibleName: "Test " + field.modelData.key
-                                        enabled: !sheet.controller.busy
-                                        onActiveFocusChanged: { if (activeFocus) sheet.reveal(testButton) }
-                                        onClicked: sheet.controller.test(field.modelData.key)
+                                    Ui.Text {
+                                        width: parent.width
+                                        visible: text.length > 0
+                                        text: field.envOnly ? "Set by the server environment. A new key here overrides it for this account." : (field.modelData.description || "")
+                                        wrapMode: Text.WordWrap
+                                        role: Ui.Typography.SansCaption
+                                        tone: Ui.Text.Secondary
                                     }
-                                    Ui.EditorButton {
-                                        id: removeButton
-                                        objectName: "removeProvider_" + field.modelData.key
-                                        visible: field.secret && !!field.modelData.removable
-                                        variant: Ui.EditorButton.Flat
-                                        iconName: "deleteOutline"
-                                        text: ""
-                                        accessibleName: "Remove stored " + field.modelData.key
-                                        enabled: !sheet.controller.busy && !sheet.controller.dirty
-                                        onActiveFocusChanged: { if (activeFocus) sheet.reveal(removeButton) }
-                                        onClicked: { sheet.pendingRemoval = field.modelData.key; removeDialog.open() }
-                                    }
-                                }
-                                Ui.Text {
-                                    width: parent.width
-                                    visible: text.length > 0
-                                    text: field.envOnly ? "Set by the server environment. A new key here overrides it for this account." : (field.modelData.description || "")
-                                    wrapMode: Text.WordWrap
-                                    role: Ui.Typography.SansCaption
-                                    tone: Ui.Text.Secondary
                                 }
                             }
                         }
@@ -324,7 +348,7 @@ Ui.Dialog {
                             title: "Nothing to configure"
                             message: "This server has no editable settings for this provider."
                         }
-                        Ui.Status {
+                        Ui.Banner {
                             objectName: "providerTestMessage"
                             width: parent.width
                             visible: message.length > 0
@@ -339,6 +363,7 @@ Ui.Dialog {
                             text: "Check available models"
                             iconName: "refresh"
                             enabled: !sheet.controller.busy && !sheet.controller.dirty && sheet.controller.selectedGroup.length > 0
+                            disabledReason: sheet.controller.dirty ? "Save or discard your changes first." : "Wait for the provider to finish loading."
                             onActiveFocusChanged: { if (activeFocus) sheet.reveal(modelsButton) }
                             onClicked: sheet.controller.checkModels()
                         }
@@ -376,16 +401,26 @@ Ui.Dialog {
         id: discardDialog
         objectName: "discardProviderDrafts"
         width: Math.max(0, Math.min(sheet.width - Ui.Metrics.xl, Ui.Metrics.dialogWidth / 2))
-        implicitHeight: Ui.Metrics.touch * 4
         title: "Discard unsaved changes?"
         modal: true
         focus: true
-        standardButtons: Dialog.Discard | Dialog.Cancel
-        contentItem: Ui.Text {
-            id: discardBody
-            role: Ui.Typography.SansLabel
-            text: "Your provider changes have not been saved."
-            wrapMode: Text.WordWrap
+        contentItem: ColumnLayout {
+            Ui.Text {
+                id: discardBody
+                Layout.fillWidth: true
+                role: Ui.Typography.SansBody
+                text: "Your provider changes have not been saved."
+                wrapMode: Text.WordWrap
+            }
+        }
+        footer: ConfirmFooter {
+            Ui.EditorButton { text: "Keep editing"; onClicked: discardDialog.reject() }
+            Ui.EditorButton {
+                objectName: "confirmDiscardProviderDrafts"
+                text: "Discard"
+                variant: Ui.EditorButton.Destructive
+                onClicked: discardDialog.discarded()
+            }
         }
         onDiscarded: {
             sheet.controller.discard()
@@ -403,16 +438,26 @@ Ui.Dialog {
         id: removeDialog
         objectName: "confirmProviderRemoval"
         width: Math.max(0, Math.min(sheet.width - Ui.Metrics.xl, Ui.Metrics.dialogWidth / 2))
-        implicitHeight: Ui.Metrics.touch * 4
         title: "Remove stored key?"
         modal: true
         focus: true
-        standardButtons: Dialog.Yes | Dialog.Cancel
-        contentItem: Ui.Text {
-            id: removeBody
-            role: Ui.Typography.SansLabel
-            text: "Remove " + sheet.pendingRemoval + " from this account's secret store? A server environment key, if present, will still apply."
-            wrapMode: Text.WordWrap
+        footer: ConfirmFooter {
+            Ui.EditorButton { text: "Cancel"; onClicked: removeDialog.reject() }
+            Ui.EditorButton {
+                objectName: "confirmRemoveProviderKey"
+                text: "Remove"
+                variant: Ui.EditorButton.Destructive
+                onClicked: removeDialog.accept()
+            }
+        }
+        contentItem: ColumnLayout {
+            Ui.Text {
+                id: removeBody
+                Layout.fillWidth: true
+                role: Ui.Typography.SansBody
+                text: "Remove " + sheet.pendingRemoval + " from this account's secret store? A server environment key, if present, will still apply."
+                wrapMode: Text.WordWrap
+            }
         }
         onAccepted: { sheet.controller.remove(sheet.pendingRemoval); sheet.pendingRemoval = "" }
         onRejected: sheet.pendingRemoval = ""

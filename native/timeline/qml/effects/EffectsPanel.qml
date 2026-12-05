@@ -93,39 +93,71 @@ Rectangle {
         return applyTo(kind, type, label, selectedClips.filter(clip => canApply(kind, clip)))
     }
     readonly property string query: search.text.trim().toLowerCase()
+    // The kind of effect the list shows: "all", "video" or "audio".
+    property string category: "all"
     function matching(list) { return list.filter(effect => effect.label.toLowerCase().includes(query)) }
-    readonly property var videoEffects: matching(Catalog.addableEffects)
-    readonly property var audioEffects: matching(AudioKnobs.types.map(type => ({value: type, label: AudioKnobs.labels[type]})))
+    readonly property var videoEffects: category === "audio" ? [] : matching(Catalog.addableEffects)
+    readonly property var audioEffects: category === "video" ? [] : matching(AudioKnobs.types.map(type => ({value: type, label: AudioKnobs.labels[type]})))
+    function clearFilters() {
+        search.text = ""
+        category = "all"
+    }
 
-    Ui.TextField {
-        id: search
-        objectName: "effectsSearch"
-        x: Ui.Metrics.lg
-        y: Ui.Metrics.md
-        width: root.width - 2 * Ui.Metrics.lg
-        placeholderText: "Search effects"
-        accessibleName: "Search effects"
-        density: Ui.EditorButton.Compact
+    // The search field and the kind filter sit above the list and do not scroll with it.
+    Item {
+        id: header
+        objectName: "effectsPanelHeader"
+        width: root.width
+        height: filter.y + filter.height + Ui.Metrics.md
+        Ui.TextField {
+            id: search
+            objectName: "effectsSearch"
+            x: Ui.Metrics.lg
+            y: Ui.Metrics.md
+            width: Math.max(0, root.width - 2 * Ui.Metrics.lg)
+            placeholderText: "Search effects"
+            accessibleName: "Search effects"
+            density: Ui.EditorButton.Compact
+            leadingIcon: "search"
+            clearable: true
+        }
+        Ui.SegmentedControl {
+            id: filter
+            objectName: "effectsPanelFilter"
+            x: Ui.Metrics.lg
+            y: search.y + search.height + Ui.Metrics.sm
+            variant: Ui.SegmentedControl.Tray
+            density: Ui.EditorButton.Compact
+            accessibleName: "Show effects of this kind"
+            optionNamePrefix: "effectsPanelFilter_"
+            options: [{label: "All", value: "all"}, {label: "Video", value: "video"}, {label: "Audio", value: "audio"}]
+            value: root.category
+            onValueCommitted: next => root.category = next
+        }
+        Ui.Separator { y: parent.height - height; width: parent.width }
     }
     Flickable {
         id: viewport
         objectName: "effectsPanelViewport"
-        x: Ui.Metrics.lg
-        y: search.y + search.height + Ui.Metrics.md
-        width: root.width - 2 * Ui.Metrics.lg
-        height: footer.y - y
+        // The viewport spans the panel, so the scroll bar sits on the panel edge inside the content padding.
+        y: header.height
+        width: root.width
+        height: Math.max(0, footer.y - y)
         contentWidth: width
-        contentHeight: content.height
+        contentHeight: content.y + content.height + Ui.Metrics.md
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: Ui.ScrollBar { id: scrollBar }
+        ScrollBar.vertical: Ui.ScrollBar {}
         Column {
             id: content
-            width: viewport.width - scrollBar.width
+            x: Ui.Metrics.lg
+            y: Ui.Metrics.xs
+            width: Math.max(0, viewport.width - 2 * Ui.Metrics.lg)
             InspectorSection {
                 objectName: "effectsPanelVideo"
                 width: parent.width
                 title: "Video"
+                meta: String(root.videoEffects.length)
                 divider: false
                 visible: root.videoEffects.length > 0
                 Repeater {
@@ -145,6 +177,8 @@ Rectangle {
                 objectName: "effectsPanelAudio"
                 width: parent.width
                 title: "Audio"
+                meta: String(root.audioEffects.length)
+                divider: root.videoEffects.length > 0
                 visible: root.audioEffects.length > 0
                 Repeater {
                     model: root.audioEffects
@@ -159,28 +193,37 @@ Rectangle {
                     }
                 }
             }
-            Ui.Text {
+            Item {
                 objectName: "effectsPanelNoMatch"
                 width: parent.width
+                height: visible ? noMatch.implicitHeight + 2 * Ui.Metrics.xxl : 0
                 visible: root.videoEffects.length === 0 && root.audioEffects.length === 0
-                text: "No matching effects"
-                horizontalAlignment: Text.AlignHCenter
-                role: Ui.Typography.SansLabel
-                tone: Ui.Text.Secondary
+                Ui.EmptyState {
+                    id: noMatch
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: Ui.Metrics.xxl
+                    maxTextWidth: Math.max(Ui.Metrics.panelWidth / 4, parent.width - Ui.Metrics.xl)
+                    title: "No matching effects"
+                    message: root.query !== "" ? "No " + (root.category === "all" ? "" : root.category + " ") + "effect name contains “" + search.text.trim() + "”."
+                        : "No effects of this kind."
+                    actionText: "Clear search"
+                    onActionTriggered: root.clearFilters()
+                }
             }
         }
     }
     Column {
         id: footer
         objectName: "effectsPanelFooter"
-        x: Ui.Metrics.lg
         y: root.height - height
-        width: root.width - 2 * Ui.Metrics.lg
+        width: root.width
         bottomPadding: Ui.Metrics.md
-        topPadding: Ui.Metrics.md
+        spacing: Ui.Metrics.md
+        Ui.Separator { width: parent.width }
         Ui.Text {
             objectName: "effectsPanelStatus"
-            width: parent.width
+            x: Ui.Metrics.lg
+            width: Math.max(0, parent.width - 2 * Ui.Metrics.lg)
             text: root.status !== "" ? root.status : "Double-click an effect to add it to the selection, or drag it onto a clip. The Color panel adds grades."
             wrapMode: Text.WordWrap
             role: Ui.Typography.SansCaption
