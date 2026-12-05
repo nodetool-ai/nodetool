@@ -424,9 +424,20 @@ QString formatWriterLockError(const nodetool::Error& error, const std::filesyste
                : QString::fromStdString(error.message);
 }
 
+namespace {
+// Set on the threads runOffUiThread starts. Work that lands on one of them
+// is already off the UI thread, so it runs inline and never reads the
+// application object, which the UI thread may be destroying.
+thread_local bool tHostWorker = false;
+}  // namespace
+
 std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::MediaStore> store) {
     return {store.release(), [](nodetool::MediaStore* raw) {
         std::unique_ptr<nodetool::MediaStore> owned(raw);
+        if (tHostWorker) {
+            (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+            return;
+        }
         if (!QCoreApplication::instance()) { return; }
         // Shutdown joins the lanes, so it runs on its own thread, never on
         // the UI, render or audio thread that drops the last reference.
@@ -445,12 +456,19 @@ std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::
 
 namespace detail {
 void runOffUiThread(std::function<void()> job) {
+    if (tHostWorker) {
+        job();
+        return;
+    }
     auto* app = QCoreApplication::instance();
     if (!app) {
         job();
         return;
     }
-    auto* thread = QThread::create(std::move(job));  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+    auto* thread = QThread::create([job = std::move(job)] {
+        tHostWorker = true;
+        job();
+    });  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
     QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->moveToThread(app->thread());
     QObject::connect(app, &QObject::destroyed, thread, [thread] { thread->wait(); }, Qt::DirectConnection);

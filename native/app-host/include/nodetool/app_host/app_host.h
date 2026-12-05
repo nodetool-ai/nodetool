@@ -92,12 +92,15 @@ struct RemoteOptions {
 // Formats a user-facing error message when writer.lock contention fails openLocal().
 QString formatWriterLockError(const nodetool::Error& error, const std::filesystem::path& dataDir = {});
 
-// Shares a MediaStore whose last release shuts it down on a thread of its own.
+// Shares a MediaStore whose last release shuts it down on a thread of its own,
+// or inline when the release runs on a runOffUiThread helper.
 std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::MediaStore> store);
 
 namespace detail {
 // Runs `job` on a helper QThread when QCoreApplication exists (joined on
-// QCoreApplication::destroyed), or synchronously otherwise.
+// QCoreApplication::destroyed), or synchronously otherwise. A call from a
+// helper thread runs inline and does not read QCoreApplication, so a host
+// dropped there cannot race the application's destruction.
 void runOffUiThread(std::function<void()> job);
 }  // namespace detail
 

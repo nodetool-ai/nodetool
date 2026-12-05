@@ -6,10 +6,13 @@
 #include "properties/ResourcePickerController.h"
 #include "../ui/FakeRunServer.h"
 
+#include <nodetool/app_host/app_host.h>
 #include <nodetool/net/egress.h>
 #include <nodetool/qt/receiver.h>
 
 #include <QTcpServer>
+#include <QThread>
+#include <atomic>
 #include <QTcpSocket>
 
 #include <QElapsedTimer>
@@ -91,6 +94,18 @@ class EditorRpcTest final : public QObject {
     Q_OBJECT
 
 private slots:
+    void aJobStartedOnAHostWorkerRunsInline() {
+        // A host dropped on a worker thread shuts down there, never touching the application object.
+        std::atomic<bool> inline_ = false;
+        std::atomic<bool> done = false;
+        nodetool::app::detail::runOffUiThread([&] {
+            const auto outer = QThread::currentThread();
+            nodetool::app::detail::runOffUiThread([&] { inline_ = QThread::currentThread() == outer; });
+            done = true;
+        });
+        QTRY_VERIFY(done.load());
+        QVERIFY(inline_.load());
+    }
     void multipartFilenameDropsHeaderBreakers() {
         QCOMPARE(nodetool::node_editor::multipartFilename(QStringLiteral("a\r\nX-Evil: 1\"\\b.png")),
                  QByteArray("aX-Evil: 1b.png"));
