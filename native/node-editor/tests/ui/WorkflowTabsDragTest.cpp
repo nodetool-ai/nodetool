@@ -4,7 +4,7 @@
 // real pointer and key events on EditorWindow.
 #include "ui/EditorWindow.h"
 #include "canvas/CanvasStyle.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>

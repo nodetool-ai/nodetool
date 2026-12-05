@@ -1,7 +1,7 @@
 #include "../support/OverlayProbe.h"
 #include "ui/CanvasSurface.h"
 #include "interfaces/RunState.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "ui/DockedOverlay.h"
 #include "ui/EditorWindow.h"
 #include <QApplication>

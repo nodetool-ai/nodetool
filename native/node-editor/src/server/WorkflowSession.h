@@ -3,7 +3,7 @@
 #include "../run/PartialRunPlanner.h"
 #include "WorkflowStore.h"
 #include "AccountJobs.h"
-#include "ReconnectPolicy.h"
+#include "../run/RunController.h"
 #include "../run/GenerationHistory.h"
 #include <nodetool/core/result.h>
 #include <QJsonObject> // json-boundary: REST/tRPC/MsgPack/Q_PROPERTY wire types
@@ -14,17 +14,15 @@
 #include <QTimer>
 #include <QVariant>
 #include <QVector>
-#include <QWebSocket>
 #include <QSet>
 #include <chrono>
 #include <cstddef>
 #include <functional>
 #include <memory>
-namespace gr { class GraphRunner; }
 namespace nodetool::qt { class Receiver; }
 namespace nodetool::node_editor { class EditorHost; }
-namespace nodetool::session { class ResourceChangeFeed; }
 namespace nodetool::node_editor {
+using ReconnectPolicy = nodetool::runs::ReconnectPolicy;
 // Host supplies credentials in memory. Snapshots use the persisted workflow
 // format.
 class WorkflowSession final : public QObject {
@@ -81,8 +79,8 @@ public:
   // tab's project. Empty, "default" and "personal:<user>" name Personal.
   QString runProjectTyped(const schema::WorkflowResponse &snapshot) const;
   QString runProject(const QJsonObject &snapshot) const; // json-boundary: legacy JSON overload
-  static bool isPersonalProject(const QString &projectId);
-  bool runsInProcess(const QString &jobId) const { return m_inProcessRuns.contains(jobId); }
+  static bool isPersonalProject(const QString &projectId) { return RunController::isPersonalProject(projectId); }
+  bool runsInProcess(const QString &jobId) const { return m_runs.inProcess(jobId); }
   QJsonObject workflow() const; // json-boundary: persisted workflow wire snapshot
   // The host invalidates synchronously. Only a snapshot reader serializes.
   void setSnapshotProvider(std::function<QJsonObject()> provider); // json-boundary: persisted workflow wire snapshot
@@ -118,7 +116,7 @@ public:
   Q_INVOKABLE void refreshRemoteWorkflow();
   Q_INVOKABLE void reloadRemoteWorkflow();
   Q_INVOKABLE void keepLocalWorkflow();
-  bool connected() const { return m_connected; }
+  bool connected() const { return m_runs.serverReady(); }
   QUrl serverUrl() const { return m_base; }
   QString token() const { return m_token; }
   QString userId() const { return m_userId; }
@@ -177,10 +175,11 @@ public:
   QString connectionDetail() const;
   // Consecutive attempts since the last open socket. Zero while connected.
   int reconnectAttempt() const { return m_reconnectAttempt; }
+  RunController *runController() { return &m_runs; }
   // True once the policy's limit or a close code that retrying cannot fix ended the retries.
   bool gaveUp() const { return m_gaveUp; }
   // The schedule of automatic reconnects. The default is the web's.
-  void setReconnectPolicy(const ReconnectPolicy &policy) { m_reconnectPolicy = policy; }
+  void setReconnectPolicy(const ReconnectPolicy &policy) { m_runs.setPolicy(policy); }
   // Static preflight of the stored workflow (POST /api/sdk/v1/preflight). done gets
   // the summary's cost object, or an error. Needs a server-bound workflow.
   void preflightCost(std::function<void(QJsonObject, QString)> done); // json-boundary: REST preflight wire response
@@ -223,22 +222,6 @@ signals:
   void documentFileChanged(QJsonObject resource); // json-boundary: MsgPack documentfile wire signal
 
 private:
-  struct TrackedRun {
-    QString workflowId;
-    QString name;
-    QString status;
-    QVariant error;
-    QVariant startedAt;
-    QVariant queuePosition;
-    double lastSeq = 0.0;
-    quint64 edit = 0;
-    quint64 order = 0;
-    bool terminal = false;
-    bool uncertain = false;
-    bool hasQueuePosition = false;
-    bool hasError = false;
-    bool hasUncertain = false;
-  };
   QSharedPointer<AccountJobs> m_accountJobs;
   void openHost();
   // UI thread. Delivers host opens to this session; dropped once it is gone.
@@ -258,18 +241,13 @@ private:
                         const schema::WorkflowResponse &fullSnapshot,
                         const QHash<QString, schema::NodeMetadata> &metadata,
                         const QStringList &executed, bool localOnly = false);
-  void openSocket();
-  void socketClosed();
-  void scheduleReconnect();
+  void linkChanged();
   // Copies the store's persistence state into the facade and notifies QML.
   void syncStore();
   void storeOpened();
   void storeMerged(const QJsonObject &snapshot); // json-boundary: merged workflow snapshot
-  // Hands a resource_change from this socket to the host session's change feed,
-  // which runs with an external source, so Rows::watch subscribers see it.
-  void forwardResourceChange(const QJsonObject &event); // json-boundary: MsgPack resource_change wire event
-  // The host session's change feed, or null without a host.
-  nodetool::session::ResourceChangeFeed *hostChangeFeed() const;
+  // A run socket message that belongs to no run.
+  void serverMessage(const QJsonObject &event); // json-boundary: run socket message without a job
   // Owns load, save, autosave, checkpoint and live sync over the host's Documents (A3).
   WorkflowStore m_store;
   // A workflow asked for before the host opened.
@@ -291,24 +269,14 @@ private:
   using Callback = std::function<void(QJsonObject, int, QString)>; // json-boundary: REST/tRPC HTTP wire callback
   void request(const QByteArray &method, const QString &path,
                const QJsonObject &body, Callback callback); // json-boundary: REST/tRPC HTTP wire boundary
-  bool send(const QString &command, const QJsonObject &data); // json-boundary: WebSocket MsgPack wire boundary
-  void sendOpenProject();
   QString m_openProject;
-  void receive(const QByteArray &bytes);
   // Run events from the server and from the in-process runner.
   void ingestRunEvent(QJsonObject event); // json-boundary: MsgPack/local run event wire decode
-  void receiveLocal(const QString &jobId, const QString &workflowId, const QByteArray &json);
-  struct LocalRunRelay;
-  std::shared_ptr<gr::GraphRunner> m_localRunner;
-  std::shared_ptr<LocalRunRelay> m_localRelay;
-  QSet<QString> m_inProcessRuns;
-  // Whether the local asset store holds every asset that these nodes name.
-  bool assetsAreLocal(const QJsonArray &nodes) const; // json-boundary: GraphRunner JSON wire check
-  // Asset ids found in the local store. A found file stays, so only misses
-  // look again. GUI thread only.
-  mutable QSet<QString> m_localAssets;
+  void receiveLocal(const QString &jobId, QJsonObject event); // json-boundary: local run event
+  // Routes and tracks runs. Declared after the host, so it is destroyed
+  // first and drops its subscriptions while the host's server backend lives.
+  RunController m_runs;
   QNetworkAccessManager m_network;
-  QWebSocket m_socket;
   QUrl m_base;
   QString m_token, m_userId, m_id, m_revision;
   std::function<QJsonObject()> m_snapshotProvider; // json-boundary: persisted workflow wire snapshot
@@ -316,18 +284,18 @@ private:
   mutable quint64 m_snapshotEdit = 0;
   bool m_documentNotificationPending = false;
   QJsonObject m_catalog; // json-boundary: REST catalog wire payload
-  QHash<QString, TrackedRun> m_runs;
-  quint64 m_queueOrder = 0;
   QVariantMap m_systemStats;
   quint64 m_epoch = 0, m_edit = 0;
-  bool m_connected = false, m_dirty = false, m_saving = false;
+  bool m_dirty = false, m_saving = false;
   bool m_reconnecting = false;
   // Retries run only while a server is chosen and the user has not closed it.
-  bool m_autoReconnect = false, m_gaveUp = false, m_opened = false;
+  bool m_gaveUp = false;
+  // A manual retry is opening; the next link change clears it.
+  bool m_retrying = false;
+  // The run socket opened once for this host. A later open refreshes the account's jobs.
+  bool m_linkWasUp = false;
   // Why the EditorHost did not open for this connect, or empty.
   QString m_hostError;
   int m_reconnectAttempt = 0;
-  ReconnectPolicy m_reconnectPolicy;
-  QTimer m_reconnectTimer;
 };
 } // namespace nodetool::node_editor

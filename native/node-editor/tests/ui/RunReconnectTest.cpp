@@ -3,7 +3,7 @@
 #include "FakeRunServer.h"
 #include "canvas/CanvasStyle.h"
 #include "graph/WorkflowGraphModel.h"
-#include "server/ReconnectPolicy.h"
+#include "server/WorkflowSession.h"
 #include "server/WorkflowSession.h"
 #include "ui/EditorWindow.h"
 #include <QtTest>
@@ -101,22 +101,14 @@ private slots:
     // Source: getReconnectDelay in WebSocketManager.ts.
     void policyFollowsTheWebLadder() {
         ReconnectPolicy policy;
-        policy.jitter = [] { return 1.0; };
-        QCOMPARE(policy.delayMs(0), 1000);
-        QCOMPARE(policy.delayMs(1), 1500);
-        QCOMPARE(policy.delayMs(2), 2250);
-        QCOMPARE(policy.delayMs(8), 25629);
-        QCOMPARE(policy.delayMs(9), 30000);
-        QCOMPARE(policy.delayMs(40), 30000);
-        policy.jitter = [] { return 0.0; };
-        QCOMPARE(policy.delayMs(0), 500);
-        QCOMPARE(policy.delayMs(40), 15000);
-        // The default jitter stays in the half-to-full window.
-        policy.jitter = nullptr;
-        for (int i = 0; i < 200; ++i) {
-            const auto delay = policy.delayMs(0);
-            QVERIFY(delay >= 500 && delay <= 1000);
-        }
+        QCOMPARE(policy.delayMs(0, 1.0), 1000);
+        QCOMPARE(policy.delayMs(1, 1.0), 1500);
+        QCOMPARE(policy.delayMs(2, 1.0), 2250);
+        QCOMPARE(policy.delayMs(8, 1.0), 25629);
+        QCOMPARE(policy.delayMs(9, 1.0), 30000);
+        QCOMPARE(policy.delayMs(40, 1.0), 30000);
+        QCOMPARE(policy.delayMs(0, 0.0), 500);
+        QCOMPARE(policy.delayMs(40, 0.0), 15000);
         // The web retries without limit until a limit is set.
         QVERIFY(policy.allows(1000000));
         policy.maxAttempts = 3;

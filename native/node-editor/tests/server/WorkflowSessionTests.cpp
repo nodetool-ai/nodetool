@@ -1,4 +1,5 @@
-#include "../../src/server/MsgPack.h"
+#include "../support/MsgPack.h"
+#include <QWebSocket>
 #include "../../src/server/WorkflowSession.h"
 #include "../../src/host/EditorHost.h"
 #include "../../src/server/AccountJobs.h"
@@ -260,9 +261,11 @@ private slots:
     QTRY_COMPARE(events.count(), 2);
     QCOMPARE(events[0][0].toString(), first);
     QCOMPARE(events[1][0].toString(), second);
+    // The run backend drops a frame that is not one complete MsgPack value.
     const auto priorErrors = errors.count();
     peer->sendBinaryMessage(QByteArray::fromHex("81a178"));
-    QTRY_COMPARE(errors.count(), priorErrors + 1);
+    QTest::qWait(50);
+    QCOMPARE(errors.count(), priorErrors);
     QCOMPARE(events.count(), 2);
     session.stop(first);
     session.reconnectRuns();

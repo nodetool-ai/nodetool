@@ -642,6 +642,12 @@ void contractStart(Harness& h) {
     CHECK(h.started(id));
     const auto other = startOne(h);
     CHECK(other != id);
+    // A caller's job ID is the run's ID, so the caller can track it before start() completes.
+    auto named = request();
+    named.jobId = std::string(31, 'c') + "1";
+    auto started = waitOp(h.runs->start(named));
+    CHECK(started && started.value() == named.jobId);
+    CHECK(h.started(named.jobId));
 }
 
 void contractOrder(Harness& h) {
@@ -886,6 +892,9 @@ void caseServerWire() {
         std::this_thread::sleep_for(5ms);
     }
     CHECK(pong);
+    // resumeRuns asks for every run in flight on the open socket.
+    CHECK(waitOp(nodetool::runs::server::resumeRuns(*runs)));
+    CHECK(socket.waitFrame("reconnect_job", [&](const Json& data) { return data["job_id"] == personal.value(); }));
     CHECK(runs->shutdown(Clock::now() + 1s) == ShutdownStatus::Complete);
 }
 

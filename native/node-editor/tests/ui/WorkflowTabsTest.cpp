@@ -1,8 +1,9 @@
 #include "../support/OverlayProbe.h"
+#include <QWebSocket>
 #include "ui/EditorWindow.h"
 #include "EntryMenuSupport.h"
 #include "canvas/CanvasStyle.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "FakeRunServer.h"
 #include <QWebSocketServer>
 #include <QAbstractButton>

@@ -1,5 +1,7 @@
 #include "EditorHost.h"
 
+#include <nodetool/runs/server.h>
+
 #include <QDir>
 #include <QStandardPaths>
 
@@ -8,9 +10,10 @@
 namespace nodetool::node_editor {
 
 EditorHost::EditorHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app,
-                       std::shared_ptr<std::atomic<bool>> revoked, QUrl baseUrl, QString token, QString userId)
+                       std::shared_ptr<std::atomic<bool>> revoked, QUrl baseUrl, QString token, QString userId,
+                       std::shared_ptr<nodetool::runs::Runs> runs)
     : m_app(std::move(app)), m_rpc(std::make_unique<EditorRpc>(m_app->session())), m_revoked(std::move(revoked)),
-      m_baseUrl(std::move(baseUrl)), m_token(std::move(token)), m_userId(std::move(userId)) {}
+      m_baseUrl(std::move(baseUrl)), m_token(std::move(token)), m_userId(std::move(userId)), m_runs(std::move(runs)) {}
 
 EditorHost::~EditorHost() { (void)shutdown(); }
 
@@ -44,17 +47,27 @@ nodetool::Result<std::shared_ptr<EditorHost>> EditorHost::open(RemoteOptions opt
         return opened.error();
     }
     // Before any caller can subscribe: the host is not published yet.
-    if (options.externalChangeFeed) {
+    std::shared_ptr<nodetool::runs::Runs> runs;
+    if (options.runSocket) {
         // A pinned session refuses, and a feed that opened its own socket would
         // give this tab a second /ws, so either fails the open.
         auto session = opened.value()->session();
         if (!session || !session->changeFeed().useExternalSource()) {
             return nodetool::Error{nodetool::Errc::Unsupported, "the change feed cannot use the editor socket", {}};
         }
+        nodetool::runs::server::ServerOptions runOptions;
+        runOptions.session = session;
+        runOptions.userId = options.userId.isEmpty() ? std::string("1") : options.userId.toStdString();
+        runOptions.policy = std::move(options.runPolicy);
+        auto server = nodetool::runs::server::open(std::move(runOptions));
+        if (!server) {
+            return server.error();
+        }
+        runs = std::move(server).value();
     }
     auto owned = std::make_unique<EditorHost>(PrivateTag{}, std::move(opened).value(), std::move(revoked),
                                               std::move(options.baseUrl), std::move(options.token),
-                                              std::move(options.userId));
+                                              std::move(options.userId), std::move(runs));
     return std::shared_ptr<EditorHost>(owned.release(), [](EditorHost *raw) {
         std::unique_ptr<EditorHost> host(raw);
         nodetool::app::detail::runOffUiThread([host = std::shared_ptr<EditorHost>(std::move(host))]() mutable {
@@ -89,9 +102,12 @@ void EditorHost::revoke() noexcept {
 }
 
 nodetool::ShutdownStatus EditorHost::shutdown(std::chrono::steady_clock::time_point deadline) {
+    // The run socket feeds the session's change feed, so it stops first.
+    const auto runs = m_runs ? m_runs->shutdown(deadline) : nodetool::ShutdownStatus::Complete;
     const auto rpc = m_rpc->shutdown(deadline);
     const auto app = m_app->shutdown(deadline);
-    return rpc == nodetool::ShutdownStatus::TimedOut || app == nodetool::ShutdownStatus::TimedOut
+    return runs == nodetool::ShutdownStatus::TimedOut || rpc == nodetool::ShutdownStatus::TimedOut ||
+                   app == nodetool::ShutdownStatus::TimedOut
                ? nodetool::ShutdownStatus::TimedOut
                : nodetool::ShutdownStatus::Complete;
 }

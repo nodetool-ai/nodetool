@@ -75,7 +75,7 @@ public:
                 if (state->stopped) return detail::cancelledError();
                 if (auto code = std::exchange(state->failStart, std::nullopt)) return Error{*code, "scripted start failure", {}};
                 if (!state->linkUp) return Error{Errc::Offline, "Connect before running", {}};
-                auto id = newJobId();
+                auto id = jobIdOf(request);
                 state->jobs[id] = RunServer::State::Job{request.workflowId};
                 state->order.push_back(id);
                 state->requests.push_back(request);

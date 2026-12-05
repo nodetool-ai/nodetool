@@ -24,6 +24,9 @@ struct RunRequest {
     Bytes params;                      // JSON object
     std::vector<std::string> nodeIds;  // Selected and Preview
     RunMode mode = RunMode::Full;
+    // The caller's job ID, 32 lowercase hexadecimal characters, so the caller can
+    // track the run before start() completes. Empty: the backend makes one.
+    std::string jobId;
 };
 
 // Immutable value. jobId is empty for a message that belongs to no run, such as
@@ -68,6 +71,8 @@ Result<RunGraph> runGraph(std::span<const std::byte> workflowJson);
 
 // 32 lowercase hexadecimal characters from a random device. Thread-safe.
 std::string newJobId();
+// request.jobId, or a new job ID when it is empty.
+std::string jobIdOf(const RunRequest& request);
 
 Bytes bytesOf(std::string text);
 std::string textOf(const Bytes& bytes);

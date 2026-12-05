@@ -1,4 +1,5 @@
 #include "../support/OverlayProbe.h"
+#include <QWebSocket>
 #include "../support/CanvasProbe.h"
 #include "ui/EditorWindow.h"
 #include "PropertyFixture.h"
@@ -9,7 +10,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QWebSocketServer>
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QLineEdit>

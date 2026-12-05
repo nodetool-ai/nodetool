@@ -172,7 +172,7 @@ public:
                 if (!shared->admits(*engine, request, &graph)) {
                     return Error{Errc::Unsupported, "This workflow cannot run in this process", {}};
                 }
-                auto id = newJobId();
+                auto id = jobIdOf(request);
                 {
                     std::lock_guard lock(shared->mutex);
                     shared->active.insert(id);

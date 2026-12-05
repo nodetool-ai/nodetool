@@ -1,6 +1,6 @@
 #include "../support/OverlayProbe.h"
 #include "ui/EditorWindow.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "server/WorkflowVersions.h"
 #include <QtTest>
 #include <QTcpServer>

@@ -1,7 +1,8 @@
 #include "../../src/server/WorkflowSession.h"
+#include <QWebSocket>
 #include <QJsonDocument>
 #include <QWebSocketServer>
-#include "../../src/server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include <QPointer>
 #include <QNetworkReply>
 #include <QScopeGuard>

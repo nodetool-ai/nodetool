@@ -7,6 +7,8 @@
 
 #include <nodetool/app_host/app_host.h>
 #include <nodetool/core/result.h>
+#include <nodetool/runs/runs.h>
+#include <nodetool/runs/reconnect_policy.h>
 
 #include <QString>
 #include <QUrl>
@@ -32,10 +34,12 @@ public:
         // NODETOOL_TOKEN or the token entered in the status bar. Empty sends none.
         QString token;
         QString userId;
-        // The caller owns a /ws socket and feeds the session's change feed
-        // through ResourceChangeFeed::deliver, so the feed opens no socket.
-        // open() fails when the feed refuses the switch.
-        bool externalChangeFeed = false;
+        // Opens the run socket (runs()) on the session. It becomes the change
+        // feed's external source, so the tab keeps one /ws. open() fails when
+        // the feed refuses the switch.
+        bool runSocket = false;
+        // The run socket's reconnect schedule.
+        nodetool::runs::ReconnectPolicy runPolicy;
         // The MediaStore's cache. Empty uses the "media" folder under the
         // application's QStandardPaths::CacheLocation.
         QString cacheRoot;
@@ -61,6 +65,9 @@ public:
     // AppHost, whose last release shuts it down on a thread of its own.
     std::shared_ptr<nodetool::MediaStore> media() const noexcept { return m_app->media(); }
     EditorRpc &rpc() const noexcept { return *m_rpc; }
+    // The server run backend on this host's ServerSession, or null without
+    // RemoteOptions::runSocket. Shut down before the session.
+    std::shared_ptr<nodetool::runs::Runs> runs() const noexcept { return m_runs; }
 
     const QUrl &baseUrl() const noexcept { return m_baseUrl; }
     const QString &token() const noexcept { return m_token; }
@@ -83,7 +90,7 @@ private:
 
 public:
     EditorHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app, std::shared_ptr<std::atomic<bool>> revoked,
-               QUrl baseUrl, QString token, QString userId);
+               QUrl baseUrl, QString token, QString userId, std::shared_ptr<nodetool::runs::Runs> runs);
 
 private:
     // Never null. Owned here; shared only with callers of the accessors.
@@ -95,6 +102,9 @@ private:
     const QUrl m_baseUrl;
     const QString m_token;
     const QString m_userId;
+    // Owned here; shared with the RunController of the session that opened
+    // this host. Shut down first, on the host's shutdown thread.
+    const std::shared_ptr<nodetool::runs::Runs> m_runs;
 };
 
 } // namespace nodetool::node_editor

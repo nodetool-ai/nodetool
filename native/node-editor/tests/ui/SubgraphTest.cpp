@@ -5,7 +5,7 @@
 #include "interfaces/RunState.h"
 #include "interfaces/StatusModel.h"
 #include "interfaces/WorkflowHeader.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "ui/EditorWindow.h"
 #include <QCryptographicHash>
 #include <QDir>

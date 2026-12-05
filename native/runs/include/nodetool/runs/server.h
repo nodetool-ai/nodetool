@@ -36,5 +36,10 @@ void setOpenProject(Runs& runs, std::string projectId);
 // attempt count restarts and a backend that gave up tries again. Does nothing
 // while a socket is open or opening. Thread-safe.
 void reconnectNow(Runs& runs);
+// Sends reconnect_job with last_seq for every run still in flight while the
+// socket is open, as every socket open does. It runs on the backend's lane, so
+// it follows commands sent before it. Unsupported for a Runs that is not a
+// server backend. Thread-safe.
+Op<void> resumeRuns(Runs& runs);
 
 } // namespace nodetool::runs::server

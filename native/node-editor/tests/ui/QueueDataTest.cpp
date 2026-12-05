@@ -2,7 +2,7 @@
 #include "../host/TestEditorHost.h"
 #include "ui/CanvasSurface.h"
 #include "ui/EditorWindow.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "server/AccountJobs.h"
 #include <QApplication>
 #include <QJsonDocument>

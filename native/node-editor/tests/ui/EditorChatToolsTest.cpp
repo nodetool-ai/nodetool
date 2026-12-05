@@ -1,4 +1,5 @@
 #include "../host/TestEditorHost.h"
+#include <QWebSocket>
 #include "ui/EditorWindow.h"
 #include <QDir>
 #include <QJsonDocument>

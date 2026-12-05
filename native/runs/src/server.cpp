@@ -336,7 +336,7 @@ public:
             if (!graph) return graph.error();
             Json params = request.params.empty() ? Json::object() : Json::parse(textOf(request.params), nullptr, false);
             if (!params.is_object()) return Error{Errc::Invalid, "run params must be a JSON object", {}};
-            auto id = newJobId();
+            auto id = jobIdOf(request);
             Json data{{"type", "run_job_request"},
                       {"job_id", id},
                       {"workflow_id", request.workflowId},
@@ -464,6 +464,27 @@ public:
         (void)m_state->send(socket, State::frame("set_open_project", State::openProjectData(projectId)));
     }
 
+    Op<void> resumeRuns() {
+        return m_work->submit<void>(Priority::Interactive, [state = m_state](std::stop_token) -> Result<void> {
+            std::vector<Result<Bytes>> frames;
+            std::shared_ptr<nodetool::net::WebSocket> socket;
+            {
+                std::lock_guard lock(state->mutex);
+                if (state->stopping) return detail::cancelledError();
+                if (!state->connected) return Error{Errc::Offline, "run socket is closed", {}};
+                socket = state->ws;
+                for (const auto& [id, job] : state->jobs) {
+                    if (job.terminal) continue;
+                    frames.push_back(State::frame("reconnect_job", Json{{"workflow_id", job.workflowId}, {"last_seq", job.lastSeq}, {"job_id", id}}));
+                }
+            }
+            for (const auto& bytes : frames) {
+                if (auto sent = state->send(socket, bytes); !sent) return sent.error();
+            }
+            return {};
+        });
+    }
+
     void reconnectNow() {
         {
             std::lock_guard lock(m_state->mutex);
@@ -516,6 +537,14 @@ void setOpenProject(Runs& runs, std::string projectId) {
 
 void reconnectNow(Runs& runs) {
     if (auto* server = dynamic_cast<ServerRuns*>(&runs)) server->reconnectNow();
+}
+
+Op<void> resumeRuns(Runs& runs) {
+    if (auto* server = dynamic_cast<ServerRuns*>(&runs)) return server->resumeRuns();
+    Completion<void> done;
+    auto op = done.operation();
+    done.complete(Error{Errc::Unsupported, "not a server run backend", {}});
+    return op;
 }
 
 } // namespace nodetool::runs::server

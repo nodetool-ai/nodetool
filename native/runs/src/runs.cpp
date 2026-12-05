@@ -71,6 +71,8 @@ Result<RunGraph> runGraph(std::span<const std::byte> workflowJson) {
     return out;
 }
 
+std::string jobIdOf(const RunRequest& request) { return request.jobId.empty() ? newJobId() : request.jobId; }
+
 std::string newJobId() {
     std::random_device device;
     std::uniform_int_distribution<int> digit(0, 15);

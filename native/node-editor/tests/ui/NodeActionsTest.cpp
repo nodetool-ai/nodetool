@@ -14,7 +14,7 @@
 #include <QWebSocket>
 #include <QWebSocketServer>
 #include <cmath>
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 
 using namespace nodetool;
 

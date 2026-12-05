@@ -1,7 +1,7 @@
 #include "ui/CanvasSurface.h"
 #include "EntryMenuSupport.h"
 #include "FakeRunServer.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "../support/MiniMapProbe.h"
 #include "ui/EditorWindow.h"
 #include <QDesktopServices>

@@ -201,6 +201,13 @@ endforeach()
 # The project folder notice, file banner and folder model (native/project-folder).
 # It comes after the row and Qt bridge targets, which its model and test need.
 add_subdirectory(../project-folder project-folder)
+# Workflow runs (native/runs): the in-process and server run backends.
+if(NOT TARGET nodetool_runs)
+    set(_editor_saved_build_testing "${BUILD_TESTING}")
+    set(BUILD_TESTING OFF)
+    add_subdirectory(../runs runs EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING "${_editor_saved_build_testing}")
+endif()
 # EditorHost and EditorRpc: the editor's services over the shared ServerSession
 # (A1 of docs/plans/native-apps/node-editor-migration.md).
 add_library(node_editor_host STATIC
@@ -209,9 +216,13 @@ add_library(node_editor_host STATIC
  src/host/RowJson.cpp src/host/RowJson.h
  src/host/HostCall.cpp src/host/HostCall.h)
 target_include_directories(node_editor_host PUBLIC src)
-target_link_libraries(node_editor_host PUBLIC nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core)
+target_link_libraries(node_editor_host PUBLIC nodetool_runs_server nodetool_app_host nodetool_qt_bridge nodetool_server_session nodetool_net nodetool_core Qt6::Core)
+# RunController: routes runs to the native/runs local and server backends.
+add_library(node_editor_run STATIC src/run/RunController.cpp src/run/RunController.h src/media/LocalMediaStore.h)
+target_include_directories(node_editor_run PUBLIC src)
+target_link_libraries(node_editor_run PUBLIC node_editor_host nodetool_runs_local Qt6::Core)
 if(BUILD_TESTING)
- qt_add_executable(node_editor_rpc_tests tests/host/EditorRpcTest.cpp src/server/MsgPack.cpp
+ qt_add_executable(node_editor_rpc_tests tests/host/EditorRpcTest.cpp
   src/properties/ResourcePickerController.cpp src/properties/ResourcePickerController.h)
  target_link_libraries(node_editor_rpc_tests PRIVATE node_editor_host Qt6::Network Qt6::WebSockets Qt6::Test)
  add_test(NAME node_editor_rpc COMMAND node_editor_rpc_tests)
@@ -244,7 +255,7 @@ add_library(node_editor_core STATIC
  src/properties/ModelPickerController.cpp src/properties/ModelPickerController.h
  src/properties/CodeInference.cpp src/properties/CodeInference.h src/document/ChildPorts.cpp src/document/ChildPorts.h src/document/ChildSources.cpp src/document/ChildSources.h
  src/properties/DynamicPortsController.cpp src/properties/DynamicPortsController.h src/properties/ComfyWorkflowLoader.cpp src/properties/ComfyWorkflowLoader.h src/properties/CompositorLayoutEditor.cpp src/properties/CompositorLayoutEditor.h
- src/server/MsgPack.cpp src/server/WorkflowSession.cpp src/server/WorkflowSession.h src/server/WorkflowStore.cpp src/server/WorkflowStore.h
+ src/server/WorkflowSession.cpp src/server/WorkflowSession.h src/server/WorkflowStore.cpp src/server/WorkflowStore.h
  src/server/BundledServer.cpp src/server/BundledServer.h
  src/graph/WorkflowGraphModel.cpp src/graph/WorkflowGraphModel.h
  src/graph/NodeLayout.cpp src/graph/NodeLayout.h
@@ -301,7 +312,7 @@ add_library(node_editor_core STATIC
 target_include_directories(node_editor_core PUBLIC src third_party)
 target_compile_definitions(node_editor_core PUBLIC NODE_EDITOR_STATIC)
 target_link_libraries(node_editor_core PRIVATE nodetool_graph_runner)
-target_link_libraries(node_editor_core PUBLIC node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host)
+target_link_libraries(node_editor_core PUBLIC node_editor_run node_editor_host nodetool_core nodetool_net nodetool_server_session nodetool_qt_bridge nodetool_app_host)
 target_link_libraries(node_editor_core PUBLIC node_editor_schema nodetool_model_picker nodetool_model_pickerplugin nodetool_chat nodetool_chatplugin nodetool_media nodetool_mediaplugin nodetool_files nodetool_filesplugin nodetool_workers nodetool_workersplugin nodetool_run_trace nodetool_run_traceplugin nodetool_storyboard nodetool_storyboardplugin nodetool_script nodetool_scriptplugin nodetool_media_player nodetool_media_playerplugin Qt6::Widgets Qt6::QuickWidgets Qt6::Svg Qt6::Network Qt6::WebSockets Qt6::Multimedia)
 qt_add_executable(nodetool-node-editor src/main.cpp)
 option(NT_MACOS_BUNDLE "macOS: build nodetool-node-editor as an .app bundle" OFF)

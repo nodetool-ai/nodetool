@@ -2,7 +2,7 @@
 
 Workflow runs for native NodeTool apps (`native/runs`). One abstract C++20 `Runs` interface starts, cancels and updates runs and delivers their messages as JSON. Three backends implement it: scripted in-memory (`nodetool_runs_fake`), in-process on the graph runner (`nodetool_runs_local`), and the server's `/ws` run socket (`nodetool_runs_server`).
 
-The design is section 6 of the [node editor migration plan](../../docs/plans/native-apps/node-editor-migration.md#6-nativeruns). The node editor's `WorkflowSession` is the first consumer (steps A5a to A5c). Until then the editor keeps its own copies of the run code, the MsgPack codec and `ReconnectPolicy`. Every target is Qt-free (`CMAKE_AUTOMOC/AUTOUIC/AUTORCC OFF`).
+The design is section 6 of the [node editor migration plan](../../docs/plans/native-apps/node-editor-migration.md#6-nativeruns). The node editor's `RunController` is the first consumer (steps A5a to A5c). Every target is Qt-free (`CMAKE_AUTOMOC/AUTOUIC/AUTORCC OFF`).
 
 ## Targets
 
@@ -22,7 +22,7 @@ Set `NODETOOL_RUNS_GUEST_BUNDLE` to a built `guest.bin` or `guest.js` (`node nat
 
 `include/nodetool/runs/runs.h`, namespace `nodetool::runs`:
 
-- `start(RunRequest)` returns the new job ID, 32 lowercase hexadecimal characters. `RunRequest::graph` is a workflow snapshot with `graph`, `name` and `settings`, or a bare `{nodes, edges}`. `runGraph` drops bypassed nodes and their edges, as the editor does.
+- `start(RunRequest)` returns the job ID, 32 lowercase hexadecimal characters: `RunRequest::jobId` when the caller set one, so it can track the run before `start` completes, otherwise a new one. `RunRequest::graph` is a workflow snapshot with `graph`, `name` and `settings`, or a bare `{nodes, edges}`. `runGraph` drops bypassed nodes and their edges, as the editor does.
 - `cancel(jobId)` and `updateNode(jobId, nodeId, properties)` fail with `NotFound` for an unknown or finished job, and `updateNode` with `Invalid` for an empty node ID or properties.
 - `watch` delivers `RunEvent{jobId, message}` on the caller's `Receiver`. Both backends deliver JSON. A message that belongs to no run, such as `prediction`, `system_stats` or `resource_change`, has an empty `jobId`.
 - `watchLink` delivers the current `LinkState` and attempt at once, then each change.
@@ -43,7 +43,7 @@ The backend stamps `job_id` and `workflow_id` on runner messages that lack them.
 
 The backend decodes MsgPack to JSON on the socket thread. It drops a job's frame whose `job_seq` is not above the last one, and marks a run finished on a settled `job_update` or `job_resumed`, on `job_resumed` with status `unknown`, and on a run-level `error`. With a shared `ServerSession`, the run socket becomes the change feed's external source: `resource_change` and `resource_resync` frames go to `ResourceChangeFeed::deliver` and `deliverResync`.
 
-A close that the caller did not ask for schedules a retry by `ReconnectPolicy` and reports `Reconnecting` with the attempt number. A terminal close code of an open socket, or the policy's attempt limit, reports `Down`. `server::reconnectNow` retries at once. `server::setOpenProject` records the tab's project and sends it while the socket is open.
+A close that the caller did not ask for schedules a retry by `ReconnectPolicy` and reports `Reconnecting` with the attempt number. A terminal close code of an open socket, or the policy's attempt limit, reports `Down`. `server::reconnectNow` retries at once. `server::resumeRuns` sends `reconnect_job` for every run in flight on the open socket. `server::setOpenProject` records the tab's project and sends it while the socket is open.
 
 ## Ownership and threads
 
