@@ -1,0 +1,92 @@
+#pragma once
+#include <chrono>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <nodetool/app_host/app_host.h>
+#include <nodetool/core/lane.h>
+#include <nodetool/core/result.h>
+#include <nodetool/documents/documents.h>
+#include <nodetool/media/media.h>
+#include <stop_token>
+
+namespace nodetool::game {
+
+// The foundation services the game editor uses in host mode
+// (game-editor-migration A4a): Documents for the game document and
+// MediaStore for its assets. It wraps nodetool::app::AppHost, or two adopted
+// services in tests.
+//
+// Ownership: held by std::shared_ptr. The store, the asset stage and main
+// share it past a reconnect. Thread affinity: thread-safe after
+// construction. The accessors return the services fixed at construction.
+// shutdown() is idempotent and joins worker lanes, so it never runs on the UI
+// thread: release() drops a reference on a helper thread, and the destructor
+// shuts down with a 2 s deadline on whichever thread drops the last
+// reference.
+class GameHost final {
+public:
+  // Blocks while the session opens. Call off the UI thread.
+  static nodetool::Result<std::shared_ptr<GameHost>> openRemote(nodetool::app::RemoteOptions options);
+  // Wraps services a caller owns, for tests and other compositions. shutdown()
+  // shuts both down.
+  static std::shared_ptr<GameHost> adopt(std::shared_ptr<nodetool::documents::Documents> documents,
+                                         std::shared_ptr<nodetool::MediaStore> media);
+
+  ~GameHost();
+  GameHost(const GameHost &) = delete;
+  GameHost &operator=(const GameHost &) = delete;
+
+  std::shared_ptr<nodetool::documents::Documents> documents() const { return documents_; }
+  // Null when the host opened without a media cache.
+  std::shared_ptr<nodetool::MediaStore> media() const { return media_; }
+  bool isRemote() const noexcept { return app_ && app_->isRemote(); }
+
+  nodetool::ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline);
+
+  // Drops `host` on a helper thread, so that a last reference never shuts the
+  // host down on the calling thread. Safe on the UI thread.
+  static void release(std::shared_ptr<GameHost> host);
+
+private:
+  struct PrivateTag {};
+
+public:
+  GameHost(PrivateTag, std::shared_ptr<nodetool::app::AppHost> app,
+           std::shared_ptr<nodetool::documents::Documents> documents,
+           std::shared_ptr<nodetool::MediaStore> media);
+
+private:
+  // Immutable after construction.
+  const std::shared_ptr<nodetool::app::AppHost> app_;
+  const std::shared_ptr<nodetool::documents::Documents> documents_;
+  const std::shared_ptr<nodetool::MediaStore> media_;
+
+  std::mutex shutdownMutex_;
+  bool shutdownDone_ = false; // guarded by shutdownMutex_
+};
+
+// Waits on `op` from a thread that may block, such as a private lane worker.
+// Op::wait requires the Worker thread role, which lane workers do not have. A
+// stop request cancels the operation and returns Errc::Cancelled.
+template <class T> nodetool::Result<T> awaitOp(nodetool::Op<T> op, std::stop_token stop) {
+  auto promise = std::make_shared<std::promise<nodetool::Result<T>>>();
+  auto future = promise->get_future();
+  auto state = std::move(op).forward(
+      [promise](nodetool::Result<T> value) { promise->set_value(std::move(value)); });
+  while (future.wait_for(std::chrono::milliseconds(20)) != std::future_status::ready) {
+    if (stop.stop_requested()) {
+      if (auto live = state.lock()) {
+        live->cancel(false);
+      }
+      // The cancel completes the operation, unless it already completed.
+      if (future.wait_for(std::chrono::seconds(2)) != std::future_status::ready) {
+        return nodetool::Error{nodetool::Errc::Cancelled, "operation cancelled", {}};
+      }
+      break;
+    }
+  }
+  return future.get();
+}
+
+} // namespace nodetool::game

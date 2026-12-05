@@ -53,6 +53,22 @@ if(GAME_EDITOR_MEDIA_PLAYER)
 endif()
 
 set(GAME_EDITOR_HAS_CHAT OFF)
+# Host mode (A4a) reaches Documents and MediaStore through the shared host
+# composition. Each foundation project is added once, without its tests. App host
+# comes before chat, so that documents is built with its server backend.
+macro(game_add_foundation target dir)
+  if(NOT TARGET ${target})
+    set(GAME_SAVED_BUILD_TESTING ${BUILD_TESTING})
+    set(BUILD_TESTING OFF)
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../${dir}"
+                     "${CMAKE_CURRENT_BINARY_DIR}/${dir}"
+                     EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING ${GAME_SAVED_BUILD_TESTING})
+  endif()
+endmacro()
+game_add_foundation(nodetool_qt_bridge qt-bridge)
+game_add_foundation(nodetool_app_host app-host)
+
 if(GAME_EDITOR_CHAT)
   find_package(Qt6 6.12 QUIET COMPONENTS WebSockets QuickTest)
   if(TARGET Qt6::WebSockets AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../chat/CMakeLists.txt")
@@ -78,15 +94,19 @@ endif()
 # Storage seam of the editor (game-editor-migration A1). The only editor code
 # that reads or writes the game document. It links foundation libraries, the
 # headless game libraries do not.
+
 add_library(game_editor_host STATIC
   src/editor/host/FileGameStore.cpp
   src/editor/host/FileGameStore.h
   src/editor/host/GameAssetStage.cpp
   src/editor/host/GameAssetStage.h
+  src/editor/host/GameHost.cpp
+  src/editor/host/GameHost.h
   src/editor/host/GameStore.h
   src/editor/host/UiReceiver.h)
 target_include_directories(game_editor_host PUBLIC src)
-target_link_libraries(game_editor_host PUBLIC game_core nodetool_core Qt6::Core)
+target_link_libraries(game_editor_host PUBLIC game_core nodetool_core nodetool_net nodetool_server_session
+  nodetool_documents nodetool_media_store nodetool_qt_bridge nodetool_app_host Qt6::Core)
 
 add_library(game_editor_model
   src/editor/AddableComponentModel.cpp
