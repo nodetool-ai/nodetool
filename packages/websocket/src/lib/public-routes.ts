@@ -242,6 +242,7 @@ export function isPublicAuthExemptRoute(
     // Anonymous analytics carry no account by design: the route must never
     // resolve a user, so it never runs the auth hook.
     (pathname === "/api/analytics/v1/events" && method === "POST") ||
+    (pathname === "/api/analytics/v1/consent-prompt" && method === "POST") ||
     isPublicOAuthRequest(pathname) ||
     isPublicOidcAuthRequest(pathname, method) ||
     pathname === "/api/assets/packages" ||

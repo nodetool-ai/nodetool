@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Your providers do not offer the voice you picked. Pick another, or switch Voiceover off."
         },
         "errors": {
-          "clipsDidNotStart": "Your clips did not start",
-          "noPresetVoices": "This model has no preset voices. Pick another model."
+          "clipsDidNotStart": "Your clips did not start"
         },
         "fields": {
           "aspectRatio": "Aspect ratio",
@@ -6804,8 +6803,6 @@
         "loadFailed": "Could not load projects",
         "noMatchingProjects": "No matching projects",
         "tryDifferentSearch": "Try a different search term.",
-        "startProject": "Start a project",
-        "startProjectDescription": "Say what you want made, and an agent builds its documents",
         "imported": "Imported {{name}}",
         "importedWithProblems": "Imported {{name}} with {{count}} missing or damaged files.",
         "importedWithProblems_one": "Imported {{name}} with {{count}} file missing or damaged.",
@@ -6855,6 +6852,7 @@
         "noChats": "No chats yet",
         "noMatchingChats": "No matching chats",
         "allChats": "All chats",
+        "allProjects": "All projects",
         "untitledChat": "Untitled chat",
         "searchShort": "Search"
       },
@@ -7863,7 +7861,6 @@
       "languageDescription": "What the script is written in. Change it, then rewrite on the Format step to apply it.",
       "loadError": "The voice list could not be loaded. {{error}}",
       "noLinesToSample": "This speaker has no lines yet, so there is nothing to sample.",
-      "noPresetVoices": "This model has no preset voices. Pick another model.",
       "noVoiceChosen": "No voice chosen",
       "normal": "Normal",
       "pace": "Pace",
@@ -8693,9 +8690,7 @@
         "zoomToPercent": "Zoom to {{percent}}",
         "toggleInspector": "Toggle inspector",
         "toggleWorkflowSettings": "Toggle workflow settings",
-        "toggleConversation": "Toggle conversation",
-        "toggleAssets": "Toggle assets",
-        "toggleWorkflowsPanel": "Toggle workflows panel"
+        "toggleConversation": "Toggle conversation"
       },
       "accessibility": {
         "importWorkflowFile": "Import workflow file",
@@ -14429,7 +14424,6 @@
     "more": {
       "title": "More",
       "description": "Search and open additional panels.",
-      "search": "Search all panels",
       "group": {
         "workflow-tools": "Workflow tools",
         "agent-tools": "Agent tools"
@@ -16988,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Application",
-      "noPanelsFound": "No panels found",
-      "noPanelsMatchSearch": "No panels match your search.",
       "closePanel": "Close panel",
       "openLeftPanel": "Open left panel",
       "inspector": "Inspector",

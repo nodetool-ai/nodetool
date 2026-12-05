@@ -2,6 +2,7 @@
 #include <QJsonArray>  // json-boundary: wire validation_issues array decode
 #include <QJsonObject> // json-boundary: wire job_update validation issue decode
 #include <QJsonValue>  // json-boundary: dynamic model value inspection
+#include <QPair>
 #include <QRegularExpression>
 #include <QString>
 #include <QVector>
@@ -127,6 +128,45 @@ inline QVector<FieldValidationIssue> extractValidationIssues(const QJsonObject &
         });
     }
     return result;
+}
+
+// The validation issues a successful document command resolves. A field with
+// an empty property clears every issue on that node. Batches recurse, so a
+// wire dropped on a card row or a node picked for a dragged wire (both send
+// a batch ending in addEdge) clears the issue as a plain addEdge does.
+struct ValidationResolution {
+    bool all = false;
+    QVector<QPair<QString, QString>> fields;
+};
+
+inline void collectValidationResolution(const QJsonObject &command, ValidationResolution &out, int depth = 0) { // json-boundary: document command inspection
+    if (depth > 64) { return; }
+    const auto op = command.value(QStringLiteral("op")).toString();
+    if (op == QLatin1String("batch")) {
+        for (const auto &entry : command.value(QStringLiteral("commands")).toArray()) {
+            collectValidationResolution(entry.toObject(), out, depth + 1);
+        }
+    } else if (op == QLatin1String("setProperty") || op == QLatin1String("removeProperty")) {
+        out.fields.append({command.value(QStringLiteral("id")).toString(), command.value(QStringLiteral("name")).toString()});
+    } else if (op == QLatin1String("addEdge")) {
+        const auto edge = command.value(QStringLiteral("edge")).toObject();
+        out.fields.append({edge.value(QStringLiteral("target")).toString(), edge.value(QStringLiteral("targetHandle")).toString()});
+    } else if (op == QLatin1String("reconnectEdge")) {
+        const auto edge = command.value(QStringLiteral("connection")).toObject();
+        out.fields.append({edge.value(QStringLiteral("target")).toString(), edge.value(QStringLiteral("targetHandle")).toString()});
+    } else if (op == QLatin1String("removeNodes")) {
+        for (const auto &removed : command.value(QStringLiteral("ids")).toArray()) {
+            out.fields.append({removed.toString(), QString{}});
+        }
+    } else if (op == QLatin1String("replaceGraph")) {
+        out.all = true;
+    }
+}
+
+inline ValidationResolution validationResolution(const QJsonObject &command) { // json-boundary: document command inspection
+    ValidationResolution out;
+    collectValidationResolution(command, out);
+    return out;
 }
 
 } // namespace nodetool::node_editor

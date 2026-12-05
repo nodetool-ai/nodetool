@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "プロバイダーは、あなたが選択した音声を提供していません。別のものを選択するか、Voiceover をオフにします。"
         },
         "errors": {
-          "clipsDidNotStart": "クリップが開始されませんでした",
-          "noPresetVoices": "このモデルにはプリセットボイスはありません。別のモデルを選択してください。"
+          "clipsDidNotStart": "クリップが開始されませんでした"
         },
         "fields": {
           "aspectRatio": "アスペクト比",
@@ -6804,8 +6803,6 @@
         "loadFailed": "プロジェクトをロードできませんでした",
         "noMatchingProjects": "一致するプロジェクトはありません",
         "tryDifferentSearch": "別の検索語を試してください。",
-        "startProject": "プロジェクトを開始する",
-        "startProjectDescription": "作成してほしい内容を伝えると、エージェントが文書を作成します",
         "imported": "{{name}} をインポートしました",
         "importedWithProblems": "{{count}} ファイルが欠落または破損している状態で {{name}} をインポートしました。",
         "importedWithProblems_one": "{{count}} ファイルが見つからないか破損している状態で {{name}} をインポートしました。",
@@ -6855,6 +6852,7 @@
         "noChats": "チャットはまだありません",
         "noMatchingChats": "一致するチャットはありません",
         "allChats": "すべてのチャット",
+        "allProjects": "すべてのプロジェクト",
         "untitledChat": "無題のチャット",
         "searchShort": "検索"
       },
@@ -7863,7 +7861,6 @@
       "languageDescription": "スクリプトの記述内容。変更してから、Format ステップで書き直して適用します。",
       "loadError": "ボイスリストを読み込めませんでした。 {{error}}",
       "noLinesToSample": "このスピーカーにはまだラインがないため、サンプリングするものはありません。",
-      "noPresetVoices": "このモデルにはプリセットボイスはありません。別のモデルを選択してください。",
       "noVoiceChosen": "声が選択されていません",
       "normal": "ノーマル",
       "pace": "ペース",
@@ -8693,9 +8690,7 @@
         "zoomToPercent": "{{percent}} にズーム",
         "toggleInspector": "インスペクタの切り替え",
         "toggleWorkflowSettings": "ワークフロー設定を切り替える",
-        "toggleConversation": "会話を切り替えます",
-        "toggleAssets": "アセットの切り替え",
-        "toggleWorkflowsPanel": "ワークフローパネルの切り替え"
+        "toggleConversation": "会話を切り替えます"
       },
       "accessibility": {
         "importWorkflowFile": "ワークフローファイルをインポートする",
@@ -14429,7 +14424,6 @@
     "more": {
       "title": "もっと見る",
       "description": "追加のパネルを検索して開きます。",
-      "search": "すべてのパネルを検索",
       "group": {
         "workflow-tools": "ワークフローツール",
         "agent-tools": "エージェントツール"
@@ -16988,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "アプリケーション",
-      "noPanelsFound": "パネルが見つかりませんでした",
-      "noPanelsMatchSearch": "検索に一致するパネルはありません。",
       "closePanel": "パネルを閉じる",
       "openLeftPanel": "左パネルを開く",
       "inspector": "インスペクター",

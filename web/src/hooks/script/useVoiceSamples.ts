@@ -117,7 +117,7 @@ export function useVoiceSamples(speed?: number): VoiceSamplesResult {
   const play = useCallback(
     (voice: SampleVoice, text: string): void => {
       const spoken = sampleText(text);
-      if (spoken === "" || voice.model === "" || voice.voice === "") {
+      if (spoken === "" || voice.model === "") {
         return;
       }
       const key = sampleKey(voice, text, speed);
@@ -131,7 +131,8 @@ export function useVoiceSamples(speed?: number): VoiceSamplesResult {
         mode: "audio",
         provider: voice.provider,
         model: voice.model,
-        voice: voice.voice,
+        // An empty voice is a model with no preset voices: it uses its own.
+        voice: voice.voice || undefined,
         speed,
         prompt: spoken
       })

@@ -4159,8 +4159,7 @@
           "voiceUnavailable": "Seus provedores não oferecem a voz que você escolheu. Escolha outro ou desative a narração."
         },
         "errors": {
-          "clipsDidNotStart": "Seus clipes não começaram",
-          "noPresetVoices": "Este modelo não possui vozes predefinidas. Escolha outro modelo."
+          "clipsDidNotStart": "Seus clipes não começaram"
         },
         "fields": {
           "aspectRatio": "Proporção de aspecto",
@@ -6898,8 +6897,6 @@
         "loadFailed": "Não foi possível carregar projetos",
         "noMatchingProjects": "Nenhum projeto correspondente",
         "tryDifferentSearch": "Experimente um termo de pesquisa diferente.",
-        "startProject": "Iniciar um projeto",
-        "startProjectDescription": "Diga o que você quer que seja feito e um agente cria seus documentos",
         "imported": "Importado {{name}}",
         "importedWithProblems": "{{name}} importado com arquivos {{count}} ausentes ou danificados.",
         "importedWithProblems_one": "{{name}} importado com arquivo {{count}} ausente ou danificado.",
@@ -6950,6 +6947,7 @@
         "noChats": "Ainda não há chats",
         "noMatchingChats": "Nenhum chat correspondente",
         "allChats": "Todos os chats",
+        "allProjects": "Todos os projetos",
         "untitledChat": "Chat sem título",
         "searchShort": "Pesquisar"
       },
@@ -7970,7 +7968,6 @@
       "languageDescription": "Em que o script está escrito. Altere-o e reescreva na etapa Formatar para aplicá-lo.",
       "loadError": "A lista de vozes não pôde ser carregada. {{error}}",
       "noLinesToSample": "Este alto-falante ainda não tem falas, então não há nada para provar.",
-      "noPresetVoices": "Este modelo não possui vozes predefinidas. Escolha outro modelo.",
       "noVoiceChosen": "Nenhuma voz escolhida",
       "normal": "Normais",
       "pace": "Ritmo",
@@ -8820,9 +8817,7 @@
         "zoomToPercent": "Zoom para {{percent}}",
         "toggleInspector": "Alternar inspetor",
         "toggleWorkflowSettings": "Alternar configurações de fluxo de trabalho",
-        "toggleConversation": "Alternar conversa",
-        "toggleAssets": "Alternar ativos",
-        "toggleWorkflowsPanel": "Alternar painel de fluxos de trabalho"
+        "toggleConversation": "Alternar conversa"
       },
       "accessibility": {
         "importWorkflowFile": "Importar arquivo de fluxo de trabalho",
@@ -14672,7 +14667,6 @@
     "more": {
       "title": "Mais",
       "description": "Pesquise e abra painéis adicionais.",
-      "search": "Pesquisar todos os painéis",
       "group": {
         "workflow-tools": "Ferramentas de fluxo de trabalho",
         "agent-tools": "Ferramentas de agente"
@@ -17277,8 +17271,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Aplicação",
-      "noPanelsFound": "Nenhum painel encontrado",
-      "noPanelsMatchSearch": "Nenhum painel corresponde à sua pesquisa.",
       "closePanel": "Fechar painel",
       "openLeftPanel": "Abra o painel esquerdo",
       "inspector": "Inspetor",

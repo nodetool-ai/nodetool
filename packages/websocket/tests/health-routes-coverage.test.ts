@@ -113,4 +113,16 @@ describe("getVersion", () => {
     expect(typeof v).toBe("string");
     expect(v.length).toBeGreaterThan(0);
   });
+
+  // The bundled server.mjs has no package.json to read: the bundler stamps
+  // the version in, and it must win over the file lookup.
+  it("prefers the version the backend bundle defines", () => {
+    vi.stubGlobal("__NODETOOL_VERSION__", "9.8.7");
+    try {
+      expect(getVersion()).toBe("9.8.7");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(getVersion()).not.toBe("9.8.7");
+  });
 });

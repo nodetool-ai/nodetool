@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Leverandørene dine tilbyr ikke stemmen du valgte. Velg en annen, eller slå av Voiceover."
         },
         "errors": {
-          "clipsDidNotStart": "Klippene dine startet ikke",
-          "noPresetVoices": "Denne modellen har ingen forhåndsinnstilte stemmer. Velg en annen modell."
+          "clipsDidNotStart": "Klippene dine startet ikke"
         },
         "fields": {
           "aspectRatio": "Sideforhold",
@@ -6804,8 +6803,6 @@
         "loadFailed": "Kunne ikke laste inn prosjekter",
         "noMatchingProjects": "Ingen samsvarende prosjekter",
         "tryDifferentSearch": "Prøv et annet søkeord.",
-        "startProject": "Start et prosjekt",
-        "startProjectDescription": "Si hva du vil ha laget, og en agent bygger dokumentene sine",
         "imported": "Importert {{name}}",
         "importedWithProblems": "Importert {{name}} med {{count}} manglende eller skadede filer.",
         "importedWithProblems_one": "Importert {{name}} med {{count}} fil mangler eller er skadet.",
@@ -6855,6 +6852,7 @@
         "noChats": "Ingen chatter ennå",
         "noMatchingChats": "Ingen samsvarende chatter",
         "allChats": "Alle chatter",
+        "allProjects": "Alle prosjekter",
         "untitledChat": "Chat uten tittel",
         "searchShort": "Søk"
       },
@@ -7863,7 +7861,6 @@
       "languageDescription": "Hva skriptet er skrevet i. Endre det, og skriv deretter om på Format-trinnet for å bruke det.",
       "loadError": "Talelisten kunne ikke lastes inn. {{error}}",
       "noLinesToSample": "Denne høyttaleren har ingen linjer ennå, så det er ingenting å prøve.",
-      "noPresetVoices": "Denne modellen har ingen forhåndsinnstilte stemmer. Velg en annen modell.",
       "noVoiceChosen": "Ingen stemme valgt",
       "normal": "Normal",
       "pace": "Tempo",
@@ -8693,9 +8690,7 @@
         "zoomToPercent": "Zoom til {{percent}}",
         "toggleInspector": "Slå på inspektør",
         "toggleWorkflowSettings": "Bytt arbeidsflytinnstillinger",
-        "toggleConversation": "Bytt samtale",
-        "toggleAssets": "Slå av aktiva",
-        "toggleWorkflowsPanel": "Slå panelet for arbeidsflyt av/på"
+        "toggleConversation": "Bytt samtale"
       },
       "accessibility": {
         "importWorkflowFile": "Importer arbeidsflytfil",
@@ -14429,7 +14424,6 @@
     "more": {
       "title": "Mer",
       "description": "Søk og åpne flere paneler.",
-      "search": "Søk i alle paneler",
       "group": {
         "workflow-tools": "Arbeidsflytverktøy",
         "agent-tools": "Agentverktøy"
@@ -16988,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Søknad",
-      "noPanelsFound": "Ingen paneler funnet",
-      "noPanelsMatchSearch": "Ingen paneler samsvarer med søket ditt.",
       "closePanel": "Lukk panelet",
       "openLeftPanel": "Åpne venstre panel",
       "inspector": "Inspektør",

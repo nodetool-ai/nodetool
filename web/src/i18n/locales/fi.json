@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Palveluntarjoajasi eivät tarjoa valitsemaasi ääntä. Valitse toinen tai kytke selostus pois."
         },
         "errors": {
-          "clipsDidNotStart": "Leikkeesi eivät käynnistyneet",
-          "noPresetVoices": "Tällä mallilla ei ole valmiita ääniä. Valitse toinen malli."
+          "clipsDidNotStart": "Leikkeesi eivät käynnistyneet"
         },
         "fields": {
           "aspectRatio": "Kuvasuhde",
@@ -6804,8 +6803,6 @@
         "loadFailed": "Projekteja ei voitu ladata",
         "noMatchingProjects": "Ei vastaavia projekteja",
         "tryDifferentSearch": "Kokeile toista hakusanaa.",
-        "startProject": "Aloita projekti",
-        "startProjectDescription": "Kerro, mitä haluat tehtävän, niin agentti rakentaa sen dokumentit",
         "imported": "{{name}} tuotiin",
         "importedWithProblems": "{{name}} tuotiin, {{count}} tiedostoa puuttuu tai on vioittunut.",
         "importedWithProblems_one": "{{name}} tuotiin, {{count}} tiedosto puuttuu tai on vioittunut.",
@@ -6855,6 +6852,7 @@
         "noChats": "Ei vielä keskusteluja",
         "noMatchingChats": "Ei vastaavia keskusteluja",
         "allChats": "Kaikki keskustelut",
+        "allProjects": "Kaikki projektit",
         "untitledChat": "Nimetön keskustelu",
         "searchShort": "Hae"
       },
@@ -7863,7 +7861,6 @@
       "languageDescription": "Kieli, jolla käsikirjoitus on kirjoitettu. Vaihda se ja ota se käyttöön kirjoittamalla uudelleen Muoto-vaiheessa.",
       "loadError": "Ääniluetteloa ei voitu ladata. {{error}}",
       "noLinesToSample": "Tällä puhujalla ei ole vielä repliikkejä, joten näytettä ei voi tehdä.",
-      "noPresetVoices": "Tällä mallilla ei ole valmiita ääniä. Valitse toinen malli.",
       "noVoiceChosen": "Ääntä ei ole valittu",
       "normal": "Normaali",
       "pace": "Tempo",
@@ -8693,9 +8690,7 @@
         "zoomToPercent": "Zoomaa {{percent}}",
         "toggleInspector": "Näytä/piilota tarkastelija",
         "toggleWorkflowSettings": "Näytä/piilota työnkulun asetukset",
-        "toggleConversation": "Näytä/piilota keskustelu",
-        "toggleAssets": "Näytä/piilota aineistot",
-        "toggleWorkflowsPanel": "Näytä/piilota työnkulkupaneeli"
+        "toggleConversation": "Näytä/piilota keskustelu"
       },
       "accessibility": {
         "importWorkflowFile": "Tuo työnkulkutiedosto",
@@ -14429,7 +14424,6 @@
     "more": {
       "title": "Lisää",
       "description": "Hae ja avaa lisäpaneeleja.",
-      "search": "Hae kaikista paneeleista",
       "group": {
         "workflow-tools": "Työnkulkutyökalut",
         "agent-tools": "Agenttityökalut"
@@ -16988,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Sovellus",
-      "noPanelsFound": "Paneeleja ei löytynyt",
-      "noPanelsMatchSearch": "Hakuasi vastaavia paneeleja ei ole.",
       "closePanel": "Sulje paneeli",
       "openLeftPanel": "Avaa vasen paneeli",
       "inspector": "Tarkastelija",

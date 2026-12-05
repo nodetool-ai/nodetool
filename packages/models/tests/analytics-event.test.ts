@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { getTableColumns } from "drizzle-orm";
 import { getPortableDb, initTestDb } from "../src/db.js";
 import {
   pruneAnalyticsEvents,
+  recordAnalyticsDailyCount,
   recordAnalyticsEvents,
   type AnalyticsEventInput
 } from "../src/analytics-event.js";
@@ -61,6 +63,41 @@ describe("recordAnalyticsEvents", () => {
     const counts = Object.fromEntries(daily.map((row) => [row.platform, row.count]));
     expect(counts).toEqual({ macos: 3, linux: 1 });
     expect(JSON.stringify(daily)).not.toContain("3b241101");
+  });
+});
+
+describe("daily counter ids", () => {
+  it("keep the key format existing rows were written with", async () => {
+    await recordAnalyticsEvents([event()]);
+    const [row] = await getPortableDb().select().from(analyticsDaily);
+    const key = [
+      "2026-10-17",
+      "workflow_run",
+      "local_desktop",
+      "macos",
+      "0.8.4",
+      '{"executionMode":"local","nodeCountBucket":"6-20"}'
+    ].join("\n");
+    expect(row?.id).toBe(createHash("sha256").update(key).digest("hex").slice(0, 32));
+  });
+});
+
+describe("recordAnalyticsDailyCount", () => {
+  it("increments a counter for the received day and writes no raw row", async () => {
+    const input = {
+      event: "consent_prompt_shown",
+      clientType: "cloud_web",
+      platform: "web",
+      appVersion: "0.8.4",
+      properties: { viewport: "phone" }
+    };
+    await recordAnalyticsDailyCount(input, new Date("2026-10-17T23:59:00Z"));
+    await recordAnalyticsDailyCount(input, new Date("2026-10-17T08:00:00Z"));
+    await recordAnalyticsDailyCount(input, new Date("2026-10-18T00:01:00Z"));
+    expect(await getPortableDb().select().from(analyticsEvents)).toEqual([]);
+    const daily = await getPortableDb().select().from(analyticsDaily);
+    const counts = Object.fromEntries(daily.map((row) => [row.day, row.count]));
+    expect(counts).toEqual({ "2026-10-17": 2, "2026-10-18": 1 });
   });
 });
 

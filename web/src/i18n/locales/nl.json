@@ -4115,8 +4115,7 @@
           "voiceUnavailable": "Uw providers bieden niet de door u gekozen stem aan. Kies een andere, of schakel Voiceover uit."
         },
         "errors": {
-          "clipsDidNotStart": "Je clips zijn niet gestart",
-          "noPresetVoices": "Dit model heeft geen vooraf ingestelde stemmen. Kies een ander model."
+          "clipsDidNotStart": "Je clips zijn niet gestart"
         },
         "fields": {
           "aspectRatio": "Beeldverhouding",
@@ -6804,8 +6803,6 @@
         "loadFailed": "Kan projecten niet laden",
         "noMatchingProjects": "Geen overeenkomende projecten",
         "tryDifferentSearch": "Probeer een andere zoekterm.",
-        "startProject": "Start een project",
-        "startProjectDescription": "Zeg wat u wilt laten maken, en een agent bouwt de documenten op",
         "imported": "Geïmporteerd {{name}}",
         "importedWithProblems": "Geïmporteerde {{name}} met {{count}} ontbrekende of beschadigde bestanden.",
         "importedWithProblems_one": "Geïmporteerd {{name}} waarbij het bestand {{count}} ontbreekt of beschadigd is.",
@@ -6855,6 +6852,7 @@
         "noChats": "Nog geen chats",
         "noMatchingChats": "Geen overeenkomende chats",
         "allChats": "Alle chats",
+        "allProjects": "Alle projecten",
         "untitledChat": "Naamloze chat",
         "searchShort": "Zoeken"
       },
@@ -7863,7 +7861,6 @@
       "languageDescription": "Waar het script in is geschreven. Wijzig het en herschrijf vervolgens de stap Opmaak om het toe te passen.",
       "loadError": "De stemmenlijst kon niet worden geladen. {{error}}",
       "noLinesToSample": "Deze speaker heeft nog geen lijnen, dus er valt niets te proeven.",
-      "noPresetVoices": "Dit model heeft geen vooraf ingestelde stemmen. Kies een ander model.",
       "noVoiceChosen": "Geen stem gekozen",
       "normal": "Normaal",
       "pace": "Tempo",
@@ -8693,9 +8690,7 @@
         "zoomToPercent": "Zoom naar {{percent}}",
         "toggleInspector": "Schakel inspecteur in",
         "toggleWorkflowSettings": "Schakel workflowinstellingen in of uit",
-        "toggleConversation": "Schakel gesprek in",
-        "toggleAssets": "Schakel activa in",
-        "toggleWorkflowsPanel": "Schakel het workflowpaneel in of uit"
+        "toggleConversation": "Schakel gesprek in"
       },
       "accessibility": {
         "importWorkflowFile": "Werkstroombestand importeren",
@@ -14429,7 +14424,6 @@
     "more": {
       "title": "Meer",
       "description": "Zoek en open extra panelen.",
-      "search": "Doorzoek alle panelen",
       "group": {
         "workflow-tools": "Workflow-hulpmiddelen",
         "agent-tools": "Hulpmiddelen voor agenten"
@@ -16988,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Toepassing",
-      "noPanelsFound": "Geen panelen gevonden",
-      "noPanelsMatchSearch": "Er zijn geen panelen die overeenkomen met uw zoekopdracht.",
       "closePanel": "Sluit paneel",
       "openLeftPanel": "Linkerpaneel openen",
       "inspector": "Inspecteur",
