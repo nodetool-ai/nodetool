@@ -1678,9 +1678,18 @@ void WorkflowSession::forwardResourceChange(const QJsonObject &event) { // json-
   change.updatedAt = text(resource, "updated_at", "updatedAt");
   change.projectId = text(resource, "project_id", "projectId");
   if (change.projectId.empty()) { change.projectId = text(event, "project_id", "projectId"); }
-  const auto schema = event.contains("schema_version") ? event.value("schema_version") : resource.value("schema_version");
-  change.schemaVersion = schema.toInt(0);
+  // As change_feed.cpp parses its own socket: the resource's version, then a
+  // top-level one overrides it. Snake case wins over camel case at each level.
+  const auto schema = [](const QJsonObject &obj, int fallback) {
+    if (obj.contains("schema_version")) { return obj.value("schema_version").toInt(fallback); }
+    if (obj.contains("schemaVersion")) { return obj.value("schemaVersion").toInt(fallback); }
+    return fallback;
+  };
+  change.schemaVersion = schema(event, schema(resource, 0));
   change.writerInstance = text(event, "writer_instance", "writerInstance");
+  // The MsgPack decode already holds numbers as doubles, so an integer past
+  // 2^53 in ops is rounded before this point. Ops carry document edits, whose
+  // numbers stay in that range.
   if (const auto ops = event.value("ops").toArray(); !ops.isEmpty()) {
     const auto json = QJsonDocument(ops).toJson(QJsonDocument::Compact); // json-boundary: ops bytes for the change feed
     std::vector<std::byte> bytes(static_cast<std::size_t>(json.size()));

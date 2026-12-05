@@ -107,6 +107,8 @@ if(BUILD_TESTING)
             server_session_transport_drain_and_size_cap
             server_session_feed_text_msgpack_ping
             server_session_feed_resync_reconnect
+            server_session_feed_open_project
+            server_session_feed_external_source
             server_session_feed_unsubscribe_shutdown
             server_session_feed_hardening
             server_session_session_auth_revocation_cancel

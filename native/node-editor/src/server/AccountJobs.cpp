@@ -6,6 +6,7 @@
 #include "../host/EditorHost.h"
 #include "../host/RowJson.h"
 #include <nodetool/rows/typed.h>
+#include <algorithm>
 #include <utility>
 
 namespace nodetool::node_editor {
@@ -60,13 +61,22 @@ AccountJobs::AccountJobs() {
     connect(&m_watchDebounce, &QTimer::timeout, this, [this] { refresh(); });
 }
 void AccountJobs::watchJobs() {
-    auto rows = m_rowsSource ? m_rowsSource() : nullptr;
-    if (!rows) { return; }
-    if (m_watchedRows.lock() == rows) { return; }
-    m_watchedRows = rows;
-    m_jobWatch = rows->watch(nodetool::rows::Kind::Job, m_receiver, [self = QPointer(this)](const nodetool::rows::RowEvent &) {
-        if (self) { self->m_watchDebounce.start(); }
+    // One subscription per live Rows, so every open tab's feed refreshes the
+    // list. A tab that closes drops its own subscription only.
+    const auto live = m_liveRows ? m_liveRows() : std::vector<std::shared_ptr<nodetool::rows::Rows>>{};
+    std::erase_if(m_jobWatches, [&live](const JobWatch &watch) {
+        const auto rows = watch.rows.lock();
+        return !rows || std::find(live.begin(), live.end(), rows) == live.end();
     });
+    for (const auto &rows : live) {
+        const bool watched = std::any_of(m_jobWatches.begin(), m_jobWatches.end(), [&rows](const JobWatch &watch) { return watch.rows.lock() == rows; });
+        if (watched) { continue; }
+        auto subscription = rows->watch(nodetool::rows::Kind::Job, m_receiver, [self = QPointer(this)](const nodetool::rows::RowEvent &) {
+            // Start only when idle, so a steady stream still refreshes within the interval.
+            if (self && !self->m_watchDebounce.isActive()) { self->m_watchDebounce.start(); }
+        });
+        m_jobWatches.push_back(JobWatch{rows, std::move(subscription)});
+    }
 }
 void AccountJobs::setHost(const std::shared_ptr<EditorHost> &host) {
     if (!host) { return; }
@@ -74,16 +84,21 @@ void AccountJobs::setHost(const std::shared_ptr<EditorHost> &host) {
     // newest one still open, so closing one tab keeps the cache working.
     std::erase_if(m_hosts, [](const std::weak_ptr<EditorHost> &weak) { auto live = weak.lock(); return !live || live->revoked(); });
     m_hosts.push_back(host);
+    m_liveRows = [this]() {
+        std::vector<std::shared_ptr<nodetool::rows::Rows>> result;
+        for (const auto &weak : m_hosts) {
+            auto live = weak.lock();
+            if (!live || live->revoked()) { continue; }
+            if (auto rows = live->rows()) { result.push_back(std::move(rows)); }
+        }
+        return result;
+    };
     const auto current = [this]() -> std::shared_ptr<EditorHost> {
         for (auto it = m_hosts.rbegin(); it != m_hosts.rend(); ++it) {
             auto live = it->lock();
             if (live && !live->revoked()) { return live; }
         }
         return nullptr;
-    };
-    m_rowsSource = [current]() -> std::shared_ptr<nodetool::rows::Rows> {
-        auto live = current();
-        return live ? live->rows() : nullptr;
     };
     m_mutate = [current](const QString &procedure, const QJsonObject &input) -> nodetool::Op<QJsonValue> { // json-boundary: tRPC wire values
         auto live = current();
@@ -93,15 +108,28 @@ void AccountJobs::setHost(const std::shared_ptr<EditorHost> &host) {
     watchJobs();
     if (std::exchange(m_pending, false)) { refresh(); }
 }
-void AccountJobs::setRows(std::shared_ptr<nodetool::rows::Rows> rows, Mutate mutate) {
-    m_rowsSource = [rows] { return rows; };
+void AccountJobs::setRows(const std::shared_ptr<nodetool::rows::Rows> &rows, Mutate mutate) {
+    std::erase_if(m_testRows, [](const std::weak_ptr<nodetool::rows::Rows> &weak) { return weak.expired(); });
+    m_testRows.push_back(rows);
+    m_liveRows = [this]() {
+        std::vector<std::shared_ptr<nodetool::rows::Rows>> result;
+        for (const auto &weak : m_testRows) {
+            if (auto live = weak.lock()) { result.push_back(std::move(live)); }
+        }
+        return result;
+    };
     m_mutate = std::move(mutate);
     watchJobs();
     if (std::exchange(m_pending, false)) { refresh(); }
 }
+std::shared_ptr<nodetool::rows::Rows> AccountJobs::currentRows() const {
+    if (!m_liveRows) { return nullptr; }
+    auto live = m_liveRows();
+    return live.empty() ? nullptr : live.back();
+}
 bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input, bool mutation, // json-boundary: tRPC wire values
                               Delivered callback) {
-    const auto rows = m_rowsSource ? m_rowsSource() : nullptr;
+    const auto rows = currentRows();
     if (!rows) { return false; }
     const std::weak_ptr<nodetool::rows::Rows> served = rows;
     const auto deliver = [self = QPointer(this), callback, served](nodetool::Result<QJsonObject> data) { // json-boundary: tRPC wire values
@@ -110,7 +138,7 @@ bool AccountJobs::hostRequest(const QString &procedure, const QJsonObject &input
             const auto code = data.error().code;
             // Only a host replaced (or closed) since the request counts as lost. The
             // same host failing again reports the error instead of retrying at once.
-            const auto now = self->m_rowsSource ? self->m_rowsSource() : nullptr;
+            const auto now = self->currentRows();
             const bool lost = (code == nodetool::Errc::Cancelled || code == nodetool::Errc::SignedOut) &&
                               (!now || now != served.lock());
             callback({}, QString::fromStdString(data.error().message), lost);
@@ -174,7 +202,7 @@ void AccountJobs::refresh(bool staleOnly) {
         m_again |= !staleOnly;
         return;
     }
-    const auto rows = m_rowsSource ? m_rowsSource() : nullptr;
+    const auto rows = currentRows();
     if (!rows) {
         m_pending = true;
         return;
