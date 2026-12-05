@@ -12,6 +12,7 @@ import AlternativeMedia from "../../../components/AlternativeMedia";
 import { alternativeVisuals } from "../../../data/alternativesVisuals";
 import { breadcrumbSchema, itemListSchema } from "../../../lib/jsonld";
 import { SmartDownloadButton } from "../../SmartDownloadButton";
+import ByokCalculator from "../../../components/ByokCalculator";
 import {
   competitors,
   getCompetitor,
@@ -264,6 +265,10 @@ export default async function AlternativesPage({
             </p>
           )}
         </section>
+
+        {/* The credit-plan calculator names a product, so it lives on that
+            product's comparison page and not on /pricing. */}
+        {c.slug === "figma-weave" && <ByokCalculator compare />}
 
         {c.costComparison && (
           <section aria-labelledby="cost-title" className="mx-auto mt-20 max-w-5xl px-6">

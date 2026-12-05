@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 
 import { restFetch } from "../lib/rest-fetch";
 import { isElectron } from "../lib/env";
@@ -35,7 +36,7 @@ const PROVIDER_CONFIG = {
     manualInput: "address"
   },
   hf: {
-    label: "HuggingFace",
+    label: "Hugging Face",
     canDisconnect: false,
     canCompleteManually: false,
     manualInput: "address"
@@ -77,7 +78,7 @@ export interface OAuthManualPrompt {
  * was blocked. `noopener` is deliberately absent — it would null the handle we
  * need to navigate — so the opener link is severed by hand instead.
  */
-const openPlaceholderWindow = (label: string): Window | null => {
+const openPlaceholderWindow = (message: string): Window | null => {
   const authWindow = window.open("", "_blank", "width=600,height=700");
   if (!authWindow) {
     return null;
@@ -85,11 +86,11 @@ const openPlaceholderWindow = (label: string): Window | null => {
   try {
     authWindow.opener = null;
     const doc = authWindow.document;
-    doc.title = `Connecting to ${label}…`;
+    doc.title = message;
     if (doc.body) {
       doc.body.style.font = "16px sans-serif";
       doc.body.style.padding = "2rem";
-      doc.body.textContent = `Connecting to ${label}…`;
+      doc.body.textContent = message;
     }
   } catch {
     // A browser that refuses to let us touch the blank document can still be
@@ -121,6 +122,11 @@ export interface OAuthConnection {
   submitManualCode: (input: string) => Promise<void>;
   /** Abandon the pending login. */
   cancelManual: () => void;
+  /**
+   * Why the last sign-in attempt ended without a token, in the interface
+   * language. Cleared when the next attempt starts or one succeeds.
+   */
+  error: string | null;
 }
 
 interface OAuthConnectionOptions {
@@ -142,6 +148,8 @@ export const useOAuthConnection = (
   options?: OAuthConnectionOptions
 ): OAuthConnection => {
   const queryClient = useQueryClient();
+  const { t } = useTranslation();
+  const [error, setError] = useState<string | null>(null);
   const addNotification = useNotificationStore((state) => state.addNotification);
   const [isConnecting, setIsConnecting] = useState(false);
   const [callbackUrl, setCallbackUrl] = useState<string | null>(null);
@@ -193,20 +201,19 @@ export const useOAuthConnection = (
     if (hasFreshToken) {
       setIsConnecting(false);
       setManualPrompt(null);
+      setError(null);
       void queryClient.invalidateQueries({ queryKey: ["providers"] });
       addNotification({
-        content: `Successfully connected to ${config.label}`,
+        content: t("oauth.connected", { provider: config.label }),
         type: "success",
         alert: true
       });
       onConnected?.();
     } else if (isError) {
+      const message = t("oauth.checkFailed", { provider: config.label });
       setIsConnecting(false);
-      addNotification({
-        content: `Failed to check ${config.label} connection`,
-        type: "error",
-        alert: true
-      });
+      setError(message);
+      addNotification({ content: message, type: "error", alert: true });
     }
   }, [
     isConnecting,
@@ -215,7 +222,8 @@ export const useOAuthConnection = (
     addNotification,
     config,
     queryClient,
-    onConnected
+    onConnected,
+    t
   ]);
 
   const cancelCodexState = useCallback(async (state: string) => {
@@ -230,12 +238,12 @@ export const useOAuthConnection = (
       }
     } catch {
       addNotification({
-        content: "Sign-in stopped. The local callback listener will close when it expires.",
+        content: t("oauth.listenerStillOpen"),
         type: "warning",
         alert: true
       });
     }
-  }, [addNotification]);
+  }, [addNotification, t]);
 
   const connect = useCallback(async () => {
     if (!provider || !config) {
@@ -247,6 +255,7 @@ export const useOAuthConnection = (
     setLoginState(null);
     pendingState.current = null;
     setCallbackUrl(null);
+    setError(null);
     setIsConnecting(true);
     const attempt = ++loginAttempt.current;
 
@@ -257,7 +266,7 @@ export const useOAuthConnection = (
     const useNativeBrowser = isElectron && !!window.api?.shell?.openExternal;
     const authWindow = useNativeBrowser
       ? null
-      : openPlaceholderWindow(config.label);
+      : openPlaceholderWindow(t("oauth.connecting", { provider: config.label }));
     loginWindow.current = authWindow;
 
     try {
@@ -267,7 +276,9 @@ export const useOAuthConnection = (
         | null;
 
       if (!response.ok || !body?.auth_url) {
-        throw new Error(body?.detail || "Failed to start OAuth flow");
+        throw new Error(
+          body?.detail || t("oauth.startFailed", { provider: config.label })
+        );
       }
 
       const authUrl = body.auth_url;
@@ -306,23 +317,21 @@ export const useOAuthConnection = (
         // tab to the provider instead; the poll picks the token up on return.
         window.open(authUrl, "_self");
       }
-    } catch (error) {
+    } catch (caught) {
       authWindow?.close();
       if (attempt !== loginAttempt.current) {
         return;
       }
+      const message =
+        caught instanceof Error
+          ? caught.message
+          : t("oauth.startFailed", { provider: config.label });
       setIsConnecting(false);
       setManualPrompt(null);
-      addNotification({
-        content:
-          error instanceof Error
-            ? error.message
-            : `Failed to initiate ${config.label} login`,
-        type: "error",
-        alert: true
-      });
+      setError(message);
+      addNotification({ content: message, type: "error", alert: true });
     }
-  }, [provider, config, addNotification, queryClient, tokenQueryKey, cancelCodexState]);
+  }, [provider, config, addNotification, queryClient, tokenQueryKey, cancelCodexState, t]);
 
   const submitManualCode = useCallback(
     async (input: string) => {
@@ -340,16 +349,19 @@ export const useOAuthConnection = (
           | { detail?: string }
           | null;
         if (!response.ok) {
-          throw new Error(body?.detail || "Could not complete the sign-in");
+          throw new Error(
+            body?.detail ||
+              t("oauth.completeFailed", { provider: config.label })
+          );
         }
         setManualPrompt(null);
         await queryClient.invalidateQueries({ queryKey: tokenQueryKey });
-      } catch (error) {
+      } catch (caught) {
         addNotification({
           content:
-            error instanceof Error
-              ? error.message
-              : `Could not complete the ${config.label} sign-in`,
+            caught instanceof Error
+              ? caught.message
+              : t("oauth.completeFailed", { provider: config.label }),
           type: "error",
           alert: true
         });
@@ -357,7 +369,7 @@ export const useOAuthConnection = (
         setIsSubmittingManual(false);
       }
     },
-    [provider, config, addNotification, queryClient, tokenQueryKey]
+    [provider, config, addNotification, queryClient, tokenQueryKey, t]
   );
 
   const cancelManual = useCallback(() => {
@@ -379,15 +391,13 @@ export const useOAuthConnection = (
       return;
     }
     const timeout = window.setTimeout(() => {
+      const message = t("oauth.timedOut");
       cancelManual();
-      addNotification({
-        content: "Sign-in timed out. Please try again.",
-        type: "error",
-        alert: true
-      });
+      setError(message);
+      addNotification({ content: message, type: "error", alert: true });
     }, manualPrompt ? 10 * 60 * 1000 : 5 * 60 * 1000);
     return () => window.clearTimeout(timeout);
-  }, [isConnecting, manualPrompt, cancelManual, addNotification]);
+  }, [isConnecting, manualPrompt, cancelManual, addNotification, t]);
 
   const { data: loginStatus } = useQuery({
     queryKey: ["oauth-login-status", provider, loginState],
@@ -412,16 +422,17 @@ export const useOAuthConnection = (
       return;
     }
     const messages: Record<string, string> = {
-      failed: "Sign-in failed. Please try again.",
-      cancelled: "This sign-in was cancelled. Please start again.",
-      expired: "Sign-in expired. Please start again."
+      failed: t("oauth.failed"),
+      cancelled: t("oauth.cancelled"),
+      expired: t("oauth.expired")
     };
     const message = messages[loginStatus.status];
     if (message) {
       cancelManual();
+      setError(message);
       addNotification({ content: message, type: "error", alert: true });
     }
-  }, [loginStatus, isConnecting, cancelManual, addNotification]);
+  }, [loginStatus, isConnecting, cancelManual, addNotification, t]);
 
   const disconnect = useCallback(async () => {
     if (!provider || !config?.canDisconnect) {
@@ -437,18 +448,18 @@ export const useOAuthConnection = (
       await queryClient.invalidateQueries({ queryKey: tokenQueryKey });
       await queryClient.invalidateQueries({ queryKey: ["providers"] });
       addNotification({
-        content: `Disconnected from ${config.label}`,
+        content: t("oauth.disconnected", { provider: config.label }),
         type: "success",
         alert: true
       });
     } catch {
       addNotification({
-        content: `Failed to disconnect from ${config.label}`,
+        content: t("oauth.disconnectFailed", { provider: config.label }),
         type: "error",
         alert: true
       });
     }
-  }, [provider, config, addNotification, queryClient, tokenQueryKey]);
+  }, [provider, config, addNotification, queryClient, tokenQueryKey, t]);
 
   return {
     label: config?.label ?? "",
@@ -461,6 +472,7 @@ export const useOAuthConnection = (
     callbackUrl: isConnecting ? callbackUrl : null,
     isSubmittingManual,
     submitManualCode,
-    cancelManual
+    cancelManual,
+    error
   };
 };

@@ -29,7 +29,7 @@ const pillars = [
   },
   {
     title: "A live timeline",
-    body: "Every clip stays linked to the workflow that made it. Change a prompt or reference and only the affected clip flags for regeneration, while the rest of the cut stays.",
+    body: "A generated clip stays linked to the workflow that made it. Change a prompt or a reference and only that clip is marked stale. The rest of the cut stays.",
     href: "/ai-video-editor",
     linkLabel: "About the video editor",
     icon: Layers,
@@ -55,35 +55,24 @@ export default function NodeToolHero() {
         </h1>
 
         <p className="mt-5 max-w-2xl text-pretty text-base leading-relaxed text-slate-300 sm:mt-6 sm:text-xl">
-          Storyboard, generate, and cut video on a live timeline backed by
-          editable node graphs. Run local models or your own API keys at list
-          price.
+          Storyboard, generate, and cut video on a timeline where every shot
+          can be redone on its own. Pay providers their list price on your own
+          API keys, or run text and image models locally.
         </p>
 
         <div className="mt-7 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
           <SmartDownloadButton
-            labelPrefix="Download"
             icon={<Download className="h-5 w-5" />}
             classNameOverride="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-900/40 transition-all hover:bg-blue-500 hover:shadow-blue-900/60 focus-ring sm:w-auto"
           />
           <a
-            href="https://app.nodetool.ai"
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => track("Try Cloud")}
+            href="/demo"
+            onClick={() => track("View Demo", { action: "open-page", placement: "hero" })}
             className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900/60 px-6 py-3.5 text-sm font-semibold text-slate-100 transition-all hover:border-slate-500 hover:bg-slate-800/60 focus-ring sm:w-auto"
           >
-            Try in your browser
+            Try the live demo
           </a>
         </div>
-        <a
-          href="/demo"
-          onClick={() => track("View Demo", { action: "open-page", placement: "hero" })}
-          className="mt-4 inline-flex items-center gap-1.5 rounded text-sm font-semibold text-sky-200 underline-offset-4 hover:underline focus-ring"
-        >
-          Or open the live demo, no sign-in
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
-        </a>
 
         {/* Setup line, directly under the CTA (NARRATIVE.md § Positioning
             line). Plan sign-in is Studio only (SubscriptionSection), and Cloud
@@ -93,7 +82,15 @@ export default function NodeToolHero() {
             (NARRATIVE.md § Cost, once). */}
         <p className="mt-5 max-w-xl text-pretty text-sm leading-relaxed text-slate-300">
           In the desktop app, the agent can also run on your ChatGPT or Claude
-          plan. The browser version is in alpha.
+          plan. The{" "}
+          <a
+            href="/cloud"
+            onClick={() => track("Cloud CTA", { placement: "hero" })}
+            className="underline decoration-slate-500 underline-offset-4 hover:text-white focus-ring"
+          >
+            browser version
+          </a>{" "}
+          is in alpha.
         </p>
         <p className="mt-2 text-xs text-slate-400">
           Open source (AGPL-3.0) · macOS, Windows, Linux · Provider list prices

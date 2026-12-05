@@ -65,11 +65,11 @@ export default function CloudPage() {
       <MarketingHero
         eyebrow={EDITIONS.cloud.eyebrow}
         title="The NodeTool workspace. In your browser."
-        body="Try NodeTool without installing anything. Cloud runs the same AI agent and editors in your web browser and stores your projects online. Connect your own AI provider accounts to generate media. Cloud is in alpha, an early test version, so use it to try NodeTool rather than for important work."
+        body="Try NodeTool without installing anything. Cloud runs the same agent and editors in your browser and stores your projects online. Connect your own AI provider accounts to generate media. It is an alpha, so use it to look around and use Studio for paid work."
         primaryAction={<CloudPrimaryAction placement="hero" />}
         secondaryAction={{ href: "/studio", label: "Download Studio" }}
         trustLine="Alpha preview · Internet connection required · Online AI providers only"
-        recommendation="For paid production work, use Studio."
+        
         headingId="cloud-hero-title"
         media={
           <ProductImage
@@ -91,13 +91,13 @@ export default function CloudPage() {
         <div className="mx-auto max-w-7xl px-6 lg:px-8">
           <header className="mx-auto mb-10 max-w-5xl">
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-blue-300">
-              Editable by design
+              In the browser
             </p>
             <h2
               id="cloud-editable-title"
               className="mt-3 text-3xl font-semibold tracking-tight text-white md:text-5xl"
             >
-              See what stays editable.
+              The same editors, in a browser tab.
             </h2>
             <p className="mt-4 max-w-2xl text-lg leading-relaxed text-slate-300">
               The agent changes the same storyboard, workflow, and timeline that
@@ -183,7 +183,7 @@ export default function CloudPage() {
       <MarketingClosingAction
         headingId="cloud-closing-title"
         title="Try the workspace without installing it."
-        body="Use Cloud to try NodeTool while it is in alpha. Download Studio for real projects."
+        body="Use Cloud to try NodeTool while it is in alpha. Download Studio for paid work."
         primaryAction={<CloudPrimaryAction placement="closing" />}
         secondaryAction={{ href: "/studio", label: "Download Studio" }}
       />

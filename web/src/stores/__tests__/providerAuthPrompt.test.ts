@@ -31,13 +31,14 @@ describe("promptForProviderAuth", () => {
     const state = useProviderOnboardingStore.getState();
     expect(state.open).toBe(true);
     expect(state.highlightSecretKey).toBe("OPENAI_API_KEY");
-    expect(state.reason).toContain("openai");
+    expect(state.authFailure).toEqual({ provider: "openai" });
+    expect(state.reason).toBeUndefined();
   });
 
-  it("names a generic provider when none is reported", () => {
+  it("reports the failure without a provider when none is named", () => {
     promptForProviderAuth(detail(), "run-1");
     const state = useProviderOnboardingStore.getState();
-    expect(state.reason).toContain("the provider");
+    expect(state.authFailure).toEqual({});
     expect(state.highlightSecretKey).toBeUndefined();
   });
 

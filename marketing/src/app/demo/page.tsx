@@ -89,12 +89,11 @@ export default function DemoPage() {
         body="The demos can't call models or keep your edits. Studio runs on your computer with local models or your own provider keys. The browser version is in alpha."
         primaryAction={
           <SmartDownloadButton
-            labelPrefix="Download"
             icon={<Download className="h-5 w-5" />}
             classNameOverride={primaryButtonClass}
           />
         }
-        secondaryAction={{ href: "https://app.nodetool.ai", label: "Open the browser version", external: true, event: "Try Cloud" }}
+        secondaryAction={{ href: "https://app.nodetool.ai", label: "Try Cloud (alpha)", external: true, event: "Try Cloud" }}
       />
     </MarketingPageShell>
   );

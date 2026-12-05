@@ -1792,7 +1792,8 @@
         "text_to_video": "视频生成",
         "generate_embedding": "嵌入向量",
         "text_to_3d": "3D 生成",
-        "image_to_3d": "从图像生成 3D 模型"
+        "image_to_3d": "从图像生成 3D 模型",
+        "lip_sync": "口型同步视频"
       },
       "stepPrompt": "你已连接的服务商都无法执行此步骤。请连接以下任一服务商来使用它。",
       "welcomeIntro": "选择最方便的方式即可。连接一个就能开始，之后随时可以在设置中添加更多。",
@@ -1806,7 +1807,9 @@
       "searchProviders": "搜索服务商",
       "noProviderMatch": "这 {{count}} 个服务商中没有与“{{query}}”匹配的。设置中还列出了本地服务器和自定义服务商。",
       "directoryCapabilityNote": "并非这里的每个服务商都支持{{capability}}。添加密钥前请查看其文档。",
-      "setUpInSettings": "在设置中配置"
+      "setUpInSettings": "在设置中配置",
+      "credentialsRejected": "{{provider}} 拒绝了凭据，运行已停止。请重新连接后继续。",
+      "credentialsRejectedUnknown": "服务商拒绝了凭据，运行已停止。请重新连接后继续。"
     }
   },
   "batch2_8": {},
@@ -9290,6 +9293,7 @@
         "运行相关信息：本地或云端、节点数量范围（例如 6–20）、运行时长范围；运行失败时还会记录提供方或超时等类别。",
         "对于首次会话：是否显示了入门选项、选择了哪一个、第一个结果的类型（如聊天或故事板）及到达它所用时间的区间，以及屏幕类别（手机、平板或桌面）。",
         "一次会话中打开了哪些类型的标签页、页面和面板（例如时间线、设置或检查器），每种每次会话只计一次。绝不包含具体是哪个文档或项目。",
+        "已导出剪辑或已创建分享链接，仅包含文档类型和文件格式，绝不包含名称或内容。",
         "保存在此浏览器中的随机 ID（每 30 天更换一次），以及本次会话的随机 ID。"
       ],
       "never": "不会收集",
@@ -14640,9 +14644,9 @@
     },
     "provider": {
       "status": {
-        "configured": "已配置",
+        "configured": "已保存",
         "verified": "已验证",
-        "unavailable": "无法验证",
+        "unavailable": "未验证",
         "rejected": "已拒绝"
       },
       "connected": "已连接 {{provider}}",
@@ -20599,7 +20603,9 @@
       "label": "你的第一个提示",
       "prompt": "给我三个关于初雪中的狐狸的 30 秒视频创意，每个一行。",
       "hint": "使用免费的默认模型，几秒内回复。",
-      "action": "发送"
+      "action": "发送",
+      "hintConnect": "需要一个 AI 模型。下一步即可连接。",
+      "actionConnect": "连接模型并发送"
     },
     "game": {
       "title": "做一个小游戏",
@@ -20612,7 +20618,8 @@
     },
     "template": {
       "title": "运行一个模板",
-      "description": "三种语气的广告文案，产品已经填好。点击运行。"
+      "description": "三种语气的广告文案，产品已经填好。点击运行。",
+      "descriptionConnect": "三种语气的广告文案，产品已经填好。连接模型后即可运行。"
     },
     "opening": "正在打开…",
     "startFailed": "无法打开该入门项：{{error}}"
@@ -21728,6 +21735,20 @@
       "promptOnly": "此模型不接受参考视频。灰色渲染不会发送，镜头运动会以文字形式添加到提示词中：{{move}}",
       "tooLong": "白模时长 {{blockout}} 秒，而此模型生成的镜头最长 {{max}} 秒。镜头只会跟随运镜的开头。请缩短 3D 片段。"
     }
+  },
+  "oauth": {
+    "connecting": "正在连接 {{provider}}…",
+    "connected": "已连接 {{provider}}",
+    "checkFailed": "无法检查 {{provider}} 的连接",
+    "listenerStillOpen": "登录已停止。本地回调监听将在过期后关闭。",
+    "startFailed": "无法开始登录 {{provider}}",
+    "completeFailed": "无法完成 {{provider}} 登录",
+    "timedOut": "登录超时，请重试。",
+    "failed": "登录失败，请重试。",
+    "cancelled": "此次登录已取消，请重新开始。",
+    "expired": "登录已过期，请重新开始。",
+    "disconnected": "已断开 {{provider}}",
+    "disconnectFailed": "无法断开 {{provider}}"
   },
   "appSetup": {
     "defaults": {

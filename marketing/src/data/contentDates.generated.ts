@@ -7,8 +7,8 @@ export const contentDates: {
 } = {
   "routes": {
     "/agents": {
-      "date": "2026-11-30",
-      "hash": "5a884b654269fb46"
+      "date": "2026-12-05",
+      "hash": "17799746a356610d"
     },
     "/marketing": {
       "date": "2026-11-21",
@@ -31,8 +31,8 @@ export const contentDates: {
       "hash": "62fbc4f03b37e1be"
     },
     "/mcp": {
-      "date": "2026-11-21",
-      "hash": "2bbb613b0f51816d"
+      "date": "2026-12-05",
+      "hash": "4bbbaf8de790092e"
     },
     "/indian-languages": {
       "date": "2026-12-01",
@@ -43,8 +43,8 @@ export const contentDates: {
       "hash": "f6cbe1983f0825ce"
     },
     "/studio": {
-      "date": "2026-12-01",
-      "hash": "ebde266c53471ef3"
+      "date": "2026-12-05",
+      "hash": "7c6bd74af52c0843"
     },
     "/storyboards": {
       "date": "2026-11-21",

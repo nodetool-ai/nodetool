@@ -5,7 +5,7 @@
  */
 
 export const AGENTS_LEAD =
-  "Give the agent tools to create and edit images, video, audio and workflows. Use NodeTool’s built-in agent, or connect Claude Code, Codex or Cursor through MCP. Inspect its work and take over whenever you need to.";
+  "NodeTool gives an agent the tools and editors to make images, video, audio, and workflows, and logs every step. Use the built-in agent, or connect Claude Code, Codex, or OpenCode over MCP. Take over whenever you want.";
 
 export const APPROVAL_MODES_INTRO =
   "Each chat has a permission mode. Reading and searching run in every mode. The mode decides what happens to the rest.";
@@ -50,9 +50,6 @@ export const VALIDATION_CHECKS = [
   "Code nodes that do not parse, read an undefined name, or leave an output unset",
   "Provider keys this install cannot find",
 ];
-
-export const VALIDATION_NOTE =
-  "Validation catches errors before the workflow makes paid model calls.";
 
 /** Models and keys are on the page once, in its SpecStrip. */
 export const CONTROLS = [

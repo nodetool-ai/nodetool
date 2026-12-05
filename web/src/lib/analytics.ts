@@ -30,9 +30,13 @@ import {
   type AnalyticsPlatform,
   type AnalyticsStore,
   type ExecutionMode,
+  type ExportFormat,
+  type ExportDocumentKind,
   type Feature,
   type FirstRunStarter,
   type NodeCountBucket,
+  type SharedDocumentKind,
+  type ShareLinkRole,
   type ViewportClass
 } from "@nodetool-ai/analytics";
 import { BASE_URL } from "../stores/BASE_URL";
@@ -206,6 +210,28 @@ export const noteStarterSelected = (starter: FirstRunStarter): void => {
   trackProductEvent({
     event: "starter_selected",
     properties: { starter, viewport: currentViewport() }
+  });
+};
+
+/** An export finished and its file reached the person. */
+export const noteCutExported = (
+  documentKind: ExportDocumentKind,
+  format: ExportFormat
+): void => {
+  trackProductEvent({
+    event: "cut_exported",
+    properties: { documentKind, format, viewport: currentViewport() }
+  });
+};
+
+/** The owner made a share link for a document of this kind. */
+export const noteShareLinkCreated = (
+  documentKind: SharedDocumentKind,
+  role: ShareLinkRole
+): void => {
+  trackProductEvent({
+    event: "share_link_created",
+    properties: { documentKind, role, viewport: currentViewport() }
   });
 };
 

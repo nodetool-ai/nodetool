@@ -106,7 +106,7 @@ const seeds: FaqSeed[] = [
     slug: "what-is-byok",
     question: "What does \"bring your own keys\" mean for me?",
     answerMd:
-      "**BYOK** means you connect your own provider API keys. Requests go to those providers, and you pay them directly at their published rates. NodeTool adds no markup or credit system.",
+      "**BYOK** means you connect your own provider API keys. Requests go to those providers, and you pay them directly at their published rates. NodeTool adds nothing on your keys.",
     category: "byok",
     relatedRoute: "/pricing",
     surfaces: ["cloud", "comparison", "models", "pricing"],
@@ -115,7 +115,7 @@ const seeds: FaqSeed[] = [
     slug: "use-chatgpt-claude-gemini-subscription",
     question: "Can I use my ChatGPT, Claude, or Gemini subscription?",
     answerMd:
-      "Yes, in Studio. Sign in with ChatGPT or Claude, and the agent runs on that subscription instead of an API key. With the [NodeTool Chrome extension](https://docs.nodetool.ai/chrome-extension), NodeTool also uses the ChatGPT or Gemini tab you are signed in to: ChatGPT generates images, and Gemini runs chat, images, and video. Those runs count against your plan's limits, so you get no pay-per-call bill for them. Every run shows up in your ChatGPT or Gemini history.",
+      "Yes, in Studio. Sign in with ChatGPT or Claude, and the agent runs on that subscription instead of an API key. ChatGPT also generates images. Gemini runs chat, images, and video through the [NodeTool Chrome extension](https://docs.nodetool.ai/chrome-extension), in the browser where you are signed in. Those runs count against your plan's limits, so you get no pay-per-call bill for them.",
     category: "byok",
     relatedRoute: "/pricing",
     surfaces: ["landing", "pricing"],
@@ -160,7 +160,7 @@ const seeds: FaqSeed[] = [
     slug: "which-models-are-supported",
     question: "Which models are supported?",
     answerMd:
-      "The leading models, including Flux, Seedance, Wan, Veo, Kling, Hailuo, Qwen Image, Whisper, ElevenLabs, and Suno, reached through providers such as FAL, KIE, OpenAI, Anthropic, Gemini, Replicate, Together, Groq, Mistral, OpenRouter, and HuggingFace. Models can also run on your own computer through MLX, Ollama, llama.cpp, vLLM, and LM Studio.",
+      "The leading models, including Flux, Seedance, Wan, Veo, Kling, Hailuo, Qwen Image, Whisper, ElevenLabs, and Suno, reached through providers such as fal.ai, Kie.ai, OpenAI, Anthropic, Gemini, Replicate, Together, Groq, Mistral, OpenRouter, and HuggingFace. Models can also run on your own computer through MLX, Ollama, llama.cpp, vLLM, and LM Studio.",
     category: "models",
     relatedRoute: "/studio",
     surfaces: ["landing", "models"],
@@ -273,6 +273,15 @@ const seeds: FaqSeed[] = [
       "A planning agent takes a goal, breaks it into steps, picks a model or tool for each step, and works through them in order, adjusting as it goes. In NodeTool an agent is a block on the canvas, so its results feed into the rest of your workflow.",
     category: "glossary",
     relatedRoute: "/agents",
+    surfaces: [],
+  },
+  {
+    slug: "what-the-agent-cannot-do",
+    question: "What can't the agent do?",
+    answerMd:
+      "A Claude plan runs chat and the agent only, so images and video need a ChatGPT or Gemini plan or a provider key. Validation checks the graph, not the quality of a result, so you still review each take. Plan runs count against the plan's own limits.",
+    category: "general",
+    relatedRoute: "/pricing",
     surfaces: ["agents"],
   },
   {
@@ -355,7 +364,7 @@ const HOMEPAGE_FAQ_COPY: Record<string, { question: string; answerMd: string }> 
   },
   "use-chatgpt-claude-gemini-subscription": {
     question: "Which accounts can I use?",
-    answerMd: "In Studio, connect supported provider API keys or use supported ChatGPT, Claude and Gemini sign-in options. Available features and setup differ by provider, and provider charges or plan limits apply. [Accounts and pricing](/pricing).",
+    answerMd: "In Studio, sign in with a ChatGPT, Claude, or Gemini plan, or add your own provider API keys. Plan runs count against the plan's limits. Key runs are billed by the provider. [Accounts and pricing](/pricing).",
   },
   "what-does-agent-first-mean": {
     question: "Can I edit what the agent creates?",

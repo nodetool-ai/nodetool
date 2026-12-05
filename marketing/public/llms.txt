@@ -123,6 +123,7 @@
 - [What does it mean that NodeTool is agent-first?](https://nodetool.ai/faq/what-does-agent-first-mean)
 - [Can I use NodeTool from Claude Code, Codex, or Cursor?](https://nodetool.ai/faq/use-nodetool-from-claude-code)
 - [What is a creative harness?](https://nodetool.ai/faq/what-is-a-creative-harness)
+- [What can't the agent do?](https://nodetool.ai/faq/what-the-agent-cannot-do)
 - [What does "bring your own keys" mean for me?](https://nodetool.ai/faq/what-is-byok)
 - [Can I use my ChatGPT, Claude, or Gemini subscription?](https://nodetool.ai/faq/use-chatgpt-claude-gemini-subscription)
 - [How much does NodeTool cost?](https://nodetool.ai/faq/how-much-does-nodetool-cost)

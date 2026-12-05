@@ -36,7 +36,8 @@ jest.mock("../../../hooks/useOAuthConnection", () => ({
     manualPrompt: null,
     isSubmittingManual: false,
     submitManualCode: jest.fn(),
-    cancelManual: jest.fn()
+    cancelManual: jest.fn(),
+    error: null
   })
 }));
 

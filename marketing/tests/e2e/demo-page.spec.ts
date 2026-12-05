@@ -5,7 +5,8 @@ test("the header and the home hero link the live demo page", async ({ page }) =>
   await page.goto("/");
   const nav = page.getByRole("navigation", { name: "Primary" });
   await expect(nav.getByRole("link", { name: "Live demo" })).toHaveAttribute("href", "/demo");
-  await expect(page.getByRole("link", { name: /Or open the live demo/ })).toHaveAttribute("href", "/demo");
+  await expect(page.getByRole("link", { name: "Try the live demo", exact: true })).toHaveAttribute("href", "/demo");
+  await expect(page.getByRole("link", { name: "Open the live demo →" })).toHaveAttribute("href", "/demo");
 });
 
 test("the mobile menu lists the live demo page", async ({ page }) => {

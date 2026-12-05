@@ -143,6 +143,13 @@ export {
 } from "./wan2gp-runtime.js";
 
 export {
+  WAN2GP_SERVER_RECORD,
+  forgetWan2GPServer,
+  recordWan2GPServer,
+  stopRecordedWan2GPServer
+} from "./wan2gp-server-record.js";
+
+export {
   WAN2GP_HELPER_SOURCE,
   Wan2GPCatalogRowSchema,
   Wan2GPHelperLineSchema,

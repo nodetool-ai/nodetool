@@ -501,7 +501,12 @@ export async function createProgram(): Promise<CommanderCommand> {
           }
           graph = raw.graph ?? (raw as RawGraphInput);
           workflowId = raw.workflow_id ?? raw.id ?? null;
-          if (raw.params) Object.assign(params, raw.params);
+          // The file's params are defaults: a --params key wins.
+          if (raw.params) {
+            for (const [key, value] of Object.entries(raw.params)) {
+              if (!Object.hasOwn(params, key)) params[key] = value;
+            }
+          }
         } else {
           const wf = await Workflow.get(idOrFile);
           if (!wf) throw new Error(`Workflow not found: ${idOrFile}`);
