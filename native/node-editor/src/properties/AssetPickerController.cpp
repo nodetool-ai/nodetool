@@ -16,9 +16,18 @@ void AssetPickerController::cancel(const QString& key) {
  m_pending.remove(key);
 }
 quint64 AssetPickerController::begin(const QString& key) { cancel(key); const auto serial = ++m_next; m_serials.insert(key, serial); return serial; }
+void AssetPickerController::expectHost(bool coming) {
+ m_hostComing = coming;
+ if (!coming) { failWaiting(tr("Connect to a server to choose media")); }
+}
 void AssetPickerController::failWaiting(const QString& message) {
+ m_hostComing = false;
  const auto pending = std::exchange(m_pending, {});
  for (auto it = pending.cbegin(); it != pending.cend(); ++it) { emit failed(it.key(), message); }
+}
+void AssetPickerController::wait(const QString& key, std::function<void()> retry) {
+ if (m_hostComing) { m_pending.insert(key, std::move(retry)); return; }
+ emit failed(key, tr("Connect to a server to choose media"));
 }
 bool AssetPickerController::current(const QString& key, quint64 serial) const { return m_serials.value(key) == serial; }
 bool AssetPickerController::ready(const QString& key, const QString& kind) {
@@ -32,7 +41,7 @@ void AssetPickerController::search(const QString& key, const QString& kind, cons
  const auto serial = begin(key);
  if (!ready(key, kind)) { return; }
  // A search asked for before the host arrives runs when setRows delivers one.
- if (!m_rows) { m_pending.insert(key, [this, key, kind, text, cursor] { search(key, kind, text, cursor); }); return; }
+ if (!m_rows) { wait(key, [this, key, kind, text, cursor] { search(key, kind, text, cursor); }); return; }
  searchRows(key, serial, kind, text, cursor);
 }
 void AssetPickerController::emitListed(const QString& key, const QString& kind, const QJsonArray& assets, const QString& next) {
@@ -64,6 +73,7 @@ void AssetPickerController::setRows(std::shared_ptr<nodetool::rows::Rows> rows, 
  m_rows = std::move(rows); m_query = std::move(query); m_rowsBase = base; m_upload = std::move(upload);
  emit cleared();
  if (!m_rows) { return; }
+ m_hostComing = false;
  const auto pending = std::exchange(m_pending, {});
  for (const auto& run : pending) { run(); }
 }
@@ -118,7 +128,7 @@ void AssetPickerController::describeRows(const QString& key, quint64 serial, con
 void AssetPickerController::describe(const QString& key, const QString& id) {
     const auto serial = begin(key);
     if (!ready(key, "asset")) { return; }
-    if (!m_rows) { m_pending.insert(key, [this, key, id] { describe(key, id); }); return; }
+    if (!m_rows) { wait(key, [this, key, id] { describe(key, id); }); return; }
     describeRows(key, serial, id);
 }
 void AssetPickerController::upload(const QString& key, const QString& kind, const QUrl& url, const QString& workflowId) {

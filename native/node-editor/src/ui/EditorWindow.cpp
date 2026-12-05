@@ -482,6 +482,8 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this](const QUrl &origin) {
     resourcePicker_.setHost(nullptr); childSources_.setHost(nullptr);
     resourcePicker_.expectHost(!origin.isEmpty()); childSources_.expectHost(!origin.isEmpty());
+    assetPicker_.setHost(nullptr); documentPicker_.setHost(nullptr);
+    assetPicker_.expectHost(!origin.isEmpty()); documentPicker_.expectHost(!origin.isEmpty());
   });
   // A running job sends many messages each second. Panels follow at most
   // every 100 ms, because each panel refresh re-evaluates many bindings.

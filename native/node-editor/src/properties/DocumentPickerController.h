@@ -16,13 +16,17 @@ class DocumentPickerController final : public QObject {
     Q_OBJECT
 public:
     explicit DocumentPickerController(QObject* parent = nullptr);
-    // Lists documents with Rows::list. Without a host load() fails with "Connect to a server".
+    // Lists documents with Rows::list. Without a host load() waits
+    // while expectHost(true) holds and fails with "Connect to a server" otherwise.
     void setHost(const std::shared_ptr<EditorHost>& host);
     // The seam setHost uses. `base` builds targetUrl. Tests pass nodetool_rows_fake.
     void setRows(std::shared_ptr<nodetool::rows::Rows> rows, const QUrl& base);
     Q_INVOKABLE void cancel(const QString& key);
     // Fails every load that waits for a host, as when the host does not open.
     void failWaiting(const QString& message);
+    // True while a host opens: a load without a host waits for it. Otherwise
+    // it fails at once. false fails the waiting loads.
+    void expectHost(bool coming);
     Q_INVOKABLE void load(const QString& key, const QString& kind);
     Q_INVOKABLE QUrl targetUrl(const QString& kind, const QString& id) const;
     Q_INVOKABLE bool open(const QString& kind, const QString& id);
@@ -44,5 +48,6 @@ private:
     QHash<QString, std::shared_ptr<nodetool::Task>> tasks_;
     // Loads asked for before the host arrives: key to kind. setRows runs them.
     QHash<QString, QString> pending_;
+    bool hostComing_ = false;
 };
 }

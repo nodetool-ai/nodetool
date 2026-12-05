@@ -34,6 +34,7 @@ void DocumentPickerController::setRows(std::shared_ptr<nodetool::rows::Rows> row
     rowsBase_ = base;
     emit cleared();
     if (!rows_) { return; }
+    hostComing_ = false;
     const auto pending = std::exchange(pending_, {});
     for (auto item = pending.cbegin(); item != pending.cend(); ++item) { request(item.key(), item.value()); }
 }
@@ -46,7 +47,12 @@ void DocumentPickerController::accept(const QString& key, const QJsonArray& rows
     }
     emit listed(key, rows.toVariantList());
 }
+void DocumentPickerController::expectHost(bool coming) {
+    hostComing_ = coming;
+    if (!coming) { failWaiting(tr("Connect to a server to choose a document.")); }
+}
 void DocumentPickerController::failWaiting(const QString& message) {
+    hostComing_ = false;
     const auto pending = std::exchange(pending_, {});
     for (auto it = pending.cbegin(); it != pending.cend(); ++it) { emit failed(it.key(), message); }
 }
@@ -60,7 +66,10 @@ void DocumentPickerController::request(const QString& key, const QString& kind) 
         return;
     }
     // A load asked for before the host arrives runs when setRows delivers one.
-    if (!rows_) { pending_.insert(key, kind); return; }
+    if (!rows_) {
+        if (hostComing_) { pending_.insert(key, kind); } else { emit failed(key, tr("Connect to a server to choose a document.")); }
+        return;
+    }
     const auto epoch = ++nextEpoch_;
     epochs_.insert(key, epoch);
     auto task = std::make_shared<nodetool::Task>();

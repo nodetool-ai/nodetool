@@ -24,12 +24,16 @@ public:
  using Upload = std::function<nodetool::Op<QByteArray>(const QString& filePath, const QJsonObject& json)>; // json-boundary: REST multipart metadata
  // Browsing reads Rows::listPage(Asset), text search goes to assets.search,
  // describe reads Rows::get and uploads go to EditorRpc::upload, which reports
- // no progress. Without a host every call fails with "Connect to a server".
+ // no progress. Without a host a call waits while expectHost(true) holds and
+ // fails with "Connect to a server" otherwise.
  void setHost(const std::shared_ptr<EditorHost>& host);
  // The seam setHost uses. `base` resolves relative thumbnail URLs. Tests pass nodetool_rows_fake.
  void setRows(std::shared_ptr<nodetool::rows::Rows> rows, Query query, const QUrl& base, Upload upload = {});
  // Fails every search and describe that waits for a host, as when the host does not open.
  void failWaiting(const QString& message);
+ // True while a host opens: a search or describe without a host waits for it.
+ // Otherwise it fails at once. false fails the waiting calls.
+ void expectHost(bool coming);
  Q_INVOKABLE void search(const QString& key, const QString& kind, const QString& text, const QString& cursor = {});
  Q_INVOKABLE void upload(const QString& key, const QString& kind, const QUrl& file, const QString& workflowId = {});
  Q_INVOKABLE void cancel(const QString& key);
@@ -46,6 +50,7 @@ private:
  bool ready(const QString& key, const QString& kind);
  quint64 begin(const QString& key);
  bool current(const QString& key, quint64 serial) const;
+ void wait(const QString& key, std::function<void()> retry);
  void emitListed(const QString& key, const QString& kind, const QJsonArray& assets, const QString& next);
  void searchRows(const QString& key, quint64 serial, const QString& kind, const QString& text, const QString& cursor);
  void describeRows(const QString& key, quint64 serial, const QString& id);
@@ -63,5 +68,6 @@ private:
  QHash<QString, std::shared_ptr<nodetool::Task>> m_tasks;
  // Searches and describes asked for before the host arrives, by key. setRows runs them.
  QHash<QString, std::function<void()>> m_pending;
+ bool m_hostComing = false;
 };
 }

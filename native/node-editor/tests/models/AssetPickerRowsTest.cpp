@@ -113,6 +113,7 @@ private slots:
     // A cleared() handler closes the "gone" edit, so its queued search must not run.
     connect(&picker, &AssetPickerController::cleared, &picker, [&] { order.append("cleared"); picker.cancel("gone"); });
     connect(&picker, &AssetPickerController::listed, &picker, [&](const QString &key) { order.append("listed:" + key); });
+    picker.expectHost(true);
     picker.search("gone", "image", {});
     picker.search("k", "image", {});
     picker.setRows(rows_, query({}), QUrl("https://example.test"));
@@ -125,6 +126,7 @@ private slots:
     QSignalSpy listed(&picker, &AssetPickerController::listed);
     QSignalSpy described(&picker, &AssetPickerController::described);
     QSignalSpy failed(&picker, &AssetPickerController::failed);
+    picker.expectHost(true);
     picker.search("list", "image", {});
     picker.describe("one", "img");
     QCOMPARE(failed.size(), 0);
@@ -133,6 +135,19 @@ private slots:
     QTRY_COMPARE(described.size(), 1);
     QCOMPARE(described.first().at(1).toMap()["id"].toString(), QString("img"));
     QCOMPARE(failed.size(), 0);
+  }
+
+  void searchAndDescribeOfflineFailAtOnce() {
+    AssetPickerController picker;
+    QSignalSpy failed(&picker, &AssetPickerController::failed);
+    picker.search("list", "image", {});
+    picker.describe("one", "img");
+    QCOMPARE(failed.size(), 2);
+    picker.expectHost(true);
+    picker.search("later", "image", {});
+    QCOMPARE(failed.size(), 2);
+    picker.expectHost(false);
+    QCOMPARE(failed.size(), 3);
   }
 
   void uploadWithoutAServerClientFails() {

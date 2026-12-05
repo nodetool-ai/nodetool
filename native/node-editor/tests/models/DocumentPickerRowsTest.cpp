@@ -69,12 +69,25 @@ private slots:
     DocumentPickerController picker;
     QSignalSpy listed(&picker, &DocumentPickerController::listed);
     QSignalSpy failed(&picker, &DocumentPickerController::failed);
+    picker.expectHost(true);
     picker.load("k", "script");
     QCOMPARE(failed.size(), 0);
     picker.setRows(rows_, QUrl("https://example.test"));
     QTRY_COMPARE(listed.size(), 1);
     QCOMPARE(listed.first().at(0).toString(), QString("k"));
     QCOMPARE(failed.size(), 0);
+  }
+
+  void loadOfflineFailsAtOnce() {
+    DocumentPickerController picker;
+    QSignalSpy failed(&picker, &DocumentPickerController::failed);
+    picker.load("k", "script");
+    QCOMPARE(failed.size(), 1);
+    picker.expectHost(true);
+    picker.load("k", "script");
+    QCOMPARE(failed.size(), 1);
+    picker.expectHost(false);
+    QCOMPARE(failed.size(), 2);
   }
 
   void clearedRunsBeforeQueuedLoads() {
@@ -84,6 +97,7 @@ private slots:
     // A cleared() handler closes the "gone" edit, so its queued load must not run.
     connect(&picker, &DocumentPickerController::cleared, &picker, [&] { order.append("cleared"); picker.cancel("gone"); });
     connect(&picker, &DocumentPickerController::listed, &picker, [&](const QString &key) { order.append("listed:" + key); });
+    picker.expectHost(true);
     picker.load("gone", "script");
     picker.load("k", "script");
     picker.setRows(rows_, QUrl("https://example.test"));
