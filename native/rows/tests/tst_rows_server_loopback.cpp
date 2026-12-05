@@ -210,7 +210,7 @@ public:
 };
 
 struct Answer {
-    int status;
+    int status = 0;
     std::string body;
 };
 

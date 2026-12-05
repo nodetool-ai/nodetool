@@ -843,7 +843,8 @@ Op<LaneStats> WriteLane::started() {
 }
 
 bool WriteLane::hasProcedure(std::string_view procedure) const {
-    return m_state->knownProcedures && m_state->knownProcedures->contains(std::string(procedure));
+    const auto& known = m_state->knownProcedures;
+    return known && known->contains(std::string(procedure));
 }
 
 bool WriteLane::holdsWriterLock() const noexcept { return m_state->holdsLock.load(std::memory_order_acquire); }
@@ -1035,7 +1036,7 @@ ReadLane::~ReadLane() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); 
 Op<Bytes> ReadLane::call(std::string procedure, std::string input, Priority priority, std::string userIdOverride) {
     Completion<Bytes> completion;
     auto op = completion.operation();
-    if (m_state->knownProcedures && !m_state->knownProcedures->contains(procedure)) {
+    if (const auto& known = m_state->knownProcedures; known && !known->contains(procedure)) {
         completion.complete(Error{Errc::Unsupported, "the read module has no procedure " + procedure, {}});
         return op;
     }
@@ -1071,7 +1072,8 @@ Op<LaneStats> ReadLane::started() {
 }
 
 bool ReadLane::hasProcedure(std::string_view procedure) const {
-    return m_state->knownProcedures && m_state->knownProcedures->contains(std::string(procedure));
+    const auto& known = m_state->knownProcedures;
+    return known && known->contains(std::string(procedure));
 }
 
 bool ReadLane::holdsWriterLock() const noexcept { return m_state->holdsLock.load(std::memory_order_acquire); }
