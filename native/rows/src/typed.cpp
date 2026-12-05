@@ -69,6 +69,23 @@ void normalizeProjectObject(Json& obj) {
     }
 }
 
+// Normalizes LocalRows Message model rows into MessageResponse defaults matching
+// packages/websocket/src/trpc/routers/messages.ts (`toMessageResponse`):
+// `type` defaults to "message" and `updated_at` defaults to `created_at` when missing/null/empty.
+void normalizeMessageObject(Json& obj) {
+    if (!obj.is_object()) return;
+    if (auto it = obj.find("type");
+        it == obj.end() || it->is_null() || (it->is_string() && it->get_ref<const std::string&>().empty())) {
+        obj["type"] = "message";
+    }
+    if (auto it = obj.find("updated_at");
+        it == obj.end() || it->is_null() || (it->is_string() && it->get_ref<const std::string&>().empty())) {
+        if (auto createdIt = obj.find("created_at"); createdIt != obj.end() && createdIt->is_string()) {
+            obj["updated_at"] = *createdIt;
+        }
+    }
+}
+
 // Normalizes FakeRows {"items":[...],"next_cursor":"..."} envelopes into the canonical
 // protocol ListOutput shape ({<itemsKey>:[...], <cursorKey>:"..."}) and validates that
 // every entry in the items array is a JSON object.
@@ -254,13 +271,31 @@ Result<ThreadPage> decodeThreadPage(const RowPage& page) {
 }
 
 Result<Message> decodeMessage(std::string_view json) {
-    return decodeObjectRow<Message>(json, "message", protocol::messages::fromJson_MessageResponse);
+    auto parsed = parseJsonObject(json, "message");
+    if (!parsed) return parsed.error();
+    normalizeMessageObject(parsed.value());
+    try {
+        return protocol::messages::fromJson_MessageResponse(parsed.value());
+    } catch (const std::exception& error) {
+        return Error{Errc::Corrupt, std::string("message decode failed: ") + error.what(), {}};
+    }
 }
 Result<Message> decodeMessage(std::span<const std::byte> json) { return decodeMessage(viewAsString(json)); }
 Result<Message> decodeMessage(const Bytes& bytes) { return decodeMessage(bytes.view()); }
 
 Result<MessagePage> decodeMessagePage(std::string_view json) {
-    return decodeObjectPage<MessagePage>(json, "messages", "next", "message", protocol::messages::fromJson_ListOutput);
+    auto parsed = parseJsonObject(json, "message");
+    if (!parsed) return parsed.error();
+    auto normalized = normalizeListEnvelope(std::move(parsed).value(), "messages", "next", "message");
+    if (!normalized) return normalized.error();
+    for (auto& entry : normalized.value()["messages"]) {
+        normalizeMessageObject(entry);
+    }
+    try {
+        return protocol::messages::fromJson_ListOutput(normalized.value());
+    } catch (const std::exception& error) {
+        return Error{Errc::Corrupt, std::string("message page decode failed: ") + error.what(), {}};
+    }
 }
 Result<MessagePage> decodeMessagePage(std::span<const std::byte> json) { return decodeMessagePage(viewAsString(json)); }
 Result<MessagePage> decodeMessagePage(const Bytes& bytes) { return decodeMessagePage(bytes.view()); }

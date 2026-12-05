@@ -47,6 +47,8 @@ on:
       - "native/model-picker/**"
       - "native/storyboard/**"
       - "native/kernels/**"
+      - "packages/protocol/src/**"
+      - "packages/protocol/scripts/**"
       - ".github/workflows/native-timeline.yml"
       - ".github/actions/setup-native-timeline/**"
       - "docker/ci-native/**"
@@ -83,6 +85,8 @@ on:
       - "native/model-picker/**"
       - "native/storyboard/**"
       - "native/kernels/**"
+      - "packages/protocol/src/**"
+      - "packages/protocol/scripts/**"
       - ".github/workflows/native-timeline.yml"
       - ".github/actions/setup-native-timeline/**"
       - "docker/ci-native/**"
@@ -356,11 +360,14 @@ jobs:
         run: |
           node native/timeline/scripts/check-ci-prerequisites.mjs
           node native/timeline/scripts/generate-tool-manifest.mjs --check
-          npx tsx packages/protocol/scripts/generate-protocol-cpp.ts --check
           node --test native/timeline/scripts/check-ci-prerequisites.test.mjs \
             native/timeline/scripts/measure-psnr.test.mjs \
             native/timeline/src/server/sync/sync-e2e-transport.test.mjs
           native/timeline/scripts/make-fixtures.sh
+
+      - name: Check generated protocol C++ drift
+        if: github.event_name != 'push' && runner.os == 'Linux'
+        run: npx tsx packages/protocol/scripts/generate-protocol-cpp.ts --check
 
       # A pull request runs only the tests that depend on its changed files:
       # the selection of `npm run test:affected:native`, read from this

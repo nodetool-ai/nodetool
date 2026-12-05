@@ -789,27 +789,18 @@ void run(const std::string& name) {
         CHECK(result.error().subject == "document.clips[0].extra,document.tempo.swing");
         CHECK((result.error().unknownFields ==
                std::vector<std::string>{"document.clips[0].extra", "document.tempo.swing"}));
-    } else if (name == "validate-unknownfields") {
-        // Fails fast in C++ before any HTTP request reaches the loopback server.
+    } else if (name == "forward-compat") {
+        // Remote saves must not run strict client-side schema preflight: forward-compatible extra
+        // fields reach the remote server so the server stays authoritative.
         auto result =
             docs->save({DocumentKind::Timeline, "t", std::string(kMutation), {"r0", 0},
-                        jsonBytes(R"({"document":{"tracks":[],"clips":[],"markers":[],"extraServerField":1}})"), {}})
+                        jsonBytes(R"({"document":{"tracks":[],"clips":[],"markers":[],"extraFutureField":1}})"), {}})
                 .wait();
-        CHECK(!result && result.error().code == Errc::Invalid);
-        CHECK(result.error().subject == "document.extraServerField");
-        CHECK((result.error().unknownFields == std::vector<std::string>{"document.extraServerField"}));
-        CHECK(result.error().message ==
-              "The document has fields the schema does not declare: document.extraServerField. Nothing was saved.");
-        CHECK(router.postCount() == 0);
-    } else if (name == "validate-invalid") {
-        // Missing required `tracks` inside `document` fails fast in C++ with zero HTTP requests.
-        auto result =
-            docs->save({DocumentKind::Timeline, "t", std::string(kMutation), {"r0", 0},
-                        jsonBytes(R"({"document":{"clips":[],"markers":[]}})"), {}})
-                .wait();
-        CHECK(!result && result.error().code == Errc::Invalid);
-        CHECK(result.error().unknownFields.empty());
-        CHECK(router.postCount() == 0);
+        CHECK(result && result.value().revision.updatedAt == "2026-12-03T10:00:03.000Z");
+        CHECK(router.postCount() == 1);
+        const auto sent = router.last();
+        CHECK(sent.contains("document") && sent["document"].is_object() &&
+              sent["document"].contains("extraFutureField") && sent["document"]["extraFutureField"].get<int>() == 1);
     } else if (name == "replayed") {
         auto result = save("t", kReplayed, "r0");
         CHECK(result);

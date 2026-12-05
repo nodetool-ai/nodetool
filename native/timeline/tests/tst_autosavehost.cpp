@@ -75,6 +75,44 @@ public:
     std::vector<qint64> samples;
 };
 
+// Thread-safe Documents adapter that exposes backend() == "local" while forwarding
+// all operations to an inner fake Documents backend so tests can exercise local-only preflight.
+class LocalBackendDocuments final : public docs::Documents {
+public:
+    explicit LocalBackendDocuments(std::shared_ptr<docs::Documents> inner) : m_inner(std::move(inner)) {}
+    host::Op<docs::DocumentEnvelope> load(docs::DocumentKind kind, std::string id, host::Priority p) override {
+        return m_inner->load(kind, std::move(id), p);
+    }
+    host::Op<docs::DocumentEnvelope> create(docs::DocumentKind kind, host::Bytes input) override {
+        return m_inner->create(kind, std::move(input));
+    }
+    host::Op<docs::SaveResult> save(docs::SaveRequest request) override { return m_inner->save(std::move(request)); }
+    host::Op<void> remove(docs::DocumentKind kind, std::string id) override {
+        return m_inner->remove(kind, std::move(id));
+    }
+    host::Subscription watch(docs::DocumentKind kind, std::string id, std::shared_ptr<host::Receiver> on,
+                             std::function<void(const docs::DocumentEvent&)> fn) override {
+        return m_inner->watch(kind, std::move(id), std::move(on), std::move(fn));
+    }
+    std::string_view backend() const noexcept override { return "local"; }
+    std::string_view instanceId() const noexcept override { return m_inner->instanceId(); }
+    docs::DocumentGrants grants() const override { return m_inner->grants(); }
+    void setProject(std::string projectId) override { m_inner->setProject(std::move(projectId)); }
+    host::ShutdownStatus shutdown(std::chrono::steady_clock::time_point deadline) override {
+        return m_inner->shutdown(deadline);
+    }
+
+protected:
+    std::shared_ptr<host::Lane> codecLane() const override { return std::make_shared<host::Lane>(1); }
+    std::function<host::Op<docs::SaveResult>(docs::SaveRequest)> saver() const override {
+        return [inner = m_inner](docs::SaveRequest req) { return inner->save(std::move(req)); };
+    }
+
+private:
+    // Shared with the test fixture that owns the underlying fake backend.
+    std::shared_ptr<docs::Documents> m_inner;
+};
+
 }  // namespace
 
 class TestAutosaveHost : public QObject {
@@ -212,7 +250,7 @@ private slots:
         for (const auto role : roles) QVERIFY(role == host::ThreadRole::HostLane);
     }
 
-    // Strict protocol preflight rejects undeclared keys before calling Documents::save.
+    // Strict protocol preflight rejects undeclared keys before calling Documents::save in local mode.
     void preflightRejectsUnknownFieldsBeforeSend() {
         QJsonObject invalid = rawDoc(1);
         auto clips = invalid.value(u"clips").toArray();
@@ -227,7 +265,8 @@ private slots:
                                     QJsonObject{{QStringLiteral("beatsPerBar"), 4}, {QStringLiteral("beatUnit"), 4}}},
                                    {QStringLiteral("swing"), 0.5}});
         bool useInvalid = false;
-        SaveTarget target{QUrl(QStringLiteral("http://127.0.0.1:1")), {}, QStringLiteral("seq"), m_dir.path(), {}, m_documents};
+        auto localDocs = std::make_shared<LocalBackendDocuments>(m_documents);
+        SaveTarget target{QUrl{}, {}, QStringLiteral("seq"), m_dir.path(), {}, localDocs};
         AutosaveController controller(AssetCacheRoot(m_dir.path()), target, m_undo.get(),
                                       [&] { return rootFromJson(useInvalid ? invalid : rawDoc(m_value)); },
                                       QStringLiteral("r0"));
@@ -249,14 +288,15 @@ private slots:
         QVERIFY(controller.dirty());
     }
 
-    // Strict protocol preflight rejects missing required fields before calling Documents::save.
+    // Strict protocol preflight rejects missing required fields before calling Documents::save in local mode.
     void preflightRejectsSchemaInvalidDocumentBeforeSend() {
         QJsonObject invalid = rawDoc(1);
         invalid.insert(QStringLiteral("clips"),
                        QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("bad")},
                                               {QStringLiteral("startMs"), 1}}});
         bool useInvalid = false;
-        SaveTarget target{QUrl(QStringLiteral("http://127.0.0.1:1")), {}, QStringLiteral("seq"), m_dir.path(), {}, m_documents};
+        auto localDocs = std::make_shared<LocalBackendDocuments>(m_documents);
+        SaveTarget target{QUrl{}, {}, QStringLiteral("seq"), m_dir.path(), {}, localDocs};
         AutosaveController controller(AssetCacheRoot(m_dir.path()), target, m_undo.get(),
                                       [&] { return rootFromJson(useInvalid ? invalid : rawDoc(m_value)); },
                                       QStringLiteral("r0"));
@@ -273,16 +313,55 @@ private slots:
         QVERIFY2(saved.error.contains(QStringLiteral("trackId")), qPrintable(saved.error));
     }
 
-    // Preflight scans deduplicated sorted 32-hex asset references via nodetool::protocol::refsOf.
+    // Remote saves skip client-side strict preflight so forward-compatible fields reach the authoritative server.
+    void remoteSaveAllowsForwardCompatibleExtraFields() {
+        QJsonObject forwardCompat = rawDoc(1);
+        auto clips = forwardCompat.value(u"clips").toArray();
+        auto clip = clips.at(0).toObject();
+        clip.insert(QStringLiteral("futureFeatureFlag"), true);
+        clips[0] = clip;
+        forwardCompat.insert(QStringLiteral("clips"), clips);
+        bool useForward = false;
+        SaveTarget target{QUrl(QStringLiteral("http://127.0.0.1:1")), {}, QStringLiteral("seq"), m_dir.path(), {}, m_documents};
+        AutosaveController controller(AssetCacheRoot(m_dir.path()), target, m_undo.get(),
+                                      [&] { return rootFromJson(useForward ? forwardCompat : rawDoc(m_value)); },
+                                      QStringLiteral("r0"));
+        controller.setQuitFallbackDirs({m_dir.filePath(QStringLiteral("fallback"))});
+        controller.setExternalSync(false);
+        controller.setAutosave(false);
+
+        useForward = true;
+        edit();
+        const auto saved = controller.saveNow();
+        QVERIFY2(saved.ok, qPrintable(saved.error));
+        QCOMPARE(writes(), 1);
+        const std::string stored = m_rows->body(docs::DocumentKind::Timeline, "seq");
+        QVERIFY(stored.find("\"futureFeatureFlag\":true") != std::string::npos);
+    }
+
+    // Preflight scans deduplicated sorted 32-hex asset references across supported fields via nodetool::protocol::refsOf.
     void preflightScansAssetRefsWithProtocolRefsOf() {
         const QString idA = QStringLiteral("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         const QString idB = QStringLiteral("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+        const QString idC = QStringLiteral("cccccccccccccccccccccccccccccccc");
+        const QString idD = QStringLiteral("dddddddddddddddddddddddddddddddd");
+        const QString idE = QStringLiteral("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee");
         QJsonObject withRefs = rawDoc(1);
         auto clips = withRefs.value(u"clips").toArray();
         auto clip = clips.at(0).toObject();
-        clip.insert(QStringLiteral("currentAssetId"), idB);
-        clip.insert(QStringLiteral("thumbnailAssetId"), idA);
-        clip.insert(QStringLiteral("referenceImageIds"), QJsonArray{idB, idA});
+        clip.insert(QStringLiteral("currentAssetId"), idD);
+        clip.insert(QStringLiteral("thumbnailAssetId"), idB);
+        clip.insert(QStringLiteral("waveformAssetId"), idA);
+        clip.insert(QStringLiteral("referenceEntityIds"), QJsonArray{idC, idA});
+        clip.insert(QStringLiteral("versions"),
+                    QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("v1")},
+                                           {QStringLiteral("jobId"), QStringLiteral("j1")},
+                                           {QStringLiteral("workflowUpdatedAt"), QStringLiteral("2026-12-01T00:00:00Z")},
+                                           {QStringLiteral("dependencyHash"), QStringLiteral("h1")},
+                                           {QStringLiteral("paramOverridesSnapshot"), QJsonObject{}},
+                                           {QStringLiteral("status"), QStringLiteral("success")},
+                                           {QStringLiteral("assetId"), idE},
+                                           {QStringLiteral("createdAt"), QStringLiteral("2026-12-01T00:00:00Z")}}});
         clips[0] = clip;
         withRefs.insert(QStringLiteral("clips"), clips);
         bool useRefs = false;
@@ -298,7 +377,7 @@ private slots:
         edit();
         const auto saved = controller.saveNow();
         QVERIFY2(saved.ok, qPrintable(saved.error));
-        QCOMPARE(controller.lastAssetRefs(), (QStringList{idA, idB}));
+        QCOMPARE(controller.lastAssetRefs(), (QStringList{idA, idB, idC, idD, idE}));
     }
 
     // T6: Host work on the UI thread per event: submission and the delivered callback.

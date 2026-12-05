@@ -1144,8 +1144,9 @@ AutosaveController::Encoded AutosaveController::encodeOnWorker(const nt::schema:
     std::promise<Encoded> done;
     auto result = done.get_future();
     QEventLoop loop;
+    const bool isLocal = (m_host && m_host->isLocal()) || (m_documents && m_documents->backend() == "local");
     std::unique_ptr<QThread> worker(QThread::create(
-        [root, hook = m_beforeEncode, done = std::move(done)]() mutable {
+        [root, hook = m_beforeEncode, isLocal, done = std::move(done)]() mutable {
             if (hook) { hook(); }
             Encoded encoded;
             encoded.document = rawOf(root);
@@ -1153,8 +1154,10 @@ AutosaveController::Encoded AutosaveController::encodeOnWorker(const nt::schema:
             encoded.body = QJsonDocument(encoded.content).toJson(QJsonDocument::Compact);
             const std::string_view bodyView(encoded.body.constData(), static_cast<std::size_t>(encoded.body.size()));
             encoded.assetRefs = nodetool::protocol::refsOf(bodyView);
-            if (auto valid = docs::validateTimelineSaveInput(bodyView); !valid) {
-                encoded.validationError = std::move(valid).error();
+            if (isLocal) {
+                if (auto valid = docs::validateTimelineSaveInput(bodyView); !valid) {
+                    encoded.validationError = std::move(valid).error();
+                }
             }
             done.set_value(std::move(encoded));
         }));

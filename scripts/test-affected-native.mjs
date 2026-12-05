@@ -131,13 +131,13 @@ const DOCUMENTS_BUNDLE_INPUTS = [
 ];
 
 const PROTOCOL_GENERATOR_INPUTS = [
-  "packages/protocol/src/api-schemas",
+  "packages/protocol/src",
   /^packages\/protocol\/scripts\/zod-cpp-[^/]+\.ts$/,
   "packages/protocol/scripts/generate-protocol-cpp.ts"
 ];
 
 const PROTOCOL_BUNDLE_INPUTS = [
-  /^packages\/protocol\/src\/api-schemas\//,
+  /^packages\/protocol\/src\//,
   /^packages\/protocol\/scripts\/zod-cpp-[^/]+\.ts$/,
   /^packages\/protocol\/scripts\/generate-protocol-cpp\.ts$/
 ];

@@ -102,17 +102,25 @@ struct CancelInnerOp {
     }
 };
 
-// Links `op` to `out`, forwarding caller stop requests to `op` while keeping the
-// stop callback lifetime TSan-safe.
-template<class A, class B, class F> void linkOp(Op<A> op, Completion<B> out, F onResult) {
+// Links `op` to `out`, forwarding caller stop requests (and an optional facade stop token)
+// to `op` while keeping the stop callback lifetimes TSan-safe.
+template<class A, class B, class F>
+void linkOp(Op<A> op, Completion<B> out, F onResult, std::stop_token extraStop = {}) {
     using Callback = std::stop_callback<CancelInnerOp>;
-    // Shared between the calling frame and the forward lambda so the callback lives
-    // until both finish without concurrent reads/writes of the optional.
-    auto stopGuard = std::make_shared<std::optional<Callback>>();
-    auto inner = std::move(op).forward([out, stopGuard, onResult = std::move(onResult)](Result<A> value) mutable {
+    struct StopGuards {
+        std::optional<Callback> caller;
+        std::optional<Callback> extra;
+    };
+    // Shared between the calling frame and the forward lambda so the callbacks live
+    // until both finish without concurrent reads/writes of the optionals.
+    auto stopGuards = std::make_shared<StopGuards>();
+    auto inner = std::move(op).forward([out, stopGuards, onResult = std::move(onResult)](Result<A> value) mutable {
         onResult(std::move(value), out);
     });
-    stopGuard->emplace(out.stopToken(), CancelInnerOp{std::move(inner)});
+    stopGuards->caller.emplace(out.stopToken(), CancelInnerOp{inner});
+    if (extraStop.stop_possible()) {
+        stopGuards->extra.emplace(extraStop, CancelInnerOp{std::move(inner)});
+    }
 }
 
 } // namespace
@@ -186,13 +194,16 @@ std::shared_ptr<ActiveOpGuard> beginActiveOpLocked(const std::shared_ptr<LocalDo
     return std::make_shared<ActiveOpGuard>(shared);
 }
 
-Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared, SaveRequest request) {
+Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared, const std::shared_ptr<Lane>& work,
+                          SaveRequest request) {
     if (!detail::mutationIdValid(request.mutationId) || request.base.updatedAt.empty()) {
         return failed<SaveResult>(Error{Errc::Invalid, "a save needs a 32-hex mutationId and a base revision", {}});
     }
     if (request.editingInstance.empty()) {
         request.editingInstance = std::string(shared->store->instanceId());
     }
+    std::string ownerId;
+    std::shared_ptr<ActiveOpGuard> guard;
     {
         std::lock_guard lock(shared->mutex);
         if (shared->shuttingDown) {
@@ -201,43 +212,63 @@ Op<SaveResult> submitSave(const std::shared_ptr<LocalDocuments::Shared>& shared,
         if (!granted(shared->grants.writeDocuments, request.kind)) {
             return failed<SaveResult>(Error{Errc::NotGranted, "document grant denied", "writeDocuments"});
         }
-    }
-    auto inputJson = buildLocalSaveInput(request);
-    if (!inputJson) return failed<SaveResult>(inputJson.error());
-
-    std::string ownerId;
-    std::shared_ptr<ActiveOpGuard> guard;
-    {
-        std::lock_guard lock(shared->mutex);
-        if (shared->shuttingDown) {
-            return failed<SaveResult>(Error{Errc::Cancelled, "Documents is shutting down", {}});
-        }
         ownerId = shared->grants.ownerId;
         guard = beginActiveOpLocked(shared);
     }
 
+    // Parse JSON, assemble the local save envelope, and run strict timeline schema validation
+    // on the work lane so LocalDocuments::save returns immediately on the caller/UI thread.
+    auto prepOp = work->submit<std::string>(
+        Priority::Interactive,
+        [shared, guard, request = std::move(request)](std::stop_token laneStop) -> Result<std::string> {
+            if (laneStop.stop_requested() || shared->opsStop.stop_requested()) {
+                return nodetool::detail::cancelled();
+            }
+            auto inputJson = buildLocalSaveInput(request);
+            if (!inputJson) return inputJson.error();
+            if (laneStop.stop_requested() || shared->opsStop.stop_requested()) {
+                return nodetool::detail::cancelled();
+            }
+            return inputJson;
+        });
+
     Completion<SaveResult> out;
     auto op = out.operation();
-    auto callOp = shared->store->callWriteAs(std::move(ownerId), "save", std::move(inputJson).value(),
-                                             Priority::Interactive, shared->opsStop.get_token());
-    linkOp(std::move(callOp), std::move(out),
-           [guard = std::move(guard)](Result<Bytes> reply, Completion<SaveResult> done) mutable {
-               if (!reply) {
-                   done.complete(reply.error());
-                   return;
-               }
-               const Json row = Json::parse(textOf(reply.value()), nullptr, false);
-               if (row.is_discarded() || !row.is_object()) {
-                   done.complete(Error{Errc::Corrupt, "save reply is not a JSON object", {}});
-                   return;
-               }
-               SaveResult result{revisionOf(row), row.value("projectId", std::string()), row.value("replayed", false)};
-               if (result.revision.updatedAt.empty()) {
-                   done.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});
-                   return;
-               }
-               done.complete(std::move(result));
-           });
+    linkOp(
+        std::move(prepOp), std::move(out),
+        [shared, guard = std::move(guard), ownerId = std::move(ownerId)](Result<std::string> prepared,
+                                                                         Completion<SaveResult> done) mutable {
+            if (!prepared) {
+                done.complete(prepared.error());
+                return;
+            }
+            if (done.stopToken().stop_requested() || shared->opsStop.stop_requested()) {
+                done.complete(nodetool::detail::cancelled());
+                return;
+            }
+            auto callOp = shared->store->callWriteAs(std::move(ownerId), "save", std::move(prepared).value(),
+                                                     Priority::Interactive, shared->opsStop.get_token());
+            linkOp(std::move(callOp), std::move(done),
+                   [guard = std::move(guard)](Result<Bytes> reply, Completion<SaveResult> finalDone) mutable {
+                       if (!reply) {
+                           finalDone.complete(reply.error());
+                           return;
+                       }
+                       const Json row = Json::parse(textOf(reply.value()), nullptr, false);
+                       if (row.is_discarded() || !row.is_object()) {
+                           finalDone.complete(Error{Errc::Corrupt, "save reply is not a JSON object", {}});
+                           return;
+                       }
+                       SaveResult result{revisionOf(row), row.value("projectId", std::string()),
+                                         row.value("replayed", false)};
+                       if (result.revision.updatedAt.empty()) {
+                           finalDone.complete(Error{Errc::Corrupt, "save reply has no updatedAt", {}});
+                           return;
+                       }
+                       finalDone.complete(std::move(result));
+                   });
+        },
+        shared->opsStop.get_token());
     return op;
 }
 
@@ -404,7 +435,7 @@ Op<DocumentEnvelope> LocalDocuments::create(DocumentKind kind, Bytes input) {
     return op;
 }
 
-Op<SaveResult> LocalDocuments::save(SaveRequest request) { return submitSave(m_shared, std::move(request)); }
+Op<SaveResult> LocalDocuments::save(SaveRequest request) { return submitSave(m_shared, m_work, std::move(request)); }
 
 Op<void> LocalDocuments::remove(DocumentKind kind, std::string id) {
     std::string ownerId;
@@ -540,7 +571,9 @@ ShutdownStatus LocalDocuments::shutdown(std::chrono::steady_clock::time_point de
 }
 
 std::function<Op<SaveResult>(SaveRequest)> LocalDocuments::saver() const {
-    return [shared = m_shared](SaveRequest request) { return submitSave(shared, std::move(request)); };
+    return [shared = m_shared, work = m_work](SaveRequest request) {
+        return submitSave(shared, work, std::move(request));
+    };
 }
 
 } // namespace nodetool::documents::local

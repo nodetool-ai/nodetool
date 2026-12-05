@@ -36,12 +36,16 @@ describe("native graph runner workflow", () => {
 
   it("builds, tests, and lints flat native domain modules across matrix legs with Qt 6.12", () => {
     for (const path of [
+      "native/account/**",
       "native/core/**",
       "native/net/**",
       "native/qt-bridge/**",
+      "native/datastore/**",
+      "native/server-session/**",
       "native/media-store/**",
       "native/documents/**",
       "native/rows/**",
+      "native/protocol/**",
       "native/providers/**",
       "native/secrets/**",
       "native/settings/**",
@@ -66,7 +70,9 @@ describe("native graph runner workflow", () => {
   it("builds and tests each affected flat native domain module as its own project, in every sanitizer leg", () => {
     const select = workflow.jobs["host-select"].steps.find((step) => step.id === "select");
     expect(select.run).toContain("node scripts/test-affected-native.mjs --components --json --base HEAD^1");
-    expect(select.run).toContain('IN("core", "net", "qt-bridge", "media-store", "documents", "rows", "providers", "secrets", "settings")');
+    expect(select.run).toContain(
+      'IN("account", "core", "net", "qt-bridge", "datastore", "server-session", "media-store", "documents", "rows", "protocol", "providers", "secrets", "settings")',
+    );
 
     const host = workflow.jobs.host;
     expect(host.needs).toEqual(["changes", "ci-image", "host-select"]);
@@ -75,7 +81,14 @@ describe("native graph runner workflow", () => {
     const step = (name) => host.steps.find((s) => s.name === name);
     expect(step("Configure").run).toContain('cmake -S "native/$COMPONENT" -B "native/$COMPONENT/build"');
     expect(step("Test").run).toContain('ctest --test-dir "native/$COMPONENT/build" --output-on-failure --no-tests=error');
-    expect(step("Lint changed C++ (clang-tidy, clazy)").run).toContain('--paths "native/$COMPONENT/"');
+    const lintRun = step("Lint changed C++ (clang-tidy, clazy)").run;
+    expect(lintRun).toContain('lint_paths=("native/$COMPONENT/")');
+    expect(lintRun).toContain('if [[ "$COMPONENT" == "protocol" ]]; then');
+    expect(lintRun).toContain("native/protocol/src/validation.cpp");
+    expect(lintRun).toContain("native/protocol/src/refs.cpp");
+    expect(lintRun).toContain("native/protocol/src/rules.cpp");
+    expect(lintRun).toContain("native/protocol/tests/");
+    expect(lintRun).toContain('--paths "${lint_paths[@]}"');
     expect(step("Pinned native dependencies").uses).toBe("./.github/actions/graph-runner-deps");
   });
 });

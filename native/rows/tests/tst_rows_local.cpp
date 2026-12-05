@@ -786,6 +786,9 @@ void typedLocal(const Fixture& f) {
         CHECK(bool(decoded) && decoded.value().id == messageId && decoded.value().thread_id == threadId &&
               decoded.value().role == "assistant");
         if (decoded) {
+            CHECK(decoded.value().type == "message");
+            CHECK(!decoded.value().created_at.empty());
+            CHECK(decoded.value().updated_at == decoded.value().created_at);
             const auto& content = decoded.value().content;
             CHECK(content.has_value());
             if (content.has_value()) {
@@ -800,7 +803,14 @@ void typedLocal(const Fixture& f) {
     CHECK(rawMsgPage.has_value());
     if (rawMsgPage) {
         auto page = decodeMessagePage(rawMsgPage.value());
-        CHECK(page && page.value().messages.size() == 1 && page.value().messages[0].id == messageId);
+        CHECK(bool(page) && page.value().messages.size() == 1);
+        if (page && page.value().messages.size() == 1) {
+            const auto& msg = page.value().messages[0];
+            CHECK(msg.id == messageId);
+            CHECK(msg.type == "message");
+            CHECK(!msg.created_at.empty());
+            CHECK(msg.updated_at == msg.created_at);
+        }
     }
 
     CHECK(rows->shutdown(Clock::now() + std::chrono::seconds(2 * kSlow)) == ShutdownStatus::Complete);

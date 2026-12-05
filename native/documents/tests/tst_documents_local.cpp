@@ -865,6 +865,65 @@ void validateLocal(const Fixture& f) {
         CHECK((refsOf(loaded.value()) == std::vector<std::string>{assetId}));
     }
     CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+
+    // 4. LocalDocuments::save runs JSON parse + strict validation on the work lane (off the caller/UI thread),
+    //    returning immediately and honoring cancellation while queued.
+    {
+        auto workLane = std::make_shared<Lane>(1);
+        local::LocalOptions asyncOpts = f.options;
+        asyncOpts.work = workLane;
+        auto asyncOpened = local::LocalDocuments::open(std::move(asyncOpts), grants());
+        CHECK(asyncOpened.has_value());
+        if (asyncOpened) {
+            auto asyncDocs = std::move(asyncOpened).value();
+            struct Gate {
+                std::mutex mu;
+                std::condition_variable cv;
+                bool entered = false;
+                bool release = false;
+            };
+            auto gate = std::make_shared<Gate>();
+            auto blocker = workLane->post(Priority::Interactive, [gate](std::stop_token) {
+                std::unique_lock lock(gate->mu);
+                gate->entered = true;
+                gate->cv.notify_all();
+                gate->cv.wait(lock, [&] { return gate->release; });
+            });
+            CHECK(blocker.has_value());
+            {
+                std::unique_lock lock(gate->mu);
+                CHECK(gate->cv.wait_for(lock, std::chrono::seconds(2), [&] { return gate->entered; }));
+            }
+
+            // Queue an invalid save while the single-threaded work lane is blocked.
+            // If validation ran synchronously on the caller thread, wait(alreadyCancelled) would return Invalid
+            // instead of Cancelled (and save() would have already completed).
+            std::stop_source cancelSource;
+            auto queuedInvalid = asyncDocs->save(SaveRequest{DocumentKind::Timeline, f.timelineId,
+                                                             std::string(32, '4'), {f.updatedAt, 0},
+                                                             bytes(unknownBody), {}});
+            cancelSource.request_stop();
+            auto cancelledRes = std::move(queuedInvalid).wait(cancelSource.get_token());
+            CHECK(!cancelledRes.has_value() && cancelledRes.error().code == Errc::Cancelled);
+
+            // Queue a second invalid save, then release the work lane and confirm strict validation runs there.
+            auto deferredInvalid = asyncDocs->save(SaveRequest{DocumentKind::Timeline, f.timelineId,
+                                                               std::string(32, '5'), {f.updatedAt, 0},
+                                                               bytes(unknownBody), {}});
+            {
+                std::lock_guard lock(gate->mu);
+                gate->release = true;
+            }
+            gate->cv.notify_all();
+            auto deferredRes = std::move(deferredInvalid).wait();
+            CHECK(!deferredRes.has_value() && deferredRes.error().code == Errc::Invalid);
+            if (!deferredRes) {
+                CHECK((deferredRes.error().unknownFields == std::vector<std::string>{"document.unexpectedExtraKey"}));
+            }
+            CHECK(asyncDocs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+        }
+        CHECK(workLane->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    }
 }
 
 } // namespace

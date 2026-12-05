@@ -517,6 +517,8 @@ describe("Flat native domain modules", () => {
     for (const file of [
       "native/protocol/src/refs.cpp",
       "packages/protocol/src/api-schemas/timeline.ts",
+      "packages/protocol/src/blend-modes.ts",
+      "packages/protocol/src/schema-rules/timeline.ts",
       "packages/protocol/scripts/zod-cpp-ir.ts",
       "packages/protocol/scripts/zod-cpp-validator-emitter.ts",
       "packages/protocol/scripts/generate-protocol-cpp.ts"

@@ -79,6 +79,15 @@ Result<void> toDocumentsResult(const protocol::ValidationResult& res, std::strin
     return Error{Errc::Invalid, std::move(message), std::move(subject), false, {}};
 }
 
+// Mirrors parseStored in packages/document-services/src/refs.ts.
+Json parseStoredJson(const Json& value) {
+    if (!value.is_string()) return value;
+    const auto& text = value.get_ref<const std::string&>();
+    if (text.empty()) return nullptr;
+    const Json parsed = Json::parse(text, nullptr, false);
+    return parsed.is_discarded() ? value : parsed;
+}
+
 } // namespace
 
 namespace detail {
@@ -140,6 +149,8 @@ Result<void> validateSaveRequest(const SaveRequest& request) {
     input["mutationId"] = request.mutationId;
     if (!request.editingInstance.empty()) {
         input["editingInstance"] = request.editingInstance;
+    } else {
+        input.erase("editingInstance");
     }
     return detail::validateTimelineUpdateJson(input);
 }
@@ -157,7 +168,61 @@ std::vector<std::string> refsOf(const Bytes& bytes) {
 }
 
 std::vector<std::string> refsOf(const DocumentEnvelope& envelope) {
-    return refsOf(envelope.body);
+    const std::string_view raw = viewAsString(envelope.body.view());
+    const Json parsed = Json::parse(raw, nullptr, false);
+    if (parsed.is_discarded() || !parsed.is_object()) {
+        return {};
+    }
+
+    // Project onto the exact content fields REF_KIND_SOURCES scans in packages/document-services/src/refs.ts.
+    switch (envelope.kind) {
+        case DocumentKind::Workflow: {
+            if (const auto it = parsed.find("graph"); it != parsed.end()) {
+                return protocol::refsOf(parseStoredJson(*it).dump());
+            }
+            if (const auto wf = parsed.find("workflow"); wf != parsed.end() && wf->is_object()) {
+                if (const auto it = wf->find("graph"); it != wf->end()) {
+                    return protocol::refsOf(parseStoredJson(*it).dump());
+                }
+            }
+            return {};
+        }
+        case DocumentKind::ImageDocument: {
+            Json projected = Json::object();
+            if (const auto it = parsed.find("document"); it != parsed.end()) {
+                projected["document"] = parseStoredJson(*it);
+            }
+            if (const auto it = parsed.find("thumbnailAssetId"); it != parsed.end()) {
+                projected["thumbnail_asset_id"] = *it;
+            } else if (const auto snake = parsed.find("thumbnail_asset_id"); snake != parsed.end()) {
+                projected["thumbnail_asset_id"] = *snake;
+            }
+            return projected.empty() ? std::vector<std::string>{} : protocol::refsOf(projected.dump());
+        }
+        case DocumentKind::Storyboard:
+        case DocumentKind::Script: {
+            if (const auto it = parsed.find("document"); it != parsed.end()) {
+                return protocol::refsOf(parseStoredJson(*it).dump());
+            }
+            return {};
+        }
+        case DocumentKind::Timeline: {
+            if (const auto it = parsed.find("document"); it != parsed.end()) {
+                return protocol::refsOf(parseStoredJson(*it).dump());
+            }
+            // TimelineSequenceResponse flattens TimelineDocument onto the sequence row.
+            // Strip row metadata keys so only document content fields are scanned.
+            Json projected = parsed;
+            for (const char* key : {"id", "projectId", "project_id", "workflowId", "workflow_id", "name", "fps",
+                                    "width", "height", "durationMs", "duration_ms", "createdAt", "created_at",
+                                    "updatedAt", "updated_at", "schemaVersion", "schema_version", "user_id",
+                                    "revision", "file_path", "file_hash", "file_error"}) {
+                projected.erase(key);
+            }
+            return protocol::refsOf(projected.dump());
+        }
+    }
+    return {};
 }
 
 } // namespace nodetool::documents

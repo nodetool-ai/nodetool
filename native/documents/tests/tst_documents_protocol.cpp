@@ -106,6 +106,27 @@ void validAndInvalidCase() {
                          bytesOf(validBody), {}};
     require(validateSaveRequest(validReq).has_value(), "valid SaveRequest passes");
 
+    // AP-8: Stale editingInstance in body is overwritten when request.editingInstance is empty
+    SaveRequest staleEditingInstanceReq{DocumentKind::Timeline,
+                                        "tl-1",
+                                        std::string(kMutation),
+                                        {"2026-12-01T00:00:00Z", 0},
+                                        bytesOf(R"({"name":"Renamed","editingInstance":"old"})"),
+                                        {}};
+    require(validateSaveRequest(staleEditingInstanceReq).has_value(),
+            "stale editingInstance in body passes when request.editingInstance is empty");
+
+    // Explicit invalid request.editingInstance is still rejected
+    SaveRequest invalidEditingInstanceReq{DocumentKind::Timeline,
+                                          "tl-1",
+                                          std::string(kMutation),
+                                          {"2026-12-01T00:00:00Z", 0},
+                                          bytesOf(R"({"name":"Renamed"})"),
+                                          "old"};
+    require(!validateSaveRequest(invalidEditingInstanceReq).has_value() &&
+                validateSaveRequest(invalidEditingInstanceReq).error().code == Errc::Invalid,
+            "explicit invalid editingInstance fails");
+
     // Non-unknown-field schema errors return Errc::Invalid with empty unknownFields
     const auto emptyObj = validateTimelineSaveInput("{}");
     require(!emptyObj.has_value() && emptyObj.error().code == Errc::Invalid && emptyObj.error().unknownFields.empty(),
@@ -162,6 +183,60 @@ void refsOfCase() {
 
     // Bare non-JSON string fallback
     require((refsOf("asset://" + a) == std::vector<std::string>{a}), "refsOf bare string fallback");
+
+    // AP-5: DocumentEnvelope projection matches REF_KIND_SOURCES in packages/document-services/src/refs.ts.
+    const std::string workflowThumbOnly =
+        std::string(R"({"id":"wf-1","thumbnail_url":"https://example.com/api/storage/u1/)") + a +
+        R"(.png","graph":{"nodes":[],"edges":[]}})";
+    require(refsOf(DocumentEnvelope{DocumentKind::Workflow, "wf-1", {"r1", 1}, bytesOf(workflowThumbOnly)}).empty(),
+            "Workflow envelope ignores thumbnail_url and scans graph only");
+
+    const std::string workflowWrapped =
+        std::string(R"({"role":"owner","workflow":{"id":"wf-1","thumbnail_url":"https://example.com/api/storage/u1/)") +
+        a + R"(.png","graph":{"nodes":[{"data":{"uri":"asset://)" + b + R"("}}],"edges":[]}}})";
+    require((refsOf(DocumentEnvelope{DocumentKind::Workflow, "wf-1", {"r1", 1}, bytesOf(workflowWrapped)}) ==
+             std::vector<std::string>{b}),
+            "Local Workflow envelope wrapper scans workflow.graph only");
+
+    // Sketch scans document + thumbnailAssetId / thumbnail_asset_id, ignoring unrelated metadata.
+    const std::string sketchCamel =
+        std::string(R"({"id":"sk-1","name":"https://example.com/api/storage/u1/)") + f +
+        R"(.png","thumbnailAssetId":")" + c +
+        R"(","document":{"sketch":{"layers":[{"data":"asset://)" + a + R"("}]},"layerBindings":[]}})";
+    require((refsOf(DocumentEnvelope{DocumentKind::ImageDocument, "sk-1", {"r1", 1}, bytesOf(sketchCamel)}) ==
+             std::vector<std::string>{a, c}),
+            "Sketch envelope scans document and thumbnailAssetId only");
+
+    const std::string sketchSnake =
+        std::string(R"({"id":"sk-2","name":"https://example.com/api/storage/u1/)") + f +
+        R"(.png","thumbnail_asset_id":"https://example.com/api/storage/u1/)" + d +
+        R"(.webp","document":"{\"sketch\":{\"layers\":[]},\"layerBindings\":[]}"})";
+    require((refsOf(DocumentEnvelope{DocumentKind::ImageDocument, "sk-2", {"r1", 1}, bytesOf(sketchSnake)}) ==
+             std::vector<std::string>{d}),
+            "Sketch raw row scans parsed stringified document and thumbnail_asset_id");
+
+    // Storyboard & Script scan document only (ignoring row metadata like name).
+    const std::string storyboardEnv =
+        std::string(R"({"id":"sb-1","name":"https://example.com/api/storage/u1/)") + f +
+        R"(.png","document":{"shots":[{"keyframe":{"asset_id":")" + b + R"("}}]}})";
+    require((refsOf(DocumentEnvelope{DocumentKind::Storyboard, "sb-1", {"r1", 1}, bytesOf(storyboardEnv)}) ==
+             std::vector<std::string>{b}),
+            "Storyboard envelope scans document only");
+
+    const std::string scriptEnv =
+        std::string(R"({"id":"sc-1","name":"https://example.com/api/storage/u1/)") + f +
+        R"(.png","document":{"sections":[{"lines":[{"takes":[{"assetId":")" + e + R"("}]}]}]}})";
+    require((refsOf(DocumentEnvelope{DocumentKind::Script, "sc-1", {"r1", 1}, bytesOf(scriptEnv)}) ==
+             std::vector<std::string>{e}),
+            "Script envelope scans document only");
+
+    // Timeline flattened response ignores row metadata like name.
+    const std::string timelineFlat =
+        std::string(R"({"id":"tl-2","name":"https://example.com/api/storage/u1/)") + f +
+        R"(.png","tracks":[],"clips":[{"currentAssetId":")" + c + R"("}],"markers":[]})";
+    require((refsOf(DocumentEnvelope{DocumentKind::Timeline, "tl-2", {"r1", 1}, bytesOf(timelineFlat)}) ==
+             std::vector<std::string>{c}),
+            "Flattened Timeline envelope ignores row metadata and scans document fields");
 }
 
 } // namespace

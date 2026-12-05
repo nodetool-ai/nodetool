@@ -1,7 +1,5 @@
 #include <nodetool/documents/server.h>
 
-#include "timeline_validation.h"
-
 #include <nodetool/net/egress.h>
 #include <nodetool/session/identity.h>
 
@@ -605,12 +603,6 @@ private:
                 input[workflow ? "expected_updated_at" : "baseUpdatedAt"] = request.base.updatedAt;
                 input[workflow ? "mutation_id" : "mutationId"] = request.mutationId;
                 input[workflow ? "editing_instance" : "editingInstance"] = request.editingInstance;
-                if (request.kind == DocumentKind::Timeline) {
-                    if (auto valid = detail::validateTimelineUpdateJson(input); !valid) {
-                        completion.complete(valid.error());
-                        return;
-                    }
-                }
                 state->mutate(routerOf(request.kind) + ".update", input, completion.stopToken(),
                               [completion](Result<Json> data) {
                                   if (!data) {
