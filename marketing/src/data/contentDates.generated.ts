@@ -12,7 +12,7 @@ export const contentDates: {
     },
     "/marketing": {
       "date": "2026-12-05",
-      "hash": "028f99922b2b078a"
+      "hash": "525a1df378019fc8"
     },
     "/gamedev": {
       "date": "2026-11-26",
