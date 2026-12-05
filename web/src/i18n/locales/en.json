@@ -21399,9 +21399,9 @@
       "snapshot": "Snapshot",
       "snapshotTooltip": "Save a snapshot of the current document",
       "snapshotSaved": "Snapshot saved",
-      "openSnapshots": "Open Snapshots",
-      "closeSnapshots": "Close Snapshots",
-      "saveAs": "Save As"
+      "openSnapshots": "Snapshots",
+      "closeSnapshots": "Close snapshots",
+      "saveAs": "Save as"
     },
     "proposal": {
       "title": "Assistant proposed changes",
