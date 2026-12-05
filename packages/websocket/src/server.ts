@@ -491,8 +491,7 @@ export function createServerTeardownCoordinator(
       } catch (err) {
         closing = Promise.reject(err);
       }
-      let tracked!: Promise<void>;
-      tracked = closing.then(
+      const tracked: Promise<void> = closing.then(
         () => {
           parentDbClosed = true;
           if (activeParentDbClosePromise === tracked) {
@@ -523,8 +522,7 @@ export function createServerTeardownCoordinator(
       } catch (err) {
         stopping = Promise.reject(err);
       }
-      let tracked!: Promise<void>;
-      tracked = stopping.then(
+      const tracked: Promise<void> = stopping.then(
         () => {
           indexerStopped = true;
           if (activeIndexerStopPromise === tracked) {

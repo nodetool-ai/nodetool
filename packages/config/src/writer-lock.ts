@@ -1763,8 +1763,7 @@ export async function tryAcquireWriterLockDetailed(
         }
         // Clear cached `releasePromise` on rejection so retries re-enter
         // `releaseChild()` and await confirmed child exit (`A1R6-5`).
-        let pending!: Promise<void>;
-        pending = releaseChild(child, lockPath, metadata, {
+        const pending: Promise<void> = releaseChild(child, lockPath, metadata, {
           forceKill: forceKill || forceKillOnRelease
         }).catch((err) => {
           if (releasePromise === pending) {

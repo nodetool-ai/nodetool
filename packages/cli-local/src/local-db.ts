@@ -271,8 +271,7 @@ function openLocalSqliteDb(options: SetupLocalDbOptions = {}): Promise<void> {
     activeOnUnexpectedLockLossExit = options.onUnexpectedLockLossExit;
   }
   if (dbOpenReady === null) {
-    let attempt!: Promise<void>;
-    attempt = (async () => {
+    const attempt: Promise<void> = (async () => {
       localWriterLockLost = false;
       let resolveBodyDone!: () => void;
       const bodyDone = new Promise<void>((res) => {
@@ -472,8 +471,7 @@ export function setupLocalDb(options: SetupLocalDbOptions = {}): Promise<void> {
   }
   if (ready === null) {
     const myGeneration = setupGeneration;
-    let attempt!: Promise<void>;
-    attempt = (async () => {
+    const attempt: Promise<void> = (async () => {
       await openLocalSqliteDb(options);
       if (setupGeneration !== myGeneration || localWriterLockLost || !localDbOpened) {
         throw new Error(
