@@ -58,6 +58,31 @@ private slots:
     QCOMPARE(calls_.first(), (QPair<QByteArray, QString>{"GET", "projects.documents"}));
   }
 
+  // After A, B, A only the newest reply for A applies.
+  void staleDocumentsReplyIsDropped() {
+    QList<nodetool::Completion<QJsonValue>> held;
+    ProjectFolder folder;
+    folder.setDocument("wfA");
+    folder.setRows(rows_, [&held](const QByteArray &, const QString &, const QJsonObject &) {
+      nodetool::Completion<QJsonValue> completion;
+      auto op = completion.operation();
+      held.append(completion);
+      return op;
+    }, "u1");
+    QTRY_COMPARE(held.size(), 1);
+    folder.setDocument("wfB");
+    folder.setDocument("wfA");
+    QCOMPARE(held.size(), 3);
+    const auto reply = [](const char *state) {
+      return QJsonValue(QJsonArray{QJsonObject{{"type", "workflow"}, {"ref", "wfA"}, {"file", QJsonObject{{"state", state}}}}});
+    };
+    held[2].complete(reply("in_sync"));
+    QTRY_COMPARE(folder.fileState(), QString("in_sync"));
+    held[0].complete(reply("missing"));
+    QTest::qWait(20);
+    QCOMPARE(folder.fileState(), QString("in_sync"));
+  }
+
   void namedProjectWithoutFolder() {
     ProjectFolder folder;
     folder.setProject("p2");

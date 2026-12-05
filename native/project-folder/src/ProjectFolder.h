@@ -119,6 +119,7 @@ private:
   std::optional<ProjectInfo> m_project;
   DocumentFileInfo m_file;
   quint64 m_epoch = 0;
+  quint64 m_documentsSerial = 0;
   bool m_busy = false;
   nodetool::account::qt::ProjectLockState m_lock{nullptr};
   // Shared with the host. Null without one.

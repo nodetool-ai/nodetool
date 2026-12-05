@@ -137,8 +137,10 @@ void ProjectFolder::loadDocuments() {
   if (!m_rows || project.isEmpty() || m_document.isEmpty()) { return; }
   const auto document = m_document;
   const auto epoch = m_epoch;
-  request("GET", "projects.documents", {{"id", project}}, [this, epoch, document](QJsonValue data, QString error) { // json-boundary: tRPC wire values
-    if (!error.isEmpty() || !data.isArray() || epoch != m_epoch || document != m_document) { return; }
+  // Only the newest request applies: after A, B, A an old reply for A is stale.
+  const auto serial = ++m_documentsSerial;
+  request("GET", "projects.documents", {{"id", project}}, [this, epoch, serial, document](QJsonValue data, QString error) { // json-boundary: tRPC wire values
+    if (!error.isEmpty() || !data.isArray() || epoch != m_epoch || serial != m_documentsSerial || document != m_document) { return; }
     DocumentFileInfo file;
     for (const auto &value : data.toArray()) {
       const auto entry = value.toObject();

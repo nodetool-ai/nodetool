@@ -24,7 +24,7 @@ The node editor adds the directory after its row and Qt bridge targets. The time
 
 `DocumentFileBanner.qml` takes `fileState` (empty, `ok`, `invalid` or `missing`), `filePath`, `fileError`, `restoreError` and `busy`, and emits `restoreRequested()`. It is invisible while `shown` is false.
 
-`nodetool::project_folder::ProjectFolder` is a `QObject` for the tab's project. Contracts: `projects.list`, `projects.documents`, `projects.relocate` and `projects.restoreDocumentFile` in `packages/websocket/src/trpc/routers/projects.ts`.
+`nodetool::project_folder::ProjectFolder` is a `QObject` for the tab's project. Only the newest `projects.documents` reply applies, so a quick switch from A to B and back to A cannot show an old reply for A. Contracts: `projects.list`, `projects.documents`, `projects.relocate` and `projects.restoreDocumentFile` in `packages/websocket/src/trpc/routers/projects.ts`.
 
 | Call | Purpose |
 |---|---|
