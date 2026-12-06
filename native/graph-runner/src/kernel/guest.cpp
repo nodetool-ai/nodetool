@@ -116,8 +116,10 @@ public:
   Task<std::optional<Json>> next() override {
     if (done_) co_return std::nullopt;
     js::Engine& e = guest_.engine();
-    GuestReply reply = co_await PromiseAwaiter{
-        e, e.call(guest_.api("genNext"), e.undefined(), {gid_})};
+    // GCC 13 crashes on a braced argument list in a statement that awaits
+    // (GCC PR 109227), so the call is a statement of its own.
+    js::Value promise = e.call(guest_.api("genNext"), e.undefined(), {gid_});
+    GuestReply reply = co_await PromiseAwaiter{e, std::move(promise)};
     Json r = reply.parse();
     if (!r.value("ok", false)) {
       done_ = true;
