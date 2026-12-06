@@ -1167,20 +1167,23 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options, std
 
     // Shared across WriteLane and ReadLane worker threads so writer.lock stays held
     // until every SQLite handle (including a read-only ReadLane or a detached lane) closes.
+    // A read-only open takes no lock: its only SQLite handle is read-only.
     std::shared_ptr<WriterLock> sharedLock;
     if (borrowed) {
         // The caller holds the lock and keeps it: nothing is acquired or released here.
         if (auto held = requireHeldLockFor(lock, canonicalDb); !held) return held.error();
         sharedLock = std::move(lock);
-    } else {
+    } else if (!options.readOnly) {
         // Acquire `<dbDir>/writer.lock` non-blocking BEFORE touching SQLite.
         auto acquired = WriterLock::acquire(lockDir, instanceId, options.appName);
         if (!acquired) return acquired.error();
         sharedLock = std::make_shared<WriterLock>(std::move(acquired).value());
     }
 
-    auto writeBundle = loadBundle(options.writeBytecode, options.writeManifest, options.writeModuleDir, "documents.bin",
-                                  "documents.manifest.json");
+    auto writeBundle = options.readOnly
+        ? Result<std::optional<LoadedBundle>>(std::optional<LoadedBundle>{})
+        : loadBundle(options.writeBytecode, options.writeManifest, options.writeModuleDir, "documents.bin",
+                     "documents.manifest.json");
     if (!writeBundle) return writeBundle.error();
 
     auto readBundle = loadBundle(options.readBytecode, options.readManifest, options.readModuleDir, "reads.bin",
@@ -1189,7 +1192,9 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options, std
 
     auto changeBus = std::make_shared<ChangeBus>();
 
-    Error writeRefusal{Errc::Unsupported, "local document writes are not configured", "documents"};
+    Error writeRefusal = options.readOnly
+        ? Error{Errc::NotGranted, "the datastore is open read-only", "documents"}
+        : Error{Errc::Unsupported, "local document writes are not configured", "documents"};
     std::unique_ptr<WriteLane> writeLane;
     if (auto& maybeWrite = writeBundle.value(); maybeWrite.has_value()) {
         if (!hasLocalWriteSchema(canonicalDb)) {

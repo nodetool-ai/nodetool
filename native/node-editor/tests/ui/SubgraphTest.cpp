@@ -5,7 +5,7 @@
 #include "interfaces/RunState.h"
 #include "interfaces/StatusModel.h"
 #include "interfaces/WorkflowHeader.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "ui/EditorWindow.h"
 #include <QCryptographicHash>
 #include <QDir>
@@ -521,7 +521,7 @@ private slots:
     QCOMPARE(parentOutput->runs().size(), 1);
     QCOMPARE(window.runOutput()->runs().size(), 0);
     QTRY_COMPARE(window.runState()->outputRuns().size(), 1);
-    QTRY_VERIFY(!window.runState()->queue().isEmpty());
+    QTRY_VERIFY(!window.runState()->jobs()->queue().isEmpty());
   }
   void documentBarUndoesTheWorkflowFromASubgraph() {
     // WorkflowDocumentBar.tsx reads the workflow's NodeStore, so its Undo on a

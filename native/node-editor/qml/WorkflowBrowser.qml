@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
+import NodeTool.ProjectFolder as Folder
 import NodeTool.UiPrimitives as Ui
 
 // The workflow list: web/src/components/workflows/WorkflowList.tsx with its
@@ -63,8 +64,18 @@ Rectangle {
         Loader {
             Layout.fillWidth: true
             active: root.folder !== null && root.status.connected
-            visible: active && (root.folder.folderState !== "" || root.folder.locateError !== "")
-            sourceComponent: ProjectFolderNotice { folder: root.folder }
+            visible: active && item !== null && item.shown
+            sourceComponent: Folder.ProjectFolderNotice {
+                folderState: root.folder.folderState
+                folderPath: root.folder.folderPath
+                projectName: root.folder.projectName
+                revealable: root.folder.revealable
+                revealLabel: root.folder.revealLabel
+                locateError: root.folder.locateError
+                busy: root.folder.busy
+                onRevealRequested: root.folder.reveal()
+                onLocateRequested: folder => root.folder.locate(folder)
+            }
         }
         Ui.TextField {
             objectName: "workflow-search"

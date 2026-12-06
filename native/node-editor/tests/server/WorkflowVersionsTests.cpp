@@ -75,7 +75,7 @@ private slots:
  void listEmptyErrorAndStale() {
   Fixture server;
   QByteArray response = R"({"result":{"data":{"versions":[{"version":1,"graph":{"nodes":[],"edges":[]}}]}}})";
-  server.respond = [&response](QByteArray req) { if (req.startsWith("GET /api/workflows/")) return QByteArray(R"({"id":"bound","updated_at":"r1","graph":{"nodes":[],"edges":[]}})"); return response; };
+  server.respond = [&response](QByteArray req) { if (req.startsWith("GET /trpc/workflows.get?")) return QByteArray(R"({"result":{"data":{"id":"bound","updated_at":"r1","graph":{"nodes":[],"edges":[]}}}})"); return response; };
   WorkflowSession session; WorkflowDocument doc; WorkflowVersions versions(&session, &doc);
   session.connectToServer(server.url(), "secret"); session.openWorkflow("bound");
   QTRY_VERIFY(session.serverBound());
@@ -99,7 +99,7 @@ private slots:
  void projectLockRefusesRestoreAndSave() {
   Fixture server;
   server.respond = [](QByteArray req) {
-   if (req.startsWith("GET /api/workflows/")) return QByteArray(R"({"id":"bound","updated_at":"r1","graph":{"nodes":[],"edges":[]}})");
+   if (req.startsWith("GET /trpc/workflows.get?")) return QByteArray(R"({"result":{"data":{"id":"bound","updated_at":"r1","graph":{"nodes":[],"edges":[]}}}})");
    return QByteArray(R"({"result":{"data":{"versions":[{"id":"v1","version":1,"graph":{"nodes":[],"edges":[]}}]}}})");
   };
   WorkflowSession session; WorkflowDocument doc; WorkflowVersions versions(&session, &doc);
@@ -126,7 +126,7 @@ private slots:
  }
  void accountChangeDiscardsDelayedList() {
   Fixture server;
-  server.respond = [](QByteArray req) { return req.startsWith("GET /api/workflows/") ? QByteArray(R"({"id":"bound","updated_at":"r1","graph":{"nodes":[],"edges":[]}})") : QByteArray{}; };
+  server.respond = [](QByteArray req) { return req.startsWith("GET /trpc/workflows.get?") ? QByteArray(R"({"result":{"data":{"id":"bound","updated_at":"r1","graph":{"nodes":[],"edges":[]}}}})") : QByteArray{}; };
   WorkflowSession session; WorkflowDocument doc; WorkflowVersions versions(&session, &doc);
   session.connectToServer(server.url(), "old-token"); session.openWorkflow("bound"); QTRY_VERIFY(session.serverBound());
   const auto count = server.requests.size(); versions.load("versions"); QTRY_VERIFY(server.requests.size() > count);

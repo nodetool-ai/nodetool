@@ -220,12 +220,13 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
       parser.isSet("server") ? QUrl(parser.value("server")) : QUrl(), parser.isSet("offline"), headless,
       saved.own && !saved.bundled};
   QUrl bundled;
-  const auto server = nodetool::node_editor::chooseServer(start, [&bundled] {
+  const auto choice = nodetool::node_editor::chooseStart(start, [&bundled] {
     QString error;
     bundled = nodetool::node_editor::startBundledServer(&error);
     if (!error.isEmpty()) std::fprintf(stderr, "nodetool-node-editor: %s\n", qPrintable(error));
     return bundled;
-  });
+  }, [](const QUrl &url) { return nodetool::node_editor::serverAnswers(url); });
+  const auto server = choice.server;
   window.setBundledServer(bundled);
   if (restore) window.restoreTabs();
   if (parser.isSet("open") && !window.openFile(parser.value("open"))) {
@@ -239,6 +240,10 @@ int runEditor(QApplication &app, const QCommandLineParser &parser, GraphicsStart
       window.session()->connectToServer(server, qEnvironmentVariable("NODETOOL_TOKEN"));
     }
     window.session()->loadCatalog();
+  }
+  if (choice.backend == nodetool::node_editor::StartBackend::Local) {
+    // No server answers, so the editor holds the writer role itself (A7).
+    window.openLocal({});
   }
   if (parser.isSet("workflow")) {
     window.session()->openWorkflow(parser.value("workflow"));

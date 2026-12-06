@@ -83,10 +83,13 @@ if(BUILD_TESTING)
             identity_hardening
             feed_text_msgpack_ping
             feed_resync_reconnect
+            feed_open_project
+            feed_external_source
             feed_unsubscribe_shutdown
             feed_hardening
             session_shared_trpc
             session_origin_credentials
+            session_extra_headers
             session_auth_revocation_cancel
             session_a4r2_loopback_and_shutdown
             session_a4r2_auth_coordinator
@@ -104,6 +107,8 @@ if(BUILD_TESTING)
             server_session_transport_drain_and_size_cap
             server_session_feed_text_msgpack_ping
             server_session_feed_resync_reconnect
+            server_session_feed_open_project
+            server_session_feed_external_source
             server_session_feed_unsubscribe_shutdown
             server_session_feed_hardening
             server_session_session_auth_revocation_cancel

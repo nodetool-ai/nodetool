@@ -2,7 +2,10 @@
 #include "../model/generated/NodeEditorSchema.h"
 #include <QJsonArray> // json-boundary: legacy JSON overloads and Comfy API wire types
 #include <QJsonObject> // json-boundary: legacy JSON overloads and Comfy API wire types
-#include <QNetworkAccessManager>
+#include "../host/HostCall.h"
+#include <nodetool/qt/receiver.h>
+#include <nodetool/secrets/secrets.h>
+#include <nodetool/settings/settings.h>
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
@@ -108,8 +111,13 @@ QString comfyRentLabel(const QString &presetLabel, qint64 elapsedMs);
 // COMFY_WORKER_URL settings, the running workers, the saved ComfyUI's status,
 // the target's node catalog and new Comfy workflows.
 //
+// The COMFY_* settings go through Settings::list and Settings::update, the
+// worker token through Secrets::set, and /api/comfy/*, /api/workflows and
+// worker.* through EditorRpc (A4 and A6 of
+// docs/plans/native-apps/node-editor-migration.md).
+//
 // UI thread only. The window that owns the tabs owns it as a member, and a
-// reply that finishes after configure() changed the account is ignored.
+// reply that finishes after setHost() changed the account is ignored.
 class ComfyBackend final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString target READ target NOTIFY changed)
@@ -132,8 +140,13 @@ class ComfyBackend final : public QObject {
 public:
     explicit ComfyBackend(QObject *parent = nullptr);
     ~ComfyBackend() override;
-    void configure(const QUrl &origin, const QString &token, const QString &user);
-    bool configured() const { return !origin_.isEmpty(); }
+    // Reads through the host's services. A host on the same server and
+    // account keeps the state. Null leaves none.
+    void setHost(const std::shared_ptr<EditorHost> &host);
+    // The seam setHost uses. Tests pass memory settings and secrets.
+    void setServices(std::shared_ptr<nodetool::Settings> settings, std::shared_ptr<nodetool::Secrets> secrets,
+                     TrpcCall trpc, RestCall rest);
+    bool configured() const { return trpc_ != nullptr; }
     // The settings have been read once for this account.
     bool ready() const { return settingsRead_; }
     QString target() const { return target_; }
@@ -198,19 +211,23 @@ signals:
     // A rented worker is ready and the target points at it, or it was released.
     void noticeOccurred(const QString &message);
 private:
-    using Done = std::function<void(QJsonValue, QString)>; // json-boundary: REST/tRPC HTTP wire callback
-    void rest(const QByteArray &method, const QString &path, const QJsonObject &body, Done done); // json-boundary: REST HTTP wire boundary
-    void trpc(const QString &route, const QJsonObject &body, bool mutation, Done done); // json-boundary: tRPC HTTP wire boundary
-    void send(const QUrl &url, const QByteArray &method, const QJsonObject &body, bool trpcReply, Done done); // json-boundary: HTTP wire codec
-    void apply(const QJsonObject &settings, const QJsonObject &secrets = {}); // json-boundary: settings.update tRPC wire boundary
+    using Done = std::function<void(QJsonValue, QString)>; // json-boundary: REST/tRPC wire callback
+    void rest(const QByteArray &method, const QString &path, const QJsonObject &body, Done done); // json-boundary: REST wire boundary
+    void trpc(const QString &route, const QJsonObject &body, bool mutation, Done done); // json-boundary: tRPC wire boundary
+    // Delivers `op` on the UI thread while the account is unchanged.
+    template<class T> void deliver(nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done);
+    void apply(const QJsonObject &settings, const QJsonObject &secrets = {}); // json-boundary: COMFY_* setting values
     void readSettings(std::function<void()> then = {});
     void loadWorkers();
     void pollRent();
     void endRent();
     std::optional<ComfyPreset> preset(const QString &id) const;
-    QNetworkAccessManager network_;
-    QUrl origin_;
-    QString token_, user_;
+    // Shared with the host. Null without one.
+    std::shared_ptr<nodetool::Settings> settings_;
+    std::shared_ptr<nodetool::Secrets> secrets_;
+    TrpcCall trpc_;
+    RestCall rest_;
+    std::weak_ptr<EditorHost> host_;
     QString target_, serverUrl_, workerUrl_;
     QString statusState_ = QStringLiteral("idle"), statusText_, modelsText_;
     ComfyServerStatus status_;
@@ -230,5 +247,8 @@ private:
     ComfySavedTarget targetBeforeRent_;
     QTimer rentTimer_;
     qint64 rentTimeoutMs_ = 30 * 60 * 1000;
+    std::shared_ptr<nodetool::qt::Receiver> receiver_ = nodetool::qt::Receiver::create(this);
+    // Declared after receiver_, so destroyed first.
+    HostTasks tasks_;
 };
 }  // namespace nodetool::node_editor

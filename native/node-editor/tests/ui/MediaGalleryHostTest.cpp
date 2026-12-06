@@ -1,6 +1,5 @@
 #include "../support/OverlayProbe.h"
 #include "ui/EditorWindow.h"
-#include "media/VideoFrameView.h"
 #include "canvas/CanvasStyle.h"
 #include "graph/WorkflowGraphModel.h"
 #include <QApplication>
@@ -45,7 +44,7 @@ QString audioUri() {
   for (int i = 0; i < 24000; ++i) { stream << qint16(i % 16 < 8 ? 12000 : -12000); }
   return "data:audio/wav;base64," + QString::fromLatin1(bytes.toBase64());
 }
-QJsonObject media(const QString &kind, const QString &uri) { return {{"type", kind}, {"uri", uri}}; }
+QJsonObject mediaValue(const QString &kind, const QString &uri) { return {{"type", kind}, {"uri", uri}}; }
 test::OverlayProbe canvasGalleryWidget(EditorWindow &window) {
   return test::overlay(window, "canvas-media-" + NodeId);
 }
@@ -142,8 +141,8 @@ void output(EditorWindow &window, const QString &job, const QJsonValue &value, b
 }
 void setup(EditorWindow &window) {
   window.resize(1400, 1000);
-  window.setCatalog(QJsonArray{QJsonObject{{"node_type", "Fixture.Gallery"}, {"title", "Mixed output gallery"}, {"outputs", QJsonArray{QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}}}});
-  const auto loaded = window.document()->load({{"name", "Mixed gallery fixture"}, {"graph", QJsonObject{{"nodes", QJsonArray{QJsonObject{{"id", NodeId}, {"type", "Fixture.Gallery"}, {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}}}}}}, {"edges", QJsonArray{}}}}});
+  window.setCatalog(QJsonArray{QJsonObject{{"node_type", "nodetool.output.Output"}, {"title", "Mixed output gallery"}, {"outputs", QJsonArray{QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}}}});
+  const auto loaded = window.document()->load({{"name", "Mixed gallery fixture"}, {"graph", QJsonObject{{"nodes", QJsonArray{QJsonObject{{"id", NodeId}, {"type", "nodetool.output.Output"}, {"ui_properties", QJsonObject{{"position", QJsonObject{{"x", 0}, {"y", 0}}}}}}}}, {"edges", QJsonArray{}}}}});
   Q_ASSERT(loaded);
   window.show(); window.fit();
 }
@@ -158,7 +157,7 @@ private slots:
   void imageActivationOpensModal() {
     EditorWindow window; setup(window);
     window.runOutput()->beginRun("modal-image");
-    output(window, "modal-image", media("image", imageUri(Qt::blue)));
+    output(window, "modal-image", mediaValue("image", imageUri(Qt::blue)));
     window.action("Output"); window.fit();
     QTRY_VERIFY(control(panel(window), "preview-image"));
     QVERIFY(openTile(panel(window), "preview-image", false));
@@ -182,7 +181,7 @@ private slots:
   void rasterImageOpensFromKeyboardMenu() {
     EditorWindow window; setup(window);
     window.runOutput()->beginRun("keyboard-raster");
-    output(window, "keyboard-raster", media("image", imageUri(Qt::blue)));
+    output(window, "keyboard-raster", mediaValue("image", imageUri(Qt::blue)));
     window.fit();
     auto &model = static_cast<WorkflowGraphModel &>(window.scene()->graphModel());
     const auto id = *model.allNodeIds().begin();
@@ -227,10 +226,10 @@ private slots:
         {"outputs", QJsonArray{QJsonObject{{"name", "output"}, {"type", QJsonObject{{"type", "image"}}}}}}};
     };
     window.setCatalog(QJsonArray{
-      QJsonObject{{"node_type", "Fixture.Gallery"}, {"title", "Mixed output gallery"}, {"outputs", QJsonArray{QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}}},
+      QJsonObject{{"node_type", "nodetool.output.Output"}, {"title", "Mixed output gallery"}, {"outputs", QJsonArray{QJsonObject{{"name", "value"}, {"type", QJsonObject{{"type", "any"}}}}}}},
       imageNode("nodetool.image.Upscale", "Upscale"), imageNode("nodetool.image.ImageToImage", "Image To Image")});
     window.runOutput()->beginRun("quick-actions");
-    output(window, "quick-actions", media("image", imageUri(Qt::blue)));
+    output(window, "quick-actions", mediaValue("image", imageUri(Qt::blue)));
     window.fit();
     auto &model = static_cast<WorkflowGraphModel &>(window.scene()->graphModel());
     const auto id = *model.allNodeIds().begin();
@@ -283,7 +282,7 @@ private slots:
   void rasterCanvasActivationAndScope() {
     EditorWindow window; setup(window);
     window.runOutput()->beginRun("raster-image");
-    output(window, "raster-image", media("image", imageUri(Qt::blue)));
+    output(window, "raster-image", mediaValue("image", imageUri(Qt::blue)));
     window.fit();
     auto view = &window.canvas(); QVERIFY(view);
     auto &model = static_cast<WorkflowGraphModel &>(window.scene()->graphModel());
@@ -329,12 +328,12 @@ private slots:
     QCOMPARE(window.document()->undoStack()->count(), undo);
     window.runOutput()->ingest("raster-image", {{"type", "log_update"}, {"job_id", "raster-image"}, {"content", "Preserve raster viewer"}});
     QCOMPARE(imageViewer(), modal);
-    output(window, "raster-image", media("image", imageUri(Qt::blue)));
+    output(window, "raster-image", mediaValue("image", imageUri(Qt::blue)));
     QTRY_VERIFY(imageViewer() && imageViewer()->property("items").toList().size() == 2);
     QCOMPARE(imageViewer(), modal);
     window.runOutput()->beginRun("new-image-scope");
     QTRY_VERIFY(!imageViewer());
-    output(window, "new-image-scope", media("image", imageUri(Qt::blue)));
+    output(window, "new-image-scope", mediaValue("image", imageUri(Qt::blue)));
     window.fit();
     QTest::mouseDClick(&view->viewportWidget(), Qt::LeftButton, Qt::NoModifier, view->mapFromScene(node->mapToScene(model.canvasResultRect(id).center())));
     QTRY_VERIFY(imageViewer());
@@ -351,7 +350,7 @@ private slots:
     graph["nodes"] = nodes; fixture["graph"] = graph;
     QVERIFY(window.document()->load(fixture));
     window.runOutput()->beginRun("occluded");
-    output(window, "occluded", media("image", imageUri(Qt::blue)));
+    output(window, "occluded", mediaValue("image", imageUri(Qt::blue)));
     window.fit();
     auto view = &window.canvas(); QVERIFY(view);
     auto &model = static_cast<WorkflowGraphModel &>(window.scene()->graphModel());
@@ -379,7 +378,7 @@ private slots:
     auto ui = window.document()->node(NodeId)["ui_properties"].toObject(); ui["bypassed"] = true;
     QVERIFY(window.document()->applyCommand({{"op", "setNodeField"}, {"id", NodeId}, {"field", "ui_properties"}, {"value", ui}}));
     window.runOutput()->beginRun("bypassed-image");
-    output(window, "bypassed-image", media("image", imageUri(Qt::blue)));
+    output(window, "bypassed-image", mediaValue("image", imageUri(Qt::blue)));
     window.fit();
     auto view = &window.canvas(); QVERIFY(view);
     auto &model = static_cast<WorkflowGraphModel &>(window.scene()->graphModel());
@@ -397,7 +396,7 @@ private slots:
   void singleImageDownloadFitsOutputPanel() {
     EditorWindow window; setup(window);
     window.runOutput()->beginRun("single-image");
-    output(window, "single-image", media("image", imageUri(Qt::blue)));
+    output(window, "single-image", mediaValue("image", imageUri(Qt::blue)));
     window.action("Output"); window.fit();
     QTRY_VERIFY(gallery(panel(window)));
     QVERIFY(!canvasGalleryWidget(window));
@@ -430,7 +429,7 @@ private slots:
     const auto movie = "data:video/mp4;base64," + QString::fromLatin1(file.readAll().toBase64());
     EditorWindow window; setup(window);
     window.runOutput()->beginRun("video");
-    output(window, "video", QJsonArray{media("video", movie)});
+    output(window, "video", QJsonArray{mediaValue("video", movie)});
     auto ui = window.document()->node(NodeId)["ui_properties"].toObject(); ui["width"] = 480; ui["height"] = 640;
     QVERIFY(window.document()->applyCommand({{"op", "setNodeField"}, {"id", NodeId}, {"field", "ui_properties"}, {"value", ui}}));
     window.resize(1400, 1000); window.fit();
@@ -444,12 +443,12 @@ private slots:
   void orderedRepeatsMixedTextScrollAndPlayback() {
     QFile file(QStringLiteral(MEDIA_VIDEO_FIXTURE)); QVERIFY(file.open(QIODevice::ReadOnly));
     const auto movie = "data:video/mp4;base64," + QString::fromLatin1(file.readAll().toBase64());
-    const auto red = media("image", imageUri(Qt::red));
-    const auto blue = media("image", imageUri(Qt::blue));
+    const auto red = mediaValue("image", imageUri(Qt::red));
+    const auto blue = mediaValue("image", imageUri(Qt::blue));
     EditorWindow window; setup(window);
     const auto before = window.document()->snapshot(); const auto undoCount = window.document()->undoStack()->count();
     window.runOutput()->beginRun("gallery");
-    output(window, "gallery", QJsonArray{red, red, "Mixed caption retained", blue, media("audio", audioUri()), media("video", movie)});
+    output(window, "gallery", QJsonArray{red, red, "Mixed caption retained", blue, mediaValue("audio", audioUri()), mediaValue("video", movie)});
     window.fit();
     QTRY_VERIFY(canvasGalleryWidget(window) && gallery(canvasGalleryWidget(window)));
     auto widget = canvasGalleryWidget(window);
@@ -533,7 +532,7 @@ private slots:
     EditorWindow window; setup(window);
     window.runOutput()->beginRun("responsive");
     QJsonArray images;
-    for (int i = 0; i < 60; ++i) { images.append(media("image", imageUri(i % 2 ? Qt::blue : Qt::red))); }
+    for (int i = 0; i < 60; ++i) { images.append(mediaValue("image", imageUri(i % 2 ? Qt::blue : Qt::red))); }
     output(window, "responsive", images); window.fit();
     QTRY_VERIFY(canvasGalleryWidget(window) && gallery(canvasGalleryWidget(window)));
     QCOMPARE(gallery(canvasGalleryWidget(window))->property("count").toInt(), 60);
@@ -618,7 +617,7 @@ private slots:
     EditorWindow window; setup(window);
     window.action("Output");
     window.runOutput()->beginRun("stream");
-    const auto sound = media("audio", audioUri());
+    const auto sound = mediaValue("audio", audioUri());
     output(window, "stream", sound); window.fit();
     QTRY_VERIFY(canvasGalleryWidget(window) && player(canvasGalleryWidget(window)) && player(panel(window)));
     QTRY_VERIFY(player(canvasGalleryWidget(window))->duration() > 1000 && player(panel(window))->duration() > 1000);
@@ -644,8 +643,9 @@ private slots:
 };
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
-  nodetool::node_editor::registerMediaTypes();
   MediaGalleryHostTest test;
   return QTest::qExec(&test, argc, argv);
 }
 #include "MediaGalleryHostTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

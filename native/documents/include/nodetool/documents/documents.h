@@ -45,6 +45,16 @@ struct DocumentEnvelope {
 
 using Document = DocumentEnvelope;
 
+// How a workflow save is recorded. Other kinds ignore it. An empty saveType is
+// a manual save (workflows.update). "autosave" and "checkpoint" go to
+// workflows.autosave on the server and make a version row of that type.
+struct SaveOptions {
+    std::string saveType;
+    bool force = false;            // skip the server's autosave rate limit
+    std::string description;       // the version row's description
+    int maxAutosaves = 10;         // autosave versions to keep, for the local backend
+};
+
 struct SaveRequest {
     DocumentKind kind = DocumentKind::Timeline;
     std::string id;
@@ -52,6 +62,7 @@ struct SaveRequest {
     Revision base;
     Bytes body;                   // the kind's save input, a JSON object
     std::string editingInstance;  // optional override, defaults to Documents::instanceId()
+    SaveOptions options;
 };
 
 using DocumentSave = SaveRequest;
@@ -61,6 +72,26 @@ struct SaveResult {
     std::string projectId;  // the row's project now, for a re-filed document
     bool replayed = false;  // true when returned from document_mutations
 };
+
+// A call on the version history of a workflow. Input and reply are the JSON of
+// workflows.versions.* on the server: List {id, limit?} answers {versions},
+// Get {id, version_id} or {id, version} answers one version, Create {id, name?,
+// description?} answers the new version, Restore {id, version,
+// editing_instance?} answers the workflow row, Delete {id, version_id} answers
+// {ok}.
+enum class VersionCall : std::uint8_t { List, Get, Create, Restore, Delete };
+
+// "list", "get", "create", "restore" or "delete".
+constexpr std::string_view versionCallName(VersionCall call) noexcept {
+    switch (call) {
+    case VersionCall::List: return "list";
+    case VersionCall::Get: return "get";
+    case VersionCall::Create: return "create";
+    case VersionCall::Restore: return "restore";
+    case VersionCall::Delete: return "delete";
+    }
+    return "list";
+}
 
 // Immutable value describing document access grants for one session.
 struct DocumentGrants {
@@ -144,6 +175,16 @@ public:
     // Invalid: an empty or malformed mutationId, or an empty base.updatedAt.
     virtual Op<SaveResult> save(SaveRequest request) = 0;
     virtual Op<void> remove(DocumentKind kind, std::string id) = 0;
+    // The version history of a workflow. A backend without one fails with Unsupported.
+    // List and Get need a Workflow read grant, the others a Workflow write grant.
+    virtual Op<Bytes> workflowVersions(VersionCall call, Bytes input) {
+        (void)call;
+        (void)input;
+        Completion<Bytes> out;
+        auto op = out.operation();
+        out.complete(Error{Errc::Unsupported, "this backend has no workflow versions", {}});
+        return op;
+    }
     virtual Subscription watch(DocumentKind kind, std::string id, std::shared_ptr<Receiver> on,
                                std::function<void(const DocumentEvent&)> fn) = 0;
 

@@ -1,4 +1,5 @@
 #include "library/LibraryBrowser.h"
+#include "../host/TestEditorHost.h"
 #include "ui/EditorWindow.h"
 #include <QDockWidget>
 #include <QJsonArray>
@@ -92,7 +93,7 @@ private slots:
   void listsFoldersFirstAndNavigates() {
     LibraryHttp http;
     node_editor::LibraryBrowser browser;
-    browser.configure(http.url(), {}, "user-1");
+    const auto host1=nodetool::node_editor::testhost::openHost(http.url(), {}, "user-1");QVERIFY(host1);node_editor::setLibraryHost(browser, host1);
     browser.refresh();
     QTRY_COMPARE(browser.assetModel()->count(), 2);
     QCOMPARE(http.parents, QStringList{"user-1"});
@@ -128,7 +129,7 @@ private slots:
   void listsAndCreatesInTheTabsProject() {
     LibraryHttp http;
     node_editor::LibraryBrowser browser;
-    browser.configure(http.url(), {}, "user-1");
+    const auto host2=nodetool::node_editor::testhost::openHost(http.url(), {}, "user-1");QVERIFY(host2);node_editor::setLibraryHost(browser, host2);
     browser.setProject("project-a");
     QVERIFY(http.projects.isEmpty());
     browser.refresh();
@@ -161,7 +162,7 @@ private slots:
   void folderPushesListTheOpenFolderAgain() {
     LibraryHttp http;
     node_editor::LibraryBrowser browser;
-    browser.configure(http.url(), {}, "user-1");
+    const auto host3=nodetool::node_editor::testhost::openHost(http.url(), {}, "user-1");QVERIFY(host3);node_editor::setLibraryHost(browser, host3);
     browser.workspaceFilesChanged("ws-1");
     QTest::qWait(50);
     QVERIFY(http.parents.isEmpty());
@@ -258,7 +259,7 @@ private slots:
     // A tile drag leaves the panel as the canvas asset payload.
     auto *tile = findItem(panel->rootObject(), "libraryAsset_image-1");
     QVERIFY(tile->property("externalDrag").toBool());
-    QSignalSpy drags(library, &node_editor::LibraryBrowser::dragStarted);
+    QSignalSpy drags(library, &node_editor::LibraryBrowser::dragRequested);
     for (int attempt = 0; attempt < 2; ++attempt) {
       const auto start = tile->mapToScene(QPointF(tile->width() / 2, tile->height() / 2)).toPoint();
       // QTest::mouseMove sends no pressed button to a widget, so the events are built here.
@@ -270,7 +271,7 @@ private slots:
       for (int step = 1; step <= 6; ++step) { send(QEvent::MouseMove, start + QPoint(step * 8, 0), Qt::LeftButton); QTest::qWait(10); }
       send(QEvent::MouseButtonRelease, start + QPoint(48, 0), Qt::NoButton);
       QTRY_VERIFY2(drags.size() == attempt + 1, qPrintable(QString("attempt %1 drags %2").arg(attempt).arg(drags.size())));
-      QCOMPARE(drags.last().first().toString(), QString("image-1"));
+      QCOMPARE(drags.last().first().toMap().value("id").toString(), QString("image-1"));
     }
     window.action("Library");
     QTRY_VERIFY(!dock->isVisible());

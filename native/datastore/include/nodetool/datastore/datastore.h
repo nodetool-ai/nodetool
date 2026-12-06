@@ -193,6 +193,10 @@ struct DatastoreOptions {
     std::string instanceId;
     // Application name recorded in `<dbDir>/writer.lock` for contention errors.
     std::string appName = "nodetool";
+    // Opens the read lane only, on a read-only SQLite handle, without
+    // `writer.lock`. Another app may hold the writer role meanwhile. Writes fail
+    // with Errc::NotGranted. Use it after `open` failed with Errc::Busy.
+    bool readOnly = false;
     // Optional project folders beside `projectFolders` that the owner replaces
     // while the datastore runs (D13). Null: the folders are fixed, as before.
     std::shared_ptr<gr::FolderRoots> dynamicFolders;

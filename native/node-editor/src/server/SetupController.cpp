@@ -1,11 +1,11 @@
 #include "SetupController.h"
-#include <QJsonDocument> // json-boundary: tRPC HTTP wire and CLI --json codec
-#include <QNetworkReply>
-#include <QUrlQuery>
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
+#include <QJsonDocument> // json-boundary: CLI --json codec
 #include <QStandardPaths>
 #include <QRegularExpression>
 #include <QTimer>
-#include <QHostAddress>
+#include <nodetool/net/egress.h>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QSet>
@@ -13,7 +13,6 @@
 #include <csignal>
 #include <unistd.h>
 #endif
-#include "nodetool/account/qt/ServerToken.h"
 namespace nodetool::node_editor {
 namespace {
 QVector<SetupPackEntry> decodeSetupPacks(const QJsonArray &array) { // json-boundary: tRPC packs reply decode
@@ -62,12 +61,16 @@ QJsonObject SetupController::statuses() const { // json-boundary: legacy JSON fa
     for (auto it = statuses_.cbegin(); it != statuses_.cend(); ++it) { result.insert(it.key(), it.value()); }
     return result;
 }
-void SetupController::configure(const QUrl &origin, const QString &token,
-                                const QString &user) {
+void SetupController::setHost(const std::shared_ptr<EditorHost> &host) {
+    if (!host) { setServices({}, nullptr, {}); return; }
+    setServices(host->baseUrl(), host->rows(), trpcCall(host));
+}
+void SetupController::setServices(QUrl origin, std::shared_ptr<nodetool::rows::Rows> rows, TrpcCall call) {
     stopProcess();
     listProcess_.disconnect(this);
     listProcess_.kill();
     listProcess_.waitForFinished(1000);
+    tasks_.clear();
     runtimes_.clear();
     checkedWorkflow_.clear();
     offered_.clear();
@@ -82,9 +85,9 @@ void SetupController::configure(const QUrl &origin, const QString &token,
     ++identityEpoch_;
     firstWorkflowEligible_ = false;
     ++epoch_;
-    origin_ = origin;
-    token_ = token;
-    user_ = user;
+    origin_ = std::move(origin);
+    rows_ = std::move(rows);
+    call_ = std::move(call);
     packs_.clear();
     templates_.clear();
     statuses_.clear();
@@ -92,68 +95,53 @@ void SetupController::configure(const QUrl &origin, const QString &token,
     state_.clear();
     error_.clear();
     emit changed();
-    if (!origin.isEmpty()) {
-        refresh();
-        request(
-            "workflows.list", {{"limit", 1}}, false,
-            [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
-                if (data["workflows"].isArray()) {
-                    firstWorkflowEligible_ =
-                        data["workflows"].toArray().isEmpty();
-                }
-            },
-            true);
+    if (!call_) {
+        return;
+    }
+    refresh();
+    if (rows_) {
+        nodetool::rows::ListOptions options;
+        options.limit = 1;
+        const auto epoch = identityEpoch_;
+        tasks_.add(rows_->listPage(nodetool::rows::Kind::Workflow, std::move(options))
+                       .then(receiver_, [self = QPointer(this), epoch](nodetool::Result<nodetool::rows::RowPage> page) {
+                           if (!self || epoch != self->identityEpoch_ || !page) {
+                               return;
+                           }
+                           const auto workflows = rowjson::workflows(page.value());
+                           if (!workflows) {
+                               return;
+                           }
+                           self->firstWorkflowEligible_ = workflows.value().isEmpty();
+                           emit self->changed();
+                       }));
     }
 }
-void SetupController::request(const QString &route, const QJsonObject &body, // json-boundary: tRPC HTTP wire boundary
+void SetupController::request(const QString &route, const QJsonObject &body, // json-boundary: tRPC wire values
                               bool mutation,
-                              std::function<void(QJsonObject)> done, // json-boundary: tRPC HTTP wire boundary
-                              bool identityOnly) {
-    if (origin_.isEmpty()) {
+                              std::function<void(QJsonObject)> done) { // json-boundary: tRPC wire values
+    if (!call_) {
         state_ = "failed";
         error_ = tr("Connect to a server to check dependencies.");
         emit changed();
         return;
     }
-    auto url = origin_;
-    url.setPath("/trpc/" + (route.contains('.') ? route : "packs." + route));
-    if (!mutation) {
-        QUrlQuery query;
-        query.addQueryItem(
-            "input", QString::fromUtf8(
-                         QJsonDocument(body).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
-        url.setQuery(query);
-    }
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    nodetool::account::qt::attachServerToken(request, origin_, token_);
-    request.setRawHeader("X-User-Id", user_.toUtf8());
-    auto reply = mutation ? network_.post(request, QJsonDocument(body).toJson( // json-boundary: tRPC HTTP wire codec
-                                                       QJsonDocument::Compact)) // json-boundary: tRPC HTTP wire codec
-                          : network_.get(request);
-    const auto epoch = identityOnly ? identityEpoch_ : epoch_;
-    connect(reply, &QNetworkReply::finished, this,
-            [this, reply, epoch, done, identityOnly] {
-                reply->deleteLater();
-                if (epoch != (identityOnly ? identityEpoch_ : epoch_)) {
-                    return;
-                }
-                const auto response =
-                    QJsonDocument::fromJson(reply->readAll()).object(); // json-boundary: tRPC HTTP wire codec
-                if (reply->error() != QNetworkReply::NoError ||
-                    response.contains("error")) {
-                    if (identityOnly) {
-                        return;
-                    }
-                    state_ = "failed";
-                    error_ = tr("Could not update dependencies. Check the "
-                                "server connection and retry.");
-                    emit changed();
-                    return;
-                }
-                done(response["result"].toObject()["data"].toObject());
-                emit changed();
-            });
+    const auto epoch = epoch_;
+    tasks_.add(call_(route.contains('.') ? route : "packs." + route, body, mutation)
+                   .then(receiver_, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<QJsonValue> data) { // json-boundary: tRPC wire value
+                       if (!self || epoch != self->epoch_) {
+                           return;
+                       }
+                       if (!data) {
+                           self->state_ = "failed";
+                           self->error_ = tr("Could not update dependencies. Check the "
+                                             "server connection and retry.");
+                           emit self->changed();
+                           return;
+                       }
+                       done(data.value().toObject());
+                       emit self->changed();
+                   }));
 }
 void SetupController::refresh() {
     if (installProcess_.state() != QProcess::NotRunning) {
@@ -165,7 +153,7 @@ void SetupController::refresh() {
     error_.clear();
     emit changed();
     loadRuntimes();
-    request("listBuiltins", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+    request("listBuiltins", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC wire value
         packs_ = decodeSetupPacks(data["packs"].toArray());
         state_ = "ready";
     });
@@ -190,7 +178,7 @@ void SetupController::enable(const QString &id) {
     error_.clear();
     emit changed();
     request("setBuiltinEnabled", {{"id", id}, {"enabled", true}}, true,
-            [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+            [this](const QJsonObject &data) { // json-boundary: tRPC wire value
                 packs_ = decodeSetupPacks(data["packs"].toArray());
                 state_ = "installed";
                 emit registryRefreshRequested();
@@ -225,7 +213,7 @@ void nodetool::node_editor::SetupController::browseTemplates() {
     state_ = "loading";
     error_.clear();
     emit changed();
-    request("workflows.examples", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+    request("workflows.examples", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC wire value
         templates_ = decodeTemplates(data["workflows"].toArray());
         state_ = "templates";
     });
@@ -249,7 +237,7 @@ void nodetool::node_editor::SetupController::chooseTemplate(int index) {
     body["from_example_package"] = item.hasPackageName ? item.packageName : QStringLiteral("nodetool-base");
     request(
         "workflows.create", body, true,
-        [this](const QJsonObject &workflow) { emit templateChosen(workflow); }); // json-boundary: tRPC HTTP wire boundary
+        [this](const QJsonObject &workflow) { emit templateChosen(workflow); }); // json-boundary: tRPC wire value
 }
 
 namespace nodetool::node_editor {
@@ -301,7 +289,7 @@ void SetupController::releaseInstallScope() {
 bool SetupController::localServer() const {
     const auto host = origin_.host().toLower();
     return (origin_.scheme() == "http" || origin_.scheme() == "https")
-        && (host == "localhost" || QHostAddress(host).isLoopback());
+        && (host == "localhost" || nodetool::net::isLoopbackIpLiteral(host.toStdString()));
 }
 bool SetupController::canInstall() const {
     return localServer() && !cli_.isEmpty();
@@ -354,7 +342,7 @@ void SetupController::loadRuntimes(bool preserveState) {
         listProcess_.start(cli_, {"runtime", "list", "--json"});
     }
     if (cli_.isEmpty() || !localServer()) {
-        request("runtimeStatuses", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC HTTP wire boundary
+        request("runtimeStatuses", {}, false, [this](const QJsonObject &data) { // json-boundary: tRPC wire value
             statuses_.clear();
             const auto rows = decodeRuntimeStatuses(data["statuses"].toArray());
             for (const auto &row : rows) {

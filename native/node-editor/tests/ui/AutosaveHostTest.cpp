@@ -3,17 +3,19 @@
 #include <QFile>
 #include <QTimer>
 #include <QJsonDocument>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <functional>
+#include "../support/TrpcReply.h"
 using namespace nodetool;
 class AutosaveHttp final : public QObject {
 public:
   QTcpServer server;
   int writes = 0, puts = 0;
+  // Runs when a request arrives, before its reply: an edit here lands while the request is in flight.
+  std::function<void(const QByteArray &)> onRequest;
   QJsonObject workflow{{"id", "same-id"}, {"name", "Server copy"}, {"updated_at", "r1"},
     {"graph", QJsonObject{{"nodes", QJsonArray{QJsonObject{{"id", "comment"},
       {"type", "nodetool.workflows.base_node.Comment"}, {"data", QJsonObject{{"comment", "Server"}}},
@@ -34,18 +36,19 @@ public:
           if (bytes.size() < end + 4 + length) return;
           socket->setProperty("done", true);
           const auto target = bytes.split(' ').value(1);
+          if (onRequest) { onRequest(target); }
           QJsonObject result;
-          if (target == "/api/workflows/same-id" && bytes.startsWith("PUT")) {
+          if (target == "/trpc/workflows.update") {
             ++puts;
             const auto body = QJsonDocument::fromJson(bytes.mid(end + 4, length)).object();
             workflow["graph"] = body["graph"]; workflow["updated_at"] = QString("p%1").arg(puts);
-            result = workflow;
-          } else if (target == "/api/workflows/same-id") result = workflow;
+            result = node_editor::testtrpc::data(workflow);
+          } else if (node_editor::testtrpc::isGet(target)) result = node_editor::testtrpc::data(workflow);
           else if (target == "/trpc/workflows.autosave") {
             ++writes;
             const auto body = QJsonDocument::fromJson(bytes.mid(end + 4, length)).object();
             workflow["graph"] = body["graph"]; workflow["updated_at"] = QString("r%1").arg(writes + 1);
-            result = {{"result", QJsonObject{{"data", QJsonObject{{"updated_at", workflow["updated_at"]}, {"skipped", false}}}}}};
+            result = node_editor::testtrpc::data(QJsonObject{{"updated_at", workflow["updated_at"]}, {"skipped", false}});
           } else if (target.startsWith("/trpc/assets.list")) {
             result = {{"result", QJsonObject{{"data", QJsonObject{{"assets", QJsonArray{}}, {"next", QJsonValue::Null}}}}}};
           } else if (target.startsWith("/api/nodes/metadata")) result = {{"nodes", QJsonArray{}}};
@@ -118,20 +121,16 @@ private slots:
         const int undo = window.document()->undoStack()->index();
         bool edited = false;
         QJsonValue latest;
-        auto *network = window.session()->findChild<QNetworkAccessManager *>();
-        QVERIFY(network);
-        // QNetworkAccessManager emits finished before the session's reply
-        // callback. This puts the edit and workflowChanged in the same turn,
-        // with no opportunity for a queued document sync between them.
-        connect(network, &QNetworkAccessManager::finished, &window, [&](QNetworkReply *reply) {
-            if (reply->url().path() != "/trpc/workflows.autosave" || edited) {
+        // The edit lands while the autosave is in flight, before its reply.
+        http.onRequest = [&](const QByteArray &target) {
+            if (target != "/trpc/workflows.autosave" || edited) {
                 return;
             }
             edited = true;
             QVERIFY(window.document()->applyCommand({{"op", "addNode"}, {"node", QJsonObject{
                 {"id", "latest"}, {"type", "nodetool.workflows.base_node.Comment"}}}}));
             latest = window.document()->snapshot()["graph"];
-        });
+        };
         QSignalSpy changes(window.session(), &node_editor::WorkflowSession::workflowChanged);
         window.session()->flushAutosave();
         QTRY_VERIFY(edited);
@@ -163,16 +162,15 @@ private slots:
         EditorWindow window;
         window.session()->connectToServer(http.url(), {});
         bool edited = false;
-        auto *network = window.session()->findChild<QNetworkAccessManager *>();
-        QVERIFY(network);
-        connect(network, &QNetworkAccessManager::finished, &window, [&](QNetworkReply *reply) {
-            if (reply->url().path() != "/api/workflows/same-id" || edited) {
+        // The edit lands while the load is in flight, before its reply.
+        http.onRequest = [&](const QByteArray &target) {
+            if (!node_editor::testtrpc::isGet(target) || edited) {
                 return;
             }
             edited = true;
             QVERIFY(window.document()->applyCommand({{"op", "addNode"}, {"node", QJsonObject{
                 {"id", "local"}, {"type", "nodetool.workflows.base_node.Comment"}}}}));
-        });
+        };
         window.session()->openWorkflow("same-id");
         QTRY_VERIFY(edited);
         QCoreApplication::processEvents();

@@ -4,6 +4,7 @@ import QtQuick.Window
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
+import NodeTool.OutputViews
 import NodeTool.NodeEditor
 
 // The rail's Examples view (web/src/components/examples/ExamplesPanel.tsx),

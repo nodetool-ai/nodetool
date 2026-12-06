@@ -41,6 +41,25 @@ private slots:
     QCOMPARE(chooseServer(ServerStartOptions{}, Bundled{QUrl(), &calls}), QUrl("http://localhost:7777"));
     QCOMPARE(calls, 1);
   }
+  // A7b: a live local server gives remote mode, none gives local mode.
+  void startChoosesLocalModeWithoutALiveServer() {
+    int calls = 0;
+    const auto live = [](const QUrl &) { return true; };
+    const auto dead = [](const QUrl &) { return false; };
+    auto choice = chooseStart(ServerStartOptions{}, Bundled{QUrl(), &calls}, live);
+    QCOMPARE(int(choice.backend), int(StartBackend::Server));
+    QCOMPARE(choice.server, QUrl("http://localhost:7777"));
+    choice = chooseStart(ServerStartOptions{}, Bundled{QUrl(), &calls}, dead);
+    QCOMPARE(int(choice.backend), int(StartBackend::Local));
+    choice = chooseStart(ServerStartOptions{QUrl("http://example.invalid:9")}, Bundled{QUrl(), &calls}, dead);
+    QCOMPARE(int(choice.backend), int(StartBackend::Server));
+    QCOMPARE(choice.server, QUrl("http://example.invalid:9"));
+    for (const auto &options : {ServerStartOptions{{}, true, false, false}, ServerStartOptions{{}, false, true, false},
+                                ServerStartOptions{{}, false, false, true}}) {
+      QCOMPARE(int(chooseStart(options, Bundled{QUrl(), &calls}, live).backend), int(StartBackend::None));
+    }
+    QCOMPARE(calls, 2);
+  }
   // No server.mjs and no runtime/node: no server and no error.
   void missingBackendStartsNothing() {
     QTemporaryDir empty;

@@ -432,7 +432,19 @@ struct WsSlot {
             (void)ws->sendText(text);
         }
     }
+
+    // Sends only when the socket is already open; never waits.
+    void sendTextIfReady(std::string_view text) {
+        std::lock_guard lock(mutex);
+        if (ready && !closed && ws && *ws) {
+            (void)ws->sendText(text);
+        }
+    }
 };
+
+std::string openProjectFrame(const std::string& projectId) {
+    return nlohmann::json{{"command", "set_open_project"}, {"data", {{"project_id", projectId}}}}.dump();
+}
 
 // Thread-safe per-subscriber coalescing delivery queue.
 // queueMutex guards drainScheduled, pendingResync, order, and pendingByKey.
@@ -692,6 +704,9 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
     bool attemptClosed = false;                                 // guarded by mutex
     bool modeReady = false;                                     // guarded by mutex
     bool reconnectResyncPending = false;                        // guarded by mutex
+    std::string openProject;                                    // guarded by mutex
+    std::shared_ptr<WsSlot> openSlot;                           // guarded by mutex; slot of the opened attempt
+    bool externalSource = false;                                // guarded by mutex; set once by useExternalSource
 
     void attachRevocationStop() {
         if (options.revocationStop.stop_possible()) {
@@ -829,16 +844,54 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
         }
     }
 
+    // External source: marks the source ready and queues a Resync for every live subscriber.
+    void deliverExternalResync() {
+        std::vector<std::shared_ptr<SubscriberRecord>> targets;
+        std::vector<std::shared_ptr<SubscriberRecord>> expired;
+        {
+            std::lock_guard lock(mutex);
+            if (!externalSource || isTerminatedLocked()) return;
+            modeReady = true;
+            for (auto it = subscribers.begin(); it != subscribers.end();) {
+                auto& rec = *it;
+                if (rec->lifetime.expired() || rec->receiver.expired()) {
+                    expired.push_back(std::move(rec));
+                    it = subscribers.erase(it);
+                    continue;
+                }
+                rec->initialResyncSent = true;
+                targets.push_back(rec);
+                ++it;
+            }
+        }
+        expired.clear();
+        ResourceChangeEvent resync;
+        resync.event = EventKind::Resync;
+        for (auto& rec : targets) {
+            rec->enqueueAndSchedule(resync);
+        }
+    }
+
     void onAttemptOpen(std::uint64_t attemptId, const std::shared_ptr<WsSlot>& slot) {
         const CallbackThreadGuard cbGuard(shared_from_this());
         {
             std::lock_guard lock(mutex);
             if (isTerminatedLocked() || attemptId != currentAttemptId) return;
             attemptOpened = true;
+            openSlot = slot;
         }
         // Switch NodeTool server WebSocket session to JSON text mode.
         // Initial / reconnect Resync is emitted only once the server acknowledges set_mode.
         slot->sendTextWhenReady(R"({"command":"set_mode","data":{"mode":"text"}})");
+        // Read the scope after set_mode, so a concurrent setOpenProject is sent by one side or both.
+        std::string project;
+        {
+            std::lock_guard lock(mutex);
+            project = openProject;
+        }
+        if (!project.empty()) {
+            slot->sendTextWhenReady(openProjectFrame(project));
+        }
     }
 
     void onAttemptMessage(std::uint64_t attemptId,
@@ -1060,6 +1113,7 @@ struct ResourceChangeFeed::State : std::enable_shared_from_this<State> {
                 attemptId = ++currentAttemptId;
                 attemptOpened = false;
                 attemptClosed = false;
+                openSlot.reset();
                 modeReady = false;
             }
 
@@ -1268,6 +1322,45 @@ bool ResourceChangeFeed::isOwnedThread(std::thread::id id) const noexcept {
     return m_state->isOwnedThread(id);
 }
 
+bool ResourceChangeFeed::useExternalSource() {
+    std::lock_guard lock(m_state->mutex);
+    if (m_state->externalSource) return true;
+    // A pinned session proves the server instance on its own socket. Events fed
+    // from another connection would bypass that proof, so a pinned feed refuses.
+    if (!m_state->options.expectedInstance.empty()) return false;
+    if (m_state->supervisorRunning || m_state->supervisor.joinable()) return false;
+    m_state->externalSource = true;
+    return true;
+}
+
+void ResourceChangeFeed::deliver(ResourceChangeEvent event) {
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (!m_state->externalSource) return;
+    }
+    if (event.event == EventKind::Resync) {
+        m_state->deliverExternalResync();
+        return;
+    }
+    event.resourceType = toLowerAscii(event.resourceType);
+    m_state->deliver(std::move(event));
+}
+
+void ResourceChangeFeed::deliverResync() { m_state->deliverExternalResync(); }
+
+void ResourceChangeFeed::setOpenProject(std::string projectId) {
+    std::shared_ptr<WsSlot> slot;
+    {
+        std::lock_guard lock(m_state->mutex);
+        if (m_state->openProject == projectId) return;
+        m_state->openProject = projectId;
+        if (m_state->attemptOpened && !m_state->attemptClosed) slot = m_state->openSlot;
+    }
+    if (slot && !projectId.empty()) {
+        slot->sendTextIfReady(openProjectFrame(projectId));
+    }
+}
+
 Subscription ResourceChangeFeed::subscribe(std::shared_ptr<Receiver> on,
                                            std::function<void(const ResourceChangeEvent&)> fn) {
     return subscribe({}, std::move(on), std::move(fn));
@@ -1282,9 +1375,12 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
     auto state = m_state;
 
     // Pinned sessions refuse unauthenticated /ws upgrade so bearer tokens are never exposed
-    // to an unverified server instance.
-    if (!state->options.expectedInstance.empty()) {
-        return {};
+    // to an unverified server instance. An external source opens no socket.
+    {
+        std::lock_guard lock(state->mutex);
+        if (!state->externalSource && !state->options.expectedInstance.empty()) {
+            return {};
+        }
     }
 
     for (auto& type : resourceTypes) {
@@ -1338,8 +1434,8 @@ Subscription ResourceChangeFeed::subscribe(std::vector<std::string> resourceType
         state->subscribers.push_back(std::move(record));
         lifetime = std::move(guard);
 
-        // Start the supervisor thread lazily on first subscription.
-        if (!state->supervisorRunning && !state->supervisor.joinable()) {
+        // Start the supervisor thread lazily on first subscription. An external source owns the socket.
+        if (!state->externalSource && !state->supervisorRunning && !state->supervisor.joinable()) {
             state->supervisorRunning = true;
             state->supervisor = std::thread([state] { state->supervisorLoop(); });
         }

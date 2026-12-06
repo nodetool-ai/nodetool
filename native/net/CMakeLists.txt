@@ -95,6 +95,7 @@ if(BUILD_TESTING)
             ws_close_timeout_and_queue_bounds
             ws_partial_write_order
             ws_outbound_send_started_and_pong_bound
+            ws_destructor_after_timed_out_shutdown
             redirect_body_max_response_bytes
             queued_deadline_expiry
             queued_long_deadline_no_busyloop

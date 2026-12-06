@@ -1,8 +1,8 @@
-// A migrated NodeTool database with one project, its folder and an empty
-// timeline in it, for the local Documents tests.
+// A migrated NodeTool database with one project, its folder, an empty
+// timeline and an empty workflow in it, for the local Documents tests.
 //   node make-write-fixture.mjs <database> <projectFolder> <userId>
-// Prints {database, folder, userId, projectId, timelineId, updatedAt, threadId,
-// workflowId, imageAssetId, entityId}.
+// Prints {database, folder, userId, projectId, timelineId, updatedAt, timelines,
+// workflowId, workflowUpdatedAt, threadId, imageAssetId, entityId}.
 import { mkdirSync } from "node:fs";
 import { Asset, Project, Thread, TimelineSequence, Workflow, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 
@@ -19,10 +19,16 @@ for (let i = 0; i < count; i += 1) {
   const tl = await TimelineSequence.create({ user_id: userId, project_id: project.id, name });
   timelines.push({ id: tl.id, updatedAt: tl.updated_at });
 }
+const workflow = await Workflow.create({
+  user_id: userId,
+  project_id: project.id,
+  name: "Write fixture workflow",
+  access: "private",
+  graph: { nodes: [], edges: [] },
+});
 const thread = await Thread.create({ user_id: userId, project_id: "default", title: "Write fixture" });
-// The rows of the workflow and entity writes: a workflow to delete, an image
-// to make an entity of, and an entity to change and remove.
-const workflow = await Workflow.create({ user_id: userId, project_id: "default", name: "Write fixture", graph: { nodes: [], edges: [] } });
+// The rows of the entity writes: an image to make an entity of, and an entity
+// to change and remove. The workflow above is also the one to delete.
 const image = await Asset.create({ user_id: userId, project_id: "default", name: "prop.png", content_type: "image/png" });
 const entity = await Asset.create({
   user_id: userId,
@@ -41,8 +47,9 @@ console.log(
     timelineId: timelines[0].id,
     updatedAt: timelines[0].updatedAt,
     timelines,
-    threadId: thread.id,
     workflowId: workflow.id,
+    workflowUpdatedAt: workflow.updated_at,
+    threadId: thread.id,
     imageAssetId: image.id,
     entityId: entity.id,
   }),

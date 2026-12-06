@@ -3,8 +3,6 @@
 #include <QJsonDocument> // json-boundary: QSettings tab serialization and HTTP wire codec
 #include "document/ChildPorts.h"
 #include "EntryMenu.h"
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QUrlQuery>
 #include <QMessageBox>
 #include <QPushButton>
@@ -150,9 +148,8 @@ void EditorWindow::newTab() {
     connect(&tab->browser_, &node_editor::WorkflowBrowser::changed, this, [this, tab] {
         harvestProjects(tab->browser_.projects());
     });
-    connect(&tab->session_, &node_editor::WorkflowSession::credentialsChanged, this,
-            [this](const QUrl &origin, const QString &, const QString &user) {
-        const auto account = origin.toString() + '\n' + user;
+    connect(&tab->session_, &node_editor::WorkflowSession::serverChanged, this, [this, tab] {
+        const auto account = tab->session_.serverUrl().toString() + '\n' + tab->session_.userId();
         if (account != projectsAccount_) {
             projectsAccount_ = account;
             projects_.clear();
@@ -178,7 +175,20 @@ void EditorWindow::newTab() {
     });
   tab->setTypedCatalog(metadata_);
   tab->setDarkTheme(tabsDark_);
-  if (!tabsOrigin_.isEmpty()) tab->session_.connectToServer(tabsOrigin_, tabsToken_, tabsUser_);
+  if (!tabsOrigin_.isEmpty()) {
+    tab->session_.connectToServer(tabsOrigin_, tabsToken_, tabsUser_);
+  } else {
+    // In local mode a new tab shares the local host another tab opened.
+    for (const auto &other : tabs_) {
+      if (other == tab || !other->localHost_) { continue; }
+      const auto local = other->localHost_;
+      tab->localHost_ = local;
+      tab->localDetail_ = other->localDetail_;
+      tab->bindHost(local);
+      emit tab->localHostOpened(local);
+      break;
+    }
+  }
   connect(&tab->session_, &node_editor::WorkflowSession::saved, tab, [this, tab] {
     const bool close = tab->closeAfterServerSave_ && !tab->hasUnsavedChanges();
     tab->closeAfterServerSave_ = false;
@@ -188,7 +198,7 @@ void EditorWindow::newTab() {
     }
   });
   connect(&tab->session_, &node_editor::WorkflowSession::errorOccurred, tab, [tab] { tab->closeAfterServerSave_ = false; });
-  connect(&tab->session_, &node_editor::WorkflowSession::credentialsChanged, tab, [tab] { tab->closeAfterServerSave_ = false; });
+  connect(&tab->session_, &node_editor::WorkflowSession::serverChanged, tab, [tab] { tab->closeAfterServerSave_ = false; });
   activateSurface(tabs_.size() - 1);
 }
 void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
@@ -206,7 +216,14 @@ void EditorWindow::openStoryDocument(const QString &kind, const QString &id) {
     if (!tab || tab == opener) { return; }
     const auto &session = opener ? opener->session_ : tab->session_;
     tab->storyId_ = id;
-    tab->storySource_ = new node_editor::StoryDocumentSource(kind, session.serverUrl(), session.token(), session.userId(), tab);
+    tab->storySource_ = new node_editor::StoryDocumentSource(kind, session.serverUrl(), session.userId(), tab);
+    tab->storySource_->setHost(session.host());
+    // The host opens after the connect, so a load asked for before it runs then.
+    connect(&session, &node_editor::WorkflowSession::hostChanged, tab->storySource_, &node_editor::StoryDocumentSource::setHost);
+    connect(&session, &node_editor::WorkflowSession::hostFailed, tab->storySource_, &node_editor::StoryDocumentSource::failWaiting);
+    tab->storySource_->expectHost(session.hostOpening());
+    connect(&session, &node_editor::WorkflowSession::serverChanged, tab->storySource_,
+            [source = tab->storySource_, &session] { source->expectHost(!session.serverUrl().isEmpty()); });
     const auto file = kind == "scripts" ? QStringLiteral("qrc:/qt/qml/NodeTool/Script/qml/ScriptDocumentEditor.qml")
                                         : QStringLiteral("qrc:/qt/qml/NodeTool/Storyboard/qml/StoryboardDocumentEditor.qml");
     auto editor = tab->panel(file,
@@ -555,7 +572,7 @@ bool EditorWindow::closeSurface(int index) {
                 tab->deleteLater();
             }
         });
-        connect(&session_, &node_editor::WorkflowSession::credentialsChanged, tab,
+        connect(&session_, &node_editor::WorkflowSession::serverChanged, tab,
             [tab] { tab->chat_.disconnectFromServer(); });
     } else {
         // native-rules #2: naked delete on a Qt child that also has a parent or scene owner
@@ -1065,44 +1082,24 @@ void EditorWindow::openChild() {
                       ? data["workflow_id"].toString(snapshot["id"].toString())
                       : snapshot["workflow_id"].toString();
   if (key == "app_json" && graph.isEmpty() && id.isEmpty() &&
-      !data["app_id"].toString().isEmpty() && !owner->tabsOrigin_.isEmpty()) {
+      !data["app_id"].toString().isEmpty() && remoteHost()) {
     const auto epoch = documentEpoch_, credentials = credentialsEpoch_;
     const auto nodeId = selected_;
-    auto network = new QNetworkAccessManager(this);
-    auto url = owner->tabsOrigin_.resolved(QUrl("/trpc/applications.get"));
-    QUrlQuery query;
-    query.addQueryItem(
-        "input",
-        QString::fromUtf8(QJsonDocument(QJsonObject{{"id", data["app_id"]}}) // json-boundary: tRPC applications.get wire codec
-                              .toJson(QJsonDocument::Compact))); // json-boundary: tRPC applications.get wire codec
-    url.setQuery(query);
-    QNetworkRequest request(url);
-    request.setTransferTimeout(30000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    nodetool::account::qt::attachServerToken(request, owner->tabsOrigin_, owner->tabsToken_);
-    auto reply = network->get(request);
     message_ = tr("Loading app workflow…");
     schedulePanelChanged();
-    connect(
-        reply, &QNetworkReply::finished, this,
-        [this, reply, network, epoch, credentials, nodeId] {
-          const auto bytes = reply->readAll();
-          const auto error = reply->error();
-          network->deleteLater();
+    // applications.get through the host (ChildSourceLoader, EditorRpc).
+    childSources_.application(data["app_id"].toString(), [this, epoch, credentials, nodeId](nodetool::Result<QJsonObject> loaded) { // json-boundary: applications.get body
           if (epoch != documentEpoch_ || credentials != credentialsEpoch_ ||
               !document_.typedNode(nodeId)) {
             return;
           }
-          if (error != QNetworkReply::NoError) {
+          if (!loaded) {
             message_ = tr(
                 "App could not be loaded. Check the account and connection.");
             schedulePanelChanged();
             return;
           }
-          const auto application = QJsonDocument::fromJson(bytes) // json-boundary: tRPC applications.get wire decode
-                                       .object()["result"]
-                                       .toObject()["data"]
-                                       .toObject();
+          const auto application = loaded.value();
           auto document = application["document"].toObject();
           if (application["document"].isString()) {
             document = QJsonDocument::fromJson( // json-boundary: opaque app document string decode
@@ -1195,12 +1192,12 @@ void EditorWindow::openChild() {
             child->syncChild();
         }
     });
-    connect(&child->session_, &node_editor::WorkflowSession::credentialsChanged, child, [child] {
+    connect(&child->session_, &node_editor::WorkflowSession::serverChanged, child, [child] {
         if (!child->inlineChild_) {
             child->childParent_.clear();
         }
     });
-  if (key != "graph" && !id.isEmpty() && !owner->tabsOrigin_.isEmpty()) {
+  if (key != "graph" && !id.isEmpty() && remoteHost()) {
       child->requestedWorkflow_ = id;
       child->session_.openWorkflow(id);
   }
@@ -1273,14 +1270,14 @@ void nodetool::EditorWindow::syncPackSetup() {
   for (const auto &value : document_.nodes()) {
     types.append(value.toObject()["type"].toString());
   }
-  packSetup()->configure(packOrigin_, packToken_, packUser_);
-  comfyBackend()->configure(packOrigin_, packToken_, packUser_);
+  packSetup()->setHost(session_.host());
+  comfyBackend()->setHost(session_.host());
   packSetup()->setNodeTypes(types);
 }
 
 namespace nodetool {
 void EditorWindow::refreshChildReferences() {
-  if (!tabOwner_ || tabOwner_->tabsOrigin_.isEmpty()) {
+  if (!tabOwner_ || !remoteHost()) {
     return;
   }
   const auto epoch = documentEpoch_, credentials = credentialsEpoch_;
@@ -1297,26 +1294,14 @@ void EditorWindow::refreshChildReferences() {
     if (id.isEmpty() || id == document_.snapshot()["id"].toString()) {
       continue;
     }
-    auto network = new QNetworkAccessManager(this);
-    QNetworkRequest request(tabOwner_->tabsOrigin_.resolved(QUrl(
-        "/api/workflows/" + QString::fromLatin1(QUrl::toPercentEncoding(id)))));
-    request.setTransferTimeout(30000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    nodetool::account::qt::attachServerToken(request, tabOwner_->tabsOrigin_, tabOwner_->tabsToken_);
-    auto reply = network->get(request);
-    connect(
-        reply, &QNetworkReply::finished, this,
-        [this, reply, network, epoch, credentials, node, key, stored, id] {
-          const auto bytes = reply->readAll();
-          const auto error = reply->error();
-          network->deleteLater();
+    // Documents::load(Workflow) through the host (ChildSourceLoader).
+    childSources_.workflow(id, [this, epoch, credentials, node, key, stored, id](nodetool::Result<QJsonObject> loaded) { // json-boundary: workflow body
           if (epoch != documentEpoch_ || credentials != credentialsEpoch_ ||
               document_.node(node["id"].toString())["data"] != node["data"]) {
             return;
           }
-          const auto workflow = QJsonDocument::fromJson(bytes).object(); // json-boundary: REST workflow HTTP wire decode
-          if (error != QNetworkReply::NoError || workflow["id"] != id ||
-              !workflow["graph"].isObject()) {
+          const auto workflow = loaded ? loaded.value() : QJsonObject{}; // json-boundary: workflow body
+          if (!loaded || workflow["id"] != id || !workflow["graph"].isObject()) {
             message_ = tr("Linked workflow %1 could not be loaded. The stored "
                           "child graph is retained.")
                            .arg(id);

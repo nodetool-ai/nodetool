@@ -82,7 +82,7 @@ No browser or web test execution is proposed for this native slice.
 
 | File | Proposed responsibility |
 | --- | --- |
-| [ImageComparisonOutput.qml](../qml/ImageComparisonOutput.qml) | Two local resolver-backed image layers, pointer/device state, exact wipe fit, overlays, dimensions and mode button |
+| [ImageComparisonOutput.qml](../../output-views/qml/ImageComparisonOutput.qml) | Two local resolver-backed image layers, pointer/device state, exact wipe fit, overlays, dimensions and mode button |
 | `tests/ui/ImageComparisonTest.cpp` | New focused native image, pointer, touch, keyboard, scope, error and layout fixture |
 | [RichOutputHostTest.cpp](../tests/ui/RichOutputHostTest.cpp) | Extend the actual EditorWindow comparison case with metadata and pointer expectations while retaining document/undo assertions |
 | This document | Reviewed behavior and verification boundaries |

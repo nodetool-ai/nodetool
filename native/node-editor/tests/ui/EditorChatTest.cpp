@@ -1,4 +1,5 @@
 #include "../support/OverlayProbe.h"
+#include <QWebSocket>
 #include "ui/EditorWindow.h"
 #include <QJsonDocument>
 #include <QPointer>

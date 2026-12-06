@@ -34,6 +34,7 @@
 #include <thread>
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_ProjectFolderPlugin)
 
 using nodetool::account::MemorySecretStore;
 using nodetool::account::ManagedPolicy;

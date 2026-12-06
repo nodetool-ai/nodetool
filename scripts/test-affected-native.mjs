@@ -26,7 +26,9 @@
  * `sharedDirs` count as part of it for
  * selection too: the timeline build compiles native/audio-io, native/ui_primitives,
  * native/chat, native/chat-local, native/model-picker, native/storyboard and native/files and
- * runs their tests, and the node editor build compiles native/files. A
+ * runs their tests, and the node editor build compiles native/files,
+ * native/workers, native/run-trace, native/project-folder, native/media,
+ * native/output-views and native/code-editor. A
  * directory with `partOf` is never a project of its own, even when it declares
  * tests: it is built only inside the named project, which lists it in
  * `sharedDirs` (native/timeline-player inside the timeline build).
@@ -168,7 +170,11 @@ export const PROJECTS = {
   // (native/node-editor/scripts/run.mjs), so the default follows them there.
   "node-editor": {
     windowsBuildDir: "build-windows",
-    dependsOn: ["jobs", "kernels"],
+    // node_editor_host links app-host, which builds the foundation modules.
+    // The editor does its network I/O through net only (A8), and runs through
+    // native/runs. It builds native/activity and native/chat as subdirectories.
+    dependsOn: ["jobs", "kernels", "app-host", "core", "net", "qt-bridge", "server-session", "datastore",
+      "documents", "rows", "media-store", "settings", "secrets", "protocol", "runs", "activity", "chat"],
     prepare: [
       {
         cacheVar: "NODETOOL_GUEST_BUNDLE",
@@ -178,8 +184,11 @@ export const PROJECTS = {
       }
     ],
     bundleInputs: GUEST_INPUTS,
-    // The editor compiles native/files through add_subdirectory and runs its tests.
-    sharedDirs: ["native/files"]
+    // The editor compiles native/files, native/workers, native/run-trace,
+    // native/project-folder, native/media, native/output-views and
+    // native/code-editor through add_subdirectory, and runs the tests of all
+    // but the last. It registers media-library-tests for native/media.
+    sharedDirs: ["native/files", "native/workers", "native/run-trace", "native/project-folder", "native/media", "native/output-views", "native/code-editor"]
   },
   // The mixer's filters link native/kernels (native/timeline/CMakeLists.txt).
   // The timeline build compiles the shared directories through
@@ -206,7 +215,9 @@ export const PROJECTS = {
       "native/chat-local",
       "native/model-picker",
       "native/storyboard",
-      "native/files"
+      "native/files",
+      "native/project-folder",
+      "native/media"
     ],
     // The design checks: no ctest reads them. The native-ui-design selfcheck runs them.
     untested: ["native/ui_primitives/tools"]
@@ -215,6 +226,10 @@ export const PROJECTS = {
   // add_subdirectory (native/realtime/CMakeLists.txt).
   realtime: {
     sharedDirs: ["native/audio-io"]
+  },
+  // Built and tested only inside the node editor build.
+  "output-views": {
+    partOf: "node-editor"
   },
   // Built and tested only inside the timeline build.
   "timeline-player": {
@@ -304,6 +319,7 @@ export const PROJECTS = {
     guestInputs: DOCUMENTS_GUEST_INPUTS,
     bundleInputs: DOCUMENTS_BUNDLE_INPUTS
   },
+  runs: { dependsOn: ["core", "graph-runner", "server-session", "net"] },
   providers: {
     dependsOn: ["core", "net", "media-store", "graph-runner"],
     guestInputs: [

@@ -14,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 #include <sqlite3.h>
+#include <algorithm>
 
 #include <atomic>
 #include <chrono>
@@ -87,6 +88,8 @@ struct Fixture {
     std::string projectId;
     std::string timelineId;
     std::string updatedAt;
+    std::string workflowId;
+    std::string workflowUpdatedAt;
     local::LocalOptions options;
 };
 
@@ -111,6 +114,8 @@ Fixture makeFixture(const std::string& tag) {
     f.projectId = made.at("projectId");
     f.timelineId = made.at("timelineId");
     f.updatedAt = made.at("updatedAt");
+    f.workflowId = made.at("workflowId");
+    f.workflowUpdatedAt = made.at("workflowUpdatedAt");
     const fs::path modules = NODETOOL_DOCUMENTS_MODULE_DIR;
     const std::string b = readText(modules / "documents.bin");
     f.options.database = f.database;
@@ -208,6 +213,61 @@ void save(const Fixture& f) {
         CHECK(!refused && refused.error().code == Errc::NotGranted);
         CHECK(readOnly.value()->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
     }
+}
+
+// A workflow save with SaveOptions makes a version row of its saveType (A3a, G3).
+void autosave(const Fixture& f) {
+    DocumentGrants g = grants();
+    g.readDocuments.push_back(DocumentKind::Workflow);
+    g.writeDocuments.push_back(DocumentKind::Workflow);
+    auto opened = local::LocalDocuments::open(f.options, g);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+    const auto workflow = [&](const std::string& mutation, const std::string& base, const std::string& node,
+                              SaveOptions options) {
+        const Json graph{{"nodes", Json::array({{{"id", node}, {"type", "nodetool.constant.String"}}})},
+                         {"edges", Json::array()}};
+        return std::move(docs->save(SaveRequest{DocumentKind::Workflow, f.workflowId, std::string(32, mutation[0]),
+                                                {base, 0}, bytes(Json{{"name", "W"}, {"graph", graph}}.dump()),
+                                                {}, std::move(options)}))
+            .wait();
+    };
+    auto invalid = workflow("a", f.workflowUpdatedAt, "n0", {"draft", false, {}, 10});
+    CHECK(!invalid && invalid.error().code == Errc::Invalid);
+    auto autosaved = workflow("b", f.workflowUpdatedAt, "n1", {"autosave", false, {}, 10});
+    CHECK(autosaved.has_value());
+    if (!autosaved) {
+        std::fprintf(stderr, "autosave: %s\n", autosaved.error().message.c_str());
+        return;
+    }
+    auto checkpoint = workflow("c", autosaved.value().revision.updatedAt, "n2", {"checkpoint", true, "Before execution", 10});
+    CHECK(checkpoint.has_value());
+    if (!checkpoint) return;
+    auto manual = workflow("d", checkpoint.value().revision.updatedAt, "n3", {});
+    CHECK(manual.has_value());
+    auto loaded = std::move(docs->load(DocumentKind::Workflow, f.workflowId)).wait();
+    CHECK(loaded && text(loaded.value().body).find("n3") != std::string::npos);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+
+    sqlite3* db = nullptr;
+    CHECK(sqlite3_open(tp::pathToUtf8(f.database).c_str(), &db) == SQLITE_OK);
+    sqlite3_stmt* rows = nullptr;
+    CHECK(sqlite3_prepare_v2(db,
+                             "select save_type, coalesce(description, '') from nodetool_workflow_versions "
+                             "where workflow_id = ? order by version",
+                             -1, &rows, nullptr) == SQLITE_OK);
+    sqlite3_bind_text(rows, 1, f.workflowId.c_str(), -1, SQLITE_TRANSIENT);
+    std::vector<std::string> versions;
+    while (sqlite3_step(rows) == SQLITE_ROW) {
+        versions.push_back(std::string(reinterpret_cast<const char*>(sqlite3_column_text(rows, 0))) + ":" +  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sqlite text
+                           reinterpret_cast<const char*>(sqlite3_column_text(rows, 1)));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): sqlite text
+    }
+    sqlite3_finalize(rows);
+    sqlite3_close(db);
+    for (const auto& v : versions) std::fprintf(stderr, "version %s\n", v.c_str());
+    CHECK(std::find(versions.begin(), versions.end(), "autosave:") != versions.end());
+    CHECK(std::find(versions.begin(), versions.end(), "checkpoint:Before execution") != versions.end());
 }
 
 template<class T>
@@ -323,6 +383,164 @@ void create(const Fixture& f) {
                                    Priority::Interactive)
                    .wait();
     CHECK(set && Json::parse(text(set.value()))["alwaysAllow"] == Json::array({"web_fetch"}));
+}
+
+// A workflow load answers {role, workflow}; the revision comes from the nested
+// row. create makes a workflow, a retried create answers the same row, and a
+// save of the new row adds a version row.
+void workflowLocal(const Fixture& f) {
+    DocumentGrants g = grants();
+    g.projectId = f.projectId;
+    g.readDocuments.push_back(DocumentKind::Workflow);
+    g.writeDocuments.push_back(DocumentKind::Workflow);
+    auto opened = local::LocalDocuments::open(f.options, g);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+    auto loaded = std::move(docs->load(DocumentKind::Workflow, f.workflowId)).wait();
+    CHECK(loaded && loaded.value().revision.updatedAt == f.workflowUpdatedAt);
+
+    const Json graph{{"nodes", Json::array({{{"id", "c1"}, {"type", "nodetool.constant.String"}}})},
+                     {"edges", Json::array()}};
+    const std::string newId(32, 'e');
+    const std::string input = Json{{"id", newId}, {"name", "Created"}, {"graph", graph}}.dump();
+    auto created = std::move(docs->create(DocumentKind::Workflow, bytes(input))).wait();
+    CHECK(created.has_value());
+    if (!created) {
+        std::fprintf(stderr, "create: %s\n", created.error().message.c_str());
+        return;
+    }
+    CHECK(created.value().id == newId && !created.value().revision.updatedAt.empty());
+    CHECK(Json::parse(text(created.value().body)).value("project_id", std::string()) == f.projectId);
+    auto retried = std::move(docs->create(DocumentKind::Workflow, bytes(input))).wait();
+    CHECK(retried && retried.value().revision.updatedAt == created.value().revision.updatedAt);
+    auto noGraph = std::move(docs->create(DocumentKind::Workflow, bytes(R"({"name":"X"})"))).wait();
+    CHECK(!noGraph && noGraph.error().code == Errc::Invalid);
+    // The module creates every document kind, as the daemon's documents.create does.
+    auto timeline = std::move(docs->create(DocumentKind::Timeline, bytes(R"({"name":"T"})"))).wait();
+    CHECK(timeline);
+
+    auto reloaded = std::move(docs->load(DocumentKind::Workflow, newId)).wait();
+    CHECK(reloaded && reloaded.value().revision.updatedAt == created.value().revision.updatedAt);
+    const Json edited{{"nodes", Json::array({{{"id", "c2"}, {"type", "nodetool.constant.String"}}})},
+                      {"edges", Json::array()}};
+    auto saved = std::move(docs->save(SaveRequest{DocumentKind::Workflow, newId, std::string(32, 'f'),
+                                                  created.value().revision,
+                                                  bytes(Json{{"name", "Created"}, {"graph", edited}}.dump()),
+                                                  {}, SaveOptions{"checkpoint", false, "first", 10}}))
+                     .wait();
+    CHECK(saved && saved.value().revision.updatedAt != created.value().revision.updatedAt);
+    auto after = std::move(docs->load(DocumentKind::Workflow, newId)).wait();
+    CHECK(after && saved && after.value().revision.updatedAt == saved.value().revision.updatedAt);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+
+    sqlite3* raw = nullptr;
+    CHECK(sqlite3_open_v2(tp::pathToUtf8(f.database).c_str(), &raw, SQLITE_OPEN_READONLY, nullptr) == SQLITE_OK);
+    const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
+    sqlite3_stmt* stmt = nullptr;
+    CHECK(sqlite3_prepare_v2(db.get(), "select count(*) from nodetool_workflow_versions where workflow_id = ?", -1,
+                             &stmt, nullptr) == SQLITE_OK);
+    const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> owned(stmt, &sqlite3_finalize);
+    sqlite3_bind_text(stmt, 1, newId.c_str(), -1, SQLITE_TRANSIENT);
+    CHECK(sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_int(stmt, 0) >= 1);
+}
+
+// The version history of a workflow: create a named version, list and get it,
+// restore it over an edit, delete it, and remove the workflow.
+void versionsLocal(const Fixture& f) {
+    DocumentGrants g = grants();
+    g.projectId = f.projectId;
+    g.readDocuments.push_back(DocumentKind::Workflow);
+    g.writeDocuments.push_back(DocumentKind::Workflow);
+    auto opened = local::LocalDocuments::open(f.options, g);
+    CHECK(opened.has_value());
+    if (!opened) return;
+    auto docs = std::move(opened).value();
+    const auto versions = [&](VersionCall call, const Json& input) {
+        auto reply = std::move(docs->workflowVersions(call, bytes(input.dump()))).wait();
+        if (!reply) {
+            std::fprintf(stderr, "%s: %s\n", std::string(versionCallName(call)).c_str(), reply.error().message.c_str());
+            return Result<Json>(reply.error());
+        }
+        return Result<Json>(Json::parse(text(reply.value())));
+    };
+    const Json graph{{"nodes", Json::array({{{"id", "v1"}, {"type", "nodetool.constant.String"}}})},
+                     {"edges", Json::array()}};
+    const std::string id(32, 'a');
+    auto created = std::move(docs->create(DocumentKind::Workflow,
+                                          bytes(Json{{"id", id}, {"name", "Versioned"}, {"graph", graph}}.dump())))
+                       .wait();
+    CHECK(created.has_value());
+    if (!created) return;
+
+    auto named = versions(VersionCall::Create, {{"id", id}, {"name", "first"}});
+    CHECK(named && named.value()["name"] == "first" && named.value()["graph"] == graph);
+    if (!named) return;
+    const auto versionId = named.value()["id"].get<std::string>();
+    const int number = named.value()["version"].get<int>();
+
+    auto listed = versions(VersionCall::List, {{"id", id}});
+    CHECK(listed && listed.value()["versions"].size() == 1 && listed.value()["versions"][0]["id"] == versionId);
+    auto got = versions(VersionCall::Get, {{"id", id}, {"version_id", versionId}});
+    CHECK(got && got.value()["version"] == number);
+    auto missing = versions(VersionCall::Get, {{"id", id}, {"version", 99}});
+    CHECK(!missing && missing.error().code == Errc::NotFound);
+    auto otherWorkflow = versions(VersionCall::List, {{"id", std::string(32, 'b')}});
+    CHECK(!otherWorkflow && otherWorkflow.error().code == Errc::NotFound);
+
+    const Json edited{{"nodes", Json::array({{{"id", "v2"}, {"type", "nodetool.constant.String"}}})},
+                      {"edges", Json::array()}};
+    auto saved = std::move(docs->save(SaveRequest{DocumentKind::Workflow, id, std::string(32, 'c'),
+                                                  created.value().revision,
+                                                  bytes(Json{{"name", "Versioned"}, {"graph", edited}}.dump()), {}, {}}))
+                     .wait();
+    CHECK(saved.has_value());
+    auto restored = versions(VersionCall::Restore, {{"id", id}, {"version", number}, {"editing_instance", "test"}});
+    CHECK(restored && restored.value()["id"] == id && restored.value()["graph"] == graph);
+    CHECK(restored && saved && restored.value()["updated_at"] != saved.value().revision.updatedAt);
+    auto loaded = std::move(docs->load(DocumentKind::Workflow, id)).wait();
+    CHECK(loaded && Json::parse(text(loaded.value().body))["workflow"]["graph"] == graph);
+    // The restore kept the edited graph as a checkpoint. The save before it
+    // kept the created graph, as a save from another editing instance does.
+    auto afterRestore = versions(VersionCall::List, {{"id", id}});
+    CHECK(afterRestore && afterRestore.value()["versions"].size() == 3 &&
+          afterRestore.value()["versions"][0]["graph"] == edited &&
+          afterRestore.value()["versions"][0]["save_type"] == "checkpoint");
+    auto noVersion = versions(VersionCall::Restore, {{"id", id}, {"version", 99}});
+    CHECK(!noVersion && noVersion.error().code == Errc::NotFound);
+
+    auto deleted = versions(VersionCall::Delete, {{"id", id}, {"version_id", versionId}});
+    CHECK(deleted && deleted.value()["ok"] == true);
+    auto afterDelete = versions(VersionCall::List, {{"id", id}});
+    CHECK(afterDelete && afterDelete.value()["versions"].size() == 2);
+    auto deletedAgain = versions(VersionCall::Delete, {{"id", id}, {"version_id", versionId}});
+    CHECK(!deletedAgain && deletedAgain.error().code == Errc::NotFound);
+
+    // A 12-character prefix of the workflow ID names the same history, and a
+    // version made through it belongs to the full ID.
+    const std::string prefix = id.substr(0, 12);
+    auto byPrefix = versions(VersionCall::List, {{"id", prefix}});
+    CHECK(byPrefix && byPrefix.value()["versions"].size() == 2);
+    auto madeByPrefix = versions(VersionCall::Create, {{"id", prefix}, {"name", "short"}});
+    CHECK(madeByPrefix && madeByPrefix.value()["workflow_id"] == id);
+    if (madeByPrefix) {
+        auto gotByPrefix = versions(VersionCall::Get, {{"id", prefix}, {"version", madeByPrefix.value()["version"]}});
+        CHECK(gotByPrefix && gotByPrefix.value()["id"] == madeByPrefix.value()["id"]);
+    }
+    auto afterPrefix = versions(VersionCall::List, {{"id", id}});
+    CHECK(afterPrefix && afterPrefix.value()["versions"].size() == 3);
+
+    auto removed = std::move(docs->remove(DocumentKind::Workflow, id)).wait();
+    CHECK(removed.has_value());
+    if (!removed) std::fprintf(stderr, "remove: %s\n", removed.error().message.c_str());
+    auto gone = std::move(docs->load(DocumentKind::Workflow, id)).wait();
+    CHECK(!gone && gone.error().code == Errc::NotFound);
+    auto removedAgain = std::move(docs->remove(DocumentKind::Workflow, id)).wait();
+    CHECK(!removedAgain && removedAgain.error().code == Errc::NotFound);
+    // The module removes every document kind, as the daemon's documents.remove does.
+    auto timeline = std::move(docs->remove(DocumentKind::Timeline, f.timelineId)).wait();
+    CHECK(timeline);
+    CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
 }
 
 void lockContention(const Fixture& f) {
@@ -926,6 +1144,76 @@ void validateLocal(const Fixture& f) {
     }
 }
 
+// History reads follow the server: an editor, the owner, or a viewer with the
+// history option. A restore refuses a workflow a newer app wrote.
+void historyLocal(const Fixture& f) {
+    const auto openAs = [&](const std::string& user) {
+        DocumentGrants g = grants();
+        g.ownerId = user;
+        g.projectId = f.projectId;
+        g.readDocuments.push_back(DocumentKind::Workflow);
+        g.writeDocuments.push_back(DocumentKind::Workflow);
+        auto opened = local::LocalDocuments::open(f.options, g);
+        if (!opened) throw std::runtime_error("open failed: " + opened.error().message);
+        return std::move(opened).value();
+    };
+    const auto versions = [](auto& docs, VersionCall call, const Json& input) {
+        auto reply = std::move(docs->workflowVersions(call, bytes(input.dump()))).wait();
+        if (!reply) return Result<Json>(reply.error());
+        return Result<Json>(Json::parse(text(reply.value())));
+    };
+    const auto exec = [&](const std::string& sql) {
+        sqlite3* raw = nullptr;
+        CHECK(sqlite3_open(tp::pathToUtf8(f.database).c_str(), &raw) == SQLITE_OK);
+        const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, &sqlite3_close);
+        char* error = nullptr;
+        const bool ok = sqlite3_exec(db.get(), sql.c_str(), nullptr, nullptr, &error) == SQLITE_OK;
+        if (!ok) std::fprintf(stderr, "sql: %s\n", error ? error : "?");
+        sqlite3_free(error);
+        CHECK(ok);
+    };
+    const Json graph{{"nodes", Json::array({{{"id", "h1"}, {"type", "nodetool.constant.String"}}})},
+                     {"edges", Json::array()}};
+    const std::string shared(32, 'd'), closed(32, 'e');
+    int number = 0;
+    {
+        auto docs = openAs("u1");
+        for (const auto& id : {shared, closed}) {
+            auto created = std::move(docs->create(DocumentKind::Workflow,
+                                                  bytes(Json{{"id", id}, {"name", "History"}, {"graph", graph}}.dump())))
+                               .wait();
+            CHECK(created.has_value());
+            auto named = versions(docs, VersionCall::Create, {{"id", id}, {"name", "first"}});
+            CHECK(named.has_value());
+            if (named) number = named.value()["version"].get<int>();
+        }
+        CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    }
+    exec("insert into nodetool_workflow_collaborators (id, workflow_id, user_id, role, invited_by, created_at, "
+         "allow_history) values ('c1', '" + shared + "', 'u2', 'viewer', 'u1', '2026-12-05T00:00:00.000Z', 1), "
+         "('c2', '" + closed + "', 'u2', 'viewer', 'u1', '2026-12-05T00:00:00.000Z', 0)");
+    {
+        auto docs = openAs("u2");
+        auto listed = versions(docs, VersionCall::List, {{"id", shared}});
+        CHECK(listed && listed.value()["versions"].size() == 1);
+        auto got = versions(docs, VersionCall::Get, {{"id", shared}, {"version", number}});
+        CHECK(got && got.value()["name"] == "first");
+        auto refused = versions(docs, VersionCall::List, {{"id", closed}});
+        CHECK(!refused && refused.error().code == Errc::NotFound);
+        auto restore = versions(docs, VersionCall::Restore, {{"id", shared}, {"version", number}});
+        CHECK(!restore && restore.error().code == Errc::NotFound);
+        CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    }
+    exec("update nodetool_workflows set schema_version = 999 where id = '" + shared + "'");
+    {
+        auto docs = openAs("u1");
+        auto restore = versions(docs, VersionCall::Restore, {{"id", shared}, {"version", number}});
+        CHECK(!restore);
+        if (!restore) std::fprintf(stderr, "newer schema restore: %s\n", restore.error().message.c_str());
+        CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -939,6 +1227,10 @@ int main(int argc, char** argv) try {
     else if (which == "lock") lockContention(f);
     else if (which == "watch") watchLocal(f);
     else if (which == "validate") validateLocal(f);
+    else if (which == "autosave") autosave(f);
+    else if (which == "workflow") workflowLocal(f);
+    else if (which == "versions") versionsLocal(f);
+    else if (which == "history") historyLocal(f);
     else {
         std::fprintf(stderr, "unknown test case: %s\n", which.c_str());
         ++failures;

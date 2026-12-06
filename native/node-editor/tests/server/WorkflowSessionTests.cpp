@@ -1,5 +1,10 @@
-#include "../../src/server/MsgPack.h"
+#include "../support/MsgPack.h"
+#include <QWebSocket>
 #include "../../src/server/WorkflowSession.h"
+#include "../../src/host/EditorHost.h"
+#include "AccountJobs.h"
+#include "../../src/server/CatalogSource.h"
+#include <QTemporaryDir>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QTcpServer>
@@ -16,6 +21,45 @@ bool openProjectSignal(const QJsonObject &command) { return command["command"] =
 class Tests : public QObject {
   Q_OBJECT
 private slots:
+    void catalogWithoutServerReadsTheGuestSnapshot() {
+        // A7d: without a server the catalog comes from guest.assets/types.json.
+        // Types whose flags list `requires` cannot run here and are left out.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath("types.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"buildId":"b","types":{
+          "nodetool.text.Concat":{"nodeType":"nodetool.text.Concat","propertyTypes":{"a":"str","items":"list[union[int, float]]"},
+            "outputs":{"output":"str"},"supportsDynamicInputs":false,
+            "descriptorDefaults":{"name":"Concat","is_streaming_input":false,"propertyMeta":{"a":{"description":"First","min":1}}}},
+          "lib.browser.Fetch":{"nodeType":"lib.browser.Fetch","propertyTypes":{},"outputs":{},"descriptorDefaults":{"name":"Fetch"}}},
+          "flags":{"lib.browser.Fetch":{"requires":[{"spec":"playwright","name":"chromium","reason":"no browser"}]}}})");
+        file.close();
+        CatalogSource source;
+        source.setSnapshotDir(dir.path());
+        QSignalSpy loaded(&source, &CatalogSource::loaded);
+        source.load();
+        QTRY_COMPARE(loaded.size(), 1);
+        const auto nodes = loaded.first().first().toJsonObject()["nodes"].toArray();
+        QCOMPARE(nodes.size(), 1);
+        const auto node = nodes[0].toObject();
+        QCOMPARE(node["node_type"].toString(), QString("nodetool.text.Concat"));
+        QCOMPARE(node["title"].toString(), QString("Concat"));
+        QCOMPARE(node["namespace"].toString(), QString("nodetool.text"));
+        const auto properties = node["properties"].toArray();
+        QCOMPARE(properties[0].toObject()["description"].toString(), QString("First"));
+        const auto items = properties[1].toObject()["type"].toObject();
+        QCOMPARE(items["type"].toString(), QString("list"));
+        const auto unionType = items["type_args"].toArray()[0].toObject();
+        QCOMPARE(unionType["type"].toString(), QString("union"));
+        QCOMPARE(unionType["type_args"].toArray()[1].toObject()["type"].toString(), QString("float"));
+        // A missing snapshot fails with a message.
+        QTemporaryDir empty;
+        source.setSnapshotDir(empty.path());
+        QSignalSpy failed(&source, &CatalogSource::failed);
+        source.load();
+        QTRY_COMPARE(failed.size(), 1);
+    }
     void liveSnapshotsAreCachedPerEdit() {
         WorkflowSession session;
         QJsonObject current{{"name", "initial"}};
@@ -258,9 +302,11 @@ private slots:
     QTRY_COMPARE(events.count(), 2);
     QCOMPARE(events[0][0].toString(), first);
     QCOMPARE(events[1][0].toString(), second);
+    // The run backend drops a frame that is not one complete MsgPack value.
     const auto priorErrors = errors.count();
     peer->sendBinaryMessage(QByteArray::fromHex("81a178"));
-    QTRY_COMPARE(errors.count(), priorErrors + 1);
+    QTest::qWait(50);
+    QCOMPARE(errors.count(), priorErrors);
     QCOMPARE(events.count(), 2);
     session.stop(first);
     session.reconnectRuns();
@@ -465,7 +511,7 @@ private slots:
                                                {"edges", QJsonArray{}}}}});
     session.save();
     QTRY_COMPARE(requests.size(), 1);
-    QVERIFY(requests[0].startsWith("POST /api/workflows "));
+    QVERIFY(requests[0].startsWith("POST /trpc/workflows.create "));
     QVERIFY(!requests[0].contains("expected_updated_at"));
     QVERIFY(requests[0].contains("\"access\":\"private\""));
     auto edited = session.workflow();
@@ -473,21 +519,21 @@ private slots:
     session.setSnapshot(edited);
     respond(
         sockets[0],
-        R"({"id":"created","updated_at":"r1","name":"new","graph":{"nodes":[],"edges":[]}})");
+        R"({"result":{"data":{"id":"created","updated_at":"r1","name":"new","graph":{"nodes":[],"edges":[]}}}})");
     QTRY_COMPARE(saved.count(), 1);
     QVERIFY(session.dirty());
     QCOMPARE(session.workflow()["id"].toString(), QString("created"));
     QCOMPARE(session.workflow()["name"].toString(), QString("newer"));
     session.openWorkflow("forbidden");
     QTRY_COMPARE(requests.size(), 2);
-    respond(sockets[1], "{}", 401);
+    respond(sockets[1], R"({"error":{"message":"Unauthorized","data":{"code":"UNAUTHORIZED","httpStatus":401}}})", 401);
     QTRY_VERIFY(!session.saving());
     QTest::qWait(20);
     session.save();
     QTRY_COMPARE(requests.size(), 3);
-    QVERIFY(requests[2].startsWith("PUT /api/workflows/created "));
+    QVERIFY(requests[2].startsWith("POST /trpc/workflows.update "));
     QVERIFY(requests[2].contains("\"expected_updated_at\":\"r1\""));
-    respond(sockets[2], "{}", 403);
+    respond(sockets[2], R"({"error":{"message":"Forbidden","data":{"code":"FORBIDDEN","httpStatus":403}}})", 403);
     QTRY_VERIFY(!session.saving());
     QVERIFY(session.dirty());
     session.openWorkflow("old");
@@ -496,11 +542,11 @@ private slots:
     QTRY_COMPARE(requests.size(), 5);
     respond(
         sockets[4],
-        R"({"id":"latest","updated_at":"r8","graph":{"nodes":[],"edges":[]}})");
+        R"({"result":{"data":{"id":"latest","updated_at":"r8","graph":{"nodes":[],"edges":[]}}}})");
     QTRY_COMPARE(session.workflow()["id"].toString(), QString("latest"));
     respond(
         sockets[3],
-        R"({"id":"old","updated_at":"r2","graph":{"nodes":[],"edges":[]}})");
+        R"({"result":{"data":{"id":"old","updated_at":"r2","graph":{"nodes":[],"edges":[]}}}})");
     QTest::qWait(20);
     QCOMPARE(session.workflow()["id"].toString(), QString("latest"));
     session.openWorkflow("old-account");
@@ -509,7 +555,7 @@ private slots:
     if (sockets[5]) {
       respond(
           sockets[5],
-          R"({"id":"old-account","updated_at":"r2","graph":{"nodes":[],"edges":[]}})");
+          R"({"result":{"data":{"id":"old-account","updated_at":"r2","graph":{"nodes":[],"edges":[]}}}})");
     }
     QTest::qWait(20);
     QVERIFY(session.workflow().isEmpty());
@@ -533,7 +579,7 @@ private slots:
         if (!b.contains("\r\n\r\n")) {
           return;
         }
-        if (b.startsWith("PUT")) {
+        if (b.startsWith("POST /trpc/workflows.update")) {
           const auto header = b.left(b.indexOf("\r\n\r\n"));
           int length = 0;
           for (const auto &line : header.split('\n')) {
@@ -555,7 +601,7 @@ private slots:
         const QByteArray body =
             b.startsWith("GET /api/nodes")
                 ? R"([{"node_type":"test.node","properties":[{"name":"value","default":7}]}])"
-                : R"({"id":"test","updated_at":"r1","name":"old","graph":{"nodes":[],"edges":[]}})";
+                : R"({"result":{"data":{"id":"test","updated_at":"r1","name":"old","graph":{"nodes":[],"edges":[]}}}})";
         socket->write(
             "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
             QByteArray::number(body.size()) + "\r\n\r\n" + body);
@@ -580,12 +626,12 @@ private slots:
     session.setSnapshot(snapshot);
     session.save();
     QTRY_VERIFY(!put.isEmpty());
-    QVERIFY(put.contains("Authorization: Bearer secret"));
+    QVERIFY(put.toLower().contains("authorization: bearer secret"));
     QVERIFY(put.contains("\"expected_updated_at\":\"r1\""));
     snapshot.insert("name", "second");
     session.setSnapshot(snapshot);
     const QByteArray response =
-        R"({"id":"test","name":"first","updated_at":"r2"})";
+        R"({"result":{"data":{"id":"test","name":"first","updated_at":"r2"}}})";
     pending->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
                    QByteArray::number(response.size()) + "\r\n\r\n" + response);
     pending->disconnectFromHost();
@@ -597,8 +643,9 @@ private slots:
     session.save();
     QTRY_VERIFY(!put.isEmpty());
     QVERIFY(put.contains("\"expected_updated_at\":\"r2\""));
-    pending->write("HTTP/1.1 409 Conflict\r\nConnection: "
-                   "close\r\nContent-Length: 2\r\n\r\n{}");
+    const QByteArray conflict = R"({"error":{"message":"Conflict","data":{"code":"CONFLICT","httpStatus":409}}})";
+    pending->write("HTTP/1.1 409 Conflict\r\nConnection: close\r\nContent-Length: " +
+                   QByteArray::number(conflict.size()) + "\r\n\r\n" + conflict);
     pending->disconnectFromHost();
     QTRY_COMPARE(conflicts.count(), 1);
     QVERIFY(session.dirty());
@@ -675,8 +722,11 @@ private slots:
     session.setReconnectPolicy(fast);
     commands.clear();
     QVERIFY(peer);
+    // The 10 ms reconnect is shorter than a QTRY poll step, so polling for the
+    // disconnected state could miss it. The scheduled reconnect proves the drop.
+    QSignalSpy reconnects(&session, &WorkflowSession::reconnectScheduled);
     peer->close();
-    QTRY_VERIFY(!session.connected());
+    QTRY_COMPARE(reconnects.count(), 1);
     QTRY_VERIFY(session.connected());
     QTRY_COMPARE(projects(), QStringList{"p2"});
   }
@@ -715,6 +765,131 @@ private slots:
     QCOMPARE(files.count(), 2);
     // Neither change touches the open workflow.
     QCOMPARE(workflowChanges.count(), 0);
+  }
+  void jobChangeOnTheRunSocketRefreshesAccountJobs() {
+    // One /ws per session: the host's change feed takes its events from the
+    // run socket, and a job resource_change refreshes AccountJobs through
+    // Rows::watch(Kind::Job).
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    QWebSocketServer wsServer("run socket", QWebSocketServer::NonSecureMode);
+    int wsConnections = 0;
+    int jobLists = 0;
+    bool jobExists = false;
+    QPointer<QWebSocket> peer;
+    connect(&wsServer, &QWebSocketServer::newConnection, this, [&] {
+      ++wsConnections;
+      peer = wsServer.nextPendingConnection();
+      peer->setParent(&wsServer);
+    });
+    connect(&server, &QTcpServer::newConnection, this, [&] {
+      auto *socket = server.nextPendingConnection();
+      connect(socket, &QTcpSocket::readyRead, this, [&, socket] {
+        if (socket->property("handled").toBool()) { return; }
+        const auto head = socket->peek(socket->bytesAvailable());
+        const auto end = head.indexOf("\r\n\r\n");
+        if (end < 0) { return; }
+        socket->setProperty("handled", true);
+        if (head.startsWith("GET /ws")) {
+          disconnect(socket, &QTcpSocket::readyRead, this, nullptr);
+          wsServer.handleConnection(socket);
+          return;
+        }
+        socket->setParent(&server);
+        QByteArray body = "[]";
+        if (head.startsWith("GET /trpc/jobs.list")) {
+          ++jobLists;
+          body = !jobExists ? R"({"result":{"data":{"jobs":[]}}})"
+                               : R"({"result":{"data":{"jobs":[{"id":"j1","user_id":"1","job_type":"workflow","status":"running","workflow_id":"","name":"Run"}]}}})";
+        }
+        socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: " +
+                      QByteArray::number(body.size()) + "\r\n\r\n" + body);
+        socket->disconnectFromHost();
+      });
+    });
+    const QUrl base(QString("http://127.0.0.1:%1").arg(server.serverPort()));
+    WorkflowSession session;
+    QSignalSpy hosts(&session, &WorkflowSession::hostChanged);
+    session.connectToServer(base, {});
+    QTRY_VERIFY(session.connected());
+    QTRY_COMPARE(hosts.size(), 1);
+    auto jobs = nodetool::activity::AccountJobs::acquire(base, {}, QStringLiteral("1"));
+    QTRY_VERIFY(jobLists >= 1);
+    QTest::qWait(400);
+    const auto listsBefore = jobLists;
+    QVERIFY(jobs->typedRows().isEmpty());
+    QVERIFY(peer);
+    jobExists = true;
+    peer->sendBinaryMessage(encodeMsgPack(QJsonObject{{"type", "resource_change"}, {"event", "created"},
+      {"resource_type", "job"}, {"resource", QJsonObject{{"id", "j1"}, {"updated_at", "r1"}}}}));
+    QTRY_COMPARE(jobs->typedRows().size(), 1);
+    QVERIFY(jobLists > listsBefore);
+    QTest::qWait(300);
+    QCOMPARE(wsConnections, 1);
+    session.disconnectFromServer();
+  }
+  void tokenOverRemoteHttpShowsHostError() {
+    // A token over non-loopback plain http:// opens no host. The status bar
+    // detail names the reason. A loopback http:// server with a token opens one.
+    WorkflowSession session;
+    QSignalSpy hosts(&session, &WorkflowSession::hostChanged);
+    QSignalSpy errors(&session, &WorkflowSession::errorOccurred);
+    session.connectToServer(QUrl("http://192.0.2.10:9"), "secret-token");
+    QTRY_VERIFY(session.connectionDetail().contains("https://"));
+    QVERIFY(errors.count() >= 1);
+    QCOMPARE(hosts.count(), 0);
+    session.disconnectFromServer();
+    QVERIFY(!session.connectionDetail().contains("https://"));
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    session.connectToServer(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret-token");
+    QTRY_VERIFY(hosts.count() >= 1 && hosts.last().first().value<std::shared_ptr<nodetool::node_editor::EditorHost>>());
+    QVERIFY(session.connectionDetail().isEmpty());
+    // A refused connect drops the live connection, so the state matches the detail.
+    session.connectToServer(QUrl("http://192.0.2.10:9"), "secret-token");
+    QTRY_VERIFY(hosts.last().first().value<std::shared_ptr<nodetool::node_editor::EditorHost>>() == nullptr);
+    QCOMPARE(session.connectionState(), QString("idle"));
+    QVERIFY(session.connectionDetail().contains("https://"));
+    // Every loopback name ServerSession accepts passes, and a remote server without a token opens a host.
+    const auto before = hosts.count();
+    session.connectToServer(QUrl(QString("http://127.0.0.2:%1").arg(server.serverPort())), "secret-token");
+    QVERIFY(!session.connectionDetail().contains("https://"));
+    session.disconnectFromServer();
+    session.connectToServer(QUrl("http://192.0.2.10:9"), {});
+    QTRY_VERIFY(hosts.count() > before && hosts.last().first().value<std::shared_ptr<nodetool::node_editor::EditorHost>>());
+    session.disconnectFromServer();
+  }
+  void connectOpensHostBesideCredentials() {
+    // A1d: Connect opens an EditorHost off the UI thread and announces it with
+    // hostChanged beside serverChanged. A disconnect revokes and drops it.
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    const QUrl origin(QString("http://127.0.0.1:%1").arg(server.serverPort()));
+    WorkflowSession session;
+    QSignalSpy hosts(&session, &WorkflowSession::hostChanged);
+    QSignalSpy credentials(&session, &WorkflowSession::serverChanged);
+    session.connectToServer(origin, "local-token", "user-7");
+    QCOMPARE(credentials.size(), 1);
+    QTRY_COMPARE(hosts.size(), 1);
+    auto host = hosts.first().first().value<std::shared_ptr<EditorHost>>();
+    QVERIFY(host);
+    QCOMPARE(session.host(), host);
+    QVERIFY(host->matches(origin, "local-token", "user-7"));
+    QVERIFY(!host->revoked());
+
+    // A reconnect replaces the host and revokes the old one, with no null report.
+    session.connectToServer(origin, "other-token", "user-7");
+    QVERIFY(host->revoked());
+    QTRY_COMPARE(hosts.size(), 2);
+    QVERIFY(hosts.at(1).first().value<std::shared_ptr<EditorHost>>());
+    host = session.host();
+    QVERIFY(host);
+
+    session.disconnectFromServer();
+    QVERIFY(host->revoked());
+    QVERIFY(!session.host());
+    QCOMPARE(hosts.size(), 3);
+    QVERIFY(!hosts.at(2).first().value<std::shared_ptr<EditorHost>>());
   }
 };
 QTEST_GUILESS_MAIN(Tests)

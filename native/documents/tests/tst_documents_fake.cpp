@@ -134,6 +134,28 @@ void replay() {
             "the next edit commits on the returned base");
 }
 
+void autosave() {
+    Fixture f;
+    const auto save = [&](std::string_view mutation, const std::string& base, SaveOptions options) {
+        SaveRequest request{DocumentKind::Timeline, "t", std::string(mutation), {base, 0}, bytes("{}"), {}};
+        request.options = std::move(options);
+        return f.docs->save(std::move(request)).wait();
+    };
+    f.rows->rateLimitNextAutosave(1500);
+    auto manual = save(kA, "r0", {});
+    require(bool(manual), "a manual save passes the rate limit");
+    auto limited = save(kB, "r1", {"autosave", false, {}, 10});
+    require(!limited && limited.error().code == Errc::Busy && limited.error().retryAfterMs == 1500,
+            "a rate-limited autosave is Busy with the retry-after");
+    require(f.rows->writes(DocumentKind::Timeline, "t") == 1, "the limited autosave writes nothing");
+    auto again = save(kB, "r1", {"autosave", false, {}, 10});
+    require(again && again.value().revision.updatedAt == "r2", "the retry commits");
+    auto invalid = save("cccccccccccccccccccccccccccccccc", "r2", {"weekly", false, {}, 10});
+    require(!invalid && invalid.error().code == Errc::Invalid, "an unknown saveType is Invalid");
+    require((f.rows->saveTypes(DocumentKind::Timeline, "t") == std::vector<std::string>{"", "autosave"}),
+            "the server records each save type");
+}
+
 void conflict() {
     Fixture f;
     f.rows->writeConcurrently(DocumentKind::Timeline, "t", "{\"other\":1}");
@@ -225,6 +247,27 @@ void grants() {
 
 } // namespace
 
+// Scripted version replies: a scripted call answers its reply and records its
+// input, an unscripted one fails with NotFound, and a timeline grant gives none.
+void versions() {
+    Fixture f;
+    auto denied = f.docs->workflowVersions(VersionCall::List, bytes("{\"id\":\"w\"}")).wait();
+    require(!denied && denied.error().code == Errc::NotGranted, "versions need a workflow grant");
+    DocumentGrants grants;
+    grants.ownerId = "u1";
+    grants.readDocuments = grants.writeDocuments = {DocumentKind::Workflow};
+    auto docs = fake::make({std::make_shared<Lane>(1), "test", f.rows}, grants);
+    f.rows->scriptVersions(VersionCall::List, "{\"versions\":[]}");
+    auto listed = docs->workflowVersions(VersionCall::List, bytes("{\"id\":\"w\"}")).wait();
+    require(listed && text(listed.value()) == "{\"versions\":[]}", "list answers the scripted reply");
+    auto restored = docs->workflowVersions(VersionCall::Restore, bytes("{\"id\":\"w\",\"version\":1}")).wait();
+    require(!restored && restored.error().code == Errc::NotFound, "an unscripted call is NotFound");
+    const auto calls = f.rows->versionCalls();
+    require(calls.size() == 2 && calls[0] == "list {\"id\":\"w\"}" && calls[1] == "restore {\"id\":\"w\",\"version\":1}",
+            "calls are recorded in order");
+    (void)docs->shutdown(std::chrono::steady_clock::now() + 1s);
+}
+
 int main(int argc, char** argv) {
     try {
         const std::string_view name = argc > 1 ? argv[1] : "";
@@ -236,6 +279,8 @@ int main(int argc, char** argv) {
         else if (name == "codec") codec();
         else if (name == "watch") watch();
         else if (name == "grants") grants();
+        else if (name == "autosave") autosave();
+        else if (name == "versions") versions();
         else throw std::runtime_error("unknown case");
         std::cout << "PASS documents_fake_" << name << '\n';
         return 0;

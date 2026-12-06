@@ -3,7 +3,7 @@
 #include "../../src/server/WorkflowSession.h"
 #include "../../src/media/LocalMediaStore.h"
 #include "../../src/media/MediaResolver.h"
-#include "../../src/server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>

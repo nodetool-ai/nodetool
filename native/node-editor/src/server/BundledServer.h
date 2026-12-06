@@ -45,4 +45,33 @@ QUrl chooseServer(const ServerStartOptions& options, StartBundled&& bundled) {
   return QUrl(QStringLiteral("http://localhost:7777"));
 }
 
+// Whether a server at `url` answers GET /health with 200 within `timeoutMs`.
+// It runs a local event loop, so call it only at startup.
+bool serverAnswers(const QUrl& url, int timeoutMs = 1500);
+
+// The storage an editor start uses (A7b of the node editor migration plan).
+enum class StartBackend {
+  None,    // no storage: --offline, a headless run, or a restored server
+  Server,  // remote mode on `server`
+  Local,   // local mode on the data folder, with no server process
+};
+struct StartChoice {
+  StartBackend backend = StartBackend::None;
+  QUrl server;
+};
+
+// --server wins. Headless, --offline and restored starts use no storage. An
+// interactive start uses the bundled server, then the local server on port
+// 7777 when `answers` reports it live. With neither, it opens local mode, so
+// a live local server keeps the single writer role.
+template <typename StartBundled, typename Answers>
+StartChoice chooseStart(const ServerStartOptions& options, StartBundled&& bundled, Answers&& answers) {
+  if (!options.given.isEmpty()) return {StartBackend::Server, options.given};
+  if (options.headless || options.offline || options.restored) return {};
+  if (QUrl url = bundled(); !url.isEmpty()) return {StartBackend::Server, url};
+  const QUrl local(QStringLiteral("http://localhost:7777"));
+  if (answers(local)) return {StartBackend::Server, local};
+  return {StartBackend::Local, {}};
+}
+
 }  // namespace nodetool::node_editor

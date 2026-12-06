@@ -1,13 +1,12 @@
 #include "ComfyBackend.h"
+#include "host/EditorHost.h"
+#include "host/RowJson.h"
 #include <QDateTime>
-#include <QJsonDocument> // json-boundary: REST/tRPC HTTP JSON codec
-#include <QNetworkReply>
-#include <QNetworkRequest>
+#include <QJsonDocument> // json-boundary: REST JSON codec
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSet>
-#include <QUrlQuery>
-#include "nodetool/account/qt/ServerToken.h"
 
 namespace nodetool::node_editor {
 namespace {
@@ -319,25 +318,38 @@ bool comfyWorkflow(const QJsonObject &workflow) { // json-boundary: legacy JSON 
     return workflow["run_mode"].toString() == QLatin1String("comfy");
 }
 
-ComfyBackend::ComfyBackend(QObject *parent) : QObject(parent), network_(this) {
+ComfyBackend::ComfyBackend(QObject *parent) : QObject(parent) {
     rentTimer_.setInterval(4000);
     connect(&rentTimer_, &QTimer::timeout, this, &ComfyBackend::pollRent);
 }
 
-ComfyBackend::~ComfyBackend() {
-    // Replies are children of network_. Cancel them so none finishes into a half-destroyed object.
-    for (auto *reply : network_.findChildren<QNetworkReply *>()) {
-        disconnect(reply, nullptr, this, nullptr);
-        reply->abort();
+ComfyBackend::~ComfyBackend() = default;
+
+void ComfyBackend::setHost(const std::shared_ptr<EditorHost> &host) {
+    const auto current = host_.lock();
+    if (host ? host == current : !trpc_) { return; }
+    host_ = host;
+    if (!host) { setServices(nullptr, nullptr, {}, {}); return; }
+    // Tabs on the same server and account each own a host. A switch between
+    // them keeps the target and a rent in progress.
+    if (current && trpc_ && current->matches(host->baseUrl(), host->token(), host->userId())) {
+        settings_ = host->settings();
+        secrets_ = host->secrets();
+        trpc_ = trpcCall(host);
+        rest_ = restCall(host);
+        return;
     }
+    setServices(host->settings(), host->secrets(), trpcCall(host), restCall(host));
 }
 
-void ComfyBackend::configure(const QUrl &origin, const QString &token, const QString &user) {
-    if (origin_ == origin && token_ == token && user_ == user) { return; }
+void ComfyBackend::setServices(std::shared_ptr<nodetool::Settings> settings, std::shared_ptr<nodetool::Secrets> secrets,
+                               TrpcCall trpc, RestCall rest) {
     ++epoch_;
-    origin_ = origin;
-    token_ = token;
-    user_ = user;
+    tasks_.clear();
+    settings_ = std::move(settings);
+    secrets_ = std::move(secrets);
+    trpc_ = std::move(trpc);
+    rest_ = std::move(rest);
     target_.clear();
     serverUrl_.clear();
     workerUrl_.clear();
@@ -354,7 +366,7 @@ void ComfyBackend::configure(const QUrl &origin, const QString &token, const QSt
     endRent();
     targetBeforeRent_ = {};
     emit changed();
-    if (!origin_.isEmpty()) { refresh(); }
+    if (trpc_) { refresh(); }
 }
 
 QVariantList ComfyBackend::workers() const {
@@ -367,69 +379,68 @@ QVariantList ComfyBackend::workers() const {
     return rows;
 }
 
-void ComfyBackend::send(const QUrl &url, const QByteArray &method, const QJsonObject &body, bool trpcReply, Done done) { // json-boundary: HTTP wire codec
-    QNetworkRequest request(url);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    nodetool::account::qt::attachServerToken(request, origin_, token_);
-    if (!user_.isEmpty()) { request.setRawHeader("X-User-Id", user_.toUtf8()); }
-    const auto payload = method == "GET" ? QByteArray{} : QJsonDocument(body).toJson(QJsonDocument::Compact); // json-boundary: HTTP wire codec
-    auto *reply = network_.sendCustomRequest(request, method, payload);
+template<class T> void ComfyBackend::deliver(nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done) {
     const auto epoch = epoch_;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, epoch, trpcReply, done = std::move(done)] {
-        reply->deleteLater();
-        if (epoch != epoch_) { return; }
-        const auto json = QJsonDocument::fromJson(reply->readAll()); // json-boundary: HTTP wire codec
+    tasks_.add(std::move(op).then(receiver_, [self = QPointer(this), epoch, done = std::move(done)](nodetool::Result<T> result) {
+        if (!self || epoch != self->epoch_) { return; }
+        done(std::move(result));
+    }));
+}
+
+void ComfyBackend::rest(const QByteArray &method, const QString &path, const QJsonObject &body, Done done) { // json-boundary: REST wire boundary
+    if (!rest_) {
+        done({}, tr("Connect to a server first."));
+        return;
+    }
+    const auto payload = method == "GET" ? QByteArray{} : QJsonDocument(body).toJson(QJsonDocument::Compact); // json-boundary: REST wire codec
+    deliver<QByteArray>(rest_(method, path, payload), [done = std::move(done)](nodetool::Result<QByteArray> reply) {
+        if (!reply) {
+            // EditorRpc carries the reply body as the message.
+            const auto message = QString::fromStdString(reply.error().message);
+            const auto object = QJsonDocument::fromJson(message.toUtf8()).object(); // json-boundary: REST error body
+            done({}, errorMessage(object, message.isEmpty() ? tr("The server did not answer") : message));
+            return;
+        }
+        const auto json = QJsonDocument::fromJson(reply.value()); // json-boundary: REST wire codec
         const auto object = json.object();
-        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (reply->error() != QNetworkReply::NoError || object.contains("error") || (!trpcReply && object.contains("detail"))) {
-            const auto fallback = status > 0 ? tr("The server answered HTTP %1").arg(status) : reply->errorString();
-            done({}, errorMessage(object, fallback));
+        if (object.contains("error") || object.contains("detail")) {
+            done({}, errorMessage(object, tr("The server refused the request")));
             return;
         }
-        if (!trpcReply) {
-            done(json.isArray() ? QJsonValue(json.array()) : QJsonValue(object), {}); // json-boundary: REST HTTP wire decode
+        done(json.isArray() ? QJsonValue(json.array()) : QJsonValue(object), {}); // json-boundary: REST wire decode
+    });
+}
+
+void ComfyBackend::trpc(const QString &route, const QJsonObject &body, bool mutation, Done done) { // json-boundary: tRPC wire boundary
+    if (!trpc_) {
+        done({}, tr("Connect to a server first."));
+        return;
+    }
+    deliver<QJsonValue>(trpc_(route, body, mutation), [done = std::move(done)](nodetool::Result<QJsonValue> reply) { // json-boundary: tRPC wire value
+        if (!reply) {
+            done({}, QString::fromStdString(reply.error().message));
             return;
         }
-        // A QJsonValue copy: operator[] on the temporary object returns a reference into it.
-        QJsonValue data = object.value("result").toObject().value("data"); // json-boundary: tRPC HTTP wire decode
+        QJsonValue data = reply.value(); // json-boundary: tRPC wire value
         if (data.isObject() && data.toObject().contains("json")) { data = data.toObject()["json"]; }
         done(data, {});
     });
 }
 
-void ComfyBackend::rest(const QByteArray &method, const QString &path, const QJsonObject &body, Done done) { // json-boundary: REST HTTP wire boundary
-    if (origin_.isEmpty()) {
-        done({}, tr("Connect to a server first."));
-        return;
-    }
-    auto url = origin_;
-    url.setPath(path);
-    send(url, method, body, false, std::move(done));
-}
-
-void ComfyBackend::trpc(const QString &route, const QJsonObject &body, bool mutation, Done done) { // json-boundary: tRPC HTTP wire boundary
-    if (origin_.isEmpty()) {
-        done({}, tr("Connect to a server first."));
-        return;
-    }
-    auto url = origin_;
-    url.setPath(QStringLiteral("/trpc/") + route);
-    if (!mutation) {
-        QUrlQuery query;
-        query.addQueryItem("input", QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact))); // json-boundary: tRPC HTTP wire codec
-        url.setQuery(query);
-    }
-    send(url, mutation ? "POST" : "GET", body, true, std::move(done));
-}
-
 void ComfyBackend::readSettings(std::function<void()> then) {
-    trpc(QStringLiteral("settings.list"), {}, false, [this, then = std::move(then)](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
-        if (!error.isEmpty()) {
-            emit errorOccurred(tr("Comfy settings could not load: %1").arg(error));
+    if (!settings_) {
+        emit errorOccurred(tr("Comfy settings could not load: %1").arg(tr("Connect to a server first.")));
+        return;
+    }
+    deliver<nodetool::Bytes>(settings_->list(), [this, then = std::move(then)](nodetool::Result<nodetool::Bytes> listed) {
+        if (!listed) {
+            emit errorOccurred(tr("Comfy settings could not load: %1").arg(QString::fromStdString(listed.error().message)));
             return;
         }
+        const auto &bytes = listed.value();
+        const auto data = QJsonDocument::fromJson(QByteArray(reinterpret_cast<const char *>(bytes.view().data()), static_cast<qsizetype>(bytes.size()))).object(); // json-boundary: settings.list rows
         QString target, server, worker;
-        for (const auto &value : data.toObject()["settings"].toArray()) {
+        for (const auto &value : data["settings"].toArray()) {
             const auto setting = value.toObject();
             const auto key = setting["env_var"].toString();
             const auto text = setting["value"].isNull() ? QString{} : setting["value"].toVariant().toString().trimmed();
@@ -455,14 +466,14 @@ void ComfyBackend::refresh() {
     readSettings();
     loadWorkers();
     // A server without a worker manager offers no presets.
-    trpc(QStringLiteral("worker.comfyPresets"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
+    trpc(QStringLiteral("worker.comfyPresets"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC wire decode
         presets_.clear();
         if (error.isEmpty()) {
             for (const auto &entry : data.toArray()) { presets_.append(ComfyPreset::fromJson(entry.toObject())); }
         }
         emit changed();
     });
-    trpc(QStringLiteral("worker.apiKeyStatus"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
+    trpc(QStringLiteral("worker.apiKeyStatus"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC wire decode
         keyStatusRead_ = error.isEmpty();
         runpodKey_ = data.toObject()["runpod"].toBool();
         emit changed();
@@ -470,7 +481,7 @@ void ComfyBackend::refresh() {
 }
 
 void ComfyBackend::loadWorkers() {
-    trpc(QStringLiteral("worker.instances.list"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
+    trpc(QStringLiteral("worker.instances.list"), {}, false, [this](const QJsonValue &data, const QString &error) { // json-boundary: tRPC wire decode
         // A server without a worker manager lists none.
         workers_.clear();
         if (error.isEmpty()) {
@@ -538,7 +549,7 @@ void ComfyBackend::rentWorker(const QString &presetId) {
     }
     emit changed();
     const auto label = found->label;
-    trpc(QStringLiteral("worker.startComfyPreset"), {{"presetId", presetId}}, true, [this, label](const QJsonValue &data, const QString &error) { // json-boundary: tRPC HTTP wire decode
+    trpc(QStringLiteral("worker.startComfyPreset"), {{"presetId", presetId}}, true, [this, label](const QJsonValue &data, const QString &error) { // json-boundary: tRPC wire decode
         if (!error.isEmpty()) {
             endRent();
             emit errorOccurred(tr("The %1 worker could not start: %2").arg(label, error));
@@ -578,7 +589,7 @@ void ComfyBackend::pollRent() {
     if (rentProbing_) { return; }
     rentProbing_ = true;
     const auto id = rentInstance_;
-    trpc(QStringLiteral("worker.health"), {{"id", id}}, false, [this, id, label](const QJsonValue &data, const QString &) { // json-boundary: tRPC HTTP wire decode
+    trpc(QStringLiteral("worker.health"), {{"id", id}}, false, [this, id, label](const QJsonValue &data, const QString &) { // json-boundary: tRPC wire decode
         rentProbing_ = false;
         if (!renting() || rentInstance_ != id) { return; }
         const auto health = data.toObject();
@@ -619,7 +630,7 @@ void ComfyBackend::releaseWorker(const QString &id) {
         }
     }
     if (rentInstance_ == id) { endRent(); }
-    trpc(QStringLiteral("worker.terminate"), {{"id", id}}, true, [this, name, endpoint](const QJsonValue &, const QString &error) { // json-boundary: tRPC HTTP wire decode
+    trpc(QStringLiteral("worker.terminate"), {{"id", id}}, true, [this, name, endpoint](const QJsonValue &, const QString &error) { // json-boundary: tRPC wire decode
         loadWorkers();
         const auto shown = name.isEmpty() ? tr("ComfyUI") : name;
         if (!error.isEmpty()) {
@@ -651,7 +662,7 @@ void ComfyBackend::checkStatus() {
     statusState_ = QStringLiteral("checking");
     statusText_ = tr("Checking ComfyUI at %1…").arg(serverUrl_);
     emit changed();
-    rest("GET", QStringLiteral("/api/comfy/server-status"), {}, [this, epoch](const QJsonValue &data, const QString &error) { // json-boundary: REST HTTP wire decode
+    rest("GET", QStringLiteral("/api/comfy/server-status"), {}, [this, epoch](const QJsonValue &data, const QString &error) { // json-boundary: REST wire decode
         if (epoch != statusEpoch_) { return; }
         if (!error.isEmpty()) {
             statusState_ = QStringLiteral("error");
@@ -666,15 +677,31 @@ void ComfyBackend::checkStatus() {
     });
 }
 
-void ComfyBackend::apply(const QJsonObject &settings, const QJsonObject &secrets) { // json-boundary: settings.update tRPC wire boundary
-    trpc(QStringLiteral("settings.update"), {{"settings", settings}, {"secrets", secrets}}, true,
-         [this](const QJsonValue &, const QString &error) { // json-boundary: tRPC HTTP wire decode
-             if (!error.isEmpty()) {
-                 emit errorOccurred(tr("The Comfy target could not change: %1").arg(error));
-                 return;
-             }
-             readSettings();
-         });
+void ComfyBackend::apply(const QJsonObject &settings, const QJsonObject &secrets) { // json-boundary: COMFY_* setting values
+    if (!settings_ || !secrets_) {
+        emit errorOccurred(tr("The Comfy target could not change: %1").arg(tr("Connect to a server first.")));
+        return;
+    }
+    std::map<std::string, std::string> values;
+    for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
+        values.emplace(it.key().toStdString(), it.value().toString().toStdString());
+    }
+    const auto failed = [this](const nodetool::Error &error) {
+        emit errorOccurred(tr("The Comfy target could not change: %1").arg(QString::fromStdString(error.message)));
+    };
+    const auto update = [this, values = std::move(values), failed] {
+        deliver<void>(settings_->update(values), [this, failed](nodetool::Result<void> done) {
+            if (!done) { failed(done.error()); return; }
+            readSettings();
+        });
+    };
+    // A worker token is a secret: it is stored before the target points at the worker.
+    const auto token = secrets.value(QStringLiteral("COMFY_WORKER_TOKEN"));
+    if (token.isUndefined()) { update(); return; }
+    deliver<void>(secrets_->set("COMFY_WORKER_TOKEN", token.toString().toStdString()), [update, failed](nodetool::Result<void> stored) {
+        if (!stored) { failed(stored.error()); return; }
+        update();
+    });
 }
 
 void ComfyBackend::selectCloud() { apply({{"COMFY_TARGET", "cloud"}}); }
@@ -691,7 +718,7 @@ void ComfyBackend::selectWorker(const QString &id) {
         if (row.toMap()["id"].toString() == id) { worker = row.toMap(); }
     }
     if (worker.isEmpty()) { return; }
-    trpc(QStringLiteral("worker.health"), {{"id", id}}, false, [this, worker](const QJsonValue &data, const QString &) { // json-boundary: tRPC HTTP wire decode
+    trpc(QStringLiteral("worker.health"), {{"id", id}}, false, [this, worker](const QJsonValue &data, const QString &) { // json-boundary: tRPC wire decode
         const auto health = data.toObject();
         const auto endpoint = health["comfyEndpoint"].toString();
         if (!endpoint.isEmpty()) {
@@ -709,7 +736,7 @@ void ComfyBackend::selectWorker(const QString &id) {
 }
 
 void ComfyBackend::loadCatalogTyped(std::function<void(QVector<schema::NodeMetadata>, QString)> done) {
-    rest("GET", QStringLiteral("/api/comfy/nodes"), {}, [done = std::move(done)](const QJsonValue &data, const QString &error) { // json-boundary: REST HTTP wire decode
+    rest("GET", QStringLiteral("/api/comfy/nodes"), {}, [done = std::move(done)](const QJsonValue &data, const QString &error) { // json-boundary: REST wire decode
         if (error.isEmpty() && !data.isArray()) {
             done({}, QStringLiteral("Invalid Comfy node catalog"));
             return;
@@ -725,7 +752,7 @@ void ComfyBackend::loadCatalogTyped(std::function<void(QVector<schema::NodeMetad
 }
 
 void ComfyBackend::loadCatalog(std::function<void(QJsonArray, QString)> done) { // json-boundary: legacy JSON callback
-    rest("GET", QStringLiteral("/api/comfy/nodes"), {}, [done = std::move(done)](const QJsonValue &data, const QString &error) { // json-boundary: REST HTTP wire decode
+    rest("GET", QStringLiteral("/api/comfy/nodes"), {}, [done = std::move(done)](const QJsonValue &data, const QString &error) { // json-boundary: REST wire decode
         if (error.isEmpty() && !data.isArray()) {
             done({}, QStringLiteral("Invalid Comfy node catalog"));
             return;
@@ -741,7 +768,7 @@ void ComfyBackend::starterGraph(std::function<void(QJsonObject, QString)> done) 
                                 : QString{};
     // A fresh seed per graph, so a first run is never a cached result.
     const auto prompt = comfyStarterPrompt(checkpoint, static_cast<int>(QRandomGenerator::global()->bounded(1u << 31)));
-    rest("POST", QStringLiteral("/api/comfy/import-graph"), {{"workflow", prompt}}, [done = std::move(done)](const QJsonValue &graph, const QString &error) { // json-boundary: REST HTTP wire decode
+    rest("POST", QStringLiteral("/api/comfy/import-graph"), {{"workflow", prompt}}, [done = std::move(done)](const QJsonValue &graph, const QString &error) { // json-boundary: REST wire decode
         if (!error.isEmpty() || !graph.toObject()["nodes"].isArray()) {
             done({}, error.isEmpty() ? QStringLiteral("Invalid graph") : error);
             return;
@@ -764,7 +791,7 @@ void ComfyBackend::createWorkflow(const QString &projectId) {
         }
         QJsonObject body{{"name", "New Comfy Workflow"}, {"access", "private"}, {"run_mode", "comfy"}, {"graph", graph}}; // json-boundary: REST workflow creation payload
         if (!projectId.isEmpty()) { body.insert("project_id", projectId); }
-        rest("POST", QStringLiteral("/api/workflows"), body, [this, fail](const QJsonValue &workflow, const QString &error) { // json-boundary: REST HTTP wire decode
+        rest("POST", QStringLiteral("/api/workflows"), body, [this, fail](const QJsonValue &workflow, const QString &error) { // json-boundary: REST wire decode
             const auto id = workflow.toObject()["id"].toString();
             if (!error.isEmpty() || id.isEmpty()) {
                 fail(error.isEmpty() ? QStringLiteral("Server returned an invalid workflow") : error);

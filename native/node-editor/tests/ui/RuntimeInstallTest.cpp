@@ -1,5 +1,6 @@
 #include "server/SetupController.h"
 #include "ui/EditorWindow.h"
+#include "../host/TestEditorHost.h"
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -121,7 +122,9 @@ private slots:
         QQuickWidget view;
         panel(view, controller);
         QVERIFY2(view.status() == QQuickWidget::Ready, qPrintable(view.errors().value(0).toString()));
-        controller.configure(server.url(), {}, "one");
+        const auto host1 = node_editor::testhost::openHost(server.url(), {}, "one");
+        QVERIFY(host1);
+        controller.setHost(host1);
         QTRY_COMPARE(controller.runtimes().size(), 2);
         QCOMPARE(controller.runtimes()[1].toMap()["version"].toString(), QString("1.2.3"));
         QCOMPARE(controller.runtimes()[0].toMap()["installCommand"].toString(), QString("nodetool runtime add python"));
@@ -138,7 +141,9 @@ private slots:
         QQuickWidget view;
         panel(view, controller);
         qputenv("NODETOOL_FAKE_ALL_MISSING", "1");
-        controller.configure(server.url(), {}, "one");
+        const auto host2 = node_editor::testhost::openHost(server.url(), {}, "one");
+        QVERIFY(host2);
+        controller.setHost(host2);
         QTRY_COMPARE(controller.runtimes().size(), 2);
         QVERIFY(click(view, "runtime-install-all"));
         QTRY_COMPARE(controller.state(), QString("installed"));
@@ -146,7 +151,9 @@ private slots:
         QVERIFY(log.open(QIODevice::ReadOnly));
         QCOMPARE(log.readAll(), QByteArray("runtime add python\nruntime add yt-dlp\n"));
         qputenv("NODETOOL_CLI", "/nonexistent/nodetool");
-        controller.configure(server.url(), {}, "two");
+        const auto host3 = node_editor::testhost::openHost(server.url(), {}, "two");
+        QVERIFY(host3);
+        controller.setHost(host3);
         QTRY_COMPARE(controller.runtimes().size(), 1);
         QVERIFY(!controller.canInstall());
         QVERIFY(!controller.statuses()["python"].toBool());
@@ -156,7 +163,9 @@ private slots:
         SetupController controller;
         QQuickWidget view;
         panel(view, controller);
-        controller.configure(server.url(), {}, "one");
+        const auto host4 = node_editor::testhost::openHost(server.url(), {}, "one");
+        QVERIFY(host4);
+        controller.setHost(host4);
         QTRY_COMPARE(controller.runtimes().size(), 2);
         qputenv("NODETOOL_FAKE_FAIL", "1");
         QVERIFY(click(view, "runtime-install-all"));
@@ -171,7 +180,9 @@ private slots:
     void invalidId() {
         Server server;
         SetupController controller;
-        controller.configure(server.url(), {}, "one");
+        const auto host5 = node_editor::testhost::openHost(server.url(), {}, "one");
+        QVERIFY(host5);
+        controller.setHost(host5);
         QTRY_COMPARE(controller.runtimes().size(), 2);
         for (const auto &id : {"--help", "python;touch", "unknown"}) {
             controller.installRuntime(id);
@@ -184,7 +195,9 @@ private slots:
         SetupController controller;
         QQuickWidget view;
         panel(view, controller);
-        controller.configure(server.url(), {}, "one");
+        const auto host6 = node_editor::testhost::openHost(server.url(), {}, "one");
+        QVERIFY(host6);
+        controller.setHost(host6);
         QTRY_COMPARE(controller.runtimes().size(), 2);
         qputenv("NODETOOL_FAKE_HANG", "1");
         QVERIFY(click(view, "runtime-install-all"));
@@ -204,7 +217,9 @@ private slots:
         panel(view, controller);
         auto remote = server.url();
         remote.setHost("0.0.0.0");
-        controller.configure(remote, {}, "one");
+        const auto host7 = node_editor::testhost::openHost(remote, {}, "one");
+        QVERIFY(host7);
+        controller.setHost(host7);
         QTRY_COMPARE(controller.runtimes().size(), 2);
         QVERIFY(!controller.canInstall());
         QVERIFY(click(view, "runtime-install-all"));
@@ -220,7 +235,9 @@ private slots:
     void workflowOfferAndAccountChange() {
         Server server;
         SetupController controller;
-        controller.configure(server.url(), {}, "one");
+        const auto host8 = node_editor::testhost::openHost(server.url(), {}, "one");
+        QVERIFY(host8);
+        controller.setHost(host8);
         QTRY_COMPARE(controller.runtimes().size(), 2);
         QSignalSpy offers(&controller, &SetupController::runtimeOfferRequested);
         const QJsonObject workflow{{"id", "workflow"}, {"nodes", QJsonArray{
@@ -236,7 +253,9 @@ private slots:
         controller.installAll();
         QTRY_VERIFY(processId(pid_) > 0);
         const auto pid = processId(pid_);
-        controller.configure(server.url(), {}, "two");
+        const auto host9 = node_editor::testhost::openHost(server.url(), {}, "two");
+        QVERIFY(host9);
+        controller.setHost(host9);
         QTRY_VERIFY(!alive(pid));
     }
     void sharedWindowExclusion() {
@@ -246,8 +265,12 @@ private slots:
         SetupController second;
         first.setInstallScope(&scope);
         second.setInstallScope(&scope);
-        first.configure(server.url(), {}, "one");
-        second.configure(server.url(), {}, "one");
+        const auto host10 = node_editor::testhost::openHost(server.url(), {}, "one");
+        QVERIFY(host10);
+        first.setHost(host10);
+        const auto host11 = node_editor::testhost::openHost(server.url(), {}, "one");
+        QVERIFY(host11);
+        second.setHost(host11);
         QTRY_COMPARE(first.runtimes().size(), 2);
         QTRY_COMPARE(second.runtimes().size(), 2);
         qputenv("NODETOOL_FAKE_HANG", "1");
@@ -263,7 +286,9 @@ private slots:
         EditorWindow window;
         window.show();
         auto *controller = window.activeEditor()->setup();
-        controller->configure(server.url(), {}, "one");
+        const auto host12 = node_editor::testhost::openHost(server.url(), {}, "one");
+        QVERIFY(host12);
+        controller->setHost(host12);
         QTRY_COMPARE(controller->runtimes().size(), 2);
         qputenv("NODETOOL_FAKE_HANG", "1");
         window.activeEditor()->setupAction("runtimes");

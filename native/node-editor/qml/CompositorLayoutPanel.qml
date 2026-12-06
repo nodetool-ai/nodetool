@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
-import NodeTool.NodeEditor.Media as Media
+import NodeTool.OutputViews as Media
 
 // CompositorEditor.tsx's side panel: the canvas size, the selected layer's
 // transform with Reset, and the layer stack with Add layer. The stage beside

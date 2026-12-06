@@ -3,7 +3,7 @@
 #include "ui/EditorWindow.h"
 #include "canvas/CanvasStyle.h"
 #include "PropertyFixture.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include <QWebSocketServer>
 #include <QWebSocket>
 #include <QApplication>

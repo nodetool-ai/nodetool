@@ -1344,6 +1344,15 @@ int CodeDocumentHelper::lineStartPosition(int line) const {
     return block.isValid() ? block.position() : 0;
 }
 
+int CodeDocumentHelper::lineOfPosition(int position) const {
+    if (m_textDocument == nullptr) {
+        return 0;
+    }
+    const int last = std::max(0, m_textDocument->characterCount() - 1);
+    const QTextBlock block = m_textDocument->findBlock(std::clamp(position, 0, last));
+    return block.isValid() ? block.blockNumber() : 0;
+}
+
 bool CodeDocumentHelper::indentSelection(int selStart, int selEnd, bool outdent) {
     if (m_textDocument == nullptr) {
         return false;

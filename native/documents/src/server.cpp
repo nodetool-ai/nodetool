@@ -1,3 +1,4 @@
+#include <nodetool/core/stop_link.h>
 #include <nodetool/documents/server.h>
 
 #include <nodetool/net/egress.h>
@@ -7,6 +8,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <limits>
 #include <mutex>
 #include <random>
 #include <span>
@@ -129,6 +132,9 @@ std::string field(const Json& object, std::string_view camel, std::string_view s
     return jsonString(object, snake);
 }
 
+// workflows.autosave's AUTOSAVE_RATE_LIMIT_MS in packages/websocket.
+constexpr std::int64_t kAutosaveRateLimitMs = 30000;
+
 Revision revisionOf(const Json& row) {
     int version = 0;
     if (row.is_object()) {
@@ -144,28 +150,7 @@ Bytes jsonBytes(const Json& value) {
     return Bytes::adopt(std::move(encoded), view);
 }
 
-// Copyable stop-callback functor (no raw pointers).
-struct ForwardStop {
-    mutable std::stop_source target;
-    void operator()() const noexcept { target.request_stop(); }
-};
-
-// Thread-safe. Links up to three external stop tokens into one stop_source.
-// source is declared first so stop_callbacks deregister before source is destroyed.
-struct StopLink {
-    StopLink(std::stop_token a, std::stop_token b, std::stop_token c = {})
-        : first(std::move(a), ForwardStop{source}),
-          second(std::move(b), ForwardStop{source}),
-          third(std::move(c), ForwardStop{source}) {}
-    ~StopLink() = default;
-    StopLink(const StopLink&) = delete;
-    StopLink& operator=(const StopLink&) = delete;
-
-    std::stop_source source;
-    std::stop_callback<ForwardStop> first;
-    std::stop_callback<ForwardStop> second;
-    std::stop_callback<ForwardStop> third;
-};
+using nodetool::StopLink;
 
 std::string newInstanceId() {
     std::random_device random;
@@ -437,6 +422,76 @@ public:
         return op;
     }
 
+    // workflows.versions.* on the session, as EditorRpc calls them. The server
+    // has no get, so Get lists the versions and picks one.
+    Op<Bytes> workflowVersions(VersionCall call, Bytes input) override {
+        Completion<Bytes> completion;
+        auto op = completion.operation();
+        m_state->track(completion);
+        const bool write = call != VersionCall::List && call != VersionCall::Get;
+        if (auto error = denied(*m_state, DocumentKind::Workflow, write)) {
+            completion.complete(*error);
+            return op;
+        }
+        const auto view = input.view();
+        Json body = Json::parse(std::string_view(reinterpret_cast<const char*>(view.data()), view.size()), nullptr,  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): UTF-8 JSON bytes
+                                false);
+        if (body.is_discarded() || !body.is_object()) {
+            completion.complete(Error{Errc::Invalid, "version input is not a JSON object", {}});
+            return op;
+        }
+        // The member that names the wanted version, for Get.
+        std::pair<std::string, Json> wanted;
+        if (call == VersionCall::Get) {
+            wanted = body.contains("version_id") ? std::pair<std::string, Json>{"id", body["version_id"]}
+                                                 : std::pair<std::string, Json>{"version", body.value("version", Json())};
+            body = Json{{"id", body.value("id", Json())}, {"limit", kVersionPage}};
+        }
+        const std::string procedure =
+            "workflows.versions." + std::string(versionCallName(write ? call : VersionCall::List));
+        getVersion(m_state, procedure, std::move(body), write, call, std::move(wanted), completion, false);
+        return op;
+    }
+
+    // The first page of versions most Gets need. The list has no cursor, so a
+    // miss on a full page lists the whole history once.
+    static constexpr int kVersionPage = 100;
+    static void getVersion(const std::shared_ptr<State>& state, const std::string& procedure, Json body, bool write,
+                           VersionCall call, std::pair<std::string, Json> wanted, Completion<Bytes> completion,
+                           bool whole) {
+        auto inner = state->session->callTrpc(procedure, body.dump(), write, Priority::Interactive,
+                                              completion.stopToken());
+        (void)std::move(inner).forward([state, procedure, body, write, completion, call, wanted = std::move(wanted),
+                                        whole](Result<std::string> reply) mutable {
+            if (!reply) {
+                completion.complete(reply.error());
+                return;
+            }
+            const Json data = Json::parse(reply.value(), nullptr, false);
+            if (data.is_discarded()) {
+                completion.complete(Error{Errc::Corrupt, "tRPC result.data is not JSON", {}});
+                return;
+            }
+            if (call != VersionCall::Get) {
+                completion.complete(jsonBytes(data));
+                return;
+            }
+            const Json versions = data.is_object() ? data.value("versions", Json::array()) : Json::array();
+            for (const auto& version : versions) {
+                if (version.is_object() && version.contains(wanted.first) && version[wanted.first] == wanted.second) {
+                    completion.complete(jsonBytes(version));
+                    return;
+                }
+            }
+            if (!whole && versions.is_array() && versions.size() >= static_cast<std::size_t>(kVersionPage)) {
+                body["limit"] = std::numeric_limits<std::int32_t>::max();
+                getVersion(state, procedure, std::move(body), write, call, std::move(wanted), completion, true);
+                return;
+            }
+            completion.complete(Error{Errc::NotFound, "Version not found", {}});
+        });
+    }
+
     Subscription watch(DocumentKind kind, std::string id, std::shared_ptr<Receiver> on,
                        std::function<void(const DocumentEvent&)> fn) override {
         if (!on || !fn) return {};
@@ -597,19 +652,41 @@ private:
                     completion.complete(Error{Errc::Invalid, "save input is not a JSON object", {}});
                     return;
                 }
-                Json input = body;
                 const bool workflow = request.kind == DocumentKind::Workflow;
+                const auto& options = request.options;
+                const bool versioned = workflow && !options.saveType.empty();
+                if (versioned && options.saveType != "autosave" && options.saveType != "checkpoint") {
+                    completion.complete(Error{Errc::Invalid, "saveType is autosave, checkpoint or empty", {}});
+                    return;
+                }
+                // workflows.autosave takes a strict input: the graph, name and access only.
+                Json input = versioned ? Json::object() : body;
+                if (versioned) {
+                    for (const char* key : {"graph", "name", "access"}) {
+                        if (body.contains(key)) input[key] = body[key];
+                    }
+                    input["save_type"] = options.saveType;
+                    if (options.force) input["force"] = true;
+                    if (!options.description.empty()) input["description"] = options.description;
+                }
                 input["id"] = request.id;
                 input[workflow ? "expected_updated_at" : "baseUpdatedAt"] = request.base.updatedAt;
                 input[workflow ? "mutation_id" : "mutationId"] = request.mutationId;
                 input[workflow ? "editing_instance" : "editingInstance"] = request.editingInstance;
-                state->mutate(routerOf(request.kind) + ".update", input, completion.stopToken(),
+                state->mutate(routerOf(request.kind) + (versioned ? ".autosave" : ".update"), input, completion.stopToken(),
                               [completion](Result<Json> data) {
                                   if (!data) {
                                       completion.complete(data.error());
                                       return;
                                   }
                                   const Json row = data.value().is_object() ? data.value() : Json::object();
+                                  // The server skips an autosave within its rate limit (30 s) and writes nothing.
+                                  if (jsonBool(row, "skipped", false)) {
+                                      Error busy{Errc::Busy, "autosave rate limited", {}, true};
+                                      busy.retryAfterMs = kAutosaveRateLimitMs;
+                                      completion.complete(std::move(busy));
+                                      return;
+                                  }
                                   SaveResult result{revisionOf(row), field(row, "projectId", "project_id"),
                                                     jsonBool(row, "replayed", false)};
                                   if (result.revision.updatedAt.empty()) {
