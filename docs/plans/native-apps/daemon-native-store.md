@@ -139,3 +139,38 @@ All 7 kinds have a project file, written as `document-file-sync.ts` writes it.
   it under `node`, loads each kind and saves over it.
 - No live Node server is started.
 - The daemon binary links no QuickJS symbol, checked with `nm` in CI.
+
+## Coverage gaps
+
+The C++ stores serve every method that the QuickJS lane served. The methods
+below have no backend in either. Each row names the native caller that needs
+the method, or the feature that adds it. A method that no native app calls
+stays out until a feature calls it.
+
+A new method also gets its procedure in the TypeScript module when the Node
+server serves the same data, so the golden fixtures stay the oracle. A
+method with no Node counterpart gets C++ cases only.
+
+### Required
+
+| | Gap | Needed by | When | Size |
+|---|---|---|---|---|
+| C7 | `projects.remove` leaves the `text_document_versions` rows of the project's assets. The connections run with `PRAGMA foreign_keys` off, so no cascade runs. | Every project remove. `removeForAsset` (`text_versions.h`) exists for this case. Asset delete (C1) needs the same call. | Now, with `projects.remove` | S |
+| C2 | `rows.get`, `rows.getMany` and `rows.list` for `jsScripts`, `applications` and `entity`. `read_store.cpp` serves 10 kinds, and loads a JS script or an application only by id through `documents.load`. | A list of mini apps or JS scripts, and the entity panel. | Next | S |
+| C6 | A read of named keys, which includes granted keys outside the catalog, and `settings.delete`. `settings.list` returns catalog keys only, as `settings-module.ts` does. | A mini app with an `app.<id>.*` grant ([daemon.md 5.2](daemon.md#52-manifest)) writes its keys and cannot read them back. `CUSTOM_PROVIDERS` and `EXTERNAL_MCP` are also outside the catalog, but only the Node server reads them today. | Next | S |
+| C4 | Get, create, rename, delete and restore of one version for `workflow`, `timeline`, `sketch`, `jsscript` and `application`. `documents.versions` lists metadata only. A restore is a save through the save flow, so the save rules apply. | The node editor calls `versions.create`, `versions.delete` and `versions.restore` on the server (`native/node-editor/src/server/WorkflowVersions.cpp`). The version actions of the document editor fail for these kinds in daemon mode. | Next | M |
+| C1 | `assets.delete`, `name` and `parentId` on `assets.updateMetadata` (refused in `gap_store.cpp`), favorites, and folder rows. A rename or a move changes the file in the project folder: the asset file move of [daemon.md 7.6](daemon.md#76-projects-and-other-row-writes). A delete also removes the file, the text versions (C7) and the ref sets (D1). | The timeline's music cleanup calls `assets.delete` on the bundled server (`native/timeline/src/music/MusicCleanup.cpp`). | Before S10 | L |
+| C5 | `projects.relocate`, `projects.restoreDocumentFile`, and archive through `archived_at` on `projects.update`. Their grant rules are `ScopeRule::NotYet` (`grants.cpp`). `messages.create` with `ensure_thread` already creates the project thread. | The timeline calls both on the bundled server (`native/timeline/src/server/projectfolder/ProjectFolderState.cpp`). S10 already lists the folder transfer. | Before S10 | M |
+| C3 | `jobs.create`, `jobs.update` (status, progress, outputs, error, cost, `finished_at`), `jobs.cancel`, and a sweep of interrupted jobs at start, after the migration. | A run in the app records no job row today, in either mode. The timeline cancels generation jobs on the bundled server (`native/timeline/src/ai/GenerationController.cpp`). When S10 removes that server, the runs move into the app, and the activity view loses them. | Before S10 | M |
+
+Order: C7, then C2 and C6, then C4, then C1, C5 and C3 before S10.
+
+### On demand
+
+| | Gap | Added when | Size |
+|---|---|---|---|
+| C8 | `messages.rewind`, `messages.update`, `messages.delete`, and the memory and skill rows | Local chat gets Edit and Retry, which call `messages.rewind` (`native/chat/src/runtime/ChatSession.cpp`). Memories and skills come when the local agent stores them. | S for the rewind, M for the rest |
+| C9 | `DocumentKind::NativeGame` for `games`, with draft and revision history | The game editor moves to host mode: G2 and step A3 of [game-editor-migration.md](game-editor-migration.md#4-gaps-in-the-foundations). | M |
+| C10 | Generation records, the recovery of provider calls after a restart, and run traces | A local generation keeps its cost log or resumes after a restart. No native app calls them. | L |
+| C11 | The search index, reconciliation of folder changes on disk, and the deleted-document list | Local search, a watch on project folders, or a restore view for deleted documents. A save already keeps a valid outside edit as a version. | L |
+| C12 | `app_instances` | A user saves more than one configured instance of a mini app. | S |
