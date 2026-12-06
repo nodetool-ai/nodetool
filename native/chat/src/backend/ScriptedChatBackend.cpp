@@ -62,7 +62,10 @@ QString ScriptedChatBackend::loadScript(const QByteArray &json) {
   if (parseError.error != QJsonParseError::NoError) {
     return parseError.errorString();
   }
-  const auto turns = document.object()["turns"];
+  // value() copies: operator[] on a temporary object returns a QJsonValueRef
+  // that points into the temporary and dangles after this statement.
+  const auto root = document.object();
+  const QJsonValue turns = root.value("turns");
   if (!turns.isArray() || turns.toArray().isEmpty()) {
     return QStringLiteral("The script needs a non-empty \"turns\" array");
   }
@@ -93,10 +96,11 @@ QString ScriptedChatBackend::loadScript(const QByteArray &json) {
   }
   QJsonArray providers;
   QHash<QString, QJsonArray> models;
-  const auto section = document.object().contains("providers")
-                           ? document.object()["providers"]
-                           : QJsonDocument::fromJson(defaultScript())
-                                 .object()["providers"];
+  const QJsonValue section = root.contains("providers")
+                                 ? root.value("providers")
+                                 : QJsonDocument::fromJson(defaultScript())
+                                       .object()
+                                       .value("providers");
   for (const auto value : section.toArray()) {
     const auto entry = value.toObject();
     const auto id = entry["provider"].toString();
