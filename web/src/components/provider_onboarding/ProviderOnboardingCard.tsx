@@ -1,5 +1,5 @@
 /** @jsxImportSource @emotion/react */
-import { memo, useCallback, useEffect, useState, useId } from "react";
+import { memo, useCallback, useEffect, useRef, useState, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
@@ -12,7 +12,6 @@ import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 
 import {
   AlertBanner,
-  Box,
   Caption,
   Card,
   EditorButton,
@@ -20,7 +19,6 @@ import {
   FlexRow,
   Text,
   TextInput,
-  BORDER_RADIUS,
   MOTION,
   SPACING,
   reducedMotion
@@ -31,7 +29,12 @@ import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialo
 import useSecretsStore from "../../stores/SecretsStore";
 import { accountWarning, type SecretValidation } from "../../stores/SecretsStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import {
+  useProviderKeyEntry,
+  type KeyEntryOutcome
+} from "../../hooks/useProviderKeyEntry";
 import type { OnboardingProvider, OnboardingSignIn } from "./providerOnboardingCatalog";
+import ProviderIconFrame from "./ProviderIconFrame";
 
 type StoredCredentialStatus = "configured" | "verified" | "unavailable" | "rejected";
 
@@ -94,29 +97,28 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
   onOpenSettings,
   signIn
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const theme = useTheme();
   const keyFieldId = useId();
   const oauthProvider = provider.oauth ?? signIn?.oauth ?? null;
   const oauth = useOAuthConnection(oauthProvider);
-  const updateSecret = useSecretsStore((s) => s.updateSecret);
   const validateSecret = useSecretsStore((s) => s.validateSecret);
   const addNotification = useNotificationStore((s) => s.addNotification);
+  const tagline = i18n.exists(`onboardingProviders.${provider.id}.tagline`)
+    ? t(`onboardingProviders.${provider.id}.tagline`)
+    : provider.tagline;
+  const costHint = i18n.exists(`onboardingProviders.${provider.id}.costHint`)
+    ? t(`onboardingProviders.${provider.id}.costHint`)
+    : provider.costHint;
 
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const [keyValue, setKeyValue] = useState("");
-  const [saving, setSaving] = useState(false);
   const [rechecking, setRechecking] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
   const [statusDetail, setStatusDetail] = useState<string | null>(null);
   const [replacing, setReplacing] = useState(false);
   const [storedCredentialStatus, setStoredCredentialStatus] =
     useState<StoredCredentialStatus | null>(() =>
       configured ? "configured" : null
     );
-  // Set when the provider rejected the key. The field keeps its value and the
-  // user can either fix it or save it anyway.
-  const [rejected, setRejected] = useState<string | null>(null);
 
   // `CLAUDE_SUBSCRIPTION` is a display id for OAuth and is never a stored key.
   const hasStoredKey =
@@ -134,18 +136,22 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
     }
   }, [configured, isConnected, provider.oauthOnly, storedCredentialStatus]);
 
-  const persistKey = useCallback(
-    async (
-      value: string,
-      status: StoredCredentialStatus,
-      notificationDetail: string | null,
-      /** The server's note on credit or quota for a key that works. */
-      accountNote: string | null = null
-    ) => {
-      await updateSecret(provider.secretKey, value);
-      setKeyValue("");
-      setRejected(null);
-      setStatusDetail(accountNote ?? notificationDetail);
+  /**
+   * The key is stored. A key the provider rejects is not saved unless the
+   * person insists. One nothing could check is, and the toast says so.
+   */
+  const handleSaved = useCallback(
+    ({ status, validation }: KeyEntryOutcome) => {
+      const accountNote = validation ? accountWarning(validation) : null;
+      const detail =
+        status === "rejected"
+          ? t("i18n-next33.provider.rejectedKey")
+          : validation?.status === "unverifiable"
+            ? t("i18n-next33.provider.keyUnverified")
+            : validation?.region
+              ? t("i18n-next33.provider.regionSwitched", { provider: provider.name })
+              : null;
+      setStatusDetail(accountNote ?? detail);
       setStoredCredentialStatus(status);
       setReplacing(false);
       setExpanded(false);
@@ -154,73 +160,24 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
         content: accountNote
           ? accountNote
           : status === "verified"
-            ? notificationDetail ?? t("i18n-next33.provider.connected", { provider: provider.name })
+            ? detail ?? t("i18n-next33.provider.connected", { provider: provider.name })
             : t("i18n-next33.provider.keySaved", { provider: provider.name, status: t(`i18n-next33.provider.status.${statusTranslationKey[status]}`) }),
         alert: true
       });
     },
-    [updateSecret, provider, addNotification, t]
+    [provider, addNotification, t]
   );
+  // Probing before storing catches a typo or a revoked key here instead of
+  // halfway through the person's first run.
+  const entry = useProviderKeyEntry(provider.secretKey, handleSaved);
+  const { reset: resetEntry } = entry;
 
-  /**
-   * Probe the key before storing it, so a typo or a revoked key is caught here
-   * instead of halfway through the user's first run. A key the provider
-   * rejects is not saved; one nothing could check is, and the toast says so.
-   */
-  const handleSaveKey = useCallback(async () => {
-    const trimmed = keyValue.trim();
-    if (!trimmed || saving) {
-      return;
-    }
-    setSaving(true);
-    setSaveError(null);
-    setRejected(null);
-    try {
-      const result = await validateSecret(provider.secretKey, trimmed);
-      if (result.status === "invalid") {
-        setRejected(t("i18n-next33.provider.keyRejected"));
-        return;
-      }
-      await persistKey(
-        trimmed,
-        statusFromValidation(result),
-        result.status === "unverifiable"
-          ? t("i18n-next33.provider.keyUnverified")
-          : result.region
-            ? t("i18n-next33.provider.regionSwitched", { provider: provider.name })
-            : null,
-        accountWarning(result)
-      );
-    } catch {
-      setSaveError(t("i18n-next33.provider.saveError"));
-    } finally {
-      setSaving(false);
-    }
-  }, [keyValue, validateSecret, persistKey, provider, saving, t]);
-
-  /** Store a key the provider rejected — the user's call, not ours. */
-  const handleSaveAnyway = useCallback(async () => {
-    const trimmed = keyValue.trim();
-    if (!trimmed || saving) {
-      return;
-    }
-    setSaving(true);
-    setSaveError(null);
-    try {
-      await persistKey(trimmed, "rejected", t("i18n-next33.provider.rejectedKey"));
-    } catch {
-      setSaveError(t("i18n-next33.provider.saveError"));
-    } finally {
-      setSaving(false);
-    }
-  }, [keyValue, persistKey, saving, t]);
-
+  // `validateSecret` never rejects: a failed probe is a result.
   const handleRecheck = useCallback(async () => {
     if (rechecking || !hasStoredKey) {
       return;
     }
     setRechecking(true);
-    setSaveError(null);
     try {
       const result = await validateSecret(provider.secretKey);
       setStoredCredentialStatus(statusFromValidation(result));
@@ -231,8 +188,6 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
             ? t("i18n-next33.provider.storedKeyUnverified")
             : accountWarning(result)
       );
-    } catch {
-      setSaveError(t("i18n-next33.provider.recheckError"));
     } finally {
       setRechecking(false);
     }
@@ -241,11 +196,18 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
   const handleReplace = useCallback(() => {
     setReplacing(true);
     setExpanded(true);
-    setKeyValue("");
-    setRejected(null);
+    resetEntry();
     setStatusDetail(null);
-    setSaveError(null);
-  }, []);
+  }, [resetEntry]);
+
+  // An opened key field must be in view: at 1280 × 720 people typed a key
+  // with no field on screen (study-15-R2, study-17-I1).
+  const keyFieldRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (expanded) {
+      keyFieldRef.current?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [expanded]);
 
   const storedStatus = storedCredentialStatus ?? "configured";
 
@@ -265,39 +227,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
     >
       <FlexColumn gap={SPACING.sm}>
         <FlexRow align="center" gap={SPACING.lg} wrap>
-          {/* Icon */}
-          <FlexRow
-            align="center"
-            justify="center"
-            sx={{
-              width: 42,
-              height: 42,
-              minWidth: 42,
-              borderRadius: BORDER_RADIUS.lg,
-              backgroundColor: theme.vars.palette.background.default,
-              overflow: "hidden"
-            }}
-          >
-            {provider.icon ? (
-              <Box
-                component="img"
-                src={provider.icon}
-                alt=""
-                aria-hidden
-                sx={{
-                  width: 24,
-                  height: 24,
-                  objectFit: "contain",
-                  ...(provider.mono &&
-                    theme.applyStyles("dark", { filter: "invert(1)" }))
-                }}
-              />
-            ) : (
-              <Text aria-hidden weight={600} color="secondary">
-                {provider.name.charAt(0).toUpperCase()}
-              </Text>
-            )}
-          </FlexRow>
+          <ProviderIconFrame name={provider.name} icon={provider.icon} mono={provider.mono} />
 
           {/* Info */}
           <FlexColumn sx={{ flex: "1 1 180px", minWidth: 0 }} gap={SPACING.micro}>
@@ -307,7 +237,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
               </Text>
             </FlexRow>
             <Caption size="small" sx={{ lineHeight: 1.5 }}>
-              {provider.tagline}
+              {tagline}
             </Caption>
           </FlexColumn>
 
@@ -447,25 +377,25 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
 
         {/* Inline API-key entry */}
         {expanded && (!isConnected || replacing) && !provider.oauthOnly && !provider.setupInSettings && (
-          <FlexColumn id={keyFieldId} gap={SPACING.lg} className="nodrag nowheel" sx={{ pt: SPACING.lg }}>
+          <FlexColumn ref={keyFieldRef} id={keyFieldId} gap={SPACING.lg} className="nodrag nowheel" sx={{ pt: SPACING.lg }}>
             <FlexRow gap={SPACING.xs} align="center">
               <TextInput
                 size="small"
                 label={t("i18n-next33.provider.apiKeyLabel", { provider: provider.name })}
                 type="password"
                 placeholder={t("i18n-next33.provider.apiKeyPlaceholder", { provider: provider.name })}
-                value={keyValue}
-                onChange={(e) => setKeyValue(e.target.value)}
+                value={entry.value}
+                onChange={(e) => entry.setValue(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
-                    handleSaveKey();
+                    void entry.save();
                   }
                 }}
                 fullWidth
                 autoFocus
-                errorMessage={rejected ?? undefined}
+                errorMessage={entry.rejected ? t("i18n-next33.provider.keyRejected") : undefined}
                 slotProps={
-                  rejected
+                  entry.rejected
                     ? { formHelperText: { role: "alert" } }
                     : undefined
                 }
@@ -474,9 +404,9 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                 variant="contained"
                 density="compact"
                 size="small"
-                onClick={handleSaveKey}
-                disabled={!keyValue.trim()}
-                loading={saving}
+                onClick={() => void entry.save()}
+                disabled={!entry.value.trim()}
+                loading={entry.saving}
               >
                 {replacing
                   ? t("i18n-next33.provider.replace")
@@ -500,29 +430,29 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
               >
                 {t("i18n-next33.provider.getKey", { provider: provider.name })}
               </EditorButton>
-              {provider.costHint && (
-                <Caption size="smaller">{provider.costHint}</Caption>
+              {costHint && (
+                <Caption size="smaller">{costHint}</Caption>
               )}
             </FlexRow>
-            {rejected && (
+            {entry.rejected && (
               <FlexRow align="center" gap={SPACING.xs} wrap>
                 <EditorButton
                   density="compact"
                   variant="text"
                   size="small"
-                  onClick={handleSaveAnyway}
-                  disabled={saving}
+                  onClick={() => void entry.saveAnyway()}
+                  disabled={entry.saving}
                 >
                   {t("i18n-next33.provider.saveAnyway")}
                 </EditorButton>
               </FlexRow>
             )}
-            {saveError && (
+            {entry.saveFailed && (
               <AlertBanner severity="error" compact>
-                {saveError}
+                {t("i18n-next33.provider.saveError")}
               </AlertBanner>
             )}
-            {statusDetail && !rejected && (
+            {statusDetail && !entry.rejected && (
               <Caption
                 role="status"
                 size="small"

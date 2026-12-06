@@ -1,6 +1,12 @@
 import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Text, EditorButton, getSpacingPx, SPACING } from "../ui_primitives";
+import {
+  Text,
+  EditorButton,
+  getSpacingPx,
+  BORDER_RADIUS,
+  SPACING
+} from "../ui_primitives";
 import { useApiKeyValidation } from "../../hooks/useApiKeyValidation";
 import {
   getRequiredSecretKeyForNamespace,
@@ -62,7 +68,7 @@ const ApiKeyValidation: React.FC<ApiKeyValidationProps> = React.memo(
               color: "var(--palette-grey-1000)",
               backgroundColor: "var(--palette-warning-main)",
               fontSize: "var(--fontSizeSmaller)",
-              borderRadius: ".1em"
+              borderRadius: BORDER_RADIUS.xs
             }}
           >
             {t("i18n-next61.apiKeyValidation.connectProvider")}

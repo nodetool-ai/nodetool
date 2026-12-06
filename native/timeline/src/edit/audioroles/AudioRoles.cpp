@@ -1,6 +1,7 @@
 #include "AudioRoles.h"
 
 #include "AudioRoleJson.h"
+#include "aiassist/StoryEdits.h"
 #include "app/Preferences/PreferencesSettings.h"
 
 #include <QJsonArray>
@@ -20,6 +21,13 @@ namespace {
 QString plural(int n, const char* one, const char* many) { return QStringLiteral("%1 %2").arg(n).arg(QLatin1String(n == 1 ? one : many)); }
 
 QString db(double value) { return QString::number(value, 'f', 1); }
+
+// m:ss.s, the time a person finds a filler at.
+QString clock(double ms) {
+    const double seconds = std::max(0.0, ms) / 1000.0;
+    const int minutes = static_cast<int>(seconds / 60);
+    return QStringLiteral("%1:%2").arg(minutes).arg(seconds - minutes * 60, 4, 'f', 1, QLatin1Char('0'));
+}
 
 bool ducked(const QString& role) { return role == u"music" || role == u"ambience"; }
 
@@ -405,3 +413,53 @@ void AudioRoles::duck(const QStringList& ids) {
             return applied;
         });
 }
+
+void AudioRoles::removeFillers() {
+    if (!m_timeline || busy()) return;
+    if (!nt::aiassist::typed::removeFillers(m_timeline->root(), {}).root) {
+        report(QStringLiteral("No filler words in the captions."), true);
+        return;
+    }
+    report({}, false);
+    const auto snapshot = m_timeline->snapshot();
+    // Shared because two lambdas hold it and either can be destroyed last: the worker fills it before its
+    // thread ends, and the finish handler reads it after QThread::finished, which is the handoff.
+    auto plan = std::make_shared<FillerCutPlan>();
+    start(QStringLiteral("fillers"), [](const nt::Timeline& t) { return analysisKey(t, true, {}); },
+        [snapshot, plan](const CancelFn& cancelled, const ProgressFn& progress) {
+            *plan = planFillerCuts(*snapshot, cancelled, progress);
+        },
+        [this, plan] {
+            const int held = static_cast<int>(plan->held.size());
+            const int cut = static_cast<int>(plan->ranges.size());
+            const bool applied = cut > 0 && m_timeline->applyEdit("assist.removeFillers", {{"ranges", plan->ranges}}) != 0;
+            QString text;
+            if (applied) {
+                text = QStringLiteral("Cut %1.").arg(plural(cut, "filler", "fillers"));
+                const int onQuiet = plan->snapped;
+                if (onQuiet > 0) {
+                    text += QStringLiteral(" %1 moved off the word times onto quiet, so no word is clipped.").arg(plural(onQuiet, "cut was", "cuts were"));
+                }
+            } else if (held > 0) {
+                text = QStringLiteral("Nothing was cut.");
+            } else {
+                text = QStringLiteral("The captions have no filler words to cut.");
+            }
+            if (held > 0) {
+                QStringList at;
+                for (const auto& filler : plan->held) {
+                    if (at.size() == 3) { at.append(QStringLiteral("…")); break; }
+                    at.append(filler.text.isEmpty() ? clock(filler.atMs) : QStringLiteral("\"%1\" at %2").arg(filler.text, clock(filler.atMs)));
+                }
+                text += QStringLiteral(" %1 left in place because %2 straight into speech: %3.")
+                            .arg(plural(held, "filler was", "fillers were"), held == 1 ? QStringLiteral("it runs") : QStringLiteral("they run"),
+                                 at.join(QStringLiteral(", ")));
+            }
+            if (plan->unmeasured > 0) {
+                text += QStringLiteral(" %1 at the word times, because no sound was found for the clip.").arg(plural(plan->unmeasured, "filler was cut", "fillers were cut"));
+            }
+            report(text, false);
+            return applied;
+        });
+}
+

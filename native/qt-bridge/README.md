@@ -178,7 +178,7 @@ npm run lint:native -- --build native/qt-bridge/build
 ## Related
 
 - [native/core/README.md](../core/README.md) — `nodetool_core` (`Op<T>`, `Task`, `Receiver`, `Lane`)
-- [native/chat/README.md](../chat/README.md) — direct consumer (`ChatClient`, `HostProviderChatBackend`)
+- [native/chat/README.md](../chat/README.md) and [native/chat-local/README.md](../chat-local/README.md) — direct consumers (`ChatClient`, `HostProviderChatBackend`)
 - [native/timeline/README.md](../timeline/README.md) — transitive consumer via `native/chat`
 - [native/AGENTS.md](../AGENTS.md) — native ownership, threading, sanitizer, and lint rules
 - [native/.clang-tidy](../.clang-tidy) — clang-tidy checks applied by `npm run lint:native`

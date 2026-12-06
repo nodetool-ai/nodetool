@@ -5,7 +5,9 @@
  * issue paths/codes/messages).
  */
 
+import * as applicationRules from "../src/schema-rules/applications.js";
 import * as commonRules from "../src/schema-rules/common.js";
+import * as jsScriptRules from "../src/schema-rules/js-scripts.js";
 import * as productionRules from "../src/schema-rules/production.js";
 import * as storyboardRules from "../src/schema-rules/storyboards.js";
 import * as timelineRules from "../src/schema-rules/timeline.js";
@@ -65,7 +67,9 @@ interface ZodInternals {
 type Schema = { _zod: ZodInternals };
 
 const RULE_MODULES: Record<string, Record<string, unknown>> = {
+  applications: applicationRules,
   common: commonRules,
+  "js-scripts": jsScriptRules,
   production: productionRules,
   storyboards: storyboardRules,
   timeline: timelineRules

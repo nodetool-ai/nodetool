@@ -61,7 +61,8 @@ test a reference change before it merges.
 `native-ui-primitives.yml` runs its Python design, dependency and performance
 checks for any `native/` change. Its Qt build legs on Linux, macOS and Windows
 run only when the pull request changes `native/ui_primitives`, `native/chat`,
-`native/model-picker`, `native/media-player`, the CI image or the workflow.
+`native/model-picker`, `native/media-player`, `native/net`, `native/qt-bridge`,
+`native/core`, the CI image or the workflow.
 
 `native-graph-runner.yml` runs on a pull request or a push to `main` for its
 native paths and for the backend files its tests read as contracts: the host

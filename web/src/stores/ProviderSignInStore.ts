@@ -17,7 +17,7 @@ export interface SignInProvider {
 export const SIGN_IN_PROVIDERS: Readonly<Record<string, SignInProvider>> = {
   [PROVIDER_IDS.CODEX]: {
     oauth: "openai",
-    label: "Codex",
+    label: "ChatGPT",
     account: "ChatGPT"
   },
   [PROVIDER_IDS.CLAUDE_AGENT_SDK]: {

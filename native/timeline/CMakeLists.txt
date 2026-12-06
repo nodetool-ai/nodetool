@@ -434,10 +434,10 @@ endif()
 qt_add_executable(nodetool-timeline src/main.cpp ${NT_app})
 target_compile_definitions(nodetool-timeline PRIVATE NT_APP_VERSION="${PROJECT_VERSION}")
 add_subdirectory(../chat ${CMAKE_CURRENT_BINARY_DIR}/chat)
-# Local mode runs chat turns through the Host provider backend. Only the app
-# links it, so its helper is not in the app source group the wiring tests share.
-target_sources(nodetool-timeline PRIVATE src/chat/LocalChat.h src/chat/LocalChat.cpp)
-target_link_libraries(nodetool-timeline PRIVATE nodetool_chat nodetool_chatplugin nodetool_chat_host_backend)
+# Local mode runs chat turns through the Host provider backend of
+# native/chat-local. Only the app links it.
+add_subdirectory(../chat-local ${CMAKE_CURRENT_BINARY_DIR}/chat-local)
+target_link_libraries(nodetool-timeline PRIVATE nodetool_chat nodetool_chatplugin nodetool_chat_local)
 # The edit operations one call at a time, for scripts/op-conformance.mjs.
 # Core only: no GUI, so a call starts in milliseconds.
 qt_add_executable(timeline-ops ${NT_ops})

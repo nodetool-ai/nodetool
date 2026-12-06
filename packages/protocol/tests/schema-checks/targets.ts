@@ -2,8 +2,10 @@
  * The compiled schemas and the example values each one is compared on.
  */
 
+import * as application from "../../src/api-schemas/applications.js";
 import * as assets from "../../src/api-schemas/assets.js";
 import * as jobs from "../../src/api-schemas/jobs.js";
+import * as jsscript from "../../src/api-schemas/js-scripts.js";
 import * as messages from "../../src/api-schemas/messages.js";
 import * as projects from "../../src/api-schemas/projects.js";
 import * as scripts from "../../src/api-schemas/scripts.js";
@@ -15,9 +17,9 @@ import * as workflows from "../../src/api-schemas/workflows.js";
 import type { z } from "zod";
 import { largeTimeline, readExamples, sample, type Schema } from "./corpus.js";
 
-export const MODULES = { assets, jobs, messages, projects, scripts, sketch, storyboards, threads, timeline, workflows } as const;
+export const MODULES = { application, assets, jobs, jsscript, messages, projects, scripts, sketch, storyboards, threads, timeline, workflows } as const;
 
-export type Kind = "timeline" | "workflow" | "script" | "storyboard" | "imageDocument" | "row";
+export type Kind = "timeline" | "workflow" | "script" | "storyboard" | "imageDocument" | "jsScript" | "application" | "row";
 
 export interface Target {
   module: keyof typeof MODULES;
@@ -93,6 +95,35 @@ export const TARGETS: Target[] = [
   { module: "messages", name: "listOutput", kind: "row", examples: () => [] },
   { module: "projects", name: "projectResponse", kind: "row", examples: () => [] },
   { module: "projects", name: "projectListOutput", kind: "row", examples: () => [] }
+];
+
+const appBundles = (): Record<string, unknown>[] => readExamples("apps", (j) => j) as Record<string, unknown>[];
+const appDocs = (): Record<string, unknown>[] => appBundles().map((b) => b.app as Record<string, unknown>);
+const jsScriptDocs = (): Record<string, unknown>[] => [
+  jsscript.emptyJsScriptDocument(),
+  ...appBundles().flatMap((b) => ((b.scripts ?? []) as { document: Record<string, unknown> }[]).map((s) => s.document))
+];
+const created = { createdAt: "2026-01-01T00:00:00.000Z" };
+
+/**
+ * Schemas with a C++ validator and no compiled TypeScript check. Only the
+ * C++ parity suite compares them, so they stay out of `TARGETS`.
+ */
+export const CPP_ONLY_TARGETS: Target[] = [
+  { module: "jsscript", name: "jsScriptDocument", kind: "jsScript", examples: jsScriptDocs },
+  { module: "jsscript", name: "jsScriptResponse", kind: "jsScript", examples: () => jsScriptDocs().map((document) => row({ document, ...created })) },
+  { module: "jsscript", name: "jsScriptListItem", kind: "jsScript", examples: () => [row({ description: "d", inputs: [{ name: "a", type: "str" }], outputs: [] })] },
+  { module: "jsscript", name: "jsScriptListOutput", kind: "jsScript", examples: () => [[row({ description: "d", inputs: [], outputs: [] })], []] },
+  { module: "jsscript", name: "patchJsScriptInput", kind: "jsScript", examples: () => jsScriptDocs().map((document) => ({ document })) },
+  { module: "jsscript", name: "jsScriptUpdateInput", kind: "jsScript", examples: () => jsScriptDocs().map((document) => ({ id: "s1", document, baseUpdatedAt: "2026-01-01T00:00:00.000Z" })) },
+  { module: "jsscript", name: "jsScriptUpdateOutput", kind: "jsScript", examples: () => jsScriptDocs().slice(0, 3).map((document) => row({ document, ...created, replayed: true })) },
+  { module: "application", name: "applicationDocument", kind: "application", examples: appDocs },
+  { module: "application", name: "applicationResponse", kind: "application", examples: () => appDocs().map((document) => row({ document, description: "d", ...created })) },
+  { module: "application", name: "applicationListItem", kind: "application", examples: () => [] },
+  { module: "application", name: "applicationListOutput", kind: "application", examples: () => [] },
+  { module: "application", name: "patchApplicationInput", kind: "application", examples: () => appDocs().map((document) => ({ document })) },
+  { module: "application", name: "applicationUpdateInput", kind: "application", examples: () => appDocs().map((document) => ({ id: "a1", document, description: "d" })) },
+  { module: "application", name: "applicationUpdateOutput", kind: "application", examples: () => appDocs().slice(0, 3).map((document) => row({ document, description: "d", ...created, replayed: true })) }
 ];
 
 export function schemaOf(target: Target): z.ZodType & Schema {

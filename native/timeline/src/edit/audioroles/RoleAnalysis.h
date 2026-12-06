@@ -87,4 +87,22 @@ std::vector<DuckPlan> planDucking(const Timeline& timeline, const std::vector<st
 // The `applyDucking` payload for the plans that have no problem.
 QJsonObject duckingPayload(const std::vector<DuckPlan>& plans);
 
+// The cuts of Remove filler words, measured against the audio (issue #8145). Each run of filler words is
+// rendered with the clips that carry its sound and its edges are moved onto quiet (transcript/SpeechEdges.h).
+// A run with no quiet to cut at is held: left in place and listed.
+struct HeldFiller {
+    QString clipId;
+    QString text;
+    double atMs = 0;     // the filler's word time, sequence time
+    QString reason;      // "no-quiet-before", "no-quiet-after" or "inside-word"
+};
+struct FillerCutPlan {
+    QJsonArray ranges;   // [{startMs, endMs}], the `removeFillers` payload
+    int runs = 0;        // runs of filler words found
+    int snapped = 0;     // cut runs with an edge moved off its word time
+    int unmeasured = 0;  // cut runs at their word times, because no sound was found for their clip
+    std::vector<HeldFiller> held;
+};
+FillerCutPlan planFillerCuts(const Timeline& timeline, const CancelFn& cancelled, const ProgressFn& progress);
+
 }  // namespace nt::audioroles

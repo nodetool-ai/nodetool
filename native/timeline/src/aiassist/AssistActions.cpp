@@ -1,6 +1,7 @@
 #include "aiassist/StoryEdits.h"
 #include "app/MenuRegistry.h"
 #include "edit/ClipGestureController.h"
+#include "edit/audioroles/AudioRoles.h"
 #include "model/TimelineModel.h"
 #include "wiring/KeyActions.h"
 namespace {
@@ -16,7 +17,11 @@ const bool registered = [] {
     nt::app::registerShellMenuItem({"Sequence", "assist.removeFillers", "Remove Filler Words", {}, {}, "assist", 35, hasFillers, {}, {}, noFillers});
     nt::wiring::registerKeyAction({"assist.removeFillers", "Remove filler words", {},
         [](ClipGestureController& gestures, const QVariantMap&) {
-            return gestures.timeline() && gestures.timeline()->applyEdit("assist.removeFillers", {}) != 0;
+            // The cuts are measured against the audio first (issue #8145), so the edit lands when that finishes.
+            auto* roles = AudioRoles::forTimeline(gestures.timeline());
+            if (!roles || roles->busy()) { return false; }
+            roles->removeFillers();
+            return roles->busy();
         }});
     return true;
 }();

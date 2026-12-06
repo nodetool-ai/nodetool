@@ -29,8 +29,10 @@ interface OAuthProviderConfig {
 export type OAuthManualInput = "address" | "code";
 
 const PROVIDER_CONFIG = {
+  // The OpenAI flow signs in to a ChatGPT plan. The API key is a separate
+  // credential, so the toasts name the account the person signed in with.
   openai: {
-    label: "OpenAI",
+    label: "ChatGPT",
     canDisconnect: true,
     canCompleteManually: true,
     manualInput: "address"
@@ -100,7 +102,7 @@ const openPlaceholderWindow = (message: string): Window | null => {
 };
 
 export interface OAuthConnection {
-  /** Provider label for UI (e.g. "OpenAI"). */
+  /** The account the flow signs in to, for UI (e.g. "ChatGPT"). */
   label: string;
   /** True once the backend reports at least one stored token. */
   isConnected: boolean;
