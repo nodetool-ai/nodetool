@@ -175,6 +175,33 @@ struct HostOptions {
   // runners, and the runner holds it until it is destroyed.
   std::shared_ptr<host::ProviderJobs> providerJobs;
   std::vector<std::string> providerJobProviders;
+  // The model service of a NodeTool daemon (docs/plans/native-apps/daemon.md,
+  // section 10). When set, the guest opens no model database: every model
+  // method of the context is a daemon request through this function, as the
+  // host function `models.call` on the asynchronous context transport, so it
+  // counts against ContextOptions::maxCalls and maxPayloadBytes. The context's
+  // modelOptionsJson is replaced, and a databasePath in it is dropped.
+  // `paramsJson` is the request params, `payload` the request payload, empty
+  // for none. `done` gets {"result": ..., "payload": ...} of the response, or
+  // with ok false {"code": ..., "message": ...} of the refusal. It may run on
+  // any thread, once. The signature holds standard types only, and
+  // nodetool::daemon::modelCall(client) makes a function of it, so the app
+  // passes its own connection and the run gets the app's grants.
+  // The function and what it captures live until the last call has ended,
+  // which can be after the runner is destroyed, so it must own what it uses.
+  using ModelCallDone = std::function<void(bool ok, std::string body)>;
+  using ModelCall =
+      std::function<void(std::string method, std::string paramsJson, std::string payload, ModelCallDone done)>;
+  ModelCall modelCall;
+  // The local file of an asset, for a run with modelCall: the host function
+  // `assets.localPath`. `done` gets the absolute path, or an empty string when
+  // the asset has no local file. The app answers from its MediaStore leases
+  // and keeps the lease while the run reads the file. The path must lie in
+  // readRoots, assetDir or the workspace, because the files capability
+  // confines the read. Unset: asset refs resolve through assetDir only.
+  // Lifetime as for modelCall.
+  using AssetLocalPath = std::function<void(std::string uri, std::function<void(std::string path)> done)>;
+  AssetLocalPath assetLocalPath;
   // What context.getSecret(key) returns. Keys not listed read as null.
   std::map<std::string, std::string> secrets;
   // Let media refs load http(s) URLs. Only https to a public address is

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -34,23 +35,35 @@ public:
     std::uint64_t head() const noexcept { return m_head; }
     wire::Cursor cursor() const { return {m_epoch, m_head}; }
 
+    // The grant check of daemon.md 5.4 for one connection and one event. An
+    // event it refuses is no event for that connection: the subscription's
+    // `prev` chain does not count it. Empty: every event passes.
+    using Allowed = std::function<bool(std::uint64_t connection, const wire::ChangeEvent& event)>;
+
     struct Subscribed {
         wire::SubscribeResult result;
         // The replay, then a mark at head when the replay does not end there.
         std::vector<wire::EventFrame> frames;
     };
     // `ownerId` is the session's user: a subscription sees only that owner's events.
-    Subscribed subscribe(std::uint64_t connection, std::string ownerId, const wire::SubscribeParams& params);
+    Subscribed subscribe(std::uint64_t connection, std::string ownerId, const wire::SubscribeParams& params,
+                         const Allowed& allowed = {});
     bool unsubscribe(std::uint64_t connection, std::uint64_t sub);
     void dropConnection(std::uint64_t connection);
 
     // Numbers `event` and returns one frame for each subscription it matches,
     // and a mark for each quiet subscription that fell 1024 behind.
-    std::vector<FeedFrame> publish(wire::ChangeEvent event);
+    std::vector<FeedFrame> publish(wire::ChangeEvent event, const Allowed& allowed = {});
 
     // The baseline after a queue overflow: a kind-wide resync at head. The
     // subscription's chain continues from it. Nullopt for an unknown subscription.
     std::optional<wire::EventFrame> baseline(std::uint64_t connection, std::uint64_t sub);
+
+    // The subscriptions of a connection, with their filters.
+    std::vector<std::pair<std::uint64_t, wire::SubscribeParams>> filtersOf(std::uint64_t connection) const;
+    // Closes a subscription the session's grants no longer cover (5.5): the
+    // one frame whose change is `revoked`. Nullopt for an unknown subscription.
+    std::optional<wire::EventFrame> revoke(std::uint64_t connection, std::uint64_t sub);
 
     std::size_t subscriptions() const noexcept { return m_subs.size(); }
     std::size_t subscriptionsOf(std::uint64_t connection) const;

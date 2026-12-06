@@ -7,12 +7,13 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 
 // Endpoint names of daemon.md 4.1 and the per-folder files of 6.1.
 // Free functions, thread-safe. Only readFolderIdentity, runtimeDir and
-// caseRuleFor touch the file system or the environment.
+// caseRuleFor and envUtf8 touch the file system or the environment.
 namespace nodetool::daemon::wire {
 
 // st_dev and st_ino on POSIX. The volume serial number and the file index on Windows.
@@ -23,18 +24,45 @@ struct FolderIdentity {
 };
 
 // Creates dbDir when it is missing, opens it and reads its identity.
-// Refuses a path that is not a directory. Windows is Unsupported until S2.
+// Refuses a path that is not a directory.
 Result<FolderIdentity> readFolderIdentity(const std::filesystem::path& dbDir);
+// The identity of a folder that exists. It creates nothing.
+std::optional<FolderIdentity> existingFolderIdentity(const std::filesystem::path& dir) noexcept;
+
+// The current user's SID as text on Windows, which leads the endpoint key
+// there (4.1). Empty on POSIX.
+Result<std::string> currentUserSid();
+
+// A path as UTF-8 text and back. `path.string()` uses the ANSI code page on
+// Windows, so text that crosses the wire or names a file uses these.
+inline std::string pathUtf8(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+inline std::filesystem::path pathFromUtf8(std::string_view text) {
+    return std::filesystem::path(std::u8string(text.begin(), text.end()));
+}
+
+// One variable of the environment as UTF-8 text, or "" when it is not set.
+// Windows reads the wide environment, because `getenv` there gives the ANSI
+// code page. The caller makes sure that no thread changes the environment.
+std::string envUtf8(const char* name);
 
 // The first 16 hex characters of SHA-256 over "<volume>\n<file>", with
 // "<sid>\n" first when windowsSid is not empty.
 std::string endpointKey(FolderIdentity identity, std::string_view windowsSid = {});
+// The 64 lowercase hex characters of SHA-256 over `bytes`: hello.app.manifestHash (5.3).
+std::string sha256Hex(std::string_view bytes);
 
 // $XDG_RUNTIME_DIR on Linux (fallback /tmp/nodetool-<uid>), and
 // confstr(_CS_DARWIN_USER_TEMP_DIR) on macOS. Unsupported on Windows.
 Result<std::filesystem::path> runtimeDir();
 
 inline constexpr std::string_view kEndpointFolderName = "nodetool-daemon";
+// The folder of the files that belong to the user and to no data folder, such
+// as master-key.lock (D9): <rt>/nodetool-daemon on POSIX, and
+// %LOCALAPPDATA%\nodetool-daemon on Windows, which has no <rt>. It creates nothing.
+Result<std::filesystem::path> userRuntimeDir();
 // The longest socket path that fits sun_path with its terminating NUL.
 #if defined(__APPLE__)
 inline constexpr std::size_t kMaxSocketPathBytes = 103;
@@ -67,7 +95,8 @@ enum class CaseRule : std::uint8_t { Exact, Fold };
 // Fold on Windows, Fold on macOS when pathconf(_PC_CASE_SENSITIVE) is 0, Exact on Linux.
 Result<CaseRule> caseRuleFor(const std::filesystem::path& folder);
 // Fold compares without Unicode case (daemon.md 4.1, Q9): the system's fold on
-// macOS, and a simple fold of the Latin, Greek and Cyrillic blocks elsewhere.
+// macOS and on Windows, and a simple fold of the Latin, Greek and Cyrillic
+// blocks on Linux.
 bool sameFileName(std::string_view a, std::string_view b, CaseRule rule) noexcept;
 // Two paths name one database when their folders have one identity and their names are equal.
 bool sameDatabase(FolderIdentity folderA, std::string_view nameA, FolderIdentity folderB,

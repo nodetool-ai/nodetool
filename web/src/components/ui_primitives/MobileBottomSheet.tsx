@@ -15,8 +15,13 @@ import type { SxProps, Theme } from "@mui/material/styles";
 import { CloseButton } from "./CloseButton";
 import { Text } from "./Text";
 import { FlexRow } from "./FlexRow";
-import { BORDER_RADIUS } from "./tokens";
+import { BORDER_RADIUS, shadowColor } from "./tokens";
 import { SPACING, getSpacingPx } from "./spacing";
+import {
+  popSheetEntry,
+  pushSheetEntry,
+  sheetOfEntry
+} from "../../utils/historyEntries";
 
 export interface MobileBottomSheetProps {
   /** Whether the sheet is open */
@@ -54,7 +59,7 @@ const getSx = (theme: Theme, maxHeight: string): SxProps<Theme> => ({
     overflow: "hidden",
     display: "flex",
     flexDirection: "column",
-    boxShadow: `0 -8px 32px rgba(${theme.vars.palette.common.blackChannel ?? '0 0 0'} / 0.25)`
+    boxShadow: `0 -8px 32px ${shadowColor(theme, 0.25)}`
   },
   "& .sheet-drag-handle": {
     display: "flex",
@@ -138,6 +143,36 @@ const MobileBottomSheetInternal: React.FC<MobileBottomSheetProps> = ({
   const handleOpen = React.useCallback(() => {
     onOpen?.();
   }, [onOpen]);
+
+  // An open sheet owns a history entry, so the phone's back gesture closes
+  // the sheet instead of leaving the page underneath it.
+  const sheetId = React.useId();
+  const onCloseRef = React.useRef(onClose);
+  React.useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+  React.useEffect(() => {
+    if (!open) {
+      return;
+    }
+    pushSheetEntry(sheetId);
+    let closedByBack = false;
+    const onPop = (event: PopStateEvent) => {
+      if (sheetOfEntry(event.state) !== sheetId) {
+        closedByBack = true;
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      if (!closedByBack) {
+        // After this render's effects, so a tab picked in the sheet can
+        // take over the entry first.
+        window.setTimeout(() => popSheetEntry(sheetId), 0);
+      }
+    };
+  }, [open, sheetId]);
 
   return (
     <SwipeableDrawer

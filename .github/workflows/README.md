@@ -58,6 +58,23 @@ does not start a native run on its pull request. The nightly
 them, and skips its build jobs otherwise. Dispatch the workflow on a branch to
 test a reference change before it merges.
 
+`native-ui-primitives.yml` runs its Python design, dependency and performance
+checks for any `native/` change. Its Qt build legs on Linux, macOS and Windows
+run only when the pull request changes `native/ui_primitives`, `native/chat`,
+`native/model-picker`, `native/media-player`, the CI image or the workflow.
+
+`native-graph-runner.yml` runs on a pull request or a push to `main` for its
+native paths and for the backend files its tests read as contracts: the host
+contract cases and fixtures in `packages/runtime-core`, the SQLite schema in
+`packages/models`, `packages/models-core` and `packages/database-sqlite`, and
+the realtime audio node. Other backend changes, such as `packages/protocol`,
+`packages/sdk` or the tRPC routers, reach the runner through its guest bundle
+and the server that `native/host` tests start. The Quality Gate's
+`native-guest-contract` selfcheck builds the bundle on pull requests that
+change a package it contains, and the nightly run tests `main` in full when a commit in the last day touched a
+watched package. Dispatch the workflow on a branch to test such a change
+before it merges.
+
 Native timeline compiles go through sccache on the Cloudflare R2 bucket
 `nodetool-ci-compiler-cache` (`.github/actions/native-compiler-cache`). Pushes
 write with `NATIVE_CACHE_R2_WRITE_KEY_ID` and `NATIVE_CACHE_R2_WRITE_SECRET`.

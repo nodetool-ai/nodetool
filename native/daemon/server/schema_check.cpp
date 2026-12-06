@@ -2,6 +2,8 @@
 
 #include "migrations.generated.h"
 
+#include "nodetool/daemon/wire/paths.h"
+
 #include <sqlite3.h>
 
 #include <algorithm>
@@ -43,7 +45,7 @@ SchemaReport checkSchema(const std::filesystem::path& database, std::span<const 
         return report;
     }
     sqlite3* raw = nullptr;
-    const int opened = sqlite3_open_v2(database.string().c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
+    const int opened = sqlite3_open_v2(wire::pathUtf8(database).c_str(), &raw, SQLITE_OPEN_READONLY, nullptr);
     const Db db(raw);
     if (opened != SQLITE_OK) {
         report.message = std::string("cannot open the database: ") + (raw != nullptr ? sqlite3_errmsg(raw) : "out of memory");

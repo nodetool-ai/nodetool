@@ -165,9 +165,8 @@ if(NODETOOL_DOCUMENT_EDITOR_BUILD_HOST)
         add_subdirectory(../settings ${CMAKE_CURRENT_BINARY_DIR}/settings EXCLUDE_FROM_ALL)
     endif()
     # The daemon client and the nodetool-daemon executable, after documents and
-    # rows (docs/plans/native-apps/daemon.md, section 3). The daemon has no
-    # Windows transport before S2.
-    if(NOT WIN32 AND NOT TARGET nodetool_daemon_client)
+    # rows (docs/plans/native-apps/daemon.md, section 3).
+    if(NOT TARGET nodetool_daemon_client)
         find_package(Threads REQUIRED)
         add_subdirectory(../daemon ${CMAKE_CURRENT_BINARY_DIR}/daemon EXCLUDE_FROM_ALL)
     endif()
@@ -211,7 +210,11 @@ endif()
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     if(NOT TARGET nodetool_files)
         find_package(Qt6 6.12 REQUIRED COMPONENTS Network Test)
+        # The files tests are not built here, so do not register them.
+        set(_doc_editor_saved_build_testing "${BUILD_TESTING}")
+        set(BUILD_TESTING OFF)
         add_subdirectory(../files ${CMAKE_CURRENT_BINARY_DIR}/files EXCLUDE_FROM_ALL)
+        set(BUILD_TESTING "${_doc_editor_saved_build_testing}")
     endif()
     qt_add_executable(nodetool-document-editor-preview
         preview/main.cpp

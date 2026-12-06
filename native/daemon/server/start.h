@@ -32,12 +32,27 @@ inline constexpr int kExitStartFailed = 6;  // migration_failed and every other 
 nlohmann::json launchResultForHolder(const datastore::LockHolder& holder, const transport::Endpoint& endpoint,
                                      std::chrono::milliseconds recordWait = std::chrono::seconds(2));
 
+// The daemon's end of the status channel that `--status <value>` names (6.2),
+// as a C runtime descriptor. On POSIX the value is the number of the inherited
+// pipe descriptor. On Windows it is the 32 hex characters of the launcher's
+// named pipe, which this opens. start_posix.cpp and start_win.cpp.
+Result<int> openStatusChannel(const std::string& value);
+
 // One JSON line on the status channel, then the channel closes (6.2). The
 // descriptor is taken over. -1: no channel, nothing is written.
 void sendLaunchResult(int statusFd, const nlohmann::json& result) noexcept;
 
-// Writes <dbDir>/daemon.json through a temporary file and a rename, mode 0600.
+// Writes <dbDir>/daemon.json through a temporary file and a rename (6.1).
+// POSIX: mode 0600. Windows: a reparse point at either name is refused, and
+// the replacement waits out a reader that holds the old record.
+// start_posix.cpp and start_win.cpp.
 Result<void> writeDaemonRecord(const std::filesystem::path& dbDir, const wire::DaemonRecord& record);
+// Reads <dbDir>/daemon.json for diagnostics. The open shares read, write and
+// delete, so it never blocks a replacement. Unauthorized: the record's owner
+// is not the current user. NotFound: no record.
+Result<wire::DaemonRecord> readDaemonRecord(const std::filesystem::path& dbDir);
+// Step 2 of the exit (6.3).
+void removeDaemonRecord(const std::filesystem::path& dbDir) noexcept;
 
 // The service modules: NODETOOL_MODULE_DIR, then ../Resources/modules on
 // macOS, then `modules` beside the executable. No Qt call.

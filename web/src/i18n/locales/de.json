@@ -6419,13 +6419,11 @@
       "documents": {
         "title": "Dokumente",
         "regionLabel": "Dokumente im aktuellen Projekt",
-        "countSubtitle_one": "1 Dokument · neueste zuerst",
-        "countSubtitle_other": "{{count}} Dokumente · neueste zuerst",
         "loadFailureSummary": "Projekt-Dokumente konnten nicht geladen werden",
         "emptyTitle": "Noch keine Dokumente in diesem Projekt",
-        "previousPage": "Vorherige",
-        "nextPage": "Nächste",
-        "pagination": "{{start}}–{{end}} von {{total}}"
+        "recentTitle": "Zuletzt in {{project}}",
+        "recentSubtitle": "Dokumente und Chats, die neuesten zuerst",
+        "allInFiles": "Alle in Projektdateien"
       },
       "newProject": {
         "title": "Neues Projekt",
@@ -6514,8 +6512,7 @@
           },
           "game": {
             "title": "Spiel",
-            "description": "Von der Idee zum spielbaren Spiel, nachdem das Design geprüft wurde.",
-            "description3d": "Starte mit einer spielbaren 3D-Erkundungsszene in der integrierten Engine."
+            "description": "Von der Idee zum spielbaren Spiel, nachdem das Design geprüft wurde."
           },
           "app": {
             "title": "App",
@@ -6564,9 +6561,6 @@
         "moreStarters_other": "{{count}} weitere",
         "pickSkillOrDescribe": "Wähle einen Skill für den Einstieg oder beschreibe einfach, was du möchtest.",
         "guidedFlowsRegion": "Mit einem geführten Ablauf starten",
-        "gameDimension": "Spieltyp",
-        "game2d": "2D-Spiel",
-        "game3d": "3D-Erkundung",
         "newProject": "Neues Projekt",
         "newProjectHint": "In einem neuen Projekt starten, benannt nach deinem Prompt",
         "newProjectError": "Das Projekt konnte nicht erstellt werden: {{error}}",
@@ -6574,7 +6568,6 @@
         "blankDocumentHint": "Ein Dokument, eine Skizze, eine Timeline oder ein Workflow, von einer leeren Seite",
         "blankDocumentDescription": "— wird als lose Registerkarte außerhalb eines Projekts geöffnet",
         "browseExamples": "Beispiele durchsuchen",
-        "tutorials": "Tutorials",
         "entitiesDialogTitle": "Referenzen für dieses Projekt",
         "blankStoryboard": "Leeres Storyboard",
         "renderedExampleShots_one": "{{count}} Einstellung, bereits gerendert",
@@ -6637,42 +6630,14 @@
           }
         },
         "allTypes": {
-          "title": "Weitere Erstellungsarten",
-          "description": "Fertige Beispiele, leere Dokumente, 3D, Spiele, Skripte, Vorlesen und mehr"
+          "title": "Weitere Möglichkeiten zum Starten",
+          "description": "Fertige Beispiele, leere Dokumente, 3D, Spiele, Skripte, Vorlesen, Skills und Studios"
         },
         "recentProjects": {
           "heading": "Zuletzt bearbeitete Projekte",
           "viewAll": "Alle Projekte ansehen",
           "edited": "Bearbeitet {{time}}",
           "continue": "Weiter mit {{name}}"
-        },
-        "exploreExamples": {
-          "heading": "Beispiele entdecken",
-          "intro": "Lass dich inspirieren und starte mit einem fertigen Beispiel.",
-          "viewAll": "Alle Beispiele ansehen",
-          "images": {
-            "title": "Bildergalerie",
-            "description": "Skizzen, Kunst und Illustrationen"
-          },
-          "videos": {
-            "title": "Videobeispiele",
-            "description": "Trailer, Werbespots und Schnitte"
-          },
-          "apps": {
-            "title": "App-Beispiele",
-            "description": "Web-Apps und Tools"
-          },
-          "workflows": {
-            "title": "Workflow-Beispiele",
-            "description": "Automatisierungen, mehrstufig"
-          }
-        },
-        "goals": {
-          "label": "Was gestartet wird",
-          "chat": "Chat",
-          "image": "Bild",
-          "video": "Video",
-          "audio": "Audio"
         },
         "attachedFileActions": {
           "label": "Mit deinen Dateien starten",
@@ -6685,27 +6650,12 @@
           "askPrompt": "Sieh dir die angehängten Dateien an und schlage vor, was ich daraus machen könnte."
         },
         "entitiesHint": "Figuren, Orte, Stile und Requisiten, die du wiederverwendest, damit sie in jedem Bild und Video gleich aussehen.",
-        "goalHints": {
-          "chat": "Stelle eine Frage oder denke eine Idee durch. Die Antwort erscheint als Chat.",
-          "image": "Beschreibe ein Bild. Senden öffnet den Bildersteller mit deinem Text.",
-          "video": "Beschreibe einen kurzen Clip. Senden öffnet den Videoersteller mit deinem Text.",
-          "audio": "Tippe den Text, den du hören willst. Senden öffnet die Sprachausgabe, die ihn vorliest."
-        },
-        "showAllWays": "Alle Startmöglichkeiten zeigen",
         "showAllWaysHint": "Studios, Skills, fertige Beispiele, deine Projekte und leere Dokumente",
-        "showAllWaysHintFirstRun": "Studios, Skills, fertige Beispiele und deine Projekte",
-        "showAllWaysHintReturning": "Studios, Skills und fertige Beispiele",
-        "needHelp": "Neu bei NodeTool? Sieh dir ein Tutorial an oder öffne ein Beispiel, das sofort läuft.",
         "community": {
           "label": "Community",
           "lead": "NodeTool ist Open Source.",
           "star": "Auf GitHub einen Stern geben",
           "discord": "Dem Discord beitreten"
-        },
-        "goalPlaceholders": {
-          "image": "Beschreibe das Bild, das du möchtest",
-          "video": "Beschreibe den Clip, den du möchtest",
-          "audio": "Gib den Text ein, der vorgelesen werden soll"
         }
       }
     }
@@ -6865,9 +6815,6 @@
     "recentChats": {
       "newChat": "Neuer Chat",
       "active": "Aktiv {{time}}",
-      "sectionLabel": "Letzte Chats",
-      "heading": "Letzte Chats",
-      "allChats": "Alle Chats",
       "justNow": "gerade eben"
     },
     "startExamples": {
@@ -11743,7 +11690,8 @@
         "redo": "Wiederholen",
         "redoNamed": "{{label}} wiederherstellen",
         "renderBlender": "Mit Blender rendern",
-        "hideBlenderRender": "Blender-Rendering ausblenden"
+        "hideBlenderRender": "Blender-Rendering ausblenden",
+        "render": "Rendern"
       },
       "tools": {
         "move": "Verschieben",
@@ -11817,7 +11765,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Größe des Blender-Render-Bereichs ändern",
-      "blenderDescription": "Die Szene mit Blender in voller Qualität rendern"
+      "blenderDescription": "Die Szene mit Blender in voller Qualität rendern",
+      "exportDialog": {
+        "title": "3D-Modell exportieren",
+        "what": "Was exportieren",
+        "scene": "Ganze Szene",
+        "selection": "Nur Auswahl",
+        "format": "Format",
+        "open": "Exportieren…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -13852,11 +13808,11 @@
           "permissionMode": "Berechtigungsmodus",
           "activeModeTitle": "Berechtigung: {{mode}} — {{description}}",
           "modes": {
-            "plan": "Plan",
+            "plan": "Nur planen",
             "planDescription": "Untersuchen und einen Plan vorschlagen. Es wird nichts ausgeführt.",
-            "default": "Standard",
+            "default": "Fragt zuerst",
             "defaultDescription": "Lesevorgänge werden ausgeführt. Aktionen fragen vorher nach.",
-            "auto": "Automatisch",
+            "auto": "Läuft selbstständig",
             "autoDescription": "Routineaufgaben laufen unbeaufsichtigt. Bei Schritten, die löschen, veröffentlichen oder Kosten verursachen, wird einmal nachgefragt."
           }
         }
@@ -14327,7 +14283,11 @@
       "clickForZoomPresets": "Klicken, um Zoomvorgaben anzuzeigen",
       "fitSelection": "Auswahl einpassen",
       "hidePortLabels": "Portbeschriftungen ausblenden",
-      "showPortLabels": "Portbeschriftungen anzeigen"
+      "showPortLabels": "Portbeschriftungen anzeigen",
+      "zoomIn": "Vergrößern",
+      "zoomOut": "Verkleinern",
+      "fitView": "An Bildschirm anpassen",
+      "zoomPresets": "Zoomstufen"
     },
     "customEdge": {
       "items": "Elemente",
@@ -15060,7 +15020,7 @@
       "left": "Links",
       "top": "Oben",
       "bottom": "Unten",
-      "view": "Anzeigen",
+      "view": "Kamera",
       "cameraViews": "Kameraansichten",
       "frameAll": "Alles einrahmen",
       "frameAllObjects": "Alle Objekte einrahmen",
@@ -19137,7 +19097,10 @@
       "rename": "Dokumentname",
       "renameHint": "Zum Umbenennen doppelklicken",
       "moreActions": "Weitere Aktionen",
-      "copyContents": "Inhalt kopieren"
+      "copyContents": "Inhalt kopieren",
+      "assistant": "Assistent",
+      "showAssistant": "Assistent anzeigen",
+      "hideAssistant": "Assistent ausblenden"
     }
   },
   "i18n-next105": {
@@ -19358,7 +19321,12 @@
       "loading": "Stimmen der verfügbaren Anbieter werden gesucht…"
     },
     "appBuilder": {
-      "appData": "App-Daten"
+      "appData": "App-Daten",
+      "previewWidth": {
+        "phone": "Telefonbreite",
+        "tablet": "Tabletbreite",
+        "fit": "An Fenster anpassen"
+      }
     }
   },
   "i18n-next116": {
@@ -20215,7 +20183,8 @@
       "title": "Noch nichts erstellt",
       "description": "Schreibe oben einen Prompt und drücke Generieren. Deine Bilder, Videos und Audios erscheinen hier, die neuesten zuerst.",
       "action": "Prompt schreiben",
-      "sessionTitle": "In diesem Tab ist noch nichts"
+      "sessionTitle": "In diesem Tab ist noch nichts",
+      "descriptionReady": "Drücke Generieren für deine erste Aufnahme. Deine Bilder, Videos und Audios erscheinen hier, die neuesten zuerst."
     },
     "item": {
       "open": "{{title}} öffnen",
@@ -20659,11 +20628,7 @@
     "heading": "In unter einer Minute etwas erstellen",
     "subline": "Alles ist schon ausgefüllt. Probiere eins aus und ändere es dann nach deiner Idee.",
     "firstTask": {
-      "label": "Dein erster Prompt",
       "prompt": "Nenne mir drei Ideen für ein 30-sekündiges Video über einen Fuchs im ersten Schnee, je eine Zeile.",
-      "hint": "Antwortet in Sekunden mit dem kostenlosen Standardmodell.",
-      "action": "Senden",
-      "hintConnect": "Benötigt ein KI-Modell. Du verbindest eines im nächsten Schritt.",
       "actionConnect": "Modell verbinden und senden"
     },
     "game": {
@@ -21474,10 +21439,11 @@
     "bar": {
       "snapshot": "Snapshot",
       "snapshotTooltip": "Snapshot des aktuellen Dokuments speichern",
-      "snapshotSaved": "Snapshot gespeichert",
+      "snapshotSaved": "Version gespeichert",
       "openSnapshots": "Snapshots öffnen",
-      "closeSnapshots": "Snapshots schließen",
-      "saveAs": "Speichern unter"
+      "closeSnapshots": "Versionsverlauf schließen",
+      "saveAs": "Speichern unter",
+      "export": "Exportieren…"
     },
     "proposal": {
       "title": "Vom Assistenten vorgeschlagene Änderungen",

@@ -111,7 +111,9 @@ export function formatSkillCatalogForPrompt(
       "Find the other shipped skills with `list_skills({query})`: brief shapes",
       "for commercials, trailers, explainers and films, a prompting guide per",
       "model line, an `api-*` reference per `nodetool.*` namespace, motion craft",
-      "references and the native game field reference."
+      "references, filmmaking craft (`film-language` indexes shots, lenses,",
+      "movement, blocking and directing actors) and the native game field",
+      "reference."
     );
   }
   return lines.join("\n");

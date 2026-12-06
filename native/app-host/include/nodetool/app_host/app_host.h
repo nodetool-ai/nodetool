@@ -71,6 +71,12 @@ struct LocalOptions {
     // SQLite handle (DatastoreOptions::readOnly). Use it after openLocal
     // failed with Errc::Busy: the lock holder keeps the single writer role.
     bool readOnly = false;
+    // The manifest.json of a mini app and its id (daemon.md 5.3). Set only by
+    // the mini app host, and only with the daemon as owner: the daemon then
+    // limits the session to the grants of the manifest key `capabilities.data`.
+    // Empty: a trusted session with every grant.
+    std::filesystem::path appManifest;
+    std::string appId;
     std::function<nodetool::Result<nodetool::media::local::ResolvedFile>(
         const nodetool::MediaRef&, nodetool::MediaUse, std::stop_token)>
         resolveAsset;
@@ -78,6 +84,7 @@ struct LocalOptions {
         const nodetool::MediaRef&, std::stop_token)>
         resolvePackage;
     // Optional Settings/Secrets overrides for local mode (tests or custom credential stores).
+    // In daemon mode the secret overrides are not used: the daemon owns the secrets (daemon.md Q24).
     std::shared_ptr<nodetool::settings::MemoryStore> memorySettings;
     std::shared_ptr<nodetool::SecretItems> secretItems;
     // Optional factory invoked lazily on the secrets worker thread when secretItems is null.
@@ -181,6 +188,22 @@ public:
     std::shared_ptr<nodetool::MediaStore> media() const noexcept;
     std::shared_ptr<nodetool::Settings> settings() const noexcept;
     std::shared_ptr<nodetool::Secrets> secrets() const noexcept;
+
+    // One write of the daemon catalogue that no facade carries (daemon.md 7.1,
+    // 7.5, 7.6, step S5): documents.create, documents.remove, documents.rename,
+    // assets.updateMetadata, assets.stage, assets.import, assets.replaceBytes,
+    // projects.assignDocument and projects.create. `json` is the params object
+    // as JSON text. documents.create takes the document body under the key
+    // `body`. The Op completes with the response payload when the method has
+    // one (the row or the document), else with the result object, as JSON text.
+    // With the daemon as owner the request goes over the wire. A lost
+    // connection ends a write with Offline and the subject "outcome_unknown"
+    // (4.10). An in-process host, which only tests open, runs the write-module
+    // procedure of the same name. Remote mode fails with Invalid.
+    nodetool::Op<nodetool::Bytes> call(std::string method, std::string json);
+    // Whether call(method) can run on this host: the daemon advertises the
+    // method's capability, or the in-process write module has the procedure.
+    bool supports(std::string_view method) const;
 
     // False when the daemon owns the database: the daemon holds writer.lock.
     bool holdsWriterLock() const noexcept;

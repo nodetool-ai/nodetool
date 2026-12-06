@@ -214,10 +214,15 @@ void QtBridgeTest::opThenDeliversOnDedicatedQThread() {
 
     std::shared_ptr<nodetool::qt::Receiver> receiver;
     std::unique_ptr<nodetool::Task> task;
+    // Qt's event queue locks with a futex that ThreadSanitizer cannot see. The
+    // worker waits for this release, so the setup above and the posted functor
+    // happen before it in a form TSan can check.
+    std::atomic<bool> posted{false};
 
     QMetaObject::invokeMethod(
         target.get(),
         [&]() {
+            while (!posted.load(std::memory_order_acquire)) { std::this_thread::yield(); }
             receiver = nodetool::qt::Receiver::create(target.get());
             task = std::make_unique<nodetool::Task>(
                 lane.submit<int>(nodetool::Priority::Interactive, [](std::stop_token) -> nodetool::Result<int> {
@@ -235,6 +240,7 @@ void QtBridgeTest::opThenDeliversOnDedicatedQThread() {
                 }));
         },
         Qt::QueuedConnection);
+    posted.store(true, std::memory_order_release);
 
     QTimer::singleShot(5000, &mainLoop, &QEventLoop::quit);
     mainLoop.exec();

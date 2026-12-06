@@ -167,6 +167,13 @@ jobs:
           asset="nodetool-timeline-$VERSION-$RELEASE_PLATFORM.zip"
           7z a "release-assets/$asset" ./native/timeline/build-ci/package-windows-with-server/*
           7z x -o"$RUNNER_TEMP/release-extracted" "release-assets/$asset"
+          # The daemon and its modules sit beside the app (daemon.md 6.2). With
+          # no command the daemon prints its usage and exits with 2. A missing
+          # DLL ends it with another status before that.
+          test -s "$RUNNER_TEMP/release-extracted/modules/documents.bin"
+          status=0
+          "$RUNNER_TEMP/release-extracted/nodetool-daemon.exe" || status=$?
+          [[ "$status" == 2 ]] || { echo "error: nodetool-daemon.exe exited with $status" >&2; exit 1; }
           python native/timeline/scripts/smoke-package.py "$RUNNER_TEMP/release-extracted/nodetool-timeline.exe" \
             --package "$RUNNER_TEMP/release-extracted" --version "$APP_VERSION"
           node scripts/smoke-backend-bundle.mjs "$RUNNER_TEMP/release-extracted/backend"

@@ -1,5 +1,7 @@
 #include "daemon.h"
 
+#include "nodetool/daemon/transport.h"
+
 #include <iostream>
 #include <string>
 #include <vector>
@@ -7,7 +9,10 @@
 // nodetool-daemon: serve, call, watch, status, stop (daemon.md sections 6 and 12).
 int main(int argc, char** argv) try {
     using namespace nodetool::daemon::server;
-    const std::vector<std::string> all(argv + (argc > 0 ? 1 : 0), argv + argc);
+    // Windows: narrow paths and the arguments are UTF-8 from here on.
+    nodetool::daemon::transport::useUtf8Paths();
+    std::vector<std::string> all = nodetool::daemon::transport::utf8Arguments(argc, argv);
+    if (!all.empty()) all.erase(all.begin());
     if (all.empty()) {
         std::cerr << "usage: nodetool-daemon serve|call|watch|status|stop --database <path> [flags]\n";
         return 2;

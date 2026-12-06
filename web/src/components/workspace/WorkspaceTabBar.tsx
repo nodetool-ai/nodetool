@@ -42,10 +42,12 @@ import OpenMenu from "./OpenMenu";
 import { useNewTabMenuStore } from "../../stores/NewTabMenuStore";
 import WorkspaceTabItem from "./WorkspaceTabItem";
 import MobileDocumentSelector from "./MobileDocumentSelector";
+import { useMobileBackNavigation } from "./useMobileBackNavigation";
 import MobileRailLauncher from "../panels/MobileRailLauncher";
 import ProjectSelector from "../projects/ProjectSelector";
 import { ActivityIndicator } from "../timeline/ActivityIndicator";
 import { TYPE_COLOR, TYPE_GLYPH } from "./tabTypeIdentity";
+import { useOpenNewProjectTab } from "../../hooks/useProjects";
 
 const styles = (theme: Theme) =>
   css({
@@ -275,6 +277,8 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   const theme = useTheme();
   const tabBarStyles = useMemo(() => styles(theme), [theme]);
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  useMobileBackNavigation(isMobile);
+  const openProjectHome = useOpenNewProjectTab();
   const tabs = useWorkspaceTabsStore((state) => state.tabs);
   const activeTabId = useWorkspaceTabsStore((state) => state.activeTabId);
   const setActiveTab = useWorkspaceTabsStore((state) => state.setActiveTab);
@@ -479,6 +483,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
             onActivate={setActiveTab}
             onClose={handleClose}
             onCloseAll={handleCloseAll}
+            onOpenHome={openProjectHome}
             canRename={canRenameTab}
             onRename={commitRename}
           />

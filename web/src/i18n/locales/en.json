@@ -6419,13 +6419,11 @@
       "documents": {
         "title": "Documents",
         "regionLabel": "Current project documents",
-        "countSubtitle_one": "1 document · most recent first",
-        "countSubtitle_other": "{{count}} documents · most recent first",
         "loadFailureSummary": "Project documents failed to load",
         "emptyTitle": "No documents in this project yet",
-        "previousPage": "Previous",
-        "nextPage": "Next",
-        "pagination": "{{start}}–{{end}} of {{total}}"
+        "recentTitle": "Recent in {{project}}",
+        "recentSubtitle": "Documents and chats, most recent first",
+        "allInFiles": "All in Project files"
       },
       "newProject": {
         "title": "New project",
@@ -6514,8 +6512,7 @@
           },
           "game": {
             "title": "Game",
-            "description": "From an idea to a playable game, with the design reviewed first.",
-            "description3d": "Start with a playable 3D exploration scene in the built-in engine."
+            "description": "From an idea to a playable game, with the design reviewed first."
           },
           "app": {
             "title": "App",
@@ -6564,9 +6561,6 @@
         "moreStarters_other": "{{count}} more",
         "pickSkillOrDescribe": "Pick a skill to start from, or just describe what you want.",
         "guidedFlowsRegion": "Start with a guided flow",
-        "gameDimension": "Game type",
-        "game2d": "2D game",
-        "game3d": "3D exploration",
         "newProject": "New project",
         "newProjectHint": "Start this in a new project, named after your prompt",
         "newProjectError": "Could not create the project: {{error}}",
@@ -6574,7 +6568,6 @@
         "blankDocumentHint": "A document, sketch, timeline or workflow, from an empty page",
         "blankDocumentDescription": "— opens as a loose tab, outside any project",
         "browseExamples": "Browse examples",
-        "tutorials": "Tutorials",
         "entitiesDialogTitle": "References for this project",
         "blankStoryboard": "Blank storyboard",
         "renderedExampleShots_one": "{{count}} shot, already rendered",
@@ -6637,42 +6630,14 @@
           }
         },
         "allTypes": {
-          "title": "More creation types",
-          "description": "Ready-made examples, blank documents, 3D, games, scripts, read aloud and more"
+          "title": "More ways to start",
+          "description": "Ready-made examples, blank documents, 3D, games, scripts, read aloud, skills and studios"
         },
         "recentProjects": {
           "heading": "Recent projects",
           "viewAll": "View all projects",
           "edited": "Edited {{time}}",
           "continue": "Continue {{name}}"
-        },
-        "exploreExamples": {
-          "heading": "Explore examples",
-          "intro": "Get inspired and start from a ready-made example.",
-          "viewAll": "View all examples",
-          "images": {
-            "title": "Image gallery",
-            "description": "Sketches, art and illustrations"
-          },
-          "videos": {
-            "title": "Video examples",
-            "description": "Trailers, ads and edits"
-          },
-          "apps": {
-            "title": "App examples",
-            "description": "Web apps and tools"
-          },
-          "workflows": {
-            "title": "Workflow examples",
-            "description": "Automations, multi-step"
-          }
-        },
-        "goals": {
-          "label": "What to start",
-          "chat": "Chat",
-          "image": "Image",
-          "video": "Video",
-          "audio": "Audio"
         },
         "attachedFileActions": {
           "label": "Start from your files",
@@ -6685,27 +6650,12 @@
           "askPrompt": "Look at the attached files and suggest what I could make from them."
         },
         "entitiesHint": "Characters, places, styles and props you reuse, so they look the same in every picture and video.",
-        "goalHints": {
-          "chat": "Ask a question or talk through an idea. The answer appears as a chat.",
-          "image": "Describe a picture. Send opens the image maker with your words filled in.",
-          "video": "Describe a short clip. Send opens the video maker with your words filled in.",
-          "audio": "Type the words to hear. Send opens the voice maker to read them aloud."
-        },
-        "showAllWays": "Show all ways to start",
         "showAllWaysHint": "Studios, skills, ready-made examples, your projects and blank documents",
-        "showAllWaysHintFirstRun": "Studios, skills, ready-made examples and your projects",
-        "showAllWaysHintReturning": "Studios, skills and ready-made examples",
-        "needHelp": "New to NodeTool? Watch a tutorial, or open an example that runs as is.",
         "community": {
           "label": "Community",
           "lead": "NodeTool is open source.",
           "star": "Star on GitHub",
           "discord": "Join the Discord"
-        },
-        "goalPlaceholders": {
-          "image": "Describe the picture you want",
-          "video": "Describe the clip you want",
-          "audio": "Type the words to read aloud"
         }
       }
     }
@@ -6865,9 +6815,6 @@
     "recentChats": {
       "newChat": "New chat",
       "active": "Active {{time}}",
-      "sectionLabel": "Recent chats",
-      "heading": "Recent chats",
-      "allChats": "All chats",
       "justNow": "just now"
     },
     "startExamples": {
@@ -11743,7 +11690,8 @@
         "redo": "Redo",
         "redoNamed": "Redo {{label}}",
         "renderBlender": "Render with Blender",
-        "hideBlenderRender": "Hide Blender render"
+        "hideBlenderRender": "Hide Blender render",
+        "render": "Render"
       },
       "tools": {
         "move": "Move",
@@ -11817,7 +11765,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Resize Blender render panel",
-      "blenderDescription": "Render the scene with Blender at full quality"
+      "blenderDescription": "Render the scene with Blender at full quality",
+      "exportDialog": {
+        "title": "Export 3D model",
+        "what": "What to export",
+        "scene": "Whole scene",
+        "selection": "Selection only",
+        "format": "Format",
+        "open": "Export…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -13852,11 +13808,11 @@
           "permissionMode": "Permission mode",
           "activeModeTitle": "Permission: {{mode}} — {{description}}",
           "modes": {
-            "plan": "Plan",
+            "plan": "Plan only",
             "planDescription": "Investigate and propose a plan. Nothing runs.",
-            "default": "Default",
+            "default": "Asks first",
             "defaultDescription": "Reads run. Actions ask first.",
-            "auto": "Auto",
+            "auto": "Runs on its own",
             "autoDescription": "Routine work runs unattended. A step that deletes, publishes, or spends asks once."
           }
         }
@@ -14327,7 +14283,11 @@
       "clickForZoomPresets": "Click for zoom presets",
       "fitSelection": "Fit selection",
       "hidePortLabels": "Hide port labels",
-      "showPortLabels": "Show port labels"
+      "showPortLabels": "Show port labels",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fitView": "Fit to screen",
+      "zoomPresets": "Zoom presets"
     },
     "customEdge": {
       "items": "items",
@@ -15060,7 +15020,7 @@
       "left": "Left",
       "top": "Top",
       "bottom": "Bottom",
-      "view": "View",
+      "view": "Camera",
       "cameraViews": "Camera views",
       "frameAll": "Frame all",
       "frameAllObjects": "Frame all objects",
@@ -19137,7 +19097,10 @@
       "rename": "Document name",
       "renameHint": "Double-click to rename",
       "moreActions": "More actions",
-      "copyContents": "Copy contents"
+      "copyContents": "Copy contents",
+      "assistant": "Assistant",
+      "showAssistant": "Show assistant",
+      "hideAssistant": "Hide assistant"
     }
   },
   "i18n-next105": {
@@ -19358,7 +19321,12 @@
       "loading": "Looking up the voices your providers offer…"
     },
     "appBuilder": {
-      "appData": "App data"
+      "appData": "App data",
+      "previewWidth": {
+        "phone": "Phone width",
+        "tablet": "Tablet width",
+        "fit": "Fit to window"
+      }
     }
   },
   "i18n-next116": {
@@ -20215,7 +20183,8 @@
       "title": "Nothing created yet",
       "description": "Write a prompt above and press Generate. Your images, videos and audio appear here, newest first.",
       "action": "Write a prompt",
-      "sessionTitle": "Nothing in this tab yet"
+      "sessionTitle": "Nothing in this tab yet",
+      "descriptionReady": "Press Generate to make your first take. Your images, videos and audio appear here, newest first."
     },
     "item": {
       "open": "Open {{title}}",
@@ -20659,11 +20628,7 @@
     "heading": "Make something in under a minute",
     "subline": "Each one starts filled in. Try one, then change it to your own idea.",
     "firstTask": {
-      "label": "Your first prompt",
       "prompt": "Give me three ideas for a 30-second video about a fox in the first snow, one line each.",
-      "hint": "Answers in seconds on the free default model.",
-      "action": "Send it",
-      "hintConnect": "Needs an AI model. You connect one in the next step.",
       "actionConnect": "Connect a model and send"
     },
     "game": {
@@ -21474,10 +21439,11 @@
     "bar": {
       "snapshot": "Snapshot",
       "snapshotTooltip": "Save a snapshot of the current document",
-      "snapshotSaved": "Snapshot saved",
+      "snapshotSaved": "Version saved",
       "openSnapshots": "Snapshots",
-      "closeSnapshots": "Close snapshots",
-      "saveAs": "Save as"
+      "closeSnapshots": "Close version history",
+      "saveAs": "Save as",
+      "export": "Export…"
     },
     "proposal": {
       "title": "Assistant proposed changes",

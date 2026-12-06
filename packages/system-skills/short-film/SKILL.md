@@ -7,6 +7,8 @@ description: "Direct a narrative scene or short film in NodeTool with characters
 the gating this skill assumes. Everything below is what narrative work adds on top.
 For a trailer or teaser, also load `/trailer-template`: it sets the eight beats, the
 drop and the title card, and this skill sets the cast, the look and the blocking.
+Shot design itself, from intent to size, lens, movement, blocking and performance,
+is in `/film-language` and the `film-*` skills it indexes.
 
 ## What makes this job type its own
 

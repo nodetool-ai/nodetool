@@ -78,7 +78,7 @@ void validationAndNotFound() {
     auto missingShape = client->call("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), bytes(R"({"document":{"clips":[]}})")).wait();
     require(!missingShape && missingShape.error().code == Errc::Invalid && missingShape.error().unknownFields.empty(),
             "a schema failure with no unknown field");
-    auto unsupported = client->call("documents.create", {{"kind", "timeline"}}).wait();
+    auto unsupported = client->call("projects.relocate", {{"id", "x"}}).wait();
     require(!unsupported && unsupported.error().code == Errc::Unsupported, "a method of a later step is Unsupported");
     auto payloadOnRead = client->call("documents.load", {{"kind", "timeline"}, {"id", f.timeline()}}, bytes("x")).wait();
     require(!payloadOnRead && payloadOnRead.error().code == Errc::Invalid, "a payload on a read is too_large");
@@ -124,7 +124,7 @@ void helloRefusals() {
     const Fixture f = makeFixture("refusals-hello");
     auto client = connect(f.database);
     auto want = options(f.database);
-    want.want = {"documents.lifecycle.v1"};
+    want.want = {"documents.later.v9"};
     auto missing = Client::connect(want);
     require(!missing && missing.error().code == Errc::Unsupported, "a missing capability fails connect with Unsupported");
     // Another database in the folder the daemon owns (D2).

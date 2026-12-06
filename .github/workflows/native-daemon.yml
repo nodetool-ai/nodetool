@@ -1,9 +1,9 @@
 # NodeTool daemon (native/daemon/): build the standalone CMake project and run
 # its tst_daemon_* suites through ctest. Legs: Linux Release, Linux under
 # AddressSanitizer with UndefinedBehaviorSanitizer, Linux under ThreadSanitizer
-# (native/AGENTS.md rule 15), and macOS Release. The daemon is built for
-# macOS and Linux only. Windows is added by the S2 step (see the marker in the
-# matrix below).
+# (native/AGENTS.md rule 15), macOS Release, Windows Release and Windows
+# under AddressSanitizer. The Windows legs also run tst_daemon_pipe_win, the
+# named pipe suite of step S2 (docs/plans/native-apps/daemon.md, section 12).
 #
 # The tests need the service module bundles that the datastore project builds
 # from the TypeScript packages' dist, so a `ts-dist` job builds the packages
@@ -149,10 +149,20 @@ jobs:
             os: macos-15
             build_type: Release
             cmake_args: ""
-          # Windows (S2): add its leg here. The CMake project builds no
-          # daemon on WIN32 yet, so it has nothing to run until S2 lands.
+          # The runner's account is an elevated administrator, which the
+          # other-owner case of tst_daemon_pipe_win needs.
+          - name: Windows Release
+            os: windows-2022
+            build_type: Release
+            cmake_args: ""
+          # MSVC has AddressSanitizer with no leak detection.
+          - name: Windows ASan
+            os: windows-2022
+            build_type: RelWithDebInfo
+            cmake_args: "-DNODETOOL_DAEMON_SANITIZE=ON"
+            asan_options: "abort_on_error=1"
     env:
-      ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+      ASAN_OPTIONS: ${{ matrix.asan_options || 'detect_leaks=1:abort_on_error=1' }}
       UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
     defaults:
       run:
@@ -195,9 +205,30 @@ jobs:
         if: runner.os == 'Linux'
         uses: ./.github/actions/graph-runner-deps
 
+      # native/jobs uses std::stop_token, which the SDK of Xcode 16.4 lacks.
+      - name: Select the newest Xcode (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)
+          sudo xcode-select -s "$xcode/Contents/Developer"
+          clang++ --version
+          xcrun --show-sdk-version
+
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
-        run: brew install ninja pkgconf ccache vips webp tesseract
+        run: | # zizmor: ignore[github-env]
+          # graph-runner needs FFmpeg's pkg-config files and ICU. ICU is keg-only.
+          brew install ninja pkgconf ccache ffmpeg icu4c vips webp tesseract
+          echo "ICU_ROOT=$(brew --prefix icu4c)" >> "$GITHUB_ENV"
+
+      # MSVC, and vcpkg's libvips, libwebp and Tesseract with FFmpeg for
+      # native/graph-runner. The action also fetches Qt, which this project
+      # does not use, so that both Windows workflows share one vcpkg cache.
+      - name: Install dependencies (Windows)
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/setup-native-timeline
+        env:
+          QT_VERSION: "6.12.0"
 
       - name: Restore compiler cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

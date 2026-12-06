@@ -28,7 +28,11 @@ function(nt_local_chat_tests)
     target_include_directories(tst_localchat PRIVATE ../providers/tests)
     target_link_libraries(tst_localchat PRIVATE timeline_audio nodetool_timeline_player timeline_core
         nodetool_chat_host_backend nodetool_app_host Qt6::Gui Qt6::Qml Qt6::Test)
+    # The daemon case starts the daemon beside the test, as the app does.
+    if(COMMAND nodetool_app_host_ship_daemon)
+        nodetool_app_host_ship_daemon(tst_localchat)
+    endif()
     add_test(NAME tst_localchat COMMAND tst_localchat)
-    set_tests_properties(tst_localchat PROPERTIES TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    set_tests_properties(tst_localchat PROPERTIES TIMEOUT 240 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endfunction()
 nt_tests(nt_local_chat_tests)

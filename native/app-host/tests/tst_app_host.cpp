@@ -115,6 +115,16 @@ private slots:
         QVERIFY(host->session() == nullptr);
         QCOMPARE(host->userId(), QStringLiteral("user-local"));
         QCOMPARE(localDatastoreKey(*host).size(), 16);
+        // In process, AppHost::supports follows the write module, and call refuses a method outside its list.
+        QCOMPARE(host->supports("documents.create"), host->datastore()->hasWriteProcedure("create"));
+        QVERIFY(!host->supports("documents.save"));
+        QVERIFY(!host->call("documents.save", "{}").wait().has_value());
+        // A body or a kind of the wrong type is a failed Op, not an exception.
+        for (const char* input : {R"({"kind":"timeline","body":null})", R"({"kind":"timeline","body":[1]})", R"({"kind":7,"body":{}})"}) {
+            auto bad = host->call("documents.create", input).wait();
+            QVERIFY(!bad.has_value());
+            QCOMPARE(bad.error().code, nodetool::Errc::Invalid);
+        }
 
         QCOMPARE(host->shutdown(), nodetool::ShutdownStatus::Complete);
         QVERIFY(!host->holdsWriterLock());
@@ -202,11 +212,26 @@ private slots:
         opts.dataDir = dataDir;
         opts.userId = "user-local";
         opts.appName = "nodetool-app-host-test";
+        // The daemon of this test gets a master key store with no answer, so no case reads the keychain.
+        qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
+        const auto keyStoreGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE"); });
+        // An app store with a value: daemon mode must not read it (daemon.md Q24).
+        auto appItems = nodetool::secrets::memoryItems();
+        QVERIFY(appItems->write("APP_STORE_ONLY", "app-value"));
+        opts.secretItems = appItems;
+        opts.knownSecretNames = {"APP_STORE_ONLY"};
         auto opened = AppHost::openLocal(std::move(opts));
         QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
         auto host = std::move(opened).value();
         QVERIFY(host->isLocal());
         QVERIFY(host->usesDaemon());
+        // The secrets are the daemon's rows: the known name is listed, and the app's value is not there.
+        auto secretNames = host->secrets()->list().wait();
+        QVERIFY2(secretNames.has_value(), secretNames ? "" : secretNames.error().message.c_str());
+        QCOMPARE(secretNames.value().size(), std::size_t{1});
+        QCOMPARE(secretNames.value().front().name, std::string("APP_STORE_ONLY"));
+        QVERIFY(!secretNames.value().front().configured);
+        QVERIFY(!host->secrets()->source()->read("APP_STORE_ONLY").has_value());
         QVERIFY(!host->holdsWriterLock());
         QVERIFY(writerLockHeld(dataDir));
         QVERIFY(host->datastore() == nullptr);
@@ -224,6 +249,26 @@ private slots:
         // A settings read crosses the wire and comes back.
         auto listed = host->settings()->list().wait();
         QVERIFY2(listed.has_value(), listed ? "" : listed.error().message.c_str());
+        // AppHost::call routes a gap operation to the wire (daemon.md, step S5).
+        QVERIFY(host->supports("projects.create"));
+        QVERIFY(host->supports("assets.updateMetadata"));
+        QVERIFY(!host->supports("documents.save"));
+        QTemporaryDir projects;
+        QVERIFY(projects.isValid());
+        const nlohmann::json createInput = {{"name", "Call project"}, {"location", toFsPath(projects.path()).string()}};
+        auto created = host->call("projects.create", createInput.dump()).wait();
+        QVERIFY2(created.has_value(), created ? "" : created.error().message.c_str());
+        const auto createdView = created.value().view();
+        const auto project = nlohmann::json::parse(
+            std::string_view(reinterpret_cast<const char*>(createdView.data()), createdView.size()), nullptr, false);
+        QCOMPARE(project.value("name", std::string()), std::string("Call project"));
+        auto refused = host->call("documents.save", "{}").wait();
+        QVERIFY(!refused.has_value());
+        QCOMPARE(refused.error().code, nodetool::Errc::Invalid);
+        auto missing = host->call("assets.updateMetadata",
+                                  R"({"id":"00000000000000000000000000000000","expectedMetadata":null,"metadata":{}})").wait();
+        QVERIFY(!missing.has_value());
+        QCOMPARE(missing.error().code, nodetool::Errc::NotFound);
 
         // The second open succeeds, and both hosts reach one daemon instance.
         LocalOptions second;

@@ -9,7 +9,8 @@ import {
   Z_INDEX,
   BORDER_RADIUS,
   CONTROL,
-  SHADOW
+  SHADOW,
+  shadowColor
 } from "../tokens";
 
 describe("design token constants", () => {
@@ -272,6 +273,20 @@ describe("design token constants", () => {
       } as unknown as Theme;
       expect(SHADOW(scaled).lg).toBe(
         "0 8px 32px rgba(0 0 0 / calc(0.4 * var(--palette-c_shadow_alpha)))"
+      );
+    });
+
+    it("shadowColor scales a custom shade the same way", () => {
+      const scaled = {
+        vars: {
+          palette: {
+            common: { blackChannel: "0 0 0" },
+            c_shadow_alpha: "var(--palette-c_shadow_alpha)"
+          }
+        }
+      } as unknown as Theme;
+      expect(shadowColor(scaled, 0.6)).toBe(
+        "rgba(0 0 0 / calc(0.6 * var(--palette-c_shadow_alpha)))"
       );
     });
 

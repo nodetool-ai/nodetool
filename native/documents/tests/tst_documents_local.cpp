@@ -416,8 +416,9 @@ void workflowLocal(const Fixture& f) {
     CHECK(retried && retried.value().revision.updatedAt == created.value().revision.updatedAt);
     auto noGraph = std::move(docs->create(DocumentKind::Workflow, bytes(R"({"name":"X"})"))).wait();
     CHECK(!noGraph && noGraph.error().code == Errc::Invalid);
+    // The module creates every document kind, as the daemon's documents.create does.
     auto timeline = std::move(docs->create(DocumentKind::Timeline, bytes(R"({"name":"T"})"))).wait();
-    CHECK(!timeline && timeline.error().code == Errc::Invalid);
+    CHECK(timeline);
 
     auto reloaded = std::move(docs->load(DocumentKind::Workflow, newId)).wait();
     CHECK(reloaded && reloaded.value().revision.updatedAt == created.value().revision.updatedAt);
@@ -536,8 +537,9 @@ void versionsLocal(const Fixture& f) {
     CHECK(!gone && gone.error().code == Errc::NotFound);
     auto removedAgain = std::move(docs->remove(DocumentKind::Workflow, id)).wait();
     CHECK(!removedAgain && removedAgain.error().code == Errc::NotFound);
+    // The module removes every document kind, as the daemon's documents.remove does.
     auto timeline = std::move(docs->remove(DocumentKind::Timeline, f.timelineId)).wait();
-    CHECK(!timeline);
+    CHECK(timeline);
     CHECK(docs->shutdown(Clock::now() + std::chrono::seconds(5)) == ShutdownStatus::Complete);
 }
 

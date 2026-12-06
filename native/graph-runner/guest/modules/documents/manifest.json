@@ -1,15 +1,15 @@
 {
   "name": "documents",
-  "version": 7,
+  "version": 8,
   "hostApi": 1,
   "concurrency": "serial",
   "needs": { "db": "write", "folders": "write" },
   "procedures": {
     "migrate": { "shape": "call", "effect": "write", "transaction": false },
     "save": { "shape": "call", "effect": "write", "transaction": false },
-    "load": { "shape": "call", "effect": "read", "transaction": false },
     "create": { "shape": "call", "effect": "write", "transaction": false },
     "remove": { "shape": "call", "effect": "write", "transaction": false },
+    "load": { "shape": "call", "effect": "read", "transaction": false },
     "versions.list": { "shape": "call", "effect": "read", "transaction": false },
     "versions.get": { "shape": "call", "effect": "read", "transaction": false },
     "versions.create": { "shape": "call", "effect": "write", "transaction": false },
@@ -22,6 +22,11 @@
     "threads.create": { "shape": "call", "effect": "write", "transaction": false },
     "threads.update": { "shape": "call", "effect": "write", "transaction": false },
     "threads.delete": { "shape": "call", "effect": "write", "transaction": false },
-    "messages.create": { "shape": "call", "effect": "write", "transaction": false }
+    "messages.create": { "shape": "call", "effect": "write", "transaction": false },
+    "workflows.create": { "shape": "call", "effect": "write", "transaction": false },
+    "workflows.delete": { "shape": "call", "effect": "write", "transaction": false },
+    "entities.upsert": { "shape": "call", "effect": "write", "transaction": false },
+    "entities.update": { "shape": "call", "effect": "write", "transaction": false },
+    "entities.delete": { "shape": "call", "effect": "write", "transaction": false }
   }
 }

@@ -24,7 +24,9 @@ test("checkGuestExports passes on all real workspace guest-safe subpath exports"
     )}`
   );
   assert.equal(summary.results.length, 20);
-});
+  // Bundles every guest export with esbuild, which takes several seconds on
+  // a shared CI runner.
+}, 60_000);
 
 test("production policies forbid node:child_process in runtime/providers and forbid zod in runtime/workspace", () => {
   const providersPolicy = GUEST_EXPORT_POLICIES.find(

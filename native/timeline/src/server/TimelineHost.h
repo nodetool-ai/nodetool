@@ -85,6 +85,9 @@ public:
 
     const std::shared_ptr<nodetool::app::AppHost>& appHost() const noexcept { return m_app; }
     std::shared_ptr<nodetool::datastore::Datastore> datastore() const noexcept { return m_app->datastore(); }
+    // AppHost::call and AppHost::supports: the writes no facade carries (daemon.md, step S5).
+    nodetool::Op<nodetool::Bytes> call(std::string method, std::string json) const { return m_app->call(std::move(method), std::move(json)); }
+    bool supports(std::string_view method) const { return m_app->supports(method); }
     std::shared_ptr<nodetool::session::ServerSession> session() const noexcept { return m_app->session(); }
     std::shared_ptr<nodetool::documents::Documents> documents() const noexcept { return m_app->documents(); }
     std::shared_ptr<nodetool::rows::Rows> rows() const noexcept { return m_app->rows(); }

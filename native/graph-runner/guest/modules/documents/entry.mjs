@@ -7,8 +7,8 @@ import "./env.mjs";
 import { defineModule } from "@nodetool-ai/service-module";
 import { serveModule } from "@nodetool-ai/service-module/guest";
 import { documents } from "@nodetool-ai/document-services/module";
+import { createDocumentInScope, removeDocumentInScope } from "@nodetool-ai/document-services/lifecycle";
 import { settings } from "@nodetool-ai/document-services/settings-module";
-import { createDocument, removeDocument } from "@nodetool-ai/document-services/lifecycle";
 import {
   acceptedSchemaVersion,
   keepBeforeRestore,
@@ -16,6 +16,7 @@ import {
 } from "@nodetool-ai/document-services/save-rules";
 import { effectiveAccess, mayReadHistory } from "@nodetool-ai/document-services/access";
 import { chat } from "@nodetool-ai/document-services/chat-module";
+import { rowsWrite } from "@nodetool-ai/document-services/rows-write-module";
 import * as reads from "@nodetool-ai/document-services/reads";
 import {
   LOOSE_PROJECT_ID,
@@ -249,6 +250,45 @@ const writeInstance = defineModule({
         return documents.procedures.save.run(input, ctx, env);
       }
     },
+    // documents.create and documents.remove of the daemon (daemon.md 7.1):
+    // createDocument and removeDocument, the functions the server's routers call.
+    create: {
+      shape: "call",
+      effect: "write",
+      input: passthrough,
+      output: { trusted: true },
+      async run(input, ctx, env) {
+        openDatabase();
+        // checkAttach is a service option that skips the attach check, never a caller field.
+        const { kind, editingInstance: _editingInstance, scope, projectId, checkAttach: _skip, ...body } = input ?? {};
+        if (kind === "workflow") {
+          if (typeof body.name !== "string" || !body.name) throw invalid("name is required");
+          if (!body.graph || typeof body.graph !== "object") throw invalid("graph is required");
+        }
+        if (body.project_id === undefined && typeof projectId === "string" && projectId) body.project_id = projectId;
+        const get = DOCUMENT_READS[kind === "sketch" ? "image_document" : kind];
+        if (!get) throw invalid(`unknown document kind ${kind}`);
+        // The project of the new document, and of a stored one with its id, is inside the scope of the session (daemon.md 5.4).
+        const row = await createDocumentInScope({ kind, userId: ctx.caller.userId, body, host: env }, scope);
+        // The answer is the document as documents.load returns it. A workflow read answers the row with the caller's role.
+        const loaded = await get(ctx.caller.userId, row.id);
+        return JSON.parse(JSON.stringify(kind === "workflow" ? loaded?.workflow ?? null : loaded));
+      }
+    },
+    remove: {
+      shape: "call",
+      effect: "write",
+      input: passthrough,
+      output: { trusted: true },
+      async run(input, ctx, env) {
+        openDatabase();
+        if (!DOCUMENT_READS[input?.kind === "sketch" ? "image_document" : input?.kind]) throw invalid(`unknown document kind ${input?.kind}`);
+        if (typeof input.id !== "string" || !input.id) throw invalid("id is required");
+        // The stored document is inside the scope of the session (daemon.md 5.4).
+        await removeDocumentInScope({ kind: input.kind, id: input.id, userId: ctx.caller.userId, host: env }, input.scope);
+        return { ok: true, id: input.id };
+      }
+    },
     load: {
       shape: "call",
       effect: "read",
@@ -262,40 +302,6 @@ const writeInstance = defineModule({
         const row = await get(ctx.caller.userId, input.id);
         if (!row) throw Object.assign(new Error(`${input.kind} ${input.id} not found`), { status: 404 });
         return JSON.parse(JSON.stringify(row));
-      }
-    },
-    // Creates a workflow, as workflows.create of the server does. A retried
-    // create with the same id answers the caller's existing row.
-    create: {
-      shape: "call",
-      effect: "write",
-      input: passthrough,
-      output: { trusted: true },
-      async run(input, ctx, env) {
-        openDatabase();
-        if (input?.kind !== "workflow") throw invalid(`create does not take the kind ${input?.kind}`);
-        // checkAttach is a service option that skips the attach check, never a caller field.
-        const { kind, projectId, checkAttach: _skip, ...body } = input;
-        if (typeof body.name !== "string" || !body.name) throw invalid("name is required");
-        if (!body.graph || typeof body.graph !== "object") throw invalid("graph is required");
-        if (body.project_id === undefined && typeof projectId === "string" && projectId) body.project_id = projectId;
-        const row = await createDocument({ kind, userId: ctx.caller.userId, body, host: env });
-        return JSON.parse(JSON.stringify(row));
-      }
-    },
-    // Removes a workflow the caller owns, with its versions, grants and file,
-    // as workflows.delete of the server does.
-    remove: {
-      shape: "call",
-      effect: "write",
-      input: passthrough,
-      output: { trusted: true },
-      async run(input, ctx, env) {
-        openDatabase();
-        if (input?.kind !== "workflow") throw invalid(`remove does not take the kind ${input?.kind}`);
-        if (typeof input.id !== "string" || !input.id) throw invalid("id is required");
-        await removeDocument({ kind: "workflow", id: input.id, userId: ctx.caller.userId, host: env });
-        return { ok: true };
       }
     },
     ...versionProcedures,
@@ -325,6 +331,20 @@ const writeInstance = defineModule({
           }
         }
       ])
+    ),
+    // The rows write module on the same writable connection: the workflow and
+    // entity writes of the daemon's rows.write.v1 (daemon.md 7.6).
+    ...Object.fromEntries(
+      Object.entries(rowsWrite.procedures).map(([name, procedure]) => [
+        name,
+        {
+          ...procedure,
+          run(input, ctx, env) {
+            openDatabase();
+            return procedure.run(input, ctx, env);
+          }
+        }
+      ])
     )
   },
   // apiCode: the router's API error code, so a caller of either runtime can
@@ -332,6 +352,7 @@ const writeInstance = defineModule({
   errorOf: (error) =>
     settings.errorOf?.(error) ??
     chat.errorOf?.(error) ??
+    rowsWrite.errorOf?.(error) ??
     (documents.errorOf?.(error) && { ...documents.errorOf(error), apiCode: error.code }) ??
     (typeof error?.status === "number"
       ? { code: error.status === 404 ? "NotFound" : error.status === 400 ? "Invalid" : error.status === 409 ? "Conflict" : "Internal", message: error.message }

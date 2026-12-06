@@ -3,15 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../__mocks__/themeMock";
-import DocumentDisplayControls, {
+import { MenuList } from "@mui/material";
+import type { TFunction } from "i18next";
+import {
   DOCUMENT_DISPLAY_PREFS_STORAGE_KEY,
   DOCUMENT_ZOOM_MAX,
   DOCUMENT_ZOOM_MIN,
+  documentDisplayMenuItems,
   documentPaperThemeClass,
   useDocumentDisplayPreferences
 } from "../DocumentDisplayControls";
 
-describe("DocumentDisplayControls and useDocumentDisplayPreferences", () => {
+describe("documentDisplayMenuItems and useDocumentDisplayPreferences", () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
@@ -62,38 +65,46 @@ describe("DocumentDisplayControls and useDocumentDisplayPreferences", () => {
     expect(documentPaperThemeClass("gray")).toBe("doc-paper-gray");
   });
 
-  it("triggers zoom and paper theme callbacks from the control bar", async () => {
+  it("triggers zoom and paper theme callbacks from the ⋮ menu items", async () => {
     const user = userEvent.setup();
     const onZoomIn = jest.fn();
     const onZoomOut = jest.fn();
     const onResetZoom = jest.fn();
     const onPaperThemeChange = jest.fn();
+    const close = jest.fn();
+    const t = ((key: string, fallback?: string) => fallback ?? key) as unknown as TFunction;
 
     render(
       <ThemeProvider theme={mockTheme}>
-        <DocumentDisplayControls
-          zoom={1.2}
-          onZoomIn={onZoomIn}
-          onZoomOut={onZoomOut}
-          onResetZoom={onResetZoom}
-          paperTheme="theme"
-          onPaperThemeChange={onPaperThemeChange}
-        />
+        <MenuList>
+          {documentDisplayMenuItems({
+            zoom: 1.2,
+            onZoomIn,
+            onZoomOut,
+            onResetZoom,
+            paperTheme: "theme",
+            onPaperThemeChange,
+            close,
+            t
+          })}
+        </MenuList>
       </ThemeProvider>
     );
 
-    expect(screen.getByText("120%")).toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: /App theme/ })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    );
 
-    await user.click(screen.getByRole("button", { name: "Zoom out" }));
-    await user.click(screen.getByRole("button", { name: "Zoom in" }));
-    await user.click(screen.getByRole("button", { name: /120%/i }));
-
+    await user.click(screen.getByRole("menuitem", { name: /Zoom out/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Zoom in/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Reset zoom/ }));
     expect(onZoomOut).toHaveBeenCalledTimes(1);
     expect(onZoomIn).toHaveBeenCalledTimes(1);
     expect(onResetZoom).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole("button", { name: "Paper theme" }));
-    await user.click(screen.getByRole("menuitemradio", { name: "White paper" }));
+    await user.click(screen.getByRole("menuitemradio", { name: /White paper/ }));
     expect(onPaperThemeChange).toHaveBeenCalledWith("white");
+    expect(close).toHaveBeenCalled();
   });
 });

@@ -1,8 +1,12 @@
 #include "daemon.h"
 
 #include "feed.h"
+#include "gap_store.h"
+#include "grants.h"
+#include "rows_write.h"
 #include "scheduler.h"
 #include "schema_check.h"
+#include "secrets_service.h"
 #include "start.h"
 
 #include "nodetool/daemon/transport.h"
@@ -29,10 +33,12 @@
 #include <variant>
 #include <vector>
 
-#include <fcntl.h>
-#include <poll.h>
-#include <sys/socket.h>
+// _exit.
+#if defined(_WIN32)
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 
 namespace nodetool::daemon::server {
 namespace {
@@ -75,6 +81,9 @@ struct LaneHooks {
     std::string crashAfterCommit;      // a mutationId
     std::uint32_t holdAfterCommitMs = 0;  // for the next save
 };
+
+// WriteJob::procedure of a job the C++ store runs. No lane procedure has this name.
+constexpr std::string_view kGapProcedure = "\x01gap";
 
 std::string_view saveKindOf(std::string_view kind) noexcept { return kind == "image_document" ? "sketch" : kind; }
 std::string_view wireKindOf(std::string_view kind) noexcept { return kind == "sketch" ? "image_document" : kind; }
@@ -192,7 +201,7 @@ std::string nextCursorOf(std::string_view kind, const Json& page) {
 
 void checkpointWal(const fs::path& database) {
     sqlite3* raw = nullptr;
-    if (sqlite3_open_v2(database.string().c_str(), &raw, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK) {
+    if (sqlite3_open_v2(wire::pathUtf8(database).c_str(), &raw, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK) {
         (void)sqlite3_busy_timeout(raw, 2000);
         (void)sqlite3_wal_checkpoint_v2(raw, nullptr, SQLITE_CHECKPOINT_TRUNCATE, nullptr, nullptr);
     }
@@ -216,6 +225,10 @@ struct Parts {
     // Shared with the write lane's observer.
     std::shared_ptr<LaneHooks> hooks;
     transport::Fd listener;
+    // The C++ store of secrets.v1 (11.1). The daemon's SecretsService owns it.
+    std::unique_ptr<SecretStore> secrets = nullptr;
+    // The C++ store of the gap operations (S5). Owned by the daemon until step 6 of the exit.
+    std::unique_ptr<GapStore> gap = nullptr;
 };
 
 // One encoded frame in a connection's outbound queue.
@@ -224,6 +237,8 @@ struct Outbound {
     std::uint64_t sub = 0;  // of an event frame
     bool event = false;
     bool baseline = false;  // the resync after an overflow of `sub`
+    // Of an event frame, for the grant check after a manifest or project change (5.5). Nullopt: a mark.
+    std::optional<wire::ChangeEvent> change = std::nullopt;
 };
 
 // The daemon's IO thread state (11.1). IO thread only: every member is touched
@@ -242,6 +257,19 @@ public:
         if (m_store->hasReadProcedure("assets.get")) m_capabilities.emplace_back(wire::capability::kRowsRead);
         if (m_store->hasWriteProcedure("settings.list")) m_capabilities.emplace_back(wire::capability::kSettings);
         m_capabilities.emplace_back(wire::capability::kChanges);
+        m_gap = std::move(parts.gap);
+        if (m_gap) {
+            m_capabilities.emplace_back(wire::capability::kAssetsWrite);
+            m_capabilities.emplace_back(wire::capability::kProjectsWrite);
+            // documents.rename is the lane's `save`. Create and remove are lane procedures of their own.
+            if (m_store->hasWriteProcedure("save") && m_store->hasWriteProcedure("create") && m_store->hasWriteProcedure("remove")) {
+                m_capabilities.emplace_back(wire::capability::kDocumentsLifecycle);
+            }
+        }
+        if (parts.secrets) startSecrets(std::move(parts.secrets));
+        if (m_store->hasWriteProcedure("messages.create") && m_store->hasWriteProcedure("entities.upsert")) {
+            m_capabilities.emplace_back(wire::capability::kRowsWrite);
+        }
     }
 
     int run();
@@ -250,6 +278,15 @@ private:
     struct OpenRequest {
         std::uint64_t payloadBytes = 0;
         std::string method;
+        // What the grant check read, kept so a manifest or project change can
+        // check a request that still waits (5.5). `rule` points into the
+        // static table of grants.cpp.
+        const MethodRule* rule = nullptr;
+        Json params;
+        std::string grantPayload;  // the payload of a SettingsWriteKeys request
+        Scope scope;               // the scope the request was accepted with (5.4)
+        // The grants a filtered reply is cut to: those of the accept.
+        std::optional<GrantSet> filter;
     };
     struct Connection {
         std::uint64_t id = 0;
@@ -258,6 +295,8 @@ private:
         bool welcomed = false;
         bool closing = false;
         wire::Hello hello;
+        // The effective grants (5.1). Swapped by session.updateManifest.
+        GrantSet grants = GrantSet::trusted();
         std::deque<Outbound> out;
         std::size_t outOffset = 0;
         std::uint64_t queuedBytes = 0;
@@ -298,7 +337,23 @@ private:
     void dispatch(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     void acceptSave(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     void acceptRead(Connection& conn, const wire::Request& request);
+    void acceptRowWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
+    // The gap operations of S5 (7.1, 7.5, 7.6).
+    void acceptLifecycle(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
+    void acceptGap(Connection& conn, const wire::Request& request);
+    void releaseRunning();
+    void onGapDone(GapOutcome outcome);
+    void finishGap(GapOutcome outcome, std::span<const std::byte> payload);
     bool handleHook(Connection& conn, const wire::Request& request);
+    // The scope of a request accepted now (5.4). Operations take it as input.
+    Scope scopeOf(const Connection& conn) const { return conn.grants.scope(conn.hello.userId, conn.hello.projectId.value_or(std::string())); }
+    Json grantsJson(const Connection& conn) const { return conn.grants.toJson(conn.hello.projectId.value_or(std::string())); }
+    // The grant check of every event before it is queued (5.4).
+    Feed::Allowed eventGate() const;
+    void publish(const wire::ChangeEvent& event);
+    // The four steps of 5.5 after the session's grants or project changed.
+    void applyGrantChange(Connection& conn, std::uint64_t exceptRequest);
+    void updateManifest(Connection& conn, const wire::Request& request);
 
     void queue(Connection& conn, wire::FrameType type, Json header, std::span<const std::byte> payload = {},
                Outbound meta = {});
@@ -331,6 +386,11 @@ private:
     const std::shared_ptr<gr::FolderRoots> m_roots;
     const std::shared_ptr<Mailbox> m_mailbox;
     const std::shared_ptr<LaneHooks> m_hooks;
+    // IO thread only. Its worker reaches this object only through Mailbox.
+    std::unique_ptr<GapStore> m_gap;
+    // secrets.v1 (7.4). The daemon does not start without its store (Q24).
+    void startSecrets(std::unique_ptr<SecretStore> store);
+    std::unique_ptr<SecretsService> m_secrets;
     transport::Fd m_listener;
     Log& m_log;
     std::vector<std::string> m_capabilities;
@@ -354,6 +414,7 @@ private:
     std::uint64_t m_afterCommitFailures = 0;
     std::deque<AfterCommitRecord> m_afterCommit;
     std::string m_crashBeforeCommit;  // fault hook: a mutationId
+    std::string m_crashAtGap;         // fault hook: a method of the C++ store
 
     const Clock::time_point m_started = Clock::now();
     std::optional<Clock::time_point> m_idleSince = Clock::now();
@@ -386,7 +447,7 @@ void Daemon::queue(Connection& conn, wire::FrameType type, Json header, std::spa
 void Daemon::queueEvent(Connection& conn, const wire::EventFrame& frame) {
     if (conn.closing) return;
     if (conn.queuedEvents < m_options.limits.eventQueue) {
-        queue(conn, wire::FrameType::Event, wire::toJson(frame), {}, {{}, frame.sub, true, false});
+        queue(conn, wire::FrameType::Event, wire::toJson(frame), {}, {{}, frame.sub, true, false, frame.event});
         return;
     }
     // Overflow: drop this subscription's queued events and send one baseline
@@ -400,7 +461,7 @@ void Daemon::queueEvent(Connection& conn, const wire::EventFrame& frame) {
         conn.out.erase(conn.out.begin() + static_cast<std::ptrdiff_t>(i));
     }
     if (auto baseline = m_feed.baseline(conn.id, frame.sub)) {
-        queue(conn, wire::FrameType::Event, wire::toJson(*baseline), {}, {{}, frame.sub, true, true});
+        queue(conn, wire::FrameType::Event, wire::toJson(*baseline), {}, {{}, frame.sub, true, true, baseline->event});
     }
 }
 
@@ -412,6 +473,13 @@ void Daemon::sendResponse(std::uint64_t connection, wire::Response response, std
     if (open == conn.open.end()) return;
     const std::string method = std::move(open->second.method);
     conn.inboundBytes -= std::min(conn.inboundBytes, open->second.payloadBytes);
+    // A reply that lists settings or secrets shows only what the grants of the accept cover (5.1).
+    std::string filtered;
+    if (open->second.filter && open->second.rule != nullptr && response.ok()) {
+        filtered = std::string(textOf(payload));
+        filterReply(*open->second.filter, *open->second.rule, response.result, filtered);
+        payload = bytesOf(filtered);
+    }
     conn.open.erase(open);
     if (!conn.dropReplyMethod.empty() && conn.dropReplyMethod == method) {
         // Fault hook: the reply is lost with its connection.
@@ -451,15 +519,9 @@ void Daemon::violation(Connection& conn, const std::string& what) {
 void Daemon::flush(Connection& conn) {
     while (!conn.out.empty() && conn.fd.valid()) {
         const auto& front = conn.out.front().bytes;
-#if defined(MSG_NOSIGNAL)
-        const int flags = MSG_NOSIGNAL;
-#else
-        const int flags = 0;
-#endif
-        const ssize_t n = ::send(conn.fd.get(), front.data() + conn.outOffset, front.size() - conn.outOffset, flags);
+        const std::ptrdiff_t n = transport::sendSome(conn.fd.get(), std::span(front).subspan(conn.outOffset));
         if (n < 0) {
-            if (errno == EINTR) continue;
-            if (errno != EAGAIN && errno != EWOULDBLOCK) conn.closing = true;
+            if (n == transport::kIoBroken) conn.closing = true;
             return;
         }
         conn.lastProgress = Clock::now();
@@ -487,6 +549,8 @@ void Daemon::reap() {
         (void)m_scheduler.dropConnection(conn.id);
         std::erase_if(m_reads, [&conn](const ReadJob& job) { return job.connection == conn.id; });
         m_feed.dropConnection(conn.id);
+        if (m_secrets) m_secrets->dropConnection(conn.id);
+        if (m_gap) m_gap->connectionClosed(conn.id);
         m_log.line("info", "session " + std::to_string(conn.id) + " closed");
         it = m_connections.erase(it);
     }
@@ -498,14 +562,8 @@ void Daemon::reap() {
 
 void Daemon::acceptClients() {
     while (m_listener.valid()) {
-        transport::Fd fd(::accept(m_listener.get(), nullptr, nullptr));
+        transport::Fd fd = transport::acceptStream(m_listener.get());
         if (!fd.valid()) return;
-        (void)::fcntl(fd.get(), F_SETFD, FD_CLOEXEC);
-        if (!transport::setNonBlocking(fd.get())) continue;
-#if defined(SO_NOSIGPIPE)
-        const int on = 1;
-        (void)::setsockopt(fd.get(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
-#endif
         // Owned by the IO thread's map until reap().
         auto conn = std::make_unique<Connection>();
         conn->id = m_nextConnection++;
@@ -520,10 +578,9 @@ void Daemon::readConnection(Connection& conn) {
     std::array<std::byte, 65536> buffer{};
     // The daemon never stops reading a connection (4.7), so control frames always arrive.
     for (int round = 0; round < 16 && !conn.closing; ++round) {
-        const ssize_t n = ::recv(conn.fd.get(), buffer.data(), buffer.size(), 0);
+        const std::ptrdiff_t n = transport::recvSome(conn.fd.get(), buffer);
         if (n < 0) {
-            if (errno == EINTR) continue;
-            if (errno != EAGAIN && errno != EWOULDBLOCK) conn.closing = true;
+            if (n == transport::kIoBroken) conn.closing = true;
             return;
         }
         if (n == 0) {
@@ -566,14 +623,19 @@ void Daemon::handleFrame(Connection& conn, wire::Frame frame) {
             return;
         }
         // A request still queued leaves the queue and answers `cancelled`. One that runs is not interrupted.
-        if (auto job = m_scheduler.cancel(conn.id, cancel.value().id)) {
-            refuse(conn.id, cancel.value().id, WireError::make(ErrorCode::Cancelled, "cancelled before it started"));
-        } else if (const auto it = std::find_if(m_reads.begin(), m_reads.end(), [&](const ReadJob& job) {
-                       return job.connection == conn.id && job.requestId == cancel.value().id;
-                   }); it != m_reads.end()) {
-            m_reads.erase(it);
-            refuse(conn.id, cancel.value().id, WireError::make(ErrorCode::Cancelled, "cancelled before it started"));
+        // It waits in the scheduler, in the read queue, or for the master key.
+        bool waited = m_scheduler.cancel(conn.id, cancel.value().id).has_value();
+        if (!waited) {
+            const auto it = std::find_if(m_reads.begin(), m_reads.end(), [&](const ReadJob& job) {
+                return job.connection == conn.id && job.requestId == cancel.value().id;
+            });
+            if (it != m_reads.end()) {
+                m_reads.erase(it);
+                waited = true;
+            }
         }
+        if (!waited && m_secrets) waited = m_secrets->cancelWaiting(conn.id, cancel.value().id);
+        if (waited) refuse(conn.id, cancel.value().id, WireError::make(ErrorCode::Cancelled, "cancelled before it started"));
         break;
     }
     case wire::FrameType::Goodbye: conn.closing = true; break;
@@ -589,7 +651,7 @@ void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
         // The frame bound is still the one before welcome.
         wire::Frame out{wire::FrameType::Goodbye, wire::toJson(wire::Goodbye{std::nullopt, WireError::make(code, std::move(message), std::move(data))}), {}};
         if (auto encoded = wire::encodeFrame(out, wire::FrameBounds::beforeWelcome())) {
-            (void)::send(conn.fd.get(), encoded.value().data(), encoded.value().size(), 0);
+            (void)transport::sendSome(conn.fd.get(), encoded.value());
         }
         conn.closing = true;
     };
@@ -608,13 +670,33 @@ void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
                 {{"daemon", {{"min", wire::kWireVersion}, {"max", wire::kWireVersion}}}});
         return;
     }
-    if (!transport::namesDatabase(m_endpoint, hello.value().database)) {
-        goodbye(ErrorCode::WrongDatabase, "this daemon serves another database", {{"database", m_endpoint.database.string()}});
+    if (!transport::namesDatabase(m_endpoint, wire::pathFromUtf8(hello.value().database))) {
+        goodbye(ErrorCode::WrongDatabase, "this daemon serves another database", {{"database", wire::pathUtf8(m_endpoint.database)}});
         return;
     }
-    if (hello.value().app.kind != wire::AppIdentity::Kind::Trusted) {
-        goodbye(ErrorCode::Unsupported, "this daemon serves trusted sessions only", {{"capability", "grants"}});
-        return;
+    GrantSet grants = GrantSet::trusted();
+    if (hello.value().app.kind == wire::AppIdentity::Kind::Mini) {
+        // 5.3: the grants come from the file, not from the client's message.
+        auto manifest = readManifest(hello.value().app.manifestPath);
+        if (!manifest) {
+            goodbye(ErrorCode::Validation, manifest.error().message);
+            return;
+        }
+        if (manifest.value().sha256 != hello.value().app.manifestHash) {
+            goodbye(ErrorCode::ManifestMismatch, "the app manifest does not have the hash of hello.app.manifestHash",
+                    {{"daemonHash", manifest.value().sha256}});
+            return;
+        }
+        auto parsed = GrantSet::fromManifest(manifest.value().text);
+        if (!parsed) {
+            goodbye(ErrorCode::Validation, parsed.error().message);
+            return;
+        }
+        grants = std::move(parsed).value();
+        if (!grants.allowsSessionProject(hello.value().projectId.value_or(std::string()))) {
+            goodbye(ErrorCode::GrantDenied, "the app manifest does not grant the project of hello.projectId");
+            return;
+        }
     }
     if (!hex32(hello.value().instance) || hello.value().userId.empty()) {
         goodbye(ErrorCode::Validation, "hello needs a 32 hex instance and a userId");
@@ -627,21 +709,22 @@ void Daemon::handleHello(Connection& conn, const wire::Frame& frame) {
         }
     }
     conn.hello = std::move(hello).value();
+    conn.grants = std::move(grants);
     conn.welcomed = true;
     conn.decoder.setBounds(wire::FrameBounds::afterWelcome(m_options.limits.maxPayloadBytes));
     wire::Welcome welcome;
     welcome.protocol = *version;
-    welcome.daemon = {std::string(kDaemonVersion), static_cast<std::int64_t>(::getpid()), m_instanceId};
-    welcome.database = m_endpoint.database.string();
-    welcome.dataDir = m_endpoint.dbDir.string();
+    welcome.daemon = {std::string(kDaemonVersion), static_cast<std::int64_t>(transport::selfPid()), m_instanceId};
+    welcome.database = wire::pathUtf8(m_endpoint.database);
+    welcome.dataDir = wire::pathUtf8(m_endpoint.dbDir);
     welcome.session = conn.id;
     welcome.schemaVersion = m_schemaVersion;
     welcome.capabilities = m_capabilities;
-    welcome.grants = {{"trusted", true}};
+    welcome.grants = grantsJson(conn);
     welcome.limits = m_options.limits;
     welcome.idleTimeoutMs = static_cast<std::uint64_t>(m_options.idleTimeout.count());
     queue(conn, wire::FrameType::Welcome, wire::toJson(welcome));
-    m_log.line("info", "session " + std::to_string(conn.id) + " opened by " + conn.hello.app.name + " pid " + std::to_string(conn.pid));
+    m_log.line("info", "session " + std::to_string(conn.id) + " opened by " + (conn.hello.app.name.empty() ? conn.hello.app.id : conn.hello.app.name) + " pid " + std::to_string(conn.pid));
 }
 
 void Daemon::handleRequest(Connection& conn, wire::Frame frame) {
@@ -665,7 +748,10 @@ void Daemon::handleRequest(Connection& conn, wire::Frame frame) {
         return;
     }
     conn.lastRequestId = id;
-    conn.open.emplace(id, OpenRequest{frame.payload.size(), request.value().method});
+    OpenRequest opened;
+    opened.payloadBytes = frame.payload.size();
+    opened.method = request.value().method;
+    conn.open.emplace(id, std::move(opened));
     conn.inboundBytes += frame.payload.size();
     if (m_draining) {
         refuse(conn.id, id, WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down", {{"reason", m_drainReason}}));
@@ -677,7 +763,35 @@ void Daemon::handleRequest(Connection& conn, wire::Frame frame) {
 void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
     const std::string& method = request.method;
     const Json& params = request.params;
-    const bool takesPayload = method == "documents.save" || method.starts_with("settings.");
+    // 5.4, first row: method, verb, kind, setting key and secret name, before
+    // the request enters the scheduler. A method with no rule is refused, so a
+    // new method cannot be served before it has a grant rule and a class.
+    const MethodRule* rule = findMethodRule(method);
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+    const bool hook = method.starts_with("test.");
+#else
+    const bool hook = false;
+#endif
+    if (rule == nullptr && !hook) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Unsupported, "unknown method " + method, {{"capability", nullptr}}));
+        return;
+    }
+    if (rule != nullptr) {
+        const Scope scope = scopeOf(conn);
+        if (auto denied = authorize(conn.grants, scope, *rule, params, textOf(payload))) {
+            refuse(conn.id, request.id, std::move(*denied));
+            return;
+        }
+        if (const auto open = conn.open.find(request.id); open != conn.open.end()) {
+            open->second.rule = rule;
+            open->second.params = params;
+            if (rule->grant == GrantRule::SettingsWriteKeys) open->second.grantPayload = std::string(textOf(payload));
+            open->second.scope = scope;
+            if (rule->grant == GrantRule::SettingsReadAny || rule->grant == GrantRule::SecretsReadAny) open->second.filter = conn.grants;
+        }
+    }
+    const bool takesPayload = method == "documents.save" || method.starts_with("settings.") || isRowWriteMethod(method) ||
+                              method == "documents.create";
     if (!takesPayload && !payload.empty()) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::TooLarge, method + " takes no payload", {{"limit", 0}}));
         return;
@@ -702,6 +816,14 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         job.input = payload.empty() ? std::string("{}") : std::string(textOf(payload));
         job.writerInstance = conn.hello.instance;
         (void)m_scheduler.enqueue(std::move(job));
+    } else if (method == "documents.create" || method == "documents.remove") {
+        acceptLifecycle(conn, request, std::move(payload));
+    } else if (m_gap && GapStore::serves(method)) {
+        acceptGap(conn, request);
+    } else if (isRowWriteMethod(method)) {
+        acceptRowWrite(conn, request, std::move(payload));
+    } else if (method.starts_with("secrets.") && m_secrets) {
+        m_secrets->accept(conn.id, conn.hello.userId, conn.hello.instance, request);
     } else if (method == "changes.subscribe") {
         auto subscribe = wire::parseSubscribeParams(params);
         if (!subscribe || subscribe.value().kinds.empty()) {
@@ -714,7 +836,7 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
                 return;
             }
         }
-        auto subscribed = m_feed.subscribe(conn.id, conn.hello.userId, subscribe.value());
+        auto subscribed = m_feed.subscribe(conn.id, conn.hello.userId, subscribe.value(), eventGate());
         // The response is queued before the replay, so the client knows the id of every frame.
         respond(conn.id, request.id, wire::toJson(subscribed.result));
         for (const auto& frame : subscribed.frames) queueEvent(conn, frame);
@@ -730,7 +852,10 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         const std::string projectId = stringOf(params, "projectId");
         if (projectId.empty()) conn.hello.projectId.reset();
         else conn.hello.projectId = projectId;
-        respond(conn.id, request.id, {{"grants", {{"trusted", true}}}});
+        applyGrantChange(conn, request.id);
+        respond(conn.id, request.id, {{"grants", grantsJson(conn)}});
+    } else if (method == "session.updateManifest") {
+        updateManifest(conn, request);
     } else if (method == "daemon.status") {
         respond(conn.id, request.id, status());
     } else if (method == "daemon.stop") {
@@ -755,8 +880,31 @@ bool Daemon::handleHook(Connection& conn, const wire::Request& request) {
         m_hooks->holdAfterCommitMs = params.value("ms", 0U);
     } else if (request.method == "test.dropNextReply") {
         conn.dropReplyMethod = stringOf(params, "method");
+    } else if (request.method == "test.crashAtGap") {
+        m_crashAtGap = stringOf(params, "method");
+    } else if (request.method == "test.refuseExclusiveRename") {
+        if (m_gap) m_gap->refuseExclusiveRename(params.value("refuse", true));
+    } else if (request.method == "test.crashImport") {
+        const std::string point = stringOf(params, "point");
+        if (m_gap) {
+            m_gap->crashImportAt(point == "beforePublish" ? ImportCrash::BeforePublish
+                                 : point == "beforeCopyTarget" ? ImportCrash::BeforeCopyTarget
+                                 : point == "afterCopyTarget" ? ImportCrash::AfterCopyTarget
+                                 : point == "afterPublish" ? ImportCrash::AfterPublish
+                                 : point == "afterRow" ? ImportCrash::AfterRow : ImportCrash::None);
+        }
     } else if (request.method == "test.breakChain") {
         m_feed.breakChainForTest(conn.id);
+    } else if (request.method == "test.publish") {
+        // One event as an operation would publish it, for the grant checks of events.
+        auto event = wire::parseChangeEvent(params.is_object() && params.contains("event") ? params["event"] : Json(nullptr));
+        if (!event) {
+            refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "test.publish needs an event"));
+            return true;
+        }
+        respond(conn.id, request.id, Json::object());
+        publish(event.value());
+        return true;
     } else {
         return false;
     }
@@ -795,6 +943,8 @@ void Daemon::acceptSave(Connection& conn, const wire::Request& request, std::vec
     input["baseUpdatedAt"] = stringOf(base, "updatedAt");
     input["mutationId"] = mutationId;
     input["editingInstance"] = editingInstance;
+    // The operation checks the stored project and a target project against it, in its transaction (5.4).
+    if (const Scope scope = scopeOf(conn); !scope.all) input["scope"] = scope.toJson();
 
     WriteJob job;
     job.connection = conn.id;
@@ -808,6 +958,45 @@ void Daemon::acceptSave(Connection& conn, const wire::Request& request, std::vec
     job.writerInstance = std::move(editingInstance);
     job.mutationId = mutationId;
     job.refreshRoots = true;
+    (void)m_scheduler.enqueue(std::move(job));
+}
+
+// rows.write.v1 (7.6). The row input is the payload, or `params` when the
+// request has no payload. The stored row is the response payload.
+void Daemon::acceptRowWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
+    const std::string& method = request.method;
+    if (!m_store->hasWriteProcedure(rowWriteProcedure(method))) {
+        refuse(conn.id, request.id,
+               WireError::make(ErrorCode::Unsupported, "the write module lacks " + std::string(rowWriteProcedure(method)),
+                               {{"capability", wire::capability::kRowsWrite}}));
+        return;
+    }
+    Json body = payload.empty() ? request.params : Json::parse(textOf(payload), nullptr, false);
+    if (!body.is_object()) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "the row input of " + method + " is not a JSON object"));
+        return;
+    }
+    auto plan = planRowWrite(method, body);
+    if (!plan) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Unsupported, method + " is not a row write"));
+        return;
+    }
+    // The operation checks the project of the row it loads (5.4). A scope the
+    // caller sent is replaced, so a request never widens its session.
+    body.erase("scope");
+    if (const Scope scope = scopeOf(conn); !scope.all) body["scope"] = scope.toJson();
+    WriteJob job;
+    job.connection = conn.id;
+    job.requestId = request.id;
+    job.key = std::move(plan->key);
+    job.priority = request.priority;
+    job.payloadOperation = true;
+    job.method = method;
+    job.procedure = std::move(plan->procedure);
+    job.userId = conn.hello.userId;
+    job.input = body.dump();
+    job.writerInstance = conn.hello.instance;
+    job.refreshRoots = plan->refreshRoots;
     (void)m_scheduler.enqueue(std::move(job));
 }
 
@@ -849,6 +1038,12 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
     if (!m_store->hasReadProcedure(job.procedure)) {
         return refuseWith(ErrorCode::Unsupported, "the read module lacks " + job.procedure, {{"capability", nullptr}});
     }
+    // The operation checks the project of the row it loads, and a list filters by it before the page limit (5.4).
+    if (const Scope scope = scopeOf(conn); !scope.all) {
+        Json input = Json::parse(job.input, nullptr, false);
+        input["scope"] = scope.toJson();
+        job.input = input.dump();
+    }
     job.seq = m_nextRead++;
     job.connection = conn.id;
     job.requestId = request.id;
@@ -858,6 +1053,244 @@ void Daemon::acceptRead(Connection& conn, const wire::Request& request) {
     // The head is read before the read is dispatched, so the cursor is never ahead of the data (4.6).
     job.cursor = m_feed.cursor();
     m_reads.push_back(std::move(job));
+}
+
+// ---- gap operations (S5) ---------------------------------------------------
+
+// documents.create and documents.remove: the lane procedures `create` and
+// `remove`, which run createDocument and removeDocument of document-services.
+void Daemon::acceptLifecycle(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
+    const Json& params = request.params;
+    const bool create = request.method == "documents.create";
+    const auto refuseWith = [&](ErrorCode code, std::string message, Json data = nullptr) {
+        refuse(conn.id, request.id, WireError::make(code, std::move(message), std::move(data)));
+    };
+    const std::string kind = stringOf(params, "kind");
+    if (!isDocumentKind(kind)) return refuseWith(ErrorCode::Validation, "unknown document kind " + kind);
+    if (!m_store->hasWriteProcedure(create ? "create" : "remove")) {
+        return refuseWith(ErrorCode::Unsupported, std::string("the write module lacks ") + (create ? "create" : "remove"),
+                          {{"capability", wire::capability::kDocumentsLifecycle}});
+    }
+    Json input = Json::object();
+    std::string id = stringOf(params, "id");
+    if (create) {
+        input = payload.empty() ? Json::object() : Json::parse(textOf(payload), nullptr, false);
+        if (!input.is_object()) return refuseWith(ErrorCode::Validation, "the create input is not a JSON object");
+        const std::string projectId = stringOf(params, "projectId");
+        if (!projectId.empty() && !input.contains("projectId") && !input.contains("project_id")) input["projectId"] = projectId;
+        id = stringOf(input, "id");
+        if (id.empty()) id = transport::randomHex32();
+    } else if (id.empty()) {
+        return refuseWith(ErrorCode::Validation, "documents.remove needs an id");
+    }
+    input["kind"] = saveKindOf(kind);
+    input["id"] = id;
+    input["editingInstance"] = conn.hello.instance;
+    // The procedure checks the project of the new document, or of the stored one, against the scope (5.4).
+    input.erase("scope");
+    if (const Scope scope = scopeOf(conn); !scope.all) input["scope"] = scope.toJson();
+    WriteJob job;
+    job.connection = conn.id;
+    job.requestId = request.id;
+    job.key = kind + ":" + id;
+    job.priority = request.priority;
+    job.payloadOperation = create;
+    job.method = request.method;
+    job.procedure = create ? "create" : "remove";
+    job.userId = conn.hello.userId;
+    job.input = input.dump();
+    job.writerInstance = conn.hello.instance;
+    job.refreshRoots = true;
+    (void)m_scheduler.enqueue(std::move(job));
+}
+
+// The methods of the C++ store. They run under the scheduler, so the store
+// and the write lane never write at once (D11, D12).
+void Daemon::acceptGap(Connection& conn, const wire::Request& request) {
+    const std::string& method = request.method;
+    if (method == "documents.rename" && (!isDocumentKind(stringOf(request.params, "kind")) || stringOf(request.params, "id").empty() ||
+                                         stringOf(request.params, "name").empty())) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "documents.rename needs kind, id and name"));
+        return;
+    }
+    WriteJob job;
+    job.connection = conn.id;
+    job.requestId = request.id;
+    job.key = GapStore::keyOf(method, request.params);
+    job.priority = request.priority;
+    job.payloadOperation = method == "assets.updateMetadata" || method == "assets.import" || method == "assets.replaceBytes" ||
+                           method == "projects.create";
+    job.method = method;
+    job.procedure = std::string(kGapProcedure);
+    job.userId = conn.hello.userId;
+    // The operation checks the project of the row it loads against the scope (5.4).
+    Json input = request.params;
+    input.erase("scope");
+    if (const Scope scope = scopeOf(conn); !scope.all) input["scope"] = scope.toJson();
+    job.input = input.dump();
+    job.writerInstance = conn.hello.instance;
+    (void)m_scheduler.enqueue(std::move(job));
+}
+
+// The store's worker ended the operation. The job keeps the token until its response and events are queued.
+void Daemon::onGapDone(GapOutcome outcome) {
+    if (!m_running) return;
+    if (outcome.error) {
+        const WriteJob job = std::move(*m_running);
+        m_running.reset();
+        refuse(job.connection, job.requestId, std::move(*outcome.error));
+        m_scheduler.settled();
+        return;
+    }
+    if (m_running->method == "documents.rename") {
+        // The rename is the lane's `save` with only the name, as timeline.update
+        // of the server is. The save writes the project file and gives the one
+        // `updated` event (7.1).
+        const Json params = Json::parse(m_running->input, nullptr, false);
+        const std::string kind = stringOf(params, "kind");
+        Json input = kind == "workflow" ? Json{{"body", {{"name", stringOf(params, "name")}}}} : Json{{"name", stringOf(params, "name")}};
+        input["kind"] = saveKindOf(kind);
+        input["id"] = stringOf(params, "id");
+        input["baseUpdatedAt"] = outcome.baseUpdatedAt;
+        input["mutationId"] = transport::randomHex32();
+        input["editingInstance"] = m_running->writerInstance;
+        // The save checks the stored project against the scope, in its transaction.
+        if (params.contains("scope")) input["scope"] = params["scope"];
+        m_running->procedure = "save";
+        m_running->input = input.dump();
+        m_running->refreshRoots = true;
+        releaseRunning();
+        return;
+    }
+    if (outcome.payloadProcedure.empty()) {
+        finishGap(std::move(outcome), {});
+        return;
+    }
+    // The response payload is the row as rows.get returns it.
+    const std::string procedure = outcome.payloadProcedure;
+    const std::string input = outcome.payloadInput;
+    (void)m_store->callReadAs(m_running->userId, procedure, input, Priority::Interactive)
+        .forward([mailbox = m_mailbox, outcome = std::move(outcome)](Result<Bytes> reply) mutable {
+            mailbox->post([outcome = std::move(outcome), reply = std::move(reply)](Daemon& self) mutable {
+                if (!reply) self.m_log.line("warn", "the row of a committed write was not read: " + reply.error().message);
+                self.finishGap(std::move(outcome), reply ? reply.value().view() : std::span<const std::byte>());
+            });
+        });
+}
+
+void Daemon::finishGap(GapOutcome outcome, std::span<const std::byte> payload) {
+    if (!m_running) return;
+    const WriteJob job = std::move(*m_running);
+    m_running.reset();
+    respond(job.connection, job.requestId, std::move(outcome.result), payload);
+    // The response is queued before the events of the write, on every connection.
+    for (auto& event : outcome.events) {
+        event.writerInstance = job.writerInstance;
+        publish(event);
+    }
+    m_scheduler.settled();
+}
+
+// ---- grants ----------------------------------------------------------------
+
+Feed::Allowed Daemon::eventGate() const {
+    // Runs inside the Feed call that this function's caller makes, on the IO thread.
+    return [this](std::uint64_t connection, const wire::ChangeEvent& event) {
+        const auto it = m_connections.find(connection);
+        return it != m_connections.end() && coversEvent(it->second->grants, scopeOf(*it->second), event);
+    };
+}
+
+void Daemon::publish(const wire::ChangeEvent& event) {
+    for (const auto& out : m_feed.publish(event, eventGate())) {
+        if (const auto it = m_connections.find(out.connection); it != m_connections.end()) queueEvent(*it->second, out.frame);
+    }
+}
+
+// 5.5: the grant set or the project of `conn` changed. Runs between two
+// requests, on the IO thread. `exceptRequest` is the request that made the change.
+void Daemon::applyGrantChange(Connection& conn, std::uint64_t exceptRequest) {
+    const Scope scope = scopeOf(conn);
+    // Removes the queued event frames of one subscription. A frame the kernel already has part of stays.
+    const auto dropQueued = [&](std::uint64_t sub) {
+        for (std::size_t i = conn.out.size(); i-- > 0;) {
+            const Outbound& item = conn.out[i];
+            if (!item.event || item.sub != sub || (i == 0 && conn.outOffset > 0)) continue;
+            conn.queuedBytes -= item.bytes.size();
+            m_totalQueued -= item.bytes.size();
+            --conn.queuedEvents;
+            conn.out.erase(conn.out.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    };
+    for (const auto& [sub, filter] : m_feed.filtersOf(conn.id)) {
+        if (!coversSubscription(conn.grants, scope, filter)) {
+            // 2 and 3: its queued events go, and one `revoked` frame closes it.
+            dropQueued(sub);
+            if (auto revoked = m_feed.revoke(conn.id, sub)) {
+                queue(conn, wire::FrameType::Event, wire::toJson(*revoked), {}, {{}, sub, true, false, revoked->event});
+            }
+            continue;
+        }
+        // 2: a queued event the new set does not cover. The `prev` chain can
+        // not skip a frame, so the subscription's queue is replaced by one
+        // baseline at head, as after an overflow (4.6).
+        const bool stale = std::any_of(conn.out.begin(), conn.out.end(), [&](const Outbound& item) {
+            return item.event && item.sub == sub && item.change && !coversEvent(conn.grants, scope, *item.change);
+        });
+        if (!stale) continue;
+        dropQueued(sub);
+        if (auto baseline = m_feed.baseline(conn.id, sub)) {
+            queue(conn, wire::FrameType::Event, wire::toJson(*baseline), {}, {{}, sub, true, true, baseline->event});
+        }
+    }
+    // 4: each request still in the scheduler is checked against the new set. A
+    // request that already runs finishes under the scope it was accepted with.
+    std::vector<std::pair<std::uint64_t, WireError>> denied;
+    for (const auto& [id, open] : conn.open) {
+        if (id == exceptRequest || open.rule == nullptr) continue;
+        auto refusal = authorize(conn.grants, scope, *open.rule, open.params, open.grantPayload);
+        if (!refusal && open.rule->cls == MethodClass::ProjectScoped && !(open.scope == scope)) {
+            refusal = WireError::make(ErrorCode::GrantDenied, "the project scope changed before " + open.method + " started");
+        }
+        if (refusal) denied.emplace_back(id, std::move(*refusal));
+    }
+    for (auto& [id, refusal] : denied) {
+        bool waiting = m_scheduler.cancel(conn.id, id).has_value();
+        if (const auto it = std::find_if(m_reads.begin(), m_reads.end(), [&](const ReadJob& job) {
+                return job.connection == conn.id && job.requestId == id;
+            }); it != m_reads.end()) {
+            m_reads.erase(it);
+            waiting = true;
+        }
+        // A secret request that waits for the master key is not in the scheduler yet.
+        if (m_secrets && m_secrets->cancelWaiting(conn.id, id)) waiting = true;
+        if (waiting) refuse(conn.id, id, std::move(refusal));
+    }
+}
+
+// session.updateManifest (5.5): the app host reloaded the app.
+void Daemon::updateManifest(Connection& conn, const wire::Request& request) {
+    auto manifest = readManifest(conn.hello.app.manifestPath);
+    if (!manifest) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, manifest.error().message));
+        return;
+    }
+    if (manifest.value().sha256 != stringOf(request.params, "manifestHash")) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::ManifestMismatch, "the app manifest does not have the hash of manifestHash",
+                                                    {{"daemonHash", manifest.value().sha256}}));
+        return;
+    }
+    auto parsed = GrantSet::fromManifest(manifest.value().text);
+    if (!parsed) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, parsed.error().message));
+        return;
+    }
+    // 1: swap the session's grant set. A session project the new set does not grant is dropped.
+    conn.grants = std::move(parsed).value();
+    conn.hello.app.manifestHash = manifest.value().sha256;
+    if (!conn.grants.allowsSessionProject(conn.hello.projectId.value_or(std::string()))) conn.hello.projectId.reset();
+    applyGrantChange(conn, request.id);
+    respond(conn.id, request.id, {{"grants", grantsJson(conn)}});
 }
 
 // ---- backends --------------------------------------------------------------
@@ -877,6 +1310,22 @@ void Daemon::pumpWrites() {
     });
     if (!job) return;
     m_running = std::move(job);
+    releaseRunning();
+}
+
+// Hands the job that holds the token to its backend: the C++ store, or the write lane.
+void Daemon::releaseRunning() {
+    if (!m_running) return;
+    if (m_gap && m_running->procedure == kGapProcedure) {
+#if defined(NODETOOL_DAEMON_TEST_HOOKS)
+        if (!m_crashAtGap.empty() && m_running->method == m_crashAtGap) ::_exit(70);
+#endif
+        m_gap->submit(GapRequest{m_running->connection, m_running->method, m_running->userId, Json::parse(m_running->input, nullptr, false)},
+                      [mailbox = m_mailbox](GapOutcome outcome) {
+                          mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onGapDone(std::move(outcome)); });
+                      });
+        return;
+    }
 #if defined(NODETOOL_DAEMON_TEST_HOOKS)
     if (!m_crashBeforeCommit.empty() && m_running->mutationId == m_crashBeforeCommit) ::_exit(70);
 #endif
@@ -910,8 +1359,35 @@ void Daemon::pumpWrites() {
         });
 }
 
+// The service's side of the daemon (secrets_service.h). Every function but
+// `post` runs on this thread, inside a call the loop made, so `this` is alive.
+// `post` holds the mailbox only.
+void Daemon::startSecrets(std::unique_ptr<SecretStore> store) {
+    SecretsService::Host host;
+    host.respond = [this](std::uint64_t connection, std::uint64_t requestId, Json result) { respond(connection, requestId, std::move(result)); };
+    host.refuse = [this](std::uint64_t connection, std::uint64_t requestId, WireError error) { refuse(connection, requestId, std::move(error)); };
+    host.enqueue = [this](WriteJob job) { return m_scheduler.enqueue(std::move(job)) != 0; };
+    host.writeSettled = [this] {
+        m_running.reset();
+        m_scheduler.settled();
+    };
+    host.post = [mailbox = m_mailbox](std::function<void(SecretsService&)> fn) {
+        mailbox->post([fn = std::move(fn)](Daemon& self) {
+            if (self.m_secrets) fn(*self.m_secrets);
+        });
+    };
+    host.log = [this](std::string_view level, std::string_view text) { m_log.line(level, text); };
+    m_secrets = std::make_unique<SecretsService>(std::move(store), std::move(host), hostConfiguredSecretKeys());
+    m_capabilities.emplace_back(wire::capability::kSecrets);
+}
+
 void Daemon::startWrite() {
     if (!m_running) return;
+    if (m_secrets && m_running->method.starts_with("secrets.")) {
+        // The C++ store's write thread runs it while the job holds the token (D12).
+        m_secrets->startWrite(*m_running);
+        return;
+    }
     (void)m_store->callWriteSettledAs(m_running->userId, m_running->procedure, m_running->input, m_running->priority)
         .forward([mailbox = m_mailbox](Result<datastore::SettledWrite> settled) {
             mailbox->post([settled = std::move(settled)](Daemon& self) mutable { self.onWriteSettled(std::move(settled)); });
@@ -949,12 +1425,26 @@ void Daemon::onWriteSettled(Result<datastore::SettledWrite> settled) {
                      {"projectId", std::move(projectId)},
                      {"replayed", row.is_object() && row.value("replayed", false)},
                      {"afterCommit", std::move(afterCommit)}});
+        } else if (job.method == "documents.rename") {
+            respond(job.connection, job.requestId, {{"revision", revisionOf(Json::parse(write.end.json, nullptr, false))}});
+        } else if (job.method == "documents.create") {
+            const Json row = Json::parse(write.end.json, nullptr, false);
+            respond(job.connection, job.requestId, {{"id", stringOf(row, "id")}, {"revision", revisionOf(row)}}, bytesOf(write.end.json));
+        } else if (job.method == "documents.remove") {
+            respond(job.connection, job.requestId, Json::object());
         } else {
             respond(job.connection, job.requestId, Json::object(), bytesOf(write.end.json));
         }
         // The response is queued before the events of the write, on every connection.
-        for (const auto& event : write.events) {
-            for (const auto& out : m_feed.publish(wireEventOf(event, job.writerInstance))) {
+        std::vector<wire::ChangeEvent> events;
+        if (isRowWriteMethod(job.method)) {
+            events = rowWriteEvents(job.method, Json::parse(job.input, nullptr, false), Json::parse(write.end.json, nullptr, false),
+                                    job.writerInstance, job.userId);
+        } else {
+            for (const auto& event : write.events) events.push_back(wireEventOf(event, job.writerInstance));
+        }
+        for (const auto& event : events) {
+            for (const auto& out : m_feed.publish(event, eventGate())) {
                 if (const auto it = m_connections.find(out.connection); it != m_connections.end()) queueEvent(*it->second, out.frame);
             }
         }
@@ -1011,7 +1501,7 @@ Json Daemon::status() const {
     const auto now = Clock::now();
     for (const auto& [id, conn] : m_connections) {
         connections.push_back({{"session", id},
-                               {"app", conn->hello.app.name},
+                               {"app", conn->hello.app.name.empty() ? conn->hello.app.id : conn->hello.app.name},
                                {"pid", conn->pid},
                                {"sinceMs", std::chrono::duration_cast<std::chrono::milliseconds>(now - conn->since).count()},
                                {"subscriptions", m_feed.subscriptionsOf(id)},
@@ -1023,9 +1513,9 @@ Json Daemon::status() const {
         afterCommit.push_back({{"kind", record.kind}, {"id", record.id}, {"step", record.step}, {"message", record.message}, {"timeMs", record.timeMs}});
     }
     return {{"version", kDaemonVersion},
-            {"pid", static_cast<std::int64_t>(::getpid())},
+            {"pid", static_cast<std::int64_t>(transport::selfPid())},
             {"instanceId", m_instanceId},
-            {"database", m_endpoint.database.string()},
+            {"database", wire::pathUtf8(m_endpoint.database)},
             {"uptimeMs", std::chrono::duration_cast<std::chrono::milliseconds>(now - m_started).count()},
             {"schemaVersion", m_schemaVersion},
             {"head", m_feed.head()},
@@ -1051,20 +1541,21 @@ void Daemon::beginDrain(const std::string& reason) {
     m_log.line("info", "draining: " + reason);
     // 1. Close the listener. A client in the backlog sees EOF before welcome.
     m_listener.reset();
-    (void)::unlink(m_endpoint.socket.c_str());
+    transport::removeEndpoint(m_endpoint);
     if (auto marked = m_lock->rewriteRecord({m_instanceId, std::string(wire::kDaemonLockAppName), m_endpoint.fileName, true}); !marked) {
         m_log.line("warn", "cannot mark the holder record as draining: " + marked.error().message);
     }
     // 2. Delete daemon.json.
-    (void)::unlink(wire::daemonRecordPath(m_endpoint.dbDir).c_str());
+    removeDaemonRecord(m_endpoint.dbDir);
     // 3. Stop the scheduler. It accepts no write, and the waiting ones are refused.
     const WireError shutting = WireError::make(ErrorCode::ShuttingDown, "the daemon is shutting down", {{"reason", reason}});
     for (const auto& job : m_scheduler.stop()) refuse(job.connection, job.requestId, shutting);
     for (const auto& job : std::exchange(m_reads, {})) refuse(job.connection, job.requestId, shutting);
+    if (m_secrets) m_secrets->beginDrain(shutting);
 }
 
 int Daemon::run() {
-    std::vector<pollfd> fds;
+    std::vector<transport::PollItem> fds;
     std::vector<std::uint64_t> ids;
     bool writeSettled = true;
     while (true) {
@@ -1072,14 +1563,15 @@ int Daemon::run() {
             // 4. Wait until the job that holds the token has settled, with no cancel request.
             // A read in flight ends too, so its client gets the answer before goodbye.
             writeSettled = !m_running;
-            if ((writeSettled && !m_readBusy) || Clock::now() - m_drainStarted > m_options.writeWait) break;
+            const bool secretRead = m_secrets && m_secrets->busy();
+            if ((writeSettled && !m_readBusy && !secretRead) || Clock::now() - m_drainStarted > m_options.writeWait) break;
         }
         fds.clear();
         ids.clear();
-        fds.push_back({m_mailbox->pipe.read.get(), POLLIN, 0});
-        fds.push_back({m_listener.valid() ? m_listener.get() : -1, POLLIN, 0});
+        fds.push_back({m_mailbox->pipe.read.get(), transport::kPollIn, 0});
+        fds.push_back({m_listener.get(), transport::kPollIn, 0});
         for (const auto& [id, conn] : m_connections) {
-            fds.push_back({conn->fd.get(), static_cast<short>(POLLIN | (conn->out.empty() ? 0 : POLLOUT)), 0});
+            fds.push_back({conn->fd.get(), conn->out.empty() ? transport::kPollIn : transport::pollWith(transport::kPollIn, transport::kPollOut), 0});
             ids.push_back(id);
         }
         int waitMs = 500;
@@ -1088,8 +1580,8 @@ int Daemon::run() {
             waitMs = static_cast<int>(std::clamp<long long>(left, 0, waitMs));
         }
         if (m_draining) waitMs = std::min(waitMs, 50);
-        const int ready = ::poll(fds.data(), static_cast<nfds_t>(fds.size()), waitMs);
-        if (ready < 0 && errno != EINTR) {
+        const int ready = transport::pollStreams(fds, waitMs);
+        if (ready < 0) {
             m_log.line("error", "poll failed");
             beginDrain("poll_failed");
             continue;
@@ -1097,13 +1589,14 @@ int Daemon::run() {
 
         for (auto& fn : m_mailbox->take()) fn(*this);
         if (ready > 0) {
-            if (transport::pollHas(fds[1].revents, POLLIN)) acceptClients();
+            if (transport::pollHas(fds[1].revents, transport::kPollIn)) acceptClients();
             for (std::size_t i = 0; i < ids.size(); ++i) {
                 const auto it = m_connections.find(ids[i]);
                 if (it == m_connections.end()) continue;
                 const short events = fds[i + 2].revents;
-                if (transport::pollHas(events, POLLIN)) readConnection(*it->second);
-                else if (transport::pollHas(events, POLLHUP) || transport::pollHas(events, POLLERR) || transport::pollHas(events, POLLNVAL)) {
+                if (transport::pollHas(events, transport::kPollIn)) readConnection(*it->second);
+                else if (transport::pollHas(events, transport::kPollHup) || transport::pollHas(events, transport::kPollErr) ||
+                         transport::pollHas(events, transport::kPollInvalid)) {
                     it->second->closing = true;
                 }
             }
@@ -1163,6 +1656,19 @@ int Daemon::finish(bool writeSettled) {
         m_log.line("error", "a write did not settle before the exit deadline");
         ::_exit(kExitDrainTimedOut);
     }
+    // 6. Shut the C++ store's threads down (11.1). A key loader that still
+    // blocks in the OS store cannot be cancelled: the process ends as in step 8.
+    if (m_secrets && m_secrets->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the secrets store did not stop before the exit deadline");
+        ::_exit(kExitDrainTimedOut);
+    }
+    m_secrets.reset();
+    // The C++ store of the gap operations ends first: its worker holds a SQLite connection.
+    if (m_gap && m_gap->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the gap store did not stop before the exit deadline");
+        ::_exit(kExitDrainTimedOut);
+    }
+    m_gap.reset();
     // 6. Shut both lanes down. Complete means each worker is joined.
     if (m_store->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
         m_log.line("error", "a lane did not stop before the exit deadline");
@@ -1192,17 +1698,22 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
         if (i + 1 >= args.size()) return Error{Errc::Invalid, flag + " needs a value", {}};
         const std::string& value = args[++i];
         if (flag == "--database") {
-            options.database = value;
+            options.database = wire::pathFromUtf8(value);
+            continue;
+        }
+        if (flag == "--status") {
+            auto channel = openStatusChannel(value);
+            if (!channel) return channel.error();
+            options.statusFd = channel.value();
             continue;
         }
         if (flag == "--module-dir") {
-            options.moduleDir = value;
+            options.moduleDir = wire::pathFromUtf8(value);
             continue;
         }
         const auto number = parseNumber(value);
         if (!number) return Error{Errc::Invalid, flag + " needs a number, not " + value, {}};
-        if (flag == "--status") options.statusFd = static_cast<int>(*number);
-        else if (flag == "--idle-timeout-ms") options.idleTimeout = std::chrono::milliseconds(*number);
+        if (flag == "--idle-timeout-ms") options.idleTimeout = std::chrono::milliseconds(*number);
         else if (flag == "--max-payload-bytes") options.limits.maxPayloadBytes = *number;
         else if (flag == "--max-requests") options.limits.maxRequests = *number;
         else if (flag == "--max-inbound-bytes") options.limits.maxInboundBytes = *number;
@@ -1220,7 +1731,7 @@ Result<ServeOptions> parseServeArgs(std::span<const std::string> args) {
 }
 
 int serve(ServeOptions options) {
-    (void)std::signal(SIGPIPE, SIG_IGN);
+    transport::ignoreBrokenPipeSignal();
     const int statusFd = options.statusFd;
     const auto failed = [statusFd](const std::string& message, int exitCode = kExitStartFailed) {
         sendLaunchResult(statusFd, {{"result", "failed"}, {"message", message}});
@@ -1342,28 +1853,54 @@ int serve(ServeOptions options) {
     }
     mailbox->pipe = std::move(pipe).value();
 
+    // The C++ store of secrets.v1 on its own connections (11.1), a backend of
+    // step 5: it opens before the daemon listens. The master key loads at the
+    // first secret operation (D9). No daemon runs without secrets.v1 (Q24).
+    auto userDir = wire::userRuntimeDir();
+    if (!userDir) {
+        stopStore();
+        return failed("no folder for master-key.lock: " + userDir.error().message);
+    }
+    auto secrets = SecretStore::open(secretStoreOptionsFor(endpoint.value().database, userDir.value()));
+    if (!secrets) {
+        stopStore();
+        return failed("cannot open the secret store: " + secrets.error().message);
+    }
+
     // 6 and 7. Remove a leftover socket file and listen.
-    auto listener = transport::listenUnix(endpoint.value());
+    auto listener = transport::listenEndpoint(endpoint.value());
     if (!listener) {
+        // No key loader runs yet, so the store's threads join at once. Its connections close before the lock goes.
+        secrets.value().reset();
         stopStore();
         return failed(listener.error().message);
     }
 
+    // The C++ store of the gap operations. Its open runs the import recovery of 4.8, before any client connects.
+    auto gap = GapStore::open({endpoint.value().database, instanceId});
+    if (!gap) {
+        secrets.value().reset();
+        stopStore();
+        return failed(gap.error().message);
+    }
+
     // 8. Write daemon.json and report `serving`.
     wire::DaemonRecord record;
-    record.pid = static_cast<std::int64_t>(::getpid());
+    record.pid = static_cast<std::int64_t>(transport::selfPid());
     record.startedAtMs = transport::nowMs();
     record.instanceId = instanceId;
-    record.endpoint = endpoint.value().socket.string();
+    record.endpoint = wire::pathUtf8(endpoint.value().socket);
     record.daemonVersion = std::string(kDaemonVersion);
-    record.dataDir = endpoint.value().dbDir.string();
-    record.database = endpoint.value().database.string();
+    record.dataDir = wire::pathUtf8(endpoint.value().dbDir);
+    record.database = wire::pathUtf8(endpoint.value().database);
     if (auto written = writeDaemonRecord(endpoint.value().dbDir, record); !written) log.line("warn", written.error().message);
-    log.line("info", "serving " + endpoint.value().database.string() + " at " + endpoint.value().socket.string() + " as " + instanceId);
+    log.line("info", "serving " + wire::pathUtf8(endpoint.value().database) + " at " + wire::pathUtf8(endpoint.value().socket) + " as " + instanceId);
     sendLaunchResult(statusFd, {{"result", "serving"}, {"instanceId", instanceId}, {"pid", record.pid}});
 
     Parts parts{std::move(options), std::move(endpoint).value(), instanceId, schema.newestKnown, std::move(lock), std::move(store),
                 std::move(roots), std::move(mailbox), std::move(hooks), std::move(listener).value()};
+    parts.gap = std::move(gap).value();
+    parts.secrets = std::move(secrets).value();
     // 9. The idle timer starts with the loop.
     Daemon daemon(std::move(parts), log);
     return daemon.run();

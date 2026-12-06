@@ -75,6 +75,12 @@
       "import": "./dist/lifecycle.js",
       "default": "./dist/lifecycle.js"
     },
+    "./rows-write-module": {
+      "nodetool-dev": "./src/rows-write-module.ts",
+      "types": "./dist/rows-write-module.d.ts",
+      "import": "./dist/rows-write-module.js",
+      "default": "./dist/rows-write-module.js"
+    },
     "./module": {
       "nodetool-dev": "./src/module.ts",
       "types": "./dist/module.d.ts",

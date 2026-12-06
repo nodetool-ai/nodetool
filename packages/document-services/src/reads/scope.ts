@@ -7,6 +7,7 @@
  * `Project.migrateToPersonal`.
  */
 
+import { z } from "zod";
 import { answeredProjectId, isLooseProjectId } from "@nodetool-ai/models/reads";
 
 /** A row with an owner and a project. */
@@ -41,4 +42,85 @@ export function inIdOrder<T extends { id: string }>(
     if (row) out.push(row);
   }
   return out;
+}
+
+/**
+ * The projects one request may touch. The native daemon builds it from the
+ * app manifest and passes it as the `scope` input of an operation (daemon.md
+ * 5.4). A caller that passes none is not limited: the server's routers
+ * authorize by owner and role alone.
+ */
+export interface ProjectScope {
+  /** Every project of the owner, or these project ids. */
+  projects: "*" | readonly string[];
+}
+
+/** The `scope` field as an operation input carries it, before the check. */
+export interface ProjectScopeInput {
+  projects?: string | readonly string[] | null;
+}
+
+/** An operation outside the request's {@link ProjectScope}. */
+export class ScopeDenied extends Error {
+  readonly code = "NotGranted";
+  constructor(message: string) {
+    super(message);
+    this.name = "ScopeDenied";
+  }
+}
+
+const projectScopeShape = z.object({
+  projects: z.union([z.literal("*"), z.array(z.string())])
+});
+
+/** The error of a `scope` input that has another shape. */
+class ScopeInvalid extends Error {
+  readonly code = "Invalid";
+  readonly status = 400;
+}
+
+/**
+ * The `scope` field of an operation input. A missing field is no limit. A
+ * field of another shape is refused, so a malformed scope never widens a
+ * request.
+ */
+export function parseProjectScope(
+  value: ProjectScopeInput | null | undefined
+): ProjectScope | undefined {
+  if (value === undefined) return undefined;
+  const parsed = projectScopeShape.safeParse(value);
+  if (parsed.success) return parsed.data;
+  throw new ScopeInvalid('scope.projects must be "*" or an array of project ids');
+}
+
+/** Whether `scope` limits a request to a set of projects. */
+export function isLimited(
+  scope: ProjectScope | undefined
+): scope is { projects: readonly string[] } {
+  return scope !== undefined && scope.projects !== "*";
+}
+
+/**
+ * Whether `scope` covers the project of a row, by the id a read answers: a
+ * loose row is in its owner's Personal project.
+ */
+export function scopeCovers(
+  scope: ProjectScope | undefined,
+  ownerId: string,
+  projectId: string | null | undefined
+): boolean {
+  if (!isLimited(scope)) return true;
+  return scope.projects.includes(answeredProjectId(ownerId, projectId));
+}
+
+/** Throws {@link ScopeDenied} when `scope` does not cover the row's project. */
+export function requireInScope(
+  scope: ProjectScope | undefined,
+  ownerId: string,
+  projectId: string | null | undefined,
+  what: string
+): void {
+  if (!scopeCovers(scope, ownerId, projectId)) {
+    throw new ScopeDenied(`${what} is in a project outside the granted scope`);
+  }
 }

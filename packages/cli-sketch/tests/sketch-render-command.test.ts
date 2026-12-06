@@ -143,6 +143,21 @@ describe("runSketchRender", () => {
     expect(readFileSync(out).subarray(0, 4).toString("latin1")).toBe("8BPS");
   });
 
+  it("writes a PSD when --out names a .psd file and --format is not given", async () => {
+    const file = path.join(dir, "sketch.json");
+    writeFileSync(file, JSON.stringify(redLayerDocument()));
+    const out = path.join(dir, "layers.PSD");
+    const report = await runSketchRender(file, { out }, { loadDocument: noRows });
+    expect(report.format).toBe("psd");
+    expect(readFileSync(out).subarray(0, 4).toString("latin1")).toBe("8BPS");
+  });
+
+  it("refuses an --out extension that disagrees with --format", async () => {
+    await expect(
+      runSketchRender("x", { out: "a.png", format: "psd" }, { loadDocument: noRows })
+    ).rejects.toThrow("--out a.png names a .png file, but --format is psd.");
+  });
+
   it("refuses an unknown format", async () => {
     await expect(
       runSketchRender("x", { format: "gif" }, { loadDocument: noRows })

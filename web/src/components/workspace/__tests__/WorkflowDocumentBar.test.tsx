@@ -140,14 +140,24 @@ it("undoes the graph history", async () => {
   expect(undo).toHaveBeenCalled();
 });
 
-it("switches between graph and chain, with the mini map only on the graph", async () => {
+it("switches between graph and chain, with no mini map in the bar", async () => {
   renderBar();
-  expect(screen.getByRole("button", { name: /mini map/i })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Chain" }));
-  expect(useSettingsStore.getState().settings.editorViewMode).toBe("chain");
+  // The mini map toggle sits with the canvas zoom controls.
   expect(
     screen.queryByRole("button", { name: /mini map/i })
   ).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Chain" }));
+  expect(useSettingsStore.getState().settings.editorViewMode).toBe("chain");
+});
+
+it("toggles Instant update from ⋮", async () => {
+  const before = useSettingsStore.getState().settings.instantUpdate;
+  renderBar();
+  await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+  await userEvent.click(
+    screen.getByRole("menuitemcheckbox", { name: /Instant update/ })
+  );
+  expect(useSettingsStore.getState().settings.instantUpdate).toBe(!before);
 });
 
 it("shows and hides the inspector", async () => {

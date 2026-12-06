@@ -84,7 +84,7 @@ function defaultDocument(kind) {
 const ENTITY_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/webp': 'webp',
   'image/gif': 'gif', 'image/bmp': 'bmp', 'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/mpeg': 'mp3',
   'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/flac': 'flac', 'audio/ogg': 'ogg', 'application/octet-stream': 'bin' };
-function entityFromRow(asset) {
+export function entityFromRow(asset) {
   if (!asset) return null;
   const marker = readEntityMarker(asset.metadata);
   if (!marker) return null;

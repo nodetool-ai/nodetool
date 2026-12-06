@@ -48,6 +48,7 @@ import {
 } from "./document-kinds.js";
 import { checkSaveAttach, currentContent, publishSave } from "./refs.js";
 import { DocumentSaveRefusal } from "./save-rules.js";
+import { requireInScope } from "./reads/scope.js";
 
 export type {
   DocumentRows,
@@ -122,6 +123,7 @@ export async function saveDocument<K extends RefDocumentKind>(
   // then always comes with its record.
   const row = await kind.load(request.id);
   if (!row || !(await kind.mayEdit(row, userId))) throw notFound(kind);
+  requireInScope(request.scope, row.user_id, row.project_id, "the document");
   const id = row.id;
   const before =
     mutationId === undefined
@@ -176,7 +178,11 @@ export async function saveDocument<K extends RefDocumentKind>(
     if (now.project_id !== row.project_id) {
       return { outcome: "lost", currentUpdatedAt: now.updated_at };
     }
+    // The scope check of phase 1 again, on the row this transaction locked.
+    requireInScope(request.scope, now.user_id, now.project_id, "the document");
     const written = await plan.write(request.baseUpdatedAt ?? row.updated_at);
+    // A write that moved the document out of the scope rolls back.
+    if (written) requireInScope(request.scope, written.user_id, written.project_id, "the target project");
     if (!written) {
       const current = await loadExactly(kind, id);
       return { outcome: "lost", currentUpdatedAt: current?.updated_at ?? null };

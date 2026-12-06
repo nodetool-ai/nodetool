@@ -894,8 +894,13 @@ describe("tool routing through executeTool", () => {
     harness.handler.resolveToolResult("call_doc", { content: "graph-here" });
 
     await turnDone;
-    expect(routed[0]).toBe(JSON.stringify({ ok: true }));
-    expect(routed[1]).toBe("graph-here");
+    // Each result carries the meter: a `meter` field in a JSON result, a last
+    // line otherwise (agents `codeact/context-control.ts`).
+    expect(JSON.parse(String(routed[0]))).toEqual({
+      ok: true,
+      meter: expect.stringMatching(/^\[meter\] call call_client · /)
+    });
+    expect(String(routed[1])).toMatch(/^graph-here\n\[meter\] call call_doc · /);
   });
 
   it("answers an unroutable tool call instead of throwing", async () => {
@@ -918,9 +923,10 @@ describe("tool routing through executeTool", () => {
       }
     });
     await harness.handler.handleChatMessage(chatTurn("t-tools-bogus"));
-    expect(observed).toBe(
-      JSON.stringify({ error: unroutableToolMessage("bogus_tool") })
-    );
+    expect(JSON.parse(String(observed))).toEqual({
+      error: unroutableToolMessage("bogus_tool"),
+      meter: expect.stringMatching(/^\[meter\] call call_bogus · /)
+    });
   });
 });
 

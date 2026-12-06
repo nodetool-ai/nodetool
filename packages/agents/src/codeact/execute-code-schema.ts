@@ -38,9 +38,15 @@ export const EXECUTE_CODE_INPUT_SCHEMA = {
     code: {
       type: "string",
       description: "The JavaScript program."
+    },
+    timeout_seconds: {
+      type: "integer",
+      description:
+        "Wall-clock limit for this action in seconds, 1-3600. Long enough " +
+        "for any job the program waits on."
     }
   },
-  required: ["title", "risk", "description", "code"],
+  required: ["title", "risk", "description", "code", "timeout_seconds"],
   additionalProperties: false
 } as const;
 

@@ -74,10 +74,11 @@ RUN apt-get update \
 # C++20 sources for modules under Clang, Meson and the libraries the pinned libvips, libwebp and
 # Tesseract builds link (FFmpeg, Cairo, Pango, image codecs, Leptonica), the
 # English Tesseract data its OCR tests read, and libsecret for the keychain
-# the backend packages load.
+# the backend packages load. libssl-dev for the OpenSSL crypto of
+# native/secrets, which app-host and the daemon link on Linux.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      clang-tools meson libsecret-1-0 libicu-dev libcurl4-openssl-dev \
+      clang-tools meson libsecret-1-0 libicu-dev libcurl4-openssl-dev libssl-dev \
       libavformat-dev libavcodec-dev libavutil-dev libavfilter-dev libswscale-dev libswresample-dev \
       libcairo2-dev libpango1.0-dev libglib2.0-dev libexpat1-dev libjpeg-turbo8-dev libpng-dev \
       libtiff-dev librsvg2-dev libgif-dev liblcms2-dev libexif-dev libarchive-dev \

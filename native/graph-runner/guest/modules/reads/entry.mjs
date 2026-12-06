@@ -32,19 +32,11 @@ const requireIds = (input) => {
   return input.ids;
 };
 
-// Per kind: the shared get, getMany and list.
-const KINDS = {
-  assets: [reads.getAsset, reads.getAssets, reads.listAssets],
-  workflows: [reads.getWorkflow, reads.getWorkflows, reads.listWorkflows],
-  jobs: [reads.getJob, reads.getJobs, reads.listJobs],
-  threads: [reads.getThread, reads.getThreads, reads.listThreads],
-  messages: [reads.getMessage, reads.getMessages, reads.listMessages],
-  projects: [reads.getProject, reads.getProjects, reads.listProjects],
-  scripts: [reads.getScript, reads.getScripts, reads.listScripts],
-  storyboards: [reads.getStoryboard, reads.getStoryboards, reads.listStoryboards],
-  imageDocuments: [reads.getImageDocument, reads.getImageDocuments, reads.listImageDocuments],
-  timelines: [reads.getTimeline, reads.getTimelines, reads.listTimelines]
-};
+// Per kind: the shared get, getMany and list, each under the `scope` input
+// the daemon sets from the session's grants (daemon.md 5.4). An input with no
+// scope is not limited.
+const KINDS = Object.fromEntries(Object.entries(reads.scopedReads).map(([kind, r]) => [kind, [r.get, r.getMany, r.list]]));
+const scopeOf = (input) => reads.parseProjectScope(input.scope);
 
 // The document kinds of documents.load, by the row kind that holds them.
 const DOCUMENT_KINDS = { workflow: "workflows", script: "scripts", storyboard: "storyboards", image_document: "imageDocuments", timeline: "timelines" };
@@ -53,14 +45,14 @@ const handlers = {};
 // The Host builds each input with the generated codec of client.generated.ts.
 const read = (run) => ({ shape: "call", effect: "read", input: { trusted: true }, output: { trusted: true }, run: async (input, ctx) => { openDatabase(); return plain(await run(input ?? {}, ctx.caller.userId)); } });
 for (const [kind, [get, getMany, list]] of Object.entries(KINDS)) {
-  handlers[`${kind}.get`] = read((input, user) => get(user, requireId(input)));
-  handlers[`${kind}.getMany`] = read((input, user) => getMany(user, requireIds(input)));
-  handlers[`${kind}.list`] = read((input, user) => list(user, input.query ?? {}));
+  handlers[`${kind}.get`] = read((input, user) => get(user, requireId(input), scopeOf(input)));
+  handlers[`${kind}.getMany`] = read((input, user) => getMany(user, requireIds(input), scopeOf(input)));
+  handlers[`${kind}.list`] = read((input, user) => list(user, input.query ?? {}, scopeOf(input)));
 }
 handlers["documents.load"] = read(async (input, user) => {
   const kind = DOCUMENT_KINDS[input.kind];
   if (!kind) throw Object.assign(new Error(`unknown document kind ${input.kind}`), { code: "Invalid" });
-  const row = await KINDS[kind][0](user, requireId(input));
+  const row = await KINDS[kind][0](user, requireId(input), scopeOf(input));
   if (!row) throw Object.assign(new Error(`${input.kind} ${input.id} not found`), { code: "NotFound" });
   return row;
 });
@@ -79,7 +71,7 @@ handlers["versions.list"] = read(async (input, user) => {
   if (!kind) throw Object.assign(new Error(`unknown document kind ${documentType}`), { code: "Invalid" });
   const id = requireId({ id: input.documentId ?? input.id });
   // The caller reads versions only of a document it can read.
-  if (!(await KINDS[kind][0](user, id))) throw Object.assign(new Error(`${documentType} ${id} not found`), { code: "NotFound" });
+  if (!(await KINDS[kind][0](user, id, scopeOf(input)))) throw Object.assign(new Error(`${documentType} ${id} not found`), { code: "NotFound" });
   const list = VERSION_LISTS[documentType];
   const rows = list ? await list(id, typeof input.limit === "number" ? { limit: input.limit } : {}) : [];
   return {

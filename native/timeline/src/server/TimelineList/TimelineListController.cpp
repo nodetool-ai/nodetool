@@ -295,22 +295,19 @@ void TimelineListController::setHost(std::shared_ptr<TimelineHost> host) {
 bool TimelineListController::canCreateTimeline() const {
     if (!m_host) { return false; }
     if (m_host->isRemote()) { return true; }
-    const auto ds = m_host->datastore();
-    return ds != nullptr && ds->hasWriteProcedure("create");
+    return m_host->supports("documents.create");
 }
 
 bool TimelineListController::canDeleteTimeline() const {
     if (!m_host) { return false; }
     if (m_host->isRemote()) { return true; }
-    const auto ds = m_host->datastore();
-    return ds != nullptr && ds->hasWriteProcedure("remove");
+    return m_host->supports("documents.remove");
 }
 
 bool TimelineListController::canCreateProject() const {
     if (!m_host) { return false; }
     if (m_host->isRemote()) { return true; }
-    const auto ds = m_host->datastore();
-    return ds != nullptr && ds->hasWriteProcedure("projects.create");
+    return m_host->supports("projects.create");
 }
 
 bool TimelineListController::begin() {
@@ -590,9 +587,8 @@ QVariantMap TimelineListController::createMusicTimeline(const QVariantMap& value
                 return {};
             }
             createdProject = std::move(decoded).value();
-        } else if (m_host->datastore()) {
-            const auto project = awaitOnUi(
-                m_host->datastore()->callWrite("projects.create", encoded, nodetool::Priority::Interactive));
+        } else if (m_host->supports("projects.create")) {
+            const auto project = awaitOnUi(m_host->call("projects.create", encoded));
             if (!project) {
                 finish(QStringLiteral("Could not create the project folder: %1").arg(describeHostError(project.error())));
                 return {};
@@ -669,9 +665,10 @@ bool TimelineListController::renameTimeline(const QString& id, const QString& na
             finish(describeHostError(result.error()));
             return false;
         }
-    } else if (m_host->datastore() && m_host->datastore()->hasWriteProcedure("timeline.update")) {
+    } else if (m_host->supports("documents.rename")) {
+        const QJsonObject rename{{QStringLiteral("kind"), QStringLiteral("timeline")}, {QStringLiteral("id"), id}, {QStringLiteral("name"), trimmed}};
         const auto result =
-            awaitOnUi(m_host->datastore()->callWrite("timeline.update", encoded, nodetool::Priority::Interactive));
+            awaitOnUi(m_host->call("documents.rename", QJsonDocument(rename).toJson(QJsonDocument::Compact).toStdString()));
         if (!result) {
             finish(describeHostError(result.error()));
             return false;

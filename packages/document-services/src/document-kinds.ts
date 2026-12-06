@@ -39,6 +39,7 @@ import type { PatchScriptInput } from "@nodetool-ai/protocol/api-schemas/scripts
 import type { PatchStoryboardInput } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import type { PatchTimelineInput } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { hasDocumentRole } from "./access.js";
+import { requireInScope, type ProjectScope } from "./reads/scope.js";
 import { sketchSaveContent, type DocumentContent } from "./refs.js";
 import {
   DocumentSaveRefusal,
@@ -146,6 +147,11 @@ export interface SaveDocumentRequest<K extends RefDocumentKind = RefDocumentKind
   schemaVersion?: number;
   /** True for a request without the protocol header. */
   legacyClient?: boolean;
+  /**
+   * The projects the save may touch (daemon.md 5.4). The stored project and a
+   * target project must both be inside it. Absent: no limit.
+   */
+  scope?: ProjectScope;
   host?: SaveHost;
   /**
    * Takes phase 3, which then runs after the save answers. Absent: the save
@@ -456,6 +462,8 @@ const workflow: DocumentKind<"workflow"> = {
     const isOwner = row.user_id === userId;
     const fields: WorkflowUpdateFields = { ...sent };
     if (projectId !== undefined) {
+      // A move needs the target project in scope, as well as the stored one.
+      requireInScope(request.scope, row.user_id, projectId, "the target project");
       if (projectId !== row.project_id) {
         if (!isOwner) throw notFound(workflow);
         if (projectId !== "default") await Project.requireOwned(userId, projectId);

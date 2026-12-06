@@ -1,10 +1,10 @@
 // A migrated NodeTool database with one project, its folder, an empty
 // timeline and an empty workflow in it, for the local Documents tests.
 //   node make-write-fixture.mjs <database> <projectFolder> <userId>
-// Prints {database, folder, userId, projectId, timelineId, updatedAt,
-// workflowId, workflowUpdatedAt, threadId}.
+// Prints {database, folder, userId, projectId, timelineId, updatedAt, timelines,
+// workflowId, workflowUpdatedAt, threadId, imageAssetId, entityId}.
 import { mkdirSync } from "node:fs";
-import { Project, Thread, TimelineSequence, Workflow, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import { Asset, Project, Thread, TimelineSequence, Workflow, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 
 const [database, folder, userId, countArg] = process.argv.slice(2);
 const count = Math.max(1, Number.parseInt(countArg ?? "1", 10) || 1);
@@ -27,6 +27,16 @@ const workflow = await Workflow.create({
   graph: { nodes: [], edges: [] },
 });
 const thread = await Thread.create({ user_id: userId, project_id: "default", title: "Write fixture" });
+// The rows of the entity writes: an image to make an entity of, and an entity
+// to change and remove. The workflow above is also the one to delete.
+const image = await Asset.create({ user_id: userId, project_id: "default", name: "prop.png", content_type: "image/png" });
+const entity = await Asset.create({
+  user_id: userId,
+  project_id: "default",
+  name: "style.png",
+  content_type: "image/png",
+  metadata: { nodetool_entity: { kind: "style", name: "Write fixture style", descriptor: "flat colours" } },
+});
 await closeDb();
 console.log(
   JSON.stringify({
@@ -40,5 +50,7 @@ console.log(
     workflowId: workflow.id,
     workflowUpdatedAt: workflow.updated_at,
     threadId: thread.id,
+    imageAssetId: image.id,
+    entityId: entity.id,
   }),
 );

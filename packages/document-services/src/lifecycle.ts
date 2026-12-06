@@ -48,6 +48,12 @@ import {
   type DocumentRows,
   type SaveHost
 } from "./document-kinds.js";
+import {
+  isLimited,
+  parseProjectScope,
+  requireInScope,
+  type ProjectScopeInput
+} from "./reads/scope.js";
 import { checkSaveAttach, publishSave } from "./refs.js";
 import { DocumentSaveRefusal } from "./save-rules.js";
 
@@ -490,4 +496,78 @@ export async function removeDocument(request: RemoveDocumentRequest): Promise<vo
     return;
   }
   await run();
+}
+
+/** The project of a create body, in the two spellings a caller may send. */
+interface ProjectFields {
+  projectId?: string | null;
+  project_id?: string | null;
+}
+
+/**
+ * `body` with its project under the one field the create of `kind` reads:
+ * `project_id` for a workflow, `projectId` for every other kind. A limited
+ * scope must cover each project the body names, so no spelling passes one
+ * project to the check and another to the insert.
+ */
+function inOneProjectField<K extends RefDocumentKind>(
+  kind: K,
+  body: CreateBodies[K],
+  check: (projectId: string | null | undefined) => void
+): CreateBodies[K] {
+  const { projectId, project_id, ...rest }: ProjectFields = body;
+  const named = [projectId, project_id].filter((id) => id !== undefined && id !== null);
+  if (named.length === 0) check(undefined);
+  for (const id of named) check(id);
+  const [own, other] = kind === "workflow" ? [project_id, projectId] : [projectId, project_id];
+  const project = own ?? other;
+  if (project === undefined || project === null) {
+    // SAFETY: `rest` is `body` without its two project fields, which are optional on every kind that reaches here with none.
+    return rest as CreateBodies[K];
+  }
+  // SAFETY: `rest` is `body` without its project fields, and the field of the kind is set again.
+  return { ...rest, [kind === "workflow" ? "project_id" : "projectId"]: project } as CreateBodies[K];
+}
+
+/**
+ * {@link createDocument} under the `scope` input of a limited session
+ * (daemon.md 5.4). The project of the new document is inside the scope, and
+ * so is the stored row when the id names a document that exists. Without a
+ * scope, or with every project in scope, it is `createDocument` on the
+ * project field of the kind.
+ */
+export async function createDocumentInScope<K extends RefDocumentKind>(
+  request: CreateDocumentRequest<K>,
+  scopeInput: ProjectScopeInput | null | undefined
+): Promise<DocumentRows[K]> {
+  const scope = parseProjectScope(scopeInput);
+  const body = inOneProjectField(request.kind, request.body, (projectId) =>
+    requireInScope(scope, request.userId, projectId, "The new document")
+  );
+  if (isLimited(scope) && body.id) {
+    // SAFETY: DOCUMENT_KINDS maps each kind to the DocumentKind of that kind.
+    const existing = await exactRow(DOCUMENT_KINDS[request.kind] as DocumentKind<K>, body.id);
+    if (existing && existing.user_id === request.userId) {
+      requireInScope(scope, request.userId, existing.project_id, `Document ${existing.id}`);
+    }
+  }
+  return createDocument({ ...request, body });
+}
+
+/**
+ * {@link removeDocument} under the `scope` input of a limited session: the
+ * stored document of the caller is inside the scope.
+ */
+export async function removeDocumentInScope(
+  request: RemoveDocumentRequest,
+  scopeInput: ProjectScopeInput | null | undefined
+): Promise<void> {
+  const scope = parseProjectScope(scopeInput);
+  if (isLimited(scope)) {
+    const stored = await DOCUMENT_KINDS[request.kind].load(request.id);
+    if (stored && stored.user_id === request.userId) {
+      requireInScope(scope, request.userId, stored.project_id, `Document ${request.id}`);
+    }
+  }
+  await removeDocument(request);
 }

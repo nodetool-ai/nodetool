@@ -14,6 +14,7 @@
 #include <QTest>
 #include <QUrlQuery>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <sqlite3.h>
 #include <filesystem>
@@ -779,6 +780,71 @@ private slots:
         QVERIFY2(lib.error().isEmpty(), qPrintable(lib.error()));
         QCOMPARE(lib.entities().size(), 1);
         QCOMPARE(lib.entities().first().toMap().value("name").toString(), QStringLiteral("PageTwoHero"));
+    }
+
+    // A local project writes an entity through AppHost::call and the daemon
+    // (daemon.md, step S5). Runs when NODETOOL_DAEMON_PATH and
+    // NODETOOL_MODULE_DIR name a built daemon and its modules.
+    void localWriteThroughDaemon() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH") || qEnvironmentVariableIsEmpty("NODETOOL_MODULE_DIR")) {
+            QSKIP("NODETOOL_DAEMON_PATH and NODETOOL_MODULE_DIR are not set");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QByteArray u8 = QFileInfo(dir.path()).canonicalFilePath().toUtf8();
+        const std::filesystem::path dataDir(std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
+        qputenv("NODETOOL_DAEMON", "1");
+        // The daemon of this test gets a master key store with no answer, so no case reads the keychain.
+        qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
+        const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); qunsetenv("NODETOOL_DAEMON_TEST_KEY_STORE"); });
+
+        nt::server::LocalHostOptions hostOpts;
+        hostOpts.dataDir = dataDir;
+        hostOpts.userId = "local-u";
+        auto opened = nt::server::TimelineHost::openLocal(std::move(hostOpts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        const auto hostCleanup = qScopeGuard([&] { (void)host->shutdown(); });
+        QVERIFY(host->appHost()->usesDaemon());
+        QVERIFY(host->datastore() == nullptr);
+        QVERIFY(host->appHost()->supports("assets.updateMetadata"));
+
+        // The daemon migrated the database at its start. The row goes in beside it.
+        const QString id = QStringLiteral("000000000000000000000000000000a1");
+        const QString dbPath = QDir(QString::fromUtf8(u8)).filePath(QStringLiteral("nodetool.sqlite3"));
+        const auto column = [&dbPath](const QByteArray& query) {
+            sqlite3* db = nullptr;
+            QString out;
+            if (sqlite3_open(dbPath.toUtf8().constData(), &db) == SQLITE_OK) {
+                sqlite3_busy_timeout(db, 5000);
+                sqlite3_stmt* stmt = nullptr;
+                if (sqlite3_prepare_v2(db, query.constData(), -1, &stmt, nullptr) == SQLITE_OK && sqlite3_step(stmt) == SQLITE_ROW) {
+                    out = QString::fromUtf8(reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0)));
+                }
+                sqlite3_finalize(stmt);
+            }
+            sqlite3_close(db);
+            return out;
+        };
+        (void)column(QByteArray("INSERT INTO nodetool_assets (id, user_id, parent_id, project_id, name, content_type, metadata, created_at, updated_at) "
+                                "VALUES ('") + id.toUtf8() + "', 'local-u', 'local-u', 'default', 'hero.png', 'image/png', "
+                                "'{\"keep\":7,\"nodetool_entity\":{\"kind\":\"character\",\"name\":\"Hero\",\"descriptor\":\"Red coat\"}}', "
+                                "'2026-10-01T00:00:00.000Z', '2026-10-01T00:00:00.000Z')");
+
+        EntityLibrary lib;
+        lib.setHostForTest(host);
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.loading(), 20000);
+        QVERIFY2(lib.error().isEmpty(), qPrintable(lib.error()));
+        QCOMPARE(lib.entities().size(), 1);
+        auto draft = lib.entities().first().toMap();
+        draft.insert("name", "Renamed hero");
+        lib.save(draft);
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.saving(), 20000);
+        QVERIFY2(lib.saveError().isEmpty(), qPrintable(lib.saveError()));
+        const auto stored = QJsonDocument::fromJson(column("SELECT metadata FROM nodetool_assets WHERE id = '" + id.toUtf8() + "'").toUtf8()).object();
+        QCOMPARE(stored.value("keep").toInt(), 7);
+        QCOMPARE(stored.value("nodetool_entity").toObject().value("name").toString(), QStringLiteral("Renamed hero"));
+        QCOMPARE(stored.value("nodetool_entity").toObject().value("descriptor").toString(), QStringLiteral("Red coat"));
     }
 
 };

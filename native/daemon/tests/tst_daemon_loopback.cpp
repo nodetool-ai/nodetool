@@ -58,7 +58,7 @@ void methods() {
     auto unknown = client->call("nope.method").wait();
     require(!unknown && unknown.error().code == Errc::Unsupported, "unknown method is unsupported");
     auto secrets = client->call("secrets.list").wait();
-    require(!secrets && secrets.error().code == Errc::Unsupported, "secrets wait for S3");
+    require(secrets.has_value() && secrets.value().result.at("secrets").empty(), "secrets.list answers the stored names (S3)");
     close(client);
     finish(f);
 }
@@ -83,8 +83,13 @@ void facades() {
     require(!saved.replayed && saved.revision.updatedAt != f.updatedAt(), "save result");
     auto denied = docs->load(documents::DocumentKind::Workflow, "x", Priority::Default).wait();
     require(!denied && denied.error().code == Errc::NotGranted, "kind without a grant");
-    auto created = docs->create(documents::DocumentKind::Timeline, bytes("{}")).wait();
-    require(!created && created.error().code == Errc::Unsupported, "create waits for the lifecycle capability");
+    // documents.lifecycle.v1 (S5): create and remove through the facade.
+    const Json createBody = {{"name", "Made by the facade"}, {"projectId", f.users.at("1").at("projectId")}};
+    auto created = docs->create(documents::DocumentKind::Timeline, bytes(createBody.dump())).wait();
+    require(created.has_value(), "Documents::create: " + (created ? std::string() : describe(created.error())));
+    require(Json::parse(text(created.value().body)).at("name") == "Made by the facade", "the created document");
+    const std::string createdId = Json::parse(text(created.value().body)).at("id");
+    require(docs->remove(documents::DocumentKind::Timeline, createdId).wait().has_value(), "Documents::remove");
 
     rows::RowGrants rowGrants;
     rowGrants.readRows = {rows::Kind::Timeline};
@@ -101,7 +106,8 @@ void facades() {
 
     auto secrets = openSecrets(client, {"OPENAI_API_KEY"});
     auto listed = secrets->list().wait();
-    require(!listed && listed.error().code == Errc::Unsupported, "Secrets::list waits for S3");
+    require(listed.has_value() && listed.value().size() == 1 && !listed.value().front().configured, "Secrets::list shows the known name, not configured");
+    // The suite's key store gives no answer, so a read has no value (Q7).
     require(!secrets->source()->read("OPENAI_API_KEY").has_value(), "SecretSource::read has no value");
     const auto versions = okValue(documentVersions(*client, documents::DocumentKind::Timeline, f.timeline()).wait(), "documentVersions");
     require(!text(versions).empty(), "versions JSON");

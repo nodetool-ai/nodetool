@@ -31,6 +31,14 @@ struct ConnectOptions {
     std::string userId = "1";
     // hello.client.name and hello.app.name. Every S1 client is trusted.
     std::string appName = "nodetool";
+    // A mini app (5.3): its manifest.json and its id. Empty: a trusted
+    // session. The hello carries the path and the SHA-256 of the file as
+    // connect reads it, and the daemon takes the grants from the file. After a
+    // manifest reload the host calls `session.updateManifest {manifestHash}`.
+    // A reconnect repeats the hash of connect, so the host connects again
+    // after a reload that follows a lost connection.
+    std::filesystem::path appManifest;
+    std::string appId;
     std::string appVersion;
     // The connection's editing instance, 32 lowercase hex. Generated when empty.
     std::string instanceId;
@@ -96,7 +104,9 @@ public:
     // One request (4.4). The Op completes on the IO thread. A payload above
     // welcome.limits.maxPayloadBytes fails locally with Invalid ("too_large").
     // After a lost connection the client reconnects and repeats reads and
-    // documents.save; any other write ends with Offline and the subject
+    // documents.save. It sends assets.import again once, with the same
+    // handle: `not_found` on that repeat ends with Offline and the subject
+    // "not_applied". Any other write ends with Offline and the subject
     // "outcome_unknown" (4.10). Dropping the Op sends `cancel`.
     Op<Reply> call(std::string method, nlohmann::json params = nlohmann::json::object(), Bytes payload = {},
                    CallOptions options = {});
@@ -142,6 +152,8 @@ private:
 // Null: the backend owns one worker.
 std::shared_ptr<documents::Documents> openDocuments(std::shared_ptr<Client> client, documents::DocumentGrants grants,
                                                     std::shared_ptr<Lane> work = nullptr);
+// The wire name of a row kind, as welcome.grants.rows names it (5.1).
+std::string_view rowKindName(rows::Kind kind) noexcept;
 // Rows over the daemon.
 std::shared_ptr<rows::Rows> openRows(std::shared_ptr<Client> client, rows::RowGrants grants);
 // Secrets over the daemon (7.4). list() merges the stored names with

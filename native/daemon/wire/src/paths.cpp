@@ -1,6 +1,7 @@
 #include "nodetool/daemon/wire/paths.h"
 
 #include "json_read.h"
+#include "paths_win.h"
 #include "sha256.h"
 
 #include <cerrno>
@@ -24,9 +25,11 @@ using namespace detail;
 
 namespace {
 
+#if !defined(_WIN32)
 Error systemError(Errc code, const std::string& what, int err) {
     return Error{code, what + ": " + std::generic_category().message(err), {}};
 }
+#endif
 
 #if defined(__APPLE__)
 // Owns one CoreFoundation string. One owning thread.
@@ -40,7 +43,7 @@ CfString cfString(std::string_view text) noexcept {
     return CfString(CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8*>(text.data()),
                                             static_cast<CFIndex>(text.size()), kCFStringEncodingUTF8, 0U));
 }
-#else
+#elif !defined(_WIN32)
 // One code point of UTF-8 text from `at`, which it advances. An ill-formed
 // sequence gives its first byte above the Unicode range, so two different
 // byte strings never compare equal through it.
@@ -58,8 +61,7 @@ char32_t nextCodePoint(std::string_view text, std::size_t& at) noexcept {
     return value;
 }
 
-// Simple case fold of the Latin, Greek and Cyrillic blocks. Windows gets the
-// system's fold in S2.
+// Simple case fold of the Latin, Greek and Cyrillic blocks.
 char32_t foldCodePoint(char32_t c) noexcept {
     if (c >= U'A' && c <= U'Z') return c + 0x20;
     if ((c >= 0xC0 && c <= 0xDE && c != 0xD7) || (c >= 0x391 && c <= 0x3A9 && c != 0x3A2) || (c >= 0x410 && c <= 0x42F)) return c + 0x20;
@@ -88,8 +90,7 @@ private:
 
 Result<FolderIdentity> readFolderIdentity(const fs::path& dbDir) {
 #if defined(_WIN32)
-    (void)dbDir;
-    return Error{Errc::Unsupported, "folder identity on Windows ships in S2", {}};
+    return detail::readFolderIdentityWin(dbDir);
 #else
     std::error_code ec;
     fs::create_directories(dbDir, ec);
@@ -100,6 +101,34 @@ Result<FolderIdentity> readFolderIdentity(const fs::path& dbDir) {
     if (::fstat(fd.get(), &st) != 0) return systemError(Errc::Invalid, "cannot stat " + dbDir.string(), errno);
     if (!S_ISDIR(st.st_mode)) return Error{Errc::Invalid, dbDir.string() + " is not a directory", {}};
     return FolderIdentity{static_cast<std::uint64_t>(st.st_dev), static_cast<std::uint64_t>(st.st_ino)};
+#endif
+}
+
+std::optional<FolderIdentity> existingFolderIdentity(const fs::path& dir) noexcept {
+#if defined(_WIN32)
+    return detail::existingFolderIdentityWin(dir);
+#else
+    struct stat st {};
+    if (::stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return std::nullopt;
+    return FolderIdentity{static_cast<std::uint64_t>(st.st_dev), static_cast<std::uint64_t>(st.st_ino)};
+#endif
+}
+
+Result<std::string> currentUserSid() {
+#if defined(_WIN32)
+    return detail::currentUserSidWin();
+#else
+    return std::string();
+#endif
+}
+
+std::string envUtf8(const char* name) {
+#if defined(_WIN32)
+    return detail::envUtf8Win(name);
+#else
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): the caller rules out a change of the environment
+    const char* value = std::getenv(name);
+    return value != nullptr ? std::string(value) : std::string();
 #endif
 }
 
@@ -123,6 +152,18 @@ std::string endpointKey(FolderIdentity identity, std::string_view windowsSid) {
     return key;
 }
 
+std::string sha256Hex(std::string_view bytes) {
+    const auto digest = detail::sha256(bytes);
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(digest.size() * 2);
+    for (const std::uint8_t byte : digest) {
+        out.push_back(kHex[byte >> 4U]);
+        out.push_back(kHex[byte & 0x0FU]);
+    }
+    return out;
+}
+
 Result<fs::path> runtimeDir() {
 #if defined(_WIN32)
     return Error{Errc::Unsupported, "Windows uses a named pipe, not a runtime folder", {}};
@@ -142,6 +183,16 @@ Result<fs::path> runtimeDir() {
 }
 
 fs::path endpointDir(const fs::path& runtime) { return runtime / kEndpointFolderName; }
+
+Result<fs::path> userRuntimeDir() {
+#if defined(_WIN32)
+    return detail::userRuntimeDirWin();
+#else
+    auto runtime = runtimeDir();
+    if (!runtime) return runtime.error();
+    return endpointDir(runtime.value());
+#endif
+}
 
 Result<fs::path> socketPath(const fs::path& runtime, std::string_view key) {
     auto path = endpointDir(runtime) / (std::string(key) + ".sock");
@@ -182,6 +233,8 @@ bool sameFileName(std::string_view a, std::string_view b, CaseRule rule) noexcep
     const CfString right = cfString(b);
     if (!left || !right) return false;
     return CFStringCompare(left.get(), right.get(), kCFCompareCaseInsensitive) == kCFCompareEqualTo;
+#elif defined(_WIN32)
+    return detail::sameFileNameFoldWin(a, b);
 #else
     std::size_t i = 0;
     std::size_t j = 0;

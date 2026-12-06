@@ -12,6 +12,7 @@
 // ContextServices and models.mjs. No provider SDK or ambient database is opened.
 import { fromJson } from "../values.mjs";
 import { createGuestModels } from "./models.mjs";
+import { createDaemonModels } from "./models-daemon.mjs";
 import { ContextServices, hostSignal, contextCall } from "./context-services.mjs";
 import { InMemoryStorageAdapter, hostAssetStorage } from "./storage.mjs";
 import { LocalWorkspace, hostWorkspace } from "./workspace.mjs";
@@ -144,7 +145,11 @@ export class GuestContext extends ContextServices {
     this.storage = new InMemoryStorageAdapter();
     this.assetStorage = hostAssetStorage();
     const grantedModels = modelOptions ?? JSON.parse(globalThis.__host?.context?.modelOptions?.() ?? "{}");
-    this._models = modelServices ?? createGuestModels({ ...grantedModels, userId: this.userId, assetStorage: this.assetStorage });
+    // With a daemon model service (HostOptions::modelCall) no repository is
+    // made: the daemon owns the database (daemon.md, section 10).
+    this._models = modelServices ?? (grantedModels.daemon
+      ? createDaemonModels({ userId: this.userId })
+      : createGuestModels({ ...grantedModels, userId: this.userId, assetStorage: this.assetStorage }));
     this._modelInterfaces = { ...this._models.interfaces, ...modelInterfaces };
     this.workspaceStorage = null;
     this.workspace = hostWorkspace();
@@ -847,7 +852,10 @@ export class GuestContext extends ContextServices {
   }
 
   async localPath(uri) {
-    return this._models.repository ? this._models.localPath(uri) : null;
+    // The repository resolves the path in this process. With a daemon model
+    // service the host does (HostOptions::assetLocalPath).
+    if (this._models.repository) return this._models.localPath(uri);
+    return this._models.daemon && this._models.localPath ? this._models.localPath(uri) : null;
   }
 
   _assetAdapters() {
@@ -886,6 +894,12 @@ export class GuestContext extends ContextServices {
     const attempts = [];
     if (this._models.repository && !/^(memory:|data:|https?:|file:|package:)/.test(String(assetId).trim())) {
       return {bytes: await this._models.resolveAssetBytes(assetId), attempts};
+    }
+    // The host names the file of the asset, from the app's media leases. The
+    // files capability confines the read to the granted folders.
+    if (this._models.daemon && this._models.localPath && !/^(memory:|data:|https?:|file:|package:)/.test(String(assetId).trim())) {
+      const path = await this._models.localPath(assetId);
+      if (path) return {bytes: new Uint8Array(fs.readFileSync(path)), attempts};
     }
     const trimmed = String(assetId).trim();
     if (isPackageAssetUri(trimmed)) {

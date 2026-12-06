@@ -181,6 +181,20 @@ describe("sketch versions list", () => {
     });
   });
 
+  it("rejects an unknown --save-type instead of listing nothing", async () => {
+    const { exitCode, stderr } = await run(
+      "list",
+      "doc-1",
+      "--save-type",
+      "autosaves"
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain(
+      '--save-type must be one of manual, autosave, restore (got "autosaves")'
+    );
+    expect(listVersions).not.toHaveBeenCalled();
+  });
+
   it("prints a table with version, save type and resolution in human mode", async () => {
     const { stdout } = await run("list", "doc-1");
     expect(stdout).toContain("saveType");

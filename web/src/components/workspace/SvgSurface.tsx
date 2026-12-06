@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 
 import { useAssetById } from "../../serverState/useAssetById";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -22,20 +21,19 @@ import {
   LoadingSpinner,
   ResizableDock,
   SaveStatus,
-  ToolbarIconButton,
   UndoRedoButtons,
-  EmptyState
+  EmptyState,
+  AssistantToggle
 } from "../ui_primitives";
 import MonacoPane from "./MonacoPane";
 import SvgPreview from "./SvgPreview";
 import AssetAgentPanel from "./AssetAgentPanel";
 import { setSvgAgentHandler, type SvgSnapshot } from "./svgAgentBridge";
 import {
-  DocumentSaveButton,
   WithDocumentBar,
   explicitSaveStatus,
-  useMonacoHistory
-} from "./documentBarParts";
+  useMonacoHistory } from "./documentBarParts";
+import { useDebouncedAutosave } from "./useDebouncedAutosave";
 
 const SVG_CONTENT_TYPE = "image/svg+xml";
 
@@ -86,9 +84,9 @@ const styles = (theme: Theme) =>
  * An SVG is a picture and a text file at once, which is why it has a surface of
  * its own rather than sharing the image tab: view mode paints the vector, edit
  * mode puts the markup in Monaco beside a live preview of what the unsaved text
- * renders to. Saving writes the markup back to the asset. In edit mode the
- * document bar carries the save status, Undo/Redo of the markup, Save, and the
- * assistant toggle. The assistant edits the same draft through the `ui_svg_*`
+ * renders to. Edits save themselves a moment after typing stops (Cmd/Ctrl+S
+ * saves at once). In edit mode the document bar carries the save status,
+ * Undo/Redo of the markup and the assistant toggle. The assistant edits the same draft through the `ui_svg_*`
  * tools, which this surface serves while it is in edit mode.
  */
 const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
@@ -162,12 +160,6 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
     onSuccess: (_asset, markup) => {
       setSavedContent(markup);
       queryClient.setQueryData(svgAssetKey(refId), markup);
-      addNotification({
-        type: "success",
-        alert: true,
-        content: `Saved ${asset?.name ?? "SVG"}`,
-        dismissable: false
-      });
     },
     onError: (saveError) => {
       addNotification({
@@ -186,6 +178,15 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
     if (content === null || content === savedContent || isSaving) return;
     saveMutation.mutate(content);
   }, [content, savedContent, isSaving, saveMutation]);
+
+  useDebouncedAutosave({
+    value: content,
+    enabled: mode === "edit" && content !== null,
+    dirty: isDirty,
+    saving: isSaving,
+    failed: saveMutation.isError,
+    save: handleSave
+  });
 
   const saveAsync = saveMutation.mutateAsync;
   const assetName = asset?.name ?? "";
@@ -338,12 +339,9 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
       }
       view={
         editing && !isMobile ? (
-          <ToolbarIconButton
-            icon={<AutoAwesomeIcon />}
-            tooltip={t("i18n-next51.svg.assistant")}
-            active={assistantOpen}
-            aria-pressed={assistantOpen}
-            onClick={() => setAssistantOpen((open) => !open)}
+          <AssistantToggle
+            open={assistantOpen}
+            onToggle={() => setAssistantOpen((open) => !open)}
           />
         ) : undefined
       }
@@ -354,15 +352,6 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
             canRedo={history.canRedo}
             onUndo={history.undo}
             onRedo={history.redo}
-          />
-        ) : undefined
-      }
-      actions={
-        editing ? (
-          <DocumentSaveButton
-            onSave={handleSave}
-            saving={isSaving}
-            disabled={!isDirty}
           />
         ) : undefined
       }

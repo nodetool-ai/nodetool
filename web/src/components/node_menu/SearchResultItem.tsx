@@ -18,7 +18,8 @@ import {
   getSpacingPx,
   selectedRowStyles,
   Tooltip,
-  EYEBROW
+  EYEBROW,
+  shadowColor
 } from "../ui_primitives";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { NodeMetadata } from "../../stores/ApiTypes";
@@ -204,7 +205,7 @@ const searchResultStyles = (theme: Theme, compact: boolean) =>
         display: "flex",
         flexDirection: "column",
         gap: theme.spacing(1),
-        boxShadow: `0 4px 12px ${theme.vars.palette.c_scrim_soft}`
+        boxShadow: `0 4px 12px ${shadowColor(theme, 0.3)}`
       },
       ".io-row": {
         display: "flex",
