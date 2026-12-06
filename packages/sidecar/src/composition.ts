@@ -8,7 +8,6 @@
  */
 import { createLogger } from "@nodetool-ai/config";
 import { LOCAL_USER_ID } from "@nodetool-ai/daemon-client";
-import { daemonStoreOf } from "@nodetool-ai/daemon-store/node";
 import {
   createGenerationRecoveryWorker,
   DirectGenerationService,
@@ -27,6 +26,7 @@ import { DaemonLink, type DaemonLinkClient, type DaemonLinkOptions } from "./dae
 import { startHost, type SidecarHost } from "./host.js";
 import type { Redactor } from "./redact.js";
 import { SidecarSession } from "./session.js";
+import { sidecarStoreOf } from "./store.js";
 
 const log = createLogger("nodetool.sidecar");
 
@@ -47,8 +47,10 @@ export interface SidecarOptions {
   connectDaemon(): Promise<DaemonLinkClient>;
   /** The daemon's owner. Default `LOCAL_USER_ID`, the user of a local app (`app_host.cpp`). */
   ownerId?: string;
-  /** The store port on a connected client. Default `daemonStoreOf`. */
+  /** The store port on a connected client. Default `sidecarStoreOf`. */
   storeOf?(client: DaemonLinkClient, ownerId: string): ProcessingContextModelInterfaces;
+  /** The environment of the process: PROJECTS_DIR names a parent of project folders. */
+  env?: Readonly<Record<string, string | undefined>>;
   /** Hides each secret the store answers in every later log line. */
   redactor?: Redactor;
   /** End the process. Called once the link has not served for 60 s. */
@@ -115,7 +117,7 @@ interface Connected {
  */
 export async function startSidecar(options: SidecarOptions): Promise<Sidecar> {
   const ownerId = options.ownerId ?? LOCAL_USER_ID;
-  const storeOf = options.storeOf ?? ((client, owner) => daemonStoreOf(client, owner));
+  const storeOf = options.storeOf ?? ((client, owner) => sidecarStoreOf(client, owner, { env: options.env ?? {} }));
   let connected: Connected | null = null;
   let recoveryTimer: NodeJS.Timeout | undefined;
   let stopping: Promise<void> | null = null;
