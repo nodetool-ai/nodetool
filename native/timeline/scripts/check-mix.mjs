@@ -14,7 +14,9 @@
 //   - the gain chain of preview/AudioGraph.ts: clip volumeDb, then the
 //     track fader and StereoPannerNode for audio and midi tracks only, then
 //     master.volumeDb (`dbToGain`, copied below). The native master limiter
-//     is turned off in every variant because the web chain has none.
+//     is turned off in every variant because the web chain has none;
+//   - the resampler: native SincResampler.h, ported below. Varispeed clips and
+//     clips that read between source frames use its Kaiser-windowed sinc.
 // `mediaPath` stands in for `currentAssetId`, as in the native model.
 //
 // Each fixture runs as is and in variants: a soloed track, a muted track,
@@ -105,6 +107,88 @@ function decode(file) {
   return stereo;
 }
 
+// Port of native/timeline-player/src/audio/SincResampler.h. The kernel tables
+// are float32 there, so they are rounded with Math.fround here.
+const SINC_HALF_ZERO_CROSSINGS = 24;
+const SINC_PHASES = 512;
+const SINC_TABLE_SIZE = SINC_HALF_ZERO_CROSSINGS * SINC_PHASES + 1;
+const SINC_BETA = 9.5;
+const SINC_CUTOFF = 0.9;
+const SINC_MAX_RADIUS = 128;
+const KAISER_TABLE_SIZE = 1025;
+function besselI0(x) {
+  let sum = 1;
+  let term = 1;
+  const half = 0.5 * x;
+  for (let k = 1; k <= 32; k++) {
+    const r = half / k;
+    term *= r * r;
+    sum += term;
+    if (term < 1e-16 * sum) break;
+  }
+  return sum;
+}
+const SINC_TABLE = (() => {
+  const t = new Float64Array(SINC_TABLE_SIZE);
+  const invI0 = 1 / besselI0(SINC_BETA);
+  t[0] = 1;
+  for (let i = 1; i < SINC_TABLE_SIZE - 1; i++) {
+    const u = i / SINC_PHASES;
+    const piU = Math.PI * u;
+    const ratio = u / SINC_HALF_ZERO_CROSSINGS;
+    const window = besselI0(SINC_BETA * Math.sqrt(Math.max(0, 1 - ratio * ratio))) * invI0;
+    t[i] = Math.fround((Math.sin(piU) / piU) * window);
+  }
+  return t;
+})();
+const KAISER_TABLE = (() => {
+  const t = new Float64Array(KAISER_TABLE_SIZE);
+  const invI0 = 1 / besselI0(SINC_BETA);
+  t[0] = 1;
+  for (let i = 1; i < KAISER_TABLE_SIZE - 1; i++) {
+    const r = i / (KAISER_TABLE_SIZE - 1);
+    t[i] = Math.fround(besselI0(SINC_BETA * Math.sqrt(Math.max(0, 1 - r * r))) * invI0);
+  }
+  return t;
+})();
+function lookup(table, pos) {
+  const idx = Math.floor(pos);
+  if (idx >= table.length - 1) return 0;
+  return table[idx] + (table[idx + 1] - table[idx]) * (pos - idx);
+}
+// sampleSinc(s, sourceRate, fetchTap): `tap(k)` returns [l, r] or null.
+function sampleSinc(s, rate, tap) {
+  const absRate = Number.isFinite(rate) && Math.abs(rate) > 0 ? Math.abs(rate) : 1;
+  const fc = SINC_CUTOFF / Math.max(1, absRate);
+  const rawHalfSpan = SINC_HALF_ZERO_CROSSINGS / fc;
+  const capped = rawHalfSpan > SINC_MAX_RADIUS;
+  const halfSpan = capped ? SINC_MAX_RADIUS : rawHalfSpan;
+  const first = Math.ceil(s - halfSpan);
+  const last = Math.floor(s + halfSpan);
+  let accL = 0, accR = 0, weightSum = 0;
+  for (let k = first; k <= last; k++) {
+    const d = Math.abs(s - k);
+    const u = d * fc;
+    let w;
+    if (!capped) {
+      w = u >= SINC_HALF_ZERO_CROSSINGS ? 0 : lookup(SINC_TABLE, u * SINC_PHASES);
+    } else {
+      const r = d / halfSpan;
+      const win = r >= 1 ? 0 : r <= 0 ? 1 : lookup(KAISER_TABLE, r * (KAISER_TABLE_SIZE - 1));
+      w = (u < 1e-9 ? 1 : Math.sin(Math.PI * u) / (Math.PI * u)) * win;
+    }
+    if (w === 0) continue;
+    weightSum += w;
+    const v = tap(k);
+    if (!v) continue;
+    accL += w * v[0];
+    accR += w * v[1];
+  }
+  return Math.abs(weightSum) > 1e-12 ? [accL / weightSum, accR / weightSum] : [0, 0];
+}
+// Mixer.cpp positions within 1e-6 of a whole frame snap to it.
+const snap = (x) => (Math.abs(x - Math.round(x)) < 1e-6 ? Math.round(x) : x);
+
 function referenceMix(doc, baseDir) {
   const frames = Math.round((doc.durationMs * RATE) / 1000);
   const out = new Float64Array(frames * 2);
@@ -132,15 +216,24 @@ function referenceMix(doc, baseDir) {
     const first = Math.max(0, Math.ceil((clip.startMs * RATE) / 1000 - 1e-6));
     const last = Math.min(frames, Math.ceil(((clip.startMs + clip.durationMs) * RATE) / 1000 - 1e-6));
     const at = (f) => (f >= 0 && f < count ? [pcm[2 * f], pcm[2 * f + 1]] : [0, 0]);
+    // Mixer.cpp fetchTap: past a source edge, reflect about the edge sample.
+    const tap = (k) => {
+      if (k >= 0 && k < count) return at(k);
+      if (count <= 0) return null;
+      const edge = k < 0 ? 0 : count - 1;
+      const reflected = Math.min(count - 1, Math.max(0, edge - (k - edge)));
+      const [el, er] = at(edge);
+      const [rl, rr] = at(reflected);
+      return [Math.fround(2 * el - rl), Math.fround(2 * er - rr)];
+    };
+    const varispeed = Math.abs(Math.abs(rate) - 1) > 1e-9;
     for (let f = first; f < last; f++) {
       const into = (f * 1000) / RATE - clip.startMs;
-      const s = ((clip.inPointMs ?? 0) + into * rate) * (RATE / 1000);
-      const s0 = Math.floor(s + 1e-9);
-      const frac = Math.max(0, s - s0);
-      const [l0, r0] = at(s0);
-      const [l1, r1] = frac > 1e-9 ? at(s0 + 1) : [l0, r0];
-      const inL = l0 + (l1 - l0) * frac;
-      const inR = r0 + (r1 - r0) * frac;
+      const s = snap(((clip.inPointMs ?? 0) + into * rate) * (RATE / 1000));
+      if (s < 0 || s >= count) continue;
+      const frac = s - Math.floor(s);
+      const [inL, inR] =
+        (!varispeed && frac === 0) || s === 0 || s === count - 1 ? at(Math.floor(s)) : sampleSinc(s, rate, tap);
       const g = clipGain * clipFadeGain(clip, clip.durationMs, into) * trackGain * master;
       out[2 * f] += (inL * lToL + inR * rToL) * g;
       out[2 * f + 1] += (inL * lToR + inR * rToR) * g;
