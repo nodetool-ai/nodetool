@@ -110,6 +110,25 @@ void concurrentStartsIncompatibleDatabase() {
     finish(f);
 }
 
+// A version the daemon does not know and that is older than its newest one is
+// retired history (a renumbered or removed migration). The TypeScript runner
+// ignores it, so the daemon serves the database.
+void startsWithRetiredVersion() {
+    const Fixture f = makeFixture("life-retired", 0);
+    sql(f.database, "CREATE TEMP TABLE m AS SELECT * FROM _nodetool_migrations LIMIT 1;"
+                    "UPDATE m SET version = '20000101_000000';"
+                    "INSERT INTO _nodetool_migrations SELECT * FROM m;");
+    const auto report = server::checkSchema(f.database);
+    require(report.state == server::SchemaState::Equal && report.unknown.empty() &&
+                report.retired == std::vector<std::string>{"20000101_000000"},
+            "the check counts the old unknown version as retired");
+    auto client = connect(f.database, "1");
+    require(server::checkSchema(f.database).retired == std::vector<std::string>{"20000101_000000"},
+            "the daemon kept the retired version");
+    close(client);
+    finish(f);
+}
+
 void idleExit() {
     const Fixture f = makeFixture("life-idle", 0);
     auto client = connect(f.database, "1", {"--idle-timeout-ms", "400"});
@@ -537,6 +556,7 @@ int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"eight-clients-fresh-database", eightClientsFreshDatabase},
                                  {"concurrent-starts-behind-database", concurrentStartsBehindDatabase},
                                  {"concurrent-starts-incompatible-database", concurrentStartsIncompatibleDatabase},
+                                 {"starts-with-retired-version", startsWithRetiredVersion},
                                  {"idle-exit", idleExit}, {"start-during-drain", startDuringDrain},
                                  {"drain-with-read-in-flight", drainWithReadInFlight}, {"copied-record", copiedRecord},
                                  {"two-filenames-one-folder", twoFilenamesOneFolder}, {"two-spellings-one-name", twoSpellingsOneName},
