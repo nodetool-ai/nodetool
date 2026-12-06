@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
 import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
 import KeyboardCommandKeyIcon from "@mui/icons-material/KeyboardCommandKey";
@@ -19,7 +18,9 @@ import VideogameAssetOutlinedIcon from "@mui/icons-material/VideogameAssetOutlin
 import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 
 import { Divider, EditorButton, FlexRow, MenuItemPrimitive, SaveState, SaveStatus, SPACING, Text, Toolbar, ToolbarDivider, ToolbarIconButton,
-  UndoRedoButtons, type DocumentBarRender, type SaveStatusValue } from "../../ui_primitives";
+  UndoRedoButtons, type DocumentBarRender, type SaveStatusValue,
+  AssistantToggle
+} from "../../ui_primitives";
 import { DocumentMoreMenu } from "../../workspace/documentBarParts";
 import { useGameCommandShortcut } from "./useGameCommands";
 import GameExportButton from "./GameExportButton";
@@ -104,8 +105,7 @@ export default function GameToolbar({ name, playing, playSession, loading, savin
             aria-pressed={sceneTreeOpen} active={sceneTreeOpen} onClick={onSceneTree} />
           <ToolbarIconButton icon={<TuneOutlinedIcon fontSize="small" />} tooltip={t("screen_game.toolbar.toggleInspector")}
             aria-pressed={inspectorOpen} active={inspectorOpen} onClick={onInspector} />
-          <ToolbarIconButton icon={<AutoAwesomeOutlinedIcon fontSize="small" />} tooltip={assistantOpen ? t("screen_game.toolbar.hideAssistant") : t("screen_game.toolbar.showAssistant")}
-            aria-pressed={assistantOpen} active={assistantOpen} onClick={onAssistant} />
+          <AssistantToggle open={assistantOpen} onToggle={onAssistant} />
           {layoutMenu}
         </>,
         actions: <>
@@ -127,9 +127,7 @@ export default function GameToolbar({ name, playing, playSession, loading, savin
             <MenuItemPrimitive key="load-state" icon={<FileUploadOutlinedIcon fontSize="small" />} label={t("screen_game.toolbar.loadPlayState")}
               disabled={loading || !playSession} onClick={() => { close(); onLoad(); }} />,
             <MenuItemPrimitive key="play-tab" icon={<OpenInNewIcon fontSize="small" />} label={t("screen_game.toolbar.playInNewTab")}
-              disabled={!playInNewTab} onClick={() => { close(); window.open(playHref, "_blank", "noopener,noreferrer"); }} />,
-            ...(onCommandPalette ? [<MenuItemPrimitive key="commands" icon={<KeyboardCommandKeyIcon fontSize="small" />} label={t("screen_game.toolbar.commands")}
-              onClick={() => { close(); onCommandPalette(); }} />] : [])
+              disabled={!playInNewTab} onClick={() => { close(); window.open(playHref, "_blank", "noopener,noreferrer"); }} />
           ]} />
         </>
       });
@@ -161,8 +159,7 @@ export default function GameToolbar({ name, playing, playSession, loading, savin
         aria-pressed={sceneTreeOpen} active={sceneTreeOpen} onClick={onSceneTree} />
       <ToolbarIconButton icon={<TuneOutlinedIcon fontSize="small" />} tooltip={t("screen_game.toolbar.toggleInspector")}
         aria-pressed={inspectorOpen} active={inspectorOpen} onClick={onInspector} />
-      <ToolbarIconButton icon={<AutoAwesomeOutlinedIcon fontSize="small" />} tooltip={assistantOpen ? t("screen_game.toolbar.hideAssistant") : t("screen_game.toolbar.showAssistant")}
-        aria-pressed={assistantOpen} active={assistantOpen} onClick={onAssistant} />
+      <AssistantToggle open={assistantOpen} onToggle={onAssistant} />
       {onCommandPalette && <ToolbarIconButton icon={<KeyboardCommandKeyIcon fontSize="small" />} tooltip={t("screen_game.toolbar.commands")}
         shortcut={paletteShortcut} onClick={onCommandPalette} />}
       {layoutMenu}

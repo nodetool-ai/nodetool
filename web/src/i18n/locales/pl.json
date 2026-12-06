@@ -12034,7 +12034,8 @@
         "redo": "Powtórz",
         "redoNamed": "Wykonaj ponownie {{label}}",
         "renderBlender": "Renderuj za pomocą Blendera",
-        "hideBlenderRender": "Ukryj render Blendera"
+        "hideBlenderRender": "Ukryj render Blendera",
+        "render": "Renderuj"
       },
       "tools": {
         "move": "Rusz się",
@@ -12110,7 +12111,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Zmień rozmiar panelu renderowania Blendera",
-      "blenderDescription": "Renderuj scenę za pomocą Blendera w pełnej jakości"
+      "blenderDescription": "Renderuj scenę za pomocą Blendera w pełnej jakości",
+      "exportDialog": {
+        "title": "Eksportuj model 3D",
+        "what": "Co wyeksportować",
+        "scene": "Cała scena",
+        "selection": "Tylko zaznaczenie",
+        "format": "Format",
+        "open": "Eksportuj…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -14752,7 +14761,11 @@
       "clickForZoomPresets": "Kliknij, aby wyświetlić gotowe ustawienia powiększenia",
       "fitSelection": "Wybór dopasowania",
       "hidePortLabels": "Ukryj etykiety portów",
-      "showPortLabels": "Pokaż etykiety portów"
+      "showPortLabels": "Pokaż etykiety portów",
+      "zoomIn": "Powiększ",
+      "zoomOut": "Pomniejsz",
+      "fitView": "Dopasuj do ekranu",
+      "zoomPresets": "Poziomy powiększenia"
     },
     "customEdge": {
       "items": "przedmioty",
@@ -15515,7 +15528,7 @@
       "left": "Lewy",
       "top": "Góra",
       "bottom": "Dół",
-      "view": "Zobacz",
+      "view": "Kamera",
       "cameraViews": "Widoki z kamery",
       "frameAll": "Opraw wszystko",
       "frameAllObjects": "Wykadruj wszystkie obiekty",
@@ -19700,7 +19713,10 @@
       "rename": "Nazwa dokumentu",
       "renameHint": "Kliknij dwukrotnie, aby zmienić nazwę",
       "moreActions": "Więcej akcji",
-      "copyContents": "Skopiuj zawartość"
+      "copyContents": "Skopiuj zawartość",
+      "assistant": "Asystent",
+      "showAssistant": "Pokaż asystenta",
+      "hideAssistant": "Ukryj asystenta"
     }
   },
   "i18n-next105": {
@@ -19925,7 +19941,12 @@
       "loading": "Sprawdzanie głosów oferowanych przez dostawców…"
     },
     "appBuilder": {
-      "appData": "Dane aplikacji"
+      "appData": "Dane aplikacji",
+      "previewWidth": {
+        "phone": "Szerokość telefonu",
+        "tablet": "Szerokość tabletu",
+        "fit": "Dopasuj do okna"
+      }
     }
   },
   "i18n-next116": {
@@ -22050,10 +22071,11 @@
     "bar": {
       "snapshot": "Migawka",
       "snapshotTooltip": "Zapisz migawkę bieżącego dokumentu",
-      "snapshotSaved": "Migawka zapisana",
+      "snapshotSaved": "Zapisano wersję",
       "openSnapshots": "Otwórz migawki",
-      "closeSnapshots": "Zamknij migawki",
-      "saveAs": "Zapisz jako"
+      "closeSnapshots": "Zamknij historię wersji",
+      "saveAs": "Zapisz jako",
+      "export": "Eksportuj…"
     },
     "proposal": {
       "title": "Zmiany zaproponowane przez asystenta",

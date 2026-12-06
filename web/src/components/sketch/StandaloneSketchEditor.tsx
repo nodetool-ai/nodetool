@@ -90,6 +90,11 @@ interface StandaloneSketchEditorProps {
    */
   documentBar?: DocumentBarRender;
   /**
+   * Puts Simple / Expert in the ⋮ menu instead of the bar, for a host whose
+   * bar already shows View/Edit (an image tab). A bar shows one mode control.
+   */
+  modeInMenu?: boolean;
+  /**
    * Whether this editor is the focused/visible surface. Drives which instance
    * the singleton sketch hooks resolve to. Defaults to `true` for the
    * standalone page; the workspace tab passes its active flag.
@@ -139,6 +144,7 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
     documentId,
     headerActions,
     documentBar,
+    modeInMenu = false,
     overlay,
     active = true,
     suspendKeyboardShortcuts = false
@@ -358,6 +364,7 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
           headerActions={primaryAction}
           menuItems={documentMenuItems}
           documentBar={documentBar}
+          modeInMenu={modeInMenu}
           // Inactive workspace tabs stay mounted, so their window key
           // listeners must not act on keys meant for the focused tab.
           suspendKeyboardShortcuts={!active || suspendKeyboardShortcuts}

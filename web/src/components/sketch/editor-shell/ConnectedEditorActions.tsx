@@ -16,7 +16,6 @@ import { useTranslation } from "react-i18next";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import FitScreenIcon from "@mui/icons-material/FitScreen";
-import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
 import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
 import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
 
@@ -27,7 +26,8 @@ import {
   FlexRow,
   MenuItemPrimitive,
   Tooltip,
-  ToolbarIconButton
+  ToolbarIconButton,
+  AssistantToggle
 } from "../../ui_primitives";
 import { useSketchStore, SKETCH_ZOOM_MIN, SKETCH_ZOOM_MAX } from "../state";
 import { useSketchSessionStore } from "../../../stores/sketch/SketchSessionStore";
@@ -41,6 +41,7 @@ import type {
 } from "../../assets/transformWorkflow";
 import { displayCombo } from "../shortcuts/normalize";
 import type { SketchActionId } from "../shortcuts/actionRegistry";
+import type { SketchEditorMode } from "../../../stores/sketch/SketchEditorMode";
 
 interface ViewToggleItemProps {
   label: string;
@@ -82,6 +83,13 @@ export interface ConnectedEditorActionsProps {
   menuItems?: (close: () => void) => React.ReactNode[];
   /** The dock's Layout menu: built-in and saved panel layouts. */
   layoutMenu?: React.ReactNode;
+  /**
+   * Simple or Expert, shown as radio items at the top of the overflow menu.
+   * Set where the bar already has a View/Edit switch. Omit to leave the
+   * choice to the bar's own switch.
+   */
+  editorMode?: SketchEditorMode;
+  onSetEditorMode?: (mode: SketchEditorMode) => void;
 }
 
 /**
@@ -123,7 +131,9 @@ export interface EditorActionParts {
 export const useEditorActionParts = ({
   inlineActions,
   menuItems,
-  layoutMenu
+  layoutMenu,
+  editorMode,
+  onSetEditorMode
 }: ConnectedEditorActionsProps): EditorActionParts => {
   const { t } = useTranslation();
   const assistantPanelOpen = useSketchStore((s) => s.assistantPanelOpen);
@@ -246,18 +256,10 @@ export const useEditorActionParts = ({
   ) : null;
 
   const assistant = (
-    <ToolbarIconButton
-      icon={<SmartToyOutlinedIcon />}
-      tooltip={
-        assistantPanelOpen
-          ? t("i18n-next13.sketch.editorActions.hideAssistant")
-          : t("i18n-next13.sketch.editorActions.showAssistant")
-      }
-      active={assistantPanelOpen}
-      onClick={handleAssistant}
-      aria-pressed={assistantPanelOpen}
+    <AssistantToggle
+      open={assistantPanelOpen}
+      onToggle={handleAssistant}
       data-testid="sketch-assistant-toggle"
-      nodrag={false}
     />
   );
 
@@ -280,6 +282,22 @@ export const useEditorActionParts = ({
         transformOrigin={{ vertical: "top", horizontal: "right" }}
         paperSx={{ minWidth: 220 }}
       >
+        {editorMode && onSetEditorMode
+          ? (["simple", "expert"] as const).map((mode) => (
+              <MenuItemPrimitive
+                key={mode}
+                label={t(`i18n-next4.sketch.simple.${mode}`)}
+                checkable="radio"
+                checked={editorMode === mode}
+                dividerAfter={mode === "expert"}
+                onClick={() => {
+                  closeMenu();
+                  onSetEditorMode(mode);
+                }}
+                data-testid={`sketch-mode-${mode}`}
+              />
+            ))
+          : null}
         <MenuItemPrimitive
           label={t("i18n-next13.sketch.editorActions.fitToViewport")}
           icon={<FitScreenIcon fontSize="small" />}

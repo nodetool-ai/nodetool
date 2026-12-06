@@ -97,6 +97,7 @@ const ImageSketchEditor = ({ asset, documentBar }: ImageSketchEditorProps) => {
       documentId={documentId}
       headerActions={headerActions}
       documentBar={documentBar}
+      modeInMenu
     />
   );
 };

@@ -11690,7 +11690,8 @@
         "redo": "Gjenta",
         "redoNamed": "Gjenta {{label}}",
         "renderBlender": "Render med blender",
-        "hideBlenderRender": "Skjul blendergjengivelse"
+        "hideBlenderRender": "Skjul blendergjengivelse",
+        "render": "Render"
       },
       "tools": {
         "move": "Flytt",
@@ -11764,7 +11765,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "Endre størrelsen på blendergjengivelsespanelet",
-      "blenderDescription": "Gjengi scenen med Blender i full kvalitet"
+      "blenderDescription": "Gjengi scenen med Blender i full kvalitet",
+      "exportDialog": {
+        "title": "Eksporter 3D-modell",
+        "what": "Hva som skal eksporteres",
+        "scene": "Hele scenen",
+        "selection": "Bare utvalget",
+        "format": "Format",
+        "open": "Eksporter…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} ({{type}})",
@@ -14274,7 +14283,11 @@
       "clickForZoomPresets": "Klikk for forhåndsinnstillinger for zoom",
       "fitSelection": "Tilpass utvalg",
       "hidePortLabels": "Skjul portetiketter",
-      "showPortLabels": "Vis portetiketter"
+      "showPortLabels": "Vis portetiketter",
+      "zoomIn": "Zoom inn",
+      "zoomOut": "Zoom ut",
+      "fitView": "Tilpass skjermen",
+      "zoomPresets": "Zoomnivåer"
     },
     "customEdge": {
       "items": "gjenstander",
@@ -15007,7 +15020,7 @@
       "left": "venstre",
       "top": "Topp",
       "bottom": "Nederst",
-      "view": "Visning",
+      "view": "Kamera",
       "cameraViews": "Kamerautsikt",
       "frameAll": "Ramme inn alle",
       "frameAllObjects": "Ram inn alle objekter",
@@ -19084,7 +19097,10 @@
       "rename": "Dokumentnavn",
       "renameHint": "Dobbeltklikk for å gi nytt navn",
       "moreActions": "Flere handlinger",
-      "copyContents": "Kopier innholdet"
+      "copyContents": "Kopier innholdet",
+      "assistant": "Assistent",
+      "showAssistant": "Vis assistent",
+      "hideAssistant": "Skjul assistent"
     }
   },
   "i18n-next105": {
@@ -19305,7 +19321,12 @@
       "loading": "Ser opp stemmene leverandørene dine tilbyr …"
     },
     "appBuilder": {
-      "appData": "Appdata"
+      "appData": "Appdata",
+      "previewWidth": {
+        "phone": "Telefonbredde",
+        "tablet": "Nettbrettbredde",
+        "fit": "Tilpass vinduet"
+      }
     }
   },
   "i18n-next116": {
@@ -21418,10 +21439,11 @@
     "bar": {
       "snapshot": "Øyeblikksbilde",
       "snapshotTooltip": "Lagre et øyeblikksbilde av det gjeldende dokumentet",
-      "snapshotSaved": "Øyeblikksbilde lagret",
+      "snapshotSaved": "Versjon lagret",
       "openSnapshots": "Åpne øyeblikksbilder",
-      "closeSnapshots": "Lukk øyeblikksbilder",
-      "saveAs": "Lagre som"
+      "closeSnapshots": "Lukk versjonslogg",
+      "saveAs": "Lagre som",
+      "export": "Eksporter…"
     },
     "proposal": {
       "title": "Endringer foreslått av assistenten",

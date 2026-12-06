@@ -11690,7 +11690,8 @@
         "redo": "रेडो",
         "redoNamed": "रेडो {{label}}",
         "renderBlender": "ब्लेंडर के साथ रेंडर",
-        "hideBlenderRender": "Hide Blender render"
+        "hideBlenderRender": "Hide Blender render",
+        "render": "रेंडर करें"
       },
       "tools": {
         "move": "ले जाना",
@@ -11764,7 +11765,15 @@
         "transform": "{{verb}} {{name}}"
       },
       "resizeBlenderPanel": "आकार ब्लेंडर प्रतिपादन पैनल",
-      "blenderDescription": "पूर्ण गुणवत्ता पर ब्लेंडर के साथ दृश्य प्रस्तुत करें"
+      "blenderDescription": "पूर्ण गुणवत्ता पर ब्लेंडर के साथ दृश्य प्रस्तुत करें",
+      "exportDialog": {
+        "title": "3D मॉडल निर्यात करें",
+        "what": "क्या निर्यात करें",
+        "scene": "पूरा दृश्य",
+        "selection": "केवल चयन",
+        "format": "फ़ॉर्मेट",
+        "open": "निर्यात करें…"
+      }
     },
     "outliner": {
       "objectLabel": "{{name}} (a){{type}}(a)",
@@ -14274,7 +14283,11 @@
       "clickForZoomPresets": "ज़ूम प्रीसेट के लिए क्लिक करें",
       "fitSelection": "फिट चयन",
       "hidePortLabels": "पोर्ट लेबल छुपाएं",
-      "showPortLabels": "पोर्ट लेबल दिखाएं"
+      "showPortLabels": "पोर्ट लेबल दिखाएं",
+      "zoomIn": "ज़ूम इन",
+      "zoomOut": "ज़ूम आउट",
+      "fitView": "स्क्रीन में फ़िट करें",
+      "zoomPresets": "ज़ूम स्तर"
     },
     "customEdge": {
       "items": "आइटम",
@@ -15007,7 +15020,7 @@
       "left": "लेफ्ट",
       "top": "शीर्ष",
       "bottom": "नीचे",
-      "view": "देखें",
+      "view": "कैमरा",
       "cameraViews": "कैमरा दृष्टिकोण",
       "frameAll": "सभी फ्रेम",
       "frameAllObjects": "सभी वस्तुओं को फ्रेम करें",
@@ -19084,7 +19097,10 @@
       "rename": "दस्तावेज़ का नाम",
       "renameHint": "नाम बदलने के लिए डबल क्लिक करें",
       "moreActions": "अधिक क्रियाएँ",
-      "copyContents": "सामग्री कॉपी करें"
+      "copyContents": "सामग्री कॉपी करें",
+      "assistant": "सहायक",
+      "showAssistant": "सहायक दिखाएँ",
+      "hideAssistant": "सहायक छिपाएँ"
     }
   },
   "i18n-next105": {
@@ -19305,7 +19321,12 @@
       "loading": "अपने प्रदाता की आवाज़ को देखते हुए..."
     },
     "appBuilder": {
-      "appData": "ऐप डेटा"
+      "appData": "ऐप डेटा",
+      "previewWidth": {
+        "phone": "फ़ोन चौड़ाई",
+        "tablet": "टैबलेट चौड़ाई",
+        "fit": "विंडो में फ़िट करें"
+      }
     }
   },
   "i18n-next116": {
@@ -21418,10 +21439,11 @@
     "bar": {
       "snapshot": "स्नैपशॉट",
       "snapshotTooltip": "मौजूदा दस्तावेज़ का स्नैपशॉट सहेजें",
-      "snapshotSaved": "स्नैपशॉट सहेजा गया",
+      "snapshotSaved": "संस्करण सहेजा गया",
       "openSnapshots": "स्नैपशॉट खोलें",
-      "closeSnapshots": "स्नैपशॉट बंद करें",
-      "saveAs": "इस रूप में सहेजें"
+      "closeSnapshots": "संस्करण इतिहास बंद करें",
+      "saveAs": "इस रूप में सहेजें",
+      "export": "निर्यात करें…"
     },
     "proposal": {
       "title": "सहायक के सुझाए बदलाव",
