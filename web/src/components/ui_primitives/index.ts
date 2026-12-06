@@ -646,7 +646,7 @@ export { AutoGrid } from "./AutoGrid";
 export type { AutoGridProps } from "./AutoGrid";
 
 // Elevation token
-export { SHADOW } from "./tokens";
+export { SHADOW, shadowColor } from "./tokens";
 
 // InlineEditableText
 export { InlineEditableText } from "./InlineEditableText";

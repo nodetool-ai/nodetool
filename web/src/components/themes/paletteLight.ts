@@ -229,7 +229,7 @@ export const paletteLight: NonNullable<ColorSystemOptions["palette"]> = {
   c_timeline_chord_fill: "rgba(183, 121, 31, 0.18)",
   c_timeline_range: "#1a6fc4",
   c_timeline_range_fill: "rgba(26, 111, 196, 0.16)",
-  c_shadow_alpha: "0.45",
+  c_shadow_alpha: "0.3",
   c_provider_api: "#2F62C4",
   c_provider_local: "#047857",
   c_provider_hf: "#7C3AED",

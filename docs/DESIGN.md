@@ -561,7 +561,7 @@ lighten on dark and darken on light.
 | `c_overlay_subtle` | Faint surface tint | `rgba(255,255,255,0.03)` | `rgba(24,24,27,0.025)` |
 | `c_overlay` | Raised-surface tint | `rgba(255,255,255,0.06)` | `rgba(24,24,27,0.045)` |
 | `c_overlay_strong` | Strong tint / hairline border | `rgba(255,255,255,0.15)` | `rgba(24,24,27,0.09)` |
-| `c_shadow_alpha` | Multiplier on every `SHADOW` / `--shadow-*` opacity | `1` | `0.45` |
+| `c_shadow_alpha` | Multiplier on every shadow opacity: `SHADOW`, `shadowColor`, `--shadow-*` and MUI `theme.shadows` | `1` | `0.3` |
 
 For a translucent **brand** tint (a primary/warning/info wash), don't add a
 token — use the channel form `rgba(var(--palette-<sem>-mainChannel) / <alpha>)`.
@@ -848,6 +848,15 @@ boxShadow: SHADOW(theme).lg
 | `SHADOW(theme).xl` | `0 16px 64px` @ 45% | Modals and full-screen overlays |
 | `SHADOW(theme).panelLeft` | `4px 0 8px` @ 5% | Left panel's right edge |
 | `SHADOW(theme).panelRight` | `-4px 0 8px` @ 5% | Right panel's left edge |
+
+The percentages are the dark-scheme opacities. Every shade is multiplied by the
+palette's `c_shadow_alpha`, so the light scheme draws the same depth at under
+a third of the strength. MUI's own elevations (`theme.shadows`, used by Paper
+`elevation`, Dialog, Popover and Menu) are rewritten to the same multiplier.
+
+A custom geometry that no tier fits takes its color from
+`shadowColor(theme, alpha)`. Never use a scrim (`c_scrim*`) as a shadow color:
+scrims stay dark in both schemes, so the shadow does not soften in light.
 
 Plain CSS, and code without a theme in scope, uses `var(--shadow-sm)`,
 `var(--shadow-md)`, `var(--shadow-lg)` and `var(--shadow-xl)`, defined in

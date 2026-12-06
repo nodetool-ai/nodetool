@@ -9,7 +9,7 @@ import React, { memo, forwardRef } from "react";
 import { Box, BoxProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import type { ReactNode } from "react";
-import { BORDER_RADIUS, MOTION, SHADOW, reducedMotion } from "./tokens";
+import { BORDER_RADIUS, MOTION, SHADOW, reducedMotion, shadowColor } from "./tokens";
 import { SPACING } from "./spacing";
 import { Text } from "./Text";
 import { focusRing } from "./selectionStyles";
@@ -114,7 +114,7 @@ const CardInternal = forwardRef<HTMLDivElement, CardProps>(({
   const getBoxShadow = () => {
     if (variant === "elevated" && elevation > 0) {
       const shadowIntensity = Math.min(elevation / 24, 1);
-      return `0 ${elevation}px ${elevation * 2}px rgba(0, 0, 0, ${0.2 * shadowIntensity})`;
+      return `0 ${elevation}px ${elevation * 2}px ${shadowColor(theme, 0.2 * shadowIntensity)}`;
     }
     return undefined;
   };

@@ -9,7 +9,8 @@ import {
   getSpacingPx,
   menuItemStyles,
   menuListStyles,
-  menuPaperStyles
+  menuPaperStyles,
+  shadowColor
 } from "../../ui_primitives";
 
 /**
@@ -232,7 +233,7 @@ export const editorControlsComponents: Components<Theme> = {
           boxSizing: "border-box",
           width: getSpacingPx(SPACING.lg),
           height: getSpacingPx(SPACING.lg),
-          boxShadow: `0 1px 2px ${theme.vars.palette.c_scrim}`
+          boxShadow: `0 1px 2px ${shadowColor(theme, 0.6)}`
         },
 
         "& .MuiSwitch-track": {

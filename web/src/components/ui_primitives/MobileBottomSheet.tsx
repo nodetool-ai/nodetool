@@ -15,7 +15,7 @@ import type { SxProps, Theme } from "@mui/material/styles";
 import { CloseButton } from "./CloseButton";
 import { Text } from "./Text";
 import { FlexRow } from "./FlexRow";
-import { BORDER_RADIUS } from "./tokens";
+import { BORDER_RADIUS, shadowColor } from "./tokens";
 import { SPACING, getSpacingPx } from "./spacing";
 import {
   popSheetEntry,
@@ -59,7 +59,7 @@ const getSx = (theme: Theme, maxHeight: string): SxProps<Theme> => ({
     overflow: "hidden",
     display: "flex",
     flexDirection: "column",
-    boxShadow: `0 -8px 32px rgba(${theme.vars.palette.common.blackChannel ?? '0 0 0'} / 0.25)`
+    boxShadow: `0 -8px 32px ${shadowColor(theme, 0.25)}`
   },
   "& .sheet-drag-handle": {
     display: "flex",
