@@ -110,6 +110,14 @@ while IFS= read -r f; do
     done < <(otool -L "$f" | tail -n +2 | sed -E '/ \(compatibility/!d; s/^[[:space:]]+//; s/ \(compatibility.*$//')
 done < <(find "$app" -type f)
 [[ $missing == 0 ]] || exit 1
+# The helpers link their libraries through @rpath, as the app does, so each
+# one looks in Contents/Frameworks. macdeployqt gives that rpath to the app
+# only.
+for helper in "$app/Contents/Helpers/"*; do
+    otool -L "$helper" | grep -q "@rpath/" || continue
+    otool -l "$helper" | grep -q "path @executable_path/../Frameworks " ||
+        install_name_tool -add_rpath "@executable_path/../Frameworks" "$helper"
+done
 # Every rpath that leaves the bundle goes, and so does every plug-in whose
 # libraries the bundle does not have (QtPdf, the virtual keyboard, Qt 3D...):
 # the app uses none of them, or their libraries would be here.

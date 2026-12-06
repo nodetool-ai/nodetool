@@ -27,6 +27,9 @@ cp -R "$src_app" "$tmp/"
 app="$tmp/$(basename "$src_app")"
 bin="$app/Contents/MacOS/nodetool-timeline"
 fail=()
+# The output of the probes below.
+out="$tmp/out"
+mkdir -p "$out"
 
 # 1. Load commands.
 machos=()
@@ -152,8 +155,6 @@ if xcrun stapler validate "$app" > /dev/null 2>&1; then fail+=("a notarization t
 
 # 4. Headless runs of the copy. QQuickRenderControl writes images without a
 # desktop window; its macOS QRhi requires Cocoa QPA. Audio mode is none.
-out="$tmp/out"
-mkdir -p "$out"
 dry=$("$bin" fixtures/av-sync.json --audio-dry-run 2> /dev/null)
 [[ "$dry" == "audio mode: system" ]] || fail+=("--audio-dry-run printed '$dry'")
 dry_auto=$("$bin" fixtures/av-sync.json --stills="$out/x" --still-frames=1 --audio-dry-run 2> /dev/null)
