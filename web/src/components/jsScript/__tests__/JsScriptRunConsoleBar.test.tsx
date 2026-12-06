@@ -43,7 +43,7 @@ describe("JsScriptRunConsole in the document bar", () => {
     useJsScriptStore.getState().setRunning(SCRIPT_ID, false);
   });
 
-  it("draws the save status, Run and Test in the bar", () => {
+  it("draws the save status and Run in the bar, and no test button without tests", () => {
     useJsScriptStore.getState().setSaveStatus(SCRIPT_ID, "unsaved");
     renderConsole();
     const toolbar = screen.getByRole("toolbar", { name: "document bar" });
@@ -52,7 +52,7 @@ describe("JsScriptRunConsole in the document bar", () => {
     expect(
       screen.getByRole("button", { name: /run/i }).closest("[role=toolbar]")
     ).toBe(toolbar);
-    expect(toolbar).toHaveTextContent(/no tests/i);
+    expect(toolbar).not.toHaveTextContent(/tests/i);
   });
 
   it("keeps the running state in the console", () => {

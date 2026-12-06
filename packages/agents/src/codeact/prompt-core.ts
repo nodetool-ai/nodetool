@@ -7,6 +7,7 @@
 
 import type { SandboxMemberDoc } from "../code-gen/sandbox-manifest.js";
 import { NODETOOL_PRODUCT_KNOWLEDGE } from "../prompts/product-knowledge.js";
+import { contextControlPromptSection } from "./context-control-core.js";
 import { NODETOOL_API_SECTION_HEADER } from "./nodetool-api.js";
 import {
   renderFocusedToolCatalog,
@@ -391,6 +392,12 @@ export interface CodeActPromptOptions {
    */
   variant?: "step" | "chat";
   /**
+   * The host offers `edit_context` and stamps the meter on tool results
+   * (`context-control.ts`), so the prompt describes both. Without it the
+   * prompt describes only `timeout_seconds`.
+   */
+  contextEditing?: boolean;
+  /**
    * Tools the host also offers as ordinary provider tools beside
    * `execute_code`. Which ones depends on the host: a chat turn offers only
    * `todo_write`, the plan tool and the chat app's step card, a step executor
@@ -523,6 +530,7 @@ export function buildCodeActSystemPromptCore(
       ? actionContractChat(chatUnavailableBridges(manifest), boundedFanout)
       : actionContractStep(boundedFanout)
   );
+  sections.push(contextControlPromptSection(options.contextEditing === true));
   if (variant === "chat") {
     sections.push(CHAT_COMPLETION);
   } else {

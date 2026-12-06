@@ -71,6 +71,15 @@ describe("MobileDocumentSelector", () => {
     expect(screen.getByText("2 open")).toBeInTheDocument();
   });
 
+  it("leads the sheet with Project home, which opens the home and closes the sheet", async () => {
+    const onOpenHome = jest.fn();
+    renderSelector({ onOpenHome });
+    const user = await openSheet();
+    await user.click(screen.getByRole("button", { name: "Project home" }));
+    expect(onOpenHome).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByText("Open documents")).not.toBeInTheDocument());
+  });
+
   it("renames the active document from the sheet", async () => {
     const onRename = jest.fn();
     renderSelector({ onRename, canRename: () => true });

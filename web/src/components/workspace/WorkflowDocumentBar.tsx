@@ -11,8 +11,7 @@ import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
-import MapIcon from "@mui/icons-material/Map";
+import BoltIcon from "@mui/icons-material/Bolt";
 import DownloadIcon from "@mui/icons-material/Download";
 import LinearScaleIcon from "@mui/icons-material/LinearScale";
 import AccountTreeIcon from "@mui/icons-material/AccountTree";
@@ -29,14 +28,13 @@ import { useWorkflowApp } from "../../hooks/useWorkflowApp";
 import { useWorkflowScriptExport } from "../../hooks/useWorkflowScriptExport";
 import { useCanvasConversation } from "../../hooks/useCanvasConversation";
 import { useSettingsStore } from "../../stores/SettingsStore";
-import { useMiniMapStore } from "../../stores/MiniMapStore";
 import { useRightPanelStore } from "../../stores/RightPanelStore";
 import { useBottomPanelStore } from "../../stores/BottomPanelStore";
 import useCanvasChatDockStore from "../../stores/CanvasChatDockStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
 import {
-  CountBadge,
+  AssistantToggle,
   MenuItemPrimitive,
   ModeSwitch,
   SaveStatus,
@@ -101,18 +99,16 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
   const canUndo = useTemporalNodes((state) => state.pastStates.length > 0);
   const canRedo = useTemporalNodes((state) => state.futureStates.length > 0);
 
-  const { editorViewMode, setEditorViewMode } = useSettingsStore(
-    useShallow((state) => ({
-      editorViewMode: state.settings.editorViewMode,
-      setEditorViewMode: state.setEditorViewMode
-    }))
-  );
-  const { miniMapVisible, toggleMiniMap } = useMiniMapStore(
-    useShallow((state) => ({
-      miniMapVisible: state.visible,
-      toggleMiniMap: state.toggleVisible
-    }))
-  );
+  const { editorViewMode, setEditorViewMode, instantUpdate, setInstantUpdate } =
+    useSettingsStore(
+      useShallow((state) => ({
+        editorViewMode: state.settings.editorViewMode,
+        setEditorViewMode: state.setEditorViewMode,
+        instantUpdate: state.settings.instantUpdate,
+        setInstantUpdate: state.setInstantUpdate
+      }))
+    );
+
   const { conversationCollapsed, toggleConversation } = useCanvasChatDockStore(
     useShallow((state) => ({
       conversationCollapsed: state.conversationCollapsed,
@@ -200,33 +196,11 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
       }
       view={
         <>
-          <ToolbarIconButton
-            icon={
-              <CountBadge
-                count={conversationCount}
-                size="small"
-                color="primary"
-              >
-                <ForumOutlinedIcon />
-              </CountBadge>
-            }
-            tooltip={
-              conversationOpen
-                ? t("i18n-cont-panels-12.toolbar.hideConversation")
-                : t("i18n-cont-panels-12.toolbar.showConversation")
-            }
-            ariaLabel={t("i18n-cont-panels-12.toolbar.toggleConversation")}
-            active={conversationOpen}
-            onClick={toggleConversation}
+          <AssistantToggle
+            open={conversationOpen}
+            onToggle={toggleConversation}
+            count={conversationCount}
           />
-          {editorViewMode === "graph" && (
-            <ToolbarIconButton
-              icon={<MapIcon />}
-              tooltip={t("i18n-cont-panels-12.toolbar.miniMap")}
-              active={miniMapVisible}
-              onClick={toggleMiniMap}
-            />
-          )}
           <ToolbarIconButton
             icon={<TuneOutlinedIcon />}
             tooltip={
@@ -251,6 +225,18 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
               onClick={() => {
                 close();
                 void openWorkflowApp();
+              }}
+            />,
+            <MenuItemPrimitive
+              key="instant"
+              label={t("i18n-cont-panels-12.toolbar.instantUpdate")}
+              icon={<BoltIcon fontSize="small" />}
+              checkable="checkbox"
+              checked={instantUpdate}
+              dividerAfter
+              onClick={() => {
+                close();
+                setInstantUpdate(!instantUpdate);
               }}
             />,
             <MenuItemPrimitive

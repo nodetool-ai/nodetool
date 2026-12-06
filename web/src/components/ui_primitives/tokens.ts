@@ -319,6 +319,23 @@ export const ICON_SIZE = {
 } as const;
 
 /**
+ * A shadow color at `alpha` (the dark-scheme opacity), scaled by the palette's
+ * `c_shadow_alpha` so the light scheme gets a softer shade. Use it for a
+ * custom shadow geometry that no `SHADOW` level fits. Never use a scrim
+ * (`c_scrim*`) as a shadow color: scrims stay dark in both schemes.
+ *
+ * @example
+ * boxShadow: `0 8px 24px ${shadowColor(theme, 0.6)}`
+ */
+export const shadowColor = (theme: Theme, alpha: number): string => {
+  const black = theme.vars.palette.common.blackChannel ?? "0 0 0";
+  const strength = theme.vars.palette.c_shadow_alpha;
+  return strength
+    ? `rgba(${black} / calc(${alpha} * ${strength}))`
+    : `rgba(${black} / ${alpha})`;
+};
+
+/**
  * Elevation scale. Every drop shadow in the app comes from here — never write
  * a literal `boxShadow: "0 8px 32px rgba(0, 0, 0, 0.3)"`, which hardcodes both
  * a depth and a color.
@@ -341,12 +358,7 @@ export const ICON_SIZE = {
  * boxShadow: SHADOW(theme).lg
  */
 export const SHADOW = (theme: Theme) => {
-  const black = theme.vars.palette.common.blackChannel ?? "0 0 0";
-  const strength = theme.vars.palette.c_shadow_alpha;
-  const shade = (alpha: number) =>
-    strength
-      ? `rgba(${black} / calc(${alpha} * ${strength}))`
-      : `rgba(${black} / ${alpha})`;
+  const shade = (alpha: number) => shadowColor(theme, alpha);
   return {
     ambient: `0 0 5px 1px ${shade(0.25)}`,
     sm: `0 1px 3px ${shade(0.3)}`,

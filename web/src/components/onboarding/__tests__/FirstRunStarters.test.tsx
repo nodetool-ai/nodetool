@@ -41,14 +41,12 @@ import {
   FIRST_RUN_TEMPLATE
 } from "../useFirstRunStarters";
 
-const renderStarters = (onTryFirstTask = jest.fn()) => {
+const renderStarters = () =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <FirstRunStarters onTryFirstTask={onTryFirstTask} />
+      <FirstRunStarters />
     </ThemeProvider>
   );
-  return onTryFirstTask;
-};
 
 describe("FirstRunStarters", () => {
   beforeEach(() => {
@@ -62,33 +60,24 @@ describe("FirstRunStarters", () => {
     mockReadiness.mockReturnValue({ ready: true, loading: false });
   });
 
-  it("promises no free model or one-press run when no model is connected", async () => {
+  it("promises no one-press run when no model is connected", () => {
     mockReadiness.mockReturnValue({ ready: false, loading: false });
-    const onTry = renderStarters();
-    expect(screen.queryByText(/free default model/)).toBeNull();
+    renderStarters();
     expect(screen.queryByText(/Press Run/)).toBeNull();
-    expect(screen.getByText(/Needs an AI model/)).toBeInTheDocument();
     expect(screen.getByText(/Runs once a model is connected/)).toBeInTheDocument();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Connect a model and send" })
-    );
-    expect(onTry).toHaveBeenCalled();
   });
 
   it("keeps the ready wording while the model catalog loads", () => {
     mockReadiness.mockReturnValue({ ready: false, loading: true });
     renderStarters();
-    expect(screen.getByText(/free default model/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Send it" })).toBeInTheDocument();
+    expect(screen.getByText(/Press Run/)).toBeInTheDocument();
   });
 
-  it("records the view once and sends the filled-in first task", async () => {
-    const onTry = renderStarters();
+  it("records the view once and holds no prompt box of its own (Home F3)", () => {
+    renderStarters();
     expect(mockNoteViewed).toHaveBeenCalledTimes(1);
-    const prompt = screen.getByText(/three ideas for a 30-second video/);
-    await userEvent.click(screen.getByRole("button", { name: "Send it" }));
-    expect(onTry).toHaveBeenCalledWith(prompt.textContent);
-    expect(mockNoteStarter).toHaveBeenCalledWith("first_task");
+    expect(screen.queryByText(/three ideas for a 30-second video/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send it" })).toBeNull();
   });
 
   it("opens the storyboard on the screenplay step with a brief and a genre", async () => {

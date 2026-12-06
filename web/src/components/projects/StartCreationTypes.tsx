@@ -1,6 +1,7 @@
 /**
- * The start page's creation-type cards: the primary kinds in a row, and an
- * "More creation types" bar that unfolds the rest below them. Every
+ * The start page's creation-type cards: the primary kinds in a row, and a
+ * "More ways to start" bar that unfolds the rest below them, then the host's
+ * other starts (skills and Studios). Every
  * card routes somewhere (a guided flow, or a blank 3D model), so each is its
  * own tab stop and carries no selection state.
  */
@@ -59,8 +60,8 @@ interface StartCreationTypesProps {
   expanded: boolean;
   onToggleExpanded: () => void;
   onSelect: (id: string) => void;
-  /** Controls that only matter while the full list is open. */
-  moreControls?: ReactNode;
+  /** Other ways to start, shown under the unfolded cards. */
+  moreAfter?: ReactNode;
 }
 
 const IconTile = ({ icon, accent }: { icon: ReactNode; accent: string }) => (
@@ -147,12 +148,12 @@ const StartCreationTypes = ({
   expanded,
   onToggleExpanded,
   onSelect,
-  moreControls
+  moreAfter
 }: StartCreationTypesProps) => {
   const { t } = useTranslation();
   const moreRef = useRef<HTMLDivElement>(null);
-  // The unfolded cards start below the fold on a laptop screen, where the
-  // only new thing in view was the game type control (study-10-I3).
+  // The unfolded cards start below the fold on a laptop screen, so they are
+  // scrolled into view (study-10-I3).
   useEffect(() => {
     if (!expanded) {
       return;
@@ -225,12 +226,12 @@ const StartCreationTypes = ({
           id="start-more-creation-types"
           gap={GAP.comfortable}
         >
-          {moreControls}
           <CardRow
             cards={more}
             onSelect={onSelect}
             minItemWidth={MORE_CARD_MIN_WIDTH}
           />
+          {moreAfter}
         </FlexColumn>
       )}
     </FlexColumn>

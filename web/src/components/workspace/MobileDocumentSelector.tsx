@@ -44,6 +44,8 @@ interface MobileDocumentSelectorProps {
   onActivate: (tabId: string) => void;
   onClose: (tab: WorkspaceTab) => void;
   onCloseAll: () => void;
+  /** Open the project's home. Shown as the sheet's first row when given. */
+  onOpenHome?: () => void;
   /** Whether a document of this type can be renamed. */
   canRename?: (tab: WorkspaceTab) => boolean;
   /** Renames a document. Phones have no tabs, so the sheet is where renaming happens. */
@@ -164,6 +166,7 @@ const MobileDocumentSelector = ({
   onActivate,
   onClose,
   onCloseAll,
+  onOpenHome,
   canRename,
   onRename
 }: MobileDocumentSelectorProps) => {
@@ -204,6 +207,11 @@ const MobileDocumentSelector = ({
     },
     [onActivate]
   );
+
+  const handleOpenHome = useCallback(() => {
+    onOpenHome?.();
+    setOpen(false);
+  }, [onOpenHome]);
 
   const handleCloseAll = useCallback(() => {
     onCloseAll();
@@ -259,6 +267,30 @@ const MobileDocumentSelector = ({
         ariaLabel={t("i18n-next51.documents.switchDocuments")}
       >
         <div css={listStyles}>
+          {onOpenHome && (
+            <>
+              <ListGroup compact flush>
+                <ListItemRow
+                  disablePadding
+                  className="project-home"
+                  selected={homeIsActive}
+                  onClick={handleOpenHome}
+                  buttonSx={ROW_SX}
+                  icon={
+                    <span
+                      className="row-glyph"
+                      style={{ color: PROJECT_COLOR }}
+                      aria-hidden
+                    >
+                      {PROJECT_HOME_GLYPH}
+                    </span>
+                  }
+                  primary={t("i18n-next51.documents.projectHome")}
+                />
+              </ListGroup>
+              <Divider />
+            </>
+          )}
           {tabs.length === 0 && (
             <EmptyState
               size="small"

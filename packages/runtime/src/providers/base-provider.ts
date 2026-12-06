@@ -1388,6 +1388,18 @@ export abstract class BaseProvider {
        * looks at three images reads three assets, not three per round.
        */
       resolveMedia?: (messages: Message[]) => Promise<Message[]>;
+      /**
+       * Rewrite the transcript before each model turn. Handed the messages the
+       * loop is about to send; a returned list replaces them for this turn and
+       * every later one, `undefined` keeps them. CodeAct hosts use it for the
+       * model's `edit_context` edits and the meter line: the edit changes what
+       * is sent, never what the host stored from the yielded message events.
+       *
+       * Only this base loop honors it. An override that keeps the
+       * conversation on the backend (the Claude Agent SDK, OpenAI's Responses
+       * loop) has no transcript to rewrite and ignores it.
+       */
+      rewriteMessages?: (messages: readonly Message[]) => Message[] | undefined;
     }
   ): AsyncGenerator<ProviderStreamItem> {
     return yield* tracedProviderLoop(this.provider, args.model, () => BaseProvider.prototype.generateBaseLoop.call(this, args));
@@ -1405,6 +1417,7 @@ export abstract class BaseProvider {
       webSearchOnly: _omitWebSearchOnly,
       skills: _omitSkills,
       resolveMedia,
+      rewriteMessages,
       ...turnArgs
     } = args;
     const { runBudget, turnBudget } = resolveTurnBudget(budgetArg);
@@ -1414,7 +1427,7 @@ export abstract class BaseProvider {
     // reference dereferenced. Kept beside `messages` rather than replacing it,
     // so the budget still reserves against the references (what the loop
     // carries) and the tail is resolved once instead of once per round.
-    const sent: Message[] = [];
+    let sent: Message[] = [];
     let resolvedUpTo = 0;
     const resolvedMessages = async (): Promise<Message[]> => {
       if (!resolveMedia) return messages;
@@ -1456,6 +1469,26 @@ export abstract class BaseProvider {
       if (runBudget?.deadline.expired()) {
         yield budgetStopItem(runBudget);
         return;
+      }
+      if (rewriteMessages) {
+        const rewritten = rewriteMessages(messages);
+        if (rewritten !== undefined) {
+          // The resolved copy mirrors `messages` index for index, so it stays
+          // good up to the first message the rewrite replaced. A meter stamp
+          // on the newest result re-resolves that one message, not the
+          // transcript.
+          let same = 0;
+          const bound = Math.min(rewritten.length, messages.length);
+          while (same < bound && rewritten[same] === messages[same]) same++;
+          messages.splice(0, messages.length, ...rewritten);
+          if (sent.length === resolvedUpTo) {
+            resolvedUpTo = Math.min(resolvedUpTo, same);
+            sent.length = resolvedUpTo;
+          } else {
+            sent = [];
+            resolvedUpTo = 0;
+          }
+        }
       }
       let reservation: TurnReservationHandle | null = null;
       if (turnBudget) {

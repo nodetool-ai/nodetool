@@ -1,4 +1,5 @@
 import { createTheme, type ThemeOptions } from "@mui/material/styles";
+import { scaleShadowsByScheme } from "./scaleShadowsByScheme";
 import type {} from "@mui/material/themeCssVarsAugmentation";
 import { paletteDark } from "./paletteDark";
 import { paletteLight } from "./paletteLight";
@@ -569,7 +570,7 @@ export const createNodetoolTheme = (
   contrast: ThemeContrast = DEFAULT_THEME_CONTRAST
 ) => {
   const sizes = TEXT_SIZE_SCALES[textSize];
-  return createTheme({
+  const theme = createTheme({
     ...nodetoolThemeOptions,
     ...(contrast === "soft" && {
       colorSchemes: {
@@ -584,6 +585,8 @@ export const createNodetoolTheme = (
     fontSizeSmaller: `${sizes.smaller}px`,
     typography: { ...nodetoolThemeOptions.typography, fontSize: sizes.normal }
   });
+  theme.shadows = scaleShadowsByScheme(theme.shadows);
+  return theme;
 };
 
 const ThemeNodetool = createNodetoolTheme();
