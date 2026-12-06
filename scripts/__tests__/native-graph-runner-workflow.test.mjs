@@ -23,8 +23,9 @@ describe("native graph runner workflow", () => {
   it("runs every test nightly, only when main changed a watched path", () => {
     expect(workflow.on.schedule).toHaveLength(1);
     const watched = workflow.jobs.changes.steps[0].env.WATCHED_PATHS.split(/\s+/).filter(Boolean);
-    const pushPaths = workflow.on.push.paths.map((path) => path.replace(/\/\*\*$/, ""));
-    expect(watched).toEqual(pushPaths);
+    for (const path of workflow.on.push.paths) {
+      expect(watched.some((dir) => path === dir || path.startsWith(`${dir}/`))).toBe(true);
+    }
     expect(build.needs).toContain("changes");
     expect(build.if).toBe("needs.changes.outputs.run == 'true'");
     expect(workflow.jobs["ci-image"].if).toBe("needs.changes.outputs.run == 'true'");
@@ -34,18 +35,30 @@ describe("native graph runner workflow", () => {
     expect(workflow.concurrency.group).toContain("${{ github.event_name }}");
   });
 
-  it("builds, tests, and lints native/host across matrix legs with Qt 6.12", () => {
-    for (const path of [
-      "native/host/**",
-      "packages/sdk/**",
-      "packages/runtime-core/**",
-      "packages/protocol/**",
-      "packages/document-services/**",
-      "packages/websocket/src/trpc/**"
-    ]) {
-      expect(workflow.on.pull_request.paths).toContain(path);
-      expect(workflow.on.push.paths).toContain(path);
+  it("runs pull requests and pushes for native paths and contract files, not whole backend packages", () => {
+    for (const event of ["pull_request", "push"]) {
+      const paths = workflow.on[event].paths;
+      expect(paths).toContain("native/host/**");
+      expect(paths).toContain("packages/runtime-core/tests/host-contract/**");
+      expect(paths).toContain("packages/models/src/schema/**");
+      expect(paths.filter((path) => /^packages\/[^/]+\/\*\*$/.test(path))).toEqual([]);
     }
+  });
+
+  it("watches the backend packages the runner bundles or starts in the nightly run", () => {
+    const watched = workflow.jobs.changes.steps[0].env.WATCHED_PATHS.split(/\s+/).filter(Boolean);
+    for (const path of [
+      "packages/sdk",
+      "packages/runtime-core",
+      "packages/protocol",
+      "packages/document-services",
+      "packages/websocket/src/trpc"
+    ]) {
+      expect(watched).toContain(path);
+    }
+  });
+
+  it("builds, tests, and lints native/host across matrix legs with Qt 6.12", () => {
     const qtStep = build.steps.find((step) => step.id === "editor_qt");
     expect(qtStep).toBeDefined();
     expect(qtStep.if).not.toContain("matrix.name == 'Release'");
