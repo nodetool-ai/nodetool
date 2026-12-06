@@ -6,11 +6,19 @@ name: Native timeline release
 # commit of the calling run. A ref input would let the restored caches of
 # setup-native-timeline meet a checkout chosen by a caller (CodeQL cache
 # poisoning), so release.yaml skips it when the release builds another commit.
+# A manual run builds the commit of the chosen branch and keeps the packages
+# as workflow artifacts for 7 days. It publishes no release.
 on:
   workflow_call:
     inputs:
       version:
         description: NodeTool release version without the leading v. It names the downloads.
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without the leading v, for example 0.8.21-preview.1. It names the downloads.
         required: true
         type: string
 
@@ -77,8 +85,8 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then test "$(uname -m)" = arm64; fi
       - uses: ./.github/actions/setup-native-timeline
       - name: Install dependencies and build the packages
-        # Before every CMake build: the daemon's service modules, migrate.bin
-        # and the provider guest are bundled by CMake from packages/*/dist
+        # Before every CMake build: the service modules of the in-process
+        # store, migrate.bin and the provider guest are bundled by CMake from packages/*/dist
         # with esbuild from node_modules. The package with server bundles the
         # backend from the same built packages and their native modules.
         run: |
@@ -142,7 +150,8 @@ jobs:
           rm -rf "$build/NodeTool Timeline.app"
           mv "$build/NodeTool Timeline (with server).app" "$build/NodeTool Timeline.app"
           native/timeline/scripts/sign-macos.sh "$build/NodeTool Timeline.app"
-          # The daemon ships in Contents/Helpers with its modules in Contents/Resources/modules.
+          # The daemon ships in Contents/Helpers. The service modules of the
+          # in-process store ship in Contents/Resources/modules.
           test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/documents.bin"
           codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-daemon"
           # nodetool-migrate ships beside the daemon, with migrate.bin in the modules folder.
@@ -174,9 +183,10 @@ jobs:
           asset="nodetool-timeline-$VERSION-$RELEASE_PLATFORM.zip"
           7z a "release-assets/$asset" ./native/timeline/build-ci/package-windows-with-server/*
           7z x -o"$RUNNER_TEMP/release-extracted" "release-assets/$asset"
-          # The daemon and its modules sit beside the app (daemon.md 6.2). With
-          # no command the daemon prints its usage and exits with 2. A missing
-          # DLL ends it with another status before that.
+          # The daemon sits beside the app (daemon.md 6.2), and so do the
+          # service modules of the in-process store. With no command the
+          # daemon prints its usage and exits with 2. A missing DLL ends it
+          # with another status before that.
           test -s "$RUNNER_TEMP/release-extracted/modules/documents.bin"
           status=0
           "$RUNNER_TEMP/release-extracted/nodetool-daemon.exe" || status=$?
