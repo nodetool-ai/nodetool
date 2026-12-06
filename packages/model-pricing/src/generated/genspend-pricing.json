@@ -2,11 +2,11 @@
   "schemaVersion": 3,
   "source": "https://genspend.io/api/v1/export",
   "attribution": "Prices via genspend.io",
-  "updatedAt": "2026-11-30T14:04:21.850Z",
-  "catalogGeneratedAt": "2026-11-30T14:04:20.374Z",
+  "updatedAt": "2026-12-06T12:22:19.507Z",
+  "catalogGeneratedAt": "2026-12-06T12:22:17.346Z",
   "etag": "\"363cbe11286573b29e5168540f6d2da959d39eab\"",
-  "catalogModels": 188,
-  "catalogOfferings": 649,
+  "catalogModels": 192,
+  "catalogOfferings": 659,
   "providers": [
     "atlascloud",
     "elevenlabs",
@@ -19,7 +19,7 @@
     "together",
     "xai"
   ],
-  "pricedModels": 372,
+  "pricedModels": 371,
   "prices": {
     "atlascloud:alibaba/happyhorse-1.0/reference-to-video": {
       "unit_price": 0.14,
@@ -2222,7 +2222,7 @@
       "clip_seconds": null
     },
     "fal_ai:blackforestlabs/flux-3-max/image-to-video": {
-      "unit_price": 0.085,
+      "unit_price": 0.102,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "flux-3-max",
@@ -2238,7 +2238,7 @@
       ]
     },
     "fal_ai:blackforestlabs/flux-3-max/text-to-video": {
-      "unit_price": 0.085,
+      "unit_price": 0.102,
       "billing_unit": "seconds",
       "unit_class": "per-video-second",
       "model_slug": "flux-3-max",
@@ -2657,7 +2657,7 @@
       ]
     },
     "fal_ai:fal-ai/flux-2/klein/9b": {
-      "unit_price": 0.006,
+      "unit_price": 0.009,
       "billing_unit": "images",
       "unit_class": "per-image",
       "model_slug": "flux-2-klein-9b",
@@ -2666,7 +2666,7 @@
       "source_url": "https://fal.ai/models/fal-ai/flux-2/klein/9b"
     },
     "fal_ai:fal-ai/flux-2/klein/9b/edit": {
-      "unit_price": 0.006,
+      "unit_price": 0.009,
       "billing_unit": "images",
       "unit_class": "per-image",
       "model_slug": "flux-2-klein-9b",
@@ -7874,15 +7874,6 @@
           "is_base": true
         }
       ]
-    },
-    "together:canopylabs/orpheus-3b-0.1-ft": {
-      "unit_price": 15,
-      "billing_unit": "1m_chars",
-      "unit_class": "per-1m-chars",
-      "model_slug": "orpheus-3b",
-      "match": "variant",
-      "live": true,
-      "source_url": "https://www.together.ai/pricing"
     },
     "together:google/gemini-3-pro-image": {
       "unit_price": 0.134,
