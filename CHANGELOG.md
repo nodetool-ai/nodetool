@@ -9,6 +9,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.21] - 2026-12-06
+
+NodeTool 0.8.21 adds Final Cut Pro and Resolve export, new speech and image providers, and MiniMax M4 in chat. Home, the left rail and the status bar are simpler.
+
+### Added
+
+- Final Cut Pro and DaVinci Resolve export from the timeline.
+- A public review link for storyboards.
+- A script and storyboard workspace in the timeline.
+- Deepgram and AssemblyAI speech providers, a direct Black Forest Labs provider, and Morse as an OpenAI-compatible provider.
+- Microsoft Foundry MAI models in the Azure OpenAI provider.
+- MiniMax M4 in chat, with effort selection.
+- Seed Audio, MiniMax and Mureka music models through Dreamina.
+- Every TTS provider accepts a voice name or any voice id, and guided flows use any speech model.
+- The example mini apps run as chat conversations. The chat agent directs Trailer Room, Film Studio and brand research.
+- The agent's media approval card shows the price and the prompt.
+- Cinematography and directing craft skills.
+- The native timeline app exports to MP4, WebM, PNG sequence, WAV and MP3, and adds effect chains, automation lanes, a mixer and Inspector sections for color, audio, crop and transform.
+
+### Changed
+
+- Home has one path to a first result. The left rail is a pill navigation rail that lists destinations only.
+- The status bar has one Activity control instead of six tabs.
+- Settings, provider connect and the model picker are simpler, and onboarding uses one connect dialog.
+- The editor document bars are simpler.
+- A document's assets move with the document, and a project card opens its Assets tab.
+- Phone layouts, touch targets, back navigation and menus follow mobile patterns.
+- The desktop app sends nothing before consent, and analytics report real app versions.
+- Filler-word cuts end on measured quiet, so no word is clipped.
+- Native games run Luau scripts instead of QuickJS.
+- Light theme drop shadows are softer.
+
+### Fixed
+
+- Agent node calls can no longer widen host access.
+- Chat keeps always-ask approvals out of Auto, and saved tool rules apply.
+- The CLI no longer exits silently at prompts or drops unknown nodes. Piped output, flag routing, asset reads, search exit codes, packed pack install and the README examples work.
+- Storyboards: a deleted board stays deleted, batch renders run under a parallel cap, agent renders show as running, and the assembled cut syncs when a render lands.
+- Sketch: five layer bugs in agent edits, fill, drop, regenerate and thumbnails.
+- A script line keeps its timeline clip when its last take is deleted.
+- Wan2GP restarts its managed server after a crash, and the image picker lists models from the user's own Wan2GP server.
+- Notification popups show on routes without a workspace.
+- `GET /health` bounds its database ping.
+- VST instruments keep their editor state and compensate for render latency.
+- 3D editor, blockout and guided-flow bugs from the audit passes.
+
 ## [0.8.20] - 2026-12-01
 
 NodeTool 0.8.20 adds local TypeScript workflow projects, music editing, figure posing in 3D blockouts, and a headless `npx` MCP install.
