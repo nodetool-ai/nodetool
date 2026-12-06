@@ -86,6 +86,7 @@
     "packages/models-core",
     "packages/database-sqlite",
     "packages/security-core",
+    "packages/daemon-client",
     "packages/server-features",
     "packages/execution-core",
     "packages/nodes-core",

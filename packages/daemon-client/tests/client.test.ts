@@ -1,0 +1,253 @@
+import { chmod, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { DaemonClient, DaemonError, type ConnectOptions } from "../src/index.js";
+import { FrameType } from "../src/frame.js";
+import { makeDataDir, startFakeDaemon, type FakeDaemon, type FakeOptions } from "./fake-daemon.js";
+
+const fakes: FakeDaemon[] = [];
+const clients: DaemonClient[] = [];
+const dirs: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(clients.splice(0).map((client) => client.close()));
+  await Promise.all(fakes.splice(0).map((fake) => fake.close()));
+  await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+async function fake(options: FakeOptions = {}): Promise<FakeDaemon> {
+  const daemon = await startFakeDaemon(options);
+  fakes.push(daemon);
+  return daemon;
+}
+
+async function connect(daemon: FakeDaemon, options: Partial<ConnectOptions> = {}): Promise<DaemonClient> {
+  const client = await DaemonClient.connect({ dataDir: daemon.dataDir, identity: { kind: "trusted", name: "sidecar" }, start: false, ...options });
+  clients.push(client);
+  return client;
+}
+
+async function failure(promise: Promise<unknown>): Promise<DaemonError> {
+  try {
+    await promise;
+  } catch (error) {
+    expect(error).toBeInstanceOf(DaemonError);
+    return error as DaemonError;
+  }
+  throw new Error("the promise resolved");
+}
+
+async function until(check: () => boolean, ms = 2000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) {
+      throw new Error("condition not reached");
+    }
+    await sleep(5);
+  }
+}
+
+describe("DaemonClient against a fake daemon", () => {
+  it("sends hello, then requests with payloads, and returns result and payload", async () => {
+    const daemon = await fake();
+    const client = await connect(daemon, { want: ["rows.read.v1"] });
+    expect(client.capabilities.has("rows.read.v1")).toBe(true);
+    const reply = await client.call("rows.list", { kind: "timeline" }, new Uint8Array([1, 2, 3]));
+    expect(reply.result).toEqual({ echo: "rows.list" });
+    expect([...(reply.payload ?? [])]).toEqual([1, 2, 3]);
+    const empty = await client.call("daemon.status");
+    expect(empty.payload).toBeUndefined();
+    const [first, second] = daemon.frames();
+    expect(first.header).toEqual({ id: 1, method: "rows.list", priority: 1, params: { kind: "timeline" } });
+    expect(second.header).toEqual({ id: 2, method: "daemon.status", priority: 1, params: {} });
+  });
+
+  it("rejects a daemon error answer with its code and details", async () => {
+    const daemon = await fake({
+      onRequest: (request, connection) => connection.refuse(request.id, "conflict", "stale", { current: { lease_version: 3 } })
+    });
+    const client = await connect(daemon);
+    const error = await failure(client.call("rows.patch", { kind: "prediction" }));
+    expect(error.code).toBe("conflict");
+    expect(error.message).toBe("stale");
+    expect(error.details).toEqual({ current: { lease_version: 3 } });
+    expect(error.retryable).toBe(false);
+  });
+
+  it("sends cancel for an aborted call and keeps the connection", async () => {
+    const held: number[] = [];
+    const daemon = await fake({
+      onRequest: (request, connection) => {
+        if (request.method === "slow") {
+          held.push(request.id);
+        } else {
+          connection.respond(request.id, { ok: request.method });
+        }
+      }
+    });
+    const client = await connect(daemon);
+    const controller = new AbortController();
+    const slow = client.call("slow", {}, undefined, { signal: controller.signal });
+    await until(() => held.length === 1);
+    controller.abort();
+    expect((await failure(slow)).code).toBe("cancelled");
+    await until(() => daemon.frames().some((f) => f.type === FrameType.cancel));
+    expect(daemon.frames().find((f) => f.type === FrameType.cancel)?.header).toEqual({ id: held[0] });
+    // The late answer to the cancelled id is dropped, and the next call works.
+    daemon.connections[0].refuse(held[0], "cancelled", "cancelled before it started");
+    expect((await client.call("next")).result).toEqual({ ok: "next" });
+    expect((await failure(client.call("x", {}, undefined, { signal: AbortSignal.abort() }))).code).toBe("cancelled");
+  });
+
+  it("ends a call at its deadline with timeout and sends cancel", async () => {
+    const daemon = await fake({ onRequest: () => undefined });
+    const client = await connect(daemon);
+    expect((await failure(client.call("rows.get", { kind: "workflow", id: "x" }, undefined, { timeoutMs: 50 }))).code).toBe("timeout");
+    await until(() => daemon.frames().some((f) => f.type === FrameType.cancel));
+  });
+
+  it("refuses a payload above maxPayloadBytes before it sends it", async () => {
+    const daemon = await fake({ limits: { maxPayloadBytes: 16 } });
+    const client = await connect(daemon);
+    const error = await failure(client.call("assets.writeText", {}, new Uint8Array(17)));
+    expect(error.code).toBe("too_large");
+    expect(error.details).toEqual({ limit: 16 });
+    expect(daemon.frames()).toHaveLength(0);
+    await client.call("ok", {}, new Uint8Array(16));
+  });
+
+  it("refuses params that are not a JSON object", async () => {
+    const client = await connect(await fake());
+    expect((await failure(client.call("x", [1, 2]))).code).toBe("validation");
+    expect((await failure(client.call("x", { name: "\ud800" }))).code).toBe("validation");
+  });
+
+  it("holds requests above the request credit until a response frees one", async () => {
+    const seen: number[] = [];
+    const daemon = await fake({ limits: { maxRequests: 1 }, onRequest: (request) => seen.push(request.id) });
+    const client = await connect(daemon);
+    const first = client.call("one");
+    const second = client.call("two");
+    await until(() => seen.length === 1);
+    await sleep(30);
+    expect(seen).toEqual([1]);
+    daemon.connections[0].respond(1, "a");
+    await until(() => seen.length === 2);
+    daemon.connections[0].respond(2, "b");
+    expect((await first).result).toBe("a");
+    expect((await second).result).toBe("b");
+  });
+
+  it("rejects connect with missing_capability when the daemon refuses a want", async () => {
+    const daemon = await fake({
+      goodbye: { code: "unsupported", message: "this daemon lacks rows.generic.v1", retryable: false, data: { capability: "rows.generic.v1" } }
+    });
+    const error = await failure(connect(daemon, { want: ["rows.generic.v1"] }));
+    expect(error.code).toBe("missing_capability");
+    expect(error.details).toEqual({ capability: "rows.generic.v1" });
+  });
+
+  it("checks the welcome capabilities itself before any request", async () => {
+    const daemon = await fake({ capabilities: ["rows.read.v1"] });
+    const error = await failure(connect(daemon, { want: ["rows.read.v1", "rows.generic.v1"] }));
+    expect(error.code).toBe("missing_capability");
+    expect(daemon.frames()).toHaveLength(0);
+  });
+
+  it("reports wrong_database and a welcome of another folder as other_database", async () => {
+    const refused = await fake({ goodbye: { code: "wrong_database", message: "another", retryable: false, data: { database: "/x/other.sqlite3" } } });
+    const error = await failure(connect(refused));
+    expect(error.code).toBe("other_database");
+    expect(error.details).toEqual({ database: "/x/other.sqlite3" });
+    const elsewhere = await fake({ welcome: { dataDir: "/" } });
+    expect((await failure(connect(elsewhere))).code).toBe("other_database");
+  });
+
+  it("answers no_daemon when nothing listens and start is false", async () => {
+    const dataDir = await makeDataDir("daemon-client-none");
+    dirs.push(dataDir);
+    const error = await failure(DaemonClient.connect({ dataDir, identity: { kind: "trusted", name: "sidecar" }, start: false }));
+    expect(error.code).toBe("no_daemon");
+  });
+
+  it("repeats a read after a lost connection and fails a write with outcome_unknown", async () => {
+    let dropped = false;
+    const daemon = await fake({
+      onRequest: (request, connection) => {
+        if (!dropped && request.method === "rows.put") {
+          return;
+        }
+        if (!dropped) {
+          dropped = true;
+          connection.socket.destroy();
+          return;
+        }
+        connection.respond(request.id, { again: request.method });
+      }
+    });
+    const client = await connect(daemon);
+    const write = client.call("rows.put", { kind: "prediction", row: {} });
+    const read = client.call("rows.get", { kind: "prediction", id: "x" });
+    const lost = await failure(write);
+    expect(lost.code).toBe("offline");
+    expect(lost.details).toEqual({ subject: "outcome_unknown" });
+    expect((await read).result).toEqual({ again: "rows.get" });
+    expect(daemon.connections).toHaveLength(2);
+    expect(daemon.connections[1].frames[0].header).toMatchObject({ id: 1, method: "rows.get" });
+  });
+
+  it("sends goodbye at close and refuses later calls", async () => {
+    const daemon = await fake();
+    const client = await connect(daemon);
+    await client.call("daemon.status");
+    await client.close();
+    await until(() => daemon.frames().some((f) => f.type === FrameType.goodbye));
+    expect(daemon.frames().at(-1)?.header).toEqual({ reason: "client_exit" });
+    expect((await failure(client.call("daemon.status"))).code).toBe("closed");
+    await client.close();
+  });
+});
+
+describe("DaemonClient start on demand", () => {
+  async function fakeBinary(script: string): Promise<{ dataDir: string; binary: string }> {
+    const dataDir = await makeDataDir("daemon-client-launch");
+    dirs.push(dataDir);
+    const binary = join(dataDir, "fake-daemon.sh");
+    await writeFile(binary, `#!/bin/sh\n${script}\n`);
+    await chmod(binary, 0o755);
+    return { dataDir: join(dataDir, "data"), binary };
+  }
+
+  it.each([
+    ["busy", `{"result":"busy","holder":"nodetool-timeline","pid":42}`, "writer_locked", { holder: "nodetool-timeline", pid: 42 }],
+    ["server_owns", `{"result":"server_owns","baseUrl":"http://127.0.0.1:7777"}`, "server_owns", { baseUrl: "http://127.0.0.1:7777" }],
+    ["other_database", `{"result":"other_database","database":"/d/x.sqlite3"}`, "other_database", { database: "/d/x.sqlite3" }],
+    ["schema_too_new", `{"result":"schema_too_new","database":"20991231_000001","daemon":"20261211_000001"}`, "schema_too_new", { database: "20991231_000001", daemon: "20261211_000001" }],
+    ["migration_failed", `{"result":"migration_failed","message":"disk full"}`, "migration_failed", { message: "disk full" }]
+  ])("reports the launch result %s", async (_name, line, code, details) => {
+    const { dataDir, binary } = await fakeBinary(`[ "$1" = serve ] && [ "$4" = --status ] || exit 2\nprintf '%s\\n' '${line}' >&3`);
+    const error = await failure(DaemonClient.connect({ dataDir, identity: { kind: "trusted", name: "sidecar" }, daemonPath: binary }));
+    expect(error.code).toBe(code);
+    expect(error.details).toEqual(details);
+  });
+
+  it("gives up with start_failed after five launches that report nothing", async () => {
+    const { dataDir, binary } = await fakeBinary(`echo "$$" >> "$(dirname "$0")/launches"`);
+    const error = await failure(DaemonClient.connect({ dataDir, identity: { kind: "trusted", name: "sidecar" }, daemonPath: binary }));
+    expect(error.code).toBe("start_failed");
+    const { readFile } = await import("node:fs/promises");
+    expect((await readFile(join(dataDir, "..", "launches"), "utf8")).trim().split("\n")).toHaveLength(5);
+  });
+
+  it("answers daemon_not_found for a binary that does not exist", async () => {
+    const dataDir = await makeDataDir("daemon-client-missing");
+    dirs.push(dataDir);
+    const error = await failure(
+      DaemonClient.connect({ dataDir, identity: { kind: "trusted", name: "sidecar" }, daemonPath: join(dataDir, "no-such-daemon") })
+    );
+    expect(error.code).toBe("daemon_not_found");
+  });
+});

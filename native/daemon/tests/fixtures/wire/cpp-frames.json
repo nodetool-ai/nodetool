@@ -1,0 +1,361 @@
+{
+  "about": "Frames of the C++ codec (native/daemon/wire), decoded by the tests of packages/daemon-client. Regenerate with: tst_daemon_wire write-fixtures",
+  "errors": [
+    {
+      "bounds": "before_welcome",
+      "bytes": "070000000300000000000000",
+      "eof": false,
+      "error": "frame_too_short",
+      "name": "frame-len-7"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "000000000300000000000000",
+      "eof": false,
+      "error": "frame_too_short",
+      "name": "frame-len-0"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "01000100",
+      "eof": false,
+      "error": "frame_too_long",
+      "name": "frame-above-bound-before-welcome"
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "090010040300000002000000",
+      "eof": false,
+      "error": "frame_too_long",
+      "name": "frame-above-bound-after-welcome"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "0a0000000300000003000000",
+      "eof": false,
+      "error": "header_too_long",
+      "name": "header-above-frame"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "1000000003000000ffffffff",
+      "eof": false,
+      "error": "header_too_long",
+      "name": "header-u32-max"
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "090010000300000001001000",
+      "eof": false,
+      "error": "header_too_long",
+      "name": "header-above-1mib"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "0a0000000000000003000000",
+      "eof": false,
+      "error": "header_too_long",
+      "name": "length-before-type"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "0a00000000000000020000007b7d",
+      "eof": false,
+      "error": "unknown_type",
+      "name": "type-0"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "0a00000009000000020000007b7d",
+      "eof": false,
+      "error": "unknown_type",
+      "name": "type-9"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "0a00000003010000020000007b7d",
+      "eof": false,
+      "error": "bad_flags",
+      "name": "flags-1"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "0a00000003000100020000007b7d",
+      "eof": false,
+      "error": "bad_reserved",
+      "name": "reserved-1"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "0a00000003000000020000005b5d",
+      "eof": false,
+      "error": "header_not_object",
+      "name": "array-header"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "080000000300000000000000",
+      "eof": false,
+      "error": "header_not_json",
+      "name": "empty-header"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "0c00000003000000040000007b7d7b7d",
+      "eof": false,
+      "error": "header_not_json",
+      "name": "two-json-values"
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "1000000003000000080000007b2261223a22ff227d",
+      "eof": false,
+      "error": "header_not_json",
+      "name": "invalid-utf8"
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "1000000004000000080000",
+      "eof": true,
+      "error": "truncated",
+      "name": "truncated"
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "1000000004000000080000007b226964223a317d0a00000009000000020000007b7d",
+      "eof": false,
+      "error": "unknown_type",
+      "name": "valid-then-bad"
+    }
+  ],
+  "frames": [
+    {
+      "bounds": "before_welcome",
+      "bytes": "0702000002000000ff0100007b226361706162696c6974696573223a5b22646f63756d656e74732e636f72652e7631222c22726f77732e726561642e7631222c2273657474696e67732e7631222c226368616e6765732e7631225d2c226461656d6f6e223a7b22696e7374616e63654964223a226330666665653030633066666565303063306666656530306330666665653030222c22706964223a343138382c2276657273696f6e223a22302e392e30227d2c2264617461446972223a222f55736572732f6d652f2e6c6f63616c2f73686172652f6e6f6465746f6f6c222c226461746162617365223a222f55736572732f6d652f2e6c6f63616c2f73686172652f6e6f6465746f6f6c2f6e6f6465746f6f6c2e73716c69746533222c226772616e7473223a7b2274727573746564223a747275657d2c2269646c6554696d656f75744d73223a33303030302c226c696d697473223a7b226576656e745175657565223a313032342c226d6178496e626f756e644279746573223a3130303636333239362c226d61784f7574626f756e644279746573223a3130303636333239362c226d61785061796c6f61644279746573223a36373130383836342c226d61785265717565737473223a36347d2c2270726f746f636f6c223a312c22736368656d6156657273696f6e223a2232303236313231305f303030303031222c2273657373696f6e223a337d",
+      "header": {
+        "capabilities": [
+          "documents.core.v1",
+          "rows.read.v1",
+          "settings.v1",
+          "changes.v1"
+        ],
+        "daemon": {
+          "instanceId": "c0ffee00c0ffee00c0ffee00c0ffee00",
+          "pid": 4188,
+          "version": "0.9.0"
+        },
+        "dataDir": "/Users/me/.local/share/nodetool",
+        "database": "/Users/me/.local/share/nodetool/nodetool.sqlite3",
+        "grants": {
+          "trusted": true
+        },
+        "idleTimeoutMs": 30000,
+        "limits": {
+          "eventQueue": 1024,
+          "maxInboundBytes": 100663296,
+          "maxOutboundBytes": 100663296,
+          "maxPayloadBytes": 67108864,
+          "maxRequests": 64
+        },
+        "protocol": 1,
+        "schemaVersion": "20261210_000001",
+        "session": 3
+      },
+      "name": "welcome",
+      "payload": "",
+      "type": 2
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "96000000070000008e0000007b22636f6465223a2277726f6e675f6461746162617365222c2264617461223a7b226461746162617365223a222f55736572732f6d652f646174612f6f746865722e73716c69746533227d2c226d657373616765223a2274686973206461656d6f6e2073657276657320616e6f74686572206461746162617365222c22726574727961626c65223a66616c73657d",
+      "header": {
+        "code": "wrong_database",
+        "data": {
+          "database": "/Users/me/data/other.sqlite3"
+        },
+        "message": "this daemon serves another database",
+        "retryable": false
+      },
+      "name": "goodbye-wrong-database",
+      "payload": "",
+      "type": 7
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "86000000070000007e0000007b22636f6465223a22756e737570706f72746564222c2264617461223a7b226361706162696c697479223a22726f77732e67656e657269632e7631227d2c226d657373616765223a2274686973206461656d6f6e206c61636b7320726f77732e67656e657269632e7631222c22726574727961626c65223a66616c73657d",
+      "header": {
+        "code": "unsupported",
+        "data": {
+          "capability": "rows.generic.v1"
+        },
+        "message": "this daemon lacks rows.generic.v1",
+        "retryable": false
+      },
+      "name": "goodbye-missing-capability",
+      "payload": "",
+      "type": 7
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "1c00000007000000140000007b22726561736f6e223a2275706772616465227d",
+      "header": {
+        "reason": "upgrade"
+      },
+      "name": "goodbye-upgrade",
+      "payload": "",
+      "type": 7
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "87000000040000007d0000007b226964223a312c226f6b223a747275652c22726573756c74223a7b22637572736f72223a7b2265706f6368223a226330666665653030633066666565303063306666656530306330666665653030222c22736571223a337d2c226861734d6f7265223a66616c73652c226e657874437572736f72223a6e756c6c7d7d5b5d",
+      "header": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "cursor": {
+            "epoch": "c0ffee00c0ffee00c0ffee00c0ffee00",
+            "seq": 3
+          },
+          "hasMore": false,
+          "nextCursor": null
+        }
+      },
+      "name": "response-page",
+      "payload": "5b5d",
+      "type": 4
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "b600000004000000ae0000007b226572726f72223a7b22636f6465223a22636f6e666c696374222c2264617461223a7b2263757272656e74557064617465644174223a22323032362d31322d30355431303a30303a30342e3531325a227d2c226d657373616765223a2254686520646f63756d656e74206368616e6765642073696e636520697420776173206c6f616465642e222c22726574727961626c65223a66616c73657d2c226964223a322c226f6b223a66616c73657d",
+      "header": {
+        "error": {
+          "code": "conflict",
+          "data": {
+            "currentUpdatedAt": "2026-12-05T10:00:04.512Z"
+          },
+          "message": "The document changed since it was loaded.",
+          "retryable": false
+        },
+        "id": 2,
+        "ok": false
+      },
+      "name": "response-conflict",
+      "payload": "",
+      "type": 4
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "6900000004000000610000007b226572726f72223a7b22636f6465223a2262757379222c226d657373616765223a22746865206461746162617365207374617965642062757379222c22726574727961626c65223a747275657d2c226964223a332c226f6b223a66616c73657d",
+      "header": {
+        "error": {
+          "code": "busy",
+          "message": "the database stayed busy",
+          "retryable": true
+        },
+        "id": 3,
+        "ok": false
+      },
+      "name": "response-busy",
+      "payload": "",
+      "type": 4
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "35010000040000002d0000007b226964223a342c226f6b223a747275652c22726573756c74223a7b227265706c61796564223a747275657d7d000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "header": {
+        "id": 4,
+        "ok": true,
+        "result": {
+          "replayed": true
+        }
+      },
+      "name": "response-binary-payload",
+      "payload": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "type": 4
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "55000000040000004d0000007b226964223a352c226f6b223a747275652c22726573756c74223a7b226e616d65223a22c3847267657220e697a5e69cac205c22715c22205c5c205c6e5c745c753030303120f09f9880227d7d",
+      "header": {
+        "id": 5,
+        "ok": true,
+        "result": {
+          "name": "Ärger 日本 \"q\" \\ \n\t\u0001 😀"
+        }
+      },
+      "name": "response-unicode",
+      "payload": "",
+      "type": 4
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "37000000040000002f0000007b226964223a393030373139393235343734303939312c226f6b223a747275652c22726573756c74223a6e756c6c7d",
+      "header": {
+        "id": 9007199254740991,
+        "ok": true,
+        "result": null
+      },
+      "name": "response-large-id",
+      "payload": "",
+      "type": 4
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "1c01000005000000140100007b226576656e74223a7b226368616e6765223a2275706461746564222c226964223a223966336332613162346435653666373038313932613362346335643665376638222c226b696e64223a2274696d656c696e65222c226f776e65724964223a2231222c2270726f6a6563744964223a22706572736f6e616c3a31222c227265766973696f6e223a7b22736368656d6156657273696f6e223a372c22757064617465644174223a22323032362d31322d30355431303a30303a30392e3837305a227d2c22777269746572496e7374616e6365223a223737616137376161373761613737616137376161373761613737616137376161227d2c2270726576223a34312c22736571223a34322c22737562223a317d",
+      "header": {
+        "event": {
+          "change": "updated",
+          "id": "9f3c2a1b4d5e6f708192a3b4c5d6e7f8",
+          "kind": "timeline",
+          "ownerId": "1",
+          "projectId": "personal:1",
+          "revision": {
+            "schemaVersion": 7,
+            "updatedAt": "2026-12-05T10:00:09.870Z"
+          },
+          "writerInstance": "77aa77aa77aa77aa77aa77aa77aa77aa"
+        },
+        "prev": 41,
+        "seq": 42,
+        "sub": 1
+      },
+      "name": "event",
+      "payload": "",
+      "type": 5
+    },
+    {
+      "bounds": "after_welcome",
+      "bytes": "3100000005000000290000007b226576656e74223a6e756c6c2c2270726576223a34302c22736571223a34352c22737562223a317d",
+      "header": {
+        "event": null,
+        "prev": 40,
+        "seq": 45,
+        "sub": 1
+      },
+      "name": "event-mark",
+      "payload": "",
+      "type": 5
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "1000000006000000080000007b226964223a377d",
+      "header": {
+        "id": 7
+      },
+      "name": "cancel",
+      "payload": "",
+      "type": 6
+    },
+    {
+      "bounds": "before_welcome",
+      "bytes": "37000000080000002f0000007b22726561736f6e223a2275706772616465222c22737563636573736f7256657273696f6e223a22312e302e30227d",
+      "header": {
+        "reason": "upgrade",
+        "successorVersion": "1.0.0"
+      },
+      "name": "retire",
+      "payload": "",
+      "type": 8
+    }
+  ]
+}
