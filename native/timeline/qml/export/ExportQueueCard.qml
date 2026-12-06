@@ -80,13 +80,17 @@ Rectangle {
             delegate: ColumnLayout {
                 id: row
                 // The model's role is named `state`, which an Item already has, so it is read through `model`.
-                required property var model
-                readonly property string jobId: model.jobId
-                readonly property string fileName: model.fileName
+                required property QtObject model
+                required property string jobId
+                required property string fileName
+                required property real ratio
+                required property string presetName
+                required property string formatLabel
+                required property string detail
+                required property string error
                 readonly property string jobState: model.state
-                readonly property real ratio: model.ratio
-                readonly property string summary: (model.presetName.length > 0 ? model.presetName : model.formatLabel) + " · " + model.detail
-                readonly property string failure: model.error.length > 0 ? model.error : model.detail
+                readonly property string summary: (presetName.length > 0 ? presetName : formatLabel) + " · " + detail
+                readonly property string failure: error.length > 0 ? error : detail
                 readonly property bool finished: jobState === "done" || jobState === "failed" || jobState === "cancelled"
                 objectName: "exportRow_" + jobId
                 width: list.width - Ui.Metrics.lg

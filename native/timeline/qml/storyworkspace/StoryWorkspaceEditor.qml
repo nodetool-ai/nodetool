@@ -15,7 +15,8 @@ Ui.Surface {
     property string kind: "scripts"
     property string fixedKind: ""
     property var mediaBrowser: null
-    property var fileDrop: null
+    // A TimelineFileDrop, or null when the host resolves no dropped files.
+    property QtObject fileDrop: null
     // Lists documents for the link dialog without replacing the open document.
     property var picker: null
     readonly property bool linkedMode: fixedKind !== ""
@@ -60,14 +61,10 @@ Ui.Surface {
     // The line that takes focus once the save that creates or keeps it finishes.
     property string focusLineId: ""
     property bool focusAtEnd: false
-    readonly property var pauseChoices: [{ms: 0, label: "No pause after"}, {ms: 500, label: "Pause 0.5 s after"}, {ms: 1000, label: "Pause 1 s after"}, {ms: 2000, label: "Pause 2 s after"}]
-    function lineRows() { return controller.scriptRows.filter(row => row.kind === "line" && !row.draftOrphan) }
-    function neighbourLine(lineId, step) {
-        const rows = lineRows()
-        const index = rows.findIndex(row => row.id === lineId)
-        const next = index < 0 ? null : rows[index + step]
-        return next ? next.id : ""
-    }
+    // The pauses the line menu offers, in milliseconds.
+    readonly property list<int> pauseChoices: [0, 500, 1000, 2000]
+    function pauseLabel(ms) { return ms === 0 ? "No pause after" : "Pause " + ms / 1000 + " s after" }
+    function neighbourLine(lineId, step) { return controller.neighbourScriptLine(lineId, step) }
     function focusLine(lineId, atEnd) {
         for (let index = 0; index < scriptLines.count; ++index) {
             const item = scriptLines.itemAt(index)
@@ -140,7 +137,7 @@ Ui.Surface {
             {id: "moveUp", label: "Move up", icon: "arrowUpward", shortcut: "Alt+Up", enabled: lineEdits.canMoveLine(row.id, -1)},
             {id: "moveDown", label: "Move down", icon: "arrowDownward", shortcut: "Alt+Down", enabled: lineEdits.canMoveLine(row.id, 1)},
             {separator: true}
-        ].concat(pauseChoices.map(choice => ({id: "pause" + choice.ms, label: choice.label, checked: pause === choice.ms})), [
+        ].concat(pauseChoices.map(ms => ({id: "pause" + ms, label: pauseLabel(ms), checked: pause === ms})), [
             {separator: true},
             {id: "delete", label: "Delete line", icon: "deleteOutline", destructive: true}
         ])
@@ -191,8 +188,7 @@ Ui.Surface {
             ++lines
             const text = (row.text || "").trim()
             if (text) words += text.split(/\s+/).length
-            const take = (row.takes || []).find(item => item.id === row.currentTakeId)
-            if (take && take.durationMs > 0) voicedMs += take.durationMs + (row.pauseAfterMs || 0)
+            if (row.currentTakeMs > 0) voicedMs += row.currentTakeMs + (row.pauseAfterMs || 0)
         }
         return {lines, words, voicedMs}
     }
@@ -614,9 +610,8 @@ Ui.Surface {
             renders: shotRenders
             mediaBrowser: panel.mediaBrowser
             clipPlayer: shotClipPlayer
-            resolveDroppedFile: panel.fileDrop
-                ? (shotId, kind, dragText, urls) => panel.fileDrop.resolveFile(shotId, dragText, urls, panel.controller.timeline ? panel.controller.timeline.projectId : "")
-                : null
+            resolvesDroppedFiles: !!panel.fileDrop
+            onDroppedFileResolveRequested: (shotId, kind, dragText, urls) => panel.fileDrop.resolveFile(shotId, dragText, urls, panel.controller.timeline ? panel.controller.timeline.projectId : "")
             onEditShotRequested: id => panel.selectedShotId = id
             onEntityRequested: id => { panel.returnId = panel.resource.id; panel.returnKind = panel.documentKind; panel.kind = "entities"; panel.controller.openEntity(id) }
             onScriptRequested: id => panel.openResource(id, "scripts")

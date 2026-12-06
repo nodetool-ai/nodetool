@@ -50,7 +50,7 @@ Rectangle {
     // Bumped on every clip change so the role of the selection is read again after an edit.
     property int revision: 0
     function summarize(revisionNow, chosen, controller) {
-        return controller ? controller.roleSummary(chosen) : ({role: "", count: 0})
+        return controller ? controller.roleSummary(chosen) : ({role: "", count: 0, lockedCount: 0, name: "", mediaType: ""})
     }
     readonly property var summary: summarize(revision, selection, roles)
     readonly property bool hasSound: summary.count > 0
@@ -67,23 +67,28 @@ Rectangle {
         {role: "sfx", label: "SFX"},
         {role: "ambience", label: "Ambience"}
     ]
-    readonly property var roleLabels: ({dialogue: "Dialogue", music: "Music", sfx: "SFX", ambience: "Ambience", mixed: "Mixed roles"})
-    // The selected clips that make sound (audio and video), as the role summary counts them.
-    function soundingClips(revisionNow, chosen, model) {
-        if (!model || chosen.length === 0) return []
-        return model.effectClips(chosen).filter(clip => clip.mediaType === "audio" || clip.mediaType === "video")
+    function roleLabel(role) {
+        switch (role) {
+        case "dialogue": return "Dialogue"
+        case "music": return "Music"
+        case "sfx": return "SFX"
+        case "ambience": return "Ambience"
+        case "mixed": return "Mixed roles"
+        }
+        return "No role"
     }
-    readonly property var sounding: soundingClips(revision, selection, timelineModel)
-    readonly property int lockedCount: sounding.filter(clip => clip.locked).length
-    readonly property bool allLocked: sounding.length > 0 && lockedCount === sounding.length
-    readonly property string identityName: sounding.length === 1 ? (sounding[0].name || "Untitled clip")
-        : sounding.length + " clips selected"
-    readonly property string identityType: sounding.length === 1 ? sounding[0].mediaType : "audio"
-    readonly property var identityMetadata: {
-        if (sounding.length === 0) return []
-        const parts = [sounding.length === 1 ? sounding[0].mediaType.charAt(0).toUpperCase() + sounding[0].mediaType.slice(1) : "Audio and video"]
-        parts.push(roleLabels[summary.role] || "No role")
-        if (lockedCount > 0) parts.push(lockedCount === sounding.length ? "Locked" : lockedCount + " locked")
+    // The selected clips that make sound (audio and video), as the role summary counts them.
+    readonly property int soundingCount: summary.count
+    readonly property int lockedCount: summary.lockedCount
+    readonly property bool allLocked: soundingCount > 0 && lockedCount === soundingCount
+    readonly property string identityName: soundingCount === 1 ? (summary.name || "Untitled clip")
+        : soundingCount + " clips selected"
+    readonly property string identityType: soundingCount === 1 ? summary.mediaType : "audio"
+    readonly property list<string> identityMetadata: {
+        if (soundingCount === 0) return []
+        const parts = [soundingCount === 1 ? identityType.charAt(0).toUpperCase() + identityType.slice(1) : "Audio and video"]
+        parts.push(roleLabel(summary.role))
+        if (lockedCount > 0) parts.push(lockedCount === soundingCount ? "Locked" : lockedCount + " locked")
         return parts
     }
 
@@ -120,7 +125,7 @@ Rectangle {
             ClipIdentityCard {
                 objectName: "audioClip"
                 Layout.fillWidth: true
-                visible: root.sounding.length > 0
+                visible: root.soundingCount > 0
                 name: root.identityName
                 metadata: root.identityMetadata
                 accentColor: TimelineVisuals.clipAccent(root.identityType)

@@ -159,10 +159,9 @@ int main(int argc, char *argv[]) try {
   session.usePreferences(nt::chat::testAppSettings());
   nt::chat::AppearanceSettings appearance(*settings);
   QQmlApplicationEngine engine;
-  engine.rootContext()->setContextProperty(QStringLiteral("chatAppearance"),
-                                           &appearance);
-  engine.rootContext()->setContextProperty(QStringLiteral("chatSession"),
-                                           &session);
+  engine.setInitialProperties(
+      {{QStringLiteral("chatAppearance"), QVariant::fromValue<QObject *>(&appearance)},
+       {QStringLiteral("chatSession"), QVariant::fromValue<QObject *>(&session)}});
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
       [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);

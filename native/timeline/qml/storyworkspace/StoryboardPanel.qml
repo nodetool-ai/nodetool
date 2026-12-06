@@ -10,7 +10,7 @@ Ui.Surface {
     variant: Ui.Surface.Canvas
     objectName: "timelineStoryboardPanel"
     property var timeline: null
-    property var projectFolder: null
+    property ProjectFolderState projectFolder: null
     function openResource(id) { editor.openResource(id, "storyboards") }
     onVisibleChanged: if (visible) Qt.callLater(() => {
         if (panel.visible && panel.timeline && editor.unlinked) editor.loadLinked()

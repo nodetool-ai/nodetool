@@ -155,8 +155,8 @@ QString AudioRoles::roleOf(const QString& clipId) const {
 }
 
 QVariantMap AudioRoles::roleSummary(const QStringList& ids) const {
-    QString shared;
-    int count = 0, explicitCount = 0;
+    QString shared, name, mediaType;
+    int count = 0, explicitCount = 0, lockedCount = 0;
     bool mixed = false;
     for (const auto& id : ids) {
         if (!m_timeline) break;
@@ -164,12 +164,22 @@ QVariantMap AudioRoles::roleSummary(const QStringList& ids) const {
         if (!clip || !soundingType(clip->node.get().mediaTypeOr())) continue;
         const auto role = effectiveClipRole(clip->node.get());
         if (isRole(clip->node.get().audioRoleOr())) ++explicitCount;
-        if (count == 0) shared = role;
-        else if (role != shared) mixed = true;
+        const auto* track = m_timeline->timeline().findTrack(clip->trackId);
+        if (clip->node.get().lockedOr() || (track && track->locked)) ++lockedCount;
+        if (count == 0) {
+            shared = role;
+            name = clip->node.get().name();
+            mediaType = clip->node.get().mediaTypeOr();
+        } else if (role != shared) {
+            mixed = true;
+        }
         ++count;
     }
     // `explicitCount`: how many of them have the role as a field. The others read it from how they were made.
-    return {{"role", mixed ? QStringLiteral("mixed") : shared}, {"count", count}, {"explicitCount", explicitCount}};
+    // `lockedCount`: how many of them are locked, or on a locked track.
+    // `name` and `mediaType`: those of the first of them, for a panel that shows one clip.
+    return {{"role", mixed ? QStringLiteral("mixed") : shared}, {"count", count}, {"explicitCount", explicitCount},
+            {"lockedCount", lockedCount}, {"name", name}, {"mediaType", mediaType}};
 }
 
 bool AudioRoles::setRole(const QStringList& ids, const QString& role) {
