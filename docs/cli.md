@@ -1477,7 +1477,7 @@ when a layer's image could not be read.
 **Options:**
 
 - `-o, --out <file>` — output file (default: the sketch's name, slugged, with `.png` or `.psd`).
-- `--format <png|psd>` — `png` (default) or a layered `psd` at the canvas size.
+- `--format <png|psd>` — `png` or a layered `psd` at the canvas size. Without it, a `.psd` or `.png` `--out` name picks the format, and anything else renders PNG. A `--format` that disagrees with that extension is an error.
 - `--width <px>`, `--height <px>` — output size. One alone keeps the aspect ratio. PNG only.
 - `--background <color>` — CSS color under the image. Default transparent. PNG only.
 - `--layer <layer_id>` — one layer alone, without its opacity or blend mode. PNG only.

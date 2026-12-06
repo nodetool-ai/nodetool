@@ -101,7 +101,8 @@ and the next load evaluates every module until `compile` runs again.
   [--workspace <dir>] [--read-root <dir>]... [--asset-dir <dir>] \
   [--secrets <file.json>] [--allow-http] [--allow-media] \
   [--media-encoder <name>]... \
-  [--sqlite-dir <dir> [--models-db <file>]] [--package-assets <dir>] [--fake-providers] \
+  [--sqlite-dir <dir> [--models-db <file>]] [--data-dir <dir> [--user <id>]] \
+  [--package-assets <dir>] [--fake-providers] \
   [--host-threads <n>] [--job-summary] [--no-gpu] [--gpu-readback-intermediate]
 ```
 
@@ -113,7 +114,12 @@ when it is missing, and `--secrets` reads a JSON object of key to value.
 and decode media in the workspace; pass repeatable `--media-encoder <name>` to
 allowlist encoders. `--models-db` names a model database file inside
 `--sqlite-dir`. With `--asset-dir` it lets `context.createAsset` save media
-outputs. `--package-assets` sets `packageAssetsDir`, and `--fake-providers`
+outputs. `--data-dir` names a NodeTool data folder whose database a
+[daemon](../../docs/plans/native-apps/daemon.md) owns. The runner connects to
+that daemon, starts it when none runs, and sends every model method of the run
+to it as `--user` (`HostOptions::modelCall`, served in the guest by
+`guest/host/models-daemon.mjs`). No model database opens in the runner, so
+`--data-dir` and `--models-db` exclude each other. `--package-assets` sets `packageAssetsDir`, and `--fake-providers`
 sets `fakeProviders`.
 `--host-threads <n>` gives each process lane `n` threads (see
 [Native jobs and lanes](#native-jobs-and-lanes)), and `--host-threads 0` runs

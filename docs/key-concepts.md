@@ -30,7 +30,7 @@ On the canvas this is three boxes and two lines. For single-word definitions see
 
 The **agent** is the assistant in the Chats panel. It builds workflows, calls tools, and edits your open workflow, sketch, or timeline with the same tools you use. Its changes are visible and can be undone.
 
-The permission mode in the chat composer sets what it may do. Plan only reads and proposes, with actions blocked. Default runs reads and asks before each action. Auto runs routine work unattended and still asks once before an action the agent declares high risk, such as a delete, a publish, or spending money. See [Chat](global-chat.md).
+The permission mode in the chat composer sets what it may do. Plan only reads and proposes, with actions blocked. Asks first runs reads and asks before each action. Runs on its own runs routine work unattended and still asks once before an action the agent declares high risk, such as a delete, a publish, or spending money. See [Chat](global-chat.md).
 
 ### Nodes
 
@@ -196,7 +196,7 @@ You choose per node, so one step can use an online model while the rest runs loc
 | **Generated clip / layer** | A clip or layer produced by a workflow instead of imported                  |
 | **Stale**                  | A generated result whose settings changed since it was last produced        |
 | **Agent**                  | The assistant you ask for changes, and the node that plans its own steps    |
-| **Permission mode**        | How far the agent may act without asking: Plan, Default, or Auto            |
+| **Permission mode**        | How far the agent may act without asking: Plan only, Asks first, Runs on its own |
 | **Model**                  | The trained AI a node calls                                                 |
 | **Provider**               | Whoever runs the model: your own machine, OpenAI, FAL, and so on            |
 

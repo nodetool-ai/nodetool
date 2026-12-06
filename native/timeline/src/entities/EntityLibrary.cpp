@@ -6,6 +6,8 @@
 #include "server/TimelineMediaHost.h"
 #include "assets/AssetImport.h"
 
+#include <nodetool/app_host/app_host.h>
+
 #include <nodetool/protocol/generated/assets_codecs.h>
 #include <nodetool/rows/rows.h>
 #include <nodetool/rows/typed.h>
@@ -412,7 +414,18 @@ void EntityLibrary::write(const QVariantMap& draft, Write mode) {
     const auto target = targetFor(m_server, m_token);
     auto& error = removing ? m_actionError : m_saveError;
     error.clear();
-    if (target.server.isEmpty()) { error = QStringLiteral("Open a server timeline to edit entities."); emit changed(); return; }
+    auto host = resolveHost();
+    // A local project writes through the host (daemon.md, step S5). No other local path exists.
+    const std::shared_ptr<nodetool::app::AppHost> localApp =
+        target.server.isEmpty() && host && host->isLocal() && host->appHost()->supports("assets.updateMetadata") &&
+                host->appHost()->supports("projects.assignDocument")
+            ? host->appHost() : nullptr;
+    if (target.server.isEmpty() && !localApp) {
+        error = host && host->isLocal() ? QStringLiteral("This project's data service cannot edit entities.")
+                                        : QStringLiteral("Open a server timeline to edit entities.");
+        emit changed();
+        return;
+    }
     const bool creating = draft.value("id").toString().isEmpty();
     const auto id = creating ? draft.value("referenceAssetId").toString() : draft.value("id").toString();
     if (removing) m_removing.insert(id);
@@ -423,12 +436,11 @@ void EntityLibrary::write(const QVariantMap& draft, Write mode) {
     const auto epoch = m_scopeEpoch;
     const bool hasBaseline = mode == Write::Save && !creating && m_listedMarkers.contains(id);
     const auto baseline = m_listedMarkers.value(id);
-    auto host = resolveHost();
     const auto rowsSvc = host ? host->rows() : nullptr;
     const auto sessionSvc = host ? host->session() : nullptr;
     const std::stop_token workStop = m_workStop->get_token();
     const QPointer<EntityLibrary> guard(this);
-    auto* worker = QThread::create([guard, rowsSvc, sessionSvc, target, project, draft, id, creating, removing, mode,
+    auto* worker = QThread::create([guard, rowsSvc, sessionSvc, localApp, target, project, draft, id, creating, removing, mode,
                                     restoring, epoch, hasBaseline, baseline, workStop] {
         nt::server::SessionRpcClient client(target.server, target.token, target.expectedInstance, sessionSvc);
         QString error;
@@ -441,10 +453,51 @@ void EntityLibrary::write(const QVariantMap& draft, Write mode) {
         QJsonObject writtenMarker;
         QJsonValue firstMarker;
         QJsonObject removedMarker;
+        // One step of the write, on the server or through the local host.
+        struct Step { bool ok = false; bool conflict = false; QJsonObject data; QString error; };
+        const auto readAsset = [&]() -> Step {
+            if (!localApp) {
+                const auto fresh = client.getAsset(id);
+                return fresh.ok() ? Step{true, false, fresh.data.toObject(), {}} : Step{false, false, {}, serverError(fresh)};
+            }
+            const auto row = rowsSvc->get(nodetool::rows::Kind::Asset, id.toStdString(), nodetool::Priority::Interactive).wait(workStop);
+            return row ? Step{true, false, parseObject(row.value()), {}} : Step{false, false, {}, hostError(row.error())};
+        };
+        const auto updateMetadata = [&](const QJsonValue& expected, const QJsonObject& next) -> Step {
+            if (!localApp) {
+                const auto updated = client.mutate("assets.update", {{"id", id}, {"expected_metadata", expected}, {"metadata", next}});
+                if (updated.ok()) return {true, false, updated.data.toObject(), {}};
+                return {false, updated.error.code == "CONFLICT" || updated.error.apiCode == "ALREADY_EXISTS", {}, serverError(updated)};
+            }
+            const QJsonObject params{{"id", id}, {"expectedMetadata", expected}, {"metadata", next}};
+            const auto updated =
+                localApp->call("assets.updateMetadata", QJsonDocument(params).toJson(QJsonDocument::Compact).toStdString()).wait(workStop);
+            if (updated) return {true, false, parseObject(updated.value()), {}};
+            if (updated.error().code == nodetool::Errc::Conflict) return {false, true, {}, hostError(updated.error())};
+            if (updated.error().code == nodetool::Errc::Offline && updated.error().subject == "outcome_unknown") {
+                // The connection was lost after the request left. The row tells
+                // whether it was applied: metadata equal to what was sent.
+                auto row = readAsset();
+                if (row.ok && row.data.value("metadata").toObject() == next) return row;
+                if (row.ok) return {false, false, {}, QStringLiteral("The connection was lost before the change was saved. Try again.")};
+                return row;
+            }
+            return {false, false, {}, hostError(updated.error())};
+        };
+        const auto assignProject = [&](const QString& projectId) -> Step {
+            if (!localApp) {
+                const auto filed = client.mutate("projects.assignDocument", {{"projectId", projectId}, {"type", "entity"}, {"ref", id}});
+                return filed.ok() ? Step{true, false, {}, {}} : Step{false, false, {}, serverError(filed)};
+            }
+            const QJsonObject params{{"projectId", projectId}, {"type", "entity"}, {"ref", id}};
+            const auto filed =
+                localApp->call("projects.assignDocument", QJsonDocument(params).toJson(QJsonDocument::Compact).toStdString()).wait(workStop);
+            return filed ? Step{true, false, {}, {}} : Step{false, false, {}, hostError(filed.error())};
+        };
         for (int attempt = 0; attempt < 3 && error.isEmpty(); ++attempt) {
-            const auto fresh = client.getAsset(id);
-            if (!fresh.ok()) { error = prefix + serverError(fresh); break; }
-            const auto asset = fresh.data.toObject();
+            const auto fresh = readAsset();
+            if (!fresh.ok) { error = prefix + fresh.error; break; }
+            const auto asset = fresh.data;
             const auto previous = asset.value("metadata").isObject() ? asset.value("metadata") : QJsonValue(QJsonValue::Null);
             auto metadata = previous.toObject();
             const auto marker = metadata.value(markerKey);
@@ -472,23 +525,23 @@ void EntityLibrary::write(const QVariantMap& draft, Write mode) {
                 else next.remove("reference_asset_id");
                 metadata.insert(markerKey, next);
             }
-            const auto updated = client.mutate("assets.update", {{"id", id}, {"expected_metadata", previous}, {"metadata", metadata}});
-            if (!updated.ok()) {
-                if (updated.error.code == "CONFLICT" || updated.error.apiCode == "ALREADY_EXISTS") {
+            const auto updated = updateMetadata(previous, metadata);
+            if (!updated.ok) {
+                if (updated.conflict) {
                     if (attempt == 2) error = QStringLiteral("Asset metadata changed repeatedly. Reload and try again.");
                     continue;
                 }
-                error = prefix + serverError(updated);
+                error = prefix + updated.error;
                 break;
             }
-            auto updatedAsset = updated.data.toObject();
+            auto updatedAsset = updated.data;
             auto currentProject = updatedAsset.value("project_id").toString();
             if (currentProject.isEmpty()) currentProject = QStringLiteral("default");
             if (creating && !removing && scope != currentProject) {
-                const auto filed = client.mutate("projects.assignDocument", {{"projectId", scope}, {"type", "entity"}, {"ref", id}});
-                if (!filed.ok()) {
-                    client.mutate("assets.update", {{"id", id}, {"expected_metadata", metadata}, {"metadata", previous.toObject()}});
-                    error = prefix + serverError(filed);
+                const auto filed = assignProject(scope);
+                if (!filed.ok) {
+                    (void)updateMetadata(metadata, previous.toObject());
+                    error = prefix + filed.error;
                     break;
                 }
             }

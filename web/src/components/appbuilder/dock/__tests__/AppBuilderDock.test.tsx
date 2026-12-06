@@ -115,7 +115,7 @@ it("fills the host's document bar slots in place of its own toolbar", async () =
     <ThemeProvider theme={mockTheme}>
       <AppBuilderDock
         dataPanel={<div>App data fields</div>}
-        actions={<button type="button">Width</button>}
+        canvasActions={<button type="button">Width</button>}
         trailingActions={<button type="button">Save</button>}
         barSlots={{ history, view, actions }}
       />
@@ -124,7 +124,9 @@ it("fills the host's document bar slots in place of its own toolbar", async () =
 
   await user.click(within(history).getByRole("button", { name: "Undo" }));
   expect(mockBack).toHaveBeenCalled();
-  expect(within(view).getByRole("button", { name: "Width" })).toBeInTheDocument();
+  // Preview widths sit over the canvas, not in the bar.
+  expect(within(view).queryByRole("button", { name: "Width" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Width" })).toBeInTheDocument();
   expect(within(view).getByRole("button", { name: "App data" })).toBeInTheDocument();
   expect(within(actions).getByRole("button", { name: "Save" })).toBeInTheDocument();
   // The canvas stays in the dock.

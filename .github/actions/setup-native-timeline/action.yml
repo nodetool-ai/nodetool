@@ -11,10 +11,15 @@ runs:
       if: runner.os == 'macOS'
       shell: bash
       run: | # zizmor: ignore[github-env]
-        brew install ninja pkgconf ffmpeg ffmpeg-full harfbuzz freetype lame openh264 opus libvpx ccache
+        # vips, webp and tesseract for native/graph-runner, which the app host builds.
+        brew install ninja pkgconf ffmpeg ffmpeg-full harfbuzz freetype lame openh264 opus libvpx ccache \
+          vips webp tesseract
         # The regular formula omits drawtext, which the numbered fixtures need.
         echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
         echo "CMAKE_PREFIX_PATH=$(brew --prefix)" >> "$GITHUB_ENV"
+        # vips-cpp.pc requires libarchive, which is keg-only. Without its .pc file
+        # pkg-config returns no cflags for vips-cpp.
+        echo "PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig" >> "$GITHUB_ENV"
         # Homebrew's Qt lags behind the Qt version the build requires.
         pipx run aqtinstall install-qt mac desktop "$QT_VERSION" clang_64 -m qtshadertools qtwebsockets -O "$RUNNER_TEMP/qt"
         echo "QT_PREFIX=$RUNNER_TEMP/qt/$QT_VERSION/macos" >> "$GITHUB_ENV"
@@ -107,7 +112,7 @@ runs:
           native/timeline/build-ffmpeg-lgpl/configure.log
         key: ${{ steps.ffmpeg-key.outputs.key }}
 
-    # vcpkg builds HarfBuzz and FreeType from source, about 7 minutes. Its
+    # vcpkg builds HarfBuzz, FreeType, libvips, libwebp and Tesseract from source. Its
     # binary cache holds the built packages under their ABI hash, which
     # changes with the runner's vcpkg and compiler, so the key names the
     # runner image. Pushes save it and pull requests restore it.
@@ -116,7 +121,7 @@ runs:
       if: runner.os == 'Windows'
       shell: bash
       run: | # zizmor: ignore[github-env]
-        echo "key=native-vcpkg-harfbuzz-freetype-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+        echo "key=native-vcpkg-harfbuzz-freetype-vips-webp-tesseract-icu-${ImageOS:-windows}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
         echo "VCPKG_BINARY_SOURCES=clear;files,$(cygpath -w "$RUNNER_TEMP/vcpkg-binary"),readwrite" >> "$GITHUB_ENV"
         mkdir -p "$RUNNER_TEMP/vcpkg-binary"
 
@@ -142,8 +147,9 @@ runs:
           echo "::error::Chocolatey could not install pkg-config"
           exit 1
         fi
-        # HarfBuzz and FreeType for the 2D rasterizer (src/render2d).
-        vcpkg install harfbuzz freetype --triplet x64-windows
+        # HarfBuzz and FreeType for the 2D rasterizer (src/render2d). libvips,
+        # libwebp, Tesseract and ICU for native/graph-runner, which the app host builds.
+        vcpkg install harfbuzz freetype "libvips[cplusplus,jpeg,png,webp]" libwebp tesseract icu --triplet x64-windows
         vcpkg_root="$VCPKG_INSTALLATION_ROOT/installed/x64-windows"
         echo "CMAKE_PREFIX_PATH=$vcpkg_root" >> "$GITHUB_ENV"
         echo "$vcpkg_root/bin" >> "$GITHUB_PATH"
@@ -181,7 +187,7 @@ runs:
         )
         7z x -o"$RUNNER_TEMP" "$RUNNER_TEMP/$lgpl.zip" > /dev/null
         7z x -o"$RUNNER_TEMP" "$RUNNER_TEMP/$gpl.zip" > /dev/null
-        echo "PKG_CONFIG_PATH=$RUNNER_TEMP/$lgpl/lib/pkgconfig" >> "$GITHUB_ENV"
+        echo "PKG_CONFIG_PATH=$(cygpath -w "$RUNNER_TEMP/$lgpl/lib/pkgconfig");$(cygpath -w "$vcpkg_root/lib/pkgconfig")" >> "$GITHUB_ENV"
         echo "FFMPEG_LGPL_BIN=$RUNNER_TEMP/$lgpl/bin" >> "$GITHUB_ENV"
         echo "$RUNNER_TEMP/$lgpl/bin" >> "$GITHUB_PATH"
         echo "$RUNNER_TEMP/$gpl/bin" >> "$GITHUB_PATH"

@@ -1,6 +1,7 @@
 #include "nodetool/graph_runner.h"
 
 #include "host/capabilities.h"
+#include "host/model_call_grants.h"
 #include "host/provider_job_grants.h"
 #include "js/engine.h"
 #include "kernel/actor.h"
@@ -428,6 +429,7 @@ void GraphRunner::Impl::load(bool asSpare) {
       return std::string("null");
     };
     host::grantProviderJobs(options, guestOptions.context, [run = currentRun] { return run->get(); });
+    host::grantModelCall(options, guestOptions.context);
     const auto grantedCancellation = options.context.cancelled;
     // native-rules #12: lambda captures raw this and is stored in guest options, runs later
     guestOptions.context.cancelled = [this, grantedCancellation] {

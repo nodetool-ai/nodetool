@@ -119,6 +119,41 @@ void settingsListBetweenWrites() {
     finish(f);
 }
 
+// Both backends share the token: a secret write of the C++ store never starts
+// while a save's phase 3 runs on the write lane, and a save waits for a secret write.
+void secretWriteWaitsForSave() {
+    setEnv("SECRETS_MASTER_KEY", "order-suite-master-key");
+    const Fixture f = makeFixture("order-secret");
+    auto keeper = connect(f.database);  // starts the daemon
+    unsetEnv("SECRETS_MASTER_KEY");
+    Raw saver = Raw::open(f.database);
+    Raw secrets = Raw::open(f.database);
+    // The key loads first, so the wait below is the token's and not the loader's.
+    require(secrets.response(secrets.request("secrets.get", {{"name", "ORDER_KEY"}})).ok(), "the master key is loaded");
+    (void)saver.call("test.holdAfterCommit", {{"ms", 800}});
+    const auto started = Clock::now();
+    const auto save = saver.request("documents.save", saveParams(f.timeline("1", 0), f.updatedAt("1", 0), hex32()), timelineBody("a"));
+    std::this_thread::sleep_for(milliseconds(100));
+    const auto set = secrets.request("secrets.set", {{"name", "ORDER_KEY"}, {"value", "order-value"}}, {}, Priority::Interactive);
+    const auto list = secrets.request("secrets.list");
+    // The read does not take the token: it answers while phase 3 runs, and the write has not started.
+    const auto listed = secrets.response(list);
+    require(listed.ok() && listed.result.at("secrets").empty(), "no secret row exists while the save's phase 3 runs");
+    require(Clock::now() - started < milliseconds(700), "secrets.list did not wait for the token");
+    require(sqlText(f.database, "SELECT count(*) FROM nodetool_secrets") == "0", "the secret write has not started");
+    require(secrets.response(set).ok(), "the secret write succeeds");
+    const auto elapsed = std::chrono::duration_cast<milliseconds>(Clock::now() - started).count();
+    require(elapsed >= 750, "the secret write waited for the save to settle, took " + std::to_string(elapsed) + " ms");
+    require(saver.response(save).ok(), "the save succeeds");
+    // Two writes of one name keep their accept order, and the remove sees the row.
+    const auto second = secrets.request("secrets.set", {{"name", "ORDER_KEY"}, {"value", "order-value-2"}}, {}, Priority::Background);
+    const auto remove = secrets.request("secrets.remove", {{"name", "ORDER_KEY"}}, {}, Priority::Interactive);
+    require(secrets.response(second).ok() && secrets.response(remove).ok(), "the remove ran after the set of its name");
+    require(sqlText(f.database, "SELECT count(*) FROM nodetool_secrets") == "0", "the row is gone");
+    close(keeper);
+    finish(f);
+}
+
 // D12 step 1 costs one lane read for each save. The run records its time.
 void foldersReadTime() {
     const Fixture f = makeFixture("order-folders");
@@ -138,7 +173,8 @@ void foldersReadTime() {
 int main(int argc, char** argv) try {
     return runTests(argc, argv, {{"mixed-priority-keeps-order", mixedPriorityKeepsOrder}, {"response-before-event", responseBeforeEvent},
                                  {"second-starts-after-settle", secondStartsAfterSettle},
-                                 {"settings-list-between-writes", settingsListBetweenWrites}, {"folders-read-time", foldersReadTime}});
+                                 {"settings-list-between-writes", settingsListBetweenWrites},
+                                 {"secret-write-waits-for-save", secretWriteWaitsForSave}, {"folders-read-time", foldersReadTime}});
 } catch (...) {
     return EXIT_FAILURE;
 }

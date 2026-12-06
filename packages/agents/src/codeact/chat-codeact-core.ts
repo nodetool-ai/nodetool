@@ -47,6 +47,7 @@ import {
   CODEACT_RESIDENT_TOOL_NAMES,
   DEFAULT_CODEACT_ACTION_TIMEOUT_MS
 } from "./codeact-constants.js";
+import { actionTimeoutMs } from "./context-control-core.js";
 import {
   EXECUTE_CODE_INPUT_SCHEMA,
   EXECUTE_CODE_TOOL_NAME,
@@ -141,6 +142,11 @@ export interface ChatCodeActCoreOptions {
   actionTimeoutMs?: number;
   /** Tool calls one action may consume. Default 50. */
   maxToolCallsPerAction?: number;
+  /**
+   * The host offers `edit_context` and stamps the meter on tool results
+   * through a `ContextEditor`, so the prompt describes both. Default false.
+   */
+  contextEditing?: boolean;
   /** Tools documented in full; defaults to {@link CODEACT_RESIDENT_TOOL_NAMES}. */
   residentToolNames?: Iterable<string>;
   /** Tools documented in full for this turn only. */
@@ -638,6 +644,7 @@ export function createChatCodeActSessionCore(
     deferredTools: deferred,
     graftedSpecifiers,
     variant: "chat",
+    contextEditing: options.contextEditing === true,
     directToolNames: options.directToolNames
       ? [...options.directToolNames]
       : undefined,
@@ -789,7 +796,10 @@ export function createChatCodeActSessionCore(
 
     const outcome = await adapter.runSandbox({
       code: `${effectivePrelude}\n${code}`,
-      timeoutMs: options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS,
+      timeoutMs: actionTimeoutMs(
+        args,
+        options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS
+      ),
       signal: options.signal,
       limits: { maxFetchCalls: 0 },
       modules: mount.modules,

@@ -10,12 +10,14 @@ import {
   DOCUMENT_KINDS,
   COUNT_BUCKETS,
   DURATION_BUCKETS,
+  EDITOR_MODES,
   ERROR_CATEGORIES,
   EXECUTION_MODES,
   EXPORT_FORMATS,
   EXPORT_DOCUMENT_KINDS,
   FEATURES,
   FIRST_RUN_STARTERS,
+  MODE_DOCUMENT_KINDS,
   NODE_COUNT_BUCKETS,
   PANELS,
   SHARED_DOCUMENT_KINDS,
@@ -70,7 +72,7 @@ export const ANALYTICS_EVENTS = {
   },
   /**
    * The first output this browser saw: a chat reply, a finished workflow run,
-   * a screenplay or a game design. Sent once per browser. The duration is
+   * a screenplay, a game design or a Create tab take. Sent once per browser. The duration is
    * measured from the page load that produced it.
    */
   first_result: {
@@ -119,6 +121,19 @@ export const ANALYTICS_EVENTS = {
     properties: {
       documentKind: SHARED_DOCUMENT_KINDS,
       role: SHARE_LINK_ROLES,
+      viewport: VIEWPORT_CLASSES
+    }
+  },
+  /**
+   * The person switched a document between its Simple and Expert editor,
+   * from the bar or the ⋮ menu. The stored choice applied when a tab opens
+   * is not reported.
+   */
+  editor_mode_set: {
+    clients: GUI_CLIENT_TYPES,
+    properties: {
+      documentKind: MODE_DOCUMENT_KINDS,
+      mode: EDITOR_MODES,
       viewport: VIEWPORT_CLASSES
     }
   },

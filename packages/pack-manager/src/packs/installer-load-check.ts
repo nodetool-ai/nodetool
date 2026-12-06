@@ -20,7 +20,7 @@ const packageDependencies = z.object({
   peerDependencies: z.record(z.string(), z.string()).optional()
 });
 const sdkManifest = z.object({ version: z.string() });
-const hiddenLockSchema = z.object({ packages: z.record(z.string(), z.object({ hasInstallScript: z.boolean().optional() })) });
+const hiddenLockSchema = z.object({ packages: z.record(z.string(), z.object({ hasInstallScript: z.boolean().optional(), optional: z.boolean().optional() })) });
 type VerifyRegistration = (packId: string, registrar: unknown, expectedNodeTypes: readonly string[]) => void;
 
 /**
@@ -85,7 +85,8 @@ async function nativeBinaries(root: string): Promise<string[] | null> {
  * Load the binary of every native addon in the pack project from the copy the
  * resolution rule selects. The installer skips most install scripts, so an
  * addon works only when that copy was built: the CLI's copy, or one the
- * installer rebuilt.
+ * installer rebuilt. An unbuilt addon that only optional dependencies reach is
+ * reported and skipped.
  */
 export async function verifyNativeBindings(resolution: PackResolution): Promise<string[]> {
   let raw: string;
@@ -107,6 +108,11 @@ export async function verifyNativeBindings(resolution: PackResolution): Promise<
     if (binaries === null) { continue; }
     const version = packageVersion(root) ?? "unknown";
     if (binaries.length === 0) {
+      // npm marks a package optional when only optionalDependencies reach it, so its importers handle a failed load.
+      if (entry.optional) {
+        lines.push(`${name} optional native addon has no built binary, skipped: ${root}, version: ${version}`);
+        continue;
+      }
       throw new Error(`Native addon ${name} resolved: ${root}, version: ${version} has no built binary. ` +
         "The installer does not run its install script, and the CLI has no copy of the same version.");
     }

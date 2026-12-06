@@ -625,7 +625,7 @@ describe("TimelineEditor", () => {
       });
     });
 
-    it("is the default: preview over tracks, format chips and Export, no dock or status bar", () => {
+    it("is the default: preview over tracks and Export, no format chips, dock or status bar", () => {
       renderEditor();
 
       expect(screen.getByTestId("preview-area")).toBeInTheDocument();
@@ -633,12 +633,9 @@ describe("TimelineEditor", () => {
       expect(document.querySelector("[data-dock-region]")).not.toBeInTheDocument();
       expect(screen.queryByRole("tab")).not.toBeInTheDocument();
       expect(screen.queryByText(/^(Local|Cloud)$/)).not.toBeInTheDocument();
-      expect(screen.getByTestId("timeline-simple-canvas-size")).toHaveTextContent("1920 × 1080");
-      expect(screen.getByTestId("timeline-simple-fps")).toHaveTextContent("30 fps");
+      expect(screen.queryByTestId("timeline-simple-canvas-size")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("timeline-simple-fps")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Export/ })).toBeInTheDocument();
-      expect(
-        screen.queryByRole("button", { name: "More timeline actions" })
-      ).not.toBeInTheDocument();
     });
 
     it("docks the assistant at the right edge, with a toggle in the bar", async () => {
@@ -654,9 +651,12 @@ describe("TimelineEditor", () => {
       expect(toggle).toHaveAttribute("aria-pressed", "false");
     });
 
-    it("opens Project settings from a format chip", async () => {
+    it("opens Project settings from the ⋮ menu", async () => {
       renderEditor();
-      await userEvent.click(screen.getByTestId("timeline-simple-fps"));
+      await userEvent.click(
+        screen.getByRole("button", { name: "More timeline actions" })
+      );
+      await userEvent.click(await screen.findByText("Project settings"));
       expect(await screen.findByRole("dialog")).toBeInTheDocument();
     });
 
@@ -673,7 +673,6 @@ describe("TimelineEditor", () => {
 
       expect(screen.getByRole("tab", { name: "Inspector" })).toBeInTheDocument();
       expect(screen.getByText(/^(Local|Cloud)$/)).toBeInTheDocument();
-      expect(screen.queryByTestId("timeline-simple-fps")).not.toBeInTheDocument();
       expect(localStorage.getItem(timelineEditorModeKey(null))).toBe("expert");
 
       await userEvent.click(screen.getByRole("button", { name: "Simple" }));

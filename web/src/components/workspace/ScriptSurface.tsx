@@ -29,7 +29,8 @@ import {
   ConflictBanner,
   ToolbarIconButton,
   SPACING,
-  Z_INDEX
+  Z_INDEX,
+  AssistantToggle
 } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
 import ScriptDocumentPane from "../script/ScriptDocumentPane";
@@ -152,12 +153,9 @@ const ScriptSurface = ({ refId, mode, active, tab }: ScriptSurfaceProps) => {
             onClick={() => setCastOpen((open) => !open)}
           />
           {!readOnly && (
-            <ToolbarIconButton
-              icon={<AutoAwesomeIcon />}
-              tooltip={t("i18n-next51.script.assistant")}
-              active={assistantOpen}
-              aria-pressed={assistantOpen}
-              onClick={() => setAssistantOpen((open) => !open)}
+            <AssistantToggle
+              open={assistantOpen}
+              onToggle={() => setAssistantOpen((open) => !open)}
             />
           )}
         </>

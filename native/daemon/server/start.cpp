@@ -6,10 +6,6 @@
 #include <sstream>
 #include <thread>
 
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 namespace nodetool::daemon::server {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
@@ -38,7 +34,7 @@ Json launchResultForHolder(const datastore::LockHolder& holder, const transport:
         if (wire::sameFileName(holder.database, endpoint.fileName, endpoint.caseRule)) {
             return {{"result", "lost_race"}, {"instanceId", holder.instanceId}, {"draining", holder.draining}, {"pid", holder.pid}};
         }
-        return {{"result", "other_database"}, {"database", (endpoint.dbDir / holder.database).string()}, {"instanceId", holder.instanceId}};
+        return {{"result", "other_database"}, {"database", wire::pathUtf8(endpoint.dbDir / wire::pathFromUtf8(holder.database))}, {"instanceId", holder.instanceId}};
     }
     if (holder.appName == kNodeServerAppName) {
         // A record matches only when it is the lock holder's and names this
@@ -61,40 +57,23 @@ Json launchResultForHolder(const datastore::LockHolder& holder, const transport:
 
 void sendLaunchResult(int statusFd, const Json& result) noexcept {
     if (statusFd < 0) return;
-    transport::Fd fd(statusFd);
     try {
-        const std::string line = result.dump() + "\n";
-        std::size_t done = 0;
-        while (done < line.size()) {
-            const ssize_t n = ::write(fd.get(), line.data() + done, line.size() - done);
-            if (n < 0 && errno == EINTR) continue;
-            if (n <= 0) break;
-            done += static_cast<std::size_t>(n);
-        }
-    } catch (...) {
-        // The launcher reads a closed channel as "the daemon died".
-        fd.reset();
+        // The launcher reads a channel that closes with no line as "the daemon died".
+        (void)transport::writeAllFile(statusFd, result.dump() + "\n");
+    } catch (...) {  // NOLINT(bugprone-empty-catch): the close below is the answer
+        // No line was written: the launcher reads that as "the daemon died".
     }
+    transport::closeFile(statusFd);
 }
 
-Result<void> writeDaemonRecord(const fs::path& dbDir, const wire::DaemonRecord& record) {
-    const fs::path target = wire::daemonRecordPath(dbDir);
-    const fs::path temporary = dbDir / ("daemon.json." + std::to_string(::getpid()) + ".tmp");
-    const std::string text = wire::toJson(record).dump(2) + "\n";
-    transport::Fd fd(::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600));
-    if (!fd.valid()) return Error{Errc::Internal, "cannot write " + temporary.string(), {}};
-    if (auto written = transport::writeAllFile(fd.get(), text); !written) return written.error();
-    fd.reset();
-    if (::rename(temporary.c_str(), target.c_str()) != 0) {
-        (void)::unlink(temporary.c_str());
-        return Error{Errc::Internal, "cannot replace " + target.string(), {}};
-    }
-    return {};
+void removeDaemonRecord(const fs::path& dbDir) noexcept {
+    std::error_code ec;
+    (void)fs::remove(wire::daemonRecordPath(dbDir), ec);
 }
 
 fs::path findModuleDir() {
     std::error_code ec;
-    if (const char* env = std::getenv("NODETOOL_MODULE_DIR"); env != nullptr && *env != '\0') return env;
+    if (const std::string env = wire::envUtf8("NODETOOL_MODULE_DIR"); !env.empty()) return wire::pathFromUtf8(env);
     const fs::path self = transport::selfExecutable();
     if (self.empty()) return {};
 #if defined(__APPLE__)

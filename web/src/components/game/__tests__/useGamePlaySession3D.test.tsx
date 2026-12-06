@@ -440,7 +440,13 @@ it.each(["Restore", "Replay failure", "Restart"])("preserves the first 3D failur
       await user.click(screen.getByRole("button", { name: "Stop" }));
       await user.click(screen.getByRole("button", { name: "Play" }));
       await user.click(screen.getByRole("button", { name: "Pause" }));
-    } else { await user.click(screen.getByRole("button", { name: recovery })); }
+    } else {
+      await user.click(screen.getByRole("button", { name: recovery }));
+      // Restore and Replay rebuild the session asynchronously and clear the
+      // error once the new session is in place. Stepping before then races
+      // the rebuild (seen on slow CI runners).
+      await waitFor(() => expect(screen.getByTestId("error")).toBeEmptyDOMElement());
+    }
     await user.click(screen.getByRole("button", { name: "Step" }));
     expect(screen.getByTestId("tick").textContent).toBe("1");
   } finally { view.unmount(); animation.mockRestore(); }

@@ -1,11 +1,12 @@
 // A migrated NodeTool database with one project, its folder and an empty
 // timeline in it, for the local Documents tests.
 //   node make-write-fixture.mjs <database> <projectFolder> <userId>
-// Prints {database, folder, userId, projectId, timelineId, updatedAt, gameId, threadId}.
+// Prints {database, folder, userId, projectId, timelineId, updatedAt, gameId,
+// threadId, workflowId, imageAssetId, entityId}.
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Game, Project, Thread, TimelineSequence, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import { Asset, Game, Project, Thread, TimelineSequence, Workflow, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 import { nativeGameDocument } from "@nodetool-ai/protocol/native-game";
 
 const [database, folder, userId, countArg] = process.argv.slice(2);
@@ -30,6 +31,17 @@ mkdirSync(join(folder, "games", gameId, "native"), { recursive: true });
 writeFileSync(join(folder, "games", gameId, "native", `${digest}.json`), source);
 await Game.insertNew({ id: gameId, userId, projectId: project.id, workspaceId: workspace.id, name: "Write fixture game", revision: "0", draftVersionId: digest });
 const thread = await Thread.create({ user_id: userId, project_id: "default", title: "Write fixture" });
+// The rows of the workflow and entity writes: a workflow to delete, an image
+// to make an entity of, and an entity to change and remove.
+const workflow = await Workflow.create({ user_id: userId, project_id: "default", name: "Write fixture", graph: { nodes: [], edges: [] } });
+const image = await Asset.create({ user_id: userId, project_id: "default", name: "prop.png", content_type: "image/png" });
+const entity = await Asset.create({
+  user_id: userId,
+  project_id: "default",
+  name: "style.png",
+  content_type: "image/png",
+  metadata: { nodetool_entity: { kind: "style", name: "Write fixture style", descriptor: "flat colours" } },
+});
 await closeDb();
 console.log(
   JSON.stringify({
@@ -42,5 +54,8 @@ console.log(
     timelines,
     gameId,
     threadId: thread.id,
+    workflowId: workflow.id,
+    imageAssetId: image.id,
+    entityId: entity.id,
   }),
 );

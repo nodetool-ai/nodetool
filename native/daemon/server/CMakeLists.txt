@@ -1,19 +1,31 @@
 # nodetool-daemon: the one owner of a data folder (daemon.md sections 4, 6, 11.1).
 # nodetool_daemon_server holds everything but main(), so tests can link the
 # scheduler, the feed and the schema check.
+# The status channel and the record file have a file per platform (start.h).
+if(WIN32)
+    set(_daemon_server_platform start_win.cpp gap_files_win.cpp)
+else()
+    set(_daemon_server_platform start_posix.cpp gap_files_posix.cpp)
+endif()
 add_library(nodetool_daemon_server STATIC
     scheduler.cpp
     feed.cpp
     schema_check.cpp
     start.cpp
+    ${_daemon_server_platform}
     daemon.cpp
+    gap_store.cpp
+    grants.cpp
+    rows_write.cpp
+    secrets_store.cpp
+    secrets_service.cpp
     cli.cpp)
 target_include_directories(nodetool_daemon_server PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_compile_features(nodetool_daemon_server PUBLIC cxx_std_20)
 # nodetool_graph_runner: gr::FolderRoots of nodetool/module_runtime.h.
 target_link_libraries(nodetool_daemon_server
     PUBLIC nodetool_daemon_wire nodetool_daemon_client nodetool_datastore nodetool_graph_runner
-    PRIVATE gr_sqlite Threads::Threads)
+    PRIVATE gr_sqlite nodetool_secret_crypto Threads::Threads)
 if(NODETOOL_DAEMON_TEST_HOOKS)
     target_compile_definitions(nodetool_daemon_server PUBLIC NODETOOL_DAEMON_TEST_HOOKS=1)
 endif()

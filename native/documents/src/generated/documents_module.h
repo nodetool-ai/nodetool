@@ -12,12 +12,14 @@
 namespace nodetool::documents::modules::documents {
 
 inline constexpr std::string_view kName = "documents";
-inline constexpr int kVersion = 5;
+inline constexpr int kVersion = 6;
 inline constexpr int kHostApi = 1;
 
-inline constexpr std::array<std::string_view, 11> kProcedures = {
+inline constexpr std::array<std::string_view, 18> kProcedures = {
     "migrate",
     "save",
+    "create",
+    "remove",
     "load",
     "settings.list",
     "settings.update",
@@ -27,6 +29,11 @@ inline constexpr std::array<std::string_view, 11> kProcedures = {
     "threads.update",
     "threads.delete",
     "messages.create",
+    "workflows.create",
+    "workflows.delete",
+    "entities.upsert",
+    "entities.update",
+    "entities.delete",
 };
 
 constexpr bool hasProcedure(std::string_view name) {
@@ -45,6 +52,14 @@ template<class Instance> Op<Bytes> migrate(Instance& instance, std::string input
 // call, write
 template<class Instance> Op<Bytes> save(Instance& instance, std::string input, Priority priority = Priority::Default) {
     return instance.call("save", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> create(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("create", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> remove(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("remove", std::move(input), priority);
 }
 // call, read
 template<class Instance> Op<Bytes> load(Instance& instance, std::string input, Priority priority = Priority::Default) {
@@ -81,6 +96,26 @@ template<class Instance> Op<Bytes> threadsDelete(Instance& instance, std::string
 // call, write
 template<class Instance> Op<Bytes> messagesCreate(Instance& instance, std::string input, Priority priority = Priority::Default) {
     return instance.call("messages.create", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> workflowsCreate(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("workflows.create", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> workflowsDelete(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("workflows.delete", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> entitiesUpsert(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("entities.upsert", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> entitiesUpdate(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("entities.update", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> entitiesDelete(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("entities.delete", std::move(input), priority);
 }
 
 } // namespace nodetool::documents::modules::documents

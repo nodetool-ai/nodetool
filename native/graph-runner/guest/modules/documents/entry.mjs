@@ -7,8 +7,10 @@ import "./env.mjs";
 import { defineModule } from "@nodetool-ai/service-module";
 import { serveModule } from "@nodetool-ai/service-module/guest";
 import { documents } from "@nodetool-ai/document-services/module";
+import { createDocumentInScope, removeDocumentInScope } from "@nodetool-ai/document-services/lifecycle";
 import { settings } from "@nodetool-ai/document-services/settings-module";
 import { chat } from "@nodetool-ai/document-services/chat-module";
+import { rowsWrite } from "@nodetool-ai/document-services/rows-write-module";
 import * as reads from "@nodetool-ai/document-services/reads";
 import { AmbiguousGameIdError, LOOSE_PROJECT_ID, ModelObserver, Project, Workspace as WorkspaceRow, findNativeGameRow, initWritableDb, isNativeGameRow, readNativeGameSource } from "@nodetool-ai/models/documents";
 import { MigrationRunner, SQLiteMigrationAdapter } from "@nodetool-ai/models/migrations";
@@ -144,6 +146,39 @@ const writeInstance = defineModule({
         return documents.procedures.save.run(input, ctx, env);
       }
     },
+    // documents.create and documents.remove of the daemon (daemon.md 7.1):
+    // createDocument and removeDocument, the functions the server's routers call.
+    create: {
+      shape: "call",
+      effect: "write",
+      input: passthrough,
+      output: { trusted: true },
+      async run(input, ctx, env) {
+        openDatabase();
+        const { kind, editingInstance: _editingInstance, scope, ...body } = input ?? {};
+        const get = DOCUMENT_READS[kind === "sketch" ? "image_document" : kind];
+        if (!get) throw invalid(`unknown document kind ${kind}`);
+        // The project of the new document, and of a stored one with its id, is inside the scope of the session (daemon.md 5.4).
+        const row = await createDocumentInScope({ kind, userId: ctx.caller.userId, body, host: env }, scope);
+        // The answer is the document as documents.load returns it. A workflow read answers the row with the caller's role.
+        const loaded = await get(ctx.caller.userId, row.id);
+        return JSON.parse(JSON.stringify(kind === "workflow" ? loaded?.workflow ?? null : loaded));
+      }
+    },
+    remove: {
+      shape: "call",
+      effect: "write",
+      input: passthrough,
+      output: { trusted: true },
+      async run(input, ctx, env) {
+        openDatabase();
+        if (!DOCUMENT_READS[input?.kind === "sketch" ? "image_document" : input?.kind]) throw invalid(`unknown document kind ${input?.kind}`);
+        if (typeof input.id !== "string" || !input.id) throw invalid("id is required");
+        // The stored document is inside the scope of the session (daemon.md 5.4).
+        await removeDocumentInScope({ kind: input.kind, id: input.id, userId: ctx.caller.userId, host: env }, input.scope);
+        return { id: input.id };
+      }
+    },
     load: {
       shape: "call",
       effect: "read",
@@ -185,6 +220,20 @@ const writeInstance = defineModule({
           }
         }
       ])
+    ),
+    // The rows write module on the same writable connection: the workflow and
+    // entity writes of the daemon's rows.write.v1 (daemon.md 7.6).
+    ...Object.fromEntries(
+      Object.entries(rowsWrite.procedures).map(([name, procedure]) => [
+        name,
+        {
+          ...procedure,
+          run(input, ctx, env) {
+            openDatabase();
+            return procedure.run(input, ctx, env);
+          }
+        }
+      ])
     )
   },
   // apiCode: the router's API error code, so a caller of either runtime can
@@ -192,6 +241,7 @@ const writeInstance = defineModule({
   errorOf: (error) =>
     settings.errorOf?.(error) ??
     chat.errorOf?.(error) ??
+    rowsWrite.errorOf?.(error) ??
     (documents.errorOf?.(error) && { ...documents.errorOf(error), apiCode: error.code }) ??
     (typeof error?.status === "number"
       ? { code: error.status === 404 ? "NotFound" : error.status === 400 ? "Invalid" : "Internal", message: error.message }

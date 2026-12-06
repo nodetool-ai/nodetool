@@ -60,7 +60,13 @@ buffered HTTP `Transport`, and WebSocket `ChangeFeed` over `nodetool_net`).
 `LocalOwner` resolves to `Daemon`, which `NODETOOL_DAEMON=1` selects. A host
 app ships the daemon beside its executable with
 `nodetool_app_host_ship_daemon(<target>)`, and a macOS bundle carries it in
-`Contents/Helpers/` with the modules in `Contents/Resources/modules`.
+`Contents/Helpers/` with the modules in `Contents/Resources/modules`. The
+Windows package carries `nodetool-daemon.exe` and `modules` beside the app.
+The transport and the detached start have one interface with a file for each
+platform (`transport_posix.cpp` and `transport_win.cpp`, `launch_*.cpp`,
+`server/start_*.cpp`). Shared code calls `transport::pollStreams`, `sendSome`
+and `recvSome`, never a socket or pipe call. `tst_daemon_pipe_win` is the
+Windows-only suite.
 `tst_daemon_two_editors` runs the built `nodetool-timeline` and
 `nodetool-document-editor-preview` executables. It is registered only when
 `NODETOOL_DAEMON_TIMELINE_BIN` and `NODETOOL_DAEMON_DOCUMENT_EDITOR_BIN` name

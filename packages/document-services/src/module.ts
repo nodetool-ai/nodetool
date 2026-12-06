@@ -53,6 +53,7 @@ import {
   type NativeGameSaveOutput
 } from "./native-game-save.js";
 import { isDocumentSaveRefusal } from "./save-rules.js";
+import { ScopeDenied, parseProjectScope, type ProjectScope } from "./reads/scope.js";
 import type {
   JsScriptUpdateInput,
   JsScriptUpdateOutput,
@@ -135,7 +136,11 @@ export interface DocumentSaves {
 
 export type DocumentSaveKind = keyof DocumentSaves;
 
-export type DocumentSaveInputOf<K extends DocumentSaveKind> = { kind: K } & DocumentSaves[K]["input"];
+/**
+ * `scope`: the projects the save may touch (daemon.md 5.4). The native daemon
+ * sets it from the session's grants. Absent: no limit.
+ */
+export type DocumentSaveInputOf<K extends DocumentSaveKind> = { kind: K; scope?: ProjectScope } & DocumentSaves[K]["input"];
 
 export type DocumentSaveInput = { [K in DocumentSaveKind]: DocumentSaveInputOf<K> }[DocumentSaveKind];
 
@@ -186,7 +191,8 @@ const kindChecks = {
 
 const kindOf = z.looseObject({
   // SAFETY: the keys of `kindChecks` are exactly the document save kinds.
-  kind: z.enum(Object.keys(kindChecks) as [DocumentSaveKind, ...DocumentSaveKind[]])
+  kind: z.enum(Object.keys(kindChecks) as [DocumentSaveKind, ...DocumentSaveKind[]]),
+  scope: z.looseObject({ projects: z.union([z.string(), z.array(z.string())]).nullish() }).optional()
 });
 
 /** Adds the unknown fields to a refusal of a strict schema (UNKNOWN_FIELDS). */
@@ -199,10 +205,16 @@ function withUnknownFields(error: Error): Error {
 
 const saveInput: LazyCheck<DocumentSaveInput> = {
   async parse(value) {
-    const { kind, ...rest } = kindOf.parse(value);
+    const { kind, scope: scopeInput, ...rest } = kindOf.parse(value);
+    // The kind's schema is strict, so `scope` is checked apart from it.
+    const scope = parseProjectScope(scopeInput);
     try {
       // SAFETY: `kind` selected the check of the same kind.
-      return { kind, ...(await kindChecks[kind].parse(rest)) } as DocumentSaveInput;
+      return {
+        kind,
+        ...(await kindChecks[kind].parse(rest)),
+        ...(scope !== undefined && { scope })
+      } as DocumentSaveInput;
     } catch (error) {
       throw error instanceof Error ? withUnknownFields(error) : error;
     }
@@ -249,6 +261,7 @@ async function save(
     baseUpdatedAt: input.baseUpdatedAt,
     mutationId: input.mutationId,
     editingInstance: input.editingInstance,
+    ...(input.scope !== undefined && { scope: input.scope }),
     host
   };
   if (input.kind === "nativegame") {
@@ -264,7 +277,7 @@ async function save(
   }
   if (host.answerAtCommit) {
     const withLegacyFlag: DocumentSaveInput & { legacyClient?: boolean } = input;
-    const { legacyClient, ...withoutLegacy } = withLegacyFlag;
+    const { legacyClient, scope: _scope, ...withoutLegacy } = withLegacyFlag;
     const versioned = input.kind === "timeline" || input.kind === "workflow";
     const saved = await saveDocument({
       ...common,
@@ -380,6 +393,7 @@ export const documents = defineModule({
     }
   },
   errorOf(error) {
+    if (error instanceof ScopeDenied) return { code: "NotGranted", message: error.message };
     if (!isDocumentSaveRefusal(error)) return undefined;
     return {
       code: codeOf(error.status),

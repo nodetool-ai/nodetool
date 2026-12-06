@@ -38,11 +38,9 @@ _app_host_add(nodetool_media_store media-store)
 _app_host_add(nodetool_settings settings)
 _app_host_add(nodetool_secrets secrets)
 # The daemon client and the nodetool-daemon executable (docs/plans/native-apps/daemon.md,
-# section 3). The daemon has no Windows transport before S2.
-if(NOT WIN32)
-    find_package(Threads REQUIRED)
-    _app_host_add(nodetool_daemon_client daemon)
-endif()
+# section 3).
+find_package(Threads REQUIRED)
+_app_host_add(nodetool_daemon_client daemon)
 
 # The shared host composition (D2 of docs/plans/native-apps/node-editor-migration.md).
 add_library(nodetool_app_host STATIC src/app_host.cpp)

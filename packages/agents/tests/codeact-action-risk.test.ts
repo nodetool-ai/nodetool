@@ -59,7 +59,13 @@ describe("the execute_code contract", () => {
   it("carries risk as a required enum", () => {
     const schema = EXECUTE_CODE_INPUT_SCHEMA;
     expect(schema.properties.risk.enum).toEqual(["low", "high"]);
-    expect(schema.required).toEqual(["title", "risk", "description", "code"]);
+    expect(schema.required).toEqual([
+      "title",
+      "risk",
+      "description",
+      "code",
+      "timeout_seconds"
+    ]);
     // OpenAI structured outputs reject a strict schema that leaves a property
     // out of `required`.
     expect(Object.keys(schema.properties).sort()).toEqual(

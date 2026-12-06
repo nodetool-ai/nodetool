@@ -1,22 +1,15 @@
 #include "discovery.h"
 
+#include "launch.h"
 #include "nodetool/daemon/wire/errors.h"
 
 #include <array>
 #include <cerrno>
 #include <chrono>
-#include <csignal>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <thread>
-
-#include <fcntl.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 namespace nodetool::daemon::detail {
 namespace fs = std::filesystem;
@@ -43,91 +36,16 @@ bool sleepFor(std::chrono::milliseconds time, const std::atomic<bool>& stop) {
 
 fs::path daemonBinary(const ConnectOptions& options) {
     if (!options.daemonPath.empty()) return options.daemonPath;
-    if (const char* env = std::getenv("NODETOOL_DAEMON_PATH"); env != nullptr && *env != '\0') return env;
+    if (const std::string env = wire::envUtf8("NODETOOL_DAEMON_PATH"); !env.empty()) return wire::pathFromUtf8(env);
     const fs::path self = transport::selfExecutable();
     if (self.empty()) return {};
     std::error_code ec;
-    const fs::path beside = self.parent_path() / "nodetool-daemon";
+    const fs::path beside = self.parent_path() / transport::kDaemonExecutableName;
     if (fs::exists(beside, ec)) return beside;
     // <App>.app/Contents/MacOS/<exe> -> <App>.app/Contents/Helpers/nodetool-daemon
-    const fs::path helper = self.parent_path().parent_path() / "Helpers" / "nodetool-daemon";
+    const fs::path helper = self.parent_path().parent_path() / "Helpers" / transport::kDaemonExecutableName;
     if (fs::exists(helper, ec)) return helper;
     return {};
-}
-
-// Starts the daemon detached (6.2): a double fork, a new session, stdio on
-// /dev/null and the status pipe as the only inherited descriptor. Returns the
-// read end of the status pipe.
-Result<transport::Fd> spawnDetached(const fs::path& binary, const fs::path& database,
-                                    const std::vector<std::string>& extra) {
-    std::array<int, 2> fds{-1, -1};
-    if (::pipe(fds.data()) != 0) return Error{Errc::Internal, "pipe failed", {}};
-    transport::Fd readEnd(fds[0]);
-    transport::Fd writeEnd(fds[1]);
-    (void)::fcntl(readEnd.get(), F_SETFD, FD_CLOEXEC);
-
-    // Everything the child needs exists before the fork: it only calls
-    // async-signal-safe functions.
-    std::vector<std::string> args = {binary.string(), "serve", "--database", database.string(), "--status",
-                                     std::to_string(writeEnd.get())};
-    args.insert(args.end(), extra.begin(), extra.end());
-    std::vector<char*> argv;
-    argv.reserve(args.size() + 1);
-    for (auto& arg : args) argv.push_back(arg.data());
-    argv.push_back(nullptr);
-    const int statusFd = writeEnd.get();
-    long maxFd = ::sysconf(_SC_OPEN_MAX);
-    if (maxFd < 0 || maxFd > 65536) maxFd = 65536;
-
-    const pid_t first = ::fork();
-    if (first < 0) return Error{Errc::Internal, "fork failed", {}};
-    if (first == 0) {
-        (void)::setsid();
-        const pid_t second = ::fork();
-        if (second != 0) ::_exit(second < 0 ? 1 : 0);
-        const int devNull = ::open("/dev/null", O_RDWR);
-        if (devNull >= 0) {
-            (void)::dup2(devNull, 0);
-            (void)::dup2(devNull, 1);
-            (void)::dup2(devNull, 2);
-        }
-        for (int fd = 3; fd < maxFd; ++fd) {
-            if (fd != statusFd) (void)::close(fd);
-        }
-        ::execv(argv[0], argv.data());
-        ::_exit(127);
-    }
-    int status = 0;
-    while (::waitpid(first, &status, 0) < 0 && errno == EINTR) {}
-    writeEnd.reset();
-    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return Error{Errc::Internal, "the daemon launcher failed", {}};
-    return readEnd;
-}
-
-// One JSON line from the status channel, or null when it closes with no line.
-Result<Json> readLaunchResult(int fd, Clock::time_point deadline, const std::atomic<bool>& stop) {
-    std::string line;
-    std::array<char, 1024> buffer{};
-    while (true) {
-        if (stop.load()) return cancelled();
-        const auto now = Clock::now();
-        if (now >= deadline) return Error{Errc::Offline, "the daemon did not report its start in time", "start_timeout", true};
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-        pollfd entry{fd, POLLIN, 0};
-        const int ready = ::poll(&entry, 1, static_cast<int>(std::min<long long>(left, 50)));
-        if (ready < 0 && errno != EINTR) return Error{Errc::Internal, "poll failed", {}};
-        if (ready <= 0) continue;
-        const ssize_t n = ::read(fd, buffer.data(), buffer.size());
-        if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
-        if (n <= 0) break;
-        line.append(buffer.data(), static_cast<std::size_t>(n));
-        if (line.find('\n') != std::string::npos) break;
-    }
-    if (const auto end = line.find('\n'); end != std::string::npos) line.resize(end);
-    if (line.empty()) return Json(nullptr);
-    Json parsed = Json::parse(line, nullptr, false);
-    if (!parsed.is_object()) return Json(nullptr);
-    return parsed;
 }
 
 struct Holder {
@@ -167,13 +85,10 @@ Error goodbyeError(const wire::Goodbye& goodbye) {
 } // namespace
 
 Result<Connected> handshake(const DiscoveryInput& input) {
-    auto connected = transport::connectUnix(input.endpoint);
+    auto connected = transport::connectEndpoint(input.endpoint);
     if (!connected) return connected.error();
     transport::Fd fd = std::move(connected).value();
-    timeval timeout{};
-    timeout.tv_sec = static_cast<decltype(timeout.tv_sec)>(kHandshakeTimeout.count());
-    (void)::setsockopt(fd.get(), SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-    (void)::setsockopt(fd.get(), SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+    transport::setIoTimeout(fd.get(), kHandshakeTimeout);
 
     auto frame = wire::encodeFrame({wire::FrameType::Hello, wire::toJson(input.hello), {}}, wire::FrameBounds::beforeWelcome());
     if (!frame) return Error{Errc::Invalid, "hello does not fit a frame: " + frame.error().message, {}};
@@ -185,8 +100,7 @@ Result<Connected> handshake(const DiscoveryInput& input) {
     std::array<std::byte, 4096> buffer{};
     while (true) {
         if (input.stop.load()) return cancelled();
-        const ssize_t n = ::recv(fd.get(), buffer.data(), buffer.size(), 0);
-        if (n < 0 && errno == EINTR) continue;
+        const std::ptrdiff_t n = transport::recvWait(fd.get(), buffer);
         if (n <= 0) return Error{Errc::Offline, "the daemon closed the connection before welcome", {}, true};
         auto frames = out.decoder.feed(std::span(buffer.data(), static_cast<std::size_t>(n)));
         if (!frames) return Error{Errc::Internal, "bad frame before welcome: " + frames.error().message, {}};
@@ -206,17 +120,15 @@ Result<Connected> handshake(const DiscoveryInput& input) {
         break;
     }
     // The client closes on a welcome that names other paths or breaks the limit rule (4.3, 4.7).
-    if (!transport::namesDatabase(input.endpoint, out.welcome.database) ||
-        !transport::namesDatabase(input.endpoint, fs::path(out.welcome.dataDir) / input.endpoint.fileName)) {
-        return Error{Errc::Invalid, "the daemon serves " + out.welcome.database + ", not " + input.endpoint.database.string(),
+    if (!transport::namesDatabase(input.endpoint, wire::pathFromUtf8(out.welcome.database)) ||
+        !transport::namesDatabase(input.endpoint, wire::pathFromUtf8(out.welcome.dataDir) / wire::pathFromUtf8(input.endpoint.fileName))) {
+        return Error{Errc::Invalid, "the daemon serves " + out.welcome.database + ", not " + wire::pathUtf8(input.endpoint.database),
                      "welcome_paths"};
     }
     if (auto limits = wire::validate(out.welcome.limits); !limits) {
         return Error{Errc::Invalid, "the daemon sent bad limits: " + limits.error().message, "welcome_limits"};
     }
-    timeval none{};
-    (void)::setsockopt(fd.get(), SOL_SOCKET, SO_RCVTIMEO, &none, sizeof(none));
-    (void)::setsockopt(fd.get(), SOL_SOCKET, SO_SNDTIMEO, &none, sizeof(none));
+    transport::setIoTimeout(fd.get(), std::chrono::milliseconds(0));
     if (auto ok = transport::setNonBlocking(fd.get()); !ok) return ok.error();
     out.decoder.setBounds(wire::FrameBounds::afterWelcome(out.welcome.limits.maxPayloadBytes));
     out.fd = std::move(fd);
@@ -227,7 +139,7 @@ Result<Connected> discover(const DiscoveryInput& input) {
     const auto deadline = Clock::now() + input.options.startTimeout;
     int launches = 0;
     std::string lastWinner;
-    Error last{Errc::Offline, "no NodeTool daemon serves " + input.endpoint.database.string(), "no_daemon", true};
+    Error last{Errc::Offline, "no NodeTool daemon serves " + wire::pathUtf8(input.endpoint.database), "no_daemon", true};
     while (true) {
         if (input.stop.load()) return cancelled();
         auto session = handshake(input);
@@ -245,7 +157,7 @@ Result<Connected> discover(const DiscoveryInput& input) {
         auto status = spawnDetached(binary, input.endpoint.database, input.options.daemonArgs);
         if (!status) return status.error();
         ++launches;
-        auto line = readLaunchResult(status.value().get(), deadline, input.stop);
+        auto line = status.value()->read(deadline, input.stop);
         if (!line) {
             if (line.error().code == Errc::Cancelled) return line.error();
             last = line.error();
@@ -293,7 +205,7 @@ Result<Connected> discover(const DiscoveryInput& input) {
             while (Clock::now() < until) {
                 const Holder holder = readHolder(input.endpoint.dbDir);
                 if (holder.pid <= 0 || holder.instanceId != holderId) break;
-                if (::kill(static_cast<pid_t>(holder.pid), 0) != 0 && errno == ESRCH) break;
+                if (transport::processGone(holder.pid)) break;
                 if (!sleepFor(std::chrono::milliseconds(200), input.stop)) return cancelled();
             }
             continue;

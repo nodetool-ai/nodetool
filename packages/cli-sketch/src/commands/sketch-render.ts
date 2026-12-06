@@ -37,6 +37,25 @@ export function parseDimension(name: string, value: string | undefined): number 
   return parsed;
 }
 
+/**
+ * The format `--format` names, else the one the `--out` extension names, else
+ * PNG. A `.png` or `.psd` file name that disagrees with `--format` is refused,
+ * since the bytes would not match the extension.
+ */
+export function resolveRenderFormat(format: string | undefined, out: string | undefined): "png" | "psd" {
+  const extension = /\.(png|psd)$/i.exec(out ?? "")?.[1]?.toLowerCase() as "png" | "psd" | undefined;
+  if (format === undefined) {
+    return extension ?? "png";
+  }
+  if (format !== "png" && format !== "psd") {
+    throw new Error(`--format must be png or psd, not "${format}".`);
+  }
+  if (extension && extension !== format) {
+    throw new Error(`--out ${out} names a .${extension} file, but --format is ${format}.`);
+  }
+  return format;
+}
+
 /** `<name>.png` or `<name>.psd` beside the working directory. */
 export function defaultOutputPath(ref: string, format: "png" | "psd", label: string | undefined): string {
   const base = trimHyphens((label ?? ref.replace(/\.json$/i, "").split(/[\\/]/).pop() ?? "sketch")
@@ -97,10 +116,7 @@ export async function runSketchRender(
     loadImageBytes?: (uri: string) => Promise<Uint8Array>;
   }
 ): Promise<SketchRenderReport> {
-  const format = opts.format ?? "png";
-  if (format !== "png" && format !== "psd") {
-    throw new Error(`--format must be png or psd, not "${format}".`);
-  }
+  const format = resolveRenderFormat(opts.format, opts.out);
   const { resolveSketchTarget } = await import("../sketch-debug/target.js");
   const { renderSketch } = await import("@nodetool-ai/agents/sketch-render");
   const resolved = await resolveSketchTarget(ref, { loadDocument: deps.loadDocument });
@@ -143,7 +159,7 @@ export function registerSketchRenderCommand(
       "Render a sketch to a PNG, or a layered PSD, with the editor's compositing rules: visibility and groups, opacity, blend modes, transforms, effects, vector layers and placed images. Takes an image-document JSON file or an image_documents row id"
     )
     .option("-o, --out <file>", "Output file (default: <sketch name>.png or .psd in the working directory)")
-    .option("--format <format>", "png or psd", "png")
+    .option("--format <format>", "png or psd (default: from the --out extension, else png)")
     .option("--width <px>", "Output width. Alone, the height keeps the canvas aspect ratio. PNG only")
     .option("--height <px>", "Output height. Alone, the width keeps the canvas aspect ratio. PNG only")
     .option("--background <color>", "CSS color under the image (default: transparent). PNG only")

@@ -138,12 +138,13 @@ Every event has this envelope. `timestamp` is truncated to the hour.
 | `workflow_created` | web, desktop | none |
 | `first_run_viewed` | web, desktop | `viewport` (`phone`, `tablet`, `desktop`) |
 | `starter_selected` | web, desktop | `starter` (`first_task`, `game`, `storyboard`, `template`), `viewport` |
-| `first_result` | web, desktop | `feature`, `durationBucket` since page load, `viewport`. Once per browser |
+| `first_result` | web, desktop | `feature` (`workflow`, `agent`, `chat`, `storyboard`, `timeline`, `game`, `app`, `create` for a Create tab take), `durationBucket` since page load, `viewport`. Once per browser |
 | `document_opened` | web, desktop | `documentKind` (tab kind such as `workflow`, `timeline`, `chat`, `project_list`), `viewport` |
 | `page_opened` | web, desktop | `page` (`settings`, `costs`, `models`, ... or `other`), `viewport` |
 | `panel_opened` | web, desktop | `panel` (a left panel view, a bottom panel view or `inspector`), `viewport` |
 | `cut_exported` | web, desktop | `documentKind` (`timeline`, `storyboard`), `format` (`video`, `asset`, `project_zip`, `premiere_xml`, `fcpxml`, `media_zip`), `viewport`. Sent when the file reaches the person, not when the export starts |
 | `share_link_created` | web, desktop | `documentKind` (`workflow`, `storyboard`, `script`, `timeline`, `sketch`, `application`, `jsscript`), `role` (`viewer`, `editor`, `public`), `viewport` |
+| `editor_mode_set` | web, desktop | `documentKind` (`sketch`, `image`, `timeline`), `mode` (`simple`, `expert`), `viewport`. Sent when the person switches editors, not for the stored choice a tab opens with |
 | `workflow_run` | web, desktop, CLI | `executionMode`, `nodeCountBucket` |
 | `workflow_run_succeeded` | web, desktop, CLI | adds `durationBucket` |
 | `workflow_run_failed` | web, desktop, CLI | adds `durationBucket`, `errorCategory` |

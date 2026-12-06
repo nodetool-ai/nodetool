@@ -2325,7 +2325,8 @@ if (process.env.JEST_WORKER_ID) {
         "Already captured"
       );
       await openDocument(page);
-      await page.getByRole("button", { name: "Snapshots" }).click();
+      await page.getByRole("button", { name: "More actions" }).click();
+      await page.getByRole("menuitemcheckbox", { name: /Version history/ }).click();
       await page.getByText("First draft").first().click();
       await page
         .getByText("Read-only")

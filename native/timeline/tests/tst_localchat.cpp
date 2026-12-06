@@ -1,6 +1,9 @@
 // Local mode with no Node process and no server: one chat turn runs through
 // the Host provider guest against a fake vendor, calls a timeline host tool,
-// and a second process on the same data folder reads the thread back.
+// and a second process on the same data folder reads the thread back. One
+// case stores the thread in the datastore of the process, the other through
+// nodetool-daemon (rows.write.v1), where the second process reads it from the
+// same daemon.
 #include "chat/LocalChat.h"
 #include "chat/TimelineChatHost.h"
 #include "fake_vendor_server.h"
@@ -9,6 +12,7 @@
 #include "test_app/TestAppSettings.h"
 
 #include <nodetool/app_host/app_host.h>
+#include <nodetool/daemon/client.h>
 #include <nodetool/datastore/datastore.h>
 
 #include <QElapsedTimer>
@@ -21,12 +25,16 @@
 #include <QtTest>
 
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <optional>
 
 namespace {
 namespace fs = std::filesystem;
 constexpr auto kReadEnv = "NT_LOCALCHAT_READ_DIR";
+// "daemon": the reading process opens the folder through nodetool-daemon.
+constexpr auto kOwnerEnv = "NT_LOCALCHAT_OWNER";
+using nodetool::app::LocalOwner;
 
 bool loopbackHttp(const std::string& url) { return url.starts_with("http://127.0.0.1:"); }
 bool anyAddress(const sockaddr*) { return true; }
@@ -35,7 +43,7 @@ fs::path fsPath(const QString& path) { return fs::path(path.toStdString()); }
 
 // Opens the local host of `dataDir` as the app does, with a key store in
 // memory in place of the keychain. The first open makes the database.
-nodetool::Result<std::shared_ptr<nodetool::app::AppHost>> openHost(const QString& dataDir) {
+nodetool::Result<std::shared_ptr<nodetool::app::AppHost>> openHost(const QString& dataDir, LocalOwner owner) {
     const fs::path dir = fsPath(dataDir);
     std::error_code error;
     fs::create_directories(dir, error);
@@ -52,6 +60,7 @@ nodetool::Result<std::shared_ptr<nodetool::app::AppHost>> openHost(const QString
         }
     }
     nodetool::app::LocalOptions options;
+    options.owner = owner;
     options.dataDir = dir;
     options.writeModuleDir = NODETOOL_SERVICE_MODULE_DIR;
     options.readModuleDir = NODETOOL_READ_MODULE_DIR;
@@ -85,13 +94,14 @@ std::optional<QJsonObject> callBackend(nt::chat::HostProviderChatBackend& backen
 
 // The second process: opens the folder again and prints its threads, each
 // with its messages, as one JSON line.
-int readBack(const QString& dataDir) {
-    auto opened = openHost(dataDir);
+int readBack(const QString& dataDir, LocalOwner owner) {
+    auto opened = openHost(dataDir, owner);
     if (!opened) {
         std::fprintf(stderr, "open: %s\n", opened.error().message.c_str());
         return 2;
     }
     const auto host = std::move(opened).value();
+    if (host->usesDaemon() != (owner == LocalOwner::Daemon)) { return 6; }
     int status = 0;
     {
         const auto backend = nt::chat::openLocalChatBackend(*host);
@@ -128,7 +138,20 @@ private slots:
         nt::chat::isolateTestAppSettings(m_settingsDir.path());
     }
 
-    void turnCallsATimelineToolAndASecondProcessReadsTheThread() {
+    void turnCallsATimelineToolAndASecondProcessReadsTheThread() { runTurn(LocalOwner::InProcess); }
+
+    // Gap G2 of the daemon plan: the same turn with nodetool-daemon as the
+    // owner of the database. No datastore opens in this process.
+    void daemonTurnCallsATimelineToolAndASecondProcessReadsTheThread() {
+        // The daemon owns the secrets (daemon.md D9). With this variable it
+        // reads no key store, so the test touches no keychain. The daemon
+        // and the reading process inherit it.
+        qputenv("SECRETS_MASTER_KEY", "tst-localchat-master-key");
+        runTurn(LocalOwner::Daemon);
+    }
+
+private:
+    void runTurn(LocalOwner owner) {
         QTemporaryDir data;
         QVERIFY(data.isValid());
         const QString dataDir = data.filePath("local");
@@ -142,11 +165,23 @@ private slots:
         openai.addAgentScenario("SCENARIO:add-marker", "ui_timeline_add_marker",
                                 QJsonDocument(args).toJson(QJsonDocument::Compact).toStdString());
 
-        auto opened = openHost(dataDir);
+        auto opened = openHost(dataDir, owner);
         QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
         const auto host = std::move(opened).value();
         QVERIFY(host->isLocal());
         QVERIFY(host->session() == nullptr);  // no server
+        QCOMPARE(host->usesDaemon(), owner == LocalOwner::Daemon);
+        QCOMPARE(host->datastore() == nullptr, owner == LocalOwner::Daemon);
+        const fs::path database = host->databasePath();
+        if (owner == LocalOwner::Daemon) {
+            // LocalOptions::secretItems is the store of the in-process owner only.
+            const auto stored = host->secrets()->set("OPENAI_API_KEY", "sk-test-chat").wait();
+            QVERIFY2(stored.has_value(), stored ? "" : stored.error().message.c_str());
+            // The provider reads the key from the daemon on a worker thread.
+            const auto read = host->daemonClient()->call("secrets.get", {{"name", "OPENAI_API_KEY"}}).wait();
+            QVERIFY2(read.has_value(), read ? "" : read.error().message.c_str());
+            QVERIFY2(read.value().result.value("value", std::string()) == "sk-test-chat", read.value().result.dump().c_str());
+        }
         QString threadId;
         {
             nodetool::ProviderOptions options;
@@ -171,7 +206,9 @@ private slots:
             session.connectToBackend(backend.get());
             // The store answers in order: this list ends after the session's own.
             const auto stored = callBackend(*backend, "threads.list", {{"limit", 100}});
-            QVERIFY(stored.has_value());
+            if (!stored.has_value()) {
+                QFAIL("threads.list did not answer");
+            }
             QCOMPARE(stored->value("threads").toArray().size(), 0);
             session.createThread();
             QTRY_VERIFY_WITH_TIMEOUT(!session.selectedThreadId().isEmpty(), 30000);
@@ -179,9 +216,27 @@ private slots:
             session.setProvider("openai");
             session.setModel("gpt-5-fake-a");
             session.setDraft("SCENARIO:add-marker");
-            session.send();
+            // A send while the new thread still loads its stored history is
+            // refused and keeps the draft, so the send repeats until it is taken.
+            QTRY_VERIFY_WITH_TIMEOUT((session.send(), session.draft().isEmpty()), 30000);
+            // The turn starts after the stored user message, so "idle" alone
+            // can be the state before it. The tool call shows the turn ran.
+            if (!QTest::qWaitFor([&] { return !called.isEmpty() || session.turnStatus() == "error"; }, 60000)) {
+                const auto state = QStringLiteral("status %1, error '%2', %3 messages, %4 provider requests")
+                                       .arg(session.turnStatus(), session.error())
+                                       .arg(session.messages()->rowCount())
+                                       .arg(openai.requests().size());
+                QFAIL(qPrintable(state));
+            }
             QTRY_VERIFY_WITH_TIMEOUT(session.turnStatus() == "idle" || session.turnStatus() == "error", 60000);
             QVERIFY2(session.turnStatus() == "idle", qPrintable(session.error()));
+            if (called.isEmpty()) {
+                // The provider requests, so a turn with no tool call shows where it stopped.
+                for (const auto& request : openai.requests()) {
+                    qWarning().noquote() << "provider request" << QString::fromStdString(request.path)
+                                         << QString::fromStdString(request.body).left(600);
+                }
+            }
             QCOMPARE(called, QStringList{"ui_timeline_add_marker"});
             QCOMPARE(model.markers().size(), 1);
             QTRY_VERIFY_WITH_TIMEOUT(!backend->storing(), 30000);
@@ -191,6 +246,7 @@ private slots:
         QProcess reader;
         auto env = QProcessEnvironment::systemEnvironment();
         env.insert(kReadEnv, dataDir);
+        env.insert(kOwnerEnv, owner == LocalOwner::Daemon ? "daemon" : "process");
         reader.setProcessEnvironment(env);
         reader.start(QCoreApplication::applicationFilePath(), QStringList{});
         QVERIFY(reader.waitForFinished(60000));
@@ -213,15 +269,34 @@ private slots:
         QVERIFY(toolResult["content"].toString().contains("Beat"));
         QCOMPARE(messages[3].toObject()["role"].toString(), QString("assistant"));
         QVERIFY(!messages[3].toObject()["content"].toString().isEmpty());
+        if (owner == LocalOwner::Daemon) { stopDaemon(database); }
+    }
+
+    // Ends the daemon of `database`, so the data folder can be removed.
+    static void stopDaemon(const fs::path& database) {
+        nodetool::daemon::ConnectOptions connect;
+        connect.database = database;
+        connect.appName = "tst-localchat";
+        connect.startOnDemand = false;
+        auto client = nodetool::daemon::Client::connect(std::move(connect));
+        QVERIFY2(client.has_value(), "the daemon still serves the folder after both processes");
+        QVERIFY(client.value()->call("daemon.stop").wait().has_value());
+        (void)client.value()->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(5));
     }
 };
 
 int main(int argc, char** argv) {
-    QGuiApplication app(argc, argv);
-    if (const auto dir = qEnvironmentVariable(kReadEnv); !dir.isEmpty()) {
-        return readBack(dir);
+    try {
+        QGuiApplication app(argc, argv);
+        if (const auto dir = qEnvironmentVariable(kReadEnv); !dir.isEmpty()) {
+            const bool daemon = qEnvironmentVariable(kOwnerEnv) == QLatin1String("daemon");
+            return readBack(dir, daemon ? LocalOwner::Daemon : LocalOwner::InProcess);
+        }
+        LocalChatTest test;
+        return QTest::qExec(&test, argc, argv);
+    } catch (const std::exception& error) {
+        std::fputs(error.what(), stderr);
+        return 1;
     }
-    LocalChatTest test;
-    return QTest::qExec(&test, argc, argv);
 }
 #include "tst_localchat.moc"

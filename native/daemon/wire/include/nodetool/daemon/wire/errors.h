@@ -15,7 +15,7 @@ namespace nodetool::daemon::wire {
 enum class ErrorCode : std::uint8_t {
     GrantDenied, Unauthorized, Conflict, Validation, SchemaDowngrade, AttachDenied, NotFound, InUse,
     SchemaTooNew, WrongDatabase, ShuttingDown, Busy, TooLarge, Unsupported, Cancelled, ManifestMismatch,
-    Incompatible, Protocol, Corrupt, Internal
+    Incompatible, Protocol, Corrupt, Unavailable, Internal
 };
 
 std::string_view toString(ErrorCode code) noexcept;
