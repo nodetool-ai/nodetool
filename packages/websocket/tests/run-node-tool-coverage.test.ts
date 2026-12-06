@@ -36,6 +36,20 @@ describe("RunNodeTool", () => {
     expect((schema.properties as Record<string, unknown>).inputs).toBeDefined();
   });
 
+  it("refuses a node call that turns on host access, without running it", async () => {
+    const runNode = vi.fn(async () => ({ ok: true }));
+    const tool = new RunNodeTool(runNode);
+    const result = await tool.process(ctx, {
+      node_type: "nodetool.code.Code",
+      inputs: { code: "return 1;", allow_host_filesystem: true }
+    });
+    expect(result).toMatchObject({
+      error: "host_access_refused",
+      properties: ["allow_host_filesystem"]
+    });
+    expect(runNode).not.toHaveBeenCalled();
+  });
+
   it("delegates to runNode with node_type and inputs", async () => {
     const runNode = vi.fn(async () => ({ ok: true }));
     const tool = new RunNodeTool(runNode);

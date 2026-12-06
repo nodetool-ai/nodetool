@@ -11083,7 +11083,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "audio",
-    "total": 249,
+    "total": 252,
     "providers": [
       {
         "provider": "fal_ai",
@@ -11947,6 +11947,28 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "deepgram",
+        "models": [
+          {
+            "id": "aura",
+            "name": "Deepgram Aura"
+          },
+          {
+            "id": "aura-2",
+            "name": "Deepgram Aura-2"
+          }
+        ]
+      },
+      {
+        "provider": "assemblyai",
+        "models": [
+          {
+            "id": "assemblyai-tts-1",
+            "name": "AssemblyAI TTS 1"
+          }
+        ]
+      },
+      {
         "provider": "openai",
         "models": [
           {
@@ -11963,7 +11985,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "transcription",
-    "total": 49,
+    "total": 54,
     "providers": [
       {
         "provider": "replicate",
@@ -12116,6 +12138,23 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         ]
       },
       {
+        "provider": "deepgram",
+        "models": [
+          {
+            "id": "nova-2",
+            "name": "Deepgram Nova-2"
+          },
+          {
+            "id": "nova-3",
+            "name": "Deepgram Nova-3"
+          },
+          {
+            "id": "nova-3-medical",
+            "name": "Deepgram Nova-3 Medical"
+          }
+        ]
+      },
+      {
         "provider": "gemini",
         "models": [
           {
@@ -12146,6 +12185,19 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "openai/whisper-large-v3",
             "name": "Whisper Large v3 — Transcribe"
+          }
+        ]
+      },
+      {
+        "provider": "assemblyai",
+        "models": [
+          {
+            "id": "assemblyai-stt-3-7",
+            "name": "AssemblyAI STT 3.7"
+          },
+          {
+            "id": "universal-2",
+            "name": "AssemblyAI Universal-2"
           }
         ]
       },

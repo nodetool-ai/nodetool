@@ -1976,8 +1976,8 @@ if (process.env.JEST_WORKER_ID) {
 
     test("Projects – new project", async ({ page }) => {
       test.skip(shouldSkip("project-new.png"), "Already captured");
-      // A veteran's view: the getting-started checklist otherwise sits between
-      // the prompt and the blank-document strip and is documented elsewhere.
+      // A veteran's view: the getting-started checklist otherwise sits above
+      // the prompt and is documented elsewhere.
       await seedFinishedOnboarding(page);
       await seedWorkspaceTabs(
         page,
@@ -1989,6 +1989,9 @@ if (process.env.JEST_WORKER_ID) {
         .getByText("What would you like to create?")
         .first()
         .waitFor({ state: "visible", timeout: 20000 });
+      // Returning Home folds the skill row, Studios and examples behind
+      // "Show all ways to start" (UX study 25, C5).
+      await page.getByRole("button", { name: "Show all ways to start" }).click();
       // A project starts from a skill: a `/name` in the prompt lights that
       // skill's pill (folded ones included) and shows its description under
       // the row. The spend estimate ("from N past projects") is read off past
@@ -2322,7 +2325,7 @@ if (process.env.JEST_WORKER_ID) {
         "Already captured"
       );
       await openDocument(page);
-      await page.getByRole("button", { name: "Open Snapshots" }).click();
+      await page.getByRole("button", { name: "Snapshots" }).click();
       await page.getByText("First draft").first().click();
       await page
         .getByText("Read-only")

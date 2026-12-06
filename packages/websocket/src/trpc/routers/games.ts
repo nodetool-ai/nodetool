@@ -626,6 +626,15 @@ export const gamesRouter = router({
       return { game: info(game), document: await readRevision(workspace, game, input.revision ?? game.current_revision) };
     }),
 
+  rename: gameProcedure
+    .input(idInput.extend({ name: z.string().trim().min(1).max(200) }))
+    .output(gameInfo)
+    .mutation(async ({ ctx, input }) => {
+      const renamed = await Game.rename(ctx.userId, input.id, input.name);
+      if (!renamed) throwApiError(ApiErrorCode.NOT_FOUND, "Game not found");
+      return info(renamed);
+    }),
+
   getDraft: gameProcedure
     .input(idInput)
     .output(gameWithDocument)

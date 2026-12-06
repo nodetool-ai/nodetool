@@ -72,6 +72,62 @@ export function printKv(rows: Record<string, unknown>): void {
   printTable(list, ["key", "value"]);
 }
 
+/** Thrown when input ends (Ctrl-D, a closed pipe) before a prompt is answered. */
+export class PromptInputEndedError extends Error {
+  constructor() {
+    super("Input ended before the prompt was answered");
+    this.name = "PromptInputEndedError";
+  }
+}
+
+export interface AskLineOptions {
+  input?: NodeJS.ReadableStream;
+  output?: NodeJS.WritableStream;
+  /** Echo and line editing. Defaults to whether `output` is a terminal. */
+  terminal?: boolean;
+  /** Called on Ctrl-C. Defaults to exiting with status 130, as `promptHidden` does. */
+  onInterrupt?: () => void;
+}
+
+/**
+ * Ask one question and resolve to the line typed. Without this, a readline
+ * question that never gets its line leaves nothing to keep Node running, so
+ * Ctrl-C or Ctrl-D at a prompt ended the command silently with status 0.
+ * Ctrl-C now exits 130 and the end of input rejects with
+ * `PromptInputEndedError`.
+ */
+export function askLine(
+  question: string,
+  opts: AskLineOptions = {}
+): Promise<string> {
+  const output = opts.output ?? process.stderr;
+  const rl = createInterface({
+    input: opts.input ?? process.stdin,
+    output,
+    ...(opts.terminal !== undefined && { terminal: opts.terminal })
+  });
+  return new Promise<string>((resolve, reject) => {
+    let answered = false;
+    rl.on("SIGINT", () => {
+      answered = true;
+      rl.close();
+      output.write("\n");
+      (opts.onInterrupt ?? ((): never => process.exit(130)))();
+      reject(new Error("Prompt interrupted"));
+    });
+    rl.on("close", () => {
+      if (!answered) {
+        reject(new PromptInputEndedError());
+      }
+    });
+    rl.question(question, (answer) => {
+      answered = true;
+      rl.close();
+      resolve(answer);
+    });
+  });
+}
+
 /** Prompt for a line on stdin (echoes). TTY only — exits if non-TTY. */
 export async function promptLine(
   message: string,
@@ -81,18 +137,9 @@ export async function promptLine(
     console.error(`Missing value for interactive prompt: ${message}`);
     process.exit(1);
   }
-  const rl = createInterface({
-    input: process.stdin,
-    output: process.stderr
-  });
-  return new Promise<string>((resolve) => {
-    const suffix = opts?.default ? ` [${opts.default}]` : "";
-    rl.question(`${message}${suffix}: `, (answer) => {
-      rl.close();
-      const trimmed = answer.trim();
-      resolve(trimmed || (opts?.default ?? ""));
-    });
-  });
+  const suffix = opts?.default ? ` [${opts.default}]` : "";
+  const answer = (await askLine(`${message}${suffix}: `)).trim();
+  return answer || (opts?.default ?? "");
 }
 
 /** Prompt for hidden input (typed but not echoed). TTY only. */
@@ -102,7 +149,7 @@ export async function promptHidden(message: string): Promise<string> {
     process.exit(1);
   }
   process.stderr.write(message);
-  return new Promise<string>((resolve) => {
+  return new Promise<string>((resolve, reject) => {
     let value = "";
     const stdin = process.stdin;
     const wasRaw = stdin.isRaw;
@@ -124,6 +171,19 @@ export async function promptHidden(message: string): Promise<string> {
           stdin.setRawMode(wasRaw ?? false);
           stdin.pause();
           process.exit(130);
+        }
+        // Ctrl-D on an empty line ends input, as it does at a shell prompt.
+        // It is never part of the value.
+        if (ch === "\x04") {
+          if (value !== "") {
+            continue;
+          }
+          stdin.setRawMode(wasRaw ?? false);
+          stdin.pause();
+          stdin.removeListener("data", onData);
+          process.stderr.write("\n");
+          reject(new PromptInputEndedError());
+          return;
         }
         // DEL (\x7f, most terminals) or BS (\b) erases the last character.
         if (ch === "\x7f" || ch === "\b") {
@@ -169,7 +229,17 @@ export async function confirm(
   }
   const defaultYes = opts?.default ?? false;
   const hint = defaultYes ? "[Y/n]" : "[y/N]";
-  const answer = await promptLine(`${message} ${hint}`);
+  let answer: string;
+  try {
+    answer = await promptLine(`${message} ${hint}`);
+  } catch (error) {
+    // Ctrl-D at a yes/no question declines.
+    if (error instanceof PromptInputEndedError) {
+      process.stderr.write("\n");
+      return false;
+    }
+    throw error;
+  }
   if (!answer) {
     return defaultYes;
   }

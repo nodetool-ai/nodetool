@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Inte alla leverantörer här erbjuder {{capability}}. Kontrollera dess dokument innan du lägger till en nyckel.",
       "setUpInSettings": "Ställ in i Inställningar",
       "credentialsRejected": "Körningen stoppades eftersom {{provider}} avvisade inloggningsuppgifterna. Anslut igen för att fortsätta.",
-      "credentialsRejectedUnknown": "Körningen stoppades eftersom leverantören avvisade inloggningsuppgifterna. Anslut igen för att fortsätta."
+      "credentialsRejectedUnknown": "Körningen stoppades eftersom leverantören avvisade inloggningsuppgifterna. Anslut igen för att fortsätta.",
+      "stepPromptNone": "Anslut en av de här leverantörerna för att köra det här steget."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways och nav",
         "webSearch": "Webbsökning",
         "computeAndLocal": "Beräkna och lokalt",
-        "servicesAndAdvanced": "Tjänster och avancerade"
+        "servicesAndAdvanced": "Tjänster och avancerade",
+        "onThisComputer": "På den här datorn"
       },
       "seeModelsByProvider": "Bläddra bland tillgängliga modeller efter leverantör",
       "signInWith": "Logga in med {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Uppdatering",
       "updateSecretError": "Kunde inte uppdatera API-nyckeln: {{error}}",
       "updated": "Uppdaterad {{date}}",
-      "viewOffers": "Se erbjudanden"
+      "viewOffers": "Se erbjudanden",
+      "makes": "Skapar {{list}}",
+      "makesKinds": {
+        "chat": "chatt",
+        "pictures": "bilder",
+        "video": "video",
+        "voice": "röst",
+        "music": "musik",
+        "3d": "3D",
+        "embeddings": "inbäddningar"
+      },
+      "localModels": {
+        "title": "Lokala modeller",
+        "description": "Ladda ned och hantera modeller som körs på den här datorn.",
+        "open": "Öppna lokala modeller"
+      }
     },
     "customProviders": {
       "addEndpoint": "Lägg till slutpunkt",
@@ -3032,7 +3049,8 @@
         "blankImageFailed": "Det gick inte att rendera tom bild",
         "blankStart": "Det gick inte att starta en tom referens: {{detail}}",
         "referenceRequired": "Välj en bild innan du skapar referensen.",
-        "createdEntityUnreadable": "Referensen kunde inte läsas efter att den skapats."
+        "createdEntityUnreadable": "Referensen kunde inte läsas efter att den skapats.",
+        "blankStartSummary": "Det gick inte att starta en tom referens"
       },
       "steps": {
         "details": {
@@ -3136,7 +3154,8 @@
           "takesLabel": "Tar",
           "takeLabel": "Ta {{number}}",
           "keepLook": "Behåll det nuvarande utseendet",
-          "keepLookDescription": "Redigera den aktuella bilden istället för att rita enbart från uppmaningen, så att samma person eller plats förblir igenkännbar."
+          "keepLookDescription": "Redigera den aktuella bilden istället för att rita enbart från uppmaningen, så att samma person eller plats förblir igenkännbar.",
+          "closeStillBills": "Att stänga avbryter bara väntan. Leverantören kan ändå slutföra renderingen och ta betalt för den."
         },
         "modelHelper": {
           "choose": "Välj en bildmodell för att generera referensen.",
@@ -3645,7 +3664,8 @@
           "style": "Stil"
         },
         "retakeImage": "Ny bild på {{name}}",
-        "newPicture": "Ny bild"
+        "newPicture": "Ny bild",
+        "findStale": "Manuset ändrades medan elementen söktes. Sök igen för den nya versionen."
       },
       "genre": {
         "shotCount_one": "{{count}} skott",
@@ -3933,7 +3953,8 @@
         "noProvider": "Ingen leverantör erbjuder en språkmodell. Lägg till en nyckel i Inställningar.",
         "modelLabel": "Modell",
         "loadingProviders": "Läser leverantörer...",
-        "modelPlaceholder": "Modell för beats"
+        "modelPlaceholder": "Modell för beats",
+        "planUsesStored": "Planen använder fortfarande {{model}}, modellen som valdes tidigare."
       },
       "format": {
         "title": "Välj en videomall",
@@ -4094,8 +4115,7 @@
           "voiceUnavailable": "Dina leverantörer erbjuder inte den röst du valt. Välj en annan eller stäng av Voiceover."
         },
         "errors": {
-          "clipsDidNotStart": "Dina klipp startade inte",
-          "noPresetVoices": "Denna modell har inga förinställda röster. Välj en annan modell."
+          "clipsDidNotStart": "Dina klipp startade inte"
         },
         "fields": {
           "aspectRatio": "Bildförhållande",
@@ -4679,7 +4699,9 @@
           "transcription": "transkription",
           "music": "musik",
           "embedding": "inbäddning"
-        }
+        },
+        "runsWith": "Körs med ditt {{provider}}-konto",
+        "oneModelFrom": "Behöver {{article}}{{kind}}modell från {{providers}}"
       },
       "tabs": {
         "apps": "Appar",
@@ -6549,6 +6571,7 @@
         "newProjectHint": "Starta detta i ett nytt projekt, döpt efter din prompt",
         "newProjectError": "Kunde inte skapa projektet: {{error}}",
         "blankDocument": "Tomt dokument",
+        "blankDocumentHint": "Ett dokument, en skiss, en tidslinje eller ett arbetsflöde, från en tom sida",
         "blankDocumentDescription": "— öppnas som en lös flik utanför alla projekt",
         "browseExamples": "Bläddra bland exempel",
         "tutorials": "Handledningar",
@@ -6614,13 +6637,14 @@
           }
         },
         "allTypes": {
-          "title": "Utforska alla typer av skapande",
-          "description": "Färdiga exempel, 3D, spel, manus, högläsning med mera"
+          "title": "Fler skapandetyper",
+          "description": "Färdiga exempel, tomma dokument, 3D, spel, manus, högläsning med mera"
         },
         "recentProjects": {
           "heading": "Senaste projekten",
           "viewAll": "Se alla projekt",
-          "edited": "Redigerat {{time}}"
+          "edited": "Redigerat {{time}}",
+          "continue": "Fortsätt {{name}}"
         },
         "exploreExamples": {
           "heading": "Utforska exempel",
@@ -6669,12 +6693,19 @@
         },
         "showAllWays": "Visa alla sätt att börja",
         "showAllWaysHint": "Studior, färdigheter, färdiga exempel, dina projekt och tomma dokument",
+        "showAllWaysHintFirstRun": "Studior, färdigheter, färdiga exempel och dina projekt",
+        "showAllWaysHintReturning": "Studior, färdigheter och färdiga exempel",
         "needHelp": "Ny i NodeTool? Titta på en självstudie eller öppna ett exempel som fungerar direkt.",
         "community": {
           "label": "Gemenskap",
           "lead": "NodeTool är öppen källkod.",
           "star": "Ge en stjärna på GitHub",
           "discord": "Gå med i Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Beskriv bilden du vill ha",
+          "video": "Beskriv klippet du vill ha",
+          "audio": "Skriv texten som ska läsas upp"
         }
       }
     }
@@ -6772,8 +6803,6 @@
         "loadFailed": "Det gick inte att läsa in projekt",
         "noMatchingProjects": "Inga matchande projekt",
         "tryDifferentSearch": "Prova en annan sökterm.",
-        "startProject": "Starta ett projekt",
-        "startProjectDescription": "Säg vad du vill göra, och en agent bygger sina dokument",
         "imported": "Importerade {{name}}",
         "importedWithProblems": "Importerade {{name}} med {{count}} saknade eller skadade filer.",
         "importedWithProblems_one": "Importerad {{name}} med {{count}} fil saknas eller skadad.",
@@ -6823,6 +6852,7 @@
         "noChats": "Inga chattar än",
         "noMatchingChats": "Inga matchande chattar",
         "allChats": "Alla chattar",
+        "allProjects": "Alla projekt",
         "untitledChat": "Namnlös chatt",
         "searchShort": "Sök"
       },
@@ -7348,7 +7378,9 @@
       "legacy": {
         "title": "Äldre spelupplägg",
         "description": "Denna inställning använde det borttagna Godot-arbetsflödet. Dess källfiler och genererade tillgångar förblir tillgängliga. Skapa ett inbyggt spel för att återuppbygga spelet.",
-        "createNative": "Skapa inbyggt spel"
+        "createNative": "Skapa inbyggt spel",
+        "createFailed": "Det gick inte att skapa ett inbyggt spel",
+        "creating": "Skapa ditt spel"
       }
     }
   },
@@ -7441,7 +7473,11 @@
           "normal": "Normal (4 hälsa)",
           "hard": "Svår (3 hälsa, snabba fiender, fler faror)"
         },
-        "musicHint": "Skapas som ett loopande spår när en musikmodell finns. Annars spelas nivån utan musik."
+        "musicHint": "Skapas som ett loopande spår när en musikmodell finns. Annars spelas nivån utan musik.",
+        "missing": {
+          "title": "Ingen design ännu",
+          "description": "Gå tillbaka till mallsteget och skriv designen."
+        }
       },
       "look": {
         "title": "Välj utseende",
@@ -7478,7 +7514,13 @@
           "pixelModern": "Mättad modern pixelkonst med färgade konturer och kantljus.",
           "painted2d": "Handmålad gouache med synlig penselstruktur och inga konturer."
         },
-        "animationFrames": "{{name}} ({{count}} ramar)"
+        "animationFrames": "{{name}} ({{count}} ramar)",
+        "stylesFailed": "Konststilarna kunde inte läsas in. Försök igen eller bygg utan stil.",
+        "stylesFailedSummary": "Det gick inte att läsa in spelets konststilar",
+        "buildFailed": "Bygget stoppades: {{detail}}",
+        "buildFailedSummary": "Det gick inte att bygga spelet",
+        "noImageProvider": "Ingen bildleverantör är ansluten. Anslut en för att rita grafiken. Din design sparas i arbetsflödet.",
+        "connectReason": "Anslut en leverantör som skapar bilder för att rita spelets grafik."
       }
     }
   },
@@ -7819,7 +7861,6 @@
       "languageDescription": "Vad skriptet är skrivet i. Ändra det och skriv sedan om på formatsteget för att tillämpa det.",
       "loadError": "Röstlistan kunde inte laddas. {{error}}",
       "noLinesToSample": "Den här högtalaren har inga linjer än, så det finns inget att ta prov på.",
-      "noPresetVoices": "Denna modell har inga förinställda röster. Välj en annan modell.",
       "noVoiceChosen": "Ingen röst vald",
       "normal": "Normal",
       "pace": "Pace",
@@ -8649,9 +8690,7 @@
         "zoomToPercent": "Zooma till {{percent}}",
         "toggleInspector": "Växla inspektör",
         "toggleWorkflowSettings": "Växla arbetsflödesinställningar",
-        "toggleConversation": "Växla konversation",
-        "toggleAssets": "Växla tillgångar",
-        "toggleWorkflowsPanel": "Växla arbetsflödespanelen"
+        "toggleConversation": "Växla konversation"
       },
       "accessibility": {
         "importWorkflowFile": "Importera arbetsflödesfil",
@@ -9557,7 +9596,9 @@
         "appearance": "Utseende",
         "execution": "Utförande",
         "canvasNavigation": "Canvas & navigering",
-        "autosave": "Autospara och versionshistorik"
+        "autosave": "Autospara och versionshistorik",
+        "notifications": "Aviseringar",
+        "advanced": "Avancerat"
       },
       "options": {
         "stable": "Stabil",
@@ -9610,7 +9651,8 @@
           "productAnalytics": "Produktanalys",
           "whatIsCollected": "Vad som samlas in",
           "diagnostics": "Diagnostik",
-          "recentEvents": "Senaste händelserna"
+          "recentEvents": "Senaste händelserna",
+          "rentedGpus": "Hyrda GPU:er"
         }
       },
       "editor": {
@@ -11008,7 +11050,8 @@
         "assets": "Tillgångar",
         "library": "Bibliotek",
         "more": "Mer",
-        "files": "Filer"
+        "files": "Filer",
+        "projectFiles": "Projektfiler"
       },
       "categoryDescriptions": {
         "documents": "Bläddra i alla dokument i det aktuella projektet.",
@@ -13266,7 +13309,7 @@
     "noModelsYetDescription": "Ladda ner en lokal modell eller lägg till en API-nyckel för en molnleverantör.",
     "openSettings": "Öppna inställningar",
     "noModelsAvailable": "Inga modeller tillgängliga",
-    "noModelsAvailableDescription": "Aktivera en leverantör i sidofältet eller lägg till en API-nyckel i inställningarna.",
+    "noModelsAvailableDescription": "Anslut en leverantör för att se dess modeller här.",
     "models": "Modeller",
     "disabledRightClickToEnable": "Inaktiverad. Högerklicka för att aktivera det",
     "addApiKeyRightClickForOptions": "Lägg till en API-nyckel för att använda dessa modeller. Högerklicka för alternativ",
@@ -14381,7 +14424,6 @@
     "more": {
       "title": "Mer",
       "description": "Sök och öppna ytterligare paneler.",
-      "search": "Sök igenom alla paneler",
       "group": {
         "workflow-tools": "Arbetsflödesverktyg",
         "agent-tools": "Agentverktyg"
@@ -14495,7 +14537,8 @@
         "connected": "Ansluten",
         "connecting": "Ansluter",
         "offline": "Offline",
-        "idle": "Inaktiv"
+        "idle": "Inaktiv",
+        "reconnecting": "Ansluter igen…"
       },
       "views": "Nedre panelvyer",
       "workflowStats": "Arbetsflödesstatistik",
@@ -14504,7 +14547,26 @@
       "edges_one": "kant",
       "edges_other": "kanter",
       "cpu": "cpu",
-      "memory": "mem"
+      "memory": "mem",
+      "activity": {
+        "title": "Aktivitet",
+        "tooltip": "Körningar och genereringar från den här sessionen",
+        "running": "Körs · {{count}}",
+        "failed": "Misslyckades · {{count}}",
+        "done": "Klar",
+        "listLabel": "Körningar och genereringar",
+        "filterLabel": "Filtrera aktivitet",
+        "filter": {
+          "all": "Alla",
+          "running": "Körs",
+          "failed": "Misslyckade"
+        },
+        "runs": "Arbetsflödeskörningar",
+        "media": "Bilder, video och ljud",
+        "emptyTitle": "Inget har körts än",
+        "emptyDescription": "Körningar och genereringar du startar visas här.",
+        "details": "Detaljer"
+      }
     }
   },
   "i18n-next34": {
@@ -14733,7 +14795,8 @@
   "i18n-next29": {
     "page": {
       "title": "Modellchef",
-      "subtitle": "Bläddra, ladda ner och hantera modeller"
+      "subtitle": "Bläddra, ladda ner och hantera modeller",
+      "systemLoad": "Den här datorn: CPU {{cpu}} % · Minne {{memory}}"
     },
     "search": {
       "placeholder": "Sök efter modeller"
@@ -16306,7 +16369,8 @@
       "assets": "Tillgångar",
       "library": "Bibliotek",
       "more": "Mer",
-      "files": "Filer"
+      "files": "Filer",
+      "projectFiles": "Projektfiler"
     }
   },
   "i18n-next55": {
@@ -16918,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Ansökan",
-      "noPanelsFound": "Inga paneler hittades",
-      "noPanelsMatchSearch": "Inga paneler matchar din sökning.",
       "closePanel": "Stäng panelen",
       "openLeftPanel": "Öppna vänster panel",
       "inspector": "Inspektör",
@@ -20704,7 +20766,8 @@
       "pasteIntoItself": "En mapp kan inte klistras in i sig själv eller i någon av sina undermappar.",
       "moveIntoItself": "En mapp kan inte flyttas in i sig själv eller en av dess undermappar.",
       "notAnAsset": "Den här filen finns inte bland projektets tillgångar och kan inte ändras här.",
-      "actionFailed": "Ändringen sparades inte: {{error}}"
+      "actionFailed": "Ändringen sparades inte: {{error}}",
+      "projectFiles": "Projektfiler"
     },
     "documentFile": {
       "invalidTitle": "Den här filen har ett fel",
@@ -21746,5 +21809,431 @@
     "expired": "Inloggningen har gått ut. Börja om.",
     "disconnected": "Frånkopplad från {{provider}}",
     "disconnectFailed": "Det gick inte att koppla från {{provider}}"
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Namnlös app"
+    },
+    "idea": {
+      "title": "Vad ska appen göra?",
+      "description": "Beskriv vad någon skriver eller väljer, vad knappen gör och vad de får tillbaka. Vi skriver en design som du kan redigera och bygger och testar den sedan.",
+      "briefLabel": "Appen",
+      "briefPlaceholder": "En sida där jag klistrar in ett kundmejl, trycker på en knapp och får ett artigt svar att skicka",
+      "blank": {
+        "title": "Börja med en tom app",
+        "description": "Hoppa över designen och placera widgetarna själv"
+      },
+      "creating": "Skapar din app",
+      "blankFailed": "Det gick inte att skapa en tom app",
+      "examples": {
+        "triage": "En sida där jag klistrar in ett kundmeddelande, trycker på Sortera och ser om det är en bugg, fakturering eller ett funktionsönskemål, med en motivering på en rad",
+        "recipe": "Jag klistrar in ett recept och väljer hur många jag lagar mat till, och appen räknar om ingrediensmängderna",
+        "flashcards": "Jag klistrar in mina föreläsningsanteckningar och får tio flashcards som en tabell, frågan på ena sidan och svaret på den andra"
+      },
+      "notEditable": "Ej redigerbar",
+      "alternativesLabel": "Andra sätt att börja"
+    },
+    "review": {
+      "description": "Redigera vad du vill innan den byggs. Inget har byggts ännu.",
+      "designFailed": "Det gick inte att designa en app",
+      "streams": "Strömmar sitt resultat",
+      "whatItDoes": "Vad den gör",
+      "takes": "Tar emot {{fields}}.",
+      "gives": "Ger tillbaka {{fields}}.",
+      "bound": "Kör ett arbetsflöde som du redan har.",
+      "appSection": "Appen",
+      "operationsSection": "Vad den kör",
+      "operationsDescription": "Var och en blir ett arbetsflöde bakom skärmen. Beskriv med enkla ord vad det ska göra.",
+      "screenSection": "På skärmen",
+      "screenDescription": "Etiketten som varje del visar, i den ordning den placeras.",
+      "testsHeading": "Så testas den",
+      "testsDescription": "Bygget kör dessa innan något installeras. En app som misslyckas med ett test installeras inte.",
+      "interaction": {
+        "press": "tryck på {{name}}",
+        "change": "ändra {{name}}",
+        "fill": "fyll i {{name}}",
+        "run": "kör {{name}}",
+        "then": ", sedan ",
+        "open": "öppna appen",
+        "withChecks": "{{actions}}; {{checks}} måste visa ett resultat.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Granska designen",
+      "redesign": "Re-design",
+      "redesigning": "Omdesign",
+      "cancelRedesign": "Avbryt",
+      "titleField": "Titel"
+    },
+    "build": {
+      "heading": "Bygg appen",
+      "description": "Bygget följer designen du granskade. Inget läggs till i ditt projekt förrän alla tester går igenom.",
+      "nameLabel": "Appens namn",
+      "stepsHeading": "Vad bygget gör",
+      "namePlaceholder": "Namnlös app",
+      "plan_one": "Planera {{count}} arbetsflöde utifrån vad det gör",
+      "plan_other": "Planera {{count}} arbetsflöden utifrån vad vart och ett gör",
+      "connect_one": "Anslut {{count}} arbetsflöde som du redan har",
+      "connect_other": "Anslut {{count}} arbetsflöden som du redan har",
+      "place_one": "Placera {{count}} del på skärmen och anslut den",
+      "place_other": "Placera {{count}} delar på skärmen och anslut dem",
+      "test_one": "Kör {{count}} test och åtgärda det som misslyckas",
+      "test_other": "Kör {{count}} tester och åtgärda det som misslyckas"
+    }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Bild",
+      "storyboard": "Storyboard",
+      "video": "Video",
+      "script": "Manus",
+      "workflow": "Arbetsflöde",
+      "game": "Spel",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idé",
+      "design": "Design",
+      "build": "Bygg",
+      "look": "Stil",
+      "brief": "Brief",
+      "continue": "Fortsätt",
+      "continueToDesign": "Fortsätt till din design",
+      "writeDesign": "Skriv designen",
+      "writingDesign": "Skriver designen",
+      "designUnchanged": "Din design är oförändrad, så den behålls.",
+      "finishDesignFirst": "Gör klart designen först",
+      "writeGaps": "Skriv {{gaps}}",
+      "gapTitle": "en titel",
+      "gapDesign": "en design",
+      "connectProviderModel": "Anslut en leverantör för att välja en modell"
+    },
+    "game": {
+      "redesignResult": "Gör om designen skriver en ny design utifrån din idé",
+      "redesignNext": "Den ersätter alla fält ovan, även dina ändringar.",
+      "creatingGame": "Skapar ditt spel",
+      "describeGame": "Beskriv ditt spel",
+      "redesign": "Gör om spelets design",
+      "pickTemplate": "Välj en mall",
+      "pickDesigner": "Välj en designmodell eller använd en av exempelidéerna",
+      "designResult": "Skriva en design: premissen, hur det spelas, figurerna och vad varje bild visar",
+      "designNext": "Granska och redigera den sedan. Inget ritas förrän i sista steget.",
+      "continueToLook": "Fortsätt till stilen",
+      "redesigning": "Gör om spelets design",
+      "buildGame": "Bygg ditt spel",
+      "draws": "Ritar {{images}} och bygger en spelbar bana. Sedan finjusterar assistenten den i redigeraren.",
+      "drawsPriced": "Ritar {{images}} för ungefär {{cost}} och bygger en spelbar bana. Sedan finjusterar assistenten den i redigeraren.",
+      "pickImageModel": "Välj en bildmodell",
+      "nameGame": "Namnge ditt spel",
+      "composing": "Komponerar musiken ({{done}} av {{total}})",
+      "drawing": "Ritar {{label}} ({{done}} av {{total}})",
+      "canceled": "Bygget stoppades. Spelet som påbörjades finns kvar i projektet med grafiken som hunnit ritas, och ett nytt bygge ritar bara delar som saknas eller har ändrats.",
+      "gapLooks": "hur {{name}} ser ut",
+      "gapArt": "vad bilden {{slot}} visar",
+      "imageCount_one": "{{count}} bild",
+      "imageCount_other": "{{count}} bilder",
+      "reasons": {
+        "describeFirst": "Beskriv spelet innan du designar det.",
+        "noTemplate": "Den inbyggda motorn har ingen mall som heter {{template}}. Välj en ovan.",
+        "canceled": "Designen avbröts.",
+        "setAside": "Briefen eller mallen ändrades medan designen skrevs. Skriv designen igen.",
+        "noDesign": "Designern returnerade ingen design. Försök igen eller välj en annan modell.",
+        "pickModel": "Välj en modell för designen eller börja med ett av exemplen.",
+        "cannotBuild": "Den inbyggda motorn kan inte bygga mallen {{template}}.",
+        "noArt": "Ingen grafik skapades: {{reason}}"
+      },
+      "keepsArt": "Behåller grafiken som redan ritats och bygger om banan. Sedan finjusterar assistenten den i redigeraren.",
+      "redraws": "Ritar {{images}} för det som ändrats, behåller resten och bygger om banan. Sedan finjusterar assistenten den i redigeraren.",
+      "redrawsPriced": "Ritar {{images}} för det som ändrats, cirka {{cost}}, behåller resten och bygger om banan. Sedan finjusterar assistenten den i redigeraren."
+    },
+    "app": {
+      "subline": "Beskriv sidan, granska designen och bygg och testkör den sedan.",
+      "redesign": "Gör om appens design",
+      "creatingApp": "Skapar din app",
+      "describeFirst": "Beskriv appen först",
+      "designResult": "Skriva en design: appens arbetsflöden, vad som finns på skärmen och testerna den måste klara",
+      "designNext": "Granska och redigera den sedan. Inget byggs förrän i sista steget.",
+      "continueToBuild": "Fortsätt till bygget",
+      "redesigning": "Gör om appens design",
+      "redesignResult": "Gör om designen skriver en ny design utifrån din beskrivning",
+      "redesignNext": "Den ersätter allt nedan, även dina ändringar.",
+      "buildApp": "Bygg din app",
+      "buildDetail": "Planerar arbetsflödena, placerar skärmen och testkör den, upp till {{cap}}",
+      "nameApp": "Namnge din app",
+      "installFailed": "Appen klarade testerna, men det gick inte att lägga till den i projektet: {{detail}}",
+      "gapOperation": "vad {{name}} gör",
+      "gapLabel": "en etikett för {{widget}}",
+      "gapDuplicate": "en annan etikett för den andra ”{{label}}”",
+      "pending": {
+        "starting": "Startar bygget",
+        "fixing": "Rättar det som testkörningen hittade",
+        "planning": "Planerar arbetsflödena",
+        "connecting": "Ansluter dina arbetsflöden",
+        "placing": "Placerar skärmen och ansluter den",
+        "testing": "Kör testerna",
+        "testingAgain": "Kör testerna igen",
+        "installing": "Installerar appen"
+      }
+    },
+    "image": {
+      "noBrief": "Modellen returnerade ingen brief.",
+      "refineResult": "Bygg ut meningen till en brief med fem fält som du kan redigera",
+      "refineNext": "Sedan läser och rättar du briefen. Inget lager läggs till och ingen bild renderas här.",
+      "reRefineResult": "Förfina igen skriver en ny brief utifrån dina ändringar",
+      "reRefineNext": "Den ersätter de fem fälten ovan. Ingen bild renderas förrän du genererar.",
+      "generate": "Generera din bild",
+      "describeOrUpload": "Beskriv bilden eller ladda upp en att redigera",
+      "readingFile": "Läser din fil",
+      "stepByStep": "Förfina steg för steg",
+      "continueToBrief": "Fortsätt till briefen",
+      "refineBrief": "Förfina briefen",
+      "pickUseCase": "Välj ett användningsområde för bilden",
+      "refining": "Förfinar briefen",
+      "continueToLook": "Fortsätt till stilen",
+      "writeBeforeLook": "Skriv vad bilden visar innan du väljer stil"
+    },
+    "script": {
+      "voicingLive": "Det här manuset håller redan på att läsas in",
+      "cost": {
+        "unpriced": "{{lines}} att läsa in",
+        "partial": "Ungefär {{cost}} för {{priced}} av {{lines}}, resten utan pris. Transkribering för ordtiming kostar extra.",
+        "full": "Ungefär {{cost}} för att läsa in {{lines}}. Transkribering för ordtiming kostar extra."
+      },
+      "writerNoScript": "Skribentmodellen returnerade inget manus.",
+      "unassigned": "Välj talare för {{lines}}. En replik utan talare läses inte in.",
+      "est": {
+        "reimport": "Förbered {{lines}} igen från din import och ersätt ändringarna från granskningen",
+        "import": "Förbered {{lines}} och behåll dina ord",
+        "rewrite": "Skriv om dina {{lines}} till ungefär {{seconds}} sekunders tal, med dina ändringar som sammanhang",
+        "write": "Skriv ett manus för ungefär {{seconds}} sekunders tal",
+        "next": "Granska och redigera replikerna sedan. Röster väljs och ljud genereras separat under Röster."
+      },
+      "format": "Format",
+      "voices": "Röster",
+      "readingFile": "Läser din fil",
+      "describeOrImport": "Beskriv vad som ska skrivas eller importera ditt manus",
+      "rewrite": "Skriv om",
+      "writeScript": "Skriv manuset",
+      "continueToReview": "Fortsätt till granskningen",
+      "pickFormat": "Välj ett manusformat",
+      "pickWriter": "Välj en skribentmodell",
+      "writing": "Skriver ditt manus",
+      "rewriting": "Skriver om ditt manus",
+      "continueToVoices": "Fortsätt till rösterna",
+      "addLine": "Lägg till minst en replik",
+      "emptyLine": "Varje replik behöver text, annars ta bort den",
+      "voiceScript": "Läs in ditt manus",
+      "chooseVoice": "Välj en röst för varje talare",
+      "lineCount_one": "{{count}} replik",
+      "lineCount_other": "{{count}} repliker",
+      "existingLines_one": "{{count}} befintlig replik",
+      "existingLines_other": "{{count}} befintliga repliker",
+      "voiceListFailed": "Det gick inte att läsa in röstlistan."
+    },
+    "storyboard": {
+      "pickDirector": "Välj en modell som skriver manuset",
+      "writeOneShot": "Skriv minst en bild",
+      "writeShots": "Skriv bilder",
+      "readingFile": "Läser din fil",
+      "sentenceOrScript": "Skriv en mening eller ta med ditt eget manus",
+      "directing": "Regisserar {{shots}}",
+      "writingShots": "Skriver {{shots}}",
+      "rewritingShots": "Skriver om {{shots}}",
+      "next": "Granska och redigera scener och bilder sedan. Inga stillbilder renderas före steget Stil.",
+      "chooseGenre": "Välj en genre först",
+      "directorNoScreenplay": "Regissören returnerade inget manus.",
+      "story": "Berättelse",
+      "continueToScreenplay": "Fortsätt till ditt manus",
+      "redirect": "Regissera om ditt manus",
+      "generateScreenplay": "Generera manus",
+      "setUpReferences": "Ställ in referenser",
+      "saving": "Sparar ditt manus",
+      "references": "Referenser",
+      "chooseLook": "Välj stil",
+      "selectReference": "Välj en referens för att fortsätta",
+      "skipReferences": "Hoppa över referenser",
+      "generateStoryboard": "Generera ditt storyboard",
+      "shotCount_one": "{{count}} bild",
+      "shotCount_other": "{{count}} bilder",
+      "emptyShots_one": "Beskriv bilden med tom handlingsrad",
+      "emptyShots_other": "Beskriv de {{count}} bilderna med tom handlingsrad",
+      "screenplayResult_one": "Skriv ett manus med {{count}} bild som du kan redigera som text",
+      "screenplayResult_other": "Skriv ett manus med {{count}} bilder som du kan redigera som text",
+      "cameraResult_one": "Lägg till kameraanvisningar i ditt manus med {{count}} bild",
+      "cameraResult_other": "Lägg till kameraanvisningar i ditt manus med {{count}} bilder",
+      "creatingReferences_one": "Skapar en referens",
+      "creatingReferences_other": "Skapar {{count}} referenser"
+    },
+    "video": {
+      "draft": "Skissa takterna",
+      "replanNext": "Din redigerade plan styr de nya takterna, som ersätter dessa.",
+      "uploading": "Laddar upp dina medier",
+      "sayWhat": "Säg vad som ska göras av dina medier",
+      "describeOrMedia": "Beskriv videon eller ta med egna medier",
+      "beats": "Takter",
+      "continueToBeats": "Fortsätt till takterna",
+      "replan": "Planera om takterna",
+      "plan": "Planera takterna",
+      "pickTemplate": "Välj en videomall",
+      "loadingModels": "Läser in modellerna som kan skissa takterna",
+      "modelListFailed": "Modellistan kunde inte läsas",
+      "noLanguageProvider": "Ingen leverantör erbjuder en språkmodell",
+      "pickModel": "Välj en modell som skissar takterna",
+      "inputsChanged": "Dina indata har ändrats sedan planen skissades. Din redigerade plan styr de nya takterna.",
+      "reviewNext": "Granska takterna och tajmingen. Medier kommer senare under Stil.",
+      "planning": "Planerar takterna",
+      "continueToLook": "Fortsätt till stilen",
+      "planFirst": "Planera takterna först, det finns inget att granska än",
+      "replanning": "Planerar om takterna",
+      "generateVideo": "Generera din video",
+      "beingPlanned": "Takterna planeras",
+      "draftCount_one": "Skissa {{count}} takt",
+      "draftCount_other": "Skissa {{count}} takter",
+      "draftPerClip_one": "Skissa {{count}} takt, en per klipp",
+      "draftPerClip_other": "Skissa {{count}} takter, en per klipp",
+      "fillBeats_one": "Fyll i {{count}} takt: varje takt behöver en beskrivning och en längd",
+      "fillBeats_other": "Fyll i {{count}} takter: varje takt behöver en beskrivning och en längd"
+    },
+    "workflow": {
+      "readingFile": "Läser din fil",
+      "copyingExample": "Kopierar exemplet",
+      "pickExample": "Välj ett exempel eller gå tillbaka till din idé",
+      "describeTask": "Beskriv uppgiften",
+      "plan": "Plan",
+      "continueToPlan": "Fortsätt till din plan",
+      "replan": "Planera om stegen",
+      "planSteps": "Planera stegen",
+      "pickCategory": "Välj en arbetsflödeskategori",
+      "pickPlanner": "Välj en planeringsmodell eller använd ett medföljande exempel",
+      "planResult": "Skissa en plan med indata, bearbetningssteg och utdata och kontrollera den (upp till {{rounds}} planeringsanrop)",
+      "planNext": "Granska sedan de föreslagna noderna och modellerna som krävs. Bygget placerar noderna senare. Det här klicket kör inte arbetsflödet.",
+      "planUnchanged": "Din plan är oförändrad, så den behålls.",
+      "checking": "Kontrollerar planen",
+      "planning": "Planerar stegen",
+      "continueToSetup": "Fortsätt till inställningen",
+      "replanning": "Planerar om stegen",
+      "addStep": "Lägg till ett steg i planen",
+      "nameSteps": "Namnge varje steg och utdata",
+      "readingModels": "Läser modellerna som dina leverantörer erbjuder",
+      "resolveMissing": "Lös de saknade noderna eller modelleverantörerna ovan",
+      "buildWorkflow": "Bygg ditt arbetsflöde",
+      "buildDetail": "Bygger, kontrollerar och kör det en gång",
+      "retryModels": "Försök läsa modellerna igen ovan",
+      "connectEvery": "Anslut en leverantör för varje modell ovan",
+      "building": "Bygger grafen och kör den en gång",
+      "categories": {
+        "contentPipeline": {
+          "title": "Innehållsflöde",
+          "description": "Text in, skriven och formaterad text ut."
+        },
+        "mediaBatch": {
+          "title": "Mediebatch",
+          "description": "Samma rendering över en lista med indata."
+        },
+        "dataExtraction": {
+          "title": "Dataextraktion",
+          "description": "Hämtar strukturerade fält ur dokument eller sidor."
+        },
+        "researchAgent": {
+          "title": "Researchagent",
+          "description": "En agent som söker, läser och rapporterar tillbaka."
+        },
+        "triggerAutomation": {
+          "title": "Automatisering med utlösare",
+          "description": "Körs enligt schema eller via en webhook, utan att någon övervakar."
+        },
+        "chatApp": {
+          "title": "Chattapp",
+          "description": "En konversation med dina data bakom."
+        }
+      }
+    },
+    "notices": {
+      "repairChatFailed": "Det gick inte att öppna reparationschatten: {{detail}}",
+      "repairChatTitle": "Reparation av arbetsflöde",
+      "createAppFailed": "Det gick inte att skapa miniappen: {{detail}}",
+      "gameCleanupFailed": "Spelet öppnades, men dess konfigurationsflöde kunde inte tas bort: {{detail}}",
+      "exampleCleanupFailed": "Exemplet öppnades, men det tomma arbetsflödet ”{{name}}” kunde inte tas bort: {{detail}}",
+      "canvasReady": "Arbetsytan är klar. Ändra indata och kör igen när du vill.",
+      "setupSaveFailed": "Det gick inte att spara konfigurationen: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Produktionskontexten har ändrats. Gå tillbaka till planen, granska den och fortsätt till Stil."
+    },
+    "host": {
+      "loadFailed": "Det gick inte att läsa in den här konfigurationen. Kontrollera anslutningen och försök igen.",
+      "loadFailedSummary": "Konfigurationen kunde inte läsas in"
+    },
+    "imports": {
+      "unsupportedScript": "Filtypen stöds inte. Ladda upp en TXT, PDF, DOCX eller FDX.",
+      "unsupportedScreenplay": "Filtypen stöds inte. Ladda upp en PDF, DOCX eller FDX.",
+      "unreadable": "Det gick inte att läsa den här filen.",
+      "tooLarge": "Filen är för stor. Gränsen är {{limit}} MB.",
+      "noLines": "Inga repliker hittades i den här filen.",
+      "subtitleUnreadable": "Det gick inte att läsa den här undertextfilen.",
+      "csvEmpty": "Den här CSV-filen innehåller inga tagningar att importera.",
+      "csvUnreadable": "Det gick inte att läsa den här CSV-filen."
+    },
+    "style": {
+      "pickReference": "Välj minst en referensbild.",
+      "pickModel": "Välj en modell innan du lägger till en stil.",
+      "notDescribed": "Modellen beskrev inte de här referenserna.",
+      "notSaved": "Det gick inte att spara stilen.",
+      "notMade": "Det gick inte att skapa stilen.",
+      "fileUnreadable": "Det gick inte att läsa {{name}}."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Skriv en brief innan du regisserar.",
+        "pickModel": "Välj en modell innan du regisserar.",
+        "inProgress": "Regissören skriver redan den här storyboarden. Vänta tills den är klar eller avbryt."
+      },
+      "script": {
+        "writeCanceled": "Skrivandet avbröts.",
+        "notOpen": "Det här manuset är inte öppet.",
+        "briefFirst": "Skriv en brief innan manuset skrivs.",
+        "pickModel": "Välj en modell innan manuset skrivs.",
+        "alreadyWriting": "Det här manuset skrivs redan.",
+        "beingVoiced": "Det här manuset röstsätts. Skriv det igen när röstsättningen är klar."
+      },
+      "plan": {
+        "setAside": "Briefen, kategorin eller steget ändrades medan planen skrevs. Planera stegen igen.",
+        "describeFirst": "Beskriv uppgiften innan du planerar.",
+        "canceled": "Planeringen avbröts.",
+        "noPlan": "Planeraren returnerade ingen plan. Försök igen eller redigera stegen för hand.",
+        "connectProvider": "Anslut en leverantör för att planera detta eller börja med ett av exemplen."
+      },
+      "beats": {
+        "describeFirst": "Skriv vad videon handlar om innan du planerar beatsen.",
+        "inputsChanged": "Videokonfigurationen ändrades medan beatsen planerades. Planera beatsen igen.",
+        "inProgress": "Beatsen planeras redan. Vänta på den planen eller avbryt den.",
+        "canceled": "Planen avbröts innan den skrevs.",
+        "chooseFormat": "Välj ett format innan du planerar beatsen."
+      },
+      "refine": {
+        "describeFirst": "Beskriv bilden innan du förfinar briefen.",
+        "noBrief": "Modellen returnerade ingen brief. Försök igen."
+      },
+      "build": {
+        "noOutput": "Testkörningen slutfördes utan att ge något resultat.",
+        "runFailed": "Testkörningen misslyckades.",
+        "canceled": "Bygget avbröts.",
+        "noNodeError": "Ingen nod rapporterade något fel.",
+        "noJobId": "Testkörningen returnerade inget jobb-id."
+      },
+      "upload": {
+        "notImage": "Filen kunde inte läsas som en bild.",
+        "noLayer": "Det här dokumentet har inget lager att placera bilden på."
+      },
+      "generate": {
+        "planFirst": "Planera beatsen innan du genererar videon.",
+        "mismatch": "Den förberedda videon matchar inte längre den granskade planen. Förbered den igen innan du skickar.",
+        "notSaved": "Det gick inte att spara den förberedda videon. Inga genereringsförfrågningar skickades.",
+        "sourceMissing": "Den importerade källan för beat {{beat}} finns inte längre på tidslinjen."
+      },
+      "imports": {
+        "noCues": "Den här undertextfilen innehåller inga repliker.",
+        "csvMissingColumns": "Den här CSV-filen saknar dessa kolumner: {{columns}}. Lägg till dem och importera igen."
+      }
+    }
   }
 }

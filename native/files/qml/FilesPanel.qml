@@ -54,7 +54,7 @@ Rectangle {
     // The project entry of the drag over the panel, or empty for files from the OS.
     property string dropEntry: ""
     // The grab of the last row drag picture. Kept so its url stays valid while the drag runs.
-    property var dragPicture: null
+    property QtObject dragPicture: null
     // The list row under a point of the panel, or -1.
     function rowAt(x: real, y: real): int {
         const point = list.mapFromItem(root, x, y)

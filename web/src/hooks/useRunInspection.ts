@@ -18,7 +18,8 @@ export function useRunInspection(): RunInspection {
   const setVisibility = useBottomPanelStore((state) => state.setVisibility);
   const openRunInspection = useCallback((target: RunInspectionTarget) => {
     openInspection(target);
-    setActiveView(target.view ?? "trace");
+    // Logs and trace are the selected run's details in the Activity panel.
+    setActiveView("activity");
     setVisibility(true);
   }, [openInspection, setActiveView, setVisibility]);
   return { selectedRunId, focusedSpanId, view, openRunInspection };

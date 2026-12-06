@@ -4,103 +4,166 @@
       {
         "id": "line",
         "type": "nodetool.constant.String",
-        "data": { "value": "order-1042 shipped 2026-08-02 to matti@nodetool.ai" }
+        "data": {
+          "value": "order-1042 shipped 2026-08-02 to matti@nodetool.ai"
+        }
       },
       {
         "id": "json_text",
         "type": "nodetool.constant.String",
-        "data": { "value": "{\"repo\": \"nodetool\", \"stars\": 1200}" }
+        "data": {
+          "value": "{\"repo\": \"nodetool\", \"stars\": 1200}"
+        }
       },
       {
         "id": "words",
         "type": "nodetool.constant.String",
-        "data": { "value": "alpha beta gamma delta" }
+        "data": {
+          "value": "alpha beta gamma delta"
+        }
       },
-
       {
         "id": "match_date",
-        "type": "nodetool.text.RegexMatch",
-        "data": { "pattern": "(\\d{4})-(\\d{2})-(\\d{2})", "group": 0 }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "const group = inputs.group ?? 0;\nconst matches = [...inputs.text.matchAll(new RegExp(inputs.pattern, \"g\"))]\n  .map(m => m[group])\n  .filter(v => v !== undefined);\nreturn { output: matches };"
+        },
+        "dynamic_properties": {
+          "pattern": "(\\d{4})-(\\d{2})-(\\d{2})",
+          "group": 0
+        }
       },
       {
         "id": "match_year",
-        "type": "nodetool.text.RegexMatch",
-        "data": { "pattern": "(\\d{4})-(\\d{2})-(\\d{2})", "group": 1 }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "const group = inputs.group ?? 0;\nconst matches = [...inputs.text.matchAll(new RegExp(inputs.pattern, \"g\"))]\n  .map(m => m[group])\n  .filter(v => v !== undefined);\nreturn { output: matches };"
+        },
+        "dynamic_properties": {
+          "pattern": "(\\d{4})-(\\d{2})-(\\d{2})",
+          "group": 1
+        }
       },
       {
         "id": "extract_parts",
-        "type": "nodetool.text.ExtractRegex",
-        "data": { "regex": "order-(\\d+) shipped (\\S+)" }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "let flags = \"\";\nif (inputs.ignorecase) flags += \"i\";\nif (inputs.multiline) flags += \"m\";\nif (inputs.dotall) flags += \"s\";\nconst match = new RegExp(inputs.pattern, flags).exec(inputs.text);\nreturn { output: match ? match.slice(1) : [] };"
+        },
+        "dynamic_properties": {
+          "pattern": "order-(\\d+) shipped (\\S+)"
+        }
       },
       {
         "id": "keep_order",
         "type": "nodetool.text.FilterRegexString",
-        "data": { "pattern": "order-\\d+", "full_match": false }
+        "data": {
+          "pattern": "order-\\d+",
+          "full_match": false
+        }
       },
       {
         "id": "drop_nomatch",
         "type": "nodetool.text.FilterRegexString",
-        "data": { "pattern": "invoice-\\d+", "full_match": false }
+        "data": {
+          "pattern": "invoice-\\d+",
+          "full_match": false
+        }
       },
-      { "id": "parse", "type": "nodetool.text.ParseJSON" },
+      {
+        "id": "parse",
+        "type": "nodetool.code.Code",
+        "properties": {
+          "code": "return { output: JSON.parse(inputs.text) };"
+        }
+      },
       {
         "id": "chunk",
-        "type": "nodetool.text.Chunk",
-        "data": { "length": 2, "overlap": 0, "separator": " " }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "const chunkSize = Number(inputs.length ?? 100);\nconst overlap = Number(inputs.overlap ?? 0);\nconst separator = String(inputs.separator ?? \" \");\nconst words = String(inputs.text ?? \"\").split(separator);\nconst step = chunkSize - overlap;\nconst chunks = [];\nfor (let i = 0; i < words.length; i += step) {\n  chunks.push(words.slice(i, i + chunkSize).join(separator));\n}\nreturn { output: chunks };"
+        },
+        "dynamic_properties": {
+          "length": 2,
+          "overlap": 0,
+          "separator": " "
+        }
       },
       {
         "id": "chunk_overlap",
-        "type": "nodetool.text.Chunk",
-        "data": { "length": 2, "overlap": 1, "separator": " " }
+        "type": "nodetool.code.Code",
+        "data": {
+          "code": "const chunkSize = Number(inputs.length ?? 100);\nconst overlap = Number(inputs.overlap ?? 0);\nconst separator = String(inputs.separator ?? \" \");\nconst words = String(inputs.text ?? \"\").split(separator);\nconst step = chunkSize - overlap;\nconst chunks = [];\nfor (let i = 0; i < words.length; i += step) {\n  chunks.push(words.slice(i, i + chunkSize).join(separator));\n}\nreturn { output: chunks };"
+        },
+        "dynamic_properties": {
+          "length": 2,
+          "overlap": 1,
+          "separator": " "
+        }
       },
-
       {
         "id": "out_date",
         "type": "nodetool.output.Output",
         "name": "date",
-        "data": { "name": "date" }
+        "data": {
+          "name": "date"
+        }
       },
       {
         "id": "out_year",
         "type": "nodetool.output.Output",
         "name": "year",
-        "data": { "name": "year" }
+        "data": {
+          "name": "year"
+        }
       },
       {
         "id": "out_parts",
         "type": "nodetool.output.Output",
         "name": "parts",
-        "data": { "name": "parts" }
+        "data": {
+          "name": "parts"
+        }
       },
       {
         "id": "out_kept",
         "type": "nodetool.output.Output",
         "name": "kept",
-        "data": { "name": "kept" }
+        "data": {
+          "name": "kept"
+        }
       },
       {
         "id": "out_dropped",
         "type": "nodetool.output.Output",
         "name": "dropped",
-        "data": { "name": "dropped" }
+        "data": {
+          "name": "dropped"
+        }
       },
       {
         "id": "out_parsed",
         "type": "nodetool.output.Output",
         "name": "parsed",
-        "data": { "name": "parsed" }
+        "data": {
+          "name": "parsed"
+        }
       },
       {
         "id": "out_chunks",
         "type": "nodetool.output.Output",
         "name": "chunks",
-        "data": { "name": "chunks" }
+        "data": {
+          "name": "chunks"
+        }
       },
       {
         "id": "out_chunks_overlap",
         "type": "nodetool.output.Output",
         "name": "chunks_overlap",
-        "data": { "name": "chunks_overlap" }
+        "data": {
+          "name": "chunks_overlap"
+        }
       }
     ],
     "edges": [
@@ -153,7 +216,6 @@
         "target": "chunk",
         "targetHandle": "text"
       },
-
       {
         "id": "e8",
         "source": "match_date",

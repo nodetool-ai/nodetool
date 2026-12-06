@@ -7,6 +7,7 @@
 #include "kernel/json.h"
 #include "kernel/task.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -54,54 +55,6 @@ ModuleManifest fromJson(const Json& j) {
 
 }  // namespace
 
-std::string moduleBytecodeHash(std::span<const std::uint8_t> bytes) {
-  static constexpr std::array<std::uint32_t, 64> k = {
-      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
-  std::array<std::uint32_t, 8> h = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
-                                    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
-  const auto rotr = [](std::uint32_t x, int n) { return (x >> n) | (x << (32 - n)); };
-  // The message, padded to whole 64-byte blocks with the bit length last.
-  std::vector<std::uint8_t> m(bytes.begin(), bytes.end());
-  const std::uint64_t bits = std::uint64_t(bytes.size()) * 8;
-  m.push_back(0x80);
-  while (m.size() % 64 != 56) m.push_back(0);
-  for (int i = 7; i >= 0; --i) m.push_back(static_cast<std::uint8_t>(bits >> (i * 8)));
-  for (std::size_t block = 0; block < m.size(); block += 64) {
-    std::array<std::uint32_t, 64> w{};
-    for (std::size_t i = 0; i < 16; ++i) {
-      const std::uint8_t* p = &m[block + i * 4];
-      w[i] = (std::uint32_t(p[0]) << 24) | (std::uint32_t(p[1]) << 16) | (std::uint32_t(p[2]) << 8) | p[3];
-    }
-    for (std::size_t i = 16; i < 64; ++i) {
-      const std::uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
-      const std::uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-    }
-    auto [a, b, c, d, e, f, g, hh] = h;
-    for (std::size_t i = 0; i < 64; ++i) {
-      const std::uint32_t t1 = hh + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + k[i] + w[i];
-      const std::uint32_t t2 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
-      hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
-    }
-    const std::array<std::uint32_t, 8> add = {a, b, c, d, e, f, g, hh};
-    for (std::size_t i = 0; i < 8; ++i) h[i] += add[i];
-  }
-  static constexpr char hex[] = "0123456789abcdef";
-  std::string out;
-  out.reserve(64);
-  for (const std::uint32_t word : h) {
-    for (int shift = 28; shift >= 0; shift -= 4) out.push_back(hex[(word >> shift) & 0xf]);
-  }
-  return out;
-}
-
 ModuleManifest ModuleManifest::parse(std::string_view json) {
   try {
     return fromJson(Json::parse(json));
@@ -139,6 +92,11 @@ struct ModuleRuntime::Impl {
   std::optional<Call> call;
   // The call whose end said that work follows, until the guest settles it.
   ModuleCallId settling = 0;
+  // The newest call that started: the one `__host.report` may name, and the
+  // one whose `settledSink` is pending.
+  ModuleCallId reporting = 0;
+  SettledSink settledSink;
+  std::vector<ModuleReport> reports;
   ModuleCallId nextId = 1;
   // Shared with ModuleRuntime and the embedder's threads.
   std::shared_ptr<ModuleCancel> cancel;
@@ -154,6 +112,18 @@ struct ModuleRuntime::Impl {
       if (end.message.empty()) end.message = "the call was cancelled";
     }
     if (done.onEnd) done.onEnd(std::move(end));
+    // A call with no work after its reply settles at its end.
+    if (settling != done.id) settle(true);
+  }
+
+  // Hands the reports to the embedder once per call. `settled` is false
+  // when the work after the reply stopped or made no more progress.
+  void settle(bool settled) {
+    SettledSink sink = std::move(settledSink);
+    settledSink = nullptr;
+    ModuleSettled result{settled, std::move(reports)};
+    reports.clear();
+    if (sink) sink(std::move(result));
   }
 
   void onGuestEnd(ModuleCallId id, const std::string& text, bool more) {
@@ -210,6 +180,8 @@ ModuleRuntime::~ModuleRuntime() {
     std::lock_guard lock(cancel_->mutex_);
     cancel_->wake_ = nullptr;
   }
+  // A pending settled sink is dropped: its embedder is ending the runtime.
+  impl_->settledSink = nullptr;
   if (impl_->call) impl_->finish({false, {}, "Cancelled", "the module instance ended"});
   Loop::current().setPump(nullptr);
   Loop::current().clearTimers();
@@ -286,6 +258,7 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
     for (const auto& folder : grants.folders) {
       (expected.folders == "write" ? options.writeRoots : options.readRoots).push_back(pathToUtf8(folder));
     }
+    (expected.folders == "write" ? options.dynamicWriteRoots : options.dynamicReadRoots) = grants.dynamicFolders;
     installed.insert("files");
     installed.insert("folders");
   }
@@ -309,7 +282,28 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
       return en.undefined();
     }));
     e.set(host, "settled", e.function("settled", 1, [self](js::Engine& en, Args a) {
-      if (self->settling == static_cast<ModuleCallId>(std::stoull(en.toString(a.at(0))))) self->settling = 0;
+      if (self->settling == static_cast<ModuleCallId>(std::stoull(en.toString(a.at(0))))) {
+        self->settling = 0;
+        self->settle(true);
+      }
+      return en.undefined();
+    }));
+    // report(callId, step, documentId, message): one failure of the work a
+    // call does after its commit (D12). The embedder gets it with the call's
+    // settled result. A report that names another call is dropped.
+    e.set(host, "report", e.function("report", 4, [self](js::Engine& en, Args a) {
+      // An empty call id names the call that runs or settles: a serial
+      // instance has one, and the code that reports does not always know it.
+      const std::string named = a.empty() ? std::string() : en.toString(a[0]);
+      const ModuleCallId open = self->call ? self->call->id : self->settling;
+      const ModuleCallId id = named.empty() ? open : static_cast<ModuleCallId>(std::stoull(named));
+      if (id == 0 || id != open || id != self->reporting || !self->settledSink) return en.undefined();
+      const auto text = [&](std::size_t i) { return a.size() > i ? en.toString(a[i]) : std::string(); };
+      ModuleReport report{text(1), text(2), text(3)};
+      // One save asks for its folder more than once. The same failure counts once.
+      if (std::find(self->reports.begin(), self->reports.end(), report) == self->reports.end()) {
+        self->reports.push_back(std::move(report));
+      }
       return en.undefined();
     }));
     e.set(host, "emit", e.function("emit", 2, [self](js::Engine& en, Args a) {
@@ -337,6 +331,10 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
       std::uint32_t i = 0;
       for (const auto& folder : grants.folders) e.setIndex(list, i++, e.string(pathToUtf8(folder)));
       e.set(granted, "folders", list);
+      // "rows": the embedder authorizes project folders by their workspace
+      // rows and replaces the set itself, so the guest skips its own list
+      // test and the C++ confinement is the one check (D13).
+      e.set(granted, "folderSource", e.string(grants.dynamicFolders ? "rows" : "grants"));
     }
     e.set(host, "grants", granted);
     e.set(e.global(), "__host", host);
@@ -390,10 +388,13 @@ ModuleRuntime::Loaded ModuleRuntime::load(const std::vector<std::uint8_t>& bytec
 }
 
 ModuleCallId ModuleRuntime::start(std::string_view procedure, const ModuleCaller& caller, std::string payload,
-                                  ItemSink onItem, EndSink onEnd) {
+                                  ItemSink onItem, EndSink onEnd, SettledSink onSettled) {
   Impl& s = *impl_;
   if (s.call || s.settling != 0 || cancel_->shuttingDown()) return 0;
   const ModuleCallId id = s.nextId++;
+  s.reporting = id;
+  s.reports.clear();
+  s.settledSink = std::move(onSettled);
   s.call = Impl::Call{id, std::move(onItem), std::move(onEnd), std::nullopt, false};
   cancel_->open_.store(id);
   js::Engine& e = *s.engine;
@@ -434,6 +435,7 @@ void ModuleRuntime::pump(std::stop_token stop) {
     // replay of the call repeats it.
     std::fprintf(stderr, "[module] the work after call %llu did not settle\n", static_cast<unsigned long long>(s.settling));
     s.settling = 0;
+    s.settle(false);
   }
   if (!s.call && s.settling == 0) loop.clearTimers();
 }

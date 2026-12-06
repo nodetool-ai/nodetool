@@ -53,6 +53,26 @@ describe("guided video flow, headless", () => {
     expect(state.setup?.stage).toBe("review");
   });
 
+  it("leaves a finished sequence in the editor when it plans again", async () => {
+    const { bridge, tool } = bridgeWith();
+    await tool("ui_timeline_set_setup").execute({
+      brief: "a paper boat's last voyage"
+    });
+    await tool("ui_timeline_plan_beats").execute({ beats: FOUR_BEATS });
+    await tool("ui_timeline_generate_from_beats").execute({
+      model: "nodetool/kling-turbo",
+      provider: "nodetool",
+      voice: "alloy"
+    });
+    await tool("ui_timeline_plan_beats").execute({
+      beats: FOUR_BEATS.slice(0, 2)
+    });
+
+    const state = bridge.finalState();
+    expect(state.setup?.stage).toBe("done");
+    expect(state.setup?.beats).toHaveLength(2);
+  });
+
   it("edits round-trip to the plan", async () => {
     const { bridge, tool } = bridgeWith();
     await tool("ui_timeline_plan_beats").execute({ beats: FOUR_BEATS });

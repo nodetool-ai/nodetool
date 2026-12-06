@@ -549,6 +549,14 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # The CI image ships no Node. The component selection and the lint
+      # scripts need it in every leg, also where no backend build runs.
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
       # What the component's CMake files pull in: graph-runner (its pinned
       # libraries and the backend packages its guest bundles read) and Qt.
       - name: Inspect the component

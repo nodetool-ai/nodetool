@@ -116,6 +116,27 @@ private:
     QMetaObject::Connection m_folderConnection, m_autosaveConnection, m_sessionSwitched, m_sessionFailed;
 };
 
+// A stand-in for a dragged file while it hovers over the tracks. `present` is
+// false when the drag carries no file (a Library asset or a Source monitor
+// lift). `kind` is "video", "image" or "audio", or empty for any other file,
+// and `count` is the number of files the drag carries.
+// A value type: it is copied and holds no QObject.
+struct TimelineFileStandIn {
+    Q_GADGET
+    QML_VALUE_TYPE(timelineFileStandIn)
+    Q_PROPERTY(bool present MEMBER present)
+    Q_PROPERTY(QString name MEMBER name)
+    Q_PROPERTY(QString kind MEMBER kind)
+    Q_PROPERTY(int count MEMBER count)
+public:
+    bool present = false;
+    QString name, kind, contentType;
+    int count = 0;
+    // {id, name, kind, content_type, count}, the asset that AssetBrowser::canDrop reads.
+    QVariantMap asset() const;
+    bool operator==(const TimelineFileStandIn&) const = default;
+};
+
 // Places a video, image or audio file on a timeline track: a file of the Files
 // panel (its "project-file" drag, see ProjectFiles::dragData) or one local
 // file from the OS file manager (text/uri-list). The file becomes its library
@@ -151,11 +172,20 @@ public:
     bool busy() const { return !m_worker.isNull(); }
     QString error() const { return m_error; }
 
-    // A stand-in for the dragged file while it hovers over the tracks:
-    // {id, name, kind, content_type} that AssetBrowser::canDrop reads, with
-    // `kind` "video", "image" or "audio". `kind` is empty for any other file,
-    // and `count` is the number of files the drag carries.
-    Q_INVOKABLE QVariantMap describe(const QString& dragText, const QList<QUrl>& urls) const;
+    // The drag type of a Library asset or a Source monitor lift.
+    static constexpr auto AssetMime = "application/x-nodetool-asset";
+
+    // The stand-in for the dragged file.
+    TimelineFileStandIn describe(const QString& dragText, const QList<QUrl>& urls) const;
+    // The stand-in for a drag with `keys`. A drag that carries AssetMime is
+    // not a file drag, so its stand-in is not present.
+    Q_INVOKABLE TimelineFileStandIn describe(const QStringList& keys, const QString& dragText,
+                                             const QList<QUrl>& urls) const;
+    // The stand-in of no drag.
+    Q_INVOKABLE TimelineFileStandIn noFile() const { return {}; }
+    // True when `browser` (an AssetBrowser) can drop `file` on `trackId`, or on
+    // a new track when `trackId` is empty.
+    Q_INVOKABLE bool canDrop(QObject* browser, const TimelineFileStandIn& file, const QString& trackId) const;
     // Starts placing the dragged file at `startMs` on `trackId`, or on a new
     // track when `trackId` is empty. False with `error` set when the drag
     // carries no single media file, the track cannot take it, or no server is

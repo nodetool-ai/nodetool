@@ -167,6 +167,8 @@ TestCase {
         compare(NumberMath.calculateStep(0, 1, false), 0.01)
         compare(NumberMath.calculateStep(0, 50, false), 0.1)
         compare(NumberMath.calculateStep(0, 100, false), 0.5)
+        compare(NumberMath.calculateStep(0, 1000, false), 10)
+        compare(NumberMath.calculateStep(0, 10000, false), 100)
         compare(NumberMath.calculateStep(0, 20, true), 0.1)
         compare(NumberMath.calculateStep(0, 1000, true), 1)
         compare(NumberMath.calculateStep(0, 5000, true), 16)

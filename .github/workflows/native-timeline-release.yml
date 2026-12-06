@@ -138,6 +138,9 @@ jobs:
           rm -rf "$build/NodeTool Timeline.app"
           mv "$build/NodeTool Timeline (with server).app" "$build/NodeTool Timeline.app"
           native/timeline/scripts/sign-macos.sh "$build/NodeTool Timeline.app"
+          # The daemon ships in Contents/Helpers with its modules in Contents/Resources/modules.
+          test -s "$build/NodeTool Timeline.app/Contents/Resources/modules/documents.bin"
+          codesign --verify --strict "$build/NodeTool Timeline.app/Contents/Helpers/nodetool-daemon"
           asset="nodetool-timeline-$VERSION-$RELEASE_PLATFORM.zip"
           ditto -c -k --sequesterRsrc --keepParent "$build/NodeTool Timeline.app" "release-assets/$asset"
           mkdir "$RUNNER_TEMP/release-extracted"

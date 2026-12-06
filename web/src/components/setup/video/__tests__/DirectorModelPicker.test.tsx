@@ -60,4 +60,18 @@ describe("DirectorModelPicker", () => {
     );
     expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
   });
+
+  it("names the stored model Plan will still use", () => {
+    useTimelineStore.getState().setSetup({
+      directorModel: { id: "gpt-x", provider: "openai", name: "GPT X" }
+    });
+    render(
+      <ThemeProvider theme={mockTheme}>
+        <DirectorModelPicker />
+      </ThemeProvider>
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Plan still uses GPT X, the model picked before."
+    );
+  });
 });

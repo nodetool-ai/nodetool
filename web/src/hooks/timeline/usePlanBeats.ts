@@ -19,6 +19,7 @@ import {
   useState,
   useSyncExternalStore
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   DIRECTOR_SYSTEM_PROMPT,
   SCREENPLAY_TOOL_DESCRIPTION,
@@ -55,6 +56,7 @@ import {
   productionRequirementsFrom,
   type CreativeContext
 } from "../storyboard/productionContext";
+import { refusalText } from "../../components/setup/refusalText";
 
 /** What asks the model. Injectable so the planner is testable without a socket. */
 export type PlanRequest = (
@@ -343,13 +345,16 @@ export function applyBeatPlan(
   beats: readonly TimelineBeat[],
   planFingerprint?: string
 ): void {
+  // A finished sequence is in the editor. A new plan updates its beats and
+  // leaves it there rather than reopening the guided review.
+  const finished = store.getState().setup?.stage === "done";
   const patch: {
     beats: TimelineBeat[];
-    stage: "review";
+    stage: "review" | "done";
     planFingerprint?: string;
   } = {
     beats: [...beats],
-    stage: "review"
+    stage: finished ? "done" : "review"
   };
   if (planFingerprint) {
     patch.planFingerprint = planFingerprint;
@@ -357,6 +362,8 @@ export function applyBeatPlan(
   // `timelineSetup` is intentionally passthrough, but the store action's
   // public patch type predates this additive persisted field. Keep the cast at
   // this one boundary until the shared store contract is widened.
+  // SAFETY: the patch carries the fields the store's setup patch type names,
+  // plus the additive persisted `planFingerprint` that type predates.
   store
     .getState()
     .setSetup(
@@ -499,6 +506,7 @@ export interface UsePlanBeatsResult {
 }
 
 export function usePlanBeats(): UsePlanBeatsResult {
+  const { t } = useTranslation();
   const store = useTimelineStoreApi();
   const [planning, setPlanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -627,7 +635,12 @@ export function usePlanBeats(): UsePlanBeatsResult {
     [store]
   );
 
-  return { plan, cancel, planning: planning || runActive, error };
+  return {
+    plan,
+    cancel,
+    planning: planning || runActive,
+    error: refusalText(error, t)
+  };
 }
 
 export default usePlanBeats;

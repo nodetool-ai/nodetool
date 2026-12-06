@@ -1,10 +1,15 @@
 #include <nodetool/app_host/app_host.h>
 
+#if defined(NODETOOL_APP_HOST_DAEMON)
+#include <nodetool/daemon/client.h>
+#endif
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QHostAddress>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -16,6 +21,7 @@
 #include <memory>
 #include <optional>
 #include <thread>
+#include <variant>
 
 namespace {
 
@@ -66,18 +72,30 @@ private:
     QList<QByteArray> m_requestLines;
 };
 
+// True while a process holds writer.lock of `dir`.
+bool writerLockHeld(const std::filesystem::path& dir) {
+    auto got = nodetool::datastore::WriterLock::acquire(dir, nodetool::datastore::LockRecord{"", "tst-probe", "", false});
+    if (!got) { return true; }
+    if (auto* lock = std::get_if<nodetool::datastore::WriterLock>(&got.value())) {
+        lock->release();
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 class AppHostTest : public QObject {
     Q_OBJECT
 
 private slots:
-    void localOpenServesAllServices() {
+    void localOpenServesAllServicesInProcess() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QVERIFY(createEmptyFile(dir.filePath(QStringLiteral("nodetool.sqlite3"))));
 
         LocalOptions opts;
+        opts.owner = LocalOwner::InProcess;
         opts.dataDir = toFsPath(dir.path());
         opts.userId = "user-local";
         opts.appName = "nodetool-app-host-test";
@@ -85,6 +103,8 @@ private slots:
         QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
         auto host = std::move(opened).value();
         QVERIFY(host->isLocal());
+        QVERIFY(!host->usesDaemon());
+        QVERIFY(host->daemonClient() == nullptr);
         QVERIFY(host->holdsWriterLock());
         QVERIFY(host->datastore() != nullptr);
         QVERIFY(host->documents() != nullptr);
@@ -103,12 +123,13 @@ private slots:
         QCOMPARE(host->shutdown(), nodetool::ShutdownStatus::Complete);
     }
 
-    void writerLockContentionFailsFast() {
+    void writerLockContentionFailsFastInProcess() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QVERIFY(createEmptyFile(dir.filePath(QStringLiteral("nodetool.sqlite3"))));
 
         LocalOptions first;
+        first.owner = LocalOwner::InProcess;
         first.dataDir = toFsPath(dir.path());
         first.appName = "nodetool-app-host-primary";
         auto firstOpened = AppHost::openLocal(std::move(first));
@@ -116,6 +137,7 @@ private slots:
         auto firstHost = std::move(firstOpened).value();
 
         LocalOptions second;
+        second.owner = LocalOwner::InProcess;
         second.dataDir = toFsPath(dir.path());
         second.appName = "nodetool-app-host-second";
         QElapsedTimer timer;
@@ -131,11 +153,99 @@ private slots:
         firstHost.reset();
 
         LocalOptions third;
+        third.owner = LocalOwner::InProcess;
         third.dataDir = toFsPath(dir.path());
         auto thirdOpened = AppHost::openLocal(std::move(third));
         QVERIFY2(thirdOpened.has_value(), thirdOpened ? "" : thirdOpened.error().message.c_str());
         QCOMPARE(thirdOpened.value()->shutdown(), nodetool::ShutdownStatus::Complete);
     }
+
+    void autoOwnerFollowsEnvironment() {
+        qunsetenv("NODETOOL_DAEMON");
+        QCOMPARE(resolveLocalOwner(LocalOwner::Auto), LocalOwner::InProcess);
+        qputenv("NODETOOL_DAEMON", "0");
+        QCOMPARE(resolveLocalOwner(LocalOwner::Auto), LocalOwner::InProcess);
+        qputenv("NODETOOL_DAEMON", "1");
+        QCOMPARE(resolveLocalOwner(LocalOwner::Auto), LocalOwner::Daemon);
+        QCOMPARE(resolveLocalOwner(LocalOwner::InProcess), LocalOwner::InProcess);
+        qunsetenv("NODETOOL_DAEMON");
+        QCOMPARE(resolveLocalOwner(LocalOwner::Daemon), LocalOwner::Daemon);
+    }
+
+#if defined(NODETOOL_APP_HOST_DAEMON)
+    // Daemon mode (daemon.md section 12, row tst_app_host). The daemon is the
+    // executable beside this test, started on demand in a fresh folder, which
+    // it migrates. NODETOOL_DAEMON=1 selects it, as in an app.
+    void localOpenServesAllServicesDaemon() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qunsetenv("NODETOOL_DAEMON_PATH");
+        qunsetenv("NODETOOL_MODULE_DIR");
+        qputenv("NODETOOL_DAEMON", "1");
+        const auto envGuard = qScopeGuard([] { qunsetenv("NODETOOL_DAEMON"); });
+        const std::filesystem::path dataDir = std::filesystem::canonical(toFsPath(dir.path()));
+
+        LocalOptions opts;
+        opts.dataDir = dataDir;
+        opts.userId = "user-local";
+        opts.appName = "nodetool-app-host-test";
+        auto opened = AppHost::openLocal(std::move(opts));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        auto host = std::move(opened).value();
+        QVERIFY(host->isLocal());
+        QVERIFY(host->usesDaemon());
+        QVERIFY(!host->holdsWriterLock());
+        QVERIFY(writerLockHeld(dataDir));
+        QVERIFY(host->datastore() == nullptr);
+        QVERIFY(host->daemonClient() != nullptr);
+        QVERIFY(host->documents() != nullptr);
+        QCOMPARE(host->documents()->backend(), std::string_view("daemon"));
+        QVERIFY(host->rows() != nullptr);
+        QVERIFY(host->media() != nullptr);
+        QVERIFY(host->settings() != nullptr);
+        QVERIFY(host->secrets() != nullptr);
+        QVERIFY(host->session() == nullptr);
+        QCOMPARE(host->userId(), QStringLiteral("user-local"));
+        QCOMPARE(host->databasePath(), dataDir / "nodetool.sqlite3");
+        QCOMPARE(localDatastoreKey(*host).size(), 16);
+        // A settings read crosses the wire and comes back.
+        auto listed = host->settings()->list().wait();
+        QVERIFY2(listed.has_value(), listed ? "" : listed.error().message.c_str());
+
+        // The second open succeeds, and both hosts reach one daemon instance.
+        LocalOptions second;
+        second.dataDir = dataDir;
+        second.appName = "nodetool-app-host-second";
+        QElapsedTimer timer;
+        timer.start();
+        auto secondOpened = AppHost::openLocal(std::move(second));
+        QVERIFY2(secondOpened.has_value(), secondOpened ? "" : secondOpened.error().message.c_str());
+        QVERIFY(timer.elapsed() < 5000);
+        auto secondHost = std::move(secondOpened).value();
+        QVERIFY(!secondHost->holdsWriterLock());
+        const std::string firstDaemon = host->daemonClient()->welcome().daemon.instanceId;
+        QVERIFY(!firstDaemon.empty());
+        QCOMPARE(secondHost->daemonClient()->welcome().daemon.instanceId, firstDaemon);
+        QCOMPARE(host->daemonClient()->stats().launches + secondHost->daemonClient()->stats().launches,
+                 std::uint64_t{1});
+        QVERIFY(host->daemonClient()->instanceId() != secondHost->daemonClient()->instanceId());
+
+        QCOMPARE(host->shutdown(), nodetool::ShutdownStatus::Complete);
+        QVERIFY(host->documents() == nullptr);
+        QVERIFY(host->daemonClient() == nullptr);
+        QCOMPARE(host->shutdown(), nodetool::ShutdownStatus::Complete);
+        // The second host is a lease: the daemon stays.
+        QVERIFY(writerLockHeld(dataDir));
+        QCOMPARE(secondHost->shutdown(), nodetool::ShutdownStatus::Complete);
+
+        // The lock is free after the idle exit (30 s with no connection, 6.3).
+        QElapsedTimer idle;
+        idle.start();
+        while (writerLockHeld(dataDir) && idle.elapsed() < 90000) { QTest::qWait(250); }
+        QVERIFY2(!writerLockHeld(dataDir), "the daemon kept writer.lock after its idle time");
+        QVERIFY2(idle.elapsed() > 20000, "the daemon left before its idle time");
+    }
+#endif
 
     void remoteOpenSharesOneSession() {
         TinyHttpServer http(QByteArrayLiteral(R"({"result":{"data":{"id":"wf-1","name":"Flow"}}})"));
@@ -173,7 +283,11 @@ private slots:
         });
         QTRY_VERIFY_WITH_TIMEOUT(done.load(), 10000);
         waiter.join();
-        QVERIFY2(result->has_value(), result->has_value() ? "" : result->error().message.c_str());
+        if (!result.has_value()) {
+            QFAIL("the row read did not finish");
+        }
+        const auto& fetched = *result;
+        QVERIFY2(fetched.has_value(), fetched.has_value() ? "" : fetched.error().message.c_str());
         QVERIFY(!http.requestLines().isEmpty());
         QVERIFY2(http.requestLines().first().contains("/trpc/workflows.get"), http.requestLines().first().constData());
 

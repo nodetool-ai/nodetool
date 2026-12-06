@@ -2,6 +2,7 @@ import {
   serializeLayerData,
   deserializeLayerData,
   getLayerDataImageUrl,
+  getLayerThumbnailLocator,
   serializeDocument,
   deserializeDocument
 } from "../index";
@@ -74,6 +75,31 @@ describe("getLayerDataImageUrl", () => {
   it("returns legacy data URL directly", () => {
     const legacyUrl = "data:image/png;base64,legacy";
     expect(getLayerDataImageUrl(legacyUrl)).toBe(legacyUrl);
+  });
+});
+
+describe("getLayerThumbnailLocator", () => {
+  const reference = {
+    uri: "asset://0123456789abcdef0123456789abcdef.png",
+    naturalWidth: 64,
+    naturalHeight: 64,
+    objectFit: "contain" as const
+  };
+
+  it("shows the image a generated layer references when it has no pixels", () => {
+    expect(getLayerThumbnailLocator({ data: null, imageReference: reference })).toBe(
+      reference.uri
+    );
+  });
+
+  it("prefers the layer's own pixels", () => {
+    const own = "data:image/png;base64,own";
+    const data = serializeLayerData(own, { x: 0, y: 0, width: 8, height: 8 });
+    expect(getLayerThumbnailLocator({ data, imageReference: reference })).toBe(own);
+  });
+
+  it("returns null for an empty layer", () => {
+    expect(getLayerThumbnailLocator({ data: null })).toBeNull();
   });
 });
 

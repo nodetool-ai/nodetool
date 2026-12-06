@@ -93,8 +93,17 @@ export type SqliteTarget =
   | { readonly transient: true; readonly sqlitePath: string }
   | { readonly transient: false; readonly rawDiskPath: string };
 
+/** Length of `value` without its trailing separators. A loop, so the cost is linear. */
+function lengthWithoutTrailingSeparators(value: string, isWin32: boolean): number {
+  let end = value.length;
+  while (end > 0 && (value[end - 1] === "/" || (isWin32 && value[end - 1] === "\\"))) {
+    end--;
+  }
+  return end;
+}
+
 function fallbackBasename(value: string): string {
-  const stripped = value.replace(/[\\/]+$/, "");
+  const stripped = value.slice(0, lengthWithoutTrailingSeparators(value, true));
   const idx = Math.max(stripped.lastIndexOf("/"), stripped.lastIndexOf("\\"));
   return idx === -1 ? stripped : stripped.slice(idx + 1);
 }
@@ -121,7 +130,7 @@ function splitPathSegments(value: string, isWin32: boolean): string[] {
 }
 
 function hasTrailingSeparator(value: string, isWin32: boolean): boolean {
-  return isWin32 ? /[\\/]+$/.test(value) : /\/+$/.test(value);
+  return lengthWithoutTrailingSeparators(value, isWin32) < value.length;
 }
 
 function createNotDirError(componentPath: string, originalPath: string): NodeJS.ErrnoException {

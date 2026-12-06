@@ -43,8 +43,8 @@ export function previewToken(host: string, given: string | undefined): string | 
   return isLoopbackHost(host) ? undefined : randomBytes(16).toString("hex");
 }
 
-function parsePort(value: string): number {
-  const port = Number(value);
+export function parsePort(value: string): number {
+  const port = /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error(`--port must be a whole number from 0 to 65535 (got "${value}").`);
   }

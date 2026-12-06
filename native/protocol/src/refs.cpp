@@ -58,13 +58,15 @@ bool isByAssetIdKey(std::string_view key) noexcept {
 
 std::optional<std::string_view> idFromLocator(std::string_view value) noexcept {
     if (!value.starts_with(kAssetLocatorPrefix)) return std::nullopt;
-    std::string_view rest = value.substr(kAssetLocatorPrefix.size());
-    const std::size_t q = rest.find_first_of("?#");
-    if (q != std::string_view::npos) rest = rest.substr(0, q);
-    const std::size_t slash = rest.rfind('/');
-    std::string_view last = (slash == std::string_view::npos) ? rest : rest.substr(slash + 1);
+    // remove_prefix and remove_suffix cannot throw; every count is within the view.
+    std::string_view last = value;
+    last.remove_prefix(kAssetLocatorPrefix.size());
+    const std::size_t q = last.find_first_of("?#");
+    if (q != std::string_view::npos) last.remove_suffix(last.size() - q);
+    const std::size_t slash = last.rfind('/');
+    if (slash != std::string_view::npos) last.remove_prefix(slash + 1);
     const std::size_t dot = last.rfind('.');
-    if (dot != std::string_view::npos) last = last.substr(0, dot);
+    if (dot != std::string_view::npos) last.remove_suffix(last.size() - dot);
     if (!isAssetId(last)) return std::nullopt;
     return last;
 }
@@ -82,11 +84,8 @@ void scanStoragePaths(std::string_view value, std::unordered_set<std::string>& f
             const std::string_view candidate = value.substr(idStart, 32);
             if (!isAssetId(candidate)) return 0;
             std::size_t cur = idStart + 32;
-            if (value.substr(cur).starts_with("_thumb")) {
-                cur += 6;
-            } else if (value.substr(cur).starts_with("_proxy")) {
-                cur += 6;
-            }
+            const std::string_view tail = value.substr(cur);
+            if (tail.starts_with("_thumb") || tail.starts_with("_proxy")) cur += 6;
             if (cur >= value.size() || value[cur] != '.') return 0;
             ++cur;
             const std::size_t extStart = cur;

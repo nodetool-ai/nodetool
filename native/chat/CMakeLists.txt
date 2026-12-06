@@ -109,17 +109,39 @@ get_target_property(CHAT_SERVICE_MODULE_DIR nodetool_documents_local NODETOOL_DO
 if(NOT CHAT_SERVICE_MODULE_DIR)
     set(CHAT_SERVICE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/documents/modules")
 endif()
+# Local row reads (the read service module): the stored threads and messages.
+if(NOT TARGET nodetool_rows_local)
+    set(chat_build_testing ${BUILD_TESTING})
+    set(BUILD_TESTING OFF)
+    set(NODETOOL_ROWS_BUILD_LOCAL ON)
+    set(NODETOOL_ROWS_BUILD_SERVER OFF)
+    add_subdirectory(../rows ${CMAKE_CURRENT_BINARY_DIR}/rows EXCLUDE_FROM_ALL)
+    set(BUILD_TESTING ${chat_build_testing})
+endif()
+get_target_property(CHAT_READ_MODULE_DIR nodetool_rows_local NODETOOL_ROWS_MODULE_DIR)
+# Backends that run each turn through an installed agent CLI: claude, codex
+# and agy. QtCore only.
+add_library(nodetool_chat_cli_backends STATIC
+    src/backend/CliChatBackend.h src/backend/CliChatBackend.cpp
+    src/backend/ClaudeAgentChatBackend.h src/backend/ClaudeAgentChatBackend.cpp
+    src/backend/CodexChatBackend.h src/backend/CodexChatBackend.cpp
+    src/backend/AntigravityChatBackend.h src/backend/AntigravityChatBackend.cpp)
+target_include_directories(nodetool_chat_cli_backends PUBLIC src)
+target_link_libraries(nodetool_chat_cli_backends PUBLIC Qt6::Core)
+if(NOT MSVC)
+    target_compile_options(nodetool_chat_cli_backends PRIVATE -Wall -Wextra)
+endif()
 add_library(nodetool_chat_host_backend STATIC
     src/backend/HostProviderChatBackend.h src/backend/HostProviderChatBackend.cpp
-    src/backend/ClaudeAgentChatBackend.h src/backend/ClaudeAgentChatBackend.cpp
     src/test_app/TestAppHost.h src/test_app/TestAppHost.cpp)
 target_include_directories(nodetool_chat_host_backend PUBLIC src)
-target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_providers nodetool_secrets
-    nodetool_settings nodetool_datastore nodetool_documents_local nodetool_qt_bridge)
+target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_chat_cli_backends nodetool_providers nodetool_secrets
+    nodetool_settings nodetool_datastore nodetool_documents_local nodetool_rows_local nodetool_qt_bridge)
 target_compile_definitions(nodetool_chat_host_backend PUBLIC
     NODETOOL_PROVIDER_GUEST_BUNDLE="${CHAT_PROVIDER_GUEST_BUNDLE}"
-    NODETOOL_SERVICE_MODULE_DIR="${CHAT_SERVICE_MODULE_DIR}")
-add_dependencies(nodetool_chat_host_backend provider_guest_bundle documents_write_module_bundle)
+    NODETOOL_SERVICE_MODULE_DIR="${CHAT_SERVICE_MODULE_DIR}"
+    NODETOOL_READ_MODULE_DIR="${CHAT_READ_MODULE_DIR}")
+add_dependencies(nodetool_chat_host_backend provider_guest_bundle documents_write_module_bundle rows_read_module_bundle)
 if(NOT MSVC)
     target_compile_options(nodetool_chat_host_backend PRIVATE -Wall -Wextra)
 endif()

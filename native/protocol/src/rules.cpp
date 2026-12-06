@@ -13,22 +13,31 @@ namespace nodetool::protocol::rules {
 namespace {
 
 const nlohmann::json* fieldPtr(const nlohmann::json& obj, std::string_view key) noexcept {
-    if (!obj.is_object()) return nullptr;
-    const auto it = obj.find(key);
-    if (it == obj.end()) return nullptr;
-    return &(*it);
+    // get_ptr and the map lookup do not throw, unlike json::find and the json iterator.
+    const auto* object = obj.get_ptr<const nlohmann::json::object_t*>();
+    if (object == nullptr) return nullptr;
+    const auto it = object->find(key);
+    if (it == object->end()) return nullptr;
+    return &it->second;
 }
 
 std::optional<double> numField(const nlohmann::json& obj, std::string_view key) noexcept {
     const auto* p = fieldPtr(obj, key);
-    if (!p || !p->is_number()) return std::nullopt;
-    return p->get<double>();
+    if (!p) return std::nullopt;
+    // get_ptr reports a wrong type as null. The unsigned check comes first,
+    // because the signed accessor also answers for an unsigned value.
+    if (const auto* u = p->get_ptr<const nlohmann::json::number_unsigned_t*>()) return static_cast<double>(*u);
+    if (const auto* i = p->get_ptr<const nlohmann::json::number_integer_t*>()) return static_cast<double>(*i);
+    if (const auto* d = p->get_ptr<const nlohmann::json::number_float_t*>()) return *d;
+    return std::nullopt;
 }
 
 std::optional<std::string_view> strField(const nlohmann::json& obj, std::string_view key) noexcept {
     const auto* p = fieldPtr(obj, key);
-    if (!p || !p->is_string()) return std::nullopt;
-    return std::string_view(p->get_ref<const std::string&>());
+    if (!p) return std::nullopt;
+    const auto* s = p->get_ptr<const std::string*>();
+    if (s == nullptr) return std::nullopt;
+    return std::string_view(*s);
 }
 
 std::string formatNum(double value) {
@@ -91,14 +100,14 @@ void noteExpressionTicks(const JsValue& value, const RefinementContext& ctx) {
                 issue.message = "tick must be <= the note's durationTick (" + formatNum(durationTick) + ").";
                 ctx.addIssue(std::move(issue));
             }
-            if (prevTick.has_value() && *tick < *prevTick) {
+            if (prevTick.value_or(*tick) > *tick) {
                 RawIssue issue;
                 issue.code = "custom";
                 issue.path = {std::string("expression"), name, static_cast<std::int64_t>(i), std::string("tick")};
                 issue.message = "points must be sorted by non-decreasing tick.";
                 ctx.addIssue(std::move(issue));
             }
-            prevTick = *tick;
+            prevTick = tick;
         }
     }
 }
@@ -173,7 +182,7 @@ void controllerLaneShape(const JsValue& value, const RefinementContext& ctx) {
                 ctx.addIssue(std::move(issue));
             }
         }
-        if (ptTick.has_value()) prevTick = *ptTick;
+        if (ptTick.has_value()) prevTick = ptTick;
     }
 }
 
@@ -332,7 +341,7 @@ bool stabilizeSamples(const JsValue& value) {
         } else {
             if (!prev.has_value() || !(*t > *prev)) return false;
         }
-        prev = *t;
+        prev = t;
     }
     return true;
 }
@@ -356,7 +365,7 @@ bool deflickerSamples(const JsValue& value) {
         } else {
             if (!prev.has_value() || !(*t > *prev)) return false;
         }
-        prev = *t;
+        prev = t;
     }
     return true;
 }

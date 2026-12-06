@@ -11,7 +11,9 @@
 #include <nodetool/protocol/refs.h>
 #include <nodetool/protocol/validation.h>
 
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <string>
 
@@ -83,7 +85,7 @@ std::optional<ValidationResult> dispatchValidate(const std::string& mod, const s
 
 } // namespace
 
-int main() {
+int main() try {
     std::ios::sync_with_stdio(false);
     std::cin.tie(nullptr);
 
@@ -137,4 +139,10 @@ int main() {
         std::cout.flush();
     }
     return EXIT_SUCCESS;
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "protocol_parity_cli: uncaught exception: %s\n", e.what());
+    return EXIT_FAILURE;
+} catch (...) {
+    std::fputs("protocol_parity_cli: uncaught exception\n", stderr);
+    return EXIT_FAILURE;
 }

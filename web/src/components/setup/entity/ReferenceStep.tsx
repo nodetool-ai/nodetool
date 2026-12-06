@@ -51,7 +51,7 @@ export const ReferenceStep = ({
   return (
     <FlexColumn gap={GAP.spacious} sx={{ maxWidth: SETUP_CONTENT_WIDTH }}>
       <FlexColumn gap={GAP.tight}>
-        <Text size="big" component="h1">
+        <Text size="big" component="h2">
           {t("i18n-cont-setup-05.entity.reference.title")}
         </Text>
         <Text color="secondary">

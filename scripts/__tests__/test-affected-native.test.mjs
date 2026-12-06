@@ -608,6 +608,27 @@ describe("Flat native domain modules", () => {
     expect(modelNames).toEqual(expect.arrayContaining(["datastore", "rows", "documents", "chat", "timeline"]));
   });
 
+  it("selects daemon for its own files, its dependencies and its generator inputs, and the hosts that ship it", () => {
+    const users = affected(["native/daemon/server/daemon.cpp"]);
+    for (const project of ["daemon", "app-host", "timeline", "document-editor"]) {
+      expect(users, project).toContain(project);
+    }
+    for (const file of [
+      "native/datastore/src/datastore.cpp",
+      "native/documents/src/local.cpp",
+      "native/rows/src/rows.cpp",
+      "native/settings/src/settings.cpp",
+      "native/core/include/nodetool/core/result.h",
+      "packages/document-services/src/save.ts",
+      "packages/models/src/timeline-sequence.ts",
+      "scripts/generate-daemon-migrations.mjs",
+      "packages/config/src/writer-lock.ts"
+    ]) {
+      expect(affected([file]), file).toContain("daemon");
+    }
+    expect(affected(["native/qt-bridge/src/receiver.cpp"])).not.toContain("daemon");
+  });
+
   it("selects rows when native/documents changes and includes DOCUMENTS_BUNDLE_INPUTS on rows", () => {
     const docNames = affected(["native/documents/src/local.cpp"]);
     expect(docNames).toEqual(expect.arrayContaining(["documents", "rows", "chat", "timeline"]));

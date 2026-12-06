@@ -143,7 +143,9 @@ const AgentRow: React.FC<AgentRowProps> = ({ agent, chat }) => {
       wrap
       sx={{ listStyle: "none" }}
     >
-      <Text weight={500} sx={{ minWidth: 0, flex: 1 }}>
+      {/* Status chips and the chat action sit beside the name. Pushed to the
+          card's far edge they read as belonging to the close button. */}
+      <Text weight={500} sx={{ minWidth: 0 }}>
         {agent.label}
       </Text>
       {agent.connected && (

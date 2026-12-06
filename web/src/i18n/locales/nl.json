@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Niet elke aanbieder hier biedt {{capability}} aan. Controleer de documentatie voordat u een sleutel toevoegt.",
       "setUpInSettings": "Instellen in Instellingen",
       "credentialsRejected": "De run is gestopt omdat {{provider}} de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan.",
-      "credentialsRejectedUnknown": "De run is gestopt omdat de provider de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan."
+      "credentialsRejectedUnknown": "De run is gestopt omdat de provider de inloggegevens heeft afgewezen. Verbind opnieuw om door te gaan.",
+      "stepPromptNone": "Verbind een van deze providers om deze stap uit te voeren."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways en hubs",
         "webSearch": "Zoeken op internet",
         "computeAndLocal": "Computer en lokaal",
-        "servicesAndAdvanced": "Diensten en geavanceerd"
+        "servicesAndAdvanced": "Diensten en geavanceerd",
+        "onThisComputer": "Op deze computer"
       },
       "seeModelsByProvider": "Bekijk de beschikbare modellen per aanbieder",
       "signInWith": "Meld u aan met {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Bijwerken",
       "updateSecretError": "Kan API-sleutel niet updaten: {{error}}",
       "updated": "{{date}} bijgewerkt",
-      "viewOffers": "Bekijk aanbiedingen"
+      "viewOffers": "Bekijk aanbiedingen",
+      "makes": "Maakt {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "afbeeldingen",
+        "video": "video",
+        "voice": "spraak",
+        "music": "muziek",
+        "3d": "3D",
+        "embeddings": "embeddings"
+      },
+      "localModels": {
+        "title": "Lokale modellen",
+        "description": "Download en beheer modellen die op deze computer draaien.",
+        "open": "Lokale modellen openen"
+      }
     },
     "customProviders": {
       "addEndpoint": "Eindpunt toevoegen",
@@ -3032,7 +3049,8 @@
         "blankImageFailed": "Kan lege afbeelding niet weergeven",
         "blankStart": "Kan geen lege referentie starten: {{detail}}",
         "referenceRequired": "Kies een afbeelding voordat je de referentie maakt.",
-        "createdEntityUnreadable": "De referentie kon na het maken niet worden gelezen."
+        "createdEntityUnreadable": "De referentie kon na het maken niet worden gelezen.",
+        "blankStartSummary": "Starten van een lege referentie mislukt"
       },
       "steps": {
         "details": {
@@ -3136,7 +3154,8 @@
           "takesLabel": "Neemt",
           "takeLabel": "Neem {{number}}",
           "keepLook": "Behoud de huidige look",
-          "keepLookDescription": "Bewerk de huidige afbeelding in plaats van alleen vanaf de prompt te tekenen, zodat dezelfde persoon of plaats herkenbaar blijft."
+          "keepLookDescription": "Bewerk de huidige afbeelding in plaats van alleen vanaf de prompt te tekenen, zodat dezelfde persoon of plaats herkenbaar blijft.",
+          "closeStillBills": "Sluiten stopt alleen het wachten. De provider kan deze render alsnog afmaken en in rekening brengen."
         },
         "modelHelper": {
           "choose": "Kies een afbeeldingsmodel om de referentie te genereren.",
@@ -3645,7 +3664,8 @@
           "style": "Stijl"
         },
         "retakeImage": "Nieuwe foto van {{name}}",
-        "newPicture": "Nieuwe foto"
+        "newPicture": "Nieuwe foto",
+        "findStale": "Het script is gewijzigd tijdens het zoeken. Zoek opnieuw voor de nieuwe versie."
       },
       "genre": {
         "shotCount_one": "{{count}} schot",
@@ -3933,7 +3953,8 @@
         "noProvider": "Geen enkele aanbieder biedt een taalmodel. Voeg een sleutel toe in Instellingen.",
         "modelLabel": "Model",
         "loadingProviders": "Aanbieders van lezingen…",
-        "modelPlaceholder": "Model voor de beats"
+        "modelPlaceholder": "Model voor de beats",
+        "planUsesStored": "Het plan gebruikt nog steeds {{model}}, het eerder gekozen model."
       },
       "format": {
         "title": "Kies een videosjabloon",
@@ -4094,8 +4115,7 @@
           "voiceUnavailable": "Uw providers bieden niet de door u gekozen stem aan. Kies een andere, of schakel Voiceover uit."
         },
         "errors": {
-          "clipsDidNotStart": "Je clips zijn niet gestart",
-          "noPresetVoices": "Dit model heeft geen vooraf ingestelde stemmen. Kies een ander model."
+          "clipsDidNotStart": "Je clips zijn niet gestart"
         },
         "fields": {
           "aspectRatio": "Beeldverhouding",
@@ -4679,7 +4699,9 @@
           "transcription": "transcriptie",
           "music": "muziek",
           "embedding": "inbedden"
-        }
+        },
+        "runsWith": "Werkt met je {{provider}}-account",
+        "oneModelFrom": "Vereist een {{article}}{{kind}}model van {{providers}}"
       },
       "tabs": {
         "apps": "Apps",
@@ -6549,6 +6571,7 @@
         "newProjectHint": "Start dit in een nieuw project, genoemd naar uw prompt",
         "newProjectError": "Kon het project niet aanmaken: {{error}}",
         "blankDocument": "Leeg document",
+        "blankDocumentHint": "Een document, schets, tijdlijn of workflow, vanaf een lege pagina",
         "blankDocumentDescription": "— wordt geopend als een los tabblad, buiten elk project",
         "browseExamples": "Blader door voorbeelden",
         "tutorials": "Handleidingen",
@@ -6614,13 +6637,14 @@
           }
         },
         "allTypes": {
-          "title": "Ontdek alle creatietypes",
-          "description": "Kant-en-klare voorbeelden, 3D, games, scripts, voorlezen en meer"
+          "title": "Meer soorten creaties",
+          "description": "Kant-en-klare voorbeelden, lege documenten, 3D, games, scripts, voorlezen en meer"
         },
         "recentProjects": {
           "heading": "Recente projecten",
           "viewAll": "Bekijk alle projecten",
-          "edited": "Bewerkt {{time}}"
+          "edited": "Bewerkt {{time}}",
+          "continue": "Verder met {{name}}"
         },
         "exploreExamples": {
           "heading": "Ontdek voorbeelden",
@@ -6669,12 +6693,19 @@
         },
         "showAllWays": "Alle manieren om te beginnen tonen",
         "showAllWaysHint": "Studio's, vaardigheden, kant-en-klare voorbeelden, je projecten en lege documenten",
+        "showAllWaysHintFirstRun": "Studio's, vaardigheden, kant-en-klare voorbeelden en je projecten",
+        "showAllWaysHintReturning": "Studio's, vaardigheden en kant-en-klare voorbeelden",
         "needHelp": "Nieuw bij NodeTool? Bekijk een tutorial of open een voorbeeld dat direct werkt.",
         "community": {
           "label": "Community",
           "lead": "NodeTool is open source.",
           "star": "Geef een ster op GitHub",
           "discord": "Doe mee op Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Beschrijf de afbeelding die je wilt",
+          "video": "Beschrijf de clip die je wilt",
+          "audio": "Typ de tekst die voorgelezen moet worden"
         }
       }
     }
@@ -6772,8 +6803,6 @@
         "loadFailed": "Kan projecten niet laden",
         "noMatchingProjects": "Geen overeenkomende projecten",
         "tryDifferentSearch": "Probeer een andere zoekterm.",
-        "startProject": "Start een project",
-        "startProjectDescription": "Zeg wat u wilt laten maken, en een agent bouwt de documenten op",
         "imported": "Geïmporteerd {{name}}",
         "importedWithProblems": "Geïmporteerde {{name}} met {{count}} ontbrekende of beschadigde bestanden.",
         "importedWithProblems_one": "Geïmporteerd {{name}} waarbij het bestand {{count}} ontbreekt of beschadigd is.",
@@ -6823,6 +6852,7 @@
         "noChats": "Nog geen chats",
         "noMatchingChats": "Geen overeenkomende chats",
         "allChats": "Alle chats",
+        "allProjects": "Alle projecten",
         "untitledChat": "Naamloze chat",
         "searchShort": "Zoeken"
       },
@@ -7348,7 +7378,9 @@
       "legacy": {
         "title": "Legacy spelopstelling",
         "description": "Deze opstelling maakte gebruik van de verwijderde Godot-workflow. De bronbestanden en gegenereerde assets blijven beschikbaar. Maak een native game om de gameplay opnieuw op te bouwen.",
-        "createNative": "Creëer een eigen spel"
+        "createNative": "Creëer een eigen spel",
+        "createFailed": "Maken van een native spel mislukt",
+        "creating": "Je spel maken"
       }
     }
   },
@@ -7441,7 +7473,11 @@
           "normal": "Normaal (4 gezondheid)",
           "hard": "Moeilijk (3 gezondheid, snelle vijanden, meer gevaren)"
         },
-        "musicHint": "Wordt als loopend nummer gemaakt als er een muziekmodel beschikbaar is. Anders speelt het level zonder muziek."
+        "musicHint": "Wordt als loopend nummer gemaakt als er een muziekmodel beschikbaar is. Anders speelt het level zonder muziek.",
+        "missing": {
+          "title": "Nog geen ontwerp",
+          "description": "Ga terug naar de sjabloonstap en schrijf het ontwerp."
+        }
       },
       "look": {
         "title": "Kies het uiterlijk",
@@ -7478,7 +7514,13 @@
           "pixelModern": "Verzadigde moderne pixelkunst met gekleurde contouren en randlicht.",
           "painted2d": "Met de hand geschilderde gouache met zichtbare penseeltextuur en zonder contouren."
         },
-        "animationFrames": "{{name}} ({{count}} kaders)"
+        "animationFrames": "{{name}} ({{count}} kaders)",
+        "stylesFailed": "De kunststijlen konden niet worden geladen. Probeer het opnieuw of bouw zonder stijl.",
+        "stylesFailedSummary": "Laden van de kunststijlen voor het spel mislukt",
+        "buildFailed": "De build is gestopt: {{detail}}",
+        "buildFailedSummary": "Het bouwen van de game is mislukt",
+        "noImageProvider": "Er is geen beeldprovider verbonden. Verbind er een om de graphics te tekenen. Je ontwerp blijft bewaard in de workflow.",
+        "connectReason": "Verbind een provider die afbeeldingen maakt om de graphics van je game te tekenen."
       }
     }
   },
@@ -7819,7 +7861,6 @@
       "languageDescription": "Waar het script in is geschreven. Wijzig het en herschrijf vervolgens de stap Opmaak om het toe te passen.",
       "loadError": "De stemmenlijst kon niet worden geladen. {{error}}",
       "noLinesToSample": "Deze speaker heeft nog geen lijnen, dus er valt niets te proeven.",
-      "noPresetVoices": "Dit model heeft geen vooraf ingestelde stemmen. Kies een ander model.",
       "noVoiceChosen": "Geen stem gekozen",
       "normal": "Normaal",
       "pace": "Tempo",
@@ -8649,9 +8690,7 @@
         "zoomToPercent": "Zoom naar {{percent}}",
         "toggleInspector": "Schakel inspecteur in",
         "toggleWorkflowSettings": "Schakel workflowinstellingen in of uit",
-        "toggleConversation": "Schakel gesprek in",
-        "toggleAssets": "Schakel activa in",
-        "toggleWorkflowsPanel": "Schakel het workflowpaneel in of uit"
+        "toggleConversation": "Schakel gesprek in"
       },
       "accessibility": {
         "importWorkflowFile": "Werkstroombestand importeren",
@@ -9557,7 +9596,9 @@
         "appearance": "Uiterlijk",
         "execution": "Uitvoering",
         "canvasNavigation": "Canvas en navigatie",
-        "autosave": "Automatisch opslaan en versiegeschiedenis"
+        "autosave": "Automatisch opslaan en versiegeschiedenis",
+        "notifications": "Meldingen",
+        "advanced": "Geavanceerd"
       },
       "options": {
         "stable": "Stabiel",
@@ -9610,7 +9651,8 @@
           "productAnalytics": "Productanalyse",
           "whatIsCollected": "Wat wordt verzameld",
           "diagnostics": "Diagnostiek",
-          "recentEvents": "Recente gebeurtenissen"
+          "recentEvents": "Recente gebeurtenissen",
+          "rentedGpus": "Gehuurde GPU's"
         }
       },
       "editor": {
@@ -11008,7 +11050,8 @@
         "assets": "Activa",
         "library": "Bibliotheek",
         "more": "Meer",
-        "files": "Bestanden"
+        "files": "Bestanden",
+        "projectFiles": "Projectbestanden"
       },
       "categoryDescriptions": {
         "documents": "Blader door elk document in het huidige project.",
@@ -13266,7 +13309,7 @@
     "noModelsYetDescription": "Download een lokaal model of voeg een API-sleutel toe voor een cloudprovider.",
     "openSettings": "Instellingen openen",
     "noModelsAvailable": "Geen modellen beschikbaar",
-    "noModelsAvailableDescription": "Schakel een provider in de zijbalk in of voeg een API-sleutel toe in de instellingen.",
+    "noModelsAvailableDescription": "Verbind een provider om de modellen hier te zien.",
     "models": "Modellen",
     "disabledRightClickToEnable": "Uitgeschakeld. Klik met de rechtermuisknop om dit in te schakelen",
     "addApiKeyRightClickForOptions": "Voeg een API-sleutel toe om deze modellen te gebruiken. Klik met de rechtermuisknop voor opties",
@@ -14381,7 +14424,6 @@
     "more": {
       "title": "Meer",
       "description": "Zoek en open extra panelen.",
-      "search": "Doorzoek alle panelen",
       "group": {
         "workflow-tools": "Workflow-hulpmiddelen",
         "agent-tools": "Hulpmiddelen voor agenten"
@@ -14495,7 +14537,8 @@
         "connected": "Verbonden",
         "connecting": "Verbinden",
         "offline": "Offline",
-        "idle": "Inactief"
+        "idle": "Inactief",
+        "reconnecting": "Opnieuw verbinden…"
       },
       "views": "Onderste paneelaanzichten",
       "workflowStats": "Workflow-statistieken",
@@ -14504,7 +14547,26 @@
       "edges_one": "rand",
       "edges_other": "randen",
       "cpu": "CPU",
-      "memory": "mem"
+      "memory": "mem",
+      "activity": {
+        "title": "Activiteit",
+        "tooltip": "Runs en generaties uit deze sessie",
+        "running": "Bezig · {{count}}",
+        "failed": "Mislukt · {{count}}",
+        "done": "Klaar",
+        "listLabel": "Runs en generaties",
+        "filterLabel": "Activiteit filteren",
+        "filter": {
+          "all": "Alles",
+          "running": "Bezig",
+          "failed": "Mislukt"
+        },
+        "runs": "Workflow-runs",
+        "media": "Afbeeldingen, video en audio",
+        "emptyTitle": "Er is nog niets uitgevoerd",
+        "emptyDescription": "Runs en generaties die je start, verschijnen hier.",
+        "details": "Details"
+      }
     }
   },
   "i18n-next34": {
@@ -14733,7 +14795,8 @@
   "i18n-next29": {
     "page": {
       "title": "Modelmanager",
-      "subtitle": "Modellen bekijken, downloaden en beheren"
+      "subtitle": "Modellen bekijken, downloaden en beheren",
+      "systemLoad": "Deze computer: CPU {{cpu}}% · Geheugen {{memory}}"
     },
     "search": {
       "placeholder": "Zoek modellen"
@@ -16306,7 +16369,8 @@
       "assets": "Activa",
       "library": "Bibliotheek",
       "more": "Meer",
-      "files": "Bestanden"
+      "files": "Bestanden",
+      "projectFiles": "Projectbestanden"
     }
   },
   "i18n-next55": {
@@ -16918,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Toepassing",
-      "noPanelsFound": "Geen panelen gevonden",
-      "noPanelsMatchSearch": "Er zijn geen panelen die overeenkomen met uw zoekopdracht.",
       "closePanel": "Sluit paneel",
       "openLeftPanel": "Linkerpaneel openen",
       "inspector": "Inspecteur",
@@ -20704,7 +20766,8 @@
       "pasteIntoItself": "Een map kan niet in zichzelf of in een van de submappen worden geplakt.",
       "moveIntoItself": "Een map kan niet naar zichzelf of een van de submappen worden verplaatst.",
       "notAnAsset": "Dit bestand hoort niet bij de assets van het project en kan hier niet worden gewijzigd.",
-      "actionFailed": "De wijziging is niet opgeslagen: {{error}}"
+      "actionFailed": "De wijziging is niet opgeslagen: {{error}}",
+      "projectFiles": "Projectbestanden"
     },
     "documentFile": {
       "invalidTitle": "Dit bestand bevat een fout",
@@ -21746,5 +21809,431 @@
     "expired": "Het inloggen is verlopen. Begin opnieuw.",
     "disconnected": "Verbinding met {{provider}} verbroken",
     "disconnectFailed": "Kan de verbinding met {{provider}} niet verbreken"
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "Naamloze app"
+    },
+    "idea": {
+      "title": "Wat moet de app doen?",
+      "description": "Vertel wat iemand typt of kiest, wat de knop doet en wat diegene terugkrijgt. We schrijven een ontwerp dat je kunt bewerken en bouwen en testen het daarna.",
+      "briefLabel": "De app",
+      "briefPlaceholder": "Een pagina waar ik een e-mail van een klant plak, op een knop druk en een beleefd antwoord krijg om te versturen",
+      "blank": {
+        "title": "Begin met een lege app",
+        "description": "Sla het ontwerp over en plaats de widgets zelf"
+      },
+      "creating": "Je app wordt gemaakt",
+      "blankFailed": "Maken van een lege app mislukt",
+      "examples": {
+        "triage": "Een pagina waar ik een klantbericht plak, op Triage druk en zie of het een bug, facturering of een functieverzoek is, met een reden van één regel",
+        "recipe": "Ik plak een recept en kies voor hoeveel mensen ik kook, en de app rekent de hoeveelheden ingrediënten om",
+        "flashcards": "Ik plak mijn collegeaantekeningen en krijg tien flashcards terug als tabel, de vraag aan de ene kant en het antwoord aan de andere"
+      },
+      "notEditable": "Niet bewerkbaar",
+      "alternativesLabel": "Andere manieren om te beginnen"
+    },
+    "review": {
+      "description": "Bewerk alles voordat het wordt gebouwd. Er is nog niets gebouwd.",
+      "designFailed": "Ontwerpen van een app mislukt",
+      "streams": "Streamt het resultaat",
+      "whatItDoes": "Wat het doet",
+      "takes": "Neemt {{fields}}.",
+      "gives": "Geeft {{fields}} terug.",
+      "bound": "Voert een workflow uit die je al hebt.",
+      "appSection": "De app",
+      "operationsSection": "Wat hij uitvoert",
+      "operationsDescription": "Elk wordt een workflow achter het scherm. Zeg in gewone woorden wat hij moet doen.",
+      "screenSection": "Op het scherm",
+      "screenDescription": "Het label dat elk onderdeel toont, in de volgorde van plaatsing.",
+      "testsHeading": "Hoe het wordt getest",
+      "testsDescription": "De build voert deze uit voordat er iets wordt geïnstalleerd. Een app die er één niet haalt, wordt niet geïnstalleerd.",
+      "interaction": {
+        "press": "druk op {{name}}",
+        "change": "wijzig {{name}}",
+        "fill": "vul {{name}} in",
+        "run": "voer {{name}} uit",
+        "then": ", daarna ",
+        "open": "open de app",
+        "withChecks": "{{actions}}; {{checks}} moet een resultaat tonen.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Controleer het ontwerp",
+      "redesign": "Opnieuw ontwerpen",
+      "redesigning": "Opnieuw ontwerpen",
+      "cancelRedesign": "Annuleer",
+      "titleField": "Titel"
+    },
+    "build": {
+      "heading": "Bouw de app",
+      "description": "De build volgt het ontwerp dat je hebt bekeken. Er wordt niets aan je project toegevoegd totdat elke test slaagt.",
+      "nameLabel": "Naam van de app",
+      "stepsHeading": "Wat de build doet",
+      "namePlaceholder": "Naamloze app",
+      "plan_one": "Plan {{count}} workflow op basis van wat hij doet",
+      "plan_other": "Plan {{count}} workflows op basis van wat elk doet",
+      "connect_one": "Verbind {{count}} workflow die je al hebt",
+      "connect_other": "Verbind {{count}} workflows die je al hebt",
+      "place_one": "Plaats {{count}} onderdeel op het scherm en verbind het",
+      "place_other": "Plaats {{count}} onderdelen op het scherm en verbind ze",
+      "test_one": "Voer {{count}} test uit en herstel wat mislukt",
+      "test_other": "Voer {{count}} tests uit en herstel wat mislukt"
+    }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Afbeelding",
+      "storyboard": "Storyboard",
+      "video": "Video",
+      "script": "Script",
+      "workflow": "Workflow",
+      "game": "Game",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Idee",
+      "design": "Ontwerp",
+      "build": "Bouwen",
+      "look": "Stijl",
+      "brief": "Briefing",
+      "continue": "Doorgaan",
+      "continueToDesign": "Verder naar je ontwerp",
+      "writeDesign": "Schrijf het ontwerp",
+      "writingDesign": "Ontwerp wordt geschreven",
+      "designUnchanged": "Je ontwerp is niet gewijzigd, dus het blijft behouden.",
+      "finishDesignFirst": "Maak eerst het ontwerp af",
+      "writeGaps": "Vul in: {{gaps}}",
+      "gapTitle": "een titel",
+      "gapDesign": "een ontwerp",
+      "connectProviderModel": "Verbind een provider om een model te kiezen"
+    },
+    "game": {
+      "redesignResult": "Opnieuw ontwerpen schrijft een nieuw ontwerp op basis van je idee",
+      "redesignNext": "Het vervangt elk veld hierboven, ook je wijzigingen.",
+      "creatingGame": "Je game wordt gemaakt",
+      "describeGame": "Beschrijf je game",
+      "redesign": "Game opnieuw ontwerpen",
+      "pickTemplate": "Kies een sjabloon",
+      "pickDesigner": "Kies een ontwerpmodel of gebruik een van de voorbeeldideeën",
+      "designResult": "Een ontwerp schrijven: het uitgangspunt, hoe het speelt, de personages en wat elk stuk art toont",
+      "designNext": "Daarna bekijk en bewerk je het. Er wordt pas in de laatste stap getekend.",
+      "continueToLook": "Verder naar de stijl",
+      "redesigning": "Game wordt opnieuw ontworpen",
+      "buildGame": "Bouw je game",
+      "draws": "Tekent {{images}} en bouwt een speelbaar level. Daarna stemt de assistent het af in de editor.",
+      "drawsPriced": "Tekent {{images}} voor ongeveer {{cost}} en bouwt een speelbaar level. Daarna stemt de assistent het af in de editor.",
+      "pickImageModel": "Kies een beeldmodel",
+      "nameGame": "Geef je game een naam",
+      "composing": "Muziek wordt gecomponeerd ({{done}} van {{total}})",
+      "drawing": "{{label}} wordt getekend ({{done}} van {{total}})",
+      "canceled": "De build is gestopt. De begonnen game blijft in je project met de tot nu toe getekende art, en opnieuw bouwen tekent alleen ontbrekende of gewijzigde onderdelen.",
+      "gapLooks": "hoe {{name}} eruitziet",
+      "gapArt": "wat de art {{slot}} toont",
+      "imageCount_one": "{{count}} afbeelding",
+      "imageCount_other": "{{count}} afbeeldingen",
+      "reasons": {
+        "describeFirst": "Beschrijf het spel voordat je het ontwerpt.",
+        "noTemplate": "De ingebouwde engine heeft geen sjabloon {{template}}. Kies er hierboven een.",
+        "canceled": "Het ontwerpen is geannuleerd.",
+        "setAside": "De briefing of het sjabloon is gewijzigd terwijl het ontwerp werd geschreven. Schrijf het ontwerp opnieuw.",
+        "noDesign": "De ontwerper gaf geen ontwerp terug. Probeer het opnieuw of kies een ander model.",
+        "pickModel": "Kies een model om dit te ontwerpen of begin met een van de voorbeelden.",
+        "cannotBuild": "De ingebouwde engine kan het sjabloon {{template}} niet bouwen.",
+        "noArt": "Er is geen artwork gegenereerd: {{reason}}"
+      },
+      "keepsArt": "Behoudt de artwork die al is getekend en bouwt het level opnieuw. Daarna stemt de assistent het af in de editor.",
+      "redraws": "Tekent {{images}} voor wat is gewijzigd, behoudt de rest en bouwt het level opnieuw. Daarna stemt de assistent het af in de editor.",
+      "redrawsPriced": "Tekent {{images}} voor wat is gewijzigd, ongeveer {{cost}}, behoudt de rest en bouwt het level opnieuw. Daarna stemt de assistent het af in de editor."
+    },
+    "app": {
+      "subline": "Beschrijf de pagina, bekijk het ontwerp en bouw en test hem daarna.",
+      "redesign": "App opnieuw ontwerpen",
+      "creatingApp": "Je app wordt gemaakt",
+      "describeFirst": "Beschrijf eerst de app",
+      "designResult": "Een ontwerp schrijven: de workflows van de app, wat er op het scherm staat en de tests die hij moet halen",
+      "designNext": "Daarna bekijk en bewerk je het. Er wordt pas in de laatste stap gebouwd.",
+      "continueToBuild": "Verder naar het bouwen",
+      "redesigning": "App wordt opnieuw ontworpen",
+      "redesignResult": "Opnieuw ontwerpen schrijft een nieuw ontwerp op basis van je beschrijving",
+      "redesignNext": "Het vervangt alles hieronder, ook je wijzigingen.",
+      "buildApp": "Bouw je app",
+      "buildDetail": "Plant de workflows, plaatst het scherm en test het, tot {{cap}}",
+      "nameApp": "Geef je app een naam",
+      "installFailed": "De app heeft de tests gehaald, maar toevoegen aan je project is mislukt: {{detail}}",
+      "gapOperation": "wat {{name}} doet",
+      "gapLabel": "een label voor {{widget}}",
+      "gapDuplicate": "een ander label voor de tweede ‘{{label}}’",
+      "pending": {
+        "starting": "Build wordt gestart",
+        "fixing": "Oplossen wat de testrun vond",
+        "planning": "Workflows worden gepland",
+        "connecting": "Je workflows worden verbonden",
+        "placing": "Scherm wordt geplaatst en verbonden",
+        "testing": "Tests worden uitgevoerd",
+        "testingAgain": "Tests worden opnieuw uitgevoerd",
+        "installing": "App wordt geïnstalleerd"
+      }
+    },
+    "image": {
+      "noBrief": "Het model gaf geen briefing terug.",
+      "refineResult": "Werk je zin uit tot een briefing met vijf velden die je kunt bewerken",
+      "refineNext": "Daarna lees en verbeter je de briefing. Hier wordt geen laag toegevoegd en geen afbeelding gerenderd.",
+      "reRefineResult": "Opnieuw verfijnen schrijft een nieuwe briefing op basis van je wijzigingen",
+      "reRefineNext": "Het vervangt de vijf velden hierboven. Er wordt pas een afbeelding gerenderd als je genereert.",
+      "generate": "Genereer je afbeelding",
+      "describeOrUpload": "Beschrijf de afbeelding of upload er een om te bewerken",
+      "readingFile": "Je bestand wordt gelezen",
+      "stepByStep": "Stap voor stap verfijnen",
+      "continueToBrief": "Verder naar de briefing",
+      "refineBrief": "Briefing verfijnen",
+      "pickUseCase": "Kies een toepassing voor de afbeelding",
+      "refining": "Briefing wordt verfijnd",
+      "continueToLook": "Verder naar de stijl",
+      "writeBeforeLook": "Schrijf wat de afbeelding toont voordat je de stijl kiest"
+    },
+    "script": {
+      "voicingLive": "Dit script wordt al ingesproken",
+      "cost": {
+        "unpriced": "{{lines}} om in te spreken",
+        "partial": "Ongeveer {{cost}} voor {{priced}} van {{lines}}, de rest zonder prijs. Transcriptie voor de woordtiming kost extra.",
+        "full": "Ongeveer {{cost}} om {{lines}} in te spreken. Transcriptie voor de woordtiming kost extra."
+      },
+      "writerNoScript": "Het schrijfmodel gaf geen script terug.",
+      "unassigned": "Kies een spreker voor {{lines}}. Een regel zonder spreker wordt niet ingesproken.",
+      "est": {
+        "reimport": "{{lines}} opnieuw voorbereiden uit je import, waarbij wijzigingen uit de controle worden vervangen",
+        "import": "{{lines}} voorbereiden, met behoud van je woorden",
+        "rewrite": "Je {{lines}} herschrijven voor ongeveer {{seconds}} seconden spraak, met je wijzigingen als context",
+        "write": "Een script schrijven voor ongeveer {{seconds}} seconden spraak",
+        "next": "Daarna bekijk en bewerk je de regels. Stemmen kies je en audio maak je apart bij Stemmen."
+      },
+      "format": "Indeling",
+      "voices": "Stemmen",
+      "readingFile": "Je bestand wordt gelezen",
+      "describeOrImport": "Beschrijf wat er geschreven moet worden of importeer je script",
+      "rewrite": "Herschrijven",
+      "writeScript": "Schrijf het script",
+      "continueToReview": "Verder naar de controle",
+      "pickFormat": "Kies een scriptindeling",
+      "pickWriter": "Kies een schrijfmodel",
+      "writing": "Je script wordt geschreven",
+      "rewriting": "Je script wordt herschreven",
+      "continueToVoices": "Verder naar de stemmen",
+      "addLine": "Voeg minstens één regel toe",
+      "emptyLine": "Elke regel heeft tekst nodig, of verwijder hem",
+      "voiceScript": "Spreek je script in",
+      "chooseVoice": "Kies een stem voor elke spreker",
+      "lineCount_one": "{{count}} regel",
+      "lineCount_other": "{{count}} regels",
+      "existingLines_one": "{{count}} bestaande regel",
+      "existingLines_other": "{{count}} bestaande regels",
+      "voiceListFailed": "De stemmenlijst kon niet worden geladen."
+    },
+    "storyboard": {
+      "pickDirector": "Kies een model om het scenario te schrijven",
+      "writeOneShot": "Schrijf minstens één shot",
+      "writeShots": "Shots schrijven",
+      "readingFile": "Je bestand wordt gelezen",
+      "sentenceOrScript": "Schrijf een zin of breng je eigen script mee",
+      "directing": "{{shots}} worden geregisseerd",
+      "writingShots": "{{shots}} worden geschreven",
+      "rewritingShots": "{{shots}} worden herschreven",
+      "next": "Daarna bekijk en bewerk je scènes en shots. Er worden pas stills gerenderd in de stap Stijl.",
+      "chooseGenre": "Eerst een genre kiezen",
+      "directorNoScreenplay": "De regisseur gaf geen scenario terug.",
+      "story": "Verhaal",
+      "continueToScreenplay": "Verder naar je scenario",
+      "redirect": "Scenario opnieuw regisseren",
+      "generateScreenplay": "Scenario genereren",
+      "setUpReferences": "Referenties instellen",
+      "saving": "Je scenario wordt opgeslagen",
+      "references": "Referenties",
+      "chooseLook": "Stijl kiezen",
+      "selectReference": "Selecteer een referentie om door te gaan",
+      "skipReferences": "Referenties overslaan",
+      "generateStoryboard": "Genereer je storyboard",
+      "shotCount_one": "{{count}} shot",
+      "shotCount_other": "{{count}} shots",
+      "emptyShots_one": "Beschrijf het shot met een lege actieregel",
+      "emptyShots_other": "Beschrijf de {{count}} shots met een lege actieregel",
+      "screenplayResult_one": "Een scenario van {{count}} shot schrijven dat je als tekst kunt bewerken",
+      "screenplayResult_other": "Een scenario van {{count}} shots schrijven dat je als tekst kunt bewerken",
+      "cameraResult_one": "Camera-aanwijzingen toevoegen aan je script van {{count}} shot",
+      "cameraResult_other": "Camera-aanwijzingen toevoegen aan je script van {{count}} shots",
+      "creatingReferences_one": "Referentie wordt gemaakt",
+      "creatingReferences_other": "{{count}} referenties worden gemaakt"
+    },
+    "video": {
+      "draft": "Beats opstellen",
+      "replanNext": "Je bewerkte plan stuurt de nieuwe beats, die deze vervangen.",
+      "uploading": "Je media worden geüpload",
+      "sayWhat": "Zeg wat er met je media moet gebeuren",
+      "describeOrMedia": "Beschrijf de video of breng je eigen media mee",
+      "beats": "Beats",
+      "continueToBeats": "Verder naar de beats",
+      "replan": "Beats opnieuw plannen",
+      "plan": "Beats plannen",
+      "pickTemplate": "Kies een videosjabloon",
+      "loadingModels": "Modellen die beats kunnen opstellen worden geladen",
+      "modelListFailed": "De modellenlijst kon niet worden gelezen",
+      "noLanguageProvider": "Geen enkele provider biedt een taalmodel",
+      "pickModel": "Kies een model om de beats op te stellen",
+      "inputsChanged": "Je invoer is gewijzigd sinds dit plan is opgesteld. Je bewerkte plan stuurt de nieuwe beats.",
+      "reviewNext": "Bekijk de beats en timing. Media komen later bij Stijl.",
+      "planning": "Beats worden gepland",
+      "continueToLook": "Verder naar de stijl",
+      "planFirst": "Plan eerst de beats, er is nog niets te bekijken",
+      "replanning": "Beats worden opnieuw gepland",
+      "generateVideo": "Genereer je video",
+      "beingPlanned": "De beats worden gepland",
+      "draftCount_one": "{{count}} beat opstellen",
+      "draftCount_other": "{{count}} beats opstellen",
+      "draftPerClip_one": "{{count}} beat opstellen, één per clip",
+      "draftPerClip_other": "{{count}} beats opstellen, één per clip",
+      "fillBeats_one": "Vul {{count}} beat in: elke beat heeft een beschrijving en een lengte nodig",
+      "fillBeats_other": "Vul {{count}} beats in: elke beat heeft een beschrijving en een lengte nodig"
+    },
+    "workflow": {
+      "readingFile": "Je bestand wordt gelezen",
+      "copyingExample": "Voorbeeld wordt gekopieerd",
+      "pickExample": "Kies een voorbeeld of ga terug naar je idee",
+      "describeTask": "Beschrijf de taak",
+      "plan": "Plan",
+      "continueToPlan": "Verder naar je plan",
+      "replan": "Stappen opnieuw plannen",
+      "planSteps": "Stappen plannen",
+      "pickCategory": "Kies een workflowcategorie",
+      "pickPlanner": "Kies een planningsmodel of gebruik een meegeleverd voorbeeld",
+      "planResult": "Een plan opstellen met invoer, verwerkingsstappen en uitvoer en het controleren (tot {{rounds}} plannerverzoeken)",
+      "planNext": "Daarna bekijk je de voorgestelde nodes en benodigde modellen. Bouwen plaatst de nodes later. Deze klik voert de workflow niet uit.",
+      "planUnchanged": "Je plan is niet gewijzigd, dus het blijft behouden.",
+      "checking": "Plan wordt gecontroleerd",
+      "planning": "Stappen worden gepland",
+      "continueToSetup": "Verder naar de instelling",
+      "replanning": "Stappen worden opnieuw gepland",
+      "addStep": "Voeg een planstap toe",
+      "nameSteps": "Geef elke stap en uitvoer een naam",
+      "readingModels": "Modellen van je providers worden gelezen",
+      "resolveMissing": "Los de ontbrekende nodes of modelproviders hierboven op",
+      "buildWorkflow": "Bouw je workflow",
+      "buildDetail": "Bouwt, controleert en voert hem één keer uit",
+      "retryModels": "Probeer de modellen hierboven opnieuw te lezen",
+      "connectEvery": "Verbind een provider voor elk model hierboven",
+      "building": "Graaf wordt gebouwd en één keer uitgevoerd",
+      "categories": {
+        "contentPipeline": {
+          "title": "Contentpipeline",
+          "description": "Tekst erin, geschreven en opgemaakte tekst eruit."
+        },
+        "mediaBatch": {
+          "title": "Mediabatch",
+          "description": "Dezelfde render over een lijst met invoer."
+        },
+        "dataExtraction": {
+          "title": "Gegevensextractie",
+          "description": "Haalt gestructureerde velden uit documenten of pagina's."
+        },
+        "researchAgent": {
+          "title": "Onderzoeksagent",
+          "description": "Een agent die zoekt, leest en verslag uitbrengt."
+        },
+        "triggerAutomation": {
+          "title": "Automatisering met een trigger",
+          "description": "Draait volgens een schema of via een webhook, zonder dat iemand meekijkt."
+        },
+        "chatApp": {
+          "title": "Chat-app",
+          "description": "Een gesprek met jouw gegevens erachter."
+        }
+      }
+    },
+    "notices": {
+      "repairChatFailed": "De reparatiechat kon niet worden geopend: {{detail}}",
+      "repairChatTitle": "Workflowreparatie",
+      "createAppFailed": "De mini-app kon niet worden gemaakt: {{detail}}",
+      "gameCleanupFailed": "Je game is geopend, maar de instellingsworkflow kon niet worden verwijderd: {{detail}}",
+      "exampleCleanupFailed": "Het voorbeeld is geopend, maar de lege workflow ‘{{name}}’ kon niet worden verwijderd: {{detail}}",
+      "canvasReady": "Het canvas is klaar. Wijzig de invoer en voer het opnieuw uit wanneer je wilt.",
+      "setupSaveFailed": "Je configuratie kon niet worden opgeslagen: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "De productiecontext is gewijzigd. Ga terug naar het plan, controleer het en ga verder naar Stijl."
+    },
+    "host": {
+      "loadFailed": "Deze configuratie kon niet worden geladen. Controleer je verbinding en probeer het opnieuw.",
+      "loadFailedSummary": "Configuratie kon niet worden geladen"
+    },
+    "imports": {
+      "unsupportedScript": "Niet-ondersteund bestandstype. Upload een TXT, PDF, DOCX of FDX.",
+      "unsupportedScreenplay": "Niet-ondersteund bestandstype. Upload een PDF, DOCX of FDX.",
+      "unreadable": "Dit bestand kon niet worden gelezen.",
+      "tooLarge": "Het bestand is te groot. De limiet is {{limit}} MB.",
+      "noLines": "Er zijn geen regels gevonden in dit bestand.",
+      "subtitleUnreadable": "Dit ondertitelbestand kon niet worden gelezen.",
+      "csvEmpty": "Deze CSV bevat geen shots om te importeren.",
+      "csvUnreadable": "Deze CSV kon niet worden gelezen."
+    },
+    "style": {
+      "pickReference": "Kies minstens één referentiebeeld.",
+      "pickModel": "Kies een model voordat je een stijl toevoegt.",
+      "notDescribed": "Het model heeft deze referenties niet beschreven.",
+      "notSaved": "De stijl kon niet worden opgeslagen.",
+      "notMade": "De stijl kon niet worden gemaakt.",
+      "fileUnreadable": "{{name}} kon niet worden gelezen."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Schrijf een briefing voordat je regisseert.",
+        "pickModel": "Kies een model voordat je regisseert.",
+        "inProgress": "De Regisseur schrijft dit storyboard al. Wacht tot het klaar is of annuleer het."
+      },
+      "script": {
+        "writeCanceled": "Het schrijven is geannuleerd.",
+        "notOpen": "Dit script is niet geopend.",
+        "briefFirst": "Schrijf een briefing voordat je het script schrijft.",
+        "pickModel": "Kies een model voordat je het script schrijft.",
+        "alreadyWriting": "Dit script wordt al geschreven.",
+        "beingVoiced": "Dit script wordt ingesproken. Schrijf het opnieuw zodra het inspreken klaar is."
+      },
+      "plan": {
+        "setAside": "De briefing, de categorie of de stap is gewijzigd terwijl het plan werd geschreven. Plan de stappen opnieuw.",
+        "describeFirst": "Beschrijf de taak voordat je plant.",
+        "canceled": "Het plannen is geannuleerd.",
+        "noPlan": "De planner gaf geen plan terug. Probeer het opnieuw of bewerk de stappen handmatig.",
+        "connectProvider": "Verbind een provider om dit te plannen of begin met een van de voorbeelden."
+      },
+      "beats": {
+        "describeFirst": "Schrijf waar de video over gaat voordat je de beats plant.",
+        "inputsChanged": "De videoconfiguratie is gewijzigd terwijl de beats werden gepland. Plan de beats opnieuw.",
+        "inProgress": "De beats worden al gepland. Wacht op dat plan of annuleer het.",
+        "canceled": "Het plan is geannuleerd voordat het was geschreven.",
+        "chooseFormat": "Kies een formaat voordat je de beats plant."
+      },
+      "refine": {
+        "describeFirst": "Beschrijf de afbeelding voordat je de briefing verfijnt.",
+        "noBrief": "Het model gaf geen briefing terug. Probeer het opnieuw."
+      },
+      "build": {
+        "noOutput": "De testrun is voltooid zonder uitvoer.",
+        "runFailed": "De testrun is mislukt.",
+        "canceled": "De build is geannuleerd.",
+        "noNodeError": "Geen enkele node meldde een fout.",
+        "noJobId": "De testrun gaf geen job-id terug."
+      },
+      "upload": {
+        "notImage": "Dat bestand kon niet als afbeelding worden gelezen.",
+        "noLayer": "Dit document heeft geen laag om de afbeelding op te plaatsen."
+      },
+      "generate": {
+        "planFirst": "Plan de beats voordat je de video genereert.",
+        "mismatch": "De voorbereide video komt niet meer overeen met het gecontroleerde plan. Bereid hem opnieuw voor voordat je verzendt.",
+        "notSaved": "De voorbereide video kon niet worden opgeslagen. Er zijn geen generatieverzoeken verzonden.",
+        "sourceMissing": "De geïmporteerde bron voor beat {{beat}} staat niet meer op de tijdlijn."
+      },
+      "imports": {
+        "noCues": "Dit ondertitelbestand bevat geen regels.",
+        "csvMissingColumns": "In deze CSV ontbreken deze kolommen: {{columns}}. Voeg ze toe en importeer opnieuw."
+      }
+    }
   }
 }

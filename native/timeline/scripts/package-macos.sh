@@ -33,6 +33,17 @@ app="$build/NodeTool Timeline.app"
 rm -rf "$app"
 cp -R "$build/nodetool-timeline.app" "$app"
 app=$(cd "$app" && pwd -P)
+# The daemon that owns the local database, and its service modules
+# (docs/plans/native-apps/daemon.md 6.2). The build puts both beside the
+# bundle. The client looks in Contents/Helpers, and the daemon reads its
+# modules from Contents/Resources/modules. Not in Contents/MacOS: the modules
+# are data, and sign-macos.sh refuses data there.
+[[ -x "$build/nodetool-daemon" && -s "$build/modules/documents.bin" ]] ||
+    { echo "error: the build has no nodetool-daemon with its modules in $build" >&2; exit 1; }
+mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources"
+cp "$build/nodetool-daemon" "$app/Contents/Helpers/nodetool-daemon"
+rm -rf "$app/Contents/Resources/modules"
+cp -R "$build/modules" "$app/Contents/Resources/modules"
 # Qt frameworks and plugins, the QML imports the module uses, and every
 # non-system dylib (FFmpeg) into Contents/Frameworks.
 "$qt/bin/macdeployqt" "$app" -qmldir=qml -libpath="$ffmpeg/lib" -always-overwrite -verbose=1 > "$build/package-deploy.log" 2>&1

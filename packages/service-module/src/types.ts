@@ -100,6 +100,13 @@ export interface ModuleErrorData {
   currentUpdatedAt?: string;
   /** `Invalid`: every path the strict schema does not declare. */
   unknownFields?: string[];
+  /** `SchemaMismatch`: the stored schema version and the one the save sent. */
+  stored?: number;
+  sent?: number;
+  /** `NotGranted`: the files the save attaches and the caller cannot read. */
+  refs?: string[];
+  /** `Unauthorized`: the refused setting key. */
+  key?: string;
 }
 
 /** The one error shape of every module, as it crosses the guest protocol. */

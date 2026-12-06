@@ -115,5 +115,10 @@
   },
   "timelines.list": {
     "query": {}
-  }
+  },
+  "versions.list": {
+    "documentType": "workflow",
+    "documentId": "00000000000000000000000000000004"
+  },
+  "workspaces.folders": {}
 }

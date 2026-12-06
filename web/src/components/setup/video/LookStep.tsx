@@ -57,6 +57,7 @@ import { videoFormatById } from "./formats";
 import { useModelSamples } from "../modelSamples";
 import {
   isAvailable,
+  isVoiceAvailable,
   useClipModelAvailability,
   useVoiceAvailability,
   type CuratedAvailability
@@ -236,7 +237,7 @@ const useSeedVoice = (): {
     if (
       rememberedVoice?.provider &&
       rememberedVoice.model &&
-      rememberedVoice.voice
+      typeof rememberedVoice.voice === "string"
     ) {
       return {
         voice: {
@@ -256,10 +257,15 @@ const useSeedVoice = (): {
     const model = models.find(
       (m) => m.id === ttsDefault.id && m.provider === ttsDefault.provider
     );
-    const voice = model?.voices?.[0];
+    // A model with no preset voices reads in its own, so it seeds an empty
+    // voice rather than nothing.
     return {
-      voice: voice
-        ? { provider: ttsDefault.provider, model: ttsDefault.id, voice }
+      voice: model
+        ? {
+            provider: ttsDefault.provider,
+            model: ttsDefault.id,
+            voice: model.voices?.[0] ?? ""
+          }
         : undefined,
       pending: false
     };
@@ -343,7 +349,7 @@ export function useLookStep({
   // With no line to read there is nothing to voice, so no voice is required.
   const needsVoiceGeneration = voiceWanted && beatsHaveLines(beats);
   const voiced =
-    needsVoiceGeneration && !!audio?.voice && isAvailable(voices, audio.voice);
+    needsVoiceGeneration && !!audio?.model && isVoiceAvailable(voices, audio);
 
   const estimate = useBeatPlanCostEstimate(beats ?? [], {
     aspectRatio: aspectOf(width, height),
@@ -402,17 +408,17 @@ export function useLookStep({
       t("pass3_13.video.look.blockers.checkingVideoModel")
     ],
     [
-      needsVoiceGeneration && !audio?.voice,
+      needsVoiceGeneration && !audio?.model,
       t("pass3_13.video.look.blockers.pickVoiceOrDisable")
     ],
     [
-      needsVoiceGeneration && !!audio?.voice && voices.loading,
+      needsVoiceGeneration && !!audio?.model && voices.loading,
       t("pass3_13.video.look.blockers.checkingVoice")
     ],
     [
       needsVoiceGeneration &&
-        !!audio?.voice &&
-        !isAvailable(voices, audio.voice),
+        !!audio?.model &&
+        !isVoiceAvailable(voices, audio),
       t("pass3_13.video.look.blockers.voiceUnavailable")
     ]
   ]);
@@ -630,7 +636,7 @@ const LookStepInternal: React.FC<LookStepProps> = ({
   const noCompatibleVoice =
     !curatedVoiceOffered && voices.reported.length === 0;
 
-  const pickedVoice = settings.voice?.voice;
+  const pickedVoice = settings.voice?.model ? settings.voice : undefined;
   const pickedModel = settings.video?.model;
   const pickedModelLabel = pickedModel
     ? (STUDIO_CLIP_MODELS.find((option) => option.id === pickedModel)?.label ??
@@ -638,9 +644,10 @@ const LookStepInternal: React.FC<LookStepProps> = ({
     : undefined;
   // A curated voice label reads "Ada — warm, female". The name goes in a sentence.
   const pickedVoiceLabel = pickedVoice
-    ? (STUDIO_VOICES.find((option) => option.id === pickedVoice)?.label.split(
-        " — "
-      )[0] ?? pickedVoice)
+    ? (STUDIO_VOICES.find(
+        (option) => option.id === pickedVoice.voice
+      )?.label.split(" — ")[0] ??
+      (pickedVoice.voice || pickedVoice.model))
     : undefined;
   // The reason the final button is dead belongs beside the control that fixes
   // it as well as beside the button (F11).
@@ -649,7 +656,7 @@ const LookStepInternal: React.FC<LookStepProps> = ({
       ? t("pass3_13.video.look.voiceNotes.noLine")
       : voiceOn && !pickedVoice
         ? t("pass3_13.video.look.voiceNotes.pickVoice")
-        : voiceOn && pickedVoice && !isAvailable(voices, pickedVoice)
+        : voiceOn && pickedVoice && !isVoiceAvailable(voices, pickedVoice)
           ? t("pass3_13.video.look.voiceNotes.voiceUnavailable")
           : null;
 
@@ -707,17 +714,11 @@ const LookStepInternal: React.FC<LookStepProps> = ({
     [applyVoice]
   );
 
-  // A model with no preset voices hands back no voice. Applying it would
-  // leave the step asking for a voice the creator thinks they just picked.
-  const [noPresetVoice, setNoPresetVoice] = useState(false);
+  // Any speech model reads the lines. One with no preset voices hands back an
+  // empty voice, and the provider uses its own.
   const handleReportedVoice = useCallback(
     (value: TTSModelValue) => {
-      if (!value.selected_voice) {
-        setNoPresetVoice(true);
-        return;
-      }
-      setNoPresetVoice(false);
-      applyVoice(value.provider, value.id, value.selected_voice);
+      applyVoice(value.provider, value.id, value.selected_voice ?? "");
     },
     [applyVoice]
   );
@@ -852,11 +853,6 @@ const LookStepInternal: React.FC<LookStepProps> = ({
             <FormField
               label={t("pass3_13.video.look.fields.voiceModel")}
               helperText={t("pass3_13.video.look.fields.voiceModelHelp")}
-              error={
-                noPresetVoice
-                  ? t("pass3_13.video.look.errors.noPresetVoices")
-                  : undefined
-              }
               sx={{ maxWidth: SETUP_FIELD_WIDTH }}
             >
               <TTSModelSelect

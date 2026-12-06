@@ -11,6 +11,10 @@
 #include <nodetool/rows/server.h>
 #include <nodetool/rows/typed.h>
 
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+#include <nodetool/daemon/client.h>
+#endif
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QJsonArray>
@@ -151,6 +155,12 @@ void shutdownServicesSync(DocumentHostServices &services,
     if (services.ownsDatastoreShutdown && services.datastore) {
         (void)services.datastore->shutdown(deadline);
     }
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+    if (services.ownsDaemonShutdown && services.daemon) {
+        // Closes the connection, which is the editor's lease on the daemon.
+        (void)services.daemon->shutdown(deadline);
+    }
+#endif
     if (services.ownsSessionShutdown && services.session) {
         (void)services.session->shutdown(deadline);
     }
@@ -162,6 +172,7 @@ bool hasOwnedShutdown(const DocumentHostServices &services) noexcept {
            (services.ownsDocumentsShutdown && services.documents) ||
            (services.ownsMediaShutdown && services.media) ||
            (services.ownsDatastoreShutdown && services.datastore) ||
+           (services.ownsDaemonShutdown && services.daemon) ||
            (services.ownsSessionShutdown && services.session);
 }
 
@@ -225,7 +236,35 @@ Result<DocumentHostServices> openLocalDocumentServices(LocalDocumentHostOptions 
 
     std::shared_ptr<nodetool::datastore::Datastore> datastore = std::move(options.datastore);
     bool ownsDatastore = options.ownsDatastoreShutdown;
-    if (!datastore) {
+    // A Datastore the caller opened is in process whatever the owner says.
+    const bool useDaemon =
+        !datastore && (options.owner == LocalOwner::Daemon ||
+                       (options.owner == LocalOwner::Auto &&
+                        qEnvironmentVariable("NODETOOL_DAEMON") == QStringLiteral("1")));
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+    std::shared_ptr<nodetool::daemon::Client> daemon;
+    if (useDaemon) {
+        if (options.database.empty() && options.dataDir.empty()) {
+            return Error{Errc::Invalid, "A local document host needs a data folder or a database", "dataDir"};
+        }
+        nodetool::daemon::ConnectOptions connect;
+        connect.database = !options.database.empty() ? options.database : options.dataDir / "nodetool.sqlite3";
+        connect.userId = options.userId;
+        connect.appName = options.appName;
+        connect.instanceId = options.instanceId;
+        connect.want = {"documents.core.v1", "rows.read.v1", "changes.v1"};
+        auto connected = nodetool::daemon::Client::connect(std::move(connect));
+        if (!connected) {
+            return connected.error();
+        }
+        daemon = std::move(connected).value();
+    }
+#else
+    if (useDaemon) {
+        return Error{Errc::Unsupported, "This build has no NodeTool daemon client", "NODETOOL_DAEMON"};
+    }
+#endif
+    if (!datastore && !useDaemon) {
         nodetool::datastore::DatastoreOptions dsOpts;
         dsOpts.dataDir = options.dataDir;
         dsOpts.database = options.database;
@@ -259,15 +298,52 @@ Result<DocumentHostServices> openLocalDocumentServices(LocalDocumentHostOptions 
     };
     docGrants.writeDocuments = docGrants.readDocuments;
 
-    auto openedDocs = nodetool::documents::local::LocalDocuments::open(datastore, std::move(docGrants));
-    if (!openedDocs) {
-        if (ownsDatastore) {
-            (void)datastore->shutdown(std::chrono::steady_clock::now() + kShutdownTimeout);
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+    if (daemon) {
+        services.documents = nodetool::daemon::openDocuments(daemon, docGrants);
+        services.ownsDocumentsShutdown = true;
+        if (daemon->supports("settings.v1")) {
+            services.settings = std::shared_ptr<nodetool::Settings>(nodetool::settings::module(daemon->moduleCall()));
         }
-        return openedDocs.error();
+        if (daemon->supports("documents.versions.v1")) {
+            // Holds the connection: the call can outlive the services bundle by one operation.
+            services.versions = [daemon](DocumentKind kind, std::string id) {
+                return nodetool::daemon::documentVersions(*daemon, kind, std::move(id));
+            };
+        }
+        services.daemon = daemon;
+        services.ownsDaemonShutdown = true;
     }
-    services.documents = std::shared_ptr<nodetool::documents::Documents>(std::move(openedDocs).value());
-    services.ownsDocumentsShutdown = true;
+#endif
+    if (datastore) {
+        auto openedDocs = nodetool::documents::local::LocalDocuments::open(datastore, std::move(docGrants));
+        if (!openedDocs) {
+            if (ownsDatastore) {
+                (void)datastore->shutdown(std::chrono::steady_clock::now() + kShutdownTimeout);
+            }
+            return openedDocs.error();
+        }
+        services.documents = std::shared_ptr<nodetool::documents::Documents>(std::move(openedDocs).value());
+        services.ownsDocumentsShutdown = true;
+        if (datastore->hasReadProcedure("versions.list")) {
+            // Weak: the bundle owns the Datastore, and a late call finds it gone.
+            services.versions = [weak = std::weak_ptr(datastore)](DocumentKind kind, std::string id) -> nodetool::Op<Bytes> {
+                auto store = weak.lock();
+                if (!store) {
+                    nodetool::Completion<Bytes> gone;
+                    auto op = gone.operation();
+                    gone.complete(Error{Errc::Cancelled, "the local datastore is closed", {}});
+                    return op;
+                }
+                QJsonObject input;
+                input.insert(QStringLiteral("documentId"), QString::fromStdString(id));
+                input.insert(QStringLiteral("documentType"), versionRouterFor(kind));
+                return store->callRead("versions.list",
+                                       QJsonDocument(input).toJson(QJsonDocument::Compact).toStdString(),
+                                       Priority::Default);
+            };
+        }
+    }
 
     nodetool::rows::RowGrants rowGrants;
     rowGrants.ownerId = options.userId;
@@ -288,10 +364,18 @@ Result<DocumentHostServices> openLocalDocumentServices(LocalDocumentHostOptions 
         nodetool::rows::DocumentKind::ImageDocument,
         nodetool::rows::DocumentKind::Timeline,
     };
-    auto openedRows = nodetool::rows::local::LocalRows::open(datastore, std::move(rowGrants));
-    if (openedRows) {
-        services.rows = std::shared_ptr<nodetool::rows::Rows>(std::move(openedRows).value());
+#if defined(NODETOOL_DOCUMENT_EDITOR_DAEMON)
+    if (daemon) {
+        services.rows = nodetool::daemon::openRows(daemon, rowGrants);
         services.ownsRowsShutdown = true;
+    }
+#endif
+    if (datastore) {
+        auto openedRows = nodetool::rows::local::LocalRows::open(datastore, std::move(rowGrants));
+        if (openedRows) {
+            services.rows = std::shared_ptr<nodetool::rows::Rows>(std::move(openedRows).value());
+            services.ownsRowsShutdown = true;
+        }
     }
 
     if (!options.mediaRoots.empty() || options.resolveAsset || options.resolvePackage) {
@@ -307,7 +391,7 @@ Result<DocumentHostServices> openLocalDocumentServices(LocalDocumentHostOptions 
         auto openedMedia = nodetool::media::local::open(std::move(mediaOpts), std::move(mediaGrants));
         if (!openedMedia) {
             shutdownServicesSync(services, std::chrono::steady_clock::now() + kShutdownTimeout);
-            if (ownsDatastore) {
+            if (ownsDatastore && datastore) {
                 (void)datastore->shutdown(std::chrono::steady_clock::now() + kShutdownTimeout);
             }
             return openedMedia.error();
@@ -867,9 +951,9 @@ void DocumentEditorHost::refreshSnapshots() {
         return;
     }
 
-    if (m_services.datastore && m_services.datastore->hasReadProcedure("versions.list")) {
+    if (m_services.versions) {
         auto task =
-            m_services.datastore->callRead("versions.list", inputJson, Priority::Default)
+            m_services.versions(m_documentKind, docId.toStdString())
                 .then(m_receiver, [self, generation](Result<Bytes> res) {
                     if (!self || self->m_generation != generation) {
                         return;

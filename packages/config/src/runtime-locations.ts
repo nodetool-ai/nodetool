@@ -59,7 +59,7 @@ export function nodetoolSettingsFile(
   if (!os) { throw new Error("Runtime locations require Node.js"); }
   const home = options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? os.homedir();
   const configDir = platform === "win32"
-    ? paths.join(env["APPDATA"] ?? home, "nodetool")
+    ? paths.join(env["APPDATA"]?.trim() || home, "nodetool")
     : paths.join(home, ".config", "nodetool");
   return paths.join(configDir, "settings.yaml");
 }
@@ -81,9 +81,12 @@ export function runtimeLocations(
   const fs = getNodeBuiltinSync<typeof import("node:fs")>("node:fs");
   if (!os || !fs) { throw new Error("Runtime locations require Node.js"); }
   const home = options.homeDir ?? env["HOME"] ?? env["USERPROFILE"] ?? os.homedir();
+  // Blank values count as unset, and so does a relative XDG_DATA_HOME (XDG spec).
+  const appData = env["APPDATA"]?.trim();
+  const xdgData = env["XDG_DATA_HOME"]?.trim();
   const dataDir = platform === "win32"
-    ? paths.join(env["APPDATA"] ?? paths.join(home, "AppData", "Roaming"), "nodetool")
-    : paths.join(env["XDG_DATA_HOME"] ?? paths.join(home, ".local", "share"), "nodetool");
+    ? paths.join(appData || paths.join(home, "AppData", "Roaming"), "nodetool")
+    : paths.join(xdgData && paths.isAbsolute(xdgData) ? xdgData : paths.join(home, ".local", "share"), "nodetool");
   const desktopUserData = options.desktopUserData ?? env["NODETOOL_DESKTOP_USER_DATA"];
   if (host === "desktop" && !desktopUserData) {
     throw new Error("The desktop host must supply its userData directory");

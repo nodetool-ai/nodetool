@@ -15,5 +15,9 @@
   "settings.list": {},
   "settings.update": { "settings": { "FONT_PATH": "/tmp/fonts" } },
   "settings.toolRules": {},
-  "settings.setToolRule": { "name": "web_fetch", "rule": "always_allow" }
+  "settings.setToolRule": { "name": "web_fetch", "rule": "always_allow" },
+  "threads.create": { "title": "Fixture chat" },
+  "threads.update": { "id": "$threadId", "title": "Renamed" },
+  "threads.delete": { "id": "$threadId" },
+  "messages.create": { "role": "user", "content": "hello" }
 }

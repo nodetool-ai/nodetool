@@ -44,11 +44,11 @@ Column {
     readonly property color curveColor: channel === "r" ? Ui.Theme.statusError : channel === "g" ? Ui.Theme.statusSuccess : channel === "b" ? Ui.Theme.statusInfo : Ui.Theme.textPrimary
     // The points of the document. A preview step reaches only the picture, through the transient
     // model path, so these hold their value until the gesture commits.
-    readonly property var documentPoints: editablePoints(customChannels.length ? curves[channel] : root[channel])
+    readonly property list<point> documentPoints: typedPoints(editablePoints(customChannels.length ? curves[channel] : root[channel]))
     // The handles on the graph: the gesture's own points while a drag runs, else the document's.
-    readonly property var handles: dragIndex >= 0 ? draft : documentPoints
+    readonly property list<point> handles: dragIndex >= 0 ? typedPoints(draft) : documentPoints
     // The curve as the editor shows and writes it. A point dragged off the graph leaves it.
-    readonly property var points: removing ? draft.filter((_, i) => i !== dragIndex) : handles
+    readonly property var points: removing ? withoutPoint(draft, dragIndex) : dragIndex >= 0 ? draft : plainPoints(documentPoints)
     readonly property real stripHeight: Ui.Metrics.sm
     // Zero keeps the graph square.
     property real graphHeight: 0
@@ -60,7 +60,8 @@ Column {
     property var draft: []
     // The point the readout shows: the dragged point, else the hovered one.
     readonly property int readoutIndex: dragIndex >= 0 ? dragIndex : hoverIndex
-    readonly property var readoutPoint: readoutIndex >= 0 && readoutIndex < handles.length ? handles[readoutIndex] : null
+    readonly property bool hasReadout: readoutIndex >= 0 && readoutIndex < handles.length
+    readonly property point readoutPoint: hasReadout ? handles[readoutIndex] : Qt.point(0, 0)
     signal patch(var change, string phase)
     signal gestureStarted
     signal gestureCancelled
@@ -68,7 +69,8 @@ Column {
     readonly property string paintKey: {
         if (!root.visible) return ""
         const specKey = customSpec ? (customSpec.value + ":" + (customSpec.strip || "")) : ""
-        const active = dragIndex >= 0 && !removing ? JSON.stringify(handles[dragIndex]) : ""
+        const dragged = dragIndex >= 0 && dragIndex < handles.length && !removing ? handles[dragIndex] : null
+        const active = dragged ? dragged.x + "," + dragged.y : ""
         return specKey + "|" + curveColor + "|" + (flat ? 1 : 0) + "|" + (periodic ? 1 : 0) + "|" + active + "|" + JSON.stringify(points)
     }
     property string lastPaintKey: ""
@@ -97,6 +99,10 @@ Column {
             }
         ];
     }
+    // The typed copy of plain {x, y} points, and the plain copy that a patch carries.
+    function typedPoints(source) { return source.map(point => Qt.point(point.x, point.y)) }
+    function plainPoints(source) { return Array.from(source, point => ({x: point.x, y: point.y})) }
+    function withoutPoint(source, index) { return source.slice(0, index).concat(source.slice(index + 1)) }
     function clamp(value) {
         return Math.min(1, Math.max(0, value));
     }
@@ -149,13 +155,15 @@ Column {
             return {points: movePoint(source, existing, next), index: existing};
         if (existing >= 0)
             return {points: source.map((point, i) => i === existing ? {x: point.x, y: next.y} : point), index: existing};
-        const placed = source.concat([next]).sort((a, b) => a.x - b.x);
-        return {points: placed, index: placed.indexOf(next)};
+        // No point shares the x of `next`, so it lands after the points to its left.
+        let index = 0;
+        while (index < source.length && source[index].x <= next.x) ++index;
+        return {points: source.slice(0, index).concat([next], source.slice(index)), index};
     }
     function addPoint(next) {
         if (disabled)
             return;
-        write(placePoint(documentPoints, {x: clamp(next.x), y: clamp(next.y)}).points);
+        write(placePoint(plainPoints(documentPoints), {x: clamp(next.x), y: clamp(next.y)}).points);
     }
     function canRemove(source, index) {
         if (periodic && (index === 0 || index === source.length - 1)) return false;
@@ -163,14 +171,14 @@ Column {
     }
     function removePoint(index) {
         if (canRemove(documentPoints, index))
-            write(documentPoints.filter((_, i) => i !== index));
+            write(withoutPoint(plainPoints(documentPoints), index));
     }
     function beginDrag(index) {
         if (disabled)
             return;
         // The draft comes first: the handles switch to it with dragIndex, so the handle under the
         // pointer keeps its delegate.
-        draft = documentPoints;
+        draft = plainPoints(documentPoints);
         dragChanged = false;
         removing = false;
         dragIndex = index;
@@ -181,7 +189,7 @@ Column {
     function beginPlace(next) {
         if (disabled)
             return;
-        const placed = placePoint(documentPoints, next);
+        const placed = placePoint(plainPoints(documentPoints), next);
         draft = placed.points;
         removing = false;
         dragChanged = true;
@@ -205,7 +213,7 @@ Column {
         if (dragIndex < 0)
             return;
         const final = points;
-        const unchanged = !dragChanged || JSON.stringify(final) === JSON.stringify(documentPoints);
+        const unchanged = !dragChanged || JSON.stringify(final) === JSON.stringify(plainPoints(documentPoints));
         if (unchanged)
             gestureCancelled();
         else
@@ -316,7 +324,7 @@ Column {
             ctx.stroke();
             const curve = root.points;
             const toX = x => x * width, toY = y => (1 - y) * height;
-            const active = root.dragIndex >= 0 && !root.removing ? root.handles[root.dragIndex] : null;
+            const active = root.dragIndex >= 0 && root.dragIndex < root.handles.length && !root.removing ? root.handles[root.dragIndex] : null;
             if (active) {
                 // Guides from the dragged point to both axes, for the readout.
                 ctx.strokeStyle = root.curveColor;
@@ -384,7 +392,7 @@ Column {
                 id: point
                 required property int index
                 // A stale delegate can bind once more after the list shrinks.
-                readonly property var spot: root.handles[index] ?? ({x: 0, y: 0})
+                readonly property point spot: index < root.handles.length ? root.handles[index] : Qt.point(0, 0)
                 readonly property bool dragged: root.dragIndex === index
                 property bool pointerOver: false
                 readonly property bool hovered: pointerOver || dragged
@@ -428,7 +436,7 @@ Column {
                     const dy = event.key === Qt.Key_Up ? step : event.key === Qt.Key_Down ? -step : 0;
                     if (!dx && !dy)
                         return;
-                    root.write(root.movePoint(root.documentPoints, index, {
+                    root.write(root.movePoint(root.plainPoints(root.documentPoints), index, {
                         x: root.clamp(current.x + dx),
                         y: root.clamp(current.y + dy)
                     }));
@@ -481,8 +489,8 @@ Column {
         Rectangle {
             // Live readout of the dragged or hovered point. It sits in the corner away from the point.
             objectName: "toneCurveReadout"
-            readonly property bool leftSide: !root.readoutPoint || root.readoutPoint.x > 0.5 || root.readoutPoint.y < 0.5
-            visible: root.readoutPoint !== null
+            readonly property bool leftSide: !root.hasReadout || root.readoutPoint.x > 0.5 || root.readoutPoint.y < 0.5
+            visible: root.hasReadout
             x: leftSide ? Ui.Metrics.xs : graph.width - width - Ui.Metrics.xs
             y: Ui.Metrics.xs
             width: readout.implicitWidth + 2 * Ui.Metrics.sm
@@ -497,7 +505,7 @@ Column {
                 anchors.centerIn: parent
                 role: Ui.Typography.MonoCaption
                 tone: root.removing ? Ui.Text.Secondary : Ui.Text.Primary
-                text: !root.readoutPoint ? "" : root.removing && root.dragIndex >= 0 ? "Release to remove"
+                text: !root.hasReadout ? "" : root.removing && root.dragIndex >= 0 ? "Release to remove"
                     : "In " + root.readoutPoint.x.toFixed(2) + "  Out " + root.readoutPoint.y.toFixed(2)
             }
         }

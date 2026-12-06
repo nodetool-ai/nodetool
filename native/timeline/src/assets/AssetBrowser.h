@@ -1,4 +1,5 @@
 #pragma once
+#include "assets/ClipMediaResolver.h"
 #include "assets/TimelineMediaConsumer.h"
 #include "server/AutosaveController.h"
 #include "server/SessionRpc.h"
@@ -138,9 +139,7 @@ private:
         QString error;
         bool replace = false;
         QStringList failedWatchIds = {};
-        QJsonObject settlement = {};
         std::optional<QString> folder = {};
-        std::optional<nt::Clip> media = {};
         std::optional<quint64> queryGeneration = {};
         bool display = true;
         // The project the server files the timeline under, when the work asked.
@@ -189,29 +188,19 @@ private:
     void receive(const Result& result);
     // Diffs next into the model. reset clears the view, for a new folder, project or filter.
     void applyAssets(const QJsonArray& next, bool reset = false);
+    // Runs the placement edit. The timeline's ClipMediaResolver gives the new clips their media.
     bool applyDrop(const QJsonObject& payload, const QString& editName = "assets.dropAsset");
-    void queueMedia(const QJsonObject& asset, const QJsonObject& clip,
-                    QPointer<TimelineModel> model, quint64 generation);
-    void queueLinkedAudio(const QJsonObject& asset, const QString& audioClipId,
-                          QPointer<TimelineModel> model, quint64 generation, quint64 token,
-                          const QJsonObject& capturedResult, const QString& createdAudioTrackId);
     void resetDocumentState();
     void protectDocumentMedia();
     void scheduleProtectDocumentMedia();
     bool m_protectQueued = false;
-    void reconcileLinkedAudio();
-    struct AudioSettlement {
-        quint64 token;
-        QJsonObject payload;
-        QJsonObject capturedDocument;
-    };
-    QHash<QString, AudioSettlement> m_settlements;
-    bool m_reconciling = false;
     std::optional<nt::server::SaveTarget> m_target;
     std::shared_ptr<nt::server::TimelineHost> m_testHost;
     std::shared_ptr<nt::server::TimelineHost> m_cachedHost;
     QString m_cachedHostKey;
     QPointer<TimelineModel> m_timeline;
+    // The resolver of m_timeline, which the model owns.
+    QPointer<ClipMediaResolver> m_resolver;
     QPointer<nt::server::AutosaveController> m_autosave;
     QString m_folderWorkspaceId;
     QElapsedTimer m_projectCheck;

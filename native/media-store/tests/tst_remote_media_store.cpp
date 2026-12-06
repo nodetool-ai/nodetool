@@ -1251,7 +1251,12 @@ remote::Response serveRange(RangeOrigin& origin, const remote::Request& request)
     ++origin.requests;
     const auto path = urlPath(request.url);
     remote::Response response;
-    if (path == "/media/expired" || (origin.refuse > 0 && origin.refuse--)) { response.status = 403; return response; }
+    bool refused = path == "/media/expired";
+    if (!refused && origin.refuse > 0) {
+        --origin.refuse;
+        refused = true;
+    }
+    if (refused) { response.status = 403; return response; }
     if (!origin.etag.empty()) response.headers["etag"] = origin.etag;
     const auto match = request.headers.find("if-match");
     if (match != request.headers.end() && match->second != origin.etag) { response.status = 412; return response; }

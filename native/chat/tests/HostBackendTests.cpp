@@ -10,6 +10,8 @@
 #include "test_app/TestAppSettings.h"
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -86,24 +88,30 @@ class HostBackendTests : public QObject {
   std::shared_ptr<nodetool::SecretItems> keys;
   std::shared_ptr<nodetool::settings::MemoryStore> rules;
   // Opens a backend and a session on the same keys and rules: a restart.
-  // With `dataDir`, the rules are in the database of the test app's local
-  // documents handle there, opened as the test app opens it.
+  // With `dataDir`, the rules, the threads and the messages are in the
+  // database of the test app's local documents handle there, opened as the
+  // test app opens it.
   void start(const QString &dataDir = {}) {
     session.reset();
     backend.reset();
     localDocuments.reset();
     datastore.reset();
     std::unique_ptr<nodetool::Settings> settings;
+    ChatStore store;
     if (dataDir.isEmpty()) {
       settings = nodetool::settings::memory(rules);
     } else {
-      auto opened = openTestAppDatastore(dataDir.toStdString(), NODETOOL_SERVICE_MODULE_DIR);
+      auto opened = openTestAppDatastore(dataDir.toStdString(), NODETOOL_SERVICE_MODULE_DIR,
+                                         NODETOOL_READ_MODULE_DIR);
       QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
       datastore = std::move(opened).value();
       auto openedDocs = openTestAppDocuments(datastore);
       QVERIFY2(openedDocs.has_value(), openedDocs ? "" : openedDocs.error().message.c_str());
       localDocuments = std::move(openedDocs).value();
       settings = openTestAppSettings(*datastore);
+      auto openedStore = openTestAppChatStore(datastore);
+      QVERIFY2(openedStore.has_value(), openedStore ? "" : openedStore.error().message.c_str());
+      store = std::move(openedStore).value();
     }
     QSettings(QSettings::IniFormat, QSettings::UserScope, "NodeTool",
               "ModelPicker").clear();
@@ -113,11 +121,26 @@ class HostBackendTests : public QObject {
     options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
     backend = std::make_unique<HostProviderChatBackend>(
         std::move(options), nodetool::secrets::local(keys, {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"}),
-        std::move(settings));
+        std::move(settings), std::move(store));
     QCOMPARE(backend->openError(), QString());
     session = std::make_unique<ChatSession>();
     session->connectToBackend(backend.get());
-    QTRY_COMPARE(session->selectedThreadId(), backend->initialThreadId());
+    if (!dataDir.isEmpty()) {
+      // A stored chat starts with no thread. The store answers its calls in
+      // order, so this list is answered after the session's own.
+      std::optional<qsizetype> stored;
+      backend->call("threads.list", {{"limit", 100}, {"reverse", true}},
+                    [&stored](const QJsonValue &result, const QString &) {
+                      stored = result.toObject()["threads"].toArray().size();
+                    });
+      QTRY_VERIFY_WITH_TIMEOUT(stored.has_value(), 15000);
+      if (*stored == 0) {
+        session->createThread();
+      }
+      QTRY_VERIFY_WITH_TIMEOUT(!session->selectedThreadId().isEmpty(), 15000);
+    } else {
+      QTRY_COMPARE(session->selectedThreadId(), backend->initialThreadId());
+    }
     QTRY_VERIFY(!session->historyLoading());
     QTRY_VERIFY_WITH_TIMEOUT(session->modelCatalog()->loaded(), 15000);
   }
@@ -291,7 +314,12 @@ private slots:
     QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
     QVERIFY(fetchedPage());
     const auto before = openai->requests().size();
+    const auto firstThread = session->selectedThreadId();
     start(dataDir);
+    // The first thread is stored with its tool result. A new thread starts
+    // the scenario again.
+    session->createThread();
+    QTRY_VERIFY_WITH_TIMEOUT(session->selectedThreadId() != firstThread, 15000);
     useOpenAI();
     say("SCENARIO:agent-web");
     waitIdle();
@@ -346,9 +374,102 @@ private slots:
     session->stop();
     QTRY_COMPARE_WITH_TIMEOUT(session->turnStatus(), QString("idle"), 2000);
     QTRY_VERIFY_WITH_TIMEOUT(server->closedAt().has_value(), 2000);
+    // As a server: a stopped turn stores the user message and no partial text.
     const auto stored = backend->history(session->selectedThreadId());
-    QCOMPARE(stored.size(), 2);
-    QVERIFY(stored.last()["content"].toString().contains("tick"));
+    QCOMPARE(stored.size(), 1);
+    QCOMPARE(stored.last()["role"].toString(), QString("user"));
+  }
+  // A turn stores its thread and both messages as rows, and a new backend
+  // on the same data folder lists them and sends them to the model.
+  void turnIsStoredAndListedAfterRestart() {
+    QTemporaryDir data;
+    QVERIFY(data.isValid());
+    const QString dataDir = data.filePath("chat");
+    start(dataDir);
+    useOpenAI();
+    const auto thread = session->selectedThreadId();
+    QVERIFY(QRegularExpression("^[0-9a-f]{32}$").match(thread).hasMatch());
+    say("remember the word pelican");
+    waitIdle();
+    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
+    QCOMPARE(session->messages()->rowCount(), 2);
+    const auto reply = text(session->messages(), 1);
+    QVERIFY(!reply.isEmpty());
+    QTRY_VERIFY_WITH_TIMEOUT(!backend->storing(), 15000);
+
+    start(dataDir);
+    QCOMPARE(session->selectedThreadId(), thread);
+    QTRY_VERIFY_WITH_TIMEOUT(!session->historyLoading() && session->messages()->rowCount() == 2, 15000);
+    QCOMPARE(text(session->messages(), 0), QString("remember the word pelican"));
+    QCOMPARE(text(session->messages(), 1), reply);
+    QVERIFY(backend->history(thread).isEmpty());
+
+    // The rows, as the store lists them: the server's message shape.
+    QJsonArray rows;
+    backend->call("messages.list", {{"thread_id", thread}, {"limit", 100}},
+                  [&rows](const QJsonValue &result, const QString &) {
+                    rows = result.toObject()["messages"].toArray();
+                  });
+    QTRY_COMPARE_WITH_TIMEOUT(rows.size(), 2, 15000);
+    const auto user = rows[0].toObject();
+    const auto assistant = rows[1].toObject();
+    QCOMPARE(user["role"].toString(), QString("user"));
+    QCOMPARE(user["user_id"].toString(), QString(kLocalUserId));
+    QCOMPARE(user["thread_id"].toString(), thread);
+    QCOMPARE(user["content"].toArray()[0].toObject()["text"].toString(), QString("remember the word pelican"));
+    QCOMPARE(assistant["role"].toString(), QString("assistant"));
+    QCOMPARE(assistant["content"].toString(), reply);
+    QCOMPARE(assistant["provider"].toString(), QString("openai"));
+    QCOMPARE(assistant["model"].toString(), QString("gpt-5-fake-a"));
+
+    // The next turn sends the stored history to the model.
+    useOpenAI();
+    const auto before = openai->requests().size();
+    say("which word?");
+    waitIdle();
+    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
+    const auto requests = openai->requests();
+    QVERIFY(std::any_of(requests.begin() + static_cast<std::ptrdiff_t>(before), requests.end(),
+                        [](const auto &r) { return r.body.find("pelican") != std::string::npos; }));
+    QTRY_VERIFY_WITH_TIMEOUT(!backend->storing(), 15000);
+    QCOMPARE(backend->history(thread).size(), 4);
+    session.reset();
+    backend.reset();
+    localDocuments.reset();
+    datastore.reset();
+  }
+  // A tool of the session's manifest reaches the model. The session runs the
+  // call, and the model gets its result.
+  void hostToolRunsInTheSession() {
+    openai->addAgentScenario("SCENARIO:host-echo", "host_echo", R"({"text":"hi"})");
+    session->setHostTools({QVariantMap{
+        {"name", "host_echo"},
+        {"description", "Echo the text."},
+        {"parameters", QVariantMap{{"type", "object"},
+                                   {"properties", QVariantMap{{"text", QVariantMap{{"type", "string"}}}}},
+                                   {"required", QStringList{"text"}}}}}});
+    QStringList called;
+    connect(session.get(), &ChatSession::hostToolRequested, this,
+            [&](const QString &id, const QString &name, const QVariantMap &args) {
+              called.append(name + ":" + args["text"].toString());
+              session->completeHostTool(id, {{"echo", args["text"].toString().toUpper()}}, {});
+            });
+    useOpenAI();
+    say("SCENARIO:host-echo");
+    waitIdle();
+    QVERIFY2(session->turnStatus() == "idle", qPrintable(session->error()));
+    QCOMPARE(called, QStringList{"host_echo:hi"});
+    const auto requests = openai->requests();
+    // The tool is offered, and its result goes back to the model.
+    QVERIFY(std::ranges::any_of(requests, [](const auto &r) { return r.body.find("host_echo") != std::string::npos; }));
+    QVERIFY(std::ranges::any_of(requests, [](const auto &r) {
+      return r.body.find("function_call_output") != std::string::npos && r.body.find("HI") != std::string::npos;
+    }));
+    const auto stored = backend->history(session->selectedThreadId());
+    QCOMPARE(stored.size(), 4);
+    QCOMPARE(stored[1].toObject()["tool_calls"].toArray()[0].toObject()["name"].toString(), QString("host_echo"));
+    QCOMPARE(stored[2].toObject()["role"].toString(), QString("tool"));
+    QVERIFY(stored[2].toObject()["content"].toString().contains("HI"));
   }
   void toolRowsSurviveReload() {
     useOpenAI();

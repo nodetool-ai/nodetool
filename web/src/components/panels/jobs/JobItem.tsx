@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, memo, type ReactNode } from "react";
+import useTraceStore from "../../../stores/TraceStore";
+import { assetFileTypeLabel } from "../../assets/assetTypeLabels";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -176,6 +178,12 @@ const StatusTile = memo(function StatusTile({
  * A single generated output. Visual assets (image/video) render as a thumbnail;
  * everything else as a small type tile. Clicking opens the asset.
  */
+/** "txt" for a text output, which the MIME subtype named "plain". */
+const outputTypeLabel = (asset: Asset): string | null => {
+  const label = assetFileTypeLabel(asset);
+  return label === "plain" ? "txt" : label;
+};
+
 const AssetThumb = memo(function AssetThumb({ asset }: { asset: Asset }) {
   const { t } = useTranslation();
   const handleOpen = useCallback(
@@ -230,7 +238,7 @@ const AssetThumb = memo(function AssetThumb({ asset }: { asset: Asset }) {
           borderRadius={0}
           icon={
             <Text size="smaller" color="secondary" truncate sx={{ px: 0.5 }}>
-              {asset.content_type?.split("/")[1] || t("i18n-next58.jobs.file")}
+              {outputTypeLabel(asset) || t("i18n-next58.jobs.file")}
             </Text>
           }
         />
@@ -264,10 +272,12 @@ const JobItem = ({ job }: { job: Job }) => {
     return () => clearInterval(interval);
   }, [job.started_at, job.status, t]);
 
-  const handleClick = useCallback(
-    () => navigate(`/editor/${job.workflow_id}`),
-    [navigate, job.workflow_id]
-  );
+  // Opens the run's workflow and shows this run's logs and trace in the
+  // Activity panel's details.
+  const handleClick = useCallback(() => {
+    useTraceStore.getState().selectRun(job.id, job.workflow_id);
+    navigate(`/editor/${job.workflow_id}`);
+  }, [navigate, job.id, job.workflow_id]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -389,13 +399,12 @@ const JobItem = ({ job }: { job: Job }) => {
       <StatusTile job={job} cancelling={cancelling} />
       <FlexColumn gap={SPACING.micro} sx={{ flex: "1 1 auto", minWidth: 0 }}>
         <FlexRow align="baseline" gap={1} sx={{ minWidth: 0 }}>
-          <Text size="small" weight={500} truncate sx={{ minWidth: 0 }}>
-            {workflowName}
-          </Text>
-          <Tooltip title={job.id}>
-            <Text size="smaller" color="secondary"
-            family="secondary"
-            sx={{ flex: "0 0 auto" }}>{shortId}</Text>
+          {/* The run's id stays in the tooltip for a bug report; on the row it
+              read as a code nobody could act on (UX status bar review). */}
+          <Tooltip title={`${workflowName} ${shortId}`}>
+            <Text size="small" weight={500} truncate sx={{ minWidth: 0 }}>
+              {workflowName}
+            </Text>
           </Tooltip>
         </FlexRow>
         {isError ? (

@@ -718,7 +718,9 @@ export async function checkSaveAttach(
     throw new DocumentSaveRefusal(
       ApiErrorCode.FILE_NOT_READABLE,
       fileNotReadableMessage(unreadable),
-      403
+      403,
+      undefined,
+      { refs: [unreadable] }
     );
   }
   return { toAdmit, refs };

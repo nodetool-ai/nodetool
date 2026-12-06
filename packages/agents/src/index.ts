@@ -5,7 +5,11 @@
 // Types
 export type { Step, Task, TaskPlan } from "./types.js";
 export { PERMISSION_GATE_CONTEXT_KEY } from "./types.js";
-export { registerFlowBackend, type FlowBackend } from "./capabilities/flow.js";
+export {
+  hostAccessRefusal,
+  registerFlowBackend,
+  type FlowBackend
+} from "./capabilities/flow.js";
 export { GAME_ASSET_NODE_RUNNER_CONTEXT_KEY, type GameAssetNodeRunner } from "./capabilities/game-asset-source.js";
 export {
   STAGED_DOCUMENT_EDITS_CONTEXT_KEY,
@@ -86,6 +90,7 @@ export {
   headlessDenialReason,
   APPROVAL_DECISIONS,
   grantsStandingApproval,
+  recordStandingApproval,
   isPreapproved
 } from "./tools/tool-permissions.js";
 export { gateLegacyTools, capabilityRunForLegacyTool, capabilityRunForTools } from "./capabilities/legacy-tools.js";

@@ -1,6 +1,6 @@
 /**
  * The start page's creation-type cards: the primary kinds in a row, and an
- * "Explore all creation types" bar that unfolds the rest below them. Every
+ * "More creation types" bar that unfolds the rest below them. Every
  * card routes somewhere (a guided flow, or a blank 3D model), so each is its
  * own tab stop and carries no selection state.
  */

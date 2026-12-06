@@ -9,6 +9,7 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
+import { mockMatchMedia } from "../../../test-utils/matchMedia";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import SketchEditor from "../SketchEditor";
@@ -131,11 +132,7 @@ describe("SketchEditor dock", () => {
     // crashed the editor with "Maximum update depth exceeded".
     // A phone viewport matches the mobile media query from the first render.
     const originalMatchMedia = window.matchMedia;
-    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
-      matches: true, media: query, onchange: null,
-      addListener: jest.fn(), removeListener: jest.fn(),
-      addEventListener: jest.fn(), removeEventListener: jest.fn(), dispatchEvent: jest.fn()
-    }));
+    mockMatchMedia(() => true);
     try {
       act(() => {
         useSketchStore.getState().setAssistantPanelOpen(true, { persist: false });

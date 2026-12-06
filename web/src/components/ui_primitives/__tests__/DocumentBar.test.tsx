@@ -62,6 +62,25 @@ describe("DocumentBar", () => {
     expect(screen.getAllByRole("separator")).toHaveLength(1);
   });
 
+  it("gives only a titled identity its own row on a narrow bar", () => {
+    const { container, rerender } = renderWithTheme(
+      <DocumentBar title="Konzept B" showTitle={false} status={<span>Saved</span>} />
+    );
+    // A status alone stays inline beside the slots instead of a stray row.
+    expect(container.querySelector(".document-bar-identity")).not.toHaveClass(
+      "document-bar-identity--titled"
+    );
+
+    rerender(
+      <ThemeProvider theme={mockTheme}>
+        <DocumentBar title="Konzept B" status={<span>Saved</span>} />
+      </ThemeProvider>
+    );
+    expect(container.querySelector(".document-bar-identity")).toHaveClass(
+      "document-bar-identity--titled"
+    );
+  });
+
   it("keeps a fixed title when there is no rename handler", async () => {
     const user = userEvent.setup();
     renderWithTheme(<DocumentBar title="Read only doc" />);

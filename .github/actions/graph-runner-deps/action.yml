@@ -59,5 +59,6 @@ runs:
     - name: Use pinned native dependencies
       shell: bash
       run: | # zizmor: ignore[github-env]
-        echo "PKG_CONFIG_PATH=$DEPS_PREFIX/lib/pkgconfig:$DEPS_PREFIX/lib/x86_64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
-        echo "LD_LIBRARY_PATH=$DEPS_PREFIX/lib:$DEPS_PREFIX/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+        # A caller that already set these paths, such as the timeline's FFmpeg build, keeps its entries.
+        echo "PKG_CONFIG_PATH=$DEPS_PREFIX/lib/pkgconfig:$DEPS_PREFIX/lib/x86_64-linux-gnu/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$DEPS_PREFIX/lib:$DEPS_PREFIX/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"

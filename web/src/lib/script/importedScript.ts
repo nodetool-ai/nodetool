@@ -128,17 +128,17 @@ export function importedFromFdx(parsed: FdxImport): ImportedScript {
   };
 }
 
-/** Subtitle cues as lines: the cue's words, its duration, one Narrator. */
+/** Subtitle cues as lines: the cue's words, its duration and its speaker. */
 export function importedFromSubtitles(parsed: SubtitleImport): ImportedScript {
   return {
     kind: "subtitles",
     preserve: "verbatim",
     lines: parsed.lines.map((cue) => ({
       text: cue.text,
-      speakerName: parsed.speakerName,
+      speakerName: cue.speakerName,
       targetDurationMs: cue.durationMs
     })),
-    speakers: [parsed.speakerName],
+    speakers: parsed.speakers,
     attributed: true,
     text: parsed.text,
     label: "Subtitles, with their cue timings"

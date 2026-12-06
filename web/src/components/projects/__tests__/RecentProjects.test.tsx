@@ -36,6 +36,10 @@ const openProject = jest.fn();
 const openTab = jest.fn();
 let activeTabId: string | null = null;
 
+const listAssets = jest.fn();
+jest.mock("../../../trpc/client", () => ({
+  trpcClient: { assets: { list: { query: () => listAssets() } } }
+}));
 jest.mock("../../../hooks/useProjects", () => ({
   useProjectSummaries: () => summaries,
   useOpenProject: () => openProject
@@ -68,6 +72,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   openProject.mockResolvedValue(true);
+  listAssets.mockResolvedValue({ assets: [{ id: "asset-1" }], next: null });
   activeTabId = null;
 });
 
@@ -122,21 +127,7 @@ describe("RecentProjects", () => {
     );
   });
 
-  // Study 11: six of six people clicked the open project's card to find its
-  // board, and the page did not move, because the project opens onto it.
-  it("scrolls to the project's documents when the project opens onto this page", async () => {
-    summaries = { data: [summary("a", "Aurora", "2026-10-19T00:00:00.000Z")] };
-    const documents = document.createElement("div");
-    documents.id = "project-documents";
-    documents.scrollIntoView = jest.fn();
-    document.body.appendChild(documents);
-    renderRecent();
-    await user().click(screen.getByRole("button", { name: "Aurora" }));
-    await waitFor(() => expect(documents.scrollIntoView).toHaveBeenCalled());
-    documents.remove();
-  });
-
-  it("opens the newest document when the project has no saved tabs", async () => {
+  it("opens the newest document, then focuses the Assets tab", async () => {
     summaries = {
       data: [
         summary("a", "Aurora", "2026-10-19T00:00:00.000Z", [
@@ -145,37 +136,25 @@ describe("RecentProjects", () => {
         ])
       ]
     };
-    const documents = document.createElement("div");
-    documents.id = "project-documents";
-    documents.scrollIntoView = jest.fn();
-    document.body.appendChild(documents);
+    renderRecent();
+    await user().click(screen.getByRole("button", { name: "Aurora" }));
+    await waitFor(() => expect(openTab).toHaveBeenCalledTimes(2));
+    expect(openTab.mock.calls.map(([tab]) => tab.ref)).toEqual([
+      "sb-new",
+      "assets"
+    ]);
+  });
+
+  it("focuses the Assets tab when the project reopens its tabs", async () => {
+    summaries = { data: [summary("a", "Aurora", "2026-10-19T00:00:00.000Z")] };
+    activeTabId = "storyboard:sb-1";
     renderRecent();
     await user().click(screen.getByRole("button", { name: "Aurora" }));
     await waitFor(() =>
-      expect(openTab).toHaveBeenCalledWith({
-        type: "storyboard",
-        ref: "sb-new",
-        title: "Launch film",
-        projectId: "a"
-      })
+      expect(openTab).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "page", ref: "assets", projectId: "a" })
+      )
     );
-    act(() => jest.runOnlyPendingTimers());
-    expect(documents.scrollIntoView).not.toHaveBeenCalled();
-    documents.remove();
-  });
-
-  it("leaves the page alone when the project reopens a document", async () => {
-    summaries = { data: [summary("a", "Aurora", "2026-10-19T00:00:00.000Z")] };
-    activeTabId = "storyboard:sb-1";
-    const documents = document.createElement("div");
-    documents.id = "project-documents";
-    documents.scrollIntoView = jest.fn();
-    document.body.appendChild(documents);
-    renderRecent();
-    await user().click(screen.getByRole("button", { name: "Aurora" }));
-    await waitFor(() => expect(openProject).toHaveBeenCalled());
-    act(() => jest.runOnlyPendingTimers());
-    expect(documents.scrollIntoView).not.toHaveBeenCalled();
-    documents.remove();
+    expect(openTab).toHaveBeenCalledTimes(1);
   });
 });

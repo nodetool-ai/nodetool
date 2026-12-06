@@ -39,7 +39,7 @@ import { useSketchSessionStore } from "../../../stores/sketch/SketchSessionStore
 import { useDirectGenJob } from "../../../hooks/sketch/useDirectGenJob";
 import { getDirectGenBlocker } from "../../../lib/sketch/directGenValidation";
 import { useLayerDragDrop, type LayerDropPosition } from "../hooks/useLayerDragDrop";
-import { getLayerDataImageUrl } from "../serialization";
+import { getLayerThumbnailLocator } from "../serialization";
 import type { Layer } from "../types";
 
 /** Width of the column beside the canvas, in px. */
@@ -82,7 +82,7 @@ const SimpleLayerRow = memo(function SimpleLayerRow({
 }: SimpleLayerRowProps) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const image = getLayerDataImageUrl(layer.data);
+  const image = getLayerThumbnailLocator(layer);
   const hidden = layer.visible === false;
   const visibilityLabel = hidden
     ? t("i18n-next4.sketch.simple.showLayer", { name: layer.name })

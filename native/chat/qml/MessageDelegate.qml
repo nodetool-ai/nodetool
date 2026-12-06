@@ -32,19 +32,24 @@ ColumnLayout {
         && ["loading", "streaming", "stopping"].indexOf(session.turnStatus) < 0
     readonly property var versionNav: session && session.versions ? (session.versions[messageId] || null) : null
     property bool editingPrompt: false
+    readonly property Item promptField: promptEditorLoader.item ? promptEditorLoader.item.field : null
     function startEdit() {
-        promptEditor.text = root.text
+        if (!promptField) { return; }
+        promptField.text = root.text
         root.editingPrompt = true
-        promptEditor.forceActiveFocus()
-        promptEditor.cursorPosition = promptEditor.length
+        promptField.forceActiveFocus()
+        promptField.cursorPosition = promptField.length
     }
     function sendEdit() {
-        const edited = promptEditor.text.trim()
+        if (!promptField) { return; }
+        const edited = promptField.text.trim()
         if (!edited || !root.canResend) { return; }
         root.editingPrompt = false
         root.session.resendFrom(root.messageId, edited)
     }
     onMessageIdChanged: editingPrompt = false
+    // A reused delegate starts its new message at the first section.
+    function resetPages() { prose.resetPage() }
     HoverHandler { id: rowHover }
     spacing: Ui.Metrics.md
     objectName: "message_" + messageId
@@ -233,189 +238,224 @@ ColumnLayout {
         // A fence language for monospaced text, which colours it as code.
         property string codeLanguage: ""
         property var chatSession
+        // While the text streams, the newest section shows, so new text
+        // never goes to a hidden section. A section the reader picks stays.
+        property bool streaming: false
+        property bool readerPaged: false
         property int page: 0
+        function resetPage() {
+            page = 0
+            readerPaged = false
+        }
+        function showPage(index) {
+            page = index
+            readerPaged = true
+        }
+        onStreamingChanged: if (!streaming && !readerPaged) page = pages - 1
         readonly property int pageSize: 4096
         readonly property var documentPages: markdown && chatSession ? chatSession.markdownPages(sourceText) : []
         readonly property int pages: markdown ? Math.max(1, documentPages.length) : Math.max(1, Math.ceil(sourceText.length / pageSize))
-        readonly property string pageText: sourceText.slice(Math.min(page, pages - 1) * pageSize, (Math.min(page, pages - 1) + 1) * pageSize)
+        readonly property int currentPage: streaming && !readerPaged ? pages - 1 : Math.min(page, pages - 1)
+        readonly property string pageText: sourceText.slice(currentPage * pageSize, (currentPage + 1) * pageSize)
         spacing: Ui.Metrics.md
         Repeater {
-            model: paged.markdown ? (paged.documentPages[Math.min(paged.page, paged.pages - 1)] || []) : [{text: paged.pageText, code: false}]
-            delegate: ColumnLayout {
+            model: paged.markdown ? (paged.documentPages[paged.currentPage] || []) : [{text: paged.pageText, code: false}]
+            // Each section builds only its own kind: text, code, a resource
+            // chip, an image or an equation.
+            delegate: Loader {
                 id: section
                 required property var modelData
                 Layout.fillWidth: true
-                // CodeBlock.tsx header: a quiet language caption over the
-                // block, with Copy at its trailing edge.
-                RowLayout {
-                    visible: !!section.modelData.code
-                    Layout.fillWidth: true
-                    spacing: Ui.Metrics.sm
-                    Ui.Text {
-                        text: section.modelData.language || qsTr("Code")
-                        role: Ui.Typography.MonoCaption
-                        tone: Ui.Text.Secondary
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                        Layout.leftMargin: Ui.Metrics.md
-                    }
-                    Ui.EditorButton {
-                        text: qsTr("Copy code")
-                        iconName: "copy"
-                        variant: Ui.EditorButton.Flat
-                        density: Ui.EditorButton.Compact
-                        onClicked: if (paged.chatSession) paged.chatSession.copyText(section.modelData.copy)
-                    }
-                }
-                Ui.Surface {
-                    visible: !!section.modelData.resourceUri
-                    Layout.fillWidth: true
-                    implicitHeight: resourceRow.implicitHeight + Ui.Metrics.md
-                    RowLayout {
-                        id: resourceRow
-                        anchors.fill: parent
-                        anchors.margins: Ui.Metrics.sm
-                        Ui.Text {
-                            text: (section.modelData.resourceKind || "") + " · " + section.modelData.text
+                sourceComponent: modelData.resourceUri ? resourceSection
+                    : modelData.image ? imageSection
+                    : modelData.math ? mathSection
+                    : modelData.code ? codeSection
+                    : textSection
+                Component {
+                    id: codeSection
+                    // CodeBlock.tsx header: a quiet language caption over the
+                    // block, with Copy at its trailing edge.
+                    ColumnLayout {
+                        RowLayout {
                             Layout.fillWidth: true
-                            elide: Text.ElideRight
+                            spacing: Ui.Metrics.sm
+                            Ui.Text {
+                                text: section.modelData.language || qsTr("Code")
+                                role: Ui.Typography.MonoCaption
+                                tone: Ui.Text.Secondary
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                Layout.leftMargin: Ui.Metrics.md
+                            }
+                            Ui.EditorButton {
+                                text: qsTr("Copy code")
+                                iconName: "copy"
+                                variant: Ui.EditorButton.Flat
+                                density: Ui.EditorButton.Compact
+                                onClicked: if (paged.chatSession) paged.chatSession.copyText(section.modelData.copy)
+                            }
                         }
-                        Ui.EditorButton {
-                            visible: !!paged.chatSession && (paged.chatSession.resourceKinds || []).indexOf(section.modelData.resourceKind) >= 0
-                            text: qsTr("Open resource")
-                            onClicked: paged.chatSession.openResource(section.modelData.resourceUri)
+                        Loader {
+                            Layout.fillWidth: true
+                            sourceComponent: textSection
                         }
                     }
                 }
-                ColumnLayout {
-                    id: inlineImage
-                    // ChatMarkdown.tsx renders Markdown and HTML images in
-                    // the reply. Native loads them through the session.
-                    readonly property string source: section.modelData.image || ""
-                    readonly property var resolved: source && paged.chatSession ? (paged.chatSession.resolvedMedia[source] || null) : null
-                    visible: source.length > 0
-                    Layout.fillWidth: true
-                    function request() { if (source && paged.chatSession && !resolved) paged.chatSession.resolveImage(source) }
-                    Component.onCompleted: request()
-                    onResolvedChanged: Qt.callLater(request)
-                    Image {
-                        id: inlinePicture
-                        objectName: "markdownImage"
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: status === Image.Ready ? Math.min(implicitHeight * width / Math.max(1, implicitWidth), Ui.Metrics.comfortable * 8) : 0
-                        visible: status === Image.Ready
-                        source: inlineImage.resolved && inlineImage.resolved.url ? inlineImage.resolved.url : ""
-                        sourceSize.width: 800
-                        sourceSize.height: 800
-                        fillMode: Image.PreserveAspectFit
-                        horizontalAlignment: Image.AlignLeft
-                        asynchronous: true
-                        cache: false
-                        Accessible.name: section.modelData.text || qsTr("Image")
-                    }
-                    Ui.Text {
-                        visible: inlineImage.visible && (!!section.modelData.text || (!!inlineImage.resolved && !!inlineImage.resolved.error))
-                        text: inlineImage.resolved && inlineImage.resolved.error ? (section.modelData.text ? section.modelData.text + " · " : "") + inlineImage.resolved.error : section.modelData.text || ""
-                        role: Ui.Typography.SansCaption
-                        tone: inlineImage.resolved && inlineImage.resolved.error ? Ui.Text.Error : Ui.Text.Secondary
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                    }
-                    Ui.EditorButton {
-                        visible: inlineImage.visible && !!inlineImage.resolved && !!inlineImage.resolved.error && (inlineImage.source.startsWith("https:") || inlineImage.source.startsWith("http:"))
-                        text: qsTr("Open image link")
-                        onClicked: if (paged.chatSession) paged.chatSession.openExternal(inlineImage.source)
-                    }
-                }
-                Ui.TextArea {
-                    objectName: "markdownMath"
-                    // mathMarkdown.ts renders display equations with KaTeX.
-                    // Native shows them as Unicode on their own line.
-                    visible: !!section.modelData.math
-                    Layout.fillWidth: true
-                    value: section.modelData.math ? section.modelData.text : ""
-                    textFormat: TextEdit.PlainText
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.Wrap
-                    horizontalAlignment: TextEdit.AlignHCenter
-                    role: Ui.Typography.SansBody
-                    variant: Ui.TextArea.Plain
-                    accessibleName: section.modelData.source || ""
-                }
-                Ui.TextArea {
-                    visible: !section.modelData.resourceUri && !section.modelData.image && !section.modelData.math
-                    Layout.fillWidth: true
-                    id: markdownText
-                    readonly property color linkColour: Ui.Theme.statusInfo
-                    function updateLinkColour() {
-                        // Qt.callLater can run after the delegate is released.
-                        if (paged && paged.chatSession && textFormat === TextEdit.MarkdownText) {
-                            paged.chatSession.styleMarkdownLinks(textDocument, linkColour)
-                            if (!paged.userBubble) {
-                                paged.chatSession.styleReadingRhythm(textDocument, Ui.Metrics.lg, Ui.Metrics.xs, Ui.Metrics.xl)
+                Component {
+                    id: resourceSection
+                    Ui.Surface {
+                        implicitHeight: resourceRow.implicitHeight + Ui.Metrics.md
+                        RowLayout {
+                            id: resourceRow
+                            anchors.fill: parent
+                            anchors.margins: Ui.Metrics.sm
+                            Ui.Text {
+                                text: (section.modelData.resourceKind || "") + " · " + section.modelData.text
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                            Ui.EditorButton {
+                                visible: !!paged.chatSession && (paged.chatSession.resourceKinds || []).indexOf(section.modelData.resourceKind) >= 0
+                                text: qsTr("Open resource")
+                                onClicked: paged.chatSession.openResource(section.modelData.resourceUri)
                             }
                         }
                     }
-                    onLinkColourChanged: Qt.callLater(updateLinkColour)
-                    onTextChanged: Qt.callLater(updateLinkColour)
-                    Component.onCompleted: updateLinkColour()
-                    value: section.modelData.text
-                    textFormat: !section.modelData.code && paged.markdown ? TextEdit.MarkdownText : TextEdit.PlainText
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.Wrap
-                    role: section.modelData.code || paged.monospaced ? Ui.Typography.MonoCode : Ui.Typography.SansBody
-                    variant: paged.monospaced ? Ui.TextArea.Code : paged.userBubble ? Ui.TextArea.Bubble : section.modelData.code ? Ui.TextArea.Code : Ui.TextArea.Plain
-                    accessibleName: section.modelData.text
-                    onLinkActivated: link => {
-                        if (!paged.chatSession) { return; }
-                        const scheme = String(link).split(":")[0]
-                        if ((paged.chatSession.resourceKinds || []).indexOf(scheme) >= 0) { paged.chatSession.openResource(link); }
-                        else { paged.chatSession.openExternal(link); }
+                }
+                Component {
+                    id: imageSection
+                    ColumnLayout {
+                        id: inlineImage
+                        // ChatMarkdown.tsx renders Markdown and HTML images in
+                        // the reply. Native loads them through the session.
+                        readonly property string source: section.modelData.image || ""
+                        readonly property var resolved: source && paged.chatSession ? (paged.chatSession.resolvedMedia[source] || null) : null
+                        function request() { if (source && paged.chatSession && !resolved) paged.chatSession.resolveImage(source) }
+                        Component.onCompleted: request()
+                        onResolvedChanged: Qt.callLater(request)
+                        Image {
+                            id: inlinePicture
+                            objectName: "markdownImage"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: status === Image.Ready ? Math.min(implicitHeight * width / Math.max(1, implicitWidth), Ui.Metrics.comfortable * 8) : 0
+                            visible: status === Image.Ready
+                            source: inlineImage.resolved && inlineImage.resolved.url ? inlineImage.resolved.url : ""
+                            sourceSize.width: 800
+                            sourceSize.height: 800
+                            fillMode: Image.PreserveAspectFit
+                            horizontalAlignment: Image.AlignLeft
+                            asynchronous: true
+                            cache: false
+                            Accessible.name: section.modelData.text || qsTr("Image")
+                        }
+                        Ui.Text {
+                            visible: !!section.modelData.text || (!!inlineImage.resolved && !!inlineImage.resolved.error)
+                            text: inlineImage.resolved && inlineImage.resolved.error ? (section.modelData.text ? section.modelData.text + " · " : "") + inlineImage.resolved.error : section.modelData.text || ""
+                            role: Ui.Typography.SansCaption
+                            tone: inlineImage.resolved && inlineImage.resolved.error ? Ui.Text.Error : Ui.Text.Secondary
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
+                        Ui.EditorButton {
+                            visible: !!inlineImage.resolved && !!inlineImage.resolved.error && (inlineImage.source.startsWith("https:") || inlineImage.source.startsWith("http:"))
+                            text: qsTr("Open image link")
+                            onClicked: if (paged.chatSession) paged.chatSession.openExternal(inlineImage.source)
+                        }
                     }
-                    ChatCodeHighlighter {
-                        // CodeBlock.tsx highlights fences with Prism.
-                        source: section.modelData.code || paged.codeLanguage ? markdownText.textDocument : null
-                        language: section.modelData.code ? (section.modelData.language || "") : paged.codeLanguage
-                        dark: Ui.Theme.dark
+                }
+                Component {
+                    id: mathSection
+                    Ui.TextArea {
+                        objectName: "markdownMath"
+                        // mathMarkdown.ts renders display equations with KaTeX.
+                        // Native shows them as Unicode on their own line.
+                        value: section.modelData.text
+                        textFormat: TextEdit.PlainText
+                        readOnly: true
+                        selectByMouse: true
+                        wrapMode: TextEdit.Wrap
+                        horizontalAlignment: TextEdit.AlignHCenter
+                        role: Ui.Typography.SansBody
+                        variant: Ui.TextArea.Plain
+                        accessibleName: section.modelData.source || ""
+                    }
+                }
+                Component {
+                    id: textSection
+                    Ui.TextArea {
+                        id: markdownText
+                        readonly property color linkColour: Ui.Theme.statusInfo
+                        function updateLinkColour() {
+                            // Qt.callLater can run after the delegate is released.
+                            if (paged && paged.chatSession && textFormat === TextEdit.MarkdownText) {
+                                paged.chatSession.styleMarkdownLinks(textDocument, linkColour)
+                                if (!paged.userBubble) {
+                                    paged.chatSession.styleReadingRhythm(textDocument, Ui.Metrics.lg, Ui.Metrics.xs, Ui.Metrics.xl)
+                                }
+                            }
+                        }
+                        onLinkColourChanged: Qt.callLater(updateLinkColour)
+                        onTextChanged: Qt.callLater(updateLinkColour)
+                        Component.onCompleted: updateLinkColour()
+                        value: section.modelData.text
+                        textFormat: !section.modelData.code && paged.markdown ? TextEdit.MarkdownText : TextEdit.PlainText
+                        readOnly: true
+                        selectByMouse: true
+                        wrapMode: TextEdit.Wrap
+                        role: section.modelData.code || paged.monospaced ? Ui.Typography.MonoCode : Ui.Typography.SansBody
+                        variant: paged.monospaced ? Ui.TextArea.Code : paged.userBubble ? Ui.TextArea.Bubble : section.modelData.code ? Ui.TextArea.Code : Ui.TextArea.Plain
+                        accessibleName: section.modelData.text
+                        onLinkActivated: link => {
+                            if (!paged.chatSession) { return; }
+                            const scheme = String(link).split(":")[0]
+                            if ((paged.chatSession.resourceKinds || []).indexOf(scheme) >= 0) { paged.chatSession.openResource(link); }
+                            else { paged.chatSession.openExternal(link); }
+                        }
+                        ChatCodeHighlighter {
+                            // CodeBlock.tsx highlights fences with Prism.
+                            source: section.modelData.code || paged.codeLanguage ? markdownText.textDocument : null
+                            language: section.modelData.code ? (section.modelData.language || "") : paged.codeLanguage
+                            dark: Ui.Theme.dark
+                        }
                     }
                 }
             }
         }
-        Ui.EditorButton {
-            objectName: "copyTextButton"
-            visible: paged.copyLabel.length > 0
+        Loader {
+            active: paged.copyLabel.length > 0
+            visible: active
             Layout.alignment: Qt.AlignLeft
-            text: paged.copyLabel
-            iconName: "copy"
-            variant: Ui.EditorButton.Flat
-            density: Ui.EditorButton.Compact
-            onClicked: if (paged.chatSession) paged.chatSession.copyText(paged.sourceText)
+            sourceComponent: Ui.EditorButton {
+                objectName: "copyTextButton"
+                text: paged.copyLabel
+                iconName: "copy"
+                variant: Ui.EditorButton.Flat
+                density: Ui.EditorButton.Compact
+                onClicked: if (paged.chatSession) paged.chatSession.copyText(paged.sourceText)
+            }
         }
-        Flow {
-            spacing: Ui.Metrics.sm
-            visible: paged.pages > 1
+        Loader {
+            active: paged.pages > 1
+            visible: active
             Layout.fillWidth: true
-            Ui.EditorButton {
-                visible: paged.pages > 1
-                text: qsTr("Previous section")
-                enabled: paged.page > 0
-                onClicked: --paged.page
-            }
-            Ui.Text {
-                role: Ui.Typography.SansLabel
-                visible: paged.pages > 1
-                text: qsTr("Section %1 of %2").arg(Math.min(paged.page, paged.pages - 1) + 1).arg(paged.pages)
-                tone: Ui.Text.Secondary
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            }
-            Ui.EditorButton {
-                visible: paged.pages > 1
-                text: qsTr("Next section")
-                enabled: paged.page < paged.pages - 1
-                onClicked: ++paged.page
+            sourceComponent: Flow {
+                spacing: Ui.Metrics.sm
+                Ui.EditorButton {
+                    text: qsTr("Previous section")
+                    enabled: paged.currentPage > 0
+                    onClicked: paged.showPage(paged.currentPage - 1)
+                }
+                Ui.Text {
+                    role: Ui.Typography.SansLabel
+                    text: qsTr("Section %1 of %2").arg(paged.currentPage + 1).arg(paged.pages)
+                    tone: Ui.Text.Secondary
+                    wrapMode: Text.WordWrap
+                }
+                Ui.EditorButton {
+                    text: qsTr("Next section")
+                    enabled: paged.currentPage < paged.pages - 1
+                    onClicked: paged.showPage(paged.currentPage + 1)
+                }
             }
         }
     }
@@ -435,52 +475,60 @@ ColumnLayout {
             width: parent.width - x * 2
             visible: root.text.length > 0
             sourceText: root.text
+            streaming: root.status === "streaming"
             markdown: true
             userBubble: root.userMessage
             chatSession: root.session
         }
     }
-    ColumnLayout {
-        objectName: "promptEditor"
+    // Only a prompt can be edited, so only a prompt builds the editor.
+    Loader {
+        id: promptEditorLoader
+        active: root.userMessage
         visible: root.editingPrompt
         Layout.fillWidth: true
-        spacing: Ui.Metrics.sm
-        Ui.TextArea {
-            id: promptEditor
-            objectName: "promptEditorField"
-            Layout.fillWidth: true
-            accessibleName: qsTr("Edit message")
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Escape) {
-                    root.editingPrompt = false
-                    event.accepted = true
-                } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier) && !inputMethodComposing) {
-                    root.sendEdit()
-                    event.accepted = true
+        sourceComponent: ColumnLayout {
+            objectName: "promptEditor"
+            property alias field: promptEditor
+            visible: root.editingPrompt
+            spacing: Ui.Metrics.sm
+            Ui.TextArea {
+                id: promptEditor
+                objectName: "promptEditorField"
+                Layout.fillWidth: true
+                accessibleName: qsTr("Edit message")
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Escape) {
+                        root.editingPrompt = false
+                        event.accepted = true
+                    } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !(event.modifiers & Qt.ShiftModifier) && !inputMethodComposing) {
+                        root.sendEdit()
+                        event.accepted = true
+                    }
                 }
             }
-        }
-        Ui.Text {
-            role: Ui.Typography.SansCaption
-            tone: Ui.Text.Secondary
-            Layout.fillWidth: true
-            wrapMode: Text.Wrap
-            text: qsTr("Sending starts a new version. The current one stays available.")
-        }
-        RowLayout {
-            Layout.alignment: Qt.AlignRight
-            spacing: Ui.Metrics.sm
-            Ui.EditorButton {
-                objectName: "cancelEditButton"
-                text: qsTr("Cancel")
-                onClicked: root.editingPrompt = false
+            Ui.Text {
+                role: Ui.Typography.SansCaption
+                tone: Ui.Text.Secondary
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: qsTr("Sending starts a new version. The current one stays available.")
             }
-            Ui.EditorButton {
-                objectName: "sendEditButton"
-                text: qsTr("Send")
-                variant: Ui.EditorButton.Primary
-                enabled: root.canResend && promptEditor.text.trim().length > 0
-                onClicked: root.sendEdit()
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                spacing: Ui.Metrics.sm
+                Ui.EditorButton {
+                    objectName: "cancelEditButton"
+                    text: qsTr("Cancel")
+                    onClicked: root.editingPrompt = false
+                }
+                Ui.EditorButton {
+                    objectName: "sendEditButton"
+                    text: qsTr("Send")
+                    variant: Ui.EditorButton.Primary
+                    enabled: root.canResend && promptEditor.text.trim().length > 0
+                    onClicked: root.sendEdit()
+                }
             }
         }
     }
@@ -498,6 +546,7 @@ ColumnLayout {
             readonly property bool toolRow: !!part.tool
             readonly property bool railed: toolRow || kind === "tool_timeline"
             readonly property bool appEvent: kind === "app_event"
+            readonly property bool running: part.displayStatus === "Running"
             readonly property bool toolExpandable: toolRow && (!!part.grouped
                 || (part.subAgent ? (!!part.objective || !!part.argumentsText || !!part.resultText || !!part.childModel)
                     : (!!part.argumentsText || !!part.resultText || !!part.code || !!part.searchResults || !!part.childModel)))
@@ -513,16 +562,19 @@ ColumnLayout {
                 visible: !partFrame.railed && !partFrame.appEvent
             }
             // ChatAppEventChip.tsx: an app event renders as a right-aligned compact chip.
-            Ui.Chip {
+            Loader {
                 id: appEventChip
-                objectName: "chatAppEventChip"
-                visible: partFrame.appEvent
+                active: partFrame.appEvent
+                visible: active
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                variant: Ui.Chip.Tone
-                tone: Ui.Text.Secondary
-                text: partFrame.appEvent ? (partFrame.part.label || "") : ""
-                maximumWidth: parent.width
+                sourceComponent: Ui.Chip {
+                    objectName: "chatAppEventChip"
+                    variant: Ui.Chip.Tone
+                    tone: Ui.Text.Secondary
+                    text: partFrame.part.label || ""
+                    maximumWidth: partFrame.width
+                }
             }
             // ToolRowRail: the category glyph and the hairline to the next row.
             Item {
@@ -532,7 +584,7 @@ ColumnLayout {
                 height: parent.height
                 Ui.Icon {
                     objectName: "toolGlyph"
-                    visible: !(partFrame.toolRow && partFrame.part.displayStatus === "Running") && !partFrame.part.todos
+                    visible: !(partFrame.toolRow && partFrame.running) && !partFrame.part.todos
                     x: (parent.width - width) / 2
                     y: (ChatMetrics.toolRow - height) / 2
                     name: partFrame.kind === "tool_timeline" ? "dragIndicator" : (partFrame.part.icon || "wrench")
@@ -560,6 +612,8 @@ ColumnLayout {
                 height: partBody.height
                 color: Ui.Theme.borderControl
             }
+            // Each block below is built only while the part shows it. A folded
+            // tool row builds its header and nothing else.
             ColumnLayout {
                 id: partContent
                 visible: !partFrame.appEvent
@@ -567,117 +621,139 @@ ColumnLayout {
                 anchors.margins: partFrame.railed ? Ui.Metrics.none : Ui.Metrics.md
                 anchors.leftMargin: partFrame.railed ? ChatMetrics.toolRail + Ui.Metrics.lg : Ui.Metrics.md
                 spacing: partFrame.railed ? Ui.Metrics.xs : Ui.Metrics.md
-                ToolRowHeader {
-                    objectName: "toolDetails_" + (partFrame.part.tool_call_id || partFrame.index)
-                    visible: partFrame.toolRow && !partFrame.part.todos
-                    enabled: partFrame.toolExpandable
-                    glyph: partFrame.part.icon || "wrench"
-                    label: partFrame.part.detail ? (partFrame.part.verb || "") : (partFrame.part.label || partFrame.part.name || "")
-                    detail: partFrame.part.detail || ""
-                    // Folded, a counted row previews what it touched and a
-                    // sub-agent names how much it said.
-                    note: [partFrame.detailsOpen ? "" : (partFrame.part.preview || ""),
-                        partFrame.detailsOpen || !(partFrame.part.transcriptCount > 0) ? "" : (partFrame.part.transcriptCount === 1 ? qsTr("1 message") : qsTr("%1 messages").arg(partFrame.part.transcriptCount)),
-                        partFrame.part.progress || ""].filter(value => !!value).join(" · ")
-                    timing: partFrame.part.displayStatus === "Running" ? "" : (partFrame.part.duration || "")
-                    open: partFrame.detailsOpen
-                    running: partFrame.part.displayStatus === "Running"
-                    failed: partFrame.part.displayStatus === "Failed"
-                    done: partFrame.part.displayStatus === "Done"
-                    emphasis: !!partFrame.part.subAgent || partFrame.part.name === "create_plan"
-                    onClicked: root.parts.toggleExpanded(partFrame.index)
+                Loader {
+                    active: partFrame.toolRow && !partFrame.part.todos
+                    visible: active
+                    Layout.fillWidth: true
+                    // The hover background reaches past the text, as
+                    // tool-row-header does. A running row spans the stream
+                    // width, over the rail.
+                    Layout.leftMargin: partFrame.running ? -(ChatMetrics.toolRail + Ui.Metrics.lg) : -Ui.Metrics.sm
+                    sourceComponent: ToolRowHeader {
+                        objectName: "toolDetails_" + (partFrame.part.tool_call_id || partFrame.index)
+                        enabled: partFrame.toolExpandable
+                        glyph: partFrame.part.icon || "wrench"
+                        label: partFrame.part.detail ? (partFrame.part.verb || "") : (partFrame.part.label || partFrame.part.name || "")
+                        detail: partFrame.part.detail || ""
+                        // Folded, a counted row previews what it touched and a
+                        // sub-agent names how much it said.
+                        note: [partFrame.detailsOpen ? "" : (partFrame.part.preview || ""),
+                            partFrame.detailsOpen || !(partFrame.part.transcriptCount > 0) ? "" : (partFrame.part.transcriptCount === 1 ? qsTr("1 message") : qsTr("%1 messages").arg(partFrame.part.transcriptCount)),
+                            partFrame.part.progress || ""].filter(value => !!value).join(" · ")
+                        timing: partFrame.running ? "" : (partFrame.part.duration || "")
+                        open: partFrame.detailsOpen
+                        running: partFrame.running
+                        failed: partFrame.part.displayStatus === "Failed"
+                        done: partFrame.part.displayStatus === "Done"
+                        emphasis: !!partFrame.part.subAgent || partFrame.part.name === "create_plan"
+                        onClicked: root.parts.toggleExpanded(partFrame.index)
+                    }
                 }
-                PlanCard {
-                    visible: !!partFrame.part.todos && partFrame.part.todos.length > 0
-                    contents: (partFrame.part.todos || []).map(item => item.content || "")
-                    statuses: (partFrame.part.todos || []).map(item => item.status || "pending")
-                    done: partFrame.part.todoDone || 0
+                Loader {
+                    active: !!partFrame.part.todos && partFrame.part.todos.length > 0
+                    visible: active
                     Layout.fillWidth: true
                     // The card spans the stream width, past the tool rail.
                     Layout.leftMargin: -(ChatMetrics.toolRail + Ui.Metrics.lg)
+                    sourceComponent: PlanCard {
+                        contents: (partFrame.part.todos || []).map(item => item.content || "")
+                        statuses: (partFrame.part.todos || []).map(item => item.status || "pending")
+                        done: partFrame.part.todoDone || 0
+                    }
                 }
                 // ToolCallTimeline footer: how long the sequence took, and the
                 // control that folds its rows away.
-                ToolRowHeader {
-                    objectName: "toolTimelineToggle"
-                    visible: partFrame.kind === "tool_timeline"
-                    label: partFrame.part.label || ""
-                    note: partFrame.detailsOpen ? "" : (partFrame.part.steps || "")
-                    accessibleName: partFrame.detailsOpen ? qsTr("Hide steps") : qsTr("Show steps")
-                    open: partFrame.detailsOpen
-                    running: !!partFrame.part.running
-                    quiet: true
-                    chevron: false
-                    onClicked: root.parts.toggleExpanded(partFrame.index)
-                }
-                ColumnLayout {
-                    visible: partFrame.kind !== "prose" && !partFrame.railed
+                Loader {
+                    active: partFrame.kind === "tool_timeline"
+                    visible: active
                     Layout.fillWidth: true
-                    Ui.Text {
-                        id: partHeading
-                        objectName: partFrame.kind === "thought" ? "thoughtHeading" : ""
-                        role: Ui.Typography.SansLabel
-                        Layout.fillWidth: true
-                        text: partFrame.part.label || partFrame.part.tool_name || partFrame.part.name || partFrame.part.title || partFrame.kind
-                        tone: Ui.Text.Secondary
-                        wrapMode: Text.Wrap
-                        // ThoughtSection.tsx shimmers the heading while the
-                        // model is thinking.
-                        readonly property bool shimmering: (partFrame.kind === "thought" || partFrame.kind === "tool_timeline") && !!partFrame.part.running && !Ui.Theme.reducedMotion
-                        onShimmeringChanged: if (!shimmering) opacity = 1
-                        SequentialAnimation on opacity {
-                            running: partHeading.shimmering && partHeading.visible
-                            loops: Animation.Infinite
-                            NumberAnimation { to: 0.45; duration: Ui.Metrics.motionSpin; easing.type: Easing.InOutSine }
-                            NumberAnimation { to: 1; duration: Ui.Metrics.motionSpin; easing.type: Easing.InOutSine }
-                        }
-                    }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Ui.Metrics.sm
-                        Ui.Text {
-                            visible: !!partFrame.part.tool || !!partFrame.part.tree
-                            text: root.statusLabel(partFrame.part.displayStatus)
-                            role: Ui.Typography.SansCaption
-                            tone: root.statusLabel(partFrame.part.displayStatus) === "Failed" ? Ui.Text.Error : Ui.Text.Secondary
-                        }
-                        Ui.Text {
-                            visible: !!partFrame.part.duration
-                            text: partFrame.part.duration || ""
-                            role: Ui.Typography.SansCaption
-                            tone: Ui.Text.Secondary
-                        }
-                        // ToolCallTimeline.tsx: the footer folds the
-                        // message's tool rows and names the step count.
-                        Ui.Text {
-                            visible: partFrame.kind === "tool_timeline" && !partFrame.detailsOpen
-                            text: partFrame.part.steps || ""
-                            role: Ui.Typography.SansCaption
-                            tone: Ui.Text.Secondary
-                        }
-                        Ui.EditorButton {
-                            visible: partFrame.kind === "tool_timeline"
-                            objectName: "toolTimelineToggle"
-                            text: partFrame.detailsOpen ? qsTr("Hide steps") : qsTr("Show steps")
-                            Accessible.expandable: true
-                            Accessible.expanded: partFrame.detailsOpen
-                            onClicked: root.parts.toggleExpanded(partFrame.index)
-                        }
-                        Ui.EditorButton {
-                            visible: (!!partFrame.part.tool && (!partFrame.part.subAgent || !!partFrame.part.objective || !!partFrame.part.argumentsText || !!partFrame.part.resultText || !!partFrame.part.childModel)) || !!partFrame.part.tree || !!partFrame.part.collapsible || partFrame.kind === "thought"
-                            objectName: "toolDetails_" + (partFrame.part.tool_call_id || partFrame.index)
-                            text: partFrame.detailsOpen ? qsTr("Hide details") : qsTr("Show details")
-                            Accessible.expandable: true
-                            Accessible.expanded: partFrame.detailsOpen
-                            onClicked: root.parts.toggleExpanded(partFrame.index)
-                        }
+                    Layout.leftMargin: -Ui.Metrics.sm
+                    sourceComponent: ToolRowHeader {
+                        objectName: "toolTimelineToggle"
+                        label: partFrame.part.label || ""
+                        note: partFrame.detailsOpen ? "" : (partFrame.part.steps || "")
+                        accessibleName: partFrame.detailsOpen ? qsTr("Hide steps") : qsTr("Show steps")
+                        open: partFrame.detailsOpen
+                        running: !!partFrame.part.running
+                        quiet: true
+                        chevron: false
+                        onClicked: root.parts.toggleExpanded(partFrame.index)
                     }
                 }
-                PagedText {
+                Loader {
+                    active: partFrame.kind !== "prose" && !partFrame.railed
+                    visible: active
                     Layout.fillWidth: true
-                    visible: partFrame.kind === "tool_approval_request" && !!partFrame.part.text
-                    sourceText: partFrame.kind === "tool_approval_request" ? (partFrame.part.text || "") : ""
-                    chatSession: root.session
+                    sourceComponent: ColumnLayout {
+                        Ui.Text {
+                            id: partHeading
+                            objectName: partFrame.kind === "thought" ? "thoughtHeading" : ""
+                            role: Ui.Typography.SansLabel
+                            Layout.fillWidth: true
+                            text: partFrame.part.label || partFrame.part.tool_name || partFrame.part.name || partFrame.part.title || partFrame.kind
+                            tone: Ui.Text.Secondary
+                            wrapMode: Text.Wrap
+                            // ThoughtSection.tsx shimmers the heading while the
+                            // model is thinking.
+                            readonly property bool shimmering: (partFrame.kind === "thought" || partFrame.kind === "tool_timeline") && !!partFrame.part.running && !Ui.Theme.reducedMotion
+                            onShimmeringChanged: if (!shimmering) opacity = 1
+                            SequentialAnimation on opacity {
+                                running: partHeading.shimmering && partHeading.visible
+                                loops: Animation.Infinite
+                                NumberAnimation { to: 0.45; duration: Ui.Metrics.motionSpin; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1; duration: Ui.Metrics.motionSpin; easing.type: Easing.InOutSine }
+                            }
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Ui.Metrics.sm
+                            Ui.Text {
+                                visible: !!partFrame.part.tool || !!partFrame.part.tree
+                                text: root.statusLabel(partFrame.part.displayStatus)
+                                role: Ui.Typography.SansCaption
+                                tone: root.statusLabel(partFrame.part.displayStatus) === "Failed" ? Ui.Text.Error : Ui.Text.Secondary
+                            }
+                            Ui.Text {
+                                visible: !!partFrame.part.duration
+                                text: partFrame.part.duration || ""
+                                role: Ui.Typography.SansCaption
+                                tone: Ui.Text.Secondary
+                            }
+                            // ToolCallTimeline.tsx: the footer folds the
+                            // message's tool rows and names the step count.
+                            Ui.Text {
+                                visible: partFrame.kind === "tool_timeline" && !partFrame.detailsOpen
+                                text: partFrame.part.steps || ""
+                                role: Ui.Typography.SansCaption
+                                tone: Ui.Text.Secondary
+                            }
+                            Ui.EditorButton {
+                                visible: partFrame.kind === "tool_timeline"
+                                objectName: "toolTimelineToggle"
+                                text: partFrame.detailsOpen ? qsTr("Hide steps") : qsTr("Show steps")
+                                Accessible.expandable: true
+                                Accessible.expanded: partFrame.detailsOpen
+                                onClicked: root.parts.toggleExpanded(partFrame.index)
+                            }
+                            Ui.EditorButton {
+                                visible: (!!partFrame.part.tool && (!partFrame.part.subAgent || !!partFrame.part.objective || !!partFrame.part.argumentsText || !!partFrame.part.resultText || !!partFrame.part.childModel)) || !!partFrame.part.tree || !!partFrame.part.collapsible || partFrame.kind === "thought"
+                                objectName: "toolDetails_" + (partFrame.part.tool_call_id || partFrame.index)
+                                text: partFrame.detailsOpen ? qsTr("Hide details") : qsTr("Show details")
+                                Accessible.expandable: true
+                                Accessible.expanded: partFrame.detailsOpen
+                                onClicked: root.parts.toggleExpanded(partFrame.index)
+                            }
+                        }
+                    }
+                }
+                Loader {
+                    active: partFrame.kind === "tool_approval_request" && !!partFrame.part.text
+                    visible: active
+                    Layout.fillWidth: true
+                    sourceComponent: PagedText {
+                        sourceText: partFrame.part.text || ""
+                        chatSession: root.session
+                    }
                 }
                 // ToolApprovalCard.tsx folds the code and the arguments
                 // separately, both closed.
@@ -697,13 +773,16 @@ ColumnLayout {
                             Accessible.expanded: approvalFold.modelData.open
                             onClicked: root.parts.toggleFold(partFrame.index, approvalFold.modelData.fold)
                         }
-                        PagedText {
+                        Loader {
+                            active: approvalFold.modelData.open
+                            visible: active
                             Layout.fillWidth: true
-                            visible: approvalFold.modelData.open
-                            sourceText: approvalFold.modelData.open ? approvalFold.modelData.text : ""
-                            monospaced: true
-                            codeLanguage: approvalFold.modelData.language
-                            chatSession: root.session
+                            sourceComponent: PagedText {
+                                sourceText: approvalFold.modelData.text
+                                monospaced: true
+                                codeLanguage: approvalFold.modelData.language
+                                chatSession: root.session
+                            }
                         }
                     }
                 }
@@ -712,48 +791,54 @@ ColumnLayout {
                     text: qsTr("%1 messages").arg(partFrame.part.transcriptCount || 0)
                     role: Ui.Typography.SansCaption
                 }
-                PagedText {
+                Loader {
+                    active: partFrame.detailsOpen && !!partFrame.part.objective
+                    visible: active
                     Layout.fillWidth: true
-                    visible: partFrame.detailsOpen && !!partFrame.part.objective
-                    sourceText: partFrame.detailsOpen ? (partFrame.part.objective || "") : ""
-                    chatSession: root.session
-                }
-                ListView {
-                    id: nested
-                    objectName: "nested_" + (partFrame.part.childKey || partFrame.part.tool_call_id || "")
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: visible ? Math.min(contentHeight, Ui.Metrics.comfortable * 8) : 0
-                    visible: partFrame.detailsOpen && !!partFrame.part.childModel
-                    model: visible ? partFrame.part.childModel : null
-                    clip: true
-                    reuseItems: true
-                    // The default highlight animates its old width when the host shrinks.
-                    highlightFollowsCurrentItem: false
-                    highlight: Item {
-                        objectName: nested.objectName + "_highlight"
-                        width: nested.width
-                        height: nested.currentItem ? nested.currentItem.height : 0
-                        y: nested.currentItem ? nested.currentItem.y : 0
+                    sourceComponent: PagedText {
+                        sourceText: partFrame.part.objective || ""
+                        chatSession: root.session
                     }
-                    spacing: Ui.Metrics.sm
-                    ScrollBar.vertical: Ui.ScrollBar {}
-                    delegate: Loader {
-                        id: childRow
-                        required property string messageId
-                        required property string role
-                        required property string displayText
-                        required property var parts
-                        required property string status
-                        width: nested.width
-                        height: item ? item.implicitHeight : 0
-                        Component.onCompleted: setSource("MessageDelegate.qml", {
-                            messageId: Qt.binding(() => childRow.messageId),
-                            role: Qt.binding(() => childRow.role),
-                            text: Qt.binding(() => childRow.displayText),
-                            parts: Qt.binding(() => childRow.parts),
-                            status: Qt.binding(() => childRow.status),
-                            session: root.session
-                        })
+                }
+                Loader {
+                    active: partFrame.detailsOpen && !!partFrame.part.childModel
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: item ? Math.min(item.contentHeight, Ui.Metrics.comfortable * 8) : 0
+                    sourceComponent: ListView {
+                        id: nested
+                        objectName: "nested_" + (partFrame.part.childKey || partFrame.part.tool_call_id || "")
+                        model: partFrame.part.childModel
+                        clip: true
+                        reuseItems: true
+                        // The default highlight animates its old width when the host shrinks.
+                        highlightFollowsCurrentItem: false
+                        highlight: Item {
+                            objectName: nested.objectName + "_highlight"
+                            width: nested.width
+                            height: nested.currentItem ? nested.currentItem.height : 0
+                            y: nested.currentItem ? nested.currentItem.y : 0
+                        }
+                        spacing: Ui.Metrics.sm
+                        ScrollBar.vertical: Ui.ScrollBar {}
+                        delegate: Loader {
+                            id: childRow
+                            required property string messageId
+                            required property string role
+                            required property string displayText
+                            required property var parts
+                            required property string status
+                            width: nested.width
+                            height: item ? item.implicitHeight : 0
+                            Component.onCompleted: setSource("MessageDelegate.qml", {
+                                messageId: Qt.binding(() => childRow.messageId),
+                                role: Qt.binding(() => childRow.role),
+                                text: Qt.binding(() => childRow.displayText),
+                                parts: Qt.binding(() => childRow.parts),
+                                status: Qt.binding(() => childRow.status),
+                                session: root.session
+                            })
+                        }
                     }
                 }
                 Ui.Text {
@@ -776,61 +861,64 @@ ColumnLayout {
                     value: partFrame.part.progressValue || 0
                     accessibleName: qsTr("Completed tasks")
                 }
-                ColumnLayout {
-                    id: batchView
-                    // GenerationBatchProgress.tsx, ticking once a second.
-                    property double now: Date.now()
-                    readonly property var progress: visible && root.session && root.session.batchProgress ? root.session.batchProgress(partFrame.part.batch, now) : null
-                    readonly property bool active: !!progress && progress.remainingSeconds !== null && progress.remainingSeconds !== undefined
-                    visible: !!partFrame.part.batch
+                Loader {
+                    active: !!partFrame.part.batch
+                    visible: active
                     Layout.fillWidth: true
-                    spacing: Ui.Metrics.xs
-                    Timer { interval: 1000; repeat: true; running: batchView.active; onTriggered: batchView.now = Date.now() }
-                    Ui.EditorButton {
-                        objectName: "batchToggle"
-                        variant: Ui.EditorButton.Flat
-                        contentAlignment: Qt.AlignLeft
-                        Layout.fillWidth: true
-                        readonly property var p: batchView.progress || {}
-                        text: [qsTr("%1 of %2 done").arg(p.done || 0).arg(p.total || 0)]
-                            .concat(p.failed > 0 ? [qsTr("Failed: %1").arg(p.failed)] : [])
-                            .concat(batchView.active ? [p.remainingSeconds <= 1 ? qsTr("Finishing") : qsTr("About %1 left").arg(p.remainingSeconds < 60 ? p.remainingSeconds + "s" : Math.floor(p.remainingSeconds / 60) + "m " + (p.remainingSeconds % 60) + "s")] : [])
-                            .join(" · ")
-                        accessibleName: partFrame.part.batchOpen ? qsTr("Hide requests") : qsTr("Show requests")
-                        Accessible.expandable: true
-                        Accessible.expanded: !!partFrame.part.batchOpen
-                        onClicked: root.parts.toggleFold(partFrame.index, "batch")
-                    }
-                    Ui.Progress {
-                        Layout.fillWidth: true
-                        value: batchView.progress ? batchView.progress.percent / 100 : 0
-                        accessibleName: qsTr("Generation progress")
-                    }
-                    Repeater {
-                        model: partFrame.part.batchOpen && batchView.progress ? batchView.progress.items : []
-                        delegate: ColumnLayout {
-                            id: batchItem
-                            required property var modelData
+                    sourceComponent: ColumnLayout {
+                        id: batchView
+                        // GenerationBatchProgress.tsx, ticking once a second.
+                        property double now: Date.now()
+                        readonly property var progress: root.session && root.session.batchProgress ? root.session.batchProgress(partFrame.part.batch, now) : null
+                        readonly property bool active: !!progress && progress.remainingSeconds !== null && progress.remainingSeconds !== undefined
+                        spacing: Ui.Metrics.xs
+                        Timer { interval: 1000; repeat: true; running: batchView.active; onTriggered: batchView.now = Date.now() }
+                        Ui.EditorButton {
+                            objectName: "batchToggle"
+                            variant: Ui.EditorButton.Flat
+                            contentAlignment: Qt.AlignLeft
                             Layout.fillWidth: true
-                            spacing: 0
-                            readonly property var statusNames: ({queued: qsTr("Queued"), running: qsTr("Running"), completed: qsTr("Done"), failed: qsTr("Failed")})
-                            Ui.Text {
+                            readonly property var p: batchView.progress || {}
+                            text: [qsTr("%1 of %2 done").arg(p.done || 0).arg(p.total || 0)]
+                                .concat(p.failed > 0 ? [qsTr("Failed: %1").arg(p.failed)] : [])
+                                .concat(batchView.active ? [p.remainingSeconds <= 1 ? qsTr("Finishing") : qsTr("About %1 left").arg(p.remainingSeconds < 60 ? p.remainingSeconds + "s" : Math.floor(p.remainingSeconds / 60) + "m " + (p.remainingSeconds % 60) + "s")] : [])
+                                .join(" · ")
+                            accessibleName: partFrame.part.batchOpen ? qsTr("Hide requests") : qsTr("Show requests")
+                            Accessible.expandable: true
+                            Accessible.expanded: !!partFrame.part.batchOpen
+                            onClicked: root.parts.toggleFold(partFrame.index, "batch")
+                        }
+                        Ui.Progress {
+                            Layout.fillWidth: true
+                            value: batchView.progress ? batchView.progress.percent / 100 : 0
+                            accessibleName: qsTr("Generation progress")
+                        }
+                        Repeater {
+                            model: partFrame.part.batchOpen && batchView.progress ? batchView.progress.items : []
+                            delegate: ColumnLayout {
+                                id: batchItem
+                                required property var modelData
                                 Layout.fillWidth: true
-                                text: batchItem.modelData.label + " · " + (batchItem.statusNames[batchItem.modelData.status] || batchItem.modelData.status) + " · " + batchItem.modelData.timing
-                                role: Ui.Typography.SansLabel
-                                tone: batchItem.modelData.status === "failed" ? Ui.Text.Error : Ui.Text.Primary
-                                wrapMode: Text.Wrap
-                            }
-                            Repeater {
-                                model: [batchItem.modelData.model, batchItem.modelData.prompt, batchItem.modelData.error].filter(line => !!line)
-                                delegate: Ui.Text {
-                                    required property string modelData
-                                    required property int index
+                                spacing: 0
+                                readonly property var statusNames: ({queued: qsTr("Queued"), running: qsTr("Running"), completed: qsTr("Done"), failed: qsTr("Failed")})
+                                Ui.Text {
                                     Layout.fillWidth: true
-                                    text: modelData
-                                    role: Ui.Typography.SansCaption
-                                    tone: modelData === batchItem.modelData.error ? Ui.Text.Error : Ui.Text.Secondary
+                                    text: batchItem.modelData.label + " · " + (batchItem.statusNames[batchItem.modelData.status] || batchItem.modelData.status) + " · " + batchItem.modelData.timing
+                                    role: Ui.Typography.SansLabel
+                                    tone: batchItem.modelData.status === "failed" ? Ui.Text.Error : Ui.Text.Primary
                                     wrapMode: Text.Wrap
+                                }
+                                Repeater {
+                                    model: [batchItem.modelData.model, batchItem.modelData.prompt, batchItem.modelData.error].filter(line => !!line)
+                                    delegate: Ui.Text {
+                                        required property string modelData
+                                        required property int index
+                                        Layout.fillWidth: true
+                                        text: modelData
+                                        role: Ui.Typography.SansCaption
+                                        tone: modelData === batchItem.modelData.error ? Ui.Text.Error : Ui.Text.Secondary
+                                        wrapMode: Text.Wrap
+                                    }
                                 }
                             }
                         }
@@ -854,20 +942,26 @@ ColumnLayout {
                             failed: groupedCall.modelData.displayStatus === "Failed"
                             onClicked: root.parts.toggleCall(partFrame.index, groupedCall.modelData.tool_call_id)
                         }
-                        PagedText {
+                        Loader {
+                            active: !!groupedCall.modelData.expanded
+                            visible: active
                             Layout.fillWidth: true
-                            visible: !!groupedCall.modelData.expanded
-                            sourceText: groupedCall.modelData.expanded ? groupedCall.modelData.argumentsText : ""
-                            monospaced: true
-                            chatSession: root.session
+                            sourceComponent: PagedText {
+                                sourceText: groupedCall.modelData.argumentsText
+                                monospaced: true
+                                chatSession: root.session
+                            }
                         }
-                        PagedText {
+                        Loader {
+                            active: !!groupedCall.modelData.expanded && !!groupedCall.modelData.resultText
+                            visible: active
                             Layout.fillWidth: true
-                            visible: !!groupedCall.modelData.expanded && !!groupedCall.modelData.resultText
-                            sourceText: groupedCall.modelData.expanded ? groupedCall.modelData.resultText : ""
-                            monospaced: true
-                            copyLabel: qsTr("Copy result")
-                            chatSession: root.session
+                            sourceComponent: PagedText {
+                                sourceText: groupedCall.modelData.resultText
+                                monospaced: true
+                                copyLabel: qsTr("Copy result")
+                                chatSession: root.session
+                            }
                         }
                     }
                 }
@@ -878,15 +972,18 @@ ColumnLayout {
                     role: Ui.Typography.SansCaption
                     tone: Ui.Text.Secondary
                 }
-                PagedText {
+                Loader {
+                    active: partFrame.detailsOpen && !!partFrame.part.code
+                    visible: active
                     Layout.fillWidth: true
-                    objectName: "toolCode_" + (partFrame.part.tool_call_id || partFrame.index)
-                    visible: partFrame.detailsOpen && !!partFrame.part.code
-                    sourceText: partFrame.detailsOpen ? (partFrame.part.code || "") : ""
-                    monospaced: true
-                    codeLanguage: partFrame.part.language || "javascript"
-                    copyLabel: qsTr("Copy code")
-                    chatSession: root.session
+                    sourceComponent: PagedText {
+                        objectName: "toolCode_" + (partFrame.part.tool_call_id || partFrame.index)
+                        sourceText: partFrame.part.code || ""
+                        monospaced: true
+                        codeLanguage: partFrame.part.language || "javascript"
+                        copyLabel: qsTr("Copy code")
+                        chatSession: root.session
+                    }
                 }
                 Ui.Text {
                     visible: partFrame.detailsOpen && !!partFrame.part.argumentsText
@@ -895,12 +992,15 @@ ColumnLayout {
                     role: Ui.Typography.SansCaption
                     tone: Ui.Text.Secondary
                 }
-                PagedText {
+                Loader {
+                    active: partFrame.detailsOpen && !!partFrame.part.argumentsText
+                    visible: active
                     Layout.fillWidth: true
-                    visible: partFrame.detailsOpen && !!partFrame.part.argumentsText
-                    sourceText: partFrame.detailsOpen ? (partFrame.part.argumentsText || "") : ""
-                    monospaced: true
-                    chatSession: root.session
+                    sourceComponent: PagedText {
+                        sourceText: partFrame.part.argumentsText || ""
+                        monospaced: true
+                        chatSession: root.session
+                    }
                 }
                 Ui.Text {
                     visible: !!partFrame.part.resultText && partFrame.detailsOpen
@@ -967,153 +1067,185 @@ ColumnLayout {
                         }
                     }
                 }
-                PagedText {
+                Loader {
+                    active: !!partFrame.part.resultText && partFrame.detailsOpen && !partFrame.part.searchResults
+                    visible: active
                     Layout.fillWidth: true
-                    objectName: "toolResult_" + (partFrame.part.tool_call_id || partFrame.index)
-                    visible: !!partFrame.part.resultText && partFrame.detailsOpen && !partFrame.part.searchResults
-                    sourceText: partFrame.detailsOpen ? (partFrame.part.resultText || "") : ""
-                    monospaced: true
-                    copyLabel: qsTr("Copy result")
-                    chatSession: root.session
+                    sourceComponent: PagedText {
+                        objectName: "toolResult_" + (partFrame.part.tool_call_id || partFrame.index)
+                        sourceText: partFrame.part.resultText || ""
+                        monospaced: true
+                        copyLabel: qsTr("Copy result")
+                        chatSession: root.session
+                    }
                 }
-                PagedText {
+                Loader {
+                    active: !!partFrame.part.planText
+                    visible: active
                     Layout.fillWidth: true
-                    visible: !!partFrame.part.planText
-                    sourceText: partFrame.part.planText || ""
-                    chatSession: root.session
+                    sourceComponent: PagedText {
+                        sourceText: partFrame.part.planText || ""
+                        chatSession: root.session
+                    }
                 }
-                PagedText {
+                Loader {
                     id: partBody
+                    active: !partFrame.part.resourceKind && partFrame.kind !== "tool_approval_request" && !partFrame.part.planText && !partFrame.part.tool && (partFrame.kind !== "compaction" || partFrame.detailsOpen) && (!partFrame.part.tree || (partFrame.detailsOpen && !!partFrame.part.text)) && (partFrame.kind !== "thought" || partFrame.detailsOpen) && (!partFrame.part.media || !partFrame.part.mediaUrl) && !partFrame.part.grid && partFrame.kind !== "tool_timeline"
+                    visible: active
                     Layout.fillWidth: true
                     Layout.leftMargin: partFrame.kind === "thought" ? Ui.Metrics.lg : 0
-                    visible: !partFrame.part.resourceKind && partFrame.kind !== "tool_approval_request" && !partFrame.part.planText && !partFrame.part.tool && (partFrame.kind !== "compaction" || partFrame.detailsOpen) && (!partFrame.part.tree || (partFrame.detailsOpen && !!partFrame.part.text)) && (partFrame.kind !== "thought" || partFrame.detailsOpen) && (!partFrame.part.media || !partFrame.part.mediaUrl) && !partFrame.part.grid && partFrame.kind !== "tool_timeline"
-                    markdown: partFrame.kind === "thought" || partFrame.kind === "prose"
-                    sourceText: (partFrame.kind === "thought" || partFrame.kind === "compaction" || partFrame.part.tree) && !partFrame.detailsOpen ? "" : partFrame.part.text || partFrame.part.content || (typeof partFrame.part.result === "string" ? partFrame.part.result : "") || qsTr("This content is preserved by the server. Open the web app to use this content type.")
-                    chatSession: root.session
+                    sourceComponent: PagedText {
+                        markdown: partFrame.kind === "thought" || partFrame.kind === "prose"
+                        sourceText: (partFrame.kind === "thought" || partFrame.kind === "compaction" || partFrame.part.tree) && !partFrame.detailsOpen ? "" : partFrame.part.text || partFrame.part.content || (typeof partFrame.part.result === "string" ? partFrame.part.result : "") || qsTr("This content is preserved by the server. Open the web app to use this content type.")
+                        chatSession: root.session
+                    }
                 }
-                Flow {
-                    objectName: "mediaGrid"
-                    visible: !!partFrame.part.grid
+                Loader {
+                    active: !!partFrame.part.grid
+                    visible: active
                     Layout.fillWidth: true
-                    spacing: Ui.Metrics.sm
-                    Repeater {
-                        model: partFrame.part.grid || []
-                        delegate: Item {
-                            id: tile
-                            required property var modelData
-                            readonly property bool ready: String(modelData.mediaUrl || "").indexOf("data:image/") === 0
-                            width: ChatMetrics.mediaTile
-                            height: ChatMetrics.mediaTile
-                            function enlarge() { if (tileImage.status === Image.Ready) { imagePreview.returnFocusTo = tile; imagePreview.mediaUrl = tileImage.source; imagePreview.open() } }
-                            activeFocusOnTab: tileImage.status === Image.Ready
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Open large image %1").arg(modelData.label || "")
-                            Accessible.onPressAction: enlarge()
-                            Keys.onSpacePressed: enlarge()
-                            Keys.onReturnPressed: enlarge()
-                            Image {
-                                id: tileImage
-                                objectName: "mediaTileImage"
-                                anchors.fill: parent
-                                source: tile.ready ? tile.modelData.mediaUrl : ""
-                                sourceSize.width: ChatMetrics.mediaTile * 2
-                                sourceSize.height: ChatMetrics.mediaTile * 2
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                cache: false
-                                Accessible.name: tile.modelData.label || qsTr("Image result")
-                            }
-                            Ui.Text {
-                                anchors.centerIn: parent
-                                width: parent.width - Ui.Metrics.sm * 2
-                                visible: tileImage.status !== Image.Ready
-                                text: tile.modelData.mediaError || tile.modelData.text || ""
-                                role: Ui.Typography.SansCaption
-                                tone: tile.modelData.mediaError ? Ui.Text.Error : Ui.Text.Secondary
-                                wrapMode: Text.Wrap
-                                horizontalAlignment: Text.AlignHCenter
-                            }
-                            Rectangle {
-                                anchors.fill: parent
-                                visible: tile.activeFocus
-                                color: "transparent"
-                                border.width: Ui.Metrics.focus
-                                border.color: Ui.Theme.borderFocus
-                            }
-                            TapHandler {
-                                enabled: tileImage.status === Image.Ready
-                                onTapped: tile.enlarge()
+                    sourceComponent: Flow {
+                        objectName: "mediaGrid"
+                        spacing: Ui.Metrics.sm
+                        Repeater {
+                            model: partFrame.part.grid || []
+                            delegate: Item {
+                                id: tile
+                                required property var modelData
+                                readonly property bool ready: String(modelData.mediaUrl || "").indexOf("data:image/") === 0
+                                width: ChatMetrics.mediaTile
+                                height: ChatMetrics.mediaTile
+                                function enlarge() { if (tileImage.status === Image.Ready) { imagePreview.returnFocusTo = tile; imagePreview.mediaUrl = tileImage.source; imagePreview.open() } }
+                                activeFocusOnTab: tileImage.status === Image.Ready
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Open large image %1").arg(modelData.label || "")
+                                Accessible.onPressAction: enlarge()
+                                Keys.onSpacePressed: enlarge()
+                                Keys.onReturnPressed: enlarge()
+                                Image {
+                                    id: tileImage
+                                    objectName: "mediaTileImage"
+                                    anchors.fill: parent
+                                    source: tile.ready ? tile.modelData.mediaUrl : ""
+                                    sourceSize.width: ChatMetrics.mediaTile * 2
+                                    sourceSize.height: ChatMetrics.mediaTile * 2
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: false
+                                    Accessible.name: tile.modelData.label || qsTr("Image result")
+                                }
+                                Ui.Text {
+                                    anchors.centerIn: parent
+                                    width: parent.width - Ui.Metrics.sm * 2
+                                    visible: tileImage.status !== Image.Ready
+                                    text: tile.modelData.mediaError || tile.modelData.text || ""
+                                    role: Ui.Typography.SansCaption
+                                    tone: tile.modelData.mediaError ? Ui.Text.Error : Ui.Text.Secondary
+                                    wrapMode: Text.Wrap
+                                    horizontalAlignment: Text.AlignHCenter
+                                }
+                                Rectangle {
+                                    anchors.fill: parent
+                                    visible: tile.activeFocus
+                                    color: "transparent"
+                                    border.width: Ui.Metrics.focus
+                                    border.color: Ui.Theme.borderFocus
+                                }
+                                TapHandler {
+                                    enabled: tileImage.status === Image.Ready
+                                    onTapped: tile.enlarge()
+                                }
                             }
                         }
                     }
                 }
-                Image {
-                    id: mediaImage
-                    sourceSize.width: 800
-                    sourceSize.height: 800
+                Loader {
+                    active: !partFrame.part.grid && !!partFrame.part.media && String(partFrame.part.mediaUrl || "").indexOf("data:image/") === 0
+                    visible: active
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.min(implicitHeight, Ui.Metrics.comfortable * 8)
-                    visible: !partFrame.part.grid && !!partFrame.part.media && String(partFrame.part.mediaUrl || "").indexOf("data:image/") === 0
-                    source: visible ? partFrame.part.mediaUrl : ""
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                    cache: false
-                    Accessible.name: partFrame.part.name || qsTr("Image result")
-                }
-                Ui.Text {
-                    visible: mediaImage.status === Image.Error
-                    text: qsTr("Image preview unavailable")
-                    tone: Ui.Text.Error
-                }
-                Ui.EditorButton {
-                    visible: mediaImage.visible && mediaImage.status === Image.Ready
-                    text: qsTr("Open large image")
-                    onClicked: { imagePreview.returnFocusTo = this; imagePreview.mediaUrl = mediaImage.source; imagePreview.open() }
+                    sourceComponent: ColumnLayout {
+                        spacing: partContent.spacing
+                        Image {
+                            id: mediaImage
+                            sourceSize.width: 800
+                            sourceSize.height: 800
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(implicitHeight, Ui.Metrics.comfortable * 8)
+                            source: partFrame.part.mediaUrl
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            cache: false
+                            Accessible.name: partFrame.part.name || qsTr("Image result")
+                        }
+                        Ui.Text {
+                            visible: mediaImage.status === Image.Error
+                            text: qsTr("Image preview unavailable")
+                            tone: Ui.Text.Error
+                        }
+                        Ui.EditorButton {
+                            visible: mediaImage.status === Image.Ready
+                            text: qsTr("Open large image")
+                            onClicked: { imagePreview.returnFocusTo = this; imagePreview.mediaUrl = mediaImage.source; imagePreview.open() }
+                        }
+                    }
                 }
                 Loader {
-                    id: playerLoader
-                    // MediaOutputGroup.tsx plays audio and video inline.
-                    readonly property bool playable: (partFrame.kind === "audio" || partFrame.kind === "video") && !!root.session && root.session.embeddedMedia
-                    readonly property var loaded: playable ? (root.session.resolvedMedia[root.session.mediaKey(partFrame.part.locator || {})] || null) : null
-                    Layout.fillWidth: true
-                    active: !!loaded && !!loaded.url
+                    active: partFrame.kind === "audio" || partFrame.kind === "video"
                     visible: active
-                    onLoaded: item.source = Qt.binding(() => playerLoader.loaded && playerLoader.loaded.url ? playerLoader.loaded.url : "")
-                    Component.onCompleted: setSource("qrc:/qt/qml/NodeTool/MediaPlayer/MediaPlayer.qml", {source: "", kind: partFrame.kind, label: partFrame.part.label || ""})
-                }
-                Ui.Text {
-                    visible: !!playerLoader.loaded && !!playerLoader.loaded.error
-                    text: playerLoader.loaded && playerLoader.loaded.error ? playerLoader.loaded.error : ""
-                    tone: Ui.Text.Error
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                }
-                Flow {
-                    visible: partFrame.kind === "audio" || partFrame.kind === "video"
-                    Layout.fillWidth: true
-                    spacing: Ui.Metrics.sm
-                    Ui.EditorButton {
-                        objectName: "loadMediaPlayer"
-                        visible: playerLoader.playable && !playerLoader.active
-                        iconName: "playArrow"
-                        text: playerLoader.loaded && playerLoader.loaded.loading ? qsTr("Loading…") : qsTr("Play here")
-                        enabled: !(playerLoader.loaded && playerLoader.loaded.loading)
-                        onClicked: root.session.loadMedia(partFrame.part.locator || {})
+                    sourceComponent: ColumnLayout {
+                        spacing: partContent.spacing
+                        Loader {
+                            id: playerLoader
+                            // MediaOutputGroup.tsx plays audio and video inline.
+                            readonly property bool playable: !!root.session && root.session.embeddedMedia
+                            readonly property var loaded: playable ? (root.session.resolvedMedia[root.session.mediaKey(partFrame.part.locator || {})] || null) : null
+                            Layout.fillWidth: true
+                            active: !!loaded && !!loaded.url
+                            visible: active
+                            onLoaded: item.source = Qt.binding(() => playerLoader.loaded && playerLoader.loaded.url ? playerLoader.loaded.url : "")
+                            Component.onCompleted: setSource("qrc:/qt/qml/NodeTool/MediaPlayer/MediaPlayer.qml", {source: "", kind: partFrame.kind, label: partFrame.part.label || ""})
+                        }
+                        Ui.Text {
+                            visible: !!playerLoader.loaded && !!playerLoader.loaded.error
+                            text: playerLoader.loaded && playerLoader.loaded.error ? playerLoader.loaded.error : ""
+                            tone: Ui.Text.Error
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Ui.Metrics.sm
+                            Ui.EditorButton {
+                                objectName: "loadMediaPlayer"
+                                visible: playerLoader.playable && !playerLoader.active
+                                iconName: "playArrow"
+                                text: playerLoader.loaded && playerLoader.loaded.loading ? qsTr("Loading…") : qsTr("Play here")
+                                enabled: !(playerLoader.loaded && playerLoader.loaded.loading)
+                                onClicked: root.session.loadMedia(partFrame.part.locator || {})
+                            }
+                            Ui.EditorButton {
+                                text: qsTr("Open media")
+                                onClicked: if (root.session) root.session.openMedia(partFrame.part.locator)
+                            }
+                        }
                     }
-                    Ui.EditorButton {
-                        text: qsTr("Open media")
-                        onClicked: if (root.session) root.session.openMedia(partFrame.part.locator)
+                }
+                Loader {
+                    active: !!partFrame.part.resourceKind && !!root.session && (root.session.resourceKinds || []).indexOf(partFrame.part.resourceKind) >= 0
+                    visible: active
+                    sourceComponent: Ui.EditorButton {
+                        text: qsTr("Open resource")
+                        onClicked: root.session.openResource(partFrame.part.uri)
                     }
                 }
-                Ui.EditorButton {
-                    visible: !!partFrame.part.resourceKind && !!root.session && (root.session.resourceKinds || []).indexOf(partFrame.part.resourceKind) >= 0
-                    text: qsTr("Open resource")
-                    onClicked: root.session.openResource(partFrame.part.uri)
-                }
-                Ui.EditorButton {
-                    visible: !!partFrame.part.helpUrl
-                    text: qsTr("Where to get this key")
-                    onClicked: if (root.session) root.session.openExternal(partFrame.part.helpUrl)
+                Loader {
+                    active: !!partFrame.part.helpUrl
+                    visible: active
+                    sourceComponent: Ui.EditorButton {
+                        text: qsTr("Where to get this key")
+                        onClicked: if (root.session) root.session.openExternal(partFrame.part.helpUrl)
+                    }
                 }
                 Ui.Text {
                     visible: !!partFrame.part.status && !partFrame.part.pending
@@ -1122,71 +1254,75 @@ ColumnLayout {
                     wrapMode: Text.Wrap
                     role: Ui.Typography.SansLabel
                 }
-                Flow {
-                    spacing: Ui.Metrics.sm
-                    visible: ["tool_approval_request", "plan_approval_request", "secret_request"].indexOf(partFrame.kind) >= 0 && !!partFrame.part.actionId && !!partFrame.part.pending
+                Loader {
+                    active: ["tool_approval_request", "plan_approval_request", "secret_request"].indexOf(partFrame.kind) >= 0 && !!partFrame.part.actionId && !!partFrame.part.pending
+                    visible: active
                     Layout.fillWidth: true
-                    Ui.TextField {
-                        id: response
-                        objectName: "planFeedback"
-                        width: parent.width
-                        visible: partFrame.kind === "plan_approval_request"
-                        text: partFrame.part.feedback || ""
-                        onTextEdited: root.parts.setFeedback(partFrame.index, text)
-                        placeholderText: qsTr("What should change?")
-                        accessibleName: qsTr("Plan feedback")
-                    }
-                    Ui.EditorButton {
-                        visible: partFrame.kind !== "secret_request"
-                        text: partFrame.kind === "plan_approval_request" ? qsTr("Run this plan") : qsTr("Allow once")
-                        enabled: !!root && !!root.session && root.session.connectionStatus === "connected"
-                        onClicked: {
-                            root.session.respondToAction(partFrame.part.actionId, true);
+                    sourceComponent: Flow {
+                        spacing: Ui.Metrics.sm
+                        Ui.TextField {
+                            id: response
+                            objectName: "planFeedback"
+                            width: parent.width
+                            visible: partFrame.kind === "plan_approval_request"
+                            text: partFrame.part.feedback || ""
+                            onTextEdited: root.parts.setFeedback(partFrame.index, text)
+                            placeholderText: qsTr("What should change?")
+                            accessibleName: qsTr("Plan feedback")
                         }
-                    }
-                    Ui.EditorButton {
-                        visible: partFrame.kind === "plan_approval_request"
-                        text: qsTr("Revise")
-                        enabled: !!response && response.text.trim().length > 0 && !!root && !!root.session && root.session.connectionStatus === "connected"
-                        onClicked: root.session.respondToAction(partFrame.part.actionId, false, response.text)
-                    }
-                    // SecretRequestCard.tsx: the key goes to the secret store
-                    // and nowhere else.
-                    Ui.TextField {
-                        id: secretValue
-                        objectName: "secretValue"
-                        width: parent.width
-                        visible: partFrame.kind === "secret_request"
-                        echoMode: TextInput.Password
-                        placeholderText: qsTr("Paste your key")
-                        accessibleName: qsTr("Value for %1").arg(partFrame.part.key || "")
-                        onAccepted: if (text.trim().length > 0) root.session.saveSecret(partFrame.part.actionId, text)
-                    }
-                    Ui.EditorButton {
-                        objectName: "saveSecret"
-                        visible: partFrame.kind === "secret_request"
-                        variant: Ui.EditorButton.Primary
-                        text: qsTr("Save key")
-                        enabled: secretValue.text.trim().length > 0 && !!root.session && root.session.connectionStatus === "connected"
-                        onClicked: { root.session.saveSecret(partFrame.part.actionId, secretValue.text); secretValue.text = "" }
-                    }
-                    Ui.EditorButton {
-                        objectName: "allowAlways"
-                        visible: partFrame.kind === "tool_approval_request"
-                        text: qsTr("Always allow")
-                        enabled: !!root && !!root.session && root.session.connectionStatus === "connected"
-                        onClicked: root.session.allowActionAlways(partFrame.part.actionId)
-                    }
-                    Ui.EditorButton {
-                        visible: partFrame.kind === "secret_request"
-                        text: qsTr("Open settings")
-                        onClicked: if (root.session) root.session.openProviderSettings()
-                    }
-                    Ui.EditorButton {
-                        text: partFrame.kind === "plan_approval_request" ? qsTr("Don’t run") : partFrame.kind === "tool_approval_request" ? qsTr("Deny") : qsTr("Not now")
-                        enabled: !!root && !!root.session && root.session.connectionStatus === "connected"
-                        onClicked: {
-                            root.session.respondToAction(partFrame.part.actionId, false);
+                        Ui.EditorButton {
+                            visible: partFrame.kind !== "secret_request"
+                            text: partFrame.kind === "plan_approval_request" ? qsTr("Run this plan") : qsTr("Allow once")
+                            enabled: !!root && !!root.session && root.session.connectionStatus === "connected"
+                            onClicked: {
+                                root.session.respondToAction(partFrame.part.actionId, true);
+                            }
+                        }
+                        Ui.EditorButton {
+                            visible: partFrame.kind === "plan_approval_request"
+                            text: qsTr("Revise")
+                            enabled: !!response && response.text.trim().length > 0 && !!root && !!root.session && root.session.connectionStatus === "connected"
+                            onClicked: root.session.respondToAction(partFrame.part.actionId, false, response.text)
+                        }
+                        // SecretRequestCard.tsx: the key goes to the secret store
+                        // and nowhere else.
+                        Ui.TextField {
+                            id: secretValue
+                            objectName: "secretValue"
+                            width: parent.width
+                            visible: partFrame.kind === "secret_request"
+                            echoMode: TextInput.Password
+                            placeholderText: qsTr("Paste your key")
+                            accessibleName: qsTr("Value for %1").arg(partFrame.part.key || "")
+                            onAccepted: if (text.trim().length > 0) root.session.saveSecret(partFrame.part.actionId, text)
+                        }
+                        Ui.EditorButton {
+                            objectName: "saveSecret"
+                            visible: partFrame.kind === "secret_request"
+                            variant: Ui.EditorButton.Primary
+                            text: qsTr("Save key")
+                            enabled: secretValue.text.trim().length > 0 && !!root.session && root.session.connectionStatus === "connected"
+                            onClicked: { root.session.saveSecret(partFrame.part.actionId, secretValue.text); secretValue.text = "" }
+                        }
+                        Ui.EditorButton {
+                            objectName: "allowAlways"
+                            // always_ask: the tool asks every time, so the rule would not be saved.
+                            visible: partFrame.kind === "tool_approval_request" && !partFrame.part.always_ask
+                            text: qsTr("Always allow")
+                            enabled: !!root && !!root.session && root.session.connectionStatus === "connected"
+                            onClicked: root.session.allowActionAlways(partFrame.part.actionId)
+                        }
+                        Ui.EditorButton {
+                            visible: partFrame.kind === "secret_request"
+                            text: qsTr("Open settings")
+                            onClicked: if (root.session) root.session.openProviderSettings()
+                        }
+                        Ui.EditorButton {
+                            text: partFrame.kind === "plan_approval_request" ? qsTr("Don’t run") : partFrame.kind === "tool_approval_request" ? qsTr("Deny") : qsTr("Not now")
+                            enabled: !!root && !!root.session && root.session.connectionStatus === "connected"
+                            onClicked: {
+                                root.session.respondToAction(partFrame.part.actionId, false);
+                            }
                         }
                     }
                 }

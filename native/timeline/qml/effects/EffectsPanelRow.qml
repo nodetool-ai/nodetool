@@ -12,7 +12,7 @@ Item {
     required property string label
     readonly property string reason: panel.disabledReason(kind)
     readonly property bool dragging: dragPoint.Drag.active
-    readonly property var dropTarget: dragPoint.Drag.target
+    readonly property QtObject dropTarget: dragPoint.Drag.target
     readonly property bool dropAllowed: !!dropTarget && dropTarget.dropAllowed !== false
     function canApplyTo(clip) { return panel.canApply(kind, clip) }
     function applyToClip(clip) { return panel.applyTo(kind, effectType, label, [clip]) }

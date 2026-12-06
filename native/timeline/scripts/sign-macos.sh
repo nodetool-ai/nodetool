@@ -80,6 +80,14 @@ while IFS= read -r -d '' fw; do
 done < <(find "$app/Contents" -type d -name '*.framework' -print0)
 "${sign[@]}" --entitlements "$entitlements" "$app"
 codesign --verify --deep --strict "$app"
+# The loop above signs Contents/Helpers/nodetool-daemon with the entitlements,
+# as a file with execute permission. Verify it by path: a daemon that keeps
+# the ad-hoc signature of the build fails notarization.
+if [[ -e "$app/Contents/Helpers/nodetool-daemon" ]]; then
+    codesign --verify --strict "$app/Contents/Helpers/nodetool-daemon"
+    codesign -dvv "$app/Contents/Helpers/nodetool-daemon" 2>&1 | grep -q "^Authority=" ||
+        { echo "error: Contents/Helpers/nodetool-daemon has no identity signature" >&2; exit 2; }
+fi
 
 zip="${TMPDIR:-/tmp}/notarize-$$.zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"

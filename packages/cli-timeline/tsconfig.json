@@ -45,6 +45,9 @@
     },
     {
       "path": "../agents"
+    },
+    {
+      "path": "../cli-local"
     }
   ],
   "exclude": [

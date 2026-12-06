@@ -1,11 +1,11 @@
 // A migrated NodeTool database with one project, its folder and an empty
 // timeline in it, for the local Documents tests.
 //   node make-write-fixture.mjs <database> <projectFolder> <userId>
-// Prints {database, folder, userId, projectId, timelineId, updatedAt, gameId}.
+// Prints {database, folder, userId, projectId, timelineId, updatedAt, gameId, threadId}.
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Game, Project, TimelineSequence, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import { Game, Project, Thread, TimelineSequence, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 import { nativeGameDocument } from "@nodetool-ai/protocol/native-game";
 
 const [database, folder, userId, countArg] = process.argv.slice(2);
@@ -29,6 +29,7 @@ const digest = createHash("sha256").update(source).digest("hex");
 mkdirSync(join(folder, "games", gameId, "native"), { recursive: true });
 writeFileSync(join(folder, "games", gameId, "native", `${digest}.json`), source);
 await Game.insertNew({ id: gameId, userId, projectId: project.id, workspaceId: workspace.id, name: "Write fixture game", revision: "0", draftVersionId: digest });
+const thread = await Thread.create({ user_id: userId, project_id: "default", title: "Write fixture" });
 await closeDb();
 console.log(
   JSON.stringify({
@@ -40,5 +41,6 @@ console.log(
     updatedAt: timelines[0].updatedAt,
     timelines,
     gameId,
+    threadId: thread.id,
   }),
 );

@@ -853,8 +853,8 @@ const DocumentEditorBody = ({ asset, documentBar }: DocumentEditorProps) => {
             onClick={() => setSnapshotsMode((current) => !current)}
           >
             {snapshotsMode
-              ? t("documentEditor.bar.closeSnapshots", "Close Snapshots")
-              : t("documentEditor.bar.openSnapshots", "Open Snapshots")}
+              ? t("documentEditor.bar.closeSnapshots", "Close snapshots")
+              : t("documentEditor.bar.openSnapshots", "Snapshots")}
           </EditorButton>
           <EditorButton
             variant="outlined"
@@ -862,7 +862,7 @@ const DocumentEditorBody = ({ asset, documentBar }: DocumentEditorProps) => {
             disabled={loadState !== "ready"}
             onClick={() => setSaveAsOpen(true)}
           >
-            {t("documentEditor.bar.saveAs", "Save As")}
+            {t("documentEditor.bar.saveAs", "Save as")}
           </EditorButton>
         </FlexRow>
       </>

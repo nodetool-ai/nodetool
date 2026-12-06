@@ -809,6 +809,35 @@ describe("settings router", () => {
       );
     });
 
+    it("leaves out tools that ask every time, which ignore a rule", async () => {
+      vi.mocked(Setting.find).mockResolvedValueOnce(null);
+      const caller = createCaller(makeCtx());
+      const tools = toolsIn((await caller.settings.toolPermissions.list()).groups);
+      expect(tools.has("delete_document_version")).toBe(false);
+      // Only some calls of set_setting always ask; the rule covers the rest.
+      expect(tools.get("set_setting")).toBe("ask");
+    });
+
+    it("keeps both rules when two are saved at the same time", async () => {
+      let stored: string | null = null;
+      vi.mocked(Setting.find).mockImplementation(
+        async () => (stored === null ? null : ({ value: stored } as never))
+      );
+      vi.mocked(Setting.upsert).mockImplementation(async (row: never) => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        stored = (row as { value: string }).value;
+        return row;
+      });
+      const caller = createCaller(makeCtx());
+      await Promise.all([
+        caller.settings.toolPermissions.set({ name: "write_file", rule: "always_allow" }),
+        caller.settings.toolPermissions.set({ name: "generate_image", rule: "always_allow" })
+      ]);
+      expect(JSON.parse(stored ?? "[]")).toEqual(["generate_image", "write_file"]);
+      vi.mocked(Setting.find).mockReset();
+      vi.mocked(Setting.upsert).mockReset();
+    });
+
     it("does not write when the rule is unchanged", async () => {
       vi.mocked(Setting.find).mockResolvedValueOnce(null);
       vi.mocked(Setting.upsert).mockClear();

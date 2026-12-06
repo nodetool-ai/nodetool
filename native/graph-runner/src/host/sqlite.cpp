@@ -2,6 +2,7 @@
 #include "host/sqlite.h"
 #include "host/sqlite_schema_guard_internal.h"
 
+#include <nlohmann/json.hpp>
 #include <sqlite-vec.h>
 #include <sqlite3.h>
 
@@ -12,19 +13,101 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <csignal>
+#include <unistd.h>
+#endif
 
 namespace gr::host {
 namespace {
 
 namespace fs = std::filesystem;
 using Args = const std::vector<js::Value>&;
+
+// --- managed databases --------------------------------------------------------
+//
+// One process owns a NodeTool database: the holder of the `writer.lock` beside
+// it, whose record names the database it serves
+// (docs/plans/native-apps/daemon.md, D2 and section 10). No guest opens that
+// database, its `-wal`, its `-shm` or its `-journal` while another process is
+// the holder, whatever directory grant covers the file. A record without a
+// `database` field excludes nothing. The lock itself is not probed, because a
+// probe would take it for a moment and a starting owner would lose it. A
+// holder is a live process other than this one that the record names. A
+// crashed holder leaves its record, and its dead pid excludes nothing.
+
+bool otherLiveProcess(long long pid) {
+  if (pid <= 0) return false;
+#if defined(_WIN32)
+  if (static_cast<DWORD>(pid) == ::GetCurrentProcessId()) return false;
+  const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+  if (process == nullptr) return ::GetLastError() == ERROR_ACCESS_DENIED;
+  DWORD code = 0;
+  const bool alive = ::GetExitCodeProcess(process, &code) != 0 && code == STILL_ACTIVE;
+  ::CloseHandle(process);
+  return alive;
+#else
+  if (pid == static_cast<long long>(::getpid())) return false;
+  return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+#endif
+}
+
+struct ManagedHolder {
+  long long pid = 0;
+  std::string appName;
+};
+
+// The other process that serves the file at `path`, when there is one.
+std::optional<ManagedHolder> managedBy(const fs::path& path) {
+  const fs::path dir = path.parent_path();
+  std::ifstream in(dir / "writer.lock", std::ios::binary);
+  if (!in) return std::nullopt;
+  std::string text(4096, '\0');
+  in.read(text.data(), static_cast<std::streamsize>(text.size()));
+  text.resize(static_cast<std::size_t>(in.gcount()));
+  const auto record = nlohmann::json::parse(text, nullptr, false);
+  if (!record.is_object()) return std::nullopt;
+  const auto database = record.find("database");
+  const auto pid = record.find("pid");
+  if (database == record.end() || !database->is_string() || database->get<std::string>().empty()) return std::nullopt;
+  if (pid == record.end() || !pid->is_number_integer()) return std::nullopt;
+  // The record names a file in the lock's folder, never a path.
+  const fs::path served = dir / fs::path(database->get<std::string>()).filename();
+  const auto same = [&served](const fs::path& candidate) {
+    if (candidate == served) return true;
+    // Another spelling on a case-insensitive volume, or a hard link.
+    std::error_code ec;
+    return fs::equivalent(candidate, served, ec) && !ec;
+  };
+  bool matches = same(path);
+  for (const char* suffix : {"-wal", "-shm", "-journal"}) {
+    if (matches) break;
+    const std::string name = path.filename().string();
+    const std::string_view tail(suffix);
+    if (name.size() > tail.size() && name.ends_with(tail)) {
+      matches = same(dir / name.substr(0, name.size() - tail.size()));
+    }
+  }
+  if (!matches || !otherLiveProcess(pid->get<long long>())) return std::nullopt;
+  const auto app = record.find("appName");
+  return ManagedHolder{pid->get<long long>(), app != record.end() && app->is_string() ? app->get<std::string>() : ""};
+}
 
 // --- sandbox VFS ------------------------------------------------------------
 //
@@ -53,6 +136,12 @@ bool inside(sqlite3_vfs* v, const char* path) {
 
 int vfsOpen(sqlite3_vfs* v, sqlite3_filename name, sqlite3_file* file, int flags, int* outFlags) {
   if (name != nullptr && !inside(v, name)) {
+    file->pMethods = nullptr;
+    return SQLITE_PERM;
+  }
+  // Every named file SQLite opens comes through here: the main database, an
+  // ATTACH, the write-ahead log and the journals.
+  if (name != nullptr && managedBy(fs::path(name))) {
     file->pMethods = nullptr;
     return SQLITE_PERM;
   }
@@ -419,6 +508,13 @@ js::Value fnOpen(State& st, js::Engine& e, Args a) {
   const int timeout = toInt(e, a.at(3));
   const bool memory = memoryName(filename);
   const std::string path = memory ? filename : resolvePath(st, filename);
+  if (!memory) {
+    if (const auto holder = managedBy(pathFromUtf8(path))) {
+      fail("SQLITE_CANTOPEN", "database is served by another process (" +
+                                  (holder->appName.empty() ? std::string("unknown app") : holder->appName) + ", PID " +
+                                  std::to_string(holder->pid) + ") and opens only through it: " + filename);
+    }
+  }
   const int flags = (readonly ? SQLITE_OPEN_READONLY
                               : mustExist ? SQLITE_OPEN_READWRITE
                                           : (SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE)) |

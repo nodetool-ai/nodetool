@@ -142,7 +142,7 @@ export function useTimelineAutosave(
       drafts.setDirty(
         key,
         status !== "saved" ||
-          Boolean(drafts.codeDrafts[lastSequenceId as string]?.dirty)
+          Boolean(drafts.codeDrafts[lastSequenceId ?? ""]?.dirty)
       );
       drafts.setSaving(key, status === "saving");
     };
@@ -188,7 +188,7 @@ export function useTimelineAutosave(
             document: buildTimelineDocumentPayload(snapshot)
           });
           acknowledgePersistedMediaEdits(snapshot.sequenceId, snapshot.clips);
-          const updatedAt = (response as { updatedAt?: unknown }).updatedAt;
+          const updatedAt = response.updatedAt;
           if (
             isString(updatedAt) &&
             store.getState().sequenceId === snapshot.sequenceId &&
@@ -377,7 +377,7 @@ export function useTimelineAutosave(
       if (key) {
         const drafts = useDocumentDraftStore.getState();
         drafts.setSaving(key, false);
-        drafts.setDirty(key, Boolean(drafts.codeDrafts[lastSequenceId as string]?.dirty));
+        drafts.setDirty(key, Boolean(drafts.codeDrafts[lastSequenceId ?? ""]?.dirty));
       }
       if (controllerRef.current === controller) {
         controllerRef.current = null;

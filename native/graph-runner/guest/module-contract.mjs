@@ -192,6 +192,7 @@ export const MODULES = {
       rasterizeSvgInput: impl("host/runtime.mjs"),
       readCredentialEnv: impl("host/runtime.mjs"),
       rasterizeSvg: unavailable("native-addon", "rasterizes with sharp in the runtime's image codec"),
+      recordStandingApproval: realRuntime("permission-gate.js"),
       recordTraceEvent: realRuntime("run-trace-context.js"),
       registerCostReconciler: realRuntime("cost-reconciler.js"),
       requireGoogleAccessToken: google,

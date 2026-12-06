@@ -16,6 +16,9 @@
  */
 
 import { useCallback, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { refusalText } from "../refusalText";
 
 import { restFetch } from "../../../lib/rest-fetch";
 import { useScriptStore } from "../../../stores/script/ScriptStore";
@@ -33,8 +36,6 @@ export const SCRIPT_TEXT_ACCEPT = ".txt,.pdf,.docx,.fdx,application/pdf,text/pla
 /** What the subtitle picker offers. */
 export const SCRIPT_SUBTITLE_ACCEPT = ".srt,.vtt,text/vtt";
 
-const UNSUPPORTED = "Unsupported file type. Upload a TXT, PDF, DOCX or FDX.";
-
 /** Mirrors `EXTRACT_TEXT_MAX_BYTES` on the route, so an oversize file is
  *  refused before it is uploaded. */
 export const SCRIPT_MAX_BYTES = 25 * 1024 * 1024;
@@ -46,7 +47,10 @@ const endsWith = (file: File, ...extensions: string[]): boolean =>
  * The route's `{ code, detail }` body, or a status-only fallback. A body that
  * names a missing parser package also opens the install dialog.
  */
-async function extractionError(response: Response): Promise<string> {
+async function extractionError(
+  response: Response,
+  fallback: string
+): Promise<string> {
   try {
     const body: unknown = await response.json();
     if (
@@ -62,7 +66,7 @@ async function extractionError(response: Response): Promise<string> {
   } catch {
     // A body that is not JSON says nothing more than the status does.
   }
-  return `This file could not be read. ${UNSUPPORTED}`;
+  return fallback;
 }
 
 export interface ScriptFileImportResult {
@@ -78,6 +82,9 @@ export interface ScriptFileImportResult {
 }
 
 export function useScriptFileImport(scriptId: string): ScriptFileImportResult {
+  const { t } = useTranslation();
+  const unsupported = t("flowShell.imports.unsupportedScript");
+  const unreadable = `${t("flowShell.imports.unreadable")} ${unsupported}`;
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Each import or paste takes the next number. A file read that finishes
@@ -90,12 +97,12 @@ export function useScriptFileImport(scriptId: string): ScriptFileImportResult {
       // A source with no lines reads back as no source at all, so writing it
       // would silently drop the one already on the script.
       if (imported.lines.length === 0) {
-        setError("No lines were found in this file.");
+        setError(t("flowShell.imports.noLines"));
         return;
       }
       useScriptStore.getState().setSetup(scriptId, scriptSourcePatch(imported));
     },
-    [scriptId]
+    [scriptId, t]
   );
 
   const tooLarge = useCallback((file: File): boolean => {
@@ -103,10 +110,12 @@ export function useScriptFileImport(scriptId: string): ScriptFileImportResult {
       return false;
     }
     setError(
-      `File is too large. The limit is ${Math.floor(SCRIPT_MAX_BYTES / (1024 * 1024))} MB.`
+      t("flowShell.imports.tooLarge", {
+        limit: Math.floor(SCRIPT_MAX_BYTES / (1024 * 1024))
+      })
     );
     return true;
-  }, []);
+  }, [t]);
 
   const importText = useCallback(
     async (file: File): Promise<void> => {
@@ -130,7 +139,7 @@ export function useScriptFileImport(scriptId: string): ScriptFileImportResult {
           body: form
         });
         if (!response.ok) {
-          const reason = await extractionError(response);
+          const reason = await extractionError(response, unreadable);
           if (current()) {
             setError(reason);
           }
@@ -147,13 +156,13 @@ export function useScriptFileImport(scriptId: string): ScriptFileImportResult {
             ? (body as { text: string }).text
             : "";
         if (text.trim() === "") {
-          setError(`This file could not be read. ${UNSUPPORTED}`);
+          setError(unreadable);
           return;
         }
         apply(importedFromText(text));
       } catch (cause) {
         if (current()) {
-          setError(cause instanceof Error ? cause.message : UNSUPPORTED);
+          setError(cause instanceof Error ? cause.message : unsupported);
         }
       } finally {
         if (current()) {
@@ -180,8 +189,8 @@ export function useScriptFileImport(scriptId: string): ScriptFileImportResult {
         if (current()) {
           setError(
             cause instanceof Error
-              ? cause.message
-              : "This subtitle file could not be read."
+              ? refusalText(cause.message, t)
+              : t("flowShell.imports.subtitleUnreadable")
           );
         }
       } finally {

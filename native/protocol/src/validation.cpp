@@ -400,20 +400,18 @@ std::size_t utf16Length(std::string_view utf8) noexcept {
     std::size_t i = 0;
     while (i < utf8.size()) {
         const auto b = static_cast<unsigned char>(utf8[i]);
-        if (b < 0x80U) {
-            ++units;
-            ++i;
-        } else if ((b & 0xE0U) == 0xC0U) {
-            ++units;
-            i += 2;
-        } else if ((b & 0xF0U) == 0xE0U) {
-            ++units;
-            i += 3;
-        } else if ((b & 0xF8U) == 0xF0U) {
+        if ((b & 0xF8U) == 0xF0U) {
             units += 2; // Non-BMP code point encodes as UTF-16 surrogate pair.
             i += 4;
+            continue;
+        }
+        // An ASCII byte and a stray byte each take one unit and one byte.
+        ++units;
+        if ((b & 0xE0U) == 0xC0U) {
+            i += 2;
+        } else if ((b & 0xF0U) == 0xE0U) {
+            i += 3;
         } else {
-            ++units;
             ++i;
         }
     }
@@ -421,40 +419,44 @@ std::size_t utf16Length(std::string_view utf8) noexcept {
 }
 
 std::optional<double> finiteNumber(const JsValue& v) noexcept {
-    if (!v.has_value() || !v->is_number()) return std::nullopt;
+    if (!v.has_value()) return std::nullopt;
+    // get_ptr reports a wrong type as null and does not throw. The unsigned
+    // check comes first, because the signed accessor also answers for an
+    // unsigned value.
     double d = 0.0;
-    if (v->is_number_integer()) {
-        d = static_cast<double>(v->get<std::int64_t>());
-    } else if (v->is_number_unsigned()) {
-        d = static_cast<double>(v->get<std::uint64_t>());
+    if (const auto* u = v->get_ptr<const nlohmann::json::number_unsigned_t*>()) {
+        d = static_cast<double>(*u);
+    } else if (const auto* i = v->get_ptr<const nlohmann::json::number_integer_t*>()) {
+        d = static_cast<double>(*i);
+    } else if (const auto* f = v->get_ptr<const nlohmann::json::number_float_t*>()) {
+        d = *f;
     } else {
-        d = v->get<double>();
+        return std::nullopt;
     }
     if (!std::isfinite(d)) return std::nullopt;
     return d;
 }
 
 bool isJsInteger(const JsValue& v) noexcept {
-    if (!v.has_value() || !v->is_number()) return false;
+    if (!v.has_value()) return false;
     if (v->is_number_integer() || v->is_number_unsigned()) return true;
-    const double d = v->get<double>();
-    return std::isfinite(d) && std::trunc(d) == d;
+    const auto* d = v->get_ptr<const nlohmann::json::number_float_t*>();
+    return d != nullptr && std::isfinite(*d) && std::trunc(*d) == *d;
 }
 
 bool isJsSafeInteger(const JsValue& v) noexcept {
-    if (!v.has_value() || !v->is_number()) return false;
+    if (!v.has_value()) return false;
     constexpr std::int64_t kMaxSafe = 9007199254740991LL;
     constexpr std::int64_t kMinSafe = -9007199254740991LL;
-    if (v->is_number_unsigned()) {
-        return v->get<std::uint64_t>() <= static_cast<std::uint64_t>(kMaxSafe);
+    if (const auto* u = v->get_ptr<const nlohmann::json::number_unsigned_t*>()) {
+        return *u <= static_cast<std::uint64_t>(kMaxSafe);
     }
-    if (v->is_number_integer()) {
-        const auto i = v->get<std::int64_t>();
-        return i >= kMinSafe && i <= kMaxSafe;
+    if (const auto* i = v->get_ptr<const nlohmann::json::number_integer_t*>()) {
+        return *i >= kMinSafe && *i <= kMaxSafe;
     }
-    const double d = v->get<double>();
-    return std::isfinite(d) && std::trunc(d) == d && d >= static_cast<double>(kMinSafe) &&
-           d <= static_cast<double>(kMaxSafe);
+    const auto* d = v->get_ptr<const nlohmann::json::number_float_t*>();
+    return d != nullptr && std::isfinite(*d) && std::trunc(*d) == *d && *d >= static_cast<double>(kMinSafe) &&
+           *d <= static_cast<double>(kMaxSafe);
 }
 
 bool isNumericRecordKey(std::string_view key) noexcept {
@@ -576,14 +578,14 @@ std::string lengthOrigin(const JsValue& input) {
 
 bool aborted(const std::vector<RawIssue>& issues, std::size_t from) noexcept {
     for (std::size_t i = from; i < issues.size(); ++i) {
-        if (!issues[i].continueFlag.has_value() || !*issues[i].continueFlag) return true;
+        if (!issues[i].continueFlag.value_or(false)) return true;
     }
     return false;
 }
 
 bool explicitlyAborted(const std::vector<RawIssue>& issues, std::size_t from) noexcept {
     for (std::size_t i = from; i < issues.size(); ++i) {
-        if (issues[i].continueFlag.has_value() && !*issues[i].continueFlag) return true;
+        if (!issues[i].continueFlag.value_or(true)) return true;
     }
     return false;
 }

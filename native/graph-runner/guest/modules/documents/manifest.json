@@ -1,6 +1,6 @@
 {
   "name": "documents",
-  "version": 4,
+  "version": 5,
   "hostApi": 1,
   "concurrency": "serial",
   "needs": { "db": "write", "folders": "write" },
@@ -11,6 +11,10 @@
     "settings.list": { "shape": "call", "effect": "read", "transaction": false },
     "settings.update": { "shape": "call", "effect": "write", "transaction": false },
     "settings.toolRules": { "shape": "call", "effect": "read", "transaction": false },
-    "settings.setToolRule": { "shape": "call", "effect": "write", "transaction": false }
+    "settings.setToolRule": { "shape": "call", "effect": "write", "transaction": false },
+    "threads.create": { "shape": "call", "effect": "write", "transaction": false },
+    "threads.update": { "shape": "call", "effect": "write", "transaction": false },
+    "threads.delete": { "shape": "call", "effect": "write", "transaction": false },
+    "messages.create": { "shape": "call", "effect": "write", "transaction": false }
   }
 }

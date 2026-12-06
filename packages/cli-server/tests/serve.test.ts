@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, it } from "vitest";
-import { feature } from "../src/index.js";
+import { createProgram, feature } from "../src/index.js";
 
 it("starts the actual installed-pack server and forwards shutdown", async () => {
   expect(feature.descriptor.requires).toEqual(["core", "text"]);
@@ -61,3 +61,13 @@ it("starts the actual installed-pack server and forwards shutdown", async () => 
     try { await closed; } finally { clearTimeout(forced); await rm(directory, { recursive: true, force: true }); }
   }
 }, 30000);
+
+it("refuses an empty or malformed port before starting the server", async () => {
+  for (const bad of ["", "abc", "1e3x", "-1", "65536", "80.5"]) {
+    const program = createProgram();
+    for (const command of [program, ...program.commands]) {
+      command.exitOverride().configureOutput({ writeErr: () => undefined });
+    }
+    await expect(program.parseAsync(["serve", "--port", bad], { from: "user" })).rejects.toMatchObject({ code: "commander.invalidArgument" });
+  }
+});

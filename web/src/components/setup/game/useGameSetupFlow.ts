@@ -14,6 +14,7 @@
  */
 
 import { createElement, useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { formatUsd } from "@nodetool-ai/model-pricing";
 import {
   DEFAULT_NATIVE_GAME_TEMPLATE,
@@ -38,15 +39,18 @@ import {
 } from "../../../hooks/game/useDesignGame";
 import {
   gameImageSlots,
+  gameSlotsToDraw,
   useBuildGame,
+  useGameHeldArt,
   type BuildGameResult
 } from "../../../hooks/game/useBuildGame";
 import { priceRenderStep } from "../../../hooks/storyboard/shotCostPricing";
 import type { StylePresetEntity } from "../../../serverState/useStylePresets";
+import type { GenerationSummaryProps } from "../GenerationSummary";
 import type { SetupFlowConfig, SetupStep } from "../types";
 import { GameIdeaStep, type GameStartAlternative } from "./IdeaStep";
 import { DesignerModelFooterField, GameTemplateStep } from "./TemplateStep";
-import { GameReviewStep } from "./ReviewStep";
+import { GameDesignMissing, GameReviewStep } from "./ReviewStep";
 import { GameLookStep, ImageModelFooterField } from "./LookStep";
 import {
   NO_GAME_STYLE_ID,
@@ -57,7 +61,6 @@ import {
   parseImageModelTileId
 } from "./gameSetupModel";
 
-const FLOW_LABELS = { title: "Game" } as const;
 
 export interface GameSetupFlowOptions {
   workflowId: string;
@@ -69,6 +72,11 @@ export interface GameSetupFlowOptions {
   defaultImageModel: { provider: string; id: string } | null;
   stylePresets: readonly StylePresetEntity[];
   stylePresetsLoading: boolean;
+  /** Why the styles could not be read, and how to ask again. */
+  stylePresetsError?: string | null;
+  onRetryStylePresets?: () => void;
+  /** No connected provider offers a text-to-image model. */
+  imageProviderMissing?: boolean;
   /** Makes a game without the design and leaves the flow. */
   onStartAlternative: (kind: GameStartAlternative) => Promise<void>;
   /** Runs when the build made the game — the host opens it. */
@@ -87,16 +95,33 @@ export const useGameSetupFlow = ({
   defaultImageModel,
   stylePresets,
   stylePresetsLoading,
+  stylePresetsError = null,
+  onRetryStylePresets,
+  imageProviderMissing = false,
   onStartAlternative,
   onFinish
 }: GameSetupFlowOptions): GameSetupFlowResult => {
+  const { t, i18n } = useTranslation();
+  const labels = useMemo(() => ({ title: t("flowShell.titles.game") }), [t]);
   const stage = useGameSetupStage(workflowId);
   const game = useGameSetupDocument(workflowId);
   const { setGame, setGameQuietly, editGame } = useGameSetupWriter(workflowId);
-  const { designGame, cancelDesign, designing, filled, error: designError } =
-    useDesignGame(workflowId);
-  const { buildGame, cancelBuild, building, progress } =
-    useBuildGame(workflowId);
+  const {
+    designGame,
+    cancelDesign,
+    designing,
+    filled,
+    error: designError,
+    clearError: clearDesignError
+  } = useDesignGame(workflowId);
+  const {
+    buildGame,
+    cancelBuild,
+    building,
+    progress,
+    joinedError: buildJoinedError,
+    dismissJoinedError: dismissBuildJoinedError
+  } = useBuildGame(workflowId);
   const [startingAlternative, setStartingAlternative] =
     useState<GameStartAlternative | null>(null);
   const [alternativeError, setAlternativeError] = useState<string | null>(null);
@@ -107,6 +132,8 @@ export const useGameSetupFlow = ({
   const slots = useMemo(() => template?.manifest.slots ?? [], [template]);
   const imageSlots = useMemo(() => gameImageSlots(slots), [slots]);
   const design: GameDesign | null = game?.design ?? null;
+  // What the designer left out, kept on the workflow so a reload still shows it.
+  const filledSlots = game?.design_filled ?? filled;
   const designerModel = game?.designer_model ?? defaultDesignerModel;
   const hasPinnedDesign =
     pinnedGameInspirationChip(templateId, brief) !== null;
@@ -117,15 +144,34 @@ export const useGameSetupFlow = ({
     game?.design_source === designSourceOf(templateId, brief.trim());
 
   const imageModel = parseImageModelTileId(game?.image_model) ?? defaultImageModel;
+  // A build started before the styles are read would draw without one, and
+  // the next build would then pay to draw every piece again with it.
+  const stylesPending = stylePresetsLoading && stylePresets.length === 0;
+  // A saved style the list no longer has cannot be pasted into a prompt, so
+  // the first style stands in where the creator can see it.
+  const savedStyleId = game?.style_entity_id;
   const styleEntityId =
-    game?.style_entity_id ?? stylePresets[0]?.entityId ?? null;
+    savedStyleId !== undefined &&
+    (savedStyleId === NO_GAME_STYLE_ID ||
+      stylePresets.some((preset) => preset.entityId === savedStyleId))
+      ? savedStyleId
+      : (stylePresets[0]?.entityId ?? null);
+  const style = useMemo(
+    () =>
+      styleEntityId === NO_GAME_STYLE_ID
+        ? null
+        : gameStyleChoice(stylePresets, styleEntityId),
+    [styleEntityId, stylePresets]
+  );
   const name = game?.project_name ?? design?.title ?? "";
 
+  // A failed design call's reason belongs to the visit that saw it.
   const onStageChange = useCallback(
     (next: GameSetupStage) => {
+      clearDesignError();
       setGameQuietly({ stage: next });
     },
-    [setGameQuietly]
+    [clearDesignError, setGameQuietly]
   );
 
   const handleAlternative = useCallback(
@@ -147,8 +193,36 @@ export const useGameSetupFlow = ({
 
   // What the build is about to spend, priced the way the storyboard prices a
   // still: one image per visual slot on the chosen model.
+  // A rebuild keeps every piece whose model and prompt are unchanged, so it
+  // is priced for the pieces it draws, not for the whole set.
+  const rebuilding = Boolean(game?.game_id);
+  const drawnSlots = game?.drawn_slots;
+  const heldSlots = useGameHeldArt(game?.game_id, stage === "look");
+  const drawCount = useMemo(
+    () =>
+      rebuilding && design && imageModel
+        ? gameSlotsToDraw(
+            slots,
+            design,
+            style,
+            imageModel,
+            drawnSlots,
+            heldSlots
+          ).length
+        : imageSlots.length,
+    [
+      design,
+      drawnSlots,
+      heldSlots,
+      imageModel,
+      imageSlots,
+      rebuilding,
+      slots,
+      style
+    ]
+  );
   const estimate = useMemo(() => {
-    if (!imageModel || imageSlots.length === 0) {
+    if (!imageModel || drawCount === 0) {
       return null;
     }
     const step = priceRenderStep(
@@ -159,28 +233,62 @@ export const useGameSetupFlow = ({
       undefined,
       []
     );
-    return step.cost === null ? null : step.cost * imageSlots.length;
-  }, [imageModel, imageSlots]);
+    return step.cost === null ? null : step.cost * drawCount;
+  }, [drawCount, imageModel]);
+  const drawnImages = t("flowShell.game.imageCount", { count: drawCount });
+  const buildDetail =
+    rebuilding && drawCount === 0
+      ? t("flowShell.game.keepsArt")
+      : rebuilding && drawCount < imageSlots.length
+        ? estimate === null
+          ? t("flowShell.game.redraws", { images: drawnImages })
+          : t("flowShell.game.redrawsPriced", {
+              images: drawnImages,
+              cost: formatUsd(estimate)
+            })
+        : estimate === null
+          ? t("flowShell.game.draws", { images: drawnImages })
+          : t("flowShell.game.drawsPriced", {
+              images: drawnImages,
+              cost: formatUsd(estimate)
+            });
 
   const designGaps = useMemo(
-    () => (design ? gameDesignGaps(design, slots) : ["a design"]),
-    [design, slots]
+    () =>
+      design
+        ? gameDesignGaps(design, slots, t)
+        : [t("flowShell.common.gapDesign")],
+    [design, slots, t]
+  );
+
+  // The review's Re-design is the same paid call as the template step's
+  // button, so it carries the same model, price and wait beside it.
+  const redesignGeneration = useMemo<GenerationSummaryProps>(
+    () => ({
+      result: t("flowShell.game.redesignResult"),
+      next: t("flowShell.game.redesignNext"),
+      model: designerModel,
+      brief,
+      maxOutputTokens: GAME_DESIGNER_MAX_OUTPUT_TOKENS,
+      noModelCall: !designerModel?.id && hasPinnedDesign
+    }),
+    [brief, designerModel, hasPinnedDesign, t]
   );
 
   const steps = useMemo<SetupStep<GameSetupStage>[]>(
     () => [
       {
         stage: "idea",
-        label: "Idea",
-        primaryLabel: "Continue",
+        label: t("flowShell.common.idea"),
+        primaryLabel: t("flowShell.common.continue"),
         canAdvance: startingAlternative === null && brief.trim().length > 0,
         // A blank game lands by leaving this flow, so Back and Change flow
         // wait until it has.
         holdNavigation: startingAlternative !== null,
         blockedReason:
           startingAlternative !== null
-            ? "Creating your game"
-            : "Describe your game",
+            ? t("flowShell.game.creatingGame")
+            : t("flowShell.game.describeGame"),
         render: (context) =>
           createElement(GameIdeaStep, {
             workflowId,
@@ -206,35 +314,34 @@ export const useGameSetupFlow = ({
         // Template and review are both step 2, so they share one stepper
         // entry.
         stage: "template",
-        label: "Design",
+        label: t("flowShell.common.design"),
         primaryLabel: designIsCurrent
-          ? "Continue to your design"
+          ? t("flowShell.common.continueToDesign")
           : design
-            ? "Re-design the game"
-            : "Write the design",
+            ? t("flowShell.game.redesign")
+            : t("flowShell.common.writeDesign"),
         canAdvance:
           template !== null &&
           (designIsCurrent || Boolean(designerModel?.id) || hasPinnedDesign),
         blockedReason:
           template === null
-            ? "Pick a template"
-            : "Pick a designer model, or use one of the example ideas",
+            ? t("flowShell.game.pickTemplate")
+            : t("flowShell.game.pickDesigner"),
         generation: designIsCurrent
           ? undefined
           : {
-              result:
-                "Write a design: the premise, how it plays, the characters and what each piece of art shows",
-              next: "Review and edit it next. Nothing is drawn until the last step.",
+              result: t("flowShell.game.designResult"),
+              next: t("flowShell.game.designNext"),
               model: designerModel,
               brief,
               maxOutputTokens: GAME_DESIGNER_MAX_OUTPUT_TOKENS,
               noModelCall: !designerModel?.id && hasPinnedDesign
             },
         primaryDetail: designIsCurrent
-          ? "Your design is unchanged — this keeps it."
+          ? t("flowShell.common.designUnchanged")
           : undefined,
         pending: designing,
-        pendingLabel: "Writing the design",
+        pendingLabel: t("flowShell.common.writingDesign"),
         footerControls: (context) =>
           createElement(DesignerModelFooterField, {
             designerModel,
@@ -265,21 +372,25 @@ export const useGameSetupFlow = ({
       },
       {
         stage: "review",
-        label: "Design",
-        primaryLabel: "Continue to the look",
+        label: t("flowShell.common.design"),
+        primaryLabel: t("flowShell.game.continueToLook"),
         // A re-design answers onto this step, so Back waits for it.
         holdNavigation: designing,
         canAdvance: !designing && designGaps.length === 0,
         blockedReason: designing
-          ? "Re-designing the game"
-          : `Write ${designGaps.join(", ")}`,
+          ? t("flowShell.game.redesigning")
+          : t("flowShell.common.writeGaps", {
+              gaps: new Intl.ListFormat(i18n.language, {
+                type: "conjunction"
+              }).format(designGaps)
+            }),
         render: (context) =>
           design
             ? createElement(GameReviewStep, {
                 workflowId,
                 design,
                 slots,
-                filled,
+                filled: filledSlots,
                 onDesignChange: (next: GameDesign) => editGame({ design: next }),
                 onRedesign: () => {
                   void designGame({
@@ -291,36 +402,47 @@ export const useGameSetupFlow = ({
                 redesignPending: designing,
                 onCancelRedesign: cancelDesign,
                 error: designError,
+                generation: redesignGeneration,
                 readOnly: context?.readOnly ?? false
               })
-            : null
+            : createElement(GameDesignMissing)
       },
       {
         stage: "look",
-        label: "Build",
-        primaryLabel: "Build your game",
+        label: t("flowShell.common.build"),
+        primaryLabel: t("flowShell.game.buildGame"),
         // The assistant takes over in the editor, so the creator knows the
         // game is not finished when the editor opens.
-        primaryDetail: `${
-          estimate === null
-            ? `Draws ${imageSlots.length} images`
-            : `Draws ${imageSlots.length} images, about ${formatUsd(estimate)}`
-        }, and builds a playable level. The assistant then tunes it in the editor.`,
+        primaryDetail: buildDetail,
         canAdvance:
           design !== null &&
           designGaps.length === 0 &&
           imageModel !== null &&
-          name.trim().length > 0,
+          name.trim().length > 0 &&
+          !stylesPending,
         blockedReason:
           imageModel === null
-            ? "Pick an image model"
+            ? t("flowShell.game.pickImageModel")
             : name.trim().length === 0
-              ? "Name your game"
-              : "Finish the design first",
+              ? t("flowShell.game.nameGame")
+              : stylesPending
+                ? t("pass3_6.game.look.loadingStyles")
+                : t("flowShell.common.finishDesignFirst"),
         pending: building,
         pendingLabel: progress
-          ? `Drawing ${progress.label} (${progress.done + 1} of ${progress.total})`
-          : "Creating your game",
+          ? t(
+              progress.kind === "music"
+                ? "flowShell.game.composing"
+                : "flowShell.game.drawing",
+              {
+                label: progress.label,
+                done: progress.done + 1,
+                total: progress.total
+              }
+            )
+          : t("flowShell.game.creatingGame"),
+        // A stopped build keeps the game it made and the art drawn so far.
+        canceledDescription: t("flowShell.game.canceled"),
         footerControls: (context) =>
           createElement(ImageModelFooterField, {
             model: imageModel,
@@ -332,12 +454,18 @@ export const useGameSetupFlow = ({
           createElement(GameLookStep, {
             presets: stylePresets,
             presetsLoading: stylePresetsLoading,
+            presetsError: stylePresetsError,
+            onRetryPresets: onRetryStylePresets,
+            workflowId,
             styleEntityId,
             onStyleSelect: (entityId: string) =>
               setGameQuietly({ style_entity_id: entityId }),
             name,
             onNameChange: (next: string) => editGame({ project_name: next }),
             imageSlots: imageSlots.map(describeGameSlot),
+            imageProviderMissing,
+            buildError: buildJoinedError,
+            onDismissBuildError: dismissBuildJoinedError,
             readOnly: context?.readOnly ?? false
           }),
         // The build writes `done` itself once the art is in.
@@ -352,13 +480,14 @@ export const useGameSetupFlow = ({
               name: name.trim(),
               template: templateId,
               design,
-              style:
-                styleEntityId === NO_GAME_STYLE_ID
-                  ? null
-                  : gameStyleChoice(stylePresets, styleEntityId),
+              style,
               imageModel,
-              ...(game?.game_id && { gameId: game.game_id }),
-              setGame
+              ...(game?.game_id && {
+                gameId: game.game_id,
+                drawnSlots: game.drawn_slots
+              }),
+              setGame,
+              t
             },
             context?.signal
           );
@@ -382,9 +511,12 @@ export const useGameSetupFlow = ({
       designerModel,
       designing,
       editGame,
-      estimate,
-      filled,
+      buildDetail,
+      style,
+      stylesPending,
+      filledSlots,
       game?.game_id,
+      game?.drawn_slots,
       game?.template,
       handleAlternative,
       hasPinnedDesign,
@@ -394,21 +526,29 @@ export const useGameSetupFlow = ({
       onFinish,
       progress,
       projectId,
+      redesignGeneration,
       setGame,
       setGameQuietly,
       slots,
       startingAlternative,
       styleEntityId,
       stylePresets,
+      stylePresetsError,
+      imageProviderMissing,
+      buildJoinedError,
+      dismissBuildJoinedError,
       stylePresetsLoading,
+      onRetryStylePresets,
       template,
       templateId,
+      t,
+      i18n.language,
       workflowId
     ]
   );
 
   return {
-    labels: FLOW_LABELS,
+    labels,
     steps,
     stage,
     onStageChange,

@@ -218,6 +218,8 @@ export {
 } from "./project-blob.js";
 export type { ProjectBlobRow } from "./project-blob.js";
 
+export { Memory } from "./memory.js";
+
 export {
   answeredProjectId,
   isLooseProjectId,

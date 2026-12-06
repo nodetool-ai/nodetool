@@ -126,6 +126,8 @@ export async function importVideoWithAudio(
       );
       return;
     }
+    // SAFETY: the extract-audio endpoint answers with the body that
+    // `ExtractAudioResponse` describes.
     const data = (await res.json()) as ExtractAudioResponse;
 
     if (!data.has_audio || !data.asset) {

@@ -70,19 +70,47 @@ export async function recordAnalyticsEvents(
     }))
   );
 
+  await incrementDailyCounters(
+    events.map((event) => ({ ...event, day: event.timestamp.slice(0, 10) }))
+  );
+}
+
+/**
+ * A count with no raw row, for a record that carries no installation or
+ * session ID, such as a shown consent prompt. Only the daily counter for
+ * `receivedAt`'s date is incremented.
+ */
+export interface AnalyticsDailyCountInput {
+  event: string;
+  clientType: string;
+  platform: string;
+  appVersion: string;
+  properties: Record<string, string>;
+}
+
+export async function recordAnalyticsDailyCount(
+  input: AnalyticsDailyCountInput,
+  receivedAt: Date = new Date()
+): Promise<void> {
+  await incrementDailyCounters([{ ...input, day: dayOf(receivedAt) }]);
+}
+
+async function incrementDailyCounters(
+  entries: readonly (AnalyticsDailyCountInput & { day: string })[]
+): Promise<void> {
+  const db = getPortableDb();
   const counters = new Map<
     string,
     { row: typeof analyticsDaily.$inferInsert; increment: number }
   >();
-  for (const event of events) {
-    const day = event.timestamp.slice(0, 10);
-    const properties = canonicalProperties(event.properties);
+  for (const entry of entries) {
+    const properties = canonicalProperties(entry.properties);
     const key = [
-      day,
-      event.event,
-      event.clientType,
-      event.platform,
-      event.appVersion,
+      entry.day,
+      entry.event,
+      entry.clientType,
+      entry.platform,
+      entry.appVersion,
       properties
     ].join("\n");
     const existing = counters.get(key);
@@ -94,11 +122,11 @@ export async function recordAnalyticsEvents(
       increment: 1,
       row: {
         id: createHash("sha256").update(key).digest("hex").slice(0, 32),
-        day,
-        event: event.event,
-        client_type: event.clientType,
-        platform: event.platform,
-        app_version: event.appVersion,
+        day: entry.day,
+        event: entry.event,
+        client_type: entry.clientType,
+        platform: entry.platform,
+        app_version: entry.appVersion,
         properties,
         count: 1
       }

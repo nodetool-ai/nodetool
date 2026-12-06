@@ -6,7 +6,8 @@
 import mockTheme from "../../../__mocks__/themeMock";
 import {
   STATUS_BAR_READOUT_MIN_WIDTH,
-  statusBarViews,
+  activityLabelKey,
+  connectionNotice,
   styles
 } from "../PanelBottom";
 
@@ -28,30 +29,37 @@ describe("status bar readout", () => {
   });
 });
 
-// UX study 17: on Home, newcomers read Versions and Trace as unexplained terms
-// for something they had not made.
-describe("status bar tabs", () => {
-  it("leaves the workflow views out when no workflow is the active tab", () => {
-    expect(
-      statusBarViews({ workflowActive: false, openView: null, cloud: false })
-    ).toEqual(["logs", "queue", "generations", "workers"]);
+// UX study 18: six people read the app's own "Connected" as their ComfyUI.
+// The bar names the connection only when something is wrong.
+describe("connection notice", () => {
+  it("says nothing while connected or before the first connection", () => {
+    expect(connectionNotice("connected", true)).toBeNull();
+    expect(connectionNotice("idle", false)).toBeNull();
+    expect(connectionNotice("connecting", false)).toBeNull();
   });
 
-  it("shows Versions and Trace on a workflow", () => {
-    const views = statusBarViews({ workflowActive: true, openView: null, cloud: false });
-    expect(views).toContain("versions");
-    expect(views).toContain("trace");
+  it("reports a dropped connection while it reconnects", () => {
+    expect(connectionNotice("connecting", true)).toBe("reconnecting");
   });
 
-  it("keeps the open panel's tab so it can be closed", () => {
-    expect(
-      statusBarViews({ workflowActive: false, openView: "trace", cloud: false })
-    ).toContain("trace");
+  it("reports offline", () => {
+    expect(connectionNotice("offline", false)).toBe("offline");
+  });
+});
+
+// UX study 26: one Activity control replaced six tabs nobody could explain.
+describe("activity control label", () => {
+  const status = (state: "running" | "failed" | "done" | "idle") => ({
+    visible: true,
+    state,
+    running: 0,
+    failed: 0
   });
 
-  it("drops Workers on the cloud", () => {
-    expect(
-      statusBarViews({ workflowActive: true, openView: null, cloud: true })
-    ).not.toContain("workers");
+  it("names what is happening", () => {
+    expect(activityLabelKey(status("running"))).toBe("i18n-next31.panels.activity.running");
+    expect(activityLabelKey(status("failed"))).toBe("i18n-next31.panels.activity.failed");
+    expect(activityLabelKey(status("done"))).toBe("i18n-next31.panels.activity.done");
+    expect(activityLabelKey(status("idle"))).toBe("i18n-next31.panels.activity.title");
   });
 });

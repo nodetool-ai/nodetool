@@ -31,6 +31,7 @@ import {
 } from "@nodetool-ai/search-services";
 import { SEARCH_KINDS, type SearchKind } from "@nodetool-ai/protocol";
 import { asJson, printKv, printTable } from "@nodetool-ai/cli-common/commands/output";
+import { parseNumericOption } from "@nodetool-ai/cli-common/numeric-options";
 import { setupLocalDb } from "@nodetool-ai/cli-local/local-db";
 
 /** The local single-user id every direct-database command runs as. */
@@ -147,7 +148,7 @@ export function registerSearchCommands(program: Command): void {
           kinds: parseKinds(opts.kinds),
           projectId: opts.project,
           mode: opts.mode as LibrarySearchMode,
-          limit: Number.parseInt(opts.limit, 10) || 20,
+          limit: parseNumericOption(opts.limit, "--limit", { integer: true, min: 1 }),
           similarTo: opts.similarTo
         });
         if (opts.json) {
@@ -182,11 +183,13 @@ export function registerSearchCommands(program: Command): void {
           userId: LOCAL_USER_ID,
           id,
           locator: opts.locator ? (JSON.parse(opts.locator) as Record<string, unknown>) : undefined,
-          before: Number.parseInt(opts.before, 10),
-          after: Number.parseInt(opts.after, 10)
+          before: parseNumericOption(opts.before, "--before", { integer: true, min: 0 }),
+          after: parseNumericOption(opts.after, "--after", { integer: true, min: 0 })
         });
         if (opts.json) {
           asJson(result);
+          // The JSON carries the error; the exit status must still say so.
+          if (!result.ok) process.exitCode = 1;
           return;
         }
         if (!result.ok) throw new Error(result.error);

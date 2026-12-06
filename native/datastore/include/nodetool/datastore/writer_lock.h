@@ -2,10 +2,35 @@
 
 #include <nodetool/core/result.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
+#include <variant>
 
 namespace nodetool::datastore {
+
+// What a holder writes into `writer.lock` beside its pid and its acquire time
+// (docs/plans/native-apps/daemon.md, D2). Empty text fields and a false
+// `draining` are left out of the file.
+struct LockRecord {
+    std::string instanceId;
+    std::string appName;
+    // File name of the database the holder serves, such as "nodetool.sqlite3".
+    std::string database;
+    // The holder runs its exit and still holds the lock.
+    bool draining = false;
+};
+
+// The holder record a contender read from a held `writer.lock`. A field the
+// file does not carry keeps its default, and `pid` 0 means the file had no
+// readable record.
+struct LockHolder {
+    std::int64_t pid = 0;
+    std::string instanceId;
+    std::string appName;
+    std::string database;
+    bool draining = false;
+};
 
 // Move-only RAII exclusive advisory OS file lock on `<dataDir>/writer.lock`.
 // POSIX: flock(LOCK_EX | LOCK_NB) on an O_CLOEXEC | O_NOFOLLOW descriptor.
@@ -33,6 +58,24 @@ public:
     static Result<WriterLock> acquire(const std::filesystem::path& dataDir, std::string instanceId = {},
                                       std::string appName = {});
 
+    // Same lock, with the full holder record. When another process holds the
+    // lock, the value is that holder's record and no error: the caller decides
+    // from it. A holder writes its record after it takes the lock, so an empty
+    // record is read again for up to 250 ms.
+    static Result<std::variant<WriterLock, LockHolder>> acquire(const std::filesystem::path& dataDir,
+                                                                const LockRecord& record);
+
+    // Reads the holder record of `<dataDir>/writer.lock` without the lock.
+    // NotFound when the file is missing. A file with no readable record gives
+    // a holder with `pid` 0. The record of a crashed holder stays in the file,
+    // so this does not prove that the lock is held.
+    static Result<LockHolder> readHolder(const std::filesystem::path& dataDir);
+
+    // Rewrites the record of the held lock in place, with the pid and the
+    // acquire time it already has. Errc::Invalid when the lock is not held.
+    // Runs on the thread that owns the lock object.
+    Result<void> rewriteRecord(const LockRecord& record);
+
     // Releases the advisory lock and closes the OS descriptor. Idempotent.
     // Leaves the lock file inode in place (never unlinks) so concurrent contenders
     // synchronize on the same inode.
@@ -50,10 +93,13 @@ private:
     using NativeHandle = int;
     static constexpr NativeHandle kInvalidHandle = -1;
 #endif
-    WriterLock(NativeHandle handle, std::filesystem::path path) noexcept;
+    WriterLock(NativeHandle handle, std::filesystem::path path, std::int64_t acquiredAtMs) noexcept;
+    struct Attempt;
+    static Result<Attempt> tryAcquire(const std::filesystem::path& dataDir, const LockRecord& record);
 
     NativeHandle m_handle = kInvalidHandle;
     std::filesystem::path m_path;
+    std::int64_t m_acquiredAtMs = 0;
 };
 
 } // namespace nodetool::datastore

@@ -14,25 +14,36 @@
  * - **off** (`NODETOOL_ANALYTICS_RELAY=0` without ingest): accepted and
  *   discarded, so clients stop retrying.
  *
- * The handler never reads `req.ip`, the headers or the session. The route is
+ * `POST /api/analytics/v1/consent-prompt` takes the one record a client sends
+ * without consent: that it showed the consent prompt, with no ID, time or
+ * answer. Ingest adds it to the daily counts only, relay forwards it to the
+ * same host, and off discards it.
+ *
+ * The handlers never read `req.ip`, the headers or the session. The route is
  * exempt from auth, so it never resolves a user, and the server runs with
  * Fastify's logger off, so the body is not logged.
  */
 import type { FastifyPluginAsync } from "fastify";
 import {
+  ANALYTICS_CONSENT_PROMPT_PATH,
   ANALYTICS_INGEST_PATH,
   ANALYTICS_SCHEMA_VERSION,
+  CONSENT_PROMPT_SHOWN_EVENT,
   DEFAULT_ANALYTICS_ENDPOINT,
   canonicalEnvelope,
   createFetchTransport,
+  sendConsentPromptShown,
   validateBatch,
+  validateConsentPromptShown,
   type AnalyticsBatch,
-  type AnalyticsTransport
+  type AnalyticsTransport,
+  type ConsentPromptShown
 } from "@nodetool-ai/analytics";
 import { createLogger } from "@nodetool-ai/config";
 import {
   DEFAULT_ANALYTICS_RETENTION_DAYS,
   pruneAnalyticsEvents,
+  recordAnalyticsDailyCount,
   recordAnalyticsEvents
 } from "@nodetool-ai/models";
 import { parseJsonBodies } from "../lib/json-body.js";
@@ -46,6 +57,9 @@ const MAX_EVENT_AGE_MS = 7 * 24 * 3_600_000;
 
 /** A batch is at most 50 small envelopes. Anything bigger is not ours. */
 export const ANALYTICS_BODY_LIMIT = 64 * 1024;
+
+/** A consent-prompt record is five short fields. */
+const CONSENT_PROMPT_BODY_LIMIT = 1024;
 
 const PRUNE_INTERVAL_MS = 24 * 3_600_000;
 
@@ -81,12 +95,24 @@ export function analyticsRelayEndpoint(env: Env = process.env): string {
   return DEFAULT_ANALYTICS_ENDPOINT;
 }
 
+/** Where relayed consent-prompt records go: the relay host's own prompt path. */
+export function analyticsConsentPromptEndpoint(env: Env = process.env): string {
+  const url = new URL(analyticsRelayEndpoint(env));
+  url.pathname = ANALYTICS_CONSENT_PROMPT_PATH;
+  url.search = "";
+  return url.toString();
+}
+
 export interface AnalyticsRouteOptions {
   env?: Env;
   /** Relay transport override, for tests. */
   relay?: AnalyticsTransport;
   /** Storage override, for tests. Defaults to `recordAnalyticsEvents`. */
   store?: (batch: AnalyticsBatch, receivedAt: Date) => Promise<void>;
+  /** Consent-prompt relay override, for tests. */
+  relayPrompt?: (record: ConsentPromptShown) => Promise<boolean>;
+  /** Consent-prompt storage override, for tests. Defaults to the daily counts. */
+  storePrompt?: (record: ConsentPromptShown, receivedAt: Date) => Promise<void>;
   now?: () => Date;
 }
 
@@ -122,6 +148,24 @@ const analyticsRoute =
       options.store ??
       ((batch: AnalyticsBatch, receivedAt: Date) =>
         recordAnalyticsEvents(batch.events, receivedAt));
+    const promptUrl = analyticsConsentPromptEndpoint(env);
+    const relayPrompt =
+      options.relayPrompt ??
+      ((record: ConsentPromptShown) =>
+        sendConsentPromptShown({ url: promptUrl, timeoutMs: 5_000 }, record));
+    const storePrompt =
+      options.storePrompt ??
+      ((record: ConsentPromptShown, receivedAt: Date) =>
+        recordAnalyticsDailyCount(
+          {
+            event: CONSENT_PROMPT_SHOWN_EVENT,
+            clientType: record.clientType,
+            platform: record.platform,
+            appVersion: record.appVersion,
+            properties: { viewport: record.viewport }
+          },
+          receivedAt
+        ));
 
     if (mode === "ingest" && !options.store) {
       const prune = (): void => {
@@ -169,6 +213,40 @@ const analyticsRoute =
           void relay.send(accepted.batch).catch(() => undefined);
         }
         return reply.status(202).send({ accepted: accepted.batch.events.length });
+      }
+    );
+
+    app.post(
+      ANALYTICS_CONSENT_PROMPT_PATH,
+      {
+        bodyLimit: CONSENT_PROMPT_BODY_LIMIT,
+        config: { rateLimit: ANALYTICS_RATE_LIMIT },
+        schema: { body: { type: "object" } }
+      },
+      async (req, reply) => {
+        // Only the body is read. No IP, header, cookie or user is touched.
+        const result = validateConsentPromptShown(req.body);
+        if (!result.ok) {
+          return reply.status(400).send({ error: "invalid_record", reason: result.reason });
+        }
+        const record: ConsentPromptShown = {
+          schemaVersion: result.value.schemaVersion,
+          clientType: result.value.clientType,
+          appVersion: result.value.appVersion,
+          platform: result.value.platform,
+          viewport: result.value.viewport
+        };
+        if (mode === "ingest") {
+          try {
+            await storePrompt(record, now());
+          } catch (error) {
+            log.warn("Counting a consent prompt failed", { error: String(error) });
+            return reply.status(503).send({ error: "unavailable" });
+          }
+        } else if (mode === "relay") {
+          void relayPrompt(record).catch(() => false);
+        }
+        return reply.status(202).send({ accepted: 1 });
       }
     );
   };

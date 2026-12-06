@@ -76,6 +76,21 @@ export const CLOSE_NODE_STREAM_SCHEMA: JsonSchema = {
   required: ["stream_id"]
 };
 
+/**
+ * Standing approval per node type: allowing `nodetool.text.Concat` for the
+ * chat does not allow `nodetool.code.Code`.
+ */
+function nodeTypeRuleKey(
+  name: string
+): (args: Record<string, unknown>) => string {
+  return (args) => {
+    const type = args["type"];
+    return typeof type === "string" && type.trim() !== ""
+      ? `${name}:${type.trim()}`
+      : name;
+  };
+}
+
 export const invokeNodeSpec: CapabilitySpec = {
   name: "invoke_node",
   description:
@@ -87,6 +102,7 @@ export const invokeNodeSpec: CapabilitySpec = {
     "is an error, not an empty result.",
   inputSchema: INVOKE_NODE_SCHEMA,
   category: "execute",
+  ruleKey: nodeTypeRuleKey("invoke_node"),
   userMessage: (params) => `Running node ${String(params["type"] ?? "")}`
 };
 
@@ -101,6 +117,7 @@ export const openNodeStreamSpec: CapabilitySpec = {
     " streams may be open at once.",
   inputSchema: OPEN_NODE_STREAM_SCHEMA,
   category: "execute",
+  ruleKey: nodeTypeRuleKey("open_node_stream"),
   userMessage: (params) => `Streaming node ${String(params["type"] ?? "")}`
 };
 

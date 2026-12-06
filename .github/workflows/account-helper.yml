@@ -42,12 +42,31 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Install libsecret (Linux)
+      # libcurl backs the HTTP client the account library links (native/net).
+      - name: Install libsecret and libcurl (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsecret-1-dev
+          sudo apt-get install -y libsecret-1-dev libcurl4-openssl-dev
+
+      # A static libcurl with the dynamic C runtime, so the helper stays one
+      # executable with no DLL beside it.
+      - name: Install libcurl (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install curl:x64-windows-static-md
 
       - name: Build and test
+        if: runner.os != 'Windows'
         shell: bash
         run: node electron/scripts/build-account-helper.mjs --test
+
+      - name: Build and test (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          VCPKG_DEFAULT_TRIPLET: x64-windows-static-md
+        run: |
+          CMAKE_TOOLCHAIN_FILE="$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake" \
+            node electron/scripts/build-account-helper.mjs --test

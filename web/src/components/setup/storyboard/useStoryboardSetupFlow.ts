@@ -21,6 +21,8 @@ import {
   useRef,
   useState
 } from "react";
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { clampShotCount } from "@nodetool-ai/protocol";
 import type {
   StoryboardDocumentSchema,
@@ -56,6 +58,7 @@ import {
 } from "../../../hooks/storyboard/directionFingerprint";
 import {
   productionAuthoringBlocker,
+  productionBlockerText,
   productionGenerationBlocker,
   productionReviewFingerprint,
   reviewFingerprintOf,
@@ -98,7 +101,6 @@ export const newStoryboardSetupDocument = (
  * The flow's name, above the stepper. Each step body carries its own heading
  * and subline (PRD § 7.1–7.3), so this says what is being made and no more.
  */
-const FLOW_LABELS = { title: "Storyboard" } as const;
 
 /** What the Director is allowed to answer with, for the cost estimate. */
 const DIRECTOR_MAX_OUTPUT_TOKENS = 8192;
@@ -109,8 +111,8 @@ const DIRECTOR_MAX_OUTPUT_TOKENS = 8192;
 const CAMERA_PASS_MAX_OUTPUT_TOKENS = 4096;
 const EMPTY_ENTITY_IDS: string[] = [];
 
-const shotsLabel = (count: number): string =>
-  `${count} shot${count === 1 ? "" : "s"}`;
+const shotsLabel = (count: number, t: TFunction): string =>
+  t("flowShell.storyboard.shotCount", { count });
 
 export interface StoryboardSetupFlowOptions {
   boardId: string;
@@ -135,6 +137,11 @@ export const useStoryboardSetupFlow = ({
   onFinish,
   onReviewed
 }: StoryboardSetupFlowOptions): SetupFlowConfig<StoryboardSetupStage> => {
+  const { t } = useTranslation();
+  const labels = useMemo(
+    () => ({ title: t("flowShell.titles.storyboard") }),
+    [t]
+  );
   const stage = useStoryboardSetupStage(boardId);
   const [reviewError, setReviewError] = useState<string>();
   const [contextError, setContextError] = useState<string>();
@@ -203,7 +210,7 @@ export const useStoryboardSetupFlow = ({
   const hasDirectorModel = Boolean(directorModel?.id);
   const directorModelReason = hasDirectorModel
     ? undefined
-    : "Pick a model to write the screenplay";
+    : t("flowShell.storyboard.pickDirector");
 
   const onStageChange = useCallback(
     (next: StoryboardSetupStage) => setSetup(boardId, { stage: next }),
@@ -293,14 +300,16 @@ export const useStoryboardSetupFlow = ({
   const hasProductionContext =
     creativeContext !== undefined ||
     storyboardProductionOf(shots ?? []).length > 0;
-  const productionBlocker =
+  const productionBlocker = productionBlockerText(
     hasProductionContext && reviewFingerprintOf(screenplay) !== reviewKey
       ? REVIEW_REQUIRED
       : productionGenerationBlocker(
           shots ?? [],
           (creativeContext?.reference_bindings?.length ?? 0) > 0,
           "stills"
-        );
+        ),
+    t
+  );
 
   /**
    * Run the Director, keeping the screenplay it replaces so the review step
@@ -402,23 +411,25 @@ export const useStoryboardSetupFlow = ({
   ).length;
   const reviewBlockedReason =
     reviewError ??
-    productionAuthoringBlocker(shots ?? []) ??
+    productionBlockerText(productionAuthoringBlocker(shots ?? []), t) ??
     (!hasScreenplay
-      ? "Write at least one shot"
+      ? t("flowShell.storyboard.writeOneShot")
       : emptyShots > 0
-        ? `Describe ${emptyShots === 1 ? "the shot" : `the ${emptyShots} shots`} with an empty action line`
+        ? t("flowShell.storyboard.emptyShots", { count: emptyShots })
         : undefined);
 
   const steps = useMemo<SetupStep<StoryboardSetupStage>[]>(
     () => [
       {
         stage: "idea",
-        label: "Idea",
+        label: t("flowShell.common.idea"),
         // A board with no screenplay goes from the brief straight to shots:
         // genre is optional and the length and model have defaults, so asking
         // for them first only added a step most boards stopped at. The genre
         // step stays one click away as the skip action.
-        primaryLabel: hasScreenplay ? "Continue" : "Write shots",
+        primaryLabel: hasScreenplay
+          ? t("flowShell.common.continue")
+          : t("flowShell.storyboard.writeShots"),
         // An imported script that is kept verbatim is the story, so the brief
         // beside it is optional (F3).
         // A file being read lands on the brief, so Continue waits for it
@@ -429,21 +440,27 @@ export const useStoryboardSetupFlow = ({
           (brief.trim().length > 0 || imported?.preserveWords === true) &&
           (hasScreenplay || hasDirectorModel),
         blockedReason: importingFile
-          ? "Reading your file"
+          ? t("flowShell.storyboard.readingFile")
           : (contextError ??
             (brief.trim().length > 0 || imported?.preserveWords === true
               ? directorModelReason
-              : "Write a sentence, or bring your own script")),
+              : t("flowShell.storyboard.sentenceOrScript"))),
+        // Change flow discards this draft, so it waits for the file too.
+        holdNavigation: importingFile,
         pending: hasScreenplay ? undefined : directing,
         pendingLabel: cameraPass
-          ? `Directing ${shotsLabel(directedShotCount)}`
-          : `Writing ${shotsLabel(directedShotCount)}`,
+          ? t("flowShell.storyboard.directing", {
+              shots: shotsLabel(directedShotCount, t)
+            })
+          : t("flowShell.storyboard.writingShots", {
+              shots: shotsLabel(directedShotCount, t)
+            }),
         onCancel: !hasScreenplay && directing ? cancelDirecting : undefined,
         generation: hasScreenplay
           ? undefined
           : {
-              result: `Write a ${shotCount}-shot screenplay you can edit as text`,
-              next: "Review and edit the scenes and shots next. No stills are rendered until the Look step.",
+              result: t("flowShell.storyboard.screenplayResult", { count: shotCount }),
+              next: t("flowShell.storyboard.next"),
               model: directorModel,
               brief,
               maxOutputTokens: DIRECTOR_MAX_OUTPUT_TOKENS,
@@ -461,8 +478,16 @@ export const useStoryboardSetupFlow = ({
                 onShotCountChange: setShotCount,
                 hideShotCount: false
               }),
-        skipLabel: hasScreenplay ? undefined : "Choose a genre first",
+        skipLabel: hasScreenplay
+          ? undefined
+          : t("flowShell.storyboard.chooseGenre"),
         onSkip: hasScreenplay ? undefined : () => undefined,
+        // The genre step's button writes from the brief, and a file still
+        // being read lands on this step.
+        canSkip:
+          !importingFile &&
+          !contextError &&
+          (brief.trim().length > 0 || imported?.preserveWords === true),
         // The run moves the board from idea to review itself, so the shell
         // has no stage left to write.
         onAdvance: hasScreenplay
@@ -473,7 +498,7 @@ export const useStoryboardSetupFlow = ({
               if (!directed) {
                 throw new Error(
                   directErrorRef.current ??
-                    "The Director did not return a screenplay."
+                    t("flowShell.storyboard.directorNoScreenplay")
                 );
               }
               return false;
@@ -494,20 +519,24 @@ export const useStoryboardSetupFlow = ({
         // Genre and review are both step 2, so they collapse to one stepper
         // entry (PRD § 6.2).
         stage: "genre",
-        label: "Story",
+        label: t("flowShell.storyboard.story"),
         primaryLabel: upToDate
-          ? "Continue to your screenplay"
+          ? t("flowShell.storyboard.continueToScreenplay")
           : hasScreenplay
-            ? "Re-direct your screenplay"
-            : "Generate screenplay",
+            ? t("flowShell.storyboard.redirect")
+            : t("flowShell.storyboard.generateScreenplay"),
         // Genre seasons the screenplay but is not required: the Director
         // writes from the brief alone.
         canAdvance: upToDate || hasDirectorModel,
         blockedReason: directorModelReason,
         pending: directing,
         pendingLabel: cameraPass
-          ? `Directing ${shotsLabel(directedShotCount)}`
-          : `Writing ${shotsLabel(directedShotCount)}`,
+          ? t("flowShell.storyboard.directing", {
+              shots: shotsLabel(directedShotCount, t)
+            })
+          : t("flowShell.storyboard.writingShots", {
+              shots: shotsLabel(directedShotCount, t)
+            }),
         // The shell aborts its own run. A run the agent started has only this.
         onCancel: directing ? cancelDirecting : undefined,
         // What the run costs, in the same shape every other flow shows before
@@ -518,9 +547,11 @@ export const useStoryboardSetupFlow = ({
           ? undefined
           : {
               result: cameraPass
-                ? `Add camera direction to your ${directedShotCount}-shot script`
-                : `Write a ${shotCount}-shot screenplay you can edit as text`,
-              next: "Review and edit the scenes and shots next. No stills are rendered until the Look step.",
+                ? t("flowShell.storyboard.cameraResult", {
+                    count: directedShotCount
+                  })
+                : t("flowShell.storyboard.screenplayResult", { count: shotCount }),
+              next: t("flowShell.storyboard.next"),
               model: directorModel,
               brief,
               maxOutputTokens: cameraPass
@@ -557,15 +588,15 @@ export const useStoryboardSetupFlow = ({
               if (!directed) {
                 throw new Error(
                   directErrorRef.current ??
-                    "The Director did not return a screenplay."
+                    t("flowShell.storyboard.directorNoScreenplay")
                 );
               }
             }
       },
       {
         stage: "review",
-        label: "Story",
-        primaryLabel: "Set up references",
+        label: t("flowShell.storyboard.story"),
+        primaryLabel: t("flowShell.storyboard.setUpReferences"),
         canAdvance: reviewBlockedReason === undefined,
         blockedReason: reviewBlockedReason,
         // `Rewrite from brief` runs outside the shell's primary button, so the
@@ -579,9 +610,13 @@ export const useStoryboardSetupFlow = ({
         // than a rewrite may ask for.
         pendingLabel: directing
           ? cameraPass
-            ? `Directing ${shotsLabel(directedShotCount)}`
-            : `Rewriting ${shotsLabel(rewriteShotCount)}`
-          : "Saving your screenplay",
+            ? t("flowShell.storyboard.directing", {
+                shots: shotsLabel(directedShotCount, t)
+              })
+            : t("flowShell.storyboard.rewritingShots", {
+                shots: shotsLabel(rewriteShotCount, t)
+              })
+          : t("flowShell.storyboard.saving"),
         onCancel: directing ? cancelDirecting : undefined,
         cancelable: false,
         render: (context) =>
@@ -608,17 +643,19 @@ export const useStoryboardSetupFlow = ({
       },
       {
         stage: "entities",
-        label: "References",
-        primaryLabel: "Choose the look",
+        label: t("flowShell.storyboard.references"),
+        primaryLabel: t("flowShell.storyboard.chooseLook"),
         canAdvance: entityIds.length > 0,
-        blockedReason: "Select a reference to continue",
-        skipLabel: "Skip references",
+        blockedReason: t("flowShell.storyboard.selectReference"),
+        skipLabel: t("flowShell.storyboard.skipReferences"),
         onSkip: () => undefined,
         pending: creatingEntities > 0,
         pendingLabel:
           creatingEntities === 1
-            ? "Creating a reference"
-            : `Creating ${creatingEntities} references`,
+            ? t("flowShell.storyboard.creatingReferences", { count: 1 })
+            : t("flowShell.storyboard.creatingReferences", {
+                count: creatingEntities
+              }),
         onCancel: cancelEntityCreation,
         render: (context) =>
           createElement(EntitiesStep, {
@@ -629,10 +666,10 @@ export const useStoryboardSetupFlow = ({
       },
       {
         stage: "look",
-        label: "Look",
+        label: t("flowShell.common.look"),
         // The price sits beside the button, not inside its name: a label that
         // grows a dollar amount is a label nobody can scan (F23).
-        primaryLabel: "Generate your storyboard",
+        primaryLabel: t("flowShell.storyboard.generateStoryboard"),
         primaryDetail: look.primaryDetail,
         footerControls: (context) =>
           createElement(LookFooterControls, {
@@ -698,12 +735,13 @@ export const useStoryboardSetupFlow = ({
       setShotCount,
       shotCount,
       startEntityCreation,
+      t,
       upToDate,
       usedFallback
     ]
   );
 
-  return { labels: FLOW_LABELS, steps, stage, onStageChange };
+  return { labels, steps, stage, onStageChange };
 };
 
 export { DEFAULT_SETUP_SHOT_COUNT };

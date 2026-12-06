@@ -16,6 +16,7 @@
  */
 
 import { createElement, useCallback, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   planInputSample,
   resolveWorkflowPlan,
@@ -31,7 +32,6 @@ import type {
 import useMetadataStore from "../../../stores/MetadataStore";
 import type { Workflow } from "../../../stores/ApiTypes";
 import {
-  reportSetupSaveError,
   useWorkflowSetupDocument,
   useWorkflowSetupStage,
   useWorkflowSetupWriter
@@ -60,7 +60,6 @@ import { WorkflowReviewStep } from "./ReviewStep";
 import { WorkflowSetupStep } from "./SetupStep";
 import type { ModelRoleAvailability, ModelRoleChoices } from "./SetupStep";
 
-const FLOW_LABELS = { title: "Workflow" } as const;
 
 /** One planner call's output allowance. */
 const PLANNER_MAX_OUTPUT_TOKENS = 4096;
@@ -121,16 +120,22 @@ export const useWorkflowSetupFlow = ({
   onImport,
   onFinish
 }: WorkflowSetupFlowOptions): WorkflowSetupFlowResult => {
+  const { t } = useTranslation();
+  const labels = useMemo(() => ({ title: t("flowShell.titles.workflow") }), [t]);
   const stage = useWorkflowSetupStage(workflowId);
   const setup = useWorkflowSetupDocument(workflowId);
-  const { setSetup: saveSetup, editSetup } = useWorkflowSetupWriter(workflowId);
+  const {
+    setSetup: saveSetup,
+    editSetup,
+    reportSaveError
+  } = useWorkflowSetupWriter(workflowId);
   // A choice or a stage change saves at once. Nobody awaits these, so a
   // refused save is reported instead of rejecting into the void.
   const setSetup = useCallback(
     (patch: Parameters<typeof saveSetup>[0]) => {
-      saveSetup(patch).catch(reportSetupSaveError);
+      saveSetup(patch).catch(reportSaveError);
     },
-    [saveSetup]
+    [reportSaveError, saveSetup]
   );
   const metadata = useMetadataStore((state) => state.metadata);
   const {
@@ -326,8 +331,8 @@ export const useWorkflowSetupFlow = ({
     () => [
       {
         stage: "idea",
-        label: "Idea",
-        primaryLabel: "Continue",
+        label: t("flowShell.common.idea"),
+        primaryLabel: t("flowShell.common.continue"),
         // The copy cannot be stopped once asked for, so it is not the shell's
         // pending operation: that would offer a Cancel that hides the picker
         // and leaves only a Retry the open picker keeps disabled. The picker
@@ -337,12 +342,12 @@ export const useWorkflowSetupFlow = ({
         // and Change flow stay off until it has.
         holdNavigation: pickingExampleId !== null || importing,
         blockedReason: importing
-          ? "Reading your file"
+          ? t("flowShell.workflow.readingFile")
           : pickingExampleId !== null
-            ? "Copying the example"
+            ? t("flowShell.workflow.copyingExample")
             : browsingExamples
-              ? "Pick an example, or go back to your idea"
-              : "Describe the task",
+              ? t("flowShell.workflow.pickExample")
+              : t("flowShell.workflow.describeTask"),
         render: () =>
           createElement(WorkflowIdeaStep, {
             workflowId,
@@ -371,28 +376,30 @@ export const useWorkflowSetupFlow = ({
         // Category and review are both step 2, so they collapse into one
         // stepper entry (PRD § 6.2).
         stage: "category",
-        label: "Plan",
+        label: t("flowShell.workflow.plan"),
         // Coming back to this step with the plan it produced still answering
         // the brief and category on screen, the button continues to that plan
         // instead of throwing it away and calling the model again (F15).
         primaryLabel: planIsCurrent
-          ? "Continue to your plan"
+          ? t("flowShell.workflow.continueToPlan")
           : plan.steps.length > 0
-            ? "Re-plan the steps"
-            : "Plan the steps",
+            ? t("flowShell.workflow.replan")
+            : t("flowShell.workflow.planSteps"),
         canAdvance:
           (category ?? "").length > 0 &&
           (planIsCurrent || Boolean(plannerModel?.id) || hasPinnedPlan),
         blockedReason: !category
-          ? "Pick a workflow category"
-          : "Pick a planner model, or use a shipped example",
+          ? t("flowShell.workflow.pickCategory")
+          : t("flowShell.workflow.pickPlanner"),
         // The planner checks its own draft and may call the model again to
         // repair it, so the estimate covers every round's output (F10).
         generation: planIsCurrent
           ? undefined
           : {
-              result: `Draft a plan of inputs, processing steps and outputs, then check it (up to ${WORKFLOW_PLAN_MAX_ROUNDS} planner calls)`,
-              next: "Review the proposed nodes and required models next. Build places the nodes later; this click does not run the workflow.",
+              result: t("flowShell.workflow.planResult", {
+                rounds: WORKFLOW_PLAN_MAX_ROUNDS
+              }),
+              next: t("flowShell.workflow.planNext"),
               model: plannerModel,
               brief,
               maxOutputTokens:
@@ -400,11 +407,11 @@ export const useWorkflowSetupFlow = ({
               noModelCall: !plannerModel?.id && hasPinnedPlan
             },
         primaryDetail: planIsCurrent
-          ? "Your plan is unchanged — this keeps it."
+          ? t("flowShell.workflow.planUnchanged")
           : undefined,
         pending: planning,
         pendingLabel:
-          planningPhase === "checking" ? "Checking the plan" : "Planning the steps",
+          planningPhase === "checking" ? t("flowShell.workflow.checking") : t("flowShell.workflow.planning"),
         footerControls: (context) =>
           createElement(PlannerModelFooterField, {
             plannerModel,
@@ -452,8 +459,8 @@ export const useWorkflowSetupFlow = ({
       },
       {
         stage: "review",
-        label: "Plan",
-        primaryLabel: "Continue to setup",
+        label: t("flowShell.workflow.plan"),
+        primaryLabel: t("flowShell.workflow.continueToSetup"),
         // Criterion 4 and D23, plus the content gate: a step with no title, or
         // an output with no name, builds a node nobody can read afterwards, so
         // the review does not hand an empty field on to the build (F20).
@@ -473,16 +480,16 @@ export const useWorkflowSetupFlow = ({
           planContentIsComplete,
         blockedReason: planning
           ? planningPhase === "checking"
-            ? "Checking the plan"
-            : "Re-planning the steps"
+            ? t("flowShell.workflow.checking")
+            : t("flowShell.workflow.replanning")
           : plan.steps.length === 0
-            ? "Add a plan step"
+            ? t("flowShell.workflow.addStep")
             : !planContentIsComplete
-              ? "Give every step and output a name"
+              ? t("flowShell.workflow.nameSteps")
               : rolesLoading
-                ? "Reading the models your providers offer"
-                : "Resolve the missing nodes or model providers above",
-        render: () =>
+                ? t("flowShell.workflow.readingModels")
+                : t("flowShell.workflow.resolveMissing"),
+        render: (context) =>
           createElement(WorkflowReviewStep, {
             plan,
             // Typed step titles and summaries save after a pause (F1).
@@ -496,26 +503,27 @@ export const useWorkflowSetupFlow = ({
             onCancelReplan: cancelPlanning,
             providerConfigured,
             roleLoading,
-            error: planError
+            error: planError,
+            readOnly: context?.readOnly ?? false
           })
       },
       {
         stage: "setup",
-        label: "Build",
-        primaryLabel: "Build your workflow",
+        label: t("flowShell.common.build"),
+        primaryLabel: t("flowShell.workflow.buildWorkflow"),
         // The label the PRD fixes (Appendix A) names the build, and § 11.3
         // makes the run part of it. The line beside the button says so before
         // the click; the step's own "Before you build" block carries the
         // models and the sample inputs that run will use (F1).
-        primaryDetail: "Builds, checks, then runs it once",
+        primaryDetail: t("flowShell.workflow.buildDetail"),
         canAdvance: rolesAssigned,
         blockedReason: rolesLoading
-          ? "Reading the models your providers offer"
+          ? t("flowShell.workflow.readingModels")
           : rolesFailed
-            ? "Try reading the models again above"
-            : "Connect a provider for every model above",
+            ? t("flowShell.workflow.retryModels")
+            : t("flowShell.workflow.connectEvery"),
         pending: building,
-        pendingLabel: "Building the graph, then running it once",
+        pendingLabel: t("flowShell.workflow.building"),
         render: () =>
           createElement(WorkflowSetupStep, {
             plan,
@@ -603,12 +611,13 @@ export const useWorkflowSetupFlow = ({
       rolesLoading,
       runMode,
       setSetup,
+      t,
       workflowId
     ]
   );
 
   return {
-    labels: FLOW_LABELS,
+    labels,
     steps,
     stage,
     onStageChange,

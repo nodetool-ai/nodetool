@@ -1,4 +1,5 @@
 #include "test_app/TestAppHost.h"
+#include "nodetool/rows/local.h"
 #include <system_error>
 namespace nt::chat {
 namespace {
@@ -8,11 +9,13 @@ using nodetool::Error;
 } // namespace
 
 nodetool::Result<std::shared_ptr<nodetool::datastore::Datastore>>
-openTestAppDatastore(const fs::path &dataDir, const fs::path &modulesDir) {
+openTestAppDatastore(const fs::path &dataDir, const fs::path &modulesDir,
+                     const fs::path &readModulesDir) {
   nodetool::datastore::DatastoreOptions options;
   options.dataDir = dataDir;
   options.database = dataDir / "nodetool.sqlite3";
   options.writeModuleDir = modulesDir;
+  options.readModuleDir = readModulesDir;
   options.userId = kLocalUserId;
   options.appName = "nodetool-chat";
 
@@ -42,6 +45,19 @@ openTestAppDocuments(std::shared_ptr<nodetool::datastore::Datastore> datastore) 
   return nodetool::documents::local::open(
       std::move(datastore),
       nodetool::documents::local::LocalDocumentsOptions{std::move(grants), nullptr});
+}
+
+nodetool::Result<ChatStore>
+openTestAppChatStore(std::shared_ptr<nodetool::datastore::Datastore> datastore) {
+  nodetool::rows::RowGrants grants;
+  grants.ownerId = kLocalUserId;
+  grants.readRows = {nodetool::rows::Kind::Thread, nodetool::rows::Kind::Message};
+  auto write = datastore->writeCaller();
+  auto rows = nodetool::rows::local::open(std::move(datastore), std::move(grants));
+  if (!rows) {
+    return rows.error();
+  }
+  return ChatStore{std::move(rows).value(), std::move(write)};
 }
 
 std::unique_ptr<nodetool::Settings>

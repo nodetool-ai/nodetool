@@ -76,6 +76,11 @@
       "types": "./dist/storage.d.ts",
       "import": "./dist/storage.js"
     },
+    "./move-document-with-assets": {
+      "nodetool-dev": "./src/move-document-with-assets.ts",
+      "types": "./dist/move-document-with-assets.d.ts",
+      "import": "./dist/move-document-with-assets.js"
+    },
     "./project-asset": {
       "nodetool-dev": "./src/project-asset.ts",
       "types": "./dist/project-asset.d.ts",

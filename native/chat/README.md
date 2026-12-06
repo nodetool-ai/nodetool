@@ -19,9 +19,10 @@ Measured results and remaining acceptance work are in
 | --- | --- | --- |
 | `nodetool_chat` | Static library + QML module (`NodeTool.Chat`) | Models (`ThreadModel`, `MessageModel`, `Markdown`, `RichContent`, `PlanDocument`), runtime (`ChatSession`, `ComposerRules`, `CodeHighlighter`), `ChatClient`, `ChatBackend`, and `ScriptedChatBackend`. |
 | `nodetool-chat` | App executable (`.app` bundle on macOS, `WIN32_EXECUTABLE` on Windows) | Standalone chat client connecting to a NodeTool server, plus `--replay` and `--screenshot` CLI modes. |
-| `nodetool_chat_host_backend` | Static library | Test-app backends (`HostProviderChatBackend`, `ClaudeAgentChatBackend`) and `TestAppHost` local storage setup. |
-| `nodetool-chat-test` | Plain executable | Chat UI running against in-process `scripted`, `host`, or `claude-agent` backends with no server. |
-| `tests/` (`BUILD_TESTING=ON`) | 11 CTest targets + Jest suite | Model, QuickTest, transport, client, UI benchmark, appearance, local/host/Claude backend tests, and TypeScript fixture conformance. |
+| `nodetool_chat_cli_backends` | Static library (QtCore only) | Backends that run each turn through an installed agent CLI: `CliChatBackend` and its `ClaudeAgentChatBackend`, `CodexChatBackend`, and `AntigravityChatBackend` subclasses. |
+| `nodetool_chat_host_backend` | Static library | Test-app backend `HostProviderChatBackend` and `TestAppHost` local storage setup. |
+| `nodetool-chat-test` | Plain executable | Chat UI running against in-process `scripted`, `host`, `claude-agent`, `codex`, or `antigravity` backends with no server. |
+| `tests/` (`BUILD_TESTING=ON`) | CTest targets + Jest suite | Model, QuickTest, transport, client, UI benchmark, appearance, local/host/CLI backend tests, and TypeScript fixture conformance. |
 
 Internal `native/` dependencies:
 
@@ -162,11 +163,30 @@ thread resume the CLI session. The picker offers sonnet, opus, and haiku.
 native/chat/build/nodetool-chat-test --backend claude-agent
 ```
 
+`--backend codex` runs each turn as `codex exec --json --sandbox read-only
+--skip-git-repo-check -` (`CodexChatBackend`), and later turns in a thread add
+`resume <session-id>`. `--backend antigravity` runs each turn as
+`agy --input-format stream-json --output-format stream-json`
+(`AntigravityChatBackend`), and later turns add `--conversation <id>`. It never
+passes `--dangerously-skip-permissions`. Both CLIs use their own login and a
+temporary working folder. `CODEX_CLI_PATH` and `AGY_CLI_PATH` override the
+lookup on PATH, `~/.local/bin`, `/opt/homebrew/bin`, and `/usr/local/bin`. The
+Codex picker lists the models in `$CODEX_HOME/models_cache.json`. The
+Antigravity picker runs `agy models`.
+
 The test app keeps its settings apart from `nodetool-chat`. Its model choice,
 composer preferences, and appearance live under `<config>/nodetool-chat-test/`.
 
 The backends implement `ChatBackend` ([`src/backend/ChatBackend.h`](src/backend/ChatBackend.h)).
-They keep threads and history in memory for the life of the process. Uploads
+`HostProviderChatBackend` with a `ChatStore` stores threads and messages as
+rows of the local database, through the `chat` write procedures
+(`threads.create`, `threads.update`, `threads.delete`, `messages.create`) and
+the row reads. It stores what a server stores: the user message at the start
+of a turn, each assistant and tool message when it is complete, and an error
+message for a failed turn. The tools of the session's manifest reach the model,
+and the session runs each call. The timeline uses this backend in local mode.
+The other backends keep threads and history in memory for the life of the
+process, as the Host backend does with no store. Uploads
 and media previews need a server and report an error.
 `ChatSession::connectToBackend` attaches a backend; a server connection
 replaces it.

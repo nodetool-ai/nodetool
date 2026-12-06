@@ -39,7 +39,7 @@ import {
 import type { CapabilityGate } from "../capabilities/types.js";
 import {
   TOOL_PERMISSION_CATEGORIES,
-  grantsStandingApproval,
+  recordStandingApproval,
   isPreapproved
 } from "../tools/tool-permissions.js";
 import { isString } from "../utils/type-guards.js";
@@ -53,6 +53,7 @@ import {
   type ActionAdmission,
   type ActionRisk
 } from "./execute-code-schema.js";
+import { FLOW_PACKAGE } from "./flow-package.js";
 
 export {
   ACTION_RISK_VALUES,
@@ -113,9 +114,25 @@ async function moduleIsActionable(module: string): Promise<boolean> {
   );
 }
 
+/**
+ * Whether a specifier names the flow pack. Every function it exports calls
+ * `invoke_node` or `open_node_stream`, which are `execute` class, so its
+ * import sets the same floor a direct import of either would.
+ */
+function isFlowPackSpecifier(specifier: string): boolean {
+  return specifier === FLOW_PACKAGE || specifier.startsWith(`${FLOW_PACKAGE}/`);
+}
+
 async function actionable(
   statements: readonly CodeBodyStatement[]
 ): Promise<boolean> {
+  if (
+    staticImportBindings(statements).some((binding) =>
+      isFlowPackSpecifier(binding.specifier)
+    )
+  ) {
+    return true;
+  }
   const bindings = staticImportBindings(statements).filter((binding) =>
     binding.specifier.startsWith(SANDBOX_CAPABILITY_PACK)
   );
@@ -193,7 +210,8 @@ export async function admitCodeAction(
       code: isString(args["code"]) ? args["code"] : ""
     },
     message: executeCodeMessage(args),
-    description: executeCodeDescription(args)
+    description: executeCodeDescription(args),
+    asksInAuto: true
   });
 
   if (answer === "deny") {
@@ -205,8 +223,6 @@ export async function admitCodeAction(
         "narrower action that avoids the destructive or costly part."
     };
   }
-  if (grantsStandingApproval(answer)) {
-    gate.sessionAllow.add(EXECUTE_CODE_TOOL_NAME);
-  }
+  recordStandingApproval(gate, EXECUTE_CODE_TOOL_NAME, answer);
   return ALLOWED;
 }

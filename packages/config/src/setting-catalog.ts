@@ -776,6 +776,16 @@ sec(
   "ElevenLabs API key for high-quality text-to-speech services. Get yours at https://elevenlabs.io/app/settings/api-keys"
 );
 sec(
+  "DEEPGRAM_API_KEY",
+  "Deepgram",
+  "Deepgram API key for Nova speech-to-text and Aura text-to-speech. Get yours at https://console.deepgram.com/"
+);
+sec(
+  "ASSEMBLYAI_API_KEY",
+  "AssemblyAI",
+  "AssemblyAI API key for speech-to-text and text-to-speech. Get yours at https://www.assemblyai.com/dashboard/api-keys"
+);
+sec(
   "FAL_API_KEY",
   "FAL",
   "FAL API key for accessing FAL.ai's serverless AI infrastructure. Get yours at https://fal.ai/dashboard/keys"

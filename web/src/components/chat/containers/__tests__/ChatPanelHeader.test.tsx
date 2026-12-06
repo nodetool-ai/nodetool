@@ -7,6 +7,7 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import ChatPanelHeader from "../ChatPanelHeader";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import { useNotificationStore } from "../../../../stores/NotificationStore";
+import { useWorkspaceTabsStore } from "../../../../stores/WorkspaceTabsStore";
 
 const thread = (id: string, title: string, updatedAt: string) => ({
   id,
@@ -64,16 +65,25 @@ describe("ChatPanelHeader", () => {
     jest.restoreAllMocks();
   });
 
-  it("names every action in the strip", () => {
+  const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+  };
+
+  it("keeps the chat actions behind one menu button, with no docs link", async () => {
+    const user = userEvent.setup();
     renderHeader();
 
-    expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Conversations" })
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: "New chat" })
+    ).not.toBeInTheDocument();
+
+    await openMenu(user);
+
     expect(
-      screen.getByRole("button", { name: "Open in a workspace tab" })
-    ).toBeInTheDocument();
+      screen.getAllByRole("menuitem").map((item) => item.textContent)
+    ).toEqual(["New chat", "Conversations", "Open in a workspace tab"]);
   });
 
   it("renders extraActions ahead of the standard actions", () => {
@@ -83,23 +93,28 @@ describe("ChatPanelHeader", () => {
 
     const buttons = screen.getAllByRole("button");
     expect(buttons[0]).toHaveAccessibleName("Direct apply");
-    expect(buttons[1]).toHaveAccessibleName("New chat");
+    expect(buttons[1]).toHaveAccessibleName("More actions");
   });
 
   it("starts a new chat", async () => {
     const user = userEvent.setup();
     const { onNewChat } = renderHeader();
 
-    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await openMenu(user);
+    await user.click(screen.getByRole("menuitem", { name: "New chat" }));
 
     expect(onNewChat).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
   });
 
   it("lists the store's conversations and selects one", async () => {
     const user = userEvent.setup();
     const { onSelectThread } = renderHeader();
 
-    await user.click(screen.getByRole("button", { name: "Conversations" }));
+    await openMenu(user);
+    await user.click(screen.getByRole("menuitem", { name: "Conversations" }));
 
     expect(screen.getByText("Storyboard ideas")).toBeInTheDocument();
 
@@ -110,6 +125,22 @@ describe("ChatPanelHeader", () => {
     expect(onSelectThread).toHaveBeenCalledWith("thread-1");
   });
 
+  it("opens the selected thread in a workspace tab", async () => {
+    const openTab = jest.fn();
+    useWorkspaceTabsStore.setState({ openTab });
+    const user = userEvent.setup();
+    renderHeader();
+
+    await openMenu(user);
+    await user.click(
+      screen.getByRole("menuitem", { name: "Open in a workspace tab" })
+    );
+
+    expect(openTab).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "chat", ref: "thread-1", mode: "view" })
+    );
+  });
+
   it("reports a failed deletion", async () => {
     useGlobalChatStore.setState({
       deleteThread: jest.fn().mockRejectedValue(new Error("network down"))
@@ -117,7 +148,8 @@ describe("ChatPanelHeader", () => {
     const user = userEvent.setup();
     renderHeader();
 
-    await user.click(screen.getByRole("button", { name: "Conversations" }));
+    await openMenu(user);
+    await user.click(screen.getByRole("menuitem", { name: "Conversations" }));
     await user.click(screen.getAllByRole("button", { name: "Delete" })[0]);
     await user.click(
       within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" })

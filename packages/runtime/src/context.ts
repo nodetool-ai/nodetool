@@ -64,7 +64,11 @@ import {
   isRecord,
   isString
 } from "@nodetool-ai/protocol";
-import { getNodeBuiltinSync, readPackageMedia } from "@nodetool-ai/config";
+import {
+  getNodeBuiltinSync,
+  readPackageMedia,
+  stripTrailingSlashes
+} from "@nodetool-ai/config";
 import type { StorageAdapter, StorageEntry } from "@nodetool-ai/storage";
 import type {
   AssetCreateParamsLike,
@@ -143,6 +147,9 @@ const safeProcessEnv = (): Record<string, string | undefined> =>
   typeof process !== "undefined" && process.env ? process.env : {};
 
 // Eager local bindings; unavailable off-Node, throw at call time.
+const describeError = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
 function notOnNode(api: string): never {
   throw new Error(
     `${api} is unavailable in this runtime — configure a StorageAdapter instead`
@@ -3234,6 +3241,119 @@ export class ProcessingContext implements RuntimeNodeContext {
     );
   }
 
+  /** Base URL of the NodeTool API, without trailing slashes. */
+  private apiBaseUrl(): string {
+    const url =
+      this.environment.NODETOOL_API_URL ??
+      safeProcessEnv().NODETOOL_API_URL ??
+      "http://localhost:7777";
+    return stripTrailingSlashes(url);
+  }
+
+  private downloadAssetFile(url: string): Promise<Uint8Array> {
+    return this.downloadFile(url, { retry: { maxRetries: 1, backoffMs: 200 } });
+  }
+
+  /**
+   * Bytes of a `package://` asset: the configured package-assets dir first,
+   * then the server's package-asset route. Appends each miss to `attempts`.
+   */
+  private async resolvePackageAssetBytes(
+    packageRef: { packageName: string; path: string },
+    uri: string,
+    attempts: string[]
+  ): Promise<Uint8Array | null> {
+    const root =
+      this.environment.NODETOOL_PACKAGE_ASSETS_DIR ??
+      safeProcessEnv().NODETOOL_PACKAGE_ASSETS_DIR;
+    if (root) {
+      const segments = `${packageRef.packageName}/${packageRef.path}`
+        .split("/")
+        .filter((s) => s && s !== ".");
+      const filePath = segments.includes("..")
+        ? null
+        : resolve(join(root, ...segments));
+      if (filePath && !relative(resolve(root), filePath).startsWith("..")) {
+        try {
+          const bytes = (await readFile(filePath)) as Uint8Array;
+          attempts.push(`package asset: ${filePath}`);
+          return bytes;
+        } catch (error) {
+          attempts.push(
+            `package asset miss: ${filePath} (${describeError(error)})`
+          );
+        }
+      }
+      try {
+        const bytes = await readPackageMedia(
+          [root],
+          packageRef.packageName,
+          packageRef.path
+        );
+        if (bytes) {
+          attempts.push(`package media: ${uri}`);
+          return bytes;
+        }
+      } catch (error) {
+        attempts.push(`package media miss: ${uri} (${describeError(error)})`);
+      }
+    }
+    const httpPath = packageAssetHttpPath(uri);
+    if (!httpPath) {
+      return null;
+    }
+    const url = `${this.apiBaseUrl()}${httpPath}`;
+    try {
+      const bytes = await this.downloadAssetFile(url);
+      attempts.push(`downloaded: ${url}`);
+      return bytes;
+    } catch (error) {
+      attempts.push(`package asset http miss: ${url} (${describeError(error)})`);
+      return null;
+    }
+  }
+
+  /** Download an http(s) asset URL, through `safeFetch` unless private media is allowed. */
+  private async downloadHttpAsset(url: string): Promise<Uint8Array> {
+    if (privateMediaFetchAllowed()) {
+      return this.downloadAssetFile(url);
+    }
+    const response = await safeFetch(url, undefined, undefined, (input, init) =>
+      this._fetch(
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url,
+        init
+      )
+    );
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status} ${response.statusText}`);
+    }
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  /** The asset row for the first id candidate that has one, also trying each id without the owner prefix. */
+  private async findAssetRow(
+    idCandidates: string[]
+  ): Promise<AssetInfoEntry | null> {
+    const ownerPrefix = `${this.userId}/`;
+    const rowIdCandidates = new Set(idCandidates);
+    for (const candidate of idCandidates) {
+      if (candidate.startsWith(ownerPrefix)) {
+        rowIdCandidates.add(candidate.slice(ownerPrefix.length));
+      }
+    }
+    for (const candidate of rowIdCandidates) {
+      const asset = await this.getAssetInfo(candidate);
+      if (asset) {
+        return asset;
+      }
+    }
+    return null;
+  }
+
   /**
    * Resolve an `asset://<id>[.ext]` reference (or bare id / storage URI) to its
    * raw bytes.
@@ -3269,80 +3389,21 @@ export class ProcessingContext implements RuntimeNodeContext {
         }
         attempts.push(`storage miss: ${uri}`);
       } catch (error) {
-        attempts.push(
-          `storage error: ${uri} (${error instanceof Error ? error.message : String(error)})`
-        );
+        attempts.push(`storage error: ${uri} (${describeError(error)})`);
       }
       return null;
     };
 
     // Constant package assets (`package://<pkg>/<path>`) ship with the install
-    // — they have stable URIs and don't live in per-user storage. Resolve from
-    // the bundled package-assets dir when configured, else over HTTP from the
-    // server's package-asset route.
+    // — they have stable URIs and don't live in per-user storage.
     const packageRef = parsePackageAssetUri(trimmed);
     if (packageRef) {
-      const root =
-        this.environment.NODETOOL_PACKAGE_ASSETS_DIR ??
-        safeProcessEnv().NODETOOL_PACKAGE_ASSETS_DIR;
-      if (root) {
-        const segments = `${packageRef.packageName}/${packageRef.path}`
-          .split("/")
-          .filter((s) => s && s !== ".");
-        if (!segments.some((s) => s === "..")) {
-          const filePath = resolve(join(root, ...segments));
-          const within = !relative(resolve(root), filePath).startsWith("..");
-          if (within) {
-            try {
-              const bytes = (await readFile(filePath)) as Uint8Array;
-              attempts.push(`package asset: ${filePath}`);
-              return { bytes, attempts };
-            } catch (error) {
-              attempts.push(
-                `package asset miss: ${filePath} (${error instanceof Error ? error.message : String(error)})`
-              );
-            }
-          }
-        }
-        try {
-          const bytes = await readPackageMedia(
-            [root],
-            packageRef.packageName,
-            packageRef.path
-          );
-          if (bytes) {
-            attempts.push(`package media: ${trimmed}`);
-            return { bytes, attempts };
-          }
-        } catch (error) {
-          attempts.push(
-            `package media miss: ${trimmed} (${error instanceof Error ? error.message : String(error)})`
-          );
-        }
-      }
-      const httpPath = packageAssetHttpPath(trimmed);
-      if (httpPath) {
-        let pkgBaseUrl =
-          this.environment.NODETOOL_API_URL ??
-          safeProcessEnv().NODETOOL_API_URL ??
-          "http://localhost:7777";
-        while (pkgBaseUrl.endsWith("/")) {
-          pkgBaseUrl = pkgBaseUrl.slice(0, -1);
-        }
-        const url = `${pkgBaseUrl}${httpPath}`;
-        try {
-          const bytes = await this.downloadFile(url, {
-            retry: { maxRetries: 1, backoffMs: 200 }
-          });
-          attempts.push(`downloaded: ${url}`);
-          return { bytes, attempts };
-        } catch (error) {
-          attempts.push(
-            `package asset http miss: ${url} (${error instanceof Error ? error.message : String(error)})`
-          );
-        }
-      }
-      return { bytes: null, attempts };
+      const bytes = await this.resolvePackageAssetBytes(
+        packageRef,
+        trimmed,
+        attempts
+      );
+      return { bytes, attempts };
     }
 
     // A concrete storage URI / http URL handed in directly.
@@ -3355,33 +3416,11 @@ export class ProcessingContext implements RuntimeNodeContext {
       }
       if (/^https?:\/\//.test(trimmed)) {
         try {
-          let bytes: Uint8Array;
-          if (privateMediaFetchAllowed()) {
-            bytes = await this.downloadFile(trimmed, {
-              retry: { maxRetries: 1, backoffMs: 200 }
-            });
-          } else {
-            const response = await safeFetch(
-              trimmed,
-              undefined,
-              undefined,
-              (input, init) =>
-                this._fetch(
-                  typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
-                  init
-                )
-            );
-            if (!response.ok) {
-              throw new Error(`HTTP ${response.status} ${response.statusText}`);
-            }
-            bytes = new Uint8Array(await response.arrayBuffer());
-          }
+          const bytes = await this.downloadHttpAsset(trimmed);
           attempts.push(`downloaded: ${trimmed}`);
           return { bytes, attempts };
         } catch (error) {
-          attempts.push(
-            `http error: ${trimmed} (${error instanceof Error ? error.message : String(error)})`
-          );
+          attempts.push(`http error: ${trimmed} (${describeError(error)})`);
           return { bytes: null, attempts };
         }
       }
@@ -3391,24 +3430,14 @@ export class ProcessingContext implements RuntimeNodeContext {
     // reference that resolves to one is read by key and never by listing.
     let assetRowFound = false;
     if (this.hasModelInterface("getAssetInfo")) {
-      let asset: AssetInfoEntry | null = null;
-      const ownerPrefix = `${this.userId}/`;
-      const rowIdCandidates = new Set(idCandidates);
-      for (const candidate of idCandidates) {
-        if (candidate.startsWith(ownerPrefix)) {
-          rowIdCandidates.add(candidate.slice(ownerPrefix.length));
-        }
-      }
-      for (const candidate of rowIdCandidates) {
-        asset = await this.getAssetInfo(candidate);
-        if (asset) {
-          break;
-        }
-      }
+      const asset = await this.findAssetRow(idCandidates);
       if (asset) {
         assetRowFound = true;
         idCandidates = assetFileNameCandidates(asset.id, asset.content_type);
-      } else if (options?.requireOwnedAsset && !this.isOwnProjectStorageRoute(trimmed)) {
+      } else if (
+        options?.requireOwnedAsset &&
+        !this.isOwnProjectStorageRoute(trimmed)
+      ) {
         attempts.push(`asset unavailable or not owned: ${trimmed}`);
         return { bytes: null, attempts };
       }
@@ -3433,44 +3462,28 @@ export class ProcessingContext implements RuntimeNodeContext {
           try {
             const listing = await adapter.list(prefix);
             const match = findListedAsset(listing.entries, bareId);
-            if (match) {
-              const bytes = await tryStorageUri(adapter, match.uri);
-              if (bytes) {
-                return { bytes, attempts };
-              }
+            const bytes = match ? await tryStorageUri(adapter, match.uri) : null;
+            if (bytes) {
+              return { bytes, attempts };
             }
           } catch (error) {
-            attempts.push(
-              `storage list error (${error instanceof Error ? error.message : String(error)})`
-            );
+            attempts.push(`storage list error (${describeError(error)})`);
           }
         }
       }
     }
 
-    // HTTP fallback: the server streams bytes at `/api/storage/<key>`.
-    let baseUrl =
-      this.environment.NODETOOL_API_URL ??
-      safeProcessEnv().NODETOOL_API_URL ??
-      "http://localhost:7777";
-    while (baseUrl.endsWith("/")) {
-      baseUrl = baseUrl.slice(0, -1);
-    }
-    for (const candidate of idCandidates) {
-      if (!candidate.includes(".")) {
-        continue; // the storage route is keyed by filename (`<id>.<ext>`)
-      }
+    // HTTP fallback: the server streams bytes at `/api/storage/<key>`. The
+    // route is keyed by filename (`<id>.<ext>`), so extensionless ids skip it.
+    const baseUrl = this.apiBaseUrl();
+    for (const candidate of idCandidates.filter((c) => c.includes("."))) {
       const url = `${baseUrl}/api/storage/${encodeURIComponent(candidate)}`;
       try {
-        const bytes = await this.downloadFile(url, {
-          retry: { maxRetries: 1, backoffMs: 200 }
-        });
+        const bytes = await this.downloadAssetFile(url);
         attempts.push(`downloaded: ${url}`);
         return { bytes, attempts };
       } catch (error) {
-        attempts.push(
-          `http miss: ${url} (${error instanceof Error ? error.message : String(error)})`
-        );
+        attempts.push(`http miss: ${url} (${describeError(error)})`);
       }
     }
 
@@ -3488,9 +3501,7 @@ export class ProcessingContext implements RuntimeNodeContext {
           const downloadUrl = getUrl.startsWith("/")
             ? `${baseUrl}${getUrl}`
             : getUrl;
-          const bytes = await this.downloadFile(downloadUrl, {
-            retry: { maxRetries: 1, backoffMs: 200 }
-          });
+          const bytes = await this.downloadAssetFile(downloadUrl);
           attempts.push(`downloaded: ${downloadUrl}`);
           return { bytes, attempts };
         }
@@ -3505,7 +3516,7 @@ export class ProcessingContext implements RuntimeNodeContext {
         }
       } catch (error) {
         attempts.push(
-          `api lookup error for ${candidate}: ${error instanceof Error ? error.message : String(error)}`
+          `api lookup error for ${candidate}: ${describeError(error)}`
         );
       }
     }

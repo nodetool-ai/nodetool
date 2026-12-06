@@ -385,9 +385,11 @@ export const documents = defineModule({
       code: codeOf(error.status),
       message: error.message,
       status: error.status,
-      ...(error.currentUpdatedAt !== undefined && {
-        data: { currentUpdatedAt: error.currentUpdatedAt }
-      })
+      ...(error.data !== undefined
+        ? { data: error.data }
+        : error.currentUpdatedAt !== undefined && {
+            data: { currentUpdatedAt: error.currentUpdatedAt }
+          })
     };
   }
 });

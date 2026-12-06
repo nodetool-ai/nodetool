@@ -18,6 +18,7 @@ import {
   useState
 } from "react";
 
+import { useTranslation } from "react-i18next";
 import { formatUsd } from "@nodetool-ai/model-pricing";
 
 import {
@@ -44,11 +45,6 @@ import {
   type AppSetupStage
 } from "./appSetupModel";
 
-const FLOW_LABELS = {
-  title: "App",
-  subline:
-    "Describe the page, review its design, then build and test-run it."
-} as const;
 
 /** The Spec stage's per-turn output bound, as the server reserves it. */
 const SPEC_MAX_OUTPUT_TOKENS = 4096;
@@ -89,6 +85,11 @@ export const useAppSetupFlow = ({
   createBlankApp,
   onFinish
 }: AppSetupFlowOptions): AppSetupFlowResult => {
+  const { t, i18n } = useTranslation();
+  const labels = useMemo(
+    () => ({ title: t("flowShell.titles.app"), subline: t("flowShell.app.subline") }),
+    [t]
+  );
   const [draft, setDraft] = useState<AppSetupDraft>(
     () => readAppSetupDraft(draftKey) ?? emptyAppSetupDraft(initialBrief)
   );
@@ -108,6 +109,9 @@ export const useAppSetupFlow = ({
   const [buildProgress, setBuildProgress] = useState<AppBuildProgress | null>(
     null
   );
+  // True while the built app is added to the project. That request cannot be
+  // stopped, so Cancel is not offered through it.
+  const [installing, setInstalling] = useState(false);
   const redesignRef = useRef<AbortController | null>(null);
   // A re-design answers onto the review, so it stops with the flow.
   useEffect(() => () => redesignRef.current?.abort(), []);
@@ -119,8 +123,8 @@ export const useAppSetupFlow = ({
   // Stepping back to read the brief must not throw the reviewed design away.
   const designIsCurrent = spec !== null && draft.specBrief === text;
   const gaps = useMemo(
-    () => (spec ? appSpecGaps(spec) : ["a design"]),
-    [spec]
+    () => (spec ? appSpecGaps(spec, t) : [t("flowShell.common.gapDesign")]),
+    [spec, t]
   );
   const name = draft.name ?? spec?.title ?? "";
 
@@ -192,35 +196,38 @@ export const useAppSetupFlow = ({
     () => [
       {
         stage: "idea",
-        label: "Idea",
+        label: t("flowShell.common.idea"),
         primaryLabel: designIsCurrent
-          ? "Continue to your design"
+          ? t("flowShell.common.continueToDesign")
           : spec
-            ? "Re-design the app"
-            : "Write the design",
-        canAdvance: !startingBlank && text.length > 0 && model !== null,
+            ? t("flowShell.app.redesign")
+            : t("flowShell.common.writeDesign"),
+        // A design that is kept spends nothing, so it needs no model.
+        canAdvance:
+          !startingBlank &&
+          text.length > 0 &&
+          (designIsCurrent || model !== null),
         // A blank app lands by leaving this flow, so Back and Change flow
         // wait until it has.
         holdNavigation: startingBlank,
         blockedReason: startingBlank
-          ? "Creating your app"
+          ? t("flowShell.app.creatingApp")
           : text.length === 0
-            ? "Describe the app first"
-            : "Connect a provider to pick a model",
+            ? t("flowShell.app.describeFirst")
+            : t("flowShell.common.connectProviderModel"),
         generation: designIsCurrent
           ? undefined
           : {
-              result:
-                "Write a design: the workflows the app runs, what is on the screen, and the tests it must pass",
-              next: "Review and edit it next. Nothing is built until the last step.",
+              result: t("flowShell.app.designResult"),
+              next: t("flowShell.app.designNext"),
               model,
               brief,
               maxOutputTokens: SPEC_MAX_OUTPUT_TOKENS
             },
         primaryDetail: designIsCurrent
-          ? "Your design is unchanged — this keeps it."
+          ? t("flowShell.common.designUnchanged")
           : undefined,
-        pendingLabel: "Writing the design",
+        pendingLabel: t("flowShell.common.writingDesign"),
         footerControls: footerModel,
         render: (context) =>
           createElement(AppIdeaStep, {
@@ -243,14 +250,18 @@ export const useAppSetupFlow = ({
       },
       {
         stage: "review",
-        label: "Design",
-        primaryLabel: "Continue to the build",
+        label: t("flowShell.common.design"),
+        primaryLabel: t("flowShell.app.continueToBuild"),
         // A re-design answers onto this step, so Back waits for it.
         holdNavigation: redesigning,
         canAdvance: !redesigning && gaps.length === 0,
         blockedReason: redesigning
-          ? "Re-designing the app"
-          : `Write ${gaps.join(", ")}`,
+          ? t("flowShell.app.redesigning")
+          : t("flowShell.common.writeGaps", {
+              gaps: new Intl.ListFormat(i18n.language, {
+                type: "conjunction"
+              }).format(gaps)
+            }),
         footerControls: footerModel,
         render: (context) =>
           spec
@@ -258,18 +269,34 @@ export const useAppSetupFlow = ({
                 spec,
                 onSpecChange: (next: AppSpec) => update({ spec: next }),
                 onRedesign: redesign,
+                // Re-design calls the model, so it waits for one.
+                redesignBlockedReason: model
+                  ? undefined
+                  : t("flowShell.common.connectProviderModel"),
                 redesignPending: redesigning,
                 onCancelRedesign: cancelRedesign,
                 error: designError,
+                // The same paid call as the idea step's button.
+                generation: model
+                  ? {
+                      result: t("flowShell.app.redesignResult"),
+                      next: t("flowShell.app.redesignNext"),
+                      model,
+                      brief,
+                      maxOutputTokens: SPEC_MAX_OUTPUT_TOKENS
+                    }
+                  : undefined,
                 readOnly: context?.readOnly ?? false
               })
             : null
       },
       {
         stage: "build",
-        label: "Build",
-        primaryLabel: "Build your app",
-        primaryDetail: `Plans the workflows, places the screen and test-runs it, up to ${formatUsd(APP_BUILD_COST_CAP_USD)}`,
+        label: t("flowShell.common.build"),
+        primaryLabel: t("flowShell.app.buildApp"),
+        primaryDetail: t("flowShell.app.buildDetail", {
+          cap: formatUsd(APP_BUILD_COST_CAP_USD)
+        }),
         canAdvance:
           spec !== null &&
           gaps.length === 0 &&
@@ -277,16 +304,20 @@ export const useAppSetupFlow = ({
           name.trim().length > 0,
         blockedReason:
           model === null
-            ? "Connect a provider to pick a model"
+            ? t("flowShell.common.connectProviderModel")
             : name.trim().length === 0
-              ? "Name your app"
-              : "Finish the design first",
+              ? t("flowShell.app.nameApp")
+              : t("flowShell.common.finishDesignFirst"),
         // Study 8: one fixed sentence through a minute of building read as
         // stalled, so the label follows the stage the server reports.
-        pendingLabel: appBuildPendingLabel(
-          buildProgress,
-          spec?.operations.some((op) => !op.workflowId) ?? true
-        ),
+        pendingLabel: installing
+          ? t("flowShell.app.pending.installing")
+          : appBuildPendingLabel(
+              buildProgress,
+              spec?.operations.some((op) => !op.workflowId) ?? true,
+              t
+            ),
+        cancelable: !installing,
         footerControls: footerModel,
         render: (context) =>
           spec
@@ -312,19 +343,27 @@ export const useAppSetupFlow = ({
             onProgress: setBuildProgress,
             signal: context?.signal
           }).finally(() => setBuildProgress(null));
+          // Cancel pressed as the build answered: nothing is installed, as
+          // the canceled notice says.
+          if (context?.signal.aborted) {
+            return false;
+          }
           const appName = name.trim();
           // A failed install otherwise surfaced as the bare HTTP text ("Not
           // found"), which reads as the build failing.
+          setInstalling(true);
           const installed = await installApplicationBundle(
             isObjectLike(built.bundle)
               ? { ...built.bundle, name: appName }
               : built.bundle,
             projectId
-          ).catch((cause: unknown) => {
-            throw new Error(
-              `The app passed its tests, but adding it to your project failed: ${errorText(cause)}`
-            );
-          });
+          )
+            .catch((cause: unknown) => {
+              throw new Error(
+                t("flowShell.app.installFailed", { detail: errorText(cause) })
+              );
+            })
+            .finally(() => setInstalling(false));
           onFinish({ appId: installed.id, name: installed.name || appName });
           return true;
         }
@@ -339,6 +378,7 @@ export const useAppSetupFlow = ({
       designIsCurrent,
       footerModel,
       gaps,
+      installing,
       model,
       name,
       onFinish,
@@ -348,19 +388,25 @@ export const useAppSetupFlow = ({
       spec,
       startBlank,
       startingBlank,
+      t,
+      i18n.language,
       text,
       update,
       writeDesign
     ]
   );
 
+  // A failed re-design's reason belongs to the visit that saw it.
   const onStageChange = useCallback(
-    (stage: AppSetupStage) => update({ stage }),
+    (stage: AppSetupStage) => {
+      setDesignError(null);
+      update({ stage });
+    },
     [update]
   );
 
   return {
-    labels: FLOW_LABELS,
+    labels,
     steps,
     stage: draft.stage,
     onStageChange,

@@ -16,6 +16,12 @@
 #include <string_view>
 #include <vector>
 
+namespace gr {
+// nodetool/module_runtime.h (nodetool_graph_runner): a folder set the embedder
+// replaces at run time.
+class FolderRoots;
+} // namespace gr
+
 namespace nodetool::datastore {
 
 // Whether `database` has the document_mutations table and all required columns
@@ -26,6 +32,39 @@ bool hasLocalWriteSchema(const std::filesystem::path& database);
 struct LaneStats {
     double startMs = 0;
     std::size_t heapBytes = 0;
+};
+
+// One failure of the work a write does after its commit, as the write module
+// reported it (docs/plans/native-apps/daemon.md, D12). `step` is one of the
+// save's phase 3 steps, "after reply", or "unsettled" from the lane itself.
+struct AfterCommitReport {
+    std::string step;
+    std::string documentId;
+    std::string message;
+};
+
+// The end of one write call as the guest gave it, with nothing mapped away.
+struct WriteEnd {
+    bool ok = false;
+    // ok: the value as JSON. Otherwise the guest's whole error object as JSON, or empty.
+    std::string json;
+    // Of an error: the guest's `code`, `apiCode` and `message`, and its `data` object as JSON.
+    std::string code;
+    std::string apiCode;
+    std::string message;
+    std::string dataJson;
+};
+
+// What WriteLane::callSettled completes with, after the work that follows the
+// commit has ended. `events` are the change events of the write, which the
+// caller publishes: the lane publishes none of them. `settled` is false when
+// the work after the commit stopped or made no more progress, and `reports`
+// then ends with an "unsettled" record.
+struct SettledWrite {
+    WriteEnd end;
+    std::vector<ChangeEvent> events;
+    std::vector<AfterCommitReport> reports;
+    bool settled = true;
 };
 
 // Immutable after open.
@@ -39,6 +78,16 @@ struct WriteLaneOptions {
     // Optional in-process ChangeBus and Datastore instanceId for commit-path publication.
     std::weak_ptr<ChangeBus> changeBus;
     std::string instanceId;
+    // Optional project folders beside `folders` that the owner replaces while
+    // the lane runs (D13). The lane's worker reads the set at every file
+    // operation. Shared: the owner replaces it, the worker reads it.
+    std::shared_ptr<gr::FolderRoots> dynamicFolders;
+    // Optional observer of a settled call (callSettled). It runs on the lane's
+    // worker when the guest has ended the call, before the work that follows
+    // the commit: `ok` is the guest's outcome, `input` the call's input JSON.
+    // A fault hook of the daemon uses it to stop the process at that point
+    // (daemon.md 9.3). It must not call the lane.
+    std::function<void(std::string_view procedure, std::string_view input, bool ok)> settledEndObserver;
 };
 
 // Serial local Write lane: one thread that owns the QuickJS write module and runs
@@ -61,6 +110,12 @@ public:
 
     Op<Bytes> call(std::string procedure, std::string input, Priority priority = Priority::Default,
                    std::string userIdOverride = {});
+    // The same call, completed only when the work after the commit has ended
+    // (D12). The Op fails only when the lane cannot run the call. A refusal of
+    // the guest is a value with `end.ok` false. Publishes nothing to the
+    // ChangeBus, and a replayed save keeps its `updated` event.
+    Op<SettledWrite> callSettled(std::string procedure, std::string input, Priority priority = Priority::Default,
+                                 std::string userIdOverride = {});
     Op<LaneStats> started();
     bool hasProcedure(std::string_view procedure) const;
     bool holdsWriterLock() const noexcept;
@@ -138,6 +193,11 @@ struct DatastoreOptions {
     std::string instanceId;
     // Application name recorded in `<dbDir>/writer.lock` for contention errors.
     std::string appName = "nodetool";
+    // Optional project folders beside `projectFolders` that the owner replaces
+    // while the datastore runs (D13). Null: the folders are fixed, as before.
+    std::shared_ptr<gr::FolderRoots> dynamicFolders;
+    // WriteLaneOptions::settledEndObserver of the write lane.
+    std::function<void(std::string_view procedure, std::string_view input, bool ok)> settledEndObserver;
 };
 
 // Shared local SQLite datastore foundation owned by an app and shared across domain
@@ -153,6 +213,12 @@ public:
     // checks `hasLocalWriteSchema`, and starts the configured WriteLane and/or ReadLane.
     static Result<std::shared_ptr<Datastore>> open(DatastoreOptions options);
 
+    // Same, on a lock the caller already holds for the database's folder and
+    // keeps (daemon.md 6.2). Acquires and releases nothing. The lanes borrow
+    // the lock until their workers have ended. Errc::Invalid when `lock` is
+    // not held or names another folder.
+    static Result<std::shared_ptr<Datastore>> open(DatastoreOptions options, std::shared_ptr<WriterLock> lock);
+
     // Creates the database when missing and applies all pending migrations through
     // the write module's `migrate` procedure while holding `<dbDir>/writer.lock`.
     // Blocks until migrations finish. Worker threads only.
@@ -160,6 +226,15 @@ public:
 
     // Same as migrateDatabase(), returning the number of migrations applied.
     static Result<std::size_t> migrateDatabaseApplied(const DatastoreOptions& options);
+
+    // Both, on a lock the caller already holds and keeps: the migrate lane
+    // borrows it and returns it when its worker has ended. When that worker
+    // does not end, the result is Errc::Internal with the subject
+    // "migration_failed", and the caller must not release the lock while the
+    // process lives: SQLite can still be open on the worker.
+    static Result<void> migrateDatabase(const DatastoreOptions& options, std::shared_ptr<WriterLock> lock);
+    static Result<std::size_t> migrateDatabaseApplied(const DatastoreOptions& options,
+                                                      std::shared_ptr<WriterLock> lock);
 
     struct Shared;
     explicit Datastore(std::shared_ptr<Shared> shared);
@@ -175,6 +250,11 @@ public:
                         std::stop_token stop = {});
     Op<Bytes> callWriteAs(std::string userId, std::string procedure, std::string paramsJson,
                           Priority priority = Priority::Default, std::stop_token stop = {});
+
+    // WriteLane::callSettled on the write lane: completes after the work that
+    // follows the commit, and publishes nothing to changes().
+    Op<SettledWrite> callWriteSettledAs(std::string userId, std::string procedure, std::string paramsJson,
+                                        Priority priority = Priority::Default);
 
     // General read-module RPC used by LocalRows and other local read domains.
     Op<Bytes> callRead(std::string procedure, Bytes paramsJson, Priority priority = Priority::Default,

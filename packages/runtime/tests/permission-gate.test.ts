@@ -9,6 +9,8 @@ import {
   decidePermission,
   headlessDenialReason,
   headlessGate,
+  isPreapproved,
+  recordStandingApproval,
   type PermissionCategory,
   type PermissionMode
 } from "../src/permission-gate.js";
@@ -67,5 +69,52 @@ describe("headlessGate", () => {
     context.set(PERMISSION_GATE_CONTEXT_KEY, gate);
 
     expect(context.copy().get(PERMISSION_GATE_CONTEXT_KEY)).toBe(gate);
+  });
+});
+
+describe("isPreapproved", () => {
+  it("lets a saved rule for a tool cover every target of a narrowed key", () => {
+    const gate = { sessionAllow: new Set<string>(), alwaysAllow: new Set(["invoke_node"]) };
+    expect(isPreapproved(gate, "invoke_node")).toBe(true);
+    expect(isPreapproved(gate, "invoke_node:nodetool.text.Concat")).toBe(true);
+    expect(isPreapproved(gate, "open_node_stream:nodetool.text.Concat")).toBe(false);
+  });
+
+  it("keeps a narrowed rule to its own target", () => {
+    const gate = {
+      sessionAllow: new Set<string>(),
+      alwaysAllow: new Set(["run_apify_actor:apify/web-scraper"])
+    };
+    expect(isPreapproved(gate, "run_apify_actor:apify/web-scraper")).toBe(true);
+    expect(isPreapproved(gate, "run_apify_actor:other/actor")).toBe(false);
+    expect(isPreapproved(gate, "run_apify_actor")).toBe(false);
+  });
+
+  it("matches a chat grant exactly", () => {
+    const gate = { sessionAllow: new Set(["invoke_node"]) };
+    expect(isPreapproved(gate, "invoke_node:nodetool.text.Concat")).toBe(false);
+  });
+});
+
+describe("recordStandingApproval", () => {
+  it("keeps Always allow out of the chat set on a host with saved rules", () => {
+    const gate = { sessionAllow: new Set<string>(), alwaysAllow: new Set<string>() };
+    recordStandingApproval(gate, "write_file", "allow_always");
+    expect(gate.sessionAllow.has("write_file")).toBe(false);
+    recordStandingApproval(gate, "write_file", "allow_for_chat");
+    expect(gate.sessionAllow.has("write_file")).toBe(true);
+  });
+
+  it("keeps Always allow for the chat on a host without saved rules", () => {
+    const gate = { sessionAllow: new Set<string>() };
+    recordStandingApproval(gate, "write_file", "allow_always");
+    expect(gate.sessionAllow.has("write_file")).toBe(true);
+  });
+
+  it("records nothing for Allow once or Deny", () => {
+    const gate = { sessionAllow: new Set<string>() };
+    recordStandingApproval(gate, "write_file", "allow");
+    recordStandingApproval(gate, "write_file", "deny");
+    expect(gate.sessionAllow.size).toBe(0);
   });
 });

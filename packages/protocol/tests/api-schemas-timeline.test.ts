@@ -65,13 +65,16 @@ describe("native editor fields", () => {
       const sequence = { ...legacySequence, dropFrame };
       expect(timelineDocument.parse(sequence)).toHaveProperty("dropFrame", dropFrame);
       expect(timelineSequenceResponse.parse(sequence)).toHaveProperty("dropFrame", dropFrame);
-      expect(patchTimelineInput.parse({ document: sequence }).document).toHaveProperty("dropFrame", dropFrame);
+      // The patch document is strict, so it takes the document keys without the row keys.
+      const document = { tracks: sequence.tracks, clips: sequence.clips, markers: sequence.markers, dropFrame };
+      expect(patchTimelineInput.parse({ document }).document).toHaveProperty("dropFrame", dropFrame);
+      expect(patchTimelineInput.safeParse({ document: sequence }).success).toBe(false);
     }
     for (const schema of [timelineDocument, timelineSequenceResponse]) {
       expect(schema.parse(legacySequence)).not.toHaveProperty("dropFrame");
       expect(schema.safeParse({ ...legacySequence, dropFrame: 1 }).success).toBe(false);
     }
-    expect(patchTimelineInput.safeParse({ document: { ...legacySequence, dropFrame: "true" } }).success).toBe(false);
+    expect(patchTimelineInput.safeParse({ document: { tracks: [], clips: [], markers: [], dropFrame: "true" } }).success).toBe(false);
   });
 
   const base = { id: "m1", timeMs: 1000, label: "Beat" };

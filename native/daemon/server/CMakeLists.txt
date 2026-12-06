@@ -1,0 +1,40 @@
+# nodetool-daemon: the one owner of a data folder (daemon.md sections 4, 6, 11.1).
+# nodetool_daemon_server holds everything but main(), so tests can link the
+# scheduler, the feed and the schema check.
+add_library(nodetool_daemon_server STATIC
+    scheduler.cpp
+    feed.cpp
+    schema_check.cpp
+    start.cpp
+    daemon.cpp
+    cli.cpp)
+target_include_directories(nodetool_daemon_server PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+target_compile_features(nodetool_daemon_server PUBLIC cxx_std_20)
+# nodetool_graph_runner: gr::FolderRoots of nodetool/module_runtime.h.
+target_link_libraries(nodetool_daemon_server
+    PUBLIC nodetool_daemon_wire nodetool_daemon_client nodetool_datastore nodetool_graph_runner
+    PRIVATE gr_sqlite Threads::Threads)
+if(NODETOOL_DAEMON_TEST_HOOKS)
+    target_compile_definitions(nodetool_daemon_server PUBLIC NODETOOL_DAEMON_TEST_HOOKS=1)
+endif()
+if(NOT MSVC)
+    target_compile_options(nodetool_daemon_server PRIVATE -Wall -Wextra)
+endif()
+
+add_executable(nodetool-daemon main.cpp)
+target_link_libraries(nodetool-daemon PRIVATE nodetool_daemon_server)
+if(NOT MSVC)
+    target_compile_options(nodetool-daemon PRIVATE -Wall -Wextra)
+endif()
+
+# The daemon finds its service modules in `modules` beside its executable (6.2).
+if(TARGET datastore_write_module_bundle)
+    add_dependencies(nodetool-daemon datastore_write_module_bundle datastore_read_module_bundle)
+    add_custom_command(TARGET nodetool-daemon POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:nodetool-daemon>/modules"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${NODETOOL_DATASTORE_MODULE_DIR}/documents.bin" "${NODETOOL_DATASTORE_MODULE_DIR}/documents.manifest.json"
+                "${NODETOOL_DATASTORE_MODULE_DIR}/reads.bin" "${NODETOOL_DATASTORE_MODULE_DIR}/reads.manifest.json"
+                "$<TARGET_FILE_DIR:nodetool-daemon>/modules"
+        VERBATIM)
+endif()

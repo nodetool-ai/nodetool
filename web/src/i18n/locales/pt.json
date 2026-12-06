@@ -1823,7 +1823,8 @@
       "directoryCapabilityNote": "Nem todo provedor aqui oferece {{capability}}. Verifique seus documentos antes de adicionar uma chave.",
       "setUpInSettings": "Configurar em Configurações",
       "credentialsRejected": "A execução parou porque {{provider}} rejeitou as credenciais. Reconecte para continuar.",
-      "credentialsRejectedUnknown": "A execução parou porque o provedor rejeitou as credenciais. Reconecte para continuar."
+      "credentialsRejectedUnknown": "A execução parou porque o provedor rejeitou as credenciais. Reconecte para continuar.",
+      "stepPromptNone": "Conecte um destes provedores para executar esta etapa."
     }
   },
   "batch2_8": {},
@@ -2605,7 +2606,8 @@
         "gatewaysAndHubs": "Gateways e hubs",
         "webSearch": "Pesquisa na web",
         "computeAndLocal": "Computação e local",
-        "servicesAndAdvanced": "Serviços e avançados"
+        "servicesAndAdvanced": "Serviços e avançados",
+        "onThisComputer": "Neste computador"
       },
       "seeModelsByProvider": "Procure modelos disponíveis por fornecedor",
       "signInWith": "Faça login com {{provider}}",
@@ -2618,7 +2620,22 @@
       "update": "Atualizar",
       "updateSecretError": "Não foi possível atualizar a chave de API: {{error}}",
       "updated": "{{date}} atualizado",
-      "viewOffers": "Ver ofertas"
+      "viewOffers": "Ver ofertas",
+      "makes": "Cria {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "imagens",
+        "video": "vídeo",
+        "voice": "voz",
+        "music": "música",
+        "3d": "3D",
+        "embeddings": "embeddings"
+      },
+      "localModels": {
+        "title": "Modelos locais",
+        "description": "Baixe e gerencie modelos que rodam neste computador.",
+        "open": "Abrir modelos locais"
+      }
     },
     "customProviders": {
       "addEndpoint": "Adicionar ponto de extremidade",
@@ -3061,7 +3078,8 @@
         "blankImageFailed": "Falha ao renderizar imagem em branco",
         "blankStart": "Não foi possível iniciar uma referência em branco: {{detail}}",
         "referenceRequired": "Escolha uma imagem antes de criar a referência.",
-        "createdEntityUnreadable": "Não foi possível ler a referência depois de criada."
+        "createdEntityUnreadable": "Não foi possível ler a referência depois de criada.",
+        "blankStartSummary": "Falha ao iniciar uma referência em branco"
       },
       "steps": {
         "details": {
@@ -3165,7 +3183,8 @@
           "takesLabel": "Leva",
           "takeLabel": "Pegue {{number}}",
           "keepLook": "Mantenha o visual atual",
-          "keepLookDescription": "Edite a imagem atual em vez de desenhar apenas a partir do prompt, para que a mesma pessoa ou lugar permaneça reconhecível."
+          "keepLookDescription": "Edite a imagem atual em vez de desenhar apenas a partir do prompt, para que a mesma pessoa ou lugar permaneça reconhecível.",
+          "closeStillBills": "Fechar apenas deixa de esperar. O fornecedor pode ainda concluir esta geração e cobrá-la."
         },
         "modelHelper": {
           "choose": "Escolha um modelo de imagem para gerar a referência.",
@@ -3676,7 +3695,8 @@
         },
         "retakeImage": "Nova foto de {{name}}",
         "newPicture": "Nova foto",
-        "selectedCount_many": "{{count}} selecionado para este storyboard"
+        "selectedCount_many": "{{count}} selecionado para este storyboard",
+        "findStale": "O guião mudou durante a pesquisa. Procura os elementos de novo para a nova versão."
       },
       "genre": {
         "shotCount_one": "{{count}} tiro",
@@ -3972,7 +3992,8 @@
         "noProvider": "Nenhum provedor oferece um modelo de linguagem. Adicione uma chave em Configurações.",
         "modelLabel": "Modelo",
         "loadingProviders": "Provedores de leitura…",
-        "modelPlaceholder": "Modelo para as batidas"
+        "modelPlaceholder": "Modelo para as batidas",
+        "planUsesStored": "O plano continua a usar {{model}}, o modelo escolhido antes."
       },
       "format": {
         "title": "Escolha um modelo de vídeo",
@@ -4138,8 +4159,7 @@
           "voiceUnavailable": "Seus provedores não oferecem a voz que você escolheu. Escolha outro ou desative a narração."
         },
         "errors": {
-          "clipsDidNotStart": "Seus clipes não começaram",
-          "noPresetVoices": "Este modelo não possui vozes predefinidas. Escolha outro modelo."
+          "clipsDidNotStart": "Seus clipes não começaram"
         },
         "fields": {
           "aspectRatio": "Proporção de aspecto",
@@ -4744,7 +4764,9 @@
           "transcription": "transcrição",
           "music": "música",
           "embedding": "incorporação"
-        }
+        },
+        "runsWith": "Funciona com sua conta {{provider}}",
+        "oneModelFrom": "Precisa de um modelo de {{kind}} {{article}}de {{providers}}"
       },
       "tabs": {
         "apps": "Aplicativos",
@@ -6629,6 +6651,7 @@
         "newProjectHint": "Comece isso em um novo projeto, com o nome do seu prompt",
         "newProjectError": "Não foi possível criar o projeto: {{error}}",
         "blankDocument": "Documento em branco",
+        "blankDocumentHint": "Um documento, esboço, linha do tempo ou fluxo de trabalho, a partir de uma página em branco",
         "blankDocumentDescription": "— abre como uma aba solta, fora de qualquer projeto",
         "browseExamples": "Procure exemplos",
         "tutorials": "Tutoriais",
@@ -6694,13 +6717,14 @@
           }
         },
         "allTypes": {
-          "title": "Explore todos os tipos de criação",
-          "description": "Exemplos prontos, 3D, jogos, scripts, leitura em voz alta e muito mais"
+          "title": "Mais tipos de criação",
+          "description": "Exemplos prontos, documentos em branco, 3D, jogos, scripts, leitura em voz alta e muito mais"
         },
         "recentProjects": {
           "heading": "Projetos recentes",
           "viewAll": "Ver todos os projetos",
-          "edited": "Editado {{time}}"
+          "edited": "Editado {{time}}",
+          "continue": "Continuar {{name}}"
         },
         "exploreExamples": {
           "heading": "Explorar exemplos",
@@ -6754,12 +6778,19 @@
         },
         "showAllWays": "Mostrar todas as formas de começar",
         "showAllWaysHint": "Estúdios, habilidades, exemplos prontos, seus projetos e documentos em branco",
+        "showAllWaysHintFirstRun": "Estúdios, habilidades, exemplos prontos e seus projetos",
+        "showAllWaysHintReturning": "Estúdios, habilidades e exemplos prontos",
         "needHelp": "Novo no NodeTool? Assista a um tutorial ou abra um exemplo que funciona como está.",
         "community": {
           "label": "Comunidade",
           "lead": "O NodeTool é de código aberto.",
           "star": "Dar uma estrela no GitHub",
           "discord": "Entrar no Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Descreva a imagem que você quer",
+          "video": "Descreva o clipe que você quer",
+          "audio": "Digite o texto a ser lido em voz alta"
         }
       }
     }
@@ -6866,8 +6897,6 @@
         "loadFailed": "Não foi possível carregar projetos",
         "noMatchingProjects": "Nenhum projeto correspondente",
         "tryDifferentSearch": "Experimente um termo de pesquisa diferente.",
-        "startProject": "Iniciar um projeto",
-        "startProjectDescription": "Diga o que você quer que seja feito e um agente cria seus documentos",
         "imported": "Importado {{name}}",
         "importedWithProblems": "{{name}} importado com arquivos {{count}} ausentes ou danificados.",
         "importedWithProblems_one": "{{name}} importado com arquivo {{count}} ausente ou danificado.",
@@ -6918,6 +6947,7 @@
         "noChats": "Ainda não há chats",
         "noMatchingChats": "Nenhum chat correspondente",
         "allChats": "Todos os chats",
+        "allProjects": "Todos os projetos",
         "untitledChat": "Chat sem título",
         "searchShort": "Pesquisar"
       },
@@ -7447,7 +7477,9 @@
       "legacy": {
         "title": "Configuração de jogo legado",
         "description": "Esta configuração usou o fluxo de trabalho Godot removido. Seus arquivos de origem e ativos gerados permanecem disponíveis. Crie um jogo nativo para reconstruir sua jogabilidade.",
-        "createNative": "Crie um jogo nativo"
+        "createNative": "Crie um jogo nativo",
+        "createFailed": "Falha ao criar um jogo nativo",
+        "creating": "Criando seu jogo"
       }
     }
   },
@@ -7541,7 +7573,11 @@
           "normal": "Normal (4 de vida)",
           "hard": "Difícil (3 de vida, inimigos rápidos, mais perigos)"
         },
-        "musicHint": "Gerada como faixa em loop quando há um modelo de música disponível. Caso contrário, o nível roda sem música."
+        "musicHint": "Gerada como faixa em loop quando há um modelo de música disponível. Caso contrário, o nível roda sem música.",
+        "missing": {
+          "title": "Ainda não há design",
+          "description": "Volte ao passo do modelo e escreva o design."
+        }
       },
       "look": {
         "title": "Escolha o visual",
@@ -7578,7 +7614,13 @@
           "pixelModern": "Pixel art moderna saturada com contornos coloridos e luz de borda.",
           "painted2d": "Guache pintado à mão com textura de pincel visível e sem contornos."
         },
-        "animationFrames": "{{name}} (quadros {{count}})"
+        "animationFrames": "{{name}} (quadros {{count}})",
+        "stylesFailed": "Não foi possível carregar os estilos de arte. Tente novamente ou crie o jogo sem estilo.",
+        "stylesFailedSummary": "Falha ao carregar os estilos de arte do jogo",
+        "buildFailed": "A compilação parou: {{detail}}",
+        "buildFailedSummary": "Falha ao criar o jogo",
+        "noImageProvider": "Nenhum fornecedor de imagens está ligado. Ligue um para desenhar a arte. O seu design fica guardado no fluxo de trabalho.",
+        "connectReason": "Ligue um fornecedor que gere imagens para desenhar a arte do seu jogo."
       }
     }
   },
@@ -7926,7 +7968,6 @@
       "languageDescription": "Em que o script está escrito. Altere-o e reescreva na etapa Formatar para aplicá-lo.",
       "loadError": "A lista de vozes não pôde ser carregada. {{error}}",
       "noLinesToSample": "Este alto-falante ainda não tem falas, então não há nada para provar.",
-      "noPresetVoices": "Este modelo não possui vozes predefinidas. Escolha outro modelo.",
       "noVoiceChosen": "Nenhuma voz escolhida",
       "normal": "Normais",
       "pace": "Ritmo",
@@ -8776,9 +8817,7 @@
         "zoomToPercent": "Zoom para {{percent}}",
         "toggleInspector": "Alternar inspetor",
         "toggleWorkflowSettings": "Alternar configurações de fluxo de trabalho",
-        "toggleConversation": "Alternar conversa",
-        "toggleAssets": "Alternar ativos",
-        "toggleWorkflowsPanel": "Alternar painel de fluxos de trabalho"
+        "toggleConversation": "Alternar conversa"
       },
       "accessibility": {
         "importWorkflowFile": "Importar arquivo de fluxo de trabalho",
@@ -9700,7 +9739,9 @@
         "appearance": "Aparência",
         "execution": "Execução",
         "canvasNavigation": "Tela e navegação",
-        "autosave": "Salvamento automático e histórico de versões"
+        "autosave": "Salvamento automático e histórico de versões",
+        "notifications": "Notificações",
+        "advanced": "Avançado"
       },
       "options": {
         "stable": "Estável",
@@ -9754,7 +9795,8 @@
           "productAnalytics": "Análise de produto",
           "whatIsCollected": "O que é coletado",
           "diagnostics": "Diagnóstico",
-          "recentEvents": "Eventos recentes"
+          "recentEvents": "Eventos recentes",
+          "rentedGpus": "GPUs alugadas"
         }
       },
       "editor": {
@@ -11171,7 +11213,8 @@
         "assets": "Ativos",
         "library": "Biblioteca",
         "more": "Mais",
-        "files": "Arquivos"
+        "files": "Arquivos",
+        "projectFiles": "Arquivos do projeto"
       },
       "categoryDescriptions": {
         "documents": "Navegue por todos os documentos do projeto atual.",
@@ -13465,7 +13508,7 @@
     "noModelsYetDescription": "Baixe um modelo local ou adicione uma chave de API para um provedor de nuvem.",
     "openSettings": "Abrir configurações",
     "noModelsAvailable": "Nenhum modelo disponível",
-    "noModelsAvailableDescription": "Habilite um provedor na barra lateral ou adicione uma chave de API nas configurações.",
+    "noModelsAvailableDescription": "Conecte um provedor para ver os modelos dele aqui.",
     "models": "Modelos",
     "disabledRightClickToEnable": "Desativado. Clique com o botão direito para habilitá-lo",
     "addApiKeyRightClickForOptions": "Adicione uma chave de API para usar esses modelos. Clique com o botão direito para opções",
@@ -14624,7 +14667,6 @@
     "more": {
       "title": "Mais",
       "description": "Pesquise e abra painéis adicionais.",
-      "search": "Pesquisar todos os painéis",
       "group": {
         "workflow-tools": "Ferramentas de fluxo de trabalho",
         "agent-tools": "Ferramentas de agente"
@@ -14738,7 +14780,8 @@
         "connected": "Conectado",
         "connecting": "Conectando",
         "offline": "Off-line",
-        "idle": "Inativo"
+        "idle": "Inativo",
+        "reconnecting": "Reconectando…"
       },
       "views": "Visualizações do painel inferior",
       "workflowStats": "Estatísticas de fluxo de trabalho",
@@ -14749,7 +14792,26 @@
       "cpu": "CPU",
       "memory": "mem",
       "nodes_many": "nós",
-      "edges_many": "bordas"
+      "edges_many": "bordas",
+      "activity": {
+        "title": "Atividade",
+        "tooltip": "Execuções e gerações desta sessão",
+        "running": "Em andamento · {{count}}",
+        "failed": "Com falha · {{count}}",
+        "done": "Concluído",
+        "listLabel": "Execuções e gerações",
+        "filterLabel": "Filtrar atividade",
+        "filter": {
+          "all": "Tudo",
+          "running": "Em andamento",
+          "failed": "Com falha"
+        },
+        "runs": "Execuções de fluxos",
+        "media": "Imagens, vídeo e áudio",
+        "emptyTitle": "Nada foi executado ainda",
+        "emptyDescription": "As execuções e gerações que você iniciar aparecem aqui.",
+        "details": "Detalhes"
+      }
     }
   },
   "i18n-next34": {
@@ -14980,7 +15042,8 @@
   "i18n-next29": {
     "page": {
       "title": "Gerente de modelo",
-      "subtitle": "Navegue, baixe e gerencie modelos"
+      "subtitle": "Navegue, baixe e gerencie modelos",
+      "systemLoad": "Este computador: CPU {{cpu}}% · Memória {{memory}}"
     },
     "search": {
       "placeholder": "Pesquisar modelos"
@@ -16582,7 +16645,8 @@
       "assets": "Ativos",
       "library": "Biblioteca",
       "more": "Mais",
-      "files": "Arquivos"
+      "files": "Arquivos",
+      "projectFiles": "Arquivos do projeto"
     }
   },
   "i18n-next55": {
@@ -17207,8 +17271,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Aplicação",
-      "noPanelsFound": "Nenhum painel encontrado",
-      "noPanelsMatchSearch": "Nenhum painel corresponde à sua pesquisa.",
       "closePanel": "Fechar painel",
       "openLeftPanel": "Abra o painel esquerdo",
       "inspector": "Inspetor",
@@ -21016,7 +21078,8 @@
       "pasteIntoItself": "Uma pasta não pode ser colada dentro de si mesma nem de uma de suas subpastas.",
       "moveIntoItself": "Uma pasta não pode ser movida para dentro de si mesma ou de uma subpasta.",
       "notAnAsset": "Este arquivo não está nos recursos do projeto, por isso não pode ser alterado aqui.",
-      "actionFailed": "A alteração não foi salva: {{error}}"
+      "actionFailed": "A alteração não foi salva: {{error}}",
+      "projectFiles": "Arquivos do projeto"
     },
     "documentFile": {
       "invalidTitle": "Este arquivo tem um erro",
@@ -22065,5 +22128,446 @@
     "expired": "O login expirou. Comece novamente.",
     "disconnected": "Desconectado de {{provider}}",
     "disconnectFailed": "Não foi possível desconectar de {{provider}}"
+  },
+  "appSetup": {
+    "defaults": {
+      "untitledName": "App sem título"
+    },
+    "idea": {
+      "title": "O que a app deve fazer?",
+      "description": "Diga o que alguém escreve ou escolhe, o que o botão faz e o que recebe de volta. Escrevemos um design que pode editar e depois criamos e testamos.",
+      "briefLabel": "A app",
+      "briefPlaceholder": "Uma página onde colo o email de um cliente, carrego num botão e recebo uma resposta educada para enviar",
+      "blank": {
+        "title": "Começar com uma app em branco",
+        "description": "Ignore o design e coloque os widgets você mesmo"
+      },
+      "creating": "A criar a sua app",
+      "blankFailed": "Falha ao criar uma app em branco",
+      "examples": {
+        "triage": "Uma página onde colo a mensagem de um cliente, carrego em Triar e vejo se é um erro, faturação ou um pedido de funcionalidade, com um motivo numa linha",
+        "recipe": "Colo uma receita e escolho para quantas pessoas vou cozinhar, e a app recalcula as quantidades dos ingredientes",
+        "flashcards": "Colo os meus apontamentos da aula e recebo dez flashcards numa tabela, pergunta de um lado e resposta do outro"
+      },
+      "notEditable": "Não editável",
+      "alternativesLabel": "Outras maneiras de começar"
+    },
+    "review": {
+      "description": "Edite o que quiser antes de ser criada. Ainda nada foi criado.",
+      "designFailed": "Falha ao desenhar uma app",
+      "streams": "Transmite o resultado",
+      "whatItDoes": "O que faz",
+      "takes": "Recebe {{fields}}.",
+      "gives": "Devolve {{fields}}.",
+      "bound": "Executa um fluxo de trabalho que já tem.",
+      "appSection": "A app",
+      "operationsSection": "O que executa",
+      "operationsDescription": "Cada um torna-se um fluxo de trabalho por trás do ecrã. Diga por palavras simples o que deve fazer.",
+      "screenSection": "No ecrã",
+      "screenDescription": "A etiqueta que cada parte mostra, pela ordem em que é colocada.",
+      "testsHeading": "Como é testada",
+      "testsDescription": "A compilação executa estes testes antes de instalar o que quer que seja. Uma app que falhe algum não é instalada.",
+      "interaction": {
+        "press": "carregar em {{name}}",
+        "change": "alterar {{name}}",
+        "fill": "preencher {{name}}",
+        "run": "executar {{name}}",
+        "then": ", depois ",
+        "open": "abrir a app",
+        "withChecks": "{{actions}}; {{checks}} tem de mostrar um resultado.",
+        "withoutChecks": "{{actions}}."
+      },
+      "heading": "Revise o projeto",
+      "redesign": "Redesenhar",
+      "redesigning": "Redesenhando",
+      "cancelRedesign": "Cancelar",
+      "titleField": "Título"
+    },
+    "build": {
+      "heading": "Criar a app",
+      "description": "A compilação segue o design que reviu. Nada é adicionado ao seu projeto até todos os testes passarem.",
+      "nameLabel": "Nome da app",
+      "stepsHeading": "O que a compilação faz",
+      "namePlaceholder": "App sem título",
+      "plan_one": "Planear {{count}} fluxo de trabalho a partir do que faz",
+      "plan_many": "Planear {{count}} fluxos de trabalho a partir do que cada um faz",
+      "plan_other": "Planear {{count}} fluxos de trabalho a partir do que cada um faz",
+      "connect_one": "Ligar {{count}} fluxo de trabalho que já tem",
+      "connect_many": "Ligar {{count}} fluxos de trabalho que já tem",
+      "connect_other": "Ligar {{count}} fluxos de trabalho que já tem",
+      "place_one": "Colocar {{count}} parte no ecrã e ligá-la",
+      "place_many": "Colocar {{count}} partes no ecrã e ligá-las",
+      "place_other": "Colocar {{count}} partes no ecrã e ligá-las",
+      "test_one": "Executar {{count}} teste e corrigir o que falhar",
+      "test_many": "Executar {{count}} testes e corrigir o que falhar",
+      "test_other": "Executar {{count}} testes e corrigir o que falhar"
+    }
+  },
+  "flowShell": {
+    "titles": {
+      "image": "Imagem",
+      "storyboard": "Storyboard",
+      "video": "Vídeo",
+      "script": "Guião",
+      "workflow": "Fluxo de trabalho",
+      "game": "Jogo",
+      "app": "App"
+    },
+    "common": {
+      "idea": "Ideia",
+      "design": "Design",
+      "build": "Criar",
+      "look": "Estilo",
+      "brief": "Brief",
+      "continue": "Continuar",
+      "continueToDesign": "Continuar para o seu design",
+      "writeDesign": "Escrever o design",
+      "writingDesign": "A escrever o design",
+      "designUnchanged": "O seu design não mudou, por isso fica como está.",
+      "finishDesignFirst": "Termine primeiro o design",
+      "writeGaps": "Escreva {{gaps}}",
+      "gapTitle": "um título",
+      "gapDesign": "um design",
+      "connectProviderModel": "Ligue um fornecedor para escolher um modelo"
+    },
+    "game": {
+      "redesignResult": "Redesenhar escreve um novo design a partir da sua ideia",
+      "redesignNext": "Substitui todos os campos acima, incluindo as suas alterações.",
+      "creatingGame": "A criar o seu jogo",
+      "describeGame": "Descreva o seu jogo",
+      "redesign": "Redesenhar o jogo",
+      "pickTemplate": "Escolha um modelo",
+      "pickDesigner": "Escolha um modelo de design ou use uma das ideias de exemplo",
+      "designResult": "Escrever um design: a premissa, como se joga, as personagens e o que mostra cada peça de arte",
+      "designNext": "A seguir revê e edita. Nada é desenhado até ao último passo.",
+      "continueToLook": "Continuar para o estilo",
+      "redesigning": "A redesenhar o jogo",
+      "buildGame": "Criar o seu jogo",
+      "draws": "Desenha {{images}} e cria um nível jogável. Depois o assistente afina-o no editor.",
+      "drawsPriced": "Desenha {{images}}, por cerca de {{cost}}, e cria um nível jogável. Depois o assistente afina-o no editor.",
+      "pickImageModel": "Escolha um modelo de imagem",
+      "nameGame": "Dê um nome ao seu jogo",
+      "composing": "A compor a música ({{done}} de {{total}})",
+      "drawing": "A desenhar {{label}} ({{done}} de {{total}})",
+      "canceled": "A criação foi parada. O jogo iniciado fica no seu projeto com a arte desenhada até agora, e ao criar de novo só são desenhadas as peças em falta ou alteradas.",
+      "gapLooks": "como é {{name}}",
+      "gapArt": "o que mostra a arte de {{slot}}",
+      "imageCount_one": "{{count}} imagem",
+      "imageCount_many": "{{count}} imagens",
+      "imageCount_other": "{{count}} imagens",
+      "reasons": {
+        "describeFirst": "Descreva o jogo antes de o desenhar.",
+        "noTemplate": "O motor integrado não tem o modelo {{template}}. Escolha um acima.",
+        "canceled": "O design foi cancelado.",
+        "setAside": "O briefing ou o modelo mudou enquanto o design era escrito. Escreva o design novamente.",
+        "noDesign": "O designer não devolveu um design. Tente novamente ou escolha outro modelo.",
+        "pickModel": "Escolha um modelo para o desenhar ou comece por um dos exemplos.",
+        "cannotBuild": "O motor integrado não consegue criar o modelo {{template}}.",
+        "noArt": "Nenhuma arte foi gerada: {{reason}}"
+      },
+      "keepsArt": "Mantém a arte já desenhada e recria o nível. Depois o assistente afina-o no editor.",
+      "redraws": "Desenha {{images}} para o que mudou, mantém o resto e recria o nível. Depois o assistente afina-o no editor.",
+      "redrawsPriced": "Desenha {{images}} para o que mudou, cerca de {{cost}}, mantém o resto e recria o nível. Depois o assistente afina-o no editor."
+    },
+    "app": {
+      "subline": "Descreva a página, reveja o design e depois crie-a e teste-a.",
+      "redesign": "Redesenhar a app",
+      "creatingApp": "A criar a sua app",
+      "describeFirst": "Descreva primeiro a app",
+      "designResult": "Escrever um design: os fluxos de trabalho da app, o que está no ecrã e os testes que tem de passar",
+      "designNext": "A seguir revê e edita. Nada é criado até ao último passo.",
+      "continueToBuild": "Continuar para a criação",
+      "redesigning": "A redesenhar a app",
+      "redesignResult": "Redesenhar escreve um novo design a partir da sua descrição",
+      "redesignNext": "Substitui tudo o que está abaixo, incluindo as suas alterações.",
+      "buildApp": "Criar a sua app",
+      "buildDetail": "Planeia os fluxos de trabalho, coloca o ecrã e testa-o, até {{cap}}",
+      "nameApp": "Dê um nome à sua app",
+      "installFailed": "A app passou nos testes, mas não foi possível adicioná-la ao projeto: {{detail}}",
+      "gapOperation": "o que faz {{name}}",
+      "gapLabel": "uma etiqueta para {{widget}}",
+      "gapDuplicate": "uma etiqueta diferente para o segundo «{{label}}»",
+      "pending": {
+        "starting": "A iniciar a criação",
+        "fixing": "A corrigir o que o teste encontrou",
+        "planning": "A planear os fluxos de trabalho",
+        "connecting": "A ligar os seus fluxos de trabalho",
+        "placing": "A colocar o ecrã e a ligá-lo",
+        "testing": "A executar os testes",
+        "testingAgain": "A executar os testes de novo",
+        "installing": "A instalar a app"
+      }
+    },
+    "image": {
+      "noBrief": "O modelo não devolveu um brief.",
+      "refineResult": "Expandir a sua frase num brief de cinco campos que pode editar",
+      "refineNext": "A seguir lê e corrige o brief. Aqui não é adicionada nenhuma camada nem gerada nenhuma imagem.",
+      "reRefineResult": "Refinar de novo escreve um novo brief a partir das suas alterações",
+      "reRefineNext": "Substitui os cinco campos acima. Nenhuma imagem é gerada até a pedir.",
+      "generate": "Gerar a sua imagem",
+      "describeOrUpload": "Descreva a imagem ou carregue uma para editar",
+      "readingFile": "A ler o seu ficheiro",
+      "stepByStep": "Refinar passo a passo",
+      "continueToBrief": "Continuar para o brief",
+      "refineBrief": "Refinar o brief",
+      "pickUseCase": "Escolha uma utilização para a imagem",
+      "refining": "A refinar o brief",
+      "continueToLook": "Continuar para o estilo",
+      "writeBeforeLook": "Escreva o que a imagem mostra antes de escolher o estilo"
+    },
+    "script": {
+      "voicingLive": "Este guião já está a ser locutado",
+      "cost": {
+        "unpriced": "{{lines}} por locutar",
+        "partial": "Cerca de {{cost}} por {{priced}} de {{lines}}, o resto sem preço. A transcrição para a sincronização de palavras é paga à parte.",
+        "full": "Cerca de {{cost}} para locutar {{lines}}. A transcrição para a sincronização de palavras é paga à parte."
+      },
+      "writerNoScript": "O modelo redator não devolveu um guião.",
+      "unassigned": "Escolha quem diz {{lines}}. Uma linha sem orador não é locutada.",
+      "est": {
+        "reimport": "Preparar de novo {{lines}} a partir da importação, substituindo as alterações da revisão",
+        "import": "Preparar {{lines}}, mantendo as suas palavras",
+        "rewrite": "Reescrever as suas {{lines}} para cerca de {{seconds}} segundos de fala, com as suas alterações como contexto",
+        "write": "Escrever um guião para cerca de {{seconds}} segundos de fala",
+        "next": "A seguir revê e edita as linhas. As vozes escolhem-se e o áudio gera-se à parte, em Vozes."
+      },
+      "format": "Formato",
+      "voices": "Vozes",
+      "readingFile": "A ler o seu ficheiro",
+      "describeOrImport": "Descreva o que escrever ou importe o seu guião",
+      "rewrite": "Reescrever",
+      "writeScript": "Escrever o guião",
+      "continueToReview": "Continuar para a revisão",
+      "pickFormat": "Escolha um formato de guião",
+      "pickWriter": "Escolha um modelo redator",
+      "writing": "A escrever o seu guião",
+      "rewriting": "A reescrever o seu guião",
+      "continueToVoices": "Continuar para as vozes",
+      "addLine": "Adicione pelo menos uma linha",
+      "emptyLine": "Cada linha precisa de texto, ou remova-a",
+      "voiceScript": "Locutar o seu guião",
+      "chooseVoice": "Escolha uma voz para cada orador",
+      "lineCount_one": "{{count}} linha",
+      "lineCount_many": "{{count}} linhas",
+      "lineCount_other": "{{count}} linhas",
+      "existingLines_one": "{{count}} linha existente",
+      "existingLines_many": "{{count}} linhas existentes",
+      "existingLines_other": "{{count}} linhas existentes",
+      "voiceListFailed": "Não foi possível carregar a lista de vozes."
+    },
+    "storyboard": {
+      "pickDirector": "Escolha um modelo para escrever o argumento",
+      "writeOneShot": "Escreva pelo menos um plano",
+      "writeShots": "Escrever planos",
+      "readingFile": "A ler o seu ficheiro",
+      "sentenceOrScript": "Escreva uma frase ou traga o seu próprio argumento",
+      "directing": "A realizar {{shots}}",
+      "writingShots": "A escrever {{shots}}",
+      "rewritingShots": "A reescrever {{shots}}",
+      "next": "A seguir revê e edita cenas e planos. Nenhuma imagem fixa é gerada até ao passo Estilo.",
+      "chooseGenre": "Escolher primeiro um género",
+      "directorNoScreenplay": "O realizador não devolveu um argumento.",
+      "story": "História",
+      "continueToScreenplay": "Continuar para o seu argumento",
+      "redirect": "Realizar de novo o argumento",
+      "generateScreenplay": "Gerar argumento",
+      "setUpReferences": "Configurar referências",
+      "saving": "A guardar o seu argumento",
+      "references": "Referências",
+      "chooseLook": "Escolher o estilo",
+      "selectReference": "Selecione uma referência para continuar",
+      "skipReferences": "Saltar referências",
+      "generateStoryboard": "Gerar o seu storyboard",
+      "shotCount_one": "{{count}} plano",
+      "shotCount_many": "{{count}} planos",
+      "shotCount_other": "{{count}} planos",
+      "emptyShots_one": "Descreva o plano com a linha de ação vazia",
+      "emptyShots_many": "Descreva os {{count}} planos com a linha de ação vazia",
+      "emptyShots_other": "Descreva os {{count}} planos com a linha de ação vazia",
+      "screenplayResult_one": "Escrever um argumento de {{count}} plano que pode editar como texto",
+      "screenplayResult_many": "Escrever um argumento de {{count}} planos que pode editar como texto",
+      "screenplayResult_other": "Escrever um argumento de {{count}} planos que pode editar como texto",
+      "cameraResult_one": "Adicionar indicações de câmara ao seu argumento de {{count}} plano",
+      "cameraResult_many": "Adicionar indicações de câmara ao seu argumento de {{count}} planos",
+      "cameraResult_other": "Adicionar indicações de câmara ao seu argumento de {{count}} planos",
+      "creatingReferences_one": "A criar uma referência",
+      "creatingReferences_many": "A criar {{count}} referências",
+      "creatingReferences_other": "A criar {{count}} referências"
+    },
+    "video": {
+      "draft": "Esboçar os beats",
+      "replanNext": "O seu plano editado orienta os novos beats, que substituem estes.",
+      "uploading": "A carregar os seus ficheiros",
+      "sayWhat": "Diga o que fazer com os seus ficheiros",
+      "describeOrMedia": "Descreva o vídeo ou traga os seus próprios ficheiros",
+      "beats": "Beats",
+      "continueToBeats": "Continuar para os beats",
+      "replan": "Replanear os beats",
+      "plan": "Planear os beats",
+      "pickTemplate": "Escolha um modelo de vídeo",
+      "loadingModels": "A carregar os modelos que podem esboçar os beats",
+      "modelListFailed": "Não foi possível ler a lista de modelos",
+      "noLanguageProvider": "Nenhum fornecedor oferece um modelo de linguagem",
+      "pickModel": "Escolha um modelo para esboçar os beats",
+      "inputsChanged": "Os seus dados mudaram desde que este plano foi esboçado. O seu plano editado vai orientar os novos beats.",
+      "reviewNext": "Reveja os beats e o tempo. Os ficheiros vêm depois, em Estilo.",
+      "planning": "A planear os beats",
+      "continueToLook": "Continuar para o estilo",
+      "planFirst": "Planeie primeiro os beats, ainda não há nada para rever",
+      "replanning": "A replanear os beats",
+      "generateVideo": "Gerar o seu vídeo",
+      "beingPlanned": "Os beats estão a ser planeados",
+      "draftCount_one": "Esboçar {{count}} beat",
+      "draftCount_many": "Esboçar {{count}} beats",
+      "draftCount_other": "Esboçar {{count}} beats",
+      "draftPerClip_one": "Esboçar {{count}} beat, um por clip",
+      "draftPerClip_many": "Esboçar {{count}} beats, um por clip",
+      "draftPerClip_other": "Esboçar {{count}} beats, um por clip",
+      "fillBeats_one": "Preencha {{count}} beat: cada beat precisa de uma descrição e de uma duração",
+      "fillBeats_many": "Preencha {{count}} beats: cada beat precisa de uma descrição e de uma duração",
+      "fillBeats_other": "Preencha {{count}} beats: cada beat precisa de uma descrição e de uma duração"
+    },
+    "workflow": {
+      "readingFile": "A ler o seu ficheiro",
+      "copyingExample": "A copiar o exemplo",
+      "pickExample": "Escolha um exemplo ou volte à sua ideia",
+      "describeTask": "Descreva a tarefa",
+      "plan": "Plano",
+      "continueToPlan": "Continuar para o seu plano",
+      "replan": "Replanear os passos",
+      "planSteps": "Planear os passos",
+      "pickCategory": "Escolha uma categoria de fluxo de trabalho",
+      "pickPlanner": "Escolha um modelo planeador ou use um exemplo incluído",
+      "planResult": "Esboçar um plano de entradas, passos de processamento e saídas, e verificá-lo (até {{rounds}} chamadas ao planeador)",
+      "planNext": "A seguir revê os nós propostos e os modelos necessários. A criação coloca os nós depois. Este clique não executa o fluxo de trabalho.",
+      "planUnchanged": "O seu plano não mudou, por isso fica como está.",
+      "checking": "A verificar o plano",
+      "planning": "A planear os passos",
+      "continueToSetup": "Continuar para a configuração",
+      "replanning": "A replanear os passos",
+      "addStep": "Adicione um passo ao plano",
+      "nameSteps": "Dê um nome a cada passo e saída",
+      "readingModels": "A ler os modelos que os seus fornecedores oferecem",
+      "resolveMissing": "Resolva os nós ou fornecedores de modelos em falta acima",
+      "buildWorkflow": "Criar o seu fluxo de trabalho",
+      "buildDetail": "Cria, verifica e executa uma vez",
+      "retryModels": "Tente ler os modelos de novo acima",
+      "connectEvery": "Ligue um fornecedor para cada modelo acima",
+      "building": "A criar o grafo e a executá-lo uma vez",
+      "categories": {
+        "contentPipeline": {
+          "title": "Pipeline de conteúdo",
+          "description": "Entra texto, sai texto redigido e formatado."
+        },
+        "mediaBatch": {
+          "title": "Lote de multimédia",
+          "description": "A mesma renderização para uma lista de entradas."
+        },
+        "dataExtraction": {
+          "title": "Extração de dados",
+          "description": "Extrai campos estruturados de documentos ou páginas."
+        },
+        "researchAgent": {
+          "title": "Agente de pesquisa",
+          "description": "Um agente que pesquisa, lê e apresenta um relatório."
+        },
+        "triggerAutomation": {
+          "title": "Automação com acionador",
+          "description": "Corre por agendamento ou por webhook, sem ninguém a acompanhar."
+        },
+        "chatApp": {
+          "title": "App de chat",
+          "description": "Uma conversa apoiada nos seus dados."
+        }
+      }
+    },
+    "notices": {
+      "repairChatFailed": "Não foi possível abrir o chat de reparação: {{detail}}",
+      "repairChatTitle": "Reparação do fluxo de trabalho",
+      "createAppFailed": "Não foi possível criar a miniapp: {{detail}}",
+      "gameCleanupFailed": "O seu jogo abriu, mas não foi possível remover o fluxo de configuração: {{detail}}",
+      "exampleCleanupFailed": "O exemplo abriu, mas não foi possível remover o fluxo vazio «{{name}}»: {{detail}}",
+      "canvasReady": "A tela está pronta. Altere as entradas e execute de novo quando quiser.",
+      "setupSaveFailed": "Não foi possível guardar a sua configuração: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "O contexto de produção mudou. Volte ao plano, reveja-o e continue para Estilo."
+    },
+    "host": {
+      "loadFailed": "Não foi possível carregar esta configuração. Verifique a ligação e tente novamente.",
+      "loadFailedSummary": "Falha ao carregar a configuração"
+    },
+    "imports": {
+      "unsupportedScript": "Tipo de ficheiro não suportado. Carregue um TXT, PDF, DOCX ou FDX.",
+      "unsupportedScreenplay": "Tipo de ficheiro não suportado. Carregue um PDF, DOCX ou FDX.",
+      "unreadable": "Não foi possível ler este ficheiro.",
+      "tooLarge": "O ficheiro é demasiado grande. O limite é de {{limit}} MB.",
+      "noLines": "Não foram encontradas falas neste ficheiro.",
+      "subtitleUnreadable": "Não foi possível ler este ficheiro de legendas.",
+      "csvEmpty": "Este CSV não contém planos para importar.",
+      "csvUnreadable": "Não foi possível ler este CSV."
+    },
+    "style": {
+      "pickReference": "Escolha pelo menos uma imagem de referência.",
+      "pickModel": "Escolha um modelo antes de adicionar um estilo.",
+      "notDescribed": "O modelo não descreveu estas referências.",
+      "notSaved": "Não foi possível guardar o estilo.",
+      "notMade": "Não foi possível criar o estilo.",
+      "fileUnreadable": "Não foi possível ler {{name}}."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Escreva um briefing antes de dirigir.",
+        "pickModel": "Escolha um modelo antes de dirigir.",
+        "inProgress": "O Diretor já está a escrever este storyboard. Aguarde que termine ou cancele."
+      },
+      "script": {
+        "writeCanceled": "A escrita foi cancelada.",
+        "notOpen": "Este guião não está aberto.",
+        "briefFirst": "Escreva um briefing antes de escrever o guião.",
+        "pickModel": "Escolha um modelo antes de escrever o guião.",
+        "alreadyWriting": "Este guião já está a ser escrito.",
+        "beingVoiced": "Este guião está a ser narrado. Escreva-o novamente quando a narração terminar."
+      },
+      "plan": {
+        "setAside": "O briefing, a categoria ou o passo mudou enquanto o plano era escrito. Planeie os passos novamente.",
+        "describeFirst": "Descreva a tarefa antes de planear.",
+        "canceled": "O planeamento foi cancelado.",
+        "noPlan": "O planeador não devolveu um plano. Tente novamente ou edite os passos manualmente.",
+        "connectProvider": "Ligue um fornecedor para planear isto ou comece por um dos exemplos."
+      },
+      "beats": {
+        "describeFirst": "Escreva sobre o que é o vídeo antes de planear os beats.",
+        "inputsChanged": "A configuração do vídeo mudou enquanto os beats eram planeados. Planeie os beats novamente.",
+        "inProgress": "Os beats já estão a ser planeados. Aguarde esse plano ou cancele-o.",
+        "canceled": "O plano foi cancelado antes de ser escrito.",
+        "chooseFormat": "Escolha um formato antes de planear os beats."
+      },
+      "refine": {
+        "describeFirst": "Descreva a imagem antes de refinar o briefing.",
+        "noBrief": "O modelo não devolveu um briefing. Tente novamente."
+      },
+      "build": {
+        "noOutput": "A execução de teste terminou sem produzir resultado.",
+        "runFailed": "A execução de teste falhou.",
+        "canceled": "A criação foi cancelada.",
+        "noNodeError": "Nenhum nó comunicou um erro.",
+        "noJobId": "A execução de teste não devolveu um id de tarefa."
+      },
+      "upload": {
+        "notImage": "Não foi possível ler esse ficheiro como imagem.",
+        "noLayer": "Este documento não tem nenhuma camada onde colocar a imagem."
+      },
+      "generate": {
+        "planFirst": "Planeie os beats antes de gerar o vídeo.",
+        "mismatch": "O vídeo preparado já não corresponde ao plano revisto. Prepare-o novamente antes de submeter.",
+        "notSaved": "Não foi possível guardar o vídeo preparado. Não foi submetido nenhum pedido de geração.",
+        "sourceMissing": "A fonte importada do beat {{beat}} já não está na linha de tempo."
+      },
+      "imports": {
+        "noCues": "Este ficheiro de legendas não contém nenhuma entrada.",
+        "csvMissingColumns": "Faltam estas colunas neste CSV: {{columns}}. Adicione-as e importe novamente."
+      }
+    }
   }
 }

@@ -1,0 +1,275 @@
+// tst_daemon_lifecycle (daemon.md section 12, section 6 and 8): discovery,
+// on-demand start, the schema check, the idle exit and the drain.
+#include "daemon_test.h"
+
+#include "schema_check.h"
+
+#include <atomic>
+
+using namespace dt;
+
+namespace {
+
+// The result of one concurrent start. Filled under a mutex, then read by the test thread.
+struct Started {
+    std::vector<std::shared_ptr<Client>> clients;
+    std::vector<Error> errors;
+};
+
+// `count` clients connect at the same moment from `count` threads.
+Started startAtOnce(const fs::path& database, int count, std::vector<std::string> args = {}) {
+    Started out;
+    std::mutex mutex;
+    std::atomic<bool> go{false};
+    std::vector<std::thread> threads;
+    for (int i = 0; i < count; ++i) {
+        threads.emplace_back([&, i] {
+            while (!go.load()) std::this_thread::yield();
+            auto client = Client::connect(options(database, "1", args));
+            std::lock_guard lock(mutex);
+            if (client) out.clients.push_back(std::move(client).value());
+            else out.errors.push_back(client.error());
+            (void)i;
+        });
+    }
+    go.store(true);
+    for (auto& thread : threads) thread.join();
+    return out;
+}
+
+void endAll(Started& started, const fs::path& database) {
+    for (auto& client : started.clients) close(client);
+    stopDaemon(database);
+}
+
+// 8 clients start at once on a database that does not exist: one daemon runs,
+// and it migrated the database under the lock.
+void eightClientsFreshDatabase() {
+    const fs::path dir = freshDir("life-fresh");
+    const fs::path database = dir / "nodetool.sqlite3";
+    Started started = startAtOnce(database, 8);
+    require(started.errors.empty(), "every client connects: " + (started.errors.empty() ? std::string() : describe(started.errors.front())));
+    const auto welcome = started.clients.front()->welcome();
+    std::uint64_t launches = 0;
+    for (const auto& client : started.clients) {
+        require(client->welcome().daemon.instanceId == welcome.daemon.instanceId && client->welcome().daemon.pid == welcome.daemon.pid,
+                "all clients reach one daemon");
+        launches += client->stats().launches;
+    }
+    require(launches >= 1, "a client launched the daemon");
+    require(status(*started.clients.front()).at("connections").size() == 8, "one daemon holds the eight sessions");
+    const auto holder = okValue(datastore::WriterLock::readHolder(dir), "readHolder");
+    require(holder.pid == welcome.daemon.pid && holder.appName == "nodetool-daemon" && holder.database == "nodetool.sqlite3" && !holder.draining,
+            "the holder record names the daemon and its database");
+    require(server::checkSchema(database).state == server::SchemaState::Equal, "the daemon migrated the fresh database");
+    require(welcome.schemaVersion == server::checkSchema(database).newestKnown, "welcome carries the schema version");
+    const Json record = Json::parse(readFile(dir / "daemon.json"));
+    require(record.at("pid") == welcome.daemon.pid && record.at("instanceId") == welcome.daemon.instanceId, "daemon.json names the daemon");
+    // The Node lock reader accepts the record with its new fields.
+    const fs::path out = dir / "holder.json";
+    require(runProcess({NODETOOL_DAEMON_NODE, NODETOOL_DAEMON_LOCK_READER_SCRIPT, (dir / "writer.lock").string()}, out) == 0, "the Node lock reader ran");
+    const Json seen = Json::parse(readFile(out));
+    require(seen.is_object() && seen.at("pid") == welcome.daemon.pid, "the Node lock reader reads the daemon's record: " + seen.dump());
+    endAll(started, database);
+    fs::remove_all(dir);
+}
+
+void concurrentStartsBehindDatabase() {
+    const Fixture f = makeFixture("life-behind", 0);
+    sql(f.database, "DELETE FROM _nodetool_migrations WHERE version = (SELECT max(version) FROM _nodetool_migrations)");
+    require(server::checkSchema(f.database).state == server::SchemaState::Behind, "the check sees a database that is behind");
+    Started started = startAtOnce(f.database, 4);
+    require(started.errors.empty(), "every client connects: " + (started.errors.empty() ? std::string() : describe(started.errors.front())));
+    for (const auto& client : started.clients) {
+        require(client->welcome().daemon.instanceId == started.clients.front()->welcome().daemon.instanceId, "one daemon");
+    }
+    require(server::checkSchema(f.database).state == server::SchemaState::Equal, "the daemon migrated the database before it served");
+    endAll(started, f.database);
+    finish(f);
+}
+
+void concurrentStartsIncompatibleDatabase() {
+    const Fixture f = makeFixture("life-too-new", 0);
+    sql(f.database, "CREATE TEMP TABLE m AS SELECT * FROM _nodetool_migrations LIMIT 1;"
+                    "UPDATE m SET version = '99991231_000001';"
+                    "INSERT INTO _nodetool_migrations SELECT * FROM m;");
+    const auto report = server::checkSchema(f.database);
+    require(report.state == server::SchemaState::TooNew && report.unknown == std::vector<std::string>{"99991231_000001"}, "the check sees the unknown version");
+    Started started = startAtOnce(f.database, 4);
+    require(started.clients.empty() && started.errors.size() == 4, "no client connects to a newer database");
+    for (const auto& error : started.errors) {
+        require(error.code == Errc::SchemaMismatch, "each start answers SchemaMismatch: " + describe(error));
+    }
+    require(!lockHeld(f.dir), "no daemon stays on the newer database");
+    require(!fs::exists(f.dir / "daemon.json"), "no daemon.json for a daemon that did not serve");
+    finish(f);
+}
+
+void idleExit() {
+    const Fixture f = makeFixture("life-idle", 0);
+    auto client = connect(f.database, "1", {"--idle-timeout-ms", "400"});
+    require(client->welcome().idleTimeoutMs == 400, "welcome carries the idle timeout");
+    const fs::path socket = okValue(transport::endpointFor(f.database), "endpoint").socket;
+    std::this_thread::sleep_for(milliseconds(900));
+    require(lockHeld(f.dir) && fs::exists(socket), "the daemon stays while a client is connected");
+    close(client);
+    require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(20000)), "the daemon exits when idle");
+    require(!fs::exists(f.dir / "daemon.json") && !fs::exists(socket), "the exit removed daemon.json and the socket");
+    const std::string log = readFile(f.dir / "logs" / "daemon.log");
+    require(log.find("draining: idle") != std::string::npos && log.find(" info exit") != std::string::npos, "the log records the idle exit");
+    // The next connect starts a new daemon.
+    auto next = connect(f.database);
+    require(next->stats().launches == 1, "a later client starts a new daemon");
+    close(next);
+    finish(f);
+}
+
+// A start during a drain that waits for a write: the client launches no
+// daemon that could serve, waits for the lock, then gets a new daemon.
+void startDuringDrain() {
+    const Fixture f = makeFixture("life-drain");
+    auto keeper = connect(f.database);
+    const std::string old = keeper->welcome().daemon.instanceId;
+    Raw holder = Raw::open(f.database);
+    Raw stopper = Raw::open(f.database);
+    close(keeper);
+    (void)holder.call("test.holdAfterCommit", {{"ms", 2500}});
+    const auto held = holder.request("documents.save", saveParams(f.timeline(), f.updatedAt(), hex32()), timelineBody("phase3"));
+    std::this_thread::sleep_for(milliseconds(300));
+    (void)stopper.call("daemon.stop");
+    std::this_thread::sleep_for(milliseconds(200));
+    const auto holderRecord = okValue(datastore::WriterLock::readHolder(f.dir), "readHolder");
+    require(holderRecord.draining, "the holder record says draining");
+    const auto started = Clock::now();
+    auto late = connect(f.database);
+    const auto waited = std::chrono::duration_cast<milliseconds>(Clock::now() - started).count();
+    require(late->welcome().daemon.instanceId != old, "the late client gets a new daemon");
+    require(waited >= 1500, "the late client waited for the drain, " + std::to_string(waited) + " ms");
+    require(late->stats().launches == 1, "the waits during the drain are not counted as launches: " + std::to_string(late->stats().launches));
+    // The write in flight settled and answered before the old daemon left.
+    require(holder.response(held).ok(), "the write in phase 3 answered");
+    require(Json::parse(text(load(*late, f.timeline()).payload)).at("markers").at(0).at("label") == "phase3", "the new daemon serves the write");
+    close(late);
+    finish(f);
+}
+
+void drainWithReadInFlight() {
+    const Fixture f = makeFixture("life-drain-read");
+    auto keeper = connect(f.database);
+    (void)okValue(save(*keeper, f.timeline(), f.updatedAt(), "big", {}, Priority::Default, 1U << 20U), "big save");
+    close(keeper);
+    {
+        auto again = connect(f.database);
+        Raw reader = Raw::open(f.database);
+        close(again);
+        for (int i = 0; i < 20; ++i) (void)reader.request("documents.load", {{"kind", "timeline"}, {"id", f.timeline()}});
+        Raw stopper = Raw::open(f.database);
+        (void)stopper.call("daemon.stop");
+        // Each read ends with its payload or with shutting_down, then goodbye.
+        int answered = 0;
+        bool goodbye = false;
+        while (auto frame = reader.read(milliseconds(20000))) {
+            if (frame->type == wire::FrameType::Response) ++answered;
+            if (frame->type == wire::FrameType::Goodbye) goodbye = true;
+        }
+        require(answered == 20 && goodbye && reader.closed(), "every read is answered before goodbye, got " + std::to_string(answered));
+    }
+    require(waitFor([&] { return !lockHeld(f.dir); }, milliseconds(30000)), "the daemon released the lock");
+    const std::string log = readFile(f.dir / "logs" / "daemon.log");
+    require(log.rfind(" info exit") != std::string::npos && log.rfind(" info exit") > log.rfind("draining: stop"), "the drain ended with a clean exit");
+    finish(f);
+}
+
+// daemon.json is a diagnostic record: a copy of folder A's live record in
+// folder B does not send B's client to A.
+void copiedRecord() {
+    const Fixture a = makeFixture("life-copy-a", 0);
+    const Fixture b = makeFixture("life-copy-b", 0);
+    auto clientA = connect(a.database);
+    fs::copy_file(a.dir / "daemon.json", b.dir / "daemon.json");
+    auto clientB = connect(b.database);
+    require(clientB->welcome().database == b.database.string(), "folder B's client reaches a daemon of B");
+    require(clientB->welcome().daemon.instanceId != clientA->welcome().daemon.instanceId, "folder B has its own daemon");
+    close(clientA); close(clientB);
+    finish(a);
+    finish(b);
+}
+
+// Two database file names in one folder: the second is refused from the
+// holder record, with no daemon.json.
+void twoFilenamesOneFolder() {
+    const Fixture f = makeFixture("life-two-names", 0);
+    auto first = connect(f.database);
+    fs::remove(f.dir / "daemon.json");
+    auto second = Client::connect(options(f.dir / "second.sqlite3"));
+    require(!second && second.error().code == Errc::Busy && second.error().subject == f.database.string(),
+            "the second name is Busy with the served database as subject");
+    require(!fs::exists(f.dir / "second.sqlite3"), "no second database was created");
+    // With the daemon gone, the record alone decides for a daemon that starts.
+    const auto pid = first->welcome().daemon.pid;
+    close(first);
+    require(first != nullptr && pid > 0, "the daemon ran");
+    finish(f);
+}
+
+void twoSpellingsOneName() {
+    const fs::path dir = freshDir("life-spelling");
+    const auto rule = okValue(wire::caseRuleFor(dir), "caseRuleFor");
+    if (rule != wire::CaseRule::Fold) {
+        std::cout << "SKIP two-spellings: the volume compares names exactly" << std::endl;
+        fs::remove_all(dir);
+        return;
+    }
+    auto upper = connect(dir / "NodeTool-\xC3\x84.sqlite3");
+    auto lower = connect(dir / "nodetool-\xC3\xA4.sqlite3");
+    require(upper->welcome().daemon.instanceId == lower->welcome().daemon.instanceId, "two spellings of one name reach one daemon");
+    require(lower->stats().launches == 0, "the second spelling launched nothing");
+    close(upper); close(lower);
+    stopDaemon(dir / "NodeTool-\xC3\x84.sqlite3");
+    fs::remove_all(dir);
+}
+
+// A Node server holds the lock: the client reports ServerOwnsFolder, with the
+// base URL only from a record that belongs to the holder and names this database.
+void nodeHeldLock() {
+    const Fixture f = makeFixture("life-node", 0);
+    const std::string instance = hex32();
+    auto got = okValue(datastore::WriterLock::acquire(f.dir, datastore::LockRecord{instance, "nodetool-server", "nodetool.sqlite3", false}), "acquire");
+    auto* lock = std::get_if<datastore::WriterLock>(&got);
+    require(lock != nullptr, "the test holds the lock as a Node server");
+    const auto attempt = [&] {
+        auto o = options(f.database);
+        o.maxLaunches = 1;
+        return Client::connect(o);
+    };
+    auto noRecord = attempt();
+    require(!noRecord && noRecord.error().code == Errc::ServerOwnsFolder && noRecord.error().subject.empty(),
+            "no record: ServerOwnsFolder with no URL: " + (noRecord ? std::string() : describe(noRecord.error())));
+    const auto writeRecord = [&](const std::string& recordInstance) {
+        std::ofstream(f.dir / "server.instance.json")
+            << Json{{"baseUrl", "http://127.0.0.1:7777"}, {"instanceId", recordInstance}, {"dbPath", f.database.string()}, {"secret", "s"}}.dump();
+    };
+    writeRecord(hex32());  // the record of a crashed server
+    auto stale = attempt();
+    require(!stale && stale.error().code == Errc::ServerOwnsFolder && stale.error().subject.empty(), "a stale record gives no URL");
+    writeRecord(instance);
+    auto matching = attempt();
+    require(!matching && matching.error().code == Errc::ServerOwnsFolder && matching.error().subject == "http://127.0.0.1:7777",
+            "a matching record gives the base URL: " + (matching ? std::string() : describe(matching.error())));
+    lock->release();
+    finish(f);
+}
+
+} // namespace
+
+int main(int argc, char** argv) try {
+    return runTests(argc, argv, {{"eight-clients-fresh-database", eightClientsFreshDatabase},
+                                 {"concurrent-starts-behind-database", concurrentStartsBehindDatabase},
+                                 {"concurrent-starts-incompatible-database", concurrentStartsIncompatibleDatabase},
+                                 {"idle-exit", idleExit}, {"start-during-drain", startDuringDrain},
+                                 {"drain-with-read-in-flight", drainWithReadInFlight}, {"copied-record", copiedRecord},
+                                 {"two-filenames-one-folder", twoFilenamesOneFolder}, {"two-spellings-one-name", twoSpellingsOneName},
+                                 {"node-held-lock", nodeHeldLock}});
+} catch (...) {
+    return EXIT_FAILURE;
+}
