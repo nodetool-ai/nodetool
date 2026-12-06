@@ -13,6 +13,17 @@ The package is C++20, Qt-free (`CMAKE_AUTOMOC OFF`), QuickJS-free, and network-f
 
 No `ALIAS` target is defined; consumers link `nodetool_secrets` directly.
 
+## Secret Crypto (`nodetool_secret_crypto`)
+
+[`crypto/CMakeLists.txt`](crypto/CMakeLists.txt) defines a second static library, `nodetool_secret_crypto`, for the [daemon](../../docs/plans/native-apps/daemon.md) (D9, Q7). It depends on `nodetool_core` only on macOS, and on `nodetool_account` on Windows and Linux. `nodetool_secrets` does not link it.
+
+| Header | Contents |
+|---|---|
+| `nodetool/secrets/crypto.h` | The value formats of the `nodetool_secrets` table as `packages/security-core` writes them: `deriveKey` (PBKDF2-SHA256, 100000 iterations, the user id as salt), `encryptFernet`, `decryptFernet`, `decryptAesGcm`, `decryptStored` (AES-256-GCM first, then Fernet) and `generateMasterKey`. |
+| `nodetool/secrets/master_key.h` | `MasterKeyStore`, the one OS store entry of the master key (service `nodetool`, account `secrets_master_key`, the entry Node's keytar uses), `osMasterKeyStore`, `memoryMasterKeyStore` and `loadMasterKey`. |
+
+The platform primitives are CommonCrypto on macOS (`src/crypto_mac.cpp`), BCrypt on Windows (`src/crypto_win.cpp`) and OpenSSL on Linux (`src/crypto_openssl.cpp`). `loadMasterKey` uses `SECRETS_MASTER_KEY` when it is set, then the stored entry. It creates a key only when the store answers that no entry exists. A store with no answer is an error with the subject `master_key_unavailable`. The daemon suite `tst_daemon_secrets` tests both headers against the Node packages with a fake store. No test reads the keychain.
+
 ## Architecture and Public API
 
 Core types live in `namespace nodetool`, and backend/store factories live in `namespace nodetool::secrets`.
