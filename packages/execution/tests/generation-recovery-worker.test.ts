@@ -41,6 +41,7 @@ const models = vi.hoisted(() => ({
 vi.mock("@nodetool-ai/models", () => models);
 
 import { DurableGenerationRecoveryWorker } from "../src/generation-recovery-worker.js";
+import { mockGenerationStores } from "./helpers/generation-model-mocks.js";
 
 describe("DurableGenerationRecoveryWorker", () => {
   beforeEach(() => {
@@ -68,6 +69,7 @@ describe("DurableGenerationRecoveryWorker", () => {
     models.GenerationAttempt.recoverable.mockResolvedValue([]);
 
     const worker = new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor: vi.fn() },
       batchSize: 1,
       now: () => new Date("2026-01-01T00:00:00.000Z")
@@ -114,6 +116,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       })
     };
     const worker = new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor: vi.fn().mockResolvedValue(queue) },
       now: () => new Date("2026-01-01T00:00:00.000Z")
     });
@@ -234,6 +237,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       error: null
     });
     const options = {
+      ...mockGenerationStores(models),
       provider,
       finalizeOutput,
       attachOutput,
@@ -292,6 +296,7 @@ describe("DurableGenerationRecoveryWorker", () => {
 
     const queueFor = vi.fn();
     const result = await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor },
       now: () => new Date("2026-01-01T00:00:00.000Z")
     }).runOnce();
@@ -342,6 +347,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       wait
     });
     const result = await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor },
       now: () => new Date("2026-01-01T00:00:00.000Z")
     }).runOnce();
@@ -357,7 +363,7 @@ describe("DurableGenerationRecoveryWorker", () => {
         "contradicts terminal generation completed; provider recheck reported succeeded"
       )
     );
-    expect(queueFor).toHaveBeenCalledWith(attempt);
+    expect(queueFor).toHaveBeenCalledWith(expect.objectContaining(attempt));
     expect(wait).toHaveBeenCalled();
     expect(
       models.GenerationWebhookDelivery.markProcessed
@@ -395,6 +401,7 @@ describe("DurableGenerationRecoveryWorker", () => {
     });
 
     const result = await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor },
       now: () => new Date("2026-01-01T00:00:00.000Z")
     }).runOnce();
@@ -461,6 +468,7 @@ describe("DurableGenerationRecoveryWorker", () => {
     });
 
     const result = await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor: vi.fn() },
       attachOutput,
       now: () => new Date("2026-01-01T00:00:00.000Z")
@@ -537,6 +545,7 @@ describe("DurableGenerationRecoveryWorker", () => {
     });
 
     await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor: vi.fn().mockResolvedValue(queue) },
       finalizeOutput: vi.fn().mockResolvedValue({
         status: "ready",
@@ -617,6 +626,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       throw new Error("fal is unreachable");
     });
     const result = await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor },
       finalizeOutput: vi.fn(),
       now: () => new Date("2026-01-01T00:00:00.000Z")
@@ -698,6 +708,7 @@ describe("DurableGenerationRecoveryWorker", () => {
     };
     const queueFor = vi.fn().mockResolvedValue(queue);
     await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor },
       finalizeOutput: vi.fn(),
       now: () => new Date("2026-01-01T00:00:00.000Z")
@@ -748,6 +759,7 @@ describe("DurableGenerationRecoveryWorker", () => {
     };
 
     await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor: vi.fn().mockResolvedValue(queue) },
       now: () => new Date(clock)
     }).runOnce();
@@ -768,6 +780,7 @@ describe("DurableGenerationRecoveryWorker", () => {
     );
     models.GenerationAttempt.recoverable.mockResolvedValue([]);
     const worker = new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
       provider: { queueFor: vi.fn() },
       now: () => new Date("2026-01-01T00:00:00.000Z")
     });
@@ -827,6 +840,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       models.GenerationAttempt.claimLease.mockResolvedValue(attempt);
 
       await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
         provider: { queueFor: vi.fn() },
         leaseMs: 60_000,
         now: () => now
@@ -853,6 +867,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       models.GenerationAttempt.claimLease.mockResolvedValue(attempt);
 
       await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
         provider: { queueFor: vi.fn() },
         leaseMs: 60_000,
         now: () => now
@@ -876,6 +891,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       const queueFor = vi.fn();
 
       await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
         provider: { queueFor },
         now: () => now
       }).runOnce();
@@ -911,6 +927,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       models.Prediction.claimGenerationLease.mockResolvedValue(null);
 
       await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
         provider: { queueFor: vi.fn() },
         now: () => now
       }).runOnce();
@@ -935,6 +952,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       };
 
       await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
         provider: { queueFor: vi.fn().mockResolvedValue(queue) },
         now: () => now
       }).runOnce();
@@ -980,6 +998,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       };
 
       await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
         provider: { queueFor: vi.fn().mockResolvedValue(queue) },
         now: () => now
       }).runOnce();
@@ -1023,6 +1042,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       };
 
       await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
         provider: { queueFor: vi.fn().mockResolvedValue(queue) },
         leaseMs: 60_000,
         now: () => now
@@ -1043,7 +1063,7 @@ describe("DurableGenerationRecoveryWorker", () => {
       );
     });
 
-    it("loads the request payload and full generation only to resubmit", async () => {
+    it("loads the full generation only to resubmit", async () => {
       const attempt = {
         ...unboundAttempt("2026-10-31T11:59:00.000Z"),
         submission_status: "accepted"
@@ -1063,14 +1083,16 @@ describe("DurableGenerationRecoveryWorker", () => {
         .mockResolvedValue({ providerRequestId: "request-9" });
 
       await new DurableGenerationRecoveryWorker({
+      ...mockGenerationStores(models),
         provider: { queueFor: vi.fn() },
         submitAccepted,
         now: () => now
       }).runOnce();
 
+      // The generation's parameters are the request the attempt sent.
       expect(submitAccepted).toHaveBeenCalledWith(
         expect.objectContaining({ parameters: { prompt: "a cat" } }),
-        expect.objectContaining({ request_payload: { prompt: "a cat" } })
+        expect.objectContaining({ id: attempt.id })
       );
     });
   });

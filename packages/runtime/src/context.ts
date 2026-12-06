@@ -2,7 +2,10 @@ import type { AppRunContext, AppRunCostAccount, AppRunDocumentRef } from "./run-
 import { getRunTraceScope, type RunTraceScope } from "./run-trace-context.js";
 import { traceStorageAdapter } from "./traced-storage.js";
 import { CostLedger } from "@nodetool-ai/runtime-core/cost-ledger";
-import type { GenerationHost } from "./node-context/context-host.js";
+import type {
+  GenerationHost,
+  GenerationStreamAssetArgs
+} from "./node-context/context-host.js";
 import * as generation from "./node-context/generation.js";
 import { waitForRetry } from "./node-context/generation.js";
 import * as messageMedia from "./node-context/message-media.js";
@@ -376,6 +379,15 @@ export interface GenerationRequest extends ProviderPredictionRequest {
      * (`shot.png`, `shot-2.png`).
      */
     path?: string;
+    /**
+     * Stream each provider result download straight into its asset, where
+     * the provider and the host support it, instead of holding the file in
+     * memory. Set it only when the call returns the provider's media output
+     * unchanged and the caller reads the saved `assets`: a streamed result
+     * reaches `output` as an empty marker buffer, not as bytes. Ignored with
+     * `path`.
+     */
+    stream?: boolean;
   };
   /** Caller-side cancellation, chained with `cancel_generation`'s. */
   signal?: AbortSignal;
@@ -2797,6 +2809,31 @@ export class ProcessingContext implements RuntimeNodeContext {
     };
     if (args.path) createArgs.path = args.path;
     return fn(createArgs);
+  }
+
+  /**
+   * Save an asset from a stream of bytes through the port's
+   * `createAssetFromStream`, without holding the file in memory. The
+   * generation seam calls it for a result it streams (`persist.stream`).
+   */
+  async createAssetFromStream(
+    args: GenerationStreamAssetArgs
+  ): Promise<unknown> {
+    const fn = this.requireModelInterface("createAssetFromStream");
+    recordInvocationAsset();
+    return fn({
+      userId: this.userId,
+      workflowId: this.workflowId,
+      jobId: this.jobId,
+      projectId: this.projectId,
+      name: args.name,
+      contentType: args.contentType,
+      stream: args.stream,
+      parentId: args.parentId,
+      nodeId: args.nodeId,
+      metadata: args.metadata,
+      ...(args.signal && { signal: args.signal })
+    });
   }
 
   /**

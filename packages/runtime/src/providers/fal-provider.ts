@@ -94,11 +94,18 @@ import {
   getModelReferenceInputs
 } from "./manifest-models.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import {
+  streamedMediaOf,
+  type StreamedMediaSlot
+} from "../streamed-media.js";
 import { probeDurationSec } from "../media/probe.js";
 import { snapToGptImage2Size } from "./gpt-image-size.js";
 import { detectImageMime } from "./image-mime.js";
 import { sniffMediaMime } from "./media-mime.js";
-import { safeFetch } from "./safe-url.js";
+import {
+  downloadResultBytes,
+  downloadResultMedia
+} from "./result-download.js";
 import {
   createFalQueueOperations,
   falSubmitAndWait,
@@ -1260,7 +1267,7 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const bytes = await downloadBytes(extractAudioUrl(data), signal);
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1379,7 +1386,7 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const bytes = await downloadBytes(extractAudioUrl(data), signal);
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1405,7 +1412,7 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const bytes = await downloadBytes(extractAudioUrl(data), params.signal);
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1462,7 +1469,7 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const bytes = await downloadBytes(extractAudioUrl(data));
-    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+    return { data: bytes, mimeType: resultAudioMime(bytes) };
   }
 
   /**
@@ -1778,7 +1785,11 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const urls = extractImageUrls(data);
-    return Promise.all(urls.map((url) => downloadBytes(url)));
+    return Promise.all(
+      urls.map((url, index) =>
+        downloadBytes(url, undefined, { index, count: urls.length })
+      )
+    );
   }
 
   override async outpaintImage(
@@ -1838,7 +1849,11 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const urls = extractImageUrls(data);
-    return Promise.all(urls.map((url) => downloadBytes(url)));
+    return Promise.all(
+      urls.map((url, index) =>
+        downloadBytes(url, undefined, { index, count: urls.length })
+      )
+    );
   }
 
   override async textToImages(
@@ -1864,7 +1879,11 @@ export class FalProvider extends BaseProvider {
     });
     const data = (result.data ?? result) as Record<string, unknown>;
     const urls = extractImageUrls(data);
-    return Promise.all(urls.map((url) => downloadBytes(url)));
+    return Promise.all(
+      urls.map((url, index) =>
+        downloadBytes(url, undefined, { index, count: urls.length })
+      )
+    );
   }
 
   override async imageToVideo(
@@ -2650,7 +2669,7 @@ async function collectSegmentationMasks(
       normalizeFalBox(meta.box, width, height) ??
       (Array.isArray(boxes) ? normalizeFalBox(boxes[i], width, height) : null);
     masks.push({
-      mask: await downloadBytes(url),
+      mask: await downloadInMemory(url),
       mimeType: "image/png",
       width,
       height,
@@ -2705,12 +2724,29 @@ function forwardQueueUpdate(
   for (const entry of update.logs ?? []) onProgress({ message: entry.message });
 }
 
-async function downloadBytes(
+/**
+ * Download one result file the method returns as media. Inside a seam that
+ * streams results (`persist.stream`), the body goes into the asset and the
+ * answer is a marker for it; see `streamed-media.ts`.
+ */
+function downloadBytes(
   url: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  slot?: StreamedMediaSlot
 ): Promise<Uint8Array> {
-  const res = await safeFetch(url, signal ? { signal } : undefined);
-  if (!res.ok) throw new Error(`Failed to download FAL result: ${res.status}`);
-  const buf = await res.arrayBuffer();
-  return new Uint8Array(buf);
+  return downloadResultMedia(url, {
+    label: "FAL",
+    ...(signal && { signal }),
+    ...(slot && { slot })
+  });
+}
+
+/** Download one result file into memory, never into an asset. */
+function downloadInMemory(url: string): Promise<Uint8Array> {
+  return downloadResultBytes(url, { label: "FAL" });
+}
+
+/** The audio type of a result: the streamed asset's, or a sniff of the bytes. */
+function resultAudioMime(bytes: Uint8Array): string {
+  return streamedMediaOf(bytes)?.mime ?? sniffAudioMime(bytes);
 }

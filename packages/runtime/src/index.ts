@@ -49,6 +49,8 @@ export type {
   ConditionalRowWrite,
   ConditionalWrite,
   DocumentChangeOp,
+  DueGenerationAttempt,
+  AssetBytesEntry,
   GenerationAcceptance,
   GenerationAcceptInput,
   GenerationAttachmentChange,
@@ -61,7 +63,11 @@ export type {
   GenerationOutputState,
   GenerationOutputStatus,
   GenerationProviderStatus,
+  GenerationCostColumns,
   GenerationRecord,
+  GenerationRecordCreate,
+  GenerationRecordExpect,
+  GenerationRecordUpdate,
   GenerationSubmissionStatus,
   GenerationTransition,
   StagedAssetImport,
@@ -254,11 +260,24 @@ export {
   runWithGenerationReceipt,
   currentGenerationReceipt,
   currentGenerationProviderRequestOptions,
+  currentGenerationMediaSink,
   isAuthoritativeProviderTerminalError,
   GenerationScopeError,
   type GenerationReceiptScopeOptions,
   type GenerationProviderRequestOptions
 } from "./generation-receipt.js";
+export {
+  streamedMediaMarker,
+  streamedMediaOf,
+  type GenerationMediaSink,
+  type StreamedMedia,
+  type StreamedMediaSlot
+} from "./streamed-media.js";
+export {
+  downloadResultBytes,
+  downloadResultMedia,
+  MAX_RESULT_DOWNLOAD_BYTES
+} from "./providers/result-download.js";
 export {
   HIGGSFIELD_BASE,
   HiggsfieldApiError,

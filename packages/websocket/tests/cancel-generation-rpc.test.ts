@@ -15,38 +15,37 @@ vi.mock("@nodetool-ai/asset-services/thumbnail", () => ({
   storeAssetWithThumbnail: vi.fn(async () => undefined)
 }));
 
-vi.mock("@nodetool-ai/models", async (orig) => {
-  const actual = await orig<typeof import("@nodetool-ai/models")>();
+/**
+ * The command's reads and the cancel write on the store port. A method with
+ * no scripted answer falls through to the server's own port.
+ */
+const port = vi.hoisted(() => ({
+  listGenerationsByRequestIds: vi.fn(),
+  getGeneration: vi.fn(),
+  requestGenerationCancellation: vi.fn()
+}));
+
+vi.mock("../src/session/model-interfaces.js", async (orig) => {
+  const actual =
+    await orig<typeof import("../src/session/model-interfaces.js")>();
   return {
     ...actual,
-    Prediction: Object.assign(actual.Prediction, {
-      byRequestIds: vi.fn(async () => [])
-    })
+    serverModelInterfaces: () => {
+      const real = actual.serverModelInterfaces();
+      const scripted = <K extends keyof typeof port>(name: K) =>
+        ((args: never) =>
+          port[name].getMockImplementation()
+            ? port[name](args)
+            : (real[name] as (a: never) => unknown)(args)) as never;
+      return {
+        ...real,
+        listGenerationsByRequestIds: scripted("listGenerationsByRequestIds"),
+        getGeneration: scripted("getGeneration"),
+        requestGenerationCancellation: scripted("requestGenerationCancellation")
+      };
+    }
   };
 });
-
-vi.mock("@nodetool-ai/agents", async (orig) => {
-  const actual = await orig<Record<string, unknown>>();
-  return {
-    ...actual,
-    cancelGenerationForUser: vi.fn(async () => ({
-      status: "not_running",
-      durable: false
-    }))
-  };
-});
-
-import { Prediction } from "@nodetool-ai/models";
-import * as agents from "@nodetool-ai/agents";
-
-const cancelGenerationForUser = (
-  agents as unknown as {
-    cancelGenerationForUser: ReturnType<typeof vi.fn>;
-  }
-).cancelGenerationForUser;
-const byRequestIds = Prediction.byRequestIds as unknown as ReturnType<
-  typeof vi.fn
->;
 
 /** A socket whose frames are pushed while the receive loop is running. */
 class LiveSocket implements WebSocketConnection {
@@ -114,8 +113,8 @@ const generate = (requestId: string) => ({
 
 describe("cancel_generation", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    byRequestIds.mockResolvedValue([]);
+    for (const method of Object.values(port)) method.mockReset();
+    port.listGenerationsByRequestIds.mockResolvedValue([]);
   });
 
   it("aborts a generate_media call still running on this connection", async () => {
@@ -156,12 +155,16 @@ describe("cancel_generation", () => {
   });
 
   it("cancels the rows a request opened on a connection that is gone", async () => {
-    byRequestIds.mockResolvedValue([
-      { id: "gen-1", request_id: "g-old" } as never
-    ]);
-    cancelGenerationForUser.mockResolvedValue({
-      status: "cancellation_requested"
-    });
+    const row = {
+      id: "gen-1",
+      user_id: "1",
+      request_id: "g-old",
+      lifecycle_owner: "durable",
+      status: "submitted"
+    };
+    port.listGenerationsByRequestIds.mockResolvedValue([row]);
+    port.getGeneration.mockResolvedValue(row);
+    port.requestGenerationCancellation.mockResolvedValue({ ok: true });
     const ws = new LiveSocket();
     const runner = await connect(ws, { provider: "fake" });
     const loop = runner.receiveMessages();
@@ -173,8 +176,15 @@ describe("cancel_generation", () => {
     });
     await vi.waitFor(() => expect(ws.reply("c-2")).toBeDefined());
 
-    expect(byRequestIds).toHaveBeenCalledWith("1", ["g-old"]);
-    expect(cancelGenerationForUser).toHaveBeenCalledWith("gen-1", "1");
+    expect(port.listGenerationsByRequestIds).toHaveBeenCalledWith({
+      userId: "1",
+      requestIds: ["g-old"]
+    });
+    expect(port.requestGenerationCancellation).toHaveBeenCalledWith({
+      userId: "1",
+      id: "gen-1",
+      now: expect.any(String)
+    });
     expect(ws.reply("c-2")?.result).toEqual({
       aborted: [],
       generations: [

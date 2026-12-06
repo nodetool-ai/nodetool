@@ -16,10 +16,12 @@ import {
 } from "../lib/asset-model-interface.js";
 import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
 import { createFalGenerationLifecycleHooks } from "@nodetool-ai/execution";
+import { generationStoreOf } from "@nodetool-ai/generation-services";
 import { documentModelInterfaces } from "@nodetool-ai/document-services";
 import { getAssetAdapter, getTempAdapter } from "@nodetool-ai/asset-services/storage";
 import { createTempUrlResolver } from "../lib/temp-url-resolver.js";
 import { generationModelInterfaces } from "./generation-model-interfaces.js";
+import { handlerModelInterfaces } from "./handler-model-interfaces.js";
 
 /**
  * The server's persistence, as one object.
@@ -118,7 +120,9 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
     ...documentModelInterfaces(),
     // Durable generation records, assets from a file or a stream, the
     // timeline save of a recovered take, and provider keys.
-    ...generationModelInterfaces()
+    ...generationModelInterfaces(),
+    // The asset reads and deletes of the direct generation handlers.
+    ...handlerModelInterfaces()
   };
 }
 
@@ -147,6 +151,7 @@ export function createRuntimeContext(opts: {
 }): RuntimeProcessingContext {
   const storagePath = getDefaultAssetsPath();
   const tempAdapter = getTempAdapter();
+  const port = serverModelInterfaces();
   const ctx = new RuntimeProcessingContext({
     ...opts,
     secretResolver: getSecret,
@@ -163,18 +168,21 @@ export function createRuntimeContext(opts: {
     workspace: opts.workspace,
     authToken: opts.authToken,
     tempUrlResolver: createTempUrlResolver(tempAdapter, storagePath),
+    // The durable fal records go through the same port the run reads. A
+    // server with no public HTTPS address builds no webhook.
     generationLifecycle: createFalGenerationLifecycleHooks({
+      store: generationStoreOf(port),
       userId: opts.userId,
       jobId: opts.jobId,
       appRunContext: opts.appRunContext,
       projectId: opts.projectId ?? null,
-      publicUrl: process.env["NODETOOL_PUBLIC_URL"] ?? null,
+      publicUrl: process.env["NODETOOL_PUBLIC_URL"]?.trim() || null,
       encryptCallbackToken: (token, userId) =>
         encryptFernet(getMasterKey(), userId, token)
     })
   });
 
-  ctx.setModelInterfaces(serverModelInterfaces());
+  ctx.setModelInterfaces(port);
 
   return ctx;
 }

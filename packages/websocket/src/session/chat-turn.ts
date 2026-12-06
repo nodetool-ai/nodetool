@@ -36,12 +36,15 @@ import {
   generateMusicBytes
 } from "./media-generation.js";
 import {
-  attachRunCostLedger,
-  linkGenerationAssets,
   ExecutionSession,
   isExecutionPreflightError,
   toRawGraphInput
 } from "@nodetool-ai/execution";
+import {
+  attachRunCostLedger,
+  generationStoreOf,
+  linkGenerationAssets
+} from "@nodetool-ai/generation-services";
 import {
   Asset,
   COMPACTION_EVENT_TYPE,
@@ -187,7 +190,10 @@ import {
   RESIDENT_TOOL_NAMES,
   unroutableToolMessage
 } from "./chat-prompt.js";
-import { createRuntimeContext } from "./model-interfaces.js";
+import {
+  createRuntimeContext,
+  serverModelInterfaces
+} from "./model-interfaces.js";
 import { getSetting } from "../settings-registry.js";
 import {
   appendTurnContext,
@@ -2612,6 +2618,7 @@ export class ChatTurnHandler {
     // ever constructing an ExecutionSession, so the ledger is attached here
     // too — otherwise the turn is invisible to `nodetool costs`.
     const detachCostLedger = attachRunCostLedger(ctx, {
+      store: generationStoreOf(serverModelInterfaces()),
       userId,
       workflowId: workflowId ?? null,
       // A project's own thread attributes its spend to that project, so
@@ -4417,7 +4424,12 @@ export class ChatTurnHandler {
         if (!assetId || !audioMimeType) {
           throw new Error("Provider returned no audio data");
         }
-        await linkGenerationAssets([audioGenerationId], [assetId]);
+        await linkGenerationAssets(
+          generationStoreOf(serverModelInterfaces()),
+          userId,
+          [audioGenerationId],
+          [assetId]
+        );
 
         const assistantMsgData: Record<string, unknown> = {
           type: "message",

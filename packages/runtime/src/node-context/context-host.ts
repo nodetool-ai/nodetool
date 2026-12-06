@@ -61,6 +61,17 @@ export interface GenerationAssetArgs {
   path?: string;
 }
 
+/** Arguments of an asset a generation saves from a stream of bytes. */
+export interface GenerationStreamAssetArgs {
+  name: string;
+  contentType: string;
+  stream: AsyncIterable<Uint8Array>;
+  parentId: string | null;
+  nodeId: string | null;
+  metadata: Record<string, unknown>;
+  signal?: AbortSignal;
+}
+
 /** The run a generation belongs to, as the generation envelope reads it. */
 export interface GenerationContext extends ProviderCallHost, ProviderHost {
   readonly userId: string;
@@ -68,8 +79,13 @@ export interface GenerationContext extends ProviderCallHost, ProviderHost {
   readonly workflowId: string | null;
   readonly threadId: string | null;
   emit(message: ProcessingMessage): void;
-  hasModelInterface(name: "createAsset"): boolean;
+  hasModelInterface(name: "createAsset" | "createAssetFromStream"): boolean;
   createAsset(args: GenerationAssetArgs): Promise<unknown>;
+  /**
+   * Save an asset from a stream without holding it in memory. A host with
+   * no such store leaves it unset, and results stay in memory.
+   */
+  createAssetFromStream?(args: GenerationStreamAssetArgs): Promise<unknown>;
 }
 
 /** The part of the generation registry the envelope reports to. */

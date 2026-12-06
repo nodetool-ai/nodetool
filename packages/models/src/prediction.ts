@@ -707,6 +707,67 @@ export class Prediction extends DBModel {
   }
 
   /**
+   * Set columns on one of the user's rows, only while each column of
+   * `expect` holds the given value. Returns the row it wrote, or null when
+   * the row is missing, foreign, or a condition failed.
+   */
+  static async updateForUserIf(
+    userId: string,
+    id: string,
+    set: Record<string, unknown>,
+    expect: {
+      status?: string;
+      lifecycle_owner?: string;
+      reconcile_attempts?: number;
+    } = {}
+  ): Promise<Prediction | null> {
+    const db = getPortableDb();
+    const predicates = [eq(predictions.id, id), eq(predictions.user_id, userId)];
+    if (expect.status !== undefined) {
+      predicates.push(eq(predictions.status, expect.status));
+    }
+    if (expect.lifecycle_owner !== undefined) {
+      predicates.push(eq(predictions.lifecycle_owner, expect.lifecycle_owner));
+    }
+    if (expect.reconcile_attempts !== undefined) {
+      predicates.push(
+        eq(predictions.reconcile_attempts, expect.reconcile_attempts)
+      );
+    }
+    const rows = await db
+      .update(predictions)
+      .set(set)
+      .where(and(...predicates))
+      .returning();
+    return rows[0] ? new Prediction(rows[0]) : null;
+  }
+
+  /**
+   * The running rows the durable lifecycle does not own that started before
+   * `startedBeforeIso`, at most `limit`. A read: the caller closes each one.
+   */
+  static async interruptedCandidates(
+    startedBeforeIso: string,
+    limit: number,
+    userId: string | null = null
+  ): Promise<Prediction[]> {
+    const db = getPortableDb();
+    const predicates = [
+      eq(predictions.status, "running"),
+      ne(predictions.lifecycle_owner, "durable"),
+      lt(predictions.started_at, startedBeforeIso)
+    ];
+    if (userId !== null) predicates.push(eq(predictions.user_id, userId));
+    const rows = await db
+      .select()
+      .from(predictions)
+      .where(and(...predicates))
+      .orderBy(predictions.started_at)
+      .limit(Math.max(1, limit));
+    return rows.map((r: Record<string, unknown>) => new Prediction(r));
+  }
+
+  /**
    * Close the running rows a dead process left behind. A row a live process
    * is driving started after that process did, so `startedBeforeIso` — the
    * process start — cannot catch a real run. Returns the rows it closed.

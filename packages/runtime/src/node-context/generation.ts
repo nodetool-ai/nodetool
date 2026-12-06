@@ -38,6 +38,12 @@ import {
   isContentFilterRefusal
 } from "../providers/content-filter.js";
 import { extForImageMime, sniffImageMime } from "../providers/image-mime.js";
+import { sniffAudioMimeOrNull } from "../providers/audio-mime.js";
+import {
+  streamedMediaOf,
+  type GenerationMediaSink,
+  type StreamedMedia
+} from "../streamed-media.js";
 import type {
   EncodedAudioResult,
   Message,
@@ -47,7 +53,8 @@ import { withSpan } from "../tracing-helpers.js";
 import type {
   GenerationAssetArgs,
   GenerationContext,
-  GenerationHost
+  GenerationHost,
+  GenerationStreamAssetArgs
 } from "./context-host.js";
 import { dispatchCapability, textToMusicParams } from "./provider-dispatch.js";
 
@@ -248,6 +255,7 @@ export async function runGenerationWith<T>(
     const provider = opts?.withoutProvider
       ? null
       : await host.context.getProvider(req.provider);
+    const mediaSink = generationMediaSink(host.context, id, req);
     const {
       value: output,
       receipt: recorded,
@@ -259,7 +267,8 @@ export async function runGenerationWith<T>(
         host.lifecycle?.onProviderRequestAccepted,
       onProviderRequestBound:
         opts?.onProviderRequestBound ??
-        host.lifecycle?.onProviderRequestBound
+        host.lifecycle?.onProviderRequestBound,
+      ...(mediaSink && { mediaSink })
     });
     const encoded = encodedAudioOf(output);
     const persistedAssets = req.persist
@@ -423,9 +432,190 @@ function numberedPath(path: string | undefined, index: number): string | undefin
 }
 
 /**
+ * The metadata every asset of a generation carries: its id, and the prompt
+ * and settings. They ride on the asset, not only on the ledger row: the row
+ * has its own retention and lives in another table, while the asset is what
+ * somebody opens weeks later to make a variant.
+ */
+function generationAssetMetadata(
+  id: string,
+  req: GenerationRequest
+): Record<string, unknown> {
+  const provenance = buildAssetGenerationMetadata({
+    prompt: req.params?.prompt,
+    provider: req.provider,
+    model: req.model,
+    capability: req.capability,
+    params: req.params
+  });
+  return { generation_id: id, ...provenance };
+}
+
+/** The name of output `index` of `count` outputs, with extension `ext`. */
+function generationAssetName(
+  id: string,
+  req: GenerationRequest,
+  ext: string,
+  index: number,
+  count: number
+): string {
+  // The asset's `uri` takes its extension from the name, so a caller's
+  // bare name (`shot-1-still`) gets the one the bytes have; otherwise the
+  // row reads `asset://<id>` while this result says `asset://<id>.<ext>`.
+  const persistName =
+    req.persist?.name && !/\.[a-z0-9]+$/i.test(req.persist.name)
+      ? `${req.persist.name}.${ext}`
+      : req.persist?.name;
+  return count === 1 || !persistName
+    ? (persistName ?? `${req.capability}-${startedName(id)}.${ext}`)
+    : persistName.replace(/(\.[a-z0-9]+)?$/i, `-${index + 1}$1`);
+}
+
+/** The ref the seam reports for a saved asset. */
+function generationAssetRef(
+  assetId: string,
+  mime: string,
+  ext: string,
+  metadata: Record<string, unknown>
+): AssetRef {
+  return {
+    type: assetRefType(mime),
+    uri: `asset://${assetId}.${ext}`,
+    asset_id: assetId,
+    metadata: { ...metadata }
+  };
+}
+
+/**
+ * Read the first bytes of `stream`, enough to sniff a container, and answer
+ * them with a stream that yields every byte, those first ones included.
+ */
+async function peekStream(
+  stream: AsyncIterable<Uint8Array>,
+  minBytes: number
+): Promise<{ head: Uint8Array; stream: AsyncIterable<Uint8Array> }> {
+  const iterator = stream[Symbol.asyncIterator]();
+  const buffered: Uint8Array[] = [];
+  let size = 0;
+  let done = false;
+  while (size < minBytes) {
+    const next = await iterator.next();
+    if (next.done) {
+      done = true;
+      break;
+    }
+    buffered.push(next.value);
+    size += next.value.byteLength;
+  }
+  const head = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of buffered) {
+    head.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return {
+    head,
+    stream: {
+      async *[Symbol.asyncIterator]() {
+        yield* buffered;
+        if (done) return;
+        try {
+          for (;;) {
+            const next = await iterator.next();
+            if (next.done) return;
+            yield next.value;
+          }
+        } finally {
+          await iterator.return?.();
+        }
+      }
+    }
+  };
+}
+
+/**
+ * The MIME of a streamed result: the caller's, the capability's, or a sniff
+ * of its first bytes, as {@link generationMime} decides for bytes. Audio is
+ * sniffed too, because an encoded-audio result carries its sniffed type.
+ */
+function streamedGenerationMime(
+  req: GenerationRequest,
+  head: Uint8Array,
+  contentType: string | null
+): string {
+  if (req.persist?.mime) return req.persist.mime;
+  if (AUDIO_CAPABILITIES.has(req.capability)) {
+    return sniffAudioMimeOrNull(head) ?? "audio/mpeg";
+  }
+  if (
+    VIDEO_CAPABILITIES.has(req.capability) ||
+    MODEL3D_CAPABILITIES.has(req.capability) ||
+    req.capability === "vectorize_image"
+  ) {
+    return generationMime(req.capability, head);
+  }
+  return (
+    sniffImageMime(head) ??
+    (contentType?.startsWith("image/") ? contentType : null) ??
+    "image/png"
+  );
+}
+
+/**
+ * The sink a provider streams result downloads into, when the request asks
+ * for it (`persist.stream`) and the host can store a stream. Each result
+ * becomes an asset with the name and metadata {@link persistGenerationBytes}
+ * gives saved bytes. A request with an exact `path` keeps its results in
+ * memory: the stream store takes no path.
+ */
+function generationMediaSink(
+  context: GenerationContext,
+  id: string,
+  req: GenerationRequest
+): GenerationMediaSink | null {
+  const persist = req.persist;
+  const createAssetFromStream = context.createAssetFromStream;
+  if (
+    !persist?.stream ||
+    persist.path ||
+    !createAssetFromStream ||
+    !context.hasModelInterface("createAssetFromStream")
+  ) {
+    return null;
+  }
+  const metadata = generationAssetMetadata(id, req);
+  return {
+    async save({ stream, contentType, slot, signal }): Promise<StreamedMedia> {
+      const peeked = await peekStream(stream, 64);
+      const mime = streamedGenerationMime(req, peeked.head, contentType);
+      const ext = extForGenerationMime(mime);
+      const args: GenerationStreamAssetArgs = {
+        name: generationAssetName(id, req, ext, slot.index, slot.count),
+        contentType: mime,
+        stream: peeked.stream,
+        parentId: persist.parentId ?? null,
+        nodeId: req.nodeId ?? null,
+        metadata: { ...metadata },
+        ...(signal && { signal })
+      };
+      const created = await createAssetFromStream.call(context, args);
+      const assetId =
+        isRecord(created) && typeof created.id === "string"
+          ? created.id
+          : null;
+      if (!assetId) {
+        throw new Error("The streamed asset was saved without an id");
+      }
+      return { ref: generationAssetRef(assetId, mime, ext, metadata), mime };
+    }
+  };
+}
+
+/**
  * Save a generation's media output as assets, stamping the generation id
  * on each. Bytes only: a segmentation result, a transcript or an embedding
- * is a result and stays on the message.
+ * is a result and stays on the message. A buffer the provider streamed into
+ * an asset already (`streamed-media.ts`) is reported as that asset.
  */
 async function persistGenerationBytes(
   context: GenerationContext,
@@ -434,40 +624,26 @@ async function persistGenerationBytes(
   buffers: Uint8Array[],
   mimeOverride?: string
 ): Promise<Array<AssetRef | null>> {
-  if (!context.hasModelInterface("createAsset")) {
-    return buffers.map(() => null);
-  }
+  const canSave = context.hasModelInterface("createAsset");
   const assets: Array<AssetRef | null> = [];
-  // The prompt and settings ride on the asset, not only on the ledger row:
-  // the row has its own retention and lives in another table, while the
-  // asset is what somebody opens weeks later to make a variant.
-  const provenance = buildAssetGenerationMetadata({
-    prompt: req.params?.prompt,
-    provider: req.provider,
-    model: req.model,
-    capability: req.capability,
-    params: req.params
-  });
-  const metadata = { generation_id: id, ...provenance };
+  const metadata = generationAssetMetadata(id, req);
   for (const [index, bytes] of buffers.entries()) {
+    const streamed = streamedMediaOf(bytes);
+    if (streamed) {
+      assets.push({ ...streamed.ref, metadata: { ...streamed.ref.metadata } });
+      continue;
+    }
+    if (!canSave) {
+      assets.push(null);
+      continue;
+    }
     const mime =
       req.persist?.mime ??
       mimeOverride ??
       generationMime(req.capability, bytes);
     const ext = extForGenerationMime(mime);
-    // The asset's `uri` takes its extension from the name, so a caller's
-    // bare name (`shot-1-still`) gets the one the bytes have; otherwise the
-    // row reads `asset://<id>` while this result says `asset://<id>.<ext>`.
-    const persistName =
-      req.persist?.name && !/\.[a-z0-9]+$/i.test(req.persist.name)
-        ? `${req.persist.name}.${ext}`
-        : req.persist?.name;
-    const name =
-      buffers.length === 1 || !persistName
-        ? (persistName ?? `${req.capability}-${startedName(id)}.${ext}`)
-        : persistName.replace(/(\.[a-z0-9]+)?$/i, `-${index + 1}$1`);
     const createArgs: GenerationAssetArgs = {
-      name,
+      name: generationAssetName(id, req, ext, index, buffers.length),
       contentType: mime,
       content: bytes,
       parentId: req.persist?.parentId ?? null,
@@ -486,12 +662,7 @@ async function persistGenerationBytes(
         assets.push(null);
         continue;
       }
-      assets.push({
-        type: assetRefType(mime),
-        uri: `asset://${assetId}.${ext}`,
-        asset_id: assetId,
-        metadata: { ...metadata }
-      });
+      assets.push(generationAssetRef(assetId, mime, ext, metadata));
     } catch (error) {
       assets.push(null);
       // The generation happened and was billed; a failed save must not turn
@@ -876,7 +1047,8 @@ function encodedAudioOf(
 ): { data: Uint8Array; mimeType?: string } | null {
   if (!isRecord(value)) return null;
   const data = value.data;
-  if (!(data instanceof Uint8Array) || data.length === 0) return null;
+  if (!(data instanceof Uint8Array)) return null;
+  if (data.length === 0 && !streamedMediaOf(data)) return null;
   const mimeType = value.mimeType;
   return {
     data,

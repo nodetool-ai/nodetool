@@ -186,6 +186,19 @@ export interface GenerationRecord {
   cancel_requested_at: string | null;
   created_at: string | null;
   completed_at: string | null;
+  // The accounting columns, filled where the store holds them.
+  node_type?: string;
+  cost?: number | null;
+  currency?: string | null;
+  billing_unit?: string | null;
+  quantity?: number | null;
+  unit_price?: number | null;
+  duration?: number | null;
+  started_at?: string | null;
+  reconciled_at?: string | null;
+  reconcile_attempts?: number;
+  preset_ids?: string[] | null;
+  preset_warnings?: string[] | null;
 }
 
 /**
@@ -398,6 +411,15 @@ export interface AssetSourceParams {
   /** Asset folder row the asset is listed under. Unset, the user's home folder. */
   parentId?: string | null;
   metadata?: Record<string, unknown> | null;
+  /**
+   * The id a replayed write must find again, such as the stable id of one
+   * generation output. A store that accepts it creates the asset under this
+   * id, and answers the existing asset unchanged when the user already owns
+   * an asset with it, so a retry after a lost reply makes no second asset.
+   * A store that stages imports may ignore it: its replay goes through
+   * `onStaged` and `importStagedAsset`.
+   */
+  id?: string;
 }
 
 export interface AssetFromFileParams extends AssetSourceParams {
@@ -445,6 +467,94 @@ export interface DocumentChangeOp {
 export type TimelineSaveResult =
   | { ok: true; updatedAt: string }
   | WriteRefusal;
+
+/**
+ * A due attempt and the user who owns its generation. An attempt row carries
+ * no owner, and a host-wide recovery worker needs it for every later call.
+ */
+export type DueGenerationAttempt = GenerationAttemptRecord & {
+  user_id: string;
+};
+
+/**
+ * The accounting columns of a generation row: what it cost and how the cost
+ * was found. A ledger row and a direct handler write them. A read fills the
+ * ones the store holds.
+ */
+export interface GenerationCostColumns {
+  node_type?: string;
+  cost?: number | null;
+  currency?: string | null;
+  billing_unit?: string | null;
+  quantity?: number | null;
+  unit_price?: number | null;
+  /** Seconds. */
+  duration?: number | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  cached_tokens?: number | null;
+  reconciled_at?: string | null;
+  reconcile_attempts?: number;
+  started_at?: string | null;
+  preset_ids?: string[] | null;
+  preset_warnings?: string[] | null;
+}
+
+/**
+ * A generation row that the durable lifecycle does not own: the ledger row of
+ * a provider call that is not durable, or the cost row of a direct text or
+ * transcription call. Its lifecycle owner is `legacy`.
+ */
+export interface GenerationRecordCreate extends GenerationCostColumns {
+  id?: string;
+  provider: string;
+  model: string;
+  status: string;
+  node_id?: string;
+  capability?: string | null;
+  workflow_id?: string | null;
+  project_id?: string | null;
+  document_id?: string | null;
+  surface?: string | null;
+  thread_id?: string | null;
+  tool_call_id?: string | null;
+  request_id?: string | null;
+  job_id?: string | null;
+  error?: string | null;
+  provider_request_id?: string | null;
+  asset_ids?: string[] | null;
+  parameters?: Record<string, unknown> | null;
+  metadata?: Record<string, unknown> | null;
+  completed_at?: string | null;
+}
+
+/**
+ * The columns {@link ProcessingContextModelInterfaces.updateGenerationRecord}
+ * sets. The lease and durable state columns are not here: they change only
+ * through the lease methods.
+ */
+export interface GenerationRecordUpdate extends GenerationCostColumns {
+  status?: string;
+  error?: string | null;
+  completed_at?: string | null;
+  provider_request_id?: string | null;
+  asset_ids?: string[] | null;
+  parameters?: Record<string, unknown> | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+/** The column values an update applies under. Unset columns are not checked. */
+export interface GenerationRecordExpect {
+  status?: string;
+  lifecycle_owner?: string;
+  reconcile_attempts?: number;
+}
+
+/** An asset's identity and its bytes, read whole. */
+export interface AssetBytesEntry {
+  asset: AssetInfoEntry;
+  bytes: Uint8Array;
+}
 
 export interface ProcessingContextModelInterfaces {
   /**
@@ -707,7 +817,12 @@ export interface ProcessingContextModelInterfaces {
     projectId?: string;
     document: unknown;
   }) => Promise<PersistedRecordLike>;
-  /** Replace a persisted storyboard's document (and optional name/timeline link); null when missing or not owned. */
+  /**
+   * Replace a persisted storyboard's document (and optional name/timeline
+   * link); null when missing, not owned, or when `baseUpdatedAt` is no longer
+   * the stored revision. `ops` reach an open editor with the change, so it
+   * merges the change into its draft.
+   */
   updateStoryboard?: (args: {
     userId: string;
     id: string;
@@ -715,6 +830,7 @@ export interface ProcessingContextModelInterfaces {
     document?: unknown;
     timelineId?: string | null;
     baseUpdatedAt?: string;
+    ops?: readonly DocumentChangeOp[];
   }) => Promise<PersistedRecordLike | null>;
   /** Delete a persisted storyboard owned by the caller. Returns false when missing or foreign. */
   deleteStoryboard?: (args: {
@@ -1065,6 +1181,8 @@ export interface ProcessingContextModelInterfaces {
    * `userId` null asks for the attempts of every user the store serves, for
    * a host-wide recovery worker. A store with one owner answers that owner's
    * attempts. A Drizzle store applies `limit` before it filters by owner.
+   * Each entry names the user who owns its generation, so the worker can
+   * make every later call as that user.
    *
    * Daemon: `rows.list {kind: "generation_attempt", where: [provider =
    * "fal_ai", submission_status in [...], provider_status in [...]], order:
@@ -1076,7 +1194,7 @@ export interface ProcessingContextModelInterfaces {
     userId: string | null;
     now: string;
     limit: number;
-  }) => Promise<GenerationAttemptRecord[]>;
+  }) => Promise<DueGenerationAttempt[]>;
   /**
    * Record an output by its identity, before its media is saved. A repeat
    * answers the stored row unchanged. Throws when the attempt does not
@@ -1259,6 +1377,119 @@ export interface ProcessingContextModelInterfaces {
    * stored row alone.
    */
   getSecret?: (args: { userId: string; key: string }) => Promise<string | null>;
+
+  // ── Ledger rows and the generation commands (sidecar.md 4.1, step T5) ─────
+  //
+  // The rows of a generation that the durable lifecycle does not own, and the
+  // reads of the `lookup_generations` and `cancel_generation` commands. Each
+  // maps onto the generic row operations of the `prediction` kind.
+
+  /**
+   * Record a generation row the durable lifecycle does not own, with
+   * lifecycle owner `legacy`. `conflict` when a row with `row.id` exists.
+   *
+   * Daemon: `rows.put {kind: "prediction", row}` with `user_id`, `created_at`
+   * and `lifecycle_owner: "legacy"` set by TypeScript.
+   */
+  createGenerationRecord?: (args: {
+    userId: string;
+    row: GenerationRecordCreate;
+  }) => Promise<ConditionalRowWrite<GenerationRecord>>;
+  /**
+   * Set the columns of `set` on a generation the user owns, only while every
+   * column of `expect` has the given value. A ledger row closes, links its
+   * assets and records its reconciled cost this way. The lease and durable
+   * state columns change only through the lease methods.
+   *
+   * Daemon: `rows.patch {kind: "prediction", id, expect, set}` after a read
+   * that checks the owner.
+   */
+  updateGenerationRecord?: (args: {
+    userId: string;
+    id: string;
+    set: GenerationRecordUpdate;
+    expect?: GenerationRecordExpect;
+  }) => Promise<ConditionalRowWrite<GenerationRecord>>;
+  /**
+   * The user's generations that the RPC request ids opened, newest first. At
+   * most 200 distinct ids are read. `parameters` is read only with
+   * `includeParameters`.
+   *
+   * Daemon: `rows.list {kind: "prediction", where: [request_id in ids],
+   * order: [created_at desc]}`.
+   */
+  listGenerationsByRequestIds?: (args: {
+    userId: string;
+    requestIds: readonly string[];
+    includeParameters?: boolean;
+  }) => Promise<GenerationRecord[]>;
+  /**
+   * Record that the user asked to cancel a durable generation, at `now`. It
+   * applies while the lifecycle owner is `durable` and the status is
+   * `pending`, `accepted`, `submitting`, `submitted`, `submission_unknown`,
+   * `recovering` or `running`. The recovery worker reads the request and
+   * cancels the bound provider request.
+   *
+   * Daemon: read the row, check the rule above, then `rows.patch {kind:
+   * "prediction", id, expect: {status} as read, set: {cancel_requested_at:
+   * now}}`.
+   */
+  requestGenerationCancellation?: (args: {
+    userId: string;
+    id: string;
+    now: string;
+  }) => Promise<ConditionalWrite>;
+  /**
+   * Settled rows whose provider charge can still be looked up: a provider
+   * request id, no `reconciled_at`, fewer than `maxAttempts` reconcile
+   * attempts, and status `completed`, `failed`, `cancelled` or
+   * `interrupted`. Oldest first, at most `limit`. `userId` null asks for the
+   * rows of every user the store serves.
+   *
+   * Daemon: `rows.list {kind: "prediction", where: [reconciled_at is null,
+   * status in [...], reconcile_attempts < maxAttempts], order: [created_at]}`,
+   * paged. TypeScript drops the rows with no provider request id.
+   */
+  listGenerationsToReconcile?: (args: {
+    userId: string | null;
+    maxAttempts: number;
+    limit: number;
+  }) => Promise<GenerationRecord[]>;
+  /**
+   * Rows with status `running` that the durable lifecycle does not own and
+   * that started before `startedBefore`: the open rows of a process that
+   * exited. At most `limit`. `userId` null asks for every user's rows.
+   *
+   * Daemon: `rows.list {kind: "prediction", where: [status = "running",
+   * started_at < startedBefore]}`. TypeScript drops the durable rows.
+   */
+  listInterruptedGenerations?: (args: {
+    userId: string | null;
+    startedBefore: string;
+    limit: number;
+  }) => Promise<GenerationRecord[]>;
+
+  // ── Assets the direct generation handlers read (sidecar.md 4.1, step T5) ──
+
+  /**
+   * Read one owned asset's bytes whole, for a provider input such as the
+   * source video of an edit. Null when the asset is missing, not owned or has
+   * no bytes.
+   *
+   * Daemon: `assets.localPath {id}`, then a read of that file.
+   */
+  readAssetBytes?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<AssetBytesEntry | null>;
+  /**
+   * Delete an owned asset with its file and thumbnail, as a request that
+   * stored it and then failed discards it. False when missing or foreign.
+   *
+   * Daemon: no wire method yet. A daemon store leaves it unset, and the
+   * handler keeps the asset.
+   */
+  deleteAsset?: (args: { userId: string; id: string }) => Promise<boolean>;
 }
 
 /** The arguments {@link ProcessingContextModelInterfaces.upsertEntity} takes. */

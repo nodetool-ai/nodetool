@@ -24,7 +24,7 @@ describe("FalProvider", () => {
   it("maps ordered reference image URLs and rejects unsupported input before upload", async () => {
     const upload = vi.fn(async (blob: Blob) => `https://fal.test/${blob.type}-${upload.mock.calls.length}`);
     const subscribe = vi.fn().mockResolvedValue({ data: { video: { url: "https://fal.test/out.mp4" } } });
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, arrayBuffer: async () => new Uint8Array([1, 2]).buffer, headers: new Headers() }));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, get body() { return new Response(new Uint8Array([1, 2])).body; }, headers: new Headers() }));
     const p = createProvider();
     (p as unknown as { _client: unknown })._client = { subscribe, storage: { upload } };
     await p.referenceToVideo({ images: [new Uint8Array([0x89, 0x50, 0x4e, 0x47]), new Uint8Array([0x89, 0x50, 0x4e, 0x47])], videos: [] }, { model: { id: "fal-ai/veo3.1/reference-to-video", name: "veo", provider: "fal_ai" }, prompt: "keep subject" });
@@ -50,7 +50,7 @@ describe("FalProvider", () => {
   it("passes the combined timeout signal to submission and output download", async () => {
     const subscribe = vi.fn().mockResolvedValue({ data: { video: { url: "https://fal.test/out.mp4" } } });
     const upload = vi.fn().mockResolvedValue("https://fal.test/ref.png");
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, headers: new Headers(), arrayBuffer: async () => new Uint8Array([1]).buffer });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, headers: new Headers(), get body() { return new Response(new Uint8Array([1])).body; } });
     vi.stubGlobal("fetch", fetchMock);
     const p = createProvider();
     (p as unknown as { _client: unknown })._client = { subscribe, storage: { upload } };
@@ -198,7 +198,7 @@ describe("FalProvider", () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       headers: new Headers(),
-      arrayBuffer: () => Promise.resolve(fakePng.buffer)
+      get body() { return new Response(fakePng).body; }
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -246,7 +246,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -278,7 +278,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -324,7 +324,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -375,7 +375,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -415,7 +415,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -454,7 +454,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
     const p = createProvider();
@@ -501,7 +501,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -543,7 +543,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -583,7 +583,7 @@ describe("FalProvider", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(4))
+        get body() { return new Response(new ArrayBuffer(4)).body; }
       })
     );
 
@@ -665,7 +665,7 @@ describe("FalProvider — TTS", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(mp3.buffer)
+        get body() { return new Response(mp3).body; }
       })
     );
 
@@ -692,7 +692,7 @@ describe("FalProvider — TTS", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new Uint8Array([0xff, 0xfb]).buffer)
+        get body() { return new Response(new Uint8Array([0xff, 0xfb])).body; }
       })
     );
     const p = createProvider("key");
@@ -719,7 +719,7 @@ describe("FalProvider — TTS", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(new Uint8Array([0xff, 0xfb]).buffer)
+        get body() { return new Response(new Uint8Array([0xff, 0xfb])).body; }
       })
     );
     const p = createProvider("key");
@@ -772,7 +772,7 @@ describe("FalProvider — music", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: async () => new Uint8Array([0xff, 0xfb]).buffer
+        get body() { return new Response(new Uint8Array([0xff, 0xfb])).body; }
       })
     );
     try {
@@ -813,7 +813,7 @@ describe("FalProvider — music", () => {
       vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers(),
-        arrayBuffer: () => Promise.resolve(mp3.buffer)
+        get body() { return new Response(mp3).body; }
       })
     );
 

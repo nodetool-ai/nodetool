@@ -1,0 +1,357 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  BaseProvider,
+  ScriptedProvider,
+  type ASRResult,
+  type TextToImageParams
+} from "@nodetool-ai/runtime";
+
+import {
+  DirectGenerationService,
+  createGenerationRun,
+  type DirectGenerationHost,
+  type DirectMediaGenerationRequest
+} from "../../src/index.js";
+import { createMemoryPort, type MemoryPort } from "./memory-port.js";
+
+// A valid 1x1 PNG, so the image MIME sniffing and the seam's persist both work.
+const PNG_1x1 = new Uint8Array([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0,
+  0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120,
+  218, 99, 100, 248, 207, 0, 0, 0, 3, 1, 1, 0, 24, 221, 141, 180, 0, 0, 0, 0,
+  73, 69, 78, 68, 174, 66, 96, 130
+]);
+
+/** A media provider that answers from a script and records each request. */
+class ScriptedMediaProvider extends BaseProvider {
+  readonly imageCalls: TextToImageParams[] = [];
+  readonly asrCalls: Array<{ audio: Uint8Array; model: string }> = [];
+  cost = 0;
+
+  constructor(providerId = "scripted-media") {
+    super(providerId);
+  }
+
+  protected override declaredCapabilities() {
+    return ["text_to_image", "automatic_speech_recognition"] as const;
+  }
+
+  override async textToImages(params: TextToImageParams, count: number): Promise<Uint8Array[]> {
+    this.imageCalls.push(params);
+    return Array.from({ length: count }, () => PNG_1x1);
+  }
+
+  override async automaticSpeechRecognition(args: {
+    audio: Uint8Array;
+    model: string;
+  }): Promise<ASRResult> {
+    this.asrCalls.push({ audio: args.audio, model: args.model });
+    return {
+      text: "hello there",
+      chunks: [
+        { text: " hello", timestamp: [0, 0.5] },
+        { text: " ", timestamp: [0.5, 0.6] },
+        { text: "there", timestamp: [0.6, 1.25] }
+      ]
+    };
+  }
+
+  override getTotalCost(): number {
+    return this.cost;
+  }
+}
+
+class CostedScriptedProvider extends ScriptedProvider {
+  override getTotalCost(): number {
+    return 0.25;
+  }
+}
+
+function host(
+  memory: MemoryPort,
+  provider: BaseProvider,
+  overrides: Partial<DirectGenerationHost> = {}
+): DirectGenerationHost & { errors: unknown[] } {
+  const errors: unknown[] = [];
+  return {
+    store: memory.port,
+    requireUserId: () => "u1",
+    resolveProvider: async () => provider,
+    registerAbort: () => () => {},
+    logError: (_message, error) => {
+      errors.push(error);
+    },
+    errors,
+    ...overrides
+  };
+}
+
+const imageRequest = (
+  overrides: Partial<DirectMediaGenerationRequest> = {}
+): DirectMediaGenerationRequest => ({
+  mode: "image",
+  provider: "scripted-media",
+  model: "image-model",
+  prompt: "A red fox in snow",
+  requestId: "request-1",
+  ...overrides
+});
+
+describe("DirectGenerationService media", () => {
+  it("stores the seam's image assets through the port and opens a ledger row", async () => {
+    const memory = createMemoryPort();
+    const provider = new ScriptedMediaProvider();
+    const service = new DirectGenerationService(host(memory, provider));
+
+    const result = await service.runDirectMediaGeneration(
+      imageRequest({ variations: 2, aspectRatio: "16:9", resolution: "1K" })
+    );
+
+    expect(result.asset_ids).toHaveLength(2);
+    for (const id of result.asset_ids) {
+      expect(memory.assets.get(id)?.bytes).toEqual(PNG_1x1);
+    }
+    // The resolution tier and the ratio become pixels for the provider.
+    expect(provider.imageCalls[0]).toMatchObject({
+      prompt: "A red fox in snow",
+      aspectRatio: "16:9",
+      width: 1820,
+      height: 1024
+    });
+    const rows = [...memory.rows.values()];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      request_id: "request-1",
+      surface: "rpc",
+      capability: "text_to_image",
+      status: "completed"
+    });
+  });
+
+  it("admits a managed-provider call against the spend gate and releases its reservation", async () => {
+    const memory = createMemoryPort();
+    const provider = new ScriptedMediaProvider("nodetool");
+    const spend = {
+      admit: vi.fn(async () => ({ allowed: true as const })),
+      reserve: vi.fn(),
+      release: vi.fn()
+    };
+    const options = host(memory, provider, { spend });
+    const service = new DirectGenerationService(options);
+
+    const result = await service.runDirectMediaGeneration(
+      imageRequest({ provider: "nodetool", model: "unpriced-image-model" })
+    );
+
+    expect(result.asset_ids).toHaveLength(1);
+    expect(spend.admit).toHaveBeenCalledWith("u1", 0, ["unpriced-image-model"]);
+    expect(spend.reserve).toHaveBeenCalledTimes(1);
+    const [, key] = spend.reserve.mock.calls[0] as unknown as [string, string, number];
+    expect(spend.release).toHaveBeenCalledWith("u1", key);
+    expect(options.errors).toEqual([]);
+  });
+
+  it("refuses a managed-provider call the spend gate refuses, before the provider runs", async () => {
+    const memory = createMemoryPort();
+    const provider = new ScriptedMediaProvider("nodetool");
+    const service = new DirectGenerationService(
+      host(memory, provider, {
+        spend: {
+          admit: async () => ({ allowed: false, reason: "Out of credits" }),
+          reserve: vi.fn(),
+          release: vi.fn()
+        }
+      })
+    );
+
+    await expect(
+      service.runDirectMediaGeneration(imageRequest({ provider: "nodetool" }))
+    ).rejects.toThrow("Out of credits");
+    expect(provider.imageCalls).toEqual([]);
+  });
+
+  it("refuses a thread the store does not have", async () => {
+    const memory = createMemoryPort();
+    const service = new DirectGenerationService(host(memory, new ScriptedMediaProvider()));
+    await expect(
+      service.runDirectMediaGeneration(imageRequest({ threadId: "t1" }))
+    ).rejects.toThrow("Thread not found");
+
+    memory.threads.add("u1:t1");
+    await expect(
+      service.runDirectMediaGeneration(imageRequest({ threadId: "t1" }))
+    ).resolves.toMatchObject({ asset_ids: [expect.any(String)] });
+  });
+
+  it("runs the host's project and timeline checks before the provider", async () => {
+    const memory = createMemoryPort();
+    const provider = new ScriptedMediaProvider();
+    const assertProjectOwned = vi.fn(async () => {
+      throw new Error("Project not found");
+    });
+    const service = new DirectGenerationService(
+      host(memory, provider, { assertProjectOwned })
+    );
+    await expect(
+      service.runDirectMediaGeneration(imageRequest({ projectId: "p1" }))
+    ).rejects.toThrow("Project not found");
+    expect(assertProjectOwned).toHaveBeenCalledWith("u1", "p1");
+    expect(provider.imageCalls).toEqual([]);
+  });
+
+  it("names a missing source and a source with no bytes apart", async () => {
+    const memory = createMemoryPort();
+    memory.addAsset("u1", "row-only", "image/png", null);
+    memory.addAsset("u2", "foreign", "image/png", PNG_1x1);
+    const service = new DirectGenerationService(host(memory, new ScriptedMediaProvider()));
+
+    await expect(
+      service.runDirectMediaGeneration(imageRequest({ mode: "image_edit", sourceAssetId: "ghost" }))
+    ).rejects.toThrow("Source asset not found: ghost");
+    await expect(
+      service.runDirectMediaGeneration(imageRequest({ mode: "image_edit", sourceAssetId: "foreign" }))
+    ).rejects.toThrow("Source asset not found: foreign");
+    await expect(
+      service.runDirectMediaGeneration(imageRequest({ mode: "image_edit", sourceAssetId: "row-only" }))
+    ).rejects.toThrow("Source asset bytes not found: row-only");
+    await expect(
+      service.runDirectMediaGeneration(
+        imageRequest({ mode: "inpaint", sourceAssetId: "row-only", maskAssetId: "ghost" })
+      )
+    ).rejects.toThrow("Mask asset not found: ghost");
+  });
+
+  it("fails every call without a provider resolver", async () => {
+    const memory = createMemoryPort();
+    const service = new DirectGenerationService(
+      host(memory, new ScriptedMediaProvider(), { resolveProvider: undefined })
+    );
+    await expect(service.runDirectMediaGeneration(imageRequest())).rejects.toThrow(
+      "No provider resolver configured"
+    );
+  });
+});
+
+describe("DirectGenerationService text", () => {
+  it("records the managed provider's token cost as a completed row", async () => {
+    const memory = createMemoryPort();
+    const provider = new CostedScriptedProvider([
+      () => [{ type: "chunk", content: "A short answer", done: true }]
+    ]);
+    const options = host(memory, provider);
+    const service = new DirectGenerationService(options);
+
+    const result = await service.runDirectTextGeneration({
+      provider: "nodetool",
+      model: "text-model",
+      messages: [{ role: "user", content: "Say something" }],
+      schemaName: "result",
+      schemaDescription: "Answer."
+    });
+
+    expect(result).toEqual({ text: "A short answer", data: null });
+    expect([...memory.rows.values()]).toEqual([
+      expect.objectContaining({
+        provider: "nodetool",
+        model: "text-model",
+        node_type: "direct.text",
+        cost: 0.25,
+        billing_unit: "tokens",
+        status: "completed"
+      })
+    ]);
+    expect(options.errors).toEqual([]);
+  });
+
+  it("refuses a call the quota gate refuses", async () => {
+    const memory = createMemoryPort();
+    const service = new DirectGenerationService(
+      host(memory, new ScriptedProvider([() => []]), {
+        quota: { admit: async () => ({ allowed: false, reason: "Quota used up" }) }
+      })
+    );
+    await expect(
+      service.runDirectTextGeneration({
+        provider: "openai",
+        model: "gpt",
+        messages: [{ role: "user", content: "Hi" }],
+        schemaName: "result",
+        schemaDescription: "Answer."
+      })
+    ).rejects.toThrow("Quota used up");
+  });
+});
+
+describe("DirectGenerationService transcription", () => {
+  it("reads the audio through the port and returns word timing", async () => {
+    const memory = createMemoryPort();
+    const audio = new Uint8Array([1, 2, 3]);
+    memory.addAsset("u1", "voice", "audio/wav", audio);
+    const provider = new ScriptedMediaProvider();
+    const service = new DirectGenerationService(host(memory, provider));
+
+    await expect(
+      service.runDirectTranscription({
+        provider: "scripted-media",
+        model: "asr",
+        assetId: "voice"
+      })
+    ).resolves.toEqual({
+      text: "hello there",
+      words: [
+        { word: "hello", startMs: 0, endMs: 500 },
+        { word: "there", startMs: 600, endMs: 1250 }
+      ]
+    });
+    expect(provider.asrCalls).toEqual([{ audio, model: "asr" }]);
+  });
+
+  it("names a missing audio asset", async () => {
+    const memory = createMemoryPort();
+    memory.addAsset("u1", "empty", "audio/wav", null);
+    const service = new DirectGenerationService(host(memory, new ScriptedMediaProvider()));
+    await expect(
+      service.runDirectTranscription({ provider: "p", model: "asr", assetId: "ghost" })
+    ).rejects.toThrow("Audio asset not found: ghost");
+    await expect(
+      service.runDirectTranscription({ provider: "p", model: "asr", assetId: "empty" })
+    ).rejects.toThrow("Audio asset bytes not found: empty");
+  });
+});
+
+describe("createGenerationRun", () => {
+  const runOptions = (memory: MemoryPort) => ({
+    store: memory.port,
+    userId: "u1",
+    providerId: "scripted-media",
+    modelId: "image-model",
+    provider: new ScriptedMediaProvider(),
+    origin: { surface: "rpc" as const },
+    assetNamePrefix: "image"
+  });
+
+  it("stores and discards an asset through the port", async () => {
+    const memory = createMemoryPort();
+    const run = createGenerationRun(runOptions(memory));
+    const id = await run.storeAsset(PNG_1x1, "image/png", "png");
+    expect(memory.assets.get(id)?.info.name).toMatch(/^image_\d+$/);
+    await run.discardAsset(id);
+    expect(memory.assets.has(id)).toBe(false);
+  });
+
+  it("keeps a discarded asset when the store cannot delete assets", async () => {
+    const memory = createMemoryPort();
+    const { deleteAsset: _deleteAsset, ...port } = memory.port;
+    const run = createGenerationRun({ ...runOptions(memory), store: port });
+    const id = await run.storeAsset(PNG_1x1, "image/png", "png");
+    await run.discardAsset(id);
+    expect(memory.assets.has(id)).toBe(true);
+  });
+
+  it("names the ledger methods a store lacks", () => {
+    expect(() =>
+      createGenerationRun({ ...runOptions(createMemoryPort()), store: {} })
+    ).toThrow(/getGeneration, createGenerationRecord, updateGenerationRecord/);
+  });
+});
