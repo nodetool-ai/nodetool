@@ -1765,8 +1765,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "Faça login com sua conta",
-      "apiKeyGroup": "Use uma chave de API",
       "title": "Conecte um provedor de IA",
       "allProviders": "Veja todos os provedores nas configurações",
       "done": "Concluído",
@@ -1774,7 +1772,6 @@
       "capabilityPrompt": "Conecte um provedor para {{capability}} continuar.",
       "billing": "O uso da API é cobrado diretamente na conta do seu provedor.",
       "localTitle": "Prefere modelos locais?",
-      "localDescription": "Instale o Ollama e baixe um modelo para rodar em sua máquina.",
       "getOllama": "Obter Ollama",
       "ollamaChecking": "Verificando a conexão com o Ollama…",
       "ollamaCheckFailed": "Não foi possível verificar o Ollama. Tente novamente.",
@@ -1791,11 +1788,7 @@
       "signInWindowNote": "O login é aberto em uma nova janela. Esta caixa de diálogo fecha quando termina.",
       "gemini": "Gêmeos",
       "extensionConnected": "Extensão conectada",
-      "subscriptionsTitle": "Conecte a IA que você já usa",
       "addExtensionTitle": "Adicione a extensão do Chrome",
-      "nextExtension": "Próximo: Extensão do Chrome",
-      "back": "Voltar",
-      "stepCount": "Etapa {{current}} de {{total}}",
       "capabilities": {
         "generate_message": "modelos de bate-papo e linguagem",
         "text_to_image": "geração de imagem",
@@ -1810,13 +1803,7 @@
         "lip_sync": "vídeo com sincronização labial"
       },
       "stepPrompt": "Nenhum dos seus provedores conectados pode realizar esta etapa. Conecte um deles para usá-lo.",
-      "welcomeIntro": "Escolha o que for mais fácil. Um é suficiente para começar e você pode adicionar mais a qualquer momento nas Configurações.",
-      "planGroup": "Use um plano pelo qual você já paga",
-      "planHint": "Nenhuma chave de API e nenhuma fatura por token. As imagens ChatGPT e tudo no Gemini são executados por meio da extensão do Chrome, que é configurada na próxima etapa.",
-      "keyGroup": "Ou cole uma chave de API",
       "geminiTagline": "Bate-papo, imagens e vídeo Veo no plano Gemini da sua conta Google. É executado através da extensão do Chrome.",
-      "connectedSummary": "Você está conectado a {{providers}}. Continue ou adicione outro.",
-      "setUpLater": "Configurar mais tarde",
       "moreProviders": "Mais provedores ({{count}})",
       "searchProviders": "Provedores de pesquisa",
       "noProviderMatch": "Nenhum desses provedores {{count}} corresponde a “{{query}}”. As configurações também listam servidores locais e provedores personalizados.",
@@ -14913,7 +14900,6 @@
       "storedKeyRejected": "O provedor rejeitou a chave armazenada.",
       "storedKeyUnverified": "A chave armazenada não pôde ser verificada.",
       "saveError": "Não foi possível salvar a chave. Verifique sua conexão e tente novamente.",
-      "recheckError": "Não foi possível verificar novamente a chave. Verifique sua conexão e tente novamente.",
       "checking": "Verificando…",
       "recheck": "Verifique novamente",
       "replaceKey": "Substituir chave",
@@ -15329,8 +15315,7 @@
         "onboardingReason": "Este nó precisa de um modelo de IA. Conecte um provedor para executá-lo.",
         "dismiss": "Dispensar",
         "connectProvider": "Conecte um provedor de IA para usar modelos – adicione uma chave de API para começar.",
-        "pickModel": "Escolha um modelo aqui antes de executar este fluxo de trabalho.",
-        "addApiKeys": "Adicionar chaves de API"
+        "pickModel": "Escolha um modelo aqui antes de executar este fluxo de trabalho."
       },
       "nodeErrors": {
         "viewLogsTooltip": "Mostrar logs para este nó e executar",
@@ -19683,8 +19668,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "Próximo: Extensão do Chrome",
-      "back": "Voltar",
-      "done": "Concluído"
+      "back": "Voltar"
     },
     "scriptVoices": {
       "sampleCostSingle": " · cerca de {{cost}} cada",
@@ -22533,6 +22517,48 @@
         "noCues": "Este ficheiro de legendas não contém nenhuma entrada.",
         "csvMissingColumns": "Faltam estas colunas neste CSV: {{columns}}. Adicione-as e importe novamente."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "Gere modelos 3D a partir de texto ou imagens.",
+      "costHint": "O uso é cobrado na sua conta Meshy."
+    },
+    "openai": {
+      "tagline": "GPT para chat, além de imagens, voz e embeddings.",
+      "costHint": "Pagamento por token. O preço depende do modelo."
+    },
+    "huggingface": {
+      "tagline": "Milhares de modelos abertos para imagem, chat e áudio.",
+      "costHint": "Você paga pelo tempo de computação em provedores de inferência serverless."
+    },
+    "anthropic": {
+      "tagline": "Modelos Claude para raciocínio, escrita e agentes.",
+      "costHint": "Pagamento por token. O preço depende do modelo."
+    },
+    "gemini": {
+      "tagline": "Gemini para chat e imagens, Veo para vídeo.",
+      "costHint": "Pagamento por token, com um nível gratuito para experimentar."
+    },
+    "groq": {
+      "tagline": "Chat muito rápido com modelos abertos em hardware próprio.",
+      "costHint": "Preços baixos por token para modelos abertos."
+    },
+    "mistral": {
+      "tagline": "Modelos abertos europeus para chat e embeddings.",
+      "costHint": "Pagamento por token. O preço depende do modelo."
+    },
+    "fal": {
+      "tagline": "Geração rápida de imagens e vídeo (FLUX e outros).",
+      "costHint": "Pagamento por geração, por imagem ou por segundo de vídeo."
+    },
+    "replicate": {
+      "tagline": "Execute modelos abertos de imagem, vídeo e áudio na nuvem.",
+      "costHint": "Você paga pela computação por segundo enquanto um modelo roda."
+    },
+    "elevenlabs": {
+      "tagline": "Vozes de texto para fala naturais e de alta qualidade.",
+      "costHint": "Pagamento por caractere de fala gerado."
     }
   }
 }

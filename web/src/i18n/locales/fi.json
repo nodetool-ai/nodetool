@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "Kirjaudu tililläsi",
-      "apiKeyGroup": "Käytä API-avainta",
       "title": "Yhdistä tekoälypalveluntarjoaja",
       "allProviders": "Näytä kaikki palveluntarjoajat asetuksissa",
       "done": "Valmis",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "Yhdistä palveluntarjoaja ominaisuudelle {{capability}} jatkaaksesi.",
       "billing": "API-käyttösi laskutetaan suoraan palveluntarjoajasi tililtä.",
       "localTitle": "Haluatko käyttää paikallisia malleja?",
-      "localDescription": "Asenna Ollama ja lataa malli suoritettavaksi omalla koneellasi.",
       "getOllama": "Hanki Ollama",
       "ollamaChecking": "Tarkistetaan Ollama-yhteyttä…",
       "ollamaCheckFailed": "Ollamaa ei voitu tarkistaa. Yritä uudelleen.",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "Kirjautuminen avautuu uuteen ikkunaan. Tämä valintaikkuna sulkeutuu, kun se on valmis.",
       "gemini": "Gemini",
       "extensionConnected": "Laajennus yhdistetty",
-      "subscriptionsTitle": "Yhdistä jo käyttämäsi tekoäly",
       "addExtensionTitle": "Lisää Chrome-laajennus",
-      "nextExtension": "Seuraavaksi: Chrome-laajennus",
-      "back": "Takaisin",
-      "stepCount": "Vaihe {{current}}/{{total}}",
       "capabilities": {
         "generate_message": "keskustelu- ja kielimallit",
         "text_to_image": "kuvien luonti",
@@ -1796,13 +1789,7 @@
         "lip_sync": "huulisynkronoitu video"
       },
       "stepPrompt": "Mikään yhdistetyistä palveluntarjoajistasi ei pysty tähän vaiheeseen. Yhdistä jokin näistä käyttääksesi sitä.",
-      "welcomeIntro": "Valitse helpoin vaihtoehto. Yksi riittää alkuun, ja voit lisätä muita milloin tahansa Asetuksissa.",
-      "planGroup": "Käytä tilausta, josta jo maksat",
-      "planHint": "Ei API-avainta eikä tokenikohtaista laskua. ChatGPT-kuvat ja kaikki Geminin toiminnot kulkevat Chrome-laajennuksen kautta, jonka seuraava vaihe ottaa käyttöön.",
-      "keyGroup": "Tai liitä API-avain",
       "geminiTagline": "Keskustelu, kuvat ja Veo-video Google-tilisi Gemini-tilauksella. Toimii Chrome-laajennuksen kautta.",
-      "connectedSummary": "Olet yhdistänyt palveluntarjoajat: {{providers}}. Jatka tai lisää toinen.",
-      "setUpLater": "Määritä myöhemmin",
       "moreProviders": "Lisää palveluntarjoajia ({{count}})",
       "searchProviders": "Hae palveluntarjoajia",
       "noProviderMatch": "Mikään näistä {{count}} palveluntarjoajasta ei vastaa hakua ”{{query}}”. Asetuksissa on myös paikalliset palvelimet ja mukautetut palveluntarjoajat.",
@@ -14668,7 +14655,6 @@
       "storedKeyRejected": "Palveluntarjoaja hylkäsi tallennetun avaimen.",
       "storedKeyUnverified": "Tallennettua avainta ei voitu vahvistaa.",
       "saveError": "Avaimen tallentaminen epäonnistui. Tarkista yhteys ja yritä uudelleen.",
-      "recheckError": "Avaimen uudelleentarkistus epäonnistui. Tarkista yhteys ja yritä uudelleen.",
       "checking": "Tarkistetaan…",
       "recheck": "Tarkista uudelleen",
       "replaceKey": "Vaihda avain",
@@ -15074,8 +15060,7 @@
         "onboardingReason": "Tämä solmu tarvitsee tekoälymallin. Yhdistä palveluntarjoaja suorittaaksesi sen.",
         "dismiss": "Ohita",
         "connectProvider": "Yhdistä tekoälypalveluntarjoaja käyttääksesi malleja — aloita lisäämällä API-avain.",
-        "pickModel": "Valitse malli tästä ennen tämän työnkulun suorittamista.",
-        "addApiKeys": "Lisää API-avaimia"
+        "pickModel": "Valitse malli tästä ennen tämän työnkulun suorittamista."
       },
       "nodeErrors": {
         "viewLogsTooltip": "Näytä tämän solmun ja ajon lokit",
@@ -19373,8 +19358,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "Seuraavaksi: Chrome-laajennus",
-      "back": "Takaisin",
-      "done": "Valmis"
+      "back": "Takaisin"
     },
     "scriptVoices": {
       "sampleCostSingle": " · noin {{cost}} / näyte",
@@ -22200,6 +22184,48 @@
         "noCues": "Tässä tekstitystiedostossa ei ole repliikkejä.",
         "csvMissingColumns": "Tästä CSV-tiedostosta puuttuvat nämä sarakkeet: {{columns}}. Lisää ne ja tuo uudelleen."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "Luo 3D-malleja tekstistä tai kuvista.",
+      "costHint": "Käyttö laskutetaan Meshy-tililtäsi."
+    },
+    "openai": {
+      "tagline": "GPT keskusteluun sekä kuvat, puhe ja upotukset.",
+      "costHint": "Maksu tokenien mukaan. Hinta riippuu mallista."
+    },
+    "huggingface": {
+      "tagline": "Tuhansia avoimia malleja kuville, keskustelulle ja äänelle.",
+      "costHint": "Maksat laskenta-ajasta palvelimettomilla päättelypalveluilla."
+    },
+    "anthropic": {
+      "tagline": "Claude-mallit päättelyyn, kirjoittamiseen ja agentteihin.",
+      "costHint": "Maksu tokenien mukaan. Hinta riippuu mallista."
+    },
+    "gemini": {
+      "tagline": "Gemini keskusteluun ja kuviin, Veo videoon.",
+      "costHint": "Maksu tokenien mukaan, ja ilmainen taso kokeiluun."
+    },
+    "groq": {
+      "tagline": "Erittäin nopea keskustelu avoimilla malleilla omalla laitteistolla.",
+      "costHint": "Edullinen tokenihinnoittelu avoimille malleille."
+    },
+    "mistral": {
+      "tagline": "Eurooppalaisia avoimia malleja keskusteluun ja upotuksiin.",
+      "costHint": "Maksu tokenien mukaan. Hinta riippuu mallista."
+    },
+    "fal": {
+      "tagline": "Nopea kuvien ja videoiden luonti (FLUX ja muita).",
+      "costHint": "Maksu luontikerran mukaan, kuvaa tai videosekuntia kohti."
+    },
+    "replicate": {
+      "tagline": "Aja avoimia kuva-, video- ja äänimalleja pilvessä.",
+      "costHint": "Maksat laskennasta sekunneittain mallin ajon ajan."
+    },
+    "elevenlabs": {
+      "tagline": "Laadukkaita, luonnollisia tekstistä puheeksi -ääniä.",
+      "costHint": "Maksu luodun puheen merkkimäärän mukaan."
     }
   }
 }

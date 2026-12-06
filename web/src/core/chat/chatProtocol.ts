@@ -11,7 +11,7 @@
 
 import { useDocumentProposalStore } from "../../stores/DocumentProposalStore";
 import { useGenerationBatchStore } from "../../stores/GenerationBatchStore";
-import { recordFirstResult } from "../../lib/analytics";
+import { noteFirstResult } from "../../lib/firstResult";
 import { visibleToolArgs } from "./toolCallFields";
 import {
   appendSubAgentChunk,
@@ -518,7 +518,7 @@ const noteFirstReply = (state: GlobalChatState, threadId: string): void => {
     lastMessage?.role === "assistant" &&
     stripThoughtContent(trailingText(lastMessage.content)).trim().length > 0
   ) {
-    recordFirstResult("chat");
+    noteFirstResult("chat");
   }
 };
 
@@ -1758,7 +1758,7 @@ export async function handleChatWebSocketMessage(
     }
     applyReducer(applyMessage, data);
     if (data.role === "assistant" && trailingText(data.content).trim().length > 0) {
-      recordFirstResult("chat");
+      noteFirstResult("chat");
     }
   } else if (data.type === "node_progress") {
     applyReducer(applyNodeProgress, data);

@@ -11,6 +11,7 @@ import useOnboardingStore, {
 import {
   BORDER_RADIUS,
   CONTROL,
+  ICON_SIZE,
   MOTION,
   SPACING,
   getSpacingPx,
@@ -41,7 +42,7 @@ const styles = (theme: Theme) =>
       display: "inline-flex",
       alignItems: "center",
       gap: getSpacingPx(SPACING.sm),
-      height: 30,
+      height: CONTROL.height.md,
       padding: `0 ${getSpacingPx(SPACING.lg)}`,
       borderRadius: BORDER_RADIUS.pill,
       border: `1px solid ${theme.vars.palette.divider}`,
@@ -68,8 +69,8 @@ const styles = (theme: Theme) =>
     },
     ".checklist-check": {
       display: "inline-flex",
-      width: 15,
-      height: 15,
+      width: ICON_SIZE.sm,
+      height: ICON_SIZE.sm,
       borderRadius: BORDER_RADIUS.circle,
       border: `1.5px solid ${theme.vars.palette.text.disabled}`,
       alignItems: "center",

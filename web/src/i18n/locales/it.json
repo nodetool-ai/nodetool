@@ -1765,8 +1765,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "Accedi con il tuo account",
-      "apiKeyGroup": "Utilizza una chiave API",
       "title": "Connetti un fornitore di intelligenza artificiale",
       "allProviders": "Vedi tutti i fornitori nelle impostazioni",
       "done": "Fatto",
@@ -1774,7 +1772,6 @@
       "capabilityPrompt": "Connetti un provider per {{capability}} per continuare.",
       "billing": "L'utilizzo dell'API viene fatturato direttamente sull'account del tuo fornitore.",
       "localTitle": "Preferisci i modelli locali?",
-      "localDescription": "Installa Ollama e scarica un modello da eseguire sul tuo computer.",
       "getOllama": "Prendi Ollama",
       "ollamaChecking": "Verifica della connessione a Ollama…",
       "ollamaCheckFailed": "Impossibile verificare Ollama. Riprova.",
@@ -1791,11 +1788,7 @@
       "signInWindowNote": "L'accesso si apre in una nuova finestra. Questa finestra di dialogo si chiude al termine.",
       "gemini": "Gemelli",
       "extensionConnected": "Interno collegato",
-      "subscriptionsTitle": "Collega l'IA che già usi",
       "addExtensionTitle": "Aggiungi l'estensione Chrome",
-      "nextExtension": "Successivo: estensione Chrome",
-      "back": "Indietro",
-      "stepCount": "Passaggio {{current}} di {{total}}",
       "capabilities": {
         "generate_message": "chat e modelli linguistici",
         "text_to_image": "generazione di immagini",
@@ -1810,13 +1803,7 @@
         "lip_sync": "video con sincronizzazione labiale"
       },
       "stepPrompt": "Nessuno dei tuoi fornitori collegati può eseguire questo passaggio. Collega uno di questi per usarlo.",
-      "welcomeIntro": "Scegli quello che è più semplice. Uno è sufficiente per iniziare e puoi aggiungerne altri in qualsiasi momento nelle Impostazioni.",
-      "planGroup": "Utilizza un piano per il quale hai già pagato",
-      "planHint": "Nessuna chiave API e nessuna fattura per token. Le immagini ChatGPT e tutto in Gemini vengono eseguiti tramite l'estensione Chrome, che viene configurata nel passaggio successivo.",
-      "keyGroup": "Oppure incolla una chiave API",
       "geminiTagline": "Chat, immagini e video Veo sul piano Gemini del tuo account Google. Funziona tramite l'estensione Chrome.",
-      "connectedSummary": "Sei connesso a {{providers}}. Continua o aggiungine un altro.",
-      "setUpLater": "Configura più tardi",
       "moreProviders": "Altri fornitori ({{count}})",
       "searchProviders": "Cerca provider",
       "noProviderMatch": "Nessuno di questi provider {{count}} corrisponde a \"{{query}}\". Le impostazioni elencano anche server locali e provider personalizzati.",
@@ -14913,7 +14900,6 @@
       "storedKeyRejected": "Il provider ha rifiutato la chiave memorizzata.",
       "storedKeyUnverified": "Non è stato possibile verificare la chiave memorizzata.",
       "saveError": "Impossibile salvare la chiave. Controlla la connessione e riprova.",
-      "recheckError": "Impossibile ricontrollare la chiave. Controlla la connessione e riprova.",
       "checking": "Controllo…",
       "recheck": "Ricontrolla",
       "replaceKey": "Sostituire la chiave",
@@ -15329,8 +15315,7 @@
         "onboardingReason": "Questo nodo necessita di un modello AI. Connetti un provider per eseguirlo.",
         "dismiss": "Ignora",
         "connectProvider": "Connetti un fornitore di intelligenza artificiale per utilizzare i modelli: aggiungi una chiave API per iniziare.",
-        "pickModel": "Scegli un modello qui prima di eseguire questo flusso di lavoro.",
-        "addApiKeys": "Aggiungi chiavi API"
+        "pickModel": "Scegli un modello qui prima di eseguire questo flusso di lavoro."
       },
       "nodeErrors": {
         "viewLogsTooltip": "Mostra i log per questo nodo ed esegui",
@@ -19683,8 +19668,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "Successivo: estensione Chrome",
-      "back": "Indietro",
-      "done": "Fatto"
+      "back": "Indietro"
     },
     "scriptVoices": {
       "sampleCostSingle": " · circa {{cost}} ciascuno",
@@ -22533,6 +22517,48 @@
         "noCues": "Questo file di sottotitoli non contiene alcuna battuta.",
         "csvMissingColumns": "In questo CSV mancano queste colonne: {{columns}}. Aggiungile e importa di nuovo."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "Genera modelli 3D da testo o immagini.",
+      "costHint": "L'utilizzo viene addebitato sul tuo account Meshy."
+    },
+    "openai": {
+      "tagline": "GPT per la chat, più immagini, voce ed embedding.",
+      "costHint": "Pagamento per token. Il prezzo dipende dal modello."
+    },
+    "huggingface": {
+      "tagline": "Migliaia di modelli aperti per immagini, chat e audio.",
+      "costHint": "Paghi il tempo di calcolo presso provider di inferenza serverless."
+    },
+    "anthropic": {
+      "tagline": "Modelli Claude per ragionamento, scrittura e agenti.",
+      "costHint": "Pagamento per token. Il prezzo dipende dal modello."
+    },
+    "gemini": {
+      "tagline": "Gemini per chat e immagini, Veo per i video.",
+      "costHint": "Pagamento per token, con un livello gratuito per sperimentare."
+    },
+    "groq": {
+      "tagline": "Chat molto veloce con modelli aperti su hardware dedicato.",
+      "costHint": "Prezzi per token bassi per i modelli aperti."
+    },
+    "mistral": {
+      "tagline": "Modelli aperti europei per chat ed embedding.",
+      "costHint": "Pagamento per token. Il prezzo dipende dal modello."
+    },
+    "fal": {
+      "tagline": "Generazione rapida di immagini e video (FLUX e altri).",
+      "costHint": "Pagamento per generazione, per immagine o per secondo di video."
+    },
+    "replicate": {
+      "tagline": "Esegui modelli aperti di immagini, video e audio nel cloud.",
+      "costHint": "Paghi il calcolo al secondo mentre un modello è in esecuzione."
+    },
+    "elevenlabs": {
+      "tagline": "Voci di sintesi vocale naturali e di alta qualità.",
+      "costHint": "Pagamento per carattere di parlato generato."
     }
   }
 }

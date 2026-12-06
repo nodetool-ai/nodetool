@@ -64,7 +64,7 @@ const SetupStep: React.FC<SetupStepProps> = ({ index, title, children }) => {
 };
 
 /**
- * The extension page of the subscription onboarding dialog: why the Chrome
+ * The extension page of the connect dialog: why the Chrome
  * extension matters, how it reaches ChatGPT and Gemini, the setup steps, and
  * a live connection status so the user sees the moment it works.
  */
