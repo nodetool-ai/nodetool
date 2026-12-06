@@ -10,11 +10,14 @@
 //   slug, name, emoji, showEmoji, tagline, description, note, featured
 //   workflows  { <bundleKey>: "<Template Name>" }
 //   variables  [ { id, name, scope, persist?, default? } ]
-//   operations [ { id, name, workflow, policy?, timeoutMs?,
+//   operations [ { id, name, workflow, policy?, timeoutMs?, agentTask?,
 //                  inputs:  { "<input name>": mapping },
 //                  outputs: { "<output name>": { to: "variable", variableId } } } ]
 //              Inputs with no mapping are driven by a widget; outputs with no
-//              mapping are displayed.
+//              mapping are displayed. `agentTask` makes the operation the chat
+//              agent's own job: it does the work with its tools and writes the
+//              variables the outputs map to, so every output it makes must map
+//              to a variable.
 //   modelOverrides { <bundleKey>: { <nodeId>: <model ref> } }
 //   propOverrides  { <bundleKey>: { <nodeId>: { <prop>: value } } } for a
 //              template default that suits the template but not the app
@@ -27,6 +30,9 @@
 //              before Next. Use it when sections run in order.
 //   layout     "tabs" puts each section on its own tab (at most three), for
 //              sections that are alternatives rather than steps.
+//   presentation "chat" (the default) runs the app as a conversation with the
+//              app agent, one card per step, and needs `steps: true`. "page"
+//              keeps the page layout for an app not yet split into steps.
 //
 // Model pickers for the graph's own model nodes are generated per section and
 // placed above its first run button. Two or more fold into a closed "Models"
@@ -49,6 +55,7 @@ import { PODCAST_PRODUCTION_DESK_APP } from "./podcast-production-desk.mjs";
 import { UGC_PRODUCT_VIDEO_APP } from "./ugc-product-video.mjs";
 import { CATALOG_MOTION_APP, CATALOG_MOTION_REFERENCES_APP } from "./catalog-motion.mjs";
 import { VIDEO_POST_HOUSE_APP } from "./video-post-house.mjs";
+import { withChatAgentTasks } from "./chat-agent-tasks.mjs";
 
 const SLIDERS_IMAGE_ENHANCE = [
   { slider: { node: "denoise-node", prop: "radius" }, label: "Denoise", min: 0, max: 16, step: 0.5, default: 0 },
@@ -169,6 +176,46 @@ const DIRECT_TRAILER_SCRIPT = {
   }
 };
 
+/**
+ * The chat agent's version of a director script: the same steps, done with the
+ * agent's own media tools, its result written into the app's variables.
+ */
+const directorTask = ({ make, values, steps, writes }) => [
+  `Make ${make} yourself with your media tools (generate_batch, generate_music, generate_speech, media_edit, media_probe). Read the values first with ui_app_run_get_state: ${values}. An empty model value means pick a suitable model with find_model.`,
+  "Before you spend anything, post the beat sheet and shot list in one short message. Then make the media without asking again: the press that started the task is the user's go-ahead.",
+  ...steps.map((step, index) => `${index + 1}. ${step}`),
+  `When the file is done, write ${writes} with ui_app_run_set_inputs, a video as {"type": "video", "uri": "asset://<id>"}, then show the step so the result appears in the chat.`,
+  "Use only asset URIs your tools return. Retry a failed call once, and fix its arguments first if the error names one. If a shot fails again, cut without it and say so. If you cannot finish, say which step failed and why, and offer a retry or another model."
+].join("\n");
+
+const TRAILER_TASK = directorTask({
+  make: "the teaser trailer",
+  values: "premise, style, shots (3 to 10), imageModel and videoModel",
+  steps: [
+    "Write the beat sheet (hook, escalation, turn, title card, with timings) and the numbered shot list (subject, framing, camera move, duration). Repeat the visual style in every shot prompt. No on-screen text.",
+    "Make every still in one generate_batch call: one generate_image request per shot at 16:9 with imageModel.",
+    "Animate every still in one more generate_batch call: one animate_image request per still with videoModel, each clip as long as its shot.",
+    "Concatenate the clips in shot order with media_edit (output_file cut.mp4) and check the length with media_probe.",
+    "Make a music bed as long as the cut with generate_music, then lay it under the cut with media_edit add_audio (output_file trailer.mp4)."
+  ],
+  writes: "`cut` (the trailer) and `notes` (the beat sheet, shot list and anything you cut, in Markdown)"
+});
+
+const FILM_TASK = directorTask({
+  make: "the narrated, scored short film",
+  values: "brief, style, shots (3 to 8), imageModel and videoModel",
+  steps: [
+    "Write the direction document in Markdown: title, logline, characters, style bible, numbered shot list (subject, framing, motion, 4 s each), narration script and music cue.",
+    "Make one style frame with generate_image at 16:9 with imageModel. Every keyframe must match it.",
+    "Make every keyframe in one generate_batch call: one edit_image request per shot with the style frame as input_file, at 16:9.",
+    "Animate every keyframe in one more generate_batch call: one animate_image request per keyframe with videoModel.",
+    "Concatenate the clips in shot order with media_edit (output_file cut.mp4) and check the length with media_probe.",
+    "Voice the narration with generate_speech, shorter than the cut, and make a music bed as long as the cut with generate_music.",
+    "Mix the narration, then the music, onto the cut with media_edit add_audio. Name the final file film.mp4."
+  ],
+  writes: "`film` (the finished film), `direction` (the direction document) and `notes` (what you decided and anything you cut)"
+});
+
 const DIRECT_FILM_CODE = String.raw`
 import { run_agent } from "@nodetool-ai/sandbox-nodetool/agents";
 
@@ -259,13 +306,13 @@ const DIRECT_FILM_SCRIPT = {
   }
 };
 
-export const EXAMPLE_APPS = [
+export const EXAMPLE_APPS = withChatAgentTasks([
   {slug: "product-price-drop", name: "Product Price Drop", description: PRODUCT_PRICE_DROP_BUNDLE.description, tagline: "Exact product, editable prices, deterministic motion.", workflows: {}, featured: true, bundle: PRODUCT_PRICE_DROP_BUNDLE, debugInteractions: PRODUCT_PRICE_DROP_DEBUG_INTERACTIONS},
   ...AD_LIBRARY_APPS,
   // ── 1 ──────────────────────────────────────────────────────────────────────
   {
     slug: "photo-studio",
-    layout: "tabs",
+    steps: true,
     name: "Photo Studio",
     emoji: "📸",
     featured: true,
@@ -448,7 +495,9 @@ export const EXAMPLE_APPS = [
         type: "str",
         default: "A climate-tech startup building friendly home-energy tools. Warm, optimistic and human, where nature meets precision engineering."
       },
-      { id: "tagline", name: "Tagline", scope: "user", persist: true, type: "str", default: "Power that gives back" }
+      { id: "tagline", name: "Tagline", scope: "user", persist: true, type: "str", default: "Power that gives back" },
+      { id: "website", name: "Website", scope: "user", persist: true, type: "str" },
+      { id: "researchNotes", name: "Research notes", scope: "instance", type: "str" }
     ],
     operations: [
       {
@@ -456,7 +505,14 @@ export const EXAMPLE_APPS = [
         name: "Research",
         workflow: "research",
         policy: "replace",
+        agentTask: [
+          "Research the brand yourself. Read `website` with ui_app_run_get_state. Open the site and its key pages, then search the web for what the site leaves out: reviews, press, competitors.",
+          "Write brandName, audience, voice, brandDescription (two or three sentences) and tagline with ui_app_run_set_inputs, and researchNotes as Markdown with a Sources list of the URLs you used.",
+          "Use only what you found. When the site does not say, write your best reading and say so in the notes. Then show the `your-brand` step so the user can check every field."
+        ].join("\n"),
+        inputs: { website: { from: "variable", variableId: "website" } },
         outputs: {
+          research_notes: { to: "variable", variableId: "researchNotes" },
           brand_name: { to: "variable", variableId: "brandName" },
           audience: { to: "variable", variableId: "audience" },
           voice: { to: "variable", variableId: "voice" },
@@ -488,7 +544,7 @@ export const EXAMPLE_APPS = [
         title: "Research your brand",
         op: "research",
         controls: [
-          { text: "website", op: "research", label: "Your website" },
+          { textVar: "website", label: "Your website" },
           { model: { node: "research_agent", prop: "model" }, op: "research", label: "Research model", modelKind: "language_model" },
           { run: ["research"], label: "Research my brand", disabledWhen: "research" }
         ],
@@ -496,7 +552,7 @@ export const EXAMPLE_APPS = [
           { progress: "research", label: "Reading your site and searching…" },
           { transcript: "research", label: "What the agent is doing", placeholder: "Pages opened and searches run appear here." },
           { error: "research", label: "Research failed" },
-          { show: "research_notes", op: "research", as: "Markdown", label: "Research notes", demo: "## Brand\n**Aurora Labs** sells friendly home-energy tools.\n\n## Sources\n- https://example.com" }
+          { showVar: "researchNotes", as: "Markdown", label: "Research notes", demo: "## Brand\n**Aurora Labs** sells friendly home-energy tools.\n\n## Sources\n- https://example.com" }
         ]
       },
       {
@@ -628,7 +684,10 @@ export const EXAMPLE_APPS = [
     variables: [
       { id: "brief", name: "Brief", scope: "instance", type: "str", default: "A lighthouse keeper follows her own beam to the thing it will no longer stop pointing at." },
       { id: "style", name: "Visual style", scope: "instance", type: "str", default: "Anamorphic, sodium amber against blue-black sea, fine grain" },
+      { id: "shots", name: "Number of shots", scope: "instance", type: "int", default: 5 },
       { id: "film", name: "Film", scope: "instance", type: "video" },
+      { id: "direction", name: "Direction document", scope: "instance", type: "str" },
+      { id: "notes", name: "The director's notes", scope: "instance", type: "str" },
       { id: "agentModel", name: "Agent model", scope: "instance", type: "language_model" },
       { id: "imageModel", name: "Image model", scope: "instance", type: "image_model" },
       { id: "videoModel", name: "Video model", scope: "instance", type: "video_model" }
@@ -640,14 +699,20 @@ export const EXAMPLE_APPS = [
         script: "produce",
         policy: "replace",
         timeoutMs: 1800000,
+        agentTask: FILM_TASK,
         inputs: {
           brief: { from: "variable", variableId: "brief" },
           style: { from: "variable", variableId: "style" },
+          shots: { from: "variable", variableId: "shots" },
           model: { from: "variable", variableId: "agentModel" },
           image_model: { from: "variable", variableId: "imageModel" },
           video_model: { from: "variable", variableId: "videoModel" }
         },
-        outputs: { film: { to: "variable", variableId: "film" } }
+        outputs: {
+          film: { to: "variable", variableId: "film" },
+          direction: { to: "variable", variableId: "direction" },
+          notes: { to: "variable", variableId: "notes" }
+        }
       },
       {
         id: "cut",
@@ -672,7 +737,7 @@ export const EXAMPLE_APPS = [
         controls: [
           { textVar: "brief", label: "Your film in one line", multiline: true },
           { textVar: "style", label: "Visual style", multiline: true },
-          { number: "shots", op: "produce", label: "Number of shots", min: 3, max: 8 },
+          { number: { variable: "shots" }, label: "Number of shots", min: 3, max: 8 },
           { model: { variable: "agentModel" }, op: "produce", label: "Agent model", modelKind: "language_model" },
           { model: { variable: "imageModel" }, op: "produce", label: "Image model", modelKind: "image_model", task: "text_to_image" },
           { model: { variable: "videoModel" }, op: "produce", label: "Video model", modelKind: "video_model", task: "image_to_video" },
@@ -681,9 +746,9 @@ export const EXAMPLE_APPS = [
         results: [
           { transcript: "produce", label: "What the director is doing", placeholder: "Direction, keyframes, clips, narration and the cut appear here." },
           { error: "produce", label: "Film production failed" },
-          { show: "direction", op: "produce", as: "Markdown", label: "Direction document", demo: "## THE BENDING LIGHT\n\n**Logline** — A keeper follows her own beam to the thing it will no longer stop pointing at." },
+          { showVar: "direction", as: "Markdown", label: "Direction document", demo: "## THE BENDING LIGHT\n\n**Logline** — A keeper follows her own beam to the thing it will no longer stop pointing at." },
           { showVar: "film", as: "Video", label: "Finished film", demo: VIDEO },
-          { show: "notes", op: "produce", as: "Markdown", label: "The director's notes", demo: "Five shots, 20 seconds. Shot 4 failed twice and was cut." }
+          { showVar: "notes", as: "Markdown", label: "The director's notes", demo: "Five shots, 20 seconds. Shot 4 failed twice and was cut." }
         ]
       },
       {
@@ -735,6 +800,7 @@ export const EXAMPLE_APPS = [
   // ── 10 ─────────────────────────────────────────────────────────────────────
   {
     slug: "model-arena",
+    steps: true,
     name: "Model Arena",
     emoji: "⚖️",
     tagline: "Three models answer one brief. A fourth judges them blind.",
@@ -776,6 +842,7 @@ export const EXAMPLE_APPS = [
   // choices, one result — the shape of a Runway-style app rather than a studio.
   {
     slug: "vary-image",
+    steps: true,
     name: "Vary Image",
     emoji: "🪄",
     featured: true,
@@ -1043,7 +1110,9 @@ export const EXAMPLE_APPS = [
         type: "str",
         default: "Anamorphic night photography, wet asphalt, sodium light, heavy grain."
       },
+      { id: "shots", name: "Number of shots", scope: "instance", type: "int", default: 6 },
       { id: "cut", name: "The cut", scope: "instance", type: "video" },
+      { id: "notes", name: "The director's notes", scope: "instance", type: "str" },
       { id: "agentModel", name: "Agent model", scope: "instance", type: "language_model" },
       { id: "imageModel", name: "Image model", scope: "instance", type: "image_model" },
       { id: "videoModel", name: "Video model", scope: "instance", type: "video_model" }
@@ -1055,14 +1124,19 @@ export const EXAMPLE_APPS = [
         script: "direct",
         policy: "replace",
         timeoutMs: 1800000,
+        agentTask: TRAILER_TASK,
         inputs: {
           premise: { from: "variable", variableId: "premise" },
           style: { from: "variable", variableId: "style" },
+          shots: { from: "variable", variableId: "shots" },
           model: { from: "variable", variableId: "agentModel" },
           image_model: { from: "variable", variableId: "imageModel" },
           video_model: { from: "variable", variableId: "videoModel" }
         },
-        outputs: { trailer: { to: "variable", variableId: "cut" } }
+        outputs: {
+          trailer: { to: "variable", variableId: "cut" },
+          notes: { to: "variable", variableId: "notes" }
+        }
       }
     ],
     sections: [
@@ -1071,7 +1145,7 @@ export const EXAMPLE_APPS = [
         controls: [
           { textVar: "premise", label: "Your trailer in one line", multiline: true },
           { textVar: "style", label: "Visual style", multiline: true },
-          { number: "shots", op: "direct", label: "Number of shots", min: 3, max: 10 },
+          { number: { variable: "shots" }, label: "Number of shots", min: 3, max: 10 },
           { model: { variable: "agentModel" }, op: "direct", label: "Agent model", modelKind: "language_model" },
           { model: { variable: "imageModel" }, op: "direct", label: "Image model", modelKind: "image_model", task: "text_to_image" },
           { model: { variable: "videoModel" }, op: "direct", label: "Video model", modelKind: "video_model", task: "image_to_video" },
@@ -1082,8 +1156,7 @@ export const EXAMPLE_APPS = [
           { error: "direct", label: "Directing failed" },
           { showVar: "cut", as: "Video", label: "The cut", demo: VIDEO },
           {
-            show: "notes",
-            op: "direct",
+            showVar: "notes",
             as: "Markdown",
             label: "The director's notes",
             demo: "**Hook (0:00–0:08)** — Headlights on wet asphalt, the bridge ahead already wrong.\n\n**Turn (0:24–0:36)** — The span behind her is gone. So is the way back."
@@ -1530,4 +1603,4 @@ export const EXAMPLE_APPS = [
   DIRECTED_CAMPAIGN_KIT_APP,
   PODCAST_PRODUCTION_DESK_APP,
   VIDEO_POST_HOUSE_APP
-];
+]);

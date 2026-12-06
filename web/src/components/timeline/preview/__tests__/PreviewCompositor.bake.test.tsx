@@ -244,6 +244,24 @@ describe("PreviewCompositor — a baked 3D clip", () => {
     mockClips = [stale];
     expect(await seekAt(2000)).toBeUndefined();
   });
+
+  it("binds no video element once the set was saved after the bake", async () => {
+    const clip = bakedClip();
+    clip.model3dStyle = {
+      ...clip.model3dStyle!,
+      bake: { ...clip.model3dStyle!.bake!, assetRevision: "2026-11-01T10:00:00Z" }
+    };
+    mockClips = [clip];
+    mockAssets = {
+      "asset-glb": { id: "asset-glb", get_url: "blob:asset-glb", updated_at: "2026-11-01T10:00:00Z" }
+    };
+    expect(await seekAt(2000)).toBe(1);
+    mockAssets = {
+      "asset-glb": { id: "asset-glb", get_url: "blob:asset-glb", updated_at: "2026-11-02T09:00:00Z" }
+    };
+    expect(await seekAt(2000)).toBeUndefined();
+    mockAssets = {};
+  });
 });
 
 describe("PreviewCompositor — repeated video", () => {

@@ -81,8 +81,8 @@
                     {
                       "type": "TextInput",
                       "props": {
-                        "id": "in-research-website",
-                        "binding": "op:research/in:in_website",
+                        "id": "in-website",
+                        "binding": "var:website",
                         "label": "Your website",
                         "multiline": false,
                         "events": []
@@ -167,7 +167,7 @@
                     {
                       "type": "Heading",
                       "props": {
-                        "id": "lbl-research-research-notes",
+                        "id": "lbl-researchnotes",
                         "text": "Research notes",
                         "level": "3"
                       }
@@ -175,8 +175,8 @@
                     {
                       "type": "Markdown",
                       "props": {
-                        "id": "out-research-research-notes",
-                        "binding": "op:research/out:out_notes",
+                        "id": "out-researchnotes",
+                        "binding": "var:researchNotes",
                         "text": ""
                       }
                     }
@@ -709,13 +709,23 @@
       ],
       "zones": {}
     },
+    "presentation": "chat",
     "operations": [
       {
         "id": "research",
         "name": "Research",
         "workflowId": "research",
-        "inputs": {},
+        "inputs": {
+          "in_website": {
+            "from": "variable",
+            "variableId": "website"
+          }
+        },
         "outputs": {
+          "out_notes": {
+            "to": "variable",
+            "variableId": "researchNotes"
+          },
           "out_brand_name": {
             "to": "variable",
             "variableId": "brandName"
@@ -737,7 +747,8 @@
             "variableId": "tagline"
           }
         },
-        "policy": "replace"
+        "policy": "replace",
+        "agentTask": "Research the brand yourself. Read `website` with ui_app_run_get_state. Open the site and its key pages, then search the web for what the site leaves out: reviews, press, competitors.\nWrite brandName, audience, voice, brandDescription (two or three sentences) and tagline with ui_app_run_set_inputs, and researchNotes as Markdown with a Sources list of the URLs you used.\nUse only what you found. When the site does not say, write your best reading and say so in the notes. Then show the `your-brand` step so the user can check every field."
       },
       {
         "id": "kit",
@@ -841,6 +852,26 @@
         "default": "Power that gives back",
         "scope": "user",
         "persist": true
+      },
+      {
+        "id": "website",
+        "name": "Website",
+        "type": {
+          "type": "str",
+          "optional": true
+        },
+        "scope": "user",
+        "persist": true
+      },
+      {
+        "id": "researchNotes",
+        "name": "Research notes",
+        "type": {
+          "type": "str",
+          "optional": true
+        },
+        "scope": "instance",
+        "persist": false
       }
     ]
   },
@@ -1271,8 +1302,7 @@
     }
   ],
   "values": {
-    "op:research/in:in_website": "https://nodetool.ai",
-    "op:research/out:out_notes": "## Brand\n**Aurora Labs** sells friendly home-energy tools.\n\n## Sources\n- https://example.com",
+    "var:researchNotes": "## Brand\n**Aurora Labs** sells friendly home-energy tools.\n\n## Sources\n- https://example.com",
     "op:kit/out:out_assets": {
       "$demo": "image"
     },

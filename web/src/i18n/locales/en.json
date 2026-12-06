@@ -15279,7 +15279,8 @@
       "voice": "Voice",
       "selectModel": "Select TTS model",
       "selectModelDescription": "Select text-to-speech model",
-      "selectVoice": "Select voice"
+      "selectVoice": "Select voice",
+      "voiceIdHint": "Pick a voice or type any voice ID"
     },
     "llama": {
       "loadErrorTitle": "Could not load Ollama models",

@@ -35,7 +35,8 @@ jest.mock("../../websocket/rpcRequest", () => ({
   randomRequestId: () => "req-1"
 }));
 
-import { FrontendToolRegistry, type FrontendToolState } from "../frontendTools";
+import { FrontendToolRegistry } from "../frontendTools";
+import { runFrontendTool as call } from "../../../test-utils/frontendToolState";
 import "../builtin/sketch";
 import { useSketchAgentBridge } from "../../../hooks/sketch/useSketchAgentBridge";
 import { briefInputSignature } from "../../../hooks/sketch/useRefineBrief";
@@ -44,19 +45,6 @@ import { useSketchSessionStore } from "../../../stores/sketch/SketchSessionStore
 import { createDefaultDocument } from "../../../components/sketch/types";
 
 const DOC = "doc-image-flow";
-const ctx = { getState: () => ({}) as FrontendToolState };
-
-const call = async (name: string, args: Record<string, unknown>) => {
-  const tool = FrontendToolRegistry.get(name);
-  if (!tool) {
-    throw new Error(`${name} is not registered`);
-  }
-  return (await tool.execute(args as never, ctx as never)) as Record<
-    string,
-    unknown
-  >;
-};
-
 const mountBridge = () => {
   act(() => {
     useSketchStore.getState().setDocument(createDefaultDocument(512, 512));

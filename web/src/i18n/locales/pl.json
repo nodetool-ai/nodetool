@@ -15801,7 +15801,8 @@
       "voice": "Głos",
       "selectModel": "Wybierz model TTS",
       "selectModelDescription": "Wybierz model zamiany tekstu na mowę",
-      "selectVoice": "Wybierz głos"
+      "selectVoice": "Wybierz głos",
+      "voiceIdHint": "Wybierz głos lub wpisz dowolny identyfikator głosu"
     },
     "llama": {
       "loadErrorTitle": "Nie można załadować modeli Ollama",

@@ -31,7 +31,7 @@ import type {
   TimelineClip
 } from "@nodetool-ai/timeline";
 import {
-  computeModel3DBakeHash,
+  isModel3DBakeCurrent,
   model3dKeyframedFreeCameraPose,
   model3dStyleWithPatch
 } from "@nodetool-ai/timeline";
@@ -62,6 +62,7 @@ import {
   Tooltip
 } from "../../ui_primitives";
 import { useModel3DBake } from "../../../hooks/timeline/useModel3DBake";
+import { useModel3DAssetRevision } from "../../../hooks/timeline/useModel3DAssetRevision";
 import { usePersistedFold } from "./usePersistedFold";
 import { KeyframedPropertyRow } from "./KeyframedPropertyRow";
 import { cameraRowsFor } from "./keyframeRows";
@@ -139,14 +140,17 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
       useShallow((s) => ({ fps: s.fps, width: s.width, height: s.height }))
     );
     /**
-     * The same comparison `validate_timeline` reports as `bake_stale`: a bake
-     * whose hash no longer names this clip's picture is not played, so the row
-     * says why the canvas is showing the live proxy again.
+     * The comparison the preview makes: a bake whose hash no longer names
+     * this clip's picture, or that was rendered before the set was last
+     * saved, is not played, so the row says why the canvas is showing the
+     * live proxy again.
      */
+    const assetRevision = useModel3DAssetRevision(
+      clip.currentAssetId ?? undefined
+    );
     const stale =
       model3dStyle.bake !== undefined &&
-      computeModel3DBakeHash(clip, sequence) !==
-        model3dStyle.bake.dependencyHash;
+      !isModel3DBakeCurrent(clip, sequence, assetRevision);
     const handleBake = useCallback(() => {
       // The hook already holds the failure on its own state for the row below.
       void bake.bakeClip(clipIdRef.current).catch(() => {});

@@ -516,7 +516,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "generate_speech",
     module: "media",
     impl: "packages/agents/src/capabilities/media.ts",
-    contract: "840cb0b33149",
+    contract: "a8fdf1db68ef",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-media.test.ts",
@@ -3297,7 +3297,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "voice_script_lines",
     module: "scripts",
     impl: "packages/agents/src/capabilities/scripts.ts",
-    contract: "6cb7a132ea53",
+    contract: "f5b11cf6f805",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-scripts.test.ts",

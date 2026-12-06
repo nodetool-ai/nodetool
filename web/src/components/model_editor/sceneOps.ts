@@ -12,10 +12,6 @@ export const HIDDEN_EXTRA = "nodetool_hidden";
 /** The stable object id `@nodetool-ai/model3d` stores in node `extras`. */
 export const OBJECT_ID_EXTRA = "nodetool_id";
 
-const cloneMaterial = (
-  material: THREE.Material | THREE.Material[]
-): THREE.Material | THREE.Material[] =>
-  Array.isArray(material) ? material.map((m) => m.clone()) : material.clone();
 
 /**
  * Copy an object subtree with its own geometry and materials, so editing or
@@ -28,6 +24,17 @@ export const cloneObjectDeep = (source: THREE.Object3D): THREE.Object3D => {
   source.traverse((node) => sources.push(node));
   copy.traverse((node) => copies.push(node));
   const copyOf = new Map<THREE.Object3D, THREE.Object3D>();
+  // A material shared inside the subtree stays shared in the copy. A figure
+  // draws every joint with one material, and its Color row edits that one.
+  const materialCopies = new Map<THREE.Material, THREE.Material>();
+  const cloneMaterial = (material: THREE.Material): THREE.Material => {
+    let cloned = materialCopies.get(material);
+    if (!cloned) {
+      cloned = material.clone();
+      materialCopies.set(material, cloned);
+    }
+    return cloned;
+  };
   sources.forEach((node, index) => copyOf.set(node, copies[index]));
   copies.forEach((node, index) => {
     const original = sources[index];
@@ -36,7 +43,9 @@ export const cloneObjectDeep = (source: THREE.Object3D): THREE.Object3D => {
     delete node.userData[OBJECT_ID_EXTRA];
     if (node instanceof THREE.Mesh && original instanceof THREE.Mesh) {
       node.geometry = original.geometry.clone();
-      node.material = cloneMaterial(original.material);
+      node.material = Array.isArray(original.material)
+        ? original.material.map(cloneMaterial)
+        : cloneMaterial(original.material);
     }
     // `clone` keeps the original's skeleton, so the copy would deform with the
     // source's bones and stay where the source is. Bind it to the copied

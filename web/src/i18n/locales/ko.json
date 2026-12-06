@@ -15279,7 +15279,8 @@
       "voice": "음성",
       "selectModel": "TTS 모델 선택",
       "selectModelDescription": "텍스트 음성 변환 모델 선택",
-      "selectVoice": "음성 선택"
+      "selectVoice": "음성 선택",
+      "voiceIdHint": "음성을 고르거나 음성 ID를 입력하세요"
     },
     "llama": {
       "loadErrorTitle": "Ollama 모델을 로드할 수 없습니다.",

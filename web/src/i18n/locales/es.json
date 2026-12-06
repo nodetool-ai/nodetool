@@ -15540,7 +15540,8 @@
       "voice": "Voz",
       "selectModel": "Seleccione el modelo TTS",
       "selectModelDescription": "Seleccione el modelo de texto a voz",
-      "selectVoice": "Seleccionar voz"
+      "selectVoice": "Seleccionar voz",
+      "voiceIdHint": "Elige una voz o escribe cualquier ID de voz"
     },
     "llama": {
       "loadErrorTitle": "No se pudieron cargar los modelos de Ollama",

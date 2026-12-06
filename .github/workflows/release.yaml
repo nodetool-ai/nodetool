@@ -156,6 +156,23 @@ jobs:
           fi
           echo "ref=$source_ref" >> "$GITHUB_OUTPUT"
 
+      # A plain X.Y.Z release publishes its CHANGELOG.md section as the
+      # release notes. Check the section before the platform builds start.
+      - name: Check release notes
+        if: steps.meta.outputs.release_channel == 'stable'
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          SOURCE_REF: ${{ steps.meta.outputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "v$VERSION is not a plain X.Y.Z release, so its notes are optional."
+            exit 0
+          fi
+          git show "$SOURCE_REF:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
+          node scripts/release-notes.mjs "$VERSION" "$RUNNER_TEMP/CHANGELOG.md" --require > /dev/null
+
   release-build:
     needs: [preflight]
     if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' }}
@@ -329,10 +346,15 @@ jobs:
         shell: bash
         run: npm run check:typescript
 
+      # Turbo's default of 10 parallel builds exhausts commit memory on the
+      # 4-core Windows runner. npm.cmd then fails to start with
+      # STATUS_DLL_INIT_FAILED (exit -1073741502). An empty value keeps the
+      # default on the other runners.
       - name: Build workspace packages
         shell: bash
         env:
           NODE_OPTIONS: "--max_old_space_size=4096"
+          NODETOOL_TURBO_CONCURRENCY: ${{ runner.os == 'Windows' && '4' || '' }}
         run: npm run build:packages
 
       - name: Build Web
@@ -1106,6 +1128,12 @@ jobs:
           done
           echo "Removed ${removed} debug-only file(s)."
 
+      # A nightly version has no CHANGELOG.md section, so its body stays empty.
+      - name: Extract release notes
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: node scripts/release-notes.mjs "$VERSION" CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+
       - name: Publish release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
@@ -1114,6 +1142,7 @@ jobs:
           name: ${{ needs.preflight.outputs.release_name }}
           prerelease: ${{ needs.preflight.outputs.is_prerelease }}
           make_latest: ${{ needs.preflight.outputs.make_latest }}
+          body_path: ${{ runner.temp }}/release-notes.md
           files: |
             release-assets/*.zip
             release-assets/*.dmg

@@ -524,11 +524,10 @@ function referenceAssetId(ref: unknown, kind: "image" | "video"): string {
   if (!isRecord(ref) || (ref.type !== undefined && ref.type !== kind)) {
     throw new Error(`Expected reference ${kind} objects`);
   }
-  const assetId = isString(ref.asset_id) && ref.asset_id.length > 0
-    ? ref.asset_id
-    : isString(ref.uri) && ref.uri.startsWith("asset://")
-      ? ref.uri.slice("asset://".length).split(".")[0]
-      : "";
+  const uriId = isString(ref.uri) && ref.uri.startsWith("asset://")
+    ? ref.uri.slice("asset://".length).split(".")[0]
+    : "";
+  const assetId = isString(ref.asset_id) && ref.asset_id.length > 0 ? ref.asset_id : uriId;
   if (!assetId) {
     throw new Error(`Reference ${kind} is missing an asset id`);
   }
@@ -1909,6 +1908,24 @@ export class DirectInferenceHandler {
   }
 }
 
+/** Capability a storyboard clip is guarded against for a given request. */
+function generationCapability(req: DirectMediaGenerationRequest): Parameters<typeof assertStoryboardClipGenerationAllowed>[3] {
+  switch (req.mode) {
+    case "video":
+      return req.capability ?? (req.sourceAssetId ? "image_to_video" : "text_to_video");
+    case "video_edit":
+    case "video_extend":
+      return "video_to_video";
+    case "image_edit":
+    case "inpaint":
+    case "upscale":
+    case "outpaint":
+      return "image_to_image";
+    default:
+      return "text_to_image";
+  }
+}
+
 /** Resolve protection from authorized persisted documents, never client-reported policy. */
 async function assertTimelineGenerationAllowed(userId: string, req: DirectMediaGenerationRequest, resolvedReferenceIds: readonly string[] = []): Promise<void> {
   const context = req.timelineContext ?? (req.sourceContext ? { sequenceId: req.sourceContext.sequenceId, sourceClipId: req.sourceContext.clipId } : undefined);
@@ -1938,12 +1955,10 @@ async function assertTimelineGenerationAllowed(userId: string, req: DirectMediaG
     ...(req.referenceVideos ?? []).map(ref => referenceAssetId(ref, "video"))
   ]);
   const referencedClips = clips.filter(clip => clip.currentAssetId && referencedAssets.has(clip.currentAssetId));
+  const capability = generationCapability(req);
   for (const clip of [source, target, ...referencedClips]) {
-    if (!clip?.storyboardBoardId) { continue; }
-    const capability = req.mode === "video" ? (req.capability ?? (req.sourceAssetId ? "image_to_video" : "text_to_video"))
-      : req.mode === "video_edit" || req.mode === "video_extend" ? "video_to_video"
-      : req.mode === "image_edit" || req.mode === "inpaint" || req.mode === "upscale" || req.mode === "outpaint" ? "image_to_image"
-      : "text_to_image";
-    await assertStoryboardClipGenerationAllowed(userId, sequence.project_id, clip, capability);
+    if (clip?.storyboardBoardId) {
+      await assertStoryboardClipGenerationAllowed(userId, sequence.project_id, clip, capability);
+    }
   }
 }

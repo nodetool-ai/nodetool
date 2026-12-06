@@ -15279,7 +15279,8 @@
       "voice": "声音",
       "selectModel": "选择 TTS 模型",
       "selectModelDescription": "选择文字转语音模型",
-      "selectVoice": "选择声音"
+      "selectVoice": "选择声音",
+      "voiceIdHint": "选择音色，或输入任意音色 ID"
     },
     "llama": {
       "loadErrorTitle": "无法加载 Ollama 模型",

@@ -2780,6 +2780,8 @@ inline QString checkGetters(const ClipModel3DStyleBake& node, const QJsonObject&
     if (!(node.assetIdOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("assetId")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("ClipModel3DStyleBake::assetIdOr"); }
     if (!(node.dependencyHashOr(QStringLiteral("fb-a")) == src.value(QLatin1StringView("dependencyHash")).toString(QStringLiteral("fb-a")))) { return QStringLiteral("ClipModel3DStyleBake::dependencyHashOr"); }
     if (!(node.dependencyHashOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("dependencyHash")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("ClipModel3DStyleBake::dependencyHashOr"); }
+    if (!(node.assetRevisionOr(QStringLiteral("fb-a")) == src.value(QLatin1StringView("assetRevision")).toString(QStringLiteral("fb-a")))) { return QStringLiteral("ClipModel3DStyleBake::assetRevisionOr"); }
+    if (!(node.assetRevisionOr(QStringLiteral("fb-b")) == src.value(QLatin1StringView("assetRevision")).toString(QStringLiteral("fb-b")))) { return QStringLiteral("ClipModel3DStyleBake::assetRevisionOr"); }
     return {};
 }
 
