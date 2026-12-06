@@ -59,7 +59,10 @@ add_custom_command(
     VERBATIM)
 add_custom_target(provider_sidecar_bundle DEPENDS "${NODETOOL_PROVIDER_SIDECAR_SCRIPT}")
 
-if(BUILD_TESTING)
+# A parent that adds this project with BUILD_TESTING off, as native/chat-local
+# does, still registers the provider tests with this option.
+option(NODETOOL_PROVIDERS_TESTS "Build tst_providers when BUILD_TESTING is off" OFF)
+if(BUILD_TESTING OR NODETOOL_PROVIDERS_TESTS)
     add_executable(tst_providers tests/tst_providers.cpp)
     add_dependencies(tst_providers provider_sidecar_bundle)
     target_compile_definitions(tst_providers PRIVATE
@@ -70,8 +73,19 @@ if(BUILD_TESTING)
     endif()
     foreach(case IN ITEMS stream tool cancel models grants then agent_tool_error agent_approve agent_deny
             agent_approval_cancel responses web_fetch_no_key then_destroy concurrent_hosts check_key no_sidecar
-            sidecar_exits)
+            sidecar_exits redirect_key key_redacted cancel_order stalled_child control_no_start
+            control_write_fails list_models_throw malformed_lines invalid_utf8 then_destroy_host web_fetch_limit
+            concurrent_usage stdout_closed inherit_fds)
         add_test(NAME providers_${case} COMMAND tst_providers ${case})
         set_tests_properties(providers_${case} PROPERTIES TIMEOUT 60)
     endforeach()
+    # The sidecar modules with node:test: the web_fetch fetch from source, and
+    # the raw line protocol of the built bundle.
+    add_test(NAME providers_public_fetch
+        COMMAND "${PROVIDERS_NODE}" --conditions=nodetool-dev --test "${CMAKE_CURRENT_LIST_DIR}/tests/public-fetch.test.mjs")
+    add_test(NAME providers_sidecar_lines
+        COMMAND "${PROVIDERS_NODE}" --test "${CMAKE_CURRENT_LIST_DIR}/tests/sidecar-lines.test.mjs")
+    set_tests_properties(providers_public_fetch providers_sidecar_lines PROPERTIES TIMEOUT 60)
+    set_tests_properties(providers_sidecar_lines PROPERTIES
+        ENVIRONMENT "NODETOOL_PROVIDER_SIDECAR_SCRIPT=${NODETOOL_PROVIDER_SIDECAR_SCRIPT}")
 endif()

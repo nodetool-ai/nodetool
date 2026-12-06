@@ -85,8 +85,27 @@ class ApprovalGate {
   }
 }
 
-// __publicFetch takes the safeFetch rule for every URL: https only, public
-// addresses, each redirect checked, and never a key.
+// The body as text up to `maxChars` characters. The rest is never read: the
+// stream is cancelled, so a large body is never held whole.
+async function readText(response, maxChars) {
+  const reader = response.body?.getReader();
+  if (!reader) return { text: "", truncated: false };
+  const decoder = new TextDecoder();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return { text: text + decoder.decode(), truncated: false };
+    text += decoder.decode(value, { stream: true });
+    if (text.length > maxChars) {
+      // The body is dropped either way.
+      await reader.cancel().catch(() => {});
+      return { text: text.slice(0, maxChars), truncated: true };
+    }
+  }
+}
+
+// fetchPublic (public-fetch.mjs) takes the safeFetch rule for every URL:
+// https only, public addresses, each redirect checked, and never a key.
 class WebFetchTool extends Tool {
   name = "web_fetch";
   description = "Fetch a public https URL with GET and return its status and text body (cut at 100,000 characters).";
@@ -95,24 +114,19 @@ class WebFetchTool extends Tool {
     properties: { url: { type: "string", description: "An https URL" } },
     required: ["url"]
   };
-  constructor(signal, gate) {
+  constructor(signal, gate, fetchPublic) {
     super();
     this.signal = signal;
     this.gate = gate;
+    this.fetchPublic = fetchPublic;
   }
   async process(_context, params) {
     const url = params?.url;
     if (typeof url !== "string" || !url) throw new Error("url is required");
     await this.gate.check(this.name, params);
-    const response = await globalThis.__publicFetch(url, { signal: this.signal });
-    const text = await response.text();
-    return {
-      url,
-      status: response.status,
-      content_type: response.headers.get("content-type") ?? "",
-      text: text.length > WEB_FETCH_MAX_CHARS ? text.slice(0, WEB_FETCH_MAX_CHARS) : text,
-      truncated: text.length > WEB_FETCH_MAX_CHARS
-    };
+    const response = await this.fetchPublic(url, { signal: this.signal });
+    const { text, truncated } = await readText(response, WEB_FETCH_MAX_CHARS);
+    return { url, status: response.status, content_type: response.headers.get("content-type") ?? "", text, truncated };
   }
 }
 
@@ -184,22 +198,22 @@ function isThrownError(result) {
   return result !== null && typeof result === "object" && Object.keys(result).length === 1 && typeof result.error === "string";
 }
 
-export async function runTurn(id, request, provider, controller, emit) {
+export async function runTurn(id, request, provider, controller, fetchPublic, emit) {
   const signal = controller.signal;
   const gate = new ApprovalGate(id, request.needsApproval ?? [], signal, emit);
   try {
-    return await runWithTools(id, request, provider, signal, gate, emit);
+    return await runWithTools(id, request, provider, signal, gate, fetchPublic, emit);
   } finally {
     gate.close();
     pendingHostCalls.delete(id);
   }
 }
 
-async function runWithTools(id, request, provider, signal, gate, emit) {
+async function runWithTools(id, request, provider, signal, gate, fetchPublic, emit) {
   const context = makeContext();
   const tools = [];
   const offered = new Set(request.tools ?? []);
-  const web = offered.has("web_fetch") ? new WebFetchTool(signal, gate) : null;
+  const web = offered.has("web_fetch") ? new WebFetchTool(signal, gate, fetchPublic) : null;
   if (web) tools.push(web);
   for (const spec of request.hostTools ?? []) {
     if (!spec?.name || tools.some((tool) => tool.name === spec.name)) continue;

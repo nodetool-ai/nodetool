@@ -35,9 +35,6 @@ constexpr auto kReadEnv = "NT_LOCALCHAT_READ_DIR";
 constexpr auto kOwnerEnv = "NT_LOCALCHAT_OWNER";
 using nodetool::app::LocalOwner;
 
-bool loopbackHttp(const std::string& url) { return url.starts_with("http://127.0.0.1:"); }
-bool anyAddress(const sockaddr*) { return true; }
-
 fs::path fsPath(const QString& path) { return fs::path(path.toStdString()); }
 
 // The host tool of the turn, as an app such as the timeline advertises its own.
@@ -193,7 +190,7 @@ private:
         {
             nodetool::ProviderOptions options;
             options.baseUrls = {{"openai", openai.origin()}};
-            options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
+            options.publicPolicy.anyUrlForTests = true;
             const auto backend = nt::chat::openLocalChatBackend(*host, std::move(options));
             QVERIFY(backend != nullptr);
             QCOMPARE(backend->openError(), QString());

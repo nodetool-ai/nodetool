@@ -18,8 +18,6 @@
 #include <string_view>
 #include <vector>
 
-struct sockaddr;
-
 namespace nodetool {
 
 enum class Capability : std::uint8_t { Chat, Embeddings, Image, Audio, Video, Model3D };
@@ -161,12 +159,12 @@ public:
     virtual Op<Embeddings> embed(EmbeddingRequest request) = 0;
 };
 
-// Where a URL outside every provider's origins may go. The default is the
-// safeFetch policy. Tests replace it to reach a loopback server.
+// Where web_fetch may go. The default is the safeFetch rule: https only, a
+// public address for the name and for each address it resolves to, each
+// redirect checked. The sidecar applies no other policy.
 struct ProviderPublicPolicy {
-    const char* protocols = "https";
-    bool (*urlAllowed)(const std::string& url) = nullptr;
-    bool (*addressAllowed)(const sockaddr* address) = nullptr;
+    // Tests only: web_fetch reaches every URL, http and loopback included.
+    bool anyUrlForTests = false;
 };
 
 // Value. `secrets` null: no keys. Host::secrets() gives the source of the
@@ -176,8 +174,6 @@ struct ProviderOptions {
     std::filesystem::path node;                  // empty: "node" on PATH
     std::map<std::string, std::string> baseUrls; // provider id -> user-set origin
     std::shared_ptr<SecretSource> secrets;       // shared with the embedder
-    // Only "a policy is set" counts: any set function lets web_fetch reach
-    // every URL, for loopback tests. Unset: the safeFetch rule.
     ProviderPublicPolicy publicPolicy;
 };
 
@@ -191,12 +187,13 @@ public:
     virtual ChatStream runTurn(TurnRequest request) = 0;
     // Any thread. Answers an approval request of a running turn. A denied
     // call gives the model an error result. An unknown or answered id is
-    // ignored. Fails only when the sidecar does not start.
+    // ignored, and so is an answer while no sidecar runs: its turns ended.
+    // Never starts the sidecar. Does not fail.
     virtual Result<void> answerApproval(std::uint64_t turnId, std::string approvalId, bool approved) = 0;
     // Any thread. Gives the result of a host tool call of a running turn to
     // the model. `resultJson` is the result as JSON. With `isError` the model
-    // gets an error result. An unknown or answered id is ignored. Fails only
-    // when the sidecar does not start.
+    // gets an error result. An unknown or answered id is ignored, and so is an
+    // answer while no sidecar runs. Never starts the sidecar. Does not fail.
     virtual Result<void> answerHostTool(std::uint64_t turnId, std::string callId, std::string resultJson,
                                         bool isError) = 0;
     // Checks the stored key of `keyName`, such as OPENAI_API_KEY, with its

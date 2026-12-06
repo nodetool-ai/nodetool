@@ -11,7 +11,8 @@
 //   {"op":"emit","id":N,"data":"<json text>"}
 //   {"op":"end","id":N,"data":"<json text>"}
 // The arg and data texts are those of the former QuickJS provider guest, so
-// the C++ side keeps its codecs.
+// the C++ side keeps its codecs. An error in approve, toolResult or cancel
+// never ends the call it names.
 import { createInterface } from "node:readline";
 import { format } from "node:util";
 import {
@@ -20,12 +21,37 @@ import {
   GroqProvider,
   OpenAIProvider
 } from "@nodetool-ai/runtime/providers";
-import { safeFetch } from "@nodetool-ai/runtime/safe-url";
 import { answerApproval, answerHostTool, runTurn } from "./agent-turn.mjs";
+import { createPublicFetch } from "./public-fetch.mjs";
+
+// The keys of the calls that run. Error texts and log lines carry none of
+// them. A text shorter than 8 characters is no key worth a cut.
+const liveKeys = new Map();
+const isKey = (key) => typeof key === "string" && key.trim().length >= 8;
+
+function holdKeys(keys) {
+  const held = Object.values(keys ?? {}).filter(isKey);
+  for (const key of held) liveKeys.set(key, (liveKeys.get(key) ?? 0) + 1);
+  return () => {
+    for (const key of held) {
+      const left = (liveKeys.get(key) ?? 1) - 1;
+      if (left > 0) liveKeys.set(key, left);
+      else liveKeys.delete(key);
+    }
+  };
+}
+
+function redact(text, keys = []) {
+  let out = String(text);
+  for (const key of [...liveKeys.keys(), ...Object.values(keys ?? {}).filter(isKey)]) {
+    out = out.split(key).join("[redacted]");
+  }
+  return out;
+}
 
 // stdout carries the protocol only: every console line goes to stderr.
 const protocolWrite = process.stdout.write.bind(process.stdout);
-const toStderr = (...args) => { process.stderr.write(format(...args) + "\n"); };
+const toStderr = (...args) => { process.stderr.write(redact(format(...args)) + "\n"); };
 console.log = toStderr;
 console.info = toStderr;
 console.debug = toStderr;
@@ -43,10 +69,13 @@ const PROVIDERS = {
 };
 
 let baseUrls = {};
-let publicFetchAny = false;
+let fetchPublic = createPublicFetch();
 
 // A user-set base URL replaces the first origin of its provider, as Provider
-// net did: base + path and query.
+// net did: base + path and query. The provider classes and the key check use
+// this fetch through globalThis.fetch. It never follows a redirect: the 3xx
+// answer comes back, so a key never reaches another origin, as x-api-key and
+// x-goog-api-key would on a followed cross-origin redirect.
 const nativeFetch = globalThis.fetch.bind(globalThis);
 function rewrite(url) {
   for (const [id, base] of Object.entries(baseUrls)) {
@@ -58,41 +87,35 @@ function rewrite(url) {
   return url;
 }
 globalThis.fetch = (input, init) => {
-  if (typeof input === "string" || input instanceof URL) return nativeFetch(rewrite(String(input)), init);
+  const manual = { ...init, redirect: "manual" };
+  if (typeof input === "string" || input instanceof URL) return nativeFetch(rewrite(String(input)), manual);
   if (input && typeof input.url === "string") {
     const target = rewrite(input.url);
-    return nativeFetch(target === input.url ? input : new Request(target, input), init);
+    return nativeFetch(target === input.url ? input : new Request(target, input), manual);
   }
-  return nativeFetch(input, init);
+  return nativeFetch(input, manual);
 };
-globalThis.__publicFetch = (url, init) => (publicFetchAny ? nativeFetch(url, init) : safeFetch(url, init));
 
-// One provider object per provider and key.
-const instances = new Map();
 const running = new Map();
 
+// A new provider object for each call: it holds the key only while the call
+// runs, and its usage totals count this call alone.
 function provider(id, keys) {
   const entry = PROVIDERS[id];
   if (!entry) throw new Error(`provider not offered: ${id}`);
-  const key = String(keys?.[entry.key] ?? "");
-  const cacheKey = `${id}\u0000${key}`;
-  let p = instances.get(cacheKey);
-  if (!p) {
-    p = entry.make(key);
-    instances.set(cacheKey, p);
-  }
-  return p;
+  return entry.make(String(keys?.[entry.key] ?? ""));
 }
 
 const emit = (id, data) => send({ op: "emit", id, data });
 const end = (id, data) => send({ op: "end", id, data });
 
-function errorText(err) {
+// `keys`: the keys of a call that holds none yet.
+function errorText(err, keys = []) {
   if (err && typeof err === "object") {
     const status = typeof err.status === "number" ? err.status : 0;
-    return JSON.stringify({ name: String(err.name ?? "Error"), message: String(err.message ?? err), status });
+    return JSON.stringify({ name: String(err.name ?? "Error"), message: redact(err.message ?? err, keys), status });
   }
-  return JSON.stringify({ name: "Error", message: String(err), status: 0 });
+  return JSON.stringify({ name: "Error", message: redact(err, keys), status: 0 });
 }
 
 function toMessages(messages) {
@@ -120,7 +143,6 @@ async function runChat(id, request, keys) {
         inputSchema: t.inputSchema ? JSON.parse(t.inputSchema) : { type: "object" }
       }));
     }
-    const before = { ...(p.usageTotals ?? {}) };
     for await (const item of p.generateMessages(args)) {
       if (controller.signal.aborted) break;
       if (item && item.type === "chunk") {
@@ -132,12 +154,7 @@ async function runChat(id, request, keys) {
     }
     if (controller.signal.aborted) throw controller.signal.reason ?? new Error("cancelled");
     const usage = p.usageTotals ?? {};
-    end(id, JSON.stringify({
-      ok: true,
-      inputTokens: (usage.inputTokens ?? 0) - (before.inputTokens ?? 0),
-      outputTokens: (usage.outputTokens ?? 0) - (before.outputTokens ?? 0),
-      costUsd: null
-    }));
+    end(id, JSON.stringify({ ok: true, inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0, costUsd: null }));
   } catch (err) {
     if (controller.signal.aborted) end(id, JSON.stringify({ ok: false, cancelled: true }));
     else end(id, JSON.stringify({ ok: false, error: errorText(err) }));
@@ -151,16 +168,15 @@ async function runAgentTurn(id, request, keys) {
   running.set(id, controller);
   try {
     const p = provider(request.providerId, keys);
-    const before = { ...(p.usageTotals ?? {}) };
-    const added = await runTurn(id, request, p, controller, (event) => {
+    const added = await runTurn(id, request, p, controller, fetchPublic, (event) => {
       if (!controller.signal.aborted) emit(id, JSON.stringify(event));
     });
     if (controller.signal.aborted) throw controller.signal.reason ?? new Error("cancelled");
     const usage = p.usageTotals ?? {};
     end(id, JSON.stringify({
       ok: true,
-      inputTokens: (usage.inputTokens ?? 0) - (before.inputTokens ?? 0),
-      outputTokens: (usage.outputTokens ?? 0) - (before.outputTokens ?? 0),
+      inputTokens: usage.inputTokens ?? 0,
+      outputTokens: usage.outputTokens ?? 0,
       costUsd: null,
       added
     }));
@@ -173,17 +189,23 @@ async function runAgentTurn(id, request, keys) {
 }
 
 async function runListModels(id, providerIds, keys) {
-  const settled = await Promise.allSettled(providerIds.map((pid) => provider(pid, keys).getAvailableLanguageModels()));
-  const models = [];
-  const errors = [];
-  settled.forEach((r, i) => {
-    if (r.status === "fulfilled") {
-      for (const m of r.value) models.push({ providerId: providerIds[i], id: m.id, name: m.name ?? m.id });
-    } else {
-      errors.push({ providerId: providerIds[i], error: errorText(r.reason) });
-    }
-  });
-  end(id, JSON.stringify({ ok: true, models, errors }));
+  try {
+    const ids = Array.isArray(providerIds) ? providerIds : [];
+    // async: a provider that throws while it is made fails its own entry.
+    const settled = await Promise.allSettled(ids.map(async (pid) => provider(pid, keys).getAvailableLanguageModels()));
+    const models = [];
+    const errors = [];
+    settled.forEach((r, i) => {
+      if (r.status === "fulfilled") {
+        for (const m of r.value) models.push({ providerId: ids[i], id: m.id, name: m.name ?? m.id });
+      } else {
+        errors.push({ providerId: ids[i], error: errorText(r.reason) });
+      }
+    });
+    end(id, JSON.stringify({ ok: true, models, errors }));
+  } catch (err) {
+    end(id, JSON.stringify({ ok: false, error: errorText(err) }));
+  }
 }
 
 // One authenticated models list per vendor, for the key check.
@@ -210,15 +232,22 @@ async function runCheckKey(id, request, keys) {
   }
 }
 
+const CONTROL_METHODS = new Set(["approve", "toolResult", "cancel"]);
+
 function dispatch(message) {
   const { method, id } = message;
   const arg = typeof message.arg === "string" && message.arg !== "" ? JSON.parse(message.arg) : null;
   const keys = message.keys ?? {};
+  // Each run function ends its call once and never rejects.
+  const run = (work) => {
+    const release = holdKeys(keys);
+    void work().finally(release);
+  };
   switch (method) {
-    case "chat": void runChat(id, arg, keys); break;
-    case "turn": void runAgentTurn(id, arg, keys); break;
-    case "listModels": void runListModels(id, arg ?? [], keys); break;
-    case "checkKey": void runCheckKey(id, arg ?? {}, keys); break;
+    case "chat": run(() => runChat(id, arg, keys)); break;
+    case "turn": run(() => runAgentTurn(id, arg, keys)); break;
+    case "listModels": run(() => runListModels(id, arg ?? [], keys)); break;
+    case "checkKey": run(() => runCheckKey(id, arg ?? {}, keys)); break;
     case "approve": answerApproval(id, arg); break;
     case "toolResult": answerHostTool(id, arg); break;
     case "cancel": running.get(id)?.abort(); break;
@@ -239,13 +268,15 @@ lines.on("line", (line) => {
   try {
     if (message.op === "configure") {
       baseUrls = message.baseUrls ?? {};
-      publicFetchAny = message.publicFetch === "any";
+      fetchPublic = createPublicFetch({ any: message.publicFetch === "any" });
     } else if (message.op === "call") {
       dispatch(message);
     }
   } catch (err) {
-    toStderr("provider sidecar:", err);
-    if (typeof message.id === "number" && message.op === "call") end(message.id, JSON.stringify({ ok: false, error: errorText(err) }));
+    process.stderr.write(redact(format("provider sidecar:", err), message.keys) + "\n");
+    if (message.op === "call" && typeof message.id === "number" && !CONTROL_METHODS.has(message.method)) {
+      end(message.id, JSON.stringify({ ok: false, error: errorText(err, message.keys) }));
+    }
   }
 });
 lines.on("close", () => process.exit(0));

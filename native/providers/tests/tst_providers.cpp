@@ -2,12 +2,18 @@
 // tst_providers <case>: stream, tool, cancel, models, grants, then,
 // agent_tool_error, agent_approve, agent_deny, agent_approval_cancel,
 // responses, web_fetch_no_key, then_destroy, concurrent_hosts, check_key,
-// no_sidecar, sidecar_exits. The sidecar runs with "node" on PATH, or NODETOOL_NODE.
+// no_sidecar, sidecar_exits, redirect_key, key_redacted,
+// cancel_order, stalled_child, control_no_start, control_write_fails,
+// list_models_throw, malformed_lines, invalid_utf8, then_destroy_host,
+// web_fetch_limit, concurrent_usage, stdout_closed, inherit_fds. The sidecar
+// runs with "node" on PATH, or NODETOOL_NODE.
 #include "fake_vendor_server.h"
 #include "nodetool/providers/providers.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -21,6 +27,12 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+
+#if !defined(_WIN32)
+#include <fcntl.h>
+#include <poll.h>
+#include <unistd.h>
+#endif
 
 using namespace nodetool;
 using namespace std::chrono_literals;
@@ -49,16 +61,12 @@ private:
     const std::map<std::string, std::string> m_keys;
 };
 
-bool loopbackHttp(const std::string& url) {
-    return url.starts_with("http://127.0.0.1:");
-}
-bool anyAddress(const sockaddr*) { return true; }
-
 struct Setup {
     std::map<std::string, std::string> baseUrls;
     bool loopbackPublic = false;
     bool grantChat = true;
     std::string script = NODETOOL_PROVIDER_SIDECAR_SCRIPT;
+    std::map<std::string, std::string> keys{{"OPENAI_API_KEY", kKey}, {"ANTHROPIC_API_KEY", kKey}};
 };
 
 std::unique_ptr<ProviderHost> openHost(const Setup& s) {
@@ -66,9 +74,8 @@ std::unique_ptr<ProviderHost> openHost(const Setup& s) {
     options.sidecarScript = s.script;
     if (const char* node = std::getenv("NODETOOL_NODE")) options.node = node;
     options.baseUrls = s.baseUrls;
-    options.secrets = std::make_shared<MapSecrets>(std::map<std::string, std::string>{
-        {"OPENAI_API_KEY", kKey}, {"ANTHROPIC_API_KEY", kKey}});
-    if (s.loopbackPublic) options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
+    options.secrets = std::make_shared<MapSecrets>(s.keys);
+    options.publicPolicy.anyUrlForTests = s.loopbackPublic;
     ProviderGrants grants;
     grants.providerIds = {"openai", "anthropic"};
     grants.providerChat = s.grantChat;
@@ -531,6 +538,448 @@ void testSidecarExits() {
     std::cout << "sidecar exits ok\n";
 }
 
+
+// Runs `fn` on its own thread. A step that does not end within `limit` fails
+// the case at once: its thread cannot be joined, so the process exits
+// without unwinding.
+void within(std::chrono::milliseconds limit, const std::string& what, const std::function<void()>& fn) {
+    auto done = std::make_shared<std::promise<void>>();
+    auto finished = done->get_future();
+    std::thread worker([fn, done] { // NOLINT(clang-analyzer-cplusplus.NewDeleteLeaks): libc++ std::function storage owned by the thread's closure
+        try {
+            fn();
+            done->set_value();
+        } catch (...) {
+            done->set_exception(std::current_exception());
+        }
+    });
+    if (finished.wait_for(limit) != std::future_status::ready) {
+        std::cerr << "FAIL: " << what << " did not end within " << limit.count() << " ms\n";
+        std::cerr.flush();
+        std::_Exit(1);
+    }
+    worker.join();
+    finished.get();
+}
+
+// A sidecar script of a case, removed with the object.
+class Script {
+public:
+    Script(const std::string& name, const std::string& text)
+        : m_path(std::filesystem::temp_directory_path() / ("tst_providers_" + name + ".mjs")) {
+        std::ofstream out(m_path);
+        out << text;
+    }
+    Script(const Script&) = delete;
+    Script& operator=(const Script&) = delete;
+    ~Script() {
+        std::error_code ec;
+        std::filesystem::remove(m_path, ec);
+    }
+    std::string path() const { return m_path.string(); }
+private:
+    std::filesystem::path m_path;
+};
+
+bool fileExists(const std::filesystem::path& p) {
+    std::error_code ec;
+    return std::filesystem::exists(p, ec);
+}
+
+bool sawKey(const fake_vendor::Server& server) {
+    return std::ranges::any_of(server.requests(), [](const fake_vendor::Request& r) {
+        return std::ranges::any_of(r.headers, [](const auto& h) { return h.second.find(kKey) != std::string::npos; }) ||
+               r.path.find(kKey) != std::string::npos;
+    });
+}
+
+// P2: a vendor redirect to another origin never carries the key there.
+void testRedirectKey() {
+    fake_vendor::Server other(fake_vendor::Dialect::Anthropic);
+    fake_vendor::Server vendor(fake_vendor::Dialect::Anthropic, other.origin());
+    auto host = openHost({{{"anthropic", vendor.origin()}}});
+    auto checked = host->checkKey("ANTHROPIC_API_KEY").wait();
+    require(!checked, "a redirected key check passed");
+    auto stream = host->chat(request("anthropic", "say hi"));
+    auto got = collect(stream);
+    require(got.error.has_value(), "a redirected chat ended ok: " + got.text);
+    require(!vendor.requests().empty(), "the vendor saw no request");
+    require(!sawKey(other), "the key reached the redirect target");
+    std::cout << "redirect key ok: " << checked.error().message << "\n";
+}
+
+#if !defined(_WIN32)
+// This process's stderr, which a sidecar started meanwhile inherits, goes to
+// a file until text() restores it.
+class StderrCapture {
+public:
+    StderrCapture() : m_path(std::filesystem::temp_directory_path() / "tst_providers_stderr.txt") {
+        std::fflush(stderr);
+        m_saved = ::dup(2);
+        const int fd = ::open(m_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+        require(m_saved >= 0 && fd >= 0, "cannot capture stderr");
+        ::dup2(fd, 2);
+        ::close(fd);
+    }
+    StderrCapture(const StderrCapture&) = delete;
+    StderrCapture& operator=(const StderrCapture&) = delete;
+    ~StderrCapture() { restore(); }
+    std::string text() {
+        restore();
+        std::ifstream in(m_path);
+        return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    }
+private:
+    void restore() {
+        if (m_saved < 0) return;
+        std::fflush(stderr);
+        ::dup2(m_saved, 2);
+        ::close(m_saved);
+        m_saved = -1;
+        std::error_code ec;
+        if (m_removeLater) std::filesystem::remove(m_path, ec);
+    }
+    std::filesystem::path m_path;
+    int m_saved = -1;
+    bool m_removeLater = false;
+};
+#endif
+
+// P3: a vendor error that quotes the key reaches neither the error nor stderr.
+void testKeyRedacted() {
+#if !defined(_WIN32)
+    std::optional<StderrCapture> capture(std::in_place);
+#endif
+    std::string message;
+    {
+        fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+        auto host = openHost({{{"openai", server.origin()}}});
+        auto stream = host->chat(request("openai", "SCENARIO:echo-key"));
+        auto got = collect(stream);
+        require(got.error.has_value(), "the 401 chat ended ok");
+        message = got.error ? got.error->message : std::string();
+        require(server.requests().back().header("authorization").find(kKey) != std::string::npos, "the key was not sent");
+        host.reset();
+    }
+#if !defined(_WIN32)
+    const std::string logged = capture->text();
+    capture.reset();
+    require(logged.find(kKey) == std::string::npos, "the key reached stderr: " + logged);
+#endif
+    require(message.find(kKey) == std::string::npos, "the key reached the error: " + message);
+    std::cout << "key redacted ok: " << message << "\n";
+}
+
+// P4: a cancel that lands while the Work lane sends the turn still stops it.
+// A long prompt makes the send slow, so most cancels land in that window.
+void testCancelOrder() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({{{"openai", server.origin()}}});
+    // Start the sidecar first.
+    {
+        auto warm = host->runTurn(turn("say hi", {}));
+        auto got = collectTurn(warm);
+        require(!got.error, "warm-up turn failed");
+    }
+    const std::string padding(std::size_t{2} * 1024U * 1024U, '"');
+    for (int i = 0; i < 40; ++i) {
+        auto stream = host->runTurn(turn("SCENARIO:slow " + padding, {}));
+        std::this_thread::sleep_for(std::chrono::microseconds(100 * (i % 20)));
+        stream.cancel();
+    }
+    // A turn that the sidecar runs after its cancel streams on for 30 s.
+    int last = -1;
+    for (int i = 0; i < 40; ++i) {
+        std::this_thread::sleep_for(250ms);
+        const int now = server.streamedChunks();
+        if (now == last) break;
+        last = now;
+    }
+    const int settled = server.streamedChunks();
+    std::this_thread::sleep_for(500ms);
+    require(server.streamedChunks() == settled,
+            "a cancelled turn kept streaming: " + std::to_string(server.streamedChunks() - settled) + " chunks in 500 ms");
+    std::cout << "cancel order ok\n";
+}
+
+// P5: a child that stops reading its stdin blocks neither cancel nor close.
+void testStalledChild() {
+    Script script("stalled", "setInterval(() => {}, 1000);\n");
+    auto host = openHost({.baseUrls = {{"openai", "http://127.0.0.1:9"}}, .script = script.path()});
+    auto r = request("openai", std::string(std::size_t{16} * 1024U * 1024U, 'x'));
+    auto stream = std::make_shared<ChatStream>(host->chat(std::move(r)));
+    std::this_thread::sleep_for(500ms);
+    within(1000ms, "cancel with a stalled child", [&] { stream->cancel(); });
+    within(6000ms, "closing the host with a stalled child", [&] { host.reset(); });
+    stream.reset();
+    std::cout << "stalled child ok\n";
+}
+
+// P6: approve, toolResult and cancel never start a sidecar.
+void testControlNoStart() {
+    const auto marker = std::filesystem::temp_directory_path() / "tst_providers_started";
+    std::error_code ec;
+    std::filesystem::remove(marker, ec);
+    std::string markerPath = marker.generic_string();
+    Script script("marker", "import { writeFileSync } from \"node:fs\";\nwriteFileSync(" +
+                                std::string("\"") + markerPath + "\", \"started\");\nprocess.stdin.resume();\n");
+    auto host = openHost({.baseUrls = {{"openai", "http://127.0.0.1:9"}}, .script = script.path()});
+    (void)host->answerApproval(7, "1", true);
+    (void)host->answerHostTool(7, "host:7:1", "null", false);
+    std::this_thread::sleep_for(1000ms);
+    const bool started = fileExists(marker);
+    host.reset();
+    std::filesystem::remove(marker, ec);
+    require(!started, "an answer started the sidecar");
+    std::cout << "control no start ok\n";
+}
+
+// P6: a failed approve write ends the turn instead of dropping its handler.
+// The sidecar exits after the approval request, so its stdin closes, while a
+// process it started keeps its stdout open for 1.5 s.
+void testControlWriteFails() {
+    Script script("stdin_closes", R"js(import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.op !== "call" || m.method !== "turn") return;
+  spawn(process.execPath, ["-e", "setTimeout(() => {}, 1500)"], { stdio: ["ignore", "inherit", "inherit"] }).unref();
+  const data = JSON.stringify({ kind: "approvalRequest", approvalId: "1", name: "web_fetch", args: "{}" });
+  process.stdout.write(JSON.stringify({ op: "emit", id: m.id, data }) + "\n", () => process.exit(0));
+});
+)js");
+    auto host = openHost({.baseUrls = {{"openai", "http://127.0.0.1:9"}}, .script = script.path()});
+    auto stream = host->runTurn(turn("say hi", {}));
+    std::optional<Error> error;
+    within(10000ms, "the turn after a failed approve write", [&] {
+        for (;;) {
+            auto next = stream.next();
+            if (!next) { error = next.error(); return; }
+            if (next.value().empty()) return;
+            for (const auto& c : next.value()) {
+                if (c.kind == ChatChunk::Kind::ApprovalRequest) {
+                    std::this_thread::sleep_for(300ms);
+                    (void)host->answerApproval(c.approval.turnId, c.approval.id, true);
+                }
+            }
+        }
+    });
+    require(error.has_value(), "the turn ended ok");
+    std::cout << "control write fails ok: " << (error ? error->message : std::string()) << "\n";
+}
+
+// P8: a provider that throws while it is made still ends listModels.
+void testListModelsThrow() {
+    fake_vendor::Server openai(fake_vendor::Dialect::OpenAI);
+    fake_vendor::Server anthropic(fake_vendor::Dialect::Anthropic);
+    auto host = openHost({.baseUrls = {{"openai", openai.origin()}, {"anthropic", anthropic.origin()}},
+                          .keys = {{"OPENAI_API_KEY", kKey}, {"ANTHROPIC_API_KEY", "   "}}});
+    Result<std::vector<ModelInfo>> models = Error{Errc::Internal, "not run", {}};
+    within(15000ms, "listModels with a provider that throws", [&] { models = host->listModels(Capability::Chat).wait(); });
+    require(models.has_value(), "listModels failed: " + (models ? "" : models.error().message));
+    require(std::ranges::any_of(models.value(), [](const ModelInfo& m) { return m.providerId == "openai"; }),
+            "the openai models are missing");
+    std::cout << "list models throw ok: " << models.value().size() << " models\n";
+}
+
+// P9: lines of the wrong shape end the call they name with an error.
+void testMalformedLines() {
+    Script script("malformed", R"js(import { createInterface } from "node:readline";
+let n = 0;
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  if (m.op !== "call") return;
+  const out = (o) => process.stdout.write((typeof o === "string" ? o : JSON.stringify(o)) + "\n");
+  n += 1;
+  out("[1,2]");
+  out({ op: 5, id: m.id });
+  out({ op: "end", id: "x" });
+  if (n === 1) out({ op: "emit", id: m.id, data: 7 });
+  else if (n === 2) out({ op: "emit", id: m.id, data: JSON.stringify({ kind: "text", text: 5 }) });
+  else if (n === 3) out({ op: "end", id: m.id, data: JSON.stringify({ ok: true, inputTokens: "many" }) });
+  else {
+    out({ op: "emit", id: m.id, data: JSON.stringify({ kind: "text", text: "fine" }) });
+    out({ op: "end", id: m.id, data: JSON.stringify({ ok: true }) });
+  }
+});
+)js");
+    auto host = openHost({.baseUrls = {{"openai", "http://127.0.0.1:9"}}, .script = script.path()});
+    for (int i = 0; i < 3; ++i) {
+        auto stream = host->chat(request("openai", "say hi"));
+        Collected got;
+        within(10000ms, "a malformed call", [&] { got = collect(stream); });
+        require(got.error.has_value(), "malformed call " + std::to_string(i) + " ended ok");
+    }
+    auto stream = host->chat(request("openai", "say hi"));
+    auto got = collect(stream);
+    require(!got.error && got.text == "fine", "the call after the malformed lines: " + (got.error ? got.error->message : got.text));
+    std::cout << "malformed lines ok\n";
+}
+
+// P9: invalid UTF-8 in a prompt or a key never throws out of the host.
+void testInvalidUtf8() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    {
+        auto host = openHost({.baseUrls = {{"openai", server.origin()}}});
+        std::optional<ChatStream> stream;
+        try {
+            stream.emplace(host->chat(request("openai", "say hi \xff\xfe")));
+        } catch (const std::exception& e) {
+            require(false, std::string("chat threw: ") + e.what());
+        }
+        auto got = collect(*stream);
+        require(!got.error && got.text == "Hello world", "chat: " + (got.error ? got.error->message : got.text));
+        try {
+            (void)host->answerApproval(1, "bad-\xff", true);
+        } catch (const std::exception& e) {
+            require(false, std::string("answerApproval threw: ") + e.what());
+        }
+    }
+    // A key is read on the Work lane, where a throw ends the app. A key with
+    // invalid bytes cannot go into a header, so the call ends with an error.
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}},
+                          .keys = {{"OPENAI_API_KEY", "sk-bad-\xff\xfe"}, {"ANTHROPIC_API_KEY", kKey}}});
+    auto stream = host->chat(request("openai", "say hi"));
+    std::optional<Collected> got;
+    within(10000ms, "a chat with an invalid key", [&] { got = collect(stream); });
+    std::optional<std::string> failure;
+    if (got && got->error) failure = got->error->message;
+    require(failure.has_value(), "a chat with an invalid key ended ok");
+    std::cout << "invalid utf8 ok: " << failure.value_or("") << "\n";
+}
+
+// Thread-safe: runs each function at once on the posting thread.
+class InlineReceiver final : public Receiver {
+public:
+    void post(std::function<void()> fn) override { fn(); }
+    std::thread::id callbackThread() const noexcept override { return std::this_thread::get_id(); }
+};
+
+// P11: a continuation that runs on the sidecar's reader thread may close the host.
+void testThenDestroyHost() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    for (int which = 0; which < 2; ++which) {
+        auto host = openHost({{{"openai", server.origin()}}});
+        std::promise<void> closed;
+        auto future = closed.get_future();
+        auto on = std::make_shared<InlineReceiver>();
+        Task task;
+        if (which == 0) {
+            task = host->listModels(Capability::Chat).then(on, [&](Result<std::vector<ModelInfo>>) {
+                host.reset();
+                closed.set_value();
+            });
+        } else {
+            task = host->chat(request("openai", "say hi")).then(on, [](std::span<const ChatChunk>) {},
+                                                               [&](Result<ChatEnd>) {
+                host.reset();
+                closed.set_value();
+            });
+        }
+        require(future.wait_for(15s) == std::future_status::ready, "the continuation did not run");
+    }
+    std::cout << "then destroy host ok\n";
+}
+
+// P13: web_fetch stops reading a large body at its limit.
+void testWebFetchLimit() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    server.releaseBulk();
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .loopbackPublic = true});
+    auto stream = host->runTurn(turn("SCENARIO:agent-bulk", {GuestTool::WebFetch}));
+    auto got = collectTurn(stream);
+    require(!got.error, "turn failed: " + (got.error ? got.error->message : ""));
+    require(got.results.size() == 1 && !got.results[0].isError, "web_fetch failed");
+    require(got.results[0].resultJson.find(R"(\"truncated\":true)") != std::string::npos ||
+                got.results[0].resultJson.find(R"("truncated":true)") != std::string::npos,
+            "the body was not cut");
+    std::size_t last = 0;
+    for (int i = 0; i < 30; ++i) {
+        std::this_thread::sleep_for(100ms);
+        const std::size_t now = server.bulkBytesSent();
+        if (now == last && now != 0) break;
+        last = now;
+    }
+    const std::size_t sent = server.bulkBytesSent();
+    require(sent < fake_vendor::kBulkBytes, "web_fetch read the whole body: " + std::to_string(sent) + " bytes");
+    std::cout << "web fetch limit ok: the vendor sent " << sent << " bytes\n";
+}
+
+// P14: two turns that overlap each count their own tokens.
+void testConcurrentUsage() {
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    auto host = openHost({.baseUrls = {{"openai", server.origin()}}, .loopbackPublic = true});
+    auto a = webTurn("SCENARIO:agent-web", {GuestTool::WebFetch});
+    a.model = "gpt-5-fake-a";
+    auto first = host->runTurn(std::move(a));
+    std::optional<ApprovalRequestChunk> open;
+    while (!open) {
+        auto next = first.next();
+        require(next.has_value() && !next.value().empty(), "turn a ended before its approval request");
+        for (const auto& c : next.value()) {
+            if (c.kind == ChatChunk::Kind::ApprovalRequest) open = c.approval;
+        }
+    }
+    auto b = turn("say hi", {});
+    b.model = "gpt-5-fake-a";
+    auto second = host->runTurn(std::move(b));
+    auto gotB = collectTurn(second);
+    require(!gotB.error, "turn b failed");
+    const auto endB = second.end();
+    require(host->answerApproval(open->turnId, open->id, true).has_value(), "answerApproval failed");
+    auto gotA = collectTurn(first);
+    require(!gotA.error, "turn a failed: " + (gotA.error ? gotA.error->message : ""));
+    const auto endA = first.end();
+    require(endA.has_value() && endB.has_value(), "an end is missing");
+    const auto tokens = [](const ChatEnd& e) { return std::to_string(e.inputTokens) + "/" + std::to_string(e.outputTokens); };
+    require(endB.value().inputTokens == 5 && endB.value().outputTokens == 2, "turn b counted " + tokens(endB.value()));
+    require(endA.value().inputTokens == 10 && endA.value().outputTokens == 4, "turn a counted " + tokens(endA.value()));
+    std::cout << "concurrent usage ok\n";
+}
+
+// P16: a child that closes its stdout ends its calls at once.
+void testStdoutClosed() {
+    Script script("stdout_closes", R"js(import { closeSync } from "node:fs";
+closeSync(1);
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));
+)js");
+    auto host = openHost({.baseUrls = {{"openai", "http://127.0.0.1:9"}}, .script = script.path()});
+    const auto startedAt = Clock::now();
+    auto stream = host->chat(request("openai", "say hi"));
+    auto got = collect(stream);
+    const double elapsed = ms(Clock::now() - startedAt);
+    require(got.error.has_value(), "the chat ended ok");
+    require(elapsed < 1500, "the chat ended " + std::to_string(elapsed) + " ms after it started");
+    std::cout << "stdout closed ok: " << elapsed << " ms\n";
+}
+
+// P7: a descriptor that the app leaves inheritable never reaches the sidecar.
+void testInheritFds() {
+#if defined(_WIN32)
+    std::cout << "inherit fds skipped on Windows\n";
+#else
+    fake_vendor::Server server(fake_vendor::Dialect::OpenAI);
+    int fds[2] = {-1, -1};
+    require(::pipe(fds) == 0, "pipe failed");
+    auto host = openHost({{{"openai", server.origin()}}});
+    auto stream = host->chat(request("openai", "say hi"));
+    auto got = collect(stream);
+    require(!got.error, "chat failed");
+    // The sidecar still runs. The read end sees the end only when no process
+    // holds the write end.
+    ::close(fds[1]);
+    pollfd p{fds[0], POLLIN, 0};
+    const int ready = ::poll(&p, 1, 1000);
+    char c = 0;
+    const bool ended = ready == 1 && ::read(fds[0], &c, 1) == 0;
+    host.reset();
+    ::close(fds[0]);
+    require(ended, "the sidecar holds a descriptor of the app");
+    std::cout << "inherit fds ok\n";
+#endif
+}
+
 } // namespace
 
 int main(int argc, char** argv) try {
@@ -542,7 +991,13 @@ int main(int argc, char** argv) try {
         {"agent_approval_cancel", testAgentApprovalCancel}, {"responses", testResponses},
         {"web_fetch_no_key", testWebFetchNoKey}, {"then_destroy", testThenDestroy},
         {"concurrent_hosts", testConcurrentHosts}, {"check_key", testCheckKey}, {"no_sidecar", testNoSidecar},
-        {"sidecar_exits", testSidecarExits}};
+        {"sidecar_exits", testSidecarExits}, {"redirect_key", testRedirectKey},
+        {"key_redacted", testKeyRedacted}, {"cancel_order", testCancelOrder}, {"stalled_child", testStalledChild},
+        {"control_no_start", testControlNoStart}, {"control_write_fails", testControlWriteFails},
+        {"list_models_throw", testListModelsThrow}, {"malformed_lines", testMalformedLines},
+        {"invalid_utf8", testInvalidUtf8}, {"then_destroy_host", testThenDestroyHost},
+        {"web_fetch_limit", testWebFetchLimit}, {"concurrent_usage", testConcurrentUsage},
+        {"stdout_closed", testStdoutClosed}, {"inherit_fds", testInheritFds}};
     try {
         if (which == "all") {
             for (const auto& [name, fn] : cases) fn();

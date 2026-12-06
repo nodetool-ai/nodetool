@@ -54,10 +54,6 @@ QVariantMap pendingApproval(QAbstractItemModel *model) {
   }
   return {};
 }
-bool loopbackHttp(const std::string &url) {
-  return url.starts_with("http://127.0.0.1:");
-}
-bool anyAddress(const sockaddr *) { return true; }
 } // namespace
 
 // GUI thread only.
@@ -118,7 +114,7 @@ class HostBackendTests : public QObject {
     nodetool::ProviderOptions options;
     options.sidecarScript = NODETOOL_PROVIDER_SIDECAR_SCRIPT;
     options.baseUrls = {{"anthropic", server->origin()}, {"openai", openai->origin()}};
-    options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
+    options.publicPolicy.anyUrlForTests = true;
     backend = std::make_unique<HostProviderChatBackend>(
         std::move(options), nodetool::secrets::local(keys, {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"}),
         std::move(settings), std::move(store));
@@ -495,7 +491,7 @@ private slots:
     nodetool::ProviderOptions options;
     options.sidecarScript = NODETOOL_PROVIDER_SIDECAR_SCRIPT;
     options.baseUrls = {{"anthropic", server->origin()}, {"openai", openai->origin()}};
-    options.publicPolicy = {"http,https", loopbackHttp, anyAddress};
+    options.publicPolicy.anyUrlForTests = true;
     options.secrets = staleLocalSecrets->source();
     QVERIFY(options.secrets != nullptr);
 
