@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "Meld u aan met uw account",
-      "apiKeyGroup": "Gebruik een API-sleutel",
       "title": "Sluit een AI-provider aan",
       "allProviders": "Bekijk alle providers in instellingen",
       "done": "Klaar",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "Sluit een provider aan voor {{capability}} om door te gaan.",
       "billing": "Uw API-gebruik wordt rechtstreeks aan uw provideraccount gefactureerd.",
       "localTitle": "Liever lokale modellen?",
-      "localDescription": "Installeer Ollama en download een model om op uw machine te draaien.",
       "getOllama": "Neem Ollama",
       "ollamaChecking": "Verbinding met Ollama controleren…",
       "ollamaCheckFailed": "Ollama kon niet worden gecontroleerd. Probeer het opnieuw.",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "De aanmelding wordt geopend in een nieuw venster. Dit dialoogvenster wordt gesloten als het klaar is.",
       "gemini": "Tweeling",
       "extensionConnected": "Extensie aangesloten",
-      "subscriptionsTitle": "Verbind de AI die u al gebruikt",
       "addExtensionTitle": "Voeg de Chrome-extensie toe",
-      "nextExtension": "Volgende: Chrome-extensie",
-      "back": "Terug",
-      "stepCount": "Stap {{current}} van {{total}}",
       "capabilities": {
         "generate_message": "chat- en taalmodellen",
         "text_to_image": "beeld generatie",
@@ -1796,13 +1789,7 @@
         "lip_sync": "lipsync-video"
       },
       "stepPrompt": "Geen van uw aangesloten providers kan deze stap uitvoeren. Sluit een van deze aan om deze te gebruiken.",
-      "welcomeIntro": "Kies wat het gemakkelijkst is. Eén is genoeg om te beginnen, en je kunt er op elk gewenst moment meer toevoegen via Instellingen.",
-      "planGroup": "Gebruik een abonnement waarvoor u al betaalt",
-      "planHint": "Geen API-sleutel en geen factuur per token. ChatGPT-afbeeldingen en alles in Gemini lopen via de Chrome-extensie, die in de volgende stap wordt ingesteld.",
-      "keyGroup": "Of plak een API-sleutel",
       "geminiTagline": "Chat, afbeeldingen en Veo-video in het Gemini-abonnement van uw Google-account. Loopt via de Chrome-extensie.",
-      "connectedSummary": "Je bent verbonden met {{providers}}. Ga door of voeg nog een toe.",
-      "setUpLater": "Later instellen",
       "moreProviders": "Meer aanbieders ({{count}})",
       "searchProviders": "Zoekaanbieders",
       "noProviderMatch": "Geen van deze {{count}}-providers komt overeen met “{{query}}”. Instellingen vermelden ook lokale servers en aangepaste providers.",
@@ -14668,7 +14655,6 @@
       "storedKeyRejected": "De provider heeft de opgeslagen sleutel afgewezen.",
       "storedKeyUnverified": "De opgeslagen sleutel kan niet worden geverifieerd.",
       "saveError": "Kan de sleutel niet opslaan. Controleer uw verbinding en probeer het opnieuw.",
-      "recheckError": "Kan de sleutel niet opnieuw controleren. Controleer uw verbinding en probeer het opnieuw.",
       "checking": "Controleren…",
       "recheck": "Controleer opnieuw",
       "replaceKey": "Sleutel vervangen",
@@ -15074,8 +15060,7 @@
         "onboardingReason": "Dit knooppunt heeft een AI-model nodig. Sluit een provider aan om het uit te voeren.",
         "dismiss": "Negeren",
         "connectProvider": "Sluit een AI-provider aan om modellen te gebruiken. Voeg een API-sleutel toe om aan de slag te gaan.",
-        "pickModel": "Kies hier een model voordat u deze workflow uitvoert.",
-        "addApiKeys": "Voeg API-sleutels toe"
+        "pickModel": "Kies hier een model voordat u deze workflow uitvoert."
       },
       "nodeErrors": {
         "viewLogsTooltip": "Toon logboeken voor dit knooppunt en voer het uit",
@@ -19373,8 +19358,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "Volgende: Chrome-extensie",
-      "back": "Terug",
-      "done": "Klaar"
+      "back": "Terug"
     },
     "scriptVoices": {
       "sampleCostSingle": " · ongeveer {{cost}} elk",
@@ -22200,6 +22184,48 @@
         "noCues": "Dit ondertitelbestand bevat geen regels.",
         "csvMissingColumns": "In deze CSV ontbreken deze kolommen: {{columns}}. Voeg ze toe en importeer opnieuw."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "Genereer 3D-modellen uit tekst of afbeeldingen.",
+      "costHint": "Gebruik wordt gefactureerd op je Meshy-account."
+    },
+    "openai": {
+      "tagline": "GPT voor chat, plus afbeeldingen, spraak en embeddings.",
+      "costHint": "Betalen per token. De prijs hangt af van het model."
+    },
+    "huggingface": {
+      "tagline": "Duizenden open modellen voor beeld, chat en audio.",
+      "costHint": "Je betaalt voor rekentijd bij serverless inferentieproviders."
+    },
+    "anthropic": {
+      "tagline": "Claude-modellen voor redeneren, schrijven en agents.",
+      "costHint": "Betalen per token. De prijs hangt af van het model."
+    },
+    "gemini": {
+      "tagline": "Gemini voor chat en afbeeldingen, Veo voor video.",
+      "costHint": "Betalen per token, met een gratis laag om te experimenteren."
+    },
+    "groq": {
+      "tagline": "Zeer snelle chat met open modellen op eigen hardware.",
+      "costHint": "Lage prijzen per token voor open modellen."
+    },
+    "mistral": {
+      "tagline": "Europese open modellen voor chat en embeddings.",
+      "costHint": "Betalen per token. De prijs hangt af van het model."
+    },
+    "fal": {
+      "tagline": "Snelle beeld- en videogeneratie (FLUX en meer).",
+      "costHint": "Betalen per generatie, per afbeelding of per seconde video."
+    },
+    "replicate": {
+      "tagline": "Draai open beeld-, video- en audiomodellen in de cloud.",
+      "costHint": "Je betaalt per seconde voor rekenkracht terwijl een model draait."
+    },
+    "elevenlabs": {
+      "tagline": "Natuurlijke tekst-naar-spraakstemmen van hoge kwaliteit.",
+      "costHint": "Betalen per teken gegenereerde spraak."
     }
   }
 }

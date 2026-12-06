@@ -1,6 +1,5 @@
 import {
   ONBOARDING_PROVIDERS,
-  CAPABILITY_LABELS,
   directoryProviders,
   isChineseLanguage,
   isOnboardingProviderAvailable,
@@ -26,22 +25,22 @@ describe("providerOnboardingCatalog", () => {
     }
   });
 
-  it("has a friendly label for every capability", () => {
-    const capabilities = new Set<OnboardingCapability>();
-    for (const provider of ONBOARDING_PROVIDERS) {
-      provider.capabilities.forEach((c) => capabilities.add(c));
-    }
-    for (const capability of capabilities) {
-      expect(CAPABILITY_LABELS[capability]).toBeTruthy();
+  // Audit F9: the rows read in English in every interface language.
+  it("has a translated description and cost hint for every row the dialog lists", () => {
+    const copy: Record<string, { tagline: string; costHint: string }> =
+      en.onboardingProviders;
+    const listed = ONBOARDING_PROVIDERS.filter((p) => !p.mergedInto);
+    expect(listed.length).toBeGreaterThan(0);
+    for (const provider of listed) {
+      expect(copy[provider.id]?.tagline).toBe(provider.tagline);
+      expect(copy[provider.id]?.costHint).toBe(provider.costHint);
     }
   });
 
   it("has a dialog label for every capability a provider or composer mode names", () => {
     const labels: Record<string, string> =
       en.batch2_7.providerOnboarding.capabilities;
-    const capabilities = new Set<OnboardingCapability>(
-      Object.keys(CAPABILITY_LABELS) as OnboardingCapability[]
-    );
+    const capabilities = new Set<OnboardingCapability>();
     for (const provider of ONBOARDING_PROVIDERS) {
       provider.capabilities.forEach((c) => capabilities.add(c));
     }

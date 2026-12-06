@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "アカウントでサインインする",
-      "apiKeyGroup": "APIキーを使用する",
       "title": "AI プロバイダーに接続する",
       "allProviders": "設定ですべてのプロバイダーを表示する",
       "done": "完了",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "続行するには、{{capability}} のプロバイダーに接続してください。",
       "billing": "API の使用量はプロバイダー アカウントに直接請求されます。",
       "localTitle": "ローカルモデルがお好みですか？",
-      "localDescription": "Ollama をインストールし、マシン上で実行するモデルをダウンロードします。",
       "getOllama": "オラマを入手",
       "ollamaChecking": "Ollamaへの接続を確認中…",
       "ollamaCheckFailed": "Ollamaを確認できませんでした。もう一度お試しください。",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "サインインは新しいウィンドウで開きます。終了すると、このダイアログは閉じます。",
       "gemini": "ジェミニ",
       "extensionConnected": "内線接続中",
-      "subscriptionsTitle": "すでに使用している AI を接続する",
       "addExtensionTitle": "Chrome拡張機能を追加する",
-      "nextExtension": "次へ: Chrome 拡張機能",
-      "back": "戻る",
-      "stepCount": "ステップ {{current}}/{{total}}",
       "capabilities": {
         "generate_message": "チャットと言語モデル",
         "text_to_image": "画像生成",
@@ -1796,13 +1789,7 @@
         "lip_sync": "リップシンク動画"
       },
       "stepPrompt": "接続されているプロバイダーはこの手順を実行できません。いずれかを接続して使用します。",
-      "welcomeIntro": "最も簡単なものを選択してください。開始するには 1 つだけで十分で、[設定] でいつでも追加できます。",
-      "planGroup": "すでに支払ったプランを使用する",
-      "planHint": "API キーやトークンごとの請求はありません。 ChatGPT イメージと Gemini 内のすべてのものは、次のステップで設定する Chrome 拡張機能を通じて実行されます。",
-      "keyGroup": "または API キーを貼り付けます",
       "geminiTagline": "Google アカウントの Gemini プランでチャット、画像、Veo ビデオを利用できます。 Chrome 拡張機能を介して実行されます。",
-      "connectedSummary": "{{providers}} に接続しています。続行するか、別の項目を追加します。",
-      "setUpLater": "後で設定する",
       "moreProviders": "その他のプロバイダー ({{count}})",
       "searchProviders": "検索プロバイダー",
       "noProviderMatch": "これらの {{count}} プロバイダーはどれも「{{query}}」に一致しません。設定には、ローカル サーバーとカスタム プロバイダーもリストされます。",
@@ -14668,7 +14655,6 @@
       "storedKeyRejected": "プロバイダーは保存されたキーを拒否しました。",
       "storedKeyUnverified": "保存されたキーを検証できませんでした。",
       "saveError": "キーを保存できませんでした。接続を確認して、もう一度試してください。",
-      "recheckError": "キーを再確認できませんでした。接続を確認して、もう一度試してください。",
       "checking": "確認中…",
       "recheck": "再確認",
       "replaceKey": "キーを交換する",
@@ -15074,8 +15060,7 @@
         "onboardingReason": "このノードには AI モデルが必要です。プロバイダーに接続して実行します。",
         "dismiss": "閉じる",
         "connectProvider": "AI プロバイダーに接続してモデルを使用します。開始するには API キーを追加します。",
-        "pickModel": "このワークフローを実行する前に、ここでモデルを選択してください。",
-        "addApiKeys": "APIキーを追加する"
+        "pickModel": "このワークフローを実行する前に、ここでモデルを選択してください。"
       },
       "nodeErrors": {
         "viewLogsTooltip": "このノードのログを表示して実行します",
@@ -19373,8 +19358,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "次へ: Chrome 拡張機能",
-      "back": "戻る",
-      "done": "完了"
+      "back": "戻る"
     },
     "scriptVoices": {
       "sampleCostSingle": " · 各 {{cost}} 程度",
@@ -22200,6 +22184,48 @@
         "noCues": "この字幕ファイルにはキューがありません。",
         "csvMissingColumns": "この CSV には次の列がありません: {{columns}}。追加してからもう一度インポートしてください。"
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "テキストや画像から3Dモデルを生成します。",
+      "costHint": "利用料金はMeshyアカウントに請求されます。"
+    },
+    "openai": {
+      "tagline": "チャット用のGPTに加え、画像、音声、埋め込みに対応します。",
+      "costHint": "トークン単位の従量課金です。価格はモデルによって異なります。"
+    },
+    "huggingface": {
+      "tagline": "画像、チャット、音声向けの数千のオープンモデル。",
+      "costHint": "サーバーレス推論プロバイダーでの計算時間に対して課金されます。"
+    },
+    "anthropic": {
+      "tagline": "推論、文章作成、エージェント向けのClaudeモデル。",
+      "costHint": "トークン単位の従量課金です。価格はモデルによって異なります。"
+    },
+    "gemini": {
+      "tagline": "チャットと画像にはGemini、動画にはVeo。",
+      "costHint": "トークン単位の従量課金です。試用できる無料枠があります。"
+    },
+    "groq": {
+      "tagline": "専用ハードウェアによる、オープンモデルの非常に高速なチャット。",
+      "costHint": "オープンモデルを低いトークン単価で利用できます。"
+    },
+    "mistral": {
+      "tagline": "チャットと埋め込み向けの欧州発オープンモデル。",
+      "costHint": "トークン単位の従量課金です。価格はモデルによって異なります。"
+    },
+    "fal": {
+      "tagline": "高速な画像・動画生成（FLUXなど）。",
+      "costHint": "生成ごとの課金です。画像1枚または動画1秒単位で計算されます。"
+    },
+    "replicate": {
+      "tagline": "オープンな画像・動画・音声モデルをクラウドで実行します。",
+      "costHint": "モデルの実行中、計算時間に対して秒単位で課金されます。"
+    },
+    "elevenlabs": {
+      "tagline": "高品質で自然なテキスト読み上げ音声。",
+      "costHint": "生成した音声の文字数に応じて課金されます。"
     }
   }
 }

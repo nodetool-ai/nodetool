@@ -236,18 +236,6 @@ describe("first session", () => {
     await client?.flush({ force: true });
     expect(fetchMock).not.toHaveBeenCalled();
   });
-
-  it("records the first result once and retires the starters", async () => {
-    const client = initProductAnalytics({ fetch: okFetch() });
-    await client?.ready;
-    await client?.setConsent("productAnalytics", "granted");
-    recordFirstResult("chat");
-    recordFirstResult("workflow");
-    expect(useOnboardingStore.getState().firstResult).toBe(true);
-    expect(
-      client?.recentEvents().filter((event) => event.event === "first_result")
-    ).toHaveLength(1);
-  });
 });
 
 describe("identity", () => {

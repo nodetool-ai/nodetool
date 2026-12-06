@@ -324,7 +324,7 @@ describe("useAppRuntime — provider sign-in", () => {
       }
     });
 
-    expect(useProviderSignInStore.getState().provider?.label).toBe("Codex");
+    expect(useProviderSignInStore.getState().provider?.label).toBe("ChatGPT");
   });
 });
 

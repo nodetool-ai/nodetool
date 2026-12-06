@@ -1602,7 +1602,7 @@ the stamp, discovery, signing and fault-hook parts of G16.
 
 | Question | Decision |
 |---|---|
-| Q1. QuickJS inside the daemon from S1 until S9 | Accepted. The lane backend runs the TypeScript save rules in one process, the daemon. No JavaScript runs in the apps or travels on the wire. S9 stays the target. |
+| Q1. QuickJS inside the daemon from S1 until S9 | Replaced by Q25. Accepted at first. The lane backend runs the TypeScript save rules in one process, the daemon. No JavaScript runs in the apps or travels on the wire. S9 stays the target. |
 | Q2. The shared folder | Node's default data folder. Studio, Electron and native apps see the same data. `writer.lock` lets the Node server or the daemon own the folder, one at a time (D2). |
 | Q3. Keychain items written by the timeline | The daemon keeps its master key in the store the native apps use, under the `ai.nodetool.native` access group on macOS (D9). A signed build confirms it in S3. The per-key provider entries are not read. |
 | Q4. Secret names after a restart | Resolved by D9. The names come from `nodetool_secrets`. |
@@ -1626,6 +1626,7 @@ the stamp, discovery, signing and fault-hook parts of G16.
 
 | Q7. One master key for the daemon and a Node server on macOS | The daemon reads Node's keytar item in the login keychain (option B). The first read asks for a one-time "Always Allow". In a headless session with no answer, the daemon reports `unavailable` for `secrets.*` and does not create a second key. `SECRETS_MASTER_KEY` still overrides both. |
 | Q24. Fallbacks | None. The daemon is the only owner of local data in the apps. `LocalOwner::InProcess` stays for tests only, `NODETOOL_DAEMON` is removed, and the timeline's bundled Node server is removed. When the daemon cannot start or answer, the app shows the error and does not open the data another way. A Node server that holds `writer.lock` stays a valid owner: the app then opens remote mode against it (section 3). |
+| Q25. The native store | The daemon runs saves, reads and lifecycle in C++, with no QuickJS guest, as [the native store design](daemon-native-store.md) describes. It keeps structural validation from `nodetool_protocol`, project scope, the `user_id` filter, compare-and-set, idempotency, schema versions, kept revisions and project-file sync. It drops multi-user access, the attach check and ref sets (it deletes a saved document's ref sets), and semantic checks. This replaces Q1 and merges S8 and S9. |
 
 Open:
 

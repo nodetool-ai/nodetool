@@ -70,6 +70,10 @@ public:
     Q_INVOKABLE void normalize(const QStringList& ids, const QString& mode, double target);
     // Writes ducking under the trigger roles for the Music and Ambience clips among `ids` (every one when empty).
     Q_INVOKABLE void duck(const QStringList& ids);
+    // Ripple-cuts the filler words of every caption, each cut moved onto the quiet beside the filler so no
+    // kept word is clipped (issue #8145). A filler that runs straight into speech is left in place and named
+    // in the message.
+    Q_INVOKABLE void removeFillers();
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void dismissMessage();
 
