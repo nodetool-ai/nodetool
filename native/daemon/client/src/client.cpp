@@ -38,8 +38,8 @@ enum class Repeat : std::uint8_t { Read, Save, Import, Write, Internal };
 Repeat repeatOf(std::string_view method) {
     if (method == "documents.save") return Repeat::Save;
     if (method == "assets.import") return Repeat::Import;
-    if (method == "documents.load" || method == "documents.versions" || method == "settings.list" ||
-        method == "settings.toolRules" || method == "daemon.status" || method == "secrets.list" ||
+    if (method == "documents.load" || method == "documents.versions" || method == "documents.version" || method == "settings.list" ||
+        method == "settings.get" || method == "settings.toolRules" || method == "daemon.status" || method == "secrets.list" ||
         method == "secrets.get" || method == "assets.textVersions" || method == "assets.textVersion" || method.starts_with("rows.")) {
         return Repeat::Read;
     }

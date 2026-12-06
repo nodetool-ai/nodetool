@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <map>
+#include <optional>
 #include <set>
 #include <utility>
 
@@ -34,7 +36,7 @@ struct Kind {
     std::string_view listKey;  // the project field of a list query
 };
 
-constexpr std::array<Kind, 10> kKinds{{
+constexpr std::array<Kind, 13> kKinds{{
     {"assets", "nodetool_assets", "asset", "assets", "project_id"},
     {"workflows", "nodetool_workflows", "workflow", "workflows", "project_id"},
     {"jobs", "nodetool_jobs", "job", "jobs", "project_id"},
@@ -45,18 +47,16 @@ constexpr std::array<Kind, 10> kKinds{{
     {"storyboards", "storyboards", "storyboard", "storyboards", "projectId"},
     {"imageDocuments", "image_documents", "image document", "image documents", "projectId"},
     {"timelines", "timeline_sequences", "timeline", "timelines", "projectId"},
+    {"jsScripts", "js_scripts", "JS script", "JS scripts", "projectId"},
+    {"applications", "applications", "application", "applications", "projectId"},
+    // An entity is an asset row with the entity marker in its metadata.
+    {"entities", "nodetool_assets", "entity", "entities", "projectId"},
 }};
 
 const Kind* kindOf(std::string_view prefix) noexcept {
     for (const Kind& kind : kKinds) if (kind.prefix == prefix) return &kind;
     return nullptr;
 }
-
-// The document kinds with no rows.* procedures: documents.load and versions.list read them.
-constexpr std::array<Kind, 2> kDocumentKinds{{
-    {"jsScripts", "js_scripts", "JS script", "JS scripts", "projectId"},
-    {"applications", "applications", "application", "applications", "projectId"},
-}};
 
 // The row kind of a document kind of the wire. Null: no such document kind.
 const Kind* documentKind(std::string_view kind) noexcept;
@@ -71,8 +71,8 @@ std::string_view documentPrefix(std::string_view kind) noexcept {
 }
 
 const Kind* documentKind(std::string_view kind) noexcept {
-    if (kind == "jsscript") return &kDocumentKinds[0];
-    if (kind == "application") return &kDocumentKinds[1];
+    if (kind == "jsscript") return kindOf("jsScripts");
+    if (kind == "application") return kindOf("applications");
     return kindOf(documentPrefix(kind));
 }
 
@@ -292,7 +292,176 @@ Json applicationOf(const Kind& kind, const Row& row) {
     return std::move(*checked.data);
 }
 
-// The row as `get` of its kind answers it.
+// ---- entities (readEntityMarker of the protocol, entityFromAsset of the models) ----
+
+constexpr std::array<std::string_view, 4> kEntityKinds{"character", "location", "style", "prop"};
+
+// String.prototype.trim: the white space and line terminators of ECMAScript, as UTF-8.
+std::string jsTrim(std::string_view text) {
+    static constexpr std::array<std::string_view, 25> kSpaces{
+        " ", "\t", "\n", "\v", "\f", "\r", "\xC2\xA0", "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81", "\xE2\x80\x82",
+        "\xE2\x80\x83", "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86", "\xE2\x80\x87", "\xE2\x80\x88", "\xE2\x80\x89",
+        "\xE2\x80\x8A", "\xE2\x80\xA8", "\xE2\x80\xA9", "\xE2\x80\xAF", "\xE2\x81\x9F", "\xE3\x80\x80", "\xEF\xBB\xBF"};
+    const auto edge = [](std::string_view rest, bool front) -> std::size_t {
+        for (const std::string_view space : kSpaces) {
+            if (front ? rest.starts_with(space) : rest.ends_with(space)) return space.size();
+        }
+        return 0;
+    };
+    while (const std::size_t n = edge(text, true)) text.remove_prefix(n);
+    while (const std::size_t n = edge(text, false)) text.remove_suffix(n);
+    return std::string(text);
+}
+
+// parsePackageAssetUri of the protocol: `package://<package>/<path>` with both parts.
+bool isPackageAssetUri(std::string_view uri) {
+    constexpr std::string_view kScheme = "package://";
+    if (!uri.starts_with(kScheme)) return false;
+    const std::string_view rest = uri.substr(kScheme.size());
+    const std::size_t slash = rest.find('/');
+    if (slash == std::string_view::npos || slash == 0) return false;
+    std::string_view path = rest.substr(slash + 1);
+    while (path.starts_with('/')) path.remove_prefix(1);
+    return !path.empty();
+}
+
+// A field of a JSON object, or null when it is absent.
+const Json* fieldOf(const Json& object, const char* key) {
+    const auto it = object.find(key);
+    return it == object.end() ? nullptr : &*it;
+}
+
+// The marker's `lora`: an object of an optional string `url`, string-or-null `asset_id` and number
+// `scale`, with its other keys dropped. Anything else is null, as the schema's catch gives.
+Json loraOf(const Json* value) {
+    if (value == nullptr || !value->is_object()) return nullptr;
+    Json out = Json::object();
+    if (const Json* url = fieldOf(*value, "url")) {
+        if (!url->is_string()) return nullptr;
+        out["url"] = *url;
+    }
+    if (const Json* asset = fieldOf(*value, "asset_id")) {
+        if (!asset->is_string() && !asset->is_null()) return nullptr;
+        out["asset_id"] = *asset;
+    }
+    if (const Json* scale = fieldOf(*value, "scale")) {
+        if (!scale->is_number()) return nullptr;
+        out["scale"] = *scale;
+    }
+    return out;
+}
+
+// The marker's `palette`: an array of {name?, hex} swatches with their other keys dropped. One bad swatch makes it null.
+Json paletteOf(const Json* value) {
+    if (value == nullptr || !value->is_array()) return nullptr;
+    Json out = Json::array();
+    for (const auto& swatch : *value) {
+        if (!swatch.is_object()) return nullptr;
+        const Json* hex = fieldOf(swatch, "hex");
+        if (hex == nullptr || !hex->is_string()) return nullptr;
+        Json kept = Json::object();
+        if (const Json* name = fieldOf(swatch, "name")) {
+            if (!name->is_string()) return nullptr;
+            kept["name"] = *name;
+        }
+        kept["hex"] = *hex;
+        out.push_back(std::move(kept));
+    }
+    return out;
+}
+
+// readEntityMarker: the marker under metadata.nodetool_entity, each field falling back as its schema
+// catches. Nullopt when the metadata holds none or names no known kind: then the asset is no entity.
+std::optional<Json> entityMarker(const Json& metadata) {
+    if (!metadata.is_object()) return std::nullopt;
+    const Json* raw = fieldOf(metadata, "nodetool_entity");
+    if (raw == nullptr || !raw->is_object()) return std::nullopt;
+    const Json* kind = fieldOf(*raw, "kind");
+    if (kind == nullptr || !kind->is_string() || std::find(kEntityKinds.begin(), kEntityKinds.end(), kind->get_ref<const std::string&>()) == kEntityKinds.end()) {
+        return std::nullopt;
+    }
+    const auto textOr = [raw](const char* key, Json fallback) {
+        const Json* value = fieldOf(*raw, key);
+        return value != nullptr && value->is_string() ? *value : std::move(fallback);
+    };
+    Json marker = {{"kind", *kind},
+                   {"name", textOr("name", "")},
+                   {"descriptor", textOr("descriptor", "")},
+                   {"voice_id", textOr("voice_id", nullptr)},
+                   {"lora", loraOf(fieldOf(*raw, "lora"))},
+                   {"palette", paletteOf(fieldOf(*raw, "palette"))}};
+    if (const Json* description = fieldOf(*raw, "description"); description != nullptr && description->is_string()) {
+        marker["description"] = *description;
+    }
+    if (const Json* tags = fieldOf(*raw, "tags"); tags != nullptr && tags->is_array()) {
+        // A tag that is no string drops itself, not the list.
+        Json kept = Json::array();
+        for (const auto& tag : *tags) if (tag.is_string()) kept.push_back(tag);
+        marker["tags"] = std::move(kept);
+    }
+    if (const Json* swapped = fieldOf(*raw, "reference_asset_id"); swapped != nullptr && swapped->is_string()) {
+        if (std::string id = jsTrim(swapped->get_ref<const std::string&>()); !id.empty()) marker["reference_asset_id"] = std::move(id);
+    }
+    // A shipped preset's thumbnail: read only off a `system` marker, and only a package URI.
+    const Json* system = fieldOf(*raw, "system");
+    if (const Json* thumbnail = fieldOf(*raw, "thumbnail");
+        thumbnail != nullptr && thumbnail->is_string() && system != nullptr && system->is_boolean() && system->get<bool>()) {
+        if (std::string uri = jsTrim(thumbnail->get_ref<const std::string&>()); isPackageAssetUri(uri)) marker["thumbnail"] = std::move(uri);
+    }
+    if (const Json* source = fieldOf(*raw, "source"); source != nullptr && source->is_object()) {
+        Json kept = Json::object();
+        bool valid = true;
+        for (const char* key : {"workflow_id", "key"}) {
+            const Json* value = fieldOf(*source, key);
+            if (value == nullptr) continue;
+            valid = valid && value->is_string();
+            if (valid) kept[key] = *value;
+        }
+        if (valid) marker["source"] = std::move(kept);
+    }
+    return marker;
+}
+
+// The file extension of the reference image URI of an asset's own bytes (MIME_TO_EXT of the models).
+std::string_view extensionOf(std::string_view contentType) noexcept {
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 15> kExtensions{{
+        {"image/png", "png"}, {"image/jpeg", "jpg"}, {"image/jpg", "jpg"}, {"image/webp", "webp"}, {"image/gif", "gif"},
+        {"image/bmp", "bmp"}, {"video/mp4", "mp4"}, {"video/webm", "webm"}, {"audio/mpeg", "mp3"}, {"audio/mp3", "mp3"},
+        {"audio/wav", "wav"}, {"audio/x-wav", "wav"}, {"audio/flac", "flac"}, {"audio/ogg", "ogg"}, {"application/octet-stream", "bin"}}};
+    for (const auto& [type, extension] : kExtensions) if (type == contentType) return extension;
+    return "png";
+}
+
+// entityFromAsset of the models: the entity an asset row carries, or nullopt when it carries none.
+std::optional<Json> entityOf(const Row& row) {
+    auto entity = entityMarker(Json::parse(text(row, "metadata"), nullptr, false));
+    if (!entity) return std::nullopt;
+    const std::string id = text(row, "id");
+    const std::string swapped = entity->value("reference_asset_id", "");
+    const std::string thumbnail = entity->value("thumbnail", "");
+    Json reference = {{"type", "image"}};
+    if (!swapped.empty() && swapped != id) {
+        reference["asset_id"] = swapped;
+        reference["uri"] = "asset://" + swapped;
+    } else if (!thumbnail.empty()) {
+        reference["uri"] = thumbnail;
+    } else {
+        reference["asset_id"] = id;
+        reference["uri"] = "asset://" + id + "." + std::string(extensionOf(text(row, "content_type")));
+    }
+    entity->erase("reference_asset_id");
+    entity->erase("thumbnail");
+    (*entity)["type"] = "entity";
+    (*entity)["id"] = id;
+    const std::string project = text(row, "project_id");
+    (*entity)["project_id"] = project.empty() ? "default" : project;
+    (*entity)["reference_images"] = Json::array();
+    (*entity)["reference_images"].push_back(std::move(reference));
+    if (std::string created = text(row, "created_at"); !created.empty()) (*entity)["created_at"] = std::move(created);
+    return entity;
+}
+
+// The row as `get` of its kind answers it. An entity is read with entityOf.
 Json answerOf(const Kind& kind, const Row& row) {
     if (kind.prefix == "jsScripts") return jsScriptOf(kind, row);
     if (kind.prefix == "applications") return applicationOf(kind, row);
@@ -729,6 +898,86 @@ Json listDocuments(sqlite3* db, const Kind& kind, const std::string& userId, con
     return out;
 }
 
+// The lists of JS scripts and applications (listJsScripts, listApplications): newest first, of one stored
+// project or all. listByProject matches the stored project exactly, so a Personal project lists no loose row.
+Json listScriptsAndApps(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const std::optional<std::string>& project) {
+    Where where;
+    where.equals("user_id", userId);
+    if (project && !project->empty()) where.equals("project_id", *project);
+    const bool apps = kind.prefix == "applications";
+    // The list of one workflow reads every app (ALL_APPS_LIMIT) and keeps those with an operation that runs it.
+    const auto workflow = apps ? truthy(query, "workflowId") : std::nullopt;
+    const std::string limit = workflow ? "10000" : "50";
+    Json out = Json::array();
+    for (const Row& row : select(db, "*", kind.table, where, "ORDER BY updated_at DESC LIMIT " + limit)) {
+        Json item = {{"id", text(row, "id")}, {"projectId", text(row, "project_id")}, {"name", text(row, "name")}};
+        if (apps) {
+            const Json app = applicationOf(kind, row);
+            const Json& document = app["document"];
+            const Json operations = document.value("operations", Json::array());
+            const auto runs = [&workflow](const Json& operation) { return operation.is_object() && operation.value("workflowId", Json()) == *workflow; };
+            if (workflow && std::none_of(operations.begin(), operations.end(), runs)) continue;
+            const Json* recipe = fieldOf(document, "recipe");
+            const auto recipeField = [recipe](const char* key) {
+                const Json* value = recipe != nullptr && recipe->is_object() ? fieldOf(*recipe, key) : nullptr;
+                return value != nullptr ? *value : Json(nullptr);
+            };
+            item["description"] = text(row, "description");
+            item["operationCount"] = operations.size();
+            item["isRecipe"] = recipe != nullptr;
+            item["recipeSlug"] = recipeField("slug");
+            item["recipeCategory"] = recipeField("category");
+        } else {
+            // The stored document, parsed as toDocument does: a field it lacks is absent from the item.
+            const Json document = documentOf(kind, row);
+            for (const char* key : {"description", "inputs", "outputs"}) {
+                if (const Json* value = fieldOf(document, key)) item[key] = *value;
+            }
+        }
+        item["updatedAt"] = text(row, "updated_at");
+        out.push_back(std::move(item));
+    }
+    return out;
+}
+
+// A JSON value as a JavaScript truth test reads it.
+bool jsTruthy(const Json& value) {
+    if (value.is_null()) return false;
+    if (value.is_boolean()) return value.get<bool>();
+    if (value.is_number()) return value.get<double>() != 0;
+    if (value.is_string()) return !value.get_ref<const std::string&>().empty();
+    return true;
+}
+
+// listEntities: the entities of the newest 1000 image assets (ENTITY_ASSET_LIMIT), filtered by kind and tags,
+// then cut to `limit` as Array.prototype.slice(0, Math.max(limit, 0)) cuts.
+Json listEntities(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const std::optional<std::string>& project) {
+    Where where;
+    where.equals("user_id", userId);
+    where.add("content_type LIKE 'image%'");
+    if (project && !project->empty()) where.project("project_id", userId, *project);
+    const Json* wanted = fieldOf(query, "kind");
+    const Json* tags = fieldOf(query, "tags");
+    Json out = Json::array();
+    for (const Row& row : select(db, "*", kind.table, where, "ORDER BY created_at DESC, id DESC LIMIT 1000")) {
+        auto entity = entityOf(row);
+        if (!entity) continue;
+        if (wanted != nullptr && jsTruthy(*wanted) && (*entity)["kind"] != *wanted) continue;
+        if (tags != nullptr && tags->is_array() && !tags->empty()) {
+            const Json own = entity->value("tags", Json::array());
+            const auto carries = [&own](const Json& tag) { return std::find(own.begin(), own.end(), tag) != own.end(); };
+            if (!std::all_of(tags->begin(), tags->end(), carries)) continue;
+        }
+        out.push_back(std::move(*entity));
+    }
+    if (const Json* limit = fieldOf(query, "limit")) {
+        // Math.max(null, 0) is 0. A limit that is no number or boolean is read as 0 too.
+        const double end = limit->is_number() || limit->is_boolean() ? std::max(limit->is_boolean() ? double(limit->get<bool>()) : limit->get<double>(), 0.0) : 0.0;
+        if (end < static_cast<double>(out.size())) out.erase(out.begin() + static_cast<std::ptrdiff_t>(end), out.end());
+    }
+    return out;
+}
+
 Json list(sqlite3* db, const Kind& kind, const std::string& userId, const Json& query, const Scope& scope) {
     if (kind.prefix == "messages") return listMessages(db, kind, userId, query, scope);
     if (kind.prefix == "projects") return listProjects(db, kind, userId, query, scope);
@@ -737,6 +986,8 @@ Json list(sqlite3* db, const Kind& kind, const std::string& userId, const Json& 
     if (kind.prefix == "workflows") return listWorkflows(db, kind, userId, query, project);
     if (kind.prefix == "jobs") return listJobs(db, kind, userId, query, project);
     if (kind.prefix == "threads") return listThreads(db, kind, userId, query, project);
+    if (kind.prefix == "jsScripts" || kind.prefix == "applications") return listScriptsAndApps(db, kind, userId, query, project);
+    if (kind.prefix == "entities") return listEntities(db, kind, userId, query, project);
     return listDocuments(db, kind, userId, query, project);
 }
 
@@ -753,12 +1004,19 @@ std::optional<Row> rowOf(sqlite3* db, const Kind& kind, const std::string& userI
 Json get(sqlite3* db, const Kind& kind, const std::string& userId, const std::string& id, const Scope& scope) {
     const auto row = rowOf(db, kind, userId, id);
     if (!row) return nullptr;
+    // An asset with no entity marker is no entity: getEntity answers null before the scope check.
+    std::optional<Json> entity;
+    if (kind.prefix == "entities") {
+        entity = entityOf(*row);
+        if (!entity) return nullptr;
+    }
     if (!scope.all && !inScope(db, kind, scope, userId, *row)) {
         if (kind.prefix == "messages" && !threadProject(db, userId, text(*row, "thread_id"))) {
             throw store::refuse(ErrorCode::GrantDenied, "the message's thread is outside the granted scope");
         }
         throw outside(kind);
     }
+    if (entity) return std::move(*entity);
     Json answer = answerOf(kind, *row);
     if (kind.prefix == "workflows") return {{"workflow", std::move(answer)}, {"role", "owner"}};
     return answer;
@@ -789,6 +1047,10 @@ Json getMany(sqlite3* db, const Kind& kind, const std::string& userId, const std
         if (it == byId.end()) continue;
         if (kind.prefix == "projects" && savesql::optionalText(it->second, "deleted_at")) continue;
         if (!inScope(db, kind, scope, userId, it->second)) continue;
+        if (kind.prefix == "entities") {
+            if (auto entity = entityOf(it->second)) out.push_back(std::move(*entity));
+            continue;
+        }
         out.push_back(answerOf(kind, it->second));
     }
     return out;

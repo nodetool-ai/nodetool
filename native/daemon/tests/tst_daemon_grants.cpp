@@ -187,6 +187,15 @@ void grantRows() {
     require(allowed(limited, "settings.update", {}, R"({"settings":{"app.x.color":"red"}})") &&
             !allowed(limited, "settings.update", {}, R"({"settings":{"app.x.color":"red","theme":"dark"}})") &&
             !allowed(limited, "settings.update", {}, "{}") && !allowed(limited, "settings.setToolRule"), "settings.write on every key");
+    // settings.get and settings.delete check every key of payload.keys.
+    require(allowed(limited, "settings.get", {}, R"({"keys":["theme","app.x.color"]})") &&
+            !allowed(limited, "settings.get", {}, R"({"keys":["theme","FONT_PATH"]})") &&
+            !allowed(limited, "settings.get", {}, R"({"keys":[]})") && !allowed(limited, "settings.get", {}, R"({"keys":[1]})") &&
+            !allowed(limited, "settings.get", {}, "{}"), "settings.get needs settings.read on every key");
+    require(allowed(limited, "settings.delete", {}, R"({"keys":["app.x.color"]})") &&
+            !allowed(limited, "settings.delete", {}, R"({"keys":["app.x.color","theme"]})") &&
+            !allowed(limited, "settings.delete", {}, R"({"keys":[]})") && !allowed(limited, "settings.delete", {}, "{}"),
+            "settings.delete needs settings.write on every key");
     // secrets.read
     require(allowed(limited, "secrets.get", {{"name", "FAL_API_KEY"}}) && !allowed(limited, "secrets.get", {{"name", "OPENAI_API_KEY"}}) &&
             allowed(limited, "secrets.list") && !allowed(grantsOf(Json::object()), "secrets.list"), "secrets.read");
@@ -429,6 +438,11 @@ void kindsAndUserScope() {
     require(ask(app, "settings.update", Json::object(), R"({"settings":{"FONT_PATH":"/grants/app"}})").ok(), "the app writes its setting");
     require(denied(ask(app, "settings.update", Json::object(), R"({"settings":{"MODEL_FOLDERS":"/x"}})")), "a setting key with no write grant");
     require(denied(ask(app, "settings.toolRules", Json::object(), "{}")), "settings.toolRules needs settings.read on tool_rules");
+    std::string got;
+    const auto get = ask(app, "settings.get", Json::object(), R"({"keys":["FONT_PATH"]})", &got);
+    require(get.ok() && got == R"({"settings":{"FONT_PATH":"/grants/app"}})", "the app reads its key: " + why(get) + " " + got);
+    require(denied(ask(app, "settings.get", Json::object(), R"({"keys":["FONT_PATH","MODEL_FOLDERS"]})")), "settings.get of a key with no read grant");
+    require(denied(ask(app, "settings.delete", Json::object(), R"({"keys":["MODEL_FOLDERS"]})")), "settings.delete of a key with no write grant");
     require(ask(app, "daemon.status").ok(), "the app reads daemon.status");
     // secrets.v1 ships in S3. The grant check precedes the backend, so the answer is never grant_denied for a granted name.
     const auto secret = ask(app, "secrets.get", {{"name", "FAL_API_KEY"}});

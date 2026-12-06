@@ -18,7 +18,10 @@ export function wireCodeOf(error) {
 }
 
 const plain = (value) => (value === undefined ? null : JSON.parse(JSON.stringify(value)));
-const DOCUMENT_KINDS = { workflow: "workflows", script: "scripts", storyboard: "storyboards", image_document: "imageDocuments", timeline: "timelines" };
+const DOCUMENT_KINDS = {
+  workflow: "workflows", script: "scripts", storyboard: "storyboards", image_document: "imageDocuments", timeline: "timelines",
+  jsscript: "jsScripts", application: "applications"
+};
 const invalid = (message) => Object.assign(new Error(message), { code: "Invalid" });
 const missing = (message) => Object.assign(new Error(message), { code: "NotFound" });
 const onDisk = (path) => typeof path === "string" && (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\"));
@@ -60,21 +63,7 @@ export function makeOracle({ models, reads, lifecycle, host }) {
     image_document: (id, options) => models.ImageDocumentVersion.listForDocument(id, options)
   };
 
-  // The two kinds the read module does not serve yet: the row of the model, as its response.
-  const MODEL_DOCUMENTS = { jsscript: () => models.JsScript, application: () => models.Application };
-  async function modelDocument(kind, userId, id, scope) {
-    const row = await MODEL_DOCUMENTS[kind]().findById(requireId(id));
-    if (!row || row.user_id !== userId) return null;
-    reads.requireInScope(scope, userId, row.project_id, kind);
-    return plain(row.toResponse());
-  }
-
   async function read(procedure, userId, input) {
-    if (procedure === "documents.load" && MODEL_DOCUMENTS[input.kind]) {
-      const row = await modelDocument(input.kind, userId, input.id, scopeOf(input));
-      if (!row) throw missing(`${input.kind} ${input.id} not found`);
-      return row;
-    }
     if (procedure === "documents.load") {
       const kind = DOCUMENT_KINDS[input.kind];
       if (!kind) throw invalid(`unknown document kind ${input.kind}`);
@@ -113,7 +102,7 @@ export function makeOracle({ models, reads, lifecycle, host }) {
   async function life(create, userId, wireKind, input) {
     const kind = wireKind === "image_document" ? "sketch" : wireKind;
     const readKind = DOCUMENT_KINDS[wireKind];
-    if (!readKind && !MODEL_DOCUMENTS[wireKind]) throw Object.assign(new Error(`unknown document kind ${wireKind}`), { status: 400 });
+    if (!readKind) throw Object.assign(new Error(`unknown document kind ${wireKind}`), { status: 400 });
     const { scope, ...body } = input;
     // The server hands an application its document through a function.
     if (wireKind === "application" && create) {
@@ -126,7 +115,6 @@ export function makeOracle({ models, reads, lifecycle, host }) {
       return null;
     }
     const row = await lifecycle.createDocumentInScope({ kind, userId, body, host }, scope);
-    if (!readKind) return modelDocument(wireKind, userId, row.id, undefined);
     const loaded = await reads.scopedReads[readKind].get(userId, row.id);
     return plain(wireKind === "workflow" ? loaded?.workflow ?? null : loaded);
   }

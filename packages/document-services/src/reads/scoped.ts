@@ -9,9 +9,12 @@
  */
 
 import { Thread } from "@nodetool-ai/models/reads";
+import { getApplication, getApplications, listApplications } from "./applications.js";
 import { getAsset, getAssets, listAssets } from "./assets.js";
+import { getEntities, getEntity, listEntities } from "./entities.js";
 import { getImageDocument, getImageDocuments, listImageDocuments } from "./image-documents.js";
 import { getJob, getJobs, listJobs } from "./jobs.js";
+import { getJsScript, getJsScripts, listJsScripts } from "./js-scripts.js";
 import { getMessage, getMessages, listMessages } from "./messages.js";
 import { getProject, getProjects, listProjects } from "./projects.js";
 import {
@@ -212,6 +215,30 @@ export const scopedReads = {
       keep(scope, userId, await getTimelines(userId, ids)),
     list: async (userId: string, query: Parameters<typeof listTimelines>[1], scope?: ProjectScope) =>
       keep(scope, userId, await listTimelines(userId, inProject(scope, query, "projectId", "timelines")))
+  },
+  jsScripts: {
+    get: async (userId: string, id: string, scope?: ProjectScope) =>
+      guard(scope, userId, await getJsScript(userId, id), "JS script"),
+    getMany: async (userId: string, ids: readonly string[], scope?: ProjectScope) =>
+      keep(scope, userId, await getJsScripts(userId, ids)),
+    list: async (userId: string, query: Parameters<typeof listJsScripts>[1], scope?: ProjectScope) =>
+      keep(scope, userId, await listJsScripts(userId, inProject(scope, query, "projectId", "JS scripts")))
+  },
+  applications: {
+    get: async (userId: string, id: string, scope?: ProjectScope) =>
+      guard(scope, userId, await getApplication(userId, id), "application"),
+    getMany: async (userId: string, ids: readonly string[], scope?: ProjectScope) =>
+      keep(scope, userId, await getApplications(userId, ids)),
+    list: async (userId: string, query: Parameters<typeof listApplications>[1], scope?: ProjectScope) =>
+      keep(scope, userId, await listApplications(userId, inProject(scope, query, "projectId", "applications")))
+  },
+  entities: {
+    get: async (userId: string, id: string, scope?: ProjectScope) =>
+      guard(scope, userId, await getEntity(userId, id), "entity"),
+    getMany: async (userId: string, ids: readonly string[], scope?: ProjectScope) =>
+      keep(scope, userId, await getEntities(userId, ids)),
+    list: async (userId: string, query: Parameters<typeof listEntities>[1], scope?: ProjectScope) =>
+      keep(scope, userId, await listEntities(userId, inProject(scope, query, "projectId", "entities")))
   }
 };
 

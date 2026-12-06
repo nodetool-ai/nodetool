@@ -1146,8 +1146,19 @@ that line. A watcher that already holds the revision ignores the repeat.
 | `rows.list` | `{kind, projectId?, cursor?, limit?, query?}` | Response: page JSON | `{nextCursor, hasMore}` | | `rows.read` | C++: `ReadStore`, `<prefix>.list` (Q25) | `<router>.list` (`server.cpp:442`, `:466`) |
 | `rows.loadDocument` | `{kind, id}` | Response: document JSON | `{}` | `not_found` | `documents.read` | C++: `ReadStore`, `documents.load` (Q25) | `<docRouter>.get` (`server.cpp:494-495`) |
 
-Prefixes are in `native/rows/src/rows.cpp:28-41`. `Entity` and `Setting` have
-none, so `rows.get` for them is `unsupported` until the C++ store serves them.
+`rowPrefix` of `native/daemon/server/daemon.cpp` maps a row kind to its read
+prefix: the ten prefixes of `native/rows/src/rows.cpp:28-41`, then `jsScripts`,
+`applications` and `entities` for `jsscript`, `application` and `entity`. A row
+read of `jsscript` or `application` needs `documents.read` on the kind. Their
+lists answer the stored project and match it exactly, as `listByProject` of the
+models does, so the Personal project lists no loose row.
+
+An entity is an asset row with the entity marker in its metadata, read as
+`entityFromAsset` of the models reads it. `entities.get` answers `null` for an
+asset with no marker, before the scope check. `entities.list` reads the
+newest 1000 image assets, then filters by `kind`, `tags` and `limit`, as the
+server's `listEntities` does. `Setting` has no prefix, so `rows.get` for it is
+`unsupported`. `settings.get` reads named keys (7.3).
 
 Every result also carries `cursor` (4.6).
 
@@ -1164,7 +1175,7 @@ are `{}`.
 | `settings.setToolRule` | `{name, rule}` | `{alwaysAllow: string[]}` | `settings.write` on `tool_rules` | C++ `SettingsStore` | `settings.toolPermissions.set` |
 
 `ModuleSettings` sends its input as one JSON string and parses the returned
-bytes as JSON for all four calls (`native/settings/src/settings.cpp:61-116`).
+bytes as JSON for the first four calls (`native/settings/src/settings.cpp:61-116`).
 A result in the header with an empty payload would fail that parse with
 `Corrupt`. With the body as payload, `client->moduleCall()` is a
 pass-through: the procedure name is the method, the input string is the
@@ -1173,8 +1184,9 @@ names and the field names `settings`, `name` and `alwaysAllow` equal what
 `settings::module` sends and decodes (`settings.cpp:67-73`). The dispatcher
 parses the request payload once for the key grants (5.1).
 
-The C++ `SettingsStore` serves all four methods, and no lane serves them
-(Q24). Its rules are those of `settings-module.ts` of document-services with
+The C++ `SettingsStore` serves all six methods, and no lane serves them
+(Q24). `ModuleSettings` calls the first four. A client calls `settings.get`
+and `settings.delete` through the generic call of the daemon client. Its rules are those of `settings-module.ts` of document-services with
 the host the guest gave it: no cloud profile and no environment fallback.
 
 - `settings.list` lists every entry of `settingCatalog()`, the rows that are
@@ -1188,6 +1200,8 @@ the host the guest gave it: no cloud profile and no environment fallback.
   `setting` event for each key, in byte order.
 - `settings.setToolRule` writes the rules row
   `tool_permissions.always_allow` only when the rule changes. It always
+| `settings.get` | `{keys: string[]}` | `{settings: {key: value}}` | `settings.read` on every key | C++ `SettingsStore` | None. `settings.get` of `settings-module.ts` is the oracle |
+| `settings.delete` | `{keys: string[]}` | `{message}` | `settings.write` on every key | C++ `SettingsStore` | None. `settings.delete` of `settings-module.ts` is the oracle |
   publishes one `setting` event for that row.
 - A write that names a host-configured key answers `unauthorized` with
   `{key}` and writes nothing (4.5). The host keys are empty on a single-user
@@ -1196,7 +1210,7 @@ the host the guest gave it: no cloud profile and no environment fallback.
   `internal`, and that case is the one `nativeDiffers` entry of the golden
   file.
 
-All four run on the store's one worker thread, under the scheduler with the
+All six run on the store's one worker thread, under the scheduler with the
 key `setting` (D12). Thus `settings.list` between two writes sees the first
 write only. The golden file
 `native/daemon/tests/fixtures/native-store/settings.json` comes from
@@ -1215,6 +1229,16 @@ when the file or the catalog header differs from the TypeScript module.
 | `secrets.remove` | `{name}` | `{}` | `not_found` when no row exists | `secrets.write` | Delete the row | `settings.secrets.delete` (`settings.ts:197-205`) |
 
 The rules of `set` and `remove` are the ones the interface and the router
+- `settings.get` answers the stored value of each named key, catalog or not,
+  so an app reads back the `app.<id>.*` keys it wrote (5.2). A key with no row
+  answers `null`. A secret key of the catalog answers `null` even when a row
+  holds it (D6). The keys of the answer are in the order of
+  `Object.fromEntries`: array indexes first, then the first position of each
+  name.
+- `settings.delete` deletes the rows of the named keys in one transaction. A
+  key with no row is no error. It publishes one `deleted` `setting` event for
+  each distinct key, in byte order.
+- `settings.list` stays catalog-only, as `settings-module.ts` lists.
 already state (`native/secrets/include/nodetool/secrets/secrets.h:35-38`,
 `settings.ts:181-188`, `:201-204`). No key is host-configured in the daemon:
 Node's `refusedHostSettingKeys` (`packages/models/src/host-settings.ts:48`) is

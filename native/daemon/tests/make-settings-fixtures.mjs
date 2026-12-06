@@ -116,6 +116,58 @@ export const CASES = [
     nativeDiffers: "the daemon answers a payload that is not JSON as an invalid input, where the guest answers `Internal` with the SyntaxError of its engine",
     native: [{ error: { code: "Invalid", message: "The input of documents.settings.update is invalid" } }]
   },
+  {
+    name: "get-keys",
+    stored: [
+      row("1", "FONT_PATH", "/fonts"),
+      row("1", "app.x.theme", "dark"),
+      row("1", "app.x.empty", ""),
+      row("1", "OPENAI_API_KEY", "sk-stored-as-a-setting"),
+      row("1", "10", "ten"),
+      row("2", "app.x.size", "theirs")
+    ],
+    steps: [
+      step("settings.get", { keys: ["app.x.theme", "FONT_PATH", "OPENAI_API_KEY", "missing", "10", "app.x.theme", "2", "app.x.empty", "app.x.size"] }),
+      step("settings.get", { keys: [], extra: true })
+    ]
+  },
+  {
+    name: "get-invalid",
+    stored: [row("1", "app.x.theme", "dark")],
+    steps: [
+      step("settings.get", {}),
+      step("settings.get", { keys: "app.x.theme" }),
+      step("settings.get", { keys: ["app.x.theme", 1] }),
+      step("settings.get", { keys: null }),
+      step("settings.get", []),
+      step("settings.get", "null")
+    ]
+  },
+  {
+    name: "delete-keys",
+    stored: [row("1", "FONT_PATH", "/fonts"), row("1", "app.x.theme", "dark"), row("1", "app.x.size", "2"), row("2", "app.x.theme", "theirs")],
+    steps: [
+      step("settings.delete", { keys: ["app.x.theme", "FONT_PATH", "missing", "app.x.theme"] }),
+      step("settings.get", { keys: ["app.x.theme", "FONT_PATH", "app.x.size"] }),
+      step("settings.delete", { keys: [] })
+    ]
+  },
+  {
+    name: "delete-invalid",
+    stored: [row("1", "app.x.theme", "dark")],
+    steps: [
+      step("settings.delete", {}),
+      step("settings.delete", { keys: "app.x.theme" }),
+      step("settings.delete", { keys: [null] }),
+      step("settings.delete", []),
+      step("settings.delete", "null")
+    ]
+  },
+  {
+    name: "delete-host-keys",
+    stored: [row("1", "theme", "dark"), row("1", "BLENDER_PATH", "/b")],
+    steps: [step("settings.delete", { keys: ["theme", "BLENDER_PATH", "CLAUDE_CLI_PATH", "BLENDER_PATH"] }, { env: { NODETOOL_NODE_PROFILE: "cloud" } })]
+  },
   { name: "tool-rules-none", stored: [], steps: [step("settings.toolRules", {}), step("settings.toolRules", { extra: 1 })] },
   { name: "tool-rules-sorted", stored: [rules(["b", "a", "a", "", "c"])], steps: [step("settings.toolRules", {})] },
   { name: "tool-rules-utf16-order", stored: [rules(["￿", "\u{1F600}b", "a", "é"])], steps: [step("settings.toolRules", {})] },
@@ -284,7 +336,8 @@ export async function derive() {
         const recorded = { ...request };
         if (env) {
           const input = JSON.parse(request.input);
-          recorded.hostKeys = refusedHostSettingKeys(Object.keys(input.settings ?? {}), env);
+          const keys = Array.isArray(input.keys) ? input.keys : Object.keys(input.settings ?? {});
+          recorded.hostKeys = refusedHostSettingKeys(keys, env);
         }
         const end = await withEnv(env, () => call(request.method, request.userId, request.input));
         steps.push({ ...recorded, expect: answerOf(end) });

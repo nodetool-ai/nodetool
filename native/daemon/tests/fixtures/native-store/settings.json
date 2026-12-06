@@ -5374,6 +5374,476 @@
       "rows": []
     },
     {
+      "name": "get-keys",
+      "stored": [
+        {
+          "id": "5f2522ee132b32eeff70c610fbfdb70a",
+          "user_id": "1",
+          "key": "FONT_PATH",
+          "value": "/fonts",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "1ba05243dea2399a120308dcc8186e97",
+          "user_id": "1",
+          "key": "app.x.theme",
+          "value": "dark",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "7928875ca0f62a674c58361638c1ce41",
+          "user_id": "1",
+          "key": "app.x.empty",
+          "value": "",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "d264a22b5de81f1827976b06e6131b77",
+          "user_id": "1",
+          "key": "OPENAI_API_KEY",
+          "value": "sk-stored-as-a-setting",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "4008845e30e396ec76fb0e0cfc4464f8",
+          "user_id": "1",
+          "key": "10",
+          "value": "ten",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "6c39179ee809e88cec496c962a72c97e",
+          "user_id": "2",
+          "key": "app.x.size",
+          "value": "theirs",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "steps": [
+        {
+          "method": "settings.get",
+          "userId": "1",
+          "input": "{\"keys\":[\"app.x.theme\",\"FONT_PATH\",\"OPENAI_API_KEY\",\"missing\",\"10\",\"app.x.theme\",\"2\",\"app.x.empty\",\"app.x.size\"]}",
+          "expect": {
+            "body": {
+              "settings": {
+                "2": null,
+                "10": "ten",
+                "app.x.theme": "dark",
+                "FONT_PATH": "/fonts",
+                "OPENAI_API_KEY": null,
+                "missing": null,
+                "app.x.empty": "",
+                "app.x.size": null
+              }
+            }
+          }
+        },
+        {
+          "method": "settings.get",
+          "userId": "1",
+          "input": "{\"keys\":[],\"extra\":true}",
+          "expect": {
+            "body": {
+              "settings": {}
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "user_id": "1",
+          "key": "10",
+          "value": "ten",
+          "description": "",
+          "kept": true,
+          "touched": false
+        },
+        {
+          "user_id": "1",
+          "key": "FONT_PATH",
+          "value": "/fonts",
+          "description": "",
+          "kept": true,
+          "touched": false
+        },
+        {
+          "user_id": "1",
+          "key": "OPENAI_API_KEY",
+          "value": "sk-stored-as-a-setting",
+          "description": "",
+          "kept": true,
+          "touched": false
+        },
+        {
+          "user_id": "1",
+          "key": "app.x.empty",
+          "value": "",
+          "description": "",
+          "kept": true,
+          "touched": false
+        },
+        {
+          "user_id": "1",
+          "key": "app.x.theme",
+          "value": "dark",
+          "description": "",
+          "kept": true,
+          "touched": false
+        },
+        {
+          "user_id": "2",
+          "key": "app.x.size",
+          "value": "theirs",
+          "description": "",
+          "kept": true,
+          "touched": false
+        }
+      ]
+    },
+    {
+      "name": "get-invalid",
+      "stored": [
+        {
+          "id": "1ba05243dea2399a120308dcc8186e97",
+          "user_id": "1",
+          "key": "app.x.theme",
+          "value": "dark",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "steps": [
+        {
+          "method": "settings.get",
+          "userId": "1",
+          "input": "{}",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.get is invalid"
+            }
+          }
+        },
+        {
+          "method": "settings.get",
+          "userId": "1",
+          "input": "{\"keys\":\"app.x.theme\"}",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.get is invalid"
+            }
+          }
+        },
+        {
+          "method": "settings.get",
+          "userId": "1",
+          "input": "{\"keys\":[\"app.x.theme\",1]}",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.get is invalid"
+            }
+          }
+        },
+        {
+          "method": "settings.get",
+          "userId": "1",
+          "input": "{\"keys\":null}",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.get is invalid"
+            }
+          }
+        },
+        {
+          "method": "settings.get",
+          "userId": "1",
+          "input": "[]",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.get is invalid"
+            }
+          }
+        },
+        {
+          "method": "settings.get",
+          "userId": "1",
+          "input": "null",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.get is invalid"
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "user_id": "1",
+          "key": "app.x.theme",
+          "value": "dark",
+          "description": "",
+          "kept": true,
+          "touched": false
+        }
+      ]
+    },
+    {
+      "name": "delete-keys",
+      "stored": [
+        {
+          "id": "5f2522ee132b32eeff70c610fbfdb70a",
+          "user_id": "1",
+          "key": "FONT_PATH",
+          "value": "/fonts",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "1ba05243dea2399a120308dcc8186e97",
+          "user_id": "1",
+          "key": "app.x.theme",
+          "value": "dark",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "b1b09deab2eadfac153704f80ee10902",
+          "user_id": "1",
+          "key": "app.x.size",
+          "value": "2",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "8066f4593ca61556988fd15df89f2709",
+          "user_id": "2",
+          "key": "app.x.theme",
+          "value": "theirs",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "steps": [
+        {
+          "method": "settings.delete",
+          "userId": "1",
+          "input": "{\"keys\":[\"app.x.theme\",\"FONT_PATH\",\"missing\",\"app.x.theme\"]}",
+          "expect": {
+            "body": {
+              "message": "Settings deleted successfully"
+            }
+          }
+        },
+        {
+          "method": "settings.get",
+          "userId": "1",
+          "input": "{\"keys\":[\"app.x.theme\",\"FONT_PATH\",\"app.x.size\"]}",
+          "expect": {
+            "body": {
+              "settings": {
+                "app.x.theme": null,
+                "FONT_PATH": null,
+                "app.x.size": "2"
+              }
+            }
+          }
+        },
+        {
+          "method": "settings.delete",
+          "userId": "1",
+          "input": "{\"keys\":[]}",
+          "expect": {
+            "body": {
+              "message": "Settings deleted successfully"
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "user_id": "1",
+          "key": "app.x.size",
+          "value": "2",
+          "description": "",
+          "kept": true,
+          "touched": false
+        },
+        {
+          "user_id": "2",
+          "key": "app.x.theme",
+          "value": "theirs",
+          "description": "",
+          "kept": true,
+          "touched": false
+        }
+      ]
+    },
+    {
+      "name": "delete-invalid",
+      "stored": [
+        {
+          "id": "1ba05243dea2399a120308dcc8186e97",
+          "user_id": "1",
+          "key": "app.x.theme",
+          "value": "dark",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "steps": [
+        {
+          "method": "settings.delete",
+          "userId": "1",
+          "input": "{}",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.delete is invalid"
+            }
+          }
+        },
+        {
+          "method": "settings.delete",
+          "userId": "1",
+          "input": "{\"keys\":\"app.x.theme\"}",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.delete is invalid"
+            }
+          }
+        },
+        {
+          "method": "settings.delete",
+          "userId": "1",
+          "input": "{\"keys\":[null]}",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.delete is invalid"
+            }
+          }
+        },
+        {
+          "method": "settings.delete",
+          "userId": "1",
+          "input": "[]",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.delete is invalid"
+            }
+          }
+        },
+        {
+          "method": "settings.delete",
+          "userId": "1",
+          "input": "null",
+          "expect": {
+            "error": {
+              "code": "Invalid",
+              "message": "The input of documents.settings.delete is invalid"
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "user_id": "1",
+          "key": "app.x.theme",
+          "value": "dark",
+          "description": "",
+          "kept": true,
+          "touched": false
+        }
+      ]
+    },
+    {
+      "name": "delete-host-keys",
+      "stored": [
+        {
+          "id": "81d0f35761967a12e3766d14d97c72e5",
+          "user_id": "1",
+          "key": "theme",
+          "value": "dark",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        },
+        {
+          "id": "d2d5c5fe2fc4f117c9e5d1c0760e5dc0",
+          "user_id": "1",
+          "key": "BLENDER_PATH",
+          "value": "/b",
+          "description": "",
+          "created_at": "2026-01-01T00:00:00.000Z",
+          "updated_at": "2026-01-01T00:00:00.000Z"
+        }
+      ],
+      "steps": [
+        {
+          "method": "settings.delete",
+          "userId": "1",
+          "input": "{\"keys\":[\"theme\",\"BLENDER_PATH\",\"CLAUDE_CLI_PATH\",\"BLENDER_PATH\"]}",
+          "hostKeys": [
+            "BLENDER_PATH",
+            "CLAUDE_CLI_PATH",
+            "BLENDER_PATH"
+          ],
+          "expect": {
+            "error": {
+              "code": "Unauthorized",
+              "message": "These settings configure the server host and cannot be changed on this deployment: BLENDER_PATH, CLAUDE_CLI_PATH, BLENDER_PATH",
+              "data": {
+                "key": "BLENDER_PATH"
+              }
+            }
+          }
+        }
+      ],
+      "rows": [
+        {
+          "user_id": "1",
+          "key": "BLENDER_PATH",
+          "value": "/b",
+          "description": "",
+          "kept": true,
+          "touched": false
+        },
+        {
+          "user_id": "1",
+          "key": "theme",
+          "value": "dark",
+          "description": "",
+          "kept": true,
+          "touched": false
+        }
+      ]
+    },
+    {
       "name": "tool-rules-none",
       "stored": [],
       "steps": [

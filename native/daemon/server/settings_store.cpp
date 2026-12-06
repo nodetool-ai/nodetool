@@ -25,7 +25,9 @@ constexpr std::string_view kList = "settings.list";
 constexpr std::string_view kUpdate = "settings.update";
 constexpr std::string_view kToolRules = "settings.toolRules";
 constexpr std::string_view kSetToolRule = "settings.setToolRule";
-constexpr std::array kMethods{kList, kUpdate, kToolRules, kSetToolRule};
+constexpr std::string_view kGet = "settings.get";
+constexpr std::string_view kDelete = "settings.delete";
+constexpr std::array kMethods{kList, kUpdate, kToolRules, kSetToolRule, kGet, kDelete};
 
 // The description setToolRule writes on the rules row.
 constexpr std::string_view kToolRulesDescription = "Tools that run in chat without asking";
@@ -169,11 +171,11 @@ void upsert(sqlite3* db, const std::string& userId, const std::string& key, cons
     store::requireOk(db, statement, "the write of setting " + key);
 }
 
-wire::ChangeEvent settingEvent(const std::string& userId, std::string key) {
+wire::ChangeEvent settingEvent(const std::string& userId, std::string key, wire::Change change = wire::Change::Updated) {
     wire::ChangeEvent event;
     event.kind = "setting";
     event.id = std::move(key);
-    event.change = wire::Change::Updated;
+    event.change = change;
     event.ownerId = userId;
     return event;
 }
@@ -228,22 +230,25 @@ SettingsOutcome list(sqlite3* db, const SettingsRequest& request) {
     return out;
 }
 
+// The refusal of a write that names a host-configured key (refusedHostSettingKeys): every such key, in input order.
+void refuseHostKeys(const Context& context, const std::vector<std::string>& keys) {
+    std::vector<std::string> hidden;
+    for (const auto& key : keys) {
+        if (std::find(context.hostKeys.begin(), context.hostKeys.end(), key) != context.hostKeys.end()) hidden.push_back(key);
+    }
+    if (hidden.empty()) return;
+    std::string names;
+    for (const auto& key : hidden) names += (names.empty() ? "" : ", ") + key;
+    throw store::refuse(ErrorCode::Unauthorized, "These settings configure the server host and cannot be changed on this deployment: " + names,
+                        {{"key", hidden.front()}});
+}
+
 SettingsOutcome update(sqlite3* db, const Context& context, const SettingsRequest& request) {
     const Ordered input = inputOf(request);
     if (!input.is_object() || !input.contains("settings") || !input["settings"].is_object()) throw invalidInput(request);
     const Ordered& settings = input["settings"];
     const std::vector<std::string> keys = keysOf(settings);
-    std::vector<std::string> hidden;
-    for (const auto& key : keys) {
-        if (std::find(context.hostKeys.begin(), context.hostKeys.end(), key) != context.hostKeys.end()) hidden.push_back(key);
-    }
-    if (!hidden.empty()) {
-        std::string names;
-        for (const auto& key : hidden) names += (names.empty() ? "" : ", ") + key;
-        throw store::refuse(ErrorCode::Unauthorized,
-                            "These settings configure the server host and cannot be changed on this deployment: " + names,
-                            {{"key", hidden.front()}});
-    }
+    refuseHostKeys(context, keys);
     savesql::Transaction transaction(db);
     if (!transaction.open()) throw store::refuse(ErrorCode::Internal, std::string("settings.update did not begin: ") + sqlite3_errmsg(db));
     for (const auto& key : keys) upsert(db, request.userId, key, stringOf(settings[key]), std::nullopt);
@@ -254,6 +259,64 @@ SettingsOutcome update(sqlite3* db, const Context& context, const SettingsReques
     std::vector<std::string> sorted = keys;
     std::sort(sorted.begin(), sorted.end());
     for (auto& key : sorted) out.events.push_back(settingEvent(request.userId, std::move(key)));
+    return out;
+}
+
+// The `keys` of a get or delete request: an array of strings (settingsKeysInput). Duplicates stay.
+std::vector<std::string> requestKeys(const SettingsRequest& request) {
+    const Ordered input = inputOf(request);
+    if (!input.is_object() || !input.contains("keys") || !input["keys"].is_array()) throw invalidInput(request);
+    std::vector<std::string> keys;
+    for (const auto& key : input["keys"]) {
+        if (!key.is_string()) throw invalidInput(request);
+        keys.push_back(key.get<std::string>());
+    }
+    return keys;
+}
+
+// The values of named keys, catalog or not, so an app reads back the keys it wrote (daemon.md 5.2).
+// A secret key of the catalog answers null even when a row holds it (D6). A key with no row answers null:
+// the daemon has no environment fallback. The answer object has the key order of Object.fromEntries.
+SettingsOutcome get(sqlite3* db, const SettingsRequest& request) {
+    const std::vector<std::string> keys = requestKeys(request);
+    Ordered values = Ordered::object();
+    for (const auto& key : keys) {
+        const auto secret = std::find_if(settingscatalog::kCatalog.begin(), settingscatalog::kCatalog.end(),
+                                         [&key](const auto& def) { return def.isSecret && def.envVar == key; });
+        if (secret != settingscatalog::kCatalog.end()) {
+            values[key] = nullptr;
+            continue;
+        }
+        const auto stored = storedValue(db, request.userId, key);
+        values[key] = stored ? Ordered(store::cellJson(*stored)) : Ordered(nullptr);
+    }
+    Ordered settings = Ordered::object();
+    for (const auto& key : keysOf(values)) settings[key] = values[key];
+    SettingsOutcome out;
+    out.payload = savejson::stringify(Ordered{{"settings", std::move(settings)}});
+    return out;
+}
+
+// Deletes the rows of named keys in one transaction. A key with no row is no error.
+SettingsOutcome remove(sqlite3* db, const Context& context, const SettingsRequest& request) {
+    const std::vector<std::string> keys = requestKeys(request);
+    refuseHostKeys(context, keys);
+    std::vector<std::string> distinct;
+    for (const auto& key : keys) if (std::find(distinct.begin(), distinct.end(), key) == distinct.end()) distinct.push_back(key);
+    savesql::Transaction transaction(db);
+    if (!transaction.open()) throw store::refuse(ErrorCode::Internal, std::string("settings.delete did not begin: ") + sqlite3_errmsg(db));
+    for (const auto& key : distinct) {
+        store::Statement statement(db, "DELETE FROM nodetool_settings WHERE user_id = ? AND key = ?");
+        statement.text(request.userId).text(key);
+        (void)statement.done();
+        store::requireOk(db, statement, "the delete of setting " + key);
+    }
+    if (!transaction.commit()) throw store::refuse(ErrorCode::Internal, std::string("settings.delete did not commit: ") + sqlite3_errmsg(db));
+    SettingsOutcome out;
+    out.payload = R"({"message":"Settings deleted successfully"})";
+    // One event for each key, in byte order, as settings.update publishes them.
+    std::sort(distinct.begin(), distinct.end());
+    for (auto& key : distinct) out.events.push_back(settingEvent(request.userId, std::move(key), wire::Change::Deleted));
     return out;
 }
 
@@ -303,6 +366,8 @@ SettingsOutcome dispatch(sqlite3* db, const Context& context, const SettingsRequ
     if (request.method == kUpdate) return update(db, context, request);
     if (request.method == kToolRules) return toolRules(db, request);
     if (request.method == kSetToolRule) return setToolRule(db, request);
+    if (request.method == kGet) return get(db, request);
+    if (request.method == kDelete) return remove(db, context, request);
     throw store::refuse(ErrorCode::Unsupported, "unknown method " + request.method, {{"capability", nullptr}});
 }
 

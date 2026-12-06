@@ -101,6 +101,8 @@ enum class GrantRule : std::uint8_t {
     SettingsReadAny,   // any settings.read. The reply is filtered to the granted keys.
     SettingsRead,      // settings.read on the key in `arg`
     SettingsWriteKeys, // settings.write on every key of payload.settings
+    SettingsReadKeys,  // settings.read on every key of payload.keys
+    SettingsDeleteKeys, // settings.write on every key of payload.keys
     SettingsWrite,     // settings.write on the key in `arg`
     SecretsReadAny,    // any secrets.read. The reply is filtered to the granted names.
     SecretsRead,       // secrets.read on params.name
@@ -131,7 +133,7 @@ std::span<const MethodRule> methodRules() noexcept;
 const MethodRule* findMethodRule(std::string_view method) noexcept;
 
 // The dispatcher's check of one request (5.4, first row). Nullopt: accepted.
-// `payload` is the request payload, which only SettingsWriteKeys reads.
+// `payload` is the request payload, which only the three settings key rules read.
 std::optional<wire::WireError> authorize(const GrantSet& grants, const Scope& scope, const MethodRule& rule,
                                          const nlohmann::json& params, std::string_view payload);
 

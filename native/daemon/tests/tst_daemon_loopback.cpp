@@ -43,6 +43,18 @@ void methods() {
     require(Json::parse(text(document.payload)).at("id") == id, "rows.loadDocument payload");
     const Reply projects = okValue(client->call("rows.list", {{"kind", "project"}}).wait(), "rows.list project");
     require(text(projects.payload).find(f.users["1"]["projectId"].get<std::string>()) != std::string::npos, "project row");
+    // JS scripts, applications and entities have rows procedures too. An entity is an asset with the entity marker.
+    for (const std::string kind : {"jsscript", "application"}) {
+        const Reply rows = okValue(client->call("rows.list", {{"kind", kind}, {"query", Json::object()}}).wait(), "rows.list " + kind);
+        require(Json::parse(text(rows.payload)).is_array() && !rows.result.at("hasMore").get<bool>(), "rows.list " + kind + " payload");
+    }
+    const std::string asset = f.users["1"]["assetId"].get<std::string>();
+    sql(f.database, R"(UPDATE nodetool_assets SET content_type = 'image/png', metadata = '{"nodetool_entity":{"kind":"prop","name":"Cup"}}' WHERE id = ')" +
+                        asset + "'");
+    const Reply entity = okValue(client->call("rows.get", {{"kind", "entity"}, {"id", asset}}).wait(), "rows.get entity");
+    require(Json::parse(text(entity.payload)).value("name", "") == "Cup", "rows.get entity payload: " + text(entity.payload));
+    const Reply entities = okValue(client->call("rows.list", {{"kind", "entity"}, {"query", {{"kind", "prop"}}}}).wait(), "rows.list entity");
+    require(text(entities.payload).find(asset) != std::string::npos, "rows.list entity payload: " + text(entities.payload));
 
     // changes.subscribe, changes.unsubscribe, session.setProject, daemon.status
     const Reply sub = okValue(client->call("changes.subscribe", {{"kinds", {"timeline"}}}).wait(), "subscribe");

@@ -99,9 +99,64 @@ export async function writeReads() {
       });
       assetIds.push(id);
     }
+    // An entity is an asset with the entity marker (entityFromAsset). Unknown marker keys are dropped.
+    const entity = await entityAsset(userId, projectId, `${key}-hero.png`, "image/png", {
+      kind: "character", name: `Hero ${key}`, descriptor: "a tall hero", description: "notes", tags: ["lead", key, 3], voice_id: "v1",
+      lora: { url: "https://example.com/hero.safetensors", scale: 0.8, extra: 1 }, source: { workflow_id: "w1", key: `hero-${key}`, other: true },
+      unknown: "dropped"
+    });
+    const entities = key === "a" ? await markerVariety(userId, projectId, assetIds[1]) : {};
+    let appWithOperation;
+    if (key === "a") {
+      // An app whose operation runs the workflow, for the list of one workflow.
+      const document = JSON.parse(application.document);
+      document.operations = [{ id: "op1", name: "Run", workflowId: workflow.id, inputs: {}, outputs: {}, policy: "replace" }];
+      appWithOperation = (await Application.create({
+        user_id: userId, project_id: projectId, name: "App with an operation", description: "", document: JSON.stringify(document)
+      })).id;
+    }
     return {
       projectId, folder, timeline: timeline.id, workflow: workflow.id, script: script.id, storyboard: storyboard.id,
-      sketch: sketch.id, jsscript: jsscript.id, application: application.id, threadId: thread.id, messageIds, jobId: job.id, assetIds
+      sketch: sketch.id, jsscript: jsscript.id, application: application.id, threadId: thread.id, messageIds, jobId: job.id, assetIds,
+      entity, entities, appWithOperation
+    };
+  }
+
+  async function entityAsset(userId, projectId, name, contentType, marker, id = hex()) {
+    await Asset.insertNew({
+      id, user_id: userId, ...(projectId === undefined ? {} : { project_id: projectId }), parent_id: userId, name,
+      content_type: contentType, workspace_path: name, size: 10, metadata: { nodetool_entity: marker }, content_hash: null
+    });
+    return id;
+  }
+
+  // The fallbacks of readEntityMarker, one marker each.
+  async function markerVariety(userId, projectId, otherAsset) {
+    const at = (name, type, marker, id) => entityAsset(userId, projectId, name, type, marker, id);
+    const selfId = hex();
+    return {
+      // A shipped style: its thumbnail is the picture. Item keys a palette entry does not know are dropped.
+      style: await at("noir.webp", "image/webp", {
+        kind: "style", name: "Noir", descriptor: "  ", system: true, thumbnail: " package://nodetool-base/styles/noir.jpg ",
+        palette: [{ name: "ink", hex: "#000" }, { hex: "#fff", alpha: 1 }], tags: "not-an-array", voice_id: 5, lora: { url: 7 }
+      }),
+      // A swapped picture, a name that is no string and a missing descriptor.
+      swapped: await at("prop.jpg", "image/jpeg", {
+        kind: "prop", name: 12, reference_asset_id: ` ${otherAsset} `, description: null, source: null, tags: ["tag", "lead"],
+        palette: [{ name: "x" }], lora: { asset_id: null, scale: 1 }
+      }),
+      // A thumbnail without `system`, and one that names no path, count for nothing.
+      thumbnail: await at("place.gif", "image/gif", { kind: "location", name: "Dock", descriptor: "wet", thumbnail: "package://p/x.png" }),
+      badThumbnail: await at("bad.png", "image/png", { kind: "style", name: "Bad", descriptor: "", system: true, thumbnail: "package://nopath" }),
+      // A marker that names its own asset reads as no swap.
+      self: await at("self.bmp", "image/bmp", { kind: "prop", name: "Self", descriptor: "", reference_asset_id: selfId }, selfId),
+      unknownType: await at("odd.png", "image/x-odd", { kind: "prop", name: "Odd", descriptor: "", source: { workflow_id: 9 } }),
+      // A kind outside the four is no entity.
+      notEntity: await at("monster.png", "image/png", { kind: "monster", name: "M", descriptor: "" }),
+      // A get reads any asset kind. A list reads image assets.
+      audio: await at("voice.wav", "audio/wav", { kind: "character", name: "Voice", descriptor: "a voice", tags: ["lead"] }),
+      // An entity in no project is in the owner's Personal project.
+      loose: await entityAsset(userId, undefined, "loose.png", "image/png", { kind: "character", name: "Loose", descriptor: "", tags: ["lead"] })
     };
   }
 
@@ -158,7 +213,10 @@ export async function writeReads() {
     scripts: [a.script, b.script, other.script],
     storyboards: [a.storyboard, b.storyboard, other.storyboard],
     imageDocuments: [a.sketch, b.sketch, other.sketch],
-    timelines: [a.timeline, b.timeline, other.timeline]
+    timelines: [a.timeline, b.timeline, other.timeline],
+    jsScripts: [a.jsscript, b.jsscript, other.jsscript],
+    applications: [a.application, b.application, other.application],
+    entities: [a.entity, b.entity, other.entity]
   };
   for (const [kind, [inA, inB, ofOther]] of Object.entries(ROWS)) {
     await read(`${kind}.get: own row`, `${kind}.get`, { id: inA });
@@ -212,6 +270,29 @@ export async function writeReads() {
     await read("threads.get: loose thread", "threads.get", { id: looseThread.id });
     await read("workflows.get: loose workflow, limited scope", "workflows.get", { id: looseWorkflow.id, scope: onlyA });
     await read("workflows.get: loose workflow, personal scope", "workflows.get", { id: looseWorkflow.id, scope: { projects: [`personal:${OWNER}`] } });
+    // JS scripts and applications (C2 of daemon-native-store.md).
+    await read("jsScripts.list: one project", "jsScripts.list", { query: { projectId: a.projectId } });
+    await read("jsScripts.get: short id", "jsScripts.get", { id: a.jsscript.slice(0, 12) });
+    await read("applications.list: one project", "applications.list", { query: { projectId: a.projectId } });
+    await read("applications.list: one workflow", "applications.list", { query: { workflowId: a.workflow } });
+    await read("applications.list: a workflow no app runs", "applications.list", { query: { workflowId: b.workflow } });
+    // Entities: every fallback of the marker, and the filters of the list.
+    for (const [name, id] of Object.entries(a.entities)) await read(`entities.get: ${name}`, "entities.get", { id });
+    await read("entities.get: an asset with no marker", "entities.get", { id: a.assetIds[0] });
+    await read("entities.get: an asset with no marker outside the scope", "entities.get", { id: b.assetIds[0], scope: onlyA });
+    await read("entities.get: short id", "entities.get", { id: a.entity.slice(0, 12) });
+    await read("entities.get: loose, personal scope", "entities.get", { id: a.entities.loose, scope: { projects: [`personal:${OWNER}`] } });
+    await read("entities.get: loose, limited scope", "entities.get", { id: a.entities.loose, scope: onlyA });
+    await read("entities.getMany: markers and plain assets", "entities.getMany",
+      { ids: [a.entities.audio, a.assetIds[0], a.entity, a.entities.notEntity, a.entity, b.entity] });
+    await read("entities.list: one project", "entities.list", { query: { projectId: a.projectId } });
+    await read("entities.list: one kind", "entities.list", { query: { kind: "style" } });
+    await read("entities.list: one tag", "entities.list", { query: { tags: ["lead"] } });
+    await read("entities.list: two tags", "entities.list", { query: { tags: ["lead", "a"] } });
+    await read("entities.list: no tags", "entities.list", { query: { tags: [] } });
+    await read("entities.list: kind and tag", "entities.list", { query: { kind: "prop", tags: ["tag"] } });
+    await read("entities.list: personal scope", "entities.list", { query: {}, scope: { projects: [`personal:${OWNER}`] } });
+    for (const limit of [2, 0, -1, 2.5]) await read(`entities.list: a limit of ${limit}`, "entities.list", { query: { limit } });
   }
   const DOCUMENTS = {
     workflow: "workflow", script: "script", storyboard: "storyboard", image_document: "sketch", timeline: "timeline",

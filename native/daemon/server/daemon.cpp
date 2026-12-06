@@ -102,12 +102,13 @@ bool isDocumentKind(std::string_view kind) noexcept {
            kind == "jsscript" || kind == "application";
 }
 
-// The read module's prefix of a row kind (native/rows/src/rows.cpp). Empty: no procedure.
+// The read module's prefix of a row kind (native/rows/src/rows.cpp, then jsscript, application and entity). Empty: no procedure.
 std::string_view rowPrefix(std::string_view kind) noexcept {
-    static constexpr std::array<std::pair<std::string_view, std::string_view>, 10> kPrefixes{{
+    static constexpr std::array<std::pair<std::string_view, std::string_view>, 13> kPrefixes{{
         {"asset", "assets"}, {"workflow", "workflows"}, {"job", "jobs"}, {"thread", "threads"},
         {"message", "messages"}, {"script", "scripts"}, {"storyboard", "storyboards"},
-        {"image_document", "imageDocuments"}, {"timeline", "timelines"}, {"project", "projects"}}};
+        {"image_document", "imageDocuments"}, {"timeline", "timelines"}, {"project", "projects"},
+        {"jsscript", "jsScripts"}, {"application", "applications"}, {"entity", "entities"}}};
     for (const auto& [name, prefix] : kPrefixes) if (name == kind) return prefix;
     return {};
 }
@@ -257,7 +258,7 @@ private:
         // static table of grants.cpp.
         const MethodRule* rule = nullptr;
         Json params;
-        std::string grantPayload;  // the payload of a SettingsWriteKeys request
+        std::string grantPayload;  // the payload of a request whose grant rule reads the settings keys
         Scope scope;               // the scope the request was accepted with (5.4)
         // The grants a filtered reply is cut to: those of the accept.
         std::optional<GrantSet> filter;
@@ -781,7 +782,9 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         if (const auto open = conn.open.find(request.id); open != conn.open.end()) {
             open->second.rule = rule;
             open->second.params = params;
-            if (rule->grant == GrantRule::SettingsWriteKeys) open->second.grantPayload = std::string(textOf(payload));
+            if (rule->grant == GrantRule::SettingsWriteKeys || rule->grant == GrantRule::SettingsReadKeys || rule->grant == GrantRule::SettingsDeleteKeys) {
+                open->second.grantPayload = std::string(textOf(payload));
+            }
             open->second.scope = scope;
             if (rule->grant == GrantRule::SettingsReadAny || rule->grant == GrantRule::SecretsReadAny) open->second.filter = conn.grants;
         }

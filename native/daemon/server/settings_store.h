@@ -24,7 +24,7 @@
 // settings_catalog.generated.h.
 namespace nodetool::daemon::server {
 
-// One accepted request of the four settings methods. A value.
+// One accepted request of the settings methods. A value.
 struct SettingsRequest {
     std::string method;
     std::string userId;
@@ -51,7 +51,7 @@ struct Context {
     std::vector<std::string> hostKeys;
 };
 
-// Whether `method` is one of the four settings methods.
+// Whether `method` is one of the settings methods.
 bool serves(std::string_view method) noexcept;
 
 // Runs one operation on `db`, which must be a read-write connection. Any
@@ -61,7 +61,7 @@ SettingsOutcome run(sqlite3* db, const Context& context, const SettingsRequest& 
 } // namespace settingsstore
 
 // Thread-safe. `submit` hands the operation to the one store::Worker, which
-// owns a read-write connection. All four methods run under the daemon's write
+// owns a read-write connection. All its methods run under the daemon's write
 // scheduler with the key `setting` (D12), so a list is ordered between the
 // writes around it and the store never writes while another backend writes.
 class SettingsStore {

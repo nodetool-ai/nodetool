@@ -101,6 +101,8 @@ constexpr std::array kRules{
     MethodRule{"secrets.set", UserScoped, GrantRule::SecretsWrite, {}, ScopeRule::None},
     MethodRule{"secrets.remove", UserScoped, GrantRule::SecretsWrite, {}, ScopeRule::None},
     // 7.5 Assets
+    MethodRule{"settings.get", UserScoped, GrantRule::SettingsReadKeys, {}, ScopeRule::None},
+    MethodRule{"settings.delete", UserScoped, GrantRule::SettingsDeleteKeys, {}, ScopeRule::None},
     MethodRule{"assets.updateMetadata", ProjectScoped, GrantRule::AssetsWrite, "metadata", ScopeRule::OperationInput},
     MethodRule{"assets.stage", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
     MethodRule{"assets.import", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
@@ -355,6 +357,22 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
         break;
     case GrantRule::SecretsRead:
         granted = grants.readsSecret(stringOf(params, "name"));
+    case GrantRule::SettingsReadKeys:
+    case GrantRule::SettingsDeleteKeys: {
+        // As SettingsWriteKeys, over the array payload.keys. An empty array names no key the grants can cover.
+        const bool reads = rule.grant == GrantRule::SettingsReadKeys;
+        const std::string verb = reads ? "settings.read" : "settings.write";
+        const Json body = Json::parse(payload, nullptr, false);
+        const auto keys = body.is_object() ? body.find("keys") : body.end();
+        granted = body.is_object() && keys != body.end() && keys->is_array() && !keys->empty();
+        what = verb + " on the keys of the request";
+        for (std::size_t i = 0; granted && i < keys->size(); ++i) {
+            const Json& key = (*keys)[i];
+            granted = key.is_string() && (reads ? grants.readsSetting(key.get_ref<const std::string&>()) : grants.writesSetting(key.get_ref<const std::string&>()));
+            if (!granted && key.is_string()) what = verb + " on " + key.get<std::string>();
+        }
+        break;
+    }
         what = "secrets.read on " + stringOf(params, "name");
         break;
     case GrantRule::SecretsWrite:

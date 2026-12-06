@@ -1,5 +1,5 @@
 // settings.v1 in the daemon (daemon.md 7.3): every golden case that
-// settings-module.ts answers, run on the C++ store, and the four methods on the
+// settings-module.ts answers, run on the C++ store, and the methods on the
 // wire: the events of a write, the refusal of a host key, a payload that is not JSON.
 #include "daemon_test.h"
 
@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <memory>
 #include <regex>
+#include <set>
 
 namespace {
 
@@ -76,8 +77,8 @@ Json endRows(sqlite3* db, const Ordered& stored, const std::string& storedAt) {
     return out;
 }
 
-// The events a write of the request publishes: one for each key of an update,
-// in byte order, and one for every setToolRule.
+// The events a write of the request publishes: one for each key of an update
+// or a delete, in byte order, and one for every setToolRule.
 std::vector<std::string> expectedEvents(const SettingsRequest& request) {
     std::vector<std::string> ids;
     if (request.method == "settings.setToolRule") ids.emplace_back(kRulesKey);
@@ -85,6 +86,13 @@ std::vector<std::string> expectedEvents(const SettingsRequest& request) {
         // Json sorts its keys by bytes, as the store orders the events.
         const Json input = Json::parse(request.input);
         for (const auto& [key, value] : input.at("settings").items()) ids.push_back(key);
+    }
+    if (request.method == "settings.delete") {
+        // A key named twice is one event.
+        std::set<std::string> keys;
+        const Json input = Json::parse(request.input);
+        for (const auto& key : input.at("keys")) keys.insert(key.get<std::string>());
+        ids.assign(keys.begin(), keys.end());
     }
     return ids;
 }
@@ -109,8 +117,9 @@ void checkStep(const SettingsOutcome& outcome, const Ordered& expect, const Sett
     const std::string body = server::savejson::stringify(expect.at("body"));
     require(outcome.payload == body, where + ": the body differs: " + outcome.payload.substr(0, 400) + " | " + body.substr(0, 400));
     std::vector<std::string> ids;
+    const wire::Change change = request.method == "settings.delete" ? wire::Change::Deleted : wire::Change::Updated;
     for (const auto& event : outcome.events) {
-        require(event.kind == "setting" && event.change == wire::Change::Updated && event.ownerId == request.userId &&
+        require(event.kind == "setting" && event.change == change && event.ownerId == request.userId &&
                     !event.projectId && !event.revision,
                 where + ": the event of " + event.id);
         ids.push_back(event.id);
@@ -188,7 +197,7 @@ Reply settingsCall(Client& client, const std::string& method, const std::string&
     return okValue(client.call(method, Json::object(), bytes(payload)).wait(), method);
 }
 
-// The four methods through the daemon: the C++ store serves settings.v1 (Q24).
+// The methods through the daemon: the C++ store serves settings.v1 (Q24).
 void wireMethods() {
     const Fixture f = makeFixture("settings-wire", 0);
     // The daemon reads the host keys of a test build at its start.
@@ -202,16 +211,17 @@ void wireMethods() {
 
     const Reply updated = settingsCall(*client, "settings.update", R"({"settings":{"FONT_PATH":"/wire/fonts","theme":"dark"}})");
     require(text(updated.payload) == R"({"message":"Settings updated successfully"})", "the update reply: " + text(updated.payload));
-    // The feed can open with a resync, so the cases look for the `updated` event.
-    const auto updatedOf = [](Watch& watch) {
+    // The feed can open with a resync, so the cases look for the event of the change.
+    const auto changeOf = [](Watch& watch, wire::Change change) {
         std::optional<wire::ChangeEvent> found;
         (void)waitFor([&] {
             watch.receiver->drain();
-            for (const auto& e : *watch.events) if (e.change == wire::Change::Updated) found = e;
+            for (const auto& e : *watch.events) if (e.change == change) found = e;
             return found.has_value();
         }, milliseconds(15000));
         return found;
     };
+    const auto updatedOf = [&changeOf](Watch& watch) { return changeOf(watch, wire::Change::Updated); };
     const auto event = updatedOf(font);
     require(event && event->writerInstance == client->instanceId() && event->ownerId == "1",
             "settings.update publishes the key with its writer: " + font.dump());
@@ -240,6 +250,21 @@ void wireMethods() {
     require(text(set.payload) == R"({"alwaysAllow":["run_workflow"]})", "the rule reply: " + text(set.payload));
     require(updatedOf(rules).has_value(), "settings.setToolRule publishes the rules row: " + rules.dump());
     require(text(settingsCall(*client, "settings.toolRules", "{}").payload) == R"({"alwaysAllow":["run_workflow"]})", "toolRules");
+
+    // settings.get reads named keys, catalog or not. A secret key answers null (D6).
+    (void)settingsCall(*client, "settings.update", R"({"settings":{"app.x.theme":"dark"}})");
+    const Reply got = settingsCall(*client, "settings.get", R"({"keys":["app.x.theme","FONT_PATH","OPENAI_API_KEY","missing"]})");
+    require(text(got.payload) == R"({"settings":{"app.x.theme":"dark","FONT_PATH":"/wire/fonts","OPENAI_API_KEY":null,"missing":null}})",
+            "the get reply: " + text(got.payload));
+    // settings.delete removes the rows and publishes one `deleted` event for each key.
+    const Reply removed = settingsCall(*client, "settings.delete", R"({"keys":["FONT_PATH","missing"]})");
+    require(text(removed.payload) == R"({"message":"Settings deleted successfully"})", "the delete reply: " + text(removed.payload));
+    const auto deleted = changeOf(font, wire::Change::Deleted);
+    require(deleted && deleted->writerInstance == client->instanceId() && deleted->ownerId == "1",
+            "settings.delete publishes the key with its writer: " + font.dump());
+    require(sqlText(f.database, "SELECT COUNT(*) FROM nodetool_settings WHERE user_id = '1' AND key = 'FONT_PATH'") == "0", "the row is deleted");
+    auto hostDelete = client->call("settings.delete", Json::object(), bytes(R"({"keys":["BLENDER_PATH"]})")).wait();
+    require(!hostDelete && hostDelete.error().code == Errc::Unauthorized, "a delete of a host key is unauthorized");
 
     // An empty payload is the empty input.
     auto empty = client->call("settings.update").wait();
