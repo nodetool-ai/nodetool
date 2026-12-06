@@ -43,6 +43,7 @@ import {
 } from "../runtime/AppRuntimeContext";
 import { useAppConfig } from "../puck/config";
 import { StepperWidget, type StepperStep } from "../puck/widgets";
+import { compactChatHeader } from "./compactChatHeader";
 import {
   Box,
   Card,
@@ -438,9 +439,10 @@ const ChatAppView: React.FC<ChatAppViewProps> = ({
     [appRunId, document, layout, sendEvent, threadId]
   );
 
+  const compact = useMemo(() => compactChatHeader(layout.header), [layout.header]);
   const header = useMemo<Data>(
-    () => ({ root: { props: {} }, content: layout.header as Data["content"] }),
-    [layout.header]
+    () => ({ root: { props: {} }, content: compact.rest as Data["content"] }),
+    [compact.rest]
   );
 
   const viewStatus: ChatViewStatus =
@@ -476,7 +478,7 @@ const ChatAppView: React.FC<ChatAppViewProps> = ({
           sx={{ px: SPACING.xl, pt: SPACING.md, pb: SPACING.sm, borderBottom: "1px solid", borderColor: "divider" }}
         >
           <FlexRow align="center" justify="space-between" gap={SPACING.sm}>
-            <Text weight={600}>{title}</Text>
+            <Text weight={600}>{compact.title ?? title}</Text>
             <FlexRow gap={SPACING.xs}>
               <EditorButton variant="text" onClick={() => void startThread()}>
                 {t("i18n-next8.appBuilder.chatApp.newChat")}
@@ -489,7 +491,12 @@ const ChatAppView: React.FC<ChatAppViewProps> = ({
               ) : null}
             </FlexRow>
           </FlexRow>
-          {layout.header.length > 0 ? (
+          {compact.lines.map((line, index) => (
+            <Text key={index} size="small" color="secondary">
+              {line}
+            </Text>
+          ))}
+          {compact.rest.length > 0 ? (
             <Box className="appbuilder-runtime">
               <RenderHeader config={config} data={header} />
             </Box>
