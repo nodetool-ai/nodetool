@@ -22,6 +22,10 @@ const host: SettingsHost = {
 const client = createNodeClient(settings, host);
 const caller = { userId: "u1" };
 
+// Secret.upsert encrypts with the master key. A fixed key keeps the test off
+// the system keychain, which a headless CI runner has no D-Bus session for.
+process.env["SECRETS_MASTER_KEY"] = "dGVzdC1tYXN0ZXIta2V5LWZvci11bml0LXRlc3Rz";
+
 beforeEach(() => {
   initTestDb();
   writes.length = 0;
