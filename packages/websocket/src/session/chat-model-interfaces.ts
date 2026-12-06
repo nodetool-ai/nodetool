@@ -3,6 +3,7 @@
  * thread, message and project methods (docs/plans/native-apps/sidecar.md,
  * section 5). Each method's contract and its daemon mapping are on the port,
  * in `@nodetool-ai/runtime-core`. The daemon side is `packages/daemon-store`.
+ * The run trace methods are in `@nodetool-ai/execution`.
  */
 import {
   COMPACTION_EVENT_TYPE,
@@ -14,8 +15,6 @@ import {
   Skill,
   Thread,
   Workflow,
-  registerRunTraceParents,
-  settleRunTrace,
   threadHasTraceContentTools
 } from "@nodetool-ai/models";
 import { isFullResourceId } from "@nodetool-ai/protocol";
@@ -35,8 +34,6 @@ type ChatModelInterfaces = Pick<
   | "getRunnableWorkflow"
   | "createJob"
   | "updateJob"
-  | "registerRunTraceParents"
-  | "settleRunTrace"
 >;
 
 type StoredMessage = Awaited<
@@ -195,10 +192,6 @@ export function chatModelInterfaces(): ChatModelInterfaces {
       Object.assign(job, set);
       await job.save();
       return { ok: true };
-    },
-    registerRunTraceParents: ({ userId, runId, parents }) =>
-      registerRunTraceParents(userId, runId, [...parents]),
-    settleRunTrace: ({ userId, runId, outcome }) =>
-      settleRunTrace(userId, runId, outcome)
+    }
   };
 }

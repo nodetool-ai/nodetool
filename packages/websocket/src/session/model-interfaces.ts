@@ -1,4 +1,4 @@
-import { Asset, getSecret, Message, Setting, Thread } from "@nodetool-ai/models";
+import { Asset, Message, Setting, Thread } from "@nodetool-ai/models";
 import {
   getDefaultAssetsPath,
   isServerEnvOnlySetting
@@ -15,12 +15,16 @@ import {
   updateAssetBytesModelInterface
 } from "../lib/asset-model-interface.js";
 import { textDocumentModelInterfaces } from "@nodetool-ai/asset-services/text-documents";
-import { createFalGenerationLifecycleHooks } from "@nodetool-ai/execution";
+import {
+  createFalGenerationLifecycleHooks,
+  runTraceModelInterfaces
+} from "@nodetool-ai/execution";
 import { generationStoreOf } from "@nodetool-ai/generation-services";
 import { documentModelInterfaces } from "@nodetool-ai/document-services";
 import { getAssetAdapter, getTempAdapter } from "@nodetool-ai/asset-services/storage";
 import { createTempUrlResolver } from "../lib/temp-url-resolver.js";
 import { chatModelInterfaces } from "./chat-model-interfaces.js";
+import { gateModelInterfaces } from "./gate-model-interfaces.js";
 import { generationModelInterfaces } from "./generation-model-interfaces.js";
 import { handlerModelInterfaces } from "./handler-model-interfaces.js";
 
@@ -125,7 +129,12 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
     // The asset reads and deletes of the direct generation handlers.
     ...handlerModelInterfaces(),
     // The storage of a chat turn beyond threads, messages and projects.
-    ...chatModelInterfaces()
+    ...chatModelInterfaces(),
+    // Run trace records.
+    ...runTraceModelInterfaces(),
+    // What the checks of a chat turn read: credits, spend limits,
+    // permissions, saved tool rules and stored secrets.
+    ...gateModelInterfaces()
   };
 }
 
@@ -161,9 +170,14 @@ export function createRuntimeContext(opts: {
   const storagePath = getDefaultAssetsPath();
   const tempAdapter = getTempAdapter();
   const port = modelInterfaces ?? serverModelInterfaces();
+  // Provider keys come from the store the run reads. A store without
+  // `getSecret` leaves the run with no secret store at all.
+  const readSecret = port.getSecret;
   const ctx = new RuntimeProcessingContext({
     ...contextOpts,
-    secretResolver: getSecret,
+    secretResolver: readSecret
+      ? (key: string, userId: string) => readSecret({ userId, key })
+      : undefined,
     storage: tempAdapter,
     // `asset://<id>.<ext>` references (chat attachments, @-mentions, prior
     // turns) resolve through the asset store, not the temp store. Without it

@@ -16,8 +16,13 @@ import {
 } from "../chat-tool-call-repair.js";
 import { attachChatPredictionForwarder } from "../chat-prediction-forwarder.js";
 import { dispatchClientTool } from "./client-tool-gate.js";
-import { admitSpend } from "../credit-gate.js";
-import { admitQuota } from "../quota-gate.js";
+import { admitSpend, type CreditGateResult } from "../credit-gate.js";
+import {
+  admitQuota,
+  QUOTA_STORE_METHODS,
+  type QuotaDecision,
+  type QuotaNeed
+} from "../quota-gate.js";
 import { isGoogleWorkspaceEnabled } from "@nodetool-ai/config";
 import {
   isFunctionValue,
@@ -680,14 +685,21 @@ const AGENT_BUDGET_DEFAULTS = {
   unpricedTokenCeiling: 400_000
 } as const;
 
+/** Where a turn reads its operator settings. */
+type SettingsStore = Pick<ProcessingContextModelInterfaces, "getSetting">;
+
 /**
- * Read one budget setting. The store is best-effort — the same rule the rest
- * of the runner follows for settings: an unreachable database falls back to
- * the documented default rather than failing the turn.
+ * Read one budget setting from the turn's store, then the environment. The
+ * store is best-effort — the same rule the rest of the runner follows for
+ * settings: an unreachable database falls back to the documented default
+ * rather than failing the turn.
  */
-async function readBudgetSetting(key: string): Promise<string | null> {
+async function readBudgetSetting(
+  store: SettingsStore,
+  key: string
+): Promise<string | null> {
   try {
-    return await getSetting(key);
+    return await getSetting(key, store);
   } catch {
     // Settings store unavailable — the caller's default stands.
     return null;
@@ -695,10 +707,11 @@ async function readBudgetSetting(key: string): Promise<string | null> {
 }
 
 async function budgetSettingNumber(
+  store: SettingsStore,
   key: string,
   fallback: number
 ): Promise<number> {
-  const raw = await readBudgetSetting(key);
+  const raw = await readBudgetSetting(store, key);
   if (raw === null) return fallback;
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -713,8 +726,8 @@ async function budgetSettingNumber(
  * `getSetting` cannot tell an empty stored value from an unset one (it falls
  * through both), so "no cap" is expressed by storing a non-positive number.
  */
-async function budgetCostCapUsd(): Promise<number | null> {
-  const raw = await readBudgetSetting("NODETOOL_AGENT_TURN_COST_CAP_USD");
+async function budgetCostCapUsd(store: SettingsStore): Promise<number | null> {
+  const raw = await readBudgetSetting(store, "NODETOOL_AGENT_TURN_COST_CAP_USD");
   // `getSetting` answers null for both an unset and an empty stored value, so
   // clearing the field restores the default rather than removing the cap.
   // Removing it is `0`, which is why a non-positive number means "no cap"
@@ -731,23 +744,27 @@ async function budgetCostCapUsd(): Promise<number | null> {
  * key — an Agent node started by `run_node` and any JS script the turn runs.
  * Every one of them reserves against the same cap instead of opening its own.
  */
-async function createChatTurnBudget(): Promise<RunBudget> {
+async function createChatTurnBudget(store: SettingsStore): Promise<RunBudget> {
   const [capUsd, deadlineMs, maxConcurrency, maxTurns, unpricedTokenCeiling] =
     await Promise.all([
-      budgetCostCapUsd(),
+      budgetCostCapUsd(store),
       budgetSettingNumber(
+        store,
         "NODETOOL_AGENT_TURN_DEADLINE_MS",
         AGENT_BUDGET_DEFAULTS.deadlineMs
       ),
       budgetSettingNumber(
+        store,
         "NODETOOL_AGENT_MAX_CONCURRENCY",
         AGENT_BUDGET_DEFAULTS.maxConcurrency
       ),
       budgetSettingNumber(
+        store,
         "NODETOOL_AGENT_MAX_TURNS",
         AGENT_BUDGET_DEFAULTS.maxTurns
       ),
       budgetSettingNumber(
+        store,
         "NODETOOL_AGENT_UNPRICED_TOKEN_CEILING",
         AGENT_BUDGET_DEFAULTS.unpricedTokenCeiling
       )
@@ -935,6 +952,73 @@ export class ChatTurnHandler {
     if (this.missingStoreMethods.has(method)) return;
     this.missingStoreMethods.add(method);
     log.info(`The store has no ${method}: ${loss}`);
+  }
+
+  /** The store of the operator and user settings, noted once when it keeps none. */
+  private settingsStore(): ProcessingContextModelInterfaces {
+    if (!this.store.getSetting) {
+      this.noteMissingStoreMethod(
+        "getSetting",
+        "the turn's budget and compaction settings come from the environment, and a turn has no external MCP servers"
+      );
+    }
+    return this.store;
+  }
+
+  /**
+   * Admit spend through the managed provider. A store that is not local and
+   * keeps no credit balance refuses it.
+   */
+  private async admitManagedSpend(
+    userId: string,
+    model: string
+  ): Promise<CreditGateResult> {
+    if (!this.store.isLocal && !this.store.checkCredits) {
+      this.noteMissingStoreMethod(
+        "checkCredits",
+        "spend through the managed provider is refused"
+      );
+    }
+    return admitSpend(userId, 0, [model], this.store);
+  }
+
+  /**
+   * Admit spend under the user's limits. A store that is not local and
+   * cannot read the limits refuses it.
+   */
+  private async admitTurnQuota(
+    userId: string,
+    needs: QuotaNeed[]
+  ): Promise<QuotaDecision> {
+    if (!this.store.isLocal) {
+      for (const method of QUOTA_STORE_METHODS) {
+        if (!this.store[method]) {
+          this.noteMissingStoreMethod(
+            method,
+            "every turn is refused, since the spend limits cannot be checked"
+          );
+        }
+      }
+    }
+    return admitQuota(userId, needs, new Date(), this.store);
+  }
+
+  /** The external MCP tools of the user's servers, read through the store. */
+  private async externalMcpTools(userId: string): Promise<Tool[]> {
+    const store = this.settingsStore();
+    if (!store.getStoredSecret) {
+      this.noteMissingStoreMethod(
+        "getStoredSecret",
+        "external MCP servers get no stored credentials"
+      );
+    }
+    if (!store.isLocal && !store.isAdmin) {
+      this.noteMissingStoreMethod(
+        "isAdmin",
+        "external MCP servers run with no stdio server and no private host"
+      );
+    }
+    return externalMcpToolsFor(userId, store);
   }
 
   /**
@@ -1648,8 +1732,15 @@ export class ChatTurnHandler {
    * answered with no rules, so every tool asks rather than the turn failing.
    */
   private async loadToolRules(userId: string): Promise<Set<string>> {
+    if (!this.store.listToolRules) {
+      this.noteMissingStoreMethod(
+        "listToolRules",
+        "every tool asks, since no saved rule is read"
+      );
+      return new Set<string>();
+    }
     try {
-      return await loadAlwaysAllowedTools(userId);
+      return await loadAlwaysAllowedTools(userId, this.store);
     } catch (err) {
       log.warn("Saved tool rules unavailable for this turn", {
         error: err instanceof Error ? err.message : String(err)
@@ -1663,8 +1754,15 @@ export class ChatTurnHandler {
    * failed write costs the user a prompt next chat, not this action.
    */
   private async saveAlwaysAllow(userId: string, ruleKey: string): Promise<void> {
+    if (!this.store.setToolRule) {
+      this.noteMissingStoreMethod(
+        "setToolRule",
+        "an Always allow answer lasts for its turn only"
+      );
+      return;
+    }
     try {
-      await setToolRule(userId, ruleKey, "always_allow");
+      await setToolRule(userId, ruleKey, "always_allow", this.store);
     } catch (err) {
       log.warn("Could not save an Always allow rule", {
         rule: ruleKey,
@@ -1817,7 +1915,8 @@ export class ChatTurnHandler {
       projectId,
       userId,
       workspace,
-      assetOutputMode: this.session.mode === "text" ? "data_uri" : "temp_url"
+      assetOutputMode: this.session.mode === "text" ? "data_uri" : "temp_url",
+      modelInterfaces: this.store
     });
     context.runTraceContext = getRunTraceScope() ?? null;
     // This context is built here rather than copied from the turn, so the
@@ -1981,8 +2080,14 @@ export class ChatTurnHandler {
     // Save user message to DB — matches Python's _save_message_to_db_async(data)
     const turnMessage = await this.saveMessageToDb(data, { keepClientId: true });
 
+    if (!this.store.getSecret) {
+      this.noteMissingStoreMethod("getSecret", "a turn reads no stored provider key");
+    }
+    if (!this.store.registerRunTrace) {
+      this.noteMissingStoreMethod("registerRunTrace", "a chat turn keeps no run trace");
+    }
     const rootContext = createRuntimeContext({ jobId: turnMessage.id, threadId, workflowId, userId, workspace: null, modelInterfaces: this.store });
-    await registerChatRunTrace(rootContext, { messageId: turnMessage.id, threadId });
+    await registerChatRunTrace(rootContext, { messageId: turnMessage.id, threadId, store: this.store });
     return withRegisteredRunTrace(rootContext, "chat.turn", async () => {
       try {
         if (await this.threadUsesRestrictedTools(userId, threadId, restrictedTraceToolNames())) { suppressRunTraceContent(); }
@@ -2052,7 +2157,7 @@ export class ChatTurnHandler {
       await fail("No provider resolver configured");
       return;
     }
-    const settings = await readCompactionSettings();
+    const settings = await readCompactionSettings(this.settingsStore());
     let summary: string | null;
     try {
       const provider = await this.session.resolveProvider(providerId, userId);
@@ -2064,7 +2169,7 @@ export class ChatTurnHandler {
       // The managed provider spends NodeTool's keys against the user's
       // credits, so the summary call is admitted like any other turn.
       if (summarizer.provider.provider === "nodetool") {
-        const decision = await admitSpend(userId, 0, [summarizer.model]);
+        const decision = await this.admitManagedSpend(userId, summarizer.model);
         if (!decision.allowed) {
           await fail(decision.reason);
           return;
@@ -2172,7 +2277,7 @@ export class ChatTurnHandler {
         ? mediaGeneration.model
         : model;
     if (effectiveProviderId === "nodetool") {
-      const decision = await admitSpend(userId, 0, [effectiveModel]);
+      const decision = await this.admitManagedSpend(userId, effectiveModel);
       if (!decision.allowed) {
         await settleRegisteredRunTrace(rootContext, "failed", decision.reason);
         await this.session.send({
@@ -2200,7 +2305,7 @@ export class ChatTurnHandler {
 
     // A self-hosted server's admin can cap each user's spend on the server's
     // keys. A turn on a provider key the user saved never counts.
-    const quota = await admitQuota(
+    const quota = await this.admitTurnQuota(
       userId,
       mediaTurn && mediaGeneration
         ? [
@@ -2548,13 +2653,13 @@ export class ChatTurnHandler {
     // The bounds this turn runs under, created once and shared by everything
     // it starts (invariant I-2). A loop that made its own would hand every
     // nested agent a fresh allowance, which is no ceiling at all.
-    const turnBudget = await createChatTurnBudget();
+    const turnBudget = await createChatTurnBudget(this.settingsStore());
     // The user's external MCP servers (Blender, Hugging Face, …). Their tools
     // are plain belt tools named `mcp_<server>_<tool>`, so every loop reaches
     // them the same way; a server that does not answer is skipped, not fatal.
     let externalMcpTools: Tool[] = [];
     try {
-      externalMcpTools = await externalMcpToolsFor(userId);
+      externalMcpTools = await this.externalMcpTools(userId);
     } catch (err) {
       log.warn("External MCP tools unavailable for this turn", {
         error: err instanceof Error ? err.message : String(err)
@@ -3495,7 +3600,7 @@ export class ChatTurnHandler {
     // turns before the last few with one summary row and sends that instead.
     // The rows stay in the database for the UI and `nodetool.threads.*`; only
     // the provider's view is cut.
-    const compaction = await readCompactionSettings();
+    const compaction = await readCompactionSettings(this.settingsStore());
     const modelKey = `${providerId}/${model}`;
     let contextWindow = this.contextWindows.get(modelKey);
     if (!contextWindow && compaction.thresholdTokens === null) {
@@ -5298,7 +5403,7 @@ export class ChatTurnHandler {
         graph
       });
       // A run trace names its job row, so a run without one keeps no trace.
-      if (keepsJobs) await registerWorkflowRunTrace(context, { jobId, workflowId });
+      if (keepsJobs) await registerWorkflowRunTrace(context, { jobId, workflowId, store: this.store });
 
       // Create and run workflow (A5: via the ExecutionSession facade — see
       // the identical note in `startJobInner`).

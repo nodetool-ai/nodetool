@@ -8,7 +8,8 @@ import type {
   EntityKind,
   EntitySource,
   ProviderSession,
-  RunTraceParent
+  RunTraceParent,
+  RunTraceRegistration
 } from "@nodetool-ai/protocol";
 import type { TimelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import type {
@@ -706,6 +707,52 @@ export interface RunTraceOutcome {
   /** Values to strip from the stored error text. */
   secretValues?: readonly string[] | ReadonlySet<string>;
   contentSuppressed?: boolean;
+}
+
+/** A run to register on its trace before it executes. */
+export interface RunTraceRegistrationInput {
+  /** The run id. Unset, the store picks one, and an app run uses its own id. */
+  id?: string;
+  kind: RunTraceRegistration["kind"];
+  /** The app run, job or message that the run executes. */
+  sourceId: string;
+  /** The trace to join. Unset, a child run joins the trace of its parent. */
+  traceId?: string;
+  parentRunId?: string;
+  origin: RunTraceRegistration["origin"];
+  parents: readonly RunTraceParent[];
+  /** True when the host gave the graph inline and loaded no saved workflow. */
+  inlineWorkflow?: boolean;
+}
+
+/** What a credit check of the managed provider decided. */
+export type CreditCheck =
+  | { allowed: true }
+  | {
+      allowed: false;
+      refusal: "model_not_allowed" | "insufficient_credits";
+      /** The sentence the user sees. */
+      reason: string;
+    };
+
+/** The permission flags that cover spending. */
+export interface SpendPermissions {
+  use_llm: boolean;
+  generate_media: boolean;
+  use_server_keys: boolean;
+}
+
+/** The spend limits in force for a user. A null limit is no limit. */
+export interface SpendQuota {
+  period: "day" | "month";
+  tokenLimit: number | null;
+  mediaUsdLimit: number | null;
+}
+
+/** What a user spent on the server's keys in the current window. */
+export interface SpendUsage {
+  tokens: number;
+  mediaUsd: number;
 }
 
 export interface ProcessingContextModelInterfaces {
@@ -1828,6 +1875,39 @@ export interface ProcessingContextModelInterfaces {
     unlessStatus?: readonly string[];
   }) => Promise<ConditionalWrite>;
   /**
+   * Register a run on its trace before it executes. The app run, job or
+   * message that the run executes must exist and be the user's. A run that
+   * is registered for the same source answers its record. A workflow run of
+   * an inline graph names its workflow as a parent only when the workflow
+   * row exists.
+   *
+   * Daemon: no run trace rows yet (gap C10). A daemon store leaves it unset,
+   * and the run keeps no trace.
+   */
+  registerRunTrace?: (args: {
+    userId: string;
+    run: RunTraceRegistrationInput;
+  }) => Promise<RunTraceRegistration>;
+  /**
+   * The user's run trace record of a run, or null when there is none.
+   *
+   * Daemon: no run trace rows yet (gap C10). A daemon store leaves it unset.
+   */
+  getRunTrace?: (args: {
+    userId: string;
+    runId: string;
+  }) => Promise<RunTraceRegistration | null>;
+  /**
+   * Record the root span of a run that the user owns.
+   *
+   * Daemon: no run trace rows yet (gap C10). A daemon store leaves it unset.
+   */
+  setRunTraceRoot?: (args: {
+    userId: string;
+    runId: string;
+    spanId: string;
+  }) => Promise<void>;
+  /**
    * Record the stored rows that a run copied content from, such as the
    * messages of its thread, on the run's trace.
    *
@@ -1849,6 +1929,106 @@ export interface ProcessingContextModelInterfaces {
     runId: string;
     outcome: RunTraceOutcome;
   }) => Promise<void>;
+
+  // ── The checks of a chat turn (sidecar.md section 5) ─────────────────────
+  //
+  // What a turn reads before it spends or runs a tool: credits, spend limits,
+  // permissions, saved tool rules and the secrets of external MCP servers.
+  // A store that leaves a spend method unset and is not local refuses the
+  // spend: a missing method never means no limit.
+
+  /**
+   * True when the store serves one local user, its owner, as the daemon
+   * store does. The owner is the admin of the store, holds every
+   * permission, and spends with no credit balance and no spend limit.
+   *
+   * Daemon: set to true. No request.
+   */
+  isLocal?: boolean;
+  /**
+   * Whether the user's credit balance covers `estimatedUsd` of spend through
+   * the managed provider on `models`, each of which the operator must
+   * allow. `estimatedUsd` is finite and not negative.
+   *
+   * Daemon: none. A local store keeps no credit balance and sets `isLocal`.
+   */
+  checkCredits?: (args: {
+    userId: string;
+    estimatedUsd: number;
+    models: readonly string[];
+  }) => Promise<CreditCheck>;
+  /**
+   * The permission flags that cover spending, as an admin set them for the
+   * user. An admin holds every flag.
+   *
+   * Daemon: none. The owner of a local store holds every flag.
+   */
+  getSpendPermissions?: (args: { userId: string }) => Promise<SpendPermissions>;
+  /**
+   * The spend limits in force for the user: the user's own, else the
+   * server's default. Null when nothing limits the user.
+   *
+   * Daemon: none. A local store has no spend limit.
+   */
+  getSpendQuota?: (args: { userId: string }) => Promise<SpendQuota | null>;
+  /**
+   * What the user spent on the server's keys since the start of the UTC
+   * `period` that holds `now`: the tokens of language-model calls and the
+   * USD of media generations. Spend on a key the user saved does not count.
+   *
+   * Daemon: none. A local store has no spend limit.
+   */
+  getSpendUsage?: (args: {
+    userId: string;
+    period: SpendQuota["period"];
+    now: Date;
+  }) => Promise<SpendUsage>;
+  /**
+   * Whose key pays for a call to `provider`: "user" for a key the user
+   * saved, "server" otherwise. Null when the store cannot tell.
+   *
+   * Daemon: none. A local store has no spend limit.
+   */
+  getProviderKeySource?: (args: {
+    userId: string;
+    provider: string;
+  }) => Promise<"user" | "server" | null>;
+  /**
+   * Whether the user is an admin of the server.
+   *
+   * Daemon: none. The owner of a local store is its admin.
+   */
+  isAdmin?: (args: { userId: string }) => Promise<boolean>;
+  /**
+   * The tool rule keys that the user set to "Always allow", sorted.
+   *
+   * Daemon: `settings.toolRules` with the payload `{}`, which answers the
+   * payload `{alwaysAllow}`.
+   */
+  listToolRules?: (args: { userId: string }) => Promise<string[]>;
+  /**
+   * Set one tool rule of the user, and answer the sorted "Always allow"
+   * keys after the write. Writing "ask" for a key that has no rule writes
+   * nothing.
+   *
+   * Daemon: `settings.setToolRule` with the payload `{name, rule}`, which
+   * answers the payload `{alwaysAllow}`.
+   */
+  setToolRule?: (args: {
+    userId: string;
+    name: string;
+    rule: "always_allow" | "ask";
+  }) => Promise<string[]>;
+  /**
+   * The value that the user stored under the secret `key`, or null when
+   * there is none or it does not decrypt. Never the environment: a
+   * reference in the configuration of an external MCP server resolves to
+   * the user's own secrets only.
+   *
+   * Daemon: `secrets.get {name: key}`, which answers `{value}`. The error
+   * codes `not_found` and `corrupt` answer null.
+   */
+  getStoredSecret?: (args: { userId: string; key: string }) => Promise<string | null>;
 }
 
 /** The arguments {@link ProcessingContextModelInterfaces.upsertEntity} takes. */
@@ -1881,10 +2061,12 @@ export interface EntityUpsertResult {
 /**
  * The arguments one model interface takes, minus the `userId` every context
  * forwarder binds from the run. Derived so the shape is declared once, on the
- * interface.
+ * interface. `isLocal` is a flag and takes none.
  */
 export type ModelInterfaceArgs<K extends keyof ProcessingContextModelInterfaces> =
   Omit<
-    Parameters<NonNullable<ProcessingContextModelInterfaces[K]>>[0],
+    Parameters<
+      Extract<NonNullable<ProcessingContextModelInterfaces[K]>, (args: never) => unknown>
+    >[0],
     "userId"
   >;
