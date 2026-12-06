@@ -53,7 +53,7 @@ import type { CreateFeedItem } from "./createFeed";
 import { nameSessionAfterPrompt } from "./openCreateSession";
 import { submitCreateBatch } from "./submitCreateBatch";
 import { useCreateFeed } from "./useCreateFeed";
-import { recordFirstResult } from "../../lib/analytics";
+import { noteFirstResult } from "../../lib/firstResult";
 
 // The viewer carries the asset editors and renderers, so it loads on first open.
 const AssetViewer = lazy(() => import("../assets/AssetViewer"));
@@ -107,7 +107,7 @@ const CreateSurface = ({ sessionId = null, projectId, mediaThreadKind }: CreateS
     showsSession && feed.items.some((item) => item.status === "generated");
   useEffect(() => {
     if (hasFinishedTake) {
-      recordFirstResult("create");
+      noteFirstResult("create");
     }
   }, [hasFinishedTake]);
   const requestTags = useMemo(

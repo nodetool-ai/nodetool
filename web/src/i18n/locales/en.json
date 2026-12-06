@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "Sign in with your account",
-      "apiKeyGroup": "Use an API key",
       "title": "Connect an AI provider",
       "allProviders": "See all providers in settings",
       "done": "Done",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "Connect a provider for {{capability}} to continue.",
       "billing": "Your API usage is billed directly to your provider account.",
       "localTitle": "Prefer local models?",
-      "localDescription": "Run models on your computer with Ollama. Already installed? Open Ollama to get started.",
       "getOllama": "Download Ollama",
       "ollamaChecking": "Checking the Ollama connection…",
       "ollamaCheckFailed": "Could not check Ollama. Try again.",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "The sign-in opens in a new window. This dialog closes when it finishes.",
       "gemini": "Gemini",
       "extensionConnected": "Extension connected",
-      "subscriptionsTitle": "Connect the AI you already use",
       "addExtensionTitle": "Add the Chrome extension",
-      "nextExtension": "Next: Chrome extension",
-      "back": "Back",
-      "stepCount": "Step {{current}} of {{total}}",
       "capabilities": {
         "generate_message": "chat and language models",
         "text_to_image": "image generation",
@@ -1796,13 +1789,7 @@
         "lip_sync": "lip sync video"
       },
       "stepPrompt": "None of your connected providers can do this step. Connect one of these to use it.",
-      "welcomeIntro": "Pick whichever is easiest. One is enough to start, and you can add more any time in Settings.",
-      "planGroup": "Use a plan you already pay for",
-      "planHint": "No API key and no per-token bill. ChatGPT images and everything in Gemini run through the Chrome extension, which the next step sets up.",
-      "keyGroup": "Or paste an API key",
       "geminiTagline": "Chat, images and Veo video on your Google account's Gemini plan. Runs through the Chrome extension.",
-      "connectedSummary": "You're connected to {{providers}}. Continue, or add another.",
-      "setUpLater": "Set up later",
       "moreProviders": "More providers ({{count}})",
       "searchProviders": "Search providers",
       "noProviderMatch": "None of these {{count}} providers matches “{{query}}”. Settings also lists local servers and custom providers.",
@@ -14668,7 +14655,6 @@
       "storedKeyRejected": "The provider rejected the stored key.",
       "storedKeyUnverified": "The stored key could not be verified.",
       "saveError": "Couldn't save the key. Check your connection and try again.",
-      "recheckError": "Couldn't recheck the key. Check your connection and try again.",
       "checking": "Checking…",
       "recheck": "Recheck",
       "replaceKey": "Replace key",
@@ -15074,8 +15060,7 @@
         "onboardingReason": "This node needs an AI model. Connect a provider to run it.",
         "dismiss": "Dismiss",
         "connectProvider": "Connect an AI provider to use models — add an API key to get started.",
-        "pickModel": "Pick a model here before running this workflow.",
-        "addApiKeys": "Add API keys"
+        "pickModel": "Pick a model here before running this workflow."
       },
       "nodeErrors": {
         "viewLogsTooltip": "Show logs for this node and run",
@@ -19373,8 +19358,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "Next: Chrome extension",
-      "back": "Back",
-      "done": "Done"
+      "back": "Back"
     },
     "scriptVoices": {
       "sampleCostSingle": " · about {{cost}} each",
@@ -22200,6 +22184,48 @@
         "noCues": "This subtitle file holds no cues.",
         "csvMissingColumns": "This CSV is missing these columns: {{columns}}. Add them and import again."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "Generate 3D models from text or images.",
+      "costHint": "Usage is billed to your Meshy account."
+    },
+    "openai": {
+      "tagline": "GPT for chat, plus image, speech, and embeddings.",
+      "costHint": "Pay per token. The price depends on the model."
+    },
+    "huggingface": {
+      "tagline": "Thousands of open models for image, chat, and audio.",
+      "costHint": "Pay for compute time on serverless inference providers."
+    },
+    "anthropic": {
+      "tagline": "Claude models for reasoning, writing, and agents.",
+      "costHint": "Pay per token. The price depends on the model."
+    },
+    "gemini": {
+      "tagline": "Gemini for chat and images, Veo for video.",
+      "costHint": "Pay per token, with a free tier to experiment."
+    },
+    "groq": {
+      "tagline": "Very fast open-model chat on custom hardware.",
+      "costHint": "Low per-token pricing for open models."
+    },
+    "mistral": {
+      "tagline": "European open models for chat and embeddings.",
+      "costHint": "Pay per token. The price depends on the model."
+    },
+    "fal": {
+      "tagline": "Fast image and video generation (FLUX and more).",
+      "costHint": "Pay per generation, priced per image or per second of video."
+    },
+    "replicate": {
+      "tagline": "Run open image, video, and audio models in the cloud.",
+      "costHint": "Pay for compute by the second while a model runs."
+    },
+    "elevenlabs": {
+      "tagline": "High-quality, natural text-to-speech voices.",
+      "costHint": "Pay per character of speech generated."
     }
   }
 }

@@ -1765,8 +1765,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "Connectez-vous avec votre compte",
-      "apiKeyGroup": "Utiliser une clé API",
       "title": "Connectez un fournisseur d'IA",
       "allProviders": "Voir tous les fournisseurs dans les paramètres",
       "done": "Terminé",
@@ -1774,7 +1772,6 @@
       "capabilityPrompt": "Connectez un fournisseur pour {{capability}} pour continuer.",
       "billing": "Votre utilisation de l'API est facturée directement sur votre compte fournisseur.",
       "localTitle": "Vous préférez les modèles locaux ?",
-      "localDescription": "Installez Ollama et téléchargez un modèle à exécuter sur votre machine.",
       "getOllama": "Obtenez Ollama",
       "ollamaChecking": "Vérification de la connexion à Ollama…",
       "ollamaCheckFailed": "Impossible de vérifier Ollama. Réessayez.",
@@ -1791,11 +1788,7 @@
       "signInWindowNote": "La connexion s'ouvre dans une nouvelle fenêtre. Cette boîte de dialogue se ferme une fois terminée.",
       "gemini": "Gémeaux",
       "extensionConnected": "Poste connecté",
-      "subscriptionsTitle": "Connectez l'IA que vous utilisez déjà",
       "addExtensionTitle": "Ajouter l'extension Chrome",
-      "nextExtension": "Suivant : extension Chrome",
-      "back": "Retour",
-      "stepCount": "Étape {{current}} de {{total}}",
       "capabilities": {
         "generate_message": "modèles de chat et de langage",
         "text_to_image": "génération d'images",
@@ -1810,13 +1803,7 @@
         "lip_sync": "vidéo avec synchronisation labiale"
       },
       "stepPrompt": "Aucun de vos fournisseurs connectés ne peut effectuer cette étape. Connectez-en un pour l'utiliser.",
-      "welcomeIntro": "Choisissez celui qui est le plus simple. Un seul suffit pour démarrer et vous pouvez en ajouter d’autres à tout moment dans les paramètres.",
-      "planGroup": "Utilisez un forfait pour lequel vous payez déjà",
-      "planHint": "Pas de clé API et pas de facture par jeton. Les images ChatGPT et tout ce qui se trouve dans Gemini passent par l'extension Chrome, que l'étape suivante configure.",
-      "keyGroup": "Ou collez une clé API",
       "geminiTagline": "Chat, images et vidéo Veo sur le forfait Gemini de votre compte Google. Fonctionne via l'extension Chrome.",
-      "connectedSummary": "Vous êtes connecté à {{providers}}. Continuez ou ajoutez-en un autre.",
-      "setUpLater": "Configurer plus tard",
       "moreProviders": "Plus de fournisseurs ({{count}})",
       "searchProviders": "Fournisseurs de recherche",
       "noProviderMatch": "Aucun de ces fournisseurs {{count}} ne correspond à « {{query}} ». Les paramètres répertorient également les serveurs locaux et les fournisseurs personnalisés.",
@@ -14913,7 +14900,6 @@
       "storedKeyRejected": "Le fournisseur a rejeté la clé stockée.",
       "storedKeyUnverified": "La clé stockée n'a pas pu être vérifiée.",
       "saveError": "Impossible d'enregistrer la clé. Vérifiez votre connexion et réessayez.",
-      "recheckError": "Impossible de revérifier la clé. Vérifiez votre connexion et réessayez.",
       "checking": "Vérification…",
       "recheck": "Revérifier",
       "replaceKey": "Remplacer la clé",
@@ -15329,8 +15315,7 @@
         "onboardingReason": "Ce nœud a besoin d'un modèle d'IA. Connectez un fournisseur pour l’exécuter.",
         "dismiss": "Rejeter",
         "connectProvider": "Connectez un fournisseur d'IA pour utiliser des modèles : ajoutez une clé API pour commencer.",
-        "pickModel": "Choisissez un modèle ici avant d'exécuter ce flux de travail.",
-        "addApiKeys": "Ajouter des clés API"
+        "pickModel": "Choisissez un modèle ici avant d'exécuter ce flux de travail."
       },
       "nodeErrors": {
         "viewLogsTooltip": "Afficher les journaux pour ce nœud et exécuter",
@@ -19683,8 +19668,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "Suivant : extension Chrome",
-      "back": "Retour",
-      "done": "Terminé"
+      "back": "Retour"
     },
     "scriptVoices": {
       "sampleCostSingle": " · environ {{cost}} chacun",
@@ -22533,6 +22517,48 @@
         "noCues": "Ce fichier de sous-titres ne contient aucune entrée.",
         "csvMissingColumns": "Il manque ces colonnes dans ce CSV : {{columns}}. Ajoutez-les et importez à nouveau."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "Générez des modèles 3D à partir de texte ou d'images.",
+      "costHint": "L'utilisation est facturée sur votre compte Meshy."
+    },
+    "openai": {
+      "tagline": "GPT pour le chat, ainsi que les images, la voix et les embeddings.",
+      "costHint": "Paiement au token. Le prix dépend du modèle."
+    },
+    "huggingface": {
+      "tagline": "Des milliers de modèles ouverts pour l'image, le chat et l'audio.",
+      "costHint": "Vous payez le temps de calcul chez des fournisseurs d'inférence sans serveur."
+    },
+    "anthropic": {
+      "tagline": "Les modèles Claude pour le raisonnement, l'écriture et les agents.",
+      "costHint": "Paiement au token. Le prix dépend du modèle."
+    },
+    "gemini": {
+      "tagline": "Gemini pour le chat et les images, Veo pour la vidéo.",
+      "costHint": "Paiement au token, avec un niveau gratuit pour essayer."
+    },
+    "groq": {
+      "tagline": "Un chat très rapide avec des modèles ouverts sur du matériel dédié.",
+      "costHint": "Des prix au token bas pour les modèles ouverts."
+    },
+    "mistral": {
+      "tagline": "Des modèles ouverts européens pour le chat et les embeddings.",
+      "costHint": "Paiement au token. Le prix dépend du modèle."
+    },
+    "fal": {
+      "tagline": "Génération rapide d'images et de vidéos (FLUX et d'autres).",
+      "costHint": "Paiement à la génération, par image ou par seconde de vidéo."
+    },
+    "replicate": {
+      "tagline": "Exécutez des modèles ouverts d'image, de vidéo et d'audio dans le cloud.",
+      "costHint": "Vous payez le calcul à la seconde pendant l'exécution d'un modèle."
+    },
+    "elevenlabs": {
+      "tagline": "Des voix de synthèse vocale naturelles et de haute qualité.",
+      "costHint": "Paiement par caractère de parole généré."
     }
   }
 }

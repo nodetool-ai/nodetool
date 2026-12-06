@@ -1122,7 +1122,10 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
         auto* roles = AudioRoles::forTimeline(&m_model);
         if (!roles || !roles->busy()) {
             setup.restore();
-            return failure(QStringLiteral("%1 found nothing to do on these clips. Check their audio roles.").arg(id));
+            const QString nothing = QStringLiteral("%1 found nothing to do on these clips.").arg(id);
+            // The job says why it did not start, such as captions without filler words.
+            if (roles && roles->messageIsError() && !roles->message().isEmpty()) { return failure(nothing + u' ' + roles->message()); }
+            return failure(nothing + QStringLiteral(" Check their audio roles."));
         }
     }
     if ((!ran || command->mustChange) && !changed && added == 0) {

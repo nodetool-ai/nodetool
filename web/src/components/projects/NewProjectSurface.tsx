@@ -102,8 +102,6 @@ import { useEntities } from "../../serverState/useEntities";
 import EntityPickerDialog from "../entities/EntityPickerDialog";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
-import { openSubscriptionOnboarding } from "../../stores/SubscriptionOnboardingStore";
-import { isElectron, isLocalhost } from "../../lib/env";
 import {
   PROJECT_NEW_REF,
   LOOSE_PROJECT_ID,
@@ -2228,13 +2226,9 @@ const NewProjectSurface = ({
   );
 
   // The app no longer opens the plan sign-ins on launch (UX study 17: 9 of 9
-  // newcomers closed it unread). On a local install this pill is where they
-  // are offered, since their sign-ins finish on this machine's loopback.
+  // newcomers closed it unread). The connect dialog offers them on a local
+  // install, where their sign-ins finish on this machine's loopback.
   const handleConnectProvider = useCallback(() => {
-    if (isElectron || isLocalhost) {
-      openSubscriptionOnboarding();
-      return;
-    }
     openProviderOnboarding();
   }, []);
 

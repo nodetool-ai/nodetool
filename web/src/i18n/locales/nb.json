@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "Logg på med kontoen din",
-      "apiKeyGroup": "Bruk en API-nøkkel",
       "title": "Koble til en AI-leverandør",
       "allProviders": "Se alle leverandører i innstillinger",
       "done": "Ferdig",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "Koble til en leverandør for {{capability}} for å fortsette.",
       "billing": "API-bruken din faktureres direkte til leverandørkontoen din.",
       "localTitle": "Foretrekker du lokale modeller?",
-      "localDescription": "Installer Ollama og last ned en modell som skal kjøres på maskinen din.",
       "getOllama": "Få Ollama",
       "ollamaChecking": "Sjekker forbindelsen til Ollama…",
       "ollamaCheckFailed": "Kunne ikke sjekke Ollama. Prøv igjen.",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "Påloggingen åpnes i et nytt vindu. Denne dialogboksen lukkes når den er ferdig.",
       "gemini": "Tvillingene",
       "extensionConnected": "Utvidelse tilkoblet",
-      "subscriptionsTitle": "Koble til AI-en du allerede bruker",
       "addExtensionTitle": "Legg til Chrome-utvidelsen",
-      "nextExtension": "Neste: Chrome-utvidelse",
-      "back": "Tilbake",
-      "stepCount": "Trinn {{current}} av {{total}}",
       "capabilities": {
         "generate_message": "chat og språkmodeller",
         "text_to_image": "bildegenerering",
@@ -1796,13 +1789,7 @@
         "lip_sync": "leppesynkronisert video"
       },
       "stepPrompt": "Ingen av de tilkoblede leverandørene dine kan gjøre dette trinnet. Koble til en av disse for å bruke den.",
-      "welcomeIntro": "Velg det som er lettest. En er nok til å starte, og du kan legge til flere når som helst i Innstillinger.",
-      "planGroup": "Bruk en plan du allerede betaler for",
-      "planHint": "Ingen API-nøkkel og ingen per-token-regning. ChatGPT-bilder og alt i Gemini kjører gjennom Chrome-utvidelsen, som neste trinn setter opp.",
-      "keyGroup": "Eller lim inn en API-nøkkel",
       "geminiTagline": "Chat, bilder og Veo-video på Google-kontoens Gemini-plan. Kjører gjennom Chrome-utvidelsen.",
-      "connectedSummary": "Du er koblet til {{providers}}. Fortsett, eller legg til en annen.",
-      "setUpLater": "Sett opp senere",
       "moreProviders": "Flere leverandører ({{count}})",
       "searchProviders": "Søkeleverandører",
       "noProviderMatch": "Ingen av disse {{count}}-leverandørene samsvarer med \"{{query}}\". Innstillinger viser også lokale servere og tilpassede leverandører.",
@@ -14668,7 +14655,6 @@
       "storedKeyRejected": "Leverandøren avviste den lagrede nøkkelen.",
       "storedKeyUnverified": "Den lagrede nøkkelen kunne ikke bekreftes.",
       "saveError": "Kunne ikke lagre nøkkelen. Sjekk tilkoblingen og prøv igjen.",
-      "recheckError": "Kunne ikke sjekke nøkkelen på nytt. Sjekk tilkoblingen og prøv igjen.",
       "checking": "Sjekker …",
       "recheck": "Sjekk på nytt",
       "replaceKey": "Bytt nøkkel",
@@ -15074,8 +15060,7 @@
         "onboardingReason": "Denne noden trenger en AI-modell. Koble til en leverandør for å kjøre den.",
         "dismiss": "Avvis",
         "connectProvider": "Koble til en AI-leverandør for å bruke modeller – legg til en API-nøkkel for å komme i gang.",
-        "pickModel": "Velg en modell her før du kjører denne arbeidsflyten.",
-        "addApiKeys": "Legg til API-nøkler"
+        "pickModel": "Velg en modell her før du kjører denne arbeidsflyten."
       },
       "nodeErrors": {
         "viewLogsTooltip": "Vis logger for denne noden og kjør",
@@ -19373,8 +19358,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "Neste: Chrome-utvidelse",
-      "back": "Tilbake",
-      "done": "Ferdig"
+      "back": "Tilbake"
     },
     "scriptVoices": {
       "sampleCostSingle": " · ca {{cost}} hver",
@@ -22200,6 +22184,48 @@
         "noCues": "Denne undertekstfilen inneholder ingen replikker.",
         "csvMissingColumns": "Denne CSV-filen mangler disse kolonnene: {{columns}}. Legg dem til og importer på nytt."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "Lag 3D-modeller fra tekst eller bilder.",
+      "costHint": "Bruk faktureres til Meshy-kontoen din."
+    },
+    "openai": {
+      "tagline": "GPT for chat, pluss bilder, tale og embeddinger.",
+      "costHint": "Betal per token. Prisen avhenger av modellen."
+    },
+    "huggingface": {
+      "tagline": "Tusenvis av åpne modeller for bilder, chat og lyd.",
+      "costHint": "Betal for regnetid hos serverløse inferensleverandører."
+    },
+    "anthropic": {
+      "tagline": "Claude-modeller for resonnering, skriving og agenter.",
+      "costHint": "Betal per token. Prisen avhenger av modellen."
+    },
+    "gemini": {
+      "tagline": "Gemini for chat og bilder, Veo for video.",
+      "costHint": "Betal per token, med et gratisnivå for å eksperimentere."
+    },
+    "groq": {
+      "tagline": "Svært rask chat med åpne modeller på egen maskinvare.",
+      "costHint": "Lave priser per token for åpne modeller."
+    },
+    "mistral": {
+      "tagline": "Europeiske åpne modeller for chat og embeddinger.",
+      "costHint": "Betal per token. Prisen avhenger av modellen."
+    },
+    "fal": {
+      "tagline": "Rask generering av bilder og video (FLUX med flere).",
+      "costHint": "Betal per generering, per bilde eller per sekund video."
+    },
+    "replicate": {
+      "tagline": "Kjør åpne bilde-, video- og lydmodeller i skyen.",
+      "costHint": "Betal for regnekraft per sekund mens en modell kjører."
+    },
+    "elevenlabs": {
+      "tagline": "Naturlige tekst-til-tale-stemmer av høy kvalitet.",
+      "costHint": "Betal per tegn med generert tale."
     }
   }
 }

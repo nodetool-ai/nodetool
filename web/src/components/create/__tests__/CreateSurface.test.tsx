@@ -23,9 +23,8 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
 }));
 
 const mockRecordFirstResult = jest.fn();
-jest.mock("../../../lib/analytics", () => ({
-  ...jest.requireActual("../../../lib/analytics"),
-  recordFirstResult: (...args: unknown[]) => mockRecordFirstResult(...args)
+jest.mock("../../../lib/firstResult", () => ({
+  noteFirstResult: (...args: unknown[]) => mockRecordFirstResult(...args)
 }));
 let assetListData: { assets: unknown[] } | undefined = { assets: [] };
 let sessionRecords: unknown[] = [];
