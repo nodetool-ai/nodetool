@@ -253,10 +253,11 @@ const savedMediaEdit = z.object({
 });
 
 /**
- * Add a recovered media edit to its timeline clip as a take. Live completion
- * and recovery use the same immutable request and take id, so a take already
- * on the clip is the attachment already done. `generation` must carry its
- * `parameters`, where the saved edit lives.
+ * Add a recovered media edit to its timeline clip as a take. A take of this
+ * generation already on the clip is the attachment already done. Recovery
+ * names its take by the generation id. A client that landed the live reply
+ * names it by its request id. Both takes hold the output asset.
+ * `generation` must carry its `parameters`, where the saved edit lives.
  */
 export async function recoverTimelineMediaEdit(
   port: Pick<Port, "loadTimelineDocument" | "saveTimelineDocument">,
@@ -298,7 +299,14 @@ export async function recoverTimelineMediaEdit(
     if (!clip) {
       return { status: "target_deleted", error: "Timeline clip was deleted" };
     }
-    if (clip.versions?.some((take) => take.id === generation.id)) {
+    if (
+      clip.versions?.some(
+        (take) =>
+          take.id === generation.id ||
+          take.id === generation.request_id ||
+          take.assetId === assetId
+      )
+    ) {
       return { status: "attached", selected: false, error: null };
     }
     const createdAt = generation.created_at ?? new Date().toISOString();

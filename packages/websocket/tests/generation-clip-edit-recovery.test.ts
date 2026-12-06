@@ -5,8 +5,10 @@
  *
  * The live process stops after it binds the provider request. Recovery then
  * finishes the paid request, saves its video and puts the take on the clip.
- * Each stop and retry must leave exactly one POST and one asset.
+ * Each stop and retry must leave exactly one POST and one asset. A web editor
+ * edit that finished live keeps one take after recovery runs.
  */
+import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,16 +27,20 @@ import {
 } from "@nodetool-ai/runtime";
 import {
   captureMediaEditSourceContext,
+  composeGenerativeTakePatch,
   createMediaEditRequest,
   ensureBaselineTake,
   makeClip,
-  makeTrack
+  makeTrack,
+  mediaEditGenerateMediaData
 } from "@nodetool-ai/timeline";
 import {
+  DirectGenerationService,
   createFalGenerationLifecycleHooks,
   createFalRecoveryQueueProvider,
   createGenerationRecoveryWorker,
-  generationStoreOf
+  generationStoreOf,
+  parseGenerateMediaData
 } from "@nodetool-ai/generation-services";
 import { serverModelInterfaces } from "../src/session/model-interfaces.js";
 import {
@@ -372,6 +378,101 @@ describe("a fal clip edit on the Drizzle port", () => {
     expect(recovered?.asset_ids).toEqual([assets[0].id]);
     // The replay found the stored asset and did not download again.
     expect(queue.mediaReads).toBe(1);
+    expect(queue.posts).toHaveLength(1);
+  });
+
+  it("keeps one take when the web editor lands its edit before recovery runs", async () => {
+    const setup = await clipEdit();
+    // An endpoint the fal catalog lists for video_to_video, as the editor's
+    // model picker offers.
+    const edit = createMediaEditRequest({
+      sourceContext: setup.source,
+      instruction: "night",
+      provider: "fal_ai",
+      model: "fal-ai/ltx-2-19b/video-to-video"
+    });
+    // The web editor records the source take before it submits the edit.
+    const submitted = (await TimelineSequence.findById(setup.sequence.id))!;
+    await TimelineSequence.updateDocumentIfUnchanged(
+      setup.sequence.id,
+      submitted.updated_at,
+      { ...submitted.toDocument(), clips: [ensureBaselineTake(setup.clip)] }
+    );
+    const source = {
+      id: "original-asset",
+      content_type: "video/mp4",
+      name: "source",
+      metadata: null
+    };
+    const server = serverModelInterfaces();
+    const port: ProcessingContextModelInterfaces = {
+      ...server,
+      getAssetInfo: async (args) =>
+        args.assetId === source.id
+          ? source
+          : ((await server.getAssetInfo?.(args)) ?? null),
+      readAssetBytes: async (args) =>
+        args.id === source.id
+          ? { asset: source, bytes: MEDIA }
+          : ((await server.readAssetBytes?.(args)) ?? null)
+    };
+    const service = new DirectGenerationService({
+      store: port,
+      requireUserId: () => USER,
+      resolveProvider: async () =>
+        new FalProvider({ FAL_API_KEY: "test-key" }, { origin: queue.origin }),
+      registerAbort: () => () => {},
+      logError: () => {},
+      durable: true,
+      trimVideoWindow: async (bytes) => bytes
+    });
+
+    // The `generate_media` command the web editor sends, under its own
+    // request id: a dashed UUID that is not the generation id.
+    const requestId = randomUUID();
+    const result = await service.runDirectMediaGeneration({
+      ...parseGenerateMediaData(mediaEditGenerateMediaData(edit), {
+        provider: "fal_ai",
+        model: edit.model
+      }),
+      requestId
+    });
+    const [assetId] = result.asset_ids;
+    const [generation] = await Prediction.byRequestIds(USER, [requestId]);
+    expect(generation?.id).not.toBe(requestId);
+
+    // The live reply lands the take as the web editor does, and autosaves it.
+    const live = (await TimelineSequence.findById(setup.sequence.id))!;
+    const document = live.toDocument();
+    const landed = composeGenerativeTakePatch(document.clips[0], "restyle", {
+      assetId,
+      jobId: requestId,
+      createdAt: new Date().toISOString(),
+      provider: edit.provider,
+      model: edit.model,
+      prompt: edit.instruction,
+      durationMs: setup.source.timelineDurationMs,
+      mediaEdit: edit
+    });
+    await TimelineSequence.updateDocumentIfUnchanged(
+      setup.sequence.id,
+      live.updated_at,
+      { ...document, clips: [landed] }
+    );
+
+    // The live path left the attachment to recovery, which runs a minute on.
+    const clock = { now: Date.now() + 10 * 60_000 };
+    await recoveryWorker(port, clock).runOnce();
+
+    const clip = (await TimelineSequence.findById(setup.sequence.id))!
+      .toDocument()
+      .clips[0];
+    expect(
+      clip.versions?.filter((take) => take.assetId === assetId)
+    ).toHaveLength(1);
+    expect((await Prediction.find(generation!.id))?.attachment_status).toBe(
+      "attached"
+    );
     expect(queue.posts).toHaveLength(1);
   });
 });
