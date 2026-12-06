@@ -2,8 +2,8 @@
 
 #include <nodetool/datastore/writer_lock.h>
 
+#include <QDir>
 #include <QFile>
-#include <QStandardPaths>
 
 #include <cstdio>
 #include <cstring>
@@ -18,6 +18,21 @@ std::filesystem::path toFsPath(const QString& path) {
     const QByteArray utf8 = path.toUtf8();
     return std::filesystem::path(
         std::u8string_view(reinterpret_cast<const char8_t*>(utf8.constData()), static_cast<std::size_t>(utf8.size())));
+}
+
+// The data folder of the server, the CLI and Electron (getNodetoolDataDir in
+// packages/config/src/paths.ts), so a local timeline opens the same library.
+// Windows: %APPDATA%\\nodetool. macOS and Linux: $XDG_DATA_HOME/nodetool when
+// it is an absolute path, otherwise ~/.local/share/nodetool.
+QString nodetoolDataDir() {
+#ifdef Q_OS_WIN
+    QString base = qEnvironmentVariable("APPDATA").trimmed();
+    if (base.isEmpty()) { base = QDir::home().filePath(QStringLiteral("AppData/Roaming")); }
+#else
+    QString base = qEnvironmentVariable("XDG_DATA_HOME").trimmed();
+    if (base.isEmpty() || QDir::isRelativePath(base)) { base = QDir::home().filePath(QStringLiteral(".local/share")); }
+#endif
+    return QDir(base).filePath(QStringLiteral("nodetool"));
 }
 
 constexpr char kLocalTimelinePrefix[] = "local://timeline/";
@@ -116,7 +131,8 @@ LocalDatastoreOpenResult openLocalDatastoreHost(const LocalDatastoreConfig& conf
     nt::server::LocalHostOptions options;
     QString dataDir = config.dataDir;
     if (dataDir.isEmpty() && config.database.isEmpty()) {
-        dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        dataDir = nodetoolDataDir();
+        QDir().mkpath(dataDir);
     }
     options.dataDir = toFsPath(dataDir);
     options.database = toFsPath(config.database);
