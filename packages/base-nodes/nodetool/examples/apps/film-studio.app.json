@@ -97,8 +97,8 @@
                     {
                       "type": "NumberInput",
                       "props": {
-                        "id": "in-produce-shots",
-                        "binding": "op:produce/in:shots",
+                        "id": "in-shots",
+                        "binding": "var:shots",
                         "label": "Number of shots",
                         "min": 3,
                         "max": 8,
@@ -187,7 +187,7 @@
                     {
                       "type": "Heading",
                       "props": {
-                        "id": "lbl-produce-direction",
+                        "id": "lbl-direction",
                         "text": "Direction document",
                         "level": "3"
                       }
@@ -195,8 +195,8 @@
                     {
                       "type": "Markdown",
                       "props": {
-                        "id": "out-produce-direction",
-                        "binding": "op:produce/out:direction",
+                        "id": "out-direction",
+                        "binding": "var:direction",
                         "text": ""
                       }
                     },
@@ -220,7 +220,7 @@
                     {
                       "type": "Heading",
                       "props": {
-                        "id": "lbl-produce-notes",
+                        "id": "lbl-notes",
                         "text": "The director's notes",
                         "level": "3"
                       }
@@ -228,8 +228,8 @@
                     {
                       "type": "Markdown",
                       "props": {
-                        "id": "out-produce-notes",
-                        "binding": "op:produce/out:notes",
+                        "id": "out-notes",
+                        "binding": "var:notes",
                         "text": ""
                       }
                     }
@@ -698,6 +698,10 @@
             "from": "variable",
             "variableId": "style"
           },
+          "shots": {
+            "from": "variable",
+            "variableId": "shots"
+          },
           "model": {
             "from": "variable",
             "variableId": "agentModel"
@@ -715,10 +719,19 @@
           "film": {
             "to": "variable",
             "variableId": "film"
+          },
+          "direction": {
+            "to": "variable",
+            "variableId": "direction"
+          },
+          "notes": {
+            "to": "variable",
+            "variableId": "notes"
           }
         },
         "policy": "replace",
         "timeoutMs": 1800000,
+        "agentTask": "Make the narrated, scored short film yourself with your media tools (generate_batch, generate_music, generate_speech, media_edit, media_probe). Read the values first with ui_app_run_get_state: brief, style, shots (3 to 8), imageModel and videoModel. An empty model value means pick a suitable model with find_model.\nBefore you spend anything, post the beat sheet and shot list in one short message. Then make the media without asking again: the press that started the task is the user's go-ahead.\n1. Write the direction document in Markdown: title, logline, characters, style bible, numbered shot list (subject, framing, motion, 4 s each), narration script and music cue.\n2. Make one style frame with generate_image at 16:9 with imageModel. Every keyframe must match it.\n3. Make every keyframe in one generate_batch call: one edit_image request per shot with the style frame as input_file, at 16:9.\n4. Animate every keyframe in one more generate_batch call: one animate_image request per keyframe with videoModel.\n5. Concatenate the clips in shot order with media_edit (output_file cut.mp4) and check the length with media_probe.\n6. Voice the narration with generate_speech, shorter than the cut, and make a music bed as long as the cut with generate_music.\n7. Mix the narration, then the music, onto the cut with media_edit add_audio. Name the final file film.mp4.\nWhen the file is done, write `film` (the finished film), `direction` (the direction document) and `notes` (what you decided and anything you cut) with ui_app_run_set_inputs, a video as {\"type\": \"video\", \"uri\": \"asset://<id>\"}, then show the step so the result appears in the chat.\nUse only asset URIs your tools return. Retry a failed call once, and fix its arguments first if the error names one. If a shot fails again, cut without it and say so. If you cannot finish, say which step failed and why, and offer a retry or another model.",
         "target": {
           "kind": "script",
           "scriptId": "produce",
@@ -789,10 +802,41 @@
         "persist": false
       },
       {
+        "id": "shots",
+        "name": "Number of shots",
+        "type": {
+          "type": "int",
+          "optional": true
+        },
+        "default": 5,
+        "scope": "instance",
+        "persist": false
+      },
+      {
         "id": "film",
         "name": "Film",
         "type": {
           "type": "video",
+          "optional": true
+        },
+        "scope": "instance",
+        "persist": false
+      },
+      {
+        "id": "direction",
+        "name": "Direction document",
+        "type": {
+          "type": "str",
+          "optional": true
+        },
+        "scope": "instance",
+        "persist": false
+      },
+      {
+        "id": "notes",
+        "name": "The director's notes",
+        "type": {
+          "type": "str",
           "optional": true
         },
         "scope": "instance",
