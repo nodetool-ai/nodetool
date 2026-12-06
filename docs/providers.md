@@ -102,6 +102,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
 | [Kling AI](#kling-ai) | | ✅ | ✅ | | | | |
 | [Black Forest Labs](#black-forest-labs) | | ✅ | ✅ | | | | |
+| [Giky](#giky) | | | ✅ | | | | |
 | [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
 | [Cohere](#cohere) | | | | | | ✅ | |
 | [Voyage AI](#voyage-ai) | | | | | | ✅ | |
@@ -353,6 +354,10 @@ The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0,
 
 The `bfl` provider calls the Black Forest Labs API directly. Images cover FLUX 3.1 Image in quality and fast modes, FLUX 3 Image, FLUX 3 Image Klein, FLUX.2 [max], [pro], [flex], [klein] 9B and [klein] 4B, FLUX.1 Kontext [max] and [pro], and FLUX1.1 [pro] Ultra. All but Ultra edit from reference images, and FLUX 3.1 Image also inpaints with a mask. Video is FLUX 3 Video: text-to-video, image-to-video with a first and optional last frame, and extension at the end of a clip, at 5 to 20 seconds and 720p to 4K. FLUX 3 Max video is sold only through fal, so use the `fal_ai` provider for it. Results expire 10 minutes after they are ready, and NodeTool downloads them as soon as the task finishes. A stopped run stops waiting, but the task still finishes and is billed. No chat. Cloud only, keyed by `BFL_API_KEY` from the [BFL dashboard](https://dashboard.bfl.ai/).
 
+
+### Giky
+
+The `giky` provider calls [Giky API](https://gikyapi.com/docs/) with your own key and bills your prepaid Giky balance. It offers one model, Seedance 2.5, for image-to-video from a first frame and an optional last frame, at 4 to 30 seconds, 480p to 1080p, and the aspect ratios `adaptive`, 16:9, 9:16, 1:1, 4:3, 3:4 and 21:9. Giky prices it per second by resolution in its public [model catalog](https://gikyapi.com/api/catalog), so check the current rate there before a long clip. NodeTool uploads the frames to Giky's temporary storage, creates the task with an `Idempotency-Key`, and polls it every 5 seconds. A task in `needs_review` keeps being polled and is never resubmitted. If it is still under review when the wait ends, the run fails with that state so you can check it in the Giky dashboard. An insufficient balance (HTTP 402) or an idempotency conflict (HTTP 409) fails the run with that reason, and a rate limit (HTTP 429) is retried after `Retry-After`. NodeTool never falls back to another provider or model. A stopped run cancels a task that is still queued. A task already submitted upstream finishes and is billed. No chat. Cloud only, keyed by `GIKY_API_KEY`.
 ### Comfy Cloud
 
 Comfy Cloud runs a ComfyUI workflow on cloud.comfy.org, with no local ComfyUI install or GPU. It is reached through the **Run ComfyUI Workflow (Comfy Cloud)** node rather than a model dropdown, because the graph you paste in names its own models. Cloud only, keyed by `COMFY_API_KEY` from [platform.comfy.org](https://platform.comfy.org). The same key also authenticates partner API nodes inside the graph. See [ComfyUI](comfyui.md).
@@ -517,7 +522,7 @@ The same records are readable from the terminal: `nodetool costs summary`, `cost
 
 The provider card in **Settings → Models & Providers** shows the credit left on the account, for providers whose API reports it to the key NodeTool already holds. Press **Test** on a card to read it again. Providers that report nothing show nothing, which means unknown, not unlimited.
 
-These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, and Comfy Cloud. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
+These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, and Giky. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
 
 When a call fails because the account cannot pay, NodeTool marks that key out of credit for 15 minutes. A rate limit does not count. While a key is marked, the model finder skips the provider and says so. A balance read that shows credit again clears the mark.
 
