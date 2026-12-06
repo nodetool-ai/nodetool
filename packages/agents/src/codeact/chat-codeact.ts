@@ -86,6 +86,7 @@ import {
   EXECUTE_CODE_INPUT_SCHEMA,
   EXECUTE_CODE_TOOL_NAME
 } from "./execute-code-contract.js";
+import { actionTimeoutMs } from "./context-control.js";
 import {
   GRAPH_MODEL_PRELUDE,
   GRAPH_MODEL_TOOL_NAMES,
@@ -138,6 +139,11 @@ export interface ChatCodeActSessionOptions {
   actionTimeoutMs?: number;
   /** Tool calls one action may consume. Default 50. */
   maxToolCallsPerAction?: number;
+  /**
+   * The host offers `edit_context` and stamps the meter on tool results
+   * through a `ContextEditor`, so the prompt describes both. Default false.
+   */
+  contextEditing?: boolean;
   /** Tools documented in full; defaults to {@link CODEACT_RESIDENT_TOOL_NAMES}. */
   residentToolNames?: Iterable<string>;
   /**
@@ -593,6 +599,7 @@ export function createChatCodeActSession(
     deferredTools: deferred,
     graftedSpecifiers,
     variant: "chat",
+    contextEditing: options.contextEditing === true,
     directToolNames: options.directToolNames
       ? [...options.directToolNames]
       : undefined,
@@ -735,7 +742,10 @@ export function createChatCodeActSession(
 
     const sandboxOptions: RunSandboxOptions = {
       code: `${effectivePrelude}\n${code}`,
-      timeoutMs: options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS,
+      timeoutMs: actionTimeoutMs(
+        args,
+        options.actionTimeoutMs ?? DEFAULT_CODEACT_ACTION_TIMEOUT_MS
+      ),
       signal: options.signal,
       clock: options.clock,
       limits: { maxFetchCalls: 0 },
