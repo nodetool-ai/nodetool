@@ -87,7 +87,7 @@ describe("handleUpdate — provider auth failures", () => {
   });
 
   it.each([
-    ["codex", "openai", "Codex"],
+    ["codex", "openai", "ChatGPT"],
     ["claude_agent_sdk", "claude", "Claude"]
   ])(
     "offers the %s sign-in instead of the API-key onboarding",
