@@ -1779,8 +1779,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "Zaloguj się na swoje konto",
-      "apiKeyGroup": "Użyj klucza API",
       "title": "Połącz dostawcę AI",
       "allProviders": "Zobacz wszystkich dostawców w ustawieniach",
       "done": "Gotowe",
@@ -1788,7 +1786,6 @@
       "capabilityPrompt": "Aby kontynuować, podłącz dostawcę {{capability}}.",
       "billing": "Opłaty za korzystanie z interfejsu API obciążają bezpośrednio konto dostawcy.",
       "localTitle": "Wolisz lokalne modele?",
-      "localDescription": "Zainstaluj Ollamę i pobierz model do uruchomienia na swoim komputerze.",
       "getOllama": "Zdobądź Ollamę",
       "ollamaChecking": "Sprawdzanie połączenia z Ollama…",
       "ollamaCheckFailed": "Nie udało się sprawdzić Ollama. Spróbuj ponownie.",
@@ -1805,11 +1802,7 @@
       "signInWindowNote": "Logowanie otwiera się w nowym oknie. To okno dialogowe zamyka się po zakończeniu.",
       "gemini": "Bliźnięta",
       "extensionConnected": "Rozszerzenie podłączone",
-      "subscriptionsTitle": "Podłącz sztuczną inteligencję, której już używasz",
       "addExtensionTitle": "Dodaj rozszerzenie Chrome",
-      "nextExtension": "Dalej: Rozszerzenie Chrome",
-      "back": "Powrót",
-      "stepCount": "Krok {{current}} z {{total}}",
       "capabilities": {
         "generate_message": "modele czatu i języka",
         "text_to_image": "generowanie obrazu",
@@ -1824,13 +1817,7 @@
         "lip_sync": "wideo z synchronizacją ruchu ust"
       },
       "stepPrompt": "Żaden z podłączonych dostawców nie może wykonać tego kroku. Podłącz jeden z nich, aby z niego skorzystać.",
-      "welcomeIntro": "Wybierz to, co jest najłatwiejsze. Na początek wystarczy jeden, w dowolnej chwili możesz dodać kolejne w Ustawieniach.",
-      "planGroup": "Skorzystaj z planu, za który już zapłaciłeś",
-      "planHint": "Brak klucza API i rachunku za token. Obrazy ChatGPT i wszystko w Gemini działają przez rozszerzenie Chrome, które konfiguruje następny krok.",
-      "keyGroup": "Lub wklej klucz API",
       "geminiTagline": "Czat, obrazy i wideo Veo w planie Gemini na Twoim koncie Google. Działa poprzez rozszerzenie Chrome.",
-      "connectedSummary": "Masz połączenie z {{providers}}. Kontynuuj lub dodaj kolejny.",
-      "setUpLater": "Skonfiguruj później",
       "moreProviders": "Więcej dostawców ({{count}})",
       "searchProviders": "Dostawcy wyszukiwania",
       "noProviderMatch": "Żaden z tych dostawców {{count}} nie pasuje do „{{query}}”. Ustawienia zawierają także listę serwerów lokalnych i niestandardowych dostawców.",
@@ -15158,7 +15145,6 @@
       "storedKeyRejected": "Dostawca odrzucił przechowywany klucz.",
       "storedKeyUnverified": "Nie można zweryfikować zapisanego klucza.",
       "saveError": "Nie udało się zapisać klucza. Sprawdź połączenie i spróbuj ponownie.",
-      "recheckError": "Nie udało się ponownie sprawdzić klucza. Sprawdź połączenie i spróbuj ponownie.",
       "checking": "Sprawdzam…",
       "recheck": "Sprawdź ponownie",
       "replaceKey": "Wymień klucz",
@@ -15584,8 +15570,7 @@
         "onboardingReason": "Ten węzeł potrzebuje modelu AI. Połącz się z dostawcą, aby go uruchomić.",
         "dismiss": "Odrzuć",
         "connectProvider": "Połącz się z dostawcą AI, aby korzystać z modeli — aby rozpocząć, dodaj klucz API.",
-        "pickModel": "Wybierz tutaj model przed uruchomieniem tego przepływu pracy.",
-        "addApiKeys": "Dodaj klucze API"
+        "pickModel": "Wybierz tutaj model przed uruchomieniem tego przepływu pracy."
       },
       "nodeErrors": {
         "viewLogsTooltip": "Pokaż logi dla tego węzła i uruchom",
@@ -19993,8 +19978,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "Dalej: Rozszerzenie Chrome",
-      "back": "Powrót",
-      "done": "Gotowe"
+      "back": "Powrót"
     },
     "scriptVoices": {
       "sampleCostSingle": " · około {{cost}} każdy",
@@ -22866,6 +22850,48 @@
         "noCues": "Ten plik napisów nie zawiera żadnych wpisów.",
         "csvMissingColumns": "W tym pliku CSV brakuje kolumn: {{columns}}. Dodaj je i zaimportuj ponownie."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "Generuj modele 3D z tekstu lub obrazów.",
+      "costHint": "Opłaty za użycie obciążają Twoje konto Meshy."
+    },
+    "openai": {
+      "tagline": "GPT do czatu oraz obrazy, mowa i embeddingi.",
+      "costHint": "Płatność za token. Cena zależy od modelu."
+    },
+    "huggingface": {
+      "tagline": "Tysiące otwartych modeli do obrazów, czatu i dźwięku.",
+      "costHint": "Płacisz za czas obliczeń u dostawców inferencji serverless."
+    },
+    "anthropic": {
+      "tagline": "Modele Claude do rozumowania, pisania i agentów.",
+      "costHint": "Płatność za token. Cena zależy od modelu."
+    },
+    "gemini": {
+      "tagline": "Gemini do czatu i obrazów, Veo do wideo.",
+      "costHint": "Płatność za token, z darmowym poziomem do eksperymentów."
+    },
+    "groq": {
+      "tagline": "Bardzo szybki czat z otwartymi modelami na własnym sprzęcie.",
+      "costHint": "Niskie ceny za token dla otwartych modeli."
+    },
+    "mistral": {
+      "tagline": "Europejskie otwarte modele do czatu i embeddingów.",
+      "costHint": "Płatność za token. Cena zależy od modelu."
+    },
+    "fal": {
+      "tagline": "Szybkie generowanie obrazów i wideo (FLUX i inne).",
+      "costHint": "Płatność za generację, za obraz lub za sekundę wideo."
+    },
+    "replicate": {
+      "tagline": "Uruchamiaj otwarte modele obrazu, wideo i dźwięku w chmurze.",
+      "costHint": "Płacisz za obliczenia co do sekundy, gdy model działa."
+    },
+    "elevenlabs": {
+      "tagline": "Naturalne głosy syntezy mowy wysokiej jakości.",
+      "costHint": "Płatność za każdy znak wygenerowanej mowy."
     }
   }
 }

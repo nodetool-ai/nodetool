@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "Mit deinem Konto anmelden",
-      "apiKeyGroup": "API-Schlüssel verwenden",
       "title": "KI-Anbieter verbinden",
       "allProviders": "Alle Anbieter in den Einstellungen anzeigen",
       "done": "Fertig",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "Verbinde einen Anbieter für {{capability}}, um fortzufahren.",
       "billing": "Deine API-Nutzung wird direkt über dein Anbieterkonto abgerechnet.",
       "localTitle": "Bevorzugst du lokale Modelle?",
-      "localDescription": "Installiere Ollama und lade ein Modell herunter, das auf deinem Rechner läuft.",
       "getOllama": "Ollama herunterladen",
       "ollamaChecking": "Verbindung zu Ollama wird geprüft…",
       "ollamaCheckFailed": "Ollama konnte nicht überprüft werden. Versuche es erneut.",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "Die Anmeldung wird in einem neuen Fenster geöffnet. Dieser Dialog schließt sich nach Abschluss.",
       "gemini": "Gemini",
       "extensionConnected": "Erweiterung verbunden",
-      "subscriptionsTitle": "Verbinde die KI, die du schon nutzt",
       "addExtensionTitle": "Chrome-Erweiterung hinzufügen",
-      "nextExtension": "Weiter: Chrome-Erweiterung",
-      "back": "Zurück",
-      "stepCount": "Schritt {{current}} von {{total}}",
       "capabilities": {
         "generate_message": "Chat- und Sprachmodelle",
         "text_to_image": "Bildgenerierung",
@@ -1796,13 +1789,7 @@
         "lip_sync": "Lippensynchron-Video"
       },
       "stepPrompt": "Keiner deiner verbundenen Anbieter kann diesen Schritt ausführen. Verbinde einen dieser Anbieter, um ihn zu nutzen.",
-      "welcomeIntro": "Wähle, was für dich am einfachsten ist. Eins reicht für den Anfang, weitere kannst du jederzeit in den Einstellungen hinzufügen.",
-      "planGroup": "Ein Abo nutzen, das du schon bezahlst",
-      "planHint": "Kein API-Schlüssel und keine Abrechnung pro Token. ChatGPT-Bilder und alles in Gemini laufen über die Chrome-Erweiterung, die der nächste Schritt einrichtet.",
-      "keyGroup": "Oder einen API-Schlüssel einfügen",
       "geminiTagline": "Chat, Bilder und Veo-Videos mit dem Gemini-Abo deines Google-Kontos. Läuft über die Chrome-Erweiterung.",
-      "connectedSummary": "Verbunden mit {{providers}}. Mach weiter oder füge einen weiteren hinzu.",
-      "setUpLater": "Später einrichten",
       "moreProviders": "Weitere Anbieter ({{count}})",
       "searchProviders": "Anbieter suchen",
       "noProviderMatch": "Keiner dieser {{count}} Anbieter passt zu „{{query}}“. Die Einstellungen listen auch lokale Server und eigene Anbieter.",
@@ -14668,7 +14655,6 @@
       "storedKeyRejected": "Der Anbieter hat den gespeicherten Schlüssel abgelehnt.",
       "storedKeyUnverified": "Der gespeicherte Schlüssel konnte nicht verifiziert werden.",
       "saveError": "Der Schlüssel konnte nicht gespeichert werden. Überprüfe deine Verbindung und versuche es erneut.",
-      "recheckError": "Der Schlüssel konnte nicht erneut geprüft werden. Überprüfe deine Verbindung und versuche es erneut.",
       "checking": "Wird geprüft…",
       "recheck": "Erneut prüfen",
       "replaceKey": "Schlüssel ersetzen",
@@ -15074,8 +15060,7 @@
         "onboardingReason": "Dieser Knoten benötigt ein KI-Modell. Verbinde einen Anbieter, um ihn auszuführen.",
         "dismiss": "Ausblenden",
         "connectProvider": "Verbinde einen KI-Anbieter, um Modelle zu nutzen — füge zum Start einen API-Schlüssel hinzu.",
-        "pickModel": "Wähle hier ein Modell aus, bevor du diesen Workflow ausführst.",
-        "addApiKeys": "API-Schlüssel hinzufügen"
+        "pickModel": "Wähle hier ein Modell aus, bevor du diesen Workflow ausführst."
       },
       "nodeErrors": {
         "viewLogsTooltip": "Protokolle für diesen Knoten und Lauf anzeigen",
@@ -19373,8 +19358,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "Weiter: Chrome-Erweiterung",
-      "back": "Zurück",
-      "done": "Fertig"
+      "back": "Zurück"
     },
     "scriptVoices": {
       "sampleCostSingle": " · etwa {{cost}} pro Stück",
@@ -22200,6 +22184,48 @@
         "noCues": "Diese Untertiteldatei enthält keine Einträge.",
         "csvMissingColumns": "In dieser CSV fehlen diese Spalten: {{columns}}. Füge sie hinzu und importiere erneut."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "Erzeuge 3D-Modelle aus Text oder Bildern.",
+      "costHint": "Die Nutzung wird über dein Meshy-Konto abgerechnet."
+    },
+    "openai": {
+      "tagline": "GPT für Chat, dazu Bilder, Sprache und Embeddings.",
+      "costHint": "Abrechnung pro Token. Der Preis hängt vom Modell ab."
+    },
+    "huggingface": {
+      "tagline": "Tausende offene Modelle für Bilder, Chat und Audio.",
+      "costHint": "Du zahlst die Rechenzeit bei serverlosen Inferenzanbietern."
+    },
+    "anthropic": {
+      "tagline": "Claude-Modelle für logisches Denken, Schreiben und Agenten.",
+      "costHint": "Abrechnung pro Token. Der Preis hängt vom Modell ab."
+    },
+    "gemini": {
+      "tagline": "Gemini für Chat und Bilder, Veo für Video.",
+      "costHint": "Abrechnung pro Token, mit kostenlosem Kontingent zum Ausprobieren."
+    },
+    "groq": {
+      "tagline": "Sehr schneller Chat mit offenen Modellen auf eigener Hardware.",
+      "costHint": "Niedrige Preise pro Token für offene Modelle."
+    },
+    "mistral": {
+      "tagline": "Europäische offene Modelle für Chat und Embeddings.",
+      "costHint": "Abrechnung pro Token. Der Preis hängt vom Modell ab."
+    },
+    "fal": {
+      "tagline": "Schnelle Bild- und Videogenerierung (FLUX und mehr).",
+      "costHint": "Abrechnung pro Generierung, je Bild oder je Videosekunde."
+    },
+    "replicate": {
+      "tagline": "Führe offene Bild-, Video- und Audiomodelle in der Cloud aus.",
+      "costHint": "Du zahlst die Rechenzeit sekundengenau, solange ein Modell läuft."
+    },
+    "elevenlabs": {
+      "tagline": "Hochwertige, natürliche Stimmen für Sprachausgabe.",
+      "costHint": "Abrechnung pro erzeugtem Zeichen Sprache."
     }
   }
 }

@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "귀하의 계정으로 로그인하세요",
-      "apiKeyGroup": "API 키 사용",
       "title": "AI 프로바이더 연결",
       "allProviders": "설정에서 모든 제공업체 보기",
       "done": "완료",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "계속하려면 {{capability}} 프로바이더를 연결하세요.",
       "billing": "API 사용량은 프로바이더 계정으로 직접 청구됩니다.",
       "localTitle": "현지 모델을 선호하시나요?",
-      "localDescription": "Ollama를 설치하고 컴퓨터에서 실행할 모델을 다운로드하세요.",
       "getOllama": "올라마 받기",
       "ollamaChecking": "Ollama 연결 확인 중…",
       "ollamaCheckFailed": "Ollama를 확인할 수 없습니다. 다시 시도하세요.",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "로그인이 새 창에서 열립니다. 완료되면 이 대화 상자가 닫힙니다.",
       "gemini": "쌍둥이자리",
       "extensionConnected": "내선 연결됨",
-      "subscriptionsTitle": "이미 사용하고 있는 AI를 연결하세요",
       "addExtensionTitle": "Chrome 확장 프로그램 추가",
-      "nextExtension": "다음: Chrome 확장 프로그램",
-      "back": "뒤로",
-      "stepCount": "{{total}}의 {{current}} 단계",
       "capabilities": {
         "generate_message": "채팅 및 언어 모델",
         "text_to_image": "이미지 생성",
@@ -1796,13 +1789,7 @@
         "lip_sync": "립싱크 비디오"
       },
       "stepPrompt": "연결된 프로바이더 중 누구도 이 단계를 수행할 수 없습니다. 이 중 하나를 연결하여 사용하세요.",
-      "welcomeIntro": "가장 쉬운 것을 선택하세요. 하나면 충분하며 언제든지 설정에서 더 추가할 수 있습니다.",
-      "planGroup": "이미 지불한 요금제 사용",
-      "planHint": "API 키도 없고 토큰당 청구서도 없습니다. ChatGPT 이미지와 Gemini의 모든 항목은 다음 단계에서 설정하는 Chrome 확장 프로그램을 통해 실행됩니다.",
-      "keyGroup": "또는 API 키를 붙여넣으세요.",
       "geminiTagline": "Google 계정의 Gemini 요금제에서 채팅, 이미지 및 Veo 비디오를 이용할 수 있습니다. Chrome 확장 프로그램을 통해 실행됩니다.",
-      "connectedSummary": "{{providers}}에 연결되었습니다. 계속하거나 다른 것을 추가하세요.",
-      "setUpLater": "나중에 설정하세요",
       "moreProviders": "추가 프로바이더({{count}})",
       "searchProviders": "검색 프로바이더",
       "noProviderMatch": "이러한 {{count}} 프로바이더 중 \"{{query}}\"과 일치하는 프로바이더가 없습니다. 설정에는 로컬 서버와 사용자 지정 프로바이더도 나열됩니다.",
@@ -14668,7 +14655,6 @@
       "storedKeyRejected": "프로바이더가 저장된 키를 거부했습니다.",
       "storedKeyUnverified": "저장된 키를 확인할 수 없습니다.",
       "saveError": "키를 저장할 수 없습니다. 연결을 확인하고 다시 시도하세요.",
-      "recheckError": "키를 다시 확인할 수 없습니다. 연결을 확인하고 다시 시도하세요.",
       "checking": "확인 중…",
       "recheck": "재확인",
       "replaceKey": "키 교체",
@@ -15074,8 +15060,7 @@
         "onboardingReason": "이 노드에는 AI 모델이 필요합니다. 실행하려면 프로바이더를 연결하세요.",
         "dismiss": "닫기",
         "connectProvider": "모델을 사용하려면 AI 제공업체를 연결하세요. 시작하려면 API 키를 추가하세요.",
-        "pickModel": "이 워크플로를 실행하기 전에 여기에서 모델을 선택하세요.",
-        "addApiKeys": "API 키 추가"
+        "pickModel": "이 워크플로를 실행하기 전에 여기에서 모델을 선택하세요."
       },
       "nodeErrors": {
         "viewLogsTooltip": "이 노드에 대한 로그를 표시하고 실행합니다.",
@@ -19373,8 +19358,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "다음: Chrome 확장 프로그램",
-      "back": "뒤로",
-      "done": "완료"
+      "back": "뒤로"
     },
     "scriptVoices": {
       "sampleCostSingle": " · 각각 약 {{cost}}",
@@ -22200,6 +22184,48 @@
         "noCues": "이 자막 파일에는 자막 항목이 없습니다.",
         "csvMissingColumns": "이 CSV에 다음 열이 없습니다: {{columns}}. 추가한 뒤 다시 가져오세요."
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "텍스트나 이미지로 3D 모델을 생성합니다.",
+      "costHint": "사용 요금은 Meshy 계정으로 청구됩니다."
+    },
+    "openai": {
+      "tagline": "채팅용 GPT와 이미지, 음성, 임베딩을 제공합니다.",
+      "costHint": "토큰 단위로 과금됩니다. 가격은 모델에 따라 다릅니다."
+    },
+    "huggingface": {
+      "tagline": "이미지, 채팅, 오디오용 오픈 모델 수천 개.",
+      "costHint": "서버리스 추론 제공업체의 연산 시간만큼 과금됩니다."
+    },
+    "anthropic": {
+      "tagline": "추론, 글쓰기, 에이전트를 위한 Claude 모델.",
+      "costHint": "토큰 단위로 과금됩니다. 가격은 모델에 따라 다릅니다."
+    },
+    "gemini": {
+      "tagline": "채팅과 이미지는 Gemini, 동영상은 Veo.",
+      "costHint": "토큰 단위로 과금되며, 시험해 볼 수 있는 무료 등급이 있습니다."
+    },
+    "groq": {
+      "tagline": "전용 하드웨어에서 오픈 모델로 매우 빠른 채팅.",
+      "costHint": "오픈 모델을 낮은 토큰 단가로 이용합니다."
+    },
+    "mistral": {
+      "tagline": "채팅과 임베딩을 위한 유럽의 오픈 모델.",
+      "costHint": "토큰 단위로 과금됩니다. 가격은 모델에 따라 다릅니다."
+    },
+    "fal": {
+      "tagline": "빠른 이미지 및 동영상 생성(FLUX 등).",
+      "costHint": "생성 단위로 과금되며, 이미지 한 장 또는 동영상 1초 기준입니다."
+    },
+    "replicate": {
+      "tagline": "오픈 이미지, 동영상, 오디오 모델을 클라우드에서 실행합니다.",
+      "costHint": "모델이 실행되는 동안 연산 시간이 초 단위로 과금됩니다."
+    },
+    "elevenlabs": {
+      "tagline": "고품질의 자연스러운 텍스트 음성 변환 목소리.",
+      "costHint": "생성한 음성의 글자 수만큼 과금됩니다."
     }
   }
 }

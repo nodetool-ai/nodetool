@@ -5,9 +5,8 @@
  * new-project surface: start a guided flow, describe an idea for the project
  * agent, and keep creating from examples or blank documents. Persists to
  * localStorage so progress survives reloads. The "connect a provider" step
- * is derived live from configured secrets and is not stored here — only the
- * fact that the first-run sign-in offer was already made, so a user who
- * declined it is not asked again on every launch. It also counts active usage
+ * is derived live from configured secrets and is not stored here. It also
+ * remembers that a first result was seen, counts active usage
  * time for the one-time GitHub star prompt, and remembers that the home
  * screen's local-agent card was dismissed.
  */

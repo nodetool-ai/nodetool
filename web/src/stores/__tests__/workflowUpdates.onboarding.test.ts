@@ -78,3 +78,32 @@ describe("handleUpdate — describe-idea onboarding step", () => {
     }
   });
 });
+
+describe("handleUpdate — first result", () => {
+  beforeEach(() => {
+    useOnboardingStore.setState({ firstResult: false });
+  });
+
+  it("retires the first-run starters when a run completes", () => {
+    dispatch("completed");
+    expect(useOnboardingStore.getState().firstResult).toBe(true);
+  });
+
+  it.each(["running", "failed", "cancelled"])(
+    "keeps the starters for a %s run",
+    (status) => {
+      dispatch(status);
+      expect(useOnboardingStore.getState().firstResult).toBe(false);
+    }
+  );
+
+  it("keeps the starters for a silent preview run", () => {
+    markJobSilent("preview-2");
+    try {
+      dispatch("completed", "preview-2");
+      expect(useOnboardingStore.getState().firstResult).toBe(false);
+    } finally {
+      unmarkJobSilent("preview-2");
+    }
+  });
+});

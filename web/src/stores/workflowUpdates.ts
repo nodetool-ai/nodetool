@@ -55,6 +55,7 @@ import { getNodeGenerations } from "./nodeGenerationAccessor";
 import useMetadataStore from "./MetadataStore";
 import { getPendingResumeJobId } from "./resumeJobHint";
 import { noteWorkflowRunFinished } from "../lib/analytics";
+import { noteFirstResult } from "../lib/firstResult";
 import { notifySystem } from "../utils/systemNotification";
 import {
   isNumber,
@@ -958,6 +959,9 @@ const handleJobUpdate = (
   if (job.job_id && !silentJob) {
     if (job.status === "completed" || job.status === "cancelled") {
       noteWorkflowRunFinished(job.job_id, job.status);
+      if (job.status === "completed") {
+        noteFirstResult("workflow");
+      }
     } else if (job.status === "failed" || job.status === "timed_out") {
       noteWorkflowRunFinished(
         job.job_id,

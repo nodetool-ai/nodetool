@@ -1751,8 +1751,6 @@
   },
   "batch2_7": {
     "providerOnboarding": {
-      "signInGroup": "使用你的账户登录",
-      "apiKeyGroup": "使用 API 密钥",
       "title": "连接 AI 服务商",
       "allProviders": "在设置中查看所有服务商",
       "done": "完成",
@@ -1760,7 +1758,6 @@
       "capabilityPrompt": "连接可用于{{capability}}的服务商以继续。",
       "billing": "API 用量费用由你的服务商账户直接收取。",
       "localTitle": "更喜欢本地模型？",
-      "localDescription": "安装 Ollama 并下载模型，即可在你的设备上运行。",
       "getOllama": "获取 Ollama",
       "ollamaChecking": "正在检查 Ollama 连接…",
       "ollamaCheckFailed": "无法检查 Ollama。请重试。",
@@ -1777,11 +1774,7 @@
       "signInWindowNote": "登录页面会在新窗口中打开。完成后此对话框会关闭。",
       "gemini": "Gemini",
       "extensionConnected": "扩展程序已连接",
-      "subscriptionsTitle": "连接你已在使用的 AI",
       "addExtensionTitle": "添加 Chrome 扩展程序",
-      "nextExtension": "下一步：Chrome 扩展程序",
-      "back": "返回",
-      "stepCount": "第 {{current}} 步，共 {{total}} 步",
       "capabilities": {
         "generate_message": "聊天和语言模型",
         "text_to_image": "图像生成",
@@ -1796,13 +1789,7 @@
         "lip_sync": "口型同步视频"
       },
       "stepPrompt": "你已连接的服务商都无法执行此步骤。请连接以下任一服务商来使用它。",
-      "welcomeIntro": "选择最方便的方式即可。连接一个就能开始，之后随时可以在设置中添加更多。",
-      "planGroup": "使用你已付费的订阅",
-      "planHint": "无需 API 密钥，也不按 token 计费。ChatGPT 图像以及 Gemini 的所有功能都通过 Chrome 扩展程序运行，下一步会设置它。",
-      "keyGroup": "或粘贴 API 密钥",
       "geminiTagline": "使用你 Google 账户的 Gemini 订阅进行聊天、生成图像和 Veo 视频。通过 Chrome 扩展程序运行。",
-      "connectedSummary": "已连接 {{providers}}。你可以继续，或再添加一个。",
-      "setUpLater": "稍后设置",
       "moreProviders": "更多服务商（{{count}}）",
       "searchProviders": "搜索服务商",
       "noProviderMatch": "这 {{count}} 个服务商中没有与“{{query}}”匹配的。设置中还列出了本地服务器和自定义服务商。",
@@ -14668,7 +14655,6 @@
       "storedKeyRejected": "服务商拒绝了已保存的密钥。",
       "storedKeyUnverified": "无法验证已保存的密钥。",
       "saveError": "无法保存密钥。请检查网络连接后重试。",
-      "recheckError": "无法重新检查密钥。请检查网络连接后重试。",
       "checking": "正在检查…",
       "recheck": "重新检查",
       "replaceKey": "替换密钥",
@@ -15074,8 +15060,7 @@
         "onboardingReason": "此节点需要 AI 模型。连接服务商后才能运行。",
         "dismiss": "关闭",
         "connectProvider": "连接 AI 服务商以使用模型 — 添加 API 密钥即可开始。",
-        "pickModel": "运行此工作流前，请先在此选择模型。",
-        "addApiKeys": "添加 API 密钥"
+        "pickModel": "运行此工作流前，请先在此选择模型。"
       },
       "nodeErrors": {
         "viewLogsTooltip": "显示此节点和运行的日志",
@@ -19373,8 +19358,7 @@
   "i18n-next118": {
     "providerOnboarding": {
       "nextExtension": "下一步：Chrome 扩展",
-      "back": "返回",
-      "done": "完成"
+      "back": "返回"
     },
     "scriptVoices": {
       "sampleCostSingle": " · 每次约 {{cost}}",
@@ -22200,6 +22184,48 @@
         "noCues": "此字幕文件中没有任何字幕条目。",
         "csvMissingColumns": "此 CSV 缺少以下列：{{columns}}。请添加后重新导入。"
       }
+    }
+  },
+  "onboardingProviders": {
+    "meshy": {
+      "tagline": "根据文字或图片生成 3D 模型。",
+      "costHint": "用量计入你的 Meshy 账户。"
+    },
+    "openai": {
+      "tagline": "用于聊天的 GPT，还支持图像、语音和嵌入。",
+      "costHint": "按 token 计费，价格因模型而异。"
+    },
+    "huggingface": {
+      "tagline": "数千个开放模型，覆盖图像、聊天和音频。",
+      "costHint": "按无服务器推理服务的计算时间计费。"
+    },
+    "anthropic": {
+      "tagline": "Claude 模型，擅长推理、写作和智能体。",
+      "costHint": "按 token 计费，价格因模型而异。"
+    },
+    "gemini": {
+      "tagline": "Gemini 用于聊天和图像，Veo 用于视频。",
+      "costHint": "按 token 计费，并提供免费额度供试用。"
+    },
+    "groq": {
+      "tagline": "在定制硬件上运行开放模型，聊天速度极快。",
+      "costHint": "开放模型的 token 单价较低。"
+    },
+    "mistral": {
+      "tagline": "来自欧洲的开放模型，用于聊天和嵌入。",
+      "costHint": "按 token 计费，价格因模型而异。"
+    },
+    "fal": {
+      "tagline": "快速生成图像和视频（FLUX 等）。",
+      "costHint": "按生成次数计费，以每张图片或每秒视频计价。"
+    },
+    "replicate": {
+      "tagline": "在云端运行开放的图像、视频和音频模型。",
+      "costHint": "模型运行期间按秒计算算力费用。"
+    },
+    "elevenlabs": {
+      "tagline": "高质量、自然的文字转语音声音。",
+      "costHint": "按生成语音的字符数计费。"
     }
   }
 }

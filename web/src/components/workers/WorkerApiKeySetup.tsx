@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useState } from "react";
+import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
@@ -13,8 +13,11 @@ import {
   TextInput,
   SPACING
 } from "../ui_primitives";
-import useSecretsStore from "../../stores/SecretsStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import {
+  useProviderKeyEntry,
+  type KeyEntryOutcome
+} from "../../hooks/useProviderKeyEntry";
 import { openSettingsTab } from "../workspace/openPageTab";
 import type { WorkerTarget } from "../../hooks/useWorkers";
 
@@ -54,22 +57,14 @@ interface WorkerApiKeySetupProps {
  */
 const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
   const { t } = useTranslation();
-  const updateSecret = useSecretsStore((s) => s.updateSecret);
-  const validateSecret = useSecretsStore((s) => s.validateSecret);
   const addNotification = useNotificationStore((s) => s.addNotification);
-  const [value, setValue] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [rejected, setRejected] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
 
   const provider = WORKER_PROVIDER_LABEL[target];
   const keyTarget = SINGLE_KEY_TARGETS[target];
 
-  const persist = useCallback(
-    async (secretKey: string, key: string, verified: boolean) => {
-      await updateSecret(secretKey, key);
-      setValue("");
-      setRejected(false);
+  const handleSaved = useCallback(
+    ({ status }: KeyEntryOutcome) => {
+      const verified = status === "verified";
       addNotification({
         type: verified ? "success" : "warning",
         content: verified
@@ -78,36 +73,9 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
         alert: true
       });
     },
-    [updateSecret, addNotification, provider, t]
+    [addNotification, provider, t]
   );
-
-  const handleSave = useCallback(
-    async (force: boolean) => {
-      const trimmed = value.trim();
-      if (!keyTarget || !trimmed || saving) {
-        return;
-      }
-      setSaving(true);
-      setSaveError(null);
-      try {
-        if (force) {
-          await persist(keyTarget.secretKey, trimmed, false);
-          return;
-        }
-        const result = await validateSecret(keyTarget.secretKey, trimmed);
-        if (result.status === "invalid") {
-          setRejected(true);
-          return;
-        }
-        await persist(keyTarget.secretKey, trimmed, result.status === "valid");
-      } catch {
-        setSaveError(t("i18n-next33.provider.saveError"));
-      } finally {
-        setSaving(false);
-      }
-    },
-    [keyTarget, value, saving, persist, validateSecret, t]
-  );
+  const entry = useProviderKeyEntry(keyTarget?.secretKey, handleSaved);
 
   if (!keyTarget) {
     return (
@@ -151,21 +119,22 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
             type="password"
             label={t("i18n-next33.provider.apiKeyLabel", { provider })}
             placeholder={t("i18n-next33.provider.apiKeyPlaceholder", { provider })}
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              setRejected(false);
-            }}
+            value={entry.value}
+            onChange={(e) => entry.setValue(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
-                void handleSave(false);
+                void entry.save();
               }
             }}
             errorMessage={
-              rejected ? t("i18n-next33.provider.keyRejected") : undefined
+              entry.rejected
+                ? t("i18n-next33.provider.keyRejected")
+                : undefined
             }
             slotProps={
-              rejected ? { formHelperText: { role: "alert" } } : undefined
+              entry.rejected
+                ? { formHelperText: { role: "alert" } }
+                : undefined
             }
             fullWidth
           />
@@ -173,9 +142,9 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
             variant="contained"
             density="compact"
             size="small"
-            onClick={() => void handleSave(false)}
-            disabled={!value.trim()}
-            loading={saving}
+            onClick={() => void entry.save()}
+            disabled={!entry.value.trim()}
+            loading={entry.saving}
           >
             {t("i18n-next33.provider.connect")}
           </EditorButton>
@@ -192,21 +161,21 @@ const WorkerApiKeySetup: React.FC<WorkerApiKeySetupProps> = ({ target }) => {
           >
             {t("i18n-next33.provider.getKey", { provider })}
           </EditorButton>
-          {rejected && (
+          {entry.rejected && (
             <EditorButton
               density="compact"
               variant="text"
               size="small"
-              onClick={() => void handleSave(true)}
-              disabled={saving}
+              onClick={() => void entry.saveAnyway()}
+              disabled={entry.saving}
             >
               {t("i18n-next33.provider.saveAnyway")}
             </EditorButton>
           )}
         </FlexRow>
-        {saveError && (
+        {entry.saveFailed && (
           <AlertBanner severity="error" compact>
-            {saveError}
+            {t("i18n-next33.provider.saveError")}
           </AlertBanner>
         )}
       </FlexColumn>

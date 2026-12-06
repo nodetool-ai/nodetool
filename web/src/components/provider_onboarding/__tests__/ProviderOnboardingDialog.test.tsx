@@ -21,6 +21,16 @@ import useSecretsStore from "../../../stores/SecretsStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 
 jest.mock("../../../stores/ProviderOnboardingStore");
+jest.mock("../../../serverState/useExtensionStatus", () => ({
+  useExtensionStatus: () => ({ status: undefined, isLoading: false })
+}));
+jest.mock("../../../hooks/useProviders", () => ({
+  useProviders: () => ({ providers: [], isLoading: false, isFetching: false, error: null })
+}));
+jest.mock("../../comfy/LocalComfyConnect", () => ({
+  __esModule: true,
+  default: () => null
+}));
 jest.mock("../../../hooks/useSecrets");
 jest.mock("../../../lib/appNavigation");
 jest.mock("../../../hooks/useOAuthConnection");
@@ -44,6 +54,8 @@ const storeState = {
   capability: null,
   reason: null,
   highlightSecretKey: null,
+  step: "providers",
+  setStep: jest.fn(),
   dismiss
 };
 

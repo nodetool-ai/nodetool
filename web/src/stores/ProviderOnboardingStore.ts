@@ -19,6 +19,12 @@ export type OnboardingCapability =
   | "text_to_3d"
   | "image_to_3d";
 
+/**
+ * The dialog's pages. The extension page follows the provider list on a
+ * local install, where ChatGPT images and Gemini run through Chrome.
+ */
+export type ProviderOnboardingStep = "providers" | "extension";
+
 interface OpenOptions {
   /** Feature the user was blocked on — filters and orders the provider list. */
   capability?: OnboardingCapability;
@@ -46,6 +52,8 @@ interface ProviderOnboardingState {
   reason?: string;
   authFailure?: { provider?: string };
   highlightSecretKey?: string;
+  step: ProviderOnboardingStep;
+  setStep: (step: ProviderOnboardingStep) => void;
   show: (options?: OpenOptions) => void;
   dismiss: () => void;
 }
@@ -57,16 +65,23 @@ interface ProviderOnboardingState {
  * instead of routing to Settings, so the user can connect a provider (OAuth or
  * API key) in context and keep going.
  */
+const CLOSED = {
+  open: false,
+  capability: undefined,
+  stepCapabilities: undefined,
+  reason: undefined,
+  authFailure: undefined,
+  highlightSecretKey: undefined,
+  step: "providers"
+} as const;
+
 export const useProviderOnboardingStore = create<ProviderOnboardingState>(
   (set) => ({
-    open: false,
-    capability: undefined,
-    stepCapabilities: undefined,
-    reason: undefined,
-    authFailure: undefined,
-    highlightSecretKey: undefined,
+    ...CLOSED,
+    setStep: (step) => set({ step }),
     show: (options) =>
       set({
+        ...CLOSED,
         open: true,
         capability: options?.capability,
         stepCapabilities: options?.stepCapabilities,
@@ -74,15 +89,7 @@ export const useProviderOnboardingStore = create<ProviderOnboardingState>(
         authFailure: options?.authFailure,
         highlightSecretKey: options?.highlightSecretKey
       }),
-    dismiss: () =>
-      set({
-        open: false,
-        capability: undefined,
-        stepCapabilities: undefined,
-        reason: undefined,
-        authFailure: undefined,
-        highlightSecretKey: undefined
-      })
+    dismiss: () => set({ ...CLOSED })
   })
 );
 

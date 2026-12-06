@@ -563,7 +563,6 @@ import useOnboardingStore from "../../../stores/OnboardingStore";
 import { useNewTabMenuStore } from "../../../stores/NewTabMenuStore";
 import { useProviderOnboardingStore } from "../../../stores/ProviderOnboardingStore";
 import type { Asset } from "../../../stores/ApiTypes";
-import useSubscriptionOnboardingStore from "../../../stores/SubscriptionOnboardingStore";
 
 // The real tab store behind the suite's selector mock: `creationProjectId`
 // reads it, so a "current project" pick files where these tests point it.
@@ -1349,15 +1348,15 @@ describe("NewProjectSurface", () => {
     expect(openPageTab).not.toHaveBeenCalledWith("examples");
   });
 
-  // UX study 17: the plan sign-ins no longer open on launch, so on a local
-  // install the checklist's connect pill is where they are offered.
-  it("offers the plan sign-ins from the connect pill on a local install", async () => {
+  // UX study 17: the plan sign-ins no longer open on launch, so the
+  // checklist's connect pill opens the connect dialog that offers them.
+  it("opens the connect dialog from the connect pill", async () => {
     hasConfiguredProvider = false;
-    useSubscriptionOnboardingStore.setState({ open: false });
+    useProviderOnboardingStore.setState({ open: false });
     const user = userEvent.setup();
     renderSurface();
     await user.click(screen.getByRole("button", { name: "Connect an AI provider" }));
-    expect(useSubscriptionOnboardingStore.getState().open).toBe(true);
+    expect(useProviderOnboardingStore.getState().open).toBe(true);
   });
 
   // Plan A6/A7: before a first result, the starters take the checklist's

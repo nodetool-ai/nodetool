@@ -51,7 +51,6 @@ import {
 } from "@nodetool-ai/analytics";
 import { VERSION } from "../config/constants";
 import { BASE_URL } from "../stores/BASE_URL";
-import useOnboardingStore from "../stores/OnboardingStore";
 import { isElectron } from "./env";
 import { isCloudProfile } from "./runtimeConfig";
 
@@ -369,17 +368,11 @@ export const noteShareLinkCreated = (
 };
 
 /**
- * The person saw their first output: a chat reply, a finished run, a
- * screenplay, a game design or a Create tab take. Marks it in the onboarding store, which retires
- * the first-run starters, and records `first_result` once per browser.
+ * Records `first_result`. Call it through `noteFirstResult` in
+ * `lib/firstResult.ts`, which decides whether this result is the first.
  */
 export const recordFirstResult = (feature: Feature): void => {
   try {
-    const onboarding = useOnboardingStore.getState();
-    if (onboarding.firstResult) {
-      return;
-    }
-    onboarding.markFirstResult();
     const sincePageLoad =
       typeof performance === "undefined" ? Number.NaN : performance.now();
     trackProductEvent({
@@ -469,7 +462,6 @@ export const noteWorkflowRunFinished = (
     };
     if (status === "completed") {
       trackProductEvent({ event: "workflow_run_succeeded", properties: base });
-      recordFirstResult("workflow");
       requestConsentPrompt();
       return;
     }
