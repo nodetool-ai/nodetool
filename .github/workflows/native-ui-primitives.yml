@@ -220,17 +220,22 @@ jobs:
           PYTHON
 
       # ChatClient links native/net, which needs libcurl. Windows has no
-      # system copy: a static libcurl with the dynamic C runtime.
+      # system copy: a static libcurl with the dynamic C runtime, found
+      # through the vcpkg toolchain, which also resolves its zlib.
       - name: Install libcurl (Windows)
         if: runner.os == 'Windows'
         run: |
           "$VCPKG_INSTALLATION_ROOT/vcpkg" install curl:x64-windows-static-md
-          echo "CURL_PREFIX=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md" >> "$GITHUB_ENV"
+          echo "VCPKG_TOOLCHAIN=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/scripts/buildsystems/vcpkg.cmake" >> "$GITHUB_ENV"
 
       - name: Verify isolated module and chat hosts
         run: |
-          python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX" \
-            ${CURL_PREFIX:+--extra-prefix "$CURL_PREFIX"}
+          args=()
+          if [[ -n "${VCPKG_TOOLCHAIN:-}" ]]; then
+            args=(--cmake-arg="-DCMAKE_TOOLCHAIN_FILE=$VCPKG_TOOLCHAIN"
+                  --cmake-arg=-DVCPKG_TARGET_TRIPLET=x64-windows-static-md)
+          fi
+          python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX" "${args[@]}"
 
       - name: Capture gallery and check flow bounds
         run: |

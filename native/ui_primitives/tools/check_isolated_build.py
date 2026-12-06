@@ -170,7 +170,7 @@ def platform_plugin_directory(qt_prefix, env):
     raise RuntimeError('Qt SDK has no discoverable platform plugin directory')
 
 
-def verify_stage(work, name, sources, source_dir, qt_prefix, env, parallel, extra_prefixes=()):
+def verify_stage(work, name, sources, source_dir, qt_prefix, env, parallel, cmake_args=()):
     stage = work / name
     stage.mkdir()
     copy_native_sources(stage, sources)
@@ -181,8 +181,7 @@ def verify_stage(work, name, sources, source_dir, qt_prefix, env, parallel, extr
     (query / 'codemodel-v2').touch()
     run(['cmake', '-S', stage / source_dir, '-B', build, '-G', 'Ninja',
          '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_TESTING=ON',
-         '-DCMAKE_PREFIX_PATH={}'.format(';'.join(str(path) for path in (qt_prefix, *extra_prefixes)))],
-        env, stage, stage / 'configure.log')
+         '-DCMAKE_PREFIX_PATH={}'.format(qt_prefix), *cmake_args], env, stage, stage / 'configure.log')
     validate_configured_inputs(stage, build, qt_prefix)
     run(['cmake', '--build', build, '--parallel', parallel], env, stage, stage / 'build.log')
     if name == 'module':
@@ -214,8 +213,8 @@ def verify_stage(work, name, sources, source_dir, qt_prefix, env, parallel, extr
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--qt-prefix', type=Path, required=True)
-    parser.add_argument('--extra-prefix', type=Path, action='append', default=[],
-                        help='another CMake prefix, such as a libcurl install with no system copy')
+    parser.add_argument('--cmake-arg', action='append', default=[],
+                        help='another argument for the chat configure, such as a toolchain that provides libcurl')
     parser.add_argument('--work-dir', type=Path)
     parser.add_argument('--parallel', default='2')
     parser.add_argument('--keep', action='store_true')
@@ -230,8 +229,7 @@ def main():
     try:
         env = restricted_environment(work, qt_prefix)
         verify_stage(work, 'module', ('ui_primitives',), 'native/ui_primitives', qt_prefix, env, args.parallel)
-        verify_stage(work, 'chat', NATIVE_SOURCES, 'native/chat', qt_prefix, env, args.parallel,
-                     [path.resolve() for path in args.extra_prefix])
+        verify_stage(work, 'chat', NATIVE_SOURCES, 'native/chat', qt_prefix, env, args.parallel, args.cmake_arg)
         success = True
         print('Isolated native module/gallery and chat/model-picker builds and tests passed.')
         return 0
