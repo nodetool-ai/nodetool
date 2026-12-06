@@ -14,7 +14,7 @@ import { encodeSketchLayerData } from "../../src/api-schemas/sketch.js";
 import { unknownFieldPaths } from "../../src/api-schemas/strict-schema.js";
 import { refsOf } from "../../src/closure.js";
 import { casesFor } from "../schema-checks/cases.js";
-import { TARGETS, schemaOf } from "../schema-checks/targets.js";
+import { CPP_ONLY_TARGETS, TARGETS, schemaOf } from "../schema-checks/targets.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(here, "../../../..");
@@ -37,7 +37,9 @@ const CPP_MODULES = new Set([
   "workflows",
   "scripts",
   "storyboards",
-  "sketch"
+  "sketch",
+  "jsscript",
+  "application"
 ]);
 
 function stable(value: unknown): string {
@@ -162,7 +164,7 @@ describeIfBuilt("native/protocol C++ parity against Zod and refsOf", () => {
     }
   });
 
-  for (const target of TARGETS.filter((t) => CPP_MODULES.has(t.module))) {
+  for (const target of [...TARGETS, ...CPP_ONLY_TARGETS].filter((t) => CPP_MODULES.has(t.module))) {
     it(`${target.module}.${target.name} matches Zod on wire JSON corpus`, async () => {
       const schema = schemaOf(target);
       let compared = 0;

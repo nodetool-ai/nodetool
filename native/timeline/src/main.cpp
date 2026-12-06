@@ -63,7 +63,7 @@
 #include "aiassist/AgentBridge.h"
 #include "aiassist/AssistantCommands.h"
 #include "aiassist/AssistantSession.h"
-#include "chat/LocalChat.h"
+#include "local/LocalChat.h"
 #include "chat/TimelineChatHost.h"
 #include "account/CloudTimelineSaver.h"
 #include "nodetool/account/account_session.h"

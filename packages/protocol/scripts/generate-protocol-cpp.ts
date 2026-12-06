@@ -10,8 +10,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as applications from "../src/api-schemas/applications.js";
 import * as assets from "../src/api-schemas/assets.js";
 import * as jobs from "../src/api-schemas/jobs.js";
+import * as jsScripts from "../src/api-schemas/js-scripts.js";
 import * as messages from "../src/api-schemas/messages.js";
 import * as projects from "../src/api-schemas/projects.js";
 import * as scripts from "../src/api-schemas/scripts.js";
@@ -181,6 +183,50 @@ export const PROTOCOL_CPP_DOMAINS: readonly ProtocolDomainSpec[] = [
       "patchImageDocumentInput",
       "imageDocumentUpdateInput",
       "imageDocumentUpdateOutput"
+    ]
+  },
+  {
+    id: "jsscript",
+    module: jsScripts as unknown as Record<string, unknown>,
+    codecRoots: [
+      "jsScriptDocument",
+      "jsScriptResponse",
+      "jsScriptListItem",
+      "jsScriptListOutput",
+      "patchJsScriptInput",
+      "jsScriptUpdateInput",
+      "jsScriptUpdateOutput"
+    ],
+    validatorRoots: [
+      "jsScriptDocument",
+      "jsScriptResponse",
+      "jsScriptListItem",
+      "jsScriptListOutput",
+      "patchJsScriptInput",
+      "jsScriptUpdateInput",
+      "jsScriptUpdateOutput"
+    ]
+  },
+  {
+    id: "application",
+    module: applications as unknown as Record<string, unknown>,
+    codecRoots: [
+      "applicationDocument",
+      "applicationResponse",
+      "applicationListItem",
+      "applicationListOutput",
+      "patchApplicationInput",
+      "applicationUpdateInput",
+      "applicationUpdateOutput"
+    ],
+    validatorRoots: [
+      "applicationDocument",
+      "applicationResponse",
+      "applicationListItem",
+      "applicationListOutput",
+      "patchApplicationInput",
+      "applicationUpdateInput",
+      "applicationUpdateOutput"
     ]
   }
 ];

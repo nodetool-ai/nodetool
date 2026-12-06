@@ -124,6 +124,30 @@ if(NOT TARGET nodetool_protocol_sketch)
     _nodetool_protocol_warnings(nodetool_protocol_sketch)
 endif()
 
+# JS script document + save input codecs and strict validators.
+if(NOT TARGET nodetool_protocol_jsscript)
+    add_library(nodetool_protocol_jsscript STATIC
+        src/generated/jsscript_codecs.cpp
+        src/generated/jsscript_validators.cpp
+    )
+    target_include_directories(nodetool_protocol_jsscript PUBLIC include)
+    target_compile_features(nodetool_protocol_jsscript PUBLIC cxx_std_20)
+    target_link_libraries(nodetool_protocol_jsscript PUBLIC nodetool_protocol_common)
+    _nodetool_protocol_warnings(nodetool_protocol_jsscript)
+endif()
+
+# Mini app document + save input codecs and strict validators.
+if(NOT TARGET nodetool_protocol_application)
+    add_library(nodetool_protocol_application STATIC
+        src/generated/application_codecs.cpp
+        src/generated/application_validators.cpp
+    )
+    target_include_directories(nodetool_protocol_application PUBLIC include)
+    target_compile_features(nodetool_protocol_application PUBLIC cxx_std_20)
+    target_link_libraries(nodetool_protocol_application PUBLIC nodetool_protocol_common)
+    _nodetool_protocol_warnings(nodetool_protocol_application)
+endif()
+
 # Umbrella target for consumers that want all generated protocol domains.
 if(NOT TARGET nodetool_protocol)
     add_library(nodetool_protocol INTERFACE)
@@ -135,6 +159,8 @@ if(NOT TARGET nodetool_protocol)
         nodetool_protocol_scripts
         nodetool_protocol_storyboards
         nodetool_protocol_sketch
+        nodetool_protocol_jsscript
+        nodetool_protocol_application
     )
 endif()
 

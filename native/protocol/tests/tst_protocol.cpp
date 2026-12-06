@@ -1,7 +1,11 @@
+#include <nodetool/protocol/generated/application_codecs.h>
+#include <nodetool/protocol/generated/application_validators.h>
 #include <nodetool/protocol/generated/assets_codecs.h>
 #include <nodetool/protocol/generated/assets_validators.h>
 #include <nodetool/protocol/generated/jobs_codecs.h>
 #include <nodetool/protocol/generated/jobs_validators.h>
+#include <nodetool/protocol/generated/jsscript_codecs.h>
+#include <nodetool/protocol/generated/jsscript_validators.h>
 #include <nodetool/protocol/generated/messages_codecs.h>
 #include <nodetool/protocol/generated/messages_validators.h>
 #include <nodetool/protocol/generated/projects_codecs.h>
@@ -306,6 +310,106 @@ void testDocumentDomainsCodecsAndValidators() {
     }
 }
 
+void testJsScriptDomain() {
+    using namespace nodetool::protocol;
+
+    // Valid: defaults fill the omitted fields.
+    const auto valid = jsscript::validate_jsScriptDocument(nlohmann::json{{"schemaVersion", 1}, {"code", "emit('x', 1)"}});
+    CHECK(valid.success);
+    if (valid.success && valid.data.has_value()) {
+        const auto decoded = jsscript::fromJson_JsScriptDocument(*valid.data);
+        CHECK(decoded.code == "emit('x', 1)");
+        CHECK(decoded.timeoutSeconds == 30.0);
+        CHECK(decoded.tests.empty());
+    }
+
+    // Unknown keys in a save: the strict document and the strict test case report them.
+    const nlohmann::json unknownSave = {
+        {"id", "s1"},
+        {"document", {
+            {"schemaVersion", 1},
+            {"bogus", true},
+            {"tests", nlohmann::json::array({{{"name", "t"}, {"expected", 1}}})},
+        }},
+    };
+    const auto unknownRes = jsscript::validate_jsScriptUpdateInput(unknownSave);
+    CHECK(!unknownRes.success);
+    const auto unknownPaths = unknownFieldPaths(unknownRes.issues);
+    CHECK(unknownPaths.has_value());
+    if (unknownPaths.has_value()) {
+        CHECK((*unknownPaths == std::vector<std::string>{"document.bogus", "document.tests[0].expected"}));
+    }
+    bool testMessage = false;
+    for (const auto& issue : unknownRes.issues) {
+        if (issue.message.rfind("Unrecognized test field(s): expected.", 0) == 0) testMessage = true;
+    }
+    CHECK(testMessage);
+
+    // Invalid: a timeout of zero is not an unknown-field failure.
+    const auto invalid = jsscript::validate_jsScriptUpdateInput(
+        nlohmann::json{{"id", "s1"}, {"document", {{"schemaVersion", 1}, {"timeoutSeconds", 0}}}});
+    CHECK(!invalid.success);
+    CHECK(!unknownFieldPaths(invalid.issues).has_value());
+
+    // Invalid: a save with no field to change.
+    const auto empty = jsscript::validate_jsScriptUpdateInput(nlohmann::json{{"id", "s1"}});
+    CHECK(!empty.success);
+    CHECK(!empty.issues.empty() && empty.issues.front().message == "At least one field must be provided");
+}
+
+void testApplicationDomain() {
+    using namespace nodetool::protocol;
+
+    const nlohmann::json ui = {{"root", nlohmann::json::object()}, {"content", nlohmann::json::array()}, {"puckOwned", 1}};
+
+    // Valid: the Puck payload keeps its own keys.
+    const auto valid = application::validate_applicationDocument(nlohmann::json{{"schemaVersion", 4}, {"ui", ui}});
+    CHECK(valid.success);
+    if (valid.success && valid.data.has_value()) {
+        CHECK(valid.data->at("ui").contains("puckOwned"));
+        const auto decoded = application::fromJson_ApplicationDocument(*valid.data);
+        CHECK(decoded.schemaVersion == 4);
+        CHECK(decoded.operations.empty());
+    }
+
+    // Unknown key in a save: the strict document reports it, the Puck payload does not.
+    const auto unknownRes = application::validate_applicationUpdateInput(
+        nlohmann::json{{"id", "a1"}, {"document", {{"schemaVersion", 4}, {"ui", ui}, {"bogus", true}}}});
+    CHECK(!unknownRes.success);
+    const auto unknownPaths = unknownFieldPaths(unknownRes.issues);
+    CHECK(unknownPaths.has_value());
+    if (unknownPaths.has_value()) {
+        CHECK((*unknownPaths == std::vector<std::string>{"document.bogus"}));
+    }
+
+    // Invalid: a recipe needs schemaVersion 5, and its output must resolve to a binding.
+    const nlohmann::json recipe = {
+        {"schemaVersion", 1},
+        {"slug", "s"},
+        {"inputs", nlohmann::json::array()},
+        {"operations", nlohmann::json::array()},
+        {"outputs", nlohmann::json::array({{{"id", "o"}, {"kind", "value"}}})},
+    };
+    const auto invalid = application::validate_applicationDocument(
+        nlohmann::json{{"schemaVersion", 4}, {"ui", ui}, {"recipe", recipe}});
+    CHECK(!invalid.success);
+    CHECK(invalid.issues.size() == 2);
+    if (invalid.issues.size() == 2) {
+        CHECK(invalid.issues[0].message == "Recipe Applications require schemaVersion 5 or newer.");
+        CHECK(formatIssuePath(invalid.issues[1].path) == "recipe.outputs[0]");
+    }
+    CHECK(!unknownFieldPaths(invalid.issues).has_value());
+
+    // Valid: the same recipe at schemaVersion 5 with a variable the output names.
+    const auto recipeOk = application::validate_applicationDocument(nlohmann::json{
+        {"schemaVersion", 5},
+        {"ui", ui},
+        {"variables", nlohmann::json::array({{{"id", "o"}, {"name", "o"}, {"scope", "instance"}, {"persist", false}}})},
+        {"recipe", recipe},
+    });
+    CHECK(recipeOk.success);
+}
+
 } // namespace
 
 int main() try {
@@ -313,6 +417,8 @@ int main() try {
     testRowsCodecsAndValidators();
     testTimelineValidationAndUnknownFields();
     testDocumentDomainsCodecsAndValidators();
+    testJsScriptDomain();
+    testApplicationDomain();
     if (gFailures > 0) {
         std::cerr << gFailures << " check(s) failed.\n";
         return EXIT_FAILURE;

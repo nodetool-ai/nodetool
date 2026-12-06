@@ -359,17 +359,17 @@ describe("planProjects", () => {
     const tmp = mkdtempSync(join(tmpdir(), "native-affected-"));
     temporary.push(tmp);
     const plans = planProjects({
-      names: ["media", "chat", "graph-runner", "node-editor"],
+      names: ["media", "timeline", "graph-runner", "node-editor"],
       files: ["native/jobs/src/job_core.cpp"],
-      builds: { media: join(tmp, "media"), chat: join(tmp, "chat"), "graph-runner": join(tmp, "runner"), "node-editor": join(tmp, "editor") },
+      builds: { media: join(tmp, "media"), timeline: join(tmp, "timeline"), "graph-runner": join(tmp, "runner"), "node-editor": join(tmp, "editor") },
       root: tmp,
       load: () => {
         throw new Error("an unconfigured project has no model");
       }
     });
-    // chat builds host/providers, which builds graph-runner, which builds jobs.
+    // timeline builds providers, which builds graph-runner, which builds jobs.
     expect(plans.map((plan) => [plan.name, plan.status])).toEqual([
-      ["chat", "unconfigured"],
+      ["timeline", "unconfigured"],
       ["graph-runner", "unconfigured"],
       ["node-editor", "unconfigured"]
     ]);
@@ -513,7 +513,7 @@ describe("Flat native domain modules", () => {
     expect(names).not.toContain("protocol");
   });
 
-  it("selects protocol, documents, rows, chat, and timeline when native/protocol or protocol generator inputs change", () => {
+  it("selects protocol, documents, rows, and timeline when native/protocol or protocol generator inputs change", () => {
     for (const file of [
       "native/protocol/src/refs.cpp",
       "packages/protocol/src/api-schemas/timeline.ts",
@@ -524,39 +524,39 @@ describe("Flat native domain modules", () => {
       "packages/protocol/scripts/generate-protocol-cpp.ts"
     ]) {
       const names = affected([file]);
-      expect(names, file).toEqual(expect.arrayContaining(["protocol", "documents", "rows", "chat", "timeline"]));
-      for (const other of ["core", "net", "datastore", "server-session", "media-store", "providers", "secrets", "settings", "graph-runner", "account"]) {
+      expect(names, file).toEqual(expect.arrayContaining(["protocol", "documents", "rows", "timeline"]));
+      for (const other of ["chat", "core", "net", "datastore", "server-session", "media-store", "providers", "secrets", "settings", "graph-runner", "account"]) {
         expect(names, `${file} should not select ${other}`).not.toContain(other);
       }
     }
   });
 
-  it("selects providers, chat, and timeline when providers changes", () => {
+  it("selects providers and timeline when providers changes", () => {
     const names = affected(["native/providers/src/provider.cpp"]);
-    expect(names).toEqual(expect.arrayContaining(["providers", "chat", "timeline"]));
-    for (const other of ["core", "datastore", "server-session", "media-store", "documents", "rows", "secrets", "settings"]) {
+    expect(names).toEqual(expect.arrayContaining(["providers", "timeline"]));
+    for (const other of ["chat", "core", "datastore", "server-session", "media-store", "documents", "rows", "secrets", "settings"]) {
       expect(names).not.toContain(other);
     }
   });
 
-  it("selects media-store, providers, chat, and timeline when media-store changes", () => {
+  it("selects media-store, providers, and timeline when media-store changes", () => {
     const names = affected(["native/media-store/src/media.cpp"]);
-    expect(names).toEqual(expect.arrayContaining(["media-store", "providers", "chat", "timeline"]));
-    for (const other of ["core", "datastore", "server-session", "documents", "rows"]) expect(names).not.toContain(other);
+    expect(names).toEqual(expect.arrayContaining(["media-store", "providers", "timeline"]));
+    for (const other of ["chat", "core", "datastore", "server-session", "documents", "rows"]) expect(names).not.toContain(other);
   });
 
-  it("selects datastore, documents, rows, chat, and timeline when datastore changes", () => {
+  it("selects datastore, documents, rows, and timeline when datastore changes", () => {
     const names = affected(["native/datastore/src/datastore.cpp"]);
-    expect(names).toEqual(expect.arrayContaining(["datastore", "documents", "rows", "chat", "timeline"]));
-    for (const other of ["core", "net", "server-session", "media-store", "settings", "graph-runner", "account"]) {
+    expect(names).toEqual(expect.arrayContaining(["datastore", "documents", "rows", "timeline"]));
+    for (const other of ["chat", "core", "net", "server-session", "media-store", "settings", "graph-runner", "account"]) {
       expect(names).not.toContain(other);
     }
   });
 
-  it("selects server-session, media-store, documents, rows, settings, providers, chat, and timeline when server-session changes", () => {
+  it("selects server-session, media-store, documents, rows, settings, providers, document-editor, and timeline when server-session changes", () => {
     const names = affected(["native/server-session/src/session.cpp"]);
     expect(names).toEqual(
-      expect.arrayContaining(["server-session", "media-store", "documents", "rows", "settings", "providers", "chat", "document-editor", "timeline"])
+      expect.arrayContaining(["server-session", "media-store", "documents", "rows", "settings", "providers", "document-editor", "timeline"])
     );
     for (const other of ["core", "net", "datastore", "graph-runner", "account", "secrets"]) {
       expect(names).not.toContain(other);
@@ -594,18 +594,18 @@ describe("Flat native domain modules", () => {
 
   it("tracks guest bundle TS sources for datastore, rows and documents", () => {
     const readsNames = affected(["packages/document-services/src/reads/assets.ts"]);
-    expect(readsNames).toEqual(expect.arrayContaining(["datastore", "rows", "documents", "chat", "timeline"]));
+    expect(readsNames).toEqual(expect.arrayContaining(["datastore", "rows", "documents", "timeline"]));
     expect(readsNames).not.toContain("core");
     expect(readsNames).not.toContain("server-session");
 
     const saveNames = affected(["packages/document-services/src/save.ts"]);
-    expect(saveNames).toEqual(expect.arrayContaining(["datastore", "documents", "rows", "chat", "timeline"]));
+    expect(saveNames).toEqual(expect.arrayContaining(["datastore", "documents", "rows", "timeline"]));
     expect(saveNames).not.toContain("core");
     expect(saveNames).not.toContain("server-session");
     expect(saveNames).not.toContain("media-store");
 
     const modelNames = affected(["packages/models/src/timeline-sequence.ts"]);
-    expect(modelNames).toEqual(expect.arrayContaining(["datastore", "rows", "documents", "chat", "timeline"]));
+    expect(modelNames).toEqual(expect.arrayContaining(["datastore", "rows", "documents", "timeline"]));
   });
 
   it("selects daemon for its own files, its dependencies and its generator inputs, and the hosts that ship it", () => {
@@ -631,7 +631,7 @@ describe("Flat native domain modules", () => {
 
   it("selects rows when native/documents changes and includes DOCUMENTS_BUNDLE_INPUTS on rows", () => {
     const docNames = affected(["native/documents/src/local.cpp"]);
-    expect(docNames).toEqual(expect.arrayContaining(["documents", "rows", "chat", "timeline"]));
+    expect(docNames).toEqual(expect.arrayContaining(["documents", "rows", "timeline"]));
     for (const other of ["core", "datastore", "server-session", "media-store"]) {
       expect(docNames).not.toContain(other);
     }
@@ -646,9 +646,9 @@ describe("Flat native domain modules", () => {
     }
   });
 
-  it("follows dependencies transitively: a jobs change selects graph-runner, datastore, documents, rows, providers and chat", () => {
+  it("follows dependencies transitively: a jobs change selects graph-runner, datastore, documents, rows, providers and timeline", () => {
     expect(affected(["native/jobs/src/job_core.cpp"])).toEqual(
-      expect.arrayContaining(["graph-runner", "datastore", "documents", "rows", "providers", "chat"])
+      expect.arrayContaining(["graph-runner", "datastore", "documents", "rows", "providers", "timeline"])
     );
   });
 

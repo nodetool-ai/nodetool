@@ -74,51 +74,6 @@ nodetool_use_ui_primitives(nodetool-chat)
 target_link_libraries(nodetool-chat PRIVATE nodetool_chat nodetool_chatplugin nodetool_model_pickerplugin)
 set_target_properties(nodetool-chat PROPERTIES MACOSX_BUNDLE TRUE WIN32_EXECUTABLE TRUE
     MACOSX_BUNDLE_GUI_IDENTIFIER ai.nodetool.chat)
-# The Host provider guest backend, used by the test app only. Its own tests
-# are not part of this build.
-if(NOT TARGET nodetool_providers)
-    set(chat_build_testing ${BUILD_TESTING})
-    set(BUILD_TESTING OFF)
-    add_subdirectory(../providers ${CMAKE_CURRENT_BINARY_DIR}/providers EXCLUDE_FROM_ALL)
-    set(BUILD_TESTING ${chat_build_testing})
-endif()
-# Keys (nodetool_secrets) and tool rules (nodetool_settings), without their tests.
-foreach(part IN ITEMS secrets settings)
-    string(REPLACE "-" "_" part_target "${part}")
-    if(NOT TARGET nodetool_${part_target})
-        set(chat_build_testing ${BUILD_TESTING})
-        set(BUILD_TESTING OFF)
-        add_subdirectory(../${part} ${CMAKE_CURRENT_BINARY_DIR}/${part} EXCLUDE_FROM_ALL)
-        set(BUILD_TESTING ${chat_build_testing})
-    endif()
-endforeach()
-# Local documents (SQLite database and write service module), without its tests.
-if(NOT TARGET nodetool_documents_local)
-    set(chat_build_testing ${BUILD_TESTING})
-    set(BUILD_TESTING OFF)
-    set(NODETOOL_DOCUMENTS_BUILD_LOCAL ON)
-    set(NODETOOL_DOCUMENTS_BUILD_SERVER OFF)
-    add_subdirectory(../documents ${CMAKE_CURRENT_BINARY_DIR}/documents EXCLUDE_FROM_ALL)
-    set(BUILD_TESTING ${chat_build_testing})
-endif()
-get_target_property(CHAT_PROVIDER_GUEST_BUNDLE nodetool_providers NODETOOL_PROVIDER_GUEST_BUNDLE)
-if(NOT CHAT_PROVIDER_GUEST_BUNDLE)
-    set(CHAT_PROVIDER_GUEST_BUNDLE "${CMAKE_CURRENT_BINARY_DIR}/providers/provider-guest.js")
-endif()
-get_target_property(CHAT_SERVICE_MODULE_DIR nodetool_documents_local NODETOOL_DOCUMENTS_MODULE_DIR)
-if(NOT CHAT_SERVICE_MODULE_DIR)
-    set(CHAT_SERVICE_MODULE_DIR "${CMAKE_CURRENT_BINARY_DIR}/documents/modules")
-endif()
-# Local row reads (the read service module): the stored threads and messages.
-if(NOT TARGET nodetool_rows_local)
-    set(chat_build_testing ${BUILD_TESTING})
-    set(BUILD_TESTING OFF)
-    set(NODETOOL_ROWS_BUILD_LOCAL ON)
-    set(NODETOOL_ROWS_BUILD_SERVER OFF)
-    add_subdirectory(../rows ${CMAKE_CURRENT_BINARY_DIR}/rows EXCLUDE_FROM_ALL)
-    set(BUILD_TESTING ${chat_build_testing})
-endif()
-get_target_property(CHAT_READ_MODULE_DIR nodetool_rows_local NODETOOL_ROWS_MODULE_DIR)
 # Backends that run each turn through an installed agent CLI: claude, codex
 # and agy. QtCore only.
 add_library(nodetool_chat_cli_backends STATIC
@@ -131,25 +86,13 @@ target_link_libraries(nodetool_chat_cli_backends PUBLIC Qt6::Core)
 if(NOT MSVC)
     target_compile_options(nodetool_chat_cli_backends PRIVATE -Wall -Wextra)
 endif()
-add_library(nodetool_chat_host_backend STATIC
-    src/backend/HostProviderChatBackend.h src/backend/HostProviderChatBackend.cpp
-    src/test_app/TestAppHost.h src/test_app/TestAppHost.cpp)
-target_include_directories(nodetool_chat_host_backend PUBLIC src)
-target_link_libraries(nodetool_chat_host_backend PUBLIC nodetool_chat nodetool_chat_cli_backends nodetool_providers nodetool_secrets
-    nodetool_settings nodetool_datastore nodetool_documents_local nodetool_rows_local nodetool_qt_bridge)
-target_compile_definitions(nodetool_chat_host_backend PUBLIC
-    NODETOOL_PROVIDER_GUEST_BUNDLE="${CHAT_PROVIDER_GUEST_BUNDLE}"
-    NODETOOL_SERVICE_MODULE_DIR="${CHAT_SERVICE_MODULE_DIR}"
-    NODETOOL_READ_MODULE_DIR="${CHAT_READ_MODULE_DIR}")
-add_dependencies(nodetool_chat_host_backend provider_guest_bundle documents_write_module_bundle rows_read_module_bundle)
+# The appearance settings of the chat apps.
+add_library(nodetool_chat_appearance STATIC src/appearance/AppearanceSettings.h src/appearance/AppearanceSettings.cpp)
+target_include_directories(nodetool_chat_appearance PUBLIC src)
+target_link_libraries(nodetool_chat_appearance PUBLIC Qt6::Core Qt6::Gui)
 if(NOT MSVC)
-    target_compile_options(nodetool_chat_host_backend PRIVATE -Wall -Wextra)
+    target_compile_options(nodetool_chat_appearance PRIVATE -Wall -Wextra)
 endif()
-# A plain executable, not a bundle: the chat against an in-process backend.
-qt_add_executable(nodetool-chat-test src/test_app/main.cpp src/test_app/TestAppSettings.h src/appearance/AppearanceSettings.h src/appearance/AppearanceSettings.cpp)
-nodetool_use_ui_primitives(nodetool-chat-test)
-target_include_directories(nodetool-chat-test PRIVATE src)
-target_link_libraries(nodetool-chat-test PRIVATE nodetool_chat nodetool_chat_host_backend nodetool_chatplugin nodetool_model_pickerplugin)
 install(TARGETS nodetool-chat BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 install(FILES ../ui_primitives/resources/licenses/LICENSE-Inter.txt ../ui_primitives/resources/licenses/LICENSE-JetBrainsMono.txt
     ../ui_primitives/resources/licenses/LICENSE-MUI.txt ../ui_primitives/resources/licenses/LICENSE-Material-Icons.txt

@@ -1,5 +1,7 @@
+#include <nodetool/protocol/generated/application_validators.h>
 #include <nodetool/protocol/generated/assets_validators.h>
 #include <nodetool/protocol/generated/jobs_validators.h>
+#include <nodetool/protocol/generated/jsscript_validators.h>
 #include <nodetool/protocol/generated/messages_validators.h>
 #include <nodetool/protocol/generated/projects_validators.h>
 #include <nodetool/protocol/generated/scripts_validators.h>
@@ -79,6 +81,22 @@ std::optional<ValidationResult> dispatchValidate(const std::string& mod, const s
         if (name == "patchImageDocumentInput") return sketch::validate_patchImageDocumentInput(val);
         if (name == "imageDocumentUpdateInput") return sketch::validate_imageDocumentUpdateInput(val);
         if (name == "imageDocumentUpdateOutput") return sketch::validate_imageDocumentUpdateOutput(val);
+    } else if (mod == "jsscript") {
+        if (name == "jsScriptDocument") return jsscript::validate_jsScriptDocument(val);
+        if (name == "jsScriptResponse") return jsscript::validate_jsScriptResponse(val);
+        if (name == "jsScriptListItem") return jsscript::validate_jsScriptListItem(val);
+        if (name == "jsScriptListOutput") return jsscript::validate_jsScriptListOutput(val);
+        if (name == "patchJsScriptInput") return jsscript::validate_patchJsScriptInput(val);
+        if (name == "jsScriptUpdateInput") return jsscript::validate_jsScriptUpdateInput(val);
+        if (name == "jsScriptUpdateOutput") return jsscript::validate_jsScriptUpdateOutput(val);
+    } else if (mod == "application") {
+        if (name == "applicationDocument") return application::validate_applicationDocument(val);
+        if (name == "applicationResponse") return application::validate_applicationResponse(val);
+        if (name == "applicationListItem") return application::validate_applicationListItem(val);
+        if (name == "applicationListOutput") return application::validate_applicationListOutput(val);
+        if (name == "patchApplicationInput") return application::validate_patchApplicationInput(val);
+        if (name == "applicationUpdateInput") return application::validate_applicationUpdateInput(val);
+        if (name == "applicationUpdateOutput") return application::validate_applicationUpdateOutput(val);
     }
     return std::nullopt;
 }

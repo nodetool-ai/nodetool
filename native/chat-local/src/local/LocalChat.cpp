@@ -1,4 +1,4 @@
-#include "chat/LocalChat.h"
+#include "local/LocalChat.h"
 
 #if defined(NODETOOL_APP_HOST_DAEMON)
 #include <nodetool/daemon/client.h>

@@ -161,7 +161,7 @@ All tests run against the loopback `fake_vendor::Server` (OpenAI Chat Completion
 - [native/net](../net/README.md) — `net::Client`, `EgressPolicy`, and secret header injection
 - [native/graph-runner](../graph-runner/README.md) — QuickJS `js::Engine` and `gr::host::installSandboxSessions` used by CodeAct
 - [native/secrets](../secrets/README.md) — keychain-backed and fake `SecretSource` implementations
-- [native/chat](../chat/README.md) — `HostProviderChatBackend`, the primary consumer of `nodetool_providers`
+- [native/chat-local](../chat-local/README.md) — `HostProviderChatBackend`, the primary consumer of `nodetool_providers`
 - [native/media-store](../media-store/README.md) — shared media store dependency
 - [Native C++ Host interface](../../docs/plans/native-apps/host-interface-native.md) — design spec (sections 7.9, 8.8, D19–D24)
 - [Service modules](../../docs/plans/native-apps/service-modules.md) — guest module boundary and approval call design

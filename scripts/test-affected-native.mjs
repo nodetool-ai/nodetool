@@ -21,11 +21,11 @@
  * project that lists another in `dependsOn` treats that project's changed
  * files as its own, since it always builds them: graph-runner and the node
  * editor build native/jobs. `dependsOn` is transitive: every domain library
- * builds core, providers builds graph-runner, and native/chat builds
- * providers, so a native/jobs change reaches chat. A project's
+ * builds core, providers builds graph-runner, and native/chat-local builds
+ * providers, so a native/jobs change reaches the timeline. A project's
  * `sharedDirs` count as part of it for
  * selection too: the timeline build compiles native/audio-io, native/ui_primitives,
- * native/chat, native/model-picker, native/storyboard and native/files and
+ * native/chat, native/chat-local, native/model-picker, native/storyboard and native/files and
  * runs their tests, and the node editor build compiles native/files,
  * native/workers, native/run-trace, native/project-folder, native/media,
  * native/output-views and native/code-editor. A
@@ -198,7 +198,8 @@ export const PROJECTS = {
   timeline: {
     // timeline-player builds media-store, documents and legacy-server-client,
     // native/timeline builds documents, rows, protocol, activity, provider-settings and entities,
-    // native/chat builds providers, secrets, settings, datastore, documents and qt-bridge,
+    // native/chat builds net and qt-bridge, native/chat-local builds providers, secrets,
+    // settings, datastore, documents and rows,
     // media-store/documents/settings bring in server-session and net,
     // and TimelineHost wraps app-host, which builds the daemon client and ships nodetool-daemon.
     dependsOn: ["app-host", "daemon", "kernels", "media-store", "documents", "rows", "protocol", "datastore", "server-session", "net", "providers", "secrets", "settings", "qt-bridge", "activity", "provider-settings", "entities"],
@@ -211,6 +212,7 @@ export const PROJECTS = {
       "native/audio-io",
       "native/ui_primitives",
       "native/chat",
+      "native/chat-local",
       "native/model-picker",
       "native/storyboard",
       "native/files",
@@ -240,10 +242,13 @@ export const PROJECTS = {
     partOf: "timeline",
     dependsOn: ["media-store"]
   },
-  // The chat app's local backend builds providers, secrets, settings, datastore,
-  // documents and qt-bridge (native/chat/CMakeLists.txt).
+  // ChatClient builds net and qt-bridge (native/chat/CMakeLists.txt).
   chat: {
-    dependsOn: ["providers", "secrets", "settings", "datastore", "documents", "net", "qt-bridge"]
+    dependsOn: ["net", "qt-bridge"]
+  },
+  // Local chat: built and tested inside the timeline build, which links it.
+  "chat-local": {
+    partOf: "timeline"
   },
   // The Markdown document editor builds ui_primitives and code-editor, and its
   // host adapter builds documents, rows, media-store, datastore, server-session,

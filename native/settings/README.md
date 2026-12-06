@@ -2,7 +2,7 @@
 
 `native/settings` is a C++20 static library that exposes the `nodetool::Settings` async interface for reading and writing catalog settings and saved per-tool approval rules (`ToolRule::Ask` and `ToolRule::AlwaysAllow`). It provides three backends behind one interface: a local service-module adapter (`settings::module`), a server tRPC adapter (`settings::server`), and a thread-safe in-memory fake (`settings::memory`).
 
-Consumers are `native/chat` (`HostProviderChatBackend` for tool approval persistence and `TestAppHost`) and `native/timeline` (`TimelineHost` and `ProviderSettings`). The library is Qt-free (`CMAKE_AUTOMOC OFF`), QuickJS-free, and SQLite-free; public headers depend only on `nodetool_core` while `nodetool_server_session` and `nlohmann_json` stay `PRIVATE`. Secret values are out of scope here and live in `native/secrets`.
+Consumers are `native/chat-local` (`HostProviderChatBackend` for tool approval persistence and `TestAppHost`) and `native/timeline` (`TimelineHost` and `ProviderSettings`). The library is Qt-free (`CMAKE_AUTOMOC OFF`), QuickJS-free, and SQLite-free; public headers depend only on `nodetool_core` while `nodetool_server_session` and `nlohmann_json` stay `PRIVATE`. Secret values are out of scope here and live in `native/secrets`.
 
 ## Targets & Dependencies
 
