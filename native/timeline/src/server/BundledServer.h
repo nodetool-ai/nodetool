@@ -23,8 +23,10 @@
 // through the same code: `node sidecar.mjs --data-dir <folder>` with a free
 // loopback port, sidecar.log in the same data folder, and an owner set of its
 // own (the users folder sidecar-users/<pid>). It starts at the first tier 1
-// call of a local timeline (rule R3), never at app start, and it stops with
-// stopBundledServer(), stopSidecar() or the application's quit. Each start makes a
+// call of a local timeline (rule R3), or after the open of a local project
+// whose daemon holds an unfinished generation (OpenGenerationCheck.h). The
+// open never waits for it. It stops with stopBundledServer(), stopSidecar() or
+// the application's quit. Each start makes a
 // new token of 64 hex characters, which stays in this process's memory: it
 // goes only into the sidecar's environment and into the bearer header of the
 // calls. So a process that the owner opens does not join the sidecar. It

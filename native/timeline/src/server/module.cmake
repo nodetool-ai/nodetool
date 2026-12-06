@@ -21,6 +21,8 @@ nt_sources(server
     src/server/WorkerStopBridge.h
     src/server/GenerationTarget.h
     src/server/GenerationTarget.cpp
+    src/server/OpenGenerationCheck.h
+    src/server/OpenGenerationCheck.cpp
 )
 
 function(nt_server_tests)
@@ -76,7 +78,10 @@ function(nt_server_tests)
     add_test(NAME tst_sidecar_failure COMMAND tst_sidecar startFailureReachesFeature)
     add_test(NAME tst_sidecar_generate COMMAND tst_sidecar localGenerationSendsBearer)
     add_test(NAME tst_sidecar_refusals COMMAND tst_sidecar keptRefusalsStillRefuse inProcessOwnerRefuses)
+    add_test(NAME tst_sidecar_recovery COMMAND tst_sidecar openAttemptStartsSidecar finishedAttemptsStartNothing
+        dueOutputStartsSidecar serverProjectStartsNothing)
     set_tests_properties(tst_sidecar_start tst_sidecar_lazy tst_sidecar_failure tst_sidecar_generate tst_sidecar_refusals
+        tst_sidecar_recovery
         PROPERTIES LABELS loopback TIMEOUT 120 RESOURCE_LOCK nt_sidecar ENVIRONMENT "${sidecar_env}")
 endfunction()
 nt_tests(nt_server_tests)

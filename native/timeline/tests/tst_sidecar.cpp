@@ -11,17 +11,22 @@
 #include "model/TimelineModel.h"
 #include "music/MusicSetup.h"
 #include "server/BundledServer.h"
+#include "server/OpenGenerationCheck.h"
 #include "server/TimelineHost.h"
 #include "server/TimelineMediaHost.h"
+
+#include <nodetool/daemon/client.h>
 
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QUuid>
 #include <QtTest>
 
 #include <filesystem>
@@ -32,6 +37,7 @@
 namespace {
 
 constexpr int kStartWaitMs = 30000;
+constexpr const char* kCreated = "2026-12-06T10:00:00.000Z";
 
 QJsonObject readRecord(const QString& path) {
     QFile file(path);
@@ -99,6 +105,41 @@ class SidecarTest : public QObject {
     }
 
     QString dataDir() const { return QFileInfo(m_data->path()).canonicalFilePath(); }
+
+    // Stores one generation with one attempt whose provider_status is
+    // `providerStatus` and whose next_check_at is `nextCheckAt` (null when
+    // empty), through the daemon connection of the open host.
+    bool putGeneration(const char* providerStatus, const char* nextCheckAt = nullptr) {
+        const auto client = m_host->appHost()->daemonClient();
+        if (!client) return false;
+        const auto newId = [] { return QUuid::createUuid().toString(QUuid::Id128).toStdString(); };
+        const std::string generation = newId();
+        const nlohmann::json prediction = {{"id", generation}, {"provider", "fal_ai"}, {"model", "fal-ai/video"},
+                                           {"lifecycle_owner", "durable"}, {"status", "running"}, {"created_at", kCreated},
+                                           {"parameters", {{"prompt", "a red fox"}}}};
+        nlohmann::json attempt = {{"id", newId()}, {"generation_id", generation}, {"attempt_number", 1},
+                                  {"provider", "fal_ai"}, {"provider_status", providerStatus},
+                                  {"created_at", kCreated}, {"updated_at", kCreated}};
+        if (nextCheckAt) attempt["next_check_at"] = nextCheckAt;
+        for (const auto& [kind, row] : {std::pair{"prediction", prediction}, std::pair{"generation_attempt", attempt}}) {
+            auto put = client->call("rows.put", {{"kind", kind}, {"row", row}}).wait();
+            if (!put) {
+                qWarning("rows.put %s: %s", kind, put.error().message.c_str());
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Runs checkOpenGenerations on the open host and waits for its answer.
+    std::optional<bool> checkAndWait(QObject& context) {
+        std::optional<bool> open;
+        if (!nt::server::checkOpenGenerations(*m_host, &context, [&open](bool answer) { open = answer; })) return std::nullopt;
+        // The answer comes from the event loop, never inside the call.
+        if (open) return std::nullopt;
+        (void)QTest::qWaitFor([&open] { return open.has_value(); }, kStartWaitMs);
+        return open;
+    }
 
 private slots:
     void initTestCase() {
@@ -286,6 +327,86 @@ private slots:
         QTRY_VERIFY(!controller.error().isEmpty());
         QVERIFY2(controller.error().contains(QStringLiteral("needs the NodeTool daemon")), qPrintable(controller.error()));
         QVERIFY(!controller.ready());
+        QVERIFY(!nt::server::sidecarRunning());
+        QVERIFY(!QFile::exists(m_record));
+    }
+
+    // An attempt whose provider has not finished starts the sidecar after the
+    // open (sidecar.md 4.4). The first AI call then uses that sidecar.
+    void openAttemptStartsSidecar() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("unfinished generations|sidecar for recovery")));
+        QVERIFY(openHost(true));
+        QVERIFY(putGeneration("succeeded"));
+        QVERIFY(putGeneration("queued"));
+        QObject context;
+        QCOMPARE(checkAndWait(context), std::optional<bool>(true));
+        QTRY_VERIFY_WITH_TIMEOUT(nt::server::sidecarRunning() && readRecord(m_record).value("healthRequests").toInt() > 0,
+                                 kStartWaitMs);
+        const QJsonObject started = readRecord(m_record);
+        QCOMPARE(started.value("args").toArray(), (QJsonArray{"--data-dir", dataDir()}));
+
+        TimelineModel timeline;
+        QVERIFY(loadTimeline(timeline));
+        GenerationController controller(m_cache.root());
+        controller.setTimeline(&timeline);
+        controller.open();
+        QTRY_VERIFY_WITH_TIMEOUT(controller.ready(), kStartWaitMs);
+        QCOMPARE(readRecord(m_record).value("pid").toInt(), started.value("pid").toInt());
+    }
+
+    // With no attempt, and with attempts whose provider finished, the daemon
+    // answers and nothing starts.
+    void finishedAttemptsStartNothing() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("unfinished generations|sidecar for recovery")));
+        QVERIFY(openHost(true));
+        QObject context;
+        QCOMPARE(checkAndWait(context), std::optional<bool>(false));
+
+        for (const char* status : {"succeeded", "failed", "cancelled", "unresolved"}) QVERIFY(putGeneration(status));
+        QCOMPARE(checkAndWait(context), std::optional<bool>(false));
+        QTest::qWait(300);
+        QVERIFY(!nt::server::sidecarRunning());
+        QVERIFY(!QFile::exists(m_record));
+    }
+
+    // A succeeded attempt starts nothing while its next_check_at is null, and
+    // starts the sidecar once it is set: the save of its output is still due.
+    void dueOutputStartsSidecar() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("unfinished generations|sidecar for recovery")));
+        QVERIFY(openHost(true));
+        QVERIFY(putGeneration("succeeded"));
+        QObject context;
+        QCOMPARE(checkAndWait(context), std::optional<bool>(false));
+        QTest::qWait(300);
+        QVERIFY(!nt::server::sidecarRunning());
+        QVERIFY(!QFile::exists(m_record));
+
+        QVERIFY(putGeneration("succeeded", "2026-12-06T10:05:00.000Z"));
+        QCOMPARE(checkAndWait(context), std::optional<bool>(true));
+        QTRY_VERIFY_WITH_TIMEOUT(nt::server::sidecarRunning() && readRecord(m_record).value("healthRequests").toInt() > 0,
+                                 kStartWaitMs);
+        QCOMPARE(readRecord(m_record).value("args").toArray(), (QJsonArray{"--data-dir", dataDir()}));
+    }
+
+    // A server project and an in-process owner send no list and start nothing.
+    void serverProjectStartsNothing() {
+        nt::server::RemoteHostOptions options;
+        options.baseUrl = QUrl(QStringLiteral("http://127.0.0.1:9"));
+        auto opened = nt::server::TimelineHost::openRemote(std::move(options));
+        QVERIFY2(opened.has_value(), opened ? "" : opened.error().message.c_str());
+        const auto remote = std::move(opened).value();
+        QObject context;
+        bool answered = false;
+        QVERIFY(!nt::server::checkOpenGenerations(*remote, &context, [&answered](bool) { answered = true; }));
+        (void)remote->shutdown();
+
+        QVERIFY(openHost(false));
+        QVERIFY(!nt::server::checkOpenGenerations(*m_host, &context, [&answered](bool) { answered = true; }));
+        QTest::qWait(300);
+        QVERIFY(!answered);
         QVERIFY(!nt::server::sidecarRunning());
         QVERIFY(!QFile::exists(m_record));
     }

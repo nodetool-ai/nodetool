@@ -13,6 +13,7 @@ import { createServer } from "node:http";
 
 const token = process.env.NODETOOL_SIDECAR_TOKEN ?? "";
 const record = {
+  pid: process.pid,
   args: process.argv.slice(2),
   port: Number(process.env.PORT ?? 0),
   tokenLength: token.length,

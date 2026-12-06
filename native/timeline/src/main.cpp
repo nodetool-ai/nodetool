@@ -48,6 +48,7 @@
 #include "server/FieldAudit.h"
 #include "server/SaveCli.h"
 #include "server/BundledServer.h"
+#include "server/OpenGenerationCheck.h"
 #include <QCryptographicHash>
 #include <QScopeGuard>
 #include "server/ServerSource.h"
@@ -803,6 +804,8 @@ int main(int argc, char** argv) {
         if (openedLocal.host) {
             activeHost = openedLocal.host;
             nt::server::setActiveTimelineHost(activeHost);
+            // A paid generation that did not finish starts the provider sidecar, which recovers it.
+            nt::server::checkOpenGenerations(*activeHost, &app);
         } else if (!nt::app::continueOnOwningServer(localDatastoreConfig, openedLocal)) {
             // A NodeTool server that owns the folder serves the timeline (D2),
             // pinned to the lock holder's instance. Every other failure ends the start.
