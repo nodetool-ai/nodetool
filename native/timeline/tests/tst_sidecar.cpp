@@ -1,0 +1,295 @@
+// The provider sidecar of a local timeline (docs/plans/native-apps/sidecar.md,
+// step T6): its start through BundledServer, and the features that send their
+// tier 1 calls to it. The sidecar is tests/sidecar_stub.mjs, which follows
+// contract D and records its arguments, its environment and the commands it
+// receives. The local hosts use the real daemon of NODETOOL_DAEMON_PATH.
+#include "TestAssetCacheRoot.h"
+#include "ai/GenerationController.h"
+#include "aiassist/AssistantSession.h"
+#include "aiassist/ProductionReview.h"
+#include "model/TimelineJson.h"
+#include "model/TimelineModel.h"
+#include "music/MusicSetup.h"
+#include "server/BundledServer.h"
+#include "server/TimelineHost.h"
+#include "server/TimelineMediaHost.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QScopeGuard>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string_view>
+
+namespace {
+
+constexpr int kStartWaitMs = 30000;
+
+QJsonObject readRecord(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+bool sawCommand(const QJsonObject& record, const QString& command) {
+    for (const auto& value : record.value("commands").toArray()) {
+        if (value.toObject().value("command").toString() == command) return true;
+    }
+    return false;
+}
+
+std::filesystem::path pathOf(const QString& folder) {
+    const QByteArray u8 = folder.toUtf8();
+    return std::filesystem::path(
+        std::u8string_view(reinterpret_cast<const char8_t*>(u8.constData()), static_cast<std::size_t>(u8.size())));
+}
+
+// Loads a timeline with the document id "timeline" and one video track into `model`.
+bool loadTimeline(TimelineModel& model) {
+    const auto parsed = nt::parseTimelineJson(
+        R"({"id":"timeline","name":"Test","fps":30,"width":1280,"height":720,"durationMs":0,)"
+        R"("tracks":[{"id":"track","name":"Video","type":"video","index":0,"visible":true,"locked":false}],)"
+        R"("clips":[],"markers":[]})");
+    if (!parsed.timeline) return false;
+    model.setTimeline(*parsed.timeline);
+    return true;
+}
+
+}  // namespace
+
+class SidecarTest : public QObject {
+    Q_OBJECT
+    TestAssetCacheRoot m_cache;
+    QTemporaryDir m_scratch;
+    QString m_record;
+    std::shared_ptr<nt::server::TimelineHost> m_host;
+    // A new data folder for each case, so no owner of an earlier case holds its lock.
+    std::unique_ptr<QTemporaryDir> m_data;
+
+    // Opens a local host on a new folder and makes it the active host. With
+    // `daemon` the daemon owns the folder, else the in-process store.
+    bool openHost(bool daemon) {
+        if (daemon) {
+            qputenv("NODETOOL_DAEMON", "1");
+        } else {
+            qunsetenv("NODETOOL_DAEMON");
+            // The in-process store opens an existing database file only.
+            QFile database(QDir(dataDir()).filePath("nodetool.sqlite3"));
+            if (!database.open(QIODevice::WriteOnly)) return false;
+        }
+        nt::server::LocalHostOptions options;
+        options.dataDir = pathOf(dataDir());
+        options.userId = "local-u";
+        auto opened = nt::server::TimelineHost::openLocal(std::move(options));
+        if (!opened) {
+            qWarning("openLocal: %s", opened.error().message.c_str());
+            return false;
+        }
+        m_host = std::move(opened).value();
+        nt::server::setActiveTimelineHost(m_host);
+        return m_host->appHost()->usesDaemon() == daemon;
+    }
+
+    QString dataDir() const { return QFileInfo(m_data->path()).canonicalFilePath(); }
+
+private slots:
+    void initTestCase() {
+        QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(m_scratch.isValid());
+        qputenv("NT_SIDECAR_SCRIPT", QByteArray(NT_SIDECAR_STUB));
+        qputenv("NODETOOL_TIMELINE_CACHE_DIR", QDir(m_scratch.path()).filePath("cache").toUtf8());
+        // The daemon of this test gets a master key store with no answer, so no case reads the keychain.
+        qputenv("NODETOOL_DAEMON_TEST_KEY_STORE", "none");
+        qunsetenv("NODETOOL_SERVER_URL");
+        qunsetenv("NODETOOL_LOCAL_DATASTORE");
+        m_record = QDir(m_scratch.path()).filePath("record.json");
+        qputenv("NT_SIDECAR_STUB_RECORD", m_record.toUtf8());
+    }
+
+    void init() {
+        m_data = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_data->isValid());
+        QFile::remove(m_record);
+        qunsetenv("NT_SIDECAR_STUB_MODE");
+    }
+
+    void cleanup() {
+        nt::server::stopSidecar();
+        nt::server::setActiveTimelineHost(nullptr);
+        if (m_host) {
+            (void)m_host->shutdown();
+            m_host.reset();
+        }
+        qunsetenv("NODETOOL_DAEMON");
+        qunsetenv("NT_SIDECAR_STUB_MODE");
+    }
+
+    // The start passes a free port, a new token and the data folder, and
+    // answers after GET /health returns 200. The token is in no log line.
+    void startPassesPortTokenAndDataDir() {
+        const QByteArray previousDaemon = qgetenv("NODETOOL_DAEMON_PATH");
+        const auto restore = qScopeGuard([previousDaemon] { qputenv("NODETOOL_DAEMON_PATH", previousDaemon); });
+        qputenv("NODETOOL_DAEMON_PATH", "/opt/nodetool/nodetool-daemon");
+        QTemporaryDir data;
+        QObject context;
+        std::optional<nt::server::SidecarEndpoint> endpoint;
+        QString error;
+        nt::server::requestSidecar(data.path(), &context, [&](const nt::server::SidecarEndpoint& answer, const QString& failure) {
+            endpoint = answer;
+            error = failure;
+        });
+        QVERIFY(!endpoint);
+        QTRY_VERIFY_WITH_TIMEOUT(endpoint.has_value(), kStartWaitMs);
+        if (!endpoint) QFAIL("the sidecar did not answer");
+        const nt::server::SidecarEndpoint first = *endpoint;
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(nt::server::sidecarRunning());
+
+        const QJsonObject record = readRecord(m_record);
+        QCOMPARE(record.value("args").toArray(), (QJsonArray{"--data-dir", data.path()}));
+        QCOMPARE(first.url, QUrl(QStringLiteral("http://127.0.0.1:%1").arg(record.value("port").toInt())));
+        QVERIFY(record.value("port").toInt() > 0);
+        QCOMPARE(record.value("tokenLength").toInt(), 64);
+        QVERIFY(record.value("tokenIsHex64").toBool());
+        QCOMPARE(first.token.size(), 64);
+        QCOMPARE(record.value("daemonPath").toString(), QStringLiteral("/opt/nodetool/nodetool-daemon"));
+        QVERIFY(!record.value("compileCache").toString().isEmpty());
+        QVERIFY(record.value("healthRequests").toInt() >= 2);
+        QVERIFY(!qEnvironmentVariableIsSet("NODETOOL_SIDECAR_TOKEN"));
+
+        // A second call for the same folder reuses the running sidecar.
+        std::optional<nt::server::SidecarEndpoint> again;
+        nt::server::requestSidecar(data.path(), &context, [&](const nt::server::SidecarEndpoint& answer, const QString&) { again = answer; });
+        QTRY_VERIFY(again.has_value());
+        if (!again) QFAIL("the second call did not answer");
+        const nt::server::SidecarEndpoint second = *again;
+        QCOMPARE(second.url, first.url);
+        QCOMPARE(second.token, first.token);
+
+        QFile log(nt::server::sidecarLogPath());
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QByteArray lines = log.readAll();
+        QVERIFY(lines.contains("stub sidecar: listening on"));
+        QVERIFY(!lines.contains(first.token.toUtf8()));
+
+        nt::server::stopSidecar();
+        QVERIFY(!nt::server::sidecarRunning());
+    }
+
+    // Opening a local timeline and binding the features starts nothing (R3).
+    void nothingStartsBeforeFirstCall() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
+        QVERIFY(openHost(true));
+        TimelineModel timeline;
+        QVERIFY(loadTimeline(timeline));
+        GenerationController controller(m_cache.root());
+        controller.setTimeline(&timeline);
+        AssistantSession session;
+        session.setTimeline(&timeline);
+        QTest::qWait(500);
+        QVERIFY(!nt::server::sidecarRunning());
+        QVERIFY(!QFile::exists(m_record));
+
+        controller.open();
+        QTRY_VERIFY_WITH_TIMEOUT(controller.ready(), kStartWaitMs);
+        QVERIFY(nt::server::sidecarRunning());
+        QCOMPARE(readRecord(m_record).value("args").toArray(), (QJsonArray{"--data-dir", dataDir()}));
+    }
+
+    // A sidecar that exits during its start reaches the feature with the log path.
+    void startFailureReachesFeature() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
+        QVERIFY(openHost(true));
+        qputenv("NT_SIDECAR_STUB_MODE", "exit");
+        TimelineModel timeline;
+        QVERIFY(loadTimeline(timeline));
+        GenerationController controller(m_cache.root());
+        controller.setTimeline(&timeline);
+        controller.open();
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.error().isEmpty(), kStartWaitMs);
+        QVERIFY2(controller.error().contains(nt::server::sidecarLogPath()), qPrintable(controller.error()));
+        QVERIFY2(controller.error().contains(QStringLiteral("exited with code 3")), qPrintable(controller.error()));
+        QVERIFY(!controller.ready());
+        QVERIFY(!nt::server::sidecarRunning());
+        QFile log(nt::server::sidecarLogPath());
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QVERIFY(log.readAll().contains("stub sidecar: the start fails on purpose"));
+    }
+
+    // A local GenerationController sends generate_media to the sidecar with the bearer token.
+    void localGenerationSendsBearer() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
+        QVERIFY(openHost(true));
+        TimelineModel timeline;
+        QVERIFY(loadTimeline(timeline));
+        GenerationController controller(m_cache.root());
+        controller.setTimeline(&timeline);
+        controller.open();
+        QTRY_VERIFY_WITH_TIMEOUT(controller.ready(), kStartWaitMs);
+        controller.submit("video", "test", "model", "a red fox in the snow", 2, "16:9", "720p", {}, {}, 0);
+        QVERIFY2(controller.error().isEmpty(), qPrintable(controller.error()));
+        QTRY_VERIFY_WITH_TIMEOUT(sawCommand(readRecord(m_record), "generate_media"), 10000);
+        const QJsonObject record = readRecord(m_record);
+        QVERIFY(sawCommand(record, "set_mode"));
+        const auto upgrades = record.value("upgrades").toArray();
+        QCOMPARE(upgrades.size(), 1);
+        QCOMPARE(upgrades.first().toObject().value("path").toString(), QStringLiteral("/ws"));
+        QVERIFY(upgrades.first().toObject().value("bearerMatches").toBool());
+    }
+
+    // The assistant, the production review and the music setup keep their
+    // refusals in a local timeline, and start no sidecar.
+    void keptRefusalsStillRefuse() {
+        if (qEnvironmentVariableIsEmpty("NODETOOL_DAEMON_PATH")) QSKIP("NODETOOL_DAEMON_PATH is not set");
+        QVERIFY(openHost(true));
+        TimelineModel timeline;
+        QVERIFY(loadTimeline(timeline));
+
+        AssistantSession session;
+        session.setTimeline(&timeline);
+        QVERIFY(!session.connectServer());
+        QCOMPARE(session.error(), QStringLiteral("Open a server timeline to use the assistant."));
+
+        ProductionReview review(m_cache.root());
+        review.setTimeline(&timeline);
+        const QJsonObject board{{"id", "board"}, {"updatedAt", "2026-12-01T00:00:00.000Z"},
+            {"document", QJsonObject{{"entityIds", QJsonArray{"entity"}},
+                                     {"shots", QJsonArray{QJsonObject{{"id", "shot"}, {"description", "A fox"}}}}}}};
+        QVERIFY(!review.reviewShot(board, "shot", "image", QJsonObject{{"provider", "test"}, {"model", "model"}}));
+        QCOMPARE(review.error(), QStringLiteral("Open a server timeline to review the shot's linked context."));
+
+        MusicSetupModel setup;
+        setup.refresh();
+        QCOMPARE(setup.state(), QStringLiteral("offline"));
+
+        QTest::qWait(300);
+        QVERIFY(!nt::server::sidecarRunning());
+        QVERIFY(!QFile::exists(m_record));
+    }
+
+    // With the in-process owner, the features refuse: the sidecar needs the daemon.
+    void inProcessOwnerRefuses() {
+        QVERIFY(openHost(false));
+        TimelineModel timeline;
+        QVERIFY(loadTimeline(timeline));
+        GenerationController controller(m_cache.root());
+        controller.setTimeline(&timeline);
+        controller.open();
+        QTRY_VERIFY(!controller.error().isEmpty());
+        QVERIFY2(controller.error().contains(QStringLiteral("needs the NodeTool daemon")), qPrintable(controller.error()));
+        QVERIFY(!controller.ready());
+        QVERIFY(!nt::server::sidecarRunning());
+        QVERIFY(!QFile::exists(m_record));
+    }
+};
+
+QTEST_GUILESS_MAIN(SidecarTest)
+#include "tst_sidecar.moc"

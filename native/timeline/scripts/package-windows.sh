@@ -24,6 +24,10 @@ build=native/timeline/build-ci
 cp "$build/nodetool-daemon.exe" "$out/"
 cp "$build/nodetool-migrate.exe" "$out/"
 cp -R "$build/modules" "$out/modules"
+# The provider sidecar of local timelines (BundledServer.h): backend/sidecar.mjs
+# beside backend/runtime/node.exe.
+cmake --build "$build" --target nodetool_sidecar_bundle
+NT_SIDECAR_LOG_DIR="$build" native/timeline/scripts/stage-sidecar.sh "$out/backend"
 windeployqt --release --qmldir native/timeline/qml --no-translations "$out/nodetool-timeline.exe"
 cp "$FFMPEG_LGPL_BIN"/*.dll "$out/"
 pwsh -NoProfile -File "$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/msbuild/applocal.ps1" \

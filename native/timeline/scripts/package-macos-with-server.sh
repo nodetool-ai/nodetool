@@ -25,6 +25,8 @@ app="$build/NodeTool Timeline (with server).app"
 rm -rf "$app"
 cp -R "$build/NodeTool Timeline.app" "$app"
 NT_SERVER_LOG_DIR="$build" scripts/stage-server.sh "$app/Contents/Resources/backend"
+# stage-server.sh replaced the backend folder: stage the provider sidecar again.
+NT_SIDECAR_LOG_DIR="$build" scripts/stage-sidecar.sh "$app/Contents/Resources/backend"
 
 # Every Mach-O file needs a valid signature on Apple silicon.
 codesign --force --deep --sign - "$app" > /dev/null 2>&1

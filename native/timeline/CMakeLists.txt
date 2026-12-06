@@ -459,6 +459,15 @@ if(COMMAND nodetool_app_host_ship_daemon)
 endif()
 # The provider sidecar of local chat, in the same `modules` folder.
 nodetool_chat_local_ship_sidecar(nodetool-timeline)
+# The provider sidecar of local timelines (docs/plans/native-apps/sidecar.md,
+# step T6): packages/sidecar/dist/sidecar.mjs. The package scripts copy it to
+# backend/sidecar.mjs. A development run names it in NT_SIDECAR_SCRIPT.
+find_program(NT_NPM npm)
+add_custom_target(nodetool_sidecar_bundle
+    COMMAND ${CMAKE_COMMAND} -DNT_REPO_ROOT=${CMAKE_CURRENT_SOURCE_DIR}/../.. -DNT_NPM=${NT_NPM}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/SidecarBundle.cmake
+    COMMENT "Bundling the provider sidecar (packages/sidecar/dist/sidecar.mjs)"
+    VERBATIM)
 target_compile_options(nodetool-timeline PRIVATE ${NT_WARNINGS})
 target_link_libraries(nodetool-timeline PRIVATE
     ${NT_APP_PLATFORM_LIBS} timeline_core timeline_decode Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)

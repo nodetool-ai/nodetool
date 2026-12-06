@@ -17,6 +17,7 @@
 #include "playback/PlaybackClock.h"
 #include "preview/FfmpegSource.h"
 #include "server/SessionRpc.h"
+#include "server/GenerationTarget.h"
 #include "server/ServerSource.h"
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -161,7 +162,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     emit workflowInputsChanged();
     resetMediaProtection();
     m_job = {}; m_candidates = {}; m_previews.clear(); m_state.clear(); m_error.clear();
-    m_target = nt::server::serverSaveTarget();
+    m_target = nt::server::generationTarget(m_timeline ? m_timeline->timeline().document().idOr() : QString());
     m_lastTakesRevision = m_timeline ? m_timeline->takesRevision() : 0;
     if (m_timeline) {
         m_generation = m_timeline->documentGeneration();
@@ -205,7 +206,7 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
             emit workflowInputsChanged();
             resetMediaProtection();
             m_job = {}; m_candidates = {}; m_previews.clear(); m_state.clear();
-            m_target = nt::server::serverSaveTarget();
+            m_target = nt::server::generationTarget(m_timeline->timeline().document().idOr());
             restore(); emit changed();
             if (busy()) QTimer::singleShot(0, this, [this] { if (busy()) open(); });
         });
@@ -223,6 +224,7 @@ QVariantList GenerationController::workflowInputs() const {
 }
 void GenerationController::loadWorkflowInputs(const QString& clipId) {
     if (!m_timeline || !m_target) { m_workflowInputClipId = clipId; m_workflowInputsError = "Open a server timeline to load workflow inputs."; emit workflowInputsChanged(); return; }
+    if (nt::server::isLocalTarget(*m_target)) { m_workflowInputClipId = clipId; m_workflowInputsError = "Workflow clips need a NodeTool server."; emit workflowInputsChanged(); return; }
     if (!canonicalizeTarget()) { m_workflowInputClipId = clipId; m_workflowInputsError = m_error; emit workflowInputsChanged(); return; }
     const nt::Clip* found = m_timeline->findClip(clipId);
     const auto workflowId = found ? found->node.get().workflowIdOr() : QString();
@@ -291,7 +293,7 @@ void GenerationController::syncWorkflowCost() {
     startWorkflowCost();
 }
 void GenerationController::startWorkflowCost() {
-    if (!m_workflowCostPending || m_workflowCostWorker || !m_target || !m_timeline || m_workflowInputDocument.isEmpty()) return;
+    if (!m_workflowCostPending || m_workflowCostWorker || !m_target || nt::server::isLocalTarget(*m_target) || !m_timeline || m_workflowInputDocument.isEmpty()) return;
     m_workflowCostPending = false;
     const auto revision = m_workflowCostRevision;
     const auto inputs = m_workflowCostInputs;
@@ -423,23 +425,25 @@ QVariantList GenerationController::candidates() const {
     return m_candidatesCache->result;
 }
 bool GenerationController::canonicalizeTarget() {
-    if (!m_target || !m_timeline) { setError("Open a server timeline to generate media."); return false; }
+    if (!m_target || !m_timeline) { setError("Open a project timeline to generate media."); return false; }
     const auto canonical = m_timeline->timeline().document().idOr();
     const auto supplied = m_target->timelineId;
     if (!canonical.isEmpty() && supplied == canonical) return true;
+    // A local target belongs to the open project: it takes the document's id.
+    if (!canonical.isEmpty() && nt::server::isLocalTarget(*m_target)) { m_target->timelineId = canonical; return true; }
     const auto isHex = [](QChar c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f'); };
     if (canonical.size() == 32 && supplied.size() == 12 &&
         std::all_of(canonical.cbegin(), canonical.cend(), isHex) && canonical.startsWith(supplied)) {
         m_target->timelineId = canonical;
         return true;
     }
-    setError("The server timeline does not match the open document.");
+    setError("The timeline does not match the open document.");
     return false;
 }
 void GenerationController::open() {
     if (!canonicalizeTarget()) { m_transport.close(); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
-    if (!m_transport.ready()) { m_transport.configure(m_target->server, m_target->token); m_transport.open(); }
+    if (!m_transport.ready() && m_target) { m_transport.configure(*m_target); m_transport.open(); }
 }
 void GenerationController::submit(const QString& mode, const QString& provider, const QString& model,
                                   const QString& prompt, double duration, const QString& aspect,
@@ -550,6 +554,7 @@ void GenerationController::restoreClip(const QString& clipId) {
 void GenerationController::submitWorkflow(const QString& clipId) {
     if (!m_timeline || !m_target || !ready() || busy() || m_resolving || m_worker) { setError("Wait for the current request."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
+    if (nt::server::isLocalTarget(*m_target)) { setError("Workflow clips need a NodeTool server."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     const auto workflowId = clip.value("workflowId").toString();
     if (clip.isEmpty() || clipLocked(*m_timeline, clip) || workflowId.isEmpty()) { setError("Choose an unlocked workflow-bound clip."); return; }
@@ -600,7 +605,7 @@ void GenerationController::submitLineDelivery(const QString& clipId, const QVari
     const QPointer<GenerationController> self(this);
     m_resolving = true; emit changed();
     auto* thread = QThread::create([self, target, model, generation, clip, clipId, scriptId, lineId, options] {
-        nt::server::SessionRpcClient client(target.server, target.token);
+        nt::server::TargetClient client(target);
         const auto result = client.query("scripts.get", {{"id", scriptId}});
         if (!self) return;
         QMetaObject::invokeMethod(self, [self, model, generation, clip, clipId, scriptId, lineId, options, result] {
@@ -640,7 +645,7 @@ void GenerationController::submitLineDelivery(const QString& clipId, const QVari
     thread->start();
 }
 void GenerationController::submitLineDeliveryContext(const QString& clipId, const QVariantMap& input) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     const auto context = QJsonObject::fromVariantMap(input);
@@ -701,7 +706,7 @@ void GenerationController::regenerateProductionPrepared(const QString& clipId, c
 }
 
 void GenerationController::regenerateRequest(const QString& clipId, const QString& requestId, const QJsonObject& production) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip)) { setError("Choose an unlocked clip on an unlocked track."); return; }
@@ -778,7 +783,7 @@ void GenerationController::regenerateRequest(const QString& clipId, const QStrin
     save(); emit changed();
 }
 void GenerationController::submitExtension(const QString& clipId, const QVariantMap& model, const QVariantMap& options) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip)) { setError("Choose an unlocked clip on an unlocked track."); return; }
@@ -803,7 +808,7 @@ void GenerationController::submitExtension(const QString& clipId, const QVariant
     save(); emit changed();
 }
 void GenerationController::submitImageToVideo(const QString& clipId, const QVariantMap& model, const QVariantMap& options) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject source = clipJson(*m_timeline, clipId);
     if (source.isEmpty() || clipLocked(*m_timeline, source)) { setError("Choose an unlocked image clip."); return; }
@@ -851,7 +856,7 @@ void GenerationController::submitImageToVideo(const QString& clipId, const QVari
     save(); emit changed();
 }
 void GenerationController::submitMediaEdit(const QString& clipId, const QVariantMap& options) {
-    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a server timeline and wait for the current generation."); return; }
+    if (!m_timeline || !m_target || !ready() || busy()) { setError("Open a project timeline and wait for the current generation."); return; }
     if (!m_target->expectedInstance.isEmpty()) { setError("Generation is unavailable for a server that requires instance verification."); return; }
     QJsonObject clip = clipJson(*m_timeline, clipId);
     if (clip.isEmpty() || clipLocked(*m_timeline, clip)) { setError("Choose an unlocked clip on an unlocked track."); return; }
@@ -1122,7 +1127,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
     const auto protection = mediaProtection();
     const auto mediaGeneration = protection->generation();
     auto* thread = QThread::create([self, model, generation, target, take, sourceClip, rawClip, clipId, takeId, assetId, applyResult, generatedCandidate, protection, mediaGeneration, timing] {
-        nt::server::SessionRpcClient client(target.server, target.token);
+        nt::server::TargetClient client(target);
         auto result = client.getAsset(assetId);
         nt::Clip media;
         double baselineDurationMs = 0;
@@ -1130,14 +1135,14 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
             const auto sourceId = sourceClip.value("currentAssetId").toString();
             const auto sourceAsset = client.getAsset(sourceId);
             if (sourceAsset.ok()) {
-                const auto probed = nt::assets::withProbedVideoDuration(client, sourceAsset.data.toObject());
+                const auto probed = nt::server::withProbedTargetDuration(client, sourceAsset.data.toObject());
                 baselineDurationMs = probed.value("duration").toDouble() * 1000;
             }
         }
         if (result.ok()) {
-            result.data = nt::assets::withProbedVideoDuration(client, result.data.toObject());
+            result.data = nt::server::withProbedTargetDuration(client, result.data.toObject());
 
-            media = nt::assets::resolveDroppedMedia(client, result.data.toObject(), rawClip, *protection, mediaGeneration);
+            media = nt::server::resolveTargetMedia(client, result.data.toObject(), rawClip, *protection, mediaGeneration);
             if (rawClip.value("mediaType") == "audio" && !media.audioPath.empty() &&
                 result.data.toObject().value("duration").toDouble() <= 0) {
                 const auto facts = nt::probeMedia(media.audioPath);

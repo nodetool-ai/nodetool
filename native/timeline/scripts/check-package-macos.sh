@@ -135,6 +135,13 @@ codesign --verify --strict "$migrate" 2> /dev/null || fail+=("the signature of n
 [[ -s "$app/Contents/Resources/modules/migrate.bin" ]] || fail+=("Contents/Resources/modules has no migrate.bin")
 # The provider sidecar of local chat.
 [[ -s "$app/Contents/Resources/modules/provider-sidecar.mjs" ]] || fail+=("Contents/Resources/modules has no provider-sidecar.mjs")
+# The provider sidecar of local timelines (BundledServer.h): one ES module
+# beside the Node runtime, and no native addon anywhere in the backend.
+backend="$app/Contents/Resources/backend"
+[[ -s "$backend/sidecar.mjs" ]] || fail+=("Contents/Resources/backend has no sidecar.mjs")
+[[ -x "$backend/runtime/node" ]] || fail+=("Contents/Resources/backend has no runtime/node")
+addons=$(find "$backend" -type f -name '*.node' 2> /dev/null | head -5)
+[[ -z "$addons" ]] || fail+=("Contents/Resources/backend holds a native addon: ${addons//$'\n'/, }")
 migrate_status=0
 "$migrate" > "$out/migrate-usage.txt" 2>&1 || migrate_status=$?
 [[ "$migrate_status" == 2 ]] || fail+=("nodetool-migrate exited with $migrate_status, not with its usage status 2")

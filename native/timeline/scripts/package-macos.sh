@@ -27,7 +27,7 @@ PKG_CONFIG_PATH="$ffmpeg/lib/pkgconfig" \
     cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$qt" -DNT_MACOS_BUNDLE=ON \
     > "$build/package-configure.log"
 # Few jobs at low priority: the machine is shared (NT_JOBS overrides).
-nice -n 10 cmake --build "$build" -j "${NT_JOBS:-3}" --target nodetool-timeline > "$build/package-build.log"
+nice -n 10 cmake --build "$build" -j "${NT_JOBS:-3}" --target nodetool-timeline nodetool_sidecar_bundle > "$build/package-build.log"
 
 app="$build/NodeTool Timeline.app"
 rm -rf "$app"
@@ -57,6 +57,9 @@ cp "$build/nodetool-daemon" "$app/Contents/Helpers/nodetool-daemon"
 cp "$build/nodetool-migrate" "$app/Contents/Helpers/nodetool-migrate"
 rm -rf "$app/Contents/Resources/modules"
 cp -R "$build/modules" "$app/Contents/Resources/modules"
+# The provider sidecar of local timelines (BundledServer.h): backend/sidecar.mjs
+# beside backend/runtime/node. It holds no native addon (check-package-macos.sh).
+NT_SIDECAR_LOG_DIR="$build" scripts/stage-sidecar.sh "$app/Contents/Resources/backend"
 # Qt frameworks and plugins, the QML imports the module uses, and every
 # non-system dylib (FFmpeg) into Contents/Frameworks.
 "$qt/bin/macdeployqt" "$app" -qmldir=qml -libpath="$ffmpeg/lib" -always-overwrite -verbose=1 > "$build/package-deploy.log" 2>&1
