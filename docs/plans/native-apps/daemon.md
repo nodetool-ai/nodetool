@@ -1621,13 +1621,15 @@ the stamp, discovery, signing and fault-hook parts of G16.
 | Q22. Limits of `serve` | `serve` takes `--idle-timeout-ms`, `--max-payload-bytes`, `--max-requests`, `--max-inbound-bytes`, `--max-outbound-bytes`, `--event-queue`, `--global-cap-bytes`, `--global-resume-bytes`, `--global-small-bytes`, `--stall-timeout-ms`, `--write-wait-ms` and `--module-dir`. The defaults are the values of 4.7 and 6.3. The suites use the flags to reach the limits with small data. |
 | Q23. A winner that starts slowly | A `lost_race` that names the same live instance as the `lost_race` before it does not count as one of the five launches. A daemon that migrates holds the lock and does not listen yet, so only `startTimeout` bounds the wait for one instance. |
 
+| Q7. One master key for the daemon and a Node server on macOS | The daemon reads Node's keytar item in the login keychain (option B). The first read asks for a one-time "Always Allow". In a headless session with no answer, the daemon reports `unavailable` for `secrets.*` and does not create a second key. `SECRETS_MASTER_KEY` still overrides both. |
+| Q24. Fallbacks | None. The daemon is the only owner of local data in the apps. `LocalOwner::InProcess` stays for tests only, `NODETOOL_DAEMON` is removed, and the timeline's bundled Node server is removed. When the daemon cannot start or answer, the app shows the error and does not open the data another way. A Node server that holds `writer.lock` stays a valid owner: the app then opens remote mode against it (section 3). |
+
 Open:
 
 | Question | Options |
 |---|---|
 | Q6. Repair after a crash between COMMIT and phase 3 when the client never returns (6.4) | Keep the server's behaviour, which this design does. Or let the daemon run phase 3 again at start for the `document_mutations` rows recorded since the previous start. The second option needs one new write procedure and no schema change, and it makes the daemon differ from the Node server. |
 
-| Q7. One master key for the daemon and a Node server on macOS | Node's keytar item is in the login keychain and the daemon's item is in the data protection keychain (D9). Without a shared key, each side answers `corrupt` for the other's secret rows. This design shares the key only through `SECRETS_MASTER_KEY`. Option A keeps that and documents it. Option B lets the daemon read the keytar item, which needs a one-time Keychain prompt and fails in a headless session. Option C changes Node to keep its key where the daemon can read it. The answer is needed before S3 ships on macOS. Windows has one store for both, pending the S3 test. |
 
 ## 14. Review dispositions
 
