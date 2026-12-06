@@ -316,10 +316,15 @@ Result<std::variant<WriterLock, LockHolder>> WriterLock::acquire(const std::file
         return std::variant<WriterLock, LockHolder>(std::move(attempt.value().lock));
     }
     LockHolder holder = parseHolder(attempt.value().holderRaw);
-    const auto deadline = std::chrono::steady_clock::now() + kHolderReadWindow;
-    while (holder.pid == 0 && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::sleep_for(kHolderReadStep);
-        if (auto again = readHolder(dataDir)) holder = std::move(again).value();
+    if (holder.pid == 0) {
+        const auto deadline = std::chrono::steady_clock::now() + kHolderReadWindow;
+        while (std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(kHolderReadStep);
+            auto again = readHolder(dataDir);
+            if (again && again.value().pid != 0) {
+                return std::variant<WriterLock, LockHolder>(std::move(again).value());
+            }
+        }
     }
     return std::variant<WriterLock, LockHolder>(std::move(holder));
 }
