@@ -1,11 +1,10 @@
 // Local mode with no Node process and no server: one chat turn runs through
-// the Host provider guest against a fake vendor, calls a timeline host tool,
+// the Host provider guest against a fake vendor, calls a host tool,
 // and a second process on the same data folder reads the thread back. One
 // case stores the thread in the datastore of the process, the other through
 // nodetool-daemon (rows.write.v1), where the second process reads it from the
 // same daemon.
-#include "chat/LocalChat.h"
-#include "chat/TimelineChatHost.h"
+#include "local/LocalChat.h"
 #include "fake_vendor_server.h"
 #include "model/MessageModel.h"
 #include "runtime/ChatSession.h"
@@ -40,6 +39,18 @@ bool loopbackHttp(const std::string& url) { return url.starts_with("http://127.0
 bool anyAddress(const sockaddr*) { return true; }
 
 fs::path fsPath(const QString& path) { return fs::path(path.toStdString()); }
+
+// The host tool of the turn, as an app such as the timeline advertises its own.
+constexpr auto kToolName = "ui_test_add_marker";
+QVariantList hostTools() {
+    const QVariantMap properties{{"timeMs", QVariantMap{{"type", "number"}}}, {"label", QVariantMap{{"type", "string"}}}};
+    return {QVariantMap{{"name", kToolName},
+                        {"description", "Add a marker at a time in milliseconds."},
+                        {"parameters", QVariantMap{{"type", "object"},
+                                                   {"properties", properties},
+                                                   {"required", QStringList{"timeMs"}},
+                                                   {"additionalProperties", false}}}}};
+}
 
 // Opens the local host of `dataDir` as the app does, with a key store in
 // memory in place of the keychain. The first open makes the database.
@@ -138,11 +149,11 @@ private slots:
         nt::chat::isolateTestAppSettings(m_settingsDir.path());
     }
 
-    void turnCallsATimelineToolAndASecondProcessReadsTheThread() { runTurn(LocalOwner::InProcess); }
+    void turnCallsAHostToolAndASecondProcessReadsTheThread() { runTurn(LocalOwner::InProcess); }
 
     // Gap G2 of the daemon plan: the same turn with nodetool-daemon as the
     // owner of the database. No datastore opens in this process.
-    void daemonTurnCallsATimelineToolAndASecondProcessReadsTheThread() {
+    void daemonTurnCallsAHostToolAndASecondProcessReadsTheThread() {
         // The daemon owns the secrets (daemon.md D9). With this variable it
         // reads no key store, so the test touches no keychain. The daemon
         // and the reading process inherit it.
@@ -157,12 +168,8 @@ private:
         const QString dataDir = data.filePath("local");
         fake_vendor::Server openai(fake_vendor::Dialect::OpenAI);
 
-        TimelineModel model;
-        PlaybackClock clock;
-        nt::chat::TimelineChatHost chatHost(model, clock);
-        const auto timelineId = chatHost.context().value("timeline_id").toString();
-        const QJsonObject args{{"timeline_id", timelineId}, {"timeMs", 1250}, {"label", "Beat"}};
-        openai.addAgentScenario("SCENARIO:add-marker", "ui_timeline_add_marker",
+        const QJsonObject args{{"timeMs", 1250}, {"label", "Beat"}};
+        openai.addAgentScenario("SCENARIO:add-marker", kToolName,
                                 QJsonDocument(args).toJson(QJsonDocument::Compact).toStdString());
 
         auto opened = openHost(dataDir, owner);
@@ -191,17 +198,18 @@ private:
             QVERIFY(backend != nullptr);
             QCOMPARE(backend->openError(), QString());
 
-            // The wiring of the app's chat block: the session gets the
-            // timeline tools and runs each call on the chat host.
+            // The wiring of an app's chat block: the session gets the host
+            // tools and the app runs each call.
             nt::chat::ChatSession session;
-            session.setHostTools(nt::chat::TimelineChatHost::tools());
-            session.setProperty("hostContext", chatHost.context());
+            session.setHostTools(hostTools());
             QStringList called;
-            connect(&session, &nt::chat::ChatSession::hostToolRequested, &chatHost,
+            QVariantList markers;
+            connect(&session, &nt::chat::ChatSession::hostToolRequested, this,
                     [&](const QString& id, const QString& name, const QVariantMap& toolArgs) {
                         called.append(name);
-                        const auto result = chatHost.execute(name, toolArgs);
-                        session.completeHostTool(id, result, result.value("error").toString());
+                        markers.append(toolArgs);
+                        const QVariantMap result{{"ok", true}, {"marker", toolArgs}};
+                        session.completeHostTool(id, result, QString());
                     });
             session.connectToBackend(backend.get());
             // The store answers in order: this list ends after the session's own.
@@ -237,8 +245,9 @@ private:
                                          << QString::fromStdString(request.body).left(600);
                 }
             }
-            QCOMPARE(called, QStringList{"ui_timeline_add_marker"});
-            QCOMPARE(model.markers().size(), 1);
+            QCOMPARE(called, QStringList{kToolName});
+            QCOMPARE(markers.size(), 1);
+            QCOMPARE(markers[0].toMap().value("label").toString(), QString("Beat"));
             QTRY_VERIFY_WITH_TIMEOUT(!backend->storing(), 30000);
         }
         QCOMPARE(host->shutdown(), nodetool::ShutdownStatus::Complete);
@@ -263,7 +272,7 @@ private:
         QCOMPARE(messages[0].toObject()["role"].toString(), QString("user"));
         const auto call = messages[1].toObject();
         QCOMPARE(call["role"].toString(), QString("assistant"));
-        QCOMPARE(call["tool_calls"].toArray()[0].toObject()["name"].toString(), QString("ui_timeline_add_marker"));
+        QCOMPARE(call["tool_calls"].toArray()[0].toObject()["name"].toString(), QString(kToolName));
         const auto toolResult = messages[2].toObject();
         QCOMPARE(toolResult["role"].toString(), QString("tool"));
         QVERIFY(toolResult["content"].toString().contains("Beat"));
@@ -299,4 +308,4 @@ int main(int argc, char** argv) {
         return 1;
     }
 }
-#include "tst_localchat.moc"
+#include "LocalChatTests.moc"

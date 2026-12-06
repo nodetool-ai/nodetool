@@ -3,7 +3,9 @@
 These rules apply to every project under `native/`: the C++/Qt editors, the
 media pipeline, the graph runner and the VST host. Area overlays such as
 [Native UI primitives](ui_primitives/AGENTS.md) and
-[Native chat](chat/AGENTS.md) add to them. For C++ idioms, use the
+[Native chat](chat/AGENTS.md) add to them.
+[Native local chat](chat-local/AGENTS.md) covers the stored chat of apps with
+no server, which the timeline links. For C++ idioms, use the
 [modern-cpp skill](../.claude/skills/modern-cpp/SKILL.md). For Qt Quick views
 that load or scroll, follow
 [Qt Quick performance](ui_primitives/PERFORMANCE.md).

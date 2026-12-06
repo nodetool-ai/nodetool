@@ -1,6 +1,6 @@
 # NodeTool Secrets (`native/secrets`)
 
-`nodetool_secrets` stores, lists, deletes, and validates provider API keys by name (such as `OPENAI_API_KEY`) for native host applications. Secret values enter through `set()` and never return to UI code: `list()` reports names and `configured` flags only, while `source()` exposes a read-only `SecretSource` to the provider host (`ProviderOptions::secrets`). `native/chat` (`nodetool_chat_host_backend`) and `native/timeline` (`timeline_server`) link it directly.
+`nodetool_secrets` stores, lists, deletes, and validates provider API keys by name (such as `OPENAI_API_KEY`) for native host applications. Secret values enter through `set()` and never return to UI code: `list()` reports names and `configured` flags only, while `source()` exposes a read-only `SecretSource` to the provider host (`ProviderOptions::secrets`). `native/chat-local` (`nodetool_chat_local`) and `native/timeline` (`timeline_server`) link it directly.
 
 The package is C++20, Qt-free (`CMAKE_AUTOMOC OFF`), QuickJS-free, and network-free. It depends publicly on `nodetool_core`, privately on `nodetool_account` (for OS keychain access) and `nlohmann_json`, and delegates server RPCs to a caller-supplied `SecretCall` callback.
 
@@ -181,4 +181,4 @@ All 6 tests use in-memory or fake stores and never touch the OS keychain:
 - [docs/plans/native-apps/host-interface-native.md](../../docs/plans/native-apps/host-interface-native.md) — native Host interface design (`D21`, `D28`, `M12`)
 - [docs/plans/native-apps/service-modules.md](../../docs/plans/native-apps/service-modules.md) — guest secret isolation and origin-bound injection rules
 - Dependencies: [core](../core/README.md), [account](../account/README.md)
-- Sibling consumers and peers: [providers](../providers/README.md), [chat](../chat/README.md), [timeline](../timeline/README.md), [settings](../settings/README.md), [server-session](../server-session/README.md)
+- Sibling consumers and peers: [providers](../providers/README.md), [chat-local](../chat-local/README.md), [timeline](../timeline/README.md), [settings](../settings/README.md), [server-session](../server-session/README.md)

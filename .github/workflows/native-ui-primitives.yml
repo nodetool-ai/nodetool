@@ -46,9 +46,9 @@ jobs:
           python native/ui_primitives/tools/check_performance.py
 
   # The Qt legs build native/ui_primitives and the isolated chat host, which
-  # adds native/chat, native/model-picker and native/media-player. A pull
-  # request that changes no file they build skips them. Manual runs and a
-  # failed diff run them.
+  # adds native/chat, native/model-picker, native/media-player, native/net,
+  # native/qt-bridge and native/core. A pull request that changes no file
+  # they build skips them. Manual runs and a failed diff run them.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -68,7 +68,7 @@ jobs:
           set -uo pipefail
           qt=true
           if [[ "$EVENT" == "pull_request" ]] && files=$(git diff --name-only HEAD^1 HEAD); then
-            pattern='^(native/(ui_primitives|chat|model-picker|media-player)/|docker/ci-native/|\.github/workflows/native-ui-primitives\.yml$)'
+            pattern='^(native/(ui_primitives|chat|model-picker|media-player|net|qt-bridge|core)/|docker/ci-native/|\.github/workflows/native-ui-primitives\.yml$)'
             if ! grep -qE "$pattern" <<< "$files"; then
               qt=false
               echo "No file the Qt legs build changed."
@@ -219,8 +219,18 @@ jobs:
           inspect(['dumpbin', '/DEPENDENTS', str(qt / 'bin/Qt6Core.dll')])
           PYTHON
 
+      # ChatClient links native/net, which needs libcurl. Windows has no
+      # system copy: a static libcurl with the dynamic C runtime.
+      - name: Install libcurl (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          "$VCPKG_INSTALLATION_ROOT/vcpkg" install curl:x64-windows-static-md
+          echo "CURL_PREFIX=$(cygpath -m "$VCPKG_INSTALLATION_ROOT")/installed/x64-windows-static-md" >> "$GITHUB_ENV"
+
       - name: Verify isolated module and chat hosts
-        run: python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX"
+        run: |
+          python native/ui_primitives/tools/check_isolated_build.py --qt-prefix "$QT_PREFIX" \
+            ${CURL_PREFIX:+--extra-prefix "$CURL_PREFIX"}
 
       - name: Capture gallery and check flow bounds
         run: |
