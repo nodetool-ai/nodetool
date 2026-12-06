@@ -148,7 +148,7 @@ export default function FaqHubPage() {
             >
               documentation
             </TrackedLink>
-            . Didn't find your answer?{" "}
+            . Didn&rsquo;t find your answer?{" "}
             <TrackedLink
               href={DISCORD_URL}
               target="_blank"
