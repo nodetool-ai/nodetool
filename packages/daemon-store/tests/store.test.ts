@@ -104,7 +104,13 @@ const ROW_CALLS: Partial<Record<MethodName, Row>> = {
   getEntity: { id: "a1" },
   upsertEntity: { kind: "prop", name: "Cube", descriptor: "red" },
   updateEntity: { id: "a1", name: "Cube 2" },
-  deleteEntity: { id: "a1" }
+  deleteEntity: { id: "a1" },
+  getThreadProject: { threadId: "t1" },
+  ownsProject: { projectId: "p1" },
+  createChatMessage: { message: { thread_id: "t1", role: "user", content: "hi" } },
+  threadUsesTools: { threadId: "t1", toolNames: ["gmail_send"] },
+  listThreadGenerations: { threadId: "t1", limit: 5 },
+  getRunnableWorkflow: { id: "w1" }
 };
 
 function seeded(): FakeDaemon {
@@ -132,7 +138,7 @@ describe("the store's methods", () => {
     const { store: guest } = setup(false);
     const files: readonly string[] = FILE_METHODS;
     expect(Object.keys(guest).sort()).toEqual(Object.keys(DAEMON_STORE_CALLS).filter((name) => !files.includes(name)).sort());
-    expect(Object.keys(ROW_CALLS)).toHaveLength(55);
+    expect(Object.keys(ROW_CALLS)).toHaveLength(61);
   });
 
   it.each(Object.entries(ROW_CALLS))("%s makes its daemon call", async (name, args) => {
@@ -213,6 +219,158 @@ describe("row methods", () => {
       reference_images: [{ type: "image", asset_id: "e1", uri: "asset://e1.webp" }]
     });
     expect(await required(store.getEntity, "getEntity")({ userId: OWNER, id: "a1" })).toBeNull();
+  });
+});
+
+describe("chat turn methods", () => {
+  it("answers the project a thread names, and no project for a missing thread", async () => {
+    const daemon = seeded();
+    daemon.objects.set("thread:t2", { id: "t2", project_id: "p1" });
+    const store = createDaemonStore(daemon.call, OWNER);
+    const project = required(store.getThreadProject, "getThreadProject");
+    expect(await project({ userId: OWNER, threadId: "t2" })).toEqual({ id: "p1", name: "P" });
+    expect(await project({ userId: OWNER, threadId: "missing" })).toBeNull();
+    expect(daemon.sent("rows.list")).toHaveLength(0);
+  });
+
+  it("finds the project whose agent thread a loose thread is, archived or not", async () => {
+    const daemon = seeded();
+    daemon.objects.set("thread:t3", { id: "t3", project_id: `personal:${OWNER}` });
+    daemon.objects.set("thread:t4", { id: "t4", project_id: `personal:${OWNER}` });
+    daemon.objects.set("thread:t5", { id: "t5", project_id: `personal:${OWNER}` });
+    daemon.objects.set("project:p2", { id: "p2", name: "Agent", thread_id: "t3" });
+    daemon.objects.set("project:p3", { id: "p3", name: "Old", thread_id: "t4", archived_at: "2026-01-01T00:00:00.000Z" });
+    const store = createDaemonStore(daemon.call, OWNER);
+    const project = required(store.getThreadProject, "getThreadProject");
+    expect(await project({ userId: OWNER, threadId: "t3" })).toMatchObject({ id: "p2" });
+    expect(await project({ userId: OWNER, threadId: "t4" })).toMatchObject({ id: "p3" });
+    expect(await project({ userId: OWNER, threadId: "t5" })).toBeNull();
+    expect(daemon.sent("rows.list").map((entry) => entry.params)).toContainEqual({ kind: "project", query: { archived: true } });
+  });
+
+  it("owns Personal with no request, and a project the daemon answers", async () => {
+    const daemon = seeded();
+    const store = createDaemonStore(daemon.call, OWNER);
+    const owns = required(store.ownsProject, "ownsProject");
+    expect(await owns({ userId: OWNER, projectId: `personal:${OWNER}` })).toBe(true);
+    expect(daemon.calls).toHaveLength(0);
+    expect(await owns({ userId: OWNER, projectId: "p1" })).toBe(true);
+    expect(await owns({ userId: OWNER, projectId: "p-missing" })).toBe(false);
+  });
+
+  it("sends the columns messages.create stores, and answers the others null", async () => {
+    const daemon = seeded();
+    const store = createDaemonStore(daemon.call, OWNER);
+    const message = await required(store.createChatMessage, "createChatMessage")({
+      userId: OWNER,
+      message: {
+        id: "c".repeat(32),
+        thread_id: "t1",
+        role: "assistant",
+        content: [{ type: "text", text: "hi" }],
+        tool_calls: [{ id: "call-1", name: "search", args: {} }],
+        provider: "openai",
+        model: "gpt",
+        provider_session: { providerId: "openai", model: "gpt", token: "r1", checkpoint: 2 },
+        output_files: [{ type: "text", text: "x" }]
+      }
+    });
+    expect(daemon.sent("messages.create")[0]?.payload).toEqual({
+      id: "c".repeat(32),
+      thread_id: "t1",
+      role: "assistant",
+      content: [{ type: "text", text: "hi" }],
+      tool_calls: [{ id: "call-1", name: "search", args: {} }],
+      provider: "openai",
+      model: "gpt"
+    });
+    expect(message).toMatchObject({ id: "c".repeat(32), role: "assistant", provider_session: null, output_files: null, turn_context: null });
+  });
+
+  it("refuses a message that only an execution_event_type column could mark", async () => {
+    const daemon = seeded();
+    const store = createDaemonStore(daemon.call, OWNER);
+    await expect(
+      required(store.createChatMessage, "createChatMessage")({
+        userId: OWNER,
+        message: { thread_id: "t1", role: "user", content: "summary", execution_event_type: "compaction" }
+      })
+    ).rejects.toThrow("execution_event_type");
+    expect(daemon.sent("messages.create")).toHaveLength(0);
+  });
+
+  it("finds a protected tool by name, by tool call and in a compaction record", async () => {
+    const daemon = seeded();
+    daemon.objects.set("message:m2", { id: "m2", thread_id: "a", tool_calls: [{ id: "c", name: "gmail_send" }] });
+    daemon.objects.set("message:m3", { id: "m3", thread_id: "b", tool_calls: [{ function: { name: "gmail_send" } }] });
+    daemon.objects.set("message:m4", { id: "m4", thread_id: "c", name: "gmail_send", role: "tool" });
+    daemon.objects.set("message:m5", { id: "m5", thread_id: "d", execution_event_type: "compaction", tools: ["gmail_send"] });
+    daemon.objects.set("message:m6", { id: "m6", thread_id: "e", tools: ["gmail_send"], name: "search" });
+    const store = createDaemonStore(daemon.call, OWNER);
+    const uses = required(store.threadUsesTools, "threadUsesTools");
+    for (const threadId of ["a", "b", "c", "d"]) {
+      expect(await uses({ userId: OWNER, threadId, toolNames: ["gmail_send"] }), threadId).toBe(true);
+    }
+    // A tools list outside a compaction record names no tool call.
+    expect(await uses({ userId: OWNER, threadId: "e", toolNames: ["gmail_send"] })).toBe(false);
+    expect(await uses({ userId: OWNER, threadId: "a", toolNames: [] })).toBe(false);
+  });
+
+  it("lists a thread's newest generations with the prompt's columns", async () => {
+    const daemon = seeded();
+    const prediction = (id: string, threadId: string, createdAt: string): Row => ({
+      id,
+      user_id: OWNER,
+      thread_id: threadId,
+      model: "flux",
+      status: "completed",
+      capability: "text_to_image",
+      asset_ids: [`asset-${id}`],
+      parameters: { prompt: "large" },
+      created_at: createdAt
+    });
+    daemon.tables.prediction.push(
+      prediction("g1", "t1", "2026-01-01T00:00:01.000Z"),
+      prediction("g2", "t1", "2026-01-01T00:00:02.000Z"),
+      prediction("g3", "t1", "2026-01-01T00:00:03.000Z"),
+      prediction("g4", "t2", "2026-01-01T00:00:04.000Z")
+    );
+    const store = createDaemonStore(daemon.call, OWNER);
+    const listed = await required(store.listThreadGenerations, "listThreadGenerations")({ userId: OWNER, threadId: "t1", limit: 2 });
+    expect(listed).toEqual({
+      generations: [
+        { id: "g3", status: "completed", model: "flux", capability: "text_to_image", tool_call_id: null, asset_ids: ["asset-g3"], created_at: "2026-01-01T00:00:03.000Z" },
+        { id: "g2", status: "completed", model: "flux", capability: "text_to_image", tool_call_id: null, asset_ids: ["asset-g2"], created_at: "2026-01-01T00:00:02.000Z" }
+      ],
+      hasMore: true
+    });
+    expect(daemon.sent("rows.list")[0]?.params).toMatchObject({
+      kind: "prediction",
+      where: [{ column: "thread_id", op: "=", value: "t1" }],
+      order: [{ column: "created_at", direction: "desc" }],
+      limit: 3
+    });
+    const all = await required(store.listThreadGenerations, "listThreadGenerations")({ userId: OWNER, threadId: "t1", limit: 5 });
+    expect(all.hasMore).toBe(false);
+  });
+
+  it("reads a workflow's graph and run mode from the wrapped row", async () => {
+    const daemon = seeded();
+    daemon.objects.set("workflow:w2", {
+      workflow: { id: "w2", name: "Chat", run_mode: "chat", graph: { nodes: [{ id: "n1" }], edges: [] } },
+      role: "owner"
+    });
+    const store = createDaemonStore(daemon.call, OWNER);
+    const runnable = required(store.getRunnableWorkflow, "getRunnableWorkflow");
+    expect(await runnable({ userId: OWNER, id: "w2" })).toEqual({ id: "w2", name: "Chat", run_mode: "chat", graph: { nodes: [{ id: "n1" }], edges: [] } });
+    expect(await runnable({ userId: OWNER, id: "missing" })).toBeNull();
+  });
+
+  it("leaves the methods without daemon rows unset", () => {
+    const { store } = setup();
+    for (const name of ["listMemories", "listSkills", "createJob", "updateJob", "createCompactionRecord", "setMessageTurnContext", "registerRunTraceParents", "settleRunTrace"]) {
+      expect(Object.keys(store), name).not.toContain(name);
+    }
   });
 });
 

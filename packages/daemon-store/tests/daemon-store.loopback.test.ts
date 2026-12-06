@@ -319,6 +319,56 @@ describe("the daemon store against nodetool-daemon", () => {
     expect(await settle({ userId: LOCAL_USER_ID, id: generation.id, status: "attached" })).toEqual({ ok: false, error: "conflict" });
   });
 
+  it("answers the project of a thread and checks who owns a project", async () => {
+    const client = await connect();
+    const call = daemonClientCall(client);
+    const port = daemonStoreOf(client, LOCAL_USER_ID);
+    const createThread = required(port.createThread, "createThread");
+    const threadProject = required(port.getThreadProject, "getThreadProject");
+    const owns = required(port.ownsProject, "ownsProject");
+
+    const inProject = await createThread({ userId: LOCAL_USER_ID, projectId, input: { title: "In project" } });
+    expect(await threadProject({ userId: LOCAL_USER_ID, threadId: inProject.id })).toMatchObject({ id: projectId, name: "Loopback" });
+    const loose = await createThread({ userId: LOCAL_USER_ID, projectId: "default", input: { title: "Loose" } });
+    expect(await threadProject({ userId: LOCAL_USER_ID, threadId: loose.id })).toBeNull();
+    expect(await threadProject({ userId: LOCAL_USER_ID, threadId: hex32() })).toBeNull();
+
+    expect(await owns({ userId: LOCAL_USER_ID, projectId })).toBe(true);
+    expect(await owns({ userId: LOCAL_USER_ID, projectId: `personal:${LOCAL_USER_ID}` })).toBe(true);
+    expect(await owns({ userId: LOCAL_USER_ID, projectId: hex32() })).toBe(false);
+    const location = join(dataDir, "Gone");
+    await mkdir(location);
+    const gone = String(((await call("projects.create", { name: "Gone", location })).payload as { id: string }).id);
+    expect(await owns({ userId: LOCAL_USER_ID, projectId: gone })).toBe(true);
+    await call("projects.remove", { id: gone });
+    expect(await owns({ userId: LOCAL_USER_ID, projectId: gone })).toBe(false);
+  });
+
+  it("saves chat messages, finds a protected tool in a thread and lists its generations", async () => {
+    const port = await store();
+    const thread = await required(port.createThread, "createThread")({ userId: LOCAL_USER_ID, projectId, input: { title: "Chat" } });
+    const create = required(port.createChatMessage, "createChatMessage");
+    const id = hex32();
+    const asked = await create({ userId: LOCAL_USER_ID, message: { id, thread_id: thread.id, role: "user", content: "send it", turn_context: [{ key: "k", text: "t" }] } });
+    expect(asked).toMatchObject({ id, thread_id: thread.id, role: "user", content: "send it", turn_context: null });
+    await create({ userId: LOCAL_USER_ID, message: { thread_id: thread.id, role: "assistant", content: null, tool_calls: [{ id: "c1", name: "gmail_send", args: {} }] } });
+    const uses = required(port.threadUsesTools, "threadUsesTools");
+    expect(await uses({ userId: LOCAL_USER_ID, threadId: thread.id, toolNames: ["gmail_send"] })).toBe(true);
+    expect(await uses({ userId: LOCAL_USER_ID, threadId: thread.id, toolNames: ["browser_open"] })).toBe(false);
+    const history = await required(port.getMessages, "getMessages")({ userId: LOCAL_USER_ID, threadId: thread.id, reverse: true });
+    expect(history.messages.map((message) => message.role)).toEqual(["assistant", "user"]);
+
+    const record = required(port.createGenerationRecord, "createGenerationRecord");
+    for (const model of ["m1", "m2", "m3"]) {
+      const made = await record({ userId: LOCAL_USER_ID, row: { provider: "fal_ai", model, status: "completed", thread_id: thread.id, asset_ids: [`asset-${model}`] } });
+      expect(made.ok).toBe(true);
+    }
+    const listed = await required(port.listThreadGenerations, "listThreadGenerations")({ userId: LOCAL_USER_ID, threadId: thread.id, limit: 2 });
+    expect(listed.hasMore).toBe(true);
+    expect(listed.generations).toHaveLength(2);
+    expect(listed.generations[0]).toMatchObject({ status: "completed", asset_ids: [expect.stringMatching(/^asset-m/)] });
+  });
+
   it("loads a timeline with its revision and saves it by compare and set", async () => {
     const client = await connect();
     const call = daemonClientCall(client);

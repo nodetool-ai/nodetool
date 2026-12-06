@@ -7,6 +7,7 @@
 import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime-core";
 
 import { assetMethods, type DaemonStoreFiles } from "./assets.js";
+import { chatMethods } from "./chat.js";
 import { generationMethods } from "./generations.js";
 import { rowMethods } from "./models.js";
 import { genericRows } from "./rows.js";
@@ -37,6 +38,8 @@ export interface DaemonStoreOptions {
  * `createAsset` and `updateAssetBytes` send bytes, and the requests of the
  * store carry JSON only. `writeTextDocument`, `findProjectAsset`,
  * `convertDocumentToMarkdown` and `deleteAsset` have no daemon method yet.
+ * Of the chat turn methods, the memories, skills, jobs, compaction records,
+ * turn context and run traces have no daemon rows yet (gaps C3, C8, C10).
  */
 export const DAEMON_STORE_CALLS: Readonly<Record<string, string>> = Object.freeze({
   getSetting: "settings.get",
@@ -65,6 +68,12 @@ export const DAEMON_STORE_CALLS: Readonly<Record<string, string>> = Object.freez
   deleteWorkflow: "workflows.remove",
   getProject: "rows.get",
   listProjects: "rows.list",
+  getThreadProject: "rows.get",
+  ownsProject: "rows.get",
+  createChatMessage: "messages.create",
+  threadUsesTools: "rows.list",
+  listThreadGenerations: "rows.list",
+  getRunnableWorkflow: "rows.get",
   createProject: "projects.create",
   updateProject: "projects.update",
   deleteProject: "projects.remove",
@@ -185,6 +194,7 @@ export function createDaemonStore(
     ...generationMethods(genericRows(call), ownerId, newId, now),
     ...assetMethods(call, options.files, options.localPath),
     ...timelineMethods(call, newId),
+    ...chatMethods(call, ownerId),
     async getSecret({ key }) {
       // secrets.get reads the stored row only. The environment of the
       // caller is the caller's own fallback.

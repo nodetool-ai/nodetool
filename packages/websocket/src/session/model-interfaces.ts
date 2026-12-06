@@ -20,6 +20,7 @@ import { generationStoreOf } from "@nodetool-ai/generation-services";
 import { documentModelInterfaces } from "@nodetool-ai/document-services";
 import { getAssetAdapter, getTempAdapter } from "@nodetool-ai/asset-services/storage";
 import { createTempUrlResolver } from "../lib/temp-url-resolver.js";
+import { chatModelInterfaces } from "./chat-model-interfaces.js";
 import { generationModelInterfaces } from "./generation-model-interfaces.js";
 import { handlerModelInterfaces } from "./handler-model-interfaces.js";
 
@@ -122,7 +123,9 @@ export function serverModelInterfaces(): ProcessingContextModelInterfaces {
     // timeline save of a recovered take, and provider keys.
     ...generationModelInterfaces(),
     // The asset reads and deletes of the direct generation handlers.
-    ...handlerModelInterfaces()
+    ...handlerModelInterfaces(),
+    // The storage of a chat turn beyond threads, messages and projects.
+    ...chatModelInterfaces()
   };
 }
 
@@ -148,12 +151,18 @@ export function createRuntimeContext(opts: {
     | "workspace"
     | "raw";
   persistOutputAssets?: boolean;
+  /**
+   * The storage the run reads and writes. Unset, the server's Drizzle store.
+   * A chat turn passes the store it runs on.
+   */
+  modelInterfaces?: ProcessingContextModelInterfaces;
 }): RuntimeProcessingContext {
+  const { modelInterfaces, ...contextOpts } = opts;
   const storagePath = getDefaultAssetsPath();
   const tempAdapter = getTempAdapter();
-  const port = serverModelInterfaces();
+  const port = modelInterfaces ?? serverModelInterfaces();
   const ctx = new RuntimeProcessingContext({
-    ...opts,
+    ...contextOpts,
     secretResolver: getSecret,
     storage: tempAdapter,
     // `asset://<id>.<ext>` references (chat attachments, @-mentions, prior

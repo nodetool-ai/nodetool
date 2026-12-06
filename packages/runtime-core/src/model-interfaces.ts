@@ -3,7 +3,13 @@
  * The persistence port a node context forwards to. The host installs these
  * functions, and the context binds `userId` from the run.
  */
-import type { Entity, EntityKind, EntitySource } from "@nodetool-ai/protocol";
+import type {
+  Entity,
+  EntityKind,
+  EntitySource,
+  ProviderSession,
+  RunTraceParent
+} from "@nodetool-ai/protocol";
 import type { TimelineDocument } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import type {
   AssetQuery,
@@ -560,6 +566,146 @@ export interface GenerationRecordExpect {
 export interface AssetBytesEntry {
   asset: AssetInfoEntry;
   bytes: Uint8Array;
+}
+
+// ── Chat turns (sidecar.md section 5, step T8) ──────────────────────────────
+//
+// The records the chat turn of `packages/websocket` reads and writes through
+// the port. Row fields use the SQLite column names of
+// `packages/models/src/schema/`. A JSON column holds its parsed value.
+
+/** One turn-scoped block that a chat turn sent after a user message. */
+export interface ChatTurnContextSection {
+  /** The kind of block, so a later turn can tell whether that kind changed. */
+  key: string;
+  text: string;
+}
+
+/** A stored chat message: a row of `nodetool_messages`. */
+export interface ChatMessageRecord {
+  id: string;
+  user_id: string;
+  thread_id: string;
+  role: string;
+  name: string | null;
+  content: string | Record<string, unknown> | unknown[] | null;
+  tool_calls: unknown[] | null;
+  tool_call_id: string | null;
+  input_files: unknown[] | null;
+  output_files: unknown[] | null;
+  provider: string | null;
+  model: string | null;
+  cost: number | null;
+  workflow_id: string | null;
+  graph: Record<string, unknown> | null;
+  tools: string[] | null;
+  collections: string[] | null;
+  agent_mode: boolean | null;
+  help_mode: boolean | null;
+  agent_execution_id: string | null;
+  execution_event_type: string | null;
+  workflow_target: string | null;
+  media_generation: Record<string, unknown> | null;
+  /** The provider's continuation token after this turn. */
+  provider_session: ProviderSession | null;
+  /** On a user message, the turn-scoped blocks the model was sent after it. */
+  turn_context: ChatTurnContextSection[] | null;
+  created_at: string;
+}
+
+/**
+ * The columns of a chat message to write. An unset column is stored null.
+ * `id` is a request: the store keeps it only when it is a full resource id
+ * that no message of any user holds, and mints a fresh id otherwise.
+ * `created_at` is also a request: a store that orders the messages of a
+ * thread itself may set its own.
+ */
+export type ChatMessageCreate = Partial<
+  Omit<ChatMessageRecord, "id" | "user_id" | "thread_id" | "role">
+> & {
+  id?: string;
+  thread_id: string;
+  role: string;
+};
+
+/** A typed reference that a memory holds, such as a generated asset. */
+export interface MemoryResourceRecord {
+  /** Resource kind: asset, workflow, collection, url and others. */
+  type: string;
+  id: string;
+  uri?: string;
+  label?: string;
+  metadata?: Record<string, unknown>;
+}
+
+/** A durable note of the user: a row of `nodetool_memories`. */
+export interface MemoryRecord {
+  id: string;
+  /** The thread the memory was recorded in. Empty when none. */
+  thread_id: string;
+  kind: string;
+  title: string;
+  content: string;
+  resources: MemoryResourceRecord[] | null;
+  created_at: string;
+}
+
+/** A skill the user saved: a row of `skills`. */
+export interface SkillRecord {
+  id: string;
+  name: string;
+  description: string;
+  content: string;
+  updated_at: string;
+}
+
+/** What the prompt of a chat turn shows of one generation of its thread. */
+export type ThreadGenerationRecord = Pick<
+  GenerationRecord,
+  "id" | "status" | "model" | "capability" | "tool_call_id" | "asset_ids" | "created_at"
+>;
+
+/** A workflow that a chat turn runs: its graph and its run mode. */
+export interface RunnableWorkflow {
+  id: string;
+  name: string;
+  run_mode: string | null;
+  graph: {
+    nodes: Array<Record<string, unknown>>;
+    edges: Array<Record<string, unknown>>;
+  };
+}
+
+/** The columns of a job row that a chat turn creates for a workflow run. */
+export interface JobCreate {
+  id: string;
+  workflow_id: string;
+  status: string;
+  params: Record<string, unknown> | null;
+  graph: { nodes: readonly unknown[]; edges: readonly unknown[] } | null;
+  project_id?: string;
+}
+
+/** The columns of a job row that a chat turn sets when the run settles. */
+export interface JobUpdate {
+  status?: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+  completed_at?: string | null;
+  failed_at?: string | null;
+  error?: string | null;
+  error_message?: string | null;
+  cost?: number | null;
+}
+
+/** How a run ended, as its trace records it. */
+export interface RunTraceOutcome {
+  status: "completed" | "failed" | "cancelled";
+  error?: string;
+  costUsd?: number | null;
+  /** Values to strip from the stored error text. */
+  secretValues?: readonly string[] | ReadonlySet<string>;
+  contentSuppressed?: boolean;
 }
 
 export interface ProcessingContextModelInterfaces {
@@ -1199,7 +1345,7 @@ export interface ProcessingContextModelInterfaces {
    *
    * `userId` null asks for the attempts of every user the store serves, for
    * a host-wide recovery worker. A store with one owner answers that owner's
-   * attempts. A Drizzle store applies `limit` before it filters by owner.
+   * attempts. Every store filters by owner before it applies `limit`.
    * Each entry names the user who owns its generation, so the worker can
    * make every later call as that user.
    *
@@ -1522,6 +1668,187 @@ export interface ProcessingContextModelInterfaces {
    * handler keeps the asset.
    */
   deleteAsset?: (args: { userId: string; id: string }) => Promise<boolean>;
+
+  // ── Chat turns (sidecar.md section 5, step T8) ────────────────────────────
+  //
+  // The storage of a chat turn that the thread, message and project methods
+  // above do not cover. The turn reads its history with `getMessages` and
+  // creates its thread with `getThread` and `createThread`. A store that
+  // leaves one of these methods unset loses only the feature that needs it:
+  // the turn states that in its log and runs on.
+
+  /**
+   * The project whose agent thread `threadId` is: the thread's own project,
+   * or, for a thread in the loose bucket, the project whose `thread_id`
+   * names it. Null when there is none or the project is deleted.
+   *
+   * Daemon: `rows.get {kind: "thread", id}`. A project id other than
+   * `personal:<owner>` is read with `rows.get {kind: "project", id}`, which
+   * answers no deleted project. The daemon answers a loose thread with the
+   * Personal id, so for one the store lists `rows.list {kind: "project",
+   * query: {archived}}` with `archived` false and true, and takes the project
+   * whose `thread_id` is the thread, or answers null. That list holds the 100
+   * newest projects of each kind. A thread stored in Personal also answers
+   * null, where the Drizzle store answers the Personal project.
+   */
+  getThreadProject?: (args: {
+    userId: string;
+    threadId: string;
+  }) => Promise<ProjectRow | null>;
+  /**
+   * Whether the user owns a live project with this id. The Personal project,
+   * `personal:<userId>`, is always owned: a store creates it on its first
+   * write.
+   *
+   * Daemon: `personal:<owner>` is owned with no request. Any other id is
+   * `rows.get {kind: "project", id}`, which answers no deleted project.
+   */
+  ownsProject?: (args: { userId: string; projectId: string }) => Promise<boolean>;
+  /**
+   * Append a message with every column a chat turn keeps. The thread must be
+   * the user's. The answer is the stored row.
+   *
+   * Daemon: `messages.create` with the payload `{id, thread_id, role, name,
+   * content, tool_calls, tool_call_id, workflow_id, provider, model}`. The
+   * daemon keeps `id` on the same rule and sets `created_at` after the last
+   * message of the thread. It stores none of the other columns (gap C8), so
+   * the answer holds them null. A message whose `execution_event_type` is set
+   * is refused: stored without it, the row would read as a message the user
+   * typed. A compaction record goes through `createCompactionRecord`.
+   */
+  createChatMessage?: (args: {
+    userId: string;
+    message: ChatMessageCreate;
+  }) => Promise<ChatMessageRecord>;
+  /**
+   * Append a compaction record to a thread the user owns: a user message
+   * whose `execution_event_type` is `"compaction"` and whose content
+   * summarizes the thread up to a cut. History assembly starts at the newest
+   * record, so a store that cannot mark the row must not write it.
+   *
+   * Daemon: no wire method yet (gap C8). `messages.create` stores neither
+   * `execution_event_type` nor `tools`, and picks its own `created_at`. A
+   * daemon store leaves it unset, and the turn sends the thread in full.
+   */
+  createCompactionRecord?: (args: {
+    userId: string;
+    threadId: string;
+    content: string;
+    /** The protected tools that the summarized rows used, or null. */
+    tools: string[] | null;
+    /** A time before the first kept row. Unset, the record is the newest row. */
+    createdAt?: string;
+  }) => Promise<ChatMessageRecord>;
+  /**
+   * Store the turn-scoped blocks of an owned user message, or clear them with
+   * null. False when the message is missing or not the user's.
+   *
+   * Daemon: no wire method yet (`messages.update`, gap C8). A daemon store
+   * leaves it unset, and the next turn sends the blocks again.
+   */
+  setMessageTurnContext?: (args: {
+    userId: string;
+    id: string;
+    turnContext: ChatTurnContextSection[] | null;
+  }) => Promise<boolean>;
+  /**
+   * Whether a message of the user's thread names one of `toolNames`: as its
+   * `name`, as the `name` or `function.name` of a tool call, or in the
+   * `tools` of a compaction record. The turn suppresses trace content for a
+   * thread that used a tool with protected content.
+   *
+   * Daemon: `rows.list {kind: "message", query: {thread_id, limit, cursor}}`,
+   * paged, with the check in TypeScript. That list leaves out the archived
+   * branch rows, which the Drizzle store also reads.
+   */
+  threadUsesTools?: (args: {
+    userId: string;
+    threadId: string;
+    toolNames: readonly string[];
+  }) => Promise<boolean>;
+  /**
+   * The user's memories, newest first, at most `limit`, over every thread.
+   *
+   * Daemon: no rows yet (gap C8). A daemon store leaves it unset, and the
+   * prompt has no memory block.
+   */
+  listMemories?: (args: {
+    userId: string;
+    limit: number;
+  }) => Promise<MemoryRecord[]>;
+  /**
+   * The skills the user saved, the most recently changed first, at most
+   * `limit` (100 when unset).
+   *
+   * Daemon: no rows yet (gap C8). A daemon store leaves it unset, and the
+   * prompt lists the system skills only.
+   */
+  listSkills?: (args: { userId: string; limit?: number }) => Promise<SkillRecord[]>;
+  /**
+   * The newest generations of a thread the user owns, at most `limit`, with
+   * whether older ones exist.
+   *
+   * Daemon: `rows.list {kind: "prediction", where: [thread_id = threadId],
+   * order: [created_at desc], limit: limit + 1}`.
+   */
+  listThreadGenerations?: (args: {
+    userId: string;
+    threadId: string;
+    limit: number;
+  }) => Promise<{ generations: ThreadGenerationRecord[]; hasMore: boolean }>;
+  /**
+   * A workflow the user may run: one the user owns, a public one, or one
+   * shared with the user. Null when there is none.
+   *
+   * Daemon: `rows.get {kind: "workflow", id}`. The daemon serves its owner's
+   * rows only.
+   */
+  getRunnableWorkflow?: (args: {
+    userId: string;
+    id: string;
+  }) => Promise<RunnableWorkflow | null>;
+  /**
+   * Create the job row of a workflow run.
+   *
+   * Daemon: no wire method yet (gap C3). A daemon store leaves it unset, and
+   * the run keeps no history row.
+   */
+  createJob?: (args: { userId: string; job: JobCreate }) => Promise<void>;
+  /**
+   * Set the columns of `set` on an owned job, unless its status is one of
+   * `unlessStatus`, which is a `conflict`. TypeScript picks every status
+   * (rule R7).
+   *
+   * Daemon: no wire method yet (gap C3). A daemon store leaves it unset.
+   */
+  updateJob?: (args: {
+    userId: string;
+    id: string;
+    set: JobUpdate;
+    unlessStatus?: readonly string[];
+  }) => Promise<ConditionalWrite>;
+  /**
+   * Record the stored rows that a run copied content from, such as the
+   * messages of its thread, on the run's trace.
+   *
+   * Daemon: no run trace rows yet (gap C10). A daemon store leaves it unset.
+   */
+  registerRunTraceParents?: (args: {
+    userId: string;
+    runId: string;
+    parents: readonly RunTraceParent[];
+  }) => Promise<void>;
+  /**
+   * Record how a run ended on its trace. A trace that already ended keeps
+   * its status.
+   *
+   * Daemon: no run trace rows yet (gap C10). A daemon store leaves it unset.
+   */
+  settleRunTrace?: (args: {
+    userId: string;
+    runId: string;
+    outcome: RunTraceOutcome;
+  }) => Promise<void>;
 }
 
 /** The arguments {@link ProcessingContextModelInterfaces.upsertEntity} takes. */

@@ -204,7 +204,10 @@ export class FakeDaemon {
     const rows = [...this.objects.entries()]
       .filter(([key]) => key.startsWith(`${kind}:`))
       .map(([, row]) => row)
-      .filter((row) => query.parent_id === undefined || row.parent_id === query.parent_id);
+      .filter((row) => query.parent_id === undefined || row.parent_id === query.parent_id)
+      .filter((row) => query.thread_id === undefined || row.thread_id === query.thread_id)
+      // A project list answers the archived projects or the others.
+      .filter((row) => kind !== "project" || Boolean(row.archived_at) === (query.archived === true));
     return { result: { nextCursor: "" }, payload: { [`${kind}s`]: rows, next: null } };
   }
 

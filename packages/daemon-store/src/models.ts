@@ -29,13 +29,13 @@ import {
 } from "./wire.js";
 
 /** A page of a `rows.list` answer. */
-interface Page {
+export interface Page {
   rows: Row[];
   next: string | null;
 }
 
 /** The rows and the next cursor of a rows.list answer, whatever the kind names its array. */
-function pageOf(reply: DaemonReply): Page {
+export function pageOf(reply: DaemonReply): Page {
   const body = reply.payload;
   if (Array.isArray(body)) return { rows: body.filter(isRecord), next: null };
   const found = isRecord(body) ? Object.values(body).find((value) => Array.isArray(value)) : undefined;
