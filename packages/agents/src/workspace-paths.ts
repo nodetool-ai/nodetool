@@ -12,7 +12,7 @@
  */
 
 import { lstat, realpath } from "node:fs/promises";
-import { dirname, isAbsolute, relative } from "node:path";
+import { dirname, isAbsolute, relative, sep } from "node:path";
 
 /**
  * True when `candidate`'s real (symlink-resolved) path stays within the real
@@ -28,7 +28,12 @@ export async function isRealPathWithinRoot(
     const realCandidate = await realpath(candidate);
     if (realCandidate === realRoot) return true;
     const rel = relative(realRoot, realCandidate);
-    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+    return (
+      rel !== "" &&
+      rel !== ".." &&
+      !rel.startsWith(`..${sep}`) &&
+      !isAbsolute(rel)
+    );
   } catch {
     return false;
   }
