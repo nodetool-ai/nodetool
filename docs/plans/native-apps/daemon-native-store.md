@@ -115,7 +115,13 @@ run again, and a failure is logged and reported without failing the save.
 
 ## Verification
 
-- The C++ suites test each rule of the save, read and lifecycle paths.
+- Golden fixtures in `native/daemon/tests/fixtures/native-store/`: checked-in
+  cases of stored rows, request, expected response or error, and written rows.
+  A generator derives the expected values from `packages/document-services`,
+  a vitest checks the file against TypeScript, and the C++ suites run every
+  case. A case that the design lets differ names its amendment in
+  `nativeDiffers`.
 - One interop test: the daemon writes a folder, and document-services opens
-  it under `node`, loads each kind and saves over it. No Node server runs.
+  it under `node`, loads each kind and saves over it.
+- No live Node server is started.
 - The daemon binary links no QuickJS symbol, checked with `nm` in CI.
