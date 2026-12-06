@@ -51,6 +51,30 @@ export function serverProofFor(key: string, port: number, nonce: string): string
   return createHmac("sha256", key).update(`nodetool-health:${port}:${nonce}`).digest("hex");
 }
 
+/**
+ * Longest wait for the database ping in GET /health. A pool whose connections
+ * are all held queues `select 1` behind them forever. Without a bound the
+ * endpoint never answers, and a rolling deploy reads the timeout as a dead
+ * server instead of a degraded database. Kept under the 5s that the deploy
+ * script and the Docker health check allow.
+ */
+export const HEALTH_DB_PING_TIMEOUT_MS = 2000;
+
+async function pingDbWithin(timeoutMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Database ping exceeded ${timeoutMs}ms`)),
+      timeoutMs
+    );
+  });
+  try {
+    await Promise.race([pingDb(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const healthRoute: FastifyPluginAsync = async (app) => {
   const proofKey = process.env["NODETOOL_SERVER_PROOF_KEY"]?.trim() || null;
 
@@ -75,7 +99,7 @@ const healthRoute: FastifyPluginAsync = async (app) => {
     let dbStatus: "ok" | "error" = "ok";
 
     try {
-      await pingDb();
+      await pingDbWithin(HEALTH_DB_PING_TIMEOUT_MS);
     } catch {
       dbStatus = "error";
     }
