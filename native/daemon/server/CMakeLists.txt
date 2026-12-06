@@ -24,6 +24,7 @@ add_library(nodetool_daemon_server STATIC
     save_kinds.cpp
     save_store.cpp
     store_common.cpp
+    text_versions.cpp
     secrets_store.cpp
     secrets_service.cpp
     cli.cpp)

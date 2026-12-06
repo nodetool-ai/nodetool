@@ -10,6 +10,7 @@
 #include "scheduler.h"
 #include "schema_check.h"
 #include "secrets_service.h"
+#include "text_versions.h"
 #include "start.h"
 
 #include "nodetool/daemon/transport.h"
@@ -91,6 +92,8 @@ constexpr std::string_view kGapProcedure = "\x01gap";
 constexpr std::string_view kSaveProcedure = "\x01save";
 // The procedure name of a documents.create or documents.remove the C++ lifecycle store runs (Q25).
 constexpr std::string_view kLifecycleProcedure = "\x01lifecycle";
+// The procedure name of a request the C++ text version store runs (7.8).
+constexpr std::string_view kTextVersionProcedure = "\x01text";
 
 std::string_view saveKindOf(std::string_view kind) noexcept { return kind == "image_document" ? "sketch" : kind; }
 std::string_view wireKindOf(std::string_view kind) noexcept { return kind == "sketch" ? "image_document" : kind; }
@@ -242,6 +245,8 @@ struct Parts {
     // The C++ reads, and the C++ create and remove (Q25). Owned by the daemon until step 6 of the exit.
     std::unique_ptr<ReadStore> reads = nullptr;
     std::unique_ptr<LifecycleStore> lifecycle = nullptr;
+    // The C++ store of Markdown document versions (7.8). Owned by the daemon until step 6 of the exit.
+    std::unique_ptr<TextVersionStore> textVersions = nullptr;
 };
 
 // One encoded frame in a connection's outbound queue.
@@ -265,6 +270,8 @@ public:
           m_listener(std::move(parts.listener)), m_log(log), m_feed(m_instanceId) {
         m_readStore = std::move(parts.reads);
         m_lifecycle = std::move(parts.lifecycle);
+        m_textVersions = std::move(parts.textVersions);
+        if (m_textVersions) m_capabilities.emplace_back(wire::capability::kAssetsText);
         if (m_store->hasWriteProcedure("save") && hasRead("documents.load")) {
             m_capabilities.emplace_back(wire::capability::kDocumentsCore);
         }
@@ -357,6 +364,9 @@ private:
     // The gap operations of S5 (7.1, 7.5, 7.6).
     void acceptLifecycle(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     void acceptGap(Connection& conn, const wire::Request& request);
+    // Markdown documents and their versions (7.8).
+    void acceptTextVersion(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
+    void onTextVersionDone(TextVersionOutcome outcome);
     void releaseRunning();
     void onGapDone(GapOutcome outcome);
     void onSaveDone(SaveOutcome outcome);
@@ -420,6 +430,8 @@ private:
     // Owned here. Ended in finish(), before the lanes and the checkpoint.
     std::unique_ptr<ReadStore> m_readStore;
     std::unique_ptr<LifecycleStore> m_lifecycle;
+    // Owned here. Ended in finish() with the other C++ stores.
+    std::unique_ptr<TextVersionStore> m_textVersions;
     // secrets.v1 (7.4). The daemon does not start without its store (Q24).
     void startSecrets(std::unique_ptr<SecretStore> store);
     std::unique_ptr<SecretsService> m_secrets;
@@ -823,7 +835,7 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         }
     }
     const bool takesPayload = method == "documents.save" || method.starts_with("settings.") || isRowWriteMethod(method) ||
-                              method == "documents.create";
+                              method == "documents.create" || textversions::takesPayload(method);
     if (!takesPayload && !payload.empty()) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::TooLarge, method + " takes no payload", {{"limit", 0}}));
         return;
@@ -850,6 +862,8 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         (void)m_scheduler.enqueue(std::move(job));
     } else if (method == "documents.create" || method == "documents.remove") {
         acceptLifecycle(conn, request, std::move(payload));
+    } else if (m_textVersions && textversions::serves(method)) {
+        acceptTextVersion(conn, request, std::move(payload));
     } else if (m_gap && GapStore::serves(method)) {
         acceptGap(conn, request);
     } else if (isRowWriteMethod(method)) {
@@ -1179,6 +1193,51 @@ void Daemon::acceptGap(Connection& conn, const wire::Request& request) {
     (void)m_scheduler.enqueue(std::move(job));
 }
 
+// Every method of 7.8 runs in the write scheduler under the key of its asset,
+// so a list is ordered after the writes of the document accepted before it.
+void Daemon::acceptTextVersion(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
+    const std::string_view markdown = textOf(payload);
+    // The Markdown travels in the job as JSON text, which holds UTF-8 only.
+    if (!textversions::isUtf8(markdown)) {
+        refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "the Markdown is not valid UTF-8"));
+        return;
+    }
+    WriteJob job;
+    job.connection = conn.id;
+    job.requestId = request.id;
+    job.key = TextVersionStore::keyOf(request.params);
+    job.priority = request.priority;
+    job.payloadOperation = textversions::answersPayload(request.method);
+    job.method = request.method;
+    job.procedure = std::string(kTextVersionProcedure);
+    job.userId = conn.hello.userId;
+    // The scope is the session's. The operation checks the project of the asset it loads against it (5.4).
+    Json params = request.params.is_object() ? request.params : Json::object();
+    params.erase("scope");
+    if (const Scope scope = scopeOf(conn); !scope.all) params["scope"] = scope.toJson();
+    job.input = Json{{"params", std::move(params)}, {"payload", markdown}}.dump();
+    job.writerInstance = conn.hello.instance;
+    job.refreshRoots = true;
+    (void)m_scheduler.enqueue(std::move(job));
+}
+
+// The store's worker ended the operation. The response is queued before the events of the write.
+void Daemon::onTextVersionDone(TextVersionOutcome outcome) {
+    if (!m_running) return;
+    const WriteJob job = std::move(*m_running);
+    m_running.reset();
+    if (outcome.error) {
+        refuse(job.connection, job.requestId, std::move(*outcome.error));
+    } else {
+        respond(job.connection, job.requestId, std::move(outcome.result), bytesOf(outcome.payload));
+        for (auto& event : outcome.events) {
+            event.writerInstance = job.writerInstance;
+            publish(event);
+        }
+    }
+    m_scheduler.settled();
+}
+
 // The store's worker ended the operation. The job keeps the token until its response and events are queued.
 void Daemon::onGapDone(GapOutcome outcome) {
     if (!m_running) return;
@@ -1474,6 +1533,19 @@ void Daemon::startWrite() {
         // The worker posts the outcome to this thread. The job keeps the token until then (D12).
         m_save->submit(std::move(request), [mailbox = m_mailbox](SaveOutcome outcome) {
             mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onSaveDone(std::move(outcome)); });
+        });
+        return;
+    }
+    if (m_textVersions && m_running->procedure == kTextVersionProcedure) {
+        Json input = Json::parse(m_running->input, nullptr, false);
+        TextVersionRequest request;
+        request.method = m_running->method;
+        request.userId = m_running->userId;
+        request.params = input.is_object() && input.contains("params") ? std::move(input["params"]) : Json::object();
+        request.payload = stringOf(input, "payload");
+        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
+        m_textVersions->submit(std::move(request), [mailbox = m_mailbox](TextVersionOutcome outcome) {
+            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onTextVersionDone(std::move(outcome)); });
         });
         return;
     }
@@ -1851,6 +1923,11 @@ int Daemon::finish(bool writeSettled) {
     }
     m_readStore.reset();
     m_lifecycle.reset();
+    if (m_textVersions && m_textVersions->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the text version store did not stop before the exit deadline");
+        ::_exit(kExitDrainTimedOut);
+    }
+    m_textVersions.reset();
     // 6. Shut both lanes down. Complete means each worker is joined.
     if (m_store->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
         m_log.line("error", "a lane did not stop before the exit deadline");
@@ -2089,6 +2166,18 @@ int serve(ServeOptions options) {
         return failed(message);
     }
 
+    // The C++ store of Markdown document versions (7.8), with the folder set the daemon replaces (D13).
+    auto textVersions = TextVersionStore::open({endpoint.value().database, roots});
+    if (!textVersions) {
+        nativeReads.value().reset();
+        nativeLifecycle.value().reset();
+        secrets.value().reset();
+        gap.value().reset();
+        save.value().reset();
+        stopStore();
+        return failed(textVersions.error().message);
+    }
+
     // 8. Write daemon.json and report `serving`.
     wire::DaemonRecord record;
     record.pid = static_cast<std::int64_t>(transport::selfPid());
@@ -2108,6 +2197,7 @@ int serve(ServeOptions options) {
     parts.save = std::move(save).value();
     parts.reads = std::move(nativeReads).value();
     parts.lifecycle = std::move(nativeLifecycle).value();
+    parts.textVersions = std::move(textVersions).value();
     parts.secrets = std::move(secrets).value();
     // 9. The idle timer starts with the loop.
     Daemon daemon(std::move(parts), log);

@@ -40,7 +40,7 @@ Repeat repeatOf(std::string_view method) {
     if (method == "assets.import") return Repeat::Import;
     if (method == "documents.load" || method == "documents.versions" || method == "settings.list" ||
         method == "settings.toolRules" || method == "daemon.status" || method == "secrets.list" ||
-        method == "secrets.get" || method.starts_with("rows.")) {
+        method == "secrets.get" || method == "assets.textVersions" || method == "assets.textVersion" || method.starts_with("rows.")) {
         return Repeat::Read;
     }
     return Repeat::Write;

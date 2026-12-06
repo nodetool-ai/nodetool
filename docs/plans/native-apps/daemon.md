@@ -409,6 +409,7 @@ when every method in it has a backend.
 | `documents.lifecycle.v1` | `documents.create`, `documents.remove`, `documents.rename`, `projects.assignDocument` | S5 |
 | `projects.write.v1` | `projects.create`, `projects.update`, `projects.remove` | S5 |
 | `assets.write.v1` | `assets.stage`, `assets.import`, `assets.updateMetadata`, `assets.replaceBytes` | S5 |
+| `assets.text.v1` | `assets.writeText` and the six version methods of 7.8 | Q25 |
 | `rows.write.v1` | `threads.*`, `messages.create`, `workflows.*` writes, `entities.*` writes | S7 |
 
 Project writes have their own capability because the timeline enables Create
@@ -768,9 +769,9 @@ the manifest turns it on.
 | `projects` | `"*"`, `"session"`, or a list of project ids | Limits every grant below to these projects. `"session"` is the project of `hello.projectId` or the last `session.setProject`. |
 | `documents.read` | Document kinds | `documents.load`, `rows.loadDocument`, `documents.versions`, every row read of that kind, and its events |
 | `documents.write` | Document kinds | `documents.save`, `documents.create`, `documents.remove`, `documents.rename`, `projects.assignDocument` for that kind |
-| `rows.read` | Row kinds that are not document kinds | `rows.get`, `rows.getMany`, `rows.list` and events of that kind |
+| `rows.read` | Row kinds that are not document kinds | `rows.get`, `rows.getMany`, `rows.list` and events of that kind. On `asset`: also `assets.textVersions` and `assets.textVersion` |
 | `rows.write` | `project`, `thread`, `message`, `workflow`, `entity` | The matching write methods |
-| `assets.write` | `import`, `metadata`, `bytes` | `assets.stage` and `assets.import`, `assets.updateMetadata`, `assets.replaceBytes` |
+| `assets.write` | `import`, `metadata`, `bytes` | `assets.stage` and `assets.import`, `assets.updateMetadata`, `assets.replaceBytes`. `bytes` also covers `assets.writeText` and every version write of 7.8 |
 | `settings.read` | Key patterns | `settings.list` (filtered), `settings.toolRules` under key `tool_rules` |
 | `settings.write` | Key patterns | `settings.update`, `settings.setToolRule` |
 | `secrets.read` | Exact names | `secrets.get`, and `secrets.list` filtered to these names |
@@ -1270,6 +1271,54 @@ keeps one subscription per `(kinds, projectId, id)` filter and fans events out
 to local watchers through each watcher's `Receiver`. A watcher that joins an
 existing subscription follows the rules of 4.6. The client sends
 `changes.unsubscribe` when the last watcher of a filter leaves.
+
+### 7.8 Markdown documents and their versions
+
+A Markdown document is a text asset: a row of `nodetool_assets` with the
+content type `text/markdown` (or a `.md` or `.markdown` name) and a file in
+its project folder. A version is a whole copy of the Markdown in
+`text_document_versions`. The C++ store `text_versions.cpp` serves the
+methods with the rules of `packages/asset-services/src/text-documents.ts` and
+`packages/models/src/text-document-version.ts`. `id` is the full asset id or
+its 12-character prefix. Capability: `assets.text.v1`.
+
+| Method | Params | Result | Errors | Grant | Server procedure |
+|---|---|---|---|---|---|
+| `assets.writeText` | `{id, cause?: {saveType, causeId?}, expectedUpdatedAt?}`. Payload: the Markdown, UTF-8 | `{revision: {updatedAt}, version}`. `version` is the version the write took, or null | `not_found`, `conflict` with `{currentUpdatedAt}`, `validation`, `unsupported` for an asset with no file in a project folder | `assets.write: bytes` | `writeTextDocument` (`text-documents.ts`) |
+| `assets.textVersions` | `{id}` | Payload: `{versions: [{version, name, save_type, cause_id, created_at, content_hash}]}`, newest first, 100 at most | `not_found` | `rows.read: asset` | `textDocuments.listVersions` |
+| `assets.textVersion` | `{id, version}` | Payload: the version with `content` | `not_found` | `rows.read: asset` | `textDocuments.getVersion` |
+| `assets.createTextVersion` | `{id, saveType?, name?, causeId?}`. `saveType` is `manual` (default), `autosave` or `agent_turn` | `{version}`, null when an automatic version would repeat the newest one | `not_found`, `validation` | `assets.write: bytes` | `textDocuments.createVersion` |
+| `assets.renameTextVersion` | `{id, version, name}`. Null or blank clears the name | `{version}` | `not_found`, `validation` | `assets.write: bytes` | `textDocuments.renameVersion` |
+| `assets.deleteTextVersion` | `{id, version}` | `{deletedVersion}` | `not_found` | `assets.write: bytes` | `textDocuments.deleteVersion` |
+| `assets.restoreTextVersion` | `{id, version}` | `{restoredVersion, latestVersion, revision: {updatedAt}, changed}` | `not_found` | `assets.write: bytes` | `textDocuments.restoreVersion` |
+
+Rules, each one checked against asset-services by the golden file
+`native/daemon/tests/fixtures/native-store/text-versions.json`:
+
+- A write with a cause keeps the content it replaces as a version, before the
+  bytes. A cause id takes one version of a document. An `autosave` or
+  `agent_turn` write keeps no copy that the newest version holds. The newest
+  20 `autosave` versions stay. A write with no cause keeps no version.
+- A restore keeps the content of the file as a `restore` version when no
+  version holds it, writes the file, and records the restored state as the
+  newest version, named `Restored from <name or Version N>`. A restore of the
+  content the file holds changes nothing and publishes nothing.
+- Every method runs in the write scheduler under the key `asset:<id>` (D12).
+  A write takes the folder lock of the project, then one transaction: the
+  version rows, the file and the asset row commit together, and a failed
+  commit puts the bytes of the file back. The file is written only inside a
+  folder the host authorized (D13), and a stored path that leaves the folder,
+  or a link in its place, is refused.
+- A write and a changed restore publish one `asset` `updated` event. Version
+  edits publish no event.
+- The versions of an asset go with its row by the declared `ON DELETE CASCADE`.
+  A connection with `PRAGMA foreign_keys` off calls
+  `textversions::removeForAsset`.
+
+Differences from the server: a stale `expectedUpdatedAt` answers `conflict`
+(the server answers a missing-document error), `assets.textVersion` of a
+missing version answers `not_found` (the model answers null), and an asset
+from before project folders answers `unsupported` to a write.
 
 ## 8. Schema ownership
 

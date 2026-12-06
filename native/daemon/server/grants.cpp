@@ -105,6 +105,14 @@ constexpr std::array kRules{
     MethodRule{"assets.stage", ProjectScoped, GrantRule::AssetsWrite, "import|bytes", ScopeRule::OperationInput},
     MethodRule{"assets.import", ProjectScoped, GrantRule::AssetsWrite, "import", ScopeRule::OperationInput},
     MethodRule{"assets.replaceBytes", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    // 7.8 Markdown documents and their versions. A version holds the whole text, so every write of one needs `bytes`.
+    MethodRule{"assets.writeText", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.textVersions", ProjectScoped, GrantRule::RowsRead, "asset", ScopeRule::OperationInput},
+    MethodRule{"assets.textVersion", ProjectScoped, GrantRule::RowsRead, "asset", ScopeRule::OperationInput},
+    MethodRule{"assets.createTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.renameTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.deleteTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
+    MethodRule{"assets.restoreTextVersion", ProjectScoped, GrantRule::AssetsWrite, "bytes", ScopeRule::OperationInput},
     // 7.6 Projects and other row writes
     MethodRule{"projects.assignDocument", ProjectScoped, GrantRule::AssignDocument, {}, ScopeRule::OperationInput},
     MethodRule{"projects.create", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
@@ -287,6 +295,10 @@ std::optional<WireError> authorize(const GrantSet& grants, const Scope& scope, c
     case GrantRule::KindRead:
         granted = grants.readsKind(kind);
         what = (oneOf(kDocumentKinds, kind) ? "documents.read on " : "rows.read on ") + kind;
+        break;
+    case GrantRule::RowsRead:
+        granted = grants.readsKind(rule.arg);
+        what = "rows.read on " + std::string(rule.arg);
         break;
     case GrantRule::RowsWrite:
         granted = grants.writesRow(rule.arg);

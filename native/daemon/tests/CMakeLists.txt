@@ -68,6 +68,13 @@ target_compile_definitions(tst_daemon_native_save PRIVATE
     NODETOOL_NATIVE_STORE_SAVES="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/saves.json"
     NODETOOL_NATIVE_STORE_INTEROP_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/native-store-interop.mjs")
 
+# The versions of Markdown documents (7.8). The golden file comes from asset-services,
+# and the script runs asset-services on a folder the daemon wrote.
+daemon_test(text_versions nodetool_protocol)
+target_compile_definitions(tst_daemon_text_versions PRIVATE
+    NODETOOL_TEXT_VERSIONS_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-text-versions-fixtures.mjs"
+    NODETOOL_TEXT_VERSIONS_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/text-versions.json")
+
 # Q25: the C++ reads and the C++ create and remove, on the same golden folder and scripts.
 daemon_test(native_reads nodetool_protocol)
 target_compile_definitions(tst_daemon_native_reads PRIVATE

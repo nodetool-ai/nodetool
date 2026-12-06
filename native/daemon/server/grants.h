@@ -94,6 +94,7 @@ enum class GrantRule : std::uint8_t {
     DocumentsRead,     // documents.read on params.kind
     DocumentsWrite,    // documents.write on params.kind
     KindRead,          // documents.read or rows.read on params.kind
+    RowsRead,          // rows.read on the kind in `arg`
     RowsWrite,         // rows.write on the kind in `arg`
     AssetsWrite,       // assets.write on one of the parts in `arg`, split at '|'
     AssignDocument,    // documents.write on params.type, or rows.write entity

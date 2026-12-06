@@ -27,6 +27,7 @@ inline constexpr std::string_view kSecrets = "secrets.v1";
 inline constexpr std::string_view kDocumentsLifecycle = "documents.lifecycle.v1";
 inline constexpr std::string_view kProjectsWrite = "projects.write.v1";
 inline constexpr std::string_view kAssetsWrite = "assets.write.v1";
+inline constexpr std::string_view kAssetsText = "assets.text.v1";
 inline constexpr std::string_view kRowsWrite = "rows.write.v1";
 } // namespace capability
 
