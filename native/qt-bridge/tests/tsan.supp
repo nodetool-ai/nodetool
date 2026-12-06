@@ -9,3 +9,11 @@
 # TSan reports the access at the interceptor, so the top frame is not in Qt.
 # native-rules #15: race suppression for an uninstrumented library
 called_from_lib:libQt6Core.so
+
+# QMetaObject::invokeMethod with a functor copies the functor into a heap slot
+# object on the calling thread (invokeMethodCallableHelper, inlined from the Qt
+# headers into the test) and posts it. The target QThread runs it after the
+# event queue's futex lock, which TSan cannot see, so it reports the first
+# read of a capture as a race with the allocation.
+# native-rules #15: race suppression for an uninstrumented library
+race:QMetaObject::invokeMethodCallableHelper

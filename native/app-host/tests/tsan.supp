@@ -10,3 +10,11 @@
 # TSan reports the access at the interceptor, so the top frame is not in Qt.
 # native-rules #15: race suppression for an uninstrumented library
 called_from_lib:libQt6Core.so
+
+# The same shutdown QThread connects finished to deleteLater on its own
+# thread. QObject::connect allocates the slot object there
+# (QtPrivate::makeCallableObject, inlined from the Qt headers), and the main
+# thread calls it after the connection list's futex lock, which TSan cannot
+# see.
+# native-rules #15: race suppression for an uninstrumented library
+race:QtPrivate::makeCallableObject
