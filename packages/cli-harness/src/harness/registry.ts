@@ -168,6 +168,17 @@ const ATLASCLOUD_CALLBACK_SUITES =
   "npm run test --workspace=packages/websocket -- atlascloud-webhook";
 
 /**
+ * The provider sidecar of the native apps (docs/plans/native-apps/sidecar.md):
+ * its unit suites with a fake daemon, the bundle, and the bundle check that
+ * fails on a native addon or a package that owns data (rules R1 and R4). The
+ * loopback suite needs a built nodetool-daemon and stays manual.
+ */
+const SIDECAR_CHECKS =
+  "npm run test --workspace=packages/sidecar && " +
+  "npm run bundle --workspace=packages/sidecar && " +
+  "npm run check:bundle --workspace=packages/sidecar";
+
+/**
  * The 3D-clip suites: the render session `model3d` layers draw through in the
  * browser, the headless pre-pass that draws them for
  * `preview_timeline_frame`, and the blockout path (a set built from
@@ -1483,6 +1494,15 @@ export const HARNESSES: HarnessEntry[] = [
     selfcheck: { command: ATLASCLOUD_CALLBACK_SUITES, cost: "cheap" }
   },
   {
+    id: "sidecar",
+    title: "Provider sidecar of the native apps (tier 1 commands, bundle and dependency guard)",
+    command: SIDECAR_CHECKS,
+    kind: "static",
+    capabilities: ["no-db"],
+    docs: "docs/plans/native-apps/sidecar.md § 4.1 Process",
+    selfcheck: { command: SIDECAR_CHECKS, cost: "cheap" }
+  },
+  {
     id: "graph-resources",
     title:
       "Graph resources (recast, fill, retarget, slot prompts — pure suites plus fake-mode runs of the shipped examples)",
@@ -2235,6 +2255,15 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/cli-workflow/src/commands/generations.ts",
       "packages/cli-workflow/src/commands/generations-preview.ts"
     ]
+  },
+  {
+    id: "sidecar",
+    title: "Provider sidecar of the native apps",
+    harnesses: ["sidecar"],
+    // The sidecar bundles generation-services, daemon-store and daemon-client
+    // from source. Those packages keep their own surfaces; a change there
+    // reaches the sidecar's suites through `npm run test:affected`.
+    paths: ["packages/sidecar/"]
   },
   {
     id: "live-browser",

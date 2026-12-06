@@ -11,6 +11,7 @@
     "dist"
   ],
   "references": [
+    { "path": "../daemon-client" },
     { "path": "../protocol" },
     { "path": "../runtime-core" }
   ]

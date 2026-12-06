@@ -89,6 +89,7 @@
     "packages/daemon-client",
     "packages/daemon-store",
     "packages/generation-services",
+    "packages/sidecar",
     "packages/server-features",
     "packages/execution-core",
     "packages/nodes-core",
