@@ -1,18 +1,25 @@
 #pragma once
 #include <QDateTime>
-#include <QJsonObject> // json-boundary: REST/tRPC HTTP wire boundary and documentfile push
-#include <QJsonValue> // json-boundary: REST/tRPC HTTP wire boundary
-#include <QNetworkAccessManager>
+#include <QJsonObject> // json-boundary: workflow rows, document bodies and documentfile push
+#include <QJsonValue> // json-boundary: tRPC wire values
 #include <QObject>
 #include <QSet>
+#include <QTimer>
 #include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
 #include <functional>
+#include <memory>
 #include <optional>
+#include <vector>
+#include <nodetool/core/result.h>
+#include <nodetool/documents/documents.h>
+#include <nodetool/qt/receiver.h>
+#include <nodetool/rows/rows.h>
 
 namespace nodetool::node_editor {
+class EditorHost;
 struct WorkflowListRow {
   QString id;
   QString name;
@@ -20,8 +27,10 @@ struct WorkflowListRow {
   QDateTime updated;
   QVariantMap fields;
 };
-// REST workflow contracts: websocket/src/http-api.ts. Project choices use
-// trpc/routers/projects.ts. Credentials never leave this session's memory.
+// Reads through the EditorHost: workflow pages and projects with Rows::listPage,
+// trigger badges with EditorRpc, and create, rename, edit, duplicate and delete
+// with Documents (trpc/routers/workflows.ts). A load asked for before the host
+// arrives runs when setHost delivers it. A mutation without a host fails.
 // WorkflowBrowser.qml takes it as a required property, named
 // WorkflowBrowserModel in QML.
 //
@@ -31,7 +40,7 @@ struct WorkflowListRow {
 // choices and the favourites persist in QSettings once the owner calls
 // restoreViewSettings(), as the web keeps them in local storage.
 //
-// UI thread only.
+// UI thread only. Completions arrive on the UI thread through m_receiver.
 class WorkflowBrowser : public QObject {
   Q_OBJECT
   Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
@@ -57,7 +66,15 @@ class WorkflowBrowser : public QObject {
   Q_PROPERTY(QString currentId READ currentId WRITE setCurrentId NOTIFY changed)
 public:
   explicit WorkflowBrowser(QObject *parent = nullptr);
-  void configure(const QUrl &origin, const QString &token = {}, const QString &userId = "1");
+  // A tRPC query on the host's server: procedure and input to `result.data`.
+  using Query = std::function<nodetool::Op<QJsonValue>(const QString &procedure, const QJsonObject &input)>; // json-boundary: tRPC wire values
+  // Null on sign-out or a server change: clears the list, its project and
+  // search, and any load still waiting. A host runs the waiting load.
+  void setHost(const std::shared_ptr<EditorHost> &host);
+  // The seam setHost uses. Tests pass nodetool_rows_fake and
+  // nodetool_documents_fake. A replacement keeps the project and search.
+  void setServices(std::shared_ptr<nodetool::rows::Rows> rows,
+                   std::shared_ptr<nodetool::documents::Documents> documents, Query query);
   QVariantList rows() const;
   QVariantList projects() const { return m_projects; }
   QString projectId() const { return m_project; }
@@ -124,6 +141,11 @@ public:
   // not open, an empty string when the tab took the change, or an error.
   using OpenWorkflowEditor = std::function<std::optional<QString>(const QString &id, const QVariantMap &patch)>;
   void setOpenWorkflowEditor(OpenWorkflowEditor editor) { m_openEditor = std::move(editor); }
+  // Fails the loads that wait for a host with `message`, as when the host does not open.
+  void failWaiting(const QString &message);
+  // A Connect with a server (`coming`) makes loads wait for its host. Without one, and
+  // after a failed host, a list fails at once until the next Connect.
+  void expectHost(bool coming);
 signals:
   void changed();
   void created(QString id);
@@ -134,20 +156,31 @@ signals:
   void deleteSelectedRequested(const QStringList &ids);
   void reloadRequested();
 private:
-  using Result = std::function<void(QJsonValue)>; // json-boundary: REST/tRPC HTTP wire boundary
+  void reloadShown();
   void cancel();
   void fail(const QString &message);
+  void failRequest(const nodetool::Error &error);
   void page(bool append);
-  // A quiet request leaves the error alone when it fails.
-  void request(const QByteArray &method, const QString &path,
-               const QJsonObject &body, Result done, bool quiet = false); // json-boundary: REST/tRPC HTTP wire boundary
+  // Delivers `op` to `done` on the UI thread while the epoch holds.
+  template<class T> void track(nodetool::Op<T> op, std::function<void(nodetool::Result<T>)> done);
+  // Loads workflow `id` and hands its body and revision to `done`.
+  void loadWorkflow(const QString &id, std::function<void(QJsonObject, nodetool::documents::Revision)> done); // json-boundary: workflow document body
+  void saveWorkflow(const QString &id, const QJsonObject &body, const nodetool::documents::Revision &base); // json-boundary: workflow save input
   bool mutationReady(const QString &name = QStringLiteral("valid"));
   void deleteNext(QStringList ids, int failures);
   bool editOpenWorkflow(const QString &id, const QVariantMap &patch);
   void saveViewSetting(const QString &key, const QVariant &value) const;
-  QNetworkAccessManager m_network;
-  QUrl m_origin;
-  QString m_token, m_user, m_project, m_search, m_next, m_error;
+  // Shared with the host. Null without one.
+  std::shared_ptr<nodetool::rows::Rows> m_rowStore;
+  std::shared_ptr<nodetool::documents::Documents> m_documents;
+  Query m_query;
+  // Loads asked for without a host, run by setServices.
+  bool m_waitProjects = false, m_waitRefresh = false, m_waitTriggers = false;
+  // True between a Connect with a server and the arrival or failure of its host.
+  bool m_hostComing = false;
+  // A page has loaded, so the list is shown even when it has no rows.
+  bool m_listed = false;
+  QString m_project, m_search, m_next, m_error;
   QString m_sortBy = QStringLiteral("date"), m_current;
   QStringList m_favorites, m_selected, m_selectedTags;
   QDateTime m_now;
@@ -161,5 +194,13 @@ private:
   bool m_favoritesOnly = false, m_showGraphPreview = false, m_selectionMode = false;
   bool m_persist = false;
   OpenWorkflowEditor m_openEditor;
+  std::shared_ptr<nodetool::qt::Receiver> m_receiver = nodetool::qt::Receiver::create(this);
+  // In-flight host calls. Declared after m_receiver, so destroyed first. Cleared when the epoch moves.
+  std::vector<nodetool::Task> m_tasks;
+  // Rows::watch(Workflow) on the current host. Declared after m_receiver, so
+  // destroyed first. Replaced by setServices.
+  nodetool::Subscription m_watch;
+  // Folds a burst of workflow events into one reload.
+  QTimer m_watchDebounce;
 };
 }

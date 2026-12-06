@@ -429,9 +429,20 @@ QString formatWriterLockError(const nodetool::Error& error, const std::filesyste
                : QString::fromStdString(error.message);
 }
 
+namespace {
+// Set on the threads runOffUiThread starts. Work that lands on one of them
+// is already off the UI thread, so it runs inline and never reads the
+// application object, which the UI thread may be destroying.
+thread_local bool tHostWorker = false;
+}  // namespace
+
 std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::MediaStore> store) {
     return {store.release(), [](nodetool::MediaStore* raw) {
         std::unique_ptr<nodetool::MediaStore> owned(raw);
+        if (tHostWorker) {
+            (void)owned->shutdown(std::chrono::steady_clock::now() + std::chrono::seconds(2));
+            return;
+        }
         if (!QCoreApplication::instance()) { return; }
         // Shutdown joins the lanes, so it runs on its own thread, never on
         // the UI, render or audio thread that drops the last reference.
@@ -450,12 +461,19 @@ std::shared_ptr<nodetool::MediaStore> shareMediaStore(std::unique_ptr<nodetool::
 
 namespace detail {
 void runOffUiThread(std::function<void()> job) {
+    if (tHostWorker) {
+        job();
+        return;
+    }
     auto* app = QCoreApplication::instance();
     if (!app) {
         job();
         return;
     }
-    auto* thread = QThread::create(std::move(job));  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
+    auto* thread = QThread::create([job = std::move(job)] {
+        tHostWorker = true;
+        job();
+    });  // NOLINT(cppcoreguidelines-owning-memory): deleted by deleteLater on finished
     QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     thread->moveToThread(app->thread());
     QObject::connect(app, &QObject::destroyed, thread, [thread] { thread->wait(); }, Qt::DirectConnection);
@@ -738,6 +756,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
     }
     dsOpts.instanceId = options.instanceId;
     dsOpts.appName = options.appName.empty() ? std::string("nodetool") : options.appName;
+    dsOpts.readOnly = options.readOnly;
 
     auto openedStore = nodetool::datastore::Datastore::open(std::move(dsOpts));
     if (!openedStore) {
@@ -756,7 +775,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openLocal(LocalOptions optio
 
     // If neither write nor read guest modules were configured, Datastore released its
     // transient startup lock; hold writer.lock directly for single-app exclusion.
-    if (!host->m_datastore->holdsWriterLock()) {
+    if (!options.readOnly && !host->m_datastore->holdsWriterLock()) {
         auto fallbackLock = nodetool::datastore::WriterLock::acquire(
             host->m_dataDir, std::string(host->m_datastore->instanceId()),
             options.appName.empty() ? std::string("nodetool") : options.appName);
@@ -1131,6 +1150,7 @@ nodetool::Result<std::shared_ptr<AppHost>> AppHost::openRemote(RemoteOptions opt
         sessionOpts.expectedInstance = options.expectedInstance.toStdString();
         sessionOpts.authorizer = options.authorizer;
         sessionOpts.connections = options.connections;
+        sessionOpts.extraHeaders = options.extraHeaders;
         auto created = nodetool::session::ServerSession::create(std::move(sessionOpts));
         if (!created) {
             return created.error();

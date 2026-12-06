@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import NodeTool.UiPrimitives as Ui
+import NodeTool.OutputViews
 import NodeTool.NodeEditor
 
 // The status bar's Generations view (web/src/components/panels/generations/

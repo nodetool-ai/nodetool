@@ -1,4 +1,5 @@
 #include "properties/ResourcePickerController.h"
+#include "../host/TestEditorHost.h"
 #include "properties/PropertyFields.h"
 #include "document/WorkflowDocument.h"
 #include <QtTest>
@@ -36,7 +37,9 @@ private slots:
    });
   });
   ResourcePickerController controller;
-  controller.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "scope-user");
+  const auto host = testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "scope-user");
+  QVERIFY(host);
+  controller.setHost(host);
   QSignalSpy listed(&controller, &ResourcePickerController::listed);
   QSignalSpy verified(&controller, &ResourcePickerController::verified);
   QSignalSpy failed(&controller, &ResourcePickerController::failed);
@@ -46,7 +49,7 @@ private slots:
   QCOMPARE(listed.last().at(1).toList().first().toMap().value("id").toString(), second);
   controller.verifyWorkflow("verify", "missing"); QTRY_COMPARE(verified.count(), 1);
   QVERIFY(!verified.first().at(2).toBool());
-  for (const auto& request : requests) { QVERIFY(request.contains("Authorization: Bearer secret")); QVERIFY(request.toLower().contains("x-user-id: scope-user")); }
+  for (const auto& request : requests) { QVERIFY(request.toLower().contains("authorization: bearer secret")); QVERIFY(request.toLower().contains("x-user-id: scope-user")); }
   QQmlEngine engine;
   QQmlComponent component(&engine, QUrl("qrc:/editor/WorkflowPropertyEditor.qml"));
   QTRY_VERIFY(component.status() != QQmlComponent::Loading);
@@ -91,7 +94,7 @@ private slots:
   QVERIFY(QMetaObject::invokeMethod(item.get(), "removeAt", Q_ARG(QVariant, 0))); QCOMPARE(commits.count(), 4);
   fail = true; controller.workflows("fail"); QTRY_VERIFY(!failed.isEmpty());
   const auto listedCount = listed.count(); const auto verifiedCount = verified.count();
-  controller.workflows("stale"); controller.verifyWorkflow("stale-verify", first); controller.configure({}, {}, {});
+  controller.workflows("stale"); controller.verifyWorkflow("stale-verify", first); controller.setHost(nullptr);
   QCoreApplication::processEvents(); QCOMPARE(listed.count(), listedCount); QCOMPARE(verified.count(), verifiedCount);
  }
  void collectionNamesAreIdentity() {
@@ -109,7 +112,9 @@ private slots:
    });
   });
   ResourcePickerController controller;
-  controller.configure(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "collection-owner");
+  const auto host = testhost::openHost(QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort())), "secret", "collection-owner");
+  QVERIFY(host);
+  controller.setHost(host);
   QSignalSpy listed(&controller, &ResourcePickerController::collectionsListed);
   QQmlEngine engine;
   QQmlComponent component(&engine, QUrl("qrc:/editor/CollectionPropertyEditor.qml"));
@@ -119,7 +124,7 @@ private slots:
   QVERIFY2(item, qPrintable(component.errorString()));
   QTRY_COMPARE(listed.count(), 1);
   QVERIFY(requests.first().startsWith("GET /trpc/collections.list?"));
-  QVERIFY(requests.first().contains("Authorization: Bearer secret"));
+  QVERIFY(requests.first().toLower().contains("authorization: bearer secret"));
   QVERIFY(requests.first().toLower().contains("x-user-id: collection-owner"));
   auto* select = item->findChild<QObject*>("collection-select-collection"); QVERIFY(select);
   QSignalSpy commit(item.get(), SIGNAL(valueCommitted(QVariant)));
@@ -147,7 +152,7 @@ private slots:
   QTRY_VERIFY(!item->property("error").toString().isEmpty());
   item->setProperty("nodeId", "different");
   QVERIFY(QMetaObject::invokeMethod(select, "valueCommitted", Q_ARG(QVariant, "project-documents"))); QCOMPARE(commit.count(), 1);
-  controller.configure({}, {}, {});
+  controller.setHost(nullptr);
   item->setProperty("writable", false);
   QVERIFY(QMetaObject::invokeMethod(select, "valueCommitted", Q_ARG(QVariant, "project-documents"))); QCOMPARE(commit.count(), 1);
  }

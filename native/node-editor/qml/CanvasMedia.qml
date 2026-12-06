@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import NodeTool.NodeEditor.Media 1.0
+import NodeTool.OutputViews
 import NodeTool.UiPrimitives as Ui
 
 Item {

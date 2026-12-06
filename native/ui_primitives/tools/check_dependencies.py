@@ -21,11 +21,11 @@ FORBIDDEN_STORYBOARD = re.compile(
     r'(?:^|[\s/"\'])web/|'
     r'(?:\.\./)+(?:timeline|chat|web|packages)(?:[/\s"\']|$)|'
     r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
-# The Files package talks to the server itself, so it may use Qt Network, and
-# neither host app may leak into it.
+# The Files package takes its server calls from the host, so it needs no Qt
+# Network or nodetool_net, and neither host app may leak into it.
 FORBIDDEN_FILES = re.compile(
     r'NodeTool\.(?:Timeline|Chat|ModelPicker|NodeEditor|Media)|'
-    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|node_modules)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|QNetwork\w*|QHttp\w*|nodetool_net|node_modules)\b|'
     r'(?:^|[\s/"\'])web/|'
     r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|media|web|packages)(?:[/\s"\']|$)|'
     r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
@@ -44,6 +44,47 @@ FORBIDDEN_DOCUMENT_EDITOR = re.compile(
     r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|node_modules)\b|'
     r'(?:^|[\s/"\'])web/|'
     r'(?:\.\./)+(?:timeline|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The workers panel takes its transport from the host, so it needs no Qt
+# Network, and neither host app may leak into it.
+FORBIDDEN_WORKERS = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|ModelPicker|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|QNetwork\w*|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The run trace panel takes its runs.* query from the host, so it needs no Qt
+# Network or nodetool_net, and neither host app may leak into it.
+FORBIDDEN_RUN_TRACE = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|ModelPicker|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|QNetwork\w*|nodetool_net|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The output views take a MediaSource from the host, so they need no Qt
+# Network or nodetool_net, and neither host app may leak into them.
+FORBIDDEN_OUTPUT_VIEWS = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|ModelPicker|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|QNetwork\w*|nodetool_net|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The project folder package takes its project calls from the host and its
+# rows from Rows, so it needs no Qt Network or nodetool_net, and neither host
+# app may leak into it.
+FORBIDDEN_PROJECT_FOLDER = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|ModelPicker|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|QNetwork\w*|nodetool_net|node_modules)\b|'
+    r'(?:^|[\s/"\'])web/|'
+    r'(?:\.\./)+(?:timeline|chat|model-picker|node-editor|web|packages)(?:[/\s"\']|$)|'
+    r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
+# The model picker host speaks /ws/download over nodetool_net, so Qt Network
+# stays out and neither host app may leak into the picker or its host. Its
+# catalog rules cite the web functions they port, so only a ../web path fails.
+FORBIDDEN_MODEL_PICKER = re.compile(
+    r'NodeTool\.(?:Timeline|Chat|NodeEditor)\b|'
+    r'\b(?:FFmpeg|FFMPEG|GuiPrivate|QRhi|QNetwork\w*|node_modules)\b|'
+    r'(?:\.\./)+(?:timeline|chat|node-editor|web|packages)(?:[/\s"\']|$)|'
     r'\b(?:npm|npx|yarn|pnpm)\s+(?:run|install|exec|build)\b', re.MULTILINE)
 # Chat may name its own module, and its comments cite the web sources it
 # matches. The timeline, the node editor, the web tree and local chat storage
@@ -104,11 +145,16 @@ def module_policy(module):
             'qt': {'Multimedia'},
             'forbidden': FORBIDDEN,
         }
+    # nodetool_media_library reads assets through Rows; nodetool_media stays
+    # free of the foundations.
     if module.name == 'media':
         return {
             'subdirs': {'../ui_primitives'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Media'},
-            'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_media', 'nodetool_mediaplugin'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_media', 'nodetool_mediaplugin',
+                'nodetool_media_library', 'nodetool_rows', 'nodetool_rows_fake', 'nodetool_qt_bridge',
+            },
             'forbidden': FORBIDDEN,
         }
     # Shared editor chrome libraries: each builds only on the primitives.
@@ -126,8 +172,43 @@ def module_policy(module):
             'subdirs': {'../ui_primitives'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Files'},
             'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_files', 'nodetool_filesplugin'},
-            'qt': {'Network'},
             'forbidden': FORBIDDEN_FILES,
+        }
+    if module.name == 'workers':
+        return {
+            'subdirs': {'../ui_primitives'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.Workers'},
+            'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_workers', 'nodetool_workersplugin'},
+            'forbidden': FORBIDDEN_WORKERS,
+        }
+    if module.name == 'run-trace':
+        return {
+            'subdirs': {'../ui_primitives'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.RunTrace'},
+            'targets': {'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_run_trace', 'nodetool_run_traceplugin'},
+            'forbidden': FORBIDDEN_RUN_TRACE,
+        }
+    if module.name == 'output-views':
+        return {
+            'subdirs': {'../ui_primitives', '../code-editor'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.CodeEditor', 'NodeTool.OutputViews', 'QtMultimedia', 'QtCore'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_code_editor', 'nodetool_code_editorplugin',
+                'nodetool_output_values', 'nodetool_output_views', 'nodetool_output_viewsplugin',
+            },
+            'qt': {'Multimedia'},
+            'forbidden': FORBIDDEN_OUTPUT_VIEWS,
+        }
+    if module.name == 'project-folder':
+        return {
+            'subdirs': {'../ui_primitives'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.ProjectFolder'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_project_folder', 'nodetool_project_folderplugin', 'nodetool_project_folder_host',
+                'nodetool_rows', 'nodetool_rows_fake', 'nodetool_qt_bridge', 'nodetool_account_qt',
+            },
+            'forbidden': FORBIDDEN_PROJECT_FOLDER,
         }
     # The Activity panel decodes server records with the Qt-free nodetool_rows
     # core. Hosts feed it ActivitySource objects, so no host app leaks into it.
@@ -138,6 +219,7 @@ def module_policy(module):
             'targets': {
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
                 'nodetool_rows', 'nodetool_activity', 'nodetool_activityplugin',
+                'nodetool_activity_host', 'nodetool_qt_bridge', 'nodetool_core',
             },
             'forbidden': FORBIDDEN_FILES,
         }
@@ -260,6 +342,17 @@ def module_policy(module):
                 'nodetool_storyboard', 'nodetool_storyboardplugin', 'nodetool_storyboard_markdown',
             },
             'forbidden': FORBIDDEN_STORYBOARD,
+        }
+    if module.name == 'model-picker':
+        return {
+            'subdirs': {'../ui_primitives', '../net', '../qt-bridge'},
+            'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.ModelPicker'},
+            'targets': {
+                'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin',
+                'nodetool_model_picker', 'nodetool_model_pickerplugin', 'nodetool_model_picker_host',
+                'nodetool_net', 'nodetool_qt_bridge', 'nodetool_core',
+            },
+            'forbidden': FORBIDDEN_MODEL_PICKER,
         }
     if module.name == 'timeline-player':
         return {
@@ -579,7 +672,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--module-root', type=Path, default=None)
     args = parser.parse_args()
-    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor', MODULE.parent / 'chat', MODULE.parent / 'chat-local', MODULE.parent / 'commands', MODULE.parent / 'log-panel']
+    roots = [args.module_root] if args.module_root is not None else [MODULE, MODULE.parent / 'activity', MODULE.parent / 'provider-settings', MODULE.parent / 'media', MODULE.parent / 'entities', MODULE.parent / 'storyboard', MODULE.parent / 'files', MODULE.parent / 'workers', MODULE.parent / 'run-trace', MODULE.parent / 'output-views', MODULE.parent / 'project-folder', MODULE.parent / 'timeline-player', MODULE.parent / 'media-player', MODULE.parent / 'script', MODULE.parent / 'document-editor', MODULE.parent / 'model-picker', MODULE.parent / 'chat', MODULE.parent / 'chat-local', MODULE.parent / 'commands', MODULE.parent / 'log-panel']
     files = []
     errors = []
     for root in roots:

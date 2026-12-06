@@ -2,13 +2,15 @@
 #include "canvas/MiniMapItem.h"
 #include "ui/CanvasOverlay.h"
 #include "document/ChildPorts.h"
-#include "properties/CodeHighlighter.h"
 #include "EditorWindow.h"
+#include "run/GenerationWorkflow.h"
 #include "nodetool/account/project_lock.h"
 #include "media/LocalMediaStore.h"
 #include "graph/CardBodies.h"
 #include "document/GroupIntoSubgraph.h"
 #include "InspectorClearance.h"
+#include "host/HostCall.h"
+#include "host/PanelBindings.h"
 #include <QDateTime>
 #include <QAbstractAnimation>
 #include <QEasingCurve>
@@ -24,7 +26,6 @@
 #include <QDragEnterEvent>
 #include <QMimeData>
 #include <QUuid>
-#include "media/VideoFrameView.h"
 #include "graph/InlinePropertyPresenter.h"
 #include "graph/InlineTitlePresenter.h"
 #include "graph/CanvasMediaPresenter.h"
@@ -85,6 +86,8 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
 namespace nodetool {
 namespace {
 // The web node menu lists code snippets as virtual node types. Choosing one
@@ -212,14 +215,20 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     activeEditor_->chat_.setFreshThreadPending(false);
     installTabShortcuts();
     installApplicationMenu();
+    // Open as workflow rebuilds a recorded generation as the web's eject does.
+    generations_.setWorkflowBuilder([](const nodetool::activity::RecordedGenerationRequest &request) {
+      return node_editor::recordedGenerationWorkflow({.provider = request.provider, .model = request.model, .capability = request.capability,
+                                                      .prompt = request.prompt, .params = request.params},
+                                                     QStringLiteral("Open as workflow"));
+    });
     // The shared Generations list asks the active tab, which holds the session.
-    connect(&generations_, &node_editor::GenerationActivity::refreshRequested, this, [this] { activeEditor_->refreshGenerations(); });
-    connect(&generations_, &node_editor::GenerationActivity::openSourceRequested, this, &EditorWindow::openWorkflow);
-    connect(&generations_, &node_editor::GenerationActivity::openAsWorkflowRequested, this,
+    connect(&generations_, &nodetool::activity::GenerationActivity::refreshRequested, this, [this] { activeEditor_->refreshGenerations(); });
+    connect(&generations_, &nodetool::activity::GenerationActivity::openSourceRequested, this, &EditorWindow::openWorkflow);
+    connect(&generations_, &nodetool::activity::GenerationActivity::openAsWorkflowRequested, this,
             [this](const QJsonObject &workflow) { activeEditor_->openWorkflowDocument(workflow); }); // json-boundary: generation workflow payload
-    connect(&generations_, &node_editor::GenerationActivity::errorOccurred, this, [this](const QString &message) { notify("error", message); });
+    connect(&generations_, &nodetool::activity::GenerationActivity::errorOccurred, this, [this](const QString &message) { notify("error", message); });
     // Every tab's status bar counts the running generations.
-    connect(&generations_, &node_editor::GenerationActivity::rowsChanged, this, [this] {
+    connect(&generations_, &nodetool::activity::GenerationActivity::rowsChanged, this, [this] {
       for (auto *tab : tabs_) { tab->schedulePanelChanged(); }
     });
     installComfy();
@@ -227,8 +236,6 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   }
   setWindowTitle(tr("NodeTool Workflow[*]"));
   resize(1440, 900);
-  node_editor::registerMediaTypes();
-  node_editor::registerCodeHighlighter();
   connect(&document_, &node_editor::WorkflowDocument::replaced, this, [this] {
     // A loaded workflow has other nodes than the run in progress.
     trackLiveRun({});
@@ -248,20 +255,21 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     QTimer::singleShot(0, this, &EditorWindow::refreshChildReferences);
   });
   installComfy();
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &setup_, &node_editor::SetupController::configure);
+  // A new Connect resets the setup state. The host it opens arrives through hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] { setup_.setHost(nullptr); host_.reset(); });
   // Every prediction a run on this socket reports reaches the shared Generations list.
   connect(&session_, &node_editor::WorkflowSession::predictionReceived, this, [this](const QJsonObject &message) { // json-boundary: prediction wire signal
     generationActivity()->ingestPrediction(message, QDateTime::currentMSecsSinceEpoch());
   });
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this,
-            [this](const QUrl &origin, const QString &token, const QString &user) {
-        packOrigin_ = origin;
-        packToken_ = token;
-        packUser_ = user;
+    connect(&session_, &node_editor::WorkflowSession::serverChanged, this,
+            [this] {
+        packOrigin_ = session_.serverUrl();
+        packToken_ = session_.token();
+        packUser_ = session_.userId();
         syncPackSetup();
     });
 
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this] {
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
     guideStarted_ = false;
     guideDismissed_ = false;
     refresh();
@@ -393,7 +401,10 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
                                         .documentPicker = &documentPicker_});
   model_.setRuntimeModel(&runtime_);
   connect(&session_, &node_editor::WorkflowSession::generationsChanged, this, &EditorWindow::schedulePanelChanged);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, this, [this](const QUrl &origin, const QString &token, const QString &userId) {
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
+    const auto origin = session_.serverUrl();
+    const auto token = session_.token();
+    const auto userId = session_.userId();
     auto owner = tabOwner_ ? tabOwner_ : this;
     if (owner->tabsOrigin_ != origin || owner->tabsToken_ != token || owner->tabsUser_ != userId) {
       owner->tabsOrigin_ = origin; owner->tabsToken_ = token; owner->tabsUser_ = userId;
@@ -422,16 +433,36 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     if (lineage_) { lineage_->setSelectedLinkIds({}); }
     ++browserEpoch_;
     browserLoadingProjects_ = false;
-    browser_.configure(origin, token, userId);
-    previewAssets_.configure(origin, token, userId);
-    library_.configure(origin, token, userId);
-    projectFolder_.configure(origin, token, userId);
-    projectFiles_.configure(origin, token, userId);
-    exampleGallery_.configure(origin, token, userId);
+    // A server change revokes the old host before the new one opens, and the
+    // session reports no null host for it.
+    browser_.setHost(nullptr);
+    browser_.expectHost(!origin.isEmpty());
+    // The tree lists once the new host opens (bindProjectFiles below).
+    projectFiles_.setBackend(origin, {});
+    exampleGallery_.setHost(nullptr);
+    node_editor::setLibraryHost(library_, nullptr);
+    node_editor::setProjectFolderHost(projectFolder_, nullptr);
+    previewAssets_.setHost(nullptr);
     if (browserVisible() && !origin.isEmpty()) { loadBrowser(); }
     if (libraryVisible()) { library_.refresh(); }
     if (examplesVisible()) { exampleGallery_.refresh(); }
     if (canvas_) { refresh(); }
+  });
+  // Classes moved in A2 read only through the host. It opens after the
+  // connect, and each runs the load it was asked for while it had none.
+  connect(&session_, &node_editor::WorkflowSession::hostChanged, this, [this](const std::shared_ptr<node_editor::EditorHost> &host) {
+    // A server host replaces local mode, and a local open still in flight ends.
+    if (host) { localOpen_ = {}; localHost_.reset(); localDetail_.clear(); }
+    bindHost(host);
+  });
+  // Without a host the waiting loads would never finish, so they fail with the reason.
+  connect(&session_, &node_editor::WorkflowSession::hostFailed, this, [this](const QString &message) {
+    browserLoadingProjects_ = false;
+    browser_.failWaiting(message);
+    assetPicker_.failWaiting(message);
+    documentPicker_.failWaiting(message);
+    resourcePicker_.failWaiting(message);
+    childSources_.failWaiting(message);
   });
   connect(&previewAssets_, &node_editor::PreviewSourceAssets::changed, this, [this] { syncRuntimePreviews(); });
   connect(&browser_, &node_editor::WorkflowBrowser::changed, this, [this] {
@@ -448,12 +479,19 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&browser_, &node_editor::WorkflowBrowser::deleteSelectedRequested, this, &EditorWindow::deleteWorkflows);
   connect(&browser_, &node_editor::WorkflowBrowser::reloadRequested, this, [this] { action("Refresh workflows"); });
   browser_.setOpenWorkflowEditor([this](const QString &id, const QVariantMap &patch) { return editOpenWorkflow(id, patch); });
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &mediaResolver_, &node_editor::MediaResolver::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &runTrace_, &node_editor::RunTraceController::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &modelPicker_, &node_editor::ModelPickerController::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &assetPicker_, &node_editor::AssetPickerController::configure);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &resourcePicker_, &node_editor::ResourcePickerController::configure);
-    connect(&session_, &node_editor::WorkflowSession::credentialsChanged, &documentPicker_, &node_editor::DocumentPickerController::configure);
+  // A Connect clears the previews. The host it opens arrives through hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] { mediaResolver_.setHost(nullptr); });
+  // The trace queries once the new host opens (bindRunTrace).
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, &runTrace_, [this] { runTrace_.setQuery({}); });
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, &modelPicker_, [this] { modelPicker_.setHost(nullptr); });
+  // A new Connect revokes the old host without a null hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, this, [this] {
+    const auto origin = session_.serverUrl();
+    resourcePicker_.setHost(nullptr); childSources_.setHost(nullptr);
+    resourcePicker_.expectHost(!origin.isEmpty()); childSources_.expectHost(!origin.isEmpty());
+    assetPicker_.setHost(nullptr); documentPicker_.setHost(nullptr);
+    assetPicker_.expectHost(!origin.isEmpty()); documentPicker_.expectHost(!origin.isEmpty());
+  });
   // A running job sends many messages each second. Panels follow at most
   // every 100 ms, because each panel refresh re-evaluates many bindings.
   runPanelTimer_ = new QTimer(this);
@@ -475,10 +513,12 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   connect(&runOutput_, &node_editor::RunOutputModel::changed, this, syncRunOutput);
   connect(&runState_, &node_editor::RunState::selectRunRequested, this, [this](const QString &runId) { shownRunOutput_->selectRun(runId); });
   connect(&runState_, &node_editor::RunState::clearOutputRequested, this, [this] { shownRunOutput_->clear(); });
-  connect(&runState_, &node_editor::RunState::cancelRequested, &session_, &node_editor::WorkflowSession::cancelJob);
-  connect(&runState_, &node_editor::RunState::reportJobRequested, this, &EditorWindow::reportJob);
-  connect(&runState_, &node_editor::RunState::openJobWorkflowRequested, this, &EditorWindow::openWorkflow);
-  connect(&runState_, &node_editor::RunState::openJobOutputRequested, this, &EditorWindow::openJobOutput);
+  // Local mode: the window's local host serves this session's open and save (A7).
+  connect(this, &EditorWindow::localHostOpened, &session_, &node_editor::WorkflowSession::setLocalHost);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::cancelRequested, &session_, &node_editor::WorkflowSession::cancelJob);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::reportJobRequested, this, &EditorWindow::reportJob);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::openJobWorkflowRequested, this, &EditorWindow::openWorkflow);
+  connect(runState_.jobs(), &nodetool::activity::JobQueue::openJobOutputRequested, this, &EditorWindow::openJobOutput);
   connect(&mediaResolver_, &node_editor::MediaResolver::resolved, this, [this](const QString &key, const QUrl &url) {
     if (!key.startsWith("node-image:")) { return; }
     const auto id = key.mid(11);
@@ -612,7 +652,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     reportBug(context);
   });
   connect(inlinePresenter_, &InlinePropertyPresenter::popupChanged, this, &EditorWindow::positionSelectionToolbar);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, inlinePresenter_, &InlinePropertyPresenter::cancel);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, inlinePresenter_, &InlinePropertyPresenter::cancel);
   connect(this, &EditorWindow::documentEpochChanged, inlinePresenter_, &InlinePropertyPresenter::cancel);
   inlineTitle_ = new InlineTitlePresenter(model_, canvas_->scene(), *canvas_, engine_, this);
   inlineTitle_->availableViewport = [this] {
@@ -644,15 +684,15 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     return apply({{"op", "batch"}, {"commands", commands}});
   };
   connect(this, &EditorWindow::zoomChanged, inlineTitle_, &InlineTitlePresenter::reposition);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, inlineTitle_, &InlineTitlePresenter::cancel);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, inlineTitle_, &InlineTitlePresenter::clearControls);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, inlineTitle_, &InlineTitlePresenter::cancel);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, inlineTitle_, &InlineTitlePresenter::clearControls);
   connect(this, &EditorWindow::documentEpochChanged, inlineTitle_, &InlineTitlePresenter::cancel);
   connect(inlineTitle_, &InlineTitlePresenter::activated, inlinePresenter_, &InlinePropertyPresenter::cancel);
   connect(&canvas_->scene().interaction(), &canvas::CanvasInteraction::inlineEditRequested, inlineTitle_, &InlineTitlePresenter::cancel);
   canvasMedia_ = new CanvasMediaPresenter(model_, *canvas_, engine_, mediaResolver_, this);
   cardMediaLoader_ = new CardMediaLoader(model_, mediaResolver_, this);
   connect(this, &EditorWindow::zoomChanged, canvasMedia_, &CanvasMediaPresenter::schedule);
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasMedia_, &CanvasMediaPresenter::clear);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, canvasMedia_, &CanvasMediaPresenter::clear);
   compatiblePicker_ = new CompatibleNodePicker(model_, canvas_->scene(), *canvas_, engine_, this);
   compatiblePicker_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
   compatiblePicker_->recentTypes = [this] { return catalogRecent(); };
@@ -664,7 +704,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   });
   // The AI rows: the chat opens with a draft that names the new Code node.
   connect(compatiblePicker_, &CompatibleNodePicker::codeRequested, this, [this](const QString &, const QString &draft) { askAgent(draft); });
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
   connect(this, &EditorWindow::documentEpochChanged, compatiblePicker_, &CompatibleNodePicker::cancel);
   canvasDrops_ = new CanvasDropController(model_, *canvas_, this);
   connect(canvasDrops_, &CanvasDropController::copyRequested, this, [this](const QString &node, const QString &property) {
@@ -674,7 +714,10 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     return createNativeNode(metadata, position, document_.nodes(), properties);
   };
   canvasDrops_->applyCommand = [this](const QJsonObject &command) { return apply(command); }; // json-boundary: document command dispatch
-  connect(&session_, &node_editor::WorkflowSession::credentialsChanged, canvasDrops_, &CanvasDropController::configure);
+  // An account change drops every transfer. The new host arrives through hostChanged.
+  connect(&session_, &node_editor::WorkflowSession::serverChanged, canvasDrops_, &CanvasDropController::cancelAll);
+  connect(&session_, &node_editor::WorkflowSession::hostChanged, canvasDrops_, &CanvasDropController::setHost);
+  canvasDrops_->setHost(session_.host());
   connect(this, &EditorWindow::documentEpochChanged, canvasDrops_, &CanvasDropController::cancelAll);
   connect(&session_, &node_editor::WorkflowSession::stateChanged, this, [this] {
     canvasDrops_->setWorkflowId(session_.serverBound() ? session_.workflow()["id"].toString() : QString{});
@@ -755,7 +798,7 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
     resizeCanvasTabs();
     canvasLayout->addWidget(canvasTabs);
     // The open workflow's file error or missing file, above the canvas.
-    auto fileBanner = panel("DocumentFileBanner", {{"folder", QVariant::fromValue(&projectFolder_)}});
+    auto fileBanner = panel("DocumentFileNotice", {{"folder", QVariant::fromValue(&projectFolder_)}});
     fileBanner->setObjectName("document-file-banner");
     const auto resizeFileBanner = [fileBanner] {
         fileBanner->setFixedHeight(qCeil(fileBanner->rootObject()->implicitHeight()));
@@ -816,7 +859,9 @@ EditorWindow::EditorWindow(QWidget *parent, EditorWindow *tabOwner, EditorWindow
   if (auto *files = qobject_cast<QQuickWidget *>(filesDock_->widget()); files && files->rootObject()) {
     connect(files->rootObject(), SIGNAL(closeRequested()), this, SLOT(toggleFiles()));
   }
-  libraryDock_ = dock(tr("Library"), "LibraryPanel", Qt::LeftDockWidgetArea, libraryProperties);
+  libraryDock_ = dock(tr("Library"), "LibraryDock", Qt::LeftDockWidgetArea, libraryProperties);
+  connect(&library_, &node_editor::LibraryBrowser::dragRequested, this,
+          [this](const QVariantMap &asset) { node_editor::startAssetDrag(library_, asset); });
   libraryDock_->setObjectName("library-dock");
   libraryDock_->hide();
   // The rail's Examples view: the server's workflow examples and the bundled ones.
@@ -1464,14 +1509,14 @@ void EditorWindow::showRunTrace() {
   auto *content = new QQuickWidget(engine_, dock);
   content->setResizeMode(QQuickWidget::SizeRootObjectToView);
   content->setInitialProperties({{"controller", QVariant::fromValue(&runTrace_)}});
-  content->setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/RunTracePanel.qml"));
+  content->setSource(QUrl("qrc:/qt/qml/NodeTool/RunTrace/RunTracePanel.qml"));
   dock->setWidget(content);
   if (content->rootObject()) {
     connect(content->rootObject(), SIGNAL(closeRequested()), dock, SLOT(close()));
     connect(content->rootObject(), SIGNAL(askAgentRequested(QString,QString)), this, SLOT(askRunAgent(QString,QString)));
     connect(content->rootObject(), SIGNAL(reportRequested(QString,QString)), this, SLOT(reportError(QString,QString)));
   }
-  connect(dock, &QDockWidget::visibilityChanged, &runTrace_, &node_editor::RunTraceController::setActive);
+  connect(dock, &QDockWidget::visibilityChanged, &runTrace_, &runtrace::RunTraceController::setActive);
   connect(this, &EditorWindow::documentEpochChanged, dock, &QDockWidget::close);
   connect(this, &EditorWindow::credentialsEpochChanged, dock, &QDockWidget::close);
   connect(dock, &QObject::destroyed, &runTrace_, [this] { runTrace_.setActive(false); });
@@ -1773,6 +1818,64 @@ void EditorWindow::syncRuntimePreviews() {
     }
   }
 }
+// Classes moved in A2 read only through the host. It opens after the
+// connect, or in local mode (openLocal), and each runs the load it was asked
+// for while it had none.
+void EditorWindow::bindHost(const std::shared_ptr<node_editor::EditorHost> &host) {
+  previewAssets_.setHost(host);
+  assetPicker_.setHost(host);
+  documentPicker_.setHost(host);
+  node_editor::setProjectFolderHost(projectFolder_, host);
+  node_editor::setLibraryHost(library_, host);
+  browser_.setHost(host);
+  resourcePicker_.setHost(host);
+  childSources_.setHost(host);
+  mediaResolver_.setHost(host);
+  // Pack setup has no local backend, so it keeps its "Connect to a server" state (A7e).
+  setup_.setHost(host && host->isLocal() ? nullptr : host);
+  node_editor::bindProjectFiles(projectFiles_, host);
+  node_editor::bindRunTrace(runTrace_, host);
+  // A trace panel opened before the host arrived loads now.
+  if (host && traceVisible()) { runTrace_.refresh(); }
+  modelPicker_.setHost(host);
+  host_ = host;
+  exampleGallery_.setHost(host);
+  if (examplesVisible()) { exampleGallery_.refresh(); }
+  syncPackSetup();
+}
+bool EditorWindow::remoteHost() const {
+  const auto host = host_.lock();
+  return host && !host->isLocal();
+}
+void EditorWindow::openLocal(node_editor::EditorHost::LocalOptions options) {
+  if (!tabOwner_) { activeEditor_->openLocal(std::move(options)); return; }
+  localDetail_ = tr("Opening the local data folder");
+  session_.expectLocalHost();
+  syncChrome();
+  localOpen_ = node_editor::EditorHost::openLocalAsync(std::move(options))
+      .then(localReceiver_, [self = QPointer(this)](nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
+        if (!self) { return; }
+        auto *window = self.data();
+        window->localOpenDone(std::move(opened));
+      });
+}
+void EditorWindow::localOpenDone(nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened) {
+  // A server chosen while the folder opened replaces local mode.
+  if (!session_.serverUrl().isEmpty()) { localDetail_.clear(); syncChrome(); return; }
+  if (!opened) {
+    localDetail_ = tr("Local data folder did not open: %1").arg(QString::fromStdString(opened.error().message));
+    session_.failLocalHost(localDetail_);
+    syncChrome();
+    return;
+  }
+  const auto host = std::move(opened).value();
+  // A writer-lock failure opens read-only and names the other app (A7c).
+  localDetail_ = host->readOnly() ? host->writerLockError() : tr("Local data folder");
+  localHost_ = host;
+  bindHost(host);
+  syncChrome();
+  emit localHostOpened(host);
+}
 bool EditorWindow::browserVisible() const {
   if (!tabOwner_) { return activeEditor_->browserVisible(); } return browserDock_ && !browserDock_->isHidden(); }
 bool EditorWindow::filesVisible() const {
@@ -1782,7 +1885,8 @@ bool EditorWindow::libraryVisible() const {
 bool EditorWindow::examplesVisible() const {
   if (!tabOwner_) { return activeEditor_->examplesVisible(); } return examplesDock_ && !examplesDock_->isHidden(); }
 void EditorWindow::loadBrowser() {
-  if (session_.serverUrl().isEmpty()) { return; }
+  // A local host has no server URL, and its browser loads too.
+  if (session_.serverUrl().isEmpty() && !host_.lock()) { return; }
   // Favourites and view choices other tabs changed since the last load. Its
   // change signal must come before the project load is marked pending.
   browser_.restoreViewSettings();
@@ -2756,6 +2860,7 @@ QString EditorWindow::connectionStatus() const {
 }
 QString EditorWindow::connectionDetail() const {
     if (!tabOwner_) { return activeEditor_->connectionDetail(); }
+    if (!localDetail_.isEmpty() && session_.serverUrl().isEmpty()) { return localDetail_; }
     return session_.connectionDetail();
 }
 int EditorWindow::nodeCount() const {
@@ -3002,9 +3107,9 @@ void EditorWindow::syncRuns() {
   // A subgraph surface shows the run state of the workflow it belongs to.
   const auto *host = workflowHost();
   editorCommands_.setRunning(host->shownRunActive());
-  runState_.setQueue(host->shownQueue());
+  runState_.jobs()->setQueue(host->shownQueue());
   runState_.setConnected(host->session_.connected());
-  runState_.setJobsError(host->session_.jobsError());
+  runState_.jobs()->setJobsError(host->session_.jobsError());
   runState_.setWorkflowId(host->session_.workflow()["id"].toString());
 }
 EditorWindow *EditorWindow::workflowHost() {

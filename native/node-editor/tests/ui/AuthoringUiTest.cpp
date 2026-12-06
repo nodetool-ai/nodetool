@@ -1,4 +1,5 @@
 #include "ui/EditorWindow.h"
+#include "../host/TestEditorHost.h"
 #include <QApplication>
 #include <QDir>
 #include <QAbstractButton>
@@ -131,7 +132,9 @@ private slots:
     if (origin.isEmpty()) { QSKIP("Set NODETOOL_BROWSER_LIVE_URL for the disposable live browser test"); }
     const auto token = qEnvironmentVariable("NODETOOL_TOKEN");
     node_editor::WorkflowBrowser fixture;
-    fixture.configure(QUrl(origin), token);
+    const auto host = node_editor::testhost::openHost(QUrl(origin), token);
+    QVERIFY(host);
+    fixture.setHost(host);
     QSignalSpy created(&fixture, &node_editor::WorkflowBrowser::created);
     fixture.createWorkflow("Native browser fixture " + QUuid::createUuid().toString(QUuid::WithoutBraces));
     QTRY_VERIFY_WITH_TIMEOUT(created.count() == 1 || !fixture.error().isEmpty(), 30000);
@@ -209,7 +212,7 @@ private slots:
     auto next = remote(); next["graph"] = QJsonObject{{"nodes",QJsonArray{QJsonObject{{"id","b"},{"type","Node"}}}},{"edges",QJsonArray{}}};
     server.response = [metadata,next](const QByteArray &request) -> QByteArray {
       if (request.startsWith("GET /api/nodes/")) { return QJsonDocument(QJsonObject{{"nodes",metadata}}).toJson(); }
-      return QJsonDocument(next).toJson();
+      return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",next}}}}).toJson();
     };
     EditorWindow window; window.show(); window.session()->connectToServer(server.url(),{});
     QTRY_VERIFY(!window.session()->catalog().isEmpty());
@@ -232,13 +235,18 @@ private slots:
     server.response = [&workflow](const QByteArray &request) -> QByteArray {
       if (request.startsWith("GET /api/nodes/")) { return R"({"nodes":[]})"; }
       if (request.startsWith("GET /trpc/projects.list")) { return R"({"result":{"data":[]}})"; }
-      if (request.startsWith("GET /api/workflows?")) { return QJsonDocument(QJsonObject{{"workflows",QJsonArray{workflow}}, {"next",QJsonValue::Null}}).toJson(); }
+      if (request.startsWith("GET /trpc/workflows.list")) { return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",QJsonObject{{"workflows",QJsonArray{workflow}}, {"next",QJsonValue::Null}}}}}}).toJson(); }
+      if (request.startsWith("POST /trpc/workflows.create")) {
+        const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n")+4)).object();
+        workflow["name"] = body["name"];
+        return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",workflow}}}}).toJson();
+      }
       if (request.startsWith("POST ") || request.startsWith("PUT ")) {
         const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n")+4)).object();
         workflow["name"] = body["name"];
-        return QJsonDocument(workflow).toJson();
+        return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",workflow}}}}).toJson();
       }
-      return QJsonDocument(workflow).toJson();
+      return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",workflow}}}}).toJson();
     };
     EditorWindow window; window.resize(1400,1200); window.show();
     window.session()->connectToServer(server.url(), "fixture-token", "fixture-user"); window.action("Open");
@@ -248,9 +256,9 @@ private slots:
     type(browser,item(window,"new-workflow-name"),"Created through UI");
     click(browser,item(window,"create-workflow"));
     QTRY_COMPARE(window.workflowName(),QString("Created through UI"));
-    QCOMPARE(server.count("POST /api/workflows "),1);
+    QCOMPARE(server.count("POST /trpc/workflows.create "),1);
     bool scoped = false;
-    for (const auto &request : server.requests) { if (request.startsWith("POST /api/workflows ") && request.toLower().contains("x-user-id: fixture-user") && request.contains("Bearer fixture-token")) { scoped = true; } }
+    for (const auto &request : server.requests) { if (request.startsWith("POST /trpc/workflows.create ") && request.toLower().contains("x-user-id: fixture-user") && request.toLower().contains("bearer fixture-token")) { scoped = true; } }
     QVERIFY(scoped);
     window.action("Open"); QTRY_VERIFY(!service->loading() && !service->projectsLoading());
     QTRY_VERIFY(item(window,"workflow-row-created"));
@@ -260,31 +268,31 @@ private slots:
     QVERIFY(window.document()->applyCommand({{"op","addNode"},{"node",QJsonObject{{"id","unsaved"},
       {"type","nodetool.workflows.base_node.Comment"},{"data",QJsonObject{{"comment","unsaved"}}},
       {"ui_properties",QJsonObject{{"position",QJsonObject{{"x",100},{"y",100}}}}}}}}));
-    const auto gets = server.count("GET /api/workflows/created ");
+    const auto gets = server.count("GET /trpc/workflows.get?");
     // A double-click on the row renames in place.
     doubleClick(browser,item(window,"workflow-row-created"));
     QTRY_VERIFY(item(window,"workflow-rename-created")->isVisible());
     type(browser,item(window,"workflow-rename-created"),"Renamed through UI");
     QTest::keyClick(browser->quickWindow(),Qt::Key_Return);
     QTRY_COMPARE(window.workflowName(),QString("Renamed through UI"));
-    QTRY_COMPARE(server.count("PUT /api/workflows/created "),1);
-    QCOMPARE(server.count("GET /api/workflows/created "),gets);
+    QTRY_COMPARE(server.count("POST /trpc/workflows.update "),1);
+    QCOMPARE(server.count("GET /trpc/workflows.get?"),gets);
     for (const auto &request : server.requests) {
-      if (request.startsWith("PUT /api/workflows/created ")) { QVERIFY(request.contains("\"id\":\"unsaved\"")); }
+      if (request.startsWith("POST /trpc/workflows.update ")) { QVERIFY(request.contains("\"id\":\"unsaved\"")); }
     }
     QTRY_VERIFY(!window.session()->dirty());
   }
   void browserCancelsPreviousServer() {
     BrowserFixture oldServer, newServer;
-    const auto projects = [](const QByteArray &request) { return request.startsWith("GET /trpc/"); };
+    const auto projects = [](const QByteArray &request) { return request.startsWith("GET /trpc/") && !request.startsWith("GET /trpc/workflows.list"); };
     oldServer.response = [projects](const QByteArray &request) -> QByteArray {
       if (projects(request)) { return R"({"result":{"data":[]}})"; }
-      if (request.startsWith("GET /api/workflows?")) { return {}; }
+      if (request.startsWith("GET /trpc/workflows.list")) { return {}; }
       return R"({"nodes":[]})";
     };
     newServer.response = [projects](const QByteArray &request) -> QByteArray {
       if (projects(request)) { return R"({"result":{"data":[]}})"; }
-      if (request.startsWith("GET /api/workflows?")) { return R"({"workflows":[{"id":"new","name":"New server workflow"}],"next":null})"; }
+      if (request.startsWith("GET /trpc/workflows.list")) { return R"({"result":{"data":{"workflows":[{"id":"new","name":"New server workflow"}],"next":null}}})"; }
       return R"({"nodes":[]})";
     };
     EditorWindow window; window.show();
@@ -303,12 +311,14 @@ private slots:
     server.response = [&failFirstPage](const QByteArray &request) -> QByteArray {
       if (request.startsWith("GET /api/nodes/")) { return R"({"nodes":[]})"; }
       if (request.startsWith("GET /trpc/projects.list")) { return R"({"result":{"data":[{"id":"project","name":"Project"}]}})"; }
-      if (request.startsWith("GET /api/workflows/remote")) { return QJsonDocument(remote()).toJson(QJsonDocument::Compact); }
-      if (request.startsWith("GET /api/workflows?")) {
-        if (failFirstPage) { failFirstPage = false; return "invalid JSON"; }
-        if (request.contains("cursor=")) { return R"({"workflows":[{"id":"second","name":"Second workflow"}],"next":null})"; }
-        return R"({"workflows":[{"id":"remote","name":"Remote workflow"}],"next":"next-page"})";
+      if (request.startsWith("GET /trpc/workflows.get?")) { return QJsonDocument(QJsonObject{{"result",QJsonObject{{"data",remote()}}}}).toJson(QJsonDocument::Compact); }
+      if (request.startsWith("GET /trpc/workflows.list")) {
+        // Every try fails until the test clears it, as the session retries a query.
+        if (failFirstPage) { return "invalid JSON"; }
+        if (request.contains("cursor")) { return R"({"result":{"data":{"workflows":[{"id":"second","name":"Second workflow"}],"next":null}}})"; }
+        return R"({"result":{"data":{"workflows":[{"id":"remote","name":"Remote workflow"}],"next":"next-page"}}})";
       }
+      if (request.startsWith("POST /trpc/workflows.delete")) { return R"({"result":{"data":{"ok":true}}})"; }
       return "{}";
     };
     EditorWindow window; window.resize(1400,1200); window.show();
@@ -319,11 +329,14 @@ private slots:
     auto service = window.workflowBrowser();
     QTRY_VERIFY(!service->error().isEmpty());
     QVERIFY(item(window,"browser-retry")->isVisible());
+    failFirstPage = false;
     click(browser,item(window,"browser-retry"));
     QTRY_VERIFY(item(window,"workflow-row-remote")); QTRY_VERIFY(!service->loading() && !service->projectsLoading());
     auto project = item(window,"workflow-project"); QVERIFY(project);
     QVERIFY(QMetaObject::invokeMethod(project,"valueCommitted",Q_ARG(QVariant,"project")));
-    QTRY_VERIFY(server.count("GET /api/workflows?limit=100&project_id=project") > 0);
+    QTRY_VERIFY(std::any_of(server.requests.cbegin(), server.requests.cend(), [](const QByteArray &request) {
+      return request.startsWith("GET /trpc/workflows.list") && QUrl::fromPercentEncoding(request.split(' ').value(1)).contains(R"("project_id":"project")");
+    }));
     QTRY_VERIFY(!service->loading());
     click(browser,item(window,"load-more-workflows"));
     QTRY_COMPARE(service->rows().size(),2);
@@ -335,7 +348,7 @@ private slots:
     const auto unsaved = window.document()->snapshot();
     // Opening leaves unsaved work in its own tab, as WorkspaceTabsStore.openTab does.
     click(browser,item(window,"workflow-row-remote"));
-    QTRY_COMPARE(server.count("GET /api/workflows/remote"),1);
+    QTRY_COMPARE(server.count("GET /trpc/workflows.get?"),1);
     QTRY_COMPARE(window.workflowName(),QString("Remote workflow")); QVERIFY(!window.browserVisible());
     QCOMPARE(window.workflowTabs().size(),2);
     window.activateTab(0); QCOMPARE(window.document()->snapshot(),unsaved); window.activateTab(1);
@@ -349,8 +362,8 @@ private slots:
       QTRY_VERIFY(item(remoteTab,"workflow-menu-delete") && item(remoteTab,"workflow-menu-delete")->isVisible());
       click(remoteBrowser,item(remoteTab,"workflow-menu-delete"));
     };
-    answer(QMessageBox::Cancel); deleteFromMenu(); QCOMPARE(server.count("DELETE /api/workflows/remote"),0);
-    answer(QMessageBox::Yes); deleteFromMenu(); QTRY_COMPARE(server.count("DELETE /api/workflows/remote"),1);
+    answer(QMessageBox::Cancel); deleteFromMenu(); QCOMPARE(server.count("POST /trpc/workflows.delete"),0);
+    answer(QMessageBox::Yes); deleteFromMenu(); QTRY_COMPARE(server.count("POST /trpc/workflows.delete"),1);
     QCOMPARE(window.document()->snapshot(),current);
     QTRY_VERIFY(!remoteService->loading());
     QTest::qWait(150);

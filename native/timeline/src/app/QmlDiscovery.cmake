@@ -3,7 +3,6 @@
 if(NOT DEFINED NT_QML_DISCOVERY_FILES)
     set(NT_QML_DISCOVERY_FILES
         qml/DocumentBar.qml
-        qml/DocumentFileBanner.qml
         qml/ExportVideoDialog.qml
         qml/Inspector/AudioEffectsFields.qml
         qml/Inspector/AudioEffectsKnobs.js
@@ -122,7 +121,6 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/assets/LibraryButton.qml
         qml/assets/LibraryField.qml
         qml/assets/LibraryLabel.qml
-        qml/assets/ProjectFolderNotice.qml
         qml/audio/AudioPanel.qml
         qml/audio/LoudnessMeterView.qml
         qml/audio/loudnessFormat.js

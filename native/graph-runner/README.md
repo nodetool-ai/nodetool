@@ -274,7 +274,8 @@ refuses any existing file-backed database whose applied migration version
 differs from `expectedVersion` or lacks migration tracking (allowing fresh or
 matching databases), `HostOptions::sqliteQueryOnly` enforces
 `PRAGMA query_only` on every opened file database so the guest cannot disable
-it, and `HostOptions::sqliteConnections`
+it, and opens each file database with `SQLITE_OPEN_READONLY`, so no connection
+writes the `-wal` or checkpoints without the writer lock, and `HostOptions::sqliteConnections`
 ([`include/nodetool/sqlite_connections.h`](include/nodetool/sqlite_connections.h))
 registers open handles so another thread can interrupt a running statement with
 `sqlite3_interrupt`.

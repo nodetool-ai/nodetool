@@ -2,24 +2,26 @@
 #include "document/ChildSources.h"
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonDocument> // json-boundary: HTTP Comfy resolve endpoint
-#include <QNetworkRequest>
-#include "nodetool/account/qt/ServerToken.h"
+#include <QJsonDocument> // json-boundary: REST Comfy resolve endpoint
+#include <QPointer>
 
 namespace nodetool::node_editor {
-ComfyWorkflowLoader::ComfyWorkflowLoader(QObject *parent) : QObject(parent), network_(this) {
+ComfyWorkflowLoader::ComfyWorkflowLoader(QObject *parent) : QObject(parent) {
     debounce_.setSingleShot(true);
     debounce_.setInterval(300);
     connect(&debounce_, &QTimer::timeout, this, [this] { resolve({{"workflow", text_}}); });
 }
 
-ComfyWorkflowLoader::~ComfyWorkflowLoader() {
-    if (reply_) { reply_->abort(); }
-}
+ComfyWorkflowLoader::~ComfyWorkflowLoader() = default;
 
-void ComfyWorkflowLoader::configure(const QUrl &origin, const QString &token) {
-    origin_ = origin;
-    token_ = token;
+void ComfyWorkflowLoader::setRest(RestCall rest) {
+    ++epoch_;
+    request_ = {};
+    rest_ = std::move(rest);
+    if (busy_) {
+        busy_ = false;
+        emit changed();
+    }
 }
 
 QVariantList ComfyWorkflowLoader::parameters() const {
@@ -34,7 +36,8 @@ QVariantList ComfyWorkflowLoader::parameters() const {
 
 void ComfyWorkflowLoader::setText(const QString &text) {
     text_ = text;
-    if (reply_) { reply_->abort(); }
+    request_ = {};
+    busy_ = false;
     if (text.trimmed().isEmpty()) {
         debounce_.stop();
         resolved_.reset();
@@ -79,32 +82,32 @@ void ComfyWorkflowLoader::fail(const QString &message) {
     emit changed();
 }
 
-void ComfyWorkflowLoader::resolve(const QJsonObject &source) { // json-boundary: HTTP Comfy resolve endpoint
-    if (reply_) { reply_->abort(); }
-    if (origin_.isEmpty()) {
+void ComfyWorkflowLoader::resolve(const QJsonObject &source) { // json-boundary: REST Comfy resolve endpoint
+    request_ = {};
+    busy_ = false;
+    if (!rest_) {
         fail(tr("Connect to a server to load a ComfyUI workflow."));
         return;
     }
-    QNetworkRequest request(origin_.resolved(QUrl(QStringLiteral("/api/comfy/resolve-workflow"))));
-    request.setTransferTimeout(30000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    nodetool::account::qt::attachServerToken(request, origin_, token_);
-    auto *reply = network_.post(request, QJsonDocument(source).toJson(QJsonDocument::Compact)); // json-boundary: HTTP Comfy resolve endpoint
-    reply_ = reply;
+    request_ = rest_("POST", QStringLiteral("/api/comfy/resolve-workflow"), QJsonDocument(source).toJson(QJsonDocument::Compact)) // json-boundary: REST Comfy resolve endpoint
+                   .then(receiver_, [self = QPointer(this), epoch = ++epoch_](nodetool::Result<QByteArray> reply) {
+                       if (!self || epoch != self->epoch_) { return; }
+                       self->onResolved(std::move(reply));
+                   });
+    busy_ = true;
     emit changed();
-    connect(reply, &QNetworkReply::finished, this, [this, reply] {
-        reply->deleteLater();
-        if (reply_ != reply) { return; }
-        reply_ = nullptr;
-        if (reply->error() == QNetworkReply::OperationCanceledError) {
+}
+
+void ComfyWorkflowLoader::onResolved(nodetool::Result<QByteArray> reply) {
+        busy_ = false;
+        if (!reply && reply.error().code == nodetool::Errc::Cancelled) {
             emit changed();
             return;
         }
-        const auto bytes = reply->readAll();
-        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto body = QJsonDocument::fromJson(bytes).object(); // json-boundary: HTTP Comfy resolve endpoint
-        if (status != 200 || !body["prompt"].isObject()) {
+        // EditorRpc carries an error reply's body as the message.
+        const auto bytes = reply ? reply.value() : QByteArray::fromStdString(reply.error().message);
+        const auto body = QJsonDocument::fromJson(bytes).object(); // json-boundary: REST Comfy resolve endpoint
+        if (!reply || !body["prompt"].isObject()) {
             // resolveComfyWorkflow reads the server's detail, then the text.
             auto message = body["detail"].toString();
             if (message.isEmpty()) { message = QString::fromUtf8(bytes).trimmed(); }
@@ -116,6 +119,5 @@ void ComfyWorkflowLoader::resolve(const QJsonObject &source) { // json-boundary:
         summary_ = comfySchemaSummary(*resolved_);
         error_.clear();
         emit changed();
-    });
 }
 } // namespace nodetool::node_editor

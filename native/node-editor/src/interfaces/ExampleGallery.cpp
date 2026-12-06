@@ -4,19 +4,19 @@
 #include <array>
 
 #include <QFile>
-#include <QJsonDocument> // json-boundary: HTTP and bundled example JSON I/O
-#include <QJsonObject>   // json-boundary: HTTP and bundled example JSON I/O
-#include <QNetworkReply>
-#include <QNetworkRequest>
+#include <QJsonDocument> // json-boundary: REST and bundled example JSON I/O
+#include <QJsonObject>   // json-boundary: REST and bundled example JSON I/O
+#include <QPointer>
 #include <QRegularExpression>
 #include <QUrlQuery>
-#include "nodetool/account/qt/ServerToken.h"
 
 namespace nodetool::node_editor {
 namespace {
 constexpr std::array<const char *, 2> ServerGroups{"workflows", "comfy"};
-// The cap WorkflowBrowser applies to a server answer.
-constexpr qint64 MaxResponseBytes = 32 * 1024 * 1024;
+// The reason a call failed, for the panel.
+QString reason(const nodetool::Error &error) {
+    return error.code == nodetool::Errc::Offline ? QObject::tr("the server did not answer") : QObject::tr("the server refused it");
+}
 
 QString groupLabel(const QString &group) {
     if (group == QLatin1String("workflows")) { return QObject::tr("Workflows"); }
@@ -29,22 +29,13 @@ QString plural(qsizetype count, const QString &noun) {
 }
 }  // namespace
 
-ExampleGallery::ExampleGallery(QObject *parent) : QObject(parent), network_(this) {}
-ExampleGallery::~ExampleGallery() {
-    // Replies are children of the manager. Disconnecting first keeps an abort
-    // from calling back into a half-destroyed gallery.
-    for (auto *reply : network_.findChildren<QNetworkReply *>()) {
-        reply->disconnect(this);
-        reply->abort();
-    }
-}
+ExampleGallery::ExampleGallery(QObject *parent) : QObject(parent) {}
+ExampleGallery::~ExampleGallery() = default;
 
-void ExampleGallery::configure(const QUrl &origin, const QString &token, const QString &userId) {
+void ExampleGallery::setRest(RestCall rest) {
     ++epoch_;
-    for (auto *reply : network_.findChildren<QNetworkReply *>()) { reply->abort(); }
-    origin_ = origin;
-    token_ = token;
-    user_ = userId;
+    tasks_.clear();
+    rest_ = std::move(rest);
     server_.clear();
     error_.clear();
     openingKey_.clear();
@@ -186,38 +177,25 @@ void ExampleGallery::setSearch(const QString &search) {
 }
 
 void ExampleGallery::refresh() {
-    if (origin_.isEmpty()) { return; }
+    if (!rest_) { return; }
     const auto epoch = epoch_;
     const auto serial = ++listSerial_;
     loading_ = true;
     error_.clear();
     emit listChanged();
     emit changed();
-    QNetworkRequest request(origin_.resolved(QUrl(QStringLiteral("/api/workflows/examples"))));
-    request.setTransferTimeout(30000);
-    // As the other server clients: a redirect never carries the token elsewhere.
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    nodetool::account::qt::attachServerToken(request, origin_, token_);
-    request.setRawHeader("x-user-id", user_.toUtf8());
-    auto *reply = network_.get(request);
-    connect(reply, &QNetworkReply::readyRead, this, [reply] {
-        if (reply->bytesAvailable() > MaxResponseBytes) { reply->abort(); }
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, epoch, serial] {
-        reply->deleteLater();
-        if (epoch != epoch_ || serial != listSerial_) { return; }
-        loading_ = false;
-        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto document = QJsonDocument::fromJson(reply->readAll()); // json-boundary: HTTP response decode
-        if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300 ||
-            !document.object()["workflows"].isArray()) {
-            error_ = tr("Could not load the examples (HTTP %1)").arg(status);
-            emit listChanged();
-            emit changed();
+    tasks_.add(rest_("GET", QStringLiteral("/api/workflows/examples"), {}).then(receiver_, [self = QPointer(this), epoch, serial](nodetool::Result<QByteArray> reply) {
+        if (!self || epoch != self->epoch_ || serial != self->listSerial_) { return; }
+        self->loading_ = false;
+        const auto document = reply ? QJsonDocument::fromJson(reply.value()) : QJsonDocument(); // json-boundary: REST response decode
+        if (!reply || !document.object()["workflows"].isArray()) {
+            self->error_ = tr("Could not load the examples: %1").arg(reply ? tr("invalid reply") : reason(reply.error()));
+            emit self->listChanged();
+            emit self->changed();
             return;
         }
-        setServerExamples(document.object()["workflows"].toArray());
-    });
+        self->setServerExamples(document.object()["workflows"].toArray());
+    }));
 }
 
 std::optional<schema::Graph> ExampleGallery::typedGraph(const QString &key) const {
@@ -257,7 +235,7 @@ void ExampleGallery::open(const QString &key) {
 }
 
 void ExampleGallery::copy(const Row &row) {
-    if (origin_.isEmpty()) { return; }
+    if (!rest_) { return; }
     openingKey_ = row.key;
     emit changed();
     // handleExampleClick in web/src/hooks/useWorkflowActions.ts. The server
@@ -270,32 +248,23 @@ void ExampleGallery::copy(const Row &row) {
                            {"tags", QJsonArray::fromStringList(tags)}, // json-boundary: HTTP POST request body
                            {"access", "private"},
                            {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}}; // json-boundary: HTTP POST request body
-    auto url = origin_.resolved(QUrl(QStringLiteral("/api/workflows")));
     QUrlQuery query;
     query.addQueryItem(QStringLiteral("from_example_package"), row.packageName);
     query.addQueryItem(QStringLiteral("from_example_name"), row.seed);
-    url.setQuery(query);
-    QNetworkRequest request(url);
-    request.setTransferTimeout(30000);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-    nodetool::account::qt::attachServerToken(request, origin_, token_);
-    request.setRawHeader("x-user-id", user_.toUtf8());
-    auto *reply = network_.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact)); // json-boundary: HTTP POST request body
+    const auto path = QStringLiteral("/api/workflows?") + query.toString(QUrl::FullyEncoded);
     const auto epoch = epoch_;
-    connect(reply, &QNetworkReply::finished, this, [this, reply, epoch, name = row.name] {
-        reply->deleteLater();
-        if (epoch != epoch_) { return; }
-        openingKey_.clear();
-        emit changed();
-        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto id = QJsonDocument::fromJson(reply->readAll()).object()["id"].toString(); // json-boundary: HTTP response decode
-        if (reply->error() != QNetworkReply::NoError || status < 200 || status >= 300 || id.isEmpty()) {
-            emit copyFailed(tr("Could not add a copy of “%1” (HTTP %2)").arg(name).arg(status));
-            return;
-        }
-        emit workflowCopied(id, name);
-    });
+    tasks_.add(rest_("POST", path, QJsonDocument(body).toJson(QJsonDocument::Compact)) // json-boundary: REST POST request body
+                   .then(receiver_, [self = QPointer(this), epoch, name = row.name](nodetool::Result<QByteArray> reply) {
+                       if (!self || epoch != self->epoch_) { return; }
+                       self->openingKey_.clear();
+                       emit self->changed();
+                       const auto id = reply ? QJsonDocument::fromJson(reply.value()).object()["id"].toString() : QString(); // json-boundary: REST response decode
+                       if (id.isEmpty()) {
+                           emit self->copyFailed(tr("Could not add a copy of “%1”: %2").arg(name, reply ? tr("invalid reply") : reason(reply.error())));
+                           return;
+                       }
+                       emit self->workflowCopied(id, name);
+                   }));
 }
 
 }  // namespace nodetool::node_editor

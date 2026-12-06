@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <functional>
 #include <future>
 #include <iostream>
 #include <mutex>
@@ -93,6 +94,30 @@ struct Fixture {
     Fixture& operator=(const Fixture&) = delete;
     ~Fixture() { (void)rows->shutdown(std::chrono::steady_clock::now() + 1s); }
 };
+
+bool waitFor(const std::function<bool()>& predicate) {
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (!predicate()) {
+        if (std::chrono::steady_clock::now() > deadline) return false;
+        std::this_thread::sleep_for(1ms);
+    }
+    return true;
+}
+
+void dropCase() {
+    Fixture f;
+    f.server->hold(true);
+    for (int i = 0; i < 20; ++i) {
+        {
+            auto dropped = f.rows->get(Kind::Asset, "a1");
+            require(waitFor([&] { return f.server->reading(); }), "held read parks on the lane");
+        }
+        require(waitFor([&] { return !f.server->reading(); }), "dropping the op stops the parked read");
+    }
+    f.server->hold(false);
+    auto found = f.rows->get(Kind::Asset, "a1").wait();
+    require(found && text(found.value()).find("one.png") != std::string::npos, "rows work after drops");
+}
 
 void getCase() {
     Fixture f;
@@ -195,7 +220,7 @@ void typedCase() {
     RowGrants grants;
     grants.ownerId = "u1";
     grants.projectId = "p1";
-    grants.readRows = {Kind::Asset, Kind::Project, Kind::Job, Kind::Thread, Kind::Message};
+    grants.readRows = {Kind::Asset, Kind::Project, Kind::Job, Kind::Thread, Kind::Message, Kind::Workflow};
     auto rows = fake::make({std::make_shared<Lane>(2), "fake-typed", server}, grants);
 
     server->put(Kind::Asset, "a1",
@@ -296,6 +321,30 @@ void typedCase() {
     require(msgPage && msgPage.value().messages.size() == 1 && msgPage.value().messages[0].id == "m1",
             "decodeMessagePage decodes FakeRows page");
 
+    // Workflow & WorkflowPage
+    server->put(Kind::Workflow, "wf1",
+                R"({"id":"wf1","access":"private","name":"Upscale","project_id":"p1","updated_at":"2026-12-01T00:00:05Z","tags":["image"]})",
+                "p1");
+    auto rawWorkflow = rows->get(Kind::Workflow, "wf1").wait();
+    require(bool(rawWorkflow), "get workflow succeeds");
+    auto workflow = decodeWorkflow(rawWorkflow.value());
+    require(workflow && workflow.value().id == "wf1" && workflow.value().name == "Upscale" &&
+                workflow.value().project_id == std::optional<std::string>{"p1"},
+            "decodeWorkflow decodes FakeRows payload");
+    ListOptions workflowOpts;
+    workflowOpts.limit = 1;
+    auto rawWorkflowPage = rows->listPage(Kind::Workflow, workflowOpts).wait();
+    require(bool(rawWorkflowPage), "listPage workflow succeeds");
+    auto workflowPage = decodeWorkflowPage(rawWorkflowPage.value());
+    require(workflowPage && workflowPage.value().workflows.size() == 1 &&
+                workflowPage.value().workflows[0].id == "wf1",
+            "decodeWorkflowPage decodes FakeRows page");
+    auto serverWorkflowPage = decodeWorkflowPage(R"({"workflows":[{"id":"wf2","access":"public","name":"B"}],"next":"c2"})");
+    require(serverWorkflowPage && serverWorkflowPage.value().next == std::optional<std::string>{"c2"},
+            "decodeWorkflowPage decodes the server ListOutput");
+    auto badWorkflow = decodeWorkflowPage(R"({"workflows":[1]})");
+    require(!badWorkflow && badWorkflow.error().code == Errc::Corrupt, "non-object workflow entry decodes as Corrupt");
+
     // Missing row ("null") -> NotFound; malformed / wrong type -> Corrupt
     auto missing = rows->get(Kind::Asset, "absent").wait();
     require(bool(missing), "missing get returns null bytes");
@@ -316,7 +365,8 @@ void typedCase() {
 int main(int argc, char** argv) {
     try {
         const std::string_view name = argc > 1 ? argv[1] : "";
-        if (name == "get") getCase();
+        if (name == "drop") dropCase();
+        else if (name == "get") getCase();
         else if (name == "getmany") getManyCase();
         else if (name == "list") listCase();
         else if (name == "listpage") listPageCase();

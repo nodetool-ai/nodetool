@@ -8,8 +8,8 @@
 #include "interfaces/DocumentTabs.h"
 #include "ui/DockedOverlay.h"
 #include "interfaces/ExampleGallery.h"
-#include "interfaces/GenerationActivity.h"
-#include "interfaces/WorkerFleet.h"
+#include "GenerationActivity.h"
+#include "WorkerFleet.h"
 #include "interfaces/NodeCatalog.h"
 #include "interfaces/NodeInfo.h"
 #include "interfaces/PriceChip.h"
@@ -39,15 +39,18 @@
 #include "canvas/EditorSceneApi.h"
 #include "ui/QuickCanvas.h"
 #include "server/WorkflowSession.h"
+#include "host/EditorHost.h"
+#include <nodetool/qt/receiver.h>
 #include "run/BugReport.h"
 #include "run/RunOutputModel.h"
-#include "run/RunTraceController.h"
+#include "RunTraceController.h"
 #include "run/NodeRuntimeModel.h"
 #include "media/MediaResolver.h"
 #include "properties/DynamicPortsController.h"
 #include "properties/ModelPickerController.h"
 #include "properties/AssetPickerController.h"
 #include "properties/ResourcePickerController.h"
+#include "ui/ChildSourceLoader.h"
 #include "properties/DocumentPickerController.h"
 #include "server/WorkflowBrowser.h"
 #include "library/LibraryBrowser.h"
@@ -139,7 +142,7 @@ public:
     // instead of the dialog.
     void setComfyRentConfirm(std::function<bool(const QVariantMap &)> confirm) { comfyRentConfirm_ = std::move(confirm); }
     // The Generations panel's list, shared by every tab and held by the root window.
-    node_editor::GenerationActivity *generationActivity() { return tabOwner_ ? &tabOwner_->generations_ : &generations_; }
+    nodetool::activity::GenerationActivity *generationActivity() { return tabOwner_ ? &tabOwner_->generations_ : &generations_; }
     // The root window has no panels of its own, so it returns the active tab's.
     node_editor::NodeCatalog *nodeCatalog() { return activeEditor() == this ? &nodeCatalog_ : activeEditor()->nodeCatalog(); }
     node_editor::DocumentTabs *documentTabs() { return activeEditor() == this ? &documentTabs_ : activeEditor()->documentTabs(); }
@@ -204,6 +207,12 @@ public:
   // port at every launch, so a tab connected to it is saved as "bundled" and
   // restored to this launch's URL (review F3). Set before restoreTabs().
   void setBundledServer(const QUrl &url);
+  // Local mode (A7): opens an EditorHost on the data folder on a helper
+  // thread and binds the panels that read through the host. The status bar
+  // shows the writer-lock message when it opened read-only. Emits
+  // localHostOpened for WorkflowSession, which binds it as its host.
+  void openLocal(node_editor::EditorHost::LocalOptions options);
+  std::shared_ptr<node_editor::EditorHost> localHost() const { return localHost_; }
   // What the saved tabs connect to. `own`: some tab names a server of its
   // own, which it keeps. `bundled`: some tab was connected to the bundled
   // server, so the editor starts it even when other tabs name their own
@@ -427,6 +436,8 @@ public:
   void setCatalog(const QJsonArray &metadata); // json-boundary: legacy JSON overload
   QString shortcutCommand(int key, Qt::KeyboardModifiers modifiers) const override;
 signals:
+  // The local host opened (openLocal). WorkflowSession's local seam connects here.
+  void localHostOpened(std::shared_ptr<nodetool::node_editor::EditorHost> host);
   void catalogPlacementChanged();
   void catalogRecentChanged();
   void catalogFavoritesChanged();
@@ -767,11 +778,11 @@ private:
     // The root window's generations, which every tab's Generations panel reads
     // through generationActivity(). Owned by value, UI thread, destroyed with
     // the root window after its tabs and their panels.
-    node_editor::GenerationActivity generations_;
+    nodetool::activity::GenerationActivity generations_;
     // The root window's GPU workers, which every tab's Workers panel reads.
     // Owned by value, UI thread, destroyed with the root window after its
     // tabs and their panels.
-    node_editor::WorkerFleet workers_;
+    nodetool::workers::WorkerFleet workers_;
     // What this tab's Catalog and NodeMenu panels read and do. Owned by value,
     // UI thread, destroyed with the tab after its panels (~EditorWindow deletes
     // them first).
@@ -819,6 +830,20 @@ private:
     node_editor::FirstWorkflowGuide firstWorkflowGuide_;
     QUrl packOrigin_;
     QString packToken_, packUser_;
+    // The session's host from the last hostChanged, for calls made on demand.
+    // Cleared on serverChanged. The session owns it.
+    std::weak_ptr<node_editor::EditorHost> host_;
+    // Whether the last hostChanged gave a server host.
+    bool remoteHost() const;
+  // Local mode: owned here, shared with the panels bound to it. Its deleter
+  // shuts it down off the UI thread. A server host replaces it.
+  std::shared_ptr<node_editor::EditorHost> localHost_;
+  QString localDetail_;
+  std::shared_ptr<nodetool::qt::Receiver> localReceiver_ = nodetool::qt::Receiver::create(this);
+  nodetool::Task localOpen_;
+  // Binds the local host openLocal opened, unless a server was chosen meanwhile.
+  void localOpenDone(nodetool::Result<std::shared_ptr<node_editor::EditorHost>> opened);
+  void bindHost(const std::shared_ptr<node_editor::EditorHost> &host);
   node_editor::SetupController setup_;
   QPointer<QDialog> setupDialog_;
   bool guideStarted_ = false, guideDismissed_ = false;
@@ -981,12 +1006,14 @@ private:
   node_editor::RunOutputModel sourcePreviews_;
   node_editor::PreviewSourceAssets previewAssets_;
   QVector<SourcePreviewEntry> sourcePreviewValues_;
-  node_editor::RunTraceController runTrace_;
+  runtrace::RunTraceController runTrace_;
   node_editor::NodeRuntimeModel runtime_;
   node_editor::MediaResolver mediaResolver_;
   node_editor::ModelPickerController modelPicker_;
   node_editor::AssetPickerController assetPicker_;
   node_editor::ResourcePickerController resourcePicker_;
+  // Loads the source a Workflow or App node runs, through this tab's host.
+  node_editor::ChildSourceLoader childSources_;
     node_editor::DocumentPickerController documentPicker_;
   QDockWidget *outputDock_ = nullptr;
   WorkflowGraphModel model_;

@@ -1,6 +1,6 @@
 #include "../support/OverlayProbe.h"
 #include "canvas/CanvasStyle.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "ui/EditorWindow.h"
 #include <QDir>
 #include <QJsonDocument>

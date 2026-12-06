@@ -1,8 +1,8 @@
 #include "document/WorkflowDocument.h"
+#include "../host/TestEditorHost.h"
 #include "properties/ResourcePickerController.h"
 #include "properties/PropertyFields.h"
 #include "properties/AssetPickerController.h"
-#include "media/VideoFrameView.h"
 #include <QDir>
 #include <QJsonDocument>
 #include <QJSValue>
@@ -41,7 +41,6 @@ private:
     }
 private slots:
     void initTestCase() {
-        registerMediaTypes();
     }
     void documentAsset() {
         QTcpServer server;
@@ -63,8 +62,8 @@ private slots:
         const auto origin = QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort()));
         ResourcePickerController resources;
         AssetPickerController assets;
-        resources.configure(origin, "secret", "owner");
-        assets.configure(origin, "secret", "owner");
+        const auto host1=nodetool::node_editor::testhost::openHost(origin, "secret", "owner");QVERIFY(host1);assets.setHost(host1);
+        resources.setHost(host1);
         QQuickView view;
         const QJsonObject old{{"type", "document"}, {"asset_id", "deleted"}, {"uri", "asset://deleted"}, {"future", 7}};
         view.setInitialProperties({{"descriptor", QVariantMap{{"name", "value"}, {"kind", "document"}, {"mediaType", "document"}}}, {"value", old.toVariantMap()}, {"writable", true}, {"nodeId", "n"},
@@ -108,7 +107,7 @@ private slots:
                 QVERIFY(view.grabWindow().save(QDir(output).filePath("document-" + scheme + ".png")));
             }
         }
-        assets.configure({}, {}, {});
+        assets.setHost(nullptr);
         QVERIFY(!root->property("searched").toBool());
         root->setProperty("writable", false);
         QVERIFY(!select->isEnabled());
@@ -148,7 +147,9 @@ private slots:
         });
         ResourcePickerController controller;
         const auto origin = QUrl(QString("http://127.0.0.1:%1").arg(server.serverPort()));
-        controller.configure(origin, "secret", "owner");
+        const auto host = nodetool::node_editor::testhost::openHost(origin, "secret", "owner");
+        QVERIFY(host);
+        controller.setHost(host);
         QQuickView view;
         const QJsonObject type = kind == "entity_list" ? QJsonObject{{"type", "list"}, {"type_args", QJsonArray{QJsonObject{{"type", "entity"}}}}} : QJsonObject{{"type", kind}};
         WorkflowDocument document;
@@ -167,7 +168,7 @@ private slots:
         QTRY_VERIFY(root->property("loaded").toBool());
         QVERIFY(!requests.isEmpty());
         QVERIFY(requests.first().contains(kind == "font" ? "/trpc/fonts.list?" : kind == "folder" ? "/trpc/assets.list?" : "/trpc/assets.search?"));
-        QVERIFY(requests.first().contains("Authorization: Bearer secret"));
+        QVERIFY(requests.first().toLower().contains("authorization: bearer secret"));
         QCOMPARE(unwrap(root->property("missingTargets")).toList().size(), 1);
         QSignalSpy commits(root, SIGNAL(valueCommitted(QVariant)));
         const bool entity = kind.startsWith("entity");
@@ -248,7 +249,9 @@ private slots:
         delay = true;
         root->setProperty("value", initial.toVariant());
         QTRY_VERIFY(pending);
-        controller.configure(origin, "new-token", "new-owner");
+        const auto newHost = nodetool::node_editor::testhost::openHost(origin, "new-token", "new-owner");
+        QVERIFY(newHost);
+        controller.setHost(newHost);
         if (pending && pending->state() == QAbstractSocket::ConnectedState) {
             respond(pending);
         }
@@ -374,3 +377,5 @@ private slots:
 };
 QTEST_MAIN(RemainingPropertyTest)
 #include "RemainingPropertyTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)

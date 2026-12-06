@@ -299,6 +299,8 @@ struct NodeRow {
   bool bare = false;
   // A Multiline row that holds source code: a monospace field with a line gutter.
   bool code = false;
+  // The NodeTool.CodeEditor language of a code row, as CodePropertyEditor.qml picks it.
+  QString codeLanguage;
   double y = 0;
   double height = 0;
   double fieldY = 0;

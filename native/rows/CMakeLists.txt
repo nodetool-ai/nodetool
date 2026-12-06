@@ -23,27 +23,31 @@ if(NOT TARGET nodetool_protocol_rows)
 endif()
 find_package(Threads REQUIRED)
 
-# Core abstract Rows interface, domain types, and typed row decoders. Qt-free, QuickJS-free, network-free.
-add_library(nodetool_rows STATIC
-    src/rows.cpp
-    src/typed.cpp)
-target_include_directories(nodetool_rows PUBLIC include)
-target_compile_features(nodetool_rows PUBLIC cxx_std_20)
-target_link_libraries(nodetool_rows PUBLIC nodetool_core nodetool_protocol_rows)
-if(NOT MSVC)
-    target_compile_options(nodetool_rows PRIVATE -Wall -Wextra)
-endif()
+# A project that already added rows with one backend may add it again for
+# the other one: the shared targets are created once.
+if(NOT TARGET nodetool_rows)
+    # Core abstract Rows interface, domain types, and typed row decoders. Qt-free, QuickJS-free, network-free.
+    add_library(nodetool_rows STATIC
+        src/rows.cpp
+        src/typed.cpp)
+    target_include_directories(nodetool_rows PUBLIC include)
+    target_compile_features(nodetool_rows PUBLIC cxx_std_20)
+    target_link_libraries(nodetool_rows PUBLIC nodetool_core nodetool_protocol_rows nodetool_protocol_workflows)
+    if(NOT MSVC)
+        target_compile_options(nodetool_rows PRIVATE -Wall -Wextra)
+    endif()
 
-# Fake scripted implementation. Qt-free, QuickJS-free, JSON-free.
-add_library(nodetool_rows_fake STATIC src/fake.cpp)
-target_include_directories(nodetool_rows_fake PUBLIC include)
-target_link_libraries(nodetool_rows_fake PUBLIC nodetool_rows)
-if(NOT MSVC)
-    target_compile_options(nodetool_rows_fake PRIVATE -Wall -Wextra)
+    # Fake scripted implementation. Qt-free, QuickJS-free, JSON-free.
+    add_library(nodetool_rows_fake STATIC src/fake.cpp)
+    target_include_directories(nodetool_rows_fake PUBLIC include)
+    target_link_libraries(nodetool_rows_fake PUBLIC nodetool_rows)
+    if(NOT MSVC)
+        target_compile_options(nodetool_rows_fake PRIVATE -Wall -Wextra)
+    endif()
 endif()
 
 # Local QuickJS guest implementation via nodetool_datastore. Qt-free.
-if(NODETOOL_ROWS_BUILD_LOCAL)
+if(NODETOOL_ROWS_BUILD_LOCAL AND NOT TARGET nodetool_rows_local)
     if(NOT TARGET nodetool_datastore)
         set(_rows_saved_build_testing "${BUILD_TESTING}")
         set(BUILD_TESTING OFF)
@@ -90,7 +94,7 @@ if(NODETOOL_ROWS_BUILD_LOCAL)
 endif()
 
 # Server tRPC implementation backed by nodetool_server_session and nlohmann::json. Qt-free.
-if(NODETOOL_ROWS_BUILD_SERVER)
+if(NODETOOL_ROWS_BUILD_SERVER AND NOT TARGET nodetool_rows_server)
     if(NOT TARGET nodetool_server_session)
         set(_rows_saved_build_testing "${BUILD_TESTING}")
         set(BUILD_TESTING OFF)
@@ -121,7 +125,7 @@ endif()
 if(BUILD_TESTING)
     add_executable(tst_rows_fake tests/tst_rows_fake.cpp)
     target_link_libraries(tst_rows_fake PRIVATE nodetool_rows_fake)
-    foreach(case IN ITEMS get getmany list listpage document grants watch shutdown typed)
+    foreach(case IN ITEMS drop get getmany list listpage document grants watch shutdown typed)
         add_test(NAME rows_fake_${case} COMMAND tst_rows_fake ${case})
         set_tests_properties(rows_fake_${case} PROPERTIES TIMEOUT 20)
     endforeach()
@@ -173,7 +177,7 @@ if(BUILD_TESTING)
         if(NOT MSVC)
             target_compile_options(tst_rows_server_loopback PRIVATE -Wall -Wextra)
         endif()
-        foreach(case IN ITEMS get getmany list listpage document grants errors transport shutdown watch watch_shared_session pinned typed)
+        foreach(case IN ITEMS drop get getmany list listpage document grants errors transport shutdown watch watch_shared_session pinned typed)
             add_test(NAME rows_server_loopback_${case} COMMAND tst_rows_server_loopback ${case})
             set_tests_properties(rows_server_loopback_${case} PROPERTIES LABELS loopback TIMEOUT 30)
         endforeach()

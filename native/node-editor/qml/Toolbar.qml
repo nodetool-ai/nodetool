@@ -18,7 +18,7 @@ Item {
     Connections { target: Ui.Typography; function onSansFamilyChanged() { root.syncTheme() } }
     readonly property bool runActive: root.commands.running
     readonly property var currentJob: {
-        const jobs = root.runs.queue
+        const jobs = root.runs.jobs.queue
         let latest = null
         for (const job of jobs) {
             if (job.workflow_id !== root.runs.workflowId || job.order === undefined) continue
@@ -28,7 +28,7 @@ Item {
         }
         return latest
     }
-    readonly property int pendingRunCount: root.runs.queue.filter(job =>
+    readonly property int pendingRunCount: root.runs.jobs.queue.filter(job =>
         job.workflow_id === root.runs.workflowId
         && ["queued", "scheduled", "starting"].includes(job.status)).length
     readonly property string runLabel: {

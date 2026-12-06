@@ -12,6 +12,7 @@
 #include <QPainter>
 #include <QWheelEvent>
 #include <QtTest>
+#include <nodetool/secrets/secrets.h>
 using namespace nodetool;
 namespace {
 class Server final : public QTcpServer {
@@ -164,6 +165,31 @@ private slots:
     void initTestCase() {
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_.path());
+    }
+    // A key stored in memory secrets marks its pack as set, and no value reaches the pack rows.
+    void keyStateComesFromSecrets() {
+        auto items = nodetool::secrets::memoryItems();
+        QVERIFY(items->write("FAL_API_KEY", "sk-memory"));
+        std::shared_ptr<nodetool::Secrets> secrets = nodetool::secrets::local(items, {"FAL_API_KEY", "OPENAI_API_KEY"});
+        QStringList procedures;
+        node_editor::PackSetup setup;
+        setup.setServices(QUrl("http://127.0.0.1:1"), secrets, [&procedures](const QString &procedure, const QJsonValue &, bool) {
+            procedures.append(procedure);
+            nodetool::Completion<QJsonValue> completion;
+            auto op = completion.operation();
+            completion.complete(QJsonValue(QJsonObject{{"packs", QJsonArray{QJsonObject{{"id", "fal"}, {"enabled", true}, {"required", false}}}}}));
+            return op;
+        });
+        QTRY_VERIFY(setup.secretsLoaded());
+        QCOMPARE(setup.configuredKeys(), QStringList{"FAL_API_KEY"});
+        QCOMPARE(setup.secretKeys().size(), 2);
+        QTRY_COMPARE(setup.packs().size(), 1);
+        QVERIFY(setup.packs().first().toMap()["keySet"].toBool());
+        QVERIFY(!QJsonDocument(QJsonArray::fromVariantList(setup.packs())).toJson().contains("sk-memory"));
+        QCOMPARE(procedures, QStringList{"packs.listBuiltins"});
+        setup.setServices({}, nullptr, {});
+        QVERIFY(!setup.secretsLoaded());
+        QVERIFY(setup.packs().isEmpty());
     }
     void workflowLoadPreservesDocumentAndRefreshesCatalog() {
         Server server;

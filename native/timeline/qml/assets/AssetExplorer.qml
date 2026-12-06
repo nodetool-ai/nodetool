@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import NodeTool.Timeline
 import NodeTool.TimelinePlayer
 import NodeTool.Media
+import NodeTool.ProjectFolder as Folder
 import NodeTool.UiPrimitives as Ui
 import "AssetContext.js" as Context
 
@@ -366,7 +367,18 @@ Ui.Surface {
                     }
                 }
             }
-            ProjectFolderNotice { Layout.fillWidth: true; folder: explorer.projectFolder }
+            Folder.ProjectFolderNotice {
+                Layout.fillWidth: true
+                folderState: explorer.projectFolder === null || !explorer.projectFolder.loaded || explorer.projectFolder.projectId === "" ? "" : !explorer.projectFolder.hasFolder ? "none" : explorer.projectFolder.folderAccessible ? "ok" : "missing"
+                folderPath: explorer.projectFolder !== null ? explorer.projectFolder.folderPath : ""
+                projectName: explorer.projectFolder !== null ? explorer.projectFolder.projectName : ""
+                revealable: explorer.projectFolder !== null && explorer.projectFolder.canReveal
+                revealLabel: explorer.projectFolder !== null ? explorer.projectFolder.revealLabel() : ""
+                locateError: explorer.projectFolder !== null ? explorer.projectFolder.locateError : ""
+                busy: explorer.projectFolder !== null && explorer.projectFolder.busy
+                onRevealRequested: if (explorer.projectFolder !== null) explorer.projectFolder.reveal()
+                onLocateRequested: folder => { if (explorer.projectFolder !== null) explorer.projectFolder.locate(folder) }
+            }
             Ui.Banner {
                 objectName: "libraryLoadError"
                 Layout.fillWidth: true

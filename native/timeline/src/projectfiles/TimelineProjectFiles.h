@@ -3,10 +3,12 @@
 // The Files dock's tree for the timeline: a NodeTool.Files ProjectFiles that
 // follows the open timeline's project folder (ProjectFolderState) and the
 // autosave socket's `workspacefile` pushes. It talks to the server the
-// timeline was opened from, with that server's token. Credentials stay in the
-// ProjectFiles it owns.
+// timeline was opened from, with that server's token. It gives the
+// ProjectFiles a Backend over its own QNetworkAccessManager, so credentials
+// stay in this object's functions.
 //
-// UI thread only. It owns m_files by value and at most one LookupWorker
+// UI thread only. It owns m_files and m_network by value, with the replies
+// of m_network as its children; m_network is destroyed first. It owns m_files and at most one LookupWorker
 // QThread at a time while resolving a clicked .timeline.json file via
 // projects.documentByFile. The destructor interrupts and waits on any running
 // lookup worker. The folder, autosave controller, and session belong to the
@@ -16,6 +18,7 @@
 #include "ProjectFiles.h"
 
 #include <QJsonObject>
+#include <QNetworkAccessManager>
 #include <QObject>
 #include <QPointer>
 #include <QThread>
@@ -103,7 +106,10 @@ private:
     void openFile(const QString& relativePath);
     void setOpenError(const QString& error);
     void stopLookup();
+    void configureFiles(const QUrl& origin, const QString& token);
     nodetool::files::ProjectFiles m_files;
+    // Declared after m_files, so its replies end before the tree does.
+    QNetworkAccessManager m_network;
     QPointer<ProjectFolderState> m_folder;
     QPointer<QObject> m_autosave;
     QPointer<nt::server::TimelineSession> m_session;

@@ -1,5 +1,5 @@
 #include "NodePainter.h"
-#include "properties/CodeHighlighter.h"
+#include "CodeDocumentHelper.h"
 #include <QAbstractTextDocumentLayout>
 #include <QConicalGradient>
 #include <QJsonArray> // json-boundary: Lexical rich-text document
@@ -281,6 +281,8 @@ void paintCodeField(QPainter *painter, const CanvasTheme &theme, const NodeRow &
   const auto lines = row.value.split(QLatin1Char('\n'));
   const auto shownCount = std::min<int>(visible, int(lines.size()));
   const auto shown = QStringList(lines.mid(0, shownCount)).join(QLatin1Char('\n'));
+  const bool dark = theme.canvas.lightnessF() < .5;
+  const auto language = row.codeLanguage.isEmpty() ? QStringLiteral("javascript") : row.codeLanguage;
   auto populate = [&](QTextDocument &document) {
     document.setDocumentMargin(0);
     document.setDefaultFont(font);
@@ -289,22 +291,20 @@ void paintCodeField(QPainter *painter, const CanvasTheme &theme, const NodeRow &
     option.setWrapMode(QTextOption::NoWrap);
     document.setDefaultTextOption(option);
     document.setPlainText(shown);
-    node_editor::CodeHighlighter highlighter;
-    highlighter.setKeyword(theme.info);
-    highlighter.setLiteral(theme.success);
-    highlighter.setComment(theme.textSecondary);
-    highlighter.setDocument(&document);
-    highlighter.rehighlight();
+    // The highlighter of NodeTool.CodeEditor, so the painted field matches the editor over it.
+    CodeDocumentHelper highlighter;
+    highlighter.setLanguage(language);
+    highlighter.setDark(dark);
+    highlighter.setTextDocument(&document);
   };
   QTextDocument localDoc;
   QTextDocument *docPtr = &localDoc;
   if (icons) {
-    const auto key = QStringLiteral("code|%1|%2|%3|%4|%5|%6")
+    const auto key = QStringLiteral("code|%1|%2|%3|%4|%5")
                          .arg(theme.monoFamily)
                          .arg(nm::codeFontSize)
-                         .arg(theme.info.rgba(), 0, 16)
-                         .arg(theme.success.rgba(), 0, 16)
-                         .arg(theme.textSecondary.rgba(), 0, 16)
+                         .arg(dark ? QStringLiteral("dark") : QStringLiteral("light"))
+                         .arg(language)
                          .arg(shown);
     docPtr = icons->textDocument(key, populate);
   } else {

@@ -1,4 +1,5 @@
 // WorkflowBrowser.qml on its own: a fixture WorkflowBrowser, PanelLayout and
+#include "../host/TestEditorHost.h"
 // StatusModel, no EditorWindow, graph runner, QtNodes or server. The executable
 // links only the interface library and the QML module.
 #include "interfaces/PanelLayout.h"
@@ -27,6 +28,7 @@
 #include <algorithm>
 
 Q_IMPORT_QML_PLUGIN(NodeTool_NodeEditorPlugin)
+Q_IMPORT_QML_PLUGIN(NodeTool_ProjectFolderPlugin)
 
 using nodetool::node_editor::PanelLayout;
 using nodetool::node_editor::ProjectFolder;
@@ -71,7 +73,7 @@ QQuickItem *visibleNamed(QQuickItem *root, const QString &name) {
     return item && item->isVisible() ? item : nullptr;
 }
 
-// Answers every request with one workflow page, so the panel has rows.
+// Answers every request with one workflow page as tRPC `result.data`, so the panel has rows.
 class PageServer final : public QTcpServer {
 public:
     QByteArray page;
@@ -82,8 +84,9 @@ public:
             connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
                 if (!socket->peek(socket->bytesAvailable()).contains("\r\n\r\n")) { return; }
                 socket->readAll();
+                const auto body = "{\"result\":{\"data\":" + page + "}}";
                 socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " +
-                              QByteArray::number(page.size()) + "\r\n\r\n" + page);
+                              QByteArray::number(body.size()) + "\r\n\r\n" + body);
                 socket->disconnectFromHost();
             });
         });
@@ -198,7 +201,9 @@ private slots:
         PanelLayout panels;
         StatusModel status;
         status.setStatus({.connected = true});
-        browser.configure(server.url());
+        const auto host = nodetool::node_editor::testhost::openHost(server.url());
+        QVERIFY(host);
+        browser.setHost(host);
         browser.setNow(QDateTime::fromString("2026-11-13T12:00:00Z", Qt::ISODate));
         browser.refresh();
         QTRY_VERIFY(!browser.loading());
@@ -277,7 +282,7 @@ private slots:
             project("p2", "Draft", QJsonValue::Null)})};
         server.answers["/trpc/projects.relocate"] = {400, R"({"error":{"message":"Relocating a folder works only on a local server"}})"};
         ProjectFolder folder;
-        folder.configure(server.url(), {}, "1");
+        const auto host1=nodetool::node_editor::testhost::openHost(server.url(), {}, "1");QVERIFY(host1);nodetool::node_editor::setProjectFolderHost(folder, host1);
         QTRY_COMPARE(folder.folderState(), QString("ok"));
         QCOMPARE(folder.projectName(), QString("Personal"));
         QCOMPARE(folder.folderPath(), here);
@@ -359,7 +364,7 @@ private slots:
         server.answers["/trpc/projects.documents"] = {200, documents(QJsonObject{
             {"path", "Workflows/Lights.workflow.json"}, {"state", "invalid"}, {"error", "Unexpected token } in JSON"}})};
         ProjectFolder folder;
-        folder.configure(server.url(), {}, "1");
+        const auto host2=nodetool::node_editor::testhost::openHost(server.url(), {}, "1");QVERIFY(host2);nodetool::node_editor::setProjectFolderHost(folder, host2);
         folder.setProject("p1");
         folder.setDocument("wf-1");
         QTRY_COMPARE(folder.fileState(), QString("invalid"));
@@ -368,7 +373,7 @@ private slots:
         QQuickView view;
         view.setInitialProperties({{"folder", QVariant::fromValue(&folder)}});
         view.setResizeMode(QQuickView::SizeRootObjectToView);
-        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/DocumentFileBanner.qml"));
+        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/DocumentFileNotice.qml"));
         QCOMPARE(view.status(), QQuickView::Ready);
         view.resize(700, 160);
         view.show();
@@ -428,7 +433,7 @@ private slots:
         acc::ProjectLocks locks("node-editor");
         ProjectFolder folder;
         folder.setLocks(&locks);
-        folder.configure(server.url(), {}, "1");
+        const auto host3=nodetool::node_editor::testhost::openHost(server.url(), {}, "1");QVERIFY(host3);nodetool::node_editor::setProjectFolderHost(folder, host3);
         folder.setProject("p1");
         QTRY_COMPARE(folder.lock()->state(), QString("heldElsewhere"));
         QVERIFY(folder.lock()->readOnly());
@@ -436,7 +441,7 @@ private slots:
         QQuickView view;
         view.setInitialProperties({{"folder", QVariant::fromValue(&folder)}});
         view.setResizeMode(QQuickView::SizeRootObjectToView);
-        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/DocumentFileBanner.qml"));
+        view.setSource(QUrl("qrc:/qt/qml/NodeTool/NodeEditor/DocumentFileNotice.qml"));
         QCOMPARE(view.status(), QQuickView::Ready);
         view.resize(700, 400);
         view.show();

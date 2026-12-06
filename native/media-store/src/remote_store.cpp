@@ -1,3 +1,4 @@
+#include <nodetool/core/stop_link.h>
 #include <nodetool/media/remote.h>
 #include <nodetool/net/egress.h>
 
@@ -111,14 +112,7 @@ Result<Json> trpc(Result<Response> response) {
     return parsed["result"]["data"];
 }
 
-// Thread-safe. One stop of either source stops the combined token.
-struct StopLink {
-    StopLink(std::stop_token a, std::stop_token b)
-        : first(std::move(a), std::function<void()>([this] { source.request_stop(); })),
-          second(std::move(b), std::function<void()>([this] { source.request_stop(); })) {}
-    std::stop_source source;
-    std::stop_callback<std::function<void()>> first, second;
-};
+using nodetool::StopLink;
 
 bool isUnreservedUrlChar(unsigned char c) noexcept {
     return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||

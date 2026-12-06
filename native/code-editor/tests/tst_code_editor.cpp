@@ -1,6 +1,8 @@
 #include "CodeDocumentHelper.h"
 
+#include <QClipboard>
 #include <QColor>
+#include <QGuiApplication>
 #include <QImage>
 #include <QKeyEvent>
 #include <QQmlComponent>
@@ -68,6 +70,8 @@ Item {
     property int startedCount: 0
     property int committedCount: 0
     property int canceledCount: 0
+    property int saveCount: 0
+    property int cancelRequestCount: 0
 
     Component.onCompleted: {
         Ui.Theme.preference = Ui.Theme.Dark
@@ -86,6 +90,8 @@ Item {
             harness.committedCount += 1
         }
         onEditCanceled: harness.canceledCount += 1
+        onSaveRequested: harness.saveCount += 1
+        onCancelRequested: harness.cancelRequestCount += 1
     }
 }
 )QML";
@@ -674,6 +680,62 @@ private slots:
         QMetaObject::invokeMethod(codeEditor, "goToLine", Q_ARG(int, 10));
         h.render();
         QCOMPARE(codeEditor->property("cursorLine").toInt(), 10);
+    }
+
+    void lineOfPositionClampsToTheDocument() {
+        QTextDocument document(QStringLiteral("a\nbc\n\nd"));
+        CodeDocumentHelper helper;
+        helper.setTextDocument(&document);
+        QCOMPARE(helper.lineOfPosition(-4), 0);
+        QCOMPARE(helper.lineOfPosition(2), 1);
+        QCOMPARE(helper.lineOfPosition(5), 2);
+        QCOMPARE(helper.lineOfPosition(6), 3);
+        QCOMPARE(helper.lineOfPosition(1000), 3);
+    }
+
+    void qmlEditorExplicitCommitWordWrapAndCopyAll() {
+        CodeEditorHarness h;
+        QVERIFY2(h.rootObject != nullptr, qPrintable(h.error));
+        QQuickItem *codeEditor = h.editor();
+        QQuickItem *textArea = named(h.root(), QStringLiteral("codeTextArea"));
+        QVERIFY(codeEditor && textArea);
+
+        // Explicit commit: Mod+S asks the host, Escape asks the host, and the draft stays.
+        codeEditor->setProperty("explicitCommit", true);
+        QMetaObject::invokeMethod(codeEditor, "focusEditor");
+        h.render();
+        textArea->setProperty("cursorPosition", 0);
+        h.sendKey(Qt::Key_Tab);
+        h.sendKey(Qt::Key_S, Qt::ControlModifier);
+        QCOMPARE(h.rootObject->property("saveCount").toInt(), 1);
+        QCOMPARE(h.rootObject->property("committedCount").toInt(), 0);
+        QCOMPARE(codeEditor->property("draftText").toString(), QStringLiteral("  const x = 1;\nreturn x;"));
+
+        // Copy all keeps the caret and puts the whole draft on the clipboard.
+        QGuiApplication::clipboard()->clear();
+        QMetaObject::invokeMethod(codeEditor, "copyAll");
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("  const x = 1;\nreturn x;"));
+        QCOMPARE(textArea->property("selectionStart").toInt(), textArea->property("selectionEnd").toInt());
+
+        // discardDraft reverts without a signal.
+        QMetaObject::invokeMethod(codeEditor, "discardDraft");
+        QCOMPARE(codeEditor->property("draftText").toString(), QStringLiteral("const x = 1;\nreturn x;"));
+        QCOMPARE(h.rootObject->property("canceledCount").toInt(), 0);
+        h.sendKey(Qt::Key_Escape);
+        QCOMPARE(h.rootObject->property("cancelRequestCount").toInt(), 1);
+
+        // Word wrap numbers each source line once, even when a line wraps.
+        codeEditor->setProperty("value", QStringLiteral("short\n") + QString(400, QLatin1Char('x')) + QStringLiteral("\nend"));
+        codeEditor->setProperty("wordWrap", true);
+        h.render();
+        QTRY_COMPARE(codeEditor->property("wrappedGutterLineNumbers").value<QList<int>>(), (QList<int>{0, 1, 2}));
+        const auto ys = codeEditor->property("wrappedGutterYs").value<QList<qreal>>();
+        QCOMPARE(ys.size(), 3);
+        const double rowHeight = codeEditor->property("rowHeight").toDouble();
+        QVERIFY2(ys[2] - ys[1] > rowHeight * 1.5, "the long line wraps");
+        codeEditor->setProperty("wordWrap", false);
+        h.render();
+        QTRY_VERIFY(codeEditor->property("wrappedGutterLineNumbers").value<QList<int>>().isEmpty());
     }
 };
 

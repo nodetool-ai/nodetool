@@ -1613,6 +1613,7 @@ const NodeLayout &WorkflowGraphModel::layout(NodeId id) const {
     } else if (!connected && name == "code" && (kind == "text" || kind == "multiline")) {
       row.kind = NodeRowKind::Multiline;
       row.code = true;
+      row.codeLanguage = type.contains(QLatin1String("python")) ? QStringLiteral("python") : QStringLiteral("javascript");
       row.value = hasValue ? value.toString() : QString();
       row.fieldY = y;
       row.height = nm::codeMinimumHeight;

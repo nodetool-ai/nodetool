@@ -1,4 +1,5 @@
 #include "../support/OverlayProbe.h"
+#include <QWebSocket>
 #include "../support/CanvasProbe.h"
 #include "ui/EditorWindow.h"
 #include "PropertyFixture.h"
@@ -9,7 +10,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QWebSocketServer>
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include <QMessageBox>
 #include <QInputDialog>
 #include <QLineEdit>
@@ -1116,18 +1117,19 @@ private slots:
         if (bytes.startsWith("GET /ws")) { socket->disconnectFromHost(); return; }
         QJsonObject response;
         const auto target = bytes.left(bytes.indexOf('\r')).split(' ').value(1);
-        if (target == "/api/workflows" || target.startsWith("/api/workflows/")) {
+        if (target == "/trpc/workflows.create" || target == "/trpc/workflows.update" || target.startsWith("/trpc/workflows.get?")) {
           requests.append(bytes);
           if (bytes.startsWith("GET ")) {
             response = {{"id", "other"}, {"name", "Other"}, {"updated_at", "r9"},
                         {"graph", stored["graph"]}};
           } else {
             stored = QJsonDocument::fromJson(bytes.mid(end + 4, length)).object();
-            stored.remove("expected_updated_at");
+            for (const auto *key : {"expected_updated_at", "mutation_id", "editing_instance"}) { stored.remove(QLatin1String(key)); }
             stored["id"] = "created";
             stored["updated_at"] = QString("r%1").arg(++revision);
             response = stored;
           }
+          response = QJsonObject{{"result", QJsonObject{{"data", response}}}};
         }
         auto body = QJsonDocument(response).toJson(QJsonDocument::Compact);
         socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " +
@@ -1154,8 +1156,9 @@ private slots:
     QTRY_COMPARE(revision, 2);
     QTRY_VERIFY(!w.session()->saving());
     QCOMPARE(requests.size(), 2);
-    QVERIFY(requests[0].startsWith("POST /api/workflows "));
-    QVERIFY(requests[1].startsWith("PUT /api/workflows/created "));
+    QVERIFY(requests[0].startsWith("POST /trpc/workflows.create "));
+    QVERIFY(requests[1].startsWith("POST /trpc/workflows.update "));
+    QVERIFY(requests[1].contains("\"id\":\"created\""));
     QCOMPARE(w.document()->snapshot()["updated_at"].toString(), QString("r2"));
     w.document()->undo();
     QCOMPARE(w.document()->snapshot()["updated_at"].toString(), QString("r2"));
@@ -1180,7 +1183,8 @@ private slots:
     const auto before = requests.size();
     w.action("Save");
     QTRY_VERIFY(requests.size() > before);
-    QVERIFY(requests.last().startsWith("PUT /api/workflows/other "));
+    QVERIFY(requests.last().startsWith("POST /trpc/workflows.update "));
+    QVERIFY(requests.last().contains("\"id\":\"other\""));
     QVERIFY(w.localFilePath().isEmpty());
   }
   void reconnectActionRetainsRun() {

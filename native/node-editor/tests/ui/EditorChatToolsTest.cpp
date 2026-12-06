@@ -1,3 +1,5 @@
+#include "../host/TestEditorHost.h"
+#include <QWebSocket>
 #include "ui/EditorWindow.h"
 #include <QDir>
 #include <QJsonDocument>
@@ -74,14 +76,16 @@ class ChatServer : public QObject {
                         socket->disconnectFromHost();
                         return;
                     }
-                    if (target.startsWith("/api/workflows")) {
-                        const auto body = QJsonDocument(QJsonObject{
-                                              {"id", CreatedWorkflowId},
+                    if (target.startsWith("/api/workflows") || target.startsWith("/trpc/workflows.get?")) {
+                        const QJsonObject row{{"id", CreatedWorkflowId},
                                               {"name", "Spiral"},
                                               {"access", "private"},
                                               {"updated_at", "2026-11-15T00:00:00Z"},
-                                              {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}})
-                                              .toJson(QJsonDocument::Compact);
+                                              {"graph", QJsonObject{{"nodes", QJsonArray{}}, {"edges", QJsonArray{}}}}};
+                        // The chat tool creates over REST. The session loads through Documents (tRPC).
+                        const auto body = QJsonDocument(target.startsWith("/trpc/")
+                                                            ? QJsonObject{{"result", QJsonObject{{"data", row}}}}
+                                                            : row).toJson(QJsonDocument::Compact);
                         socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: "
                                       "close\r\nContent-Length: " +
                                       QByteArray::number(body.size()) + "\r\n\r\n" + body);
@@ -415,7 +419,11 @@ class EditorChatToolsTest final : public QObject {
         nodetool::EditorWindow window;
         setup(window, server);
         QVERIFY(!call(window, server, "ui_search_models", {{"kind", "text_generation"}})["ok"].toBool());
-        window.session()->credentialsChanged(server.url(), "fixture-token", "fixture-user");
+        window.session()->serverChanged();
+        // The chat tools call through the host, which the session opens after the connect.
+        const auto editorHost = nodetool::node_editor::testhost::openHost(server.url(), "fixture-token", "fixture-user");
+        QVERIFY(editorHost);
+        emit window.session()->hostChanged(editorHost);
         window.askAgent({});
         QTRY_VERIFY(server.peer);
         QTRY_COMPARE(window.chatSession()->connectionStatus(), QString("connected"));
@@ -435,7 +443,7 @@ class EditorChatToolsTest final : public QObject {
                  .toBool());
         const auto before = window.document()->snapshot();
         auto *oldPeer = server.peer.data();
-        window.session()->credentialsChanged({}, {}, {});
+        window.session()->serverChanged();
         if (oldPeer) {
             oldPeer->sendTextMessage(
                 QString::fromUtf8(QJsonDocument(QJsonObject{{"type", "tool_call"},

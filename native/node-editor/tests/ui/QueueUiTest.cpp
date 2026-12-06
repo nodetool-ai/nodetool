@@ -1,7 +1,7 @@
 #include "../support/OverlayProbe.h"
 #include "ui/CanvasSurface.h"
 #include "interfaces/RunState.h"
-#include "server/MsgPack.h"
+#include "../support/MsgPack.h"
 #include "ui/DockedOverlay.h"
 #include "ui/EditorWindow.h"
 #include <QApplication>
@@ -35,9 +35,9 @@ public:
         sync();
         QObject::connect(&output, &RunOutputModel::changed, &runs, [this] { sync(); });
         QObject::connect(&runs, &RunState::selectRunRequested, &output, &RunOutputModel::selectRun);
-        QObject::connect(&runs, &RunState::cancelRequested, &runs, [this](const QString &id) { stopped = id; });
+        QObject::connect(runs.jobs(), &nodetool::activity::JobQueue::cancelRequested, &runs, [this](const QString &id) { stopped = id; });
     }
-    void setRows(const QVariantList &rows) { runs.setQueue(rows); }
+    void setRows(const QVariantList &rows) { runs.jobs()->setQueue(rows); }
     RunState runs;
     QString stopped;
 

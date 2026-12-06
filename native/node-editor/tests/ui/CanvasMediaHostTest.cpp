@@ -5,7 +5,6 @@
 #include <QClipboard>
 #include "ui/EditorWindow.h"
 #include "canvas/CanvasStyle.h"
-#include "media/VideoFrameView.h"
 #include <QApplication>
 #include <QDataStream>
 #include <QFile>
@@ -721,8 +720,9 @@ private slots:
 };
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
-  nodetool::node_editor::registerMediaTypes();
   CanvasMediaHostTest test;
   return QTest::qExec(&test, argc, argv);
 }
 #include "CanvasMediaHostTest.moc"
+#include <QtQml/QQmlExtensionPlugin>
+Q_IMPORT_QML_PLUGIN(NodeTool_OutputViewsPlugin)
