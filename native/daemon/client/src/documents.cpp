@@ -20,11 +20,7 @@ Revision revisionOf(const Json& result) {
 }
 
 std::optional<DocumentKind> kindFromName(std::string_view name) noexcept {
-    for (const auto kind : {DocumentKind::Workflow, DocumentKind::Script, DocumentKind::Storyboard,
-                            DocumentKind::ImageDocument, DocumentKind::Timeline}) {
-        if (documentKindName(kind) == name) return kind;
-    }
-    return std::nullopt;
+    return documents::documentKindFromName(name);
 }
 
 bool has(const std::vector<DocumentKind>& kinds, DocumentKind kind) {

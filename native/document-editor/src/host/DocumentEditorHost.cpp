@@ -188,6 +188,10 @@ QString versionRouterFor(DocumentKind kind) {
         return QStringLiteral("image_document");
     case DocumentKind::Timeline:
         return QStringLiteral("timeline");
+    case DocumentKind::JsScript:
+        return QStringLiteral("jsscript");
+    case DocumentKind::Application:
+        return QStringLiteral("application");
     }
     return QStringLiteral("script");
 }
@@ -1197,6 +1201,10 @@ nodetool::rows::Kind DocumentEditorHost::rowKindFor(DocumentKind kind) noexcept 
         return nodetool::rows::Kind::ImageDocument;
     case DocumentKind::Timeline:
         return nodetool::rows::Kind::Timeline;
+    // Rows has no kind for these, and the editor opens neither.
+    case DocumentKind::JsScript:
+    case DocumentKind::Application:
+        break;
     }
     return nodetool::rows::Kind::Script;
 }

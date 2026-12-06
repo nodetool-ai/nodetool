@@ -21,7 +21,7 @@ enum class Kind : std::uint8_t {
     Timeline, Entity, Project, Setting,
 };
 
-enum class DocumentKind : std::uint8_t { Workflow, Script, Storyboard, ImageDocument, Timeline };
+enum class DocumentKind : std::uint8_t { Workflow, Script, Storyboard, ImageDocument, Timeline, JsScript, Application };
 
 struct Revision {
     std::string updatedAt;

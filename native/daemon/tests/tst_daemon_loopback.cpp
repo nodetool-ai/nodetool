@@ -91,6 +91,57 @@ void facades() {
     const std::string createdId = Json::parse(text(created.value().body)).at("id");
     require(docs->remove(documents::DocumentKind::Timeline, createdId).wait().has_value(), "Documents::remove");
 
+    // A JS script and a mini app make the same round trip: create, load, save, versions, remove.
+    for (const auto kind : {documents::DocumentKind::JsScript, documents::DocumentKind::Application}) {
+        const std::string name(documents::documentKindName(kind));
+        documents::DocumentGrants appGrants;
+        appGrants.readDocuments = appGrants.writeDocuments = {kind};
+        auto appDocs = openDocuments(client, appGrants);
+        Json appBody = {{"name", "Made by the facade"}, {"projectId", f.users.at("1").at("projectId")}};
+        // The daemon makes the empty JS script itself, and takes the first document of a mini app from the caller.
+        if (kind == documents::DocumentKind::Application) {
+            appBody["document"] = {{"schemaVersion", 5}, {"ui", {{"root", {{"props", Json::object()}}}, {"content", Json::array()}}},
+                                   {"operations", Json::array()}, {"resources", Json::array()}, {"variables", Json::array()}};
+        }
+        auto made = appDocs->create(kind, bytes(appBody.dump())).wait();
+        require(made.has_value(), name + " create: " + (made ? std::string() : describe(made.error())));
+        const std::string madeId = Json::parse(text(made.value().body)).at("id");
+        require(made.value().kind == kind && made.value().id == madeId, name + " create envelope");
+        const auto read = okValue(appDocs->load(kind, madeId, Priority::Default).wait(), name + " load");
+        const Json readBody = Json::parse(text(read.body));
+        require(readBody.at("name") == "Made by the facade" && readBody.at("document").is_object(), name + " loaded document");
+        require(!read.revision.updatedAt.empty(), name + " load revision");
+        documents::SaveRequest rename;
+        rename.kind = kind;
+        rename.id = madeId;
+        rename.base = read.revision;
+        rename.mutationId = hex32();
+        rename.body = bytes(Json{{"name", "Renamed by the facade"}, {"document", readBody.at("document")}}.dump());
+        const auto renamed = okValue(appDocs->save(rename).wait(), name + " save");
+        require(!renamed.replayed && !renamed.revision.updatedAt.empty(), name + " save result");
+        const auto replay = okValue(appDocs->save(rename).wait(), name + " save again");
+        require(replay.replayed && replay.revision.updatedAt == renamed.revision.updatedAt, name + " save replays");
+        const auto reread = okValue(appDocs->load(kind, madeId, Priority::Default).wait(), name + " load after save");
+        require(Json::parse(text(reread.body)).at("name") == "Renamed by the facade", name + " saved name");
+        require(reread.revision.updatedAt == renamed.revision.updatedAt, name + " revision after save");
+        // Rows::loadDocument reads the same document through the row facade.
+        const auto rowKind = kind == documents::DocumentKind::JsScript ? rows::DocumentKind::JsScript : rows::DocumentKind::Application;
+        rows::RowGrants appRowGrants;
+        appRowGrants.readDocuments = {rowKind};
+        auto appRows = openRows(client, appRowGrants);
+        const auto rowDocument = okValue(appRows->loadDocument(rowKind, madeId, Priority::Default).wait(), name + " Rows::loadDocument");
+        require(Json::parse(text(rowDocument)).at("name") == "Renamed by the facade", name + " Rows::loadDocument body");
+        auto rowOther = appRows->loadDocument(rows::DocumentKind::Timeline, f.timeline(), Priority::Default).wait();
+        require(!rowOther && rowOther.error().code == Errc::NotGranted, name + " row facade has no timeline grant");
+        const auto history = okValue(documentVersions(*client, kind, madeId).wait(), name + " versions");
+        require(Json::parse(text(history)).is_array() || Json::parse(text(history)).is_object(), name + " versions JSON");
+        auto otherKind = appDocs->load(documents::DocumentKind::Timeline, f.timeline(), Priority::Default).wait();
+        require(!otherKind && otherKind.error().code == Errc::NotGranted, name + " facade has no timeline grant");
+        require(appDocs->remove(kind, madeId).wait().has_value(), name + " remove");
+        auto gone = appDocs->load(kind, madeId, Priority::Default).wait();
+        require(!gone && gone.error().code == Errc::NotFound, name + " is gone after remove");
+    }
+
     rows::RowGrants rowGrants;
     rowGrants.readRows = {rows::Kind::Timeline};
     rowGrants.readDocuments = {rows::DocumentKind::Timeline};

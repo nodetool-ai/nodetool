@@ -68,6 +68,8 @@ std::string_view documentKindName(DocumentKind kind) noexcept {
     case DocumentKind::Storyboard: return "storyboard";
     case DocumentKind::ImageDocument: return "image_document";
     case DocumentKind::Timeline: return "timeline";
+    case DocumentKind::JsScript: return "jsscript";
+    case DocumentKind::Application: return "application";
     }
     return {};
 }
@@ -79,6 +81,8 @@ std::string_view documentTrpcRouterName(DocumentKind kind) noexcept {
     case DocumentKind::Storyboard: return "storyboards";
     case DocumentKind::ImageDocument: return "sketch";
     case DocumentKind::Timeline: return "timeline";
+    case DocumentKind::JsScript: return "jsScripts";
+    case DocumentKind::Application: return "applications";
     }
     return {};
 }

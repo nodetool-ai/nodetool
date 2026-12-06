@@ -109,6 +109,8 @@ std::string_view resourceTypeOf(DocumentKind kind) noexcept {
     case DocumentKind::Storyboard: return "storyboard";
     case DocumentKind::ImageDocument: return "imagedocument";
     case DocumentKind::Timeline: return "timelinesequence";
+    case DocumentKind::JsScript: return "jsscript";
+    case DocumentKind::Application: return "application";
     }
     return {};
 }

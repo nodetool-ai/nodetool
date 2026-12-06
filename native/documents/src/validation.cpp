@@ -1,6 +1,8 @@
 #include "timeline_validation.h"
 
 #include <nodetool/documents/documents.h>
+#include <nodetool/protocol/generated/application_validators.h>
+#include <nodetool/protocol/generated/jsscript_validators.h>
 #include <nodetool/protocol/generated/timeline_validators.h>
 #include <nodetool/protocol/refs.h>
 #include <nodetool/protocol/validation.h>
@@ -65,7 +67,7 @@ Result<void> toDocumentsResult(const protocol::ValidationResult& res, std::strin
         return formatUnknownFieldsError(std::move(*unknown));
     }
 
-    std::string message = "invalid timeline save input";
+    std::string message = "invalid save input";
     std::string subject;
     if (!res.issues.empty()) {
         const auto& first = res.issues.front();
@@ -98,6 +100,24 @@ Result<void> validateTimelineUpdateJson(const Json& input) {
     }
     const auto validated = protocol::timeline::validate_timelineUpdateInput(input);
     return toDocumentsResult(validated);
+}
+
+Result<void> validateSaveInputJson(DocumentKind kind, const Json& input) {
+    if (!input.is_object()) {
+        return Error{Errc::Invalid, "save input is not a JSON object", {}};
+    }
+    switch (kind) {
+    case DocumentKind::Timeline: return validateTimelineUpdateJson(input);
+    case DocumentKind::JsScript: return toDocumentsResult(protocol::jsscript::validate_jsScriptUpdateInput(input));
+    case DocumentKind::Application:
+        return toDocumentsResult(protocol::application::validate_applicationUpdateInput(input));
+    // No native save schema yet: the backend checks these.
+    case DocumentKind::Workflow:
+    case DocumentKind::Script:
+    case DocumentKind::Storyboard:
+    case DocumentKind::ImageDocument: return {};
+    }
+    return {};
 }
 
 } // namespace detail
@@ -136,8 +156,14 @@ Result<void> validateSaveRequest(const SaveRequest& request) {
     if (!detail::mutationIdValid(request.mutationId) || request.base.updatedAt.empty()) {
         return Error{Errc::Invalid, "a save needs a 32-hex mutationId and a base revision", {}};
     }
-    if (request.kind != DocumentKind::Timeline) {
-        return {};
+    switch (request.kind) {
+    case DocumentKind::Timeline:
+    case DocumentKind::JsScript:
+    case DocumentKind::Application: break;
+    case DocumentKind::Workflow:
+    case DocumentKind::Script:
+    case DocumentKind::Storyboard:
+    case DocumentKind::ImageDocument: return {};
     }
     const Json body = Json::parse(viewAsString(request.body.view()), nullptr, false);
     if (body.is_discarded() || !body.is_object()) {
@@ -152,7 +178,7 @@ Result<void> validateSaveRequest(const SaveRequest& request) {
     } else {
         input.erase("editingInstance");
     }
-    return detail::validateTimelineUpdateJson(input);
+    return detail::validateSaveInputJson(request.kind, input);
 }
 
 std::vector<std::string> refsOf(std::string_view json) {
@@ -199,6 +225,9 @@ std::vector<std::string> refsOf(const DocumentEnvelope& envelope) {
             }
             return projected.empty() ? std::vector<std::string>{} : protocol::refsOf(projected.dump());
         }
+        // REF_KIND_SOURCES scans the `document` column of both.
+        case DocumentKind::JsScript:
+        case DocumentKind::Application:
         case DocumentKind::Storyboard:
         case DocumentKind::Script: {
             if (const auto it = parsed.find("document"); it != parsed.end()) {

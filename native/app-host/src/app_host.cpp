@@ -42,6 +42,8 @@ nodetool::documents::DocumentGrants allDocumentGrants(const std::string& ownerId
         DocumentKind::Storyboard,
         DocumentKind::ImageDocument,
         DocumentKind::Timeline,
+        DocumentKind::JsScript,
+        DocumentKind::Application,
     };
     grants.writeDocuments = grants.readDocuments;
     return grants;
@@ -72,6 +74,8 @@ nodetool::rows::RowGrants allRowGrants(const std::string& ownerId) {
         DocumentKind::Storyboard,
         DocumentKind::ImageDocument,
         DocumentKind::Timeline,
+        DocumentKind::JsScript,
+        DocumentKind::Application,
     };
     return grants;
 }
