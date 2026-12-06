@@ -55,6 +55,7 @@ import { PODCAST_PRODUCTION_DESK_APP } from "./podcast-production-desk.mjs";
 import { UGC_PRODUCT_VIDEO_APP } from "./ugc-product-video.mjs";
 import { CATALOG_MOTION_APP, CATALOG_MOTION_REFERENCES_APP } from "./catalog-motion.mjs";
 import { VIDEO_POST_HOUSE_APP } from "./video-post-house.mjs";
+import { withChatAgentTasks } from "./chat-agent-tasks.mjs";
 
 const SLIDERS_IMAGE_ENHANCE = [
   { slider: { node: "denoise-node", prop: "radius" }, label: "Denoise", min: 0, max: 16, step: 0.5, default: 0 },
@@ -305,7 +306,7 @@ const DIRECT_FILM_SCRIPT = {
   }
 };
 
-export const EXAMPLE_APPS = [
+export const EXAMPLE_APPS = withChatAgentTasks([
   {slug: "product-price-drop", name: "Product Price Drop", description: PRODUCT_PRICE_DROP_BUNDLE.description, tagline: "Exact product, editable prices, deterministic motion.", workflows: {}, featured: true, bundle: PRODUCT_PRICE_DROP_BUNDLE, debugInteractions: PRODUCT_PRICE_DROP_DEBUG_INTERACTIONS},
   ...AD_LIBRARY_APPS,
   // ── 1 ──────────────────────────────────────────────────────────────────────
@@ -1602,4 +1603,4 @@ export const EXAMPLE_APPS = [
   DIRECTED_CAMPAIGN_KIT_APP,
   PODCAST_PRODUCTION_DESK_APP,
   VIDEO_POST_HOUSE_APP
-];
+]);
