@@ -130,6 +130,13 @@ it("fails the load check when the selected native addon copy has no binary", asy
   }
 });
 
+it("skips an unbuilt native addon that only optional dependencies reach", async () => {
+  const f = await nativeFixture("none");
+  const lock = join(f.resolution.projectRoot, "node_modules", ".package-lock.json");
+  await writeFile(lock, JSON.stringify({ packages: { "node_modules/better-sqlite3": { version: f.version, hasInstallScript: true, optional: true } } }));
+  expect(await verifyNativeBindings(f.resolution)).toEqual([`better-sqlite3 optional native addon has no built binary, skipped: ${f.unbuilt}, version: ${f.version}`]);
+});
+
 it("lists pack projects that other core versions left in the packs home", async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), "pack-home-"))); roots.push(home);
   for (const version of ["0.8.10", "0.8.17", "0.8.20"]) { await mkdir(join(home, version, "g-0-0000000000000000"), { recursive: true }); }
