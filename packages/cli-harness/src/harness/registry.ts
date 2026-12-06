@@ -3616,8 +3616,8 @@ export const SURFACES: SurfaceEntry[] = [
       "native/graph-runner/guest/",
       "packages/agents/src/", "packages/app-runtime/src/", "packages/asset-services/src/",
       "packages/audio-nodes/src/", "packages/automation-nodes/src/", "packages/browser/src/",
-      "packages/code-nodes/src/", "packages/core-nodes/src/", "packages/data-nodes/src/",
-      "packages/database-sqlite/src/", "packages/document-nodes/src/",
+      "packages/code-nodes/src/", "packages/core-nodes/src/", "packages/daemon-store/src/",
+      "packages/data-nodes/src/", "packages/database-sqlite/src/", "packages/document-nodes/src/",
       "packages/document-processing/src/", "packages/execution/src/",
       "packages/execution-core/src/", "packages/game-nodes/src/", "packages/game-runtime/src/",
       "packages/gpu/src/", "packages/image-editor/src/", "packages/image-nodes/src/",
@@ -3752,6 +3752,11 @@ export const UNCLAIMED_PATHS: Record<string, string> = {
     "editor work, kept out of the gate on purpose. Its runner needs a Qt " +
     "build and Chromium. `npm run test:affected` runs its census check and " +
     "unit tests for a diff here (PATH_CHECKS in scripts/test-affected.mjs).",
+  "packages/daemon-client/":
+    "The Node client of the nodetool-daemon wire protocol. No harness " +
+    "drives it: `npm run test:affected` runs its unit tests, and its " +
+    "`test:loopback` suite needs a built daemon. The native daemon suites " +
+    "check the same wire fixtures (tst_daemon_wire).",
   "packages/sdk/":
     "Generated TypeScript client re-exporting the tRPC/WebSocket surface; " +
     "has no test script of its own (build + lint only) — exercised " +
