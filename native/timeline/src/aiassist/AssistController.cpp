@@ -161,9 +161,25 @@ QVariantList AssistController::scriptRows() const {
         row.insert("scriptId", scriptId);
         row.insert("draftDirty", row.value("kind") == "line" && drafts.contains(id));
         row.insert("draftRemove", drafts.value(id).remove);
+        // The length of the current take, so a reader does not search the takes. 0 with no current take.
+        double currentTakeMs = 0;
+        const auto currentTakeId = row.value("currentTakeId");
+        for (const auto& take : row.value("takes").toArray()) {
+            if (take.toObject().value("id") == currentTakeId) { currentTakeMs = take.toObject().value("durationMs").toDouble(); break; }
+        }
+        if (row.value("kind") == "line") { row.insert("currentTakeMs", currentTakeMs); }
         rows[i] = row;
     }
     return rows.toVariantList();
+}
+QString AssistController::neighbourScriptLine(const QString& lineId, int step) const {
+    QStringList lines;
+    for (const auto& value : scriptRows()) {
+        const auto row = value.toMap();
+        if (row.value("kind") == "line" && !row.value("draftOrphan").toBool()) { lines.append(row.value("id").toString()); }
+    }
+    const auto index = lines.indexOf(lineId);
+    return index < 0 ? QString() : lines.value(index + step);
 }
 QVariantMap AssistController::scriptHeader() const { return nt::script::scriptPanelHeader(QJsonObject::fromVariantMap(m_result.toMap())).toVariantMap(); }
 QUrl AssistController::scriptEditorUrl() const {

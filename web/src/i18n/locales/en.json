@@ -1809,7 +1809,8 @@
       "directoryCapabilityNote": "Not every provider here offers {{capability}}. Check its docs before you add a key.",
       "setUpInSettings": "Set up in Settings",
       "credentialsRejected": "The run stopped because {{provider}} rejected the credentials. Reconnect it to continue.",
-      "credentialsRejectedUnknown": "The run stopped because the provider rejected the credentials. Reconnect it to continue."
+      "credentialsRejectedUnknown": "The run stopped because the provider rejected the credentials. Reconnect it to continue.",
+      "stepPromptNone": "Connect one of these providers to run this step."
     }
   },
   "batch2_8": {},
@@ -2583,7 +2584,8 @@
         "gatewaysAndHubs": "Gateways and hubs",
         "webSearch": "Web search",
         "computeAndLocal": "Compute and local",
-        "servicesAndAdvanced": "Services and advanced"
+        "servicesAndAdvanced": "Services and advanced",
+        "onThisComputer": "On this computer"
       },
       "seeModelsByProvider": "Browse available models by provider",
       "signInWith": "Sign in with {{provider}}",
@@ -2596,7 +2598,22 @@
       "update": "Update",
       "updateSecretError": "Could not update API key: {{error}}",
       "updated": "Updated {{date}}",
-      "viewOffers": "View offers"
+      "viewOffers": "View offers",
+      "makes": "Makes {{list}}",
+      "makesKinds": {
+        "chat": "chat",
+        "pictures": "pictures",
+        "video": "video",
+        "voice": "voice",
+        "music": "music",
+        "3d": "3D",
+        "embeddings": "embeddings"
+      },
+      "localModels": {
+        "title": "Local models",
+        "description": "Download and manage models that run on this computer.",
+        "open": "Open local models"
+      }
     },
     "customProviders": {
       "addEndpoint": "Add endpoint",
@@ -4098,8 +4115,7 @@
           "voiceUnavailable": "Your providers do not offer the voice you picked. Pick another, or switch Voiceover off."
         },
         "errors": {
-          "clipsDidNotStart": "Your clips did not start",
-          "noPresetVoices": "This model has no preset voices. Pick another model."
+          "clipsDidNotStart": "Your clips did not start"
         },
         "fields": {
           "aspectRatio": "Aspect ratio",
@@ -4683,7 +4699,9 @@
           "transcription": "transcription",
           "music": "music",
           "embedding": "embedding"
-        }
+        },
+        "runsWith": "Runs with your {{provider}} account",
+        "oneModelFrom": "Needs {{article}} {{kind}} model from {{providers}}"
       },
       "tabs": {
         "apps": "Apps",
@@ -6553,6 +6571,7 @@
         "newProjectHint": "Start this in a new project, named after your prompt",
         "newProjectError": "Could not create the project: {{error}}",
         "blankDocument": "Blank document",
+        "blankDocumentHint": "A document, sketch, timeline or workflow, from an empty page",
         "blankDocumentDescription": "— opens as a loose tab, outside any project",
         "browseExamples": "Browse examples",
         "tutorials": "Tutorials",
@@ -6618,13 +6637,14 @@
           }
         },
         "allTypes": {
-          "title": "Explore all creation types",
-          "description": "Ready-made examples, 3D, games, scripts, read aloud and more"
+          "title": "More creation types",
+          "description": "Ready-made examples, blank documents, 3D, games, scripts, read aloud and more"
         },
         "recentProjects": {
           "heading": "Recent projects",
           "viewAll": "View all projects",
-          "edited": "Edited {{time}}"
+          "edited": "Edited {{time}}",
+          "continue": "Continue {{name}}"
         },
         "exploreExamples": {
           "heading": "Explore examples",
@@ -6673,12 +6693,19 @@
         },
         "showAllWays": "Show all ways to start",
         "showAllWaysHint": "Studios, skills, ready-made examples, your projects and blank documents",
+        "showAllWaysHintFirstRun": "Studios, skills, ready-made examples and your projects",
+        "showAllWaysHintReturning": "Studios, skills and ready-made examples",
         "needHelp": "New to NodeTool? Watch a tutorial, or open an example that runs as is.",
         "community": {
           "label": "Community",
           "lead": "NodeTool is open source.",
           "star": "Star on GitHub",
           "discord": "Join the Discord"
+        },
+        "goalPlaceholders": {
+          "image": "Describe the picture you want",
+          "video": "Describe the clip you want",
+          "audio": "Type the words to read aloud"
         }
       }
     }
@@ -6776,8 +6803,6 @@
         "loadFailed": "Could not load projects",
         "noMatchingProjects": "No matching projects",
         "tryDifferentSearch": "Try a different search term.",
-        "startProject": "Start a project",
-        "startProjectDescription": "Say what you want made, and an agent builds its documents",
         "imported": "Imported {{name}}",
         "importedWithProblems": "Imported {{name}} with {{count}} missing or damaged files.",
         "importedWithProblems_one": "Imported {{name}} with {{count}} file missing or damaged.",
@@ -6827,6 +6852,7 @@
         "noChats": "No chats yet",
         "noMatchingChats": "No matching chats",
         "allChats": "All chats",
+        "allProjects": "All projects",
         "untitledChat": "Untitled chat",
         "searchShort": "Search"
       },
@@ -7835,7 +7861,6 @@
       "languageDescription": "What the script is written in. Change it, then rewrite on the Format step to apply it.",
       "loadError": "The voice list could not be loaded. {{error}}",
       "noLinesToSample": "This speaker has no lines yet, so there is nothing to sample.",
-      "noPresetVoices": "This model has no preset voices. Pick another model.",
       "noVoiceChosen": "No voice chosen",
       "normal": "Normal",
       "pace": "Pace",
@@ -8665,9 +8690,7 @@
         "zoomToPercent": "Zoom to {{percent}}",
         "toggleInspector": "Toggle inspector",
         "toggleWorkflowSettings": "Toggle workflow settings",
-        "toggleConversation": "Toggle conversation",
-        "toggleAssets": "Toggle assets",
-        "toggleWorkflowsPanel": "Toggle workflows panel"
+        "toggleConversation": "Toggle conversation"
       },
       "accessibility": {
         "importWorkflowFile": "Import workflow file",
@@ -9573,7 +9596,9 @@
         "appearance": "Appearance",
         "execution": "Execution",
         "canvasNavigation": "Canvas & navigation",
-        "autosave": "Autosave & version history"
+        "autosave": "Autosave & version history",
+        "notifications": "Notifications",
+        "advanced": "Advanced"
       },
       "options": {
         "stable": "Stable",
@@ -9626,7 +9651,8 @@
           "productAnalytics": "Product analytics",
           "whatIsCollected": "What is collected",
           "diagnostics": "Diagnostics",
-          "recentEvents": "Recent events"
+          "recentEvents": "Recent events",
+          "rentedGpus": "Rented GPUs"
         }
       },
       "editor": {
@@ -11024,7 +11050,8 @@
         "assets": "Assets",
         "library": "Library",
         "more": "More",
-        "files": "Files"
+        "files": "Files",
+        "projectFiles": "Project files"
       },
       "categoryDescriptions": {
         "documents": "Browse every document in the current project.",
@@ -13282,7 +13309,7 @@
     "noModelsYetDescription": "Download a local model or add an API key for a cloud provider.",
     "openSettings": "Open settings",
     "noModelsAvailable": "No models available",
-    "noModelsAvailableDescription": "Enable a provider in the sidebar or add an API key in settings.",
+    "noModelsAvailableDescription": "Connect a provider to see its models here.",
     "models": "Models",
     "disabledRightClickToEnable": "Disabled. Right-click to enable it",
     "addApiKeyRightClickForOptions": "Add an API key to use these models. Right-click for options",
@@ -14397,7 +14424,6 @@
     "more": {
       "title": "More",
       "description": "Search and open additional panels.",
-      "search": "Search all panels",
       "group": {
         "workflow-tools": "Workflow tools",
         "agent-tools": "Agent tools"
@@ -14511,7 +14537,8 @@
         "connected": "Connected",
         "connecting": "Connecting",
         "offline": "Offline",
-        "idle": "Idle"
+        "idle": "Idle",
+        "reconnecting": "Reconnecting…"
       },
       "views": "Bottom panel views",
       "workflowStats": "Workflow stats",
@@ -14520,7 +14547,26 @@
       "edges_one": "edge",
       "edges_other": "edges",
       "cpu": "cpu",
-      "memory": "mem"
+      "memory": "mem",
+      "activity": {
+        "title": "Activity",
+        "tooltip": "Runs and generations from this session",
+        "running": "Running · {{count}}",
+        "failed": "Failed · {{count}}",
+        "done": "Done",
+        "listLabel": "Runs and generations",
+        "filterLabel": "Filter activity",
+        "filter": {
+          "all": "All",
+          "running": "Running",
+          "failed": "Failed"
+        },
+        "runs": "Workflow runs",
+        "media": "Images, video and audio",
+        "emptyTitle": "Nothing has run yet",
+        "emptyDescription": "Runs and generations you start show here.",
+        "details": "Details"
+      }
     }
   },
   "i18n-next34": {
@@ -14749,7 +14795,8 @@
   "i18n-next29": {
     "page": {
       "title": "Model manager",
-      "subtitle": "Browse, download, and manage models"
+      "subtitle": "Browse, download, and manage models",
+      "systemLoad": "This computer: CPU {{cpu}}% · Memory {{memory}}"
     },
     "search": {
       "placeholder": "Search models"
@@ -16322,7 +16369,8 @@
       "assets": "Assets",
       "library": "Library",
       "more": "More",
-      "files": "Files"
+      "files": "Files",
+      "projectFiles": "Project files"
     }
   },
   "i18n-next55": {
@@ -16934,8 +16982,6 @@
   "i18n-next58": {
     "panels": {
       "application": "Application",
-      "noPanelsFound": "No panels found",
-      "noPanelsMatchSearch": "No panels match your search.",
       "closePanel": "Close panel",
       "openLeftPanel": "Open left panel",
       "inspector": "Inspector",
@@ -20720,7 +20766,8 @@
       "pasteIntoItself": "A folder cannot be pasted into itself or a folder inside it.",
       "moveIntoItself": "A folder cannot move into itself or a folder inside it.",
       "notAnAsset": "This file is not in the project's assets, so it cannot be changed here.",
-      "actionFailed": "The change was not saved: {{error}}"
+      "actionFailed": "The change was not saved: {{error}}",
+      "projectFiles": "Project files"
     },
     "documentFile": {
       "invalidTitle": "This file has an error",
@@ -21883,7 +21930,20 @@
       "gapLooks": "how {{name}} looks",
       "gapArt": "what the {{slot}} art shows",
       "imageCount_one": "{{count}} image",
-      "imageCount_other": "{{count}} images"
+      "imageCount_other": "{{count}} images",
+      "reasons": {
+        "describeFirst": "Describe the game before designing it.",
+        "noTemplate": "The built-in engine has no {{template}} template. Pick one above.",
+        "canceled": "Designing was canceled.",
+        "setAside": "The brief or template changed while the design was being written. Write the design again.",
+        "noDesign": "The designer did not return a design. Try again, or pick another model.",
+        "pickModel": "Pick a model to design this, or start from one of the examples.",
+        "cannotBuild": "The built-in engine cannot build the {{template}} template.",
+        "noArt": "No art was generated: {{reason}}"
+      },
+      "keepsArt": "Keeps the art already drawn and rebuilds the level. The assistant then tunes it in the editor.",
+      "redraws": "Draws {{images}} for what changed, keeps the rest, and rebuilds the level. The assistant then tunes it in the editor.",
+      "redrawsPriced": "Draws {{images}} for what changed, about {{cost}}, keeps the rest, and rebuilds the level. The assistant then tunes it in the editor."
     },
     "app": {
       "subline": "Describe the page, review its design, then build and test-run it.",
@@ -21910,7 +21970,8 @@
         "connecting": "Connecting your workflows",
         "placing": "Placing the screen and connecting it",
         "testing": "Running the tests",
-        "testingAgain": "Running the tests again"
+        "testingAgain": "Running the tests again",
+        "installing": "Installing the app"
       }
     },
     "image": {
@@ -21965,7 +22026,8 @@
       "lineCount_one": "{{count}} line",
       "lineCount_other": "{{count}} lines",
       "existingLines_one": "{{count}} existing line",
-      "existingLines_other": "{{count}} existing lines"
+      "existingLines_other": "{{count}} existing lines",
+      "voiceListFailed": "The voice list could not be loaded."
     },
     "storyboard": {
       "pickDirector": "Pick a model to write the screenplay",
@@ -22057,7 +22119,33 @@
       "buildDetail": "Builds, checks, then runs it once",
       "retryModels": "Try reading the models again above",
       "connectEvery": "Connect a provider for every model above",
-      "building": "Building the graph, then running it once"
+      "building": "Building the graph, then running it once",
+      "categories": {
+        "contentPipeline": {
+          "title": "Content pipeline",
+          "description": "Text in, drafted and formatted text out."
+        },
+        "mediaBatch": {
+          "title": "Media batch",
+          "description": "The same render over a list of inputs."
+        },
+        "dataExtraction": {
+          "title": "Data extraction",
+          "description": "Pull structured fields out of documents or pages."
+        },
+        "researchAgent": {
+          "title": "Research agent",
+          "description": "An agent that searches, reads and reports back."
+        },
+        "triggerAutomation": {
+          "title": "Automation on a trigger",
+          "description": "Runs on a schedule or a webhook, with no one watching."
+        },
+        "chatApp": {
+          "title": "Chat app",
+          "description": "A conversation with your data behind it."
+        }
+      }
     },
     "notices": {
       "repairChatFailed": "Could not open the repair chat: {{detail}}",
@@ -22065,7 +22153,87 @@
       "createAppFailed": "Could not create the Mini App: {{detail}}",
       "gameCleanupFailed": "Opened your game, but could not remove its setup workflow: {{detail}}",
       "exampleCleanupFailed": "The example opened, but the empty workflow \"{{name}}\" could not be removed: {{detail}}",
-      "canvasReady": "The canvas is ready. Change its inputs and run it again when you are ready."
+      "canvasReady": "The canvas is ready. Change its inputs and run it again when you are ready.",
+      "setupSaveFailed": "Could not save your setup: {{detail}}"
+    },
+    "production": {
+      "reviewRequired": "Production context changed. Return to the plan, review it, and continue to Look."
+    },
+    "host": {
+      "loadFailed": "This setup could not be loaded. Check your connection and try again.",
+      "loadFailedSummary": "Setup failed to load"
+    },
+    "imports": {
+      "unsupportedScript": "Unsupported file type. Upload a TXT, PDF, DOCX or FDX.",
+      "unsupportedScreenplay": "Unsupported file type. Upload a PDF, DOCX or FDX.",
+      "unreadable": "This file could not be read.",
+      "tooLarge": "File is too large. The limit is {{limit}} MB.",
+      "noLines": "No lines were found in this file.",
+      "subtitleUnreadable": "This subtitle file could not be read.",
+      "csvEmpty": "This CSV holds no shots to import.",
+      "csvUnreadable": "This CSV could not be read."
+    },
+    "style": {
+      "pickReference": "Pick at least one reference image.",
+      "pickModel": "Pick a model before adding a style.",
+      "notDescribed": "The model did not describe these references.",
+      "notSaved": "The style could not be saved.",
+      "notMade": "The style could not be made.",
+      "fileUnreadable": "{{name}} could not be read."
+    },
+    "refusals": {
+      "director": {
+        "briefFirst": "Write a brief before directing.",
+        "pickModel": "Pick a model before directing.",
+        "inProgress": "The Director is already writing this storyboard. Wait for it to finish, or cancel it."
+      },
+      "script": {
+        "writeCanceled": "The write was canceled.",
+        "notOpen": "This script is not open.",
+        "briefFirst": "Write a brief before writing the script.",
+        "pickModel": "Pick a model before writing the script.",
+        "alreadyWriting": "This script is already being written.",
+        "beingVoiced": "This script is being voiced. Write it again once voicing finishes."
+      },
+      "plan": {
+        "setAside": "The brief, category or step changed while the plan was being written. Plan the steps again.",
+        "describeFirst": "Describe the task before planning.",
+        "canceled": "Planning was canceled.",
+        "noPlan": "The planner did not return a plan. Try again, or edit the steps by hand.",
+        "connectProvider": "Connect a provider to plan this, or start from one of the examples."
+      },
+      "beats": {
+        "describeFirst": "Write what the video is before planning the beats.",
+        "inputsChanged": "The video setup changed while the beats were being planned. Plan the beats again.",
+        "inProgress": "The beats are already being planned. Wait for that plan, or cancel it.",
+        "canceled": "The plan was canceled before it was written.",
+        "chooseFormat": "Choose a format before planning the beats."
+      },
+      "refine": {
+        "describeFirst": "Describe the image before refining the brief.",
+        "noBrief": "The model did not return a brief. Try again."
+      },
+      "build": {
+        "noOutput": "The test run completed without producing output.",
+        "runFailed": "The test run failed.",
+        "canceled": "The build was canceled.",
+        "noNodeError": "No node reported an error.",
+        "noJobId": "The test run did not return a job id."
+      },
+      "upload": {
+        "notImage": "That file could not be read as an image.",
+        "noLayer": "This document has no layer to place the image on."
+      },
+      "generate": {
+        "planFirst": "Plan the beats before generating the video.",
+        "mismatch": "The prepared video no longer matches the reviewed plan. Prepare it again before submitting.",
+        "notSaved": "Could not save the prepared video. No generation requests were submitted.",
+        "sourceMissing": "The imported source for beat {{beat}} is no longer on the timeline."
+      },
+      "imports": {
+        "noCues": "This subtitle file holds no cues.",
+        "csvMissingColumns": "This CSV is missing these columns: {{columns}}. Add them and import again."
+      }
     }
   }
 }

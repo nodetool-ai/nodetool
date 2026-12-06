@@ -18,9 +18,10 @@ Item {
     property var mediaBrowser: null
     property Component clipPlayer: null
     property bool readOnly: false
-    // Optional host hook `(shotId, kind, dragText, urls) => bool` that resolves a Files-panel
+    // True when the host handles droppedFileResolveRequested: it resolves a Files-panel
     // or OS file drop into a library asset and assigns it to the shot.
-    property var resolveDroppedFile: null
+    property bool resolvesDroppedFiles: false
+    signal droppedFileResolveRequested(string shotId, string kind, string dragText, var urls)
     property string dropError: ""
     signal editShotRequested(string shotId)
     signal entityRequested(string entityId)
@@ -229,8 +230,8 @@ Item {
             }
             return
         }
-        if (resolveDroppedFile) {
-            resolveDroppedFile(shotId, kind, dragText, urls)
+        if (resolvesDroppedFiles) {
+            droppedFileResolveRequested(shotId, kind, dragText, urls)
             return
         }
         dropError = "Drop an image or video from the Library to assign it to this shot."

@@ -179,6 +179,7 @@ add_library(gr_kernel STATIC
   src/host/paths.cpp
   src/host/files.cpp
   src/host/folders.cpp
+  src/host/module_hash.cpp
   src/host/file_jobs.cpp
   src/host/assets.cpp
   src/host/asset_destinations.cpp
@@ -260,7 +261,7 @@ if(PROJECT_IS_TOP_LEVEL)
   add_executable(gr_state_tests unittests/execution_state.cpp)
   target_link_libraries(gr_state_tests PRIVATE gr_kernel gr_js)
   add_executable(gr_unittests unittests/main.cpp)
-  target_link_libraries(gr_unittests PRIVATE gr_kernel gr_js)
+  target_link_libraries(gr_unittests PRIVATE nodetool_graph_runner gr_kernel gr_js)
   add_test(NAME gr_unittests COMMAND gr_unittests)
   # The run mailbox, settlers, cancellation snapshot and scheduling modes
   # (docs/plans/graph-runner-async-host.md, rollout step 1).
@@ -369,7 +370,7 @@ if(PROJECT_IS_TOP_LEVEL)
   # The sqlite capability. When the repository's esbuild is installed, the
   # test also runs the better-sqlite3 wrapper tests, bundled at build time.
   add_executable(gr_sqlite_tests unittests/sqlite.cpp)
-  target_link_libraries(gr_sqlite_tests PRIVATE gr_kernel gr_js)
+  target_link_libraries(gr_sqlite_tests PRIVATE nodetool_graph_runner gr_kernel gr_js)
   # Shared SQLite schema version guard (Decision D4).
   add_executable(gr_sqlite_schema_guard_tests unittests/sqlite_schema_guard.cpp)
   target_link_libraries(gr_sqlite_schema_guard_tests PRIVATE gr_kernel gr_js gr_sqlite)
@@ -382,9 +383,18 @@ if(PROJECT_IS_TOP_LEVEL)
   # gr::ModuleRuntime: manifest, grants, query_only, cancel and shutdown.
   add_executable(tst_module_runtime unittests/module_runtime.cpp)
   target_link_libraries(tst_module_runtime PRIVATE nodetool_graph_runner gr_sqlite Threads::Threads)
-  foreach(case IN ITEMS mismatch hash grant queryonly cancel shutdown serial folders jobguest)
+  foreach(case IN ITEMS mismatch hash grant queryonly cancel shutdown serial folders jobguest passthrough afterreply settled)
     add_test(NAME module_runtime_${case} COMMAND tst_module_runtime ${case})
     set_tests_properties(module_runtime_${case} PROPERTIES TIMEOUT 60)
+  endforeach()
+  # gr::FolderRoots and the root cache of the files and folders capabilities
+  # (daemon.md D13): generations, confinement, replace against snapshot.
+  add_executable(tst_folder_roots unittests/folder_roots.cpp src/host/paths.cpp)
+  target_include_directories(tst_folder_roots PRIVATE include src)
+  target_link_libraries(tst_folder_roots PRIVATE Threads::Threads)
+  foreach(case IN ITEMS basic confine reserved threads)
+    add_test(NAME folder_roots_${case} COMMAND tst_folder_roots ${case})
+    set_tests_properties(folder_roots_${case} PROPERTIES TIMEOUT 60)
   endforeach()
   # QuickJS FolderLockOps adapter and module-serve save/settings/sketch checks.
   if(GR_NODE_EXECUTABLE)

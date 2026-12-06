@@ -125,15 +125,21 @@ Rectangle {
             const dot = base.lastIndexOf(".")
             if (dot <= 0) return ""
             const ext = base.slice(dot + 1).toLowerCase()
-            if (["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "heic", "avif"].indexOf(ext) >= 0) return "image"
-            if (["mp4", "mov", "mkv", "webm", "m4v", "avi", "mts", "mxf"].indexOf(ext) >= 0) return "video"
+            switch (ext) {
+            case "png": case "jpg": case "jpeg": case "webp": case "gif":
+            case "bmp": case "tif": case "tiff": case "heic": case "avif":
+                return "image"
+            case "mp4": case "mov": case "mkv": case "webm":
+            case "m4v": case "avi": case "mts": case "mxf":
+                return "video"
+            }
             return ""
         }
         function inspectDrag(drag) {
             acceptedKind = ""
             pendingAssetId = ""
             pendingUri = ""
-            if (drag.keys.indexOf("application/x-nodetool-asset") >= 0 && drag.source && drag.source.asset && !Array.isArray(drag.source.asset)) {
+            if (drag.keys.includes("application/x-nodetool-asset") && drag.source && drag.source.asset && !Array.isArray(drag.source.asset)) {
                 const asset = drag.source.asset
                 const ct = String(asset.content_type || "").toLowerCase()
                 const kind = ct.startsWith("image/") ? "image" : ct.startsWith("video/") ? "video" : kindFromExtension(asset.name || "")

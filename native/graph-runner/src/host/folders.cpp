@@ -8,6 +8,7 @@
 // Thread affinity: the functions run on the guest's thread. Open handles live
 // in a per-engine table that the engine's run cleanup closes.
 #include "host/paths.h"
+#include "host/root_cache.h"
 #include "js/engine.h"
 #include "nodetool/graph_runner.h"
 #include "nodetool/module_runtime.h"
@@ -47,9 +48,13 @@ struct Handles {
   }
 };
 
+// The writable roots, through their one accessor: the fixed ones plus the
+// embedder's dynamic folders as they are now (D13).
+// Thread affinity: the guest's thread. RootCache guards the roots.
 struct Roots {
-  std::vector<Root> roots;
+  std::unique_ptr<RootCache> cache;
   std::string cwd;
+  RootCache::Roots current() const { return cache->current(); }
 };
 
 std::string arg(js::Engine& e, Args a, std::size_t i) {
@@ -98,10 +103,16 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
   // Shared by the functions below, which the engine holds.
   auto roots = std::make_shared<Roots>();
   {
-    std::vector<std::pair<std::string, bool>> dirs;
-    for (const auto& d : options.writeRoots) dirs.emplace_back(d, true);
-    if (!options.sqliteDirectory.empty() && !options.writeRoots.empty()) dirs.emplace_back(options.sqliteDirectory, true);
-    roots->roots = canonicalRoots(dirs);
+    RootCache::Dirs fixed;
+    for (const auto& d : options.writeRoots) fixed.emplace_back(d, true);
+    if (!options.sqliteDirectory.empty() && !options.writeRoots.empty()) fixed.emplace_back(options.sqliteDirectory, true);
+    roots->cache = std::make_unique<RootCache>(
+        [fixed = std::move(fixed)](const RootCache::Dirs& dynamic) {
+          RootCache::Dirs dirs = fixed;
+          dirs.insert(dirs.end(), dynamic.begin(), dynamic.end());
+          return canonicalRoots(dirs);
+        },
+        nullptr, options.dynamicWriteRoots);
   }
   // Shared by the functions below and the run cleanup.
   auto handles = std::make_shared<Handles>();
@@ -137,7 +148,7 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
   });
   add("isDirectory", 1, [roots](js::Engine& en, Args a) {
     try {
-      const auto r = confine(roots->roots, roots->cwd, arg(en, a, 0), Access::Read, "stat");
+      const auto r = confine(*roots->current(), roots->cwd, arg(en, a, 0), Access::Read, "stat");
       struct stat info {};
       return en.boolean(::stat(r.real.c_str(), &info) == 0 && S_ISDIR(info.st_mode));
     } catch (const FsError&) {
@@ -146,7 +157,7 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
   });
   add("openExclusive", 1, [roots, handles](js::Engine& en, Args a) {
     const std::string path = arg(en, a, 0);
-    const auto r = confine(roots->roots, roots->cwd, path, Access::Write, "open");
+    const auto r = confine(*roots->current(), roots->cwd, path, Access::Write, "open");
     const int fd = ::open(r.real.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0666);
     if (fd < 0) throwErrno(errno, "open", path);
     const int id = handles->next++;
@@ -185,14 +196,15 @@ void installFolders(js::Engine& e, const js::Value& object, const HostOptions& o
   add("link", 2, [roots](js::Engine& en, Args a) {
     const std::string from = arg(en, a, 0);
     const std::string to = arg(en, a, 1);
-    const auto source = confineEntry(roots->roots, roots->cwd, from, "link");
-    const auto target = confine(roots->roots, roots->cwd, to, Access::Write, "link");
+    const RootCache::Roots current = roots->current();
+    const auto source = confineEntry(*current, roots->cwd, from, "link");
+    const auto target = confine(*current, roots->cwd, to, Access::Write, "link");
     if (::link(source.path().c_str(), target.real.c_str()) != 0) throwErrno(errno, "link", to);
     return en.undefined();
   });
   add("readlink", 1, [roots](js::Engine& en, Args a) {
     const std::string path = arg(en, a, 0);
-    const auto entry = confineEntry(roots->roots, roots->cwd, path, "readlink");
+    const auto entry = confineEntry(*roots->current(), roots->cwd, path, "readlink");
     std::array<char, 4096> target{};
     const auto n = ::readlink(entry.path().c_str(), target.data(), target.size());
     if (n < 0) throwErrno(errno, "readlink", path);

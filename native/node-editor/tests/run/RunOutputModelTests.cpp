@@ -630,6 +630,31 @@ private slots:
   QVERIFY(!isUnsetModelValue(QJsonObject{{"type", "image_model"}, {"provider", "fal"}, {"id", "bria"}}));
   QVERIFY(!isUnsetModelValue(QJsonObject{{"type", "hf.image"}, {"repo_id", "org/model"}}));
  }
+ void validationIssuesClearForBatchedFixes() {
+  // A wire dropped on a card row and a node picked for a dragged wire both
+  // send a batch ending in addEdge. It must clear the field as a plain addEdge does.
+  const QJsonObject rowDrop{{"op", "batch"}, {"commands", QJsonArray{
+    QJsonObject{{"op", "setNodeField"}, {"id", "n2"}, {"field", "ui_properties"}, {"value", QJsonObject{}}},
+    QJsonObject{{"op", "addEdge"}, {"edge", QJsonObject{{"source", "n1"}, {"sourceHandle", "output"}, {"target", "n2"}, {"targetHandle", "prompt"}}}}}}};
+  const auto rowFix = validationResolution(rowDrop);
+  QVERIFY(!rowFix.all);
+  QCOMPARE(rowFix.fields.size(), 1);
+  QCOMPARE(rowFix.fields[0], (QPair<QString, QString>{"n2", "prompt"}));
+
+  const auto nested = validationResolution({{"op", "batch"}, {"commands", QJsonArray{
+    QJsonObject{{"op", "batch"}, {"commands", QJsonArray{QJsonObject{{"op", "setProperty"}, {"id", "img"}, {"name", "width"}, {"value", 64}},
+                                                          QJsonObject{{"op", "setProperty"}, {"id", "img"}, {"name", "height"}, {"value", 64}}}}}}}});
+  QCOMPARE(nested.fields.size(), 2);
+  QCOMPARE(nested.fields[1], (QPair<QString, QString>{"img", "height"}));
+
+  const auto moved = validationResolution({{"op", "reconnectEdge"}, {"id", "e1"},
+    {"connection", QJsonObject{{"source", "a"}, {"sourceHandle", "output"}, {"target", "b"}, {"targetHandle", "image"}}}});
+  QCOMPARE(moved.fields, (QVector<QPair<QString, QString>>{{"b", "image"}}));
+  QCOMPARE(validationResolution({{"op", "removeNodes"}, {"ids", QJsonArray{"x"}}}).fields,
+           (QVector<QPair<QString, QString>>{{"x", QString{}}}));
+  QVERIFY(validationResolution({{"op", "replaceGraph"}}).all);
+  QVERIFY(validationResolution({{"op", "moveNodes"}}).fields.isEmpty());
+ }
  void textChunksRenderContent() {
   RunOutputModel model; model.beginRun("chunks");
   const QJsonArray chunks{QJsonObject{{"type", "chunk"}, {"content_type", "text"}, {"content", "Hello "}},

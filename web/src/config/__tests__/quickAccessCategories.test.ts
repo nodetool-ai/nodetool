@@ -34,7 +34,7 @@ const idsIn = (category: NodeCategoryId, all: NodeMetadata[]): string[] =>
   );
 
 describe("quickAccessCategories", () => {
-  it("ships only the direct rail views and More at the top level", () => {
+  it("ships the direct rail views, then More, then the editor-only Nodes", () => {
     const ids = LEFT_PANEL_TOP_LEVEL.map((c) => c.id);
     expect(ids).toEqual([
       "chats",
@@ -42,16 +42,15 @@ describe("quickAccessCategories", () => {
       "library",
       "entities",
       "examples",
-      "nodes",
-      "more"
+      "more",
+      "nodes"
     ]);
     expect(LEFT_PANEL_DIRECT.map((category) => category.id)).toEqual([
       "chats",
       "files",
       "library",
       "entities",
-      "examples",
-      "nodes"
+      "examples"
     ]);
   });
 

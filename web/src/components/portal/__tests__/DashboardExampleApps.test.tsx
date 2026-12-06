@@ -101,7 +101,7 @@ describe("DashboardExampleApps", () => {
 
     const vary = await screen.findByRole("button", { name: /vary image/i });
     expect(within(vary).getByTestId("example-needs")).toHaveTextContent(
-      "Needs an image model"
+      "Needs an image model from OpenAI or Hugging Face"
     );
     const sku = screen.getByRole("button", { name: /sku factory/i });
     expect(within(sku).getByTestId("example-needs")).toHaveTextContent(
@@ -128,7 +128,7 @@ describe("DashboardExampleApps", () => {
     const names = screen
       .getAllByTestId("example-needs")
       .map((pill) => pill.textContent);
-    expect(names).toEqual(["Runs as is", "Needs an image model"]);
+    expect(names).toEqual(["Runs as is", "Needs an image model from OpenAI or Hugging Face"]);
   });
 
   // UX research study 12: no app runs as is, and the tab opened on ad-format

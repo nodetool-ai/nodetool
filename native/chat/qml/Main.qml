@@ -5,6 +5,9 @@ import NodeTool.UiPrimitives as Ui
 
 ApplicationWindow {
     id: window
+    // The host passes both with QQmlApplicationEngine::setInitialProperties.
+    required property QtObject chatAppearance
+    required property QtObject chatSession
     width: 1000
     height: 760
     visible: true

@@ -2,7 +2,8 @@
 // guest's own tools. History comes in with the request, and the messages the
 // turn added go back in the end message. A tool named in needsApproval emits
 // an approvalRequest and waits for __providers.approve (service modules Q4:
-// a second call that names the open turn).
+// a second call that names the open turn). A host tool emits a hostToolCall
+// and waits for __providers.toolResult the same way: the caller runs it.
 import { processChat } from "@nodetool-ai/chat/guest";
 import { Tool, createChatCodeActSession } from "@nodetool-ai/agents/guest";
 import { runInSandbox } from "./sandbox.mjs";
@@ -19,6 +20,24 @@ export function answerApproval(turnId, answer) {
   if (!resolve) return;
   waiting.delete(String(answer.approvalId));
   resolve(answer.approved === true);
+}
+
+// turn id -> call id -> { resolve, reject }
+const pendingHostCalls = new Map();
+let nextHostCall = 1;
+
+export function answerHostTool(turnId, answer) {
+  const waiting = pendingHostCalls.get(turnId);
+  const call = waiting?.get(String(answer?.callId ?? ""));
+  if (!call) return;
+  waiting.delete(String(answer.callId));
+  let value = null;
+  try { value = JSON.parse(answer.result ?? "null"); } catch { value = String(answer.result ?? ""); }
+  if (answer.isError === true) {
+    call.reject(new Error(typeof value?.error === "string" ? value.error : typeof value === "string" ? value : JSON.stringify(value)));
+  } else {
+    call.resolve(value);
+  }
 }
 
 function canonicalArgs(args) {
@@ -118,6 +137,41 @@ class WebFetchTool extends Tool {
   }
 }
 
+// A tool the caller of the turn runs, such as an edit of the open document.
+class HostTool extends Tool {
+  constructor(spec, turnId, signal, emit) {
+    super();
+    this.name = spec.name;
+    this.description = spec.description ?? "";
+    this.parameters = spec.inputSchema ? JSON.parse(spec.inputSchema) : { type: "object" };
+    this.turnId = turnId;
+    this.signal = signal;
+    this.emit = emit;
+  }
+  get inputSchema() {
+    return this.parameters;
+  }
+  process(_context, args) {
+    this.signal.throwIfAborted();
+    const callId = `host:${this.turnId}:${nextHostCall++}`;
+    let waiting = pendingHostCalls.get(this.turnId);
+    if (!waiting) pendingHostCalls.set(this.turnId, (waiting = new Map()));
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        waiting.delete(callId);
+        reject(this.signal.reason ?? new Error("cancelled"));
+      };
+      this.signal.addEventListener("abort", onAbort, { once: true });
+      const settle = (done) => (value) => {
+        this.signal.removeEventListener("abort", onAbort);
+        done(value);
+      };
+      waiting.set(callId, { resolve: settle(resolve), reject: settle(reject) });
+      this.emit({ kind: "hostToolCall", callId, name: this.name, args: JSON.stringify(args ?? {}) });
+    });
+  }
+}
+
 class CodeActTool extends Tool {
   constructor(session, gate) {
     super();
@@ -180,13 +234,14 @@ export async function runTurn(id, request, provider, controller, emit) {
   const gate = new ApprovalGate(id, request.needsApproval ?? [], signal, emit);
   gateOfSignal.set(signal, gate);
   try {
-    return await runWithTools(request, provider, signal, gate, emit);
+    return await runWithTools(id, request, provider, signal, gate, emit);
   } finally {
     gate.close();
+    pendingHostCalls.delete(id);
   }
 }
 
-async function runWithTools(request, provider, signal, gate, emit) {
+async function runWithTools(id, request, provider, signal, gate, emit) {
   const context = makeContext();
   const tools = [];
   const offered = new Set(request.tools ?? []);
@@ -209,6 +264,10 @@ async function runWithTools(request, provider, signal, gate, emit) {
     request.system = [request.system, session.systemPromptSection].filter(Boolean).join("\n\n");
   }
   if (web) tools.push(web);
+  for (const spec of request.hostTools ?? []) {
+    if (!spec?.name || tools.some((tool) => tool.name === spec.name)) continue;
+    tools.push(new HostTool(spec, id, signal, emit));
+  }
 
   const messages = (request.history ?? []).map(toMessage);
   if (request.system) messages.unshift({ role: "system", content: request.system });

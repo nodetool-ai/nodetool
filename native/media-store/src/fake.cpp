@@ -162,7 +162,7 @@ struct Link::State {
         ++lookups;
         auto found = entries.find(key(ref));
         if (found == entries.end()) return Error{Errc::NotFound, "media not found", ref.id};
-        if (found->second->metadata.error) return *found->second->metadata.error;
+        if (const auto& error = found->second->metadata.error) return *error;
         return found->second;
     }
 };

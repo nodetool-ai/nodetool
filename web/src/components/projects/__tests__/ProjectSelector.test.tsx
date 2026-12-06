@@ -307,6 +307,24 @@ describe("ProjectSelector", () => {
     expect(screen.queryByText("Manage projects")).toBeNull();
   });
 
+  it("ends the project list with All projects, which opens the projects page", async () => {
+    const user = userEvent.setup();
+    renderSelector();
+    await user.click(screen.getByRole("button", { name: "Select project" }));
+
+    const projectList = screen.getByRole("menu", { name: "Projects" });
+    const rows = Array.from(projectList.querySelectorAll("[role=menuitem]")).map(
+      (item) => item.textContent ?? ""
+    );
+    expect(rows[rows.length - 1]).toContain("All projects");
+
+    await user.click(screen.getByRole("menuitem", { name: /All projects/ }));
+
+    const state = useWorkspaceTabsStore.getState();
+    const active = state.tabs.find((tab) => tab.id === state.activeTabId);
+    expect(active).toMatchObject({ type: "project-list" });
+  });
+
   it("lists the active project's documents in the menu and opens one", async () => {
     const user = userEvent.setup();
     useWorkspaceTabsStore.getState().setActiveProjectId("b");

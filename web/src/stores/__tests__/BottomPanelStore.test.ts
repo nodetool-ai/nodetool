@@ -16,7 +16,7 @@ describe("BottomPanelStore", () => {
       expect(state.panel.isVisible).toBe(false);
       expect(state.panel.isDragging).toBe(false);
       expect(state.panel.hasDragged).toBe(false);
-      expect(state.panel.activeView).toBe("logs");
+      expect(state.panel.activeView).toBe("activity");
     });
   });
 
@@ -29,21 +29,24 @@ describe("BottomPanelStore", () => {
       return migrate;
     };
 
-    it("falls back to logs when the removed workspace view was stored", () => {
-      const migrated = getMigrate()(
-        { panel: { activeView: "workspace", panelSize: 300, isVisible: true } },
-        2
-      ) as { panel: { activeView: string; panelSize: number } };
-      expect(migrated.panel.activeView).toBe("logs");
-      expect(migrated.panel.panelSize).toBe(300);
-    });
+    it.each(["workspace", "logs", "queue", "generations", "workers", "trace"])(
+      "opens Activity when the retired %s view was stored",
+      (view) => {
+        const migrated = getMigrate()(
+          { panel: { activeView: view, panelSize: 300, isVisible: true } },
+          3
+        ) as { panel: { activeView: string; panelSize: number } };
+        expect(migrated.panel.activeView).toBe("activity");
+        expect(migrated.panel.panelSize).toBe(300);
+      }
+    );
 
     it("leaves a still-valid view alone", () => {
       const migrated = getMigrate()(
-        { panel: { activeView: "trace" } },
-        2
+        { panel: { activeView: "versions" } },
+        3
       ) as { panel: { activeView: string } };
-      expect(migrated.panel.activeView).toBe("trace");
+      expect(migrated.panel.activeView).toBe("versions");
     });
   });
 
@@ -102,8 +105,8 @@ describe("BottomPanelStore", () => {
 
   describe("setActiveView", () => {
     it("should change active view", () => {
-      useBottomPanelStore.getState().setActiveView("trace");
-      expect(useBottomPanelStore.getState().panel.activeView).toBe("trace");
+      useBottomPanelStore.getState().setActiveView("versions");
+      expect(useBottomPanelStore.getState().panel.activeView).toBe("versions");
     });
   });
 
@@ -133,21 +136,21 @@ describe("BottomPanelStore", () => {
   describe("handleViewChange", () => {
     it("should toggle visibility for same view", () => {
       useBottomPanelStore.getState().setVisibility(true);
-      useBottomPanelStore.getState().handleViewChange("logs");
+      useBottomPanelStore.getState().handleViewChange("activity");
       expect(useBottomPanelStore.getState().panel.isVisible).toBe(false);
     });
 
     it("should switch view and show panel for different view", () => {
       useBottomPanelStore.getState().setVisibility(false);
-      useBottomPanelStore.getState().handleViewChange("trace");
-      expect(useBottomPanelStore.getState().panel.activeView).toBe("trace");
+      useBottomPanelStore.getState().handleViewChange("versions");
+      expect(useBottomPanelStore.getState().panel.activeView).toBe("versions");
       expect(useBottomPanelStore.getState().panel.isVisible).toBe(true);
     });
 
     it("should expand panel if collapsed when same view selected", () => {
       useBottomPanelStore.getState().setSize(40);
       useBottomPanelStore.getState().setVisibility(false);
-      useBottomPanelStore.getState().handleViewChange("logs");
+      useBottomPanelStore.getState().handleViewChange("activity");
       expect(useBottomPanelStore.getState().panel.panelSize).toBe(200);
       expect(useBottomPanelStore.getState().panel.isVisible).toBe(true);
     });

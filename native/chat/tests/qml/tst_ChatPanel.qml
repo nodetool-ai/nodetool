@@ -265,6 +265,15 @@ TestCase {
         }
         return null
     }
+    function findValueContaining(item, part) {
+        if (!item.visible) return null
+        if (item.linkColour !== undefined && typeof item.value === "string" && item.value.indexOf(part) >= 0) return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const found = findValueContaining(item.children[i], part)
+            if (found) return found
+        }
+        return null
+    }
     function findText(item, text) {
         if (!item.visible) return null
         if (item.visible && item.text !== undefined && item.text === text) return item
@@ -917,6 +926,23 @@ TestCase {
         mouseClick(next)
         tryVerify(function() { return findText(message, "Section 2 of 3") !== null })
         compare(findText(message, "Copy full text"), null)
+    }
+    // A reply that streams past its first section shows the newest text, not
+    // a hidden later section.
+    function test_streamedTextPastASectionStaysVisible() {
+        const view = findChild(panel, "chatMessages")
+        const paragraph = "This paragraph streams into a long reply and fills the first section. ".repeat(6) + "\n\n"
+        for (let i = 0; i < 14; ++i)
+            testDriver.stream("a", paragraph, false)
+        testDriver.stream("a", "Newest streamed words.", false)
+        view.positionViewAtEnd()
+        wait(50)
+        const row = view.itemAtIndex(view.count - 1)
+        verify(row !== null)
+        tryVerify(() => findValueContaining(row, "Newest streamed words.") !== null, 2000)
+        testDriver.stream("a", "", true)
+        wait(50)
+        verify(findValueContaining(view.itemAtIndex(view.count - 1), "Newest streamed words.") !== null)
     }
     function test_historyLoadingIsSeparateFromTurnAndEmptyState() {
         loadingView.active = true

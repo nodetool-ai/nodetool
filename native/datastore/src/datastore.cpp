@@ -24,6 +24,7 @@
 #include <thread>
 #include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace nodetool::datastore {
@@ -288,7 +289,7 @@ std::string lookupProjectIdBeforeRemove(gr::ModuleRuntime& runtime, const std::s
 std::vector<ChangeEvent> buildCommittedChangeEvents(std::string_view procedure, const std::string& callerUser,
                                                     const std::string& instanceId, const std::string& requestInput,
                                                     const std::string& outputJson,
-                                                    const std::string& preDeleteProjectId) {
+                                                    const std::string& preDeleteProjectId, bool replayEvents) {
     if (procedure == "settings.setToolRule") {
         return {ChangeEvent{"setting", "tool_permissions.always_allow", {}, "updated", std::nullopt, instanceId, 0,
                             callerUser}};
@@ -321,7 +322,10 @@ std::vector<ChangeEvent> buildCommittedChangeEvents(std::string_view procedure, 
 
     if (isSave) {
         if (!output.is_object()) return {};
-        if (output.value("replayed", false)) return {};
+        // A replayed save has its `updated` event again for a settled call, as
+        // on the server (daemon.md 7.1). A watcher that holds the revision
+        // ignores the repeat. The in-process bus keeps one event per commit.
+        if (!replayEvents && output.value("replayed", false)) return {};
         std::string kind = stringField(input, "kind");
         if (kind.empty()) kind = stringField(output, "kind");
         if (kind.empty()) kind = std::string(procedureKindPrefix(procedure, ".save"));
@@ -462,7 +466,15 @@ struct WriteLane::State {
         std::string procedure;
         std::string input;
         std::string userId;
-        Completion<Bytes> completion;
+        // call() completes at the guest's end, callSettled() after the work that follows it.
+        std::variant<Completion<Bytes>, Completion<SettledWrite>> completion;
+
+        bool stopRequested() const {
+            return std::visit([](const auto& c) { return c.stopToken().stop_requested(); }, completion);
+        }
+        void fail(const Error& error) const {
+            std::visit([&error](const auto& c) { c.complete(error); }, completion);
+        }
     };
 
     WriteLaneOptions options;
@@ -504,7 +516,7 @@ struct WriteLane::State {
 };
 
 bool WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
-    if (job.completion.stopToken().stop_requested()) {
+    if (job.stopRequested()) {
         return false;
     }
     const std::string& callerUser = job.userId.empty() ? options.userId : job.userId;
@@ -513,27 +525,52 @@ bool WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
     if (isRemoveProcedure(job.procedure) && knownProcedures && knownProcedures->contains("load")) {
         preDeleteProjectId = lookupProjectIdBeforeRemove(runtime, callerUser, job.procedure, requestInput);
     }
-    if (job.completion.stopToken().stop_requested()) {
+    if (job.stopRequested()) {
         return false;
     }
+    // A settled call keeps its end and its events until the work after the
+    // commit has ended. It publishes nothing (D12).
+    const Completion<SettledWrite>* settledOut = std::get_if<Completion<SettledWrite>>(&job.completion);
+    SettledWrite settledWrite;
     bool ended = false;
     bool discardRuntime = false;
-    const auto onEnd = [this, &ended, &discardRuntime, &job, &callerUser, &requestInput,
-                        &preDeleteProjectId](gr::ModuleEnd end) {
+    const auto onEnd = [this, &ended, &discardRuntime, &job, &callerUser, &requestInput, &preDeleteProjectId,
+                        settledOut, &settledWrite](gr::ModuleEnd end) {
         ended = true;
+        if (!end.ok && isWriteRuntimePoisonError(errcOf(end.code), end.message)) {
+            discardRuntime = true;
+        }
+        if (settledOut != nullptr) {
+            WriteEnd& out = settledWrite.end;
+            out.ok = end.ok;
+            if (end.ok) {
+                settledWrite.events = buildCommittedChangeEvents(job.procedure, callerUser, options.instanceId,
+                                                                 requestInput, end.json, preDeleteProjectId, true);
+            } else {
+                const auto error = Json::parse(end.json, nullptr, false);
+                if (error.is_object()) {
+                    out.apiCode = stringField(error, "apiCode");
+                    if (const auto it = error.find("data"); it != error.end() && it->is_object()) {
+                        out.dataJson = it->dump();
+                    }
+                }
+            }
+            out.json = std::move(end.json);
+            out.code = std::move(end.code);
+            out.message = std::move(end.message);
+            if (options.settledEndObserver) options.settledEndObserver(job.procedure, requestInput, out.ok);
+            return;
+        }
+        const auto& completion = std::get<Completion<Bytes>>(job.completion);
         if (end.ok) {
             if (auto bus = options.changeBus.lock()) {
                 for (auto& event : buildCommittedChangeEvents(job.procedure, callerUser, options.instanceId,
-                                                              requestInput, end.json, preDeleteProjectId)) {
+                                                              requestInput, end.json, preDeleteProjectId, false)) {
                     bus->publish(std::move(event));
                 }
             }
-            job.completion.complete(bytesOf(end.json));
+            completion.complete(bytesOf(end.json));
             return;
-        }
-        const Errc code = errcOf(end.code);
-        if (isWriteRuntimePoisonError(code, end.message)) {
-            discardRuntime = true;
         }
         std::string subject = job.procedure;
         if (end.code == "Conflict") {
@@ -542,21 +579,50 @@ bool WriteLane::State::runJob(gr::ModuleRuntime& runtime, Job job) {
                 subject = error["data"].value("currentUpdatedAt", subject);
             }
         }
-        job.completion.complete(Error{code, end.message, std::move(subject)});
+        completion.complete(Error{errcOf(end.code), end.message, std::move(subject)});
     };
-    const auto id = runtime.start(job.procedure, {callerUser, {}}, std::move(job.input), {}, onEnd);
+    bool reported = false;
+    gr::ModuleRuntime::SettledSink onSettled;
+    if (settledOut != nullptr) {
+        onSettled = [&reported, &settledWrite, &requestInput](gr::ModuleSettled settled) {
+            reported = true;
+            settledWrite.settled = settled.settled;
+            settledWrite.reports.reserve(settled.reports.size());
+            // A report that names no document is about the document of the call.
+            const Json input = Json::parse(requestInput, nullptr, false);
+            for (auto& report : settled.reports) {
+                if (report.documentId.empty()) report.documentId = stringField(input, "id");
+                settledWrite.reports.push_back(
+                    {std::move(report.step), std::move(report.documentId), std::move(report.message)});
+            }
+        };
+    }
+    const auto id = runtime.start(job.procedure, {callerUser, {}}, std::move(job.input), {}, onEnd, std::move(onSettled));
     if (id == 0) {
-        job.completion.complete(Error{Errc::Busy, "the write instance refused the call", {}});
+        job.fail(Error{Errc::Busy, "the write instance refused the call", {}});
         return false;
     }
     // Never interrupt an already-started write via a per-call stop_callback:
     // interrupting QuickJS mid-transaction can leave SQLite inside an open
     // transaction. Queued jobs still cancel before start(), and shutdown()
     // still cancels via canceller->shutdown().
+    // pump() returns when the call has ended and the guest has settled the
+    // work after its reply, so the next job never starts inside that work.
     runtime.pump();
     if (!ended) {
         discardRuntime = true;
-        job.completion.complete(Error{Errc::Internal, "the write call did not end", {}});
+        job.fail(Error{Errc::Internal, "the write call did not end", {}});
+    } else if (settledOut != nullptr) {
+        if (!reported) settledWrite.settled = false;
+        if (!settledWrite.settled) {
+            // The work after the commit stopped. Discard the runtime, as for a
+            // call that did not end: a replay of the call repeats that work.
+            discardRuntime = true;
+            const Json input = Json::parse(requestInput, nullptr, false);
+            settledWrite.reports.push_back(
+                {"unsettled", stringField(input, "id"), "the work after the commit did not settle"});
+        }
+        settledOut->complete(std::move(settledWrite));
     }
     if (!discardRuntime) {
         runtime.collectIfIdle();
@@ -576,6 +642,7 @@ void WriteLane::State::run() {
     gr::ModuleGrants grants;
     grants.db = gr::SqliteGrant{options.database, false};
     grants.folders = options.folders;
+    grants.dynamicFolders = options.dynamicFolders;
     std::unique_ptr<gr::ModuleRuntime> runtime;
     bool runtimeDiscarded = false;
     auto loadRuntime = [&]() -> Result<LaneStats> {
@@ -622,12 +689,12 @@ void WriteLane::State::run() {
                 it->pop_front();
             }
             if (!runtime && runtimeDiscarded) {
-                if (job.completion.stopToken().stop_requested()) {
+                if (job.stopRequested()) {
                     continue;
                 }
                 auto reloaded = loadRuntime();
                 if (!reloaded) {
-                    job.completion.complete(reloaded.error());
+                    job.fail(reloaded.error());
                     continue;
                 }
                 runtimeDiscarded = false;
@@ -637,13 +704,13 @@ void WriteLane::State::run() {
                     nowStopping = stopping;
                 }
                 if (nowStopping) {
-                    job.completion.complete(Error{Errc::Cancelled, "Datastore is shutting down", {}});
+                    job.fail(Error{Errc::Cancelled, "Datastore is shutting down", {}});
                     break;
                 }
             }
             if (!runtime) {
-                job.completion.complete(startResult ? startResult->error()
-                                                    : Error{Errc::Internal, "write runtime failed to start", {}});
+                job.fail(startResult ? startResult->error()
+                                     : Error{Errc::Internal, "write runtime failed to start", {}});
                 continue;
             }
             if (runJob(*runtime, std::move(job))) {
@@ -665,7 +732,7 @@ void WriteLane::State::run() {
     }
     const Error cancelled{Errc::Cancelled, "Datastore is shutting down", {}};
     for (auto& queue : left) {
-        for (auto& job : queue) job.completion.complete(cancelled);
+        for (auto& job : queue) job.fail(cancelled);
     }
     // Close SQLite strictly before dropping our shared reference to writer.lock.
     {
@@ -719,20 +786,26 @@ Result<std::unique_ptr<WriteLane>> WriteLane::open(WriteLaneOptions options, std
 
 WriteLane::~WriteLane() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); }
 
-Op<Bytes> WriteLane::call(std::string procedure, std::string input, Priority priority, std::string userIdOverride) {
-    Completion<Bytes> completion;
+namespace {
+
+// Queues one job on the write lane, or fails `completion` when the lane has no
+// such procedure or is stopping.
+template<class T>
+Op<T> postWrite(WriteLane::State& state, std::string procedure, std::string input, Priority priority,
+                std::string userIdOverride) {
+    Completion<T> completion;
     auto op = completion.operation();
-    if (m_state->knownProcedures && !m_state->knownProcedures->contains(procedure)) {
+    if (state.knownProcedures && !state.knownProcedures->contains(procedure)) {
         completion.complete(Error{Errc::Unsupported, "the write module has no procedure " + procedure, {}});
         return op;
     }
     bool rejected = false;
     {
-        std::lock_guard lock(m_state->mutex);
-        if (m_state->stopping) {
+        std::lock_guard lock(state.mutex);
+        if (state.stopping) {
             rejected = true;
         } else {
-            m_state->queues[static_cast<std::size_t>(priority)].push_back(
+            state.queues[static_cast<std::size_t>(priority)].push_back(
                 {std::move(procedure), std::move(input), std::move(userIdOverride), completion});
         }
     }
@@ -740,8 +813,20 @@ Op<Bytes> WriteLane::call(std::string procedure, std::string input, Priority pri
         completion.complete(Error{Errc::Cancelled, "Datastore is shutting down", {}});
         return op;
     }
-    m_state->changed.notify_all();
+    state.changed.notify_all();
     return op;
+}
+
+} // namespace
+
+Op<Bytes> WriteLane::call(std::string procedure, std::string input, Priority priority, std::string userIdOverride) {
+    return postWrite<Bytes>(*m_state, std::move(procedure), std::move(input), priority, std::move(userIdOverride));
+}
+
+Op<SettledWrite> WriteLane::callSettled(std::string procedure, std::string input, Priority priority,
+                                        std::string userIdOverride) {
+    return postWrite<SettledWrite>(*m_state, std::move(procedure), std::move(input), priority,
+                                   std::move(userIdOverride));
 }
 
 Op<LaneStats> WriteLane::started() {
@@ -758,7 +843,8 @@ Op<LaneStats> WriteLane::started() {
 }
 
 bool WriteLane::hasProcedure(std::string_view procedure) const {
-    return m_state->knownProcedures && m_state->knownProcedures->contains(std::string(procedure));
+    const auto& known = m_state->knownProcedures;
+    return known && known->contains(std::string(procedure));
 }
 
 bool WriteLane::holdsWriterLock() const noexcept { return m_state->holdsLock.load(std::memory_order_acquire); }
@@ -950,7 +1036,7 @@ ReadLane::~ReadLane() { (void)shutdown(Clock::now() + std::chrono::seconds(2)); 
 Op<Bytes> ReadLane::call(std::string procedure, std::string input, Priority priority, std::string userIdOverride) {
     Completion<Bytes> completion;
     auto op = completion.operation();
-    if (m_state->knownProcedures && !m_state->knownProcedures->contains(procedure)) {
+    if (const auto& known = m_state->knownProcedures; known && !known->contains(procedure)) {
         completion.complete(Error{Errc::Unsupported, "the read module has no procedure " + procedure, {}});
         return op;
     }
@@ -986,7 +1072,8 @@ Op<LaneStats> ReadLane::started() {
 }
 
 bool ReadLane::hasProcedure(std::string_view procedure) const {
-    return m_state->knownProcedures && m_state->knownProcedures->contains(std::string(procedure));
+    const auto& known = m_state->knownProcedures;
+    return known && known->contains(std::string(procedure));
 }
 
 bool ReadLane::holdsWriterLock() const noexcept { return m_state->holdsLock.load(std::memory_order_acquire); }
@@ -1041,7 +1128,30 @@ struct Datastore::Shared {
     bool shuttingDown = false;  // guarded by mutex
 };
 
+namespace {
+
+// Errc::Invalid unless `lock` is held for the folder of `canonicalDb`.
+Result<void> requireHeldLockFor(const std::shared_ptr<WriterLock>& lock, const std::filesystem::path& canonicalDb) {
+    if (!lock || !lock->isLocked()) {
+        return Error{Errc::Invalid, "the caller's WriterLock is not held", "writer_locked"};
+    }
+    const auto lockDir = canonicalDatabasePath(lock->path()).parent_path();
+    const auto dbDir = canonicalDb.parent_path();
+    if (lockDir.empty() || dbDir.empty() || lockDir != dbDir) {
+        return Error{Errc::Invalid, "WriterLock folder does not match the database folder", "writer_locked"};
+    }
+    return {};
+}
+
+} // namespace
+
 Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options) {
+    // The lock is acquired inside, before SQLite is touched.
+    return open(std::move(options), nullptr);
+}
+
+Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options, std::shared_ptr<WriterLock> lock) {
+    const bool borrowed = lock != nullptr;
     auto resolvedDb = resolveDatabasePath(options);
     if (!resolvedDb) return resolvedDb.error();
     const std::filesystem::path dbPath = std::move(resolvedDb).value();
@@ -1055,12 +1165,16 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options) {
     const std::filesystem::path canonicalDb = canonicalDatabasePath(dbPath);
     const std::filesystem::path lockDir = canonicalDb.parent_path();
 
-    // Acquire `<dbDir>/writer.lock` non-blocking BEFORE touching SQLite.
     // Shared across WriteLane and ReadLane worker threads so writer.lock stays held
     // until every SQLite handle (including a read-only ReadLane or a detached lane) closes.
     // A read-only open takes no lock: its only SQLite handle is read-only.
     std::shared_ptr<WriterLock> sharedLock;
-    if (!options.readOnly) {
+    if (borrowed) {
+        // The caller holds the lock and keeps it: nothing is acquired or released here.
+        if (auto held = requireHeldLockFor(lock, canonicalDb); !held) return held.error();
+        sharedLock = std::move(lock);
+    } else if (!options.readOnly) {
+        // Acquire `<dbDir>/writer.lock` non-blocking BEFORE touching SQLite.
         auto acquired = WriterLock::acquire(lockDir, instanceId, options.appName);
         if (!acquired) return acquired.error();
         sharedLock = std::make_shared<WriterLock>(std::move(acquired).value());
@@ -1088,9 +1202,12 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options) {
                                  "database"};
         } else {
             auto bundle = std::move(*maybeWrite);
-            WriteLaneOptions laneOpts{std::move(bundle.bytecode), std::move(bundle.manifest), canonicalDb,
-                                      options.userId,             options.writeHeapBytes,
-                                      std::move(options.projectFolders), changeBus,           instanceId};
+            WriteLaneOptions laneOpts{std::move(bundle.bytecode),        std::move(bundle.manifest),
+                                      canonicalDb,                       options.userId,
+                                      options.writeHeapBytes,            std::move(options.projectFolders),
+                                      changeBus,                         instanceId,
+                                      std::move(options.dynamicFolders),
+                                      std::move(options.settledEndObserver)};
             auto opened = WriteLane::open(std::move(laneOpts), sharedLock);
             if (!opened) return opened.error();
             writeLane = std::move(opened).value();
@@ -1112,6 +1229,12 @@ Result<std::shared_ptr<Datastore>> Datastore::open(DatastoreOptions options) {
 }
 
 Result<std::size_t> Datastore::migrateDatabaseApplied(const DatastoreOptions& options) {
+    return migrateDatabaseApplied(options, nullptr);
+}
+
+Result<std::size_t> Datastore::migrateDatabaseApplied(const DatastoreOptions& options,
+                                                      std::shared_ptr<WriterLock> lock) {
+    const bool borrowed = lock != nullptr;
     auto resolvedDb = resolveDatabasePath(options);
     if (!resolvedDb) return resolvedDb.error();
     const std::filesystem::path dbPath = std::move(resolvedDb).value();
@@ -1132,8 +1255,14 @@ Result<std::size_t> Datastore::migrateDatabaseApplied(const DatastoreOptions& op
 
     const std::filesystem::path canonicalDb = canonicalDatabasePath(dbPath);
     const std::filesystem::path lockDir = canonicalDb.parent_path();
-    auto acquired = WriterLock::acquire(lockDir, "migrate", options.appName);
-    if (!acquired) return acquired.error();
+    if (borrowed) {
+        if (auto held = requireHeldLockFor(lock, canonicalDb); !held) return held.error();
+    } else {
+        auto acquired = WriterLock::acquire(lockDir, "migrate", options.appName);
+        if (!acquired) return acquired.error();
+        // Shared with the migrate lane's worker, which holds it until SQLite is closed.
+        lock = std::make_shared<WriterLock>(std::move(acquired).value());
+    }
 
     auto bundle = std::move(*maybeWrite);
     WriteLaneOptions migrateOpts;
@@ -1143,11 +1272,16 @@ Result<std::size_t> Datastore::migrateDatabaseApplied(const DatastoreOptions& op
     migrateOpts.userId = "migrate";
     migrateOpts.heapBytes = options.writeHeapBytes;
     migrateOpts.folders = options.projectFolders;
-    auto laneRes = WriteLane::open(std::move(migrateOpts), std::move(acquired).value());
+    auto laneRes = WriteLane::open(std::move(migrateOpts), std::move(lock));
     if (!laneRes) return laneRes.error();
     auto lane = std::move(laneRes).value();
     auto answer = lane->call("migrate", "{}", Priority::Interactive).wait();
-    (void)lane->shutdown(Clock::now() + std::chrono::seconds(5));
+    const auto ended = lane->shutdown(Clock::now() + std::chrono::seconds(5));
+    if (borrowed && ended != ShutdownStatus::Complete) {
+        // The worker is detached and can still hold SQLite open. The caller
+        // keeps the lock and must end the process without a release (6.2).
+        return Error{Errc::Internal, "the migrate lane did not end", "migration_failed"};
+    }
     if (!answer) return answer.error();
 
     try {
@@ -1160,6 +1294,12 @@ Result<std::size_t> Datastore::migrateDatabaseApplied(const DatastoreOptions& op
 
 Result<void> Datastore::migrateDatabase(const DatastoreOptions& options) {
     auto applied = migrateDatabaseApplied(options);
+    if (!applied) return applied.error();
+    return {};
+}
+
+Result<void> Datastore::migrateDatabase(const DatastoreOptions& options, std::shared_ptr<WriterLock> lock) {
+    auto applied = migrateDatabaseApplied(options, std::move(lock));
     if (!applied) return applied.error();
     return {};
 }
@@ -1191,6 +1331,18 @@ Op<Bytes> Datastore::callWriteAs(std::string userId, std::string procedure, std:
     return attachExternalStop(
         m_shared->writes->call(std::move(procedure), std::move(paramsJson), priority, std::move(userId)),
         std::move(stop));
+}
+
+Op<SettledWrite> Datastore::callWriteSettledAs(std::string userId, std::string procedure, std::string paramsJson,
+                                               Priority priority) {
+    {
+        std::lock_guard lock(m_shared->mutex);
+        if (m_shared->shuttingDown) {
+            return failed<SettledWrite>(Error{Errc::Cancelled, "Datastore is shutting down", {}});
+        }
+    }
+    if (!m_shared->writes) return failed<SettledWrite>(m_shared->writeRefusal);
+    return m_shared->writes->callSettled(std::move(procedure), std::move(paramsJson), priority, std::move(userId));
 }
 
 Op<Bytes> Datastore::callRead(std::string procedure, Bytes paramsJson, Priority priority, std::stop_token stop) {

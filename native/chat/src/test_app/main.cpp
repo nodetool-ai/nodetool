@@ -2,10 +2,13 @@
 // scripted (the default) plays a script with no network. --backend host runs
 // turns through the Host provider guest with keys from the keychain, and keeps
 // tool rules in the local database of the app's data folder.
-// --backend claude-agent runs turns through the installed claude CLI.
+// --backend claude-agent, codex and antigravity run turns through the
+// installed claude, codex and agy CLIs.
 // --self-test runs one turn offscreen and prints the state.
 #include "appearance/AppearanceSettings.h"
+#include "backend/AntigravityChatBackend.h"
 #include "backend/ClaudeAgentChatBackend.h"
+#include "backend/CodexChatBackend.h"
 #include "backend/HostProviderChatBackend.h"
 #include "backend/ScriptedChatBackend.h"
 #include "test_app/TestAppHost.h"
@@ -47,7 +50,7 @@ int main(int argc, char *argv[]) try {
                     QStringLiteral("Milliseconds between streamed tokens"),
                     QStringLiteral("ms"), QStringLiteral("30")});
   parser.addOption({QStringLiteral("backend"),
-                    QStringLiteral("scripted, host or claude-agent"), QStringLiteral("name"),
+                    QStringLiteral("scripted, host, claude-agent, codex or antigravity"), QStringLiteral("name"),
                     QStringLiteral("scripted")});
   parser.addOption({QStringLiteral("base-url"),
                     QStringLiteral("Provider origin for --backend host, such "
@@ -91,7 +94,7 @@ int main(int argc, char *argv[]) try {
     // folder. The first start creates and migrates it.
     auto opened = nt::chat::openTestAppDatastore(
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toStdString(),
-        NODETOOL_SERVICE_MODULE_DIR);
+        NODETOOL_SERVICE_MODULE_DIR, NODETOOL_READ_MODULE_DIR);
     if (!opened) {
       if (opened.error().code == nodetool::Errc::Busy) {
         qCritical("%s", opened.error().message.c_str());
@@ -108,8 +111,14 @@ int main(int argc, char *argv[]) try {
     }
     localDocuments = std::move(openedDocs).value();
     auto settings = nt::chat::openTestAppSettings(*datastore);
+    // Threads and messages are rows of the same database.
+    auto store = nt::chat::openTestAppChatStore(datastore);
+    if (!store) {
+      qCritical("Cannot open the stored chats: %s", store.error().message.c_str());
+      return 2;
+    }
     auto host = std::make_unique<nt::chat::HostProviderChatBackend>(
-        std::move(options), std::move(secrets), std::move(settings));
+        std::move(options), std::move(secrets), std::move(settings), std::move(store).value());
     if (!host->openError().isEmpty()) {
       qCritical("Cannot open the provider guest: %s", qPrintable(host->openError()));
       return 2;
@@ -117,6 +126,10 @@ int main(int argc, char *argv[]) try {
     backend = std::move(host);
   } else if (backendName == QStringLiteral("claude-agent")) {
     backend = std::make_unique<nt::chat::ClaudeAgentChatBackend>();
+  } else if (backendName == QStringLiteral("codex")) {
+    backend = std::make_unique<nt::chat::CodexChatBackend>();
+  } else if (backendName == QStringLiteral("antigravity")) {
+    backend = std::make_unique<nt::chat::AntigravityChatBackend>();
   } else if (backendName == QStringLiteral("scripted")) {
     auto scripted = std::make_unique<nt::chat::ScriptedChatBackend>();
     if (parser.isSet(QStringLiteral("script"))) {
@@ -134,7 +147,7 @@ int main(int argc, char *argv[]) try {
     scripted->setTickInterval(parser.value(QStringLiteral("tick")).toInt());
     backend = std::move(scripted);
   } else {
-    qCritical("--backend is scripted, host or claude-agent");
+    qCritical("--backend is scripted, host, claude-agent, codex or antigravity");
     return 2;
   }
 
@@ -146,10 +159,9 @@ int main(int argc, char *argv[]) try {
   session.usePreferences(nt::chat::testAppSettings());
   nt::chat::AppearanceSettings appearance(*settings);
   QQmlApplicationEngine engine;
-  engine.rootContext()->setContextProperty(QStringLiteral("chatAppearance"),
-                                           &appearance);
-  engine.rootContext()->setContextProperty(QStringLiteral("chatSession"),
-                                           &session);
+  engine.setInitialProperties(
+      {{QStringLiteral("chatAppearance"), QVariant::fromValue<QObject *>(&appearance)},
+       {QStringLiteral("chatSession"), QVariant::fromValue<QObject *>(&session)}});
   QObject::connect(
       &engine, &QQmlApplicationEngine::objectCreationFailed, &app,
       [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);

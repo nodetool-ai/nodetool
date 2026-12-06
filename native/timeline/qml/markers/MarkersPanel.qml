@@ -61,7 +61,7 @@ Ui.Surface {
     function deleteOne(id) {
         if (!timeline) return
         timeline.applyEdit("markers.remove", {ids: [id]})
-        MarkerSession.selectMany(MarkerSession.selectedIds.filter(selectedId => selectedId !== id))
+        if (MarkerSession.isSelected(id)) MarkerSession.select(id, true)
     }
     function deleteSelected() {
         if (selected.length > 0 && timeline) {
@@ -158,7 +158,8 @@ Ui.Surface {
                     required property int index
                     readonly property bool chosen: MarkerSession.selectedIds.indexOf(marker.id) >= 0
                     readonly property bool showActions: rowHover.hovered && !pooled
-                    readonly property string meta: [marker.author || "", marker.note ? marker.note.replace(/\s+/g, " ") : ""].filter(part => part !== "").join(" · ")
+                    readonly property string note: marker.note ? marker.note.replace(/\s+/g, " ") : ""
+                    readonly property string meta: marker.author && note !== "" ? marker.author + " · " + note : (marker.author || "") + note
                     property bool pooled: false
                     ListView.onPooled: pooled = true
                     ListView.onReused: pooled = false

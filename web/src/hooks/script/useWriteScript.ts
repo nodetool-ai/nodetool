@@ -38,6 +38,7 @@ import {
   useSyncExternalStore,
   type RefObject
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ATTRIBUTION_SYSTEM_PROMPT,
   ATTRIBUTION_TOOL_DESCRIPTION,
@@ -71,6 +72,7 @@ import {
 import { writerSignature, writerSignaturePatch } from "./scriptWriteSignature";
 import { activeWrites, notifyWrites, subscribeWrites } from "./scriptWrites";
 import { isVoicingLive } from "../../stores/script/scriptVoicing";
+import { refusalText } from "../../components/setup/refusalText";
 
 /** The length a script is written to when no step wrote one. */
 export const DEFAULT_SCRIPT_SECONDS = 60;
@@ -199,6 +201,7 @@ const nextIdPrefix = (): string =>
  * Without it they cover only this instance's own writes.
  */
 export const useWriteScript = (scriptId?: string): UseWriteScriptResult => {
+  const { t } = useTranslation();
   const owner = useRef(Symbol("useWriteScript")).current;
   const writing = useSyncExternalStore(subscribeWrites, () =>
     scriptId !== undefined
@@ -417,7 +420,14 @@ export const useWriteScript = (scriptId?: string): UseWriteScriptResult => {
 
   const clearError = useCallback(() => setError(null), [setError]);
 
-  return { write, cancel, writing, error, errorRef, clearError };
+  return {
+    write,
+    cancel,
+    writing,
+    error: refusalText(error, t),
+    errorRef,
+    clearError
+  };
 };
 
 export default useWriteScript;

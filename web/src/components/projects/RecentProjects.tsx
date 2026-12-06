@@ -13,7 +13,7 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { useProjectSummaries } from "../../hooks/useProjects";
-import { useResumeProject } from "../../hooks/useResumeProject";
+import { latestProjectDocument, useResumeProject } from "../../hooks/useResumeProject";
 import ProjectLifecycleActions from "./ProjectLifecycleActions";
 import {
   Box,
@@ -56,6 +56,8 @@ const RecentProjectCard = memo(
     const { project, documents } = detail;
     const still = documents.find((doc) => doc.thumbnails.length > 0)
       ?.thumbnails[0];
+    // The card opens the latest document, so it names it (study 26, I2).
+    const latest = latestProjectDocument(documents);
     return (
       <Card
         component={FlexColumn}
@@ -108,6 +110,13 @@ const RecentProjectCard = memo(
             <TruncatedText sx={TYPOGRAPHY.sans.label}>
               {project.name}
             </TruncatedText>
+            {latest ? (
+              <TruncatedText variant="caption" color="text.secondary">
+                {t("pass3_32.projects.home.recentProjects.continue", {
+                  name: latest.name
+                })}
+              </TruncatedText>
+            ) : null}
             <Caption color="secondary">
               {t("pass3_32.projects.home.recentProjects.edited", {
                 time: relativeTime(project.updatedAt)

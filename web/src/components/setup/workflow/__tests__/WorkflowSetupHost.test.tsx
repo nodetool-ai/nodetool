@@ -4,6 +4,7 @@
  */
 import { act, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
+import userEvent from "@testing-library/user-event";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 
@@ -42,8 +43,11 @@ jest.mock("../../../../hooks/workflow/useBuildFromPlan", () => ({
 }));
 
 let setup: { stage: string } | null = { stage: "idea" };
+let loadStatus: "loading" | "loaded" | "failed" = "loaded";
+const retryLoad = jest.fn();
 jest.mock("../../../../hooks/workflow/useWorkflowSetup", () => ({
-  useWorkflowSetupDocument: () => setup
+  useWorkflowSetupDocument: () => setup,
+  useSetupWorkflowLoad: () => ({ status: loadStatus, retry: retryLoad })
 }));
 
 // The flow itself is pinned by `useWorkflowSetupFlow.test.tsx`. Here it only
@@ -90,9 +94,39 @@ const renderHost = () => {
 beforeEach(() => {
   jest.clearAllMocks();
   setup = { stage: "idea" };
+  loadStatus = "loaded";
   flowStage = "idea";
   flowBuilding = false;
   flowFinish = undefined;
+});
+
+// A guided tab restored after a reload holds the workflow's id before its
+// row. The host used to render nothing until the row arrived, and nothing
+// forever when the load failed.
+describe("WorkflowSetupHost before the workflow is in memory", () => {
+  it("shows a wait while the workflow loads", () => {
+    setup = null;
+    loadStatus = "loading";
+    renderHost();
+
+    expect(screen.getByText("Opening your workflow")).toBeInTheDocument();
+    expect(screen.queryByText("setup flow")).not.toBeInTheDocument();
+    expect(onFinish).not.toHaveBeenCalled();
+  });
+
+  it("says the load failed and offers another try", async () => {
+    setup = null;
+    loadStatus = "failed";
+    renderHost();
+
+    expect(
+      screen.getByText(
+        "This setup could not be loaded. Check your connection and try again."
+      )
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /try again|retry/i }));
+    expect(retryLoad).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("WorkflowSetupHost at stage done", () => {

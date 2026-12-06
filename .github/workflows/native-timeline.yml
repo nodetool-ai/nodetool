@@ -29,6 +29,7 @@ on:
       - "native/net/**"
       - "native/qt-bridge/**"
       - "native/app-host/**"
+      - "native/daemon/**"
       - "native/datastore/**"
       - "native/server-session/**"
       - "native/media-store/**"
@@ -72,6 +73,7 @@ on:
       - "native/net/**"
       - "native/qt-bridge/**"
       - "native/app-host/**"
+      - "native/daemon/**"
       - "native/datastore/**"
       - "native/server-session/**"
       - "native/media-store/**"
@@ -111,6 +113,15 @@ concurrency:
 
 env:
   QT_VERSION: "6.12.0"
+  # The pinned libraries of native/graph-runner, which the app host builds
+  # with the timeline. The values match native-graph-runner.yml.
+  VIPS_VERSION: "8.18.7"
+  VIPS_SHA256: 5baaead3b0bb20ffdb9e9ff09aa9fda08620923df77b63b436654cb5e0b3bf94
+  WEBP_VERSION: "1.6.0"
+  WEBP_SHA256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+  TESSERACT_VERSION: "5.5.3"
+  TESSERACT_SHA256: 9218e62793116d42a9f6d14cd9348518b27f382096eea3d0f2d1a24616bb5884
+  DEPS_PREFIX: /opt/nt-graph-runner-deps
   NT_NO_HW_DECODE: "1"
   CCACHE_COMPILERCHECK: content
   CCACHE_MAXSIZE: 2G
@@ -176,8 +187,8 @@ jobs:
   ts-dist:
     name: TypeScript package dist
     needs: changes
-    # Base branch pushes only seed the compiler caches and test nothing.
-    if: needs.changes.outputs.run == 'true' && github.event_name != 'push'
+    # Every run needs it: the build bundles the daemon modules from the dist.
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -202,7 +213,7 @@ jobs:
 
   build:
     name: ${{ matrix.name }}
-    needs: [changes, ci-image]
+    needs: [changes, ci-image, ts-dist]
     if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
@@ -267,6 +278,21 @@ jobs:
 
       - name: Set up native dependencies
         uses: ./.github/actions/setup-native-timeline
+
+      # The build bundles the daemon modules (native/graph-runner/guest/modules),
+      # which import the @nodetool-ai packages through their dist.
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      # libvips, libwebp and Tesseract at the versions native/graph-runner
+      # pins. The action builds them on Linux only. On macOS and Windows,
+      # setup-native-timeline installs them from Homebrew and vcpkg.
+      - name: Pinned graph runner dependencies
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/graph-runner-deps
 
       # sccache on the shared R2 bucket keeps every object across pull
       # requests and branches. Without the R2 secrets (fork pull requests),
@@ -346,16 +372,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/sccache/preprocessor
           key: ${{ steps.sccache.outputs.preprocessor-key }}
-
-      # The compile needs neither the package dist nor the media, so the
-      # legs start without waiting for `ts-dist` and fetch its artifact only
-      # here. Base branch runs only seed the compiler caches and skip both.
-      - name: Download TypeScript package dist
-        if: github.event_name != 'push'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: packages-dist
-          path: packages
 
       - name: Verify TypeScript automation parity
         if: github.event_name != 'push' && matrix.os == 'ubuntu-24.04'
@@ -581,7 +597,7 @@ jobs:
     name: Linux ${{ matrix.preset }}
     # Base branch runs only build and seed the compiler caches, as the build
     # job does. Pull requests restore them and run the checks.
-    needs: [changes, ci-image]
+    needs: [changes, ci-image, ts-dist]
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
@@ -640,6 +656,21 @@ jobs:
       # frees disk, then installs Qt and builds the LGPL FFmpeg.
       - name: Set up native dependencies
         uses: ./.github/actions/setup-native-timeline
+
+      # The build bundles the daemon modules (native/graph-runner/guest/modules),
+      # which import the @nodetool-ai packages through their dist.
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
+      # libvips, libwebp and Tesseract at the versions native/graph-runner
+      # pins. The action builds them on Linux only. On macOS and Windows,
+      # setup-native-timeline installs them from Homebrew and vcpkg.
+      - name: Pinned graph runner dependencies
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/graph-runner-deps
 
       # Without a cache the ASan build takes about 70 minutes. Without the R2
       # secrets, only base branch runs save the Actions cache, so the pull
@@ -701,14 +732,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/sccache/preprocessor
           key: ${{ steps.sccache.outputs.preprocessor-key }}
-      # As in the build job: fetched after the compile, and only by the
-      # runs that test.
-      - name: Download TypeScript package dist
-        if: github.event_name != 'push'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: packages-dist
-          path: packages
       - name: Verify prerequisites and prepare media
         if: github.event_name != 'push'
         run: |

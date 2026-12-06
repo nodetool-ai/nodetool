@@ -31,8 +31,7 @@ jest.mock("../../version/VersionHistoryPanel", () => ({
   )
 }));
 jest.mock("../TracePanel", () => () => null);
-jest.mock("../jobs/QueuePanel", () => () => null);
-jest.mock("../../workers/WorkersPanel", () => () => null);
+jest.mock("../activity/ActivityPanel", () => () => null);
 jest.mock("../../workers/WorkerStatusIndicator", () => () => null);
 jest.mock("../../context_menus/ContextMenus", () => () => null);
 jest.mock("../../../hooks/useRunningJobs", () => ({ useRunningJobs: () => ({ data: [] }) }));

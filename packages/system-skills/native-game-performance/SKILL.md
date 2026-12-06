@@ -15,7 +15,7 @@ x86_64/ARM64 targets enable `Luau.CodeGen` (`GAME_LUAU_CODEGEN`), and play-mode
 behavior state uses copy-on-write `ScriptValue` trees with zero per-tick JSON
 parsing on the Luau hot path (`native-cpp-1` executes Luau `0.748` exclusively
 and rejects legacy v4/v5 `"js"` scripts with an explicit migration diagnostic).
-The legacy web benchmarks below measure a
+The web engine benchmarks below measure a
 different implementation.
 
 Keep seed, document revision, prepared asset manifest, tick count, and input route

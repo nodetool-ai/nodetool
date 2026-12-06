@@ -30,6 +30,10 @@
 #include <string>
 #include <vector>
 
+namespace nodetool::daemon {
+class Client;
+}
+
 namespace nodetool::app {
 
 enum class HostMode : std::uint8_t {
@@ -37,8 +41,18 @@ enum class HostMode : std::uint8_t {
     Remote,
 };
 
+// Who owns the local database (docs/plans/native-apps/daemon.md, section 3).
+// InProcess: this process opens the Datastore and holds writer.lock.
+// Daemon: nodetool-daemon holds both, and this process is one of its clients.
+// Auto: NODETOOL_DAEMON=1 selects Daemon. Any other value, or none, selects InProcess.
+enum class LocalOwner : std::uint8_t { Auto, InProcess, Daemon };
+
+// What Auto means in this process, from NODETOOL_DAEMON.
+LocalOwner resolveLocalOwner(LocalOwner owner);
+
 // Immutable options for opening AppHost in Local Datastore mode (no Node.js server).
 struct LocalOptions {
+    LocalOwner owner = LocalOwner::Auto;
     std::filesystem::path dataDir;
     std::filesystem::path database;
     std::filesystem::path writeModuleDir;
@@ -156,7 +170,11 @@ public:
     bool isLocal() const noexcept { return m_mode == HostMode::Local; }
     bool isRemote() const noexcept { return m_mode == HostMode::Remote; }
 
+    // Null in Remote mode, and in Local mode when the daemon owns the database.
     std::shared_ptr<nodetool::datastore::Datastore> datastore() const noexcept;
+    // The connection to nodetool-daemon. Null unless the daemon owns the database.
+    std::shared_ptr<nodetool::daemon::Client> daemonClient() const noexcept;
+    bool usesDaemon() const noexcept { return m_usesDaemon; }
     std::shared_ptr<nodetool::session::ServerSession> session() const noexcept;
     std::shared_ptr<nodetool::documents::Documents> documents() const noexcept;
     std::shared_ptr<nodetool::rows::Rows> rows() const noexcept;
@@ -164,6 +182,7 @@ public:
     std::shared_ptr<nodetool::Settings> settings() const noexcept;
     std::shared_ptr<nodetool::Secrets> secrets() const noexcept;
 
+    // False when the daemon owns the database: the daemon holds writer.lock.
     bool holdsWriterLock() const noexcept;
     const std::filesystem::path& dataDir() const noexcept { return m_dataDir; }
     const std::filesystem::path& databasePath() const noexcept { return m_databasePath; }
@@ -173,7 +192,8 @@ public:
     const QString& expectedInstance() const noexcept { return m_expectedInstance; }
 
     // Shuts down domain facades first (rows, documents), then the foundation
-    // (Datastore in Local mode, or ServerSession in Remote mode when owned).
+    // (Datastore or the daemon connection in Local mode, or ServerSession in
+    // Remote mode when owned).
     // MediaStore is shared via shareMediaStore and shuts down asynchronously when
     // its last consumer drops it. Idempotent.
     nodetool::ShutdownStatus shutdown(
@@ -195,12 +215,16 @@ private:
     QString m_token;
     QString m_expectedInstance;
     bool m_ownsSessionShutdown = false;
+    bool m_usesDaemon = false;  // set once in openLocal, before the host is shared
 
     // Foundation handles (shared with domain facades that borrow them). Guarded by m_shutdownMutex.
     std::shared_ptr<nodetool::datastore::Datastore> m_datastore;
     // Fallback writer.lock held only when Datastore opened with neither write nor read lanes.
     nodetool::datastore::WriterLock m_fallbackWriterLock;
     std::shared_ptr<nodetool::session::ServerSession> m_session;
+    // Shared with the Documents, Rows and Settings backends, which send their
+    // requests on this one connection (daemon.md 11.2).
+    std::shared_ptr<nodetool::daemon::Client> m_daemon;
 
     // Domain facades, shared with the app's controllers. Guarded by m_shutdownMutex.
     std::shared_ptr<nodetool::documents::Documents> m_documents;

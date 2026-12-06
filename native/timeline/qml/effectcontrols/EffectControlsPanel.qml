@@ -76,7 +76,7 @@ Rectangle {
     readonly property bool locked: inspector.locked
     readonly property string mediaType: inspector.mediaType || ""
     // The type, length and frame size of the clip, as the Inspector's identity card shows them.
-    readonly property var clipMetadata: {
+    readonly property list<string> clipMetadata: {
         if (!hasClip) return []
         const kind = mediaType || "clip"
         const parts = [kind.charAt(0).toUpperCase() + kind.slice(1), (inspector.durationMs / 1000).toFixed(inspector.durationMs < 10000 ? 2 : 1) + "s"]

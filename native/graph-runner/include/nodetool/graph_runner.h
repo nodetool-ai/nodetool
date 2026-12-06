@@ -25,6 +25,9 @@ class AdmissionLedger;
 
 namespace gr {
 
+// nodetool/module_runtime.h: a folder set the embedder replaces at run time.
+class FolderRoots;
+
 // The GPU the WebGPU image nodes run their shader modules on
 // (src/host/gpu.cpp, through wgpu-native). Without it, or in a build with
 // NODETOOL_GRAPH_RUNNER_GPU off, those nodes fail with "WebGPU is not
@@ -123,6 +126,13 @@ struct HostOptions {
   // Directories node code may read and write, with no reserved `.nodetool/`:
   // the project folders that a service module's folders need is granted.
   std::vector<std::string> writeRoots;
+  // Folders beside readRoots and writeRoots that the embedder replaces while
+  // the guest runs (docs/plans/native-apps/daemon.md, D13). The `files` and
+  // `folders` capabilities read the current set at every operation and
+  // confine to it, as they do to the fixed roots. Null: the roots are fixed.
+  // Shared: the embedder replaces the set, the capabilities read it.
+  std::shared_ptr<FolderRoots> dynamicReadRoots;
+  std::shared_ptr<FolderRoots> dynamicWriteRoots;
   // The asset store: `asset://<id>` and `/api/storage/<key>` refs read from
   // it, and context.createAsset writes `<id>.<ext>` into it. Empty: those
   // refs do not resolve and createAsset fails as it does without a database.

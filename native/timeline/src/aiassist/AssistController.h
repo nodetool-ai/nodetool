@@ -42,6 +42,9 @@ public:
     bool scriptDirty() const;
     quint64 scriptDraftRevision() const { return m_scriptDraftRevision; }
     Q_INVOKABLE bool hasScriptLineDraft(const QString& scriptId, const QString& lineId) const;
+    // The id of the script line `step` lines after `lineId` (before it when negative), counting
+    // only lines of the script, not retained drafts. Empty when there is none.
+    Q_INVOKABLE QString neighbourScriptLine(const QString& lineId, int step) const;
     QVariantMap scriptHeader() const;
     Q_INVOKABLE QUrl scriptEditorUrl() const;
     Q_INVOKABLE bool addScriptLine();

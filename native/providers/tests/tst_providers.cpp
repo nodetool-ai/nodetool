@@ -4,10 +4,11 @@
 // agent_approve, agent_deny, agent_approval_clock, agent_approval_cancel,
 // responses, web_fetch_no_key, agent_cancel_no_call, agent_cancel_sleep,
 // destroy_during_action, then_destroy, stats_any_thread, concurrent_hosts,
-// net_cancel_queued, check_key.
+// net_cancel_queued, check_key, stream_gc.
 #include "fake_vendor_server.h"
 #include "nodetool/providers/providers.h"
 #include "web/web_abort.h"
+#include "web/qjs_util.h"
 #include "web/web_fetch.h"
 #include "web/web_streams.h"
 #include "web/web_url.h"
@@ -20,13 +21,20 @@ void installSandboxSessions(js::Engine&, const js::Value&, std::function<bool()>
 }
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <future>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <stdexcept>
+#include <string>
+#include <unordered_map>
 
 #if defined(__APPLE__)
 #include <mach/mach.h>
@@ -998,6 +1006,179 @@ void testWebFetchBackpressure() {
     std::cout << "web_fetch_backpressure ok (paused=" << paused << ")\n";
 }
 
+// Not thread-safe: one test thread. The QuickJS allocator of one test runtime.
+// It counts the live blocks, so a test can require that JS_FreeRuntime freed
+// every block, also in a build where assert() is off and no sanitizer runs.
+class CountingHeap {
+public:
+    std::size_t live() const { return m_blocks.size(); }
+    JSMallocFunctions functions() const { return {&onCalloc, &onMalloc, &onFree, &onRealloc, &onUsable}; }
+
+private:
+    using Unit = std::max_align_t;
+    void* allocate(std::size_t bytes) {
+        const std::size_t units = std::max<std::size_t>((bytes + sizeof(Unit) - 1) / sizeof(Unit), 1);
+        Unit* block = std::allocator<Unit>().allocate(units);
+        m_blocks.emplace(block, units);
+        return block;
+    }
+    void release(void* block) {
+        const auto found = m_blocks.find(block);
+        if (found == m_blocks.end()) return;
+        std::allocator<Unit>().deallocate(static_cast<Unit*>(block), found->second);
+        m_blocks.erase(found);
+    }
+    static CountingHeap& of(void* opaque) { return *static_cast<CountingHeap*>(opaque); }
+    static void* onMalloc(void* opaque, size_t size) { return of(opaque).allocate(size); }
+    static void* onCalloc(void* opaque, size_t count, size_t size) {
+        void* block = of(opaque).allocate(count * size);
+        std::memset(block, 0, count * size);
+        return block;
+    }
+    static void onFree(void* opaque, void* block) {
+        if (block) of(opaque).release(block);
+    }
+    static void* onRealloc(void* opaque, void* block, size_t size) {
+        auto& heap = of(opaque);
+        if (size == 0) {
+            if (block) heap.release(block);
+            return nullptr;
+        }
+        void* next = heap.allocate(size);
+        if (block) {
+            std::memcpy(next, block, std::min(heap.m_blocks.at(block) * sizeof(Unit), size));
+            heap.release(block);
+        }
+        return next;
+    }
+    static size_t onUsable(const void*) { return 0; }
+
+    std::unordered_map<void*, std::size_t> m_blocks;
+};
+
+// The collector owns each value of a stream's state one time. Two owners (the
+// stream object and its controller, or reader) made a GC run free the values
+// under a live stream, and left a pending read-all as a cycle that
+// JS_FreeRuntime could not free (LeakSanitizer in web_fetch_backpressure).
+// Each part runs a GC while a stream is in use, and requires at the end that
+// the runtime freed every block.
+void testStreamGc() {
+    CountingHeap heap;
+    const JSMallocFunctions functions = heap.functions();
+    JSRuntime* rt = JS_NewRuntime2(&functions, &heap);
+    require(rt != nullptr, "JS_NewRuntime2 failed");
+    JSContext* ctx = JS_NewContext(rt);
+    require(ctx != nullptr, "JS_NewContext failed");
+    web::installStreams(ctx);
+
+    // JS_EVAL_TYPE_GLOBAL, without the shift of a signed zero in that macro.
+    constexpr int kEvalGlobal = 0;
+    std::string failure;
+    auto run = [&](const std::string& source) {
+        JSValue result = JS_Eval(ctx, source.c_str(), source.size(), "<stream_gc>", kEvalGlobal);
+        if (JS_IsException(result)) {
+            JSValue error = JS_GetException(ctx);
+            if (failure.empty()) failure = web::jsToString(ctx, error);
+            JS_FreeValue(ctx, error);
+        }
+        JS_FreeValue(ctx, result);
+        JSContext* jobCtx = nullptr;
+        while (JS_ExecutePendingJob(rt, &jobCtx) > 0) {}
+    };
+    auto expect = [&](bool ok, const char* message) {
+        if (!ok && failure.empty()) failure = message;
+    };
+
+    // 1. A live stream whose controller only the stream state refers to.
+    run("globalThis.s1 = new ReadableStream({ start(c) { c.enqueue(1); } });");
+    JS_RunGC(rt);
+    run("globalThis.r1 = s1.getReader(); r1.read().then(v => { globalThis.out1 = v.value; });");
+    JS_RunGC(rt);
+    run("if (out1 !== 1) throw new Error('read after GC: ' + out1);");
+
+    // 2. for await, with a GC run between the chunks.
+    run("globalThis.n2 = 0; let c; globalThis.s2 = new ReadableStream({ start(x) { c = x; } }); globalThis.c2 = c;"
+        "(async () => { for await (const v of s2) { n2 += v; } n2 += 100; })();");
+    JS_RunGC(rt);
+    run("c2.enqueue(1); c2.enqueue(2);");
+    JS_RunGC(rt);
+    run("c2.close();");
+    JS_RunGC(rt);
+    run("if (n2 !== 103) throw new Error('for await: ' + n2);");
+
+    // 3. tee: the branches outlive the source stream object.
+    run("{ let c; const [a, b] = new ReadableStream({ start(x) { c = x; } }).tee(); globalThis.c3 = c; globalThis.got3 = [];"
+        "a.getReader().read().then(v => got3.push(v.value)); b.getReader().read().then(v => got3.push(v.value)); }");
+    JS_RunGC(rt);
+    run("c3.enqueue(7);");
+    JS_RunGC(rt);
+    run("if (got3.length !== 2 || got3[0] !== 7 || got3[1] !== 7) throw new Error('tee after GC: ' + JSON.stringify(got3));");
+
+    // 4. A controller that outlives its stream, and a tee with one branch cancelled.
+    run("{ let c; new ReadableStream({ start(x) { c = x; } }); globalThis.c4 = c; }");
+    JS_RunGC(rt);
+    run("c4.enqueue(1); c4.close(); c4.error(new Error('late'));");
+    run("{ let done = false; const s = new ReadableStream({ start(c) { c.enqueue(1); c.enqueue(2); }, cancel() { done = true; } });"
+        "const [x, y] = s.tee(); x.cancel(); const r = y.getReader(); globalThis.v4 = [];"
+        "r.read().then(v => { v4.push(v.value); return r.read(); }).then(v => { v4.push(v.value); return r.cancel(); }).then(() => { v4.push(done); }); }");
+    JS_RunGC(rt);
+    run("if (JSON.stringify(v4) !== '[1,2,true]') throw new Error('tee cancel: ' + JSON.stringify(v4));");
+
+    // 5. Response.text() of a fetch: a native producer, a pending read-all and no stream object.
+    {
+        web::NativeStreamController controller;
+        std::size_t dequeued = 0;
+        int abandoned = 0;
+        web::NativeStreamSource source;
+        source.onDequeue = [&](std::size_t bytes) { dequeued += bytes; };
+        source.onAbandon = [&] { ++abandoned; };
+        JSValue stream = web::createNativeReadableStream(ctx, std::move(source), &controller);
+        JSValue global = JS_GetGlobalObject(ctx);
+        JS_SetPropertyStr(ctx, global, "p5", web::readAllReadableStreamBytes(ctx, stream));
+        JS_FreeValue(ctx, global);
+        JS_FreeValue(ctx, stream);
+        JS_RunGC(rt);
+        expect(!controller.isClosedOrErrored(), "the collector took a pending read-all from its producer");
+        const std::array<std::uint8_t, 4> bytes{1, 2, 3, 4};
+        controller.enqueueBytes(ctx, bytes.data(), bytes.size());
+        JS_RunGC(rt);
+        controller.enqueueBytes(ctx, bytes.data(), bytes.size());
+        controller.close(ctx);
+        run("p5.then(v => { globalThis.len5 = v.length; });");
+        run("if (len5 !== 8) throw new Error('read-all: ' + len5);");
+        expect(dequeued == 8 && abandoned == 0, "read-all did not report its 8 bytes as consumed");
+    }
+
+    // 6. A native stream that nobody reads is abandoned when its object goes.
+    {
+        web::NativeStreamController controller;
+        int abandoned = 0;
+        web::NativeStreamSource source;
+        source.onAbandon = [&] { ++abandoned; };
+        JS_FreeValue(ctx, web::createNativeReadableStream(ctx, std::move(source), &controller));
+        expect(abandoned == 1 && controller.isClosedOrErrored(), "an unread native stream was not abandoned");
+    }
+
+    // 7. A read-all that is still pending at teardown: the producer detaches, as FetchBridge::clearAll does.
+    {
+        web::NativeStreamController controller;
+        JSValue stream = web::createNativeReadableStream(ctx, web::NativeStreamSource{}, &controller);
+        JS_FreeValue(ctx, web::readAllReadableStreamBytes(ctx, stream));
+        JS_FreeValue(ctx, stream);
+        JS_RunGC(rt);
+        expect(!controller.isClosedOrErrored(), "the collector took a pending read-all at teardown");
+        controller.detach(rt);
+    }
+    // 8. Pending reads on JS-built streams at teardown.
+    run("globalThis.p8 = new ReadableStream({}).getReader().read(); { const [x] = new ReadableStream({}).tee(); x.getReader().read(); }");
+
+    JS_FreeContext(ctx);
+    JS_FreeRuntime(rt);
+    require(failure.empty(), "stream_gc: " + failure);
+    require(heap.live() == 0, "stream_gc: JS_FreeRuntime left " + std::to_string(heap.live()) + " blocks");
+    std::cout << "stream_gc ok\n";
+}
+
 // FA-3: Dropping a fetch Response (> 256 KiB) after reading only r.status
 // without reading or cancelling r.body must cancel the underlying net::Client
 // transfer when GC finalizes the ReadableStream, freeing the transfer slot.
@@ -1240,6 +1421,7 @@ int main(int argc, char** argv) try {
         {"web_fetch_backpressure", testWebFetchBackpressure},
         {"fetch_abandoned_body", testFetchAbandonedBody},
         {"fetch_abandoned_clone", testFetchAbandonedClone},
+        {"stream_gc", testStreamGc},
         {"sandbox_bridge_import_order", testSandboxBridgeImportOrder}};
     try {
         if (which == "all") {

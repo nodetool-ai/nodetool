@@ -234,6 +234,10 @@ nodetool run flow.json --params '{"topic":"rivers"}'
 ignored, and `nodetool run` prints a warning on stderr that names it and lists
 the declared inputs. Stdout stays the run's JSON result.
 
+A JSON workflow made only of these nodes runs on the built-in host even when the
+`cli-workflow` feature is installed, unless you pass a flag only `workflows run`
+has, such as `--json`. A workflow with any pack node goes to `cli-workflow`.
+
 ### `nodetool serve`
 
 Starts the authenticated lean execution server. It persists workflows, jobs,
@@ -409,7 +413,7 @@ cd caption-images
 npm install
 npx tsc --noEmit                 # type-check the graph
 npx nodetool run caption-images.ts
-npm run push                     # nodetool dsl push caption-images.ts --name "Caption images"
+npm run push                     # nodetool dsl push caption-images.ts
 ```
 
 The tested recipes for streaming, map, choose, Code and Template dynamic
@@ -426,7 +430,9 @@ same project updates that workflow and keeps the replaced graph as the version
 
 **Options:**
 
-- `--name <name>` — workflow name. Default: the file name without its extension.
+- `--name <name>` — workflow name. Default: the name the nearest `package.json`
+  gives the file under `nodetool.workflows` (`workflows init` writes it), else
+  the `--id` workflow's own name, else the file name without its extension.
 - `--id <workflow_id>` — update this workflow instead of matching by name.
 - `--project <project_id>` — project to save into. Default: Personal.
 - `--description <text>`, `--tag <tag...>` — workflow description and tags.
@@ -1808,8 +1814,9 @@ server serves the same format at `GET /api/projects/:id/export` and
 **Subcommands:**
 
 - `list [--archived] [--json]` — projects, newest first.
-- `export <project_id> [-o <file>] [--collect] [--json]` — write the project
-  to a file. The default name is `<project name>.nodetool-project`. A project
+- `export <project_id> [-o <file>] [--collect] [--force] [--json]` — write
+  the project to a file. The default name is `<project name>.nodetool-project`.
+  An existing file is kept unless `--force` is given. A project
   that links files from outside its folder is refused with their names.
   `--collect` copies them into the folder's `Imported/` directory first.
 - `import <file> [--name <name>] [--json]` — create a new project from a file

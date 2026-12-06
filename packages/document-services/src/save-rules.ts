@@ -19,6 +19,7 @@
  * `SCHEMA_DOWNGRADE`, so an older client cannot replace a document with a
  * reduced copy (TC14).
  */
+import type { ModuleErrorData } from "@nodetool-ai/service-module";
 import type { KeepRevision } from "@nodetool-ai/models/documents";
 import * as sync from "@nodetool-ai/protocol/api-schemas/sync.js";
 import { ApiErrorCode } from "@nodetool-ai/protocol/api-schemas/api-error-code.js";
@@ -30,7 +31,9 @@ export class DocumentSaveRefusal extends Error {
     message: string,
     readonly status: number,
     /** On a conflict, the revision stored now. */
-    readonly currentUpdatedAt?: string
+    readonly currentUpdatedAt?: string,
+    /** Structured detail for the refusal, copied to the wire error. */
+    readonly data?: ModuleErrorData
   ) {
     super(message);
     this.name = "DocumentSaveRefusal";
@@ -103,7 +106,9 @@ export function acceptedSchemaVersion(
     throw new DocumentSaveRefusal(
       ApiErrorCode.SCHEMA_DOWNGRADE,
       `This ${kind} was saved in schema version ${stored}, and the save is in version ${written}. Update the app to save it.`,
-      409
+      409,
+      undefined,
+      { stored, sent: written }
     );
   }
   return written;

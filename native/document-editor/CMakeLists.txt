@@ -161,6 +161,16 @@ if(NODETOOL_DOCUMENT_EDITOR_BUILD_HOST)
     if(NOT TARGET nodetool_chat)
         add_subdirectory(../chat ${CMAKE_CURRENT_BINARY_DIR}/chat EXCLUDE_FROM_ALL)
     endif()
+    if(NOT TARGET nodetool_settings)
+        add_subdirectory(../settings ${CMAKE_CURRENT_BINARY_DIR}/settings EXCLUDE_FROM_ALL)
+    endif()
+    # The daemon client and the nodetool-daemon executable, after documents and
+    # rows (docs/plans/native-apps/daemon.md, section 3). The daemon has no
+    # Windows transport before S2.
+    if(NOT WIN32 AND NOT TARGET nodetool_daemon_client)
+        find_package(Threads REQUIRED)
+        add_subdirectory(../daemon ${CMAKE_CURRENT_BINARY_DIR}/daemon EXCLUDE_FROM_ALL)
+    endif()
     set(BUILD_TESTING "${_doc_editor_saved_build_testing}")
 
     qt_add_library(nodetool_document_editor_host STATIC
@@ -184,8 +194,13 @@ if(NODETOOL_DOCUMENT_EDITOR_BUILD_HOST)
         nodetool_rows
         nodetool_rows_local
         nodetool_rows_server
+        nodetool_settings
         Qt6::Core
     )
+    if(TARGET nodetool_daemon_client)
+        target_link_libraries(nodetool_document_editor_host PUBLIC nodetool_daemon_client)
+        target_compile_definitions(nodetool_document_editor_host PUBLIC NODETOOL_DOCUMENT_EDITOR_DAEMON=1)
+    endif()
     if(MSVC)
         target_compile_options(nodetool_document_editor_host PRIVATE /W4)
     else()
@@ -210,6 +225,18 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     target_link_libraries(nodetool-document-editor-preview PRIVATE
         Qt6::Gui Qt6::Qml Qt6::Quick nodetool_files nodetool_filesplugin)
     nodetool_use_document_editor(nodetool-document-editor-preview)
+    # `--data-dir DIR --document script:ID` opens a document of a local database
+    # through the host adapter, and `--save-markdown FILE` saves it headless
+    # (docs/plans/native-apps/daemon.md, section 3).
+    if(TARGET nodetool_document_editor_host)
+        target_link_libraries(nodetool-document-editor-preview PRIVATE nodetool_document_editor_host)
+        target_compile_definitions(nodetool-document-editor-preview PRIVATE NODETOOL_DOCUMENT_EDITOR_PREVIEW_HOST=1)
+    endif()
+    # nodetool-daemon and its modules beside the preview, where its client looks for them (6.2).
+    if(TARGET nodetool-daemon)
+        set_target_properties(nodetool-daemon PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        add_dependencies(nodetool-document-editor-preview nodetool-daemon)
+    endif()
     if(MSVC)
         target_compile_options(nodetool-document-editor-preview PRIVATE /W4)
     else()

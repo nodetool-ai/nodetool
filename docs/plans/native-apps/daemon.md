@@ -275,6 +275,16 @@ to another daemon. `--local-db backup.sqlite` beside a served
 `nodetool.sqlite3` reaches the same endpoint and gets `wrong_database`, which
 the client reports as `other_database` (D2).
 
+The input of `<key>` on POSIX is exactly the bytes `"<st_dev>\n<st_ino>"`:
+the two numbers as decimal text with one newline between them and no newline
+at the end (Q10).
+
+A name compare that folds case folds Unicode case, not only ASCII, because
+`Ä.sqlite3` and `ä.sqlite3` are one file on a case-insensitive volume. On
+macOS the compare is `CFStringCompare` with `kCFCompareCaseInsensitive`. On
+other platforms it folds the simple case of the Latin, Greek and Cyrillic
+letters (Q9).
+
 Windows client rules before `hello`:
 
 1. Open the computed pipe name with `SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION`.
@@ -333,6 +343,10 @@ The client library checks a payload against `maxPayloadBytes` before it sends
 and fails the `Op` with `too_large` locally. A daemon therefore sees an
 oversized frame only from a broken client.
 
+When one read holds valid frames and then a bad frame, the decoder returns
+only the error. The valid frames of that read are not handled, and the
+connection closes (Q12).
+
 **D4. Headers are JSON. Bodies travel as raw payload bytes.**
 
 | Option | Verdict | Reason |
@@ -348,6 +362,11 @@ bytes for rows and documents are the JSON those DTOs decode
 ### 4.3 Handshake, session and capabilities
 
 The client sends `hello` first. The daemon answers `welcome` or `goodbye`.
+
+A `goodbye` that carries an error has flat fields:
+`{reason?, code?, message?, retryable?, data?}`. It has no nested `error`
+object (Q8). `welcome.schemaVersion`, a `revision`, a revision's
+`schemaVersion` and an event's `projectId` may be `null` (Q11).
 
 `hello` header:
 
@@ -893,6 +912,9 @@ from the daemon.
 | Staging folders and journals | Daemon | Upload handoff (4.8). |
 | `<dbDir>/logs/daemon.log` | Daemon | Rotated at 10 MiB, two files kept. |
 | Socket or pipe | Daemon | 4.1. |
+
+`writer.lock` and `daemon.json` are in `<dbDir>`, the folder that holds the
+database file. Each caller passes that folder to `WriterLock::acquire` (Q13).
 
 `daemon.json`:
 
@@ -1582,6 +1604,22 @@ the stamp, discovery, signing and fault-hook parts of G16.
 | Q3. Keychain items written by the timeline | The daemon keeps its master key in the store the native apps use, under the `ai.nodetool.native` access group on macOS (D9). A signed build confirms it in S3. The per-key provider entries are not read. |
 | Q4. Secret names after a restart | Resolved by D9. The names come from `nodetool_secrets`. |
 | Q5. The bundled Node server | The timeline's bundled Node server is removed (S10). The daemon replaces it as the owner of local data. |
+| Q8. The error in `goodbye` | Flat fields `{reason?, code?, message?, retryable?, data?}` (4.3). |
+| Q9. Case folding of the database name | Unicode case, not only ASCII (4.1). `tst_daemon_wire` has the non-ASCII cases. |
+| Q10. The bytes of the endpoint key input | `"<volume>\n<file>"` with no newline at the end (4.1). |
+| Q11. Fields that may be `null` | `revision`, `schemaVersion` and an event's `projectId` (4.3). |
+| Q12. Valid frames before a bad frame in one read | The decoder returns only the error and the connection closes (4.2). |
+| Q13. Where `writer.lock` and `daemon.json` are | In `<dbDir>`, the database's folder (6.1). |
+| Q14. Fault hooks (9.3) | The methods `test.crashBeforeCommit {mutationId}`, `test.crashAfterCommit {mutationId}`, `test.holdAfterCommit {ms}`, `test.dropNextReply {method}` and `test.breakChain {}` exist only in a build with `NODETOOL_DAEMON_TEST_HOOKS`, which is on with `BUILD_TESTING`. A release build answers `unsupported`. The write lane calls an observer after the guest ended a settled call and before phase 3, and the crash and the hold run there. |
+| Q15. The `stop` subcommand | It calls `daemon.stop {}`. The daemon answers `{}` and runs 6.3 from step 1 with the reason `stop`. Any trusted session may call it. `SIGTERM` is not handled, so it has the result of a crash (6.4). |
+| Q16. Refusal `data` in `core::Error` | `conflict` puts `currentUpdatedAt` in `subject` and `validation` fills `unknownFields`, as before. For every other code the `data` object travels as JSON text in `subject`, because `Error` has no data field. |
+| Q17. Kind names on the wire | A document kind uses the name of `documentKindName`, so a sketch is `image_document`. The daemon maps it to the lane's `sketch` and maps event kinds back. Row kinds use the singular names of the change feed. |
+| Q18. Launch results and the wait for the lock | Any start failure that 6.2 does not name is `failed {message}`, and the client reports `Internal`. A `lost_race` with `draining: true` does not count as one of the five launches. The client then reads the holder record every 200 ms for up to 75 s. The lock counts as free when the record is gone, names another instance, or names a process that no longer exists. |
+| Q19. The save response and `daemon.status` | `documents.save` answers `{revision, projectId, replayed, afterCommit: [{step, message}]}`. `daemon.status` adds `afterCommitFailures`, the last 16 `afterCommit` records, `foldersReads`, `foldersReadMs`, `queuedBytes` and `maxQueuedBytes`. |
+| Q20. A holder with no readable record | The daemon acquires again every 100 ms for up to 2 s. Such a holder wrote no record yet or left between the two steps of the acquire, so it names no owner. After 2 s the launch result is `busy`. |
+| Q21. The end of a drain | Step 4 of 6.3 also waits for a read that runs on the read lane, so its client gets the answer. In step 5 a connection keeps its time while it takes bytes: the daemon closes it after 500 ms with no progress, and after 10 s in all. |
+| Q22. Limits of `serve` | `serve` takes `--idle-timeout-ms`, `--max-payload-bytes`, `--max-requests`, `--max-inbound-bytes`, `--max-outbound-bytes`, `--event-queue`, `--global-cap-bytes`, `--global-resume-bytes`, `--global-small-bytes`, `--stall-timeout-ms`, `--write-wait-ms` and `--module-dir`. The defaults are the values of 4.7 and 6.3. The suites use the flags to reach the limits with small data. |
+| Q23. A winner that starts slowly | A `lost_race` that names the same live instance as the `lost_race` before it does not count as one of the five launches. A daemon that migrates holds the lock and does not listen yet, so only `startTimeout` bounds the wait for one instance. |
 
 Open:
 

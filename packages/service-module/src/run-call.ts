@@ -30,12 +30,16 @@ function dataOf(error: unknown): ModuleErrorData | undefined {
   if (typeof error !== "object" || error === null || !("data" in error)) return undefined;
   const { data } = error;
   if (typeof data !== "object" || data === null) return undefined;
-  const { currentUpdatedAt, unknownFields } = data as Record<string, unknown>;
+  const { currentUpdatedAt, unknownFields, stored, sent, refs, key } = data as Record<string, unknown>;
   const out: ModuleErrorData = {};
   if (typeof currentUpdatedAt === "string") out.currentUpdatedAt = currentUpdatedAt;
   if (Array.isArray(unknownFields) && unknownFields.every((f) => typeof f === "string")) {
     out.unknownFields = unknownFields;
   }
+  if (typeof stored === "number") out.stored = stored;
+  if (typeof sent === "number") out.sent = sent;
+  if (Array.isArray(refs) && refs.every((r) => typeof r === "string")) out.refs = refs;
+  if (typeof key === "string") out.key = key;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 

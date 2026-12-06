@@ -43,6 +43,12 @@ _app_host_add(nodetool_server_session server-session)
 _app_host_add(nodetool_media_store media-store)
 _app_host_add(nodetool_settings settings)
 _app_host_add(nodetool_secrets secrets)
+# The daemon client and the nodetool-daemon executable (docs/plans/native-apps/daemon.md,
+# section 3). The daemon has no Windows transport before S2.
+if(NOT WIN32)
+    find_package(Threads REQUIRED)
+    _app_host_add(nodetool_daemon_client daemon)
+endif()
 
 # The shared host composition (D2 of docs/plans/native-apps/node-editor-migration.md).
 add_library(nodetool_app_host STATIC src/app_host.cpp)
@@ -52,15 +58,43 @@ target_link_libraries(nodetool_app_host
     PUBLIC nodetool_core nodetool_datastore nodetool_documents nodetool_rows nodetool_media_store
            nodetool_settings nodetool_secrets nodetool_server_session Qt6::Core
     PRIVATE nodetool_documents_local nodetool_documents_server nodetool_rows_local nodetool_rows_server)
+if(TARGET nodetool_daemon_client)
+    target_link_libraries(nodetool_app_host PUBLIC nodetool_daemon_client)
+    target_compile_definitions(nodetool_app_host PUBLIC NODETOOL_APP_HOST_DAEMON=1)
+endif()
 if(NOT MSVC)
     target_compile_options(nodetool_app_host PRIVATE -Wall -Wextra)
 endif()
+
+# Builds nodetool-daemon with `target` and puts it, with its `modules` folder,
+# beside that executable, where the client looks for it (daemon.md 6.2). The
+# macOS package copies both into the bundle (native/timeline/scripts/package-macos.sh).
+function(nodetool_app_host_ship_daemon target)
+    if(NOT TARGET nodetool-daemon)
+        return()
+    endif()
+    get_target_property(_ship_dir ${target} RUNTIME_OUTPUT_DIRECTORY)
+    if(NOT _ship_dir)
+        get_target_property(_ship_dir ${target} BINARY_DIR)
+    endif()
+    get_target_property(_shipped nodetool-daemon NODETOOL_DAEMON_SHIPPED_DIR)
+    if(NOT _shipped)
+        set_target_properties(nodetool-daemon PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${_ship_dir}" NODETOOL_DAEMON_SHIPPED_DIR "${_ship_dir}")
+    elseif(NOT _shipped STREQUAL _ship_dir)
+        message(FATAL_ERROR "nodetool-daemon already ships in ${_shipped}, not in ${_ship_dir}")
+    endif()
+    add_dependencies(${target} nodetool-daemon)
+endfunction()
 
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test Network)
     add_executable(tst_app_host tests/tst_app_host.cpp)
     set_target_properties(tst_app_host PROPERTIES AUTOMOC ON)
     target_link_libraries(tst_app_host PRIVATE nodetool_app_host Qt6::Test Qt6::Network)
+    # The daemon cases start the daemon the way an app does: the one beside the test.
+    nodetool_app_host_ship_daemon(tst_app_host)
     add_test(NAME app_host COMMAND tst_app_host)
-    set_tests_properties(app_host PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120)
+    # The daemon case waits for the 30 s idle exit.
+    set_tests_properties(app_host PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 300)
 endif()

@@ -1,0 +1,24 @@
+#pragma once
+
+#include "backend/HostProviderChatBackend.h"
+
+#include <nodetool/app_host/app_host.h>
+
+#include <memory>
+
+namespace nt::chat {
+
+// The chat backend of local mode: agent turns run through the Host provider
+// guest with no server. The keys, the tool rules, the threads and the messages
+// are those of `host`. `options` with no guest bundle takes
+// NODETOOL_PROVIDER_GUEST_BUNDLE from the environment, then the bundle of the
+// build. Returns null when `host` has no in-process datastore.
+//
+// GUI thread only: the backend is a QObject of the calling thread. The caller
+// owns it and declares it before the ChatSession that uses it. The backend
+// shares the row reads, the settings and the secrets of `host`, so it stays
+// valid after `host` shuts down and answers each call with an error then.
+std::unique_ptr<HostProviderChatBackend> openLocalChatBackend(const nodetool::app::AppHost& host,
+                                                              nodetool::ProviderOptions options = {});
+
+}  // namespace nt::chat

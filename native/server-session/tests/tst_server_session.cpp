@@ -3758,18 +3758,39 @@ void testSessionA4R3ConcurrencyAndLifetime() {
     // 2. A4R3-4b: Dropping last external shared_ptr<ServerSession> inside an authorize()
     //    cancellation callback triggered by requestStop() / shutdown() must NOT UAF under ASan+UBSan.
     {
-        std::promise<void> authEntered;
-        auto authEnteredF = authEntered.get_future();
-        std::promise<void> releaseAuth;
-        auto releaseAuthF = releaseAuth.get_future();
+        // Thread-safe: mutex guards the flags. The authorizer and the callback run on session
+        // threads that no shutdown() joins here, because the callback drops the session. They
+        // hold the gate by value, so no call can touch this block's stack after it ends.
+        struct Gate {
+            std::mutex mutex;
+            std::condition_variable cv;
+            bool authEntered = false;
+            bool releaseAuth = false;
+            bool authExited = false;
+            bool cancelCbDone = false;
+            void set(bool Gate::* flag) {
+                {
+                    std::lock_guard lock(mutex);
+                    this->*flag = true;
+                }
+                cv.notify_all();
+            }
+            bool wait(bool Gate::* flag) {
+                std::unique_lock lock(mutex);
+                return cv.wait_for(lock, 3s, [&] { return this->*flag; });
+            }
+        };
+        auto gate = std::make_shared<Gate>();
 
         SessionOptions opts;
         opts.baseUrl = srv.baseUrl();
         opts.accountKey = "acct-a4r3-4b";
-        opts.authorizer = [&](std::stop_token st) -> Result<Authorization> {
-            authEntered.set_value();
-            (void)releaseAuthF.wait_for(3s);
-            if (st.stop_requested()) return nodetool::detail::cancelled();
+        opts.authorizer = [gate](std::stop_token st) -> Result<Authorization> {
+            gate->set(&Gate::authEntered);
+            (void)gate->wait(&Gate::releaseAuth);
+            const bool stopped = st.stop_requested();
+            gate->set(&Gate::authExited);
+            if (stopped) return nodetool::detail::cancelled();
             return Authorization{"tok", {}};
         };
         auto created = ServerSession::create(std::move(opts));
@@ -3777,9 +3798,8 @@ void testSessionA4R3ConcurrencyAndLifetime() {
         std::mutex mu;
         std::shared_ptr<ServerSession> holder = std::move(created).value();
 
-        std::promise<void> cancelCbDone;
-        auto cancelCbDoneF = cancelCbDone.get_future();
-        holder->authorize([&](Result<Authorization> r) {
+        // mu and holder outlive the callback: this block waits for cancelCbDone, the callback's last step.
+        holder->authorize([gate, &mu, &holder](Result<Authorization> r) {
             CHECK(!r && r.error().code == Errc::Cancelled);
             std::shared_ptr<ServerSession> dropped;
             {
@@ -3787,15 +3807,16 @@ void testSessionA4R3ConcurrencyAndLifetime() {
                 dropped = std::move(holder);
             }
             dropped.reset();
-            cancelCbDone.set_value();
+            gate->set(&Gate::cancelCbDone);
         });
-        CHECK(authEnteredF.wait_for(3s) == std::future_status::ready);
+        CHECK(gate->wait(&Gate::authEntered));
 
         // Trigger requestStop() through a non-owning reference while holder is the ONLY external ref.
         ServerSession* raw = holder.get();
         raw->requestStop();
-        releaseAuth.set_value();
-        CHECK(cancelCbDoneF.wait_for(3s) == std::future_status::ready);
+        gate->set(&Gate::releaseAuth);
+        CHECK(gate->wait(&Gate::cancelCbDone));
+        CHECK(gate->wait(&Gate::authExited));
         {
             std::lock_guard lock(mu);
             CHECK(!holder);

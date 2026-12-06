@@ -112,6 +112,31 @@ describe("useThreadVersions", () => {
     expect(mockVersionsQuery).not.toHaveBeenCalled();
   });
 
+  it("keeps the switchers of a running turn in view, disabled", async () => {
+    const { result, rerender } = renderHook(
+      ({ signature, enabled }: { signature: string; enabled: boolean }) =>
+        useThreadVersions("thread-1", signature, enabled),
+      {
+        wrapper: wrapperFor(newClient()),
+        initialProps: { signature: "m1,m4", enabled: true }
+      }
+    );
+    await waitFor(() => expect(result.current.navByMessageId.m4).toBeDefined());
+    expect(result.current.navByMessageId.m4.disabled).toBe(false);
+
+    // A turn starts and streams a new row.
+    rerender({ signature: "m1,m4,m5", enabled: false });
+
+    expect(result.current.navByMessageId.m4).toMatchObject({
+      index: 3,
+      count: 3,
+      disabled: true
+    });
+    act(() => result.current.navByMessageId.m4.select(1));
+    expect(mockSwitchVersion).not.toHaveBeenCalled();
+    expect(mockVersionsQuery).toHaveBeenCalledTimes(1);
+  });
+
   it("does not ask when the thread has no stored messages", () => {
     renderHook(() => useThreadVersions("thread-new", "", true), {
       wrapper: wrapperFor(newClient())

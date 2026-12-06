@@ -999,7 +999,7 @@ const handleJobUpdate = (
       runner.addNotification({
         type: "info",
         alert: true,
-        content: "Job cancelled"
+        content: "Run cancelled"
       });
       // Keep this run's per-job results slice (see "completed"): broad
       // clears here would erase a concurrent sibling. But do stop the
@@ -1029,7 +1029,8 @@ const handleJobUpdate = (
         runner.addNotification({
           type: "error",
           alert: true,
-          content: `Job ${job.status}${job.error ? ` ${job.error}` : ""}`,
+          // "Job" read as a developer word; the person started a run.
+          content: `Run ${job.status === "timed_out" ? "timed out" : job.status}${job.error ? `: ${job.error}` : ""}`,
           timeout: NOTIFICATION_TIMEOUT_JOB_COMPLETED,
           system: isRunnerJob && { title: workflow.name }
         });
@@ -1370,7 +1371,9 @@ export const handleUpdate = (
     case "notification":
       useNotificationStore.getState().addNotification({
         type: data.severity,
-        content: data.content
+        content: data.content,
+        // Server notices are background news: only an error interrupts.
+        alert: data.severity === "error"
       });
       break;
 

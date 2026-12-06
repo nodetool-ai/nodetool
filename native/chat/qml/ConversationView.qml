@@ -432,6 +432,7 @@ Item {
                 required property int index
                 width: messages.width
                 height: turn.implicitHeight
+                ListView.onReused: turn.resetPages()
                 MessageDelegate {
                     id: turn
                     anchors.horizontalCenter: parent.horizontalCenter

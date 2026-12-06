@@ -32,7 +32,6 @@ import type {
 import useMetadataStore from "../../../stores/MetadataStore";
 import type { Workflow } from "../../../stores/ApiTypes";
 import {
-  reportSetupSaveError,
   useWorkflowSetupDocument,
   useWorkflowSetupStage,
   useWorkflowSetupWriter
@@ -125,14 +124,18 @@ export const useWorkflowSetupFlow = ({
   const labels = useMemo(() => ({ title: t("flowShell.titles.workflow") }), [t]);
   const stage = useWorkflowSetupStage(workflowId);
   const setup = useWorkflowSetupDocument(workflowId);
-  const { setSetup: saveSetup, editSetup } = useWorkflowSetupWriter(workflowId);
+  const {
+    setSetup: saveSetup,
+    editSetup,
+    reportSaveError
+  } = useWorkflowSetupWriter(workflowId);
   // A choice or a stage change saves at once. Nobody awaits these, so a
   // refused save is reported instead of rejecting into the void.
   const setSetup = useCallback(
     (patch: Parameters<typeof saveSetup>[0]) => {
-      saveSetup(patch).catch(reportSetupSaveError);
+      saveSetup(patch).catch(reportSaveError);
     },
-    [saveSetup]
+    [reportSaveError, saveSetup]
   );
   const metadata = useMetadataStore((state) => state.metadata);
   const {

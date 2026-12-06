@@ -1,7 +1,9 @@
 /**
  * Asks once whether to share anonymous usage statistics, never as a modal:
- * after the person's first successful run, or on Cloud when Home first shows
- * the first-run starters. Answering
+ * after the person's first successful run, on Cloud when Home first shows
+ * the first-run starters, or after two minutes of use in a session. Showing
+ * it sends an ID-less count of that, so the share who say yes is known.
+ * Answering
  * either way, or ignoring it until the next reload, records that it was
  * asked, so it does not come back. Settings → Privacy changes the answer.
  */
@@ -9,7 +11,9 @@ import React, { memo, useCallback, useEffect, useState, useSyncExternalStore } f
 import { useTranslation } from "react-i18next";
 import { useProductAnalytics } from "../../hooks/useProductAnalytics";
 import {
+  grantProductAnalytics,
   isConsentPromptRequested,
+  noteConsentPromptShown,
   subscribeConsentPrompt
 } from "../../lib/analytics";
 import { openSettingsTab } from "../workspace/openPageTab";
@@ -44,12 +48,17 @@ const AnalyticsConsentPrompt: React.FC = () => {
     if (due && !open) {
       setOpen(true);
       void client?.markPrompted();
+      noteConsentPromptShown();
     }
   }, [client, due, open]);
 
   const answer = useCallback(
     (granted: boolean) => {
-      void client?.setConsent("productAnalytics", granted ? "granted" : "denied");
+      if (granted) {
+        void grantProductAnalytics("prompt");
+      } else {
+        void client?.setConsent("productAnalytics", "denied");
+      }
       setOpen(false);
     },
     [client]

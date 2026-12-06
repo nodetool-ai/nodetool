@@ -11,6 +11,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QString>
+#include <QVariant>
 #include <functional>
 #include <memory>
 
@@ -63,53 +64,60 @@ private:
     std::shared_ptr<TimelineHost> m_host;
 };
 
-inline const QString kMediaHostProperty = QStringLiteral("timelineMediaHost");
-inline constexpr QLatin1StringView kTimelineHostProperty("timelineHost");
-inline constexpr QLatin1StringView kSettingsHostProperty("timelineSettingsHost");
-inline constexpr QLatin1StringView kSecretsHostProperty("timelineSecretsHost");
+// Dynamic properties of the engine's root context. C++ reads them through the
+// functions below. QML never sees them, so they are not context properties.
+inline constexpr auto kMediaHostProperty = "timelineMediaHost";
+inline constexpr auto kTimelineHostProperty = "timelineHost";
+inline constexpr auto kSettingsHostProperty = "timelineSettingsHost";
+inline constexpr auto kSecretsHostProperty = "timelineSecretsHost";
+
+inline QObject* holder(const QQmlContext* context, const char* name) {
+    return context->property(name).value<QObject*>();
+}
+
+// Replaces the holder that `name` keeps on `context`. `next` is parented to `context`.
+inline void setHolder(QQmlContext* context, const char* name, QObject* next) {
+    if (auto* old = holder(context, name)) { old->deleteLater(); }
+    context->setProperty(name, QVariant::fromValue(next));
+}
 }  // namespace detail
 
 // UI thread only. The engine's root context owns the holder. A second call
 // replaces the source, so a test can install a fake Host after the cache.
 inline void installMediaHost(QQmlEngine& engine, MediaHostSource source) {
     auto* context = engine.rootContext();
-    if (auto* old = context->contextProperty(detail::kMediaHostProperty).value<QObject*>()) { old->deleteLater(); }
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to the engine's root context
-    context->setContextProperty(detail::kMediaHostProperty, new detail::MediaHostContext(std::move(source), context));
+    detail::setHolder(context, detail::kMediaHostProperty, new detail::MediaHostContext(std::move(source), context));
 }
 
 inline MediaHostSource mediaHost(QQmlEngine* engine) {
     auto* context = engine ? dynamic_cast<detail::MediaHostContext*>(
-        engine->rootContext()->contextProperty(detail::kMediaHostProperty).value<QObject*>()) : nullptr;
+        detail::holder(engine->rootContext(), detail::kMediaHostProperty)) : nullptr;
     if (!context) { return [] { return std::shared_ptr<nodetool::MediaStore>{}; }; }
     return context->source();
 }
 
 inline void installSettingsHost(QQmlEngine& engine, SettingsHostSource source) {
     auto* context = engine.rootContext();
-    const QString key(detail::kSettingsHostProperty);
-    if (auto* old = context->contextProperty(key).value<QObject*>()) { old->deleteLater(); }
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to the engine's root context
-    context->setContextProperty(key, new detail::SettingsHostContext(std::move(source), context));
+    detail::setHolder(context, detail::kSettingsHostProperty, new detail::SettingsHostContext(std::move(source), context));
 }
 
 inline void installSecretsHost(QQmlEngine& engine, SecretsHostSource source) {
     auto* context = engine.rootContext();
-    const QString key(detail::kSecretsHostProperty);
-    if (auto* old = context->contextProperty(key).value<QObject*>()) { old->deleteLater(); }
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to the engine's root context
-    context->setContextProperty(key, new detail::SecretsHostContext(std::move(source), context));
+    detail::setHolder(context, detail::kSecretsHostProperty, new detail::SecretsHostContext(std::move(source), context));
 }
 
 inline std::shared_ptr<TimelineHost> timelineHost(QQmlEngine* engine) {
     auto* context = engine ? dynamic_cast<detail::UnifiedHostContext*>(
-        engine->rootContext()->contextProperty(QString(detail::kTimelineHostProperty)).value<QObject*>()) : nullptr;
+        detail::holder(engine->rootContext(), detail::kTimelineHostProperty)) : nullptr;
     return context ? context->host() : std::shared_ptr<TimelineHost>{};
 }
 
 inline SettingsHostSource settingsHost(QQmlEngine* engine) {
     auto* context = engine ? dynamic_cast<detail::SettingsHostContext*>(
-        engine->rootContext()->contextProperty(QString(detail::kSettingsHostProperty)).value<QObject*>()) : nullptr;
+        detail::holder(engine->rootContext(), detail::kSettingsHostProperty)) : nullptr;
     if (context) { return context->source(); }
     if (auto host = timelineHost(engine); host && host->isLocal()) {
         return [host = std::move(host)] { return host->settings(); };
@@ -122,7 +130,7 @@ inline SettingsHostSource settingsHost(QQmlEngine* engine) {
 
 inline SecretsHostSource secretsHost(QQmlEngine* engine) {
     auto* context = engine ? dynamic_cast<detail::SecretsHostContext*>(
-        engine->rootContext()->contextProperty(QString(detail::kSecretsHostProperty)).value<QObject*>()) : nullptr;
+        detail::holder(engine->rootContext(), detail::kSecretsHostProperty)) : nullptr;
     if (context) { return context->source(); }
     if (auto host = timelineHost(engine); host && host->isLocal()) {
         return [host = std::move(host)] { return host->secrets(); };
@@ -140,10 +148,8 @@ inline SecretsHostSource secretsHost(QQmlEngine* engine) {
 // effect immediately.
 inline void installTimelineHost(QQmlEngine& engine, std::shared_ptr<TimelineHost> host) {
     auto* context = engine.rootContext();
-    const QString key(detail::kTimelineHostProperty);
-    if (auto* old = context->contextProperty(key).value<QObject*>()) { old->deleteLater(); }
     // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to the engine's root context
-    context->setContextProperty(key, new detail::UnifiedHostContext(host, context));
+    detail::setHolder(context, detail::kTimelineHostProperty, new detail::UnifiedHostContext(host, context));
     if (host && host->isLocal()) {
         installMediaHost(engine, mediaHostFor(host));
         installSettingsHost(engine, [host] { return host->settings(); });

@@ -235,7 +235,7 @@ describe("handleUpdate job_update — failure notifications", () => {
     expect(mockAddNotification).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "error",
-        content: "Job timed_out boom"
+        content: "Run timed out: boom"
       })
     );
   });
@@ -246,7 +246,7 @@ describe("handleUpdate job_update — failure notifications", () => {
       makeRunnerStore({ job_id: "A", state: "running" })
     );
     expect(mockAddNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "info", content: "Job cancelled" })
+      expect.objectContaining({ type: "info", content: "Run cancelled" })
     );
   });
 });

@@ -200,8 +200,8 @@ export const PROJECTS = {
     // native/timeline builds documents, rows, protocol, activity, provider-settings and entities,
     // native/chat builds providers, secrets, settings, datastore, documents and qt-bridge,
     // media-store/documents/settings bring in server-session and net,
-    // and TimelineHost wraps app-host.
-    dependsOn: ["app-host", "kernels", "media-store", "documents", "rows", "protocol", "datastore", "server-session", "net", "providers", "secrets", "settings", "qt-bridge", "activity", "provider-settings", "entities"],
+    // and TimelineHost wraps app-host, which builds the daemon client and ships nodetool-daemon.
+    dependsOn: ["app-host", "daemon", "kernels", "media-store", "documents", "rows", "protocol", "datastore", "server-session", "net", "providers", "secrets", "settings", "qt-bridge", "activity", "provider-settings", "entities"],
     sharedDirs: [
       "native/timeline-player",
       "native/legacy-server-client",
@@ -247,9 +247,9 @@ export const PROJECTS = {
   },
   // The Markdown document editor builds ui_primitives and code-editor, and its
   // host adapter builds documents, rows, media-store, datastore, server-session,
-  // net, qt-bridge and chat (native/document-editor/CMakeLists.txt).
+  // net, qt-bridge, chat and the daemon client (native/document-editor/CMakeLists.txt).
   "document-editor": {
-    dependsOn: ["documents", "rows", "media-store", "datastore", "server-session", "net", "qt-bridge", "chat"],
+    dependsOn: ["daemon", "documents", "rows", "media-store", "datastore", "server-session", "net", "qt-bridge", "chat"],
     sharedDirs: ["native/ui_primitives", "native/code-editor"]
   },
   // The Activity panel builds nodetool_rows and ui_primitives through
@@ -282,14 +282,24 @@ export const PROJECTS = {
   net: { dependsOn: ["core"] },
   "qt-bridge": { dependsOn: ["core"] },
   // The shared host composition builds the local and server backends of
-  // documents and rows, media-store, settings and secrets (native/app-host/CMakeLists.txt).
+  // documents and rows, media-store, settings and secrets, and the daemon client
+  // with the nodetool-daemon its test starts (native/app-host/CMakeLists.txt).
   "app-host": {
-    dependsOn: ["core", "datastore", "documents", "rows", "media-store", "settings", "secrets", "account",
+    dependsOn: ["core", "daemon", "datastore", "documents", "rows", "media-store", "settings", "secrets", "account",
       "server-session", "net", "protocol", "graph-runner"]
   },
   datastore: {
     dependsOn: ["core", "graph-runner"],
     guestInputs: DOCUMENTS_GUEST_INPUTS,
+    bundleInputs: DOCUMENTS_BUNDLE_INPUTS
+  },
+  // The daemon builds the datastore with its guest modules, documents, rows
+  // and the settings and secrets facades (native/daemon/CMakeLists.txt). Its
+  // schema check reads the migration list that scripts/generate-daemon-migrations.mjs
+  // writes from packages/models, which the guest inputs include.
+  daemon: {
+    dependsOn: ["core", "datastore", "documents", "rows", "settings", "secrets", "protocol", "server-session", "net", "graph-runner"],
+    guestInputs: [...DOCUMENTS_GUEST_INPUTS, "scripts/generate-daemon-migrations.mjs"],
     bundleInputs: DOCUMENTS_BUNDLE_INPUTS
   },
   "server-session": { dependsOn: ["core", "net"] },

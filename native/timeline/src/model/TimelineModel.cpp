@@ -1532,6 +1532,13 @@ bool TimelineModel::settleDocument(const QJsonObject& document) {
     return true;
 }
 
+TimelineModel::LastCommand TimelineModel::lastCommand() const {
+    const int count = m_undo->count();
+    if (count <= 0 || m_undo->index() != count) { return {}; }
+    const auto* command = dynamic_cast<const DocumentCommand*>(m_undo->command(count - 1));
+    return command ? LastCommand{command->token(), command->beforeRoot()} : LastCommand{};
+}
+
 bool TimelineModel::settleCommand(quint64 token, const QJsonObject& document) {
     if (token == 0) { return false; }
     const auto findLastCommand = [&]() -> const DocumentCommand* {

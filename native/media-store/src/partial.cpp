@@ -3,11 +3,13 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <fstream>
 #include <limits>
 #include <mutex>
@@ -449,6 +451,9 @@ struct Partial::State {
     std::chrono::steady_clock::time_point persisted{};
     std::vector<Completion<void>> waiters;
     PartialStats stats;
+    // Hints that prefetch() and setPriority() could not apply. Atomic, because
+    // the failure can come from the mutex itself.
+    std::atomic<unsigned> droppedHints{0};
     // File jobs run one at a time in order. jobMutex guards the queue and draining.
     std::mutex jobMutex;
     std::deque<std::function<void()>> jobs;
@@ -583,7 +588,10 @@ Result<void> persist(Partial::State& state, bool force) {
 } // namespace
 
 Partial::Partial(std::unique_ptr<State> state) : m_state(std::move(state)) {}
-Partial::~Partial() { stop(); }
+Partial::~Partial() {
+    try { stop(); }
+    catch (...) { std::terminate(); }
+}
 
 Result<std::shared_ptr<Partial>> Partial::open(PartialOptions options) {
     if (!options.fetcher || !options.scheduler || options.part.empty() || options.final.empty())
@@ -599,9 +607,9 @@ Result<std::shared_ptr<Partial>> Partial::open(PartialOptions options) {
         fs::remove(state->bitmapPath(), removed);
         if (!state->fd.truncate(0)) return disk("cannot reset part file");
     }
-    if (state->options.size && !state->total) {
-        state->total = state->options.size;
-        if (!state->fd.truncate(*state->total)) return disk("cannot size part file");
+    if (const auto size = state->options.size; size && !state->total) {
+        state->total = size;
+        if (!state->fd.truncate(*size)) return disk("cannot size part file");
     }
     return std::make_shared<Partial>(std::move(state));
 }
@@ -1114,7 +1122,8 @@ public:
             if (state.error || state.promoted || state.sequential || state.stop.stop_requested() || !length) return;
             want(m_entry, state, offset, offset + length, aheadPriority(state.readers[m_id].priority), m_id);
         } catch (...) {
-            // A hint that cannot be queued changes nothing.
+            // A hint that cannot be queued changes no read. The count shows the loss.
+            state.droppedHints.fetch_add(1, std::memory_order_relaxed);
         }
     }
     void setPriority(Priority priority) noexcept override {
@@ -1123,7 +1132,8 @@ public:
             std::lock_guard lock(state.mutex);
             state.readers[m_id].priority = priority;
         } catch (...) {
-            // The reader keeps its priority.
+            // The reader keeps its priority. The count shows the loss.
+            state.droppedHints.fetch_add(1, std::memory_order_relaxed);
         }
     }
 private:
@@ -1187,7 +1197,12 @@ void Partial::abort(Error reason) {
     end(*m_state, std::move(reason));
     std::lock_guard io(m_state->io);
 }
-PartialStats Partial::stats() const { std::lock_guard lock(m_state->mutex); return m_state->stats; }
+PartialStats Partial::stats() const {
+    std::lock_guard lock(m_state->mutex);
+    PartialStats stats = m_state->stats;
+    stats.droppedHints = m_state->droppedHints.load(std::memory_order_relaxed);
+    return stats;
+}
 std::uint64_t Partial::present() const {
     std::lock_guard lock(m_state->mutex);
     std::uint64_t sum = 0;

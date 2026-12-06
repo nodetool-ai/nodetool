@@ -58,6 +58,18 @@ export async function rpcRequest(
     };
     const onAbort = (): void => {
       cleanup();
+      // Dropping the wait does not stop the render. The server aborts the
+      // provider call for this request id, so a closed dialog stops paying
+      // where the provider allows it.
+      if (command === "generate_media") {
+        globalWebSocketManager
+          .send({
+            command: "cancel_generation",
+            request_id: randomRequestId(),
+            data: { request_ids: [requestId] }
+          })
+          .catch(() => undefined);
+      }
       reject(new DOMException("The request was aborted.", "AbortError"));
     };
     const unsubscribe = globalWebSocketManager.subscribe(requestId, (msg) => {

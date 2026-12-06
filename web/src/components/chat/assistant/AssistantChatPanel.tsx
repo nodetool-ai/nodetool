@@ -25,7 +25,6 @@ import { useChatDraftStore } from "../../../stores/ChatDraftStore";
 import { useChatViewThread } from "../../../hooks/chat/useChatViewThread";
 import useThreadModel from "../../../hooks/chat/useThreadModel";
 import { useInStudio } from "../../../studio/StudioContext";
-import type { DocsTopic } from "../../../config/docsLinks";
 import type { BuildUiContextOptions } from "../../../lib/chat/uiContext";
 
 const styles = (_theme: Theme) =>
@@ -62,8 +61,6 @@ interface AssistantChatPanelProps {
   welcomeTitle: string;
   welcomeBody: string;
   WelcomeIcon?: typeof AutoAwesomeIcon;
-  docsTopic?: DocsTopic;
-  docsLabel?: string;
   composerPlaceholder?: string;
   requireToolSupport?: boolean;
   onThreadId?: (threadId: string | null) => void;
@@ -97,8 +94,6 @@ const AssistantChatPanel = ({
   welcomeTitle,
   welcomeBody,
   WelcomeIcon = AutoAwesomeIcon,
-  docsTopic,
-  docsLabel,
   composerPlaceholder,
   requireToolSupport = true,
   onThreadId,
@@ -244,8 +239,6 @@ const AssistantChatPanel = ({
         onNewChat={handleNewChat}
         onSelectThread={selectThread}
         threadId={threadId}
-        docsTopic={docsTopic}
-        docsLabel={docsLabel}
         extraActions={headerActions}
       />
       <div style={{ flex: 1, minHeight: 0 }}>

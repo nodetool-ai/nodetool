@@ -2728,19 +2728,11 @@ bool EditorWindow::apply(const QJsonObject &c) { // json-boundary: document comm
   }
   const auto op = c.value("op").toString();
   if (r) {
-    if (op == QLatin1String("setProperty") || op == QLatin1String("removeProperty")) {
-      model_.clearNodeValidationIssue(c.value("id").toString(), c.value("name").toString());
-    } else if (op == QLatin1String("addEdge")) {
-      const auto edge = c.value("edge").toObject();
-      model_.clearNodeValidationIssue(edge.value("target").toString(), edge.value("targetHandle").toString());
-    } else if (op == QLatin1String("removeNode")) {
-      model_.clearNodeValidationIssue(c.value("id").toString());
-    } else if (op == QLatin1String("removeNodes")) {
-      for (const auto &removed : c.value("ids").toArray()) {
-        model_.clearNodeValidationIssue(removed.toString());
-      }
-    } else if (op == QLatin1String("replaceGraph")) {
+    const auto resolved = node_editor::validationResolution(c);
+    if (resolved.all) {
       model_.clearValidationIssues();
+    } else {
+      for (const auto &[nodeId, property] : resolved.fields) { model_.clearNodeValidationIssue(nodeId, property); }
     }
     if (op != "addNode" && op != "addEdge" && op != "moveNodes") {
       ensureProjected();

@@ -52,6 +52,20 @@ in-process `ChangeBus`, Qt-free and network-free), and `server-session/`
 (`nodetool_server_session`: server `Session`, pinned instance `Identity`,
 buffered HTTP `Transport`, and WebSocket `ChangeFeed` over `nodetool_net`).
 
+`native/daemon/` holds the document daemon of the
+[daemon plan](../docs/plans/native-apps/daemon.md): the Qt-free
+`nodetool_daemon_client` library, the `nodetool-daemon` executable that owns
+`writer.lock` and the service modules, and the `tst_daemon_*` suites.
+`AppHost::openLocal` and the document editor host use it when
+`LocalOwner` resolves to `Daemon`, which `NODETOOL_DAEMON=1` selects. A host
+app ships the daemon beside its executable with
+`nodetool_app_host_ship_daemon(<target>)`, and a macOS bundle carries it in
+`Contents/Helpers/` with the modules in `Contents/Resources/modules`.
+`tst_daemon_two_editors` runs the built `nodetool-timeline` and
+`nodetool-document-editor-preview` executables. It is registered only when
+`NODETOOL_DAEMON_TIMELINE_BIN` and `NODETOOL_DAEMON_DOCUMENT_EDITOR_BIN` name
+them, so build both editors before the daemon project is configured.
+
 [Instrument library rules](instruments/AGENTS.md) cover the imported JUCE synths
 and their shared dependency and console tests.
 

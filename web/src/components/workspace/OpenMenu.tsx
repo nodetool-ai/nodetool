@@ -23,6 +23,7 @@ import {
 import { useGuidedFlowStarters } from "./useGuidedFlowStarters";
 import { openPageTab } from "./openPageTab";
 import { useEffectsGalleryStore } from "../../stores/EffectsGalleryStore";
+import useOnboardingStore from "../../stores/OnboardingStore";
 
 interface OpenMenuProps {
   anchorEl: HTMLElement | null;
@@ -102,13 +103,20 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
     onClose();
   }, [onClose]);
 
+  // A blank document made here finishes the getting-started step whose pill
+  // opens this menu.
+  const closeAfterCreate = useCallback(() => {
+    useOnboardingStore.getState().markStep("keep-creating");
+    close();
+  }, [close]);
+
   const {
     entries,
     createTextFile,
     createBlankStoryboard,
     installStoryboardExample,
     creating
-  } = useNewDocumentCatalog({}, close);
+  } = useNewDocumentCatalog({}, closeAfterCreate);
   const { starters, starting } = useGuidedFlowStarters(close);
 
   const busy = creating !== null || starting !== null;

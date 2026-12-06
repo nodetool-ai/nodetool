@@ -48,6 +48,7 @@ import { ReviewStep } from "./ReviewStep";
 import { videoFormatById } from "./formats";
 import { toLanguageModelValue, useDirectorModel } from "./directorModel";
 import {
+  productionBlockerText,
   productionGenerationBlocker,
   productionReviewFingerprint,
   REVIEW_REQUIRED
@@ -251,13 +252,15 @@ export const useVideoSetupFlow = ({
   const hasProductionContext =
     creativeContext !== undefined ||
     (beats ?? []).some((beat) => beat.production !== undefined);
-  const productionBlocker =
+  const productionBlocker = productionBlockerText(
     hasProductionContext && reviewedProduction !== reviewKey
       ? REVIEW_REQUIRED
       : productionGenerationBlocker(
           beats ?? [],
           (creativeContext?.reference_bindings?.length ?? 0) > 0
-        );
+        ),
+    t
+  );
   // Older plans have no persisted fingerprint. Keep the old flow's
   // in-session baseline so edits still require an explicit re-plan, while a
   // reload of an old document remains eligible to continue as before.
@@ -419,7 +422,10 @@ export const useVideoSetupFlow = ({
     previous: hasPlan ? beats : undefined
   });
 
-  const reviewBlocker = productionGenerationBlocker(beats ?? [], false);
+  const reviewBlocker = productionBlockerText(
+    productionGenerationBlocker(beats ?? [], false),
+    t
+  );
 
   // The review's Re-plan is the same paid run as the format step's button,
   // so it carries the same model, price and wait beside it.

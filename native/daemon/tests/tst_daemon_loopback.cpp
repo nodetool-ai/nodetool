@@ -1,0 +1,168 @@
+// tst_daemon_loopback (daemon.md section 12): every S1 method through the real
+// daemon, the settings calls through settings::module and moduleCall(), and
+// the read lane's documents.load against the write procedure's envelope.
+#include "daemon_test.h"
+
+#include <nodetool/datastore/datastore.h>
+#include <nodetool/settings/settings.h>
+
+using namespace dt;
+
+namespace {
+
+void methods() {
+    const Fixture f = makeFixture("loopback-methods");
+    auto client = connect(f.database);
+    const auto welcome = client->welcome();
+    for (const auto* capability : {"documents.core.v1", "documents.versions.v1", "rows.read.v1", "settings.v1", "changes.v1"}) {
+        require(client->supports(capability), std::string("capability missing: ") + capability);
+    }
+    require(welcome.database == f.database.string() && welcome.dataDir == f.dir.string(), "welcome names the database");
+    require(welcome.grants.value("trusted", false), "trusted grants");
+
+    // documents.load, documents.save, documents.versions
+    const std::string id = f.timeline();
+    const Reply loaded = load(*client, id);
+    require(updatedAtOf(loaded) == f.updatedAt(), "load revision");
+    require(loaded.result.at("cursor").at("epoch") == welcome.daemon.instanceId, "load cursor epoch");
+    require(Json::parse(text(loaded.payload)).at("id") == id, "load payload");
+    const Reply saved = okValue(save(*client, id, f.updatedAt(), "one"), "save");
+    require(!saved.result.at("replayed").get<bool>() && saved.result.at("afterCommit").empty(), "save reply");
+    require(saved.result.at("projectId") == f.users["1"]["projectId"], "save projectId");
+    require(Json::parse(text(load(*client, id).payload)).at("markers").at(0).at("label") == "one", "saved marker");
+    const Reply versions = okValue(client->call("documents.versions", {{"kind", "timeline"}, {"id", id}}).wait(), "versions");
+    require(Json::parse(text(versions.payload)).is_object() || Json::parse(text(versions.payload)).is_array(), "versions payload");
+
+    // rows.get, rows.getMany, rows.list, rows.loadDocument
+    const Reply row = okValue(client->call("rows.get", {{"kind", "timeline"}, {"id", id}}).wait(), "rows.get");
+    require(text(row.payload).find(id) != std::string::npos, "rows.get payload");
+    const Reply many = okValue(client->call("rows.getMany", {{"kind", "timeline"}, {"ids", {id, f.timeline("1", 1)}}}).wait(), "rows.getMany");
+    require(text(many.payload).find(f.timeline("1", 1)) != std::string::npos, "rows.getMany payload");
+    const Reply list = okValue(client->call("rows.list", {{"kind", "timeline"}, {"query", Json::object()}}).wait(), "rows.list");
+    require(text(list.payload).find(id) != std::string::npos && list.result.contains("hasMore"), "rows.list payload");
+    require(text(list.payload).find(f.timeline("2")) == std::string::npos, "rows.list is owner scoped");
+    const Reply document = okValue(client->call("rows.loadDocument", {{"kind", "timeline"}, {"id", id}}).wait(), "rows.loadDocument");
+    require(Json::parse(text(document.payload)).at("id") == id, "rows.loadDocument payload");
+    const Reply projects = okValue(client->call("rows.list", {{"kind", "project"}}).wait(), "rows.list project");
+    require(text(projects.payload).find(f.users["1"]["projectId"].get<std::string>()) != std::string::npos, "project row");
+
+    // changes.subscribe, changes.unsubscribe, session.setProject, daemon.status
+    const Reply sub = okValue(client->call("changes.subscribe", {{"kinds", {"timeline"}}}).wait(), "subscribe");
+    require(sub.result.at("epoch") == welcome.daemon.instanceId && sub.result.at("head").get<int>() >= 1, "subscribe result");
+    (void)okValue(client->call("changes.unsubscribe", {{"sub", sub.result.at("sub")}}).wait(), "unsubscribe");
+    (void)okValue(client->call("session.setProject", {{"projectId", f.users["1"]["projectId"]}}).wait(), "setProject");
+    const Json state = status(*client);
+    require(state.at("connections").size() == 1 && state.at("head").get<int>() >= 1 && state.at("foldersReads").get<int>() == 1, "status");
+
+    // An unknown method and a method of a later step.
+    auto unknown = client->call("nope.method").wait();
+    require(!unknown && unknown.error().code == Errc::Unsupported, "unknown method is unsupported");
+    auto secrets = client->call("secrets.list").wait();
+    require(!secrets && secrets.error().code == Errc::Unsupported, "secrets wait for S3");
+    close(client);
+    finish(f);
+}
+
+void facades() {
+    const Fixture f = makeFixture("loopback-facades");
+    auto client = connect(f.database);
+    documents::DocumentGrants grants;
+    grants.readDocuments = {documents::DocumentKind::Timeline};
+    grants.writeDocuments = {documents::DocumentKind::Timeline};
+    auto docs = openDocuments(client, grants);
+    require(docs->backend() == "daemon" && docs->instanceId() == client->instanceId(), "documents backend");
+    auto envelope = okValue(docs->load(documents::DocumentKind::Timeline, f.timeline(), Priority::Default).wait(), "Documents::load");
+    require(envelope.revision.updatedAt == f.updatedAt() && envelope.revision.schemaVersion == 1, "envelope revision");
+    documents::SaveRequest request;
+    request.kind = documents::DocumentKind::Timeline;
+    request.id = f.timeline();
+    request.base = envelope.revision;
+    request.mutationId = hex32();
+    request.body = bytes(timelineBody("facade"));
+    const auto saved = okValue(docs->save(std::move(request)).wait(), "Documents::save");
+    require(!saved.replayed && saved.revision.updatedAt != f.updatedAt(), "save result");
+    auto denied = docs->load(documents::DocumentKind::Workflow, "x", Priority::Default).wait();
+    require(!denied && denied.error().code == Errc::NotGranted, "kind without a grant");
+    auto created = docs->create(documents::DocumentKind::Timeline, bytes("{}")).wait();
+    require(!created && created.error().code == Errc::Unsupported, "create waits for the lifecycle capability");
+
+    rows::RowGrants rowGrants;
+    rowGrants.readRows = {rows::Kind::Timeline};
+    rowGrants.readDocuments = {rows::DocumentKind::Timeline};
+    auto table = openRows(client, rowGrants);
+    const auto row = okValue(table->get(rows::Kind::Timeline, f.timeline(), Priority::Default).wait(), "Rows::get");
+    require(text(row).find(saved.revision.updatedAt) != std::string::npos, "Rows::get sees the save");
+    const auto page = okValue(table->listPage(rows::Kind::Timeline, {}, Priority::Default).wait(), "Rows::listPage");
+    require(text(page.body).find(f.timeline()) != std::string::npos, "Rows::listPage body");
+    const auto document = okValue(table->loadDocument(rows::DocumentKind::Timeline, f.timeline(), Priority::Default).wait(), "Rows::loadDocument");
+    require(text(document).find("facade") != std::string::npos, "Rows::loadDocument body");
+    auto rowDenied = table->get(rows::Kind::Asset, "x", Priority::Default).wait();
+    require(!rowDenied && rowDenied.error().code == Errc::NotGranted, "row kind without a grant");
+
+    auto secrets = openSecrets(client, {"OPENAI_API_KEY"});
+    auto listed = secrets->list().wait();
+    require(!listed && listed.error().code == Errc::Unsupported, "Secrets::list waits for S3");
+    require(!secrets->source()->read("OPENAI_API_KEY").has_value(), "SecretSource::read has no value");
+    const auto versions = okValue(documentVersions(*client, documents::DocumentKind::Timeline, f.timeline()).wait(), "documentVersions");
+    require(!text(versions).empty(), "versions JSON");
+    close(client);
+    finish(f);
+}
+
+void settingsModule() {
+    const Fixture f = makeFixture("loopback-settings");
+    auto client = connect(f.database);
+    auto settings = settings::module(client->moduleCall());
+    const std::string before = text(okValue(settings->list().wait(), "settings.list"));
+    require(Json::parse(before).is_object(), "settings.list JSON");
+    (void)okValue(client->call("settings.list").wait(), "raw settings.list");
+    {
+        auto updated = settings->update({{"FONT_PATH", "/tmp/loopback-comfy"}}).wait();
+        require(updated.has_value(), "settings.update: " + (updated ? std::string() : describe(updated.error())));
+    }
+    require(text(okValue(settings->list().wait(), "settings.list")).find("/tmp/loopback-comfy") != std::string::npos, "list shows the update");
+    require(okValue(settings->alwaysAllowed().wait(), "toolRules").empty(), "no tool rule yet");
+    const auto rules = okValue(settings->setToolRule("run_workflow", ToolRule::AlwaysAllow).wait(), "setToolRule");
+    require(rules == std::vector<std::string>{"run_workflow"}, "setToolRule result");
+    require(okValue(settings->alwaysAllowed().wait(), "toolRules") == rules, "toolRules shows the rule");
+    // A second user has its own settings.
+    auto other = connect(f.database, "2");
+    auto otherSettings = settings::module(other->moduleCall());
+    require(okValue(otherSettings->alwaysAllowed().wait(), "toolRules of user 2").empty(), "settings are owner scoped");
+    close(other);
+    close(client);
+    finish(f);
+}
+
+// The daemon routes documents.load to the read lane. Its reply must equal the
+// envelope of the write module's `load`, which LocalDocuments uses.
+void readLaneEqualsWriteLoad() {
+    const Fixture f = makeFixture("loopback-envelope");
+    auto client = connect(f.database);
+    (void)okValue(save(*client, f.timeline(), f.updatedAt(), "envelope"), "save");
+    const std::string fromDaemon = text(load(*client, f.timeline()).payload);
+    close(client);
+    stopDaemon(f.database);
+
+    datastore::DatastoreOptions o;
+    o.database = f.database;
+    o.writeModuleDir = NODETOOL_DAEMON_MODULE_DIR;
+    o.readModuleDir = NODETOOL_DAEMON_MODULE_DIR;
+    o.projectFolders = {f.dir};
+    auto store = okValue(datastore::Datastore::open(o), "Datastore::open");
+    const std::string input = Json{{"kind", "timeline"}, {"id", f.timeline()}}.dump();
+    const std::string viaWrite = text(okValue(store->callWriteAs("1", "load", input, Priority::Default).wait(), "write load"));
+    const std::string viaRead = text(okValue(store->callReadAs("1", "documents.load", input, Priority::Default).wait(), "read load"));
+    require(store->shutdown(Clock::now() + std::chrono::seconds(10)) == ShutdownStatus::Complete, "datastore shutdown");
+    require(Json::parse(viaRead) == Json::parse(viaWrite), "read lane load equals write lane load:\n" + viaRead + "\n" + viaWrite);
+    require(Json::parse(fromDaemon) == Json::parse(viaWrite), "daemon load equals write lane load");
+}
+
+} // namespace
+
+int main(int argc, char** argv) try {
+    return runTests(argc, argv, {{"methods", methods}, {"facades", facades}, {"settings-module", settingsModule},
+                                 {"read-lane-equals-write-load", readLaneEqualsWriteLoad}});
+} catch (...) {
+    return EXIT_FAILURE;
+}

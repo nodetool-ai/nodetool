@@ -85,7 +85,7 @@ import GridOffRoundedIcon from "@mui/icons-material/GridOffRounded";
 
 // Icons — Panels
 import ChatRoundedIcon from "@mui/icons-material/ChatRounded";
-import AccountTreeRoundedIcon from "@mui/icons-material/AccountTreeRounded";
+import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import PermMediaRoundedIcon from "@mui/icons-material/PermMediaRounded";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
@@ -577,14 +577,14 @@ const PanelCommands = memo(function PanelCommands() {
         <ChatRoundedIcon /> {t("screens4_2.commandMenu.actions.toggleConversation")}
       </Command.Item>
       <Command.Item
-        onSelect={() => runCommandAndClose(() => leftPanelToggle("assets"))}
+        onSelect={() => runCommandAndClose(() => leftPanelToggle("files"))}
       >
-        <PermMediaRoundedIcon /> {t("screens4_2.commandMenu.actions.toggleAssets")}
+        <FolderOutlinedIcon /> {t("i18n-next50-node-menu.quickAccess.projectFiles")}
       </Command.Item>
       <Command.Item
-        onSelect={() => runCommandAndClose(() => leftPanelToggle("workflows"))}
+        onSelect={() => runCommandAndClose(() => leftPanelToggle("library"))}
       >
-        <AccountTreeRoundedIcon /> {t("screens4_2.commandMenu.actions.toggleWorkflowsPanel")}
+        <PermMediaRoundedIcon /> {t("i18n-next50-node-menu.quickAccess.library")}
       </Command.Item>
     </Command.Group>
   );

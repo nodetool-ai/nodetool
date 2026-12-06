@@ -45,7 +45,7 @@ export type WorkspaceTabType =
   // Files inside a run workspace. `ref` is `${workspaceId}::${path}` — see
   // components/workspace/workspaceFileRef.ts.
   | "workspace-file"
-  // App pages (Settings, Costs, Model Manager, …) opened from the logo menu.
+  // App pages (Settings, Costs, Model Manager, …) opened from the More panel.
   // `ref` is a PageTabKey; these have no edit mode.
   | "page"
   // The projects list. One per workspace — `ref` is the constant below.

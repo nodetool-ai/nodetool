@@ -77,7 +77,7 @@ Every provider call writes a record with its cost and token counts. Two views re
 
 ### The Costs page
 
-Open **Costs** from the **More** tab of the left panel, under the app pages (see [Editor Panels](editor-panels.md#more)). It opens as a page tab. It is not in the logo menu.
+Open **Costs** from the **More** tab of the left panel, under the app pages (see [Editor Panels](editor-panels.md#more)). It opens as a page tab.
 
 The page shows:
 

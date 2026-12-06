@@ -1262,9 +1262,17 @@ const ScriptDocumentPane = ({
   );
 
   if (documentBar) {
-    // The primary action follows the document: Voice all while lines lack a
-    // voice, then Send to timeline (or Update timeline, Assemble video).
-    const assembleIsPrimary = showAssemble && allVoiced;
+    // The primary action follows the document: Voice all while any line lacks
+    // a take or holds a stale one, and while voicing or a write runs; then
+    // Send to timeline (or Update timeline, Assemble video). A stale take
+    // still counts as a take in `allVoiced`, so the voice targets decide.
+    const assembleIsPrimary =
+      showAssemble &&
+      allVoiced &&
+      voiceCost.lineCount === 0 &&
+      !voicingAll &&
+      !voicingLive &&
+      !writing;
     const assemblePrimary = (
       <EditorButton
         variant="contained"

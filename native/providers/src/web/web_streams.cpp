@@ -16,6 +16,7 @@ JSClassID g_streamClassId = 0;
 JSClassID g_readerClassId = 0;
 JSClassID g_controllerClassId = 0;
 JSClassID g_asyncIterClassId = 0;
+JSClassID g_coreClassId = 0;
 
 enum class StreamState {
   Readable,
@@ -37,6 +38,13 @@ struct QueuedChunk {
 // DefaultReader, DefaultController, AsyncIterator, and NativeStreamController
 // all reference the same underlying stream state; readers/controllers may
 // outlive the original JS reference to ReadableStream or vice versa.
+//
+// The JS values below have one owner for the collector: the anchor object
+// (class StreamCoreAnchor). It alone marks them and its finalizer frees them.
+// Each JS object that uses the core holds a counted reference to the anchor
+// (CoreRef) and marks that reference only. A value that two objects mark is
+// decremented two times in one GC run, and the collector then frees it under
+// a live stream.
 struct StreamCore {
   JSRuntime* rt = nullptr;
   StreamState state = StreamState::Readable;
@@ -58,6 +66,19 @@ struct StreamCore {
   JSValue closedPromise = JS_UNDEFINED;
   JSValue closedResolve = JS_UNDEFINED;
   JSValue closedReject = JS_UNDEFINED;
+
+  // The anchor object of this core. Not counted: the anchor holds the core,
+  // and its finalizer clears this field.
+  JSValue anchor = JS_UNDEFINED;
+  // Counted. The anchor of the stream that a tee branch reads from, so the
+  // source state lives as long as a branch does.
+  JSValue upstream = JS_UNDEFINED;
+  // Counted and not marked, as a C++ handle is: a root. Held while a native
+  // producer outside JS (a fetch transfer) can still settle a pending read,
+  // so that `await response.text()` settles after the Response object is gone.
+  // A stream that nobody reads has no root, and the collector can abandon it.
+  JSValue producerRoot = JS_UNDEFINED;
+  bool externalProducer = false;
 
   bool locked = false;
   bool pulling = false;
@@ -111,6 +132,8 @@ struct StreamCore {
     closedResolve = JS_UNDEFINED;
     JS_FreeValueRT(rt, closedReject);
     closedReject = JS_UNDEFINED;
+    JS_FreeValueRT(rt, upstream);
+    upstream = JS_UNDEFINED;
     if (hasNativeSource) {
       if (wasReadable && nativeSource.onAbandon) {
         auto abandon = std::move(nativeSource.onAbandon);
@@ -118,6 +141,18 @@ struct StreamCore {
       } else if (drained > 0 && nativeSource.onDequeue) {
         nativeSource.onDequeue(drained);
       }
+    }
+  }
+
+  // Call as the last step of an operation: the release of the root can free the values.
+  void syncProducerRoot(JSRuntime* runtime) {
+    const bool want = externalProducer && !freed && state == StreamState::Readable && !pendingReads.empty();
+    if (want && JS_IsUndefined(producerRoot)) {
+      producerRoot = JS_DupValueRT(runtime, anchor);
+    } else if (!want && !JS_IsUndefined(producerRoot)) {
+      const JSValue root = producerRoot;
+      producerRoot = JS_UNDEFINED;
+      JS_FreeValueRT(runtime, root);
     }
   }
 
@@ -136,24 +171,59 @@ struct StreamCore {
     JS_MarkValue(rt, closedPromise, markFunc);
     JS_MarkValue(rt, closedResolve, markFunc);
     JS_MarkValue(rt, closedReject, markFunc);
+    JS_MarkValue(rt, upstream, markFunc);
   }
 };
 
-struct StreamBox {
+// The opaque of the anchor object: the collector's owner of one core's values.
+struct CoreAnchor {
   std::shared_ptr<StreamCore> core;
 };
 
-struct ReaderBox {
+void coreAnchorFinalizer(JSRuntime* rt, JSValue val) {
+  auto* raw = static_cast<CoreAnchor*>(JS_GetOpaque(val, g_coreClassId));
+  std::unique_ptr<CoreAnchor> owned(raw);
+  if (owned && owned->core) {
+    owned->core->anchor = JS_UNDEFINED;
+    owned->core->freeJsValues(rt);
+  }
+}
+
+void coreAnchorGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* markFunc) {
+  if (auto* anchor = static_cast<CoreAnchor*>(JS_GetOpaque(val, g_coreClassId))) {
+    if (anchor->core) anchor->core->markJsValues(rt, markFunc);
+  }
+}
+
+// One JS object's use of a stream core: the shared state, and a counted
+// reference to its anchor that keeps the core's JS values alive.
+struct CoreRef {
   std::shared_ptr<StreamCore> core;
+  JSValue anchor = JS_UNDEFINED;
+
+  void bind(JSContext* ctx, const std::shared_ptr<StreamCore>& target) {
+    core = target;
+    anchor = JS_DupValue(ctx, target->anchor);
+  }
+  void release(JSRuntime* rt) {
+    JS_FreeValueRT(rt, anchor);
+    anchor = JS_UNDEFINED;
+  }
+  void mark(JSRuntime* rt, JS_MarkFunc* markFunc) const { JS_MarkValue(rt, anchor, markFunc); }
+};
+
+struct StreamBox : CoreRef {};
+
+struct ReaderBox : CoreRef {
   bool released = false;
 };
 
-struct ControllerBox {
-  std::shared_ptr<StreamCore> core;
-};
+// A source that keeps its controller keeps the stream state alive, as it can
+// still enqueue. The core holds the controller object (controllerObj), so a
+// JS-built stream is a cycle that the collector frees.
+struct ControllerBox : CoreRef {};
 
-struct AsyncIterBox {
-  std::shared_ptr<StreamCore> core;
+struct AsyncIterBox : CoreRef {
   bool released = false;
 };
 
@@ -186,6 +256,7 @@ void coreEnqueue(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSValu
     JS_FreeValue(ctx, req.resolve);
     JS_FreeValue(ctx, req.reject);
     notifyDequeue(core, bytes);
+    core->syncProducerRoot(JS_GetRuntime(ctx));
   } else {
     core->queue.push_back(QueuedChunk{chunk, bytes});
   }
@@ -207,6 +278,7 @@ void coreClose(JSContext* ctx, const std::shared_ptr<StreamCore>& core) {
     JSValue undef = JS_UNDEFINED;
     ScopedValue r(ctx, JS_Call(ctx, core->closedResolve, JS_UNDEFINED, 1, &undef));
   }
+  core->syncProducerRoot(JS_GetRuntime(ctx));
 }
 
 void coreError(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSValue err) {
@@ -235,6 +307,7 @@ void coreError(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSValue 
     JSValue argv[1] = {core->storedError};
     ScopedValue r(ctx, JS_Call(ctx, core->closedReject, JS_UNDEFINED, 1, argv));
   }
+  core->syncProducerRoot(JS_GetRuntime(ctx));
 }
 
 void coreMaybePull(JSContext* ctx, const std::shared_ptr<StreamCore>& core);
@@ -293,7 +366,7 @@ void coreMaybePull(JSContext* ctx, const std::shared_ptr<StreamCore>& core) {
     ScopedValue proto(ctx, JS_GetClassProto(ctx, g_streamClassId));
     ScopedValue holder(ctx, JS_NewObjectProtoClass(ctx, proto.get(), g_streamClassId));
     auto box = std::make_unique<StreamBox>();
-    box->core = core;
+    box->bind(ctx, core);
     JS_SetOpaque(holder.get(), box.release());
 
     JSValue hVal = holder.get();
@@ -330,6 +403,7 @@ JSValue coreRead(JSContext* ctx, const std::shared_ptr<StreamCore>& core) {
   PromiseCap cap = PromiseCap::create(ctx);
   core->pendingReads.push_back(ReadReq{cap.resolve.release(), cap.reject.release()});
   coreMaybePull(ctx, core);
+  core->syncProducerRoot(JS_GetRuntime(ctx));
   return cap.promise.release();
 }
 
@@ -366,9 +440,23 @@ JSValue coreCancel(JSContext* ctx, const std::shared_ptr<StreamCore>& core, JSVa
   return resolvedPromise(ctx, JS_UNDEFINED);
 }
 
-std::shared_ptr<StreamCore> createCore(JSContext* ctx) {
+// A new core and the first counted reference to its anchor. The caller binds
+// the core to a JS object before the reference goes out of scope.
+struct NewCore {
+  std::shared_ptr<StreamCore> core;
+  ScopedValue anchor;
+};
+
+NewCore createCore(JSContext* ctx) {
   auto core = std::make_shared<StreamCore>();
   core->rt = JS_GetRuntime(ctx);
+  ScopedValue anchor(ctx, JS_NewObjectClass(ctx, g_coreClassId));
+  if (!JS_IsException(anchor.get())) {
+    auto holder = std::make_unique<CoreAnchor>();
+    holder->core = core;
+    JS_SetOpaque(anchor.get(), holder.release());
+    core->anchor = anchor.get();
+  }
   PromiseCap closed = PromiseCap::create(ctx);
   // Silence unhandled-rejection if closedPromise rejects and nobody awaits it.
   ScopedValue noop(ctx, JS_NewCFunction(ctx, [](JSContext*, JSValueConst, int, JSValueConst*) -> JSValue {
@@ -382,7 +470,7 @@ std::shared_ptr<StreamCore> createCore(JSContext* ctx) {
   core->closedPromise = closed.promise.release();
   core->closedResolve = closed.resolve.release();
   core->closedReject = closed.reject.release();
-  return core;
+  return NewCore{std::move(core), std::move(anchor)};
 }
 
 // --- ReadableStreamDefaultController ---
@@ -390,14 +478,12 @@ std::shared_ptr<StreamCore> createCore(JSContext* ctx) {
 void controllerFinalizer(JSRuntime* rt, JSValue val) {
   auto* raw = static_cast<ControllerBox*>(JS_GetOpaque(val, g_controllerClassId));
   std::unique_ptr<ControllerBox> owned(raw);
-  if (owned && owned->core && owned->core.use_count() == 1) {
-    owned->core->freeJsValues(rt);
-  }
+  if (owned) owned->release(rt);
 }
 
 void controllerGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* markFunc) {
   if (auto* box = static_cast<ControllerBox*>(JS_GetOpaque(val, g_controllerClassId))) {
-    if (box->core) box->core->markJsValues(rt, markFunc);
+    box->mark(rt, markFunc);
   }
 }
 
@@ -433,14 +519,12 @@ JSValue ctrlDesiredSize(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
 void readerFinalizer(JSRuntime* rt, JSValue val) {
   auto* raw = static_cast<ReaderBox*>(JS_GetOpaque(val, g_readerClassId));
   std::unique_ptr<ReaderBox> owned(raw);
-  if (owned && owned->core && owned->core.use_count() == 1) {
-    owned->core->freeJsValues(rt);
-  }
+  if (owned) owned->release(rt);
 }
 
 void readerGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* markFunc) {
   if (auto* box = static_cast<ReaderBox*>(JS_GetOpaque(val, g_readerClassId))) {
-    if (box->core) box->core->markJsValues(rt, markFunc);
+    box->mark(rt, markFunc);
   }
 }
 
@@ -483,14 +567,12 @@ JSValue readerClosed(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
 void asyncIterFinalizer(JSRuntime* rt, JSValue val) {
   auto* raw = static_cast<AsyncIterBox*>(JS_GetOpaque(val, g_asyncIterClassId));
   std::unique_ptr<AsyncIterBox> owned(raw);
-  if (owned && owned->core && owned->core.use_count() == 1) {
-    owned->core->freeJsValues(rt);
-  }
+  if (owned) owned->release(rt);
 }
 
 void asyncIterGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* markFunc) {
   if (auto* box = static_cast<AsyncIterBox*>(JS_GetOpaque(val, g_asyncIterClassId))) {
-    if (box->core) box->core->markJsValues(rt, markFunc);
+    box->mark(rt, markFunc);
   }
 }
 
@@ -525,25 +607,24 @@ JSValue asyncIterSelf(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
 void streamFinalizer(JSRuntime* rt, JSValue val) {
   auto* raw = static_cast<StreamBox*>(JS_GetOpaque(val, g_streamClassId));
   std::unique_ptr<StreamBox> owned(raw);
-  if (owned && owned->core && owned->core.use_count() == 1) {
-    owned->core->freeJsValues(rt);
-  }
+  if (owned) owned->release(rt);
 }
 
 void streamGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* markFunc) {
   if (auto* box = static_cast<StreamBox*>(JS_GetOpaque(val, g_streamClassId))) {
-    if (box->core) box->core->markJsValues(rt, markFunc);
+    box->mark(rt, markFunc);
   }
 }
 
 JSValue streamCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSValueConst* argv) {
-  auto core = createCore(ctx);
+  auto created = createCore(ctx);
+  const auto& core = created.core;
 
   // Create controller object.
   ScopedValue ctrlProto(ctx, JS_GetClassProto(ctx, g_controllerClassId));
   ScopedValue ctrlObj(ctx, JS_NewObjectProtoClass(ctx, ctrlProto.get(), g_controllerClassId));
   auto cbox = std::make_unique<ControllerBox>();
-  cbox->core = core;
+  cbox->bind(ctx, core);
   JS_SetOpaque(ctrlObj.get(), cbox.release());
   core->controllerObj = ctrlObj.release();
 
@@ -566,7 +647,7 @@ JSValue streamCtor(JSContext* ctx, JSValueConst newTarget, int argc, JSValueCons
   JSValue obj = JS_NewObjectProtoClass(ctx, proto.get(), g_streamClassId);
   if (JS_IsException(obj)) return JS_EXCEPTION;
   auto box = std::make_unique<StreamBox>();
-  box->core = core;
+  box->bind(ctx, core);
   JS_SetOpaque(obj, box.release());
   return obj;
 }
@@ -586,7 +667,7 @@ JSValue streamGetReader(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
   ScopedValue rProto(ctx, JS_GetClassProto(ctx, g_readerClassId));
   JSValue obj = JS_NewObjectProtoClass(ctx, rProto.get(), g_readerClassId);
   auto rbox = std::make_unique<ReaderBox>();
-  rbox->core = box->core;
+  rbox->bind(ctx, box->core);
   JS_SetOpaque(obj, rbox.release());
   return obj;
 }
@@ -607,7 +688,7 @@ JSValue streamAsyncIterator(JSContext* ctx, JSValueConst self, int, JSValueConst
   ScopedValue iProto(ctx, JS_GetClassProto(ctx, g_asyncIterClassId));
   JSValue obj = JS_NewObjectProtoClass(ctx, iProto.get(), g_asyncIterClassId);
   auto ibox = std::make_unique<AsyncIterBox>();
-  ibox->core = box->core;
+  ibox->bind(ctx, box->core);
   JS_SetOpaque(obj, ibox.release());
   return obj;
 }
@@ -628,14 +709,33 @@ struct TeeState {
 
 void teePull(JSContext* ctx, const std::shared_ptr<TeeState>& tee);
 
+// The pending source read of a tee. `src` keeps the source state alive until
+// the read settles.
+// The branches stay alive too: this read is what settles their pending reads.
 struct TeeHolder {
   std::shared_ptr<TeeState> tee;
+  CoreRef src;
+  CoreRef b1;
+  CoreRef b2;
 };
 JSClassID g_teeHolderClassId = 0;
 
-void teeHolderFinalizer(JSRuntime*, JSValue val) {
+void teeHolderFinalizer(JSRuntime* rt, JSValue val) {
   auto* raw = static_cast<TeeHolder*>(JS_GetOpaque(val, g_teeHolderClassId));
   std::unique_ptr<TeeHolder> owned(raw);
+  if (owned) {
+    owned->src.release(rt);
+    owned->b1.release(rt);
+    owned->b2.release(rt);
+  }
+}
+
+void teeHolderGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* markFunc) {
+  if (auto* holder = static_cast<TeeHolder*>(JS_GetOpaque(val, g_teeHolderClassId))) {
+    holder->src.mark(rt, markFunc);
+    holder->b1.mark(rt, markFunc);
+    holder->b2.mark(rt, markFunc);
+  }
 }
 
 JSValue onTeeReadResolved(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int, JSValueConst* data) {
@@ -694,6 +794,9 @@ void teePull(JSContext* ctx, const std::shared_ptr<TeeState>& tee) {
   ScopedValue hObj(ctx, JS_NewObjectClass(ctx, g_teeHolderClassId));
   auto h = std::make_unique<TeeHolder>();
   h->tee = tee;
+  h->src.bind(ctx, tee->src);
+  if (auto b1 = tee->b1.lock()) h->b1.bind(ctx, b1);
+  if (auto b2 = tee->b2.lock()) h->b2.bind(ctx, b2);
   JS_SetOpaque(hObj.get(), h.release());
   JSValue hv = hObj.get();
   ScopedValue onOk(ctx, JS_NewCFunctionData(ctx, onTeeReadResolved, 1, 0, 1, &hv));
@@ -714,8 +817,7 @@ JSValue streamTee(JSContext* ctx, JSValueConst self, int, JSValueConst*) {
 
 // --- Read-all helper for Response.bytes() / text() / json() ---
 
-struct ReadAllState {
-  std::shared_ptr<StreamCore> core;
+struct ReadAllState : CoreRef {
   std::vector<uint8_t> accumulated;
   JSValue resolve = JS_UNDEFINED;
   JSValue reject = JS_UNDEFINED;
@@ -729,9 +831,15 @@ void readAllFinalizer(JSRuntime* rt, JSValue val) {
   if (owned) {
     JS_FreeValueRT(rt, owned->resolve);
     JS_FreeValueRT(rt, owned->reject);
-    if (owned->core && owned->core.use_count() == 1) {
-      owned->core->freeJsValues(rt);
-    }
+    owned->release(rt);
+  }
+}
+
+void readAllGcMark(JSRuntime* rt, JSValueConst val, JS_MarkFunc* markFunc) {
+  if (auto* st = static_cast<ReadAllState*>(JS_GetOpaque(val, g_readAllClassId))) {
+    JS_MarkValue(rt, st->resolve, markFunc);
+    JS_MarkValue(rt, st->reject, markFunc);
+    st->mark(rt, markFunc);
   }
 }
 
@@ -813,6 +921,13 @@ void NativeStreamController::error(JSContext* ctx, JSValue errVal) {
   }
 }
 
+void NativeStreamController::detach(JSRuntime* rt) {
+  if (auto locked = std::static_pointer_cast<StreamCore>(core_.lock())) {
+    locked->externalProducer = false;
+    locked->syncProducerRoot(rt);
+  }
+}
+
 bool NativeStreamController::isClosedOrErrored() const {
   auto locked = std::static_pointer_cast<StreamCore>(core_.lock());
   return !locked || locked->freed || locked->state != StreamState::Readable;
@@ -820,19 +935,21 @@ bool NativeStreamController::isClosedOrErrored() const {
 
 JSValue createNativeReadableStream(JSContext* ctx, NativeStreamSource source,
                                    NativeStreamController* outController) {
-  auto core = createCore(ctx);
+  auto created = createCore(ctx);
+  const auto& core = created.core;
   core->nativeSource = std::move(source);
   core->hasNativeSource = true;
 
   if (outController) {
     *outController = NativeStreamController(std::weak_ptr<void>(core));
+    core->externalProducer = true;
   }
 
   ScopedValue proto(ctx, JS_GetClassProto(ctx, g_streamClassId));
   JSValue obj = JS_NewObjectProtoClass(ctx, proto.get(), g_streamClassId);
   if (JS_IsException(obj)) return JS_EXCEPTION;
   auto box = std::make_unique<StreamBox>();
-  box->core = std::move(core);
+  box->bind(ctx, core);
   JS_SetOpaque(obj, box.release());
   return obj;
 }
@@ -861,7 +978,7 @@ JSValue readAllReadableStreamBytes(JSContext* ctx, JSValueConst streamVal) {
   PromiseCap cap = PromiseCap::create(ctx);
   ScopedValue holder(ctx, JS_NewObjectClass(ctx, g_readAllClassId));
   auto st = std::make_unique<ReadAllState>();
-  st->core = box->core;
+  st->bind(ctx, box->core);
   st->resolve = cap.resolve.release();
   st->reject = cap.reject.release();
   JS_SetOpaque(holder.get(), st.release());
@@ -905,13 +1022,16 @@ bool teeReadableStream(JSContext* ctx, JSValueConst streamVal, JSValue& out1, JS
   auto* b2 = static_cast<StreamBox*>(JS_GetOpaque(out2, g_streamClassId));
   tee->b1 = b1->core;
   tee->b2 = b2->core;
+  // The source stream object can go while a branch still reads.
+  b1->core->upstream = JS_DupValue(ctx, box->core->anchor);
+  b2->core->upstream = JS_DupValue(ctx, box->core->anchor);
   return true;
 }
 
 void installStreams(JSContext* ctx) {
   JSRuntime* rt = JS_GetRuntime(ctx);
   static std::once_flag classIds;
-  assignClassIds(classIds, {&g_streamClassId, &g_readerClassId, &g_controllerClassId, &g_asyncIterClassId, &g_teeHolderClassId, &g_readAllClassId});
+  assignClassIds(classIds, {&g_streamClassId, &g_readerClassId, &g_controllerClassId, &g_asyncIterClassId, &g_teeHolderClassId, &g_readAllClassId, &g_coreClassId});
 
   JSClassDef sDef{};
   sDef.class_name = "ReadableStream";
@@ -940,12 +1060,20 @@ void installStreams(JSContext* ctx) {
   JSClassDef tDef{};
   tDef.class_name = "TeeHolder";
   tDef.finalizer = teeHolderFinalizer;
+  tDef.gc_mark = teeHolderGcMark;
   JS_NewClass(rt, g_teeHolderClassId, &tDef);
 
   JSClassDef raDef{};
   raDef.class_name = "ReadAllState";
   raDef.finalizer = readAllFinalizer;
+  raDef.gc_mark = readAllGcMark;
   JS_NewClass(rt, g_readAllClassId, &raDef);
+
+  JSClassDef anchorDef{};
+  anchorDef.class_name = "StreamCoreAnchor";
+  anchorDef.finalizer = coreAnchorFinalizer;
+  anchorDef.gc_mark = coreAnchorGcMark;
+  JS_NewClass(rt, g_coreClassId, &anchorDef);
 
   // Controller prototype
   ScopedValue ctrlProto(ctx, JS_NewObject(ctx));

@@ -439,7 +439,10 @@ endif()
 qt_add_executable(nodetool-timeline src/main.cpp ${NT_app})
 target_compile_definitions(nodetool-timeline PRIVATE NT_APP_VERSION="${PROJECT_VERSION}")
 add_subdirectory(../chat ${CMAKE_CURRENT_BINARY_DIR}/chat)
-target_link_libraries(nodetool-timeline PRIVATE nodetool_chat nodetool_chatplugin)
+# Local mode runs chat turns through the Host provider backend. Only the app
+# links it, so its helper is not in the app source group the wiring tests share.
+target_sources(nodetool-timeline PRIVATE src/chat/LocalChat.h src/chat/LocalChat.cpp)
+target_link_libraries(nodetool-timeline PRIVATE nodetool_chat nodetool_chatplugin nodetool_chat_host_backend)
 # The edit operations one call at a time, for scripts/op-conformance.mjs.
 # Core only: no GUI, so a call starts in milliseconds.
 qt_add_executable(timeline-ops ${NT_ops})
@@ -454,6 +457,11 @@ set_target_properties(nodetool-timeline PROPERTIES MACOSX_BUNDLE ${NT_MACOS_BUND
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION} MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
 include(../account/cmake/MacCodeSign.cmake)
 nodetool_macos_dev_sign(nodetool-timeline "ai.nodetool.timeline")
+# nodetool-daemon and its modules beside the app, where its client looks for
+# them (docs/plans/native-apps/daemon.md 6.2). The package scripts copy both into the bundle.
+if(COMMAND nodetool_app_host_ship_daemon)
+    nodetool_app_host_ship_daemon(nodetool-timeline)
+endif()
 target_compile_options(nodetool-timeline PRIVATE ${NT_WARNINGS})
 target_link_libraries(nodetool-timeline PRIVATE
     ${NT_APP_PLATFORM_LIBS} timeline_core timeline_decode Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)

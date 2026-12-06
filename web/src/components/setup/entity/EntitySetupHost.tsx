@@ -383,7 +383,14 @@ const EntitySetupHost = ({
   const handleChangeFlow = useCallback(async () => {
     await onChangeFlow?.(details.descriptor);
     clearEntitySetupDraft(draftKey ?? projectId);
-  }, [details.descriptor, draftKey, onChangeFlow, projectId]);
+    // The other flow never reads the blank canvas, so it would stay in the
+    // library as a stray image.
+    const blank = blankAssetRef.current;
+    if (blank) {
+      blankAssetRef.current = null;
+      dropBlank(blank);
+    }
+  }, [details.descriptor, draftKey, dropBlank, onChangeFlow, projectId]);
 
   return onChangeFlow ? (
     <SetupFlow config={config} onChangeFlow={handleChangeFlow} />

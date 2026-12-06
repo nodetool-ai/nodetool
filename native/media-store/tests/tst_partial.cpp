@@ -71,8 +71,9 @@ public:
     void fetch(cache::RangeCall call, cache::RangeHandlers handlers, std::stop_token stop) override {
         std::lock_guard lock(m_mutex);
         m_threads.emplace_back([origin = m_origin, call, handlers, stop] {
+            // The call's bytes only. A copy of the whole body for each call costs more than the read under test.
             std::string body, etag;
-            bool ranges = false, weak = false;
+            bool weak = false;
             std::size_t cut = SIZE_MAX;
             int status = 0;
             Clock::duration rtt{};
@@ -82,24 +83,27 @@ public:
                 rtt = origin->rtt;
             }
             std::this_thread::sleep_for(rtt);
+            cache::RangeHead head;
+            std::size_t first = 0, last = 0;
             {
                 std::lock_guard lock(origin->mutex);
-                body = origin->body; etag = origin->etag; ranges = origin->ranges; weak = origin->weak;
+                const std::size_t total = origin->body.size();
+                etag = origin->etag; weak = origin->weak;
                 cut = std::exchange(origin->cutAfter, SIZE_MAX);
                 if (origin->refuse > 0) { --origin->refuse; status = 403; }
+                last = total - 1;
+                if (status == 0 && !call.ifMatch.empty() && call.ifMatch != etag) status = 412;
+                if (status == 0 && call.last && origin->ranges) {
+                    first = call.start; last = std::min<std::size_t>(*call.last, total - 1);
+                    if (first >= total) status = 416;
+                    else {
+                        status = 206;
+                        head.headers["content-range"] = "bytes " + std::to_string(first) + "-" + std::to_string(last) + "/" + std::to_string(total);
+                    }
+                } else if (status == 0) status = 200;
+                if ((status == 200 || status == 206) && first <= last && last < total) body = origin->body.substr(first, last - first + 1);
             }
-            cache::RangeHead head;
             if (!etag.empty()) head.headers["etag"] = weak ? "W/" + etag : etag;
-            std::size_t first = 0, last = body.size() - 1;
-            if (status == 0 && !call.ifMatch.empty() && call.ifMatch != etag) status = 412;
-            if (status == 0 && call.last && ranges) {
-                first = call.start; last = std::min<std::size_t>(*call.last, body.size() - 1);
-                if (first >= body.size()) status = 416;
-                else {
-                    status = 206;
-                    head.headers["content-range"] = "bytes " + std::to_string(first) + "-" + std::to_string(last) + "/" + std::to_string(body.size());
-                }
-            } else if (status == 0) status = 200;
             head.status = status;
             if (status == 200 || status == 206) head.headers["content-length"] = std::to_string(last - first + 1);
             if (!handlers.head(head) || (status != 200 && status != 206)) { handlers.done({}); return; }
@@ -118,7 +122,7 @@ public:
                     }
                 }
                 std::this_thread::sleep_until(due);
-                if (!handlers.data(std::as_bytes(std::span(body.data() + at, size)))) { handlers.done({}); return; }
+                if (!handlers.data(std::as_bytes(std::span(body.data() + (at - first), size)))) { handlers.done({}); return; }
                 sent += size;
             }
             handlers.done({});

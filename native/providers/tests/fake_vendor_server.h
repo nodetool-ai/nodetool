@@ -151,6 +151,12 @@ public:
         for (auto& t : threads) t.join();
     }
     std::string origin() const { return "http://127.0.0.1:" + std::to_string(m_port); }
+    // An agent scenario of a test: a request body that holds `marker` calls
+    // `tool` with `args` (JSON), as the built-in SCENARIO:agent-* do.
+    void addAgentScenario(std::string marker, std::string tool, std::string args) {
+        std::lock_guard lock(m_mutex);
+        m_agentScenarios.emplace_back(std::move(marker), std::move(tool), std::move(args));
+    }
     std::vector<Request> requests() const {
         std::lock_guard lock(m_mutex);
         return m_requests;
@@ -390,6 +396,10 @@ private:
         for (const auto& scenario : scenarios) {
             if (body.find(std::get<0>(scenario)) != std::string::npos) return scenario;
         }
+        std::lock_guard lock(m_mutex);
+        for (const auto& scenario : m_agentScenarios) {
+            if (body.find(std::get<0>(scenario)) != std::string::npos) return scenario;
+        }
         return std::nullopt;
     }
     std::optional<Events> agentEvents(const std::string& body) const {
@@ -489,6 +499,7 @@ private:
     mutable std::mutex m_mutex;
     std::vector<std::thread> m_threads;          // guarded by m_mutex
     std::vector<Request> m_requests;             // guarded by m_mutex
+    std::vector<std::tuple<std::string, std::string, std::string>> m_agentScenarios; // guarded by m_mutex
     std::string m_requiredKey;                   // guarded by m_mutex
     std::optional<std::chrono::steady_clock::time_point> m_closedAt; // guarded by m_mutex
     std::mutex m_bulkMutex;

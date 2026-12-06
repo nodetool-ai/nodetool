@@ -1,0 +1,209 @@
+#pragma once
+
+#include "nodetool/core/result.h"
+#include "nodetool/daemon/wire/errors.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// Frame headers of daemon.md 4.3 to 4.7. Every struct is an immutable value.
+// parse*() never throws: a header of the wrong shape is Errc::Invalid.
+namespace nodetool::daemon::wire {
+
+inline constexpr std::uint32_t kWireVersion = 1;
+
+namespace capability {
+inline constexpr std::string_view kDocumentsCore = "documents.core.v1";
+inline constexpr std::string_view kDocumentsVersions = "documents.versions.v1";
+inline constexpr std::string_view kRowsRead = "rows.read.v1";
+inline constexpr std::string_view kSettings = "settings.v1";
+inline constexpr std::string_view kChanges = "changes.v1";
+inline constexpr std::string_view kSecrets = "secrets.v1";
+inline constexpr std::string_view kDocumentsLifecycle = "documents.lifecycle.v1";
+inline constexpr std::string_view kProjectsWrite = "projects.write.v1";
+inline constexpr std::string_view kAssetsWrite = "assets.write.v1";
+inline constexpr std::string_view kRowsWrite = "rows.write.v1";
+} // namespace capability
+
+struct ProtocolRange {
+    std::uint32_t min = kWireVersion;
+    std::uint32_t max = kWireVersion;
+};
+// The highest version in both ranges, or nullopt when they do not overlap.
+std::optional<std::uint32_t> negotiate(ProtocolRange a, ProtocolRange b) noexcept;
+
+struct ClientInfo {
+    std::string name;
+    std::string version;
+    std::int64_t pid = 0;
+    std::string daemonVersion;
+};
+
+struct AppIdentity {
+    enum class Kind : std::uint8_t { Trusted, Mini };
+    Kind kind = Kind::Trusted;
+    std::string name;          // trusted
+    std::string id;            // mini
+    std::string manifestPath;  // mini
+    std::string manifestHash;  // mini
+};
+
+struct Hello {
+    ProtocolRange protocol;
+    ClientInfo client;
+    std::string database;
+    std::string instance;  // 32 lowercase hex
+    std::string userId;
+    AppIdentity app;
+    std::optional<std::string> projectId;
+    std::vector<std::string> want;
+};
+
+struct DaemonInfo {
+    std::string version;
+    std::int64_t pid = 0;
+    std::string instanceId;  // the feed epoch
+};
+
+struct Limits {
+    std::uint64_t maxPayloadBytes = 64ULL * 1024U * 1024U;
+    std::uint64_t maxRequests = 64;
+    std::uint64_t maxInboundBytes = 96ULL * 1024U * 1024U;
+    std::uint64_t maxOutboundBytes = 96ULL * 1024U * 1024U;
+    std::uint64_t eventQueue = 1024;
+};
+// maxInboundBytes is never below maxPayloadBytes (4.7), and maxPayloadBytes fits the frame bound.
+Result<void> validate(const Limits& limits);
+
+struct Welcome {
+    std::uint32_t protocol = kWireVersion;
+    DaemonInfo daemon;
+    std::string database;
+    std::string dataDir;
+    std::uint64_t session = 0;
+    std::string schemaVersion;
+    std::vector<std::string> capabilities;
+    nlohmann::json grants = nlohmann::json::object();
+    Limits limits;
+    std::uint64_t idleTimeoutMs = 0;
+};
+
+struct Request {
+    std::uint64_t id = 0;
+    std::string method;
+    Priority priority = Priority::Default;
+    nlohmann::json params = nlohmann::json::object();
+};
+
+// {id, ok: true, result} or {id, ok: false, error}.
+struct Response {
+    std::uint64_t id = 0;
+    nlohmann::json result = nullptr;
+    std::optional<WireError> error;
+    bool ok() const noexcept { return !error.has_value(); }
+};
+
+struct Cancel {
+    std::uint64_t id = 0;
+};
+
+// Every field is optional on the wire. `reason` names a clean close ("client_exit",
+// "upgrade"). `error` names a refusal or a transport violation (4.2, 4.5).
+struct Goodbye {
+    std::optional<std::string> reason;
+    std::optional<WireError> error;
+};
+
+struct Retire {
+    std::string reason = "upgrade";
+    std::string successorVersion;
+};
+
+struct Cursor {
+    std::string epoch;
+    std::uint64_t seq = 0;
+};
+
+struct SubscribeParams {
+    std::vector<std::string> kinds;
+    std::optional<std::string> projectId;
+    std::optional<std::string> id;
+    std::optional<Cursor> since;
+};
+
+struct SubscribeResult {
+    std::uint64_t sub = 0;
+    std::string epoch;
+    std::uint64_t head = 0;
+    bool resync = false;
+};
+
+struct UnsubscribeParams {
+    std::uint64_t sub = 0;
+};
+
+enum class Change : std::uint8_t { Created, Updated, Deleted, Resync, Revoked };
+std::string_view toString(Change change) noexcept;
+
+struct Revision {
+    std::string updatedAt;
+    std::optional<std::int64_t> schemaVersion;
+};
+
+// The fields of datastore::ChangeEvent.
+struct ChangeEvent {
+    std::string kind;
+    std::string id;
+    std::optional<std::string> projectId;
+    Change change = Change::Updated;
+    std::optional<Revision> revision;
+    std::string writerInstance;
+    std::string ownerId;
+};
+
+// event == nullopt is a mark: no change, it moves the applied cursor to seq.
+struct EventFrame {
+    std::uint64_t sub = 0;
+    std::uint64_t seq = 0;
+    std::uint64_t prev = 0;
+    std::optional<ChangeEvent> event;
+};
+
+nlohmann::json toJson(const Hello& value);
+nlohmann::json toJson(const Welcome& value);
+nlohmann::json toJson(const Limits& value);
+nlohmann::json toJson(const Request& value);
+nlohmann::json toJson(const Response& value);
+nlohmann::json toJson(const WireError& value);
+nlohmann::json toJson(const Cancel& value);
+nlohmann::json toJson(const Goodbye& value);
+nlohmann::json toJson(const Retire& value);
+nlohmann::json toJson(const Cursor& value);
+nlohmann::json toJson(const SubscribeParams& value);
+nlohmann::json toJson(const SubscribeResult& value);
+nlohmann::json toJson(const UnsubscribeParams& value);
+nlohmann::json toJson(const ChangeEvent& value);
+nlohmann::json toJson(const EventFrame& value);
+
+Result<Hello> parseHello(const nlohmann::json& header);
+Result<Welcome> parseWelcome(const nlohmann::json& header);
+Result<Limits> parseLimits(const nlohmann::json& value);
+Result<Request> parseRequest(const nlohmann::json& header);
+Result<Response> parseResponse(const nlohmann::json& header);
+Result<WireError> parseWireError(const nlohmann::json& value);
+Result<Cancel> parseCancel(const nlohmann::json& header);
+Result<Goodbye> parseGoodbye(const nlohmann::json& header);
+Result<Retire> parseRetire(const nlohmann::json& header);
+Result<Cursor> parseCursor(const nlohmann::json& value);
+Result<SubscribeParams> parseSubscribeParams(const nlohmann::json& params);
+Result<SubscribeResult> parseSubscribeResult(const nlohmann::json& result);
+Result<UnsubscribeParams> parseUnsubscribeParams(const nlohmann::json& params);
+Result<ChangeEvent> parseChangeEvent(const nlohmann::json& value);
+Result<EventFrame> parseEventFrame(const nlohmann::json& header);
+
+} // namespace nodetool::daemon::wire

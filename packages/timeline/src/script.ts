@@ -183,7 +183,8 @@ export interface ScriptReconcileResult {
  * - A voiced line with no clip gets one right after the previous line's clip
  *   (plus that line's authored pause), moved later past any clip on the
  *   voiceover track it would overlap.
- * - A deleted or no longer voiced line loses its clip.
+ * - A deleted line loses its clip. A line that loses its current take keeps
+ *   its clip, so deleting the last take and undoing it leaves the cut alone.
  * - Reordering lines moves nothing: clips move only when someone moves them.
  *
  * The voiceover track is the one the script's clips sit on; a sequence
@@ -223,7 +224,9 @@ export function reconcileScriptClips(
     const take = currentTake(line);
     return take && take.assetId ? [{ line, take }] : [];
   });
-  const keptLineIds = new Set(voicedLines.map(({ line }) => line.id));
+  const keptLineIds = new Set(
+    scriptLines(input.sections).map((line) => line.id)
+  );
   const survives = (clip: TimelineClip): boolean =>
     clip.scriptId !== input.scriptId ||
     !clip.scriptLineId ||

@@ -341,6 +341,27 @@ describe("useLookStep — the gate before the paid button", () => {
     expect(result.current.blockedReason).toBeUndefined();
   });
 
+  it("releases the button for a speech model with no preset voices", () => {
+    seedPlan();
+    voiceCatalog = {
+      models: [{ id: "clone-only", provider: "elevenlabs", voices: [] }],
+      providers: ["elevenlabs"],
+      isLoading: false,
+      error: null
+    };
+    useLastModelStore.setState({
+      byKind: {
+        video: { provider: "nodetool", model: CLIP_MODEL.id },
+        audio: { provider: "elevenlabs", model: "clone-only", voice: "" }
+      }
+    });
+    const { result } = renderHook(() =>
+      useLookStep({ voiceOn: true, musicOn: false })
+    );
+    expect(result.current.canAdvance).toBe(true);
+    expect(result.current.blockedReason).toBeUndefined();
+  });
+
   it("releases the button when the creator switches Voiceover off (F11)", () => {
     seedPlan();
     useLastModelStore.setState({
@@ -696,7 +717,7 @@ describe("LookStep on an install without the curated catalog", () => {
     });
   });
 
-  it("says a TTS model with no preset voices cannot be used, and keeps the draft (V12)", async () => {
+  it("stores a TTS model with no preset voices, which reads in its own voice", async () => {
     const user = userEvent.setup();
     seedPlan();
     byokVideo();
@@ -712,13 +733,14 @@ describe("LookStep on an install without the curated catalog", () => {
     renderBody(true);
     await user.click(screen.getByRole("button", { name: /^TTS model select/ }));
     expect(
-      screen.getByText("This model has no preset voices. Pick another model.")
-    ).toBeInTheDocument();
-    const settings = useTimelineStore.getState().setup?.generation_settings as
-      | { voice?: unknown }
-      | undefined;
-    expect(settings?.voice).toBeUndefined();
-    expect(useLastModelStore.getState().byKind.audio).toBeUndefined();
+      useTimelineStore.getState().setup?.generation_settings
+    ).toMatchObject({
+      voice: { provider: "elevenlabs", model: "clone-only", voice: "" }
+    });
+    expect(useLastModelStore.getState().byKind.audio).toMatchObject({
+      model: "clone-only",
+      voice: ""
+    });
   });
 
   it("still says so when nothing at all reports a video model", () => {

@@ -34,8 +34,7 @@ const emit = (next: Partial<typeof socket>) => {
   socket.listeners.forEach((listener) => listener());
 };
 jest.mock("../TracePanel", () => () => null);
-jest.mock("../jobs/QueuePanel", () => () => null);
-jest.mock("../../workers/WorkersPanel", () => () => null);
+jest.mock("../activity/ActivityPanel", () => () => null);
 jest.mock("../../workers/WorkerStatusIndicator", () => () => null);
 jest.mock("../../context_menus/ContextMenus", () => () => null);
 jest.mock("../../version/VersionHistoryPanel", () => ({

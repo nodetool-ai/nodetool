@@ -3,7 +3,7 @@
 // read functions of @nodetool-ai/document-services. A read never writes, and
 // the connection runs under query_only.
 import "../env.mjs";
-import { initReadOnlyDb } from "@nodetool-ai/models/reads";
+import { ImageDocumentVersion, TimelineSequenceVersion, WorkflowVersion, getDatabase, initReadOnlyDb } from "@nodetool-ai/models/reads";
 import * as reads from "@nodetool-ai/document-services/reads";
 import manifest from "./manifest.json";
 import { defineModule } from "@nodetool-ai/service-module";
@@ -63,6 +63,41 @@ handlers["documents.load"] = read(async (input, user) => {
   const row = await KINDS[kind][0](user, requireId(input));
   if (!row) throw Object.assign(new Error(`${input.kind} ${input.id} not found`), { code: "NotFound" });
   return row;
+});
+
+// The versions of a document, newest first, without their bodies: a list
+// item names a version, and the body of one is a separate read. A kind with
+// no version table has no versions.
+const VERSION_LISTS = {
+  workflow: (id, options) => WorkflowVersion.listForWorkflow(id, options),
+  timeline: (id, options) => TimelineSequenceVersion.listForTimeline(id, options),
+  image_document: (id, options) => ImageDocumentVersion.listForDocument(id, options)
+};
+handlers["versions.list"] = read(async (input, user) => {
+  const documentType = input.documentType ?? input.kind;
+  const kind = DOCUMENT_KINDS[documentType];
+  if (!kind) throw Object.assign(new Error(`unknown document kind ${documentType}`), { code: "Invalid" });
+  const id = requireId({ id: input.documentId ?? input.id });
+  // The caller reads versions only of a document it can read.
+  if (!(await KINDS[kind][0](user, id))) throw Object.assign(new Error(`${documentType} ${id} not found`), { code: "NotFound" });
+  const list = VERSION_LISTS[documentType];
+  const rows = list ? await list(id, typeof input.limit === "number" ? { limit: input.limit } : {}) : [];
+  return {
+    versions: rows.map((row) => {
+      const { document: _document, graph: _graph, ...item } = plain(row);
+      return item;
+    })
+  };
+});
+
+// The folders of the caller's workspace rows that are on a disk: an absolute
+// path, as Workspace.isVirtual of @nodetool-ai/models decides. The Host
+// authorizes project folders from this list (daemon.md D13).
+const onDisk = (path) => typeof path === "string" && (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\"));
+handlers["workspaces.folders"] = read(async (_input, user) => {
+  const { db, schema } = getDatabase();
+  const rows = await db.select({ path: schema.workspaces.path, user: schema.workspaces.user_id }).from(schema.workspaces);
+  return { folders: [...new Set(rows.filter((row) => row.user === user && onDisk(row.path)).map((row) => row.path))] };
 });
 
 // In the order of the manifest file, which the Host compares.

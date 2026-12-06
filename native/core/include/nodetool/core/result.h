@@ -281,7 +281,7 @@ public:
         }
         std::unique_lock lock(state->mutex);
         (void)state->changed.wait(lock, stop, [&] { return state->result.has_value(); });
-        if (state->result) return std::move(*state->result);
+        if (auto& result = state->result) return std::move(*result);
         lock.unlock();
         state->abandon();
         return detail::cancelled();

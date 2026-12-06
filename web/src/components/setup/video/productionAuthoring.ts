@@ -7,9 +7,39 @@ import {
   deterministicFingerprint
 } from "../../../hooks/storyboard/productionContext";
 import type { PlanReviewField } from "../PlanReview";
+import type { TFunction } from "i18next";
 
 export const REVIEW_REQUIRED =
   "Production context changed. Return to the plan, review it, and continue to Look.";
+
+/** The catalog key of each reason a production check returns. */
+const BLOCKER_KEYS: Record<string, string> = {
+  [REVIEW_REQUIRED]: "flowShell.production.reviewRequired",
+  "Complete production requirements: speech needs a binding and takes must be 1–3.":
+    "pass3_13.video.review.production.errors.completeRequirements",
+  "Add the local speech line, or choose Speech mode None. The last saved binding is retained.":
+    "pass3_13.video.review.production.errors.addLocalSpeech",
+  "Complete the production requirements: speech needs a line or audio binding, and takes must be 1–3.":
+    "pass3_13.video.review.production.errors.completeGenerationRequirements",
+  "On-camera speech is unavailable in this guided flow. Choose Off-camera or None.":
+    "pass3_13.video.review.production.errors.onCameraUnavailable"
+};
+
+/**
+ * A production check's reason in the creator's language, for the shell's
+ * footer. The checks return English because the review steps look their
+ * reasons up by that text.
+ */
+export const productionBlockerText = (
+  reason: string | undefined,
+  t: TFunction
+): string | undefined => {
+  if (reason === undefined) {
+    return undefined;
+  }
+  const key = BLOCKER_KEYS[reason];
+  return key ? t(key) : reason;
+};
 
 /** Drop one field from every object in a list, leaving anything else as is. */
 const withoutField = (items: unknown, field: string): unknown =>

@@ -54,7 +54,7 @@ Rectangle {
     readonly property string mediaType: inspector.mediaType || ""
     readonly property bool hasPicture: !!inspector.selectedClipId && mediaType !== "audio" && mediaType !== "midi"
     // The type, length and frame size of the clip, as the Inspector's identity card shows them.
-    readonly property var clipMetadata: {
+    readonly property list<string> clipMetadata: {
         if (!root.hasPicture) return []
         const parts = [mediaType.charAt(0).toUpperCase() + mediaType.slice(1), (inspector.durationMs / 1000).toFixed(inspector.durationMs < 10000 ? 2 : 1) + "s"]
         if (inspector.clipWidth && inspector.clipHeight) parts.push(inspector.clipWidth + "×" + inspector.clipHeight)

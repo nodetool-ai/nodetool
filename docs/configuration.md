@@ -4,7 +4,7 @@ title: "Settings"
 description: "The Settings tabs, where API keys are stored, 1Password references, version history cleanup, and .env files for a local install."
 ---
 
-Open **Settings** from the app menu or with `Ctrl + ,` (`⌘ + ,` on macOS). It opens as a workspace tab with a search box that finds a setting across every tab.
+Open **Settings** from the gear in the top bar or with `Ctrl + ,` (`⌘ + ,` on macOS). It opens as a workspace tab with a search box that finds a setting across every tab.
 
 ![Settings Dialog](assets/screenshots/settings-dialog.png)
 

@@ -186,7 +186,7 @@ QJsonObject graphResult(node_editor::WorkflowDocument &document, // json-boundar
                                {"target", stored.target},
                                {"sourceHandle", stored.sourceHandle},
                                {"targetHandle", stored.targetHandle},
-                               {"edge_type", stored.extras.value(QStringLiteral("edge_type")).toString() == QLatin1String("control") ? "control" : "data"}};
+                               {"edge_type", node_editor::isControlWireEdge(stored) ? "control" : "data"}};
         edges.append(edge);
         incoming.insert(stored.target);
         outgoing.insert(stored.source);

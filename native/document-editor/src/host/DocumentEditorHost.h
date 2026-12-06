@@ -22,6 +22,7 @@
 #include <nodetool/media/media.h>
 #include <nodetool/rows/rows.h>
 #include <nodetool/session/session.h>
+#include <nodetool/settings/settings.h>
 
 #include <QHash>
 #include <QJsonObject>
@@ -46,10 +47,21 @@ namespace nt::chat {
 class ChatSession;
 }
 
+namespace nodetool::daemon {
+class Client;
+}
+
 namespace nt::document_editor::host {
+
+// Who owns the local database (docs/plans/native-apps/daemon.md, section 3).
+// InProcess: the factory opens the Datastore and holds writer.lock.
+// Daemon: nodetool-daemon holds both, and the editor is one of its clients.
+// Auto: NODETOOL_DAEMON=1 selects Daemon. Any other value, or none, selects InProcess.
+enum class LocalOwner : std::uint8_t { Auto, InProcess, Daemon };
 
 // Immutable options for opening local Datastore-backed host services.
 struct LocalDocumentHostOptions {
+    LocalOwner owner = LocalOwner::Auto;
     std::filesystem::path dataDir;
     std::filesystem::path database;
     std::filesystem::path writeModuleDir;
@@ -101,8 +113,18 @@ struct DocumentHostServices {
     std::shared_ptr<nodetool::documents::Documents> documents;
     std::shared_ptr<nodetool::rows::Rows> rows;
     std::shared_ptr<nodetool::MediaStore> media;
+    // Null when the daemon owns the database.
     std::shared_ptr<nodetool::datastore::Datastore> datastore;
     std::shared_ptr<nodetool::session::ServerSession> session;
+    // Daemon mode only: the settings of the database, and the one connection
+    // the documents, rows and settings backends share (daemon.md 11.2).
+    std::shared_ptr<nodetool::Settings> settings;
+    std::shared_ptr<nodetool::daemon::Client> daemon;
+    // The versions of one document as the read module's JSON, for local
+    // services. Empty: the backend has no version list. Thread-safe: it only
+    // starts an operation on the backend.
+    std::function<nodetool::Op<nodetool::Bytes>(nodetool::documents::DocumentKind kind, std::string id)> versions;
+    bool ownsDaemonShutdown = false;
     bool ownsDocumentsShutdown = false;
     bool ownsRowsShutdown = false;
     bool ownsMediaShutdown = false;
@@ -110,7 +132,9 @@ struct DocumentHostServices {
     bool ownsSessionShutdown = false;
 };
 
-// Opens a local Datastore-backed DocumentHostServices bundle.
+// Opens a local DocumentHostServices bundle: on a Datastore of this process,
+// or on nodetool-daemon (LocalDocumentHostOptions::owner). The daemon case
+// blocks for the daemon's start, for up to 10 s.
 nodetool::Result<DocumentHostServices> openLocalDocumentServices(LocalDocumentHostOptions options);
 
 // Opens a remote ServerSession-backed DocumentHostServices bundle.
@@ -159,7 +183,7 @@ public:
     void refreshDocumentMetadata();
 
     // Refreshes document snapshots via ServerSession::callTrpc("versions.list")
-    // or local datastore read procedure when available.
+    // or the local services' `versions` call when available.
     void refreshSnapshots();
     void loadSnapshotContent(int version);
 

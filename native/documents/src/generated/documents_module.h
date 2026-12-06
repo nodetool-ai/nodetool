@@ -12,10 +12,10 @@
 namespace nodetool::documents::modules::documents {
 
 inline constexpr std::string_view kName = "documents";
-inline constexpr int kVersion = 6;
+inline constexpr int kVersion = 7;
 inline constexpr int kHostApi = 1;
 
-inline constexpr std::array<std::string_view, 14> kProcedures = {
+inline constexpr std::array<std::string_view, 18> kProcedures = {
     "migrate",
     "save",
     "load",
@@ -30,6 +30,10 @@ inline constexpr std::array<std::string_view, 14> kProcedures = {
     "settings.update",
     "settings.toolRules",
     "settings.setToolRule",
+    "threads.create",
+    "threads.update",
+    "threads.delete",
+    "messages.create",
 };
 
 constexpr bool hasProcedure(std::string_view name) {
@@ -96,6 +100,22 @@ template<class Instance> Op<Bytes> settingsToolRules(Instance& instance, std::st
 // call, write
 template<class Instance> Op<Bytes> settingsSetToolRule(Instance& instance, std::string input, Priority priority = Priority::Default) {
     return instance.call("settings.setToolRule", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> threadsCreate(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("threads.create", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> threadsUpdate(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("threads.update", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> threadsDelete(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("threads.delete", std::move(input), priority);
+}
+// call, write
+template<class Instance> Op<Bytes> messagesCreate(Instance& instance, std::string input, Priority priority = Priority::Default) {
+    return instance.call("messages.create", std::move(input), priority);
 }
 
 } // namespace nodetool::documents::modules::documents

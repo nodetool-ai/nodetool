@@ -4879,7 +4879,7 @@ replacement = "NodeTool.UiPrimitives: Ui.Dialog, Ui.Text, Ui.ScrollBar, Ui.Edito
 
 [[exception]]
 path = "native/chat/qml/MessageDelegate.qml"
-object = "root/Repeater[0]/partFrame/partContent/Flow[0]/Repeater[0]/tile/TapHandler[0]"
+object = "root/Repeater[0]/partFrame/partContent/Loader[13]/Flow[0]/Repeater[0]/tile/TapHandler[0]"
 binding = "onTapped"
 rule = "manual-control"
 owner = "Chat media grid"

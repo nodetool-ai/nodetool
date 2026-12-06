@@ -3,6 +3,7 @@
     "packages/agents/src/capabilities/adapters.ts",
     "packages/agents/src/capabilities/lazy-tool.ts",
     "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts",
     "packages/agents/src/capabilities/apps.ts",
     "packages/agents/src/js-script-app-runner.ts",
     "packages/agents/src/capabilities/code.ts",
@@ -13,6 +14,7 @@
   [
     "packages/agents/src/capabilities/adapters.ts",
     "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts",
     "packages/agents/src/capabilities/apps.ts",
     "packages/agents/src/js-script-app-runner.ts",
     "packages/agents/src/capabilities/code.ts",
@@ -26,14 +28,8 @@
     "packages/agents/src/subagent.ts",
     "packages/agents/src/codeact/codeact-executor.ts",
     "packages/agents/src/capabilities/packs.ts",
-    "packages/agents/src/capabilities/registry.ts"
-  ],
-  [
-    "packages/agents/src/capabilities/agents.ts",
-    "packages/agents/src/tools/run-subtask-tool.ts",
-    "packages/agents/src/subagent.ts",
-    "packages/agents/src/codeact/codeact-executor.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/agents.ts",
@@ -41,7 +37,8 @@
     "packages/agents/src/subagent.ts",
     "packages/agents/src/codeact/codeact-executor.ts",
     "packages/agents/src/codeact/execute-code-contract.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/agents.ts",
@@ -50,7 +47,8 @@
     "packages/agents/src/codeact/codeact-executor.ts",
     "packages/agents/src/tools/shared-tools.ts",
     "packages/agents/src/capabilities/lazy-tool.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/apps.ts",
@@ -58,7 +56,8 @@
     "packages/agents/src/capabilities/code.ts",
     "packages/agents/src/js-script-sandbox.ts",
     "packages/agents/src/capabilities/invoke.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/apps.ts",
@@ -67,7 +66,8 @@
     "packages/agents/src/js-script-sandbox.ts",
     "packages/agents/src/codeact/capability-modules.ts",
     "packages/agents/src/capabilities/dispatcher.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/apps.ts",
@@ -75,17 +75,8 @@
     "packages/agents/src/capabilities/code.ts",
     "packages/agents/src/js-script-sandbox.ts",
     "packages/agents/src/codeact/capability-modules.ts",
-    "packages/agents/src/capabilities/dispatcher.ts",
-    "packages/agents/src/codeact/tool-api.ts",
-    "packages/agents/src/capabilities/registry.ts"
-  ],
-  [
-    "packages/agents/src/capabilities/apps.ts",
-    "packages/agents/src/js-script-app-runner.ts",
-    "packages/agents/src/capabilities/code.ts",
-    "packages/agents/src/js-script-sandbox.ts",
-    "packages/agents/src/codeact/capability-modules.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/apps.ts",
@@ -94,7 +85,8 @@
     "packages/agents/src/sandbox-toolbelt.ts",
     "packages/agents/src/tools/builtin-tools.ts",
     "packages/agents/src/capabilities/lazy-tool.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/apps.ts",
@@ -103,7 +95,8 @@
     "packages/agents/src/sandbox-toolbelt.ts",
     "packages/agents/src/tools/external-capability-tools.ts",
     "packages/agents/src/capabilities/lazy-tool.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/apps.ts",
@@ -113,7 +106,8 @@
     "packages/agents/src/tools/mcp-tools.ts",
     "packages/agents/src/capabilities/index.ts",
     "packages/agents/src/capabilities/lazy-tool.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/apps.ts",
@@ -122,7 +116,8 @@
     "packages/agents/src/sandbox-toolbelt.ts",
     "packages/agents/src/tools/mcp-tools.ts",
     "packages/agents/src/capabilities/index.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
     "packages/agents/src/capabilities/apps.ts",
@@ -130,11 +125,13 @@
     "packages/agents/src/capabilities/code.ts",
     "packages/agents/src/sandbox-toolbelt.ts",
     "packages/agents/src/tools/mcp-tools.ts",
-    "packages/agents/src/capabilities/registry.ts"
+    "packages/agents/src/capabilities/registry.ts",
+    "packages/agents/src/capabilities/module-loaders.ts"
   ],
   [
-    "packages/agents/src/capabilities/registry.ts",
-    "packages/agents/src/capabilities/workflows.ts"
+    "packages/agents/src/capabilities/module-loaders.ts",
+    "packages/agents/src/capabilities/workflows.ts",
+    "packages/agents/src/capabilities/registry.ts"
   ],
   [
     "packages/agents/src/jtbd/registry.ts",

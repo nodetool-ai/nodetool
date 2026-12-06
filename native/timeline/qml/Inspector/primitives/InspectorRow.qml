@@ -70,35 +70,48 @@ Item {
             }
             return tallest
         }
-        readonly property var plan: {
-            const items = []
+        // One slot for each child, in child order: the x and the width the row gives it.
+        // A child that is not shown has a slot with a negative width.
+        readonly property list<rect> plan: {
+            const shownAt = []
             let fixed = 0
             let growing = 0
+            let count = 0
             for (let i = 0; i < children.length; ++i) {
                 const child = children[i]
-                if (!shown(child)) continue
-                const grows = child.grow === true
-                items.push({ child, grows })
-                if (grows) ++growing
+                const isShown = shown(child)
+                shownAt.push(isShown)
+                if (!isShown) continue
+                ++count
+                if (child.grow === true) ++growing
                 else fixed += child.width
             }
-            const gaps = Math.max(0, items.length - 1) * spacing
+            const gaps = Math.max(0, count - 1) * spacing
             // A wide panel keeps the column at its maximum, against the right edge.
             const column = Math.min(width, Math.max(InspectorTokens.rowControlMaxWidth, fixed + gaps))
             const share = growing > 0 ? Math.max(0, (column - fixed - gaps) / growing) : 0
             let cursor = growing > 0 ? width - column : Math.max(0, width - fixed - gaps)
-            for (const entry of items) {
-                entry.width = entry.grows ? share : entry.child.width
-                entry.x = root.mirrored ? width - cursor - entry.width : cursor
-                cursor += entry.width + spacing
+            const slots = []
+            for (let i = 0; i < children.length; ++i) {
+                if (!shownAt[i]) {
+                    slots.push(Qt.rect(0, 0, -1, 0))
+                    continue
+                }
+                const slotWidth = children[i].grow === true ? share : children[i].width
+                slots.push(Qt.rect(root.mirrored ? width - cursor - slotWidth : cursor, 0, slotWidth, 0))
+                cursor += slotWidth + spacing
             }
-            return items
+            return slots
         }
         function apply() {
-            for (const entry of plan) {
-                if (entry.grows) entry.child.width = entry.width
-                entry.child.x = entry.x
-                entry.child.y = Math.round((height - entry.child.height) / 2)
+            const slots = plan
+            for (let i = 0; i < slots.length && i < children.length; ++i) {
+                const slot = slots[i]
+                if (slot.width < 0) continue
+                const child = children[i]
+                if (child.grow === true) child.width = slot.width
+                child.x = slot.x
+                child.y = Math.round((height - child.height) / 2)
             }
         }
         onPlanChanged: apply()

@@ -201,14 +201,30 @@ describe("useLinkedScriptSync", () => {
     expect(clipOf(instance, "b")).toBeUndefined();
   });
 
-  it("does not delete a line when a script change removes its clip", () => {
+  it("does not delete another line when a script change removes a clip", () => {
+    seedScript([
+      { id: "a", text: "One.", take: take("t1", 1000, "One.") },
+      { id: "b", text: "Two.", take: take("t2", 1000, "Two.") }
+    ]);
+    const { instance, wrapper } = setup();
+    renderHook(() => useLinkedScriptSync("script-1"), { wrapper });
+
+    // Deleting line b in the script removes its clip; line a must stay.
+    act(() => useScriptStore.getState().removeLine("script-1", "b"));
+    expect(clipOf(instance, "b")).toBeUndefined();
+    expect(clipOf(instance, "a")).toBeDefined();
+    expect(
+      useScriptStore.getState().scripts["script-1"].sections[0].lines.map((l) => l.id)
+    ).toEqual(["a"]);
+  });
+
+  it("keeps a line's clip when the line loses its current take", () => {
     seedScript([{ id: "a", text: "One.", take: take("t1", 1000, "One.") }]);
     const { instance, wrapper } = setup();
     renderHook(() => useLinkedScriptSync("script-1"), { wrapper });
 
-    // Clearing the current take removes the clip; the line must stay.
     act(() => useScriptStore.getState().setCurrentTake("script-1", "a", null));
-    expect(clipOf(instance, "a")).toBeUndefined();
+    expect(clipOf(instance, "a")).toMatchObject({ currentAssetId: "asset-t1" });
     expect(
       useScriptStore.getState().scripts["script-1"].sections[0].lines.map((l) => l.id)
     ).toEqual(["a"]);

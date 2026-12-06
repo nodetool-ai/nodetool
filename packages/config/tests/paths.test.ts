@@ -40,6 +40,19 @@ describe("getNodetoolDataDir", () => {
     );
   });
 
+  it.each(["", "   ", "relative/data"])(
+    "ignores a blank or relative XDG_DATA_HOME (%j) instead of resolving against the working directory",
+    (value) => {
+      if (process.platform === "win32") return;
+      saved.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
+      process.env.XDG_DATA_HOME = value;
+      expect(getNodetoolDataDir()).toBe(join(homedir(), ".local", "share", "nodetool"));
+      expect(getNodetoolDataDir({ XDG_DATA_HOME: value })).toBe(
+        join(homedir(), ".local", "share", "nodetool")
+      );
+    }
+  );
+
   it("does NOT use ~/Library/Application Support on macOS (matches Python side)", () => {
     if (process.platform !== "darwin") return;
     saved.XDG_DATA_HOME = process.env.XDG_DATA_HOME;
@@ -73,6 +86,15 @@ describe("getNodetoolCacheDir", () => {
     delete process.env.NODETOOL_CACHE_DIR;
     process.env.XDG_CACHE_HOME = "/custom/cache-home";
     expect(getNodetoolCacheDir()).toBe("/custom/cache-home/nodetool");
+  });
+
+  it("ignores a blank XDG_CACHE_HOME", () => {
+    if (process.platform === "win32") return;
+    saved.NODETOOL_CACHE_DIR = process.env.NODETOOL_CACHE_DIR;
+    saved.XDG_CACHE_HOME = process.env.XDG_CACHE_HOME;
+    delete process.env.NODETOOL_CACHE_DIR;
+    process.env.XDG_CACHE_HOME = "";
+    expect(getNodetoolCacheDir()).toBe(join(homedir(), ".cache", "nodetool"));
   });
 
   it("stays out of the data directory, which is not disposable", () => {

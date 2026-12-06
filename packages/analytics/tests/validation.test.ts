@@ -12,6 +12,7 @@ import {
   isForbiddenFieldName,
   normalizeAppVersion,
   validateBatch,
+  validateConsentPromptShown,
   validateEnvelope,
   type AnalyticsEnvelope
 } from "../src/index.js";
@@ -307,5 +308,55 @@ describe("normalizeAppVersion", () => {
     [undefined, "0.0.0"]
   ])("normalizes %j to %j", (input, expected) => {
     expect(normalizeAppVersion(input)).toBe(expected);
+  });
+});
+
+describe("validateConsentPromptShown", () => {
+  const prompt = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    schemaVersion: ANALYTICS_SCHEMA_VERSION,
+    clientType: "cloud_web",
+    appVersion: "0.8.4",
+    platform: "web",
+    viewport: "phone",
+    ...overrides
+  });
+  const promptReason = (value: unknown): string => {
+    const result = validateConsentPromptShown(value);
+    return result.ok ? "ok" : result.reason;
+  };
+
+  it("accepts the exact record", () => {
+    expect(validateConsentPromptShown(prompt())).toEqual({ ok: true, value: prompt() });
+  });
+
+  it("rejects any ID, answer or extra field", () => {
+    expect(promptReason(prompt({ anonymousId: ANON }))).toBe("prompt_keys_mismatch");
+    expect(promptReason(prompt({ sessionId: SESSION }))).toBe("prompt_keys_mismatch");
+    expect(promptReason(prompt({ answer: "denied" }))).toBe("prompt_keys_mismatch");
+    const { viewport: _viewport, ...missing } = prompt();
+    expect(promptReason(missing)).toBe("prompt_keys_mismatch");
+  });
+
+  it("rejects bad values", () => {
+    expect(promptReason(null)).toBe("prompt_not_object");
+    expect(promptReason([])).toBe("prompt_not_object");
+    expect(promptReason(prompt({ schemaVersion: 2 }))).toBe("schema_version_unsupported");
+    expect(promptReason(prompt({ clientType: "npm_cli" }))).toBe("client_type_not_allowed");
+    // The desktop app sends nothing before consent.
+    expect(promptReason(prompt({ clientType: "local_desktop", platform: "macos" }))).toBe(
+      "client_type_not_allowed"
+    );
+    expect(promptReason(prompt({ appVersion: "latest" }))).toBe("app_version_invalid");
+    expect(promptReason(prompt({ platform: "amiga" }))).toBe("platform_unknown");
+    expect(promptReason(prompt({ viewport: "1440x900" }))).toBe("viewport_unknown");
+  });
+});
+
+describe("consent_granted", () => {
+  it("accepts a known surface and nothing else", () => {
+    expect(reason(envelope({ event: "consent_granted", properties: { surface: "prompt" } }))).toBe("ok");
+    expect(reason(envelope({ event: "consent_granted", properties: { surface: "settings" } }))).toBe("ok");
+    expect(reason(envelope({ event: "consent_granted", properties: { surface: "email" } }))).not.toBe("ok");
+    expect(reason(envelope({ event: "consent_granted", clientType: "npm_cli", platform: "linux", properties: { surface: "prompt" } }))).not.toBe("ok");
   });
 });

@@ -2,9 +2,9 @@
 // timeline and an empty workflow in it, for the local Documents tests.
 //   node make-write-fixture.mjs <database> <projectFolder> <userId>
 // Prints {database, folder, userId, projectId, timelineId, updatedAt,
-// workflowId, workflowUpdatedAt}.
+// workflowId, workflowUpdatedAt, threadId}.
 import { mkdirSync } from "node:fs";
-import { Project, TimelineSequence, Workflow, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
+import { Project, Thread, TimelineSequence, Workflow, Workspace, closeDb, initDb, migrateSqliteDb } from "@nodetool-ai/models";
 
 const [database, folder, userId, countArg] = process.argv.slice(2);
 const count = Math.max(1, Number.parseInt(countArg ?? "1", 10) || 1);
@@ -26,6 +26,7 @@ const workflow = await Workflow.create({
   access: "private",
   graph: { nodes: [], edges: [] },
 });
+const thread = await Thread.create({ user_id: userId, project_id: "default", title: "Write fixture" });
 await closeDb();
 console.log(
   JSON.stringify({
@@ -38,5 +39,6 @@ console.log(
     timelines,
     workflowId: workflow.id,
     workflowUpdatedAt: workflow.updated_at,
+    threadId: thread.id,
   }),
 );

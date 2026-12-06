@@ -32,8 +32,6 @@ const StoryboardAgentPanel = ({ boardId }: StoryboardAgentPanelProps) => {
       focused={focused}
       getSelection={getSelection}
       workflowId={boardId}
-      docsTopic="storyboards"
-      docsLabel={t("screens4_20.storyboardAgentPanel.docsLabel")}
       welcomeTitle={t("screens4_20.storyboardAgentPanel.welcomeTitle")}
       welcomeBody={t("screens4_20.storyboardAgentPanel.welcomeBody")}
     />

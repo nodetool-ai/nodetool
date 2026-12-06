@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { Secret, Setting, initTestDb } from "@nodetool-ai/models";
 import { createNodeClient, ServiceModuleError } from "@nodetool-ai/service-module";
-import { TOOL_RULES_SETTING_KEY, settings, type SettingsHost } from "../src/settings-module.js";
+import { SettingsRefusal, TOOL_RULES_SETTING_KEY, settings, type SettingsHost } from "../src/settings-module.js";
 import {
   createNodeFolderLockOps,
   createNodeSaveHost,
@@ -48,6 +48,16 @@ describe("settings module", () => {
 
   it("refuses a bad rule input", async () => {
     await expect(client.setToolRule({ name: "", rule: "always_allow" }, caller)).rejects.toBeInstanceOf(ServiceModuleError);
+  });
+
+  it("names the refused key in the data of a host-setting refusal", () => {
+    const refusal = new SettingsRefusal("No", "SECRET_KEY");
+    expect(settings.errorOf?.(refusal)).toEqual({
+      code: "Unauthorized",
+      message: "No",
+      status: 403,
+      data: { key: "SECRET_KEY" }
+    });
   });
 
   it("writes setting rows, invokes clearSecretCache and afterWrite, and lists them", async () => {

@@ -1,7 +1,7 @@
 // gr::ModuleRuntime: manifest checks, the bytecode hash, grants, query_only,
 // cancel and shutdown of a running SQLite statement, and the serial scheduler.
 //   tst_module_runtime [case]   cases: mismatch hash grant queryonly cancel shutdown serial folders jobguest
-//                                      passthrough afterreply
+//                                      passthrough afterreply settled
 #include "nodetool/graph_runner.h"
 #include "nodetool/module_runtime.h"
 
@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 namespace {
 
@@ -34,7 +35,8 @@ const char* kManifest = R"({"name":"probe","version":1,"hostApi":1,"concurrency"
   "procedures":{"count":{"shape":"call","effect":"read"},"spin":{"shape":"call","effect":"read"},
   "write":{"shape":"call","effect":"read"},"hang":{"shape":"call","effect":"read"},
   "raw":{"shape":"call","effect":"read"},"later":{"shape":"call","effect":"read"},
-  "laterDone":{"shape":"call","effect":"read"}}})";
+  "laterDone":{"shape":"call","effect":"read"},"reports":{"shape":"call","effect":"read"},
+  "stuck":{"shape":"call","effect":"read"}}})";
 
 // A module on the raw sqlite capability, without the guest shims.
 const char* kModule = R"JS(
@@ -42,7 +44,8 @@ const manifest = {name:"probe",version:1,hostApi:1,concurrency:"serial",needs:{d
   procedures:{count:{shape:"call",effect:"read"},spin:{shape:"call",effect:"read"},
   write:{shape:"call",effect:"read"},hang:{shape:"call",effect:"read"},
   raw:{shape:"call",effect:"read"},later:{shape:"call",effect:"read"},
-  laterDone:{shape:"call",effect:"read"}}};
+  laterDone:{shape:"call",effect:"read"},reports:{shape:"call",effect:"read"},
+  stuck:{shape:"call",effect:"read"}}};
 let laterDone = false;
 const sql = globalThis.__host.sqlite;
 let db = 0;
@@ -72,6 +75,19 @@ globalThis.__module = {
       globalThis.__host.timers.set(() => { laterDone = true; globalThis.__host.settled(id); }, 50);
       return;
     }
+    if (name === "reports") {
+      const host = globalThis.__host;
+      host.report(id, "early", "d0", "before the end");
+      host.end(id, JSON.stringify({ok: true, value: 2}), true);
+      host.report("", "file", "d1", "boom");
+      host.report("", "file", "d1", "boom");
+      host.report(id, "refs", "d2", "second");
+      host.report("987654", "other", "d3", "a call that is not open");
+      host.timers.set(() => { host.report("", "late", "d4", "from a timer"); host.settled(id); }, 20);
+      return;
+    }
+    // Work after the reply that never says it settled.
+    if (name === "stuck") return globalThis.__host.end(id, JSON.stringify({ok: true, value: 3}), true);
     Promise.resolve().then(() => procedures[name]()).then(
       (value) => globalThis.__host.end(id, JSON.stringify({ok: true, value})),
       (e) => globalThis.__host.end(id, JSON.stringify({ok: false, error: {code: "Internal", message: String(e.message)}})));
@@ -372,6 +388,73 @@ void afterReply(const std::vector<uint8_t>& bytecode, const fs::path& db) {
   CHECK(done.ok && done.json == "true");
 }
 
+// The settled callback (daemon.md D12): after the end and after the work
+// that follows it, once per call, with the reports of that call.
+void settled(const std::vector<uint8_t>& bytecode, const fs::path& db) {
+  auto runtime = load(bytecode, db);
+  if (!runtime) return ++failures, void();
+  struct Seen {
+    std::vector<std::string> order;
+    std::optional<gr::ModuleSettled> settled;
+    int settledCalls = 0;
+  };
+  const auto run = [&](const char* procedure) {
+    Seen seen;
+    const auto id = runtime->start(
+        procedure, {"user", ""}, "{}", {}, [&](gr::ModuleEnd e) { seen.order.emplace_back(e.ok ? "end" : "fail"); },
+        [&](gr::ModuleSettled s) {
+          seen.order.emplace_back("settled");
+          ++seen.settledCalls;
+          seen.settled = std::move(s);
+        });
+    CHECK(id != 0);
+    runtime->pump();
+    return seen;
+  };
+  const std::vector<std::string> endThenSettled{"end", "settled"};
+
+  // A call with no work after its reply settles with it.
+  auto plain = run("count");
+  CHECK(plain.order == endThenSettled && plain.settledCalls == 1);
+  CHECK(plain.settled && plain.settled->settled && plain.settled->reports.empty());
+
+  // The work after the reply ends before the callback.
+  auto later = run("later");
+  CHECK(later.order == endThenSettled && later.settledCalls == 1);
+  CHECK(later.settled && later.settled->settled && later.settled->reports.empty());
+  CHECK(call(*runtime, "laterDone").json == "true");
+
+  // Reports arrive in order, the same one once, and none of another call.
+  auto reports = run("reports");
+  CHECK(reports.order == endThenSettled && reports.settledCalls == 1);
+  CHECK(reports.settled && reports.settled->settled);
+  if (reports.settled) {
+    const std::vector<gr::ModuleReport> expected{{"early", "d0", "before the end"},
+                                                 {"file", "d1", "boom"},
+                                                 {"refs", "d2", "second"},
+                                                 {"late", "d4", "from a timer"}};
+    CHECK(reports.settled->reports == expected);
+    for (const auto& r : reports.settled->reports) {
+      std::fprintf(stderr, "report: %s %s: %s\n", r.step.c_str(), r.documentId.c_str(), r.message.c_str());
+    }
+  }
+  // The reports of one call do not reach the next.
+  auto after = run("count");
+  CHECK(after.settled && after.settled->reports.empty());
+
+  // Work that makes no more progress is reported as not settled.
+  auto stuck = run("stuck");
+  CHECK(stuck.order == endThenSettled && stuck.settledCalls == 1);
+  CHECK(stuck.settled && !stuck.settled->settled);
+
+  // A failed call settles once too.
+  auto hang = run("hang");
+  CHECK(hang.order == (std::vector<std::string>{"fail", "settled"}) && hang.settledCalls == 1);
+
+  // Without the callback a report is dropped and the call runs as before.
+  CHECK(call(*runtime, "reports").ok);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -391,6 +474,7 @@ int main(int argc, char** argv) {
     if (which == "all" || which == "jobguest") jobGuest();
     if (which == "all" || which == "passthrough") passthrough(bytecode, db);
     if (which == "all" || which == "afterreply") afterReply(bytecode, db);
+    if (which == "all" || which == "settled") settled(bytecode, db);
     fs::remove_all(db.parent_path());
   });
   std::fprintf(stderr, "%s: %d failure(s)\n", which.c_str(), failures);

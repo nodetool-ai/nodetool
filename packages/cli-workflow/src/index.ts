@@ -1187,7 +1187,11 @@ export async function createProgram(): Promise<CommanderCommand> {
     .action(async (opts) => {
       await setupDb();
       try {
-        const [items] = await Secret.listForUser(opts.userId, 100);
+        const { listAllSecrets } = await import("./commands/secret-keys.js");
+        const items = await listAllSecrets(
+          (userId, limit) => Secret.listForUser(userId, limit),
+          opts.userId
+        );
         if (items.length === 0) {
           console.log("No secrets stored.");
           return;

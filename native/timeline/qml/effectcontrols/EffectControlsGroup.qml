@@ -277,7 +277,7 @@ Column {
             visible: active
             x: Ui.Metrics.lg
             width: Math.max(0, root.panel.listWidth - x - Ui.Metrics.md)
-            readonly property var section: item
+            readonly property Item section: item as Item
             height: section ? section.implicitHeight : 0
             Component.onCompleted: {
                 if (active) setSource(root.group.source, {

@@ -18,6 +18,9 @@
  */
 
 import { useCallback, useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { refusalText } from "../refusalText";
 import type { Screenplay } from "@nodetool-ai/protocol";
 
 import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
@@ -70,6 +73,7 @@ export interface ShotlistImportResult {
 }
 
 export function useShotlistImport(boardId: string): ShotlistImportResult {
+  const { t } = useTranslation();
   const [importing, setImporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ShotlistReportEntry[] | null>(null);
@@ -83,11 +87,11 @@ export function useShotlistImport(boardId: string): ShotlistImportResult {
       try {
         const parsed = parseShotlistCsv(await file.text());
         if (!parsed.ok) {
-          setError(parsed.error);
+          setError(refusalText(parsed.error, t));
           return;
         }
         if (parsed.result.shots.length === 0) {
-          setError("This CSV holds no shots to import.");
+          setError(t("flowShell.imports.csvEmpty"));
           return;
         }
         const screenplay: Screenplay = {
@@ -116,13 +120,15 @@ export function useShotlistImport(boardId: string): ShotlistImportResult {
         setReport(parsed.result.report);
       } catch (cause) {
         setError(
-          cause instanceof Error ? cause.message : "This CSV could not be read."
+          cause instanceof Error
+            ? cause.message
+            : t("flowShell.imports.csvUnreadable")
         );
       } finally {
         setImporting(false);
       }
     },
-    [boardId]
+    [boardId, t]
   );
 
   return {

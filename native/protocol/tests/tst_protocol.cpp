@@ -22,7 +22,9 @@
 #include <nodetool/protocol/validation.h>
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -263,9 +265,10 @@ void testDocumentDomainsCodecsAndValidators() {
         CHECK(decoded.screenplay.has_value());
         if (decoded.screenplay.has_value()) {
             CHECK(decoded.screenplay->shots.size() == 1);
-            CHECK(decoded.screenplay->shots[0].camera.has_value());
-            if (decoded.screenplay->shots[0].camera.has_value()) {
-                CHECK(decoded.screenplay->shots[0].camera->movement == "Close-up, eye level, slow dolly in");
+            const auto& camera = decoded.screenplay->shots[0].camera;
+            CHECK(camera.has_value());
+            if (camera.has_value()) {
+                CHECK(camera->movement == "Close-up, eye level, slow dolly in");
             }
         }
     }
@@ -305,7 +308,7 @@ void testDocumentDomainsCodecsAndValidators() {
 
 } // namespace
 
-int main() {
+int main() try {
     testRefsOf();
     testRowsCodecsAndValidators();
     testTimelineValidationAndUnknownFields();
@@ -316,4 +319,10 @@ int main() {
     }
     std::cout << "tst_protocol: all checks passed.\n";
     return EXIT_SUCCESS;
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "tst_protocol: uncaught exception: %s\n", e.what());
+    return EXIT_FAILURE;
+} catch (...) {
+    std::fputs("tst_protocol: uncaught exception\n", stderr);
+    return EXIT_FAILURE;
 }

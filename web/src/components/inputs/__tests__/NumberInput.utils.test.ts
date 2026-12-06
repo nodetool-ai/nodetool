@@ -32,6 +32,10 @@ describe("NumberInput.utils", () => {
       it("scales with log10 for large ranges", () => {
         const step = calculateStep(0, 1000, "float");
         expect(step).toBeGreaterThan(0.5);
+        // A power of ten, so dragging can land on round values such as 500.
+        expect(step).toBe(10);
+        expect(calculateStep(0, 500, "float")).toBe(1);
+        expect(calculateStep(0, 10000, "float")).toBe(100);
       });
 
       it("returns 0.1 when min/max undefined", () => {

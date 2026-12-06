@@ -32,7 +32,11 @@ import {
 import type { ProcessingContext } from "@nodetool-ai/runtime";
 import type { CapabilityExport, CapabilityModule, CapabilityRun } from "./types.js";
 import { userIdOf } from "../tools/mcp-tool-support.js";
-import { grantsStandingApproval, isPreapproved } from "../tools/tool-permissions.js";
+import {
+  isApprovingDecision,
+  isPreapproved,
+  recordStandingApproval
+} from "../tools/tool-permissions.js";
 import { isString } from "../utils/type-guards.js";
 import { downloadHfModelSpec, getHfDownloadSpec } from "./hf-downloads.specs.js";
 
@@ -116,13 +120,11 @@ async function approve(run: CapabilityRun, repoId: string, message: string): Pro
     category: "external",
     args: { repo_id: repoId },
     message,
-    ruleKey
+    ruleKey,
+    asksInAuto: true
   });
-  if (grantsStandingApproval(decision)) {
-    run.gate.sessionAllow.add(ruleKey);
-    return true;
-  }
-  return decision === "allow";
+  recordStandingApproval(run.gate, ruleKey, decision);
+  return isApprovingDecision(decision);
 }
 
 const downloadHfModel: CapabilityExport = {

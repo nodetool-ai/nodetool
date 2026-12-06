@@ -2,75 +2,64 @@ import { createResizablePanelStore } from "./createResizablePanelStore";
 import { isObjectLike } from "../utils/typePredicates";
 
 /**
- * Bottom panel hosts secondary workflow tools that used to live in PanelRight.
- * Grouped into:
- *  - "run":      logs, queue, generations, workers
- *  - "workflow": versions
- *  - "debug":    trace
+ * The bottom panel has two views:
+ *  - "activity": every workflow run and media generation in one list, with
+ *    the selected run's logs and trace beside it. It replaced the Logs,
+ *    Queue, Generations and Trace tabs, which 15 of 15 newcomers in UX study
+ *    26 could not explain (study-26-I1).
+ *  - "versions": a workflow's version history, opened from the workflow's
+ *    "More" menu.
  *
- * The project's file browser moved to the left panel (LeftPanelView
- * "files"); a stored activeView of "workspace" falls back to "logs".
- *
- * Workflow settings live in the left panel (LeftPanelView "settings"). Chat
- * now lives in the draggable canvas dock (FloatingToolBar), not a left-panel
- * view. The workflow assistant has been removed entirely.
+ * Workers moved to Settings > Integrations ("Rented GPUs").
  */
-export type BottomPanelView =
-  | "logs"
-  | "queue"
-  | "generations"
-  | "workers"
-  | "versions"
-  | "trace";
+export type BottomPanelView = "activity" | "versions";
 
-type BottomPanelGroup = "run" | "workflow" | "debug";
-
-export const BOTTOM_PANEL_GROUPS: ReadonlyArray<{
-  id: BottomPanelGroup;
-  label: string;
-  views: readonly BottomPanelView[];
-}> = [
-  { id: "run", label: "Run", views: ["logs", "queue", "generations", "workers"] },
-  {
-    id: "workflow",
-    label: "Workflow",
-    views: ["versions"]
-  },
-  { id: "debug", label: "Debug", views: ["trace"] }
-];
-
-const ALL_BOTTOM_VIEWS: BottomPanelView[] = BOTTOM_PANEL_GROUPS.flatMap((g) => [
-  ...g.views
+/** Views stored by earlier versions; each now opens Activity. */
+const RETIRED_VIEWS = new Set([
+  "logs",
+  "queue",
+  "generations",
+  "workers",
+  "trace",
+  "workspace"
 ]);
+
+export const BOTTOM_PANEL_VIEWS: readonly BottomPanelView[] = [
+  "activity",
+  "versions"
+];
 
 const isBottomPanelView = (value: unknown): value is BottomPanelView =>
   typeof value === "string" &&
-  (ALL_BOTTOM_VIEWS as readonly string[]).includes(value);
+  (BOTTOM_PANEL_VIEWS as readonly string[]).includes(value);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   isObjectLike(value) && !Array.isArray(value);
 
 export const useBottomPanelStore = createResizablePanelStore<BottomPanelView>({
   name: "bottom-panel-storage",
-  version: 3,
+  version: 4,
   sizes: { drag: 40, min: 200, max: 700, initial: 320 },
-  defaultView: "logs",
+  defaultView: "activity",
   isView: isBottomPanelView,
   persistVisibility: true,
-  // v3 removed the "workspace" view — the file browser lives in the left
-  // panel now. A persisted selection of it would leave the panel showing
-  // nothing, so it falls back to the default view.
+  // v3 removed the "workspace" view, v4 merged Logs, Queue, Generations,
+  // Workers and Trace into Activity. A stored retired view opens Activity.
   migrate: (persistedState) => {
     if (!isRecord(persistedState)) {
       return persistedState;
     }
     const panel = persistedState.panel;
-    if (!isRecord(panel) || panel.activeView !== "workspace") {
+    if (
+      !isRecord(panel) ||
+      typeof panel.activeView !== "string" ||
+      !RETIRED_VIEWS.has(panel.activeView)
+    ) {
       return persistedState;
     }
     return {
       ...persistedState,
-      panel: { ...panel, activeView: "logs" }
+      panel: { ...panel, activeView: "activity" }
     };
   }
 });

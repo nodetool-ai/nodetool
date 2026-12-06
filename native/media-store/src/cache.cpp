@@ -200,7 +200,7 @@ public:
         std::stop_callback host(m_entry->stop, [combined]() mutable { combined.request_stop(); });
         std::unique_lock lock(m_entry->mutex);
         (void)m_entry->changed.wait(lock, combined.get_token(), [&] { return m_entry->file || m_entry->error; });
-        if (m_entry->error) return *m_entry->error;
+        if (const auto& error = m_entry->error) return *error;
         if (combined.stop_requested()) return detail::cancelled();
         if (!m_reader) m_reader = m_entry->file->openReader();
         lock.unlock();
@@ -229,7 +229,7 @@ public:
         Completion<void> completion;
         auto op = completion.operation();
         std::lock_guard lock(m_entry->mutex);
-        if (m_entry->error) completion.complete(*m_entry->error);
+        if (const auto& error = m_entry->error) completion.complete(*error);
         else if (m_entry->stop.stop_requested()) completion.cancel();
         else if (m_entry->file) completion.complete({});
         else m_entry->waiters.push_back(completion);
@@ -395,10 +395,10 @@ public:
     }
     Result<void> append(std::span<const std::byte> bytes) override {
         std::lock_guard lock(m_entry->mutex);
-        if (m_entry->error) return *m_entry->error;
+        if (const auto& error = m_entry->error) return *error;
         if (m_entry->stop.stop_requested()) return detail::cancelled();
         if (m_entry->file) return Error{Errc::Conflict, "entry already published", m_entry->key};
-        if (m_entry->metadata.size && bytes.size() > *m_entry->metadata.size - m_entry->present) {
+        if (const auto size = m_entry->metadata.size; size && bytes.size() > *size - m_entry->present) {
             return Error{Errc::Corrupt, "download exceeds resolved size", m_entry->key};
         }
         m_entry->output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())); // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): binary write of byte span
@@ -466,7 +466,7 @@ Result<Admission> Cache::acquire(Key key) {
             if (entry->error) return *entry->error;
             if (entry->stop.stop_requested()) return detail::cancelled();
             if (entry->file) return {};
-            if (entry->metadata.size && entry->present != *entry->metadata.size) {
+            if (const auto size = entry->metadata.size; size && entry->present != *size) {
                 return Error{Errc::Corrupt, "download size does not match resolution", entry->key};
             }
             entry->output.close();

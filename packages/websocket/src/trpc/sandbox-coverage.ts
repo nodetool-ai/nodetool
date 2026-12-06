@@ -410,6 +410,12 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "read capability as creating an external reference. Only the " +
       "desktop renderer, acting on a file the user picked, may do it."
   },
+  "assets.resolve": {
+    elsewhere:
+      "get_asset returns one asset with its URLs. The batch form, with " +
+      "local file paths on a local server, exists for a native client " +
+      "that resolves a document's media before it plays."
+  },
   "assets.search": { capability: "asset_search" },
   "assets.update": { capability: "update_asset" },
   "cloudLocal.drafts.accept": { withheld: CLOUD_LOCAL_WITHHELD },

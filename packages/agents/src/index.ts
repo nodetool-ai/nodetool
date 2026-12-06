@@ -90,6 +90,7 @@ export {
   headlessDenialReason,
   APPROVAL_DECISIONS,
   grantsStandingApproval,
+  recordStandingApproval,
   isPreapproved
 } from "./tools/tool-permissions.js";
 export { gateLegacyTools, capabilityRunForLegacyTool, capabilityRunForTools } from "./capabilities/legacy-tools.js";

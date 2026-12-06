@@ -202,7 +202,7 @@ describe("reconcileScriptClips", () => {
     expect(clip.currentAssetId).toBe("asset-t1");
   });
 
-  it("removes the clip of a deleted line and of a line without a take", () => {
+  it("removes the clip of a deleted line and keeps the clip of a line without a take", () => {
     const lines = [
       line("a", take("t1", 1000)),
       line("b", take("t2", 500)),
@@ -213,7 +213,7 @@ describe("reconcileScriptClips", () => {
       doc,
       input([line("a", take("t1", 1000)), line("c", null)])
     );
-    expect(result.clips.map((c) => c.scriptLineId)).toEqual(["a"]);
+    expect(result.clips.map((c) => c.scriptLineId)).toEqual(["a", "c"]);
   });
 
   it("places a new voiced line after the previous line's clip, past any overlap", () => {

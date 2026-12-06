@@ -7,6 +7,14 @@ const mockOpenProject = jest.fn();
 const mockOpenTab = jest.fn();
 let mockActiveTabId: string | null = null;
 
+const mockListAssets = jest.fn();
+jest.mock("../../trpc/client", () => ({
+  trpcClient: {
+    assets: {
+      list: { query: (input: unknown) => mockListAssets(input) }
+    }
+  }
+}));
 jest.mock("../useProjects", () => ({
   useOpenProject: () => mockOpenProject
 }));
@@ -57,50 +65,22 @@ const withDocument: ProjectDetail = {
     }
   ]
 };
+const assetsTab = {
+  type: "page",
+  ref: "assets",
+  mode: "view",
+  title: "Assets",
+  projectId: "a"
+};
 const strictWrapper = ({ children }: { children: ReactNode }) => (
   <StrictMode>{children}</StrictMode>
 );
 
 beforeEach(() => {
-  jest.useFakeTimers();
   jest.clearAllMocks();
   mockOpenProject.mockResolvedValue(true);
+  mockListAssets.mockResolvedValue({ assets: [{ id: "asset-1" }], next: null });
   mockActiveTabId = null;
-});
-afterEach(() => {
-  jest.clearAllTimers();
-  jest.useRealTimers();
-  document.getElementById("project-documents")?.remove();
-});
-
-const anchor = (): jest.Mock => {
-  const element = document.createElement("div");
-  element.id = "project-documents";
-  const scroll = jest.fn();
-  element.scrollIntoView = scroll;
-  document.body.appendChild(element);
-  return scroll;
-};
-
-it("does not scroll a replacement anchor after unmount", async () => {
-  const { result, unmount } = renderHook(useResumeProject);
-  await act(async () => result.current(detail));
-  unmount();
-  const scroll = anchor();
-  act(() => jest.advanceTimersByTime(32));
-  expect(scroll).not.toHaveBeenCalled();
-});
-
-it("scrolls the document list while mounted in StrictMode", async () => {
-  const scroll = anchor();
-  const { result } = renderHook(useResumeProject, {
-    wrapper: strictWrapper,
-    reactStrictMode: true
-  });
-  await act(async () => result.current(detail));
-  act(() => jest.advanceTimersByTime(32));
-  expect(scroll).toHaveBeenCalledTimes(1);
-  expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
 });
 
 it.each([detail, withDocument])(
@@ -115,47 +95,68 @@ it.each([detail, withDocument])(
     const { result, unmount } = renderHook(useResumeProject);
     act(() => result.current(project));
     unmount();
-    const scroll = anchor();
     await act(async () => resolveOpen(true));
-    act(() => jest.advanceTimersByTime(32));
     expect(mockOpenTab).not.toHaveBeenCalled();
-    expect(scroll).not.toHaveBeenCalled();
   }
 );
 
-it("opens the newest document without scrolling while mounted", async () => {
-  const scroll = anchor();
+it("opens the newest document, then focuses the Assets tab", async () => {
   const { result } = renderHook(useResumeProject);
   await act(async () => result.current(withDocument));
-  act(() => jest.advanceTimersByTime(32));
-  expect(mockOpenTab).toHaveBeenCalledWith({
-    type: "storyboard",
-    ref: "sb-new",
-    title: "Launch film",
-    projectId: "a"
-  });
-  expect(scroll).not.toHaveBeenCalled();
+  expect(mockOpenTab.mock.calls).toEqual([
+    [
+      {
+        type: "storyboard",
+        ref: "sb-new",
+        title: "Launch film",
+        projectId: "a"
+      }
+    ],
+    [assetsTab]
+  ]);
 });
 
-it("leaves restored tabs alone", async () => {
+it("focuses the Assets tab over restored tabs", async () => {
   mockActiveTabId = "saved-tab";
-  const scroll = anchor();
   const { result } = renderHook(useResumeProject);
   await act(async () => result.current(withDocument));
-  act(() => jest.advanceTimersByTime(32));
-  expect(mockOpenTab).not.toHaveBeenCalled();
-  expect(scroll).not.toHaveBeenCalled();
+  expect(mockOpenTab.mock.calls).toEqual([[assetsTab]]);
 });
 
-it("does not revive the first StrictMode lifetime when its promise resolves", async () => {
-  const completions: Array<(opened: boolean) => void> = [];
-  mockOpenProject.mockImplementation(
-    () =>
-      new Promise<boolean>((resolve) => {
-        completions.push(resolve);
-      })
-  );
-  const scroll = anchor();
+it("focuses the Assets tab of an empty project", async () => {
+  const { result } = renderHook(useResumeProject);
+  await act(async () => result.current(detail));
+  expect(mockOpenTab.mock.calls).toEqual([[assetsTab]]);
+});
+
+it("asks the server for one asset of the project", async () => {
+  const { result } = renderHook(useResumeProject);
+  await act(async () => result.current(detail));
+  expect(mockListAssets).toHaveBeenCalledWith({ project_id: "a", page_size: 1 });
+});
+
+it("skips the Assets tab when the project has no assets", async () => {
+  mockListAssets.mockResolvedValue({ assets: [], next: null });
+  const { result } = renderHook(useResumeProject);
+  await act(async () => result.current(withDocument));
+  expect(mockOpenTab.mock.calls.map(([tab]) => tab.ref)).toEqual(["sb-new"]);
+});
+
+it("skips the Assets tab when the asset check fails", async () => {
+  mockListAssets.mockRejectedValue(new Error("offline"));
+  const { result } = renderHook(useResumeProject);
+  await act(async () => result.current(detail));
+  expect(mockOpenTab).not.toHaveBeenCalled();
+});
+
+it("does nothing when the project does not open", async () => {
+  mockOpenProject.mockResolvedValue(false);
+  const { result } = renderHook(useResumeProject);
+  await act(async () => result.current(withDocument));
+  expect(mockOpenTab).not.toHaveBeenCalled();
+});
+
+it("opens the Assets tab once per click in StrictMode", async () => {
   renderHook(
     () => {
       const resume = useResumeProject();
@@ -163,11 +164,7 @@ it("does not revive the first StrictMode lifetime when its promise resolves", as
     },
     { wrapper: strictWrapper, reactStrictMode: true }
   );
-  expect(completions).toHaveLength(2);
-  await act(async () => completions[0](true));
-  act(() => jest.advanceTimersByTime(32));
-  expect(scroll).not.toHaveBeenCalled();
-  await act(async () => completions[1](true));
-  act(() => jest.advanceTimersByTime(32));
-  expect(scroll).toHaveBeenCalledTimes(1);
+  await act(async () => {});
+  expect(mockOpenProject).toHaveBeenCalled();
+  expect(mockOpenTab).toHaveBeenCalledWith(assetsTab);
 });

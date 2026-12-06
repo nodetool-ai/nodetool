@@ -530,22 +530,37 @@ void TimelineFileDrop::setError(const QString& error) {
     emit stateChanged();
 }
 
-QVariantMap TimelineFileDrop::describe(const QString& dragText, const QList<QUrl>& urls) const {
-    QString name;
-    qsizetype count = 0;
-    if (const auto file = nt::assets::parseProjectFileDrag(dragText)) {
-        name = file->name();
-        count = 1;
-    } else {
-        count = urls.size();
-        if (count == 1 && urls.front().isLocalFile()) { name = QFileInfo(urls.front().toLocalFile()).fileName(); }
-    }
-    const auto type = nt::assets::fileContentType(name);
-    return {{"id", type.isEmpty() ? QString() : QStringLiteral("pending-file")},
+QVariantMap TimelineFileStandIn::asset() const {
+    return {{"id", contentType.isEmpty() ? QString() : QStringLiteral("pending-file")},
             {"name", name},
-            {"kind", nt::assets::fileMediaKind(name)},
-            {"content_type", type},
-            {"count", static_cast<int>(count)}};
+            {"kind", kind},
+            {"content_type", contentType},
+            {"count", count}};
+}
+
+TimelineFileStandIn TimelineFileDrop::describe(const QString& dragText, const QList<QUrl>& urls) const {
+    TimelineFileStandIn file;
+    file.present = true;
+    if (const auto dragged = nt::assets::parseProjectFileDrag(dragText)) {
+        file.name = dragged->name();
+        file.count = 1;
+    } else {
+        file.count = static_cast<int>(urls.size());
+        if (file.count == 1 && urls.front().isLocalFile()) { file.name = QFileInfo(urls.front().toLocalFile()).fileName(); }
+    }
+    file.kind = nt::assets::fileMediaKind(file.name);
+    file.contentType = nt::assets::fileContentType(file.name);
+    return file;
+}
+
+TimelineFileStandIn TimelineFileDrop::describe(const QStringList& keys, const QString& dragText,
+                                               const QList<QUrl>& urls) const {
+    return keys.contains(QLatin1StringView(AssetMime)) ? TimelineFileStandIn{} : describe(dragText, urls);
+}
+
+bool TimelineFileDrop::canDrop(QObject* object, const TimelineFileStandIn& file, const QString& trackId) const {
+    const auto* browser = qobject_cast<AssetBrowser*>(object);
+    return browser && file.present && browser->canDrop(file.asset(), trackId);
 }
 
 bool TimelineFileDrop::place(QObject* object, const QString& dragText, const QList<QUrl>& urls,
@@ -560,9 +575,9 @@ bool TimelineFileDrop::place(QObject* object, const QString& dragText, const QLi
         return false;
     }
     const auto standIn = describe(dragText, urls);
-    const auto name = standIn.value("name").toString();
-    const auto kind = standIn.value("kind").toString();
-    if (standIn.value("count").toInt() != 1 || name.isEmpty()) {
+    const auto& name = standIn.name;
+    const auto& kind = standIn.kind;
+    if (standIn.count != 1 || name.isEmpty()) {
         setError(QStringLiteral("Drop one file at a time onto a track."));
         return false;
     }
@@ -570,7 +585,7 @@ bool TimelineFileDrop::place(QObject* object, const QString& dragText, const QLi
         setError(QStringLiteral("Cannot add \"%1\": a track takes video, image and audio files.").arg(name));
         return false;
     }
-    if (!browser->canDrop(standIn, trackId)) {
+    if (!browser->canDrop(standIn.asset(), trackId)) {
         setError((kind == u"audio" ? QStringLiteral("Drop \"%1\" on an unlocked audio track, or below the last track.")
                                    : QStringLiteral("Drop \"%1\" on an unlocked video or overlay track, or below the last track."))
                      .arg(name));
@@ -579,7 +594,7 @@ bool TimelineFileDrop::place(QObject* object, const QString& dragText, const QLi
 
     Job job;
     job.name = name;
-    job.contentType = standIn.value("content_type").toString();
+    job.contentType = standIn.contentType;
     const auto live = nt::server::serverSaveTarget();
     if (const auto file = nt::assets::parseProjectFileDrag(dragText)) {
         job.projectId = file->projectId;
@@ -675,9 +690,9 @@ bool TimelineFileDrop::resolveFile(const QString& targetId, const QString& dragT
         return false;
     }
     const auto standIn = describe(dragText, urls);
-    const auto name = standIn.value("name").toString();
-    const auto kind = standIn.value("kind").toString();
-    if (standIn.value("count").toInt() != 1 || name.isEmpty()) {
+    const auto& name = standIn.name;
+    const auto& kind = standIn.kind;
+    if (standIn.count != 1 || name.isEmpty()) {
         setError(QStringLiteral("Drop one image or video file at a time."));
         return false;
     }
@@ -688,7 +703,7 @@ bool TimelineFileDrop::resolveFile(const QString& targetId, const QString& dragT
 
     Job job;
     job.name = name;
-    job.contentType = standIn.value("content_type").toString();
+    job.contentType = standIn.contentType;
     const auto live = nt::server::serverSaveTarget();
     if (const auto file = nt::assets::parseProjectFileDrag(dragText)) {
         job.projectId = file->projectId;

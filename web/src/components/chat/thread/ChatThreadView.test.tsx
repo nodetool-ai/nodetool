@@ -350,7 +350,9 @@ describe("ChatThreadView", () => {
           category: "write",
           message: "Approval for A",
           description: "",
-          args: {}
+          args: {},
+          asksInAuto: false,
+          alwaysAsk: false
         },
         "approval-b": {
           thread_id: "thread-b",
@@ -358,7 +360,9 @@ describe("ChatThreadView", () => {
           category: "execute",
           message: "Approval for B",
           description: "",
-          args: {}
+          args: {},
+          asksInAuto: false,
+          alwaysAsk: false
         }
       }
     });

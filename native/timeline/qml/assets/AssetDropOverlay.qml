@@ -6,7 +6,7 @@ import "AssetContext.js" as Context
 Item {
     id: overlay
     objectName: "assetDropOverlay"
-    property var editor: null
+    property Item editor: null
     property var region: null
     property var explorer: null
     readonly property var browser: explorer ? explorer.browser : null
@@ -78,31 +78,30 @@ Item {
         keys: ["application/x-nodetool-asset", overlay.projectFileMime, "text/uri-list"]
         readonly property string targetTrackId: overlay.trackAt(drag.y)
         readonly property bool fromSource: !!drag.source && drag.source.sourceStreams !== undefined
-        // The stand-in asset of a file drag (TimelineFileDrop.describe), or null
-        // for an internal drag. Set when the drag enters.
-        property var file: null
-        readonly property string fileKind: file ? file.kind : ""
-        readonly property bool dropAllowed: !!overlay.browser && (file
-            ? fileKind !== "" && file.count === 1 && overlay.browser.canDrop(file, targetTrackId)
+        // The stand-in of a file drag (TimelineFileDrop.describe). It is not
+        // present for an internal drag. Set when the drag enters.
+        property timelineFileStandIn file
+        readonly property string fileKind: file.present ? file.kind : ""
+        readonly property bool dropAllowed: !!overlay.browser && (file.present
+            ? fileKind !== "" && file.count === 1 && fileDrop.canDrop(overlay.browser, file, targetTrackId)
             : !!drag.source && (fromSource
                 ? !!overlay.region && SourceViewerState.canPlace(targetTrackId, drag.source.sourceStreams.video, drag.source.sourceStreams.audio, overlay.region.gestures)
                 : overlay.browser.canDrop(drag.source.asset || {}, targetTrackId)))
         readonly property string hintText: {
-            if (!file) return dropAllowed ? "Drop onto this track" : "This track cannot take this media"
+            if (!file.present) return dropAllowed ? "Drop onto this track" : "This track cannot take this media"
             if (file.count !== 1) return "Drop one file at a time"
             if (fileKind === "") return "A track takes video, image and audio files"
             if (dropAllowed) return "Add " + file.name + " to this track"
             return fileKind === "audio" ? "Drop audio on an audio track" : "Drop " + fileKind + " files on a video or overlay track"
         }
         onEntered: drag => {
-            const internal = drag.keys.indexOf("application/x-nodetool-asset") >= 0
-            file = internal ? null : fileDrop.describe(drag.getDataAsString(overlay.projectFileMime), drag.urls)
-            if (file) drag.accept(Qt.CopyAction)
+            file = fileDrop.describe(drag.keys, drag.getDataAsString(overlay.projectFileMime), drag.urls)
+            if (file.present) drag.accept(Qt.CopyAction)
         }
-        onExited: file = null
+        onExited: file = fileDrop.noFile()
         onDropped: drop => {
-            if (file) {
-                file = null
+            if (file.present) {
+                file = fileDrop.noFile()
                 if (overlay.placeFile(drop.getDataAsString(overlay.projectFileMime), drop.urls, drop.x, drop.y)) {
                     overlay.warning = ""
                     drop.accept(Qt.CopyAction)
@@ -143,7 +142,7 @@ Item {
                     Ui.Icon {
                         objectName: "assetDropKindIcon"
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: !!assetDrop.file
+                        visible: assetDrop.file.present
                         name: assetDrop.fileKind === "video" ? "movie" : assetDrop.fileKind === "image" ? "image"
                             : assetDrop.fileKind === "audio" ? "audiotrack" : "block"
                         tone: assetDrop.dropAllowed ? Ui.Text.Primary : Ui.Text.Warning
@@ -167,7 +166,7 @@ Item {
                 border.width: Ui.Metrics.border
                 Ui.Text {
                     anchors.centerIn: parent
-                    text: assetDrop.file && assetDrop.fileKind !== ""
+                    text: assetDrop.fileKind !== ""
                         ? "Drop here to add " + assetDrop.file.name + " on a new " + (assetDrop.fileKind === "audio" ? "audio" : "video") + " track"
                         : "Drop here to create a track"
                     role: Ui.Typography.SansLabel

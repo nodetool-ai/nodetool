@@ -7,7 +7,7 @@ description: "What the agent remembers about your projects between chats, and ho
 
 Memory is a set of short notes the agent saves while it works and can read in later conversations.
 
-> **Quick Access:** Open the app menu in the sidebar and choose **Memory** to see everything the agent has saved.
+> **Quick Access:** Open **More** on the left rail and choose **Memory** to see everything the agent has saved.
 
 ![Memory page listing preferences, an asset, a fact and a decision the agent saved](assets/screenshots/memory-page.png)
 

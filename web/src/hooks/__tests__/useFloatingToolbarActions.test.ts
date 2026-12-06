@@ -30,6 +30,7 @@ import type { WorkflowManagerState } from "../../stores/WorkflowManagerStore";
 import type { NodeMenuStore } from "../../stores/NodeMenuStore";
 import { defaultSettings } from "../../stores/SettingsStore";
 import { create } from "zustand";
+import useTraceStore from "../../stores/TraceStore";
 
 
 type SettingsState = ReturnType<typeof useSettingsStore.getState>;
@@ -673,14 +674,15 @@ describe("useFloatingToolbarActions", () => {
   });
 
   describe("handleToggleTrace", () => {
-    it("toggles trace panel", () => {
+    it("toggles the Activity panel on the run's trace", () => {
       const { result } = renderHook(() => useFloatingToolbarActions());
 
       act(() => {
         result.current.handleToggleTrace();
       });
 
-      expect(mockToggleBottomPanel).toHaveBeenCalledWith("trace");
+      expect(mockToggleBottomPanel).toHaveBeenCalledWith("activity");
+      expect(useTraceStore.getState().view).toBe("trace");
     });
   });
 

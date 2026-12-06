@@ -28,7 +28,11 @@ const collection = {
 
 class CollectionNotFoundError extends Error {}
 
-vi.mock("@nodetool-ai/vectorstore", () => ({
+// The package is stubbed in this suite, so take the real name rule from source.
+vi.mock("@nodetool-ai/vectorstore", async () => ({
+  validateCollectionName: (
+    await import("../../vectorstore/src/collection-access.js")
+  ).validateCollectionName,
   getDefaultVectorProvider: () => ({
     listCollections,
     getCollection,
@@ -178,6 +182,29 @@ describe("collections create", () => {
     });
     expect(stdout).toContain("Created collection 'docs'");
   });
+
+  it("refuses a name the server would refuse, such as library search's prefix", async () => {
+    for (const name of ["nodetool_library__x", "a/b", " padded "]) {
+      const program = await buildProgram();
+      const { exitCode } = await captureOutput(() =>
+        program.parseAsync(["node", "cli", "collections", "create", name])
+      );
+      expect(exitCode).toBe(1);
+    }
+    expect(createCollection).not.toHaveBeenCalled();
+  });
+
+  it("names an existing collection instead of printing the constraint error", async () => {
+    createCollection.mockRejectedValueOnce(
+      new Error("UNIQUE constraint failed: vec_collections.name")
+    );
+    const program = await buildProgram();
+    const { exitCode, stderr } = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "collections", "create", "docs"])
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("Collection docs already exists");
+  });
 });
 
 describe("collections delete", () => {
@@ -197,6 +224,20 @@ describe("collections delete", () => {
     );
     expect(deleteCollection).toHaveBeenCalledWith("docs");
     expect(JSON.parse(stdout.trim())).toHaveProperty("message");
+  });
+
+  it("refuses a collection library search marks as managed", async () => {
+    getCollection.mockReset().mockResolvedValue({
+      ...collection,
+      metadata: { managed: "library" }
+    });
+    const program = await buildProgram();
+    const { exitCode, stderr } = await captureOutput(() =>
+      program.parseAsync(["node", "cli", "collections", "delete", "docs", "--yes"])
+    );
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("belongs to library search");
+    expect(deleteCollection).not.toHaveBeenCalled();
   });
 
   it("emits JSON (not plain text) on a non-TTY abort with --json", async () => {
@@ -232,22 +273,17 @@ describe("collections query", () => {
     expect(stdout).toContain("(no matches)");
   });
 
-  it("exits(1) on invalid --n-results", async () => {
-    const program = await buildProgram();
-    const { exitCode, stderr } = await captureOutput(() =>
-      program.parseAsync([
-        "node",
-        "cli",
-        "collections",
-        "query",
-        "docs",
-        "hi",
-        "-n",
-        "zero"
-      ])
-    );
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain("Invalid --n-results");
+  it("refuses an invalid --n-results, including a trailing typo", async () => {
+    for (const bad of ["zero", "2x", "0", "1.5"]) {
+      const program = await buildProgram();
+      for (const command of program.commands.flatMap((c) => [c, ...c.commands])) {
+        command.exitOverride().configureOutput({ writeErr: () => undefined });
+      }
+      await expect(
+        program.parseAsync(["node", "cli", "collections", "query", "docs", "hi", "-n", bad])
+      ).rejects.toMatchObject({ code: "commander.invalidArgument" });
+    }
+    expect(query).not.toHaveBeenCalled();
   });
 });
 

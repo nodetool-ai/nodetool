@@ -550,14 +550,20 @@ private slots:
         QVERIFY(files.dragData(rowOf("Footage")).value(nodetool::files::ProjectFiles::DragMime).toString().isEmpty());
 
         TimelineFileDrop drop;
-        const auto described = drop.describe(text, {});
-        QCOMPARE(described.value("name").toString(), QStringLiteral("take.mp4"));
-        QCOMPARE(described.value("kind").toString(), QStringLiteral("video"));
-        QCOMPARE(described.value("count").toInt(), 1);
+        const auto described = drop.describe(text, QList<QUrl>{});
+        QVERIFY(described.present);
+        QCOMPARE(described.name, QStringLiteral("take.mp4"));
+        QCOMPARE(described.kind, QStringLiteral("video"));
+        QCOMPARE(described.count, 1);
+        QCOMPARE(described.asset().value("content_type").toString(), QStringLiteral("video/mp4"));
         // An OS drop of one local file describes it from its URL.
-        const auto os = drop.describe({}, {QUrl::fromLocalFile(root.filePath("Footage/voice.WAV"))});
-        QCOMPARE(os.value("kind").toString(), QStringLiteral("audio"));
-        QCOMPARE(drop.describe({}, {QUrl::fromLocalFile("/a.png"), QUrl::fromLocalFile("/b.png")}).value("count").toInt(), 2);
+        const auto os = drop.describe(QString(), {QUrl::fromLocalFile(root.filePath("Footage/voice.WAV"))});
+        QCOMPARE(os.kind, QStringLiteral("audio"));
+        QCOMPARE(drop.describe(QString(), {QUrl::fromLocalFile("/a.png"), QUrl::fromLocalFile("/b.png")}).count, 2);
+        // A Library asset drag is not a file drag.
+        QVERIFY(!drop.describe(QStringList{TimelineFileDrop::AssetMime}, text, {}).present);
+        QVERIFY(drop.describe(QStringList{TimelineFileDrop::DragMime}, text, {}).present);
+        QVERIFY(!drop.noFile().present);
 
         QVERIFY(!nt::assets::parseProjectFileDrag(R"({"type":"asset","payload":{"id":"a"}})"));
         QVERIFY(!nt::assets::parseProjectFileDrag(R"({"type":"project-file","payload":{"projectId":"p1","path":"a.png"}})"));

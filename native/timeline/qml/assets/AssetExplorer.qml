@@ -169,9 +169,11 @@ Ui.Surface {
     }
     property bool filtersExpanded: false
     readonly property bool filtersActive: browserModel.favoritesOnly || browserModel.tagFilter !== ""
-    // The folders from the Library root to the open folder. The root row has an empty id.
-    readonly property var folderTrail: browserModel.breadcrumbs.filter(row => row.id !== "")
-    readonly property string folderName: folderTrail.length > 0 ? String(folderTrail[folderTrail.length - 1].name || "Folder") : "Library"
+    // The open folder is the last breadcrumb. The first breadcrumb is the Library root.
+    readonly property string folderName: {
+        const trail = browserModel.breadcrumbs
+        return trail.length > 1 ? String(trail[trail.length - 1].name || "Folder") : "Library"
+    }
 
     ScrollView {
         id: libraryScroll
@@ -338,12 +340,14 @@ Ui.Surface {
                         spacing: Ui.Metrics.micro
                         LibraryButton { objectName: "libraryRootBreadcrumb"; anchors.verticalCenter: parent.verticalCenter; iconName: "home"; accessibleName: "Library root"; onClicked: explorer.navigateFolder("") }
                         Repeater {
-                            model: explorer.folderTrail
+                            id: folderTrail
+                            // The folders from the Library root to the open folder. The root row has an empty id.
+                            model: browserModel.breadcrumbs.filter(row => row.id !== "")
                             Row {
                                 id: crumb
                                 required property var modelData
                                 required property int index
-                                readonly property bool current: index === explorer.folderTrail.length - 1
+                                readonly property bool current: index === folderTrail.count - 1
                                 anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                                 spacing: Ui.Metrics.micro
                                 Ui.Icon { anchors.verticalCenter: parent.verticalCenter; name: "chevronRight"; size: Ui.Metrics.iconXs; tone: Ui.Text.Secondary }
