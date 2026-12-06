@@ -51,10 +51,13 @@ const SECOND_PAGES = [
     "/use-cases/movie-poster",
   ] as const;
 
+/** Pages translated into Japanese only, picked from Japan's search traffic. */
+const JA_ONLY_PAGES = ["/alternatives/google-flow", "/alternatives/higgsfield"] as const;
+
 /** English routes with a translated page, per locale, in nav order. */
 export const TRANSLATED_ROUTES: Record<Locale, readonly string[]> = {
   zh: [...KEY_PAGES, ...SECOND_PAGES],
-  ja: [...KEY_PAGES, ...SECOND_PAGES],
+  ja: [...KEY_PAGES, ...SECOND_PAGES, ...JA_ONLY_PAGES],
   ko: KEY_PAGES,
 };
 
