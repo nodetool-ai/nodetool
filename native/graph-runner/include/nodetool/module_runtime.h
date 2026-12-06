@@ -50,6 +50,7 @@ public:
       : folders_(std::make_shared<const std::vector<std::filesystem::path>>(std::move(folders))) {}
   FolderRoots(const FolderRoots&) = delete;
   FolderRoots& operator=(const FolderRoots&) = delete;
+  ~FolderRoots() = default;
 
   // Swaps the list and raises the generation. Returns the new generation.
   std::uint64_t replace(std::vector<std::filesystem::path> folders) {

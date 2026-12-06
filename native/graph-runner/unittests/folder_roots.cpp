@@ -47,6 +47,8 @@ struct TempDir {
     fs::remove_all(path);
     fs::create_directories(path);
   }
+  TempDir(const TempDir&) = delete;
+  TempDir& operator=(const TempDir&) = delete;
   ~TempDir() {
     std::error_code ec;
     fs::remove_all(path, ec);

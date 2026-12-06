@@ -47,23 +47,23 @@ struct HeapCounter {
 };
 
 void* countedCalloc(void* opaque, size_t count, size_t size) {
-  void* ptr = std::calloc(count, size);
+  void* ptr = std::calloc(count, size);  // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): QuickJS allocator hook
   static_cast<HeapCounter*>(opaque)->bytes.fetch_add(usableSize(ptr), std::memory_order_relaxed);
   return ptr;
 }
 void* countedMalloc(void* opaque, size_t size) {
-  void* ptr = std::malloc(size);
+  void* ptr = std::malloc(size);  // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): QuickJS allocator hook
   static_cast<HeapCounter*>(opaque)->bytes.fetch_add(usableSize(ptr), std::memory_order_relaxed);
   return ptr;
 }
 void countedFree(void* opaque, void* ptr) {
   static_cast<HeapCounter*>(opaque)->bytes.fetch_sub(usableSize(ptr), std::memory_order_relaxed);
-  std::free(ptr);
+  std::free(ptr);  // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): QuickJS allocator hook
 }
 void* countedRealloc(void* opaque, void* ptr, size_t size) {
   auto* counter = static_cast<HeapCounter*>(opaque);
   const size_t before = usableSize(ptr);
-  void* moved = std::realloc(ptr, size);
+  void* moved = std::realloc(ptr, size);  // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): QuickJS allocator hook
   // A failed realloc leaves `ptr` allocated. realloc(ptr, 0) may free it.
   if (moved || size == 0) {
     counter->bytes.fetch_sub(before, std::memory_order_relaxed);
