@@ -353,8 +353,13 @@ bool Guest::isBytecode(const std::vector<uint8_t>& bundle) {
 
 std::vector<uint8_t> Guest::compile(const std::string& source,
                                     const std::string& filename) {
+  return compile(engine_, source, filename);
+}
+
+std::vector<uint8_t> Guest::compile(js::Engine& engine, const std::string& source,
+                                    const std::string& filename) {
   std::vector<uint8_t> out(kMagic, kMagic + sizeof kMagic);
-  auto bc = engine_.compileModule(source, filename);
+  auto bc = engine.compileModule(source, filename);
   std::string version = currentQuickJsVersion();
   version.resize(kVersionSize, '\0');
   out.insert(out.end(), version.begin(), version.end());
