@@ -1,6 +1,7 @@
 import type { OgAccent } from "@/lib/og";
 import type { PageEntry } from "./types";
-import { generatedBlogPosts } from "./blogEntries.generated";
+import type { Locale } from "@/i18n/routes";
+import { generatedBlogPosts, generatedBlogTranslations } from "./blogEntries.generated";
 
 /**
  * Blog / resource-hub page data.
@@ -57,6 +58,19 @@ export interface BlogPost extends PageEntry {
 
 export const blogPosts: BlogPost[] = generatedBlogPosts;
 
+/**
+ * Translated posts (content/blog/<locale>/<slug>.md). A translation keeps the
+ * English post's slug, tag, dates and images, and is served at
+ * `/<locale>/blog/<slug>`.
+ */
+export function translatedPosts(locale: Locale): BlogPost[] {
+  return generatedBlogTranslations[locale] ?? [];
+}
+
+export function getTranslatedPost(locale: Locale, slug: string): BlogPost | undefined {
+  return translatedPosts(locale).find((p) => p.slug === slug);
+}
+
 /** Newest first — the order the hub renders. */
 export const postsByDate: BlogPost[] = [...blogPosts].sort((a, b) =>
   b.date.localeCompare(a.date),
@@ -79,8 +93,14 @@ export function postsForTag(tag: BlogTag): BlogPost[] {
   return postsByDate.filter((p) => p.tag === tag);
 }
 
-/** Reading time in whole minutes at 220 wpm, floored at 1. */
-export function readingMinutes(post: BlogPost): number {
+/**
+ * Reading time in whole minutes, floored at 1: 220 words a minute, or for
+ * Chinese and Japanese, which have no spaces, 500 characters a minute.
+ */
+export function readingMinutes(post: BlogPost, locale?: Locale): number {
+  if (locale === "zh" || locale === "ja") {
+    return Math.max(1, Math.round(post.bodyMd.replace(/\s+/g, "").length / 500));
+  }
   const words = post.bodyMd.trim().split(/\s+/).length;
   return Math.max(1, Math.round(words / 220));
 }
