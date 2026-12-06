@@ -155,7 +155,7 @@ method with no Node counterpart gets C++ cases only.
 
 | | Gap | Needed by | When | Size |
 |---|---|---|---|---|
-| C7 | `projects.remove` leaves the `text_document_versions` rows of the project's assets. The connections run with `PRAGMA foreign_keys` off, so no cascade runs. | Every project remove. `removeForAsset` (`text_versions.h`) exists for this case. Asset delete (C1) needs the same call. | Now, with `projects.remove` | S |
+| C7 | `projects.remove` must not leave the `text_document_versions` rows of the project's assets. `gr_sqlite` sets `SQLITE_DEFAULT_FOREIGN_KEYS=1`, so the cascade runs today, but a connection with `PRAGMA foreign_keys` off leaves orphans. `removeProjectRows` deletes these rows, the generation child rows and the `document_mutations` rows explicitly. | Done with `projects.remove`. Asset delete (C1) needs the same deletes. | Done | S |
 | C2 | `rows.get`, `rows.getMany` and `rows.list` for `jsScripts`, `applications` and `entity`. `read_store.cpp` serves 10 kinds, and loads a JS script or an application only by id through `documents.load`. | A list of mini apps or JS scripts, and the entity panel. | Next | S |
 | C6 | A read of named keys, which includes granted keys outside the catalog, and `settings.delete`. `settings.list` returns catalog keys only, as `settings-module.ts` does. | A mini app with an `app.<id>.*` grant ([daemon.md 5.2](daemon.md#52-manifest)) writes its keys and cannot read them back. `CUSTOM_PROVIDERS` and `EXTERNAL_MCP` are also outside the catalog, but only the Node server reads them today. | Next | S |
 | C4 | Get, create, rename, delete and restore of one version for `workflow`, `timeline`, `sketch`, `jsscript` and `application`. `documents.versions` lists metadata only. A restore is a save through the save flow, so the save rules apply. | The node editor calls `versions.create`, `versions.delete` and `versions.restore` on the server (`native/node-editor/src/server/WorkflowVersions.cpp`). The version actions of the document editor fail for these kinds in daemon mode. | Next | M |
@@ -163,7 +163,7 @@ method with no Node counterpart gets C++ cases only.
 | C5 | `projects.relocate`, `projects.restoreDocumentFile`, and archive through `archived_at` on `projects.update`. Their grant rules are `ScopeRule::NotYet` (`grants.cpp`). `messages.create` with `ensure_thread` already creates the project thread. | The timeline calls both on the bundled server (`native/timeline/src/server/projectfolder/ProjectFolderState.cpp`). S10 already lists the folder transfer. | Before S10 | M |
 | C3 | `jobs.create`, `jobs.update` (status, progress, outputs, error, cost, `finished_at`), `jobs.cancel`, and a sweep of interrupted jobs at start, after the migration. | A run in the app records no job row today, in either mode. The timeline cancels generation jobs on the bundled server (`native/timeline/src/ai/GenerationController.cpp`). When S10 removes that server, the runs move into the app, and the activity view loses them. | Before S10 | M |
 
-Order: C7, then C2 and C6, then C4, then C1, C5 and C3 before S10.
+Order: C2 and C6, then C4, then C1, C5 and C3 before S10.
 
 ### On demand
 

@@ -32,6 +32,8 @@ on:
       - "packages/document-services/**"
       - "packages/service-module/**"
       - "packages/models/**"
+      - "packages/config/**"
+      - "scripts/generate-daemon-*.mjs"
       - ".github/workflows/native-daemon.yml"
       - ".github/actions/graph-runner-deps/**"
       - "docker/ci-native/**"
@@ -49,6 +51,8 @@ on:
       - "packages/document-services/**"
       - "packages/service-module/**"
       - "packages/models/**"
+      - "packages/config/**"
+      - "scripts/generate-daemon-*.mjs"
       - ".github/workflows/native-daemon.yml"
       - ".github/actions/graph-runner-deps/**"
       - "docker/ci-native/**"
@@ -100,6 +104,14 @@ jobs:
         with:
           build-packages: "true"
           package-media: "false"
+
+      # The daemon compiles headers generated from the TypeScript migrations
+      # and settingCatalog(). A change on the TypeScript side fails here until
+      # the header is generated again.
+      - name: Check the generated daemon headers
+        run: |
+          node scripts/generate-daemon-migrations.mjs --check
+          node scripts/generate-daemon-settings-catalog.mjs --check
 
       - name: Upload package dist
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

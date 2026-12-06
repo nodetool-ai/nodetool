@@ -580,6 +580,9 @@ LifecycleOutcome remove(sqlite3* db, const fs::path& database, const KindInfo& k
 
 namespace lifecycle {
 
+std::string ensurePersonal(sqlite3* db, const std::string& userId) { return server::ensurePersonal(db, userId); }
+void eraseRunTraces(sqlite3* db, const std::string& parentKind, const std::string& id) { server::eraseRunTraces(db, parentKind, id); }
+
 LifecycleOutcome run(sqlite3* db, const fs::path& database, const LifecycleRequest& request) {
     try {
         const KindInfo* kind = savekinds::findKind(request.kind);

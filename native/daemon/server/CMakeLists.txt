@@ -19,11 +19,15 @@ add_library(nodetool_daemon_server STATIC
     grants.cpp
     lifecycle_store.cpp
     read_store.cpp
+    row_write_entities.cpp
+    row_write_projects.cpp
+    row_write_store.cpp
     rows_write.cpp
     save_files.cpp
     save_json.cpp
     save_kinds.cpp
     save_store.cpp
+    settings_store.cpp
     store_common.cpp
     text_versions.cpp
     secrets_store.cpp

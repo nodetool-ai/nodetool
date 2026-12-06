@@ -626,7 +626,7 @@ runs (F11).
 | One at a time | The scheduler holds one token. It releases one job to one backend and takes the token back when that job has settled. The lane backend and the C++ store share the token, so two backends never write at once. The lane's own queue never holds more than one job. |
 | Same key | A write waits for every earlier write with its key, whatever its priority. |
 | Other keys | Priority first, then `writeSeq`. |
-| Lane reads | `settings.list` and `settings.toolRules` exist only on the write lane until S8. They take the token as jobs with the key `setting` and produce no event. `documents.load` and every other read run on the C++ read store and its read-only connections (Q25). The daemon opens no read lane. The golden fixtures of the native store check the reply envelope. |
+| Settings reads | `settings.list` and `settings.toolRules` take the token as jobs with the key `setting` and produce no event. The C++ settings store runs them on its read-write connection (7.3). `documents.load` and every other read run on the C++ read store and its read-only connections (Q25). The daemon opens no read lane. The golden fixtures of the native store check the reply envelope. |
 | Stamp | The IO thread sets `writerInstance` on W's events (4.6). |
 
 A lane write settles in this order. `WriteLane::callSettled` is the new lane
@@ -1158,23 +1158,52 @@ are `{}`.
 
 | Method | Request payload | Response payload | Grant | Backend today | Server procedure |
 |---|---|---|---|---|---|
-| `settings.list` | `{}` | Settings JSON, filtered by `settings.read` | `settings.read` | Procedure `settings.list` (`native/settings/src/settings.cpp:96-99`) | `settings.list` |
-| `settings.update` | `{settings: {key: value}}` | The procedure's reply JSON | `settings.write` on every key | `settings.update` (`settings.cpp:100-104`) | `settings.update` |
-| `settings.toolRules` | `{}` | `{alwaysAllow: string[]}` | `settings.read` on `tool_rules` | `settings.toolRules` (`settings.cpp:105-108`) | `settings.toolPermissions.list` |
-| `settings.setToolRule` | `{name, rule}` | `{alwaysAllow: string[]}` | `settings.write` on `tool_rules` | `settings.setToolRule` (`settings.cpp:109-114`) | `settings.toolPermissions.set` |
+| `settings.list` | `{}` | Settings JSON, filtered by `settings.read` | `settings.read` | C++ `SettingsStore` (`native/daemon/server/settings_store.cpp`) | `settings.list` |
+| `settings.update` | `{settings: {key: value}}` | `{message}` | `settings.write` on every key | C++ `SettingsStore` | `settings.update` |
+| `settings.toolRules` | `{}` | `{alwaysAllow: string[]}` | `settings.read` on `tool_rules` | C++ `SettingsStore` | `settings.toolPermissions.list` |
+| `settings.setToolRule` | `{name, rule}` | `{alwaysAllow: string[]}` | `settings.write` on `tool_rules` | C++ `SettingsStore` | `settings.toolPermissions.set` |
 
 `ModuleSettings` sends its input as one JSON string and parses the returned
-bytes as JSON for all four calls (`settings.cpp:61-116`). A result in the
-header with an empty payload would fail that parse with `Corrupt`. With the
-body as payload, `client->moduleCall()` is a pass-through: the procedure name
-is the method, the input string is the request payload, and the response
-payload is the returned `Bytes`. The daemon hands the request payload to the
-lane unchanged and returns the lane's reply bytes unchanged. It parses the
-request payload once in the dispatcher for the key grants (5.1). The method
+bytes as JSON for all four calls (`native/settings/src/settings.cpp:61-116`).
+A result in the header with an empty payload would fail that parse with
+`Corrupt`. With the body as payload, `client->moduleCall()` is a
+pass-through: the procedure name is the method, the input string is the
+request payload, and the response payload is the returned `Bytes`. The method
 names and the field names `settings`, `name` and `alwaysAllow` equal what
-`settings::module` sends and decodes (`settings.cpp:67-73`). A write to a
-host-configured key answers `unauthorized` with `{key}` (4.5). All four run
-under the scheduler (D12).
+`settings::module` sends and decodes (`settings.cpp:67-73`). The dispatcher
+parses the request payload once for the key grants (5.1).
+
+The C++ `SettingsStore` serves all four methods, and no lane serves them
+(Q24). Its rules are those of `settings-module.ts` of document-services with
+the host the guest gave it: no cloud profile and no environment fallback.
+
+- `settings.list` lists every entry of `settingCatalog()`, the rows that are
+  not secret first. The value of a secret setting is always `null` (D6). The
+  list does not read `nodetool_secrets`. A native UI reads `is_configured`
+  from `secrets.list` (7.4). The catalog is
+  `native/daemon/server/settings_catalog.generated.h`, which
+  `scripts/generate-daemon-settings-catalog.mjs` writes. Its `--check` mode
+  fails in CI when the header differs from `settingCatalog()`.
+- `settings.update` writes every key in one transaction and publishes one
+  `setting` event for each key, in byte order.
+- `settings.setToolRule` writes the rules row
+  `tool_permissions.always_allow` only when the rule changes. It always
+  publishes one `setting` event for that row.
+- A write that names a host-configured key answers `unauthorized` with
+  `{key}` and writes nothing (4.5). The host keys are empty on a single-user
+  install.
+- A request payload that is not JSON answers `validation`. The guest answered
+  `internal`, and that case is the one `nativeDiffers` entry of the golden
+  file.
+
+All four run on the store's one worker thread, under the scheduler with the
+key `setting` (D12). Thus `settings.list` between two writes sees the first
+write only. The golden file
+`native/daemon/tests/fixtures/native-store/settings.json` comes from
+`settings-module.ts` through `native/daemon/tests/make-settings-fixtures.mjs`.
+`tst_daemon_settings` runs every step of it, and
+`packages/document-services/tests/native-settings-fixtures.test.ts` fails
+when the file or the catalog header differs from the TypeScript module.
 
 ### 7.4 Secrets
 
@@ -1251,12 +1280,31 @@ the server's. That layout is unverified here and is part of S5.
 |---|---|---|---|---|---|---|
 | `projects.assignDocument` | `{projectId, type, ref}` | `{}` | `not_found`, `in_use` | `documents.write` on the kind, or `rows.write: entity` for `type: "entity"` | None (F6) | `projects.assignDocument` (`packages/websocket/src/trpc/routers/projects.ts:752-780`, `packages/models/src/project-membership.ts:277`) |
 | `projects.create` | `{name, ...}` | Payload: project row | | `rows.write: project` | Procedure `projects.create` when present (`TimelineListController.cpp:595`). Not in the shipped manifest. | `projects.create` `?` |
-| `projects.update`, `projects.remove` | `{id, patch}`, `{id}` | Payload: row, `{}` | `not_found` | `rows.write: project` | None | `?` |
-| `threads.create`, `threads.update`, `threads.remove` | Row input | Payload: row | `not_found` | `rows.write: thread` | None. Guest methods (`models.mjs:27`). | `?` |
-| `messages.create` | Row input | Payload: row | | `rows.write: message` | None. Guest methods `createMessage`, `createHostMessage`. | `?` |
-| `workflows.create`, `workflows.remove` | Row input | Payload: row | `not_found` | `rows.write: workflow` | None. Guest methods. A graph edit is `documents.save` with kind `workflow`. | `workflows.create`, `workflows.delete` |
-| `entities.upsert`, `entities.update`, `entities.remove` | Entity input | Payload: asset row | `not_found`, `conflict` | `rows.write: entity` | None. Guest methods (`models-documents.mjs:382-433`). | `assets.update` with the entity marker |
+| `projects.update` | `{id, patch: {name?, kind?}}` | Payload: project row | `not_found`, also for a change of the Personal kind. `validation` | `rows.write: project` | C++ `RowWriteStore` (`native/daemon/server/row_write_projects.cpp`) | `projects.update` (`Project.updateOwned`) |
+| `projects.remove` | `{id}` | `{ok, folder: {action, path}}` | `not_found`. `validation` for the Personal project | `rows.write: project` | C++ `RowWriteStore` | `projects.delete` (`packages/project-services/src/project-delete.ts`) |
+| `threads.create`, `threads.update`, `threads.remove` | Row input | Payload: row | `not_found` | `rows.write: thread` | C++ `RowWriteStore` (`native/daemon/server/row_write_store.cpp`) | `chat` module (`packages/document-services/src/chat-module.ts`) |
+| `messages.create` | Row input | Payload: row | | `rows.write: message` | C++ `RowWriteStore` | `chat` module |
+| `workflows.create`, `workflows.remove` | Row input | Payload: row | `not_found` | `rows.write: workflow` | C++ `RowWriteStore`, which runs the C++ lifecycle store on its connection. A graph edit is `documents.save` with kind `workflow`. | `workflows.create`, `workflows.delete` |
+| `entities.upsert`, `entities.update`, `entities.remove` | Entity input | Payload: the entity, `{entity, created}` for an upsert, `{ok, id, project_id}` for a remove | `not_found`, `validation` | `rows.write: entity` | C++ `RowWriteStore` (`native/daemon/server/row_write_entities.cpp`) | `rowsWrite` module (`packages/document-services/src/rows-write-module.ts`) |
 | `projects.relocate`, `projects.restoreDocumentFile` | Unverified | Unverified | | `rows.write: project` | None. The timeline calls them on the bundled server over HTTP (`native/timeline/src/server/projectfolder/ProjectFolderState.cpp:62-75`, `:269`, `:285`). | Same names |
+
+The C++ row write store runs every method of this table except
+`projects.assignDocument`, `projects.create`, `projects.relocate` and
+`projects.restoreDocumentFile`. No method of the table has a second backend
+(Q24). The golden file `native/daemon/tests/fixtures/native-store/row-writes.json`
+holds what the TypeScript modules answer for each rule, and its
+`nativeDiffers` field names each difference.
+
+`projects.remove` follows `deleteProjectForUser` of a local server with no
+restore period. The project row becomes a tombstone, and the rows of the
+project go in one transaction. A folder that NodeTool made goes to the trash
+of the system, or to `.trash` in the projects folder. A folder that the user
+brought stays, without its `.nodetool` folder. The daemon does not cancel a
+run of the project, does not delete objects of the legacy asset store, and
+does not move the loose rows of the user to the Personal project first. An
+entity write that moves a file-backed asset to another project is refused,
+because the daemon has no asset file move. That move, `projects.relocate` and
+`projects.restoreDocumentFile` belong to S10.
 
 ### 7.7 Change feed and session
 
@@ -1487,7 +1535,7 @@ Per `native/AGENTS.md` rules 9 to 16. Both libraries are Qt-free.
 | Thread | Owns | Touches |
 |---|---|---|
 | IO thread | Listener, every `Connection` (`unique_ptr` in a map), sessions, subscriptions, the event ring, the write scheduler (D12), the byte budgets, the idle timer | Sockets and pipes, frame parse, dispatch, grant checks |
-| Lane worker | The `WriteLane` owns one worker and its QuickJS runtime, for `settings.*` and `rows.write.v1`. The worker also runs the `files` and `folders` capabilities and their root cache (D13). The daemon opens no `ReadLane` (Q25). | One job at a time |
+| Lane worker | The `WriteLane` owns one worker and its QuickJS runtime, for `settings.*`. The worker also runs the `files` and `folders` capabilities and their root cache (D13). The daemon opens no `ReadLane` (Q25). | One job at a time |
 | Write thread (S3) | The SQLite write connection of the C++ store. The scheduler lets this thread or the write lane's worker write, never both. | One write at a time |
 | Read threads (S3, 2 to 4) | One read-only SQLite connection each, WAL mode | Reads, including `nodetool_secrets` |
 | Key loader (S3) | The master key, until it hands it over | One blocking OS store call at the first secret operation (D9) |

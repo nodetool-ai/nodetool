@@ -45,6 +45,11 @@ struct LifecycleOutcome {
 namespace lifecycle {
 // Runs one operation on the write connection `db` of `database`. The thread that owns `db`.
 LifecycleOutcome run(sqlite3* db, const std::filesystem::path& database, const LifecycleRequest& request);
+// The id of the owner's Personal project. The row is made when it is missing (Project.ensurePersonal).
+std::string ensurePersonal(sqlite3* db, const std::string& userId);
+// The content of every run trace that names the row as a parent expires
+// (eraseRunTraceParentForModelDeletion of the models). Inside the caller's transaction.
+void eraseRunTraces(sqlite3* db, const std::string& parentKind, const std::string& id);
 } // namespace lifecycle
 
 // Thread-safe. `submit` hands the operation to the one store::Worker, which

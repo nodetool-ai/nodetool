@@ -58,7 +58,11 @@ target_compile_definitions(tst_daemon_grants PRIVATE
     NODETOOL_DAEMON_GRANTS_FIXTURE_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-grants-fixture.mjs"
     NODETOOL_DAEMON_PLAN="${CMAKE_CURRENT_LIST_DIR}/../../../docs/plans/native-apps/daemon.md"
     NODETOOL_DAEMON_SERVER_SOURCES="${CMAKE_CURRENT_LIST_DIR}/../server")
+# rows.write.v1 and the project writes (7.6). The golden file comes from document-services and project-services.
 daemon_test(rows_write)
+target_compile_definitions(tst_daemon_rows_write PRIVATE
+    NODETOOL_ROW_WRITES_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-row-writes-fixtures.mjs"
+    NODETOOL_ROW_WRITES_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/row-writes.json")
 # S3: secrets.v1. The parity script runs the real security-core and models packages.
 daemon_test(secrets nodetool_secret_crypto)
 target_compile_definitions(tst_daemon_secrets PRIVATE
@@ -84,6 +88,11 @@ daemon_test(text_versions nodetool_protocol)
 target_compile_definitions(tst_daemon_text_versions PRIVATE
     NODETOOL_TEXT_VERSIONS_SCRIPT="${CMAKE_CURRENT_LIST_DIR}/make-text-versions-fixtures.mjs"
     NODETOOL_TEXT_VERSIONS_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/text-versions.json")
+
+# settings.v1 (7.3). The golden file comes from settings-module.ts of document-services.
+daemon_test(settings)
+target_compile_definitions(tst_daemon_settings PRIVATE
+    NODETOOL_SETTINGS_FILE="${CMAKE_CURRENT_LIST_DIR}/fixtures/native-store/settings.json")
 
 # Q25: the C++ reads and the C++ create and remove, on the same golden folder and scripts.
 daemon_test(native_reads nodetool_protocol)

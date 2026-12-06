@@ -600,7 +600,7 @@ void rowWrites() {
     const std::string projectA = g.project(g.a);
     const std::string projectB = g.project(g.b);
     Json data = appData();
-    data["rows"]["write"] = {"thread", "message"};
+    data["rows"]["write"] = {"thread", "message", "project"};
     Raw app = mini(g, writeManifest(g, "app", data), projectA);
     const std::string threadA = g.a.at("threadId");
     const std::string threadB = g.b.at("threadId");
@@ -616,6 +616,11 @@ void rowWrites() {
             "a scope in the request is replaced");
     require(sqlText(g.database, "SELECT count(*) FROM nodetool_messages WHERE content LIKE '%denied b%'") == "0" &&
             sqlText(g.database, "SELECT count(*) FROM nodetool_threads WHERE title = 'denied'") == "0", "the denied writes wrote nothing");
+    // A project write checks the project it loads against the scope of the session.
+    require(denied(ask(app, "projects.update", {{"id", projectB}, {"patch", {{"name", "denied"}}}})), "a rename of another project");
+    require(denied(ask(app, "projects.remove", {{"id", projectB}})), "a remove of another project");
+    require(sqlText(g.database, "SELECT count(*) FROM projects WHERE id = '" + projectB + "' AND deleted_at IS NULL AND name <> 'denied'") == "1",
+            "the denied project writes wrote nothing");
     // No grant on the kind: grant_denied before the operation.
     require(denied(ask(app, "workflows.remove", {{"id", g.a.at("workflow").at("id")}})), "rows.write names no workflow");
 
@@ -629,6 +634,9 @@ void rowWrites() {
             "a rename of a thread in the session project");
     const auto events = eventsOf(app, std::move(seen));
     require(events.size() == 2, "the message and the thread event arrive, got " + std::to_string(events.size()));
+    const auto renamed = ask(app, "projects.update", {{"id", projectA}, {"patch", {{"name", "renamed a"}}}});
+    require(renamed.ok() && sqlText(g.database, "SELECT name FROM projects WHERE id = '" + projectA + "'") == "renamed a",
+            "a rename of the session project: " + why(renamed));
     const auto& message = need(events[0].event, "an event");
     require(message.kind == "message" && message.id == messageId && message.projectId == projectA,
             "the message event names the project of its thread");

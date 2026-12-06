@@ -7,10 +7,12 @@
 #include "read_store.h"
 #include "save_store.h"
 #include "grants.h"
+#include "row_write_store.h"
 #include "rows_write.h"
 #include "scheduler.h"
 #include "schema_check.h"
 #include "secrets_service.h"
+#include "settings_store.h"
 #include "text_versions.h"
 #include "start.h"
 
@@ -85,8 +87,12 @@ constexpr std::string_view kGapProcedure = "\x01gap";
 constexpr std::string_view kSaveProcedure = "\x01save";
 // The procedure name of a documents.create or documents.remove the C++ lifecycle store runs (Q25).
 constexpr std::string_view kLifecycleProcedure = "\x01lifecycle";
+// The procedure name of a row write or a project write the C++ row write store runs (7.6).
+constexpr std::string_view kRowWriteProcedure = "\x01rows";
 // The procedure name of a request the C++ text version store runs (7.8).
 constexpr std::string_view kTextVersionProcedure = "\x01text";
+// The procedure name of a settings.* request the C++ settings store runs (7.3).
+constexpr std::string_view kSettingsProcedure = "\x01settings";
 
 std::string_view saveKindOf(std::string_view kind) noexcept { return kind == "image_document" ? "sketch" : kind; }
 std::string_view wireKindOf(std::string_view kind) noexcept { return kind == "sketch" ? "image_document" : kind; }
@@ -141,59 +147,6 @@ Json revisionOf(const Json& row) {
     return {{"updatedAt", std::move(updatedAt)}, {"schemaVersion", std::move(version)}};
 }
 
-// The map of 4.5 from the guest's `code` and `apiCode` to a wire code.
-WireError wireErrorOf(const datastore::WriteEnd& end) {
-    ErrorCode code = ErrorCode::Internal;
-    if (end.code == "Conflict") code = end.apiCode == "SCHEMA_DOWNGRADE" ? ErrorCode::SchemaDowngrade : ErrorCode::Conflict;
-    else if (end.code == "Unauthorized") code = end.apiCode == "FILE_NOT_READABLE" ? ErrorCode::AttachDenied : ErrorCode::Unauthorized;
-    else if (end.code == "Invalid") code = ErrorCode::Validation;
-    else if (end.code == "NotFound") code = ErrorCode::NotFound;
-    else if (end.code == "Cancelled") code = ErrorCode::Cancelled;
-    else if (end.code == "Unsupported") code = ErrorCode::Unsupported;
-    else if (end.code == "NotGranted") code = ErrorCode::GrantDenied;
-    Json data = end.dataJson.empty() ? Json(nullptr) : Json::parse(end.dataJson, nullptr, false);
-    if (data.is_discarded()) data = nullptr;
-    return WireError::make(code, end.message, std::move(data));
-}
-
-// A lane failure that is not a refusal of the guest: the lane's own Errc.
-WireError wireErrorOf(const Error& error) {
-    ErrorCode code = ErrorCode::Internal;
-    switch (error.code) {
-    case Errc::NotFound: code = ErrorCode::NotFound; break;
-    case Errc::Invalid: code = ErrorCode::Validation; break;
-    case Errc::NotGranted: code = ErrorCode::GrantDenied; break;
-    case Errc::Cancelled: code = ErrorCode::Cancelled; break;
-    case Errc::Unsupported: code = ErrorCode::Unsupported; break;
-    case Errc::Busy: code = ErrorCode::Busy; break;
-    case Errc::Corrupt: code = ErrorCode::Corrupt; break;
-    case Errc::Conflict: code = ErrorCode::Conflict; break;
-    case Errc::Unauthorized: code = ErrorCode::Unauthorized; break;
-    default: break;
-    }
-    return WireError::make(code, error.message);
-}
-
-wire::ChangeEvent wireEventOf(const datastore::ChangeEvent& event, const std::string& writerInstance) {
-    wire::ChangeEvent out;
-    out.kind = std::string(wireKindOf(event.kind));
-    out.id = event.id;
-    if (!event.projectId.empty()) out.projectId = event.projectId;
-    if (event.change == "created") out.change = wire::Change::Created;
-    else if (event.change == "deleted") out.change = wire::Change::Deleted;
-    else if (event.change == "resync") out.change = wire::Change::Resync;
-    else out.change = wire::Change::Updated;
-    if (event.revision && !event.revision->empty()) {
-        out.revision = wire::Revision{*event.revision, event.schemaVersion != 0
-                                                          ? std::optional<std::int64_t>(event.schemaVersion)
-                                                          : std::nullopt};
-    }
-    // The stamp rule of 4.6: the write's editingInstance, otherwise hello.instance.
-    out.writerInstance = writerInstance;
-    out.ownerId = event.ownerId;
-    return out;
-}
-
 // The key of rows.list's next page, per kind (native/rows/src/rows.cpp, listNextCursorKey).
 std::string nextCursorOf(std::string_view kind, const Json& page) {
     if (!page.is_object()) return {};
@@ -240,6 +193,12 @@ struct Parts {
     std::unique_ptr<LifecycleStore> lifecycle = nullptr;
     // The C++ store of Markdown document versions (7.8). Owned by the daemon until step 6 of the exit.
     std::unique_ptr<TextVersionStore> textVersions = nullptr;
+    // The C++ store of settings.v1 (7.3). Owned by the daemon until step 6 of the exit.
+    // Required: serve() does not start without it (Q24).
+    std::unique_ptr<SettingsStore> settings = nullptr;
+    // The C++ store of rows.write.v1, projects.update and projects.remove (7.6). Owned by the daemon until step 6 of the exit.
+    // Required: serve() does not start without it (Q24).
+    std::unique_ptr<RowWriteStore> rowWrites = nullptr;
 };
 
 // One encoded frame in a connection's outbound queue.
@@ -269,7 +228,9 @@ public:
         m_capabilities.emplace_back(wire::capability::kDocumentsCore);
         m_capabilities.emplace_back(wire::capability::kDocumentsVersions);
         m_capabilities.emplace_back(wire::capability::kRowsRead);
-        if (m_store->hasWriteProcedure("settings.list")) m_capabilities.emplace_back(wire::capability::kSettings);
+        // The C++ settings store serves settings.v1, with no lane (Q24).
+        m_settings = std::move(parts.settings);
+        m_capabilities.emplace_back(wire::capability::kSettings);
         m_capabilities.emplace_back(wire::capability::kChanges);
         m_gap = std::move(parts.gap);
         m_save = std::move(parts.save);
@@ -280,9 +241,9 @@ public:
             m_capabilities.emplace_back(wire::capability::kDocumentsLifecycle);
         }
         if (parts.secrets) startSecrets(std::move(parts.secrets));
-        if (m_store->hasWriteProcedure("messages.create") && m_store->hasWriteProcedure("entities.upsert")) {
-            m_capabilities.emplace_back(wire::capability::kRowsWrite);
-        }
+        // The C++ row write store serves rows.write.v1, with no lane (Q24).
+        m_rowWrites = std::move(parts.rowWrites);
+        m_capabilities.emplace_back(wire::capability::kRowsWrite);
     }
 
     int run();
@@ -357,10 +318,14 @@ private:
     // Markdown documents and their versions (7.8).
     void acceptTextVersion(Connection& conn, const wire::Request& request, std::vector<std::byte> payload);
     void onTextVersionDone(TextVersionOutcome outcome);
+    // settings.v1 (7.3).
+    void onSettingsDone(SettingsOutcome outcome);
     void releaseRunning();
     void onGapDone(GapOutcome outcome);
     void onSaveDone(SaveOutcome outcome);
     void onLifecycleDone(LifecycleOutcome outcome);
+    // rows.write.v1, projects.update and projects.remove (7.6).
+    void onRowWriteDone(RowWriteOutcome outcome);
     // Runs a read as `userId` on the C++ read store and posts its body, or its
     // error, to this thread: done(Daemon&, std::optional<WireError>, std::string).
     template<class Done>
@@ -391,7 +356,6 @@ private:
     bool canStartPayload(std::uint64_t connection) const;
     void pumpWrites();
     void startWrite();
-    void onWriteSettled(Result<datastore::SettledWrite> settled);
     void pumpReads();
     void onReadDone(ReadJob job, std::optional<WireError> error, std::string text);
 
@@ -416,6 +380,10 @@ private:
     std::unique_ptr<LifecycleStore> m_lifecycle;
     // Owned here. Ended in finish() with the other C++ stores.
     std::unique_ptr<TextVersionStore> m_textVersions;
+    // Owned here. Ended in finish() with the other C++ stores.
+    std::unique_ptr<SettingsStore> m_settings;
+    // Owned here. Ended in finish() with the other C++ stores.
+    std::unique_ptr<RowWriteStore> m_rowWrites;
     // secrets.v1 (7.4). The daemon does not start without its store (Q24).
     void startSecrets(std::unique_ptr<SecretStore> store);
     std::unique_ptr<SecretsService> m_secrets;
@@ -828,10 +796,9 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         acceptSave(conn, request, std::move(payload));
     } else if (method == "documents.load" || method == "documents.versions" || method.starts_with("rows.")) {
         acceptRead(conn, request);
-    } else if (method == "settings.list" || method == "settings.toolRules" || method == "settings.update" ||
-               method == "settings.setToolRule") {
+    } else if (settingsstore::serves(method)) {
         // All four run under the scheduler with the key `setting` (D12). The
-        // body passes through to the lane unchanged (7.3).
+        // C++ settings store reads the body as it was sent (7.3).
         WriteJob job;
         job.connection = conn.id;
         job.requestId = request.id;
@@ -839,7 +806,7 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         job.priority = request.priority;
         job.payloadOperation = true;
         job.method = method;
-        job.procedure = method;
+        job.procedure = std::string(kSettingsProcedure);
         job.userId = conn.hello.userId;
         job.input = payload.empty() ? std::string("{}") : std::string(textOf(payload));
         job.writerInstance = conn.hello.instance;
@@ -850,7 +817,7 @@ void Daemon::dispatch(Connection& conn, const wire::Request& request, std::vecto
         acceptTextVersion(conn, request, std::move(payload));
     } else if (m_gap && GapStore::serves(method)) {
         acceptGap(conn, request);
-    } else if (isRowWriteMethod(method)) {
+    } else if (rowwrites::serves(method)) {
         acceptRowWrite(conn, request, std::move(payload));
     } else if (method.starts_with("secrets.") && m_secrets) {
         m_secrets->accept(conn.id, conn.hello.userId, conn.hello.instance, request);
@@ -987,12 +954,6 @@ void Daemon::acceptSave(Connection& conn, const wire::Request& request, std::vec
 // request has no payload. The stored row is the response payload.
 void Daemon::acceptRowWrite(Connection& conn, const wire::Request& request, std::vector<std::byte> payload) {
     const std::string& method = request.method;
-    if (!m_store->hasWriteProcedure(rowWriteProcedure(method))) {
-        refuse(conn.id, request.id,
-               WireError::make(ErrorCode::Unsupported, "the write module lacks " + std::string(rowWriteProcedure(method)),
-                               {{"capability", wire::capability::kRowsWrite}}));
-        return;
-    }
     Json body = payload.empty() ? request.params : Json::parse(textOf(payload), nullptr, false);
     if (!body.is_object()) {
         refuse(conn.id, request.id, WireError::make(ErrorCode::Validation, "the row input of " + method + " is not a JSON object"));
@@ -1014,7 +975,7 @@ void Daemon::acceptRowWrite(Connection& conn, const wire::Request& request, std:
     job.priority = request.priority;
     job.payloadOperation = true;
     job.method = method;
-    job.procedure = std::move(plan->procedure);
+    job.procedure = std::string(kRowWriteProcedure);
     job.userId = conn.hello.userId;
     job.input = body.dump();
     job.writerInstance = conn.hello.instance;
@@ -1184,6 +1145,24 @@ void Daemon::onTextVersionDone(TextVersionOutcome outcome) {
         refuse(job.connection, job.requestId, std::move(*outcome.error));
     } else {
         respond(job.connection, job.requestId, std::move(outcome.result), bytesOf(outcome.payload));
+        for (auto& event : outcome.events) {
+            event.writerInstance = job.writerInstance;
+            publish(event);
+        }
+    }
+    m_scheduler.settled();
+}
+
+// The settings store's worker ended the operation. The body is the response
+// payload, and the response is queued before the events of the write (7.3).
+void Daemon::onSettingsDone(SettingsOutcome outcome) {
+    if (!m_running) return;
+    const WriteJob job = std::move(*m_running);
+    m_running.reset();
+    if (outcome.error) {
+        refuse(job.connection, job.requestId, std::move(*outcome.error));
+    } else {
+        respond(job.connection, job.requestId, Json::object(), bytesOf(outcome.payload));
         for (auto& event : outcome.events) {
             event.writerInstance = job.writerInstance;
             publish(event);
@@ -1481,6 +1460,13 @@ void Daemon::startWrite() {
         });
         return;
     }
+    if (m_running->procedure == kSettingsProcedure) {
+        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
+        m_settings->submit(SettingsRequest{m_running->method, m_running->userId, m_running->input}, [mailbox = m_mailbox](SettingsOutcome outcome) {
+            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onSettingsDone(std::move(outcome)); });
+        });
+        return;
+    }
     if (m_running->procedure == kLifecycleProcedure) {
         LifecycleRequest request;
         request.create = m_running->method == "documents.create";
@@ -1498,11 +1484,18 @@ void Daemon::startWrite() {
         m_secrets->startWrite(*m_running);
         return;
     }
-    // settings.* and rows.write.v1 run on the write lane.
-    (void)m_store->callWriteSettledAs(m_running->userId, m_running->procedure, m_running->input, m_running->priority)
-        .forward([mailbox = m_mailbox](Result<datastore::SettledWrite> settled) {
-            mailbox->post([settled = std::move(settled)](Daemon& self) mutable { self.onWriteSettled(std::move(settled)); });
+    if (m_running->procedure == kRowWriteProcedure) {
+        // The worker posts the outcome to this thread. The job keeps the token until then (D12).
+        m_rowWrites->submit(RowWriteRequest{m_running->method, m_running->userId, m_running->input}, [mailbox = m_mailbox](RowWriteOutcome outcome) {
+            mailbox->post([outcome = std::move(outcome)](Daemon& self) mutable { self.onRowWriteDone(std::move(outcome)); });
         });
+        return;
+    }
+    // Every method has one backend (Q24). A job with no store is a fault of the dispatch.
+    const WriteJob job = std::move(*m_running);
+    m_running.reset();
+    refuse(job.connection, job.requestId, WireError::make(ErrorCode::Internal, job.method + " has no backend"));
+    m_scheduler.settled();
 }
 
 // A documents.save or documents.rename of the C++ save store ended.
@@ -1544,31 +1537,26 @@ void Daemon::onSaveDone(SaveOutcome outcome) {
     m_scheduler.settled();
 }
 
-// D12 step 5 for a settings.* or rows.write.v1 job of the write lane: stamp,
-// queue the response, number and queue the events, take the token back.
-void Daemon::onWriteSettled(Result<datastore::SettledWrite> settled) {
+// The row write store's worker ended the write. A row write answers its row
+// as the payload, and projects.remove answers a JSON result. The response is
+// queued before the events of the write, on every connection.
+void Daemon::onRowWriteDone(RowWriteOutcome outcome) {
     if (!m_running) return;
     const WriteJob job = std::move(*m_running);
     m_running.reset();
-    if (!settled) {
-        refuse(job.connection, job.requestId, wireErrorOf(settled.error()));
-    } else if (!settled.value().end.ok) {
-        refuse(job.connection, job.requestId, wireErrorOf(settled.value().end));
+    if (outcome.error) {
+        refuse(job.connection, job.requestId, std::move(*outcome.error));
     } else {
-        const datastore::SettledWrite& write = settled.value();
-        respond(job.connection, job.requestId, Json::object(), bytesOf(write.end.json));
-        // The response is queued before the events of the write, on every connection.
-        std::vector<wire::ChangeEvent> events;
+        if (!outcome.fileFailure.empty()) m_log.line("warn", job.method + " " + job.key + ": the project file: " + outcome.fileFailure);
+        Json result = outcome.result.empty() ? Json::object() : Json::parse(outcome.result, nullptr, false);
+        respond(job.connection, job.requestId, std::move(result), bytesOf(outcome.payload));
         if (isRowWriteMethod(job.method)) {
-            events = rowWriteEvents(job.method, Json::parse(job.input, nullptr, false), Json::parse(write.end.json, nullptr, false),
-                                    job.writerInstance, job.userId);
-        } else {
-            for (const auto& event : write.events) events.push_back(wireEventOf(event, job.writerInstance));
+            outcome.events = rowWriteEvents(job.method, Json::parse(job.input, nullptr, false), Json::parse(outcome.payload, nullptr, false),
+                                            job.writerInstance, job.userId);
         }
-        for (const auto& event : events) {
-            for (const auto& out : m_feed.publish(event, eventGate())) {
-                if (const auto it = m_connections.find(out.connection); it != m_connections.end()) queueEvent(*it->second, out.frame);
-            }
+        for (auto& event : outcome.events) {
+            event.writerInstance = job.writerInstance;
+            publish(event);
         }
     }
     m_scheduler.settled();
@@ -1832,6 +1820,16 @@ int Daemon::finish(bool writeSettled) {
         ::_exit(kExitDrainTimedOut);
     }
     m_textVersions.reset();
+    if (m_settings && m_settings->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the settings store did not stop before the exit deadline");
+        ::_exit(kExitDrainTimedOut);
+    }
+    m_settings.reset();
+    if (m_rowWrites && m_rowWrites->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
+        m_log.line("error", "the row write store did not stop before the exit deadline");
+        ::_exit(kExitDrainTimedOut);
+    }
+    m_rowWrites.reset();
     // 6. Shut the write lane down. Complete means its worker is joined.
     if (m_store->shutdown(Clock::now() + std::chrono::seconds(10)) != ShutdownStatus::Complete) {
         m_log.line("error", "a lane did not stop before the exit deadline");
@@ -1947,7 +1945,7 @@ int serve(ServeOptions options) {
     auto roots = std::make_shared<gr::FolderRoots>();
     datastore::DatastoreOptions storeOptions;
     storeOptions.database = endpoint.value().database;
-    // The datastore opens only its write lane, for settings.* and rows.write.v1. The C++ read store serves every read (Q25).
+    // The datastore opens only its write lane, for rows.write.v1. The C++ read store serves every read (Q25).
     storeOptions.writeModuleDir = moduleDir;
     // The module needs one fixed folder grant to load: the data folder (D13).
     storeOptions.projectFolders = {endpoint.value().dbDir};
@@ -2074,6 +2072,33 @@ int serve(ServeOptions options) {
         return failed(textVersions.error().message);
     }
 
+    // The C++ store of settings.v1 (7.3). The host keys are empty but in a test build (7.4).
+    auto settings = SettingsStore::open({endpoint.value().database, hostConfiguredSecretKeys()});
+    if (!settings) {
+        textVersions.value().reset();
+        nativeReads.value().reset();
+        nativeLifecycle.value().reset();
+        secrets.value().reset();
+        gap.value().reset();
+        save.value().reset();
+        stopStore();
+        return failed(settings.error().message);
+    }
+
+    // The C++ store of rows.write.v1 and of the project writes (7.6).
+    auto rowWrites = RowWriteStore::open(endpoint.value().database);
+    if (!rowWrites) {
+        settings.value().reset();
+        textVersions.value().reset();
+        nativeReads.value().reset();
+        nativeLifecycle.value().reset();
+        secrets.value().reset();
+        gap.value().reset();
+        save.value().reset();
+        stopStore();
+        return failed(rowWrites.error().message);
+    }
+
     // 8. Write daemon.json and report `serving`.
     wire::DaemonRecord record;
     record.pid = static_cast<std::int64_t>(transport::selfPid());
@@ -2094,6 +2119,8 @@ int serve(ServeOptions options) {
     parts.reads = std::move(nativeReads).value();
     parts.lifecycle = std::move(nativeLifecycle).value();
     parts.textVersions = std::move(textVersions).value();
+    parts.settings = std::move(settings).value();
+    parts.rowWrites = std::move(rowWrites).value();
     parts.secrets = std::move(secrets).value();
     // 9. The idle timer starts with the loop.
     Daemon daemon(std::move(parts), log);

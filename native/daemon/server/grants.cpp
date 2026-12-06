@@ -116,8 +116,8 @@ constexpr std::array kRules{
     // 7.6 Projects and other row writes
     MethodRule{"projects.assignDocument", ProjectScoped, GrantRule::AssignDocument, {}, ScopeRule::OperationInput},
     MethodRule{"projects.create", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
-    MethodRule{"projects.update", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
-    MethodRule{"projects.remove", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
+    MethodRule{"projects.update", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
+    MethodRule{"projects.remove", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::OperationInput},
     MethodRule{"projects.relocate", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
     MethodRule{"projects.restoreDocumentFile", ProjectScoped, GrantRule::RowsWrite, "project", ScopeRule::NotYet},
     MethodRule{"threads.create", ProjectScoped, GrantRule::RowsWrite, "thread", ScopeRule::OperationInput},

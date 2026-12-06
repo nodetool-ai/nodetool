@@ -8,24 +8,28 @@ namespace {
 
 struct RowWriteMethod {
     std::string_view method;
-    std::string_view procedure;
     // The scheduler key is `keyKind`, a colon and the body's `keyField`.
     std::string_view keyKind;
     std::string_view keyField;
     bool refreshRoots;
+    // A method of rows.write.v1. False: a project write, which makes its own events.
+    bool rowWrite;
 };
 
-// The wire names follow 7.6 (`remove`), the lane names the server's routers (`delete`).
-constexpr std::array<RowWriteMethod, 9> kMethods{{
-    {"threads.create", "threads.create", "thread", "", false},
-    {"threads.update", "threads.update", "thread", "id", false},
-    {"threads.remove", "threads.delete", "thread", "id", false},
-    {"messages.create", "messages.create", "thread", "thread_id", false},
-    {"workflows.create", "workflows.create", "workflow", "id", true},
-    {"workflows.remove", "workflows.delete", "workflow", "id", true},
-    {"entities.upsert", "entities.upsert", "asset", "imageAssetId", true},
-    {"entities.update", "entities.update", "asset", "id", true},
-    {"entities.remove", "entities.delete", "asset", "id", false},
+// The wire names follow 7.6 (`remove`).
+constexpr std::array<RowWriteMethod, 11> kMethods{{
+    {"threads.create", "thread", "", false, true},
+    {"threads.update", "thread", "id", false, true},
+    {"threads.remove", "thread", "id", false, true},
+    {"messages.create", "thread", "thread_id", false, true},
+    {"workflows.create", "workflow", "id", true, true},
+    {"workflows.remove", "workflow", "id", true, true},
+    {"entities.upsert", "asset", "imageAssetId", true, true},
+    {"entities.update", "asset", "id", true, true},
+    {"entities.remove", "asset", "id", false, true},
+    // A project write waits for the earlier writes of its project.
+    {"projects.update", "project", "id", false, false},
+    {"projects.remove", "project", "id", true, false},
 }};
 
 const RowWriteMethod* find(std::string_view method) noexcept {
@@ -66,18 +70,15 @@ wire::ChangeEvent eventOf(std::string kind, wire::Change change, const nlohmann:
 
 } // namespace
 
-bool isRowWriteMethod(std::string_view method) noexcept { return find(method) != nullptr; }
-
-std::string_view rowWriteProcedure(std::string_view method) noexcept {
+bool isRowWriteMethod(std::string_view method) noexcept {
     const auto* entry = find(method);
-    return entry ? entry->procedure : std::string_view{};
+    return entry != nullptr && entry->rowWrite;
 }
 
 std::optional<RowWritePlan> planRowWrite(std::string_view method, const nlohmann::json& body) {
     const auto* entry = find(method);
     if (!entry) return std::nullopt;
     RowWritePlan plan;
-    plan.procedure = std::string(entry->procedure);
     plan.refreshRoots = entry->refreshRoots;
     plan.key = std::string(entry->keyKind);
     if (!entry->keyField.empty() && body.is_object()) {
