@@ -9,6 +9,8 @@ import type { DownloadPanelCopy } from "@/components/DownloadPanel";
 export const JA_CHROME: LocaleChrome = {
   download: "Studioを無料でダウンロード",
   tryBrowser: "ブラウザで試す（アルファ版）",
+  discordLead: "質問があれば",
+  discordLink: "NodeToolのDiscordで聞いてください",
   englishVersion: "英語版を読む",
   englishSuffix: "（英語）",
   updated: "更新日",
@@ -86,6 +88,8 @@ export const JA_HEADER = {
   skip: "本文へスキップ",
   star: "GitHubでスターを付ける",
   starLabel: "GitHubでNodeToolにスターを付ける",
+  discord: "Discordに参加",
+  discordLabel: "NodeToolのDiscordに参加",
   openMenu: "メニューを開く",
   closeMenu: "メニューを閉じる",
   menu: "サイトメニュー",

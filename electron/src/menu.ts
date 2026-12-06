@@ -9,6 +9,8 @@ import { openPerformanceMonitorWindow } from "./perfMonitor";
 import { logMessage } from "./logger";
 import { listVaults, getActiveVaultId } from "./vaults";
 
+const DISCORD_INVITE_URL = "https://discord.gg/WmQTWZRcYE";
+
 /**
  * Builds the "Vaults" menu: a radio list of vaults (active one checked) for
  * quick switching, plus an entry to open the Settings window where vaults are
@@ -333,6 +335,18 @@ const buildMenu = () => {
           label: "Learn More",
           click: async () => {
             await shell.openExternal("https://nodetool.ai");
+          },
+        },
+        {
+          label: "Documentation",
+          click: async () => {
+            await shell.openExternal("https://docs.nodetool.ai");
+          },
+        },
+        {
+          label: "Join the Discord",
+          click: async () => {
+            await shell.openExternal(DISCORD_INVITE_URL);
           },
         },
         {

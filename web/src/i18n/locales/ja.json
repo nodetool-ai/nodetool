@@ -7855,7 +7855,8 @@
       "website": "ウェブサイト",
       "privacyPolicy": "プライバシーポリシー",
       "termsOfUse": "利用規約",
-      "copyValue": "{{label}} をコピー"
+      "copyValue": "{{label}} をコピー",
+      "discord": "Discord コミュニティ"
     },
     "agentAccess": {
       "noExpiry": "有効期限なし",
@@ -9154,7 +9155,8 @@
         "video": "新しい動画",
         "audio": "読み上げ",
         "music": "音楽を生成"
-      }
+      },
+      "joinDiscord": "Discord に参加"
     },
     "googleWorkspace": {
       "fetchFailed": "Google接続の取得に失敗しました",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "添付データは{{size}}以上です。ファイルを削除して、再試行してください。",
         "sendAction": "送信する",
         "saveAction": "保存する",
-        "saveFailed": "レポートを {{action}} できませんでした: {{error}}"
+        "saveFailed": "レポートを {{action}} できませんでした: {{error}}",
+        "discordHelp": "相談したいときは NodeTool の Discord で質問してください。"
       }
     }
   },

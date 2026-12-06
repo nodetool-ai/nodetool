@@ -3,6 +3,7 @@ import React from "react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { track } from "../lib/analytics";
+import { DISCORD_URL } from "../lib/community";
 import { footerCompareLinks } from "../data/competitorEntries";
 import { EDITIONS } from "../data/editions";
 import { LANGUAGE_PAGES } from "../data/languagePages";
@@ -17,7 +18,6 @@ import { KO_FOOTER, KO_NAV_GROUPS, KO_NAV_LABELS } from "../i18n/ko/chrome";
  */
 
 const GITHUB_URL = "https://github.com/nodetool-ai/nodetool";
-const DISCORD_URL = "https://discord.gg/WmQTWZRcYE";
 
 type Col = { title: string; links: { name: string; href: string; external?: boolean; onClick?: () => void }[] };
 

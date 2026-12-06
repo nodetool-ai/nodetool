@@ -178,6 +178,18 @@ describe('buildMenu', () => {
     await learnMoreItem?.click?.();
     expect(openExternalMock).toHaveBeenCalledWith('https://nodetool.ai');
 
+    const docsItem = helpMenu?.submenu?.find(
+      (item: { label?: string }) => item.label === 'Documentation',
+    );
+    await docsItem?.click?.();
+    expect(openExternalMock).toHaveBeenCalledWith('https://docs.nodetool.ai');
+
+    const discordItem = helpMenu?.submenu?.find(
+      (item: { label?: string }) => item.label === 'Join the Discord',
+    );
+    await discordItem?.click?.();
+    expect(openExternalMock).toHaveBeenCalledWith('https://discord.gg/WmQTWZRcYE');
+
     expect(setApplicationMenuMock).toHaveBeenCalledWith({ template });
   });
 

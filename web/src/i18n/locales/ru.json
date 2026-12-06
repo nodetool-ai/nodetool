@@ -8067,7 +8067,8 @@
       "website": "Веб-сайт",
       "privacyPolicy": "Политика конфиденциальности",
       "termsOfUse": "Условия использования",
-      "copyValue": "Скопировать {{label}}"
+      "copyValue": "Скопировать {{label}}",
+      "discord": "Сообщество в Discord"
     },
     "agentAccess": {
       "noExpiry": "Без срока действия",
@@ -9428,7 +9429,8 @@
         "video": "Новое видео",
         "audio": "Прочитать вслух",
         "music": "Создать музыку"
-      }
+      },
+      "joinDiscord": "Присоединиться к Discord"
     },
     "googleWorkspace": {
       "fetchFailed": "Не удалось получить подключение Google",
@@ -10315,7 +10317,8 @@
         "bundleTooLarge": "Прикреплённые данные превышают {{size}}. Удалите файл и повторите попытку.",
         "sendAction": "отправить",
         "saveAction": "сохранить",
-        "saveFailed": "Не удалось {{action}} отчёт: {{error}}"
+        "saveFailed": "Не удалось {{action}} отчёт: {{error}}",
+        "discordHelp": "Хотите обсудить? Спросите в Discord NodeTool."
       }
     }
   },

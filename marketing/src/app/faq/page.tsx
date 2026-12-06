@@ -4,6 +4,7 @@ import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import JsonLd from "@/components/JsonLd";
 import TrackedLink from "@/components/TrackedLink";
+import { DISCORD_URL } from "@/lib/community";
 import FaqBlock from "@/components/FaqBlock";
 import { breadcrumbSchema, faqPageSchema } from "@/lib/jsonld";
 import { faqByCategory, faqEntries } from "@/data/faqEntries";
@@ -146,6 +147,17 @@ export default function FaqHubPage() {
               className="text-blue-300 hover:text-blue-200"
             >
               documentation
+            </TrackedLink>
+            . Didn't find your answer?{" "}
+            <TrackedLink
+              href={DISCORD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              event="Join Discord"
+              eventProps={{ placement: "faq" }}
+              className="text-blue-300 hover:text-blue-200"
+            >
+              Ask in the Discord
             </TrackedLink>
             .
           </p>

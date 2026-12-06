@@ -10,6 +10,8 @@ import DownloadPanel from "../DownloadPanel";
 import LocalizedCatalog from "./LocalizedCatalog";
 import NodeEditorDemo from "../NodeEditorDemo";
 import TimelineEditorDemo from "../TimelineEditorDemo";
+import TrackedLink from "../TrackedLink";
+import { DISCORD_URL } from "@/lib/community";
 import { breadcrumbSchema } from "@/lib/jsonld";
 import { shareImages } from "@/lib/defaultOgImage";
 import { LOCALE_KEYWORDS } from "@/i18n/keywords";
@@ -419,7 +421,20 @@ export default function LocalizedPage({ locale, route }: { locale: Locale; route
               <SmartLink locale={locale} link={page.closing.secondary} className={secondaryButton} icon="none" />
             )}
           </div>
-          <p className="mt-8 text-sm text-slate-400">
+          <p className="mt-6 text-sm text-slate-400">
+            {chrome.discordLead}{" "}
+            <TrackedLink
+              href={DISCORD_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              event="Join Discord"
+              eventProps={{ placement: "closing", locale }}
+              className="focus-ring rounded text-slate-200 underline underline-offset-4 hover:text-white"
+            >
+              {chrome.discordLink}
+            </TrackedLink>
+          </p>
+          <p className="mt-4 text-sm text-slate-400">
             <a href={route} hrefLang="en" lang="en" className="focus-ring rounded underline underline-offset-4 hover:text-slate-200">
               {chrome.englishVersion}
             </a>

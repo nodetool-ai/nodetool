@@ -7855,7 +7855,8 @@
       "website": "웹사이트",
       "privacyPolicy": "개인 정보 보호 정책",
       "termsOfUse": "이용약관",
-      "copyValue": "{{label}} 복사"
+      "copyValue": "{{label}} 복사",
+      "discord": "Discord 커뮤니티"
     },
     "agentAccess": {
       "noExpiry": "만료 없음",
@@ -9154,7 +9155,8 @@
         "video": "새 동영상",
         "audio": "소리 내어 읽기",
         "music": "음악 생성"
-      }
+      },
+      "joinDiscord": "Discord 참여하기"
     },
     "googleWorkspace": {
       "fetchFailed": "Google 연결을 가져오지 못했습니다.",
@@ -10011,7 +10013,8 @@
         "bundleTooLarge": "첨부된 데이터가 {{size}} 이상입니다. 파일을 제거하고 다시 시도하세요.",
         "sendAction": "보내다",
         "saveAction": "저장",
-        "saveFailed": "보고서를 {{action}}할 수 없습니다: {{error}}"
+        "saveFailed": "보고서를 {{action}}할 수 없습니다: {{error}}",
+        "discordHelp": "이야기를 나누고 싶다면 NodeTool Discord에서 질문하세요."
       }
     }
   },
