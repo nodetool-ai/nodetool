@@ -187,8 +187,8 @@ jobs:
   ts-dist:
     name: TypeScript package dist
     needs: changes
-    # Base branch pushes only seed the compiler caches and test nothing.
-    if: needs.changes.outputs.run == 'true' && github.event_name != 'push'
+    # Every run needs it: the build bundles the daemon modules from the dist.
+    if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -213,7 +213,7 @@ jobs:
 
   build:
     name: ${{ matrix.name }}
-    needs: [changes, ci-image]
+    needs: [changes, ci-image, ts-dist]
     if: needs.changes.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
@@ -279,8 +279,17 @@ jobs:
       - name: Set up native dependencies
         uses: ./.github/actions/setup-native-timeline
 
+      # The build bundles the daemon modules (native/graph-runner/guest/modules),
+      # which import the @nodetool-ai packages through their dist.
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
       # libvips, libwebp and Tesseract at the versions native/graph-runner
-      # pins. The action builds them on Linux only.
+      # pins. The action builds them on Linux only. On macOS and Windows,
+      # setup-native-timeline installs them from Homebrew and vcpkg.
       - name: Pinned graph runner dependencies
         if: runner.os == 'Linux'
         uses: ./.github/actions/graph-runner-deps
@@ -363,16 +372,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/sccache/preprocessor
           key: ${{ steps.sccache.outputs.preprocessor-key }}
-
-      # The compile needs neither the package dist nor the media, so the
-      # legs start without waiting for `ts-dist` and fetch its artifact only
-      # here. Base branch runs only seed the compiler caches and skip both.
-      - name: Download TypeScript package dist
-        if: github.event_name != 'push'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: packages-dist
-          path: packages
 
       - name: Verify TypeScript automation parity
         if: github.event_name != 'push' && matrix.os == 'ubuntu-24.04'
@@ -598,7 +597,7 @@ jobs:
     name: Linux ${{ matrix.preset }}
     # Base branch runs only build and seed the compiler caches, as the build
     # job does. Pull requests restore them and run the checks.
-    needs: [changes, ci-image]
+    needs: [changes, ci-image, ts-dist]
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
@@ -658,8 +657,17 @@ jobs:
       - name: Set up native dependencies
         uses: ./.github/actions/setup-native-timeline
 
+      # The build bundles the daemon modules (native/graph-runner/guest/modules),
+      # which import the @nodetool-ai packages through their dist.
+      - name: Download TypeScript package dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages-dist
+          path: packages
+
       # libvips, libwebp and Tesseract at the versions native/graph-runner
-      # pins. The action builds them on Linux only.
+      # pins. The action builds them on Linux only. On macOS and Windows,
+      # setup-native-timeline installs them from Homebrew and vcpkg.
       - name: Pinned graph runner dependencies
         if: runner.os == 'Linux'
         uses: ./.github/actions/graph-runner-deps
@@ -724,14 +732,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/sccache/preprocessor
           key: ${{ steps.sccache.outputs.preprocessor-key }}
-      # As in the build job: fetched after the compile, and only by the
-      # runs that test.
-      - name: Download TypeScript package dist
-        if: github.event_name != 'push'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: packages-dist
-          path: packages
       - name: Verify prerequisites and prepare media
         if: github.event_name != 'push'
         run: |
